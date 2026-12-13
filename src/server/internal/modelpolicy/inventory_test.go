@@ -94,6 +94,41 @@ func TestInventoryBindsAccountsModelsAndAvailability(t *testing.T) {
 	if got := inv.Placements[1].CredentialRevision; got != 1 {
 		t.Fatalf("The other account's credential revision changed to %d", got)
 	}
+	if p := inv.Placements[0]; p.SignedIn || len(p.Models) != 0 {
+		t.Fatal("The new document inherited the previous login and model list")
+	}
+	write(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE sign_in_machines SET state='not_checked', session_revision=2 WHERE sign_in_id=$1", first)
+		return err
+	})
+	if p := read().Placements[0]; p.SignedIn || len(p.Models) != 0 {
+		t.Fatal("Delivery alone made the account available for assignment")
+	}
+	write(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE sign_in_machines SET state='works' WHERE sign_in_id=$1", first)
+		return err
+	})
+	if p := read().Placements[0]; !p.SignedIn || !p.Cut || len(p.Models) != 0 {
+		t.Fatal("A verified account borrowed a stale profile or the machine's default description")
+	}
+	write(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE sign_in_machines SET description_revision=2 WHERE sign_in_id=$1", first)
+		return err
+	})
+	if p := read().Placements[0]; !p.SignedIn || !p.EligibleMachine || len(p.Models) != 1 || p.Models[0].ModelID != "gpt-6.1-sol" {
+		t.Fatal("The verified profile failed to restore the current models")
+	}
+	write(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE machines SET runs_agents=false,runs_tests=true WHERE id=$1", machine)
+		return err
+	})
+	if inv := read(); len(inv.SignedInHarnesses) != 0 || inv.Placements[0].EligibleMachine {
+		t.Fatal("A dedicated test runner still advertised an available harness")
+	}
+	write(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE machines SET runs_agents=true WHERE id=$1", machine)
+		return err
+	})
 	write(func(ctx context.Context, tx *store.Tx) error {
 		_, e := tx.Exec(ctx, `UPDATE sign_in_machines SET harness_description=NULL WHERE sign_in_id=$1`, second)
 		return e

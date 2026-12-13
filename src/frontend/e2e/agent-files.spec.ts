@@ -209,6 +209,7 @@ async function peer(pageOrigin: string) {
       router.rpc(AgentFilesService.method.getAgentSetup, (body) => {
         calls.setup.push(body.agentId);
         return {
+          machineId: desk.id, filesApplied: true, filesSha256: sha(4),
           startId: 'start-7', instructions: 'You are the project lead.\n\nBe brief.', changedSince: true, composedAt: ts(NOW - 10 * MIN),
           files: [{ path: 'settings.json', text: '{"hooks": {}}' }, { path: 'skills/review/SKILL.md', text: '---\nname: review\n---\n' }],
           fixed: [{ path: 'settings.json', text: '{"disableRemoteControl": true}' }],
@@ -294,6 +295,11 @@ filesTest('the global page saves the text and a document, names a reserved key, 
   await antigravity.getByRole('textbox', { name: 'Antigravity CLI settings', ...exact }).fill('{"agentMode":"plan"}');
   await expect(antigravity.getByRole('alert')).toHaveText('Reserved by LGTM Studio: agentMode');
   await expect(antigravity.getByRole('button', { name: 'Save', ...exact })).toBeDisabled();
+  await antigravity.getByRole('textbox').fill('{"theme":"dark"}');
+  await expect(antigravity.getByRole('alert')).toContainText('Studio cannot apply the Antigravity setting “theme”.');
+  await expect(antigravity.getByRole('button', { name: 'Save', ...exact })).toBeDisabled();
+  await antigravity.getByRole('textbox').fill('{"colorScheme":"dark"}');
+  await expect(antigravity.getByRole('button', { name: 'Save', ...exact })).toBeEnabled();
 
   const editor = claude.getByRole('textbox', { name: 'Claude Code settings', ...exact });
   await editor.fill('{"model": "opus"}');
@@ -447,6 +453,8 @@ filesTest('"Setup" in a thread shows what the start received with LGTM Studio\'s
   await page.getByRole('menuitem', { name: 'Setup', ...exact }).click();
   const dialog = page.getByRole('dialog', { name: 'Setup · Guard lead', ...exact });
   await expect(dialog.getByText('Changed since this start', exact)).toBeVisible();
+  await expect(dialog.getByText('Managed files applied on Desk machine', exact)).toBeVisible();
+  await expect(dialog.getByText('File revision 040404040404', exact)).toBeVisible();
   expect(rig.calls.setup).toEqual([lead.id]);
   await expect(dialog.getByRole('region', { name: 'Instructions', ...exact })).toContainText('You are the project lead.');
   await expect(dialog.getByRole('region', { name: 'Repository file', ...exact })).toContainText('CLAUDE.md · 40,000 bytes · Not given: too large');

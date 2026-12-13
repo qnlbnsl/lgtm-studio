@@ -141,7 +141,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, clock_timestamp())
 ON CONFLICT (agent_id) DO UPDATE SET machine_id = EXCLUDED.machine_id, start_id = EXCLUDED.start_id,
     harness = EXCLUDED.harness, files = EXCLUDED.files, files_sha256 = EXCLUDED.files_sha256,
     composition_sha256 = EXCLUDED.composition_sha256, secrets = EXCLUDED.secrets,
-    composed_at = EXCLUDED.composed_at, repository_file = NULL`,
+    composed_at = EXCLUDED.composed_at, repository_file = NULL, files_applied = false`,
 		agentID, machineID, startID, p.harness, data, p.filesHash, p.composition, names); err != nil {
 		return err
 	}
@@ -161,15 +161,16 @@ type storedSetup struct {
 	secrets                     []string
 	composedAt                  time.Time
 	repositoryFile              []byte
+	filesApplied                bool
 }
 
 func readSetup(ctx context.Context, q machines.Querier, agentID string) (storedSetup, bool, error) {
 	var s storedSetup
 	var data []byte
 	err := q.QueryRow(ctx, `
-SELECT machine_id, start_id, harness, files, files_sha256, composition_sha256, secrets, composed_at, repository_file
+SELECT machine_id, start_id, harness, files, files_sha256, composition_sha256, secrets, composed_at, repository_file, files_applied
 FROM agent_start_setups WHERE agent_id = $1`, agentID).Scan(&s.machineID, &s.startID, &s.harness, &data,
-		&s.filesHash, &s.composition, &s.secrets, &s.composedAt, &s.repositoryFile)
+		&s.filesHash, &s.composition, &s.secrets, &s.composedAt, &s.repositoryFile, &s.filesApplied)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return storedSetup{}, false, nil
 	}
@@ -315,6 +316,7 @@ func agentSetup(ctx context.Context, q machines.Querier, agentID string) (*lgtmv
 		return nil, errNotStarted
 	}
 	reply := &lgtmv1.GetAgentSetupResponse{StartId: setup.startID, ComposedAt: timestamppb.New(setup.composedAt),
+		MachineId: setup.machineID, FilesSha256: setup.filesHash, FilesApplied: setup.filesApplied,
 		Fixed: fixedStartFiles(setup.harness)}
 	err = q.QueryRow(ctx, "SELECT text FROM role_instructions WHERE agent_id = $1 AND start_id = $2", agentID, setup.startID).
 		Scan(&reply.Instructions)

@@ -254,6 +254,11 @@ func cacheCodexSession(stateDir, signInID string, response *linkv1.GetSignInResp
 		return "", acpSetupFailed
 	}
 	record, recorded := readCodexSessionRecord(folder)
+	// A newer delivery may have won the lock while this response was in
+	// flight. Do not attach its credentials to a stale registry launch.
+	if registry && recorded && response.GetRevision() < record.revision {
+		return "", acpSetupFailed
+	}
 	_, fileErr := readPrivateFile(filepath.Join(folder, codexAuthName), codexSessionLimit)
 	if recorded && fileErr == nil && response.GetRevision() <= record.revision {
 		return folder, nil

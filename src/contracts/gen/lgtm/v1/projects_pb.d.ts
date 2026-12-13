@@ -1149,6 +1149,20 @@ export declare type CreateProjectRequest = Message<"lgtm.v1.CreateProjectRequest
    * @generated from field: optional string recover_agent_id = 16;
    */
   recoverAgentId?: string | undefined;
+
+  /**
+   * Pin the displayed checkpoint. Required when the source is still running offline.
+   *
+   * @generated from field: string recover_backup_id = 17;
+   */
+  recoverBackupId: string;
+
+  /**
+   * The owner selected an offline source and accepted stopping it on reconnect.
+   *
+   * @generated from field: string recover_disconnected_start_id = 18;
+   */
+  recoverDisconnectedStartId: string;
 };
 
 /**
@@ -2267,6 +2281,13 @@ export declare type ListSessionBackupsRequest = Message<"lgtm.v1.ListSessionBack
    * @generated from field: string harness = 3;
    */
   harness: string;
+
+  /**
+   * Include disconnected agents that require an explicit takeover.
+   *
+   * @generated from field: bool include_disconnected = 4;
+   */
+  includeDisconnected: boolean;
 };
 
 /**
@@ -2298,6 +2319,18 @@ export declare type SessionBackupSummary = Message<"lgtm.v1.SessionBackupSummary
    * @generated from field: google.protobuf.Timestamp saved_at = 4;
    */
   savedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: string backup_id = 5;
+   */
+  backupId: string;
+
+  /**
+   * A disconnected source might still be working in its original checkout.
+   *
+   * @generated from field: string disconnected_start_id = 6;
+   */
+  disconnectedStartId: string;
 };
 
 /**

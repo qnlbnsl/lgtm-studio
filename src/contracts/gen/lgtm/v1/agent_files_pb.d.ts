@@ -1013,6 +1013,27 @@ export declare type GetAgentSetupResponse = Message<"lgtm.v1.GetAgentSetupRespon
    * @generated from field: repeated lgtm.v1.StartFile fixed = 7;
    */
   fixed: StartFile[];
+
+  /**
+   * The 32-byte SHA-256 digest of the managed files prepared for this start.
+   *
+   * @generated from field: bytes files_sha256 = 8;
+   */
+  filesSha256: Uint8Array;
+
+  /**
+   * True when this machine reported installing the matching files for this start.
+   *
+   * @generated from field: bool files_applied = 9;
+   */
+  filesApplied: boolean;
+
+  /**
+   * The client selected for this start.
+   *
+   * @generated from field: string machine_id = 10;
+   */
+  machineId: string;
 };
 
 /**

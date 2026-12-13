@@ -69,10 +69,11 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 			return inv, err
 		}
 		accounts, err := q.Query(ctx, `SELECT s.id,
-  CASE WHEN s.document_revision>0 THEN s.document_revision
+  CASE WHEN s.registry_id<>'' OR s.document_revision>0 THEN s.document_revision
        WHEN NOT s.sync_session AND s.harness='antigravity' AND s.kind='subscription' THEN coalesce(a.session_revision,0)
        ELSE s.revision END,
-  coalesce(a.preferred,false),coalesce(a.state,'not_checked'),a.harness_description
+  s.registry_id<>'',coalesce(a.state,'not_checked'),coalesce(a.session_revision,0),
+  coalesce(a.description_revision,0),a.harness_description
   FROM sign_ins s LEFT JOIN sign_in_machines a ON a.sign_in_id=s.id AND a.machine_id=$1
   WHERE s.harness=$2 AND s.enabled AND (s.has_token OR coalesce(a.has_session,false))
   ORDER BY coalesce(a.preferred,false) DESC,s.position,s.id`, d.machine, d.harness)
@@ -80,15 +81,15 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 			return inv, err
 		}
 		type account struct {
-			id, state string
-			revision  uint64
-			preferred bool
-			data      []byte
+			id, state                                      string
+			revision, sessionRevision, descriptionRevision uint64
+			registry                                       bool
+			data                                           []byte
 		}
 		var as []account
 		for accounts.Next() {
 			var a account
-			if err = accounts.Scan(&a.id, &a.revision, &a.preferred, &a.state, &a.data); err != nil {
+			if err = accounts.Scan(&a.id, &a.revision, &a.registry, &a.state, &a.sessionRevision, &a.descriptionRevision, &a.data); err != nil {
 				accounts.Close()
 				return inv, err
 			}
@@ -110,18 +111,21 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 				if revision == 0 {
 					revision = 1
 				}
-				as = append(as, account{id: "local:" + d.machine + ":" + d.harness, revision: revision, preferred: true})
+				as = append(as, account{id: "local:" + d.machine + ":" + d.harness, revision: revision})
 			}
 		}
 		for ai, a := range as {
 			desc := &v1.HarnessDescription{}
 			known := false
-			if len(a.data) > 0 {
+			// A machine-wide choice can outlive both the login and its profile.
+			// Only the profile verified for this account revision can supply its models.
+			verified := !a.registry || a.revision > 0 && a.sessionRevision == a.revision && a.state == "works"
+			if len(a.data) > 0 && (!a.registry || verified && a.descriptionRevision == a.revision) {
 				known = true
 				if err = proto.Unmarshal(a.data, desc); err != nil {
 					return inv, err
 				}
-			} else if choice.GetSignInId() == a.id || strings.HasPrefix(a.id, "local:") && choice.GetSignInId() == "" {
+			} else if !a.registry && (choice.GetSignInId() == a.id || strings.HasPrefix(a.id, "local:") && choice.GetSignInId() == "") {
 				desc = choice.GetDescription()
 				known = desc != nil
 			}
@@ -129,7 +133,12 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 				desc = &v1.HarnessDescription{}
 			}
 			// A usable server credential keeps its Guide column even before its inventory arrives.
-			p := md.Placement{MachineID: d.machine, SignInID: a.id, CredentialRevision: a.revision, Harness: d.harness, RunMode: "acp", EligibleMachine: d.approved && d.runsAgents && s.options.Online != nil && s.options.Online(d.machine), SignedIn: !known || desc.GetSignedIn(), Authorized: true, Blocked: a.state == "refused" || a.state == "signed_out", Cut: desc.GetCut() || !known, Priority: mi*1000 + ai}
+			p := md.Placement{
+				MachineID: d.machine, SignInID: a.id, CredentialRevision: a.revision, Harness: d.harness, RunMode: "acp",
+				EligibleMachine: d.approved && d.runsAgents && s.options.Online != nil && s.options.Online(d.machine),
+				SignedIn:        verified && (!known || desc.GetSignedIn()), Authorized: true,
+				Blocked: a.state == "refused" || a.state == "signed_out", Cut: desc.GetCut() || !known, Priority: mi*1000 + ai,
+			}
 			var runSettings []byte
 			if err = q.QueryRow(ctx, `SELECT settings FROM harness_settings WHERE id=1`).Scan(&runSettings); err != nil {
 				return inv, err
@@ -208,7 +217,7 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 				p.RunMode = "interactive"
 				inv.Placements = append(inv.Placements, p)
 			}
-			if p.SignedIn && !p.Blocked && !slices.Contains(inv.SignedInHarnesses, p.Harness) {
+			if d.approved && d.runsAgents && p.SignedIn && !p.Blocked && !slices.Contains(inv.SignedInHarnesses, p.Harness) {
 				inv.SignedInHarnesses = append(inv.SignedInHarnesses, p.Harness)
 			}
 		}

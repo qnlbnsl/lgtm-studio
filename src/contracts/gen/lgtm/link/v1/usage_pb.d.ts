@@ -90,6 +90,14 @@ export declare type AccountUsageObserved = Message<"lgtm.link.v1.AccountUsageObs
    * @generated from field: optional string sign_in_id = 7;
    */
   signInId?: string | undefined;
+
+  /**
+   * A standalone reading names the revision of the credential that supplied it.
+   * A registry profile's first reading uses the revision of its description command.
+   *
+   * @generated from field: uint64 credential_revision = 8;
+   */
+  credentialRevision: bigint;
 };
 
 /**

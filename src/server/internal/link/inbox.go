@@ -2,6 +2,7 @@ package link
 
 import (
 	"context"
+	"crypto/sha256"
 	"math"
 	"net/url"
 	"path"
@@ -608,6 +609,7 @@ func validReportAgent(agentID, startID, runID string) bool {
 
 func validAgentStarted(report *linkv1.AgentStarted) bool {
 	return report != nil && validReportAgent(report.AgentId, report.StartId, report.RunId) &&
+		(len(report.AppliedFilesSha256) == 0 || len(report.AppliedFilesSha256) == sha256.Size) &&
 		validRequiredReportText(report.SessionId, 256) &&
 		validOptionalReportText(report.CheckedOutBranch, 1024) &&
 		validOptionalReportText(report.ModelId, 128) &&
@@ -985,7 +987,7 @@ func validDescribedAccount(harness string, description *linkv1.HarnessDescriptio
 		return false
 	}
 	reading := description.GetAccountUsage()
-	return reading == nil || (description.AccountId != nil && reading.GetHarness() == harness &&
+	return reading == nil || (description.AccountId != nil && reading.CredentialRevision == 0 && reading.GetHarness() == harness &&
 		reading.GetAccountId() == *description.AccountId && reading.GetComplete() && ValidAccountUsage(reading))
 }
 
@@ -994,6 +996,7 @@ func validDescribedAccount(harness string, description *linkv1.HarnessDescriptio
 // basis points from 0 through 10,000, and valid times.
 func ValidAccountUsage(reading *linkv1.AccountUsageObserved) bool {
 	if reading == nil || !agentHarness(reading.Harness) || !usageAccountID.MatchString(reading.AccountId) ||
+		reading.CredentialRevision > math.MaxInt64 || reading.CredentialRevision != 0 && reading.GetSignInId() == "" ||
 		reading.ObservedAt == nil || reading.ObservedAt.CheckValid() != nil ||
 		len(reading.Limits) > usageLimitsPerReport {
 		return false

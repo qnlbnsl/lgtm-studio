@@ -2,7 +2,9 @@ package link
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
+	"math"
 	"path"
 	"strings"
 	"unicode/utf8"
@@ -409,6 +411,7 @@ func validAgentReport(event *linkv1.Event) bool {
 		}
 		started := report.AgentStarted
 		return started != nil && validAgentIdentity(started.GetAgentId(), started.GetStartId(), started.GetRunId()) &&
+			(len(started.AppliedFilesSha256) == 0 || len(started.AppliedFilesSha256) == sha256.Size) &&
 			started.GetSessionId() != "" && validReportString(started.GetSessionId(), sessionIDLimit) &&
 			validOptionalReportString(started.CheckedOutBranch, branchLimit) &&
 			validOptionalReportString(started.ModelId, choiceIDLimit) &&
@@ -968,6 +971,7 @@ func validUsageWindowKey(key string) bool {
 // bounds.
 func validAccountUsage(observed *linkv1.AccountUsageObserved) bool {
 	if observed == nil || !describedHarness(observed.GetHarness()) || !validUsageAccountID(observed.GetAccountId()) ||
+		observed.CredentialRevision > math.MaxInt64 || observed.CredentialRevision != 0 && observed.GetSignInId() == "" ||
 		!observed.GetObservedAt().IsValid() || len(observed.GetLimits()) > usageLimitCount {
 		return false
 	}
@@ -997,7 +1001,7 @@ func validDescribedAccount(harness string, description *linkv1.HarnessDescriptio
 	if usage == nil {
 		return true
 	}
-	return description.AccountId != nil && usage.GetComplete() && usage.GetHarness() == harness &&
+	return description.AccountId != nil && usage.CredentialRevision == 0 && usage.GetComplete() && usage.GetHarness() == harness &&
 		usage.GetAccountId() == description.GetAccountId() && validAccountUsage(usage)
 }
 

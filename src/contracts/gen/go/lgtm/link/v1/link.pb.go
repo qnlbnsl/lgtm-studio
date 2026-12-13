@@ -1796,8 +1796,12 @@ type SessionBackupTarget struct {
 	Harness string `protobuf:"bytes,3,opt,name=harness,proto3" json:"harness,omitempty"`
 	// The digest of the current snapshot, or empty when none exists.
 	PreviousSha256 []byte `protobuf:"bytes,4,opt,name=previous_sha256,json=previousSha256,proto3" json:"previous_sha256,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// An upload is valid only for the same start and account that were listed.
+	StartId string `protobuf:"bytes,5,opt,name=start_id,json=startId,proto3" json:"start_id,omitempty"`
+	// The verified account that owns the session on this machine.
+	SignInId      string `protobuf:"bytes,6,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SessionBackupTarget) Reset() {
@@ -1856,6 +1860,20 @@ func (x *SessionBackupTarget) GetPreviousSha256() []byte {
 		return x.PreviousSha256
 	}
 	return nil
+}
+
+func (x *SessionBackupTarget) GetStartId() string {
+	if x != nil {
+		return x.StartId
+	}
+	return ""
+}
+
+func (x *SessionBackupTarget) GetSignInId() string {
+	if x != nil {
+		return x.SignInId
+	}
+	return ""
 }
 
 // Requests the next page of agent sessions on this machine.
@@ -2394,13 +2412,16 @@ const file_lgtm_link_v1_link_proto_rawDesc = "" +
 	"\x0fregistry_sha256\x18\t \x01(\tR\x0eregistrySha256\"D\n" +
 	"\fClientUpdate\x12\x16\n" +
 	"\x06digest\x18\x01 \x01(\fR\x06digest\x12\x1c\n" +
-	"\tsignature\x18\x02 \x01(\fR\tsignature\"\x92\x01\n" +
+	"\tsignature\x18\x02 \x01(\fR\tsignature\"\xcb\x01\n" +
 	"\x13SessionBackupTarget\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x18\n" +
 	"\aharness\x18\x03 \x01(\tR\aharness\x12'\n" +
-	"\x0fprevious_sha256\x18\x04 \x01(\fR\x0epreviousSha256\"G\n" +
+	"\x0fprevious_sha256\x18\x04 \x01(\fR\x0epreviousSha256\x12\x19\n" +
+	"\bstart_id\x18\x05 \x01(\tR\astartId\x12\x1c\n" +
+	"\n" +
+	"sign_in_id\x18\x06 \x01(\tR\bsignInId\"G\n" +
 	"\x1fListSessionBackupTargetsRequest\x12$\n" +
 	"\x0eafter_agent_id\x18\x01 \x01(\tR\fafterAgentId\"_\n" +
 	" ListSessionBackupTargetsResponse\x12;\n" +

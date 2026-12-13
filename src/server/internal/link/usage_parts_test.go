@@ -95,13 +95,15 @@ func TestUsageReportBounds(t *testing.T) {
 	}
 	over := uint32(10_001)
 	for name, change := range map[string]func(*linkv1.AccountUsageObserved){
-		"an unknown harness":     func(r *linkv1.AccountUsageObserved) { r.Harness = "unknown" },
-		"an upper-case account":  func(r *linkv1.AccountUsageObserved) { r.AccountId = strings.ToUpper(account) },
-		"no sample time":         func(r *linkv1.AccountUsageObserved) { r.ObservedAt = nil },
-		"more than 10,000 basis": func(r *linkv1.AccountUsageObserved) { r.Limits[0].UsedBasisPoints = &over },
-		"a key with spaces":      func(r *linkv1.AccountUsageObserved) { r.Limits[0].Key = "five hour" },
-		"a repeated window":      func(r *linkv1.AccountUsageObserved) { r.Limits = append(r.Limits, r.Limits[0]) },
-		"an unknown signal":      func(r *linkv1.AccountUsageObserved) { r.Limits[0].Signal = 9 },
+		"revision without sign-in": func(r *linkv1.AccountUsageObserved) { r.CredentialRevision = 1 },
+		"oversized revision":       func(r *linkv1.AccountUsageObserved) { r.SignInId = new("fixture"); r.CredentialRevision = 1 << 63 },
+		"an unknown harness":       func(r *linkv1.AccountUsageObserved) { r.Harness = "unknown" },
+		"an upper-case account":    func(r *linkv1.AccountUsageObserved) { r.AccountId = strings.ToUpper(account) },
+		"no sample time":           func(r *linkv1.AccountUsageObserved) { r.ObservedAt = nil },
+		"more than 10,000 basis":   func(r *linkv1.AccountUsageObserved) { r.Limits[0].UsedBasisPoints = &over },
+		"a key with spaces":        func(r *linkv1.AccountUsageObserved) { r.Limits[0].Key = "five hour" },
+		"a repeated window":        func(r *linkv1.AccountUsageObserved) { r.Limits = append(r.Limits, r.Limits[0]) },
+		"an unknown signal":        func(r *linkv1.AccountUsageObserved) { r.Limits[0].Signal = 9 },
 		"seventeen windows": func(r *linkv1.AccountUsageObserved) {
 			for i := range 16 {
 				r.Limits = append(r.Limits, &linkv1.AccountLimitReading{Key: "w" + string(rune('a'+i))})

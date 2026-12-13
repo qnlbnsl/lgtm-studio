@@ -478,7 +478,8 @@ func (r *Runner) runInteractive(ctx, setupCtx context.Context, l *lead, request 
 	}
 	started := &linkv1.AgentStarted{
 		AgentId: l.agent, StartId: l.id, RunId: l.run, SessionId: s.id,
-		ModelId: r.optionalKey(request.GetModelId(), 128), ModeId: r.optionalKey(harnessPermissionMode(request.GetHarness(), request.GetPermissionLevel()), 128),
+		AppliedFilesSha256: request.GetFilesSha256(),
+		ModelId:            r.optionalKey(request.GetModelId(), 128), ModeId: r.optionalKey(harnessPermissionMode(request.GetHarness(), request.GetPermissionLevel()), 128),
 		ObservedSelection: s.modelObservation(), EffortId: request.EffortId,
 		RepositoryFile: repositoryFile, SkippedReadOnlyFolders: s.process.skippedReadOnlyFolders,
 	}

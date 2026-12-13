@@ -47,7 +47,8 @@ func acpHeader(ctx context.Context, reader *bufio.Reader) (string, string, error
 	}
 	// The full frame parser validates the header and can read beyond the preview.
 	var method, session string
-	_ = acpReadFields(&d, 0, func(key string) (bool, error) {
+	var updateBeforeMethod bool
+	err := acpReadFields(&d, 0, func(key string) (bool, error) {
 		switch key {
 		case "method":
 			value, err := d.boundedString(128, false)
@@ -60,23 +61,36 @@ func acpHeader(ctx context.Context, reader *bufio.Reader) (string, string, error
 			}
 			return true, nil
 		case "params":
-			if method == "session/update" {
-				_ = acpReadFields(&d, 1, func(key string) (bool, error) {
-					if key != "sessionId" {
-						return false, nil
-					}
-					if value, err := d.boundedString(256, false); err == nil {
-						session = value
-					}
+			// A registry adapter can serialize params before method. Continue
+			// previewing that envelope instead of routing its update as a reply.
+			return true, acpReadFields(&d, 1, func(key string) (bool, error) {
+				if key == "update" && method == "" {
+					updateBeforeMethod = true
+				}
+				if key != "sessionId" {
+					return false, nil
+				}
+				value, err := d.boundedString(256, false)
+				if err != nil {
+					return true, err
+				}
+				session = value
+				if method == "session/update" {
 					return true, errACPHeaderComplete
-				})
-			}
-			return true, errACPHeaderComplete
+				}
+				return true, nil
+			})
 		case "result", "error":
 			return true, errACPHeaderComplete
 		}
 		return false, nil
 	})
+	if err == bufio.ErrBufferFull && method == "" && updateBeforeMethod {
+		// The method lies beyond the preview. Let the bounded output decoder
+		// verify the method and session before releasing any deferred text.
+		// Leave the session blank to avoid acting on a speculative mode update.
+		return "session/update", "", nil
+	}
 	return method, session, nil
 }
 

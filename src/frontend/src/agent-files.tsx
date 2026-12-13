@@ -166,6 +166,7 @@ function DocumentPart({ scope, levelKey, level, harness }: { scope: SessionScope
   const title = documentTitle(harness);
   const problem = documentProblem(harness, draft.value.text);
   const problemText = !problem ? '' : problem.kind === 'reserved' ? t('agent_files.reserved', { path: problem.path })
+    : problem.kind === 'unsupported' ? t('agent_files.unsupported_antigravity', { path: problem.path })
     : problem.kind === 'long' ? t('agent_files.longer_than', { bytes: DOCUMENT_BYTES.toLocaleString('en-GB') }) : t('agent_files.not_a_json_object');
   const id = domId('doc-' + harness);
   const submit = async () => {
@@ -638,11 +639,14 @@ function SetupDialog({ s, d }: { s: State; d: DialogState }) {
   useEffect(() => {
     if (!scope) return;
     let live = true;
+    setSetup(null);
+    setError(null);
     agentSetup(scope, d.agent as string).then((x) => { if (live) setSetup(x); },
       (e) => { if (live) setError(notStarted(e) ? { text: t('agent_files.setup.not_started'), quiet: true } : { text: reason(e), quiet: false }); });
     return () => { live = false; };
-  }, [scope, d.agent]);
+  }, [scope, d.agent, agent?.startedAt, agent?.state === 'starting', agent?.clientId]);
   const file = setup?.repositoryFile;
+  const machine = setup && (byId(s.machines, setup.machineId)?.name || setup.machineId);
   const fileState = !file ? '' : file.given ? t('agent_files.setup.given')
     : file.size > BigInt(REPOSITORY_FILE_BYTES) ? t('agent_files.setup.not_given_too_large') : t('agent_files.setup.not_given_not_approved');
   const title = agent ? t('agent_files.setup.title_of', { name: agent.name }) : t('agent_files.setup.title');
@@ -665,6 +669,12 @@ function SetupDialog({ s, d }: { s: State; d: DialogState }) {
       </section>
       <section aria-label={t('agent_files.setup.files')}>
         <h3>{t('agent_files.setup.files')}</h3>
+        {setup.filesSha256.length === 32 && machine && <div class="row" style="gap:8px;flex-wrap:wrap" role="status">
+          <span class={setup.filesApplied ? 'success-text' : 'muted'}>
+            {setup.filesApplied ? t('agent_files.setup.applied', { machine }) : t('agent_files.setup.unconfirmed', { machine })}
+          </span>
+          <code class="mono" title={hex(setup.filesSha256)}>{t('agent_files.setup.revision', { digest: hex(setup.filesSha256).slice(0, 12) })}</code>
+        </div>}
         {setup.files.map((f) => <details key={f.path} open>
           <summary class="mono">{f.path}</summary>
           <pre class="code af-pre" aria-label={f.path}>{f.text}</pre>

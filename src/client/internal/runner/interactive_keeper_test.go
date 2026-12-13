@@ -410,14 +410,17 @@ func TestInteractiveKeeperRunsTheNativeProgram(t *testing.T) {
 	}
 	build := buildACPFixture(t)
 	native := nativeFixture(t)
+	files := []*linkv1.AgentFile{{Path: "settings.json", Content: []byte(`{"language":"French"}`)}}
 	f := newRunnerFixture(t, build, 2, func(o *Options) {
 		o.StartGuard = startGuard
+		o.StartFiles = &startFilesDouble{pages: onePage(files...)}
 		o.Env = append(o.Env, "PATH=/usr/bin:/bin")
 		o.Launch = func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) { return native, nil }
 	})
 	dir := f.repo(t, "lead")
 	request := interactiveRequest()
 	request.AgentId, request.ResolvedPath, request.Goal = runnerAgent, dir, "Say hello"
+	request.FilesSha256 = contractFilesHash(files)
 	terminalID := request.GetTerminalId()
 	start := f.admit(t, &linkv1.Command{Id: runnerStart, Action: &linkv1.Command_StartAgent{StartAgent: request}}, nil)
 	start.require(t, runnerDone)
@@ -425,6 +428,9 @@ func TestInteractiveKeeperRunsTheNativeProgram(t *testing.T) {
 	started := waitRow(t, f, "AgentStarted", func(e *linkv1.Event) bool { return e.GetAgentStarted() != nil }).GetAgentStarted()
 	if !validUUID(started.GetSessionId()) {
 		t.Fatalf("the start reported the session %q", started.GetSessionId())
+	}
+	if !slices.Equal(started.GetAppliedFilesSha256(), request.FilesSha256) {
+		t.Fatal("the interactive start did not confirm the managed files")
 	}
 	ready := waitRow(t, f, "READY", terminalState(linkv1.AgentTerminalState_AGENT_TERMINAL_STATE_READY)).GetAgentTerminal()
 	if ready.GetTerminalId() != terminalID || ready.GetWriterFence() != 3 || ready.GetStartId() != runnerStart || ready.GetRunId() != runnerRun {
@@ -530,11 +536,15 @@ func TestInteractiveKeeperRunsTheNativeProgram(t *testing.T) {
 	// A resumed start opens the same session in the program.
 	resumed := proto.CloneOf(request)
 	resumed.ResumeSessionId, resumed.Goal, resumed.WriterFence = proto.String(started.GetSessionId()), "", 4
+	resumed.FilesSha256 = nil
 	again := f.admit(t, &linkv1.Command{Id: "fixture-resumed", Action: &linkv1.Command_StartAgent{StartAgent: resumed}}, nil)
 	again.require(t, runnerDone)
-	waitRow(t, f, "the resumed AgentStarted", func(e *linkv1.Event) bool {
+	reopened := waitRow(t, f, "the resumed AgentStarted", func(e *linkv1.Event) bool {
 		return e.GetAgentStarted().GetStartId() == "fixture-resumed" && e.GetAgentStarted().GetSessionId() == started.GetSessionId()
 	})
+	if len(reopened.GetAgentStarted().GetAppliedFilesSha256()) != 0 {
+		t.Fatal("the resumed start reused a receipt for files it did not receive")
+	}
 	data, err = os.ReadFile(filepath.Join(home, "fake-run-1.json"))
 	if err != nil || json.Unmarshal(data, &run) != nil || run.Args[0] != "--resume" || run.Args[1] != started.GetSessionId() {
 		t.Fatalf("the resumed program ran with %s (%v)", data, err)

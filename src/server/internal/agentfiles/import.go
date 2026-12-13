@@ -4,6 +4,7 @@ import (
 	"context"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/managedfiles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -26,6 +27,9 @@ func (ImportDocuments) ParseDocument(harness, text string, maxBytes int) (map[st
 }
 
 func (ImportDocuments) ReservedKey(harness string, path []string) bool {
+	if harness == HarnessAntigravity && len(path) == 1 {
+		return !managedfiles.AntigravitySetting(path[0])
+	}
 	return isReservedPath(harness, path)
 }
 

@@ -24,6 +24,32 @@ func interactiveRequest() *linkv1.StartAgent {
 	}
 }
 
+func TestNativeProfileNeverFollowsAnEarlierStartsLinks(t *testing.T) {
+	home, checkout, outside := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "owner")
+	const original = `{"theme":"light"}`
+	if err := os.WriteFile(outside, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(home, ".claude.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := seedClaudeProfile(home, checkout); !errors.Is(err, errHarnessHome) {
+		t.Fatalf("a linked profile returned %v", err)
+	}
+	if err := writePrivateFile(home, ".claude.json", []byte("null")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(home, ".claude.json.new")); err != nil {
+		t.Fatal(err)
+	}
+	if err := seedClaudeProfile(home, checkout); err != nil {
+		t.Fatal(err)
+	}
+	if content, err := os.ReadFile(outside); err != nil || string(content) != original {
+		t.Fatal("seeding the private profile modified an unrelated file")
+	}
+}
+
 // TestInteractiveStartsOnlyProvenHarnesses checks the gate of the interactive mode: Claude Code on
 // Linux and macOS; never Codex before its preflight; a terminal that is a lowercase
 // UUID; a resumed session that is one; and no terminal on an ACP start.

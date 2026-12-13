@@ -119,7 +119,8 @@ func (s *Service) HandOut(ctx context.Context, tx *store.Tx, machineID string, r
 func (s *Service) namedByMachine(ctx context.Context, tx *store.Tx, machineID, id string) (bool, error) {
 	rows, err := tx.Query(ctx, `
 SELECT payload FROM link_commands
-WHERE machine_id = $1 AND outcome IS NULL AND action = ANY($2)`, machineID, namingActions)
+WHERE machine_id = $1 AND outcome IS NULL AND staged_outcome IS NULL AND expires_at > clock_timestamp()
+  AND action = ANY($2)`, machineID, namingActions)
 	if err != nil {
 		return false, err
 	}

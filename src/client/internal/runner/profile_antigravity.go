@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/managedfiles"
 )
 
 const (
@@ -132,9 +133,7 @@ func writeAntigravitySettings(home, workspace, server string, level linkv1.Permi
 	}
 	// Owner settings can customize presentation. Launch policy and discovery sources belong to the client.
 	for key := range settings {
-		switch key {
-		case "colorScheme", "altScreenMode", "notifications", "vimMode", "screenReaderMode":
-		default:
+		if !managedfiles.AntigravitySetting(key) {
 			delete(settings, key)
 		}
 	}

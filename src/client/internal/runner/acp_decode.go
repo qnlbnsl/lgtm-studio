@@ -103,6 +103,22 @@ func decodeACPFrameObserved(ctx context.Context, reader *bufio.Reader, sessionID
 	if d.recordOverflow || !json.Valid(d.record) {
 		return errACPFrame
 	}
+	if d.deferredText != 0 {
+		if d.method != "session/update" || d.hasID || d.session == "" || d.update == "" || d.content == "" {
+			return errACPFrame
+		}
+		if d.session != sessionID || d.update != "agent_message_chunk" || d.content != "text" {
+			return nil
+		}
+		// Read the validated string from the already charged record. This uses the
+		// same Unicode handling, screening and output credits as the streaming path.
+		d.reader = bufio.NewReaderSize(bytes.NewReader(d.record[d.deferredText:]), acpTextChunk)
+		d.streaming = true
+		if err := d.streamText(); err != nil {
+			return d.frameError(err)
+		}
+		return nil
+	}
 	if outputOnly {
 		if output.promotion != nil && d.method == "session/update" && d.session == sessionID &&
 			(d.update == "tool_call" || d.update == "tool_call_update") {
@@ -148,6 +164,7 @@ type acpDecoder struct {
 	skipRecording  bool
 	lossyString    bool // The most recent decoded string required replacement characters.
 	streaming      bool
+	deferredText   int
 	discard        bool
 	version        string
 	method         string
@@ -205,7 +222,7 @@ func (d *acpDecoder) recordByte(b byte) error {
 			return nil
 		}
 		if d.frameRecord && old == acpMaxRecord {
-			if d.method != "session/update" || d.update != "" && d.update != "agent_message_chunk" {
+			if d.deferredText != 0 || d.method != "session/update" || d.update != "" && d.update != "agent_message_chunk" {
 				return errACPFrame
 			}
 			d.recordOverflow = true
@@ -476,8 +493,19 @@ func (d *acpDecoder) field(kind acpObject, key string, depth int) error {
 		case "text":
 			switch d.update {
 			case "", "agent_message_chunk":
-				if d.version != "2.0" || d.hasID || d.method != "session/update" ||
-					d.session == "" || d.session != d.sessionID || d.update != "agent_message_chunk" || d.content != "text" {
+				if d.hasID {
+					return errACPFrame
+				}
+				if d.version == "" || d.method == "" || d.session == "" || d.update == "" || d.content == "" {
+					// JSON object members can arrive in any order. Keep unclassified
+					// text in the bounded record until the entire frame is validated.
+					if d.recordOverflow {
+						return errACPFrame
+					}
+					d.deferredText = len(d.record)
+					return d.stringValue(nil)
+				}
+				if d.version != "2.0" || d.method != "session/update" || d.session != d.sessionID || d.content != "text" {
 					return errACPFrame
 				}
 				d.streaming = true

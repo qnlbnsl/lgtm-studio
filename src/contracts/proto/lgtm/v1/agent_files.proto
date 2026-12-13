@@ -366,6 +366,12 @@ message GetAgentSetupResponse {
   google.protobuf.Timestamp composed_at = 6;
   // LGTM Studio's own keys as the start passed them.
   repeated StartFile fixed = 7;
+  // The 32-byte SHA-256 digest of the managed files prepared for this start.
+  bytes files_sha256 = 8;
+  // True when this machine reported installing the matching files for this start.
+  bool files_applied = 9;
+  // The client selected for this start.
+  string machine_id = 10;
 }
 
 // StartFile is one file that a start received.

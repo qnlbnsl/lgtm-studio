@@ -713,7 +713,8 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 
 	started := &linkv1.AgentStarted{
 		AgentId: l.agent, StartId: l.id, RunId: l.run, SessionId: session.id,
-		ModelId: r.optionalKey(choices.ModelID, 128), EffortId: r.optionalKey(choices.EffortID, 128),
+		AppliedFilesSha256: request.GetFilesSha256(),
+		ModelId:            r.optionalKey(choices.ModelID, 128), EffortId: r.optionalKey(choices.EffortID, 128),
 		ModeId: r.optionalKey(choices.ModeID, 128), RepositoryFile: repositoryFile,
 		ObservedSelection:      observed,
 		SkippedReadOnlyFolders: session.process.skippedReadOnlyFolders,
@@ -951,14 +952,18 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 	setup.globalChat = request.GetGlobalChat()
 	setup.Context = r.startContextReporter(l)
 	setup.Attachments = attachments
-	setup.Limits = r.signInLimitSink(request.GetHarness(), request.GetAccountId(), request.GetSignInId())
+	var revision uint64
+	if launch.SignIn != nil {
+		revision = launch.SignIn.CredentialRevision
+	}
+	setup.Limits = r.signInLimitSink(request.GetHarness(), request.GetAccountId(), request.GetSignInId(), revision)
 	// A start with removal of credits turns Claude Code's credit lines off (stage 2, part 9).
 	setup.RemoveCredits = request.GetRemoveCredits() && profile.sessionCredits
 	// A start whose agent files are in its harness folder reads them, and names their tool servers
 	// (stage 2, part 10, rule 26). The guard needs only the folder and the secrets, so the servers
 	// and the skills stay with the session and its start report.
 	startFiles := launch.SignIn
-	if signIn := launch.SignIn; signIn != nil && signIn.AgentFiles && signIn.Home != "" {
+	if signIn := launch.SignIn; signIn != nil && len(signIn.AppliedFilesSHA256) != 0 && signIn.Home != "" {
 		setup.UserSettings, setup.Servers = true, signIn.Servers
 		shown := *signIn
 		shown.Servers, shown.Skills = nil, nil

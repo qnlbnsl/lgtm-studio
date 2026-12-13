@@ -30,3 +30,23 @@ WHERE id = $1 AND machine_id = $2 AND action = 'describe_harness' AND outcome IS
 	}
 	return command.GetDescribeHarness(), nil
 }
+
+// CurrentRegistryCheck verifies both the account check and its follow-up profile
+// before usage and sign-in records can change. Lock the machine's account row
+// through both writes so a concurrent renewal cannot overtake the report.
+func CurrentRegistryCheck(ctx context.Context, tx *store.Tx, machineID, commandID string, cmd *linkv1.DescribeHarness, revision uint64) (bool, error) {
+	var current bool
+	err := tx.QueryRow(ctx, `SELECT true FROM sign_ins s
+JOIN sign_in_machines m ON m.sign_in_id=s.id
+JOIN machines host ON host.id=m.machine_id AND host.approval='approved' AND host.runs_agents
+JOIN link_commands c ON c.id=m.registry_check_id AND c.machine_id=m.machine_id
+WHERE s.id=$1 AND s.harness=$2 AND s.enabled AND s.registry_id<>''
+  AND m.machine_id=$3 AND c.id=$4 AND c.outcome IS NULL AND c.expires_at>now()
+  AND m.session_revision=$5 AND s.document_revision=$5 AND m.state<>'signed_out'
+  AND (s.registry_id=$6 OR ($6='' AND m.state='works'))
+FOR NO KEY UPDATE OF m`, cmd.GetSignInId(), cmd.Harness, machineID, commandID, revision, cmd.RegistryId).Scan(&current)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return current, err
+}

@@ -120,9 +120,12 @@ type AccountUsageObserved struct {
 	ObservedAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=observed_at,json=observedAt,proto3" json:"observed_at,omitempty"`
 	// The sign-in that the server holds for the session that read the limits. Absent for a harness
 	// without sign-ins of the server. Stage 2, part 6.
-	SignInId      *string `protobuf:"bytes,7,opt,name=sign_in_id,json=signInId,proto3,oneof" json:"sign_in_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SignInId *string `protobuf:"bytes,7,opt,name=sign_in_id,json=signInId,proto3,oneof" json:"sign_in_id,omitempty"`
+	// A standalone reading names the revision of the credential that supplied it.
+	// A registry profile's first reading uses the revision of its description command.
+	CredentialRevision uint64 `protobuf:"varint,8,opt,name=credential_revision,json=credentialRevision,proto3" json:"credential_revision,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *AccountUsageObserved) Reset() {
@@ -202,6 +205,13 @@ func (x *AccountUsageObserved) GetSignInId() string {
 		return *x.SignInId
 	}
 	return ""
+}
+
+func (x *AccountUsageObserved) GetCredentialRevision() uint64 {
+	if x != nil {
+		return x.CredentialRevision
+	}
+	return 0
 }
 
 // AccountLimitReading is one window of one limit of an account.
@@ -386,7 +396,7 @@ var File_lgtm_link_v1_usage_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_usage_proto_rawDesc = "" +
 	"\n" +
-	"\x18lgtm/link/v1/usage.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xeb\x02\n" +
+	"\x18lgtm/link/v1/usage.proto\x12\flgtm.link.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x9c\x03\n" +
 	"\x14AccountUsageObserved\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x1d\n" +
 	"\n" +
@@ -397,7 +407,8 @@ const file_lgtm_link_v1_usage_proto_rawDesc = "" +
 	"\vobserved_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"observedAt\x12!\n" +
 	"\n" +
-	"sign_in_id\x18\a \x01(\tH\x01R\bsignInId\x88\x01\x01B\x19\n" +
+	"sign_in_id\x18\a \x01(\tH\x01R\bsignInId\x88\x01\x01\x12/\n" +
+	"\x13credential_revision\x18\b \x01(\x04R\x12credentialRevisionB\x19\n" +
 	"\x17_ordinary_usage_allowedB\r\n" +
 	"\v_sign_in_id\"\xc6\x02\n" +
 	"\x13AccountLimitReading\x12\x10\n" +

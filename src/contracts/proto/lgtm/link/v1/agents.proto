@@ -761,6 +761,9 @@ message AgentStarted {
   repeated string root_commits = 12;
   // The observation remains separate from the requested selection. A mismatch blocks completion.
   lgtm.v1.ModelObservedSelection observed_selection = 13;
+  // The 32-byte StartAgent.files_sha256 verified and installed in this start's private
+  // profile, before the client adds its own launch settings. Empty without a receipt.
+  bytes applied_files_sha256 = 14;
 }
 
 // RepositoryFile describes the instruction file of a repository and whether the agent got it.

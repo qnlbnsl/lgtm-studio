@@ -54,6 +54,7 @@ func TestSkippedReadOnlyFoldersSurviveLinkReplay(t *testing.T) {
 	// A maximum-size start can also carry its repository file and worktree path.
 	text := strings.Repeat("x", 32768)
 	digest := sha256.Sum256([]byte(text))
+	started.AppliedFilesSha256 = digest[:]
 	started.RepositoryFile = &linkv1.RepositoryFile{Name: "AGENTS.md", Size: uint64(len(text)), Sha256: digest[:], Text: &text}
 	started.WorktreePath = proto.String("/" + strings.Repeat("w", 8191))
 	started.SkippedReadOnlyFolders = slices.Repeat([]string{"/" + strings.Repeat("s", 1023)}, 16)
@@ -64,5 +65,9 @@ func TestSkippedReadOnlyFoldersSurviveLinkReplay(t *testing.T) {
 	if decoded, err := decodeNumberedReport(1, payload); err != nil ||
 		!proto.Equal(decoded.GetAgentStarted(), started) {
 		t.Error("the link could not replay a start with the largest read-only folder list and repository file")
+	}
+	started.AppliedFilesSha256 = digest[:31]
+	if _, err := filter.encodeFilteredReport(event); err == nil {
+		t.Error("the link admitted a truncated managed file receipt")
 	}
 }

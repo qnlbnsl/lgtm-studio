@@ -117,6 +117,7 @@ message lgtm.link.v1.AgentStarted
   11 skipped_read_only_folders string repeated
   12 root_commits string repeated
   13 observed_selection lgtm.v1.ModelObservedSelection
+  14 applied_files_sha256 bytes
 message lgtm.link.v1.AgentStartFailed
   1 agent_id string
   2 start_id string
