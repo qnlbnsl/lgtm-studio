@@ -3750,3 +3750,28 @@ The fix uses the available pane width to wrap controls and stack account details
 The navigation drawer keeps links reachable on phones.
 The same rules apply to the website and the desktop app in all deployment modes.
 The browser checks exercise sign-ins, setup, settings and project screens down to 320 pixels.
+
+## 2218. Resume fills the first message with a different text
+
+Reported by the owner on 2026-12-13 in the desktop app.
+A new repository agent waits for a first message that the owner types.
+After an interruption, Resume put a different message into the conversation than the one the owner meant to send.
+The exact text that appears is not recorded yet.
+State: open, not investigated.
+
+## 2219. The desktop app does not say which program holds its port
+
+Found on 2026-12-13 on the owner's laptop.
+The app reports that the local website port is busy and asks to stop the other installation, in `src/desktop/native.mjs`.
+It names neither the port nor the program that holds it, and an earlier copy of the app in the tray is easy to miss.
+The message should name the port and the holder.
+State: open.
+
+## 2220. The page reported no answer from the server while the local server was running
+
+Reported by the owner on 2026-12-13 in the desktop app, which was started from its disk image and not from the Applications folder.
+The page showed that the server did not answer.
+Both the local server and the website answered on their ports right afterwards.
+Shortly after, the agent's turn errored because the checkout's required version of Node was missing on the machine.
+The call that got no answer is not known, and neither is whether the two events are one.
+State: open, not investigated.

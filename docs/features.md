@@ -3037,3 +3037,20 @@ It carries a checklist of harnesses and repositories.
 Restoring the checklist grants no access to an account or repository.
 The owner still signs in and links each checkout.
 The checklist is separate from the server's automatic conversation backups.
+
+## Install the tools that a checkout requires
+
+Asked by the owner on 2026-12-13, as an idea that is not designed.
+A client refuses a turn today when the checkout requires a tool version that the machine lacks, in `src/client/internal/devenv/resolve.go`.
+The owner met this on a laptop that had four versions of Node and none that the repository allows.
+The client should install the required version itself, through the version manager that it finds on the machine, and then start the turn.
+An install changes the owner's machine, so the design must say whether the client asks first or follows a setting.
+It applies to every client in all four deployment modes.
+
+## Choose the lead and a first message when a repository is added
+
+Asked by the owner on 2026-12-13, as an idea that is not designed.
+After a repository is added, the screen asks which harness and model lead the repository.
+It then shows a first message for the repository agent that is filled from a template.
+The template tells the agent to read the repository, report what it found, propose the set-up for Studio and write the read-up.
+The owner can change the text before sending it.
