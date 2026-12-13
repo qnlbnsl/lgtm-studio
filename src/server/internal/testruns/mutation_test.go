@@ -101,11 +101,16 @@ func mutationFixtures() []mutationFixture {
 	}
 }
 
-func (m mutationFixture) archive(t *testing.T) []byte {
+func (m mutationFixture) archive(t *testing.T, extra ...*tar.Header) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	compressed := gzip.NewWriter(&buf)
 	writer := tar.NewWriter(compressed)
+	for _, header := range extra {
+		if err := writer.WriteHeader(header); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for name, text := range m.files {
 		if err := writer.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Size: int64(len(text)), Mode: 0644}); err != nil {
 			t.Fatal(err)

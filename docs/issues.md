@@ -3689,3 +3689,11 @@ On 2026-12-12, a download stopped making progress during a dedicated server buil
 The [server build](../deploy/server.Dockerfile) now names each archive and limits each download to three attempts of at most ninety seconds.
 The archive still has to match its recorded checksum.
 A fresh local desktop starts without building this image.
+
+## 2212. A changed symbolic link could hold a tested task open
+
+On 2026-12-12, a [task completion test](../src/server/internal/testruns/selection_test.go) reproduced a hold on a symbolic link in a path covered by an approved test.
+The server now records a separate digest of the link text.
+It does not follow the link or count it as a deletion.
+A link cannot stand in for previous test evidence about the contents of a regular file.
+The same checks apply when the client that runs tests is on another machine.

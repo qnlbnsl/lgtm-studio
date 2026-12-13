@@ -167,7 +167,7 @@ type runCoverage struct {
 // that export-ignore did not hide a logic change, even on the same tree.
 func missingLogic(selection testdefinition.Selection, hashes map[string]string) string {
 	for _, path := range selection.Logic {
-		if hash := hashes[path]; hash != "git-deleted" && len(hash) != 64 {
+		if hash := hashes[path]; hash != "git-deleted" && len(strings.TrimPrefix(hash, "symlink:")) != 64 {
 			return path
 		}
 	}

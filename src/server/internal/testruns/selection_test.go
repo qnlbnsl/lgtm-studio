@@ -1,8 +1,11 @@
 package testruns
 
 import (
+	"archive/tar"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -396,6 +399,37 @@ func TestDeletionCannotOverrideHeldContent(t *testing.T) {
 		}
 		if len(hashes["src/a"]) != 64 {
 			t.Fatalf("A deletion claim hid the held file: %v", hashes)
+		}
+		return nil
+	})
+}
+
+func TestIndexedSymlinkEvidence(t *testing.T) {
+	f, source, req, finish := indexedGate(t, []string{"src/a"})
+	const target = "b"
+	data := (mutationFixture{files: map[string]string{"src/b": "source", "checks/a": "test a", "checks/b": "test b"}}).archive(t,
+		&tar.Header{Name: "src/a", Typeflag: tar.TypeSymlink, Linkname: target, Mode: 0777})
+	source.TreeId = strings.Repeat("c", 40)
+	req.TreeId = &source.TreeId
+	if _, err := f.upload(t, f.header(source.TreeId, data), data); err != nil {
+		t.Fatal(err)
+	}
+	runner := f.addMachine(t, "runner", "linux", "amd64", true)
+	id := startPoolLeg(t, f, source, runner, []string{"alpha", "beta"})
+	if err := f.part.pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	finishPoolPart(t, f, runner, f.commands.take(runner)[0].GetRunTestPart(), 1)
+	if err := finish(); err != nil {
+		t.Fatal(err)
+	}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		var hashes map[string]string
+		if err := tx.QueryRow(ctx, "SELECT logic_hashes FROM test_runs WHERE id=$1", id).Scan(&hashes); err != nil {
+			return err
+		}
+		if hashes["src/a"] != fmt.Sprintf("symlink:%x", sha256.Sum256([]byte(target))) {
+			t.Fatal("The evidence must identify the link itself, distinct from a regular file or deletion.")
 		}
 		return nil
 	})

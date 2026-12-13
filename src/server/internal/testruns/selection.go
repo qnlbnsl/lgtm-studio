@@ -67,7 +67,7 @@ func archiveFiles(data []byte) (map[string][]byte, error) {
 
 // Record non-regular entries separately. A symlink replacing a source file
 // is not proof that the path was deleted.
-func readArchive(data []byte, nonRegular map[string]bool) (map[string][]byte, error) {
+func readArchive(data []byte, nonRegular map[string]string) (map[string][]byte, error) {
 	z, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
@@ -90,13 +90,29 @@ func readArchive(data []byte, nonRegular map[string]bool) (map[string][]byte, er
 		if err != nil {
 			return nil, err
 		}
-		if header.Typeflag != tar.TypeReg {
-			if nonRegular != nil && header.Typeflag != tar.TypeXGlobalHeader {
-				nonRegular[strings.TrimSuffix(strings.TrimPrefix(header.Name, "./"), "/")] = true
-			}
+		if header.Typeflag == tar.TypeXGlobalHeader {
 			continue
 		}
 		name := strings.TrimPrefix(header.Name, "./")
+		key := strings.TrimSuffix(name, "/")
+		if _, dup := nonRegular[key]; dup {
+			return nil, errSourceMismatch
+		}
+		if header.Typeflag != tar.TypeReg {
+			if nonRegular != nil {
+				if _, dup := files[key]; dup {
+					return nil, errSourceMismatch
+				}
+				nonRegular[key] = ""
+				if header.Typeflag == tar.TypeSymlink && header.Linkname != "" && name == key && fs.ValidPath(name) && name != "." {
+					// Git records the link text. Never follow it, or let it
+					// match property evidence for a former regular file.
+					sum := sha256.Sum256([]byte(header.Linkname))
+					nonRegular[key] = "symlink:" + hex.EncodeToString(sum[:])
+				}
+			}
+			continue
+		}
 		if _, dup := files[name]; dup || name == "." || !fs.ValidPath(name) || header.Size >= stream.N {
 			return nil, errSourceMismatch
 		}
@@ -127,7 +143,7 @@ FROM test_runs WHERE id = $1`, runID).Scan(&known, &scoped, &changed, &tree, &de
 		return selection, false, "", err
 	}
 	var files map[string][]byte
-	nonRegular := map[string]bool{}
+	nonRegular := map[string]string{}
 	var problem string
 	hashes := map[string]string{}
 	logicHashes := map[string]string{}
@@ -152,7 +168,11 @@ FROM test_runs WHERE id = $1`, runID).Scan(&known, &scoped, &changed, &tree, &de
 			if content, ok := files[name]; ok {
 				sum := sha256.Sum256(content)
 				logicHashes[name] = hex.EncodeToString(sum[:])
-			} else if known && deleted[name] && files != nil && !nonRegular[name] {
+			} else if linkHash, present := nonRegular[name]; present {
+				if files != nil && linkHash != "" {
+					logicHashes[name] = linkHash
+				}
+			} else if known && deleted[name] && files != nil {
 				// A missing archive entry alone can be export-ignore. Distinguish
 				// explicit Git deletions from the old inferred "deleted" value.
 				logicHashes[name] = "git-deleted"
