@@ -39,8 +39,8 @@ var (
 // with another request gets already_exists. A rule that the agent broke is a refusal in the reply,
 // which is stored as the call's receipt like any other reply.
 func (p *Part) CallTool(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
-	// A read observes fresh progress on each call. Its log bytes must not enter a receipt.
-	if req.GetReadActionRun() != nil {
+	// Keep logs and conversation text out of receipts. Check the caller on each read.
+	if req.GetReadActionRun() != nil || req.GetReadPromotedChat() != nil {
 		return p.call(ctx, tx, machineID, req)
 	}
 	hash, err := requestHash(req)
@@ -146,7 +146,7 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 			Kind: testsRefusal.Kind, Sentence: testsRefusal.Sentence,
 		}}}, nil
 	}
-	if err == nil && reply != nil && p.work() != nil {
+	if err == nil && reply != nil && req.GetReadPromotedChat() == nil && p.work() != nil {
 		ids := []string{req.AgentId}
 		var parent *string
 		if e := tx.QueryRow(ctx, "SELECT started_by_agent_id FROM agents WHERE id=$1", req.AgentId).Scan(&parent); e != nil {
@@ -226,6 +226,9 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		return nil, err
 	}
 	switch tool := req.GetTool().(type) {
+	case *linkv1.CallToolRequest_ReadPromotedChat:
+		return readPromotedChat(ctx, tx, machineID, req)
+
 	case *linkv1.CallToolRequest_StartWorker:
 		request := tool.StartWorker
 		// The project's grant to plan or to start work. Stage 2, part 9, sprint I.

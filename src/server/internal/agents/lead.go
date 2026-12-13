@@ -213,10 +213,10 @@ WHERE id = $1 AND (start_id IS NULL OR start_id = $2)`, agentID, startID)
 			}
 		}
 	}
-	// The goal that opens the agent's first turn belongs to its first start, as every later message
-	// belongs to the start that it was sent to, so that only that start's receipt marks it as begun.
+	// A promoted lead opens after the repository chat. Only its new goal belongs to this start.
 	_, err = tx.Exec(ctx, `
-UPDATE thread_items SET start_id = $2 WHERE agent_id = $1 AND number = 1 AND kind = 'user' AND start_id IS NULL`, agentID, startID)
+UPDATE thread_items SET start_id = $2 WHERE agent_id = $1 AND kind = 'user' AND start_id IS NULL
+    AND number = (SELECT start_turn FROM agents WHERE id = $1)`, agentID, startID)
 	return err
 }
 

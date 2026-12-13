@@ -339,6 +339,15 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
 	default:
 		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
+		// A failed first launch may still owe the source checkout its cleanup.
+		if lead.sessionID == nil && start.WorktreeBranch != nil {
+			if err := tx.QueryRow(ctx, "SELECT coalesce(promotion_source_agent_id, '') FROM agents WHERE id=$1", agentID).Scan(&start.PromotionSourceAgentId); err != nil {
+				return 0, err
+			}
+			if start.PromotionSourceAgentId != "" {
+				start.KeepCheckout = true
+			}
+		}
 	}
 	// The resumed start receives the agent's recorded sign-in while it can be used, and otherwise
 	// the preferred sign-in, which the agent's record then names (rule 45). Stage 2, part 6.
@@ -480,6 +489,13 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		if message == "" {
 			start.Goal = carryOnMessage
 		}
+	}
+	if start.GetPromotionSourceAgentId() != "" && !withoutTurn {
+		handover, err := chatHandover(ctx, tx, start.PromotionSourceAgentId)
+		if err != nil {
+			return 0, err
+		}
+		start.Goal = projects.PromotionPrompt(start.Goal, handover, "")
 	}
 	if !withoutTurn && !validMessageText(start.Goal) {
 		return 0, errMessageInvalid

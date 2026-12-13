@@ -1136,7 +1136,7 @@ func newACPTurnOutput(opts OutputOptions) *acpTurnOutput {
 		readCtx:  readCtx,
 		filter:   opts.Filter,
 		cancel:   cancel,
-		sink:     &outputSink{ctx: ctx, requests: make(chan outputRequest), filter: opts.Filter, checkoutPath: opts.checkoutPath},
+		sink:     &outputSink{ctx: ctx, requests: make(chan outputRequest), filter: opts.Filter, checkoutPath: opts.checkoutPath, promotion: opts.promotion},
 		finished: make(chan error, 1), done: make(chan struct{}),
 	}
 	// The turn ledger includes the session reader and bounds both control

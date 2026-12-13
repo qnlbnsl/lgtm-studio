@@ -220,7 +220,8 @@ func (r *Runner) writePrompt(ctx context.Context, l *lead, t *runnerTurn, sessio
 	}
 	opts := OutputOptions{
 		AgentID: l.agent, StartID: l.id, RunID: l.run, Turn: t.number, Filter: r.opts.Filter,
-		Refresh: r.opts.Refresh, Checkpoint: r.opts.Checkpoint,
+		promotion: l.promotion,
+		Refresh:   r.opts.Refresh, Checkpoint: r.opts.Checkpoint,
 		spaceAvailable: r.opts.SpaceAvailable, haltRead: l.haltRead, abort: l.startAbort, lifetime: r.ctx,
 		TryEmit: func(ctx context.Context, event *linkv1.Event) (bool, error) {
 			if err := turnReportReady(ctx, l, t); err != nil {

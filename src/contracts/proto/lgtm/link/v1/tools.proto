@@ -149,6 +149,8 @@ message CallToolRequest {
     OpenPencilRequest openpencil = 52;
     // Allow or deny a waiting permission request of one of the caller's workers. A lead. Issue 1904.
     AnswerWorkerRequest answer_worker = 53;
+    // Read the conversation that became the caller's project. Only its lead can read it.
+    ReadPromotedChatRequest read_promoted_chat = 56;
 
     // Leave 20 unassigned, because the result's refusal uses it.
   }
@@ -247,6 +249,8 @@ message CallToolResponse {
     OpenPencilResult openpencil = 52;
     // The request that the lead answered.
     AnswerWorkerResult answer_worker = 53;
+    // The earlier messages of the lead's repository chat.
+    ReadPromotedChatResult read_promoted_chat = 56;
     // The server refused the call.
     ToolRefusal refusal = 20;
   }
@@ -2115,4 +2119,39 @@ enum LeadGrantKind {
   LEAD_GRANT_KIND_PLAN = 1;
   // Start the workers.
   LEAD_GRANT_KIND_START_WORK = 2;
+}
+
+// The server selects the conversation from the authenticated lead's own thread.
+message ReadPromotedChatRequest {
+  // The exclusive decimal item number from next_before. Omit it for the newest page.
+  optional string before = 1;
+}
+
+// One bounded page of the lead's imported conversation.
+message ReadPromotedChatResult {
+  // Up to 16 messages in chronological order, with at most 32,768 bytes of text.
+  repeated PromotedChatMessage messages = 1;
+  // Pass this as before to read the previous page. Absent at the beginning.
+  optional string next_before = 2;
+}
+
+// Only owner messages and agent replies appear in the handover.
+message PromotedChatMessage {
+  // Decimal strings keep the thread numbers exact in the tool's JSON response.
+  string number = 1;
+  // The original turn number.
+  string turn = 2;
+  // Who wrote the message.
+  PromotedChatAuthor author = 3;
+  // The original message text.
+  string text = 4;
+}
+
+// The writer in the original conversation.
+enum PromotedChatAuthor {
+  PROMOTED_CHAT_AUTHOR_UNSPECIFIED = 0;
+  // The owner sent the message.
+  PROMOTED_CHAT_AUTHOR_OWNER = 1;
+  // The chat agent wrote the reply.
+  PROMOTED_CHAT_AUTHOR_AGENT = 2;
 }

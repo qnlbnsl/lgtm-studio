@@ -1,0 +1,11 @@
+package runner
+
+import "golang.org/x/sys/unix"
+
+func renamePromotion(dir int, from, to string, exchange bool) error {
+	flags := uint(unix.RENAME_NOREPLACE)
+	if exchange {
+		flags = unix.RENAME_EXCHANGE
+	}
+	return unix.Renameat2(dir, from, dir, to, flags)
+}

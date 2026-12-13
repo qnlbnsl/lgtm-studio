@@ -350,7 +350,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		request.Tool = tool
 	case *linkv1.CallToolRequest_MessageWorker:
 		request.Tool = tool
-	case *linkv1.CallToolRequest_ReadWorker:
+	case *linkv1.CallToolRequest_ReadWorker, *linkv1.CallToolRequest_ReadPromotedChat:
 		request.Tool = tool
 	case *linkv1.CallToolRequest_StopWorker:
 		request.Tool = tool

@@ -37,7 +37,7 @@ const codexCallLimit = 64
 // run_action of stage 2, part 9, and answer_worker of issue 1904. A start's tool server lists only the tools of its set, and the
 // server refuses a tool of another set, so the approval does not depend on the set.
 var lgtmTools = map[string]bool{
-	proposeModelsTool: true, answerWorkerTool: true,
+	proposeModelsTool: true, answerWorkerTool: true, readPromotedChatTool: true,
 
 	"start_worker": true, "message_worker": true, "read_worker": true, "stop_worker": true, "list_workers": true,
 	"plan_sprint": true, "update_sprint": true, "move_sprint": true, "add_tasks": true, "update_task": true,

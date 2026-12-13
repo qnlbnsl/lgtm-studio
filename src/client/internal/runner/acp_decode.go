@@ -95,6 +95,10 @@ func decodeACPFrameObserved(ctx context.Context, reader *bufio.Reader, sessionID
 		return errACPFrame
 	}
 	if outputOnly {
+		if output.promotion != nil && d.method == "session/update" && d.session == sessionID &&
+			(d.update == "tool_call" || d.update == "tool_call_update") {
+			output.promotion.observe(ctx, output.frame, d.promotion)
+		}
 		return output.recordWithTitles(d.record, d.titles)
 	}
 	return sink.Record(d.record)
@@ -136,6 +140,7 @@ type acpDecoder struct {
 	content        string
 	hasID          bool
 	beforeRefill   func() error
+	promotion      promotionFrame
 }
 
 type acpByteReader interface {

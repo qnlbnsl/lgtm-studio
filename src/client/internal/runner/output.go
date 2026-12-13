@@ -100,6 +100,7 @@ type OutputOptions struct {
 	Credit     func(int)
 
 	lifetime       context.Context
+	promotion      *promotionLedger
 	checkoutPath   string
 	haltRead       <-chan struct{}
 	abort          <-chan struct{}
@@ -171,6 +172,7 @@ type outputRequest struct {
 
 type outputSink struct {
 	ctx          context.Context
+	promotion    *promotionLedger
 	requests     chan outputRequest
 	checkoutPath string
 	// frame holds the tool details of the frame being decoded. Only the

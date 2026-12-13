@@ -265,6 +265,7 @@ func Run(ctx context.Context, opts Options) (status int) {
 	linkOptions.GitRemoteLocator = &remoteLocator
 	services := serve.New(serve.Options{
 		Locator:             remoteLocator,
+		StageChatPromotion:  runner.StageChatPromotion,
 		RemoteCredentials:   linkOptions.Calls.GetRemotePushToken,
 		Screen:              filter.ScreenServeText,
 		Generate:            generator.GenerateText,

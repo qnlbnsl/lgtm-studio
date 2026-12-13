@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -229,7 +230,8 @@ type acpSessionSetup struct {
 	// Harness names the adapter's harness. Empty means Claude Code.
 	Harness string
 	// ResumeID names a saved session, which the session continues instead of opening a new one.
-	ResumeID string
+	ResumeID  string
+	promotion bool
 	// Instructions are the start's role instructions, an addition to the harness's system prompt.
 	Instructions             string
 	cursorHome, cursorServer string
@@ -358,13 +360,21 @@ func openSessionWithSetup(ctx context.Context, process *guardProcess, directory 
 		ID string `json:"sessionId"`
 		acpOpenedChoices
 	}
-	if resumeID != "" {
-		if err := s.reopen(ctx, harness, directory.Name(), resumeID, &opened.acpOpenedChoices); err != nil {
+	if resumeID != "" && (!setup.promotion || s.capabilities.Resume || s.capabilities.Load) {
+		err := s.reopen(ctx, harness, directory.Name(), resumeID, &opened.acpOpenedChoices)
+		switch {
+		case err == nil:
+			opened.ID = resumeID
+		case setup.promotion && errors.Is(err, acpSessionMissing):
+			// Only a promoted lead has a handover in its opening prompt.
+		default:
 			return nil, err
 		}
-		opened.ID = resumeID
-	} else if err := s.call(ctx, "session/new", s.sessionParams(directory.Name()), &opened, s.checkDirectory); err != nil {
-		return nil, err
+	}
+	if opened.ID == "" {
+		if err := s.call(ctx, "session/new", s.sessionParams(directory.Name()), &opened, s.checkDirectory); err != nil {
+			return nil, err
+		}
 	}
 	if !acpIdentifier(opened.ID, 256) {
 		return nil, acpSetupFailed

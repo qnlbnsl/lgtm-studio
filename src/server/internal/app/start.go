@@ -854,6 +854,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return connections.SignInIdentity(ctx, q, choice)
 	}
 	projectService.SetGitChoice(gitChoice)
+	projectService.SetPromotionClient(machineCalls)
 	agentService.SetStartGit(gitChoice)
 	checkoutService.SetGitSettings(gitChoice, settings.GitMessages)
 	work.SetProjectValues(projects.WorkflowValues)

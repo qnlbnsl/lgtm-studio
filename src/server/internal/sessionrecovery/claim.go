@@ -22,7 +22,7 @@ const Claimed = `EXISTS (
 )`
 
 // Eligible applies to the source agent a and its current backup b.
-const Eligible = `a.state IN ('failed','stopped') AND NOT a.holds_folder
+const Eligible = `NOT a.chat_retired AND a.state IN ('failed','stopped') AND NOT a.holds_folder
     AND a.session_id=b.session_id AND a.sign_in_id=b.sign_in_id AND a.harness=b.harness
     AND NOT ` + Claimed
 

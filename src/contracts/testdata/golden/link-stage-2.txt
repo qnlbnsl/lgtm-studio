@@ -358,6 +358,7 @@ message lgtm.link.v1.MachineCall
   42 read_own_settings lgtm.link.v1.ReadOwnSettings oneof=kind
   43 git_remote lgtm.link.v1.GitRemote oneof=kind
   44 generation_outcome lgtm.link.v1.GenerationOutcome oneof=kind
+  45 stage_chat_promotion lgtm.link.v1.StageChatPromotion oneof=kind
 message lgtm.link.v1.CallReply
   1 call_id string
   2 error lgtm.link.v1.CallError oneof=result
@@ -395,6 +396,7 @@ message lgtm.link.v1.CallReply
   41 restore_archived lgtm.link.v1.EntryDone oneof=result
   42 read_own_settings lgtm.link.v1.OwnSettings oneof=result
   43 git_remote lgtm.link.v1.GitRemoteResult oneof=result
+  45 stage_chat_promotion lgtm.link.v1.StageChatPromotionReply oneof=result
 message lgtm.link.v1.CallError
   1 kind lgtm.link.v1.CallErrorKind
   2 detail string
@@ -1080,3 +1082,13 @@ message lgtm.link.v1.GetSessionBackupRequest
 message lgtm.link.v1.GetSessionBackupResponse
   1 header lgtm.link.v1.SessionBackupHeader oneof=part
   2 data bytes oneof=part
+message lgtm.link.v1.StageChatPromotion
+  1 source_agent_id string
+  2 lead_agent_id string
+  3 folder_target lgtm.link.v1.FolderTarget
+  4 branch string
+  5 start_point string
+  6 harness string
+  7 session_id string
+message lgtm.link.v1.StageChatPromotionReply
+  1 session_ready bool

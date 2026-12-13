@@ -8,6 +8,7 @@ import (
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"google.golang.org/protobuf/proto"
+	"slices"
 )
 
 func (s *Service) CreateModelProjectIntent(ctx context.Context, r *connect.Request[v1.CreateModelProjectIntentRequest]) (*connect.Response[v1.CreateModelProjectIntentResponse], error) {
@@ -63,17 +64,33 @@ func (s *Service) fillModelNotes(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }, agent string, items []*v1.ThreadItem) error {
-	if s.modelPolicy == nil {
+	// Streaming text and tool output need no model metadata lookup.
+	if s.modelPolicy == nil || !slices.ContainsFunc(items, func(item *v1.ThreadItem) bool {
+		return item.GetKind() == v1.ThreadItemKind_THREAD_ITEM_KIND_USER || item.GetNote() != nil
+	}) {
 		return nil
 	}
+	// Promotion moves the visible items. Their original model approvals and selections stay
+	// with the chat, so no assignment or permission is granted to the new lead.
+	var source string
+	var through uint64
+	if err := q.QueryRow(ctx, `
+SELECT coalesce(promotion_source_agent_id, ''), coalesce(promotion_source_last_item, 0)
+FROM agents WHERE id = $1`, agent).Scan(&source, &through); err != nil {
+		return err
+	}
 	for _, item := range items {
-		if err := s.modelPolicy.FillThreadAuthority(ctx, q, agent, item); err != nil {
+		author := agent
+		if source != "" && item.GetNumber() <= through {
+			author = source
+		}
+		if err := s.modelPolicy.FillThreadAuthority(ctx, q, author, item); err != nil {
 			return err
 		}
 		if item == nil || item.GetNote() == nil {
 			continue
 		}
-		note, err := s.modelPolicy.ThreadNote(ctx, q, agent, item.Number)
+		note, err := s.modelPolicy.ThreadNote(ctx, q, author, item.Number)
 		if err != nil {
 			return err
 		}

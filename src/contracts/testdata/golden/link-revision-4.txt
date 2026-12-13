@@ -86,6 +86,7 @@ message lgtm.link.v1.CallToolRequest
   51 read_action_run lgtm.link.v1.ReadActionRunRequest oneof=tool
   52 openpencil lgtm.link.v1.OpenPencilRequest oneof=tool
   53 answer_worker lgtm.link.v1.AnswerWorkerRequest oneof=tool
+  56 read_promoted_chat lgtm.link.v1.ReadPromotedChatRequest oneof=tool
 message lgtm.link.v1.CallToolResponse
   1 model_bindings lgtm.v1.ModelContinuationBinding repeated
   10 start_worker lgtm.link.v1.StartWorkerResult oneof=result
@@ -131,6 +132,7 @@ message lgtm.link.v1.CallToolResponse
   51 read_action_run lgtm.link.v1.ReadActionRunResult oneof=result
   52 openpencil lgtm.link.v1.OpenPencilResult oneof=result
   53 answer_worker lgtm.link.v1.AnswerWorkerResult oneof=result
+  56 read_promoted_chat lgtm.link.v1.ReadPromotedChatResult oneof=result
   20 refusal lgtm.link.v1.ToolRefusal oneof=result
 message lgtm.link.v1.StartWorkerRequest
   1 role lgtm.link.v1.WorkerRole
@@ -307,3 +309,17 @@ enum lgtm.link.v1.ToolRefusalKind
   55 TOOL_REFUSAL_KIND_REQUEST_FOR_OWNER
   reserved 33-33
   reserved TOOL_REFUSAL_KIND_POINTS_CAP
+message lgtm.link.v1.ReadPromotedChatRequest
+  1 before string optional
+message lgtm.link.v1.ReadPromotedChatResult
+  1 messages lgtm.link.v1.PromotedChatMessage repeated
+  2 next_before string optional
+message lgtm.link.v1.PromotedChatMessage
+  1 number string
+  2 turn string
+  3 author lgtm.link.v1.PromotedChatAuthor
+  4 text string
+enum lgtm.link.v1.PromotedChatAuthor
+  0 PROMOTED_CHAT_AUTHOR_UNSPECIFIED
+  1 PROMOTED_CHAT_AUTHOR_OWNER
+  2 PROMOTED_CHAT_AUTHOR_AGENT
