@@ -31,6 +31,10 @@ CREATE TABLE test_statement_properties (
     definition_sha256 BLOB NOT NULL CHECK (octet_length(definition_sha256) = 32),
     selection TEXT NOT NULL CHECK (json_valid(selection)),
     mutation_run_id text NOT NULL,
+    byte_offset integer NOT NULL CHECK (byte_offset >= 0),
+    line_number integer NOT NULL CHECK (line_number > 0),
+    original text NOT NULL,
+    replacement text NOT NULL,
     caught_by TEXT NOT NULL CHECK (json_array_length(caught_by) > 0),
     PRIMARY KEY (task_id, statement_number, statement_revision, mutation_run_id)
 ) STRICT;

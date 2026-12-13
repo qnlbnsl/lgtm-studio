@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -205,5 +206,113 @@ func TestSQLiteTestEvidence(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Hold a snapshot on every ordinary reader before starting a follower.
+// Nesting the callbacks keeps the pool saturated without a scheduling race.
+func TestSQLiteFeedWithBusyReaders(t *testing.T) {
+	s := localFeed(t, filepath.Join(t.TempDir(), "busy.db"))
+	ctx := t.Context()
+	var hold func(context.Context, int) error
+	hold = func(ctx context.Context, n int) error {
+		if n > 0 {
+			return s.Read(ctx, func(ctx context.Context, tx *ReadTx) error {
+				if _, err := readHead(ctx, tx); err != nil {
+					return err
+				}
+				return hold(ctx, n-1)
+			})
+		}
+		follower, err := StartFollower(ctx, s, nil)
+		if err != nil {
+			t.Fatalf("starting follower with every ordinary reader busy: %v", err)
+		}
+		defer follower.Close()
+		change := ChangeRef{Topic: "jobs", Key: "first", Change: Saved}
+		if err := s.Write(ctx, func(_ context.Context, tx *Tx) error { return tx.Record(change) }); err != nil {
+			return err
+		}
+		page, err := s.readFeedPageWithHook(ctx, 0, func(ctx context.Context, tx *ReadTx, _ int64) error {
+			var mode int
+			if err := tx.QueryRow(ctx, "PRAGMA query_only").Scan(&mode); err != nil {
+				return err
+			}
+			if mode != 1 {
+				t.Fatal("writable feed reader")
+			}
+			return nil
+		})
+		if err != nil || len(page.Rows) != 1 || page.Rows[0].ChangeRef != change {
+			t.Fatalf("feed page under load: %+v, %v", page, err)
+		}
+		return nil
+	}
+	if err := hold(ctx, s.sqlite.readers.Stats().MaxOpenConnections); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSQLiteReadDeadline(t *testing.T) {
+	s := localFeed(t, filepath.Join(t.TempDir(), "deadline.db"))
+	s.sqlite.readers.SetMaxOpenConns(1)
+	err := s.Read(t.Context(), func(ctx context.Context, _ *ReadTx) error {
+		if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > 15*time.Second {
+			t.Errorf("unbounded read deadline: %v", deadline)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	err = s.Read(ctx, func(read context.Context, tx *ReadTx) error {
+		if _, err := readHead(read, tx); err != nil {
+			return err
+		}
+		select {
+		case <-read.Done():
+		case <-time.After(time.Second):
+			t.Fatal("read outlived its caller deadline")
+		}
+		// The expired transaction must release its snapshot even before
+		// this idle callback returns. There is only one reader to acquire.
+		wait, release := context.WithTimeout(t.Context(), time.Second)
+		defer release()
+		conn, err := s.sqlite.readers.Conn(wait)
+		if err != nil {
+			t.Fatalf("expired snapshot still holds the reader: %v", err)
+		}
+		conn.Close()
+		return nil
+	})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expired read returned %v", err)
+	}
+}
+
+func TestSQLiteInvalidArgumentRollsBack(t *testing.T) {
+	s := openLocalDB(t, filepath.Join(t.TempDir(), "arguments.db"))
+	sqliteSchemaExec(t, s, "CREATE TABLE records(amount INT NOT NULL) STRICT")
+	const secret = "fixture-private-amount"
+	for _, arg := range []any{struct{ Value string }{secret}, map[string]any{secret: make(chan int)}} {
+		err := s.Write(t.Context(), func(ctx context.Context, tx *Tx) error {
+			if _, err := tx.Exec(ctx, "INSERT INTO records VALUES (1)"); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, "INSERT INTO records VALUES ($1)", arg)
+			return err
+		})
+		var failure *Error
+		if !errors.As(err, &failure) || failure.Outcome() != OutcomeRolledBack {
+			t.Fatalf("expected a rejected argument, got %v", err)
+		}
+		for _, text := range poolLeakText(err) {
+			if strings.Contains(text, secret) {
+				t.Fatal("database error included the private value")
+			}
+		}
+		sqliteSchemaCheck(t, s, "0", "SELECT count(*) FROM records")
 	}
 }

@@ -315,3 +315,49 @@ func TestSQLiteTestRunUpgrade(t *testing.T) {
 	sqliteSchemaCheck(t, db, "1", "SELECT count(*) FROM test_task_runs WHERE task_id='t' AND admitted_at IS NOT NULL AND wall_ms=15")
 	sqliteSchemaCheck(t, db, "0", "SELECT count(*) FROM pragma_foreign_key_check")
 }
+
+// Simulate the first integrated schema, which already recorded version 9.
+// Missing evidence must not silently produce a plausible replacement edit.
+func TestSQLiteRepairPropertySnapshots(t *testing.T) {
+	ctx := t.Context()
+	db := openLocalDB(t, filepath.Join(t.TempDir(), "properties.db"))
+	parts := []Migrations{sqliteSchemaVersion(t, "projects", 24), sqliteSchemaVersion(t, "testruns", 9)}
+	if err := db.Migrate(ctx, parts...); err != nil {
+		t.Fatal(err)
+	}
+	sqliteSchemaExec(t, db, `
+ALTER TABLE test_statement_properties DROP COLUMN byte_offset;
+ALTER TABLE test_statement_properties DROP COLUMN line_number;
+ALTER TABLE test_statement_properties DROP COLUMN original;
+ALTER TABLE test_statement_properties DROP COLUMN replacement;
+INSERT INTO repositories(id,name,main_branch,remote_omitted) VALUES ('r','Sample','main',false);
+INSERT INTO projects(id,repository_id,folder_id,machine_id,lead_agent_id,name,goal,kind)
+VALUES ('p','r','f','m','lead','Sample','Goal','repository');
+INSERT INTO test_statement_properties(project_id,sprint_id,task_id,admitted_at,
+ statement_number,statement_revision,statement_text,run_id,tree_id,source_path,source_sha256,
+ test_hashes,definition_sha256,selection,mutation_run_id,caught_by)
+VALUES ('p','s','t',lgtm_now(),1,1,'Result','run','tree','logic.go',hex(zeroblob(32)),
+ '{}',zeroblob(32),'{}','edit','["TestHigher"]');`)
+	var failure *MigrationError
+	if err := db.Migrate(ctx, parts...); !errors.As(err, &failure) || failure.File != "0009_properties.sql" {
+		t.Fatalf("unrecoverable snapshot: %v", err)
+	}
+	sqliteSchemaCheck(t, db, "0", "SELECT count(*) FROM pragma_table_info('test_statement_properties') WHERE name='byte_offset'")
+	sqliteSchemaCheck(t, db, "1", "SELECT count(*) FROM test_statement_properties")
+	sqliteSchemaExec(t, db, `
+INSERT INTO test_runs(id,repository_id,class,scope,tree_id,with_changes,source_bytes,source_sha256,
+ definition,definition_sha256,definition_differs,state)
+VALUES ('run','r','check',1,'tree',false,0,zeroblob(32),'{}',zeroblob(32),false,'queued'),
+       ('edit','r','mutation',1,'other',false,0,zeroblob(32),'{}',zeroblob(32),false,'queued');
+INSERT INTO test_mutations(parent_id,run_id,source_path,source_sha256,byte_offset,line_number,original,replacement,state,caught_by)
+VALUES ('run','edit','logic.go',zeroblob(32),23,2,'>','<=','caught','["TestHigher"]');`)
+	for range 2 {
+		if err := db.Migrate(ctx, parts...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sqliteSchemaCheck(t, db, "1", `SELECT count(*) FROM test_statement_properties
+ WHERE byte_offset=23 AND line_number=2 AND original='>' AND replacement='<='`)
+	sqliteSchemaCheck(t, db, "4", `SELECT count(*) FROM pragma_table_info('test_statement_properties')
+ WHERE name IN ('byte_offset','line_number','original','replacement') AND "notnull"`)
+}

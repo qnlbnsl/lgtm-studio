@@ -18,10 +18,10 @@ import (
 )
 
 type sqliteStore struct {
-	path            string
-	writer, readers *sql.DB
-	mu              sync.Mutex
-	listeners       map[chan struct{}]struct{}
+	path                   string
+	writer, readers, pages *sql.DB
+	mu                     sync.Mutex
+	listeners              map[chan struct{}]struct{}
 }
 
 // OpenSQLite opens a local database inside an existing private directory.
@@ -61,7 +61,7 @@ func OpenSQLite(ctx context.Context, path string) (*Store, error) {
 	uri := url.URL{Scheme: "file", Path: uriPath}
 	ctx, cancel := context.WithTimeout(ctx, openTimeout)
 	defer cancel()
-	open := func(write bool) (*sql.DB, error) {
+	open := func(write bool, limit int) (*sql.DB, error) {
 		options := url.Values{"_pragma": {"busy_timeout(5000)", "foreign_keys(1)", "case_sensitive_like(1)"}}
 		if write {
 			options.Set("mode", "rw")
@@ -76,15 +76,14 @@ func OpenSQLite(ctx context.Context, path string) (*Store, error) {
 		if err != nil {
 			return nil, errConnection
 		}
+		db.SetMaxOpenConns(limit)
 		if write {
-			db.SetMaxOpenConns(1)
 			var mode string
 			err = db.QueryRowContext(ctx, "PRAGMA journal_mode=WAL").Scan(&mode)
 			if err == nil && mode != "wal" {
 				err = errConnection
 			}
 		} else {
-			db.SetMaxOpenConns(minPoolConnections)
 			err = db.PingContext(ctx)
 		}
 		if err != nil {
@@ -96,20 +95,35 @@ func OpenSQLite(ctx context.Context, path string) (*Store, error) {
 		}
 		return db, nil
 	}
-	writer, err := open(true)
+	writer, err := open(true, 1)
 	if err != nil {
 		return nil, err
 	}
-	readers, err := open(false)
+	readers, err := open(false, minPoolConnections)
 	if err != nil {
 		writer.Close()
 		return nil, err
 	}
-	return &Store{sqlite: &sqliteStore{path: path, writer: writer, readers: readers, listeners: make(map[chan struct{}]struct{})}}, nil
+	// A follower must still be able to catch up when all normal readers
+	// hold snapshots. Give it the same reservation as the PostgreSQL pool.
+	pages, err := open(false, 1)
+	if err != nil {
+		readers.Close()
+		writer.Close()
+		return nil, err
+	}
+	return &Store{sqlite: &sqliteStore{
+		path: path, writer: writer, readers: readers, pages: pages,
+		listeners: make(map[chan struct{}]struct{}),
+	}}, nil
 }
 
-func (s *sqliteStore) read(ctx context.Context, read func(context.Context, *ReadTx) error) error {
-	return runSQLite(ctx, s.readers, true, func(ctx context.Context, tx transaction) error {
+func readSQLite(ctx context.Context, pool *sql.DB, read func(context.Context, *ReadTx) error) error {
+	// Bound the whole snapshot, including pool admission and idle time.
+	// BeginTx rolls it back on cancellation even if the callback is idle.
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	return runSQLite(ctx, pool, true, func(ctx context.Context, tx transaction) error {
 		return read(ctx, &ReadTx{tx: tx})
 	})
 }

@@ -31,6 +31,16 @@ RETURNING login_key, login, connected_at, refused, xmax = 0`,
 
 	// The test evidence maps are keyed by file names. A path can contain
 	// dots and quotes, so use equality on json_each keys, never a JSON path.
+	// The scalar subquery loses SQLite's JSON subtype. Restore it before
+	// aggregating each leg, or the board receives a quoted string instead
+	// of an object of test outcomes. An empty PostgreSQL aggregate is null.
+	`CASE WHEN r.test_files ? l.suite_key THEN
+	    (SELECT jsonb_object_agg(i.item, i.outcome) FROM test_results i
+	     WHERE i.run_id = r.id AND i.suite_key = l.suite_key AND i.os = l.os)
+	 END`,
+	`json(case when exists (select 1 from json_each(r.test_files) suites where suites.key=l.suite_key)
+	     then (select nullif(json_group_object(i.item,i.outcome),'{}') from test_results i
+	       where i.run_id=r.id and i.suite_key=l.suite_key and i.os=l.os) end)`,
 	"jsonb_object_agg", "json_group_object",
 	"jsonb_each", "json_each",
 	"encode(l.source_sha256,'hex')", "lower(hex(l.source_sha256))",

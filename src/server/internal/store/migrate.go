@@ -170,6 +170,11 @@ func applyMigrations(ctx context.Context, tx transaction, manifest map[string][]
 			if err != nil {
 				return err
 			}
+			if part == "testruns" && versions[part] == 9 {
+				if err := local.repairPropertySnapshots(ctx); err != nil {
+					return &migrationFailure{part: part, file: files[8].name, err: err}
+				}
+			}
 		}
 		for i := start; i < len(files); i++ {
 			if sqlite {
