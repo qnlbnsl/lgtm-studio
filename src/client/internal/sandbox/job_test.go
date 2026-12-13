@@ -31,3 +31,20 @@ func TestJobCommandDefersSuiteVariables(t *testing.T) {
 		}
 	}
 }
+
+func TestJobRejectsToolsOverlappingState(t *testing.T) {
+	state := t.TempDir()
+	part := filepath.Join(state, "part")
+	if err := os.Mkdir(part, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "tool")
+	if err := os.Symlink(state, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{state, part, filepath.Dir(state), link} {
+		if _, err := WrapJob("/sandbox", state, []string{part}, []string{path}, "", false, []string{"true"}); err == nil {
+			t.Fatalf("accepted job tool %s", path)
+		}
+	}
+}

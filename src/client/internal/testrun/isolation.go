@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 )
@@ -13,7 +14,7 @@ import (
 // The memory scope runs outside it. Only the client starts the database and scans tools.
 type wrapProcess func(process) (process, error)
 
-func jobSandbox(ctx context.Context, opts Options, folders partFolders, db *database) (wrapProcess, error) {
+func jobSandbox(ctx context.Context, opts Options, folders partFolders, db *database, readOnly []string) (wrapProcess, error) {
 	program, err := opts.SandboxProgram(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("testrun: cannot isolate this job: %w", err)
@@ -31,6 +32,11 @@ func jobSandbox(ctx context.Context, opts Options, folders partFolders, db *data
 		socket = db.socket
 	}
 	tools := sandbox.JobToolFolders(envValue(opts.Env, "PATH"), envValue(opts.SystemEnv, "HOME"), state)
+	for _, path := range readOnly {
+		if !slices.Contains(tools, path) {
+			tools = append(tools, path)
+		}
+	}
 	return func(p process) (process, error) {
 		argv, env := sandbox.JobCommand(p.dir, p.argv, p.env)
 		cmd, err := sandbox.WrapJob(program, opts.StateDir, []string{folders.root}, tools, socket, p.loopback, argv)

@@ -39,6 +39,8 @@ type Spec struct {
 	GitFolder string
 	// SearchPath is the agent's search path. Its folders inside Home are shown read-only.
 	SearchPath string
+	// ToolFolders are required installations selected by the client for this checkout.
+	ToolFolders []string
 	// Members are the files of the launch: the adapter, Node, the harness program and its companions.
 	Members []string
 	// ClientProgram is the client program, which the harness starts as the tool server.
@@ -226,6 +228,14 @@ func NewPlan(spec Spec) (*Plan, error) {
 	}
 	// The read-only folders come right after the agent home, so that every later row lies over
 	// them: a read-only folder that holds the agent's folder still shows that folder writable.
+	// A missing tool mount could silently fall back to the wrong version.
+	// Fail closed, keeping these separate from optional project folders.
+	tools := spec
+	tools.ReadOnlyFolders = spec.ToolFolders
+	plan.addReadOnlyFolders(tools, realHome, realState, checkouts)
+	if len(plan.Refused)+len(plan.Skipped) > 0 {
+		return nil, errors.New("sandbox: required development tool folder is unavailable")
+	}
 	plan.addReadOnlyFolders(spec, realHome, realState, checkouts)
 	if exists(GitConfigFile(spec.StateFolder)) {
 		plan.bind(filepath.Join(spec.Home, ".gitconfig"), GitConfigFile(spec.StateFolder), false)
