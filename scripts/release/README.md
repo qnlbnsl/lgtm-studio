@@ -58,8 +58,13 @@ An incompatible guest blocks local work until a compatible upgrade path is avail
 
 Use a disposable Linux x86-64 self-hosted runner with the additional label `lgtm-release`.
 Give it its own local Docker Engine and no access to live installations.
+Reserve a core for operations in the host or virtual machine allocation for that engine.
+The Linux build shell also excludes one physical core from its allowed set when the topology is visible.
+On a single core it leaves one logical processor free when possible.
+It removes its private temporary directory after each step.
+A separate Docker daemon does not inherit the shell's processor limits.
 The build leaves versioned image tags in this engine.
-Use Docker Engine 28 or newer, Compose 5.5 or newer, BuildKit, Git, Bash, GNU tar and core utilities, Python 3, jq, curl, file, flock and dpkg-deb.
+Use Docker Engine 28 or newer, Compose 5.5 or newer, BuildKit, Git, Bash, taskset, GNU tar and core utilities, Python 3, jq, curl, file, flock and dpkg-deb.
 Install bubblewrap with support for `--bind-fd` and `--ro-bind-fd` and enable unprivileged user namespaces on the isolated builder.
 The build fails if the worker isolation test is skipped.
 Allow enough disk space for the editor build, five server images, the worker image and extracted copies of both bundles.

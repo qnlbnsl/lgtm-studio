@@ -47,28 +47,31 @@ jobs:
           go-version: '1.26.11'
           cache: false
       - name: Check the selected commit and exercise release guards
+        shell: bash scripts/ci-shell.sh {0}
         run: |
           node scripts/release/release.mjs check
           node --test scripts/release/*.test.mjs
+          bash scripts/test-ci-shell.sh
           bash scripts/release/server.test.sh
           bash scripts/release/worker.test.sh
       - name: Require the Linux worker isolation test to run and pass
-        shell: bash
+        shell: bash scripts/ci-shell.sh {0}
         run: |
           go test -count=1 -v ./src/client/internal/linuxworker | tee "$RUNNER_TEMP/worker-test.log"
           grep -q '^--- PASS: TestWorkerJobIsolation ' "$RUNNER_TEMP/worker-test.log"
       - name: Build and start the standalone Compose download
+        shell: bash scripts/ci-shell.sh {0}
         run: |
           mkdir "$RUNNER_TEMP/server" "$RUNNER_TEMP/payload"
           bash scripts/release/server.sh "$VERSION" "$GITHUB_SHA" "$RUNNER_TEMP/server" "$RUNNER_TEMP/payload"
           node scripts/release/release.mjs stamp "$RUNNER_TEMP/server" server
       - name: Test native desktop startup with the bundled website
-        shell: bash
+        shell: bash scripts/ci-shell.sh {0}
         run: |
           STUDIO_TEST_WEB="$RUNNER_TEMP/payload/web" node --test src/desktop/{native,hosting,settings,tray,work}.test.mjs
       - name: Cross-compile desktop programs and seal the shared resources
         id: bundle
-        shell: bash
+        shell: bash scripts/ci-shell.sh {0}
         run: |
           targets=(linux-amd64 macos-arm64 windows-amd64)
           for target in "${targets[@]}"; do
@@ -79,7 +82,7 @@ jobs:
           echo "digest=$(sha256sum ../payload.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Export the Windows worker with the Linux desktop client
         id: worker
-        shell: bash
+        shell: bash scripts/ci-shell.sh {0}
         run: |
           bash scripts/release/worker.sh "$VERSION" "$RUNNER_TEMP/payload" "$RUNNER_TEMP/worker"
           echo "digest=$(cut -d' ' -f1 "$RUNNER_TEMP/worker/rootfs.tar.sha256")" >> "$GITHUB_OUTPUT"
