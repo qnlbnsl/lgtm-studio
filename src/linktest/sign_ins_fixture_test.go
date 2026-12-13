@@ -204,10 +204,8 @@ func (f *signInFixture) addMachine(t *testing.T, name string, companion bool) *s
 	m.scripts = filepath.Join(m.home, "scripts")
 	m.markers = filepath.Join(m.home, "markers")
 	if f.bubblewrap != "" {
-		m.scripts = filepath.Join(filepath.Dir(f.tools.AdapterPath), "scenarios")
-		if err := os.MkdirAll(filepath.Dir(m.scripts), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		// A sibling folder gives the isolated adapter its own checked scenarios.
+		m.scripts = filepath.Join(filepath.Dir(f.tools.AdapterPath), newPairedID())
 	}
 	for _, dir := range []string{m.root, m.scripts, m.markers} {
 		if os.Mkdir(dir, 0o700) != nil {
@@ -225,7 +223,12 @@ func (f *signInFixture) addMachine(t *testing.T, name string, companion bool) *s
 	m.writeDescription(t)
 	joinOptions := m.opts
 	joinOptions.Stderr = m.log.next
-	m.id = join(t, f.page, joinOptions, m.relay.address)
+	if f.server.Environment()["LGTM_SERVER_PROFILE"] == "local" {
+		token := relayToken(t, f.server.LocalJoinToken(t), m.relay.address)
+		m.id = joinWithToken(t, joinOptions, m.relay.address, token)
+	} else {
+		m.id = join(t, f.page, joinOptions, m.relay.address)
+	}
 	writeItemSevenSettings(t, m.opts.StateDir, m.root, 8)
 	tools := f.tools
 	tools.ScriptDirectory = m.scripts

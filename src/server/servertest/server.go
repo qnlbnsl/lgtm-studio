@@ -286,3 +286,17 @@ func fixtureSeed(t testing.TB) [32]byte {
 	}
 	return seed
 }
+
+// LocalJoinToken uses the same local enrollment path as a desktop launcher.
+// Remote website enrollment requires a separate, explicitly enabled listener.
+func (s *Server) LocalJoinToken(t testing.TB) string {
+	t.Helper()
+	if s.keys == nil {
+		t.Fatal("The desktop enrollment command requires a local fixture.")
+	}
+	token, err := app.CreateLocalJoinToken(t.Context(), s.cfg, s.keys, false)
+	if err != nil {
+		t.Fatalf("Local enrollment failed: %v", err)
+	}
+	return token
+}

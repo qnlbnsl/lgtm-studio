@@ -62,7 +62,14 @@ func (s *Service) StartChat(ctx context.Context, tx *store.Tx, chatID string, re
 		agent.ClientId, agent.Harness, agent.SignInId = req.ClientId, req.Harness, &req.SignInId
 		agent.PermissionLevel = webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 		agent.ModelId, agent.EffortId = optionalChoice(req.ModelId), optionalChoice(req.EffortId)
-		c.ownerDefault = s.modelPolicy != nil && agent.ModelId == nil && agent.EffortId == nil
+		if s.modelPolicy != nil && agent.ModelId == nil && agent.EffortId == nil {
+			// Only portable sessions carry an account-specific description. A
+			// managed token still needs a governed launch for this exact account.
+			if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM sign_ins WHERE id=$1 AND harness=$2 AND sync_session)",
+				req.SignInId, req.Harness).Scan(&c.ownerDefault); err != nil {
+				return "", err
+			}
+		}
 	case webv1.ChatScope_CHAT_SCOPE_REPOSITORY, webv1.ChatScope_CHAT_SCOPE_PROJECT:
 		c.role = roleProjectChat
 		if req.Scope == webv1.ChatScope_CHAT_SCOPE_REPOSITORY {

@@ -45,7 +45,9 @@ func TestGlobalChatHistory(t *testing.T) {
 				if chat.GetId() == "" || chat.GetAgentId() == "" || chat.GetTitle() == "" || chat.GetScope() != scope || chat.GetProjectId() != "" || chat.GetRepositoryId() != "" {
 					t.Fatal("The global chat has no identity or title, or has a parent.")
 				}
-				again, err := api.CreateChat(t.Context(), req)
+				retry := connect.NewRequest(req.Msg)
+				retry.Header().Set("Lgtm-Request-Key", req.Header().Get("Lgtm-Request-Key"))
+				again, err := api.CreateChat(t.Context(), retry)
 				if err != nil || again.Msg.GetChat().GetId() != chat.GetId() {
 					t.Fatalf("Retrying creation did not return the same chat: %v", err)
 				}

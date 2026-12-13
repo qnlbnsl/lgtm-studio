@@ -161,13 +161,13 @@ func TestChatManagedAccountDispatch(t *testing.T) {
 	}
 	f.service.SetModelPolicy(modelpolicy.New(modelpolicy.Options{Store: f.db, RequireClientPolicy: true}))
 	f.service.SetRoles(&roles.Library{})
-	storetest.Exec(t, f.observer, `CREATE TABLE sign_ins(id text PRIMARY KEY, harness text, enabled boolean, document_revision bigint);
+	storetest.Exec(t, f.observer, `CREATE TABLE sign_ins(id text PRIMARY KEY, harness text, enabled boolean, document_revision bigint, sync_session boolean);
  CREATE TABLE sign_in_machines(sign_in_id text,machine_id text,state text,session_revision bigint,description_revision bigint,harness_description bytea)`)
 	desc, err := proto.Marshal(&webv1.HarnessDescription{AdapterVersion: "test", SignedIn: true, Modes: []*webv1.HarnessOption{{Id: "auto"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	storetest.Exec(t, f.observer, "INSERT INTO sign_ins VALUES ($1,'claude',true,1)", account)
+	storetest.Exec(t, f.observer, "INSERT INTO sign_ins VALUES ($1,'claude',true,1,true)", account)
 	storetest.Exec(t, f.observer, "INSERT INTO sign_in_machines VALUES ($1,$2,'works',1,1,$3)", account, f.connected, desc)
 	storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=2 WHERE machine_id=$1", f.connected)
 	storetest.Exec(t, f.observer, "UPDATE agents SET owner_harness_default=true WHERE id=$1", f.leadReport.agent)
