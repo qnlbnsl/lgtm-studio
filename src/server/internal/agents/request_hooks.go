@@ -14,6 +14,9 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
+// StartEndedForModeChange identifies a writer release that continues the same session.
+const StartEndedForModeChange = "mode_change"
+
 // RequestHooks are the calls of the Requests part that the Agents part makes inside its own
 // writes. Each field is optional. A hook runs in the caller's transaction, under the lock of the
 // agent's machine, and its error rolls the write back.
@@ -21,9 +24,8 @@ type RequestHooks struct {
 	// TurnEnded runs in the write that applies TurnEnded, before a waiting message begins the next
 	// turn. It closes the open requests of the start's turn as "turn ended".
 	TurnEnded func(ctx context.Context, tx *store.Tx, agentID, startID string, turn int64) error
-	// StartEnded runs in the write that makes an agent failed or stopped. It closes every open
-	// request of the start. The reason is the stored failure reason of a failed agent, such as
-	// "client_restarted" after a restart of the client, and empty for a stopped agent.
+	// StartEnded retires requests held by the writer. The reason is the failure reason,
+	// an empty string for a stop, or StartEndedForModeChange for a writer handoff.
 	StartEnded func(ctx context.Context, tx *store.Tx, agentID, startID, reason string) error
 	// StartAdopted runs when the inventory of a restarted client adopts a kept start. The open
 	// numbers are the requests that still wait in its keeper. The hook keeps them open and closes

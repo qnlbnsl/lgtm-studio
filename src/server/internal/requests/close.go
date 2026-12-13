@@ -11,6 +11,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -89,9 +90,9 @@ func (s *Service) TurnEnded(ctx context.Context, tx *store.Tx, agentID, startID 
 		`agent_id = $2 AND start_id = $3 AND turn = $4 AND NOT by_tool`, agentID, startID, turn)
 }
 
-// StartEnded closes a start's requests. A question of ask_owner can outlive a
-// restart because its answer goes to the conversation. A permanent end also
-// closes those questions from earlier starts of the same conversation.
+// StartEnded closes a start's requests. An ask_owner answer goes to the
+// conversation, so its question survives a restart or a change of run mode.
+// A permanent end also closes questions from earlier starts of that conversation.
 func (s *Service) StartEnded(ctx context.Context, tx *store.Tx, agentID, startID, reason string) error {
 	outcome := webv1.RequestOutcome_REQUEST_OUTCOME_AGENT_ENDED
 	condition := `agent_id = $2 AND start_id = $3`
@@ -99,7 +100,7 @@ func (s *Service) StartEnded(ctx context.Context, tx *store.Tx, agentID, startID
 	case clientRestarted:
 		outcome = webv1.RequestOutcome_REQUEST_OUTCOME_CLIENT_RESTARTED
 		condition += ` AND NOT by_tool`
-	case "machine_restarted", "client_updated":
+	case "machine_restarted", "client_updated", agents.StartEndedForModeChange:
 		condition += ` AND NOT (by_tool AND kind = 'question')`
 	default:
 		condition = `agent_id = $2 AND (start_id = $3 OR (by_tool AND kind = 'question'

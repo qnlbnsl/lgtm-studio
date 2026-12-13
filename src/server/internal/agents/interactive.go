@@ -369,7 +369,9 @@ WHERE id = $1`, id)
 	if err := projects.RemoveFolderHold(ctx, tx, id, startID); err != nil {
 		return true, err
 	}
-	if err := s.requestStartEnded(ctx, tx, id, startID, "agent_ended"); err != nil {
+	// Both the replacement and a fallback to the earlier mode resume this session.
+	// If neither can start, the final agent failure closes its remaining questions.
+	if err := s.requestStartEnded(ctx, tx, id, startID, StartEndedForModeChange); err != nil {
 		return true, err
 	}
 	if intent != nil {
