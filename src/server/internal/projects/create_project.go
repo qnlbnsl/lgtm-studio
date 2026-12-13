@@ -519,10 +519,18 @@ func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *we
 		name, leadName, toolSet = projectNameText(repository.name), repositoryLeadName, linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY
 	} else {
 		name = nameFromProjectGoal(msg.Goal)
-		if promotion != nil && strings.TrimSpace(promotion.title) != "" {
-			name = projectNameText(promotion.title)
+		branchName := name
+		if promotion != nil {
+			if strings.TrimSpace(promotion.title) != "" {
+				name = projectNameText(promotion.title)
+				branchName = name
+			} else {
+				// The approved goal can change on retry. Use the immutable
+				// proposal for the branch of a chat without a usable title.
+				branchName = nameFromProjectGoal(promotion.proposal)
+			}
 		}
-		branch = new(projectBranch(name, id))
+		branch = new(projectBranch(branchName, id))
 		mergeTarget = new(cmp.Or(msg.GetMergeTarget(), repository.mainBranch))
 		// The default target is the main branch from the folder's facts, which the reports check
 		// only as text. It is the start point of the lead's worktree too.

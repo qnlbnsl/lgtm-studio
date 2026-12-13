@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,8 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/chats"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
@@ -164,6 +167,9 @@ func TestChatServicePromotesOneOfTwoConversations(t *testing.T) {
 	if refused == "" || stageCount() != 0 {
 		t.Fatal("A refused call retained a reservation.")
 	}
+	// A legacy whitespace-only title exercises the fallback branch name.
+	storetest.Exec(t, f.observer, "UPDATE chats SET title=' ' WHERE id=$1", source.Id)
+	approve.Msg.Goal = "An earlier draft."
 	machine.conflict = false
 	machine.beforeReply = func(call *linkv1.MachineCall) error {
 		if call.CallId == "" || call.CallId == refused {
@@ -175,6 +181,7 @@ func TestChatServicePromotesOneOfTwoConversations(t *testing.T) {
 	if _, err := service.AnswerPromotion(t.Context(), approve); err == nil || stageCount() != 1 {
 		t.Fatalf("An uncertain timeout lost the reservation: %v", err)
 	}
+	approve.Msg.Goal = goal
 	lost := machine.request
 	if !storetest.Scalar[bool](t, f.observer, "SELECT lease_id IS NULL AND session_ready IS NULL FROM chat_promotion_stages") {
 		t.Fatal("A timeout left an active lease or invented a successful copy.")
@@ -216,6 +223,11 @@ WHERE c.id=$1 AND c.promotion_id=$2 FOR UPDATE OF a,c`, source.Id, proposed.Msg.
 	}
 	f.commands.fail.Store(false)
 	f.requireStops(t, report, 0)
+	if _, err := callAction(t, f.actionsFixture, f.client.SendMessage, &webv1.SendMessageRequest{
+		AgentId: source.AgentId, Text: "Do not change the staged session.",
+	}, "after-rollback"); connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "promotion") {
+		t.Fatalf("The completed copy lost protection after rollback: %v", err)
+	}
 	machine.beforeReply = func(*linkv1.MachineCall) error {
 		t.Fatal("A completed copy reached the machine again.")
 		return nil
@@ -321,5 +333,79 @@ func TestChatPromotionRejectsChangedSourceAndCleansReservation(t *testing.T) {
 AND NOT a.chat_retired AND NOT EXISTS (SELECT FROM chat_promotion_stages)
 FROM chats c JOIN agents a ON a.id=c.agent_id WHERE c.id=$1`, source.Id) {
 		t.Fatal("Denial left a reserved copy or an unavailable source chat.")
+	}
+}
+
+func TestChatPromotionReservesSourceUntilDeclined(t *testing.T) {
+	ctx := t.Context()
+	machine := &promotionMachine{beforeReply: func(*linkv1.MachineCall) error { return context.DeadlineExceeded }}
+	f, service, _ := newRepositoryChatService(t, machine)
+	source := startRepositoryChat(t, f, service, "Check the catalog.")
+	report := finishChatOpening(t, f, source)
+	proposal := connect.NewRequest(&webv1.ProposePromotionRequest{ChatId: source.Id, Goal: "Add search."})
+	proposal.Header().Set(store.RequestKeyHeader, "propose")
+	pending, err := service.ProposePromotion(ctx, proposal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rename := connect.NewRequest(&webv1.RenameChatRequest{ChatId: source.Id, Title: "Catalog search"})
+	rename.Header().Set(store.RequestKeyHeader, "rename-proposal")
+	if _, err := service.RenameChat(ctx, rename); err != nil {
+		t.Fatalf("A proposal alone blocked changes: %v", err)
+	}
+	approve := connect.NewRequest(&webv1.AnswerPromotionRequest{ChatId: source.Id, PromotionId: pending.Msg.Promotion.Id, Accept: true})
+	approve.Header().Set(store.RequestKeyHeader, "approve")
+	if _, err := service.AnswerPromotion(ctx, approve); err == nil || machine.request == nil {
+		t.Fatalf("Expected a lost staging reply: %v", err)
+	}
+	revision := func() int64 {
+		return storetest.Scalar[int64](t, f.observer, "SELECT thread_revision FROM agents WHERE id=$1", source.AgentId)
+	}
+	before := revision()
+	check := func(err error) {
+		t.Helper()
+		if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "promotion") {
+			t.Fatalf("Expected a recoverable promotion refusal, got %v", err)
+		}
+	}
+	origins, err := auth.NewOriginPolicy("http://127.0.0.1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(api.NewHandler(api.Options{Origins: origins, Sessions: f.service.sessions, Agents: f.service}))
+	t.Cleanup(server.Close)
+	client := lgtmv1connect.NewAgentServiceClient(server.Client(), server.URL)
+	send := &webv1.SendMessageRequest{AgentId: source.AgentId, Text: "Check the index.", SendNow: true}
+	_, err = callAction(t, f.actionsFixture, client.SendMessage, send, "send-now")
+	check(err)
+	_, err = callAction(t, f.actionsFixture, client.CompactAgent, &webv1.CompactAgentRequest{AgentId: source.AgentId}, "compact")
+	check(err)
+	_, err = callAction(t, f.actionsFixture, client.StopAgent, &webv1.StopAgentRequest{AgentId: source.AgentId}, "stop")
+	check(err)
+	_, err = callAction(t, f.actionsFixture, client.ChangeAgentRunMode, &webv1.ChangeAgentRunModeRequest{AgentId: source.AgentId, RunMode: modeInteractive}, "change-mode")
+	check(err)
+	_, err = callAction(t, f.actionsFixture, client.SetAgentLevel, &webv1.SetAgentLevelRequest{AgentId: source.AgentId, Level: webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY}, "change-level")
+	check(err)
+	err = f.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := f.registry.Lock(ctx, tx, f.connected); err != nil {
+			return err
+		}
+		_, err := f.service.DeliverMessage(ctx, tx, f.connected, source.AgentId, ownerMessage, "A stored message.")
+		return err
+	})
+	if !CannotReceive(err) || !strings.Contains(err.Error(), "promotion") {
+		t.Fatalf("Stored message bypassed the reservation: %v", err)
+	}
+	if revision() != before {
+		t.Fatal("A refused action advanced the reserved thread.")
+	}
+	f.requireStops(t, report, 0)
+	deny := connect.NewRequest(&webv1.AnswerPromotionRequest{ChatId: source.Id, PromotionId: pending.Msg.Promotion.Id})
+	deny.Header().Set(store.RequestKeyHeader, "decline")
+	if _, err := service.AnswerPromotion(ctx, deny); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := callAction(t, f.actionsFixture, client.SendMessage, send, "send-now"); err != nil || revision() == before {
+		t.Fatalf("Decline did not reopen the chat for the refused message: %v", err)
 	}
 }

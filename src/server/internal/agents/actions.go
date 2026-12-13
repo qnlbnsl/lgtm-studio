@@ -433,14 +433,19 @@ func (s *Service) writeAgentAction(ctx context.Context, header http.Header, proc
 		}
 
 		lead := actionLead{agentID: agentID}
-		err = tx.QueryRow(ctx, "SELECT start_id, state, active_turn, role='global_chat' FROM agents WHERE id = $1 AND machine_id = $2 AND NOT chat_retired",
-			agentID, machineID).Scan(&lead.startID, &lead.state, &lead.activeTurn, &lead.globalChat)
+		var role string
+		err = tx.QueryRow(ctx, "SELECT start_id, state, active_turn, role FROM agents WHERE id = $1 AND machine_id = $2 AND NOT chat_retired",
+			agentID, machineID).Scan(&lead.startID, &lead.state, &lead.activeTurn, &role)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, errActionNoAgent
 		}
 		if err != nil {
 			return nil, err
 		}
+		if err := checkChatChange(ctx, tx, agentID, role); err != nil {
+			return nil, err
+		}
+		lead.globalChat = role == roleGlobalChat
 		if isModeChange && lead.globalChat {
 			return nil, errGlobalChatAction
 		}

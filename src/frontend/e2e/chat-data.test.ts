@@ -144,14 +144,21 @@ test('A reconnect refreshes chat metadata even when the agent snapshot is unchan
 test('A promotion conflict keeps one chat. Approval waits for the project and its new lead.', async ({ page }) => {
   const f = await fixture(page);
   try {
+    const deadline = (method: string) => page.waitForRequest((request) =>
+      request.method() === 'POST' && request.url().endsWith('/' + method))
+      .then((request) => Number(request.headers()['connect-timeout-ms']));
+    const proposalTimeout = deadline('ProposePromotion');
     const propose = page.evaluate(() => window.chatData.propose());
     await expect.poll(() => f.propose.calls.length).toBe(1);
+    expect(await proposalTimeout).toBe(30_000);
     f.propose.calls[0]!.reply({ promotion: { id: 'proposal', goal: 'Build it' } });
     await propose;
     await expect.poll(() => current(page)).toMatchObject({ promotion: 'proposal' });
     const accept = () => page.evaluate(() => window.chatData.accept());
+    const answerTimeout = deadline('AnswerPromotion');
     const conflict = accept();
     await expect.poll(() => f.answer.calls.length).toBe(1);
+    expect(await answerTimeout).toBe(150_000);
     f.answer.calls[0]!.refuse(new ConnectError('The changes overlap.', Code.FailedPrecondition));
     expect(await conflict).toBeUndefined();
     expect(await current(page)).toMatchObject({ first: ['First'], promotion: 'proposal', toasts: ['The changes overlap.'] });
