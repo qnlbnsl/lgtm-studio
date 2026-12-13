@@ -204,7 +204,7 @@ func (f *signInFixture) addMachine(t *testing.T, name string, companion bool) *s
 	m.scripts = filepath.Join(m.home, "scripts")
 	m.markers = filepath.Join(m.home, "markers")
 	if f.bubblewrap != "" {
-		m.scripts = filepath.Join(m.opts.StateDir, "sandbox", "home", "scripts")
+		m.scripts = filepath.Join(filepath.Dir(f.tools.AdapterPath), "scenarios")
 		if err := os.MkdirAll(filepath.Dir(m.scripts), 0o700); err != nil {
 			t.Fatal(err)
 		}

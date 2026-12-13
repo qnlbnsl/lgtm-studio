@@ -52,7 +52,7 @@ func validGlobalLaunch(launch adapterLaunch, s *linkv1.StartAgent, start, path s
 		harnessProfileOf(launch.Harness) != harnessProfileOf(s.Harness) ||
 		signIn == nil || signIn.SignInID != s.GetSignInId() ||
 		signIn.Home != filepath.Join(box.StateFolder, harnessHomesName, globalChatKey(s.AgentId, s.ChatId)) ||
-		signIn.AgentFiles || len(signIn.Servers)+len(signIn.Skills)+len(signIn.Secrets) != 0 {
+		len(signIn.AppliedFilesSHA256) != 0 || len(signIn.Servers)+len(signIn.Skills)+len(signIn.Secrets) != 0 {
 		return false
 	}
 	if signIn.CodexSession != "" && (s.Harness != codexHarness ||
