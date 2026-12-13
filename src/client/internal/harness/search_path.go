@@ -28,3 +28,10 @@ func agentSearchPath(list string, policy trustPolicy, system func() []string) st
 	}
 	return strings.Join(dirs, string(os.PathListSeparator))
 }
+
+// ToolCheck returns the scan's trust check for installed programs. Reuse the
+// account lookup for all the candidates of a single development tool scan.
+func ToolCheck(home string) func(string) bool {
+	policy := servicePolicy(runtime.GOOS, home, loadAccounts())
+	return func(path string) bool { return walkTrusted(path, policy) }
+}
