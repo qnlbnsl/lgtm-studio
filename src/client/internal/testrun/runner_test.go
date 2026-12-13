@@ -219,7 +219,7 @@ func fixtureRunner(t *testing.T, state string, source *testSource, rec *recorder
 	t.Helper()
 	r := testRunner(t, state, source, rec, change)
 	cache, _ := exec.Command("go", "env", "GOCACHE").Output()
-	r.isolate = func(context.Context, Options, partFolders, *database) (wrapProcess, error) {
+	r.isolate = func(context.Context, Options, partFolders, *database, []string) (wrapProcess, error) {
 		return func(p process) (process, error) {
 			if path := strings.TrimSpace(string(cache)); filepath.IsAbs(path) {
 				p.env = setVariable(slices.Clone(p.env), "GOCACHE", path)
@@ -576,7 +576,7 @@ func TestScanToolsReadsVersions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("node", "echo v22.11.0\n")
+	write("node", `test "$PWD" = / && test "$COREPACK_ENABLE_NETWORK" = 0 && echo v22.11.0`)
 	write("git", "echo git version 2.47.1\n")
 	write("pnpm", "sleep 10\n")
 	write("initdb", "echo 'initdb (PostgreSQL) 16.4'\n")

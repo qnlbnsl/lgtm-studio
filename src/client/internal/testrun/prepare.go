@@ -365,12 +365,22 @@ func leadingNumber(text string) int {
 	return n
 }
 
-// missingTools returns the tools that a suite needs and the runner did not find, sorted.
-func missingTools(suite *Suite, found map[string]string) []string {
+// missingTools checks the checkout's selected versions first. Other tools
+// still come from the runner's last scan.
+func missingTools(suite *Suite, defaults, selected map[string]string) []string {
 	var missing []string
 	for name, version := range suite.toolNeeds() {
-		have, ok := found[name]
+		have, ok := selected[name]
+		if !ok {
+			have, ok = defaults[name]
+		}
 		if !ok || version != "" && (have == "" || compareVersions(have, version) < 0) {
+			if version != "" {
+				name += ">=" + version
+				if have != "" {
+					name += " (found " + have + ")"
+				}
+			}
 			missing = append(missing, name)
 		}
 	}

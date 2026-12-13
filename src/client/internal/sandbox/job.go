@@ -15,6 +15,12 @@ func WrapJob(program, state string, writable, tools []string, socket string, loo
 		return Command{}, errors.New("sandbox: incomplete job command")
 	}
 	realState := resolvePath(state)
+	for _, path := range tools {
+		real, err := filepath.EvalSymlinks(path)
+		if err != nil || !cleanAbsolute(path) || overlaps(path, state) || overlaps(real, realState) {
+			return Command{}, errors.New("sandbox: invalid job tool path")
+		}
+	}
 	for _, path := range writable {
 		info, err := os.Lstat(path)
 		if !cleanAbsolute(path) || err != nil || !info.IsDir() || within(state, path) || within(realState, resolvePath(path)) {

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/devenv"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 )
 
@@ -39,9 +40,23 @@ func (c *run) checkoutCommit() error {
 	return nil
 }
 
+// Make version probes interruptible by the same cancellation as act.
+func (c *run) resolveTools() (devenv.Selection, error) {
+	ctx, cancel := context.WithCancel(c.runner.ctx)
+	defer cancel()
+	c.mu.Lock()
+	if c.cancelled {
+		c.mu.Unlock()
+		return devenv.Selection{}, context.Canceled
+	}
+	c.cmdCancel = cancel
+	c.mu.Unlock()
+	return devenv.Resolve(ctx, c.worktree, c.runner.opts.Env)
+}
+
 // The artifact server, the action cache and the reports all live in scratch.
 // The client keeps its logs and the shared action cache outside this sandbox.
-func (c *run) isolatedCommand(ctx context.Context, program string, args []string) (*exec.Cmd, error) {
+func (c *run) isolatedCommand(ctx context.Context, program string, args []string, selection devenv.Selection) (*exec.Cmd, error) {
 	opts := c.runner.opts
 	var path, home string
 	for _, entry := range opts.Env {
@@ -57,7 +72,8 @@ func (c *run) isolatedCommand(ctx context.Context, program string, args []string
 		return nil, sandbox.ErrMissing
 	}
 	tools := append(sandbox.JobToolFolders(path, home, opts.StateDir), act)
-	argv, env := sandbox.JobCommand(c.worktree, append([]string{act}, args...), c.environment())
+	tools = append(tools, selection.ReadOnly...)
+	argv, env := sandbox.JobCommand(c.worktree, append([]string{act}, args...), selection.Apply(c.environment()))
 	writable := []string{c.worktree, c.scratch}
 	command, err := sandbox.WrapJob(program, opts.StateDir, writable, tools, "", false, argv)
 	if err != nil {

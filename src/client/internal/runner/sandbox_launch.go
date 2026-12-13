@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/devenv"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/gitenv"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
@@ -56,6 +57,8 @@ type sandboxLaunch struct {
 	RelaySocket string `json:",omitempty"`
 	// HookSocket is the keeper's socket of the hooks of an interactive start (native_gate.go).
 	HookSocket string `json:",omitempty"`
+	// Development contains only local tool paths and versions, never credentials.
+	Development devenv.Selection `json:",omitzero"`
 	// ReadOnlyFolders are the read-only folders of the agent's project (rules 51a to 51d).
 	ReadOnlyFolders []string `json:",omitempty"`
 	// AttachmentsFolder is the agent's folder of attached files in the state folder, which every
@@ -321,10 +324,15 @@ func (i *Isolation) startLaunch(launch adapterLaunch, startID, agentFolder, tool
 	if !ok {
 		return adapterLaunch{}, errIsolationUnavailable
 	}
-	launch, err := i.attach(launch, result, digest, startID, agentFolder, toolSocket, request.GetReadOnlyFolders())
+	development, err := devenv.Resolve(context.Background(), agentFolder, []string{"HOME=" + i.opts.Home, "PATH=" + i.opts.SearchPath})
+	if err != nil {
+		return adapterLaunch{}, acpDiagnostic{acpStartError: acpSetupFailed, message: err.Error()}
+	}
+	launch, err = i.attach(launch, result, digest, startID, agentFolder, toolSocket, request.GetReadOnlyFolders())
 	if err != nil {
 		return adapterLaunch{}, err
 	}
+	launch.Sandbox.Development = development
 	launch.Sandbox.AgentID = request.GetAgentId()
 	if externalCodex(result, request) {
 		launch.Sandbox.ExternalCodex = codexSeatbeltPolicy(request.GetPermissionLevel())
@@ -512,6 +520,14 @@ func validSandboxLaunch(launch adapterLaunch) bool {
 	if box.StartID == "" || len(box.ReadOnlyFolders) > sandboxReadOnlyLimit {
 		return false
 	}
+	if len(box.Development.Bins) > 3 || len(box.Development.ReadOnly) > 6 {
+		return false
+	}
+	for _, path := range slices.Concat(box.Development.Bins, box.Development.ReadOnly) {
+		if !cleanSandboxPath(path) || path == "/" || strings.ContainsRune(path, os.PathListSeparator) {
+			return false
+		}
+	}
 	for _, folder := range box.ReadOnlyFolders {
 		if len(folder) > 1024 || strings.ContainsRune(folder, 0) {
 			return false
@@ -585,7 +601,7 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 		ReadOnlyCheckout: box.ExternalCodex == "readOnly", ModelProxyPort: box.ModelProxyPort,
 		StateFolder: box.StateFolder, Home: box.Home, StartID: box.StartID, AgentID: box.AgentID,
 		AgentFolder: box.AgentFolder, AgentFolderFile: dir, GitFolder: box.GitFolder,
-		SearchPath: environmentValue(env, "PATH"), Members: members,
+		SearchPath: environmentValue(env, "PATH"), Members: members, ToolFolders: box.Development.ReadOnly,
 		ClientProgram: box.ClientProgram, ToolSocket: box.ToolSocket, ReadOnlyFolders: box.ReadOnlyFolders,
 		AttachmentsFolder: box.AttachmentsFolder, RelaySocket: box.RelaySocket, HookSocket: box.HookSocket,
 		AntigravityPathFilter: launch.Harness == antigravityHarness,
@@ -629,6 +645,9 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 	if runtime.GOOS == "darwin" && launch.Harness == cursorHarness && !launch.Registry {
 		plan.NativeModuleDirs = nativeModuleDirectories(box.StateFolder, launch)
 	}
+	// Keep the normal guard allowlist. Apply only the verified local
+	// installation paths and fixed tool settings after filtering.
+	env = box.Development.Apply(env)
 	argv := append([]string{launch.Program}, launch.Args...)
 	if launch.Registry {
 		argv, err = registryArgv(launch, argv)

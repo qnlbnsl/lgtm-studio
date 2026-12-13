@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,6 +15,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/devenv"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -197,19 +197,6 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 			ws.release()
 		}
 	}()
-	tools, capOK := r.knownTools(ctx)
-	missing := missingTools(suite, tools)
-	if suite.Services != nil && suite.Services.Postgres != nil {
-		_, docker := tools["docker"]
-		_, programs := tools["postgres"]
-		if !docker && !programs {
-			missing = append(missing, "postgres")
-		}
-	}
-	if len(missing) > 0 {
-		return j.listFault(faultToolMissing, "Missing: "+strings.Join(missing, ", "), started)
-	}
-
 	cache := &sourceCache{dir: r.folder("sources"), limit: sourceCacheLimit, fetch: r.opts.Fetch}
 	archive, err := cache.get(ctx, j.id, j.spec.treeID, j.spec.size, j.spec.digest)
 	if err != nil {
@@ -222,6 +209,26 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 	ws.folders = folders
 	if err := unpack(archive, folders.source); err != nil {
 		return j.listFault(faultSource, err.Error(), started)
+	}
+
+	// Resolve on the machine running this part, before starting services or
+	// running repository code. A kept list passes its selection to its part.
+	selection, err := devenv.ResolveForTest(ctx, folders.source, r.opts.SystemEnv, suite.toolNeeds())
+	if err != nil {
+		return j.listFault(faultToolMissing, err.Error(), started)
+	}
+	env := selection.Apply(partEnvironment(r.opts.Env, folders, suite))
+	tools, capOK := r.knownTools(ctx)
+	missing := missingTools(suite, tools, selection.Versions)
+	if suite.Services != nil && suite.Services.Postgres != nil {
+		_, docker := tools["docker"]
+		_, programs := tools["postgres"]
+		if !docker && !programs {
+			missing = append(missing, "postgres")
+		}
+	}
+	if len(missing) > 0 {
+		return j.listFault(faultToolMissing, "Missing: "+strings.Join(missing, ", "), started)
 	}
 
 	launch := &launcher{}
@@ -240,7 +247,6 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 		launch.extraEnv = runtimeVariables(r.opts.SystemEnv)
 	}
 
-	var databaseURL string
 	if suite.Services != nil && suite.Services.Postgres != nil {
 		starter := postgresStarter{launch: launch, env: r.opts.SystemEnv, tools: tools}
 		db, err := starter.start(ctx, j.id, folders, suite.loopback())
@@ -251,17 +257,15 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 			return j.listFault(faultPrepare, err.Error(), started)
 		}
 		ws.db = db
-		databaseURL = db.url
+		env = setVariable(env, suite.Services.Postgres.Variable, db.url)
 	}
 
 	// Only the client starts services. Every repository command, including
 	// prepare, shares the same private writable part and its tool caches.
-	launch.wrap, err = r.isolate(ctx, r.opts, folders, ws.db)
+	launch.wrap, err = r.isolate(ctx, r.opts, folders, ws.db, selection.ReadOnly)
 	if err != nil {
 		return j.listFault(faultPrepare, err.Error(), started)
 	}
-	caches := filepath.Join(folders.root, "caches")
-	env := partEnvironment(r.opts.Env, folders, caches, suite, databaseURL)
 	work := &workspace{launch: launch, folders: folders, env: env, suite: suite, slots: j.slots, changes: changes}
 	if output, err := runPrepare(ctx, launch, suite, folders.source, env); err != nil {
 		return j.listFault(faultPrepare, output, started)

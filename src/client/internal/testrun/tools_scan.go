@@ -7,12 +7,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -37,6 +39,7 @@ var toolProbes = []toolProbe{
 	{name: "node", program: "node", args: []string{"--version"}},
 	{name: "pnpm", program: "pnpm", args: []string{"--version"}},
 	{name: "npm", program: "npm", args: []string{"--version"}},
+	{name: "yarn", program: "yarn", args: []string{"--version"}},
 	{name: "python3", program: "python3", args: []string{"--version"}},
 	{name: "uv", program: "uv", args: []string{"--version"}},
 	{name: "docker", program: "docker", args: []string{"--version"}},
@@ -56,6 +59,12 @@ type Tool struct {
 // ScanTools looks for the test tools on the search path of env and reads their versions, each
 // with a probe that stops after 2 seconds. A tool whose probe fails is found without a version.
 func ScanTools(ctx context.Context, env []string) []Tool {
+	// Probes run on the client itself. Neither a checkout nor another
+	// account may supply their executables or helper commands.
+	home := envValue(env, "HOME")
+	trusted := harness.ToolCheck(home)
+	path := harness.AgentSearchPath(envValue(env, "PATH"), home)
+	env = []string{"PATH=" + path, "HOME=" + home, "LANG=C"}
 	tools := make([]Tool, len(toolProbes))
 	found := make([]bool, len(toolProbes))
 	var wg sync.WaitGroup
@@ -64,12 +73,12 @@ func ScanTools(ctx context.Context, env []string) []Tool {
 			continue
 		}
 		path := lookPath(probe.program, env)
-		if path == "" {
+		if path == "" || !trusted(path) {
 			continue
 		}
 		missing := false
 		for _, other := range probe.also {
-			if lookPath(other, env) == "" {
+			if !trusted(lookPath(other, env)) {
 				missing = true
 			}
 		}
@@ -95,7 +104,13 @@ func probeVersion(ctx context.Context, path string, args, env []string) string {
 	ctx, cancel := context.WithTimeout(ctx, toolProbeLimit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
-	cmd.Env = env
+	// Ignore the client's current checkout. A version scan must not switch
+	// toolchains or fetch a package manager on its behalf.
+	cmd.Dir = "/"
+	cmd.Env = append(slices.Clone(env), "GOTOOLCHAIN=local", "GOENV=off", "GOWORK=off",
+		"COREPACK_ENABLE_NETWORK=0", "COREPACK_ENABLE_PROJECT_SPEC=0", "COREPACK_DEFAULT_TO_LATEST=0",
+		"npm_config_offline=true", "npm_config_manage_package_manager_versions=false",
+		"YARN_IGNORE_PATH=1", "YARN_ENABLE_NETWORK=0")
 	cmd.WaitDelay = 200 * time.Millisecond
 	out, err := cmd.Output()
 	if err != nil {

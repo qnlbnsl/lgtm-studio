@@ -663,6 +663,15 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	if err != nil {
 		return errored(reasonNotWorkflow)
 	}
+	// Use the requested commit and the client's search path before fetching
+	// credentials or letting act apply any workflow variables.
+	selection, err := c.resolveTools()
+	if c.isCancelled() {
+		return ended(linkv1.RunState_RUN_STATE_CANCELLED, reasonCancelled)
+	}
+	if err != nil {
+		return errored(err.Error())
+	}
 	copyPath := filepath.Join(c.scratch, "workflow.yml")
 	none := filepath.Join(c.scratch, "none")
 	secrets := filepath.Join(c.scratch, "secrets")
@@ -716,7 +725,7 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	args = append(args, r.opts.ExtraArgs...)
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.ctx))
 	defer cancel()
-	cmd, err := c.isolatedCommand(ctx, program, args)
+	cmd, err := c.isolatedCommand(ctx, program, args, selection)
 	if err != nil {
 		return errored(reasonIsolation)
 	}

@@ -15,6 +15,7 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/devenv"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
@@ -55,7 +56,7 @@ type Options struct {
 
 // Runner runs the test jobs of one machine. It is safe for concurrent use.
 type Runner struct {
-	isolate func(context.Context, Options, partFolders, *database) (wrapProcess, error)
+	isolate func(context.Context, Options, partFolders, *database, []string) (wrapProcess, error)
 	opts    Options
 	logger  *slog.Logger
 	// reportedOS is the system that the options named, or empty.
@@ -192,6 +193,25 @@ func (r *Runner) clearLeftovers(id string) {
 // ScanTools looks for the test tools and whether the runner can cap memory, and returns the
 // report TestToolsFound (rule 7).
 func (r *Runner) ScanTools(ctx context.Context) *linkv1.TestToolsFound {
+	tools, capOK := r.scanDefaults(ctx)
+	// The server matches minimum versions before it sends the checkout. Report
+	// additional installed versions after the defaults so it can match them.
+	// Each job still checks what its checkout will actually run.
+	available := devenv.Available(ctx, r.opts.SystemEnv)
+	for _, tool := range tools {
+		if compareVersions(available[tool.Name], tool.Version) <= 0 {
+			delete(available, tool.Name)
+		}
+	}
+	for _, probe := range toolProbes {
+		if version := available[probe.name]; version != "" {
+			tools = append(tools, Tool{Name: probe.name, Version: version})
+		}
+	}
+	return toolsFoundReport(tools, capOK)
+}
+
+func (r *Runner) scanDefaults(ctx context.Context) ([]Tool, bool) {
 	tools := ScanTools(ctx, r.opts.SystemEnv)
 	capOK := !r.opts.NoMemoryCap && memoryCapSupported(ctx, r.opts.SystemEnv)
 	found := make(map[string]string, len(tools))
@@ -201,7 +221,7 @@ func (r *Runner) ScanTools(ctx context.Context) *linkv1.TestToolsFound {
 	r.mu.Lock()
 	r.tools, r.capOK, r.capKnown = found, capOK, true
 	r.mu.Unlock()
-	return toolsFoundReport(tools, capOK)
+	return tools, capOK
 }
 
 // knownTools returns the tools of the last scan, scanning when none ran yet.
@@ -210,7 +230,7 @@ func (r *Runner) knownTools(ctx context.Context) (map[string]string, bool) {
 	tools, capOK, known := r.tools, r.capOK, r.capKnown
 	r.mu.Unlock()
 	if !known {
-		r.ScanTools(ctx)
+		r.scanDefaults(ctx)
 		r.mu.Lock()
 		tools, capOK = r.tools, r.capOK
 		r.mu.Unlock()
