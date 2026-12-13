@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -21,10 +22,13 @@ import (
 
 func TestGovernedModeChangePreservesSessionAuthority(t *testing.T) {
 	for _, target := range []v1.RunMode{modeInteractive, modeACP} {
-		for _, change := range []string{"same-credential", "changed-inventory", "changed-credential", "idle-renewal", "idle-other-account"} {
+		for _, change := range []string{"same-credential", "changed-inventory", "changed-credential", "idle-renewal", "idle-other-account", "active-renewal", "active-other-account"} {
 			t.Run(target.String()+"/"+change, func(t *testing.T) {
 				f, _, lead := newInteractiveAgent(t)
-				if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), terminals.Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+				// Sign-ins imports Agents. Load its schema directly so this fixture
+				// can exercise account-specific profile reads without an import cycle.
+				signIns := store.Migrations{Part: "signins", Files: os.DirFS("../signins/migrations")}
+				if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), terminals.Migrations(), settings.Migrations(), modelpolicy.Migrations(), signIns); err != nil {
 					t.Fatal(err)
 				}
 				storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=1 WHERE machine_id=$1", lead.machine)
@@ -75,30 +79,38 @@ func TestGovernedModeChangePreservesSessionAuthority(t *testing.T) {
 				if change == "changed-inventory" {
 					inventoryRevision = "refreshed-snapshot"
 				}
-				if change == "idle-renewal" || change == "idle-other-account" {
+				idle := change == "idle-renewal" || change == "idle-other-account"
+				if idle || change == "active-renewal" || change == "active-other-account" {
 					credentialRevision++
 					inventoryRevision = "updated"
-					if change == "idle-other-account" {
+					otherAccount := change == "idle-other-account" || change == "active-other-account"
+					if otherAccount {
 						signInID = recordsID(t)
 					}
 					storetest.Exec(t, f.observer, "UPDATE agents SET state='stopped' WHERE id=$1", lead.agent)
 					err := f.write(t, lead.machine, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
-						_, err := f.service.resumeLocked(ctx, tx, lead.machine, lead.agent, resumeRequest{automatic: true, withoutTurn: true})
+						_, err := f.service.resumeLocked(ctx, tx, lead.machine, lead.agent, resumeRequest{automatic: true, withoutTurn: idle})
 						return err
 					})
 					starts := f.resumeStarts(t, lead.machine)
-					if change == "idle-other-account" {
+					if otherAccount {
 						if !errors.Is(err, errResumeSessionChanged) || len(starts) != 0 || !storetest.Scalar[bool](t, f.observer, "SELECT session_id='scripted-session' FROM agents WHERE id=$1", lead.agent) {
-							t.Fatalf("An incompatible idle restart must preserve the saved session without dispatch: %v", err)
+							t.Fatalf("An incompatible restart must preserve the saved session without dispatch: %v", err)
 						}
 						return
 					}
 					if err != nil || len(starts) != 1 {
-						t.Fatalf("Expected one idle renewal, got %d: %v", len(starts), err)
+						t.Fatalf("Expected one restart, got %d: %v", len(starts), err)
 					}
 					start := starts[0].GetStartAgent()
-					if start.GetResumeSessionId() != "scripted-session" || start.GetOpeningTurn() != 0 || start.GetGoal() != "" || start.GetSignInId() != signInID {
-						t.Fatal("The idle renewal dropped the session or replayed a prompt")
+					if start.GetResumeSessionId() != "scripted-session" || start.GetSignInId() != signInID {
+						t.Fatal("The restart dropped the session or changed its account")
+					}
+					if idle && (start.GetOpeningTurn() != 0 || start.GetGoal() != "") {
+						t.Fatal("The idle renewal replayed a prompt")
+					}
+					if !idle && (start.GetOpeningTurn() == 0 || start.GetGoal() != restartMessage) {
+						t.Fatal("The interrupted turn did not resume with the restart message")
 					}
 					return
 				}
