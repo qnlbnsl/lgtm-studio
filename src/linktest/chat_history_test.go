@@ -1,6 +1,7 @@
 package linktest
 
 import (
+	"path/filepath"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -100,13 +101,14 @@ func TestRepositoryChatPromotion(t *testing.T) {
 			}
 
 			f := startSignInFixture(t, local)
+			f.bubblewrap = isolationBubblewrap(t)
 			wait := func(id, what string) {
 				t.Helper()
 				agent := f.log.wait(t, signInWait, what, id, func(a *webv1.Agent) bool {
 					return a.GetState() == webv1.AgentState_AGENT_STATE_FAILED || sprintFiveIdle(a) && a.ActiveTurn == nil
 				})
 				if agent.GetFailure() != nil {
-					t.Fatalf("Failed while waiting for %s: %v", what, agent.GetFailure().GetReason())
+					t.Fatalf("Failed while waiting for %s: %v", what, agent.GetFailure())
 				}
 			}
 			m := f.addMachine(t, "Desktop", false)
@@ -117,7 +119,9 @@ func TestRepositoryChatPromotion(t *testing.T) {
 			f.waitState(t, account, m.id, works)
 			m.waitChoiceWithSignIn(t, true, account)
 			f.server.KeepModelDefaults(t, newPairedID())
-			repo := m.addRepository(t)
+			checkout := filepath.Join(m.root, "checkout")
+			isolationGitRepository(t, checkout)
+			repo := requireAddReply(t, addFolder(t.Context(), f.projects, m.id, newPairedID(), checkout), m.id, checkout).GetRepository().GetId()
 			parent, err := f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{
 				ClientId: m.id, RepositoryId: repo, Goal: "Read this checkout.", Harness: "claude", SignInId: &account, Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
 			}))

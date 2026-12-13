@@ -317,8 +317,8 @@ func (m *signInMachine) config(id string, start *linkv1.StartAgent) []byte {
 	config.Version = session.version
 	config.Journal, config.Marks = m.marker(id, "journal"), m.marker(id, "")
 	config.Steering, config.Resume, config.Load = true, true, true
-	if start.GetGlobalChat() {
-		// Even test agents cannot write markers outside their own global scratch area.
+	if start.GetGlobalChat() || m.f.bubblewrap != "" {
+		// An isolated adapter cannot write markers outside its allowed folders.
 		config.Journal, config.Marks, config.SignIns.Report = "", "", ""
 	}
 	config.SessionID = "sign-in-session-" + id

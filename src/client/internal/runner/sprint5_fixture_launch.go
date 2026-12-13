@@ -40,8 +40,8 @@ func ScriptedLaunch(adapter string, digest [32]byte, scripts string) func(contex
 			Program: adapter, Args: []string{filepath.Join(scripts, start+".json")},
 			Version: "scripted", Members: map[string][32]byte{adapter: digest}, Harness: harness,
 		}
-		if request.GetGlobalChat() || start == "describe" && filepath.Dir(scripts) == filepath.Dir(adapter) {
-			// Global isolation excludes the test user's folders. Make only this
+		if request.GetGlobalChat() || filepath.Dir(scripts) == filepath.Dir(adapter) {
+			// Isolated fixtures place scripts beside the adapter. Make only this
 			// scripted start's instructions a checked, read-only runtime file.
 			body, err := os.ReadFile(launch.Args[0])
 			if err != nil {
