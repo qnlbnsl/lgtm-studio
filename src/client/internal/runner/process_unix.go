@@ -54,3 +54,7 @@ func findWorktreeGit() string {
 	}
 	return path
 }
+
+func removeEmptyChatDir(path string) {
+	_ = unix.Rmdir(path)
+}

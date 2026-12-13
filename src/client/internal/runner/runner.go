@@ -836,7 +836,7 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	closePrepared := func() {
 		if checkout != nil {
 			if request.GetGlobalChat() && r.opts.keeperCheckout == nil && acpDirectoryMatches(checkout.Dir) {
-				_ = unix.Rmdir(checkout.Path)
+				removeEmptyChatDir(checkout.Path)
 			}
 			_ = checkout.Dir.Close()
 		}

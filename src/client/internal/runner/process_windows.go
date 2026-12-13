@@ -74,3 +74,9 @@ func findWorktreeGit() string {
 	}
 	return ""
 }
+
+func removeEmptyChatDir(path string) {
+	if name, err := windows.UTF16PtrFromString(path); err == nil {
+		_ = windows.RemoveDirectory(name)
+	}
+}
