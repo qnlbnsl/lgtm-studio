@@ -22,7 +22,8 @@ import * as act from '../actions';
 import * as board from '../live/board';
 import * as mocks from '../live/mocks';
 import * as server from '../server/sync';
-import { clientInstallCommand, installCommand, joinCommand } from '../server/client-installer';
+import { AddClient, offeredName } from './add-client';
+export { offeredName } from './add-client';
 import { PermissionLevel } from '@lgtm/api/agents';
 import { RequestAction, type PermissionRule } from '@lgtm/api/requests';
 import { timestampDate } from '@bufbuild/protobuf/wkt';
@@ -562,10 +563,6 @@ export function Machines({ s }: ScreenProps) {
   </div>;
 }
 
-// The first part of the host's name is offered as the machine's name.
-/** The name that an approval offers for a host: its first label, capitalized. */
-export const offeredName = (host: string) => host.split('.')[0]!.replace(/^./, (c) => c.toUpperCase());
-
 // Every machine that waits for approval, whatever made its token: the installer's token is not the dialog's.
 /** The machines that wait for approval, each with its name, its roles, Approve and Remove. */
 export function WaitingMachines({ s, joining = s.joining }: ScreenProps & { joining?: JoiningClient[] }) {
@@ -616,108 +613,7 @@ function WaitingMachine({ s, j }: ScreenProps & { j: JoiningClient }) {
   </li>;
 }
 
-function PairMachine({ s, d }: ScreenProps & { d: DialogState }) {
-  // The server makes the token. A client uses it once, and then waits here for the owner's approval.
-  const [token, setToken] = useState<server.ClientToken | null>(null); const [failed, setFailed] = useState('');
-  const now = useNow(1000); const [typed, setTyped] = useState<string | null>(null); const [busy, setBusy] = useState(false);
-  const [roles, setRoles] = useState(BOTH_ROLES);
-  const scope = server.captureSession();
-  useEffect(() => {
-    if (!scope?.isCurrent()) return;
-    let closed = false;
-    let made: string | null = null;
-    setToken(null); setFailed(''); setTyped(null); setBusy(false);
-    server.createClientToken(scope).then((t) => {
-      if (!scope.isCurrent()) return;
-      if (closed || store.state.dialog !== d) void server.revokeClientToken(scope, t.id);
-      else { made = t.id; setToken(t); }
-    }, (e) => { if (!closed && scope.isCurrent() && store.state.dialog === d) setFailed(server.reason(e)); });
-    // A token that is still open when the dialog closes is ended. An approved client has used its token up.
-    return () => { closed = true; if (made && scope.isCurrent()) void server.revokeClientToken(scope, made); };
-  }, [d, scope]);
-  // A server whose image carries the client hands out its installer; without it, the client is
-  // built from a checkout of the repository (issue 1661). The page asks its own address whether the
-  // installer is served, and both lines name the token's address, which the other machine reaches.
-  const [served, setServed] = useState<boolean | undefined>(undefined);
-  useEffect(() => {
-    if (!scope) return;
-    const stop = new AbortController();
-    void clientInstallCommand(scope.url, stop.signal).then((command) => { if (!stop.signal.aborted) setServed(command !== null); });
-    return () => stop.abort();
-  }, [scope]);
-  const installer = !served ? served === undefined ? undefined : null
-    : !token ? undefined : installCommand(token.address);
-  const found = token ? s.joining.find((j) => j.tokenId === token.id) : undefined;
-  const step = found ? 1 : 0; const code = token?.secret || '';
-  const offered = found ? offeredName(found.host) : '';
-  const name = typed ?? offered; const setName = setTyped;
-  const left = token ? Math.max(0, token.expiresAt - now) : 0; const mm = Math.floor(left / MIN), ss = Math.floor((left % MIN) / 1000);
-  const taken = s.machines.some((m) => m.name.toLowerCase() === name.trim().toLowerCase());
-  const confirm = () => {
-    if (!found || !name.trim() || taken || busy || !rolesChosen(roles)) return;
-    if (!scope?.isCurrent() || store.state.dialog !== d) return;
-    const current = () => scope.isCurrent() && store.state.dialog === d;
-    setBusy(true);
-    server.approveClient(scope, found.id, name.trim(), roles).then(() => {
-      if (!current()) return;
-      const { machines, joining, server: selected } = store.state;
-      const watched = machines.some((m) => m.id === found.id);
-      if (selected.repositoryMode && !watched && !joining.some((j) => j.id === found.id)) { act.closeDialog(); return; }
-      update((st) => { st.expanded['machine:' + found.id] = true; });
-      act.closeDialog(); act.toast(tx('service.pair_machine.paired', { name: name.trim() }));
-    }, (e) => { if (current()) { setBusy(false); setFailed(server.reason(e)); } });
-  };
-  return <Dialog title={tx('service.pair_machine.add_a_machine')} onClose={act.closeDialog} onSubmit={confirm} foot={<>
-      <span class="why">
-        {failed || (step === 0 ? tx('service.pair_machine.the_code_works_once_and_expires', { mm, pad_start: String(ss).padStart(2, '0') }) : taken ? tx('service.pair_machine.a_machine_already_has_that_name') : tx('service.pair_machine.confirm_only_a_machine_you_started'))}
-      </span>
-      <button type="button" class="btn" onClick={act.closeDialog}>{tx('service.pair_machine.cancel')}</button>
-      <button type="submit" class="btn primary" disabled={step === 0 || !name.trim() || taken || busy || !rolesChosen(roles)}>
-        {(step === 1 && name.trim()) ? tx('service.pair_machine.confirm_name', { name: name.trim() }) : tx('service.pair_machine.confirm_machine')}
-      </button>
-    </>}>
-    <ol class="svc-steps">
-      <li class="done">
-        <span class="n">1</span>
-        <div><b>{tx('service.pair_machine.install_lgtm_studio_on_the_other')}</b>
-          {installer !== undefined && <Command text={installer ?? 'go build -o ~/.local/bin/lgtm-client ./src/client/cmd/lgtm-client'} />}</div>
-      </li>
-      <li class={step > 0 ? 'done' : 'now'}>
-        <span class="n">2</span>
-        <div>
-          <b>{tx('service.pair_machine.run_this_command_there')}</b>
-          {/* A sample server gives no address a client could reach, so the page shows an example. */}
-          {/* The installer from the server writes the client there, which a shell's search path may lack. */}
-          <Command text={joinCommand(installer ? '~/.local/bin/lgtm-client' : 'lgtm-client', token?.address || 'https://workstation.lan:8787', code)} />
-        </div>
-      </li>
-      <li class={step > 0 ? 'now' : ''}>
-        <span class="n">3</span>
-        <div>
-          <b>{tx('service.pair_machine.confirm_the_machine_here')}</b>
-          {step === 0 ? <p class="row muted"><Icon name="loader-circle" size={14} class="svc-spin" />{tx('service.pair_machine.waiting_for_a_machine_to_use')}</p>
-          : <>
-            <div class="svc-found">
-              <Icon name="server" size={16} />
-              <div class="grow">
-                <b>{found?.host}</b>
-                <span class="muted">{(" " + tx('service.pair_machine.wants_to_connect'))}</span>
-                <div class="mono muted" style="font-size:var(--text-sm)">{found && tx('service.pair_machine.facts', { address: found.address, os: found.os, cores: found.cores, ram: found.ram })}</div>
-              </div>
-              <span class="badge success">{tx('service.pair_machine.code_matched')}</span>
-            </div>
-            <div class="field" style="margin-top:8px">
-              <label for="pair-name">{tx('service.pair_machine.name')}</label>
-              <input id="pair-name" class="input" value={name} onInput={(e) => setName(e.currentTarget.value)} autofocus />
-            </div>
-            <div style="margin-top:8px"><ApprovalRoles value={roles} onChange={setRoles} /></div>
-          </>}
-        </div>
-      </li>
-    </ol>
-  </Dialog>;
-}
-registerDialog('pair-machine', PairMachine);
+registerDialog('pair-machine', AddClient);
 
 // ---- add repository ------------------------------------------------------------
 function AddRepository({ s, d }: DialogProps) {

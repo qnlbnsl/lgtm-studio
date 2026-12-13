@@ -58,6 +58,15 @@ cat >"$served/install/lgtm-client-linux-amd64" <<PROGRAM
 #!$real_bash
 case \${1:-} in
     version) printf '%s\n' 0.0.0-served ;;
+    join)
+        printf '%s %s %s\n' "\$0" "\$*" "\$LGTM_CLIENT_STATE_DIR" >>"\$CALLS_LOG.join"
+        [[ \${invitation:-} != lgtm1_* && -p /dev/fd/0 ]] || exit 2
+        IFS= read -r token || exit 2
+        builtin printf '%s' "\$token" | sha256sum >"\$CALLS_LOG.digest"
+        # Even a failing join that echoes the input must leave the terminal free of secrets.
+        printf '%s\n' "\$token" >&2
+        [[ -z \${FAIL_JOIN:-} ]] || exit 1
+        mkdir -p "\$LGTM_CLIENT_STATE_DIR" && printf 'joined\n' >"\$LGTM_CLIENT_STATE_DIR/identity.json" ;;
     run) exit 0 ;;
     *) exit 2 ;;
 esac
@@ -90,19 +99,34 @@ serve_installer() {
         >"$served/install/lgtm-client.sh"
 }
 
+# Keep the temporary private key outside the folder served by the fixture.
+cert=$WORK/leaf.crt
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
+    -subj '/CN=studio.example.test' -addext 'subjectAltName=IP:127.0.0.1' \
+    -addext 'basicConstraints=critical,CA:FALSE' -addext 'extendedKeyUsage=serverAuth' \
+    -out "$cert" -keyout "$WORK/leaf.key" >/dev/null 2>&1 || exit 1
+pin=sha256//$(openssl x509 -in "$cert" -pubkey -noout | openssl pkey -pubin -outform DER |
+    openssl dgst -sha256 -binary | openssl base64 -A) || exit 1
 "$real_python" -I -c '
-import functools, http.server, sys
+import functools, http.server, ssl, sys, threading
 handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=sys.argv[1])
 handler.func.log_message = lambda *args: None
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+secure = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.load_cert_chain(sys.argv[3], sys.argv[4])
+secure.socket = ctx.wrap_socket(secure.socket, server_side=True)
+threading.Thread(target=secure.serve_forever, daemon=True).start()
 with open(sys.argv[2], "w") as port:
-    port.write(str(server.server_address[1]))
+    print(server.server_address[1], secure.server_address[1], file=port)
 server.serve_forever()
-' "$served" "$WORK/port" &
+' "$served" "$WORK/port" "$cert" "$WORK/leaf.key" &
 server_pid=$!
 for _ in $(seq 50); do [[ -s $WORK/port ]] && break; sleep 0.1; done
 [[ -s $WORK/port ]] || { printf 'FAIL the local server did not start\n'; exit 1; }
-ADDRESS=http://127.0.0.1:$(<"$WORK/port")
+read -r http_port https_port <"$WORK/port"
+ADDRESS=http://127.0.0.1:$http_port
+SECURE=https://127.0.0.1:$https_port
 
 # The stand-ins of the service managers and the processor name.
 shims=$WORK/shims
@@ -114,19 +138,24 @@ printf '%s %s\n' "\$name" "\$*" >>"\$CALLS_LOG"
 case \$name in
     uname)
         case \${1:-} in
-            -s) printf '%s\n' Linux ;;
+            -s) printf '%s\n' "\${SHIM_OS:-Linux}" ;;
             -m) printf '%s\n' "\${SHIM_MACHINE:-x86_64}" ;;
             *) exit 1 ;;
         esac ;;
     systemctl)
         [[ \$* != '--user is-active '* ]] || printf '%s\n' active ;;
     loginctl)
-        [[ \${1:-} != show-user ]] || printf '%s\n' yes ;;
+        [[ \${1:-} != show-user ]] || printf '%s\n' "\${SHIM_LINGER:-yes}" ;;
+    launchctl)
+        printf 'state = running\n' ;;
+    stat)
+        if [[ \$1 == -f ]]; then exec /usr/bin/stat -c '%u %a' -- "\$3"; fi
+        exec /usr/bin/stat "\$@" ;;
 esac
 exit 0
 SHIM
 chmod 755 "$shims/shim" || exit 1
-for name in uname systemctl loginctl; do ln -s shim "$shims/$name" || exit 1; done
+for name in uname systemctl loginctl sudo launchctl stat; do ln -s shim "$shims/$name" || exit 1; done
 # The local server is the only origin that answers: curl refuses every other address. A name of the
 # local network, studio.example.test, stands for the same server over plain HTTP. Each call's
 # arguments are recorded, one line for each call.
@@ -137,13 +166,13 @@ printf '%s\n' "\$*" >>"\$CALLS_LOG.curl"
 for argument in "\$@"; do
     case \$argument in
         *://*)
-            if [[ \$argument != "$ADDRESS"/* && \$argument != "$LAN"/* ]]; then
+            if [[ \$argument != "$ADDRESS"/* && \$argument != "$LAN"/* && \$argument != "$SECURE"/* ]]; then
                 printf 'curl %s\n' "\$argument" >>"\$CALLS_LOG.other-origins"
                 exit 7
             fi ;;
     esac
 done
-exec "$real_curl" --resolve "studio.example.test:${ADDRESS##*:}:127.0.0.1" "\$@"
+exec "$real_curl" --disable --noproxy '*' --resolve "studio.example.test:${ADDRESS##*:}:127.0.0.1" "\$@"
 SHIM
 chmod 755 "$shims/curl" || exit 1
 
@@ -162,7 +191,7 @@ run() {
     RC=0
     (
         cd -- "$T" &&
-            "$real_curl" -fsSL "$ADDRESS/install/lgtm-client.sh" |
+            "$real_curl" --disable --noproxy '*' -fsSL "$ADDRESS/install/lgtm-client.sh" |
             env -i HOME="$H" PATH="$shims:/usr/bin:/bin" CALLS_LOG="$T/calls.log" ${settings[@]+"${settings[@]}"} \
                 "$real_bash" -s -- "$@"
     ) >"$OUT" 2>&1 || RC=$?
@@ -170,7 +199,8 @@ run() {
 
 serve_installer || { printf 'FAIL the served installer could not be written\n'; exit 1; }
 
-run -- --server "$ADDRESS"
+run SHIM_LINGER=no -- --server "$ADDRESS"
+check 'the served installer never requests privilege changes' test -z "$(grep -E '^(sudo |loginctl enable-linger )' "$T/calls.log")"
 check 'the served installer finishes on a machine without a checkout' test "$RC" -eq 0
 check 'it installs the program that the server hands out' cmp -s "$H/.local/bin/lgtm-client" "$served/install/lgtm-client-linux-amd64"
 check 'it installs the Actions runner that the server hands out' cmp -s "$H/.local/bin/lgtm-act" "$served/install/lgtm-act-linux-amd64"
@@ -216,12 +246,125 @@ check 'every download names that address' \
 run --
 check 'the served installer without an address is refused' test "$RC" -eq 2
 
+run -- --server "$LAN" --enroll --cacert "$cert" --pinnedpubkey "$pin"
+check 'a pinned install refuses plain HTTP' grep -q 'HTTPS address' "$OUT"
+run -- --server "$SECURE" --enroll --cacert "$cert"
+check 'an absent public key pin cannot downgrade an install' grep -q 'HTTPS address' "$OUT"
+run -- --server "$SECURE" --enroll --pinnedpubkey "$pin"
+check 'an absent certificate cannot downgrade an install' grep -q 'HTTPS address' "$OUT"
+run -- --server "$SECURE" --enroll --cacert "$cert" --pinnedpubkey 'sha256//bad'
+check 'a malformed public key pin is refused before downloading' grep -q 'HTTPS address' "$OUT"
+
 T=$(mktemp -d "$WORK/t.XXXXXX") && H=$T/home && mkdir -p "$H" && RC=0
 env -i HOME="$H" PATH="$shims:/usr/bin:/bin" CALLS_LOG="$T/calls.log" \
     "$real_bash" "$root/deploy/install-client.sh" --server "$ADDRESS" >"$T/out" 2>&1 || RC=$?
 check 'a copy in a checkout refuses an address' test "$RC" -ne 0
 check 'the refusal names the missing checksums' grep -q 'carries no checksums' "$T/out"
 check 'the copy in a checkout downloads nothing' test ! -e "$H/.local/bin/lgtm-client"
+
+# The command from Machines runs the checked installer as a file. A private pseudo-terminal
+# supplies a synthetic invitation after the prompt and records everything the user would see.
+enroll() {
+    OUT=$T/out
+    RC=0
+    env -i HOME="$H" PATH="$shims:/usr/bin:/bin" CALLS_LOG="$T/calls.log" invitation=unused \
+        SHIM_LINGER=no SHIM_OS="$1" SHIM_MACHINE="$2" FAIL_JOIN="${4:-}" \
+        "$real_python" -I - "$real_bash" -x "$served/install/lgtm-client.sh" \
+        --server "${5:-$LAN}" --enroll --platform "$3" "${@:6}" >"$OUT" 2>&1 <<'PY' || RC=$?
+import errno, os, pty, signal, sys
+signal.alarm(15)
+pid, tty = pty.fork()
+if not pid:
+    os.execv(sys.argv[1], sys.argv[1:])
+seen = b""
+sent = False
+while True:
+    try:
+        data = os.read(tty, 4096)
+    except OSError as e:
+        if e.errno != errno.EIO:
+            raise
+        break
+    if not data:
+        break
+    sys.stdout.buffer.write(data)
+    seen += data
+    if not sent and b"(input hidden): " in seen:
+        os.write(tty, b"lgtm1_" + b"z" * 50 + b"\n")
+        sent = True
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+PY
+}
+
+fresh_home() {
+    T=$(mktemp -d "$WORK/t.XXXXXX") || exit 1
+    H=$T/home
+    mkdir -p "$H" || exit 1
+}
+
+for platform in linux-arm64 darwin-arm64; do
+    cp "$served/install/lgtm-client-linux-amd64" "$served/install/lgtm-client-$platform" || exit 1
+    cp "$served/install/lgtm-act-linux-amd64" "$served/install/lgtm-act-$platform" || exit 1
+done
+serve_installer || exit 1
+synthetic=lgtm1_$(printf 'z%.0s' {1..50})
+expected=$(printf '%s' "$synthetic" | sha256sum)
+for platform in linux-amd64 linux-arm64 darwin-arm64; do
+    fresh_home
+    case $platform in
+        linux-amd64) enroll Linux x86_64 "$platform" ;;
+        linux-arm64) enroll Linux aarch64 "$platform" ;;
+        darwin-arm64) enroll Darwin arm64 "$platform" ;;
+    esac
+    check "$platform installs and joins" test "$RC" -eq 0
+    check "$platform asks for approval" grep -q 'Approve this client' "$OUT"
+    check "$platform checks the selected program" grep -q "/install/lgtm-client-$platform$" "$T/calls.log.curl"
+    check "$platform joins with the installed binary and state folder" grep -Fxq \
+        "$H/.local/bin/lgtm-client join $LAN - $H/.local/state/lgtm-client" "$T/calls.log.join"
+    check "$platform receives the exact invitation from the pipe" grep -Fxq "$expected" "$T/calls.log.digest"
+    check "$platform leaves no invitation in downloads, logs, output, arguments or files" \
+        test -z "$(grep -rlF "$synthetic" "$T" "$served")"
+    check "$platform avoids privilege changes" test -z "$(grep -E '^(sudo |loginctl enable-linger )' "$T/calls.log")"
+done
+
+fresh_home
+enroll Linux x86_64 linux-amd64 '' "$SECURE" --cacert "$cert" --pinnedpubkey "$pin"
+check 'a pinned self-signed HTTPS server installs and joins' test "$RC" -eq 0
+check 'all three downloads require the certificate and pin' \
+    test "$(grep -Fc -- "--proto =https --cacert $cert --pinnedpubkey $pin " "$T/calls.log.curl")" -eq 3
+check 'the installed client joins the HTTPS address' grep -Fq " join $SECURE - " "$T/calls.log.join"
+fresh_home
+enroll Linux x86_64 linux-amd64 '' "$SECURE" --cacert "$cert" --pinnedpubkey "sha256//$(printf 'A%.0s' {1..43})="
+check 'a trusted certificate with a wrong public key pin fails the download' grep -q 'could not be downloaded' "$OUT"
+check 'a wrong pin leaves no installed program' test ! -e "$H/.local/bin/lgtm-client"
+
+fresh_home
+enroll Linux x86_64 linux-arm64
+check 'a different platform stops before installation' test "$RC" -ne 0
+check 'a different platform downloads no programs' test ! -e "$T/calls.log.curl"
+
+fresh_home
+RC=0
+env -i HOME="$H" PATH="$shims:/usr/bin:/bin" CALLS_LOG="$T/calls.log" \
+    "$real_python" -I -c 'import os, sys; os.setsid(); os.execv(sys.argv[1], sys.argv[1:])' \
+    "$real_bash" "$served/install/lgtm-client.sh" --server "$LAN" --enroll </dev/null >"$T/out" 2>&1 || RC=$?
+check 'enrollment without a terminal is refused' test "$RC" -ne 0
+check 'the refusal explains how to enter the invitation' grep -q 'in a terminal' "$T/out"
+check 'the refusal comes before downloading a program' test ! -e "$T/calls.log.curl"
+
+fresh_home
+enroll Linux x86_64 linux-amd64 fail
+check 'a refused join reports failure' test "$RC" -ne 0
+check 'the join failure names the remedy' grep -q 'Check the server address and invitation' "$OUT"
+check 'a refused join does not echo the invitation' test -z "$(grep -rlF "$synthetic" "$T")"
+enroll Linux x86_64 linux-amd64
+check 'a failed join can be retried' test "$RC" -eq 0
+printf 'existing identity\n' >"$H/.local/state/lgtm-client/identity.json" || exit 1
+printf 'existing binary\n' >"$H/.local/bin/lgtm-client" || exit 1
+enroll Linux x86_64 linux-amd64
+check 'a second enrollment stops before the prompt' grep -q 'already has an enrollment' "$OUT"
+check 'the existing enrollment is unchanged' grep -qx 'existing identity' "$H/.local/state/lgtm-client/identity.json"
+check 'the existing client is unchanged' grep -qx 'existing binary' "$H/.local/bin/lgtm-client"
 
 printf '%s passed, %s failed\n' "$PASSED" "$FAILED"
 ((FAILED == 0))

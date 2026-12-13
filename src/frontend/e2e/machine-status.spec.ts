@@ -72,8 +72,9 @@ test('machines show their ordinary state without a history warning', async ({ pa
       await expect(removal.locator('.dialog-body')).toHaveText(`${worker.name} is disconnected and forgotten. Its folders stay on its disk. Pair it again to bring it back.`);
       await removal.getByRole('button', { name: 'Cancel', ...exact }).click();
 
-      await page.getByRole('button', { name: 'Add machine', ...exact }).click();
-      const pairing = page.getByRole('dialog', { name: 'Add a machine', ...exact });
+      await page.getByRole('button', { name: 'Add client', ...exact }).click();
+      await page.getByRole('button', { name: 'Confirm address', exact: true }).click();
+      const pairing = page.getByRole('dialog', { name: 'Add a client', ...exact });
       await expect.poll(async () => {
         await page.clock.runFor(16);
         return pairing.getByText('Code matched', exact).isVisible();

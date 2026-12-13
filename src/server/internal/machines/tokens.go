@@ -77,6 +77,10 @@ func (t *Tokens) Create(ctx context.Context, o TokenOptions) (NewToken, error) {
 	if err != nil {
 		return NewToken{}, err
 	}
+	return t.issue(ctx, address, o.HostsServer, nil)
+}
+
+func (t *Tokens) issue(ctx context.Context, address string, hostsServer bool, pin []byte) (NewToken, error) {
 	if len(t.issuer.ServerKey) != ed25519.PublicKeySize {
 		return NewToken{}, errInvalidServerKey
 	}
@@ -91,7 +95,7 @@ func (t *Tokens) Create(ctx context.Context, o TokenOptions) (NewToken, error) {
 	verifier := tokenVerifier(secret[:])
 	keyHash := sha256.Sum256(t.issuer.ServerKey)
 	text, err := EncodeToken(&linkv1.JoinToken{
-		TokenId: id, Secret: secret[:], Address: address, ServerKeySha256: keyHash[:],
+		TokenId: id, Secret: secret[:], Address: address, ServerKeySha256: keyHash[:], CertificateKeySha256: pin,
 	})
 	if err != nil {
 		return NewToken{}, err
@@ -103,7 +107,7 @@ func (t *Tokens) Create(ctx context.Context, o TokenOptions) (NewToken, error) {
 WITH sampled AS (SELECT clock_timestamp() AS at)
 INSERT INTO client_join_tokens (id, secret_sha256, created_at, expires_at, hosts_server)
 SELECT $1, $2, at, at + interval '15 minutes', $3 FROM sampled
-RETURNING expires_at`, id, verifier[:], o.HostsServer).Scan(&expiresAt)
+RETURNING expires_at`, id, verifier[:], hostsServer).Scan(&expiresAt)
 		if err != nil {
 			return err
 		}

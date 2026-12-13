@@ -994,7 +994,12 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	actionService.SetNightlyNotification(notificationService.RecordNightlyRun)
 	st.workers.Go(func() { actionService.RunLoop(st.life) })
 	st.workers.Go(func() { notificationService.Run(st.life) })
+	var clientAccess *machines.ClientAccess
+	if cfg.Profile == "local" {
+		clientAccess = machines.NewClientAccess(cfg.DataFolder)
+	}
 	clients := machines.NewService(s, sessions, registry, tokens).
+		WithEnrollment(clientAccess, installer.Digest()).
 		WithFollower(follower).WithWatchShutdown(st.life).WithLink(state).WithCommands(state)
 	harnessSettingsService := harnesssettings.New(harnesssettings.Options{
 		ModelPolicy: modelPolicy,
@@ -1110,6 +1115,19 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		ReadHeaderTimeout: headerTimeout,
 		IdleTimeout:       idleTimeout,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
+	if clientAccess != nil {
+		clientsOnly := api.LinkOnly(httpServer.Handler)
+		if installer != nil {
+			clientsOnly = installer.Wrap(clientsOnly)
+		}
+		st.workers.Go(func() {
+			<-st.life.Done()
+			clientAccess.Close()
+		})
+		if err := clientAccess.Start(clientsOnly); err != nil {
+			log.Warn("client_access_unavailable", "message", err.Error())
+		}
 	}
 	server := &Server{
 		addr:      listener.Addr(),

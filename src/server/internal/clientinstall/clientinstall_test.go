@@ -135,6 +135,55 @@ func TestLoadRefusesAnIncompleteFolder(t *testing.T) {
 	}
 }
 
+func TestInstallerVersionPinsTheFilledScript(t *testing.T) {
+	folder := fillFolder(t)
+	load := func() *Installer {
+		t.Helper()
+		installer, err := Load(folder, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = installer.Close() })
+		return installer
+	}
+	first := load()
+	body, err := io.ReadAll(get(t, first, http.MethodGet, Prefix+ScriptName).Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(body)
+	if first.Digest() != hex.EncodeToString(sum[:]) {
+		t.Fatalf("digest %q does not match the filled script", first.Digest())
+	}
+	path := Prefix + first.Digest() + "/" + ScriptName
+	response := get(t, first, http.MethodGet, path)
+	versioned, err := io.ReadAll(response.Body)
+	if err != nil || response.StatusCode != http.StatusOK || !bytes.Equal(versioned, body) {
+		t.Fatal("the versioned path must serve the exact filled script")
+	}
+	if get(t, first, http.MethodHead, path).StatusCode != http.StatusOK ||
+		get(t, first, http.MethodPost, path).StatusCode != http.StatusMethodNotAllowed {
+		t.Fatal("the versioned path must support GET and HEAD only")
+	}
+	for _, invalid := range []string{Prefix + "/" + ScriptName, Prefix + first.Digest() + "/" + Programs[0], path + "/", strings.Replace(path, "/lgtm", "%2flgtm", 1)} {
+		if get(t, first, http.MethodGet, invalid).StatusCode != http.StatusNotFound {
+			t.Errorf("unexpected download at %s", invalid)
+		}
+	}
+	// Replacing just a program changes the version. An old command cannot run the new installer.
+	replacement := filepath.Join(folder, "new")
+	if err := os.WriteFile(replacement, []byte("a new program"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, filepath.Join(folder, Programs[0])); err != nil {
+		t.Fatal(err)
+	}
+	second := load()
+	if second.Digest() == first.Digest() || get(t, second, http.MethodGet, path).StatusCode != http.StatusNotFound {
+		t.Fatal("a command from before the upgrade can fetch a different installer")
+	}
+}
+
 // The server serves the bytes it checked at start, and never a file that a link names (review
 // round 1 of issue 1661).
 func TestRoutesServeTheFilesOpenedAtStart(t *testing.T) {
@@ -163,6 +212,9 @@ func TestRoutesServeTheFilesOpenedAtStart(t *testing.T) {
 		t.Errorf("a linked file: status %d, want 404", response.StatusCode)
 	}
 	// An installer without a required file would fail on the machine, so none is served.
+	if installer.Digest() != "" || (*Installer)(nil).Digest() != "" {
+		t.Error("an unavailable installer must have no digest")
+	}
 	if response := get(t, installer, http.MethodGet, Prefix+ScriptName); response.StatusCode != http.StatusNotFound {
 		t.Errorf("the installer with a skipped file: status %d, want 404", response.StatusCode)
 	}

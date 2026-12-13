@@ -15,7 +15,6 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -27,8 +26,7 @@ func (s *Service) CreateClientToken(ctx context.Context, req *connect.Request[lg
 	if _, present := req.Header()[http.CanonicalHeaderKey(store.RequestKeyHeader)]; present {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("This call does not accept a request key."))
 	}
-	page, _ := api.PlainPageOrigin(ctx)
-	token, err := s.tokens.Create(ctx, TokenOptions{PageAddress: page})
+	token, err := s.createInvitation(ctx, req.Msg.ConfirmedAddress, req.Msg.SameHost)
 	if err != nil {
 		return nil, recordError(err)
 	}
@@ -287,7 +285,7 @@ func recordError(err error) error {
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case ErrInvalidName, store.ErrInvalidRequestKey, store.ErrInvalidRequest, ErrNoRole, errTooManySlots:
 		return connect.NewError(connect.CodeInvalidArgument, err)
-	case ErrInvalidAddress, ErrNoCertificatePin:
+	case ErrInvalidAddress, ErrNoCertificatePin, errConfirmAddress:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errInvalidServerKey:
 		return connect.NewError(connect.CodeInternal, err)

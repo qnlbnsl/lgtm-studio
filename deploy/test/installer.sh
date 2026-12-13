@@ -1306,7 +1306,8 @@ test_unit_template_lines() {
     begin unit_template_lines
     local expected=$WORK/expected-template.service
     printf '%s\n' '[Unit]' 'Description=LGTM Studio client' 'StartLimitIntervalSec=0' '' '[Service]' \
-        'Type=exec' '# A machine that is not joined yet waits for lgtm-client join without holding its state folder.' 'ExecStart=@LGTM_CLIENT_BIN@ run --wait-for-join' 'Environment=LGTM_CLIENT_STATE_DIR=@LGTM_CLIENT_STATE_DIR@' \
+        'Type=exec' '# A machine that is not joined yet waits for lgtm-client join without holding its state folder.' 'ExecStart=@LGTM_CLIENT_BIN@ run --wait-for-join' \
+        'Environment=LGTM_MANAGED_CLIENT=@LGTM_CLIENT_BIN@' 'Environment=LGTM_CLIENT_STATE_DIR=@LGTM_CLIENT_STATE_DIR@' \
         'Environment=PATH=@LGTM_CLIENT_PATH@' 'Restart=on-failure' 'RestartPreventExitStatus=78' 'RestartSec=5' 'TimeoutStopSec=10' \
         '# A stop ends only the client. Each agent'"'"'s keeper lives on, and the next client attaches to it.' \
         'KillMode=process' '' '[Install]' 'WantedBy=default.target' >"$expected"

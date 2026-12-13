@@ -358,7 +358,7 @@ routeTest('machines-only routes have no sample data in watched machine detail', 
   await shellLink(page, '/settings');
   await settings(page).getByRole('link', { name: /^Machines/ }).click();
   await expect(page.getByRole('heading', { name: 'Machines', ...exact })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add machine', ...exact })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add client', ...exact })).toBeEnabled();
   const machines = page.locator('.svc-machines');
   const details = page.locator('.svc-detail');
   const openDetails = () => machines.getByRole('button', { name: 'Show details for ' + worker.name, ...exact }).click();
@@ -408,7 +408,7 @@ routeTest('machines-only routes have no sample data in watched machine detail', 
   watches.machines.send({ change: { case: 'removedId', value: worker.id }, position: { value: 3n } });
   await expect(machines.locator('tbody > tr')).toHaveCount(0);
   await expect(details).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Add machine', ...exact })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add client', ...exact })).toBeEnabled();
 
   const reverse = await reloadAt(page, rig, '/machines', [scannedWorker], [checkout]);
   await openDetails();
@@ -426,7 +426,7 @@ routeTest('machines-only routes have no sample data in watched machine detail', 
   await reloadAt(page, rig, '/machines', []);
   await expect(page.getByRole('heading', { name: 'Machines', ...exact })).toBeVisible();
   await expect(machines.locator('tbody > tr')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Add machine', ...exact })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add client', ...exact })).toBeEnabled();
   await assertReadOnly(trace, [...readProcedures, sessionProcedure.scan]);
 });
 

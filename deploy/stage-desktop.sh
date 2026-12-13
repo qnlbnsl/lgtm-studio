@@ -18,4 +18,7 @@ unset DOCKER_DEFAULT_PLATFORM
 source ./desktop-images.sh
 desktop_images "$2" "$3" > desktop.images
 cd ..
-cp "$here"/../src/desktop/{main.mjs,debug-shipping.mjs,single-node.mjs,single-node.sh,package.json} src/desktop/
+cp "$here"/../src/desktop/{single-node.sh,package.json} src/desktop/
+for module in "$here"/../src/desktop/*.mjs; do
+    [[ $module == *.test.mjs ]] || cp "$module" src/desktop/
+done
