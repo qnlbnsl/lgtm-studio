@@ -109,7 +109,7 @@ export function ChatTab(props: ChatTabProps) {
   const { s, project, agentId } = props;
   if (!s.server.agentMode) return <SampleChatTab {...props} />;
   const agent = agentOf(s, agentId);
-  if (!agent || agent.project !== project.id) return <AgentOutsideProject project={project} />;
+  if (!agent || agent.role === 'chat' || agent.project !== project.id) return <AgentOutsideProject project={project} />;
   const scope = captureSession();
   return scope && <div class="chat"><RealAgentThread key={agent.id} s={s} agent={agent} scope={scope} project={project} /></div>;
 }
@@ -349,7 +349,7 @@ function noticeRow(key: string, text: string): ThreadRow {
   </details> };
 }
 
-export function RealAgentThread({ s, agent, scope, project }: { s: State; agent: Agent; scope: SessionScope; project?: Project }) {
+export function RealAgentThread({ s, agent, scope, project, readOnly, focusId }: { s: State; agent: Agent; scope: SessionScope; project?: Project; readOnly?: boolean; focusId?: string }) {
   const projectId = project?.id;
   const hasWork = !!projectId && workOffered();
   useBoard(s, hasWork ? { projectId: projectId! } : null);
@@ -388,7 +388,7 @@ export function RealAgentThread({ s, agent, scope, project }: { s: State; agent:
   const status = <span class="truncate" style="display:block;min-width:0" title={runs}>{word && <span class={wait ? 'warn-text' : 'muted'}>{word}</span>}<span class="faint">{word ? ' · ' + runs : runs}</span></span>;
   // "Setup" shows what the agent's start received, when the server keeps agent files (stage 2, part 10).
   const setup = agentFilesOffered();
-  const menu = (actions.showStop || setup) && <Menu class="icon-btn" align="end" label={tx('mission.real_lead_column.agent_actions')} trigger={<Icon name="ellipsis" size={16} />} items={[
+  const menu = !readOnly && (actions.showStop || setup) && <Menu class="icon-btn" align="end" label={tx('mission.real_lead_column.agent_actions')} trigger={<Icon name="ellipsis" size={16} />} items={[
     ...(actions.showStop ? [
       ...(!interactive ? [{ label: tx('mission.real_lead_column.compact_conversation'), icon: 'minimize-2', disabled: !actions.canCompact, onSelect: actions.compact }] : []),
       { label: tx('mission.real_lead_column.stop_agent'), icon: 'circle-stop', disabled: !actions.canStop, onSelect: actions.stop },
@@ -415,10 +415,10 @@ export function RealAgentThread({ s, agent, scope, project }: { s: State; agent:
       {terminal}
       {menu}
     </div>}
-    <ThreadView layout={project ? 'page' : 'column'} center={!!project} real rows={realRows(s, scope, view, shown, now, progress)} resetKey={agent.id} history={thread}
+    <ThreadView layout={project ? 'page' : 'column'} center={!!project} real rows={realRows(s, scope, view, shown, now, progress)} resetKey={agent.id} history={thread} focusId={focusId}
       label={tx('mission.lead_rows.conversation_with_the_name', { name: agent.name.toLowerCase() })}
       empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
-    {!interactive && (project ? <Composer s={composerState} agentId={agent.id} center leadActions={actions} /> : <div class="mc-box">
+    {!interactive && !readOnly && (project ? <Composer s={composerState} agentId={agent.id} center leadActions={actions} /> : <div class="mc-box">
       <div class="mc-unit"><Composer s={composerState} agentId={agent.id} bare leadActions={actions} /></div>
     </div>)}
   </>;

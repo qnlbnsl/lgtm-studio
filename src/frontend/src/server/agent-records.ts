@@ -148,8 +148,13 @@ export function projectAgentRecords(s: State): void {
   const repos = new Map(s.repos.map((repo) => [repo.id, repo]));
   const projects: DisplayProject[] = [];
   const agents: DisplayAgent[] = [];
+  const chatAgents: NonNullable<State['chatAgents']> = new Map();
   const workersByLead = new Map<string, DisplayWorker[]>();
   for (const record of records.agents.values()) {
+    if (record.chatId) {
+      chatAgents.set(record.id, { ...displayAgent(record, 'chat'), chatId: record.chatId });
+      continue;
+    }
     const role = workerRoles[record.role];
     const startedByAgentId = record.startedByAgentId;
     if (!role || !startedByAgentId) continue;
@@ -168,7 +173,7 @@ export function projectAgentRecords(s: State): void {
     const repo = repos.get(project.repositoryId);
     const lead = records.agents.get(project.leadAgentId);
     const { removedRepositoryName } = project;
-    if ((!repo && !removedRepositoryName) || !lead || lead.projectId !== project.id) continue;
+    if ((!repo && !removedRepositoryName) || !lead || lead.chatId || lead.projectId !== project.id) continue;
     // The repository agent is the lead of the repository's own project. That project is no project of the
     // tree or of All projects: the agent shows under its repository, and its workers beside it.
     if (project.kind === ProjectKind.REPOSITORY && !removedRepositoryName) {
@@ -207,6 +212,7 @@ export function projectAgentRecords(s: State): void {
   }
   s.projects = projects;
   s.agents = agents;
+  s.chatAgents = chatAgents;
   // A repository names its agent, so the screens of the sample and of the server read it in one place.
   if (s.repos.some((repo) => repo.agent !== repositoryAgents.get(repo.id))) {
     s.repos = s.repos.map((repo) => {

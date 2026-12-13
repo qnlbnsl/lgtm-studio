@@ -8,6 +8,7 @@ import { createConnectTransport } from '@connectrpc/connect-web';
 import { ActionService } from '@lgtm/api/actions';
 import { AgentFilesService } from '@lgtm/api/agent_files';
 import { AgentService } from '@lgtm/api/agents';
+import { ChatService } from '@lgtm/api/chats';
 import { FileService, GitService } from '@lgtm/api/checkouts';
 import { ClientService } from '@lgtm/api/clients';
 import { ConnectionService } from '@lgtm/api/connections';
@@ -42,6 +43,7 @@ export interface Api {
   previews: Client<typeof PreviewService>;
   projects: Client<typeof ProjectService>;
   agents: Client<typeof AgentService>;
+  chats: Client<typeof ChatService>;
   usage: Client<typeof UsageService>;
   work: Client<typeof WorkService>;
   requests: Client<typeof RequestService>;
@@ -121,6 +123,7 @@ export async function openServer(url: string, sample: { signedIn: boolean }): Pr
     previews: createClient(PreviewService, transport),
     projects: createClient(ProjectService, transport),
     agents: createClient(AgentService, transport),
+    chats: createClient(ChatService, transport),
     usage: createClient(UsageService, transport),
     work: createClient(WorkService, transport),
     requests: createClient(RequestService, transport),

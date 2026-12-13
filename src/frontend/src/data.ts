@@ -4,7 +4,7 @@ import { t as tx } from './texts';
 // Agents have no personal names: an agent is known by its role and its team.
 import { createSampleIdentifiers, sampleProjects, sampleRepositories } from '@lgtm/mock-server/identifiers';
 import { composerDrafts } from './drafts';
-import { MIN, HOUR, DAY, persist, FRAMED, live, store } from './lib';
+import { MIN, HOUR, DAY, persist, FRAMED, live, store, parseRoute } from './lib';
 import type {
   Agent, Channel, Epic, Harness, Id, Machine, Post, Prefs, Project, Repo, Request, Route, Settings, Sprint, State, Status, Subscription, Task, Team, ThreadItem, ToolLine,
 } from './types';
@@ -47,6 +47,7 @@ export const stageWord = (stage: string): string => Object.hasOwn(STAGE_WORDS, s
 export const laneWord = (lane: string): string => Object.hasOwn(LANE_WORDS, lane) ? LANE_WORDS[lane]! : lane;
 export const priorityWord = (priority: string): string => Object.hasOwn(PRIORITY_WORDS, priority) ? PRIORITY_WORDS[priority]! : priority;
 export const ROLES: Record<string, { label: string; icon: string }> = {
+  'chat': { label: tx('chats.role'), icon: 'message-square' },
   'repository-agent': { label: tx('data.roles.label_repository_agent'), icon: 'network' },
   'project-lead': { label: tx('data.roles.label_project_lead'), icon: 'crown' },
   'team-lead': { label: tx('data.roles.label_team_lead'), icon: 'flag' },
@@ -549,7 +550,7 @@ export const projectOf = (s: State, id: Id | null | undefined): Project => {
   const repo = byId(s.repos, repositoryOfProject(s, id));
   return repo ? mainOf(s, repo) : p!;
 };
-export const agentOf = (s: State, id: Id | null | undefined): Agent => byId(s.agents, id)!;
+export const agentOf = (s: State, id: Id | null | undefined): Agent => (byId(s.agents, id) ?? s.chatAgents?.get(id ?? ''))!;
 export const teamOf = (s: State, id: Id | null | undefined): Team => byId(s.teams, id)!;
 // A team the engine named keeps its own name. A team without one is named by its stage and area.
 export function teamName(team: Team | null | undefined): string {
@@ -710,6 +711,17 @@ export function legacyChatPath({ parts, query }: Route): string | undefined {
 }
 
 export const routeForAgent = (s: State, a: Agent): string => {
+  const chat = s.chatAgents?.get(a.id);
+  if (chat) {
+    if (!chat.project) {
+      const { path, query } = parseRoute();
+      query.delete('req');
+      query.set('studioChat', chat.chatId);
+      return path + '?' + query;
+    }
+    const repo = repositoryOfProject(s, chat.project);
+    return (repo ? '/r/' + repo : '/p/' + chat.project) + '/chats/' + encodeURIComponent(chat.chatId);
+  }
   if (a.project.startsWith(MAIN)) return '/r/' + a.project.slice(MAIN.length);
   const repo = repositoryOfProject(s, a.project);
   return repo ? '/r/' + repo : projectConversationPath(a.project, a.id);
@@ -721,6 +733,8 @@ export const taskPathById = (pid: Id, id: Id): string => { const t = store.state
 // A request in the thread of the agent that made it.
 // A request of the repository agent, or of one of its workers, opens on the repository's page.
 export const threadRouteForRequest = (s: State, r: Request): string => {
+  const chat = s.chatAgents?.get(r.agent);
+  if (chat) return routeForAgent(s, chat) + (chat.project ? '?' : '&') + new URLSearchParams({ req: r.id });
   const repo = repositoryOfProject(s, r.project);
   return (repo ? `/r/${repo}` : projectConversationPath(r.project, r.agent)) + '?' + new URLSearchParams({ req: r.id });
 };

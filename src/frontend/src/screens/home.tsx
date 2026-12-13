@@ -29,16 +29,20 @@ const KIND_FROM_ROUTE: Record<string, string> = { questions: 'question', approva
 function stageOf(s: State, r: Request): string {
   const t = r.task ? byId(s.tasks, r.task) : undefined; const sp = t ? byId(s.sprints, t.sprint) : undefined;
   const linked = r.sprint ? byId(s.sprints, r.sprint) : undefined;
-  return linked ? linked.phase : sp ? sp.phase : projectOf(s, r.project).stage;
+  return linked ? linked.phase : sp ? sp.phase : projectOf(s, r.project)?.stage ?? '—';
+}
+function requestRepository(s: State, r: Request): string {
+  const project = projectOf(s, r.project);
+  return project ? repoOf(s, project).name : !r.project ? tx('chats.global.title') : '—';
 }
 interface Col { id: string; label: string; key: (s: State, r: Request) => string | number; num?: boolean }
 const COLS: Col[] = [
   { id: 'title', label: tx('home.request_columns.title'), key: (s, r) => r.title.toLowerCase() },
   { id: 'type', label: tx('home.request_columns.type'), key: (s, r) => KINDS.indexOf(r.kind) },
-  { id: 'repo', label: tx('home.request_columns.repository'), key: (s, r) => repoOf(s, projectOf(s, r.project)).name },
-  { id: 'project', label: tx('home.request_columns.project'), key: (s, r) => projectOf(s, r.project).name },
+  { id: 'repo', label: tx('home.request_columns.repository'), key: (s, r) => requestRepository(s, r) },
+  { id: 'project', label: tx('home.request_columns.project'), key: (s, r) => projectOf(s, r.project)?.name ?? '' },
   { id: 'stage', label: tx('home.request_columns.stage'), key: (s, r) => STAGES.indexOf(stageOf(s, r)) },
-  { id: 'agent', label: tx('home.request_columns.agent'), key: (s, r) => agentOf(s, r.agent).name },
+  { id: 'agent', label: tx('home.request_columns.agent'), key: (s, r) => agentOf(s, r.agent)?.name ?? '' },
   { id: 'waiting', label: tx('home.request_columns.waiting'), key: (s, r) => -r.createdAt, num: true },
 ];
 
@@ -78,7 +82,7 @@ function FilterMenu({ label, value, items, onPick }: { label: string; value: Id 
 }
 
 function RequestRow({ s, r, now, ex, onToggle: toggle }: { s: State; r: Request; now: number; ex: boolean; onToggle: () => void }) {
-  const a = agentOf(s, r.agent); const p = projectOf(s, r.project); const t = a.team ? teamOf(s, a.team) : undefined;
+  const a = agentOf(s, r.agent); const p = projectOf(s, r.project); const t = a?.team ? teamOf(s, a.team) : undefined;
   const isOpen = r.status === 'open'; const waited = now - r.createdAt;
   // A question or an approval has a page in the Questions view, so its row opens that page. Another request opens in place.
   if (inQuestionsView(r)) { const to = () => go(questionRoute(r)); toggle = to; ex = false; }
@@ -91,13 +95,13 @@ function RequestRow({ s, r, now, ex, onToggle: toggle }: { s: State; r: Request;
         <span class="truncate">{r.title}</span>
       </td>
       <td><span class={cx('kind', isOpen ? r.kind : 'closed')}>{KIND_LABEL[r.kind]}</span></td>
-      <td class="mono muted">{repoOf(s, p).name}</td>
-      <td class="truncate rq-project">{p.name}</td>
+      <td class="mono muted">{requestRepository(s, r)}</td>
+      <td class="truncate rq-project">{p?.name ?? '—'}</td>
       <td class="muted">{stageWord(stageOf(s, r))}</td>
       <td>
         <span class="row" style="gap:6px">
           <Avatar agent={a} s={s} size="sm" status={false} />
-          <span class="truncate">{a.name}{t?.area ? <span class="faint"> · {t.area}</span> : ''}</span>
+          <span class="truncate">{a?.name}{t?.area ? <span class="faint"> · {t.area}</span> : ''}</span>
         </span>
       </td>
       <td class={cx('num rq-wait', isOpen && waited >= HOUR && 'long')}>
@@ -193,16 +197,16 @@ export function Home({ s, route }: { s: State; route: Route }) {
   const inScope = (r: Request, skip?: string) => {
     const p = projectOf(s, r.project);
     if (skip !== 'kind' && kind && r.kind !== kind) return false;
-    if (skip !== 'repo' && f.repo && p.repo !== f.repo) return false;
+    if (skip !== 'repo' && f.repo && p?.repo !== f.repo) return false;
     if (skip !== 'project' && f.project && r.project !== f.project) return false;
-    if (q) { const a = agentOf(s, r.agent); if (!`${r.title} ${r.command || ''} ${p.name} ${a.name} ${KIND_LABEL[r.kind]}`.toLowerCase().includes(q.toLowerCase())) return false; }
+    if (q) { const a = agentOf(s, r.agent); if (!`${r.title} ${r.command || ''} ${p?.name ?? ''} ${a?.name ?? ''} ${KIND_LABEL[r.kind]}`.toLowerCase().includes(q.toLowerCase())) return false; }
     return true;
   };
   // Each filter counts what the other filters leave, so its numbers add up to the table.
   const kindItems = KINDS.map((k) => ({ id: k, label: KIND_LABEL[k], n: all.filter((r) => r.kind === k && inScope(r, 'kind')).length }));
   if (s.server.agentMode && agentFilesOffered()) kindItems.push({ id: REPOSITORY_FILE, label: fileKind, n: filesInScope('kind').length });
   const repoFiles = filesInScope('repo');
-  const repoItems = s.repos.map((r) => ({ id: r.id, label: r.name, n: all.filter((x) => projectOf(s, x.project).repo === r.id && inScope(x, 'repo')).length
+  const repoItems = s.repos.map((r) => ({ id: r.id, label: r.name, n: all.filter((x) => projectOf(s, x.project)?.repo === r.id && inScope(x, 'repo')).length
     + repoFiles.filter((file) => file.repositoryId === r.id).length }));
   const projItems = s.projects.filter((p) => !p.archived && (!f.repo || p.repo === f.repo)).map((p) => ({ id: p.id, label: p.name, n: all.filter((x) => x.project === p.id && inScope(x, 'project')).length }));
 

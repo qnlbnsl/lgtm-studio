@@ -282,6 +282,8 @@ export interface State {
   // The records.
   session: Session; conn: Connection;
   server: ServerState; joining: JoiningClient[];
+  /** Chats can own requests, but are not members of the project roster. */
+  chatAgents?: Map<Id, Agent & { chatId: Id }>;
   machines: Machine[]; subscriptions: Subscription[]; repos: Repo[]; projects: Project[]; teams: Team[]; agents: Agent[];
   epics: Epic[]; sprints: Sprint[]; tasks: Task[]; requests: Request[]; threads: Record<Id, ThreadItem[]>;
   channels: Channel[]; posts: Post[];

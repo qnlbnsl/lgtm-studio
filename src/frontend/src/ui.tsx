@@ -1272,7 +1272,8 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   const ta = useRef<HTMLTextAreaElement>(null);
   // On the server, files are uploaded when the owner sends (stage 2, part 8). `smalls` holds the resized copies, and
   // `uploaded` the attachments already uploaded for a staged file and its form, so a second Send uploads only the rest.
-  const attach = !!leadActions && attachmentsOffered(); const canAttach = !leadActions || attach;
+  const globalChat = a.role === 'chat' && !a.project;
+  const attach = !!leadActions && !globalChat && attachmentsOffered(); const canAttach = !leadActions || attach;
   const smalls = useRef(new Map<Id, Blob>()); const uploaded = useRef(new Map<string, string>()); const [uploading, setUploading] = useState(false);
   const draft = leadActions?.draft ?? (s.drafts[key] || '');
   const unavailable = () => act.toast(act.NOT_CONNECTED, 'error');
@@ -1281,7 +1282,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   useLayoutEffect(fit, [draft, agentId]);
   useEffect(() => { setCtx([]); setPicking(false); setFiles([]); smalls.current.clear(); uploaded.current.clear(); }, [agentId]);
   // On the server, a message names tasks of the agent's project. The project's tasks load while the owner picks them.
-  const taskRefs = !!leadActions && !!s.server.agentMode;
+  const taskRefs = !!leadActions && !!s.server.agentMode && !globalChat;
   const fileRefs = taskRefs && filesOffered() && !!placeOf(a).worktreePath;
   work.useBoard(s, taskRefs && (picking || ctx.length > 0) && s.projects.some((p) => p.id === a.project) ? { projectId: a.project } : null);
   // A message to a lead also names statements of the end result. A statement that the owner asked about from the end result arrives as a chip.
@@ -1509,9 +1510,9 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
           <Icon name="at-sign" size={14} />
           <span class="not-narrow">{tx('ui.composer.context')}</span>
         </button>}
-        <button type="button" class="pick" aria-label={tx('ui.composer.attach_files_or_images')} data-tip={tx('ui.composer.attach_files_or_images')} data-tip-side="top" disabled={!leadActions && !live} onClick={leadActions && !attach ? unavailable : () => fileIn.current?.click()}>
+        {!globalChat && <button type="button" class="pick" aria-label={tx('ui.composer.attach_files_or_images')} data-tip={tx('ui.composer.attach_files_or_images')} data-tip-side="top" disabled={!leadActions && !live} onClick={leadActions && !attach ? unavailable : () => fileIn.current?.click()}>
           <Icon name="paperclip" size={14} />
-        </button>
+        </button>}
         {leadActions ? <>
           {choiceMenus}
           {choiceMenus && share}
