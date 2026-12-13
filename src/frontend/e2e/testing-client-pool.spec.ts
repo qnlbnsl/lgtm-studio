@@ -157,8 +157,6 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
 });
 
 async function peer(pageOrigin: string) {
-  const agents = controlledAgentWatch(AgentService.method.watchAgents);
-  const clients = controlledWatch<{ change: { case: 'all'; value: { clients: ClientInit[] } } }>();
   const runs = controlledWatch<MessageInitShape<typeof WatchTestRunsResponseSchema>>();
   const stages = controlledAgentWatch(WorkService.method.watchProjectStages);
   const sprints = controlledAgentWatch(WorkService.method.watchSprints);
@@ -177,7 +175,10 @@ async function peer(pageOrigin: string) {
         product: 'lgtm-studio', contract: 1, signedIn: true,
         services: [ProjectService.typeName, AgentService.typeName, TestService.typeName, WorkService.typeName],
       }));
-      router.rpc(ClientService.method.watchClients, (_, { signal }) => clients.read(signal));
+      router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { clients: [desk, runnerA, runnerB, runnerC] } } };
+        await untilAborted(signal);
+      });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { repositories: [repository] } } };
         await untilAborted(signal);
@@ -186,10 +187,14 @@ async function peer(pageOrigin: string) {
         yield { change: { case: 'all', value: { projects: [project] } } };
         await untilAborted(signal);
       });
-      router.rpc(AgentService.method.watchHarnessChoices, async function* () {
+      router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { choices: [] } } };
+        await untilAborted(signal);
       });
-      agents.register(router);
+      router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { agents: [lead, reviewer] } } };
+        await untilAborted(signal);
+      });
       router.rpc(WorkService.method.getWorkflow, () => ({ workflow }));
       for (const endpoint of [stages, sprints, taskWatch, reviews]) endpoint.register(router);
       router.rpc(TestService.method.watchTestRuns, (_, { signal }) => runs.read(signal));
@@ -211,7 +216,7 @@ async function peer(pageOrigin: string) {
       });
     },
   });
-  return { origin: server.origin, close: server.stop, agents, clients, runs, stages, sprints, tasks: taskWatch, reviews, calls };
+  return { origin: server.origin, close: server.stop, runs, stages, sprints, tasks: taskWatch, reviews, calls };
 }
 
 type Rig = Awaited<ReturnType<typeof peer>> & { websiteOrigin: string };
@@ -238,11 +243,6 @@ poolTest.use({ ignoreHTTPSErrors: true });
 
 async function enter(page: Page, rig: Rig, path: string) {
   await page.goto(`${rig.websiteOrigin}/#${path}`);
-  // The website is built and started for each test, which takes longer than the default poll on a loaded machine.
-  await expect.poll(() => rig.clients.attempts.length, { timeout: 20_000 }).toBeGreaterThan(0);
-  rig.clients.attempts.at(-1)!.send({ change: { case: 'all', value: { clients: [desk, runnerA, runnerB, runnerC] } } });
-  await expect.poll(() => rig.agents.attempts.length, { timeout: 20_000 }).toBeGreaterThan(0);
-  rig.agents.attempts.at(-1)!.send({ change: { case: 'all', value: { agents: [lead, reviewer] } } });
 }
 async function recorded<T>(list: readonly T[], index: number, label: string): Promise<T> {
   await expect.poll(() => list.length, { message: label }).toBeGreaterThan(index);

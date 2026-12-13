@@ -27,7 +27,8 @@ func load(_ context.Context, dir, id string) ([]byte, error) {
 	key, err := dpapi(id, sealed, false)
 	if err != nil || len(key) != keySize {
 		clear(key)
-		return nil, ErrBlob
+		// Windows cannot distinguish a different account from bad ciphertext.
+		return nil, errWindowsKey
 	}
 	return key, nil
 }

@@ -36,6 +36,7 @@ def busy(current):
 
 
 def interrupt(signum, frame):
+    protect_cleanup()
     raise InterruptedError("worker update interrupted")
 
 
