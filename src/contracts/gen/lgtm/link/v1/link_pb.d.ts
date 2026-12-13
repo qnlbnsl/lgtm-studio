@@ -987,6 +987,20 @@ export declare type SessionBackupTarget = Message<"lgtm.link.v1.SessionBackupTar
    * @generated from field: bytes previous_sha256 = 4;
    */
   previousSha256: Uint8Array;
+
+  /**
+   * An upload is valid only for the same start and account that were listed.
+   *
+   * @generated from field: string start_id = 5;
+   */
+  startId: string;
+
+  /**
+   * The verified account that owns the session on this machine.
+   *
+   * @generated from field: string sign_in_id = 6;
+   */
+  signInId: string;
 };
 
 /**

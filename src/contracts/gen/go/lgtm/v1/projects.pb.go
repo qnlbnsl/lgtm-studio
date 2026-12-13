@@ -2290,8 +2290,12 @@ type CreateProjectRequest struct {
 	OwnerHarnessDefault bool `protobuf:"varint,15,opt,name=owner_harness_default,json=ownerHarnessDefault,proto3" json:"owner_harness_default,omitempty"`
 	// Continue a saved native session in a new work project of the same repository and account.
 	RecoverAgentId *string `protobuf:"bytes,16,opt,name=recover_agent_id,json=recoverAgentId,proto3,oneof" json:"recover_agent_id,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Pin the displayed checkpoint. Required when the source is still running offline.
+	RecoverBackupId string `protobuf:"bytes,17,opt,name=recover_backup_id,json=recoverBackupId,proto3" json:"recover_backup_id,omitempty"`
+	// The owner selected an offline source and accepted stopping it on reconnect.
+	RecoverDisconnectedStartId string `protobuf:"bytes,18,opt,name=recover_disconnected_start_id,json=recoverDisconnectedStartId,proto3" json:"recover_disconnected_start_id,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *CreateProjectRequest) Reset() {
@@ -2432,6 +2436,20 @@ func (x *CreateProjectRequest) GetOwnerHarnessDefault() bool {
 func (x *CreateProjectRequest) GetRecoverAgentId() string {
 	if x != nil && x.RecoverAgentId != nil {
 		return *x.RecoverAgentId
+	}
+	return ""
+}
+
+func (x *CreateProjectRequest) GetRecoverBackupId() string {
+	if x != nil {
+		return x.RecoverBackupId
+	}
+	return ""
+}
+
+func (x *CreateProjectRequest) GetRecoverDisconnectedStartId() string {
+	if x != nil {
+		return x.RecoverDisconnectedStartId
 	}
 	return ""
 }
@@ -4563,12 +4581,14 @@ func (x *LeadGrant) GetGranted() bool {
 }
 
 type ListSessionBackupsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RepositoryId  string                 `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
-	SignInId      string                 `protobuf:"bytes,2,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
-	Harness       string                 `protobuf:"bytes,3,opt,name=harness,proto3" json:"harness,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	RepositoryId string                 `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	SignInId     string                 `protobuf:"bytes,2,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
+	Harness      string                 `protobuf:"bytes,3,opt,name=harness,proto3" json:"harness,omitempty"`
+	// Include disconnected agents that require an explicit takeover.
+	IncludeDisconnected bool `protobuf:"varint,4,opt,name=include_disconnected,json=includeDisconnected,proto3" json:"include_disconnected,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *ListSessionBackupsRequest) Reset() {
@@ -4622,14 +4642,24 @@ func (x *ListSessionBackupsRequest) GetHarness() string {
 	return ""
 }
 
+func (x *ListSessionBackupsRequest) GetIncludeDisconnected() bool {
+	if x != nil {
+		return x.IncludeDisconnected
+	}
+	return false
+}
+
 type SessionBackupSummary struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AgentId       string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
-	ProjectName   string                 `protobuf:"bytes,2,opt,name=project_name,json=projectName,proto3" json:"project_name,omitempty"`
-	MachineName   string                 `protobuf:"bytes,3,opt,name=machine_name,json=machineName,proto3" json:"machine_name,omitempty"`
-	SavedAt       *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=saved_at,json=savedAt,proto3" json:"saved_at,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	AgentId     string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	ProjectName string                 `protobuf:"bytes,2,opt,name=project_name,json=projectName,proto3" json:"project_name,omitempty"`
+	MachineName string                 `protobuf:"bytes,3,opt,name=machine_name,json=machineName,proto3" json:"machine_name,omitempty"`
+	SavedAt     *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=saved_at,json=savedAt,proto3" json:"saved_at,omitempty"`
+	BackupId    string                 `protobuf:"bytes,5,opt,name=backup_id,json=backupId,proto3" json:"backup_id,omitempty"`
+	// A disconnected source might still be working in its original checkout.
+	DisconnectedStartId string `protobuf:"bytes,6,opt,name=disconnected_start_id,json=disconnectedStartId,proto3" json:"disconnected_start_id,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *SessionBackupSummary) Reset() {
@@ -4688,6 +4718,20 @@ func (x *SessionBackupSummary) GetSavedAt() *timestamppb.Timestamp {
 		return x.SavedAt
 	}
 	return nil
+}
+
+func (x *SessionBackupSummary) GetBackupId() string {
+	if x != nil {
+		return x.BackupId
+	}
+	return ""
+}
+
+func (x *SessionBackupSummary) GetDisconnectedStartId() string {
+	if x != nil {
+		return x.DisconnectedStartId
+	}
+	return ""
 }
 
 type ListSessionBackupsResponse struct {
@@ -5062,7 +5106,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\n" +
 	"repository\x18\x01 \x01(\v2\x13.lgtm.v1.RepositoryR\n" +
 	"repository\x121\n" +
-	"\x06folder\x18\x02 \x01(\v2\x19.lgtm.v1.RepositoryFolderR\x06folder\"\xc3\x06\n" +
+	"\x06folder\x18\x02 \x01(\v2\x19.lgtm.v1.RepositoryFolderR\x06folder\"\xb2\a\n" +
 	"\x14CreateProjectRequest\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x12\n" +
@@ -5082,7 +5126,9 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\twork_area\x18\r \x01(\x0e2\x16.lgtm.v1.ModelWorkAreaR\bworkArea\x12F\n" +
 	"\x0fmodel_overrides\x18\x0e \x01(\v2\x1d.lgtm.v1.ScopedModelOverridesR\x0emodelOverrides\x122\n" +
 	"\x15owner_harness_default\x18\x0f \x01(\bR\x13ownerHarnessDefault\x12-\n" +
-	"\x10recover_agent_id\x18\x10 \x01(\tH\aR\x0erecoverAgentId\x88\x01\x01B\v\n" +
+	"\x10recover_agent_id\x18\x10 \x01(\tH\aR\x0erecoverAgentId\x88\x01\x01\x12*\n" +
+	"\x11recover_backup_id\x18\x11 \x01(\tR\x0frecoverBackupId\x12A\n" +
+	"\x1drecover_disconnected_start_id\x18\x12 \x01(\tR\x1arecoverDisconnectedStartIdB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x13\n" +
@@ -5252,17 +5298,20 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x15_new_agents_client_idJ\x04\b\x04\x10\x05R\x0flead_cap_points\"Z\n" +
 	"\tLeadGrant\x123\n" +
 	"\asetting\x18\x01 \x01(\x0e2\x19.lgtm.v1.LeadGrantSettingR\asetting\x12\x18\n" +
-	"\agranted\x18\x02 \x01(\bR\agranted\"x\n" +
+	"\agranted\x18\x02 \x01(\bR\agranted\"\xab\x01\n" +
 	"\x19ListSessionBackupsRequest\x12#\n" +
 	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12\x1c\n" +
 	"\n" +
 	"sign_in_id\x18\x02 \x01(\tR\bsignInId\x12\x18\n" +
-	"\aharness\x18\x03 \x01(\tR\aharness\"\xae\x01\n" +
+	"\aharness\x18\x03 \x01(\tR\aharness\x121\n" +
+	"\x14include_disconnected\x18\x04 \x01(\bR\x13includeDisconnected\"\xff\x01\n" +
 	"\x14SessionBackupSummary\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12!\n" +
 	"\fproject_name\x18\x02 \x01(\tR\vprojectName\x12!\n" +
 	"\fmachine_name\x18\x03 \x01(\tR\vmachineName\x125\n" +
-	"\bsaved_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\asavedAt\"U\n" +
+	"\bsaved_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\asavedAt\x12\x1b\n" +
+	"\tbackup_id\x18\x05 \x01(\tR\bbackupId\x122\n" +
+	"\x15disconnected_start_id\x18\x06 \x01(\tR\x13disconnectedStartId\"U\n" +
 	"\x1aListSessionBackupsResponse\x127\n" +
 	"\abackups\x18\x01 \x03(\v2\x1d.lgtm.v1.SessionBackupSummaryR\abackups*\x85\x01\n" +
 	"\x14RepositorySetupState\x12&\n" +

@@ -1553,6 +1553,14 @@ export declare type AgentStarted = Message<"lgtm.link.v1.AgentStarted"> & {
    * @generated from field: lgtm.v1.ModelObservedSelection observed_selection = 13;
    */
   observedSelection?: ModelObservedSelection | undefined;
+
+  /**
+   * The 32-byte StartAgent.files_sha256 verified and installed in this start's private
+   * profile, before the client adds its own launch settings. Empty without a receipt.
+   *
+   * @generated from field: bytes applied_files_sha256 = 14;
+   */
+  appliedFilesSha256: Uint8Array;
 };
 
 /**

@@ -3198,8 +3198,11 @@ type AgentStarted struct {
 	RootCommits []string `protobuf:"bytes,12,rep,name=root_commits,json=rootCommits,proto3" json:"root_commits,omitempty"`
 	// The observation remains separate from the requested selection. A mismatch blocks completion.
 	ObservedSelection *v1.ModelObservedSelection `protobuf:"bytes,13,opt,name=observed_selection,json=observedSelection,proto3" json:"observed_selection,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// The 32-byte StartAgent.files_sha256 verified and installed in this start's private
+	// profile, before the client adds its own launch settings. Empty without a receipt.
+	AppliedFilesSha256 []byte `protobuf:"bytes,14,opt,name=applied_files_sha256,json=appliedFilesSha256,proto3" json:"applied_files_sha256,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *AgentStarted) Reset() {
@@ -3319,6 +3322,13 @@ func (x *AgentStarted) GetRootCommits() []string {
 func (x *AgentStarted) GetObservedSelection() *v1.ModelObservedSelection {
 	if x != nil {
 		return x.ObservedSelection
+	}
+	return nil
+}
+
+func (x *AgentStarted) GetAppliedFilesSha256() []byte {
+	if x != nil {
+		return x.AppliedFilesSha256
 	}
 	return nil
 }
@@ -4564,7 +4574,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\flaunch_tiers\x18\a \x03(\x0e2\x18.lgtm.v1.ModelLaunchTierR\vlaunchTiers\x12J\n" +
 	"\x16fixed_effort_semantics\x18\b \x01(\x0e2\x14.lgtm.v1.ModelEffortR\x14fixedEffortSemanticsB\x12\n" +
 	"\x10_canonical_modelB\x11\n" +
-	"\x0f_model_provider\"\x95\x05\n" +
+	"\x0f_model_provider\"\xc7\x05\n" +
 	"\fAgentStarted\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x15\n" +
@@ -4580,7 +4590,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	" \x01(\v2\x1c.lgtm.link.v1.RepositoryFileH\x05R\x0erepositoryFile\x88\x01\x01\x129\n" +
 	"\x19skipped_read_only_folders\x18\v \x03(\tR\x16skippedReadOnlyFolders\x12!\n" +
 	"\froot_commits\x18\f \x03(\tR\vrootCommits\x12N\n" +
-	"\x12observed_selection\x18\r \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelectionB\x15\n" +
+	"\x12observed_selection\x18\r \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\x120\n" +
+	"\x14applied_files_sha256\x18\x0e \x01(\fR\x12appliedFilesSha256B\x15\n" +
 	"\x13_checked_out_branchB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +

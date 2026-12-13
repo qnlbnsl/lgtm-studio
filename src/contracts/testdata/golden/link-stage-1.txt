@@ -599,6 +599,7 @@ message lgtm.link.v1.AccountUsageObserved
   5 ordinary_usage_allowed bool optional
   6 observed_at google.protobuf.Timestamp
   7 sign_in_id string optional
+  8 credential_revision uint64
 message lgtm.link.v1.AccountLimitReading
   1 key string
   2 model_id string optional

@@ -1062,6 +1062,8 @@ message lgtm.link.v1.SessionBackupTarget
   2 session_id string
   3 harness string
   4 previous_sha256 bytes
+  5 start_id string
+  6 sign_in_id string
 message lgtm.link.v1.ListSessionBackupTargetsRequest
   1 after_agent_id string
 message lgtm.link.v1.ListSessionBackupTargetsResponse
