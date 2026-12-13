@@ -105,7 +105,7 @@ type toolDetails struct {
 	query   string
 	command string
 	// text says that the frame carries output, so the call needs a preview.
-	text bool
+	text, omitted bool
 }
 
 // place returns the first line of the preview that this frame names: the
@@ -135,7 +135,8 @@ type toolFrame struct {
 	query, command            string
 	// chunk says that the frame carries a piece of a command's output on the terminal channel.
 	// Such a piece continues a call and never begins one.
-	chunk bool
+	chunk   bool
+	omitted bool
 	// start says that the frame is a tool_call, which begins a call. mcp is the pinned Codex
 	// adapter's mark _meta.is_mcp_tool_call, and server and tool are the call's rawInput.server and
 	// rawInput.tool. Together they name a call of an MCP tool, which codexCalls remembers.
@@ -150,7 +151,7 @@ func (f *toolFrame) details() *toolDetails {
 	if !f.seen {
 		return nil
 	}
-	details := &toolDetails{kind: toolKindOf(f.kind), query: f.query, command: f.command}
+	details := &toolDetails{kind: toolKindOf(f.kind), query: f.query, command: f.command, omitted: f.omitted}
 	for _, path := range []string{f.diffPath, f.location, f.input} {
 		if path != "" {
 			details.path = path
@@ -563,6 +564,18 @@ func (w *toolText) start() error {
 	if w.open {
 		return nil
 	}
+	if w.d.heldTool != nil {
+		w.open = true
+		return nil
+	}
+	// When the body precedes the call's identity or update kind, it could
+	// be a late result of another turn. Only an already bound item can
+	// receive such output immediately. Terminal deltas are always updates.
+	frame := &w.sink.frame
+	if w.d.outputOnly && (frame.id == "" || w.d.update == "" && !frame.chunk && w.sink.toolItem(frame.id) == nil) {
+		w.open = true
+		return w.sink.request(outputRequest{kind: outputToolHold, held: &w.d.heldTool})
+	}
 	if err := w.sink.request(outputRequest{kind: outputToolBegin, begin: w.sink.frame.begin(w.d)}); err != nil {
 		return err
 	}
@@ -578,6 +591,17 @@ func (w *toolText) deliver() error {
 	if w.n == 0 {
 		return nil
 	}
+	if held := w.d.heldTool; held != nil {
+		// Never screen a partial credential as a complete output. If the
+		// buffer fills, omit this body with a diagnostic.
+		if len(held)+w.n > cap(held) {
+			w.sink.frame.omitted = true
+		} else if !w.sink.frame.omitted {
+			w.d.heldTool = append(held, w.chunk[:w.n]...)
+		}
+		w.n = 0
+		return nil
+	}
 	err := w.sink.request(outputRequest{kind: outputToolText, bytes: w.chunk[:w.n], size: w.n})
 	w.n = 0
 	return err
@@ -589,6 +613,9 @@ func (w *toolText) deliverAndPrepare() error {
 	}
 	if err := w.deliver(); err != nil {
 		return err
+	}
+	if w.d.heldTool != nil {
+		return nil
 	}
 	return w.sink.request(outputRequest{kind: outputPrepareToolText, size: len(w.chunk)})
 }
@@ -683,6 +710,9 @@ func (w *toolText) end() error {
 	}
 	w.d.beforeRefill = nil
 	w.open = false
+	if w.d.heldTool != nil {
+		return nil
+	}
 	return w.sink.request(outputRequest{kind: outputToolEnd})
 }
 

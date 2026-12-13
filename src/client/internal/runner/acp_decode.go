@@ -63,6 +63,15 @@ func decodeACPFrameObserved(ctx context.Context, reader *bufio.Reader, sessionID
 	output, outputOnly := sink.(*outputSink)
 	d := acpDecoder{ctx: ctx, reader: reader, sink: sink, sessionID: sessionID, outputOnly: outputOnly, frameRecord: true}
 	defer d.releaseRecord()
+	if outputOnly {
+		defer func() {
+			if cap(d.heldTool) > 0 {
+				output.Release(cap(d.heldTool))
+			}
+			// Even a discarded frame must not supply the next call's identity.
+			output.frame = toolFrame{}
+		}()
+	}
 	defer func() {
 		titleCredit := cap(d.titles.tool) + cap(d.titles.permission)
 		if titleCredit != 0 {
@@ -98,6 +107,13 @@ func decodeACPFrameObserved(ctx context.Context, reader *bufio.Reader, sessionID
 		if output.promotion != nil && d.method == "session/update" && d.session == sessionID &&
 			(d.update == "tool_call" || d.update == "tool_call_update") {
 			output.promotion.observe(ctx, output.frame, d.promotion)
+		}
+		if d.heldTool != nil && !output.frame.omitted && (d.update == "tool_call" || d.update == "tool_call_update") {
+			// Transfer the charged buffer only after the update names its kind and call.
+			if err := output.request(outputRequest{kind: outputToolBegin, begin: output.frame.begin(&d), bytes: d.heldTool}); err != nil {
+				return err
+			}
+			d.heldTool = nil
 		}
 		return output.recordWithTitles(d.record, d.titles)
 	}
@@ -141,6 +157,7 @@ type acpDecoder struct {
 	hasID          bool
 	beforeRefill   func() error
 	promotion      promotionFrame
+	heldTool       []byte
 }
 
 type acpByteReader interface {

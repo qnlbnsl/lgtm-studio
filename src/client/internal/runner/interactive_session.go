@@ -221,6 +221,9 @@ func (t *nativeTurn) owned() bool {
 // every other delivery of the keeper stays with the server, which delivers it again
 // (flushQueue). flushQueue reports what changed.
 func (s *nativeSession) endTurnLocked(gone bool) {
+	// A queued_command record without its corroborating hook is evidence
+	// only for this turn. Later prompts may use identical text.
+	s.attachments = nil
 	if s.turn != nil {
 		s.endedLocked(s.turn.promptID)
 	}
@@ -370,12 +373,8 @@ func (s *nativeSession) reconcileAttachments() {
 
 // toolResultArrived applies a PostToolUse hook of the current session: every delivery of the keeper
 // whose Return was written before it may be delivered beside that tool result.
+// Its caller holds transcriptMu.
 func (s *nativeSession) toolResultArrived() {
-	s.transcriptMu.Lock()
-	defer s.transcriptMu.Unlock()
-	if s.hooksEnded {
-		return
-	}
 	s.r.mu.Lock()
 	for _, t := range append([]*nativeTurn{s.queued}, s.pending...) {
 		if t != nil && !t.owned() && t.returned {

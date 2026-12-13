@@ -64,7 +64,7 @@ func (c *codexCalls) observe(f *toolFrame) {
 	if f.id == "" {
 		return
 	}
-	final := f.status == "completed" || f.status == "failed"
+	final := f.status == "completed" || f.status == "failed" || f.status == "cancelled"
 	if _, open := c.open[f.id]; open {
 		if final {
 			delete(c.open, f.id)
