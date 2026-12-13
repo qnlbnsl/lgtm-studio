@@ -16,9 +16,9 @@ func TestMachineRoleCommands(t *testing.T) {
 		cmd.ProtoReflect().Mutable(action)
 		agentHost, testHost := true, false
 		switch action.Name() {
-		case "restart", "scan_harnesses", "set_state", "delete_sign_in_credentials":
+		case "restart", "scan_harnesses", "set_state", "delete_sign_in_credentials", "stop_test_job":
 			testHost = true
-		case "list_tests", "run_test_part", "stop_test_job":
+		case "list_tests", "run_test_part":
 			agentHost, testHost = false, true
 		}
 		if Allowed(cmd, true, false) != agentHost || Allowed(cmd, false, true) != testHost || !Allowed(cmd, true, true) {

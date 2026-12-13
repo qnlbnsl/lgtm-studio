@@ -124,7 +124,9 @@ WHERE j.id = $1 AND j.machine_id = $2 AND j.state IN ('queued', 'sent')`, held.I
 		}
 		return p.finishParts(ctx, tx, job)
 	}
-	return p.replaceJob(ctx, tx, job, eligible && state == "sent", offlineSince)
+	// Removing the Tests role prevents new work, but a sent job can still
+	// be running on that machine. Stop the old identifier on every move.
+	return p.replaceJob(ctx, tx, job, state == "sent", offlineSince)
 }
 
 // replaceJob retires the old identifier under the run lock. A returning runner can report

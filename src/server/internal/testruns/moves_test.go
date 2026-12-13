@@ -185,6 +185,12 @@ func TestPartReassignmentFencesAllEarlierReports(t *testing.T) {
 				})
 			}
 			pass()
+			if reason == "role withdrawn" {
+				stops := f.commands.take(original)
+				if len(stops) != 1 || stops[0].GetStopTestJob().GetJobId() != job.GetJobId() {
+					t.Fatalf("The old runner lost Tests without receiving its stop. Got %v.", stops)
+				}
+			}
 			commands := f.commands.take(replacement)
 			if original == replacement {
 				if len(commands) != 2 || commands[0].GetStopTestJob().GetJobId() != job.GetJobId() {
@@ -223,6 +229,44 @@ func TestPartReassignmentFencesAllEarlierReports(t *testing.T) {
 				t.Fatalf("The run after the retry was %v.", got)
 			}
 		})
+	}
+}
+
+func TestMovedJobStopWaitsForApproval(t *testing.T) {
+	f := newFixture(t, "move_without_approval")
+	machine := f.addMachine(t, "alpha", "linux", "amd64", true)
+	backup := f.addMachine(t, "beta", "linux", "amd64", true)
+	startPoolLeg(t, f, poolSource(t, f), machine, []string{"pkg Test"})
+	pass := func() {
+		t.Helper()
+		if err := f.part.pass(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setApproval := func(approval string) {
+		t.Helper()
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE machines SET approval=$1 WHERE id=$2", approval, machine)
+			return err
+		})
+	}
+	pass()
+	old := f.commands.take(machine)[0]
+	setApproval("waiting")
+	pass()
+	checkAssignment(t, f, machine, old, false)
+	if commands := f.commands.take(machine); len(commands) != 0 {
+		t.Fatalf("An unapproved machine received %v.", commands)
+	}
+	if commands := f.commands.take(backup); len(commands) != 1 || commands[0].GetRunTestPart() == nil {
+		t.Fatalf("The backup received %v.", commands)
+	}
+	setApproval("approved")
+	pass()
+	pass()
+	commands := f.commands.take(machine)
+	if len(commands) != 1 || commands[0].GetStopTestJob().GetJobId() != old.GetRunTestPart().GetJobId() {
+		t.Fatalf("Expected exactly one deferred stop for the original job. Got %v.", commands)
 	}
 }
 

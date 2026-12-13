@@ -2,6 +2,7 @@ package link
 
 import (
 	"context"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -11,9 +12,59 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testrun"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 )
+
+func TestTestRoleLossStopsPartialJobWithoutWaitingForServer(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not admit test jobs.")
+	}
+	for _, reason := range []string{"role", "approval"} {
+		t.Run(reason, func(t *testing.T) {
+			r, err := testrun.New(testrun.Options{StateDir: t.TempDir()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Shutdown()
+			ended := make(chan *linkv1.TestPartEnded, 1)
+			r.Bind(func(_ context.Context, event *linkv1.Event) (uint64, error) {
+				ended <- event.GetTestPartEnded()
+				return 1, nil
+			})
+			h := &commandHandler{tests: r}
+			h.applyState(&linkv1.MachineState{Revision: 1, Approval: approvedApproval, RunsTests: true})
+			id := sprint5ID(27)
+			part := &linkv1.Command{Action: &linkv1.Command_RunTestPart{RunTestPart: &linkv1.RunTestPart{
+				JobId: id, Pages: 2, Items: []string{"first"},
+			}}}
+			if h.runTestCommand(part) != outcomeDone || !r.Busy() {
+				t.Fatal("The runner did not hold the first page.")
+			}
+			h.applyState(&linkv1.MachineState{Revision: 2, Approval: approvedApproval, RunsTests: true, TestSlots: 2})
+			state := &linkv1.MachineState{Revision: 3, Approval: approvedApproval, RunsAgents: true}
+			if reason == "approval" {
+				state.Approval, state.RunsTests = linkv1.Approval_APPROVAL_WAITING, true
+			}
+			h.applyState(state)
+			select {
+			case event := <-ended:
+				if event.GetJobId() != id || event.GetFault() != linkv1.TestJobFault_TEST_JOB_FAULT_STOPPED {
+					t.Fatalf("Unexpected end of the partial job: %v", event)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("The runner kept the partial job after losing permission.")
+			}
+			if reason == "role" {
+				stop := &linkv1.Command{Action: &linkv1.Command_StopTestJob{StopTestJob: &linkv1.StopTestJob{JobId: id}}}
+				if h.runTestCommand(stop) != outcomeDone || h.runTestCommand(part) != outcomeUnsupported {
+					t.Fatal("After role loss only a stop may be accepted.")
+				}
+			}
+		})
+	}
+}
 
 func TestTestOnlyCommandsCannotReachRunnerOrCheckout(t *testing.T) {
 	prompt := sprint5Commands("/fixture/repo")[1]

@@ -168,6 +168,42 @@ func TestTestingPoolMovesOfflinePart(t *testing.T) {
 	}
 }
 
+// Hold the old job open until the runner demonstrably stops it. Only then
+// release the replacement. Both clients stay connected throughout the move.
+func TestTestingPoolStopsRunnerAfterRoleWithdrawal(t *testing.T) {
+	f := newTestingFixture(t)
+	setTestingPoolSlots(t, f, f.runner, 1)
+	definition := f.commitSuites(t, f.suiteOf("move", map[string][]testingStep{
+		"held": {{Wait: "finish-replacement"}},
+	}, nil))
+	_, start, _ := f.lead(t, "Stop a runner without disconnecting", append(testingPropose(), testingRun("move", nil)))
+	f.approveFirst(t, start, definition)
+	runID := f.runID(t, start, "move")
+	old := f.report(t, "held", func(r testingReport) bool { return r.Ended.IsZero() })
+	job := scalar[string](t, f.db, "SELECT id FROM test_jobs WHERE run_id=$1 AND machine_id=$2 AND kind='part' AND state='sent'", runID, f.runner.id)
+	marker := filepath.Join(f.runner.opts.StateDir, "tests", "jobs", job)
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal(err)
+	}
+	backup := f.startRunner(t, "Replacement runner", testingRunnerOptions{})
+	setTestingPoolSlots(t, f, backup, 1)
+	if _, err := f.page.SetClientRoles(t.Context(), keyed(&webv1.SetClientRolesRequest{Id: f.runner.id, RunsAgents: true})); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, testingWait, "the old client to acknowledge the stop and release its job", func() bool {
+		_, err := os.Stat(marker)
+		return errors.Is(err, os.ErrNotExist) && scalar[bool](t, f.db, `SELECT EXISTS (
+			SELECT FROM link_commands WHERE machine_id=$1 AND action='stop_test_job' AND outcome='done')`, f.runner.id)
+	})
+	f.report(t, "held", func(r testingReport) bool { return r.Folder != old.Folder && r.Ended.IsZero() })
+	f.releaseItem(t, "finish-replacement")
+	requireRunState(t, f.ended(t, runID), poolPassed)
+	results := testingPoolResults(t, f, runID)
+	if len(results) != 1 || results[0].GetClientId() != backup.id {
+		t.Fatalf("Only the replacement should have finished the item. Got %v.", results)
+	}
+}
+
 // T10. This test can take more than 20 seconds because the Go runner starts
 // with an empty compiler cache and compiles three packages in separate processes.
 func TestTestingPoolSelectsAffectedGoPackages(t *testing.T) {
