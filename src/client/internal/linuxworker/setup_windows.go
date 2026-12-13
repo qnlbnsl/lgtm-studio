@@ -3,7 +3,6 @@ package linuxworker
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -63,28 +62,28 @@ func registration() (id, base string, err error) {
 	return id, base, nil
 }
 
-func registered() (bool, error) {
+func registered() (string, error) {
 	id, base, err := registration()
 	if err != nil || id == "" {
-		return false, err
+		return "", err
 	}
 	if !platform.TrustedPath(base) {
-		return false, errConflict
+		return "", errConflict
 	}
 	f, err := platform.Open(filepath.Join(base, markerName), os.O_RDONLY, 0)
 	if err != nil {
-		return false, errConflict
+		return "", errConflict
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || !platform.Private(f, info) {
-		return false, errConflict
+		return "", errConflict
 	}
 	data, err := io.ReadAll(io.LimitReader(f, 128))
 	if err != nil || string(data) != id {
-		return false, errConflict
+		return "", errConflict
 	}
-	return true, nil
+	return id, nil
 }
 
 func wsl(ctx context.Context, system string, args ...string) *exec.Cmd {
@@ -106,30 +105,21 @@ func setup(ctx context.Context, system, image, dir string) error {
 	if !available(ctx, system) {
 		return errPrerequisite
 	}
-	if ok, err := registered(); err != nil || ok {
+	if id, err := registered(); err != nil || id != "" {
 		return errConflict
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	bundled := filepath.Join(filepath.Dir(filepath.Dir(exe)), "worker", "rootfs.tar")
-	if !strings.EqualFold(bundled, image) || !platform.TrustedPath(bundled) || !platform.TrustedPath(bundled+".sha256") {
-		return errors.New("the trusted Studio worker image is missing. Repair the desktop installation")
-	}
-	if filepath.Clean(dir) != dir || !platform.TrustedPath(filepath.Dir(dir)) {
-		return errors.New("the worker needs a new folder under private local application data")
-	}
-	archive, err := platform.Open(bundled, os.O_RDONLY, 0)
+	bundled, archive, checksum, err := openBundle()
 	if err != nil {
 		return err
 	}
 	defer archive.Close()
-	checksum, err := platform.Open(bundled+".sha256", os.O_RDONLY, 0)
-	if err != nil {
-		return err
-	}
 	defer checksum.Close()
+	if !strings.EqualFold(bundled, image) {
+		return errBundleMissing
+	}
+	if filepath.Clean(dir) != dir || !platform.TrustedPath(filepath.Dir(dir)) {
+		return errors.New("the worker needs a new folder under private local application data")
+	}
 	if err := verifyBundle(archive, checksum); err != nil {
 		return err
 	}
@@ -156,22 +146,86 @@ func status(ctx context.Context, system, version string) Status {
 	if !available(ctx, system) {
 		return Status{State: unavailable, Message: errPrerequisite.Error()}
 	}
-	ok, err := registered()
+	id, err := registered()
 	if err != nil {
 		return Status{State: unavailable, Message: errConflict.Error()}
 	}
-	if !ok {
+	if id == "" {
 		return Status{State: setupRequired, Message: "Studio needs permission to import a dedicated Linux worker. Existing distributions will be left alone."}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	argv, _ := command(version, []string{"status"}, false)
-	var result Status
-	var out bytes.Buffer
-	cmd := wsl(ctx, system, argv...)
-	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil || json.Unmarshal(out.Bytes(), &result) != nil || result.State != ready {
+	result, _, err := inspect(ctx, system, version)
+	if err != nil {
 		return Status{State: unavailable, Message: "The Linux worker is incompatible or its private state is unavailable. Check the installed Studio version, disabled drive mounts and disabled Windows interop."}
 	}
 	return result
+}
+
+// Only the image next to this installed executable is eligible for import
+// or update. An upgrade never accepts a path or binary from the caller.
+var errBundleMissing = errors.New("the trusted Studio worker image is missing. Repair the desktop installation")
+
+func openBundle() (string, *os.File, *os.File, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", nil, nil, err
+	}
+	bundled := filepath.Join(filepath.Dir(filepath.Dir(exe)), "worker", "rootfs.tar")
+	if !platform.TrustedPath(bundled) || !platform.TrustedPath(bundled+".sha256") {
+		return "", nil, nil, errBundleMissing
+	}
+	archive, err := platform.Open(bundled, os.O_RDONLY, 0)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	checksum, err := platform.Open(bundled+".sha256", os.O_RDONLY, 0)
+	if err != nil {
+		archive.Close()
+		return "", nil, nil, err
+	}
+	return bundled, archive, checksum, nil
+}
+
+// Only status may query the old release. Normal commands still pass the
+// exact desktop version, including when the owner declines an upgrade.
+func inspect(ctx context.Context, system, version string) (Status, string, error) {
+	return inspectWorker(version, func(argv []string) ([]byte, error) {
+		return wsl(ctx, system, argv...).Output()
+	})
+}
+
+// Recheck the registration after reading the archive, which can take minutes.
+func upgrade(ctx context.Context, system, version string) error {
+	id, err := registered()
+	if err != nil || id == "" {
+		return errConflict
+	}
+	result, old, err := inspect(ctx, system, version)
+	if err != nil || result.State != upgradeRequired {
+		return errUpgrade
+	}
+	_, archive, checksum, err := openBundle()
+	if err != nil {
+		return err
+	}
+	defer archive.Close()
+	defer checksum.Close()
+	data, err := bundledClient(archive, checksum)
+	if err != nil {
+		return err
+	}
+	if current, err := registered(); err != nil || current != id {
+		return errConflict
+	}
+	argv, err := installCommand(old, version, data)
+	if err != nil {
+		return err
+	}
+	cmd := wsl(ctx, system, argv...)
+	cmd.Stdin = bytes.NewReader(data)
+	if err := cmd.Run(); err != nil {
+		return errUpgrade
+	}
+	return nil
 }
