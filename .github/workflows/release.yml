@@ -155,6 +155,9 @@ jobs:
       - name: Install the Windows installer compiler
         if: runner.os == 'Windows'
         run: choco install nsis --version=3.11 --yes --no-progress
+      - name: Check interrupted upgrades, locked backups and uninstall
+        if: runner.os == 'Windows'
+        run: ./scripts/release/installer.test.ps1
       - name: Assemble and check the native package
         shell: bash
         env:

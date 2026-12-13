@@ -26,7 +26,7 @@ mkdir "$work/context" "$work/bundle"
 # client-downloads carries the server revision stamp, which the Windows guest rejects.
 install -m 0755 "$client" "$work/context/lgtm-client-linux-amd64"
 image=lgtm-windows-worker:$version
-docker build --platform=linux/amd64 -f "$recipe" -t "$image" "$work/context"
+docker build --pull --no-cache --platform=linux/amd64 -f "$recipe" -t "$image" "$work/context"
 [[ $(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image") == linux/amd64 ]] ||
     { echo 'Incorrect worker image architecture.' >&2; exit 1; }
 
