@@ -940,6 +940,13 @@ export declare type ListSessionReportsRequest = Message<"lgtm.v1.ListSessionRepo
    * @generated from field: uint32 offset = 3;
    */
   offset: number;
+
+  /**
+   * How many suggestion groups to skip, independent of the report search.
+   *
+   * @generated from field: uint32 suggestion_offset = 4;
+   */
+  suggestionOffset: number;
 };
 
 /**
@@ -995,6 +1002,13 @@ export declare type ListSessionReportsResponse = Message<"lgtm.v1.ListSessionRep
    * @generated from field: bool has_more = 6;
    */
   hasMore: boolean;
+
+  /**
+   * True if more suggestion groups follow this page of up to 100.
+   *
+   * @generated from field: bool has_more_suggestions = 7;
+   */
+  hasMoreSuggestions: boolean;
 };
 
 /**

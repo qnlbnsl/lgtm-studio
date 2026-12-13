@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"crypto/sha256"
 	"time"
 
 	"connectrpc.com/connect"
@@ -16,19 +17,25 @@ import (
 // outcomes and known reason codes influence the text. A turn's prompt, response,
 // diagnostics and machine paths never enter this recording path.
 func RecordAgentOutcome(ctx context.Context, tx *store.Tx, agentID string, outcome linkv1.TurnOutcome, reason string) error {
+	// Deliberate cancellation has no failure to reconcile.
+	if outcome == linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED {
+		return nil
+	}
 	var enabled bool
 	if err := tx.QueryRow(ctx, "SELECT enabled FROM session_report_settings WHERE id = 1").Scan(&enabled); err != nil || !enabled {
 		return err
 	}
 	r := &v1.AddSessionReportRequest{AgentId: agentID, Outcome: "Agent failed"}
-	if err := tx.QueryRow(ctx, "SELECT coalesce(project_id, '') FROM agents WHERE id = $1", agentID).Scan(&r.ProjectId); err != nil {
+	var session string
+	if err := tx.QueryRow(ctx, "SELECT coalesce(project_id, ''), coalesce(session_id, start_id, '') FROM agents WHERE id = $1", agentID).Scan(&r.ProjectId, &session); err != nil {
 		return err
 	}
+	var fingerprint []byte
 	switch outcome {
 	case linkv1.TurnOutcome_TURN_OUTCOME_FINISHED:
 		r.Outcome = "Turn completed"
-	case linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED:
-		r.Outcome = "Turn cancelled"
+		digest := sha256.Sum256([]byte(agentID + "\x00" + session))
+		fingerprint = digest[:]
 	case linkv1.TurnOutcome_TURN_OUTCOME_SIGNED_OUT:
 		r.Outcome, reason = "Turn interrupted", "signed_out"
 	case linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT:
@@ -41,7 +48,7 @@ func RecordAgentOutcome(ctx context.Context, tx *store.Tx, agentID string, outco
 	if reason != "" {
 		r.WhatWentWrong, r.Prevention = preventionFor(reason)
 	}
-	return insertReport(ctx, tx, r, true)
+	return insertReport(ctx, tx, r, true, fingerprint)
 }
 
 func preventionFor(reason string) (string, string) {
@@ -84,7 +91,7 @@ func (s *Service) ReviewSessionReports(ctx context.Context, req *connect.Request
 func reviewReports(ctx context.Context, tx *store.Tx, scheduled bool) error {
 	now := time.Now().UTC()
 	tag, err := tx.Exec(ctx, `
-UPDATE session_report_settings SET last_review_at = $1
+UPDATE session_report_settings SET last_review_at = $1, review_number = review_number + 1
 WHERE id = 1 AND enabled AND (NOT $2 OR (automatic_review AND (last_review_at IS NULL OR last_review_at <= $3)))`,
 		now, scheduled, now.Add(-24*time.Hour))
 	if err != nil {
@@ -96,13 +103,27 @@ WHERE id = 1 AND enabled AND (NOT $2 OR (automatic_review AND (last_review_at IS
 		}
 		return errReportsDisabled
 	}
-	_, err = tx.Exec(ctx, `
-UPDATE session_reports SET reviewed = true, proposal = CASE
+	tag, err = tx.Exec(ctx, `
+UPDATE session_reports SET reviewed = true, review_number = (SELECT review_number FROM session_report_settings WHERE id = 1), proposal = CASE
     WHEN improvement <> '' THEN improvement
     WHEN prevention <> '' THEN 'Add a prevention step to the workflow. ' || prevention
     WHEN what_went_wrong <> '' THEN 'Add a regression check to the skill. ' || what_went_wrong
     ELSE NULL END
 WHERE NOT reviewed`)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	// Only the previous heads and the new evidence compete for the head
+	// position. A page read can then seek directly into the partial index.
+	_, err = tx.Exec(ctx, `
+UPDATE session_reports SET suggestion_head = id IN (
+    SELECT id FROM (
+        SELECT id, row_number() OVER (PARTITION BY lower(proposal) ORDER BY review_number DESC, created_at DESC, id DESC) AS position
+        FROM session_reports WHERE proposal IS NOT NULL AND
+            (suggestion_head OR review_number = (SELECT review_number FROM session_report_settings WHERE id = 1))
+    ) AS grouped WHERE position = 1
+)
+WHERE proposal IS NOT NULL AND (suggestion_head OR review_number = (SELECT review_number FROM session_report_settings WHERE id = 1))`)
 	return err
 }
 

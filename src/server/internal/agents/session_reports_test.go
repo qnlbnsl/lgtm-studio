@@ -28,6 +28,16 @@ func TestSessionReportsCaptureAcceptedOutcomes(t *testing.T) {
 	ignored := f.lead(t, f.machine(t), "working", true)
 	f.turnEnd(t, ignored, ignored.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
 	storetest.Exec(t, f.observer, "UPDATE session_report_settings SET enabled = true")
+	completed := f.lead(t, f.machine(t), "working", true)
+	f.turnEnd(t, completed, completed.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	f.apply(t, completed.machine, func(ctx context.Context, tx *store.Tx) error {
+		for range 10 {
+			if err := settings.RecordAgentOutcome(ctx, tx, completed.agent, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, ""); err != nil {
+				return err
+			}
+		}
+		return settings.RecordAgentOutcome(ctx, tx, completed.agent, linkv1.TurnOutcome_TURN_OUTCOME_CANCELLED, "")
+	})
 	lead := f.lead(t, f.machine(t), "working", true)
 	const private = "private diagnostic value"
 	for range 2 {
@@ -49,7 +59,7 @@ func TestSessionReportsCaptureAcceptedOutcomes(t *testing.T) {
 		t.Fatal(err)
 	}
 	reports := result.Msg.Reports
-	if len(reports) != 2 || reports[0].AgentId != start.agent || reports[1].ProjectId != lead.project || !reports[1].Automatic || reports[0].Prevention == "" {
+	if len(reports) != 3 || reports[2].AgentId != completed.agent || reports[0].AgentId != start.agent || reports[1].ProjectId != lead.project || !reports[1].Automatic || reports[0].Prevention == "" {
 		t.Fatal(reports)
 	}
 	if strings.Contains(result.Msg.String(), private) || strings.Contains(result.Msg.String(), initialRecordsGoal) {

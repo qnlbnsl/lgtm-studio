@@ -40,7 +40,7 @@ func (s *Service) ListSessionReports(ctx context.Context, req *connect.Request[v
 		if err := readReports(ctx, tx, req.Msg, result); err != nil {
 			return err
 		}
-		return readSuggestions(ctx, tx, result)
+		return readSuggestions(ctx, tx, req.Msg.SuggestionOffset, result)
 	})
 	if err != nil {
 		return nil, settingsError(err)
@@ -49,19 +49,18 @@ func (s *Service) ListSessionReports(ctx context.Context, req *connect.Request[v
 }
 
 func readReports(ctx context.Context, tx *store.ReadTx, req *v1.ListSessionReportsRequest, result *v1.ListSessionReportsResponse) error {
-	search := strings.TrimSpace(req.Query)
-	offset := req.Offset
+	const columns = `SELECT id, created_at, agent_id, project_id, outcome, what_went_wrong, prevention, improvement, automatic FROM session_reports`
+	const page = ` ORDER BY created_at DESC, id DESC LIMIT $1 OFFSET $2`
+	query := columns + page
+	args := []any{reportPageSize + 1, int64(req.Offset)}
 	if req.ReportId != "" {
-		offset = 0
+		query, args = columns+" WHERE id = $1", []any{req.ReportId}
+	} else if search := strings.TrimSpace(req.Query); search != "" {
+		escaped := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(strings.ToLower(search))
+		query = columns + ` WHERE lower(agent_id || ' ' || project_id || ' ' || outcome || ' ' || what_went_wrong || ' ' || prevention || ' ' || improvement) LIKE $3 ESCAPE '!'` + page
+		args = append(args, "%"+escaped+"%")
 	}
-	escaped := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(search)
-	rows, err := tx.Query(ctx, `
-SELECT id, created_at, agent_id, project_id, outcome, what_went_wrong, prevention, improvement, automatic
-FROM session_reports
-WHERE ($1 <> '' AND id = $1) OR ($1 = '' AND ($2 = '%%' OR
-    lower(agent_id || ' ' || project_id || ' ' || outcome || ' ' || what_went_wrong || ' ' || prevention || ' ' || improvement)
-        LIKE lower($2) ESCAPE '!'))
-ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4`, req.ReportId, "%"+escaped+"%", reportPageSize+1, int64(offset))
+	rows, err := tx.Query(ctx, query, args...)
 	if err != nil {
 		return err
 	}
@@ -82,33 +81,36 @@ ORDER BY created_at DESC, id DESC LIMIT $3 OFFSET $4`, req.ReportId, "%"+escaped
 	return rows.Err()
 }
 
-// Group equivalent proposals across sessions. Keep the response bounded even when
-// the same failure recurs for months. The newest report identifies the group.
-func readSuggestions(ctx context.Context, tx *store.ReadTx, result *v1.ListSessionReportsResponse) error {
+// Read just the requested group heads and their twenty newest evidence IDs.
+// IDs are server-generated UUIDs, so a comma cannot appear in an ID.
+func readSuggestions(ctx context.Context, tx *store.ReadTx, offset uint32, result *v1.ListSessionReportsResponse) error {
 	rows, err := tx.Query(ctx, `
-SELECT id, proposal, evidence FROM (
-    SELECT id, proposal, row_number() OVER (PARTITION BY lower(proposal) ORDER BY created_at DESC, id DESC) AS evidence
-    FROM session_reports WHERE proposal IS NOT NULL
-) AS sources WHERE evidence <= 20 ORDER BY lower(proposal), evidence`)
+SELECT h.id, h.proposal, (
+    SELECT string_agg(id, ',' ORDER BY review_number DESC, created_at DESC, id DESC)
+    FROM (
+        SELECT id, review_number, created_at FROM session_reports
+        WHERE proposal IS NOT NULL AND lower(proposal) = lower(h.proposal)
+        ORDER BY review_number DESC, created_at DESC, id DESC LIMIT 20
+    ) AS evidence
+)
+FROM session_reports h WHERE h.suggestion_head
+ORDER BY h.review_number DESC, h.created_at DESC, h.id DESC LIMIT $1 OFFSET $2`, reportPageSize+1, int64(offset))
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
-	var group *v1.SessionSuggestion
 	for rows.Next() {
-		var id, proposal string
-		var evidence int64
-		if err := rows.Scan(&id, &proposal, &evidence); err != nil {
+		if len(result.Suggestions) == reportPageSize {
+			result.HasMoreSuggestions = true
+			break
+		}
+		group := &v1.SessionSuggestion{}
+		var ids string
+		if err := rows.Scan(&group.Id, &group.Suggestion, &ids); err != nil {
 			return err
 		}
-		if evidence == 1 {
-			if len(result.Suggestions) == reportPageSize {
-				break
-			}
-			group = &v1.SessionSuggestion{Id: id, Suggestion: proposal}
-			result.Suggestions = append(result.Suggestions, group)
-		}
-		group.ReportIds = append(group.ReportIds, id)
+		group.ReportIds = strings.Split(ids, ",")
+		result.Suggestions = append(result.Suggestions, group)
 	}
 	return rows.Err()
 }
@@ -165,7 +167,7 @@ func (s *Service) AddSessionReport(ctx context.Context, req *connect.Request[v1.
 		if !enabled {
 			return errReportsDisabled
 		}
-		return insertReport(ctx, tx, m, false)
+		return insertReport(ctx, tx, m, false, nil)
 	})
 	if err != nil {
 		return nil, err
@@ -175,14 +177,14 @@ func (s *Service) AddSessionReport(ctx context.Context, req *connect.Request[v1.
 
 var errReportsDisabled = store.NewDomainError("Enable session reports first.")
 
-func insertReport(ctx context.Context, tx *store.Tx, r *v1.AddSessionReportRequest, automatic bool) error {
+func insertReport(ctx context.Context, tx *store.Tx, r *v1.AddSessionReportRequest, automatic bool, fingerprint []byte) error {
 	id, err := store.NewID()
 	if err != nil {
 		return err
 	}
 	_, err = tx.Exec(ctx, `
-INSERT INTO session_reports (id, agent_id, project_id, outcome, what_went_wrong, prevention, improvement, automatic)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, id, r.AgentId, r.ProjectId, strings.TrimSpace(r.Outcome), strings.TrimSpace(r.WhatWentWrong), strings.TrimSpace(r.Prevention), strings.TrimSpace(r.Improvement), automatic)
+INSERT INTO session_reports (id, agent_id, project_id, outcome, what_went_wrong, prevention, improvement, automatic, success_session)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (success_session) DO NOTHING`, id, r.AgentId, r.ProjectId, strings.TrimSpace(r.Outcome), strings.TrimSpace(r.WhatWentWrong), strings.TrimSpace(r.Prevention), strings.TrimSpace(r.Improvement), automatic, fingerprint)
 	return err
 }
 
@@ -191,7 +193,22 @@ func (s *Service) DeleteSessionReport(ctx context.Context, req *connect.Request[
 		if req.Msg.Id == "" || !validReportField(req.Msg.Id, 128) {
 			return errInvalid
 		}
-		_, err := tx.Exec(ctx, "DELETE FROM session_reports WHERE id = $1", req.Msg.Id)
+		// Serialize changes to the group head with review and dismissal.
+		var sequence int64
+		if err := tx.QueryRow(ctx, "SELECT review_number FROM session_report_settings WHERE id = 1 FOR UPDATE").Scan(&sequence); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+UPDATE session_reports SET suggestion_head = true
+WHERE id = (
+    SELECT id FROM session_reports WHERE id <> $1 AND proposal IS NOT NULL
+        AND lower(proposal) = (SELECT lower(proposal) FROM session_reports WHERE id = $1 AND suggestion_head)
+    ORDER BY review_number DESC, created_at DESC, id DESC LIMIT 1
+)`, req.Msg.Id)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, "DELETE FROM session_reports WHERE id = $1", req.Msg.Id)
 		return err
 	})
 	if err != nil {
@@ -207,10 +224,14 @@ func (s *Service) DismissSessionSuggestion(ctx context.Context, req *connect.Req
 		if req.Msg.Id == "" || !validReportField(req.Msg.Id, 128) {
 			return errInvalid
 		}
+		var sequence int64
+		if err := tx.QueryRow(ctx, "SELECT review_number FROM session_report_settings WHERE id = 1 FOR UPDATE").Scan(&sequence); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `
-UPDATE session_reports SET proposal = NULL
-WHERE lower(proposal) = (SELECT lower(proposal) FROM session_reports WHERE id = $1)
-AND (created_at, id) <= (SELECT created_at, id FROM session_reports WHERE id = $1)`, req.Msg.Id)
+UPDATE session_reports SET proposal = NULL, suggestion_head = false
+WHERE proposal IS NOT NULL AND lower(proposal) = (SELECT lower(proposal) FROM session_reports WHERE id = $1)
+AND review_number <= (SELECT review_number FROM session_reports WHERE id = $1)`, req.Msg.Id)
 		return err
 	})
 	if err != nil {

@@ -1863,9 +1863,11 @@ type ListSessionReportsRequest struct {
 	// A single report identifier takes precedence over the search and offset.
 	ReportId string `protobuf:"bytes,2,opt,name=report_id,json=reportId,proto3" json:"report_id,omitempty"`
 	// How many matches to skip.
-	Offset        uint32 `protobuf:"varint,3,opt,name=offset,proto3" json:"offset,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Offset uint32 `protobuf:"varint,3,opt,name=offset,proto3" json:"offset,omitempty"`
+	// How many suggestion groups to skip, independent of the report search.
+	SuggestionOffset uint32 `protobuf:"varint,4,opt,name=suggestion_offset,json=suggestionOffset,proto3" json:"suggestion_offset,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ListSessionReportsRequest) Reset() {
@@ -1919,6 +1921,13 @@ func (x *ListSessionReportsRequest) GetOffset() uint32 {
 	return 0
 }
 
+func (x *ListSessionReportsRequest) GetSuggestionOffset() uint32 {
+	if x != nil {
+		return x.SuggestionOffset
+	}
+	return 0
+}
+
 // ListSessionReportsResponse contains up to 100 matches and the current review.
 type ListSessionReportsResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1933,9 +1942,11 @@ type ListSessionReportsResponse struct {
 	// The open suggestions, independent of the search.
 	Suggestions []*SessionSuggestion `protobuf:"bytes,5,rep,name=suggestions,proto3" json:"suggestions,omitempty"`
 	// True if more matches follow this page.
-	HasMore       bool `protobuf:"varint,6,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	HasMore bool `protobuf:"varint,6,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
+	// True if more suggestion groups follow this page of up to 100.
+	HasMoreSuggestions bool `protobuf:"varint,7,opt,name=has_more_suggestions,json=hasMoreSuggestions,proto3" json:"has_more_suggestions,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ListSessionReportsResponse) Reset() {
@@ -2006,6 +2017,13 @@ func (x *ListSessionReportsResponse) GetSuggestions() []*SessionSuggestion {
 func (x *ListSessionReportsResponse) GetHasMore() bool {
 	if x != nil {
 		return x.HasMore
+	}
+	return false
+}
+
+func (x *ListSessionReportsResponse) GetHasMoreSuggestions() bool {
+	if x != nil {
+		return x.HasMoreSuggestions
 	}
 	return false
 }
@@ -2605,18 +2623,20 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"suggestion\x18\x02 \x01(\tR\n" +
 	"suggestion\x12\x1d\n" +
 	"\n" +
-	"report_ids\x18\x03 \x03(\tR\treportIds\"f\n" +
+	"report_ids\x18\x03 \x03(\tR\treportIds\"\x93\x01\n" +
 	"\x19ListSessionReportsRequest\x12\x14\n" +
 	"\x05query\x18\x01 \x01(\tR\x05query\x12\x1b\n" +
 	"\treport_id\x18\x02 \x01(\tR\breportId\x12\x16\n" +
-	"\x06offset\x18\x03 \x01(\rR\x06offset\"\xae\x02\n" +
+	"\x06offset\x18\x03 \x01(\rR\x06offset\x12+\n" +
+	"\x11suggestion_offset\x18\x04 \x01(\rR\x10suggestionOffset\"\xe0\x02\n" +
 	"\x1aListSessionReportsResponse\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12)\n" +
 	"\x10automatic_review\x18\x02 \x01(\bR\x0fautomaticReview\x12@\n" +
 	"\x0elast_review_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\flastReviewAt\x120\n" +
 	"\areports\x18\x04 \x03(\v2\x16.lgtm.v1.SessionReportR\areports\x12<\n" +
 	"\vsuggestions\x18\x05 \x03(\v2\x1a.lgtm.v1.SessionSuggestionR\vsuggestions\x12\x19\n" +
-	"\bhas_more\x18\x06 \x01(\bR\ahasMore\"e\n" +
+	"\bhas_more\x18\x06 \x01(\bR\ahasMore\x120\n" +
+	"\x14has_more_suggestions\x18\a \x01(\bR\x12hasMoreSuggestions\"e\n" +
 	"\x1eConfigureSessionReportsRequest\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12)\n" +
 	"\x10automatic_review\x18\x02 \x01(\bR\x0fautomaticReview\"!\n" +

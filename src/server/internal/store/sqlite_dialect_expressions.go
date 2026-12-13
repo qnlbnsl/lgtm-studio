@@ -135,6 +135,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
 	"encode(sha256(convert_to(p.id, 'UTF8')), 'hex')", "lgtm_sha256(p.id)",
 	"encode(sha256(convert_to(id, 'UTF8')), 'hex')", "lgtm_sha256(id)",
 	`E'\n\n'`, "char(10,10)",
+	// SQLite's built-in lower handles only ASCII. Report searches must also match accented letters.
+	"lower(agent_id || ' ' || project_id", "lgtm_lower(agent_id || ' ' || project_id",
 	"string_agg", "group_concat",
 	"date_trunc('week', ended_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'", "date(substr(ended_at,1,10), '-6 days','weekday 1') || ' 00:00:00.000000000'",
 	"(extract(epoch FROM (r.finished_at - r.started_at)) * 1000)::bigint", "cast(round(lgtm_elapsed(r.finished_at,r.started_at)/1000.0) as integer)",
