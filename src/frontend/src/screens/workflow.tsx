@@ -16,6 +16,7 @@ import { ProjectMergeState } from '@lgtm/api/projects';
 import * as work from '../server/work-records';
 import { MoveActor, PhaseScope, SprintLane, type OwnerMove, type PhaseOutput, type WireSprint } from '../server/work-records';
 import * as actions from '../server/actions';
+import { ActionApproval } from './action-approval';
 import { dispatchDefault, dispatchValues, type DispatchValues } from '../server/action-inputs';
 import { stripActionLogEscapes } from '../server/action-log';
 import * as checkouts from '../server/checkouts';
@@ -942,7 +943,7 @@ export function useFailedFullRun(project: Project, on: boolean): boolean {
 // lists the action files of the project's checkout. The chosen action and the open run are in the address.
 const runTone = (state: actions.RunState) => actions.tone(state);
 /** The action files of a project, read when a page that shows them opens. */
-function useActionFiles(place: actions.Place): { files: actions.ActionFile[] | null; error: string } {
+function useActionFiles(place: actions.Place, revision = 0): { files: actions.ActionFile[] | null; error: string } {
   const scope = captureSession();
   const key = checkouts.placeKey(place);
   const [got, setGot] = useState<{ files: actions.ActionFile[] | null; error: string }>({ files: null, error: '' });
@@ -952,7 +953,7 @@ function useActionFiles(place: actions.Place): { files: actions.ActionFile[] | n
     actions.listActions(scope, place).then((files) => { if (current) setGot({ files, error: '' }); },
       (e: unknown) => { if (current) setGot((g) => ({ files: g.files, error: reason(e) })); });
     return () => { current = false; };
-  }, [scope, key]);
+  }, [scope, key, revision]);
   return got;
 }
 type ServerActionsProps = {
@@ -971,7 +972,8 @@ function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) 
   const scope = captureSession();
   const now = useNow(5000);
   const { runs, ready } = actions.useActionRuns(scope, place);
-  const { files, error } = useActionFiles(place);
+  const [revision, refresh] = useState(0);
+  const { files, error } = useActionFiles(place, revision);
   const [starting, setStarting] = useState(false);
   const [dispatch, setDispatch] = useState<actions.ActionFile>();
   const chosen = route.query.get('action'); const rid = route.query.get('run');
@@ -988,12 +990,12 @@ function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) 
     to: href(base + '/actions?' + new URLSearchParams(chosen ? { action: chosen, run: original.id } : { run: original.id })),
     name: original.name || name(original.path),
   };
-  const runnable = (files ?? []).filter((f) => f.unsupported.length === 0);
+  const runnable = (files ?? []).filter((f) => f.approved && f.workflowSha256 && f.unsupported.length === 0);
   const start = async (f: actions.ActionFile, values?: DispatchValues) => {
     if (!scope || starting) return;
     setStarting(true);
     try {
-      const run = await actions.runAction(scope, place, f.path, values);
+      const run = await actions.runAction(scope, place, f, values);
       if (scope.isCurrent()) {
         setDispatch(undefined);
         if (run) show({ run: run.id });
@@ -1068,6 +1070,7 @@ function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) 
             <button type="button" class="ac-def-name" aria-pressed={on} data-tip={a.triggerLines.join('\n') || null} data-tip-side="left" onClick={() => show(on ? {} : { action: slug })}>{actions.nameOf(a)}</button>
             <a class="link mono ac-def-file" href={href(openFile(a.path))} aria-label={tx('workflow.runs.open_action_path', { action_path: a.path })}>{a.path.split('/').pop()}</a>
             {a.unsupported.length > 0 && <small class="warn-text">{tx('action_runs.not_run_here', { keys: a.unsupported.join(', ') })}</small>}
+            <ActionApproval file={a} place={place} refresh={() => refresh((n) => n + 1)} />
             {on && <ActionOutline a={a} />}
           </div>; })}
       </aside>

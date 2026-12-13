@@ -104,12 +104,12 @@ func (p *Part) sendNext(ctx context.Context, tx *store.Tx, machineID string) err
 		return err
 	}
 	var r runRecord
-	var folderID, eventName, repositoryName, remote string
+	var folderID, eventName, repositoryName, remote, digest string
 	var payload []byte
 	var attempt int16
 	err := tx.QueryRow(ctx, `
 SELECT r.id, coalesce(r.project_id, ''), r.repository_id, r.checkout_path, r.commit, r.path, r.branch,
-    r.event_name, r.event_payload, r.attempt,
+    r.event_name, r.event_payload, r.attempt, r.workflow_sha256,
     coalesce((SELECT f.id FROM repository_folders f WHERE f.repository_id = r.repository_id AND f.machine_id = r.machine_id
         ORDER BY (f.resolved_path = r.checkout_path) DESC, f.id LIMIT 1), ''),
     coalesce((SELECT name FROM repositories WHERE id = r.repository_id), ''),
@@ -121,7 +121,7 @@ WHERE r.machine_id = $1 AND r.state = 1 AND NOT r.sent
       AND older.state <= 2 AND (older.created_at, older.id) < (r.created_at, r.id)))
 ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID).Scan(
 		&r.id, &r.place.projectID, &r.repositoryID, &r.checkoutPath, &r.commit, &r.path, &r.branch,
-		&eventName, &payload, &attempt, &folderID, &repositoryName, &remote)
+		&eventName, &payload, &attempt, &digest, &folderID, &repositoryName, &remote)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -132,13 +132,20 @@ ORDER BY r.created_at, r.id LIMIT 1 FOR UPDATE`, machineID).Scan(
 	if r.place.projectID != "" {
 		r.place.repositoryID = ""
 	}
+	ok, err := approved(ctx, tx, r.repositoryID, r.path, digest)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return p.endRun(ctx, tx, r.id, lgtmv1.RunState_RUN_STATE_ERRORED, errApproval.Error(), nil)
+	}
 	// The run names its folder, which the machine checks before it makes the run's worktree (issue 1718).
 	target, err := foldertarget.ForPath(ctx, tx, machineID, r.checkoutPath)
 	if err != nil {
 		return err
 	}
 	_, err = p.commands.EnqueueCommand(ctx, tx, machineID, &linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: &linkv1.RunAction{
-		RunId: r.id, CheckoutPath: r.checkoutPath, Commit: r.commit, File: r.path, Branch: r.branch,
+		RunId: r.id, WorkflowSha256: digest, CheckoutPath: r.checkoutPath, Commit: r.commit, File: r.path, Branch: r.branch,
 		EventName: eventName, EventPayload: payload, FolderId: folderID, Attempt: uint32(attempt),
 		Repository: runRepository(repositoryName, remote), FolderTarget: target,
 	}}}, commandLife)

@@ -17,6 +17,7 @@ const offlineGrace = 60 * time.Second
 
 type heldTestJob struct {
 	ID, RunID, MachineID string
+	Eligible             bool
 }
 
 // moveOfflineJobs rechecks presence under the old machine's lock before moving any work.
@@ -24,7 +25,8 @@ func (p *Part) moveOfflineJobs(ctx context.Context) error {
 	var jobs []heldTestJob
 	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		rows, err := tx.Query(ctx, `
-SELECT j.id, j.run_id, j.machine_id FROM test_jobs j JOIN test_runs r ON r.id = j.run_id
+SELECT j.id, j.run_id, j.machine_id, coalesce(m.runs_tests AND m.approval = 'approved', false)
+FROM test_jobs j JOIN test_runs r ON r.id = j.run_id LEFT JOIN machines m ON m.id = j.machine_id
 WHERE j.machine_id IS NOT NULL AND j.state IN ('queued', 'sent') AND r.finished_at IS NULL
 ORDER BY j.machine_id, j.id`)
 		if err != nil {
@@ -54,7 +56,7 @@ ORDER BY j.machine_id, j.id`)
 		return err
 	}
 	for _, held := range jobs {
-		if presence[held.MachineID].Held {
+		if held.Eligible && presence[held.MachineID].Held {
 			continue
 		}
 		if err := p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
@@ -71,8 +73,9 @@ func (p *Part) checkOfflineJob(ctx context.Context, tx *store.Tx, held heldTestJ
 	if err != nil && !errors.Is(err, machines.ErrNoMachine) {
 		return err
 	}
+	eligible := err == nil && machine.RunsTests && machine.Approval == machines.ApprovalApproved
 	presence, err := p.commands.Presence(ctx, tx, []string{held.MachineID})
-	if err != nil || presence[held.MachineID].Held {
+	if err != nil || (eligible && presence[held.MachineID].Held) {
 		return err
 	}
 	open, err := lockRun(ctx, tx, held.RunID)
@@ -93,21 +96,24 @@ WHERE j.id = $1 AND j.machine_id = $2 AND j.state IN ('queued', 'sent')`, held.I
 	if err != nil {
 		return err
 	}
-	since := time.Now()
-	if seen := presence[held.MachineID].LastHeardAt; !seen.IsZero() {
-		since = seen
-	} else if machine.LastSeenAt != nil {
-		since = *machine.LastSeenAt
-	} else if offlineSince != nil {
-		since = *offlineSince
-	}
-	if offlineSince == nil {
-		if _, err := tx.Exec(ctx, `UPDATE test_jobs SET offline_since = $2 WHERE id = $1`, job.ID, since); err != nil {
-			return err
+	if eligible {
+		since := time.Now()
+		if seen := presence[held.MachineID].LastHeardAt; !seen.IsZero() {
+			since = seen
+		} else if machine.LastSeenAt != nil {
+			since = *machine.LastSeenAt
+		} else if offlineSince != nil {
+			since = *offlineSince
 		}
-	}
-	if time.Since(since) < offlineGrace {
-		return nil
+		if offlineSince == nil {
+			if _, err := tx.Exec(ctx, `UPDATE test_jobs SET offline_since = $2 WHERE id = $1`, job.ID, since); err != nil {
+				return err
+			}
+		}
+		if time.Since(since) < offlineGrace {
+			return nil
+		}
+		offlineSince = &since
 	}
 	if job.StopRequested {
 		if _, err := tx.Exec(ctx, `UPDATE test_jobs SET state = 'stopped', ended_at = clock_timestamp() WHERE id = $1`, job.ID); err != nil {
@@ -118,27 +124,55 @@ WHERE j.id = $1 AND j.machine_id = $2 AND j.state IN ('queued', 'sent')`, held.I
 		}
 		return p.finishParts(ctx, tx, job)
 	}
-	choices, err := p.poolChoices(ctx, tx, job, held.MachineID)
+	return p.replaceJob(ctx, tx, job, eligible && state == "sent", offlineSince)
+}
+
+// replaceJob retires the old identifier under the run lock. A returning runner can report
+// earlier pages, results or command settlements even after it has taken the retry itself.
+// Only the new identifier may contribute further evidence.
+func (p *Part) replaceJob(ctx context.Context, tx *store.Tx, job sentJob, stop bool, offlineSince *time.Time) error {
+	if _, err := tx.Exec(ctx, `
+UPDATE test_jobs SET state = 'moved', stop_requested = $2, ended_at = clock_timestamp() WHERE id = $1`, job.ID, stop); err != nil {
+		return err
+	}
+	choices, err := p.poolChoices(ctx, tx, job, job.MachineID)
 	if err != nil {
 		return err
 	}
-	if len(choices) == 0 && time.Since(since) < p.limits.OnlineWait {
-		return nil
+	if len(choices) == 0 {
+		// Leave a fresh job for the next fitting runner, including the old one if it
+		// returns. Count the grace period towards the existing wait for an online runner.
+		choices = []plannedPart{{slots: 1, prepare: coldPrepMilliseconds, offlineSince: offlineSince}}
 	}
 	if job.Kind == "part" {
-		return p.movePart(ctx, tx, job, state == "sent", choices)
+		return p.movePart(ctx, tx, job, choices)
 	}
-	if err := requeueJob(ctx, tx, job.ID); err != nil {
+	// A list restarts from page zero on the runner that can start first.
+	best := choices[0]
+	for _, choice := range choices[1:] {
+		if choice.queued < best.queued {
+			best = choice
+		}
+	}
+	id, err := store.NewID()
+	if err != nil {
 		return err
 	}
+	if _, err := tx.Exec(ctx, `
+INSERT INTO test_jobs (id, run_id, suite_key, os, kind, machine_id, state, offline_since)
+VALUES ($1, $2, $3, $4, 'list', nullif($5, ''), 'queued', $6)`,
+		id, job.RunID, job.SuiteKey, job.OS, best.runnerID, best.offlineSince); err != nil {
+		return err
+	}
+	p.kick()
 	return recordRun(tx, job.RepositoryID, job.RunID)
 }
 
 // partHasNoRunner ends the affected part, and preserves the other parts until they finish.
-func (p *Part) partHasNoRunner(ctx context.Context, tx *store.Tx, job sentJob, stop bool, unmet []need) error {
+func (p *Part) partHasNoRunner(ctx context.Context, tx *store.Tx, job sentJob, unmet []need) error {
 	if _, err := tx.Exec(ctx, `
-UPDATE test_jobs SET state = 'stopped', fault = $3, stop_requested = $2, ended_at = clock_timestamp()
-WHERE id = $1`, job.ID, stop, legNoMachineFits); err != nil {
+UPDATE test_jobs SET state = 'stopped', fault = $2, ended_at = clock_timestamp()
+WHERE id = $1`, job.ID, legNoMachineFits); err != nil {
 		return err
 	}
 	encoded, err := json.Marshal(nonNilNeeds(unmet))
@@ -153,19 +187,12 @@ UPDATE test_legs SET unmet = $4 WHERE run_id = $1 AND suite_key = $2 AND os = $3
 	return p.finishParts(ctx, tx, job)
 }
 
-func (p *Part) movePart(ctx context.Context, tx *store.Tx, job sentJob, stop bool, choices []plannedPart) error {
+func (p *Part) movePart(ctx context.Context, tx *store.Tx, job sentJob, choices []plannedPart) error {
 	items, err := collectStrings(ctx, tx, `
 SELECT i.item FROM test_part_items i WHERE i.job_id = $1 AND NOT EXISTS (
     SELECT FROM test_results r WHERE r.run_id = $2 AND r.suite_key = $3 AND r.os = $4 AND r.item = i.item)
 ORDER BY i.position`, job.ID, job.RunID, job.SuiteKey, job.OS)
 	if err != nil {
-		return err
-	}
-	if len(items) > 0 && len(choices) == 0 {
-		return p.partHasNoRunner(ctx, tx, job, stop, onlineNeed())
-	}
-	if _, err := tx.Exec(ctx, `
-UPDATE test_jobs SET state = 'moved', stop_requested = $2, ended_at = clock_timestamp() WHERE id = $1`, job.ID, stop); err != nil {
 		return err
 	}
 	if len(items) == 0 {

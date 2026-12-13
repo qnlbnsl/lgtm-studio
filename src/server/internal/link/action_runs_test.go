@@ -15,7 +15,7 @@ const actionRun = "0190a000-0000-7000-8000-0000000000c3"
 // is refused. Stage 2, part 9, sprint F.
 func TestActionCommandsKeepTheirFields(t *testing.T) {
 	run := &linkv1.RunAction{RunId: actionRun, CheckoutPath: "/work/trees/lead", Commit: strings.Repeat("a", 40),
-		File: ".github/workflows/ci.yml", Branch: "lgtm/shop"}
+		File: ".github/workflows/ci.yml", WorkflowSha256: strings.Repeat("b", 64), Branch: "lgtm/shop"}
 	kind, clean, err := commandAction(&linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: run}})
 	if err != nil || kind != string(CommandRunAction) || !proto.Equal(clean.GetRunAction(), run) {
 		t.Fatalf("RunAction gave %q, %v, %v.", kind, clean, err)
@@ -25,10 +25,11 @@ func TestActionCommandsKeepTheirFields(t *testing.T) {
 		t.Fatalf("CancelActionRun gave %q, %v.", kind, err)
 	}
 	for name, bad := range map[string]func(*linkv1.RunAction){
-		"short commit":  func(r *linkv1.RunAction) { r.Commit = "abc" },
-		"relative path": func(r *linkv1.RunAction) { r.CheckoutPath = "trees/lead" },
-		"absolute file": func(r *linkv1.RunAction) { r.File = "/etc/ci.yml" },
-		"no run":        func(r *linkv1.RunAction) { r.RunId = "" },
+		"missing approval": func(r *linkv1.RunAction) { r.WorkflowSha256 = "" },
+		"short commit":     func(r *linkv1.RunAction) { r.Commit = "abc" },
+		"relative path":    func(r *linkv1.RunAction) { r.CheckoutPath = "trees/lead" },
+		"absolute file":    func(r *linkv1.RunAction) { r.File = "/etc/ci.yml" },
+		"no run":           func(r *linkv1.RunAction) { r.RunId = "" },
 	} {
 		copied := proto.Clone(run).(*linkv1.RunAction)
 		bad(copied)
@@ -75,7 +76,7 @@ func TestActionReportsAreBounded(t *testing.T) {
 // local/<folder>, because the rebuilt command dropped the field.
 func TestRunActionKeepsTheRepositoryName(t *testing.T) {
 	run := &linkv1.RunAction{RunId: actionRun, CheckoutPath: "/work/trees/lead", Commit: strings.Repeat("a", 40),
-		File: ".github/workflows/ci.yml", Branch: "main", Repository: "example-owner/storefront"}
+		File: ".github/workflows/ci.yml", WorkflowSha256: strings.Repeat("b", 64), Branch: "main", Repository: "example-owner/storefront"}
 	_, clean, err := commandAction(&linkv1.Command{Action: &linkv1.Command_RunAction{RunAction: run}})
 	if err != nil || clean.GetRunAction().GetRepository() != "example-owner/storefront" {
 		t.Fatalf("RunAction gave %v, %v, want the repository example-owner/storefront.", clean, err)

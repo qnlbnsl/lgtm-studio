@@ -118,7 +118,7 @@ func newTestRunner(t *testing.T, program, workspace string, minute time.Duration
 		StateDir: t.TempDir(), Workspace: workspace, Program: program,
 		Env:    []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "LGTM_SECRET=x"},
 		Minute: minute, StopGrace: 500 * time.Millisecond, Tick: 50 * time.Millisecond,
-		ExtraArgs: []string{"--local-repository", "example/greet@v1=./.github/actions/greet"},
+		ExtraArgs: []string{"--action-offline-mode"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -136,6 +136,29 @@ func readStepLog(t *testing.T, r *Runner, id string, job, step uint32) string {
 	return string(part.Data)
 }
 
+func approvedRun(t *testing.T, id, checkout, commit, file string) *linkv1.RunAction {
+	t.Helper()
+	return &linkv1.RunAction{
+		RunId: id, FolderTarget: inWorktree(), CheckoutPath: checkout, Commit: commit,
+		File: file, WorkflowSha256: approvedDigest(t, checkout, file),
+	}
+}
+
+func approvedDigest(t *testing.T, checkout, file string) string {
+	t.Helper()
+	list, err := List(checkout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range list.GetActions() {
+		if entry.GetPath() == file && entry.GetWorkflowSha256() != "" {
+			return entry.GetWorkflowSha256()
+		}
+	}
+	t.Fatalf("Missing workflow digest for %s", file)
+	return ""
+}
+
 // TestPinnedActFixture runs the fixture's check on the pinned release. It confirms what the design
 // names: the temporary worktree of the commit, the run's variables, expressions, a matrix that runs
 // each of its jobs, needs with an output, a published action, env, continue-on-error, the logs of
@@ -146,7 +169,10 @@ func TestPinnedActFixture(t *testing.T) {
 	r := newTestRunner(t, program, workspace, time.Minute)
 	rec := newRecorder()
 	const id = "11111111-2222-4333-8444-555555555555"
-	outcome := r.Run(&linkv1.RunAction{FolderTarget: inWorktree(), RunId: id, CheckoutPath: repo, Commit: commit, File: ".github/workflows/check.yml", Branch: "feature/x"}, rec.emit)
+	r.opts.ExtraArgs = []string{"--local-repository", "example/greet@v1=" + filepath.Join(workspace, worktreesFolder, id, ".github", "actions", "greet")}
+	req := approvedRun(t, id, repo, commit, ".github/workflows/check.yml")
+	req.Branch = "feature/x"
+	outcome := r.Run(req, rec.emit)
 	if outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("outcome = %v, want done", outcome)
 	}
@@ -212,7 +238,9 @@ func TestPinnedActFailuresAndRefusal(t *testing.T) {
 	r := newTestRunner(t, program, workspace, time.Minute)
 	rec := newRecorder()
 	const id = "21111111-2222-4333-8444-555555555555"
-	r.Run(&linkv1.RunAction{FolderTarget: inWorktree(), RunId: id, CheckoutPath: repo, Commit: commit, File: ".github/workflows/edge.yml", Branch: "main"}, rec.emit)
+	req := approvedRun(t, id, repo, commit, ".github/workflows/edge.yml")
+	req.Branch = "main"
+	r.Run(req, rec.emit)
 	ended := rec.wait(t, 90*time.Second)
 	if ended.GetOutcome() != linkv1.RunState_RUN_STATE_FAILED || !strings.Contains(ended.GetReason(), "services") {
 		t.Fatalf("end = %v, want failed naming services", ended)
@@ -246,8 +274,8 @@ func TestPinnedActCancellation(t *testing.T) {
 	r := newTestRunner(t, program, workspace, time.Minute)
 	rec := newRecorder()
 	const id = "31111111-2222-4333-8444-555555555555"
-	r.Run(&linkv1.RunAction{FolderTarget: inWorktree(), RunId: id, CheckoutPath: repo, Commit: commit, File: ".github/workflows/slow.yml"}, rec.emit)
-	waitFor(t, func() bool { return len(runProcesses(id)) >= 3 }, "the step's processes did not start")
+	r.Run(approvedRun(t, id, repo, commit, ".github/workflows/slow.yml"), rec.emit)
+	waitFor(t, func() bool { return len(runProcesses(id, "")) >= 3 }, "the step's processes did not start")
 	if outcome := r.Cancel(&linkv1.CancelActionRun{RunId: id}); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("cancel = %v", outcome)
 	}
@@ -255,7 +283,7 @@ func TestPinnedActCancellation(t *testing.T) {
 	if ended.GetOutcome() != linkv1.RunState_RUN_STATE_CANCELLED {
 		t.Fatalf("end = %v, want cancelled", ended)
 	}
-	waitFor(t, func() bool { return len(runProcesses(id)) == 0 }, "a process of the run outlived the cancellation")
+	waitFor(t, func() bool { return len(runProcesses(id, "")) == 0 }, "a process of the run outlived the cancellation")
 	steps := rec.steps()
 	if steps[[2]uint32{0, 0}].GetState() != linkv1.RunState_RUN_STATE_CANCELLED || steps[[2]uint32{0, 1}].GetState() != linkv1.RunState_RUN_STATE_SKIPPED {
 		t.Errorf("steps = %v", steps)
@@ -272,7 +300,7 @@ func TestPinnedActTimeLimit(t *testing.T) {
 	rec := newRecorder()
 	const id = "41111111-2222-4333-8444-555555555555"
 	begun := time.Now()
-	r.Run(&linkv1.RunAction{FolderTarget: inWorktree(), RunId: id, CheckoutPath: repo, Commit: commit, File: ".github/workflows/slow.yml"}, rec.emit)
+	r.Run(approvedRun(t, id, repo, commit, ".github/workflows/slow.yml"), rec.emit)
 	ended := rec.wait(t, 30*time.Second)
 	if ended.GetOutcome() != linkv1.RunState_RUN_STATE_FAILED || ended.GetReason() != "The job slow ran longer than its limit of 10 minutes." {
 		t.Fatalf("end = %v", ended)
@@ -280,7 +308,7 @@ func TestPinnedActTimeLimit(t *testing.T) {
 	if elapsed := time.Since(begun); elapsed > 20*time.Second {
 		t.Errorf("the run took %s", elapsed)
 	}
-	waitFor(t, func() bool { return len(runProcesses(id)) == 0 }, "a process of the run outlived its time limit")
+	waitFor(t, func() bool { return len(runProcesses(id, "")) == 0 }, "a process of the run outlived its time limit")
 }
 
 // TestRunRefusesWithoutThePinnedRunner checks that a machine without the pinned release refuses a

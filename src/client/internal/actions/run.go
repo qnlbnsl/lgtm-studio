@@ -66,6 +66,7 @@ const (
 	reasonWorkspace      = "The workspace holds a folder named actions that is a repository."
 	reasonNoCommit       = "The commit of the run is not in the checkout."
 	reasonNoFile         = "The action file is not in the commit."
+	reasonUnapproved     = "The action file does not match the approved content."
 	reasonNotWorkflow    = "The action file is not a workflow."
 	reasonTooManyJobs    = "The action has more than 64 jobs."
 	reasonTooManySteps   = "A job of the action has more than 64 steps."
@@ -310,7 +311,7 @@ func (r *Runner) cancelRun(current *run) {
 		return
 	}
 	current.cancelStart()
-	r.reap(current.id, pid, true)
+	r.reap(current.id, pid, "")
 }
 
 func (r *Runner) emitOne(emit Emit, event *linkv1.Event) bool {
@@ -418,7 +419,7 @@ func (r *Runner) recoverRecords() []*record {
 			rec = &record{RunID: id}
 		}
 		if len(rec.Ended) == 0 {
-			r.reap(id, 0, true)
+			r.reap(id, 0, "")
 			ended, _ := proto.Marshal(&linkv1.ActionRunEnded{RunId: id, Outcome: linkv1.RunState_RUN_STATE_ERRORED, Reason: reasonClientStopped})
 			rec.Ended = ended
 			_ = r.saveRecord(rec)
@@ -470,7 +471,7 @@ func (r *Runner) gitIn(ctx context.Context, dir string, args ...string) ([]byte,
 			env = append(env, entry)
 		}
 	}
-	cmd.Env = append(env, "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.Env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 	return cmd.CombinedOutput()
 }
 
@@ -637,10 +638,20 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	if err != nil {
 		return errored(reasonPrepare)
 	}
-	data, err := readRegular(opened, c.file)
+	dir, err := openWorkflows(opened)
 	_ = opened.Close()
 	if err != nil {
 		return errored(reasonNoFile)
+	}
+	data, err := readRegular(dir, filepath.Base(c.file))
+	_ = dir.Close()
+	if err != nil {
+		return errored(reasonNoFile)
+	}
+	// Parse and prepare only the bytes we verified, before loading a token
+	// or fetching any published actions. An older command has no approval.
+	if workflowDigest(data) != c.request.GetWorkflowSha256() {
+		return errored(reasonUnapproved)
 	}
 	workflow := Parse(c.file, data)
 	if workflow.root == nil || len(workflow.Jobs) == 0 {
@@ -698,6 +709,9 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 	}
 	args := []string{event, "-W", copyPath, "-C", c.worktree, "--json",
 		"-P", hostLabel + "=-self-hosted",
+		// The isolated checkout holds only the requested commit. Include its
+		// private Git metadata and every tracked file, even ignored paths.
+		"--use-gitignore=false",
 		"--action-cache-path", cache,
 		"--artifact-server-path", artifacts, "--artifact-server-addr", artifactAddress, "--artifact-server-port", port,
 		"--no-cache-server", "--concurrent-jobs", "1",
@@ -749,14 +763,18 @@ func (c *run) runAll() *linkv1.ActionRunEnded {
 		_ = reader.Close()
 		return errored(reasonNoStart)
 	}
-	watched := make(chan struct{})
-	go c.watch(watched)
+	watched, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		c.watch(watched)
+	}()
 	c.read(reader)
 	_ = reader.Close()
 	waitErr := cmd.Wait()
 	close(watched)
+	<-stopped
 	// Background processes of the run that outlived their step end with the run.
-	r.reap(c.id, 0, false)
+	r.reap(c.id, 0, "")
 	return c.finish(waitErr)
 }
 
@@ -770,7 +788,7 @@ func (c *run) environment() []string {
 			continue
 		}
 		switch name {
-		case "HOME", "TMP", "TEMP", "TMPDIR", "SSH_AUTH_SOCK", "DBUS_SESSION_BUS_ADDRESS", "GITHUB_TOKEN", "CI", "PAGER":
+		case "HOME", "TMP", "TEMP", "TMPDIR", "SSH_AUTH_SOCK", "DBUS_SESSION_BUS_ADDRESS", "GITHUB_TOKEN", "GITHUB_JOB", "CI", "PAGER":
 			continue
 		}
 		env = append(env, entry)
@@ -1113,7 +1131,12 @@ func (c *run) endJob(index int, result string, leftovers bool) {
 	c.mu.Lock()
 	pid := c.pid
 	c.mu.Unlock()
-	c.runner.reap(c.id, pid, false)
+	// Job completion is asynchronous. The next job may already have started,
+	// and act itself runs in a child of the sandbox process. Match only steps
+	// of this job. Matrix siblings share GITHUB_JOB, so clean them at run end.
+	if !job.job.DynamicMatrix && len(job.job.Matrix) <= 1 {
+		c.runner.reap(c.id, pid, job.job.ID)
+	}
 }
 
 // skipAll reports every step that never ran as skipped.
@@ -1201,17 +1224,17 @@ func (c *run) watch(done <-chan struct{}) {
 		}
 		c.mu.Lock()
 		index, pid := c.running, c.pid
-		over := false
+		var overdue string
 		if index >= 0 {
 			job := c.jobs[index]
 			if !job.ended && time.Since(job.started) > time.Duration(limitMinutes(job.job.TimeoutMinutes)*float64(r.opts.Minute)) {
 				job.timedOut = true
-				over = true
+				overdue = job.job.ID
 			}
 		}
 		c.mu.Unlock()
-		if over {
-			r.reap(c.id, pid, false)
+		if overdue != "" {
+			r.reap(c.id, pid, overdue)
 		}
 	}
 }
@@ -1297,11 +1320,10 @@ func ValidCommit(name string) bool {
 	return true
 }
 
-// reap ends the processes of a run: every process whose environment holds the run's LGTM_RUN_ID,
-// with its process group, except the runner itself unless withRunner is set. Each receives a
-// termination signal at once, and a kill after the grace.
-func (r *Runner) reap(runID string, runnerPID int, withRunner bool) {
-	targets := runProcesses(runID)
+// reap ends a job and its process groups, or the entire run for an empty job.
+func (r *Runner) reap(runID string, runnerPID int, job string) {
+	targets := runProcesses(runID, job)
+	withRunner := job == ""
 	if withRunner && runnerPID > 0 {
 		targets = append(targets, runnerPID)
 	}
@@ -1360,13 +1382,13 @@ func signalGroup(pid int, sig syscall.Signal) error {
 
 // runProcesses lists the processes whose environment holds LGTM_RUN_ID of the run. Linux reads
 // /proc, and macOS asks ps for the environments of the user's processes.
-func runProcesses(runID string) []int {
+func runProcesses(runID, job string) []int {
 	if !validRunID(runID) {
 		return nil
 	}
 	marker := "LGTM_RUN_ID=" + runID
 	if runtime.GOOS != "linux" {
-		return psProcesses(marker)
+		return psProcesses(marker, job)
 	}
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
@@ -1382,8 +1404,11 @@ func runProcesses(runID string) []int {
 		if err != nil {
 			continue
 		}
+		found, matches := false, job == ""
 		for field := range bytes.SplitSeq(data, []byte{0}) {
-			if string(field) == marker {
+			found = found || string(field) == marker
+			matches = matches || string(field) == "GITHUB_JOB="+job
+			if found && matches {
 				out = append(out, pid)
 				break
 			}
@@ -1394,7 +1419,7 @@ func runProcesses(runID string) []int {
 
 // psProcesses lists the processes whose environment, as ps shows it after the command, holds the
 // marker.
-func psProcesses(marker string) []int {
+func psProcesses(marker, job string) []int {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "ps", "-A", "-E", "-ww", "-o", "pid=", "-o", "command=").Output()
@@ -1407,14 +1432,12 @@ func psProcesses(marker string) []int {
 		if len(fields) < 2 {
 			continue
 		}
-		found := false
+		found, matches := false, job == ""
 		for _, field := range fields[1:] {
-			if field == marker {
-				found = true
-				break
-			}
+			found = found || field == marker
+			matches = matches || field == "GITHUB_JOB="+job
 		}
-		if !found {
+		if !found || !matches {
 			continue
 		}
 		if pid, err := strconv.Atoi(fields[0]); err == nil {

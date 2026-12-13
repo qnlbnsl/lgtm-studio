@@ -23,6 +23,9 @@ INSERT INTO agents (id, project_id, machine_id) VALUES ('repo-lead', 'repo-proje
 			return err
 		}
 		for _, scope := range []place{{repositoryID: "r1"}, {projectID: "p1"}, {projectID: "other-work"}, {projectID: "repo-project"}} {
+			if err := keepListing(ctx, tx, scope, []*linkv1.ActionFile{{Path: checkYml, WorkflowSha256: fixtureDigest}}, f.now); err != nil {
+				return err
+			}
 			id, err := createRun(ctx, tx, newRun{
 				where: target{place: scope, repositoryID: "r1", machineID: desk, checkoutPath: "/work/held"},
 				path:  checkYml, commit: headOne, starter: starterOwner,

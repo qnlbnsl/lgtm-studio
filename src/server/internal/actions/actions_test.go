@@ -19,17 +19,18 @@ import (
 )
 
 const (
-	desk     = "0190a000-0000-7000-8000-0000000000aa"
-	laptop   = "0190a000-0000-7000-8000-0000000000bb"
-	lead     = "0190a000-0000-7000-8000-000000000001"
-	worker   = "0190a000-0000-7000-8000-000000000002"
-	headOne  = "1111111111111111111111111111111111111111"
-	headTwo  = "2222222222222222222222222222222222222222"
-	merged   = "3333333333333333333333333333333333333333"
-	fullPath = ".github/workflows/full-run.yml"
-	checkYml = ".github/workflows/check.yml"
-	buildYml = ".github/workflows/build.yml"
-	nightYml = ".github/workflows/nightly.yml"
+	fixtureDigest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	desk          = "0190a000-0000-7000-8000-0000000000aa"
+	laptop        = "0190a000-0000-7000-8000-0000000000bb"
+	lead          = "0190a000-0000-7000-8000-000000000001"
+	worker        = "0190a000-0000-7000-8000-000000000002"
+	headOne       = "1111111111111111111111111111111111111111"
+	headTwo       = "2222222222222222222222222222222222222222"
+	merged        = "3333333333333333333333333333333333333333"
+	fullPath      = ".github/workflows/full-run.yml"
+	checkYml      = ".github/workflows/check.yml"
+	buildYml      = ".github/workflows/build.yml"
+	nightYml      = ".github/workflows/nightly.yml"
 )
 
 // fakeLink stands in for Link's commands and the hub of service streams. The machines hold the
@@ -75,7 +76,7 @@ func (f *fakeLink) Call(_ context.Context, _ string, req machinecalls.Request) (
 			break
 		}
 		file := func(path, name string, lines ...string) *linkv1.ActionFile {
-			return &linkv1.ActionFile{Path: path, Name: name, TriggerLines: lines}
+			return &linkv1.ActionFile{Path: path, Name: name, TriggerLines: lines, WorkflowSha256: fixtureDigest}
 		}
 		reply.Result = &linkv1.CallReply_ListActions{ListActions: &linkv1.ListActionsReply{Actions: []*linkv1.ActionFile{
 			file(fullPath, "Full run", "pull_request:", "  branches: [main]"),
@@ -145,6 +146,11 @@ VALUES ('p1', 'r1', '` + lead + `', 'main', '` + checkYml + `', '` + fullPath + 
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		for i, sql := range statements {
 			if _, err := tx.Exec(ctx, sql, args[i]...); err != nil {
+				return err
+			}
+		}
+		for _, path := range []string{fullPath, checkYml, buildYml, nightYml} {
+			if _, err := tx.Exec(ctx, "INSERT INTO action_approvals VALUES ('r1',$1,$2)", path, fixtureDigest); err != nil {
 				return err
 			}
 		}

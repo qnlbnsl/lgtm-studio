@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/commandrole"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -201,26 +202,34 @@ FROM link_commands
 			return errStoredCommand
 		}
 		command.Action = stored.GetAction()
-		if s.commandPolicy != nil {
-			allowed, err := s.commandPolicy(ctx, tx, machineID, command)
+		// A role may have been removed since enqueue or claim. Check the stored
+		// payload under the machine lock, including retries after a reconnect.
+		allowed := commandrole.Allowed(command, machine.RunsAgents, machine.RunsTests)
+		if command.GetRunAction() != nil {
+			// Older runners ignore the digest. Require explicit support on this stream.
+			session, _ := ctx.Value(commandSessionKey{}).(*commandSession)
+			allowed = allowed && session != nil && session.handle != nil && session.handle.verifiesActionWorkflow
+		}
+		if allowed && s.commandPolicy != nil {
+			allowed, err = s.commandPolicy(ctx, tx, machineID, command)
 			if err != nil {
 				return err
 			}
-			if !allowed {
-				if _, err = tx.Exec(ctx, "UPDATE link_commands SET policy_refused=true WHERE id=$1", command.Id); err != nil {
-					return err
-				}
-				pending, err := readCommandsToSettle(ctx, tx, claimedCommandFence, claim...)
-				if err != nil {
-					return err
-				}
-				for _, p := range pending {
-					if err = s.finishCommand(ctx, tx, machineID, p, OutcomeFailed, nil, ""); err != nil {
-						return err
-					}
-				}
-				return nil
+		}
+		if !allowed {
+			if _, err = tx.Exec(ctx, "UPDATE link_commands SET policy_refused=true WHERE id=$1", command.Id); err != nil {
+				return err
 			}
+			pending, err := readCommandsToSettle(ctx, tx, claimedCommandFence, claim...)
+			if err != nil {
+				return err
+			}
+			for _, p := range pending {
+				if err = s.finishCommand(ctx, tx, machineID, p, OutcomeFailed, nil, ""); err != nil {
+					return err
+				}
+			}
+			return nil
 		}
 
 		writeContext := ctx

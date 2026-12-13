@@ -3,6 +3,10 @@ on:
   push:
     branches: [work]
   workflow_dispatch:
+    inputs:
+      hold:
+        type: boolean
+        default: false
 jobs:
   test:
     name: Test
@@ -12,7 +16,9 @@ jobs:
       - name: Run the tests
         run: |
           echo "first line on $GITHUB_SHA"
-          for i in $(seq 1200); do [ -e "$HOME/actions-hold" ] || break; sleep 0.1; done
+          if [ "${{ inputs.hold }}" = true ]; then
+            for i in $(seq 1200); do [ ! -e "$LGTM_TEST_REPORTS/release" ] || break; sleep 0.1; done
+          fi
           echo "second line"
       - name: Report
         run: cp tests/passing.xml "$LGTM_TEST_REPORTS/passing.xml"

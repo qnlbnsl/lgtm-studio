@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
@@ -707,6 +708,31 @@ func TestFailureDiagnosticsAreScreenedAtTheLink(t *testing.T) {
 		got := screened.GetAgentStartFailed().GetErrorMessage() + screened.GetTurnEnded().GetErrorMessage() + screened.GetSignInFinished().GetErrorMessage()
 		if got != want {
 			t.Fatal("the screened diagnostic lost the provider message or retained the credential")
+		}
+	}
+}
+
+func TestActionInputsScreenBothNamesAndValues(t *testing.T) {
+	filter := NewOutgoingFilter()
+	filter.AddSecrets("synthetic-secret")
+	unlock := filter.lockSecrets()
+	defer unlock()
+	for _, tc := range []struct {
+		key   string
+		value *structpb.Value
+		want  bool
+	}{
+		{"label", structpb.NewStringValue("preview"), true},
+		{"count", structpb.NewNumberValue(2), true},
+		{"publish", structpb.NewBoolValue(true), true},
+		{"synthetic-secret", structpb.NewBoolValue(false), false},
+		{"label", structpb.NewStringValue("prefix-synthetic-secret"), false},
+		{"invalid", structpb.NewStructValue(&structpb.Struct{}), false},
+		{"invalid", nil, false},
+	} {
+		call := &linkv1.RunActionRequest{Inputs: map[string]*structpb.Value{tc.key: tc.value}}
+		if got := filter.reportTextSafe(call.ProtoReflect()); got != tc.want {
+			t.Errorf("Accepted %q with %v = %v, want %v", tc.key, tc.value, got, tc.want)
 		}
 	}
 }

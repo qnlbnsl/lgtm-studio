@@ -192,8 +192,8 @@ func TestUnsupportedTriggersAreListed(t *testing.T) {
 	}
 	runner := newTestRunner(t, program, workspace, time.Minute)
 	recorded := newRecorder()
-	req := &linkv1.RunAction{FolderTarget: inWorktree(), RunId: compatibilityRun, CheckoutPath: checkout, File: ".github/workflows/listener.yml",
-		Commit: gitCommand(t, checkout, "rev-parse", "HEAD"), Branch: "main"}
+	req := approvedRun(t, compatibilityRun, checkout, gitCommand(t, checkout, "rev-parse", "HEAD"), ".github/workflows/listener.yml")
+	req.Branch = "main"
 	if got := runner.Run(req, recorded.emit); got != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("run outcome = %s", got)
 	}
@@ -230,7 +230,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           token: ${{ secrets.PUSH_TOKEN }}
-      - run: echo "repository=$GITHUB_REPOSITORY owner=${{ github.repository_owner }}"; cat marker.txt
+      - run: echo "repository=$GITHUB_REPOSITORY owner=${{ github.repository_owner }}"; git rev-parse HEAD; cat marker.txt
 `,
 	}
 	for name, text := range files {
@@ -246,15 +246,16 @@ jobs:
 	r := newTestRunner(t, program, workspace, time.Minute)
 	rec := newRecorder()
 	const id = "11111111-2222-4333-8444-666666666666"
-	outcome := r.Run(&linkv1.RunAction{FolderTarget: inWorktree(), RunId: id, CheckoutPath: repo, Commit: commit, File: ".github/workflows/checkout.yml",
-		Branch: "main", Repository: "local/shop"}, rec.emit)
+	req := approvedRun(t, id, repo, commit, ".github/workflows/checkout.yml")
+	req.Branch, req.Repository = "main", "local/shop"
+	outcome := r.Run(req, rec.emit)
 	if outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
 		t.Fatalf("outcome = %v, want done", outcome)
 	}
 	if ended := rec.wait(t, 90*time.Second); ended.GetOutcome() != linkv1.RunState_RUN_STATE_PASSED {
-		t.Fatalf("end = %v, want passed; checkout log %q", ended, readStepLog(t, r, id, 0, 0))
+		t.Fatalf("end = %v, want passed; checkout log %q, step log %q", ended, readStepLog(t, r, id, 0, 0), readStepLog(t, r, id, 0, 1))
 	}
-	if got := readStepLog(t, r, id, 0, 1); !strings.Contains(got, "repository=local/shop owner=local") || !strings.Contains(got, "from the worktree") {
+	if got := readStepLog(t, r, id, 0, 1); !strings.Contains(got, "repository=local/shop owner=local") || !strings.Contains(got, "from the worktree") || !strings.Contains(got, commit) {
 		t.Errorf("log of the step after the checkout = %q", got)
 	}
 }

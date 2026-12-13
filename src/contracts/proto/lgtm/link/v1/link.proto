@@ -574,6 +574,8 @@ message Hello {
   string client_artifact = 10;
   // The SHA-256 of the client binary running at this managed installation.
   bytes client_digest = 11;
+  // True when the runner verifies the approved workflow digest before executing an action.
+  bool verifies_action_workflow = 12;
 }
 
 // Challenge proves the server and gives the machine a value to sign.

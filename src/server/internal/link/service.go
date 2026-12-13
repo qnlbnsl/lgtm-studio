@@ -87,6 +87,59 @@ type GetPushTokenFunc func(ctx context.Context, tx *store.Tx, machineID string, 
 // SetGetPushToken installs the credential provider before the server serves.
 func (s *Service) SetGetPushToken(get GetPushTokenFunc) { s.getPushToken = get }
 
+type callerRole uint8
+
+const (
+	agentCaller callerRole = iota + 1
+	testCaller
+)
+
+// linkCaller authenticates a call beside the stream that is not unary: its token names the current
+// connection of an approved machine with the required role.
+func (s *Service) linkCaller(ctx context.Context, tokens []string, role callerRole) (*Handle, error) {
+	if s.streaming == nil || len(tokens) != 1 || len(tokens[0]) != base64.RawURLEncoding.EncodedLen(sha256.Size) {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errUnauthenticatedLink)
+	}
+	hub, state := s.streaming.hub, s.streaming.state
+	hash := sha256.Sum256([]byte(tokens[0]))
+	handle := hub.connectionForToken(hash)
+	if handle == nil {
+		return nil, connect.NewError(connect.CodeUnauthenticated, errUnauthenticatedLink)
+	}
+	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		machine, err := state.registry.Get(ctx, tx, handle.machineID)
+		if errors.Is(err, machines.ErrNoMachine) {
+			return errUnauthenticatedLink
+		}
+		if err != nil {
+			return err
+		}
+		var current bool
+		if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM link_machines m JOIN link_connections c USING (machine_id)
+               WHERE m.machine_id = $1 AND c.stream_id = $2)`, handle.machineID, handle.streamID).Scan(&current); err != nil {
+			return err
+		}
+		if !current || machine.Approval != machines.ApprovalApproved || hub.connectionForToken(hash) != handle {
+			return errUnauthenticatedLink
+		}
+		if !(role == agentCaller && machine.RunsAgents || role == testCaller && machine.RunsTests) {
+			return errLinkRole
+		}
+		return nil
+	})
+	switch {
+	case err == nil:
+		return handle, nil
+	case errors.Is(err, errUnauthenticatedLink):
+		return nil, connect.NewError(connect.CodeUnauthenticated, errUnauthenticatedLink)
+	case errors.Is(err, errLinkRole):
+		return nil, connect.NewError(connect.CodePermissionDenied, errLinkRole)
+	default:
+		return nil, linkCallError(err)
+	}
+}
+
 // errServeStreamEnded ends a service stream when the stream of its token ends.
 var errServeStreamEnded = errors.New("The stream of this machine ended.")
 
@@ -94,30 +147,12 @@ var errServeStreamEnded = errors.New("The stream of this machine ended.")
 // GetStartInstructions: it presents the current Lgtm-Link-Token of an approved machine, and it ends
 // when the stream of that token ends.
 func (s *Service) Serve(ctx context.Context, stream *connect.BidiStream[linkv1.ServeRequest, linkv1.ServeResponse]) error {
-	tokens := stream.RequestHeader().Values(linkTokenHeader)
-	if s.streaming == nil || len(tokens) != 1 || len(tokens[0]) != base64.RawURLEncoding.EncodedLen(sha256.Size) {
-		return connect.NewError(connect.CodeUnauthenticated, errUnauthenticatedLink)
+	handle, err := s.linkCaller(ctx, stream.RequestHeader().Values(linkTokenHeader), agentCaller)
+	if err != nil {
+		return err
 	}
 	if s.serveCalls == nil {
 		return connect.NewError(connect.CodeUnimplemented, errors.New("No part answers service streams."))
-	}
-	hash := sha256.Sum256([]byte(tokens[0]))
-	handle := s.streaming.hub.connectionForToken(hash)
-	if handle == nil {
-		return connect.NewError(connect.CodeUnauthenticated, errUnauthenticatedLink)
-	}
-	var current bool
-	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		return tx.QueryRow(ctx, `
-SELECT EXISTS (
-    SELECT FROM machines m JOIN link_connections c ON c.machine_id = m.id
-    WHERE m.id = $1 AND m.approval = 'approved' AND c.stream_id = $2)`, handle.machineID, handle.streamID).Scan(&current)
-	})
-	if err != nil {
-		return connect.NewError(connect.CodeUnavailable, errDatabaseUnavailable)
-	}
-	if !current || s.streaming.hub.connectionForToken(hash) != handle {
-		return connect.NewError(connect.CodeUnauthenticated, errUnauthenticatedLink)
 	}
 	life, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)

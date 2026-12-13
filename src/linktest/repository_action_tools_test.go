@@ -8,7 +8,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-// The repository agent's run is its first, before anyone listed the repository's actions. The
+// The repository agent's run is its first, after the owner approved the repository workflow. The
 // server lists the agent's checkout before it stores the run, so the run carries the file's name
 // and its manual event, workflow_dispatch; the second rehearsal of the move found such a run named
 // after the file's base name, with no event.
@@ -18,6 +18,7 @@ import (
 func TestRepositoryAgentStartsAndReadsActionRun(t *testing.T) {
 	restFRequireRunner(t)
 	f := newRestFFixture(t, true)
+	f.approveWorkflow(t, "", f.repositoryID, restFCheck)
 	f.setPlan(func(_ int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
 		config := f.config(id)
 		config.Turns = [][]sprintSevenAction{{
@@ -29,9 +30,8 @@ func TestRepositoryAgentStartsAndReadsActionRun(t *testing.T) {
 	})
 	_, agent, start := f.project(t, "Run the repository check.", webv1.ProjectKind_PROJECT_KIND_REPOSITORY, nil)
 	head, branch := restFHead(t, f.checkout)
-	release := f.hold(t)
 	runs := f.watchRuns(t, &webv1.WatchActionRunsRequest{RepositoryId: f.repositoryID})
-	f.writeArguments(t, start, "start-action", map[string]any{"path": restFCheck, "commit": head})
+	f.writeArguments(t, start, "start-action", map[string]any{"path": restFCheck, "commit": head, "inputs": map[string]any{"hold": true}})
 	id := partThreeAText(f.work.succeeded(t, start, "repository-action"), "run_id")
 	running := runs.wait(t, "the repository run to start its tests", func(run *webv1.ActionRun) bool {
 		return run.GetId() == id && len(run.GetJobs()) == 1 && len(run.GetJobs()[0].GetSteps()) == 3 &&
@@ -60,7 +60,7 @@ func TestRepositoryAgentStartsAndReadsActionRun(t *testing.T) {
 	if err := f.db.QueryRow(t.Context(), "SELECT count(*) FROM tool_call_receipts WHERE agent_id = $1 AND start_id = $2", agent, start).Scan(&receipts); err != nil || receipts != 1 {
 		t.Fatalf("The start stored %d receipts, want only the mutation receipt (%v).", receipts, err)
 	}
-	release()
+	f.release(t, id)
 	if ended := runs.ended(t, id); ended.GetState() != webv1.RunState_RUN_STATE_PASSED {
 		t.Fatalf("The repository run ended as %v.", ended)
 	}

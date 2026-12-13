@@ -29,8 +29,11 @@ func (c *run) checkoutCommit() error {
 	}
 	for _, args := range [][]string{
 		{"init", "--quiet", "--template=", "--object-format=" + format},
-		{"-c", "protocol.allow=never", "-c", "protocol.file.allow=always", "fetch", "--quiet", "--depth=1", "--no-tags", "--", c.main, c.commit},
+		{"-c", "protocol.allow=never", "-c", "protocol.file.allow=always", "fetch", "--quiet", "--depth=1", "--no-tags", "--no-write-fetch-head", "--", c.main, c.commit},
 		{"checkout", "--quiet", "--detach", c.commit},
+		// act omits empty directories when copying the checkout. Git needs
+		// refs/ even with a detached HEAD, so retain a private ref there.
+		{"update-ref", "refs/lgtm/checked", c.commit},
 	} {
 		if _, err := c.runner.gitIn(c.runner.ctx, c.worktree, args...); err != nil {
 			return err
@@ -57,7 +60,9 @@ func (c *run) isolatedCommand(ctx context.Context, program string, args []string
 		return nil, sandbox.ErrMissing
 	}
 	tools := append(sandbox.JobToolFolders(path, home, opts.StateDir), act)
-	argv, env := sandbox.JobCommand(c.worktree, append([]string{act}, args...), c.environment())
+	// act reads .actrc from its start directory before parsing the supplied
+	// flags. Its -C flag selects the checkout after this configuration step.
+	argv, env := sandbox.JobCommand(c.scratch, append([]string{act}, args...), c.environment())
 	writable := []string{c.worktree, c.scratch}
 	command, err := sandbox.WrapJob(program, opts.StateDir, writable, tools, "", false, argv)
 	if err != nil {

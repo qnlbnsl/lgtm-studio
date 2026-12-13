@@ -780,6 +780,13 @@ export declare type Hello = Message<"lgtm.link.v1.Hello"> & {
    * @generated from field: bytes client_digest = 11;
    */
   clientDigest: Uint8Array;
+
+  /**
+   * True when the runner verifies the approved workflow digest before executing an action.
+   *
+   * @generated from field: bool verifies_action_workflow = 12;
+   */
+  verifiesActionWorkflow: boolean;
 };
 
 /**

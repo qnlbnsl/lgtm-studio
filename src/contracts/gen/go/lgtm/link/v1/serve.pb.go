@@ -6041,6 +6041,8 @@ type ActionFile struct {
 	DispatchDefaults []byte `protobuf:"bytes,10,opt,name=dispatch_defaults,json=dispatchDefaults,proto3" json:"dispatch_defaults,omitempty"`
 	// The declared workflow_dispatch inputs, in workflow order.
 	DispatchInputs []*DispatchInput `protobuf:"bytes,11,rep,name=dispatch_inputs,json=dispatchInputs,proto3" json:"dispatch_inputs,omitempty"`
+	// The lowercase SHA-256 digest of the exact workflow bytes that were listed.
+	WorkflowSha256 string `protobuf:"bytes,12,opt,name=workflow_sha256,json=workflowSha256,proto3" json:"workflow_sha256,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -6150,6 +6152,13 @@ func (x *ActionFile) GetDispatchInputs() []*DispatchInput {
 		return x.DispatchInputs
 	}
 	return nil
+}
+
+func (x *ActionFile) GetWorkflowSha256() string {
+	if x != nil {
+		return x.WorkflowSha256
+	}
+	return ""
 }
 
 // DispatchInput describes a value the owner can give when starting a workflow.
@@ -7962,7 +7971,7 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"terminalId\"\r\n" +
 	"\vListActions\"F\n" +
 	"\x10ListActionsReply\x122\n" +
-	"\aactions\x18\x01 \x03(\v2\x18.lgtm.link.v1.ActionFileR\aactions\"\xb4\x03\n" +
+	"\aactions\x18\x01 \x03(\v2\x18.lgtm.link.v1.ActionFileR\aactions\"\xdd\x03\n" +
 	"\n" +
 	"ActionFile\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
@@ -7976,7 +7985,8 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\fmanual_event\x18\t \x01(\tR\vmanualEvent\x12+\n" +
 	"\x11dispatch_defaults\x18\n" +
 	" \x01(\fR\x10dispatchDefaults\x12D\n" +
-	"\x0fdispatch_inputs\x18\v \x03(\v2\x1b.lgtm.link.v1.DispatchInputR\x0edispatchInputs\"\xcc\x01\n" +
+	"\x0fdispatch_inputs\x18\v \x03(\v2\x1b.lgtm.link.v1.DispatchInputR\x0edispatchInputs\x12'\n" +
+	"\x0fworkflow_sha256\x18\f \x01(\tR\x0eworkflowSha256\"\xcc\x01\n" +
 	"\rDispatchInput\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x1a\n" +

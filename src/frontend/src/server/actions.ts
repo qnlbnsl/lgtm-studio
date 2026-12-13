@@ -195,12 +195,27 @@ export async function listActions(scope: SessionScope, place: Place): Promise<Ac
   const reply = await call(scope, () => scope.clients.actions.listActions(place, { signal: scope.signal }));
   return reply.actions;
 }
+/** Read the complete source, including steps that the listing had to truncate. */
+export async function reviewAction(scope: SessionScope, place: Place, path: string) {
+  const response = await call(scope, () => scope.clients.actions.listActions({ ...place, reviewPath: path }, { signal: scope.signal }));
+  const file = response.actions.find((item) => item.path === path);
+  if (!file?.workflowSha256 || !response.reviewContent.length) throw new Error(t('action_runs.approval.unavailable'));
+  return { file, text: new TextDecoder('utf-8', { fatal: true }).decode(response.reviewContent) };
+}
+
+export async function setActionApproval(scope: SessionScope, place: Place, file: ActionFile, approved: boolean) {
+  const { path, workflowSha256 } = file;
+  await keyed(scope, JSON.stringify(['approve', placeKey(place), path, workflowSha256, approved]),
+    (options) => scope.clients.actions.setActionApproval({ ...place, path, workflowSha256, approved }, options));
+}
+
 /** Runs one action file of a project or repository. The run is the server's record of it. */
-export async function runAction(scope: SessionScope, place: Place, path: string, values: DispatchValues = {}): Promise<ActionRun | undefined> {
+export async function runAction(scope: SessionScope, place: Place, file: ActionFile, values: DispatchValues = {}): Promise<ActionRun | undefined> {
+  const { path, workflowSha256 } = file;
   const entries = Object.entries(values).sort(([a], [b]) => a.localeCompare(b));
   const inputs = Object.fromEntries(entries.map(([name, value]) => [name, fromJson(ValueSchema, value)]));
-  const reply = await keyed(scope, JSON.stringify(['run', placeKey(place), path, entries]),
-    (options) => scope.clients.actions.runAction({ ...place, path, inputs }, options));
+  const reply = await keyed(scope, JSON.stringify(['run', placeKey(place), path, workflowSha256, entries]),
+    (options) => scope.clients.actions.runAction({ ...place, path, workflowSha256, inputs }, options));
   return reply.run;
 }
 /** Requests a stop. The run watch reports when the run has ended. */

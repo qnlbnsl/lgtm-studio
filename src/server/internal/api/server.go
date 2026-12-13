@@ -311,6 +311,7 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.PreviewServiceRemovePreviewProcedure:  true,
 
 	lgtmv1connect.ActionServiceListActionsProcedure:               true,
+	lgtmv1connect.ActionServiceSetActionApprovalProcedure:         true,
 	lgtmv1connect.ActionServiceRunActionProcedure:                 true,
 	lgtmv1connect.ActionServiceCancelActionRunProcedure:           true,
 	lgtmv1connect.ActionServiceWatchActionRunsProcedure:           true,
@@ -801,6 +802,7 @@ func NewHandler(options Options) http.Handler {
 			protocol, guard, readLimit, redactMalformedWebBody())
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.ActionServiceListActionsProcedure,
+			lgtmv1connect.ActionServiceSetActionApprovalProcedure,
 			lgtmv1connect.ActionServiceRunActionProcedure,
 			lgtmv1connect.ActionServiceCancelActionRunProcedure,
 			lgtmv1connect.ActionServiceWatchActionRunsProcedure,

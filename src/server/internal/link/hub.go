@@ -28,19 +28,20 @@ type hubMachine struct {
 }
 
 type Handle struct {
-	machineID, streamID  string
-	machine              *hubMachine
-	ctx                  context.Context
-	cancel               context.CancelCauseFunc
-	wake                 chan struct{}
-	admissionMark        uint64
-	replayThrough        uint64
-	reset                bool
-	firstFramePending    bool
-	started, finished    bool
-	watchedBeforeWelcome bool
-	tokenHash            [sha256.Size]byte
-	hasToken             bool
+	machineID, streamID    string
+	machine                *hubMachine
+	ctx                    context.Context
+	cancel                 context.CancelCauseFunc
+	wake                   chan struct{}
+	admissionMark          uint64
+	replayThrough          uint64
+	reset                  bool
+	firstFramePending      bool
+	verifiesActionWorkflow bool
+	started, finished      bool
+	watchedBeforeWelcome   bool
+	tokenHash              [sha256.Size]byte
+	hasToken               bool
 }
 
 func NewHub() *Hub {

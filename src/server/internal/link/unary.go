@@ -31,7 +31,10 @@ const (
 	startFilesPages = 64
 )
 
-var errUnauthenticatedLink = store.NewDomainError("The call requires the current connection token.")
+var (
+	errUnauthenticatedLink = store.NewDomainError("The call requires the current connection token.")
+	errLinkRole            = store.NewDomainError("The machine does not have the required role for this call.")
+)
 
 // GetStartInstructions returns instructions for a current start, including before AgentStarted.
 func (s *Service) GetStartInstructions(ctx context.Context, req *connect.Request[linkv1.GetStartInstructionsRequest]) (*connect.Response[linkv1.GetStartInstructionsResponse], error) {
@@ -411,6 +414,11 @@ WHERE m.machine_id = $1 AND c.stream_id = $2`, handle.machineID, handle.streamID
 		if err != nil {
 			return err
 		}
+		// All unary calls operate on agents, credentials or a source that an
+		// agent host packs. Test machines download assigned sources by stream.
+		if !machine.RunsAgents {
+			return errLinkRole
+		}
 		reply, err = call(ctx, tx, state, handle.machineID, admittedRun)
 		// Some credential refusals record a state change that must commit before the
 		// refusal is sent. Ordinary link errors still roll back the transaction.
@@ -435,6 +443,8 @@ WHERE m.machine_id = $1 AND c.stream_id = $2`, handle.machineID, handle.streamID
 		return nil, refusal
 	case errors.Is(err, errUnauthenticatedLink):
 		return nil, connect.NewError(connect.CodeUnauthenticated, errUnauthenticatedLink)
+	case errors.Is(err, errLinkRole):
+		return nil, connect.NewError(connect.CodePermissionDenied, errLinkRole)
 	case errors.Is(err, context.Canceled):
 		return nil, connect.NewError(connect.CodeCanceled, context.Canceled)
 	case errors.Is(err, context.DeadlineExceeded):

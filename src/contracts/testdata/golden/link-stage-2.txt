@@ -653,6 +653,7 @@ message lgtm.link.v1.ActionFile
   9 manual_event string
   10 dispatch_defaults bytes
   11 dispatch_inputs lgtm.link.v1.DispatchInput repeated
+  12 workflow_sha256 string
 message lgtm.link.v1.DispatchInput
   1 name string
   2 type string
@@ -797,6 +798,7 @@ message lgtm.link.v1.RunAction
   9 attempt uint32
   10 repository string
   11 folder_target lgtm.link.v1.FolderTarget
+  12 workflow_sha256 string
 message lgtm.link.v1.CancelActionRun
   1 run_id string
 message lgtm.link.v1.RunActionRequest

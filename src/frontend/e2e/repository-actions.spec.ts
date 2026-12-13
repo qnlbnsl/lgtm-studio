@@ -43,7 +43,7 @@ test('Repository Actions watches and starts repository runs and opens the workfl
     router.service(ActionService, {
       listActions: (request) => {
         calls.push(['list', request.repositoryId, request.projectId]);
-        return { actions: [{ path, name: run.name }] };
+        return { actions: [{ path, name: run.name, approved: true, workflowSha256: 'a'.repeat(64) }] };
       },
       watchActionRuns: async function* (request, { signal }) {
         calls.push(['watch', request.repositoryId, request.projectId]);

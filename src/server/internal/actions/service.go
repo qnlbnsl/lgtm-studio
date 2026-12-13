@@ -184,7 +184,7 @@ func publicError(err error) error {
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	case errors.Is(err, errNoPlace), errors.Is(err, errNoAction), errors.Is(err, errNoRun):
 		return connect.NewError(connect.CodeNotFound, err)
-	case errors.Is(err, errNoCheckout), errors.Is(err, errNoAgent):
+	case errors.Is(err, errApproval), errors.Is(err, errChanged), errors.Is(err, errNoCheckout), errors.Is(err, errNoAgent):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, store.ErrRequestKeyConflict):
 		return connect.NewError(connect.CodeAlreadyExists, err)
@@ -302,7 +302,7 @@ func (p *Part) head(ctx context.Context, where target) (string, error) {
 // publicFile copies an action file of the link into the website's.
 func publicFile(file *linkv1.ActionFile) *lgtmv1.ActionFile {
 	out := &lgtmv1.ActionFile{Path: file.GetPath(), Name: file.GetName(), TriggerLines: file.GetTriggerLines(),
-		Unsupported: file.GetUnsupported()}
+		Unsupported: file.GetUnsupported(), WorkflowSha256: file.GetWorkflowSha256()}
 	for _, input := range file.GetDispatchInputs() {
 		out.DispatchInputs = append(out.DispatchInputs, &lgtmv1.DispatchInput{
 			Name: input.GetName(), Type: input.GetType(), Required: input.GetRequired(),
@@ -332,14 +332,41 @@ func (p *Part) ListActions(ctx context.Context, req *connect.Request[lgtmv1.List
 	if err != nil {
 		return nil, publicError(err)
 	}
+	response := &lgtmv1.ListActionsResponse{}
+	if path := req.Msg.GetReviewPath(); path != "" {
+		if !validActionPath(path) {
+			return nil, publicError(errPath)
+		}
+		response.ReviewContent, err = p.reviewContent(ctx, where, path, files)
+		if err != nil {
+			return nil, publicError(err)
+		}
+	}
+	approvals := make(map[string]string)
 	if err := p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		return keepListing(ctx, tx, pl, files, p.limits.Now())
+		if err := keepListing(ctx, tx, pl, files, p.limits.Now()); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, "SELECT path, workflow_sha256 FROM action_approvals WHERE repository_id = $1", where.repositoryID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var path, digest string
+			if err := rows.Scan(&path, &digest); err != nil {
+				return err
+			}
+			approvals[path] = digest
+		}
+		return rows.Err()
 	}); err != nil {
 		return nil, publicError(err)
 	}
-	response := &lgtmv1.ListActionsResponse{}
 	for _, file := range files {
-		response.Actions = append(response.Actions, publicFile(file))
+		out := publicFile(file)
+		out.Approved = validDigest(out.WorkflowSha256) && approvals[out.Path] == out.WorkflowSha256
+		response.Actions = append(response.Actions, out)
 	}
 	return connect.NewResponse(response), nil
 }
@@ -382,6 +409,9 @@ func (p *Part) RunAction(ctx context.Context, req *connect.Request[lgtmv1.RunAct
 	}
 	reply, err := p.writeOnce(ctx, req.Header(), lgtmv1connect.ActionServiceRunActionProcedure, req.Msg,
 		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+			if digest := req.Msg.GetWorkflowSha256(); digest != "" && digest != file.GetWorkflowSha256() {
+				return nil, errChanged
+			}
 			if err := keepListing(ctx, tx, pl, files, p.limits.Now()); err != nil {
 				return nil, err
 			}
@@ -424,7 +454,7 @@ func (p *Part) RunActionTool(ctx context.Context, tx *store.Tx, agentID string, 
 	case errors.Is(err, errPath), errors.Is(err, errCommit), errors.Is(err, errInvalid), errors.Is(err, errNoAgent),
 		errors.As(err, new(*inputRefusal)):
 		return refusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST)
-	case errors.Is(err, errNoAction), errors.Is(err, errListingFailed), errors.As(err, new(*notRunHere)):
+	case errors.Is(err, errApproval), errors.Is(err, errNoAction), errors.Is(err, errListingFailed), errors.As(err, new(*notRunHere)):
 		return refusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER)
 	default:
 		return nil, publicError(err)

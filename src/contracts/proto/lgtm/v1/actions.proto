@@ -10,12 +10,14 @@ import "lgtm/v1/common.proto";
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
 
 // ActionService lists the action files of a checkout, runs them on a machine, and shows their
-// runs. Every call requires a website session. RunAction and CancelActionRun require
+// runs. Every call requires a website session. SetActionApproval, RunAction and CancelActionRun require
 // Lgtm-Request-Key under the rules of AgentService, and the others only read. GetServer lists
 // lgtm.v1.ActionService when the server has it.
 service ActionService {
   // ListActions lists the action files of a project or a repository.
   rpc ListActions(ListActionsRequest) returns (ListActionsResponse);
+  // SetActionApproval approves or withdraws approval for one revision of a repository workflow.
+  rpc SetActionApproval(SetActionApprovalRequest) returns (SetActionApprovalResponse);
   // RunAction runs one action file.
   rpc RunAction(RunActionRequest) returns (RunActionResponse);
   // CancelActionRun stops a run.
@@ -58,12 +60,16 @@ message ListActionsRequest {
   string project_id = 1;
   // The repository. Empty when the project is named.
   string repository_id = 2;
+  // Set this path to read the complete listed file for approval.
+  string review_path = 3;
 }
 
 // ListActionsResponse holds the action files.
 message ListActionsResponse {
   // The action files.
   repeated ActionFile actions = 1;
+  // The exact workflow bytes for review_path, checked against the listed digest.
+  bytes review_content = 2;
 }
 
 // ActionFile is one action file of a checkout.
@@ -80,6 +86,10 @@ message ActionFile {
   repeated string unsupported = 5;
   // The declared workflow_dispatch inputs, in workflow order.
   repeated DispatchInput dispatch_inputs = 6;
+  // The lowercase SHA-256 digest of the listed workflow.
+  string workflow_sha256 = 7;
+  // True when the owner approved this exact workflow at this path in this repository.
+  bool approved = 8;
 }
 
 // DispatchInput describes a value the owner can give when starting a workflow.
@@ -122,6 +132,23 @@ message ActionStep {
   bool supported = 4;
 }
 
+// SetActionApprovalRequest identifies the exact workflow that the owner reviewed.
+message SetActionApprovalRequest {
+  // The project. Empty when the repository is named.
+  string project_id = 1;
+  // The repository. Empty when the project is named.
+  string repository_id = 2;
+  // The path of the action file.
+  string path = 3;
+  // The lowercase SHA-256 digest of the reviewed workflow.
+  string workflow_sha256 = 4;
+  // True to approve this revision, false to withdraw this revision's approval.
+  bool approved = 5;
+}
+
+// SetActionApprovalResponse confirms the change.
+message SetActionApprovalResponse {}
+
 // RunActionRequest names an action file to run.
 message RunActionRequest {
   // The project. Empty when the repository is named.
@@ -132,6 +159,8 @@ message RunActionRequest {
   string path = 3;
   // Dispatch input values may be strings, numbers or booleans.
   map<string, google.protobuf.Value> inputs = 4;
+  // The listed workflow digest. Older callers may omit it for an already approved file.
+  string workflow_sha256 = 5;
 }
 
 // RunActionResponse holds the new run.

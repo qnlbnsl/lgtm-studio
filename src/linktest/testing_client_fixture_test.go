@@ -3,11 +3,14 @@ package linktest
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,8 +35,8 @@ import (
 //
 // The checks choose these names, which the design leaves open:
 //   - A suite of the fixture lists its items from the script suites/<key>.json of the source, and
-//     the variable TEST_SUITE_REPORTS of the suite names the folder in which each item writes its
-//     report. A wait step of an item waits for a file of that folder, so a check can hold a run open.
+//     a loopback service receives each item's report and releases waiting items.
+//     The job sandbox has no access to the fixture's private folders.
 //   - The machine for tests finds the fixture's own uv and pnpm, which print fixed versions, ahead of
 //     the system's folders on its search path.
 
@@ -110,8 +113,9 @@ type testingFixture struct {
 
 	tests  lgtmv1connect.TestServiceClient
 	runner *testingRunner
-	// suite is the scripted test program, and reports the folder of its items' reports.
-	suite, reports string
+	// The jobs send synthetic observations to the fixture over loopback.
+	suite, observer   string
+	reports, released sync.Map
 	// plans holds the turns of the agent whose first start has the goal.
 	plans map[string][][]sprintNineAction
 }
@@ -137,12 +141,25 @@ func newTestingFixtureWithReviewer(t *testing.T, reviewer bool) *testingFixture 
 	f.tests = lgtmv1connect.NewTestServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
 	f.plan9 = f.scenario
 	configureGovernedLead(t, f.sprintSixFixture, reviewer)
-	reports, err := os.MkdirTemp("", "r")
-	if err != nil {
-		t.Fatal("Could not create the folder of the reports.")
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(reports) })
-	f.reports = reports
+	observer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			var report testingReport
+			if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&report) != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			f.reports.Store(report.Item, report)
+		case http.MethodGet:
+			if _, ok := f.released.Load(r.URL.Query().Get("wait")); !ok {
+				w.WriteHeader(http.StatusNotFound)
+			}
+		default:
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		}
+	}))
+	t.Cleanup(observer.Close)
+	f.observer = observer.URL
 	f.suite = buildTestingSuite(t)
 	f.runner = f.startRunner(t, "Testing machine", testingRunnerOptions{})
 	return f
@@ -168,6 +185,9 @@ func buildTestingSuite(t *testing.T) string {
 func (f *testingFixture) startRunner(t *testing.T, name string, options testingRunnerOptions) *testingRunner {
 	t.Helper()
 	r := &testingRunner{opts: newClient(t, new(diagnostics))}
+	// These clients have no real agent adapter. Test jobs still run in the
+	// system sandbox, and receive only their own source and writable folders.
+	r.opts.Runner = &clienttest.RunnerFixture{}
 	home := r.opts.Getenv("HOME")
 	bin := filepath.Join(home, "bin")
 	r.harnessMarker = filepath.Join(home, "harness-ran")
@@ -191,8 +211,10 @@ func (f *testingFixture) startRunner(t *testing.T, name string, options testingR
 		t.Fatal("Could not put the scripted test program on the runner's search path.")
 	}
 	env := map[string]string{
-		"HOME": home,
-		"PATH": strings.Join([]string{bin, "/usr/local/bin", "/usr/bin", "/bin"}, ":"),
+		"HOME":              home,
+		"OPENAI_API_KEY":    "synthetic-must-stay-out-of-jobs",
+		"ANTHROPIC_API_KEY": "synthetic-must-stay-out-of-jobs",
+		"PATH":              strings.Join([]string{bin, "/usr/local/bin", "/usr/bin", "/bin"}, ":"),
 		// The runner's database runs in Docker where the host has it (rule 46).
 		"DOCKER_HOST":                   os.Getenv("DOCKER_HOST"),
 		"LGTM_CLIENT_TEST_STOP_MINIMUM": testingStopMinimum,
@@ -242,7 +264,7 @@ func (f *testingFixture) suiteOf(key string, items map[string][]testingStep, mor
 }
 
 // definition returns the text of a test definition of the suites. Every suite is of the kind
-// command, lists its items from its script, and names the folder of the reports.
+// command, lists its items from its script, and names the local report service.
 func (f *testingFixture) definition(t *testing.T, suites ...testingSuite) string {
 	t.Helper()
 	list := make([]map[string]any, 0, len(suites))
@@ -251,7 +273,7 @@ func (f *testingFixture) definition(t *testing.T, suites ...testingSuite) string
 		entry := map[string]any{
 			"key":  suite.key,
 			"kind": "command",
-			"env":  map[string]string{"TEST_SUITE_REPORTS": f.reports},
+			"env":  map[string]string{"TEST_SUITE_REPORTS": f.observer},
 			"command": map[string]string{
 				"list": "test-suite list " + script,
 				"run":  "test-suite run " + script + " {item}",
@@ -529,18 +551,20 @@ func (f *testingFixture) report(t *testing.T, item string, ready func(testingRep
 	t.Helper()
 	var found testingReport
 	waitFor(t, testingWait, "the report of the item "+item, func() bool {
-		data, err := os.ReadFile(filepath.Join(f.reports, item+".json"))
-		return err == nil && json.Unmarshal(data, &found) == nil && ready(found)
+		value, ok := f.reports.Load(item)
+		if !ok {
+			return false
+		}
+		found = value.(testingReport)
+		return ready(found)
 	})
 	return found
 }
 
-// releaseItem writes the file of the reports folder on which a wait step of an item goes on.
+// releaseItem lets a waiting item continue on any runner.
 func (f *testingFixture) releaseItem(t *testing.T, name string) {
 	t.Helper()
-	if writeLifecycleFile(filepath.Join(f.reports, name), nil) != nil {
-		t.Fatal("Could not release the waiting item.")
-	}
+	f.released.Store(name, true)
 }
 
 // notices returns the texts of the agent's thread that LGTM Studio sent as notices about a run.

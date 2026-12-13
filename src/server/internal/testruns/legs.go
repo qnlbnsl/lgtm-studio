@@ -48,27 +48,31 @@ func (p *Part) readRunners(ctx context.Context, q machines.Querier) ([]runner, e
 		if machine.Approval != machines.ApprovalApproved || !machine.RunsTests {
 			continue
 		}
-		r := runner{ID: machine.ID, Name: machine.Name, Tools: map[string]string{}}
-		var facts linkv1.Facts
-		if proto.Unmarshal(machine.Facts, &facts) == nil {
-			r.OS = legOS(facts.GetOs())
-			r.Arch = facts.GetArch()
-			r.MemoryBytes = facts.GetMemoryBytes()
-			r.Processors = facts.GetCores()
-		}
-		r.Slots = machine.TestSlots
-		if r.Slots == 0 {
-			r.Slots = max(1, r.Processors)
-		}
-		if found := machine.TestToolsFound(); found != nil {
-			for _, tool := range found.GetTools() {
-				r.Tools[tool.GetName()] = tool.GetVersion()
-			}
-		}
-		runners = append(runners, r)
+		runners = append(runners, runnerFor(machine))
 	}
 	slices.SortFunc(runners, func(a, b runner) int { return strings.Compare(a.Name+a.ID, b.Name+b.ID) })
 	return runners, nil
+}
+
+func runnerFor(machine machines.Machine) runner {
+	r := runner{ID: machine.ID, Name: machine.Name, Tools: map[string]string{}}
+	var facts linkv1.Facts
+	if proto.Unmarshal(machine.Facts, &facts) == nil {
+		r.OS = legOS(facts.GetOs())
+		r.Arch = facts.GetArch()
+		r.MemoryBytes = facts.GetMemoryBytes()
+		r.Processors = facts.GetCores()
+	}
+	r.Slots = machine.TestSlots
+	if r.Slots == 0 {
+		r.Slots = max(1, r.Processors)
+	}
+	if found := machine.TestToolsFound(); found != nil {
+		for _, tool := range found.GetTools() {
+			r.Tools[tool.GetName()] = tool.GetVersion()
+		}
+	}
+	return r
 }
 
 // legOS is the operating system of a leg for the system that a client reports.
@@ -156,7 +160,7 @@ func compareVersions(reported, needed string) int {
 type queuedJob struct {
 	ID, RunID, SuiteKey, OS, Kind string
 	MachineID                     *string
-	CreatedAt                     time.Time
+	WaitingSince                  time.Time
 	Definition                    string
 }
 
@@ -171,7 +175,7 @@ func (p *Part) dispatch(ctx context.Context) error {
 	online := map[string]bool{}
 	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		rows, err := tx.Query(ctx, `
-SELECT j.id, j.run_id, j.suite_key, j.os, j.kind, j.machine_id, j.created_at, r.definition
+SELECT j.id, j.run_id, j.suite_key, j.os, j.kind, j.machine_id, coalesce(j.offline_since, j.created_at), r.definition
 FROM test_jobs j JOIN test_runs r ON r.id = j.run_id
 WHERE j.state = 'queued' AND r.finished_at IS NULL
 ORDER BY r.class = 'full', r.created_at, r.id, j.created_at, j.id
@@ -197,7 +201,7 @@ LIMIT 200`)
 		for id, seen := range presence {
 			online[id] = seen.Held && seen.FactsReceived
 		}
-		held, err := collectStrings(ctx, tx, `SELECT DISTINCT machine_id FROM test_jobs WHERE state = 'sent' AND machine_id IS NOT NULL`)
+		held, err := collectStrings(ctx, tx, `SELECT DISTINCT machine_id FROM test_jobs WHERE (state = 'sent' OR (stop_requested AND NOT stop_sent)) AND machine_id IS NOT NULL`)
 		for _, id := range held {
 			busy[id] = true
 		}
@@ -249,7 +253,7 @@ LIMIT 200`)
 			if busy[r.ID] {
 				continue
 			}
-			sent, err := p.sendJob(ctx, job, r.ID)
+			sent, err := p.sendJob(ctx, job, suite, r.ID)
 			if err != nil {
 				return err
 			}
@@ -258,7 +262,7 @@ LIMIT 200`)
 			}
 			break
 		}
-		if !anyOnline && job.MachineID == nil && time.Since(job.CreatedAt) >= p.limits.OnlineWait {
+		if !anyOnline && job.MachineID == nil && time.Since(job.WaitingSince) >= p.limits.OnlineWait {
 			if err := p.endJobLeg(ctx, job, legNoMachineFits,
 				onlineNeed()); err != nil {
 				return err
@@ -298,7 +302,7 @@ func (p *Part) endJobLeg(ctx context.Context, job queuedJob, state string, unmet
 				return err
 			}
 			return p.partHasNoRunner(ctx, tx, sentJob{ID: job.ID, RunID: job.RunID, SuiteKey: job.SuiteKey,
-				OS: job.OS, RepositoryID: repositoryID}, false, unmet)
+				OS: job.OS, RepositoryID: repositoryID}, unmet)
 		}
 		return p.endLeg(ctx, tx, job.RunID, job.SuiteKey, job.OS, state, unmet)
 	})
@@ -314,7 +318,7 @@ func (p *Part) releaseJob(ctx context.Context, jobID string) error {
 
 // sendJob stores the commands of a job for its runner in a write that holds the runner's lock. It
 // reports false when the job or the runner changed since the read.
-func (p *Part) sendJob(ctx context.Context, job queuedJob, machineID string) (bool, error) {
+func (p *Part) sendJob(ctx context.Context, job queuedJob, suite Suite, machineID string) (bool, error) {
 	sent := false
 	err := p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		sent = false
@@ -325,14 +329,23 @@ func (p *Part) sendJob(ctx context.Context, job queuedJob, machineID string) (bo
 		if err != nil {
 			return err
 		}
+		if len(unmetNeeds(suite, job.OS, runnerFor(machine))) != 0 {
+			return nil
+		}
+		presence, err := p.commands.Presence(ctx, tx, []string{machineID})
+		if err != nil || !presence[machineID].Held || !presence[machineID].FactsReceived {
+			return err
+		}
 		open, err := lockRun(ctx, tx, job.RunID)
 		if err != nil || !open {
 			return err
 		}
+		// A delivery failure can race the gap between sendStops and dispatch. The
+		// previous attempt's stop must be ahead of any retry in this runner's queue.
 		var queued, held bool
 		if err := tx.QueryRow(ctx, `
 SELECT EXISTS (SELECT FROM test_jobs WHERE id = $1 AND state = 'queued' AND (machine_id IS NULL OR machine_id = $2)),
-       EXISTS (SELECT FROM test_jobs WHERE machine_id = $2 AND state = 'sent')`, job.ID, machineID).Scan(&queued, &held); err != nil {
+       EXISTS (SELECT FROM test_jobs WHERE machine_id = $2 AND (state = 'sent' OR (stop_requested AND NOT stop_sent)))`, job.ID, machineID).Scan(&queued, &held); err != nil {
 			return err
 		}
 		if !queued || held {
@@ -501,9 +514,9 @@ SELECT id, machine_id FROM test_jobs WHERE stop_requested AND NOT stop_sent AND 
 				s.JobID).Scan(&pending); err != nil || !pending {
 				return err
 			}
-			if _, err := p.registry.Lock(ctx, tx, s.MachineID); err != nil && !errors.Is(err, machines.ErrNoMachine) {
+			if machine, err := p.registry.Lock(ctx, tx, s.MachineID); err != nil && !errors.Is(err, machines.ErrNoMachine) {
 				return err
-			} else if err == nil {
+			} else if err == nil && machine.RunsTests && machine.Approval == machines.ApprovalApproved {
 				if _, err := p.commands.EnqueueCommand(ctx, tx, s.MachineID, &linkv1.Command{Action: &linkv1.Command_StopTestJob{
 					StopTestJob: &linkv1.StopTestJob{JobId: s.JobID},
 				}}, commandLifetime); err != nil {

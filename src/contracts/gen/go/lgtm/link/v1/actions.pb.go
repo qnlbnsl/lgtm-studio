@@ -124,9 +124,11 @@ type RunAction struct {
 	// The folder that checkout_path names: the attached folder, or an agent's worktree. The client
 	// checks it before it makes the run's worktree, and refuses the run as errored otherwise.
 	// Issue 1718.
-	FolderTarget  *FolderTarget `protobuf:"bytes,11,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	FolderTarget *FolderTarget `protobuf:"bytes,11,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
+	// The approved workflow digest. Verify the exact bytes before running the workflow.
+	WorkflowSha256 string `protobuf:"bytes,12,opt,name=workflow_sha256,json=workflowSha256,proto3" json:"workflow_sha256,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *RunAction) Reset() {
@@ -234,6 +236,13 @@ func (x *RunAction) GetFolderTarget() *FolderTarget {
 		return x.FolderTarget
 	}
 	return nil
+}
+
+func (x *RunAction) GetWorkflowSha256() string {
+	if x != nil {
+		return x.WorkflowSha256
+	}
+	return ""
 }
 
 // CancelActionRun stops a run. The command expires after 2 minutes.
@@ -706,7 +715,7 @@ var File_lgtm_link_v1_actions_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_actions_proto_rawDesc = "" +
 	"\n" +
-	"\x1algtm/link/v1/actions.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\"\xe7\x02\n" +
+	"\x1algtm/link/v1/actions.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\"\x90\x03\n" +
 	"\tRunAction\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12#\n" +
 	"\rcheckout_path\x18\x02 \x01(\tR\fcheckoutPath\x12\x16\n" +
@@ -722,7 +731,8 @@ const file_lgtm_link_v1_actions_proto_rawDesc = "" +
 	"repository\x18\n" +
 	" \x01(\tR\n" +
 	"repository\x12?\n" +
-	"\rfolder_target\x18\v \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\"(\n" +
+	"\rfolder_target\x18\v \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\x12'\n" +
+	"\x0fworkflow_sha256\x18\f \x01(\tR\x0eworkflowSha256\"(\n" +
 	"\x0fCancelActionRun\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"\x8d\x01\n" +
 	"\x10ActionRunStarted\x12\x15\n" +

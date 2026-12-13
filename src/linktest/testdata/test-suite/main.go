@@ -6,19 +6,19 @@
 //	test-suite run <script> <item>   runs the steps of one item
 //
 // The script is a JSON file in the source: an object whose keys are the items and whose values are
-// lists of steps. Each step sets one field. An item first writes its report, the file
-// <item>.json in the folder of the variable TEST_SUITE_REPORTS, with its environment, its folder
-// and its process, and writes it again after each step that learns something. A check reads the
-// reports to see where and how an item ran.
+// lists of steps. Each step sets one field. The fixture receives the reports over
+// loopback, so the job needs no access to the test process's folders.
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -34,7 +34,7 @@ type step struct {
 	Print string `json:"print,omitempty"`
 	// Fail writes a line to the standard output and ends the item with status 1.
 	Fail string `json:"fail,omitempty"`
-	// Wait waits until a file of this name exists in the reports folder.
+	// Wait waits for a signal from the fixture.
 	Wait string `json:"wait,omitempty"`
 	// Postgres connects to the address in this variable and reports what the database says of
 	// itself. A failed connection fails the item.
@@ -47,7 +47,7 @@ type step struct {
 	FailWhileLocked string `json:"fail_while_locked,omitempty"`
 }
 
-// report is what an item saw, as the file <item>.json holds it.
+// report is what an item sent to the loopback observer.
 type report struct {
 	Item        string    `json:"item"`
 	PID         int       `json:"pid"`
@@ -124,15 +124,20 @@ func runItem(item string, steps []step) error {
 	environment := os.Environ()
 	slices.Sort(environment)
 	r := report{Item: item, PID: os.Getpid(), Folder: folder, Environment: environment, Started: time.Now()}
+	observer := os.Getenv("TEST_SUITE_REPORTS")
+	target, err := url.Parse(observer)
+	if observer != "" && (err != nil || target.Scheme != "http" || target.Hostname() != "127.0.0.1") {
+		return errors.New("The fixture requires a local observer.")
+	}
+	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	write := func() {
-		if dir := os.Getenv("TEST_SUITE_REPORTS"); dir != "" {
-			if data, err := json.Marshal(r); err == nil {
-				// The report is renamed into place, so that a check never reads half of it.
-				path := filepath.Join(dir, item+".json")
-				if os.WriteFile(path+".next", data, 0o600) == nil {
-					_ = os.Rename(path+".next", path)
-				}
-			}
+		if observer == "" {
+			return
+		}
+		data, _ := json.Marshal(r)
+		res, err := client.Post(observer, "application/json", bytes.NewReader(data))
+		if err == nil {
+			res.Body.Close()
 		}
 	}
 	write()
@@ -151,9 +156,13 @@ func runItem(item string, steps []step) error {
 			write()
 			return errors.New(s.Fail)
 		case s.Wait != "":
-			path := filepath.Join(os.Getenv("TEST_SUITE_REPORTS"), s.Wait)
 			for {
-				if _, err := os.Stat(path); err == nil {
+				res, err := client.Get(observer + "?wait=" + url.QueryEscape(s.Wait))
+				if err != nil {
+					return err
+				}
+				res.Body.Close()
+				if res.StatusCode == http.StatusOK {
 					break
 				}
 				time.Sleep(20 * time.Millisecond)

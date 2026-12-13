@@ -18,7 +18,7 @@ import (
 // three declared inputs.
 func dispatchFile() *linkv1.ActionFile {
 	return &linkv1.ActionFile{
-		Path: buildYml, Name: "Build", ManualEvent: "workflow_dispatch",
+		Path: buildYml, WorkflowSha256: fixtureDigest, Name: "Build", ManualEvent: "workflow_dispatch",
 		RunName:          "Build ${{ inputs.mode }} ${{ inputs.count }} on ${{ github.ref_name }}",
 		ConcurrencyGroup: "build-${{ github.ref }}",
 		DispatchDefaults: []byte(`{"mode":"full","count":2,"label":""}`),

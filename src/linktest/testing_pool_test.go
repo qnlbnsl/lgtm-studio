@@ -114,14 +114,24 @@ func TestTestingPoolMovesOfflinePart(t *testing.T) {
 	definition := f.commitSuites(t, f.suiteOf("move", map[string][]testingStep{
 		"01-complete": {{Print: "This item was completed before disconnecting."}},
 		"02-move":     {{Wait: "finish-move"}},
-	}, nil))
-	_, start, _ := f.lead(t, "Move unfinished tests", append(testingPropose(), testingRun("move", nil)))
+	}, map[string]any{
+		"command": map[string]string{
+			"list": "test-suite list suites/move.json",
+			// Each runner must receive the same uncommitted change and a clean environment.
+			"run": `test "$(cat pending.txt)" = "only in the working tree" && test -z "${OPENAI_API_KEY:-}${ANTHROPIC_API_KEY:-}" && test-suite run suites/move.json {item}`,
+		},
+	}))
+	_, start, _ := f.lead(t, "Move unfinished tests", append(testingPropose(),
+		nineWriteFile("pending.txt", "only in the working tree\n"), testingRun("move", map[string]any{"scope": "changed"})))
 	f.approveFirst(t, start, definition)
 	runID := f.runID(t, start, "move")
 	f.report(t, "02-move", func(report testingReport) bool { return report.Ended.IsZero() })
 	running := f.waitRun(t, runID, "one item result to be committed", func(run *webv1.TestRun) bool {
 		return run.GetItemsDone() == 1
 	})
+	if !running.GetRun().GetWithChanges() {
+		t.Fatal("The run did not carry the pending change.")
+	}
 	part := testingLeg(running.GetRun(), "move", "linux").GetParts()[0]
 	backup := f.startRunner(t, "Replacement runner", testingRunnerOptions{})
 	setTestingPoolSlots(t, f, backup, 1)
