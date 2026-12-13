@@ -3017,3 +3017,15 @@ A client-only machine runs no local server.
 The macOS menu bar and Windows notification area show a single icon named `lgtm-studio` in single-node mode.
 In multi-node mode the icon identifies the server, client or both.
 Explicitly quitting handles active work before stopping the local services.
+
+## Identify the server's storage and restore setup without credentials
+
+On 2026-12-12, the owner chose to keep recovery credentials bound to the server computer.
+The About screen reports the storage in use by the connected server.
+A [local server](../src/server/local-runtime.md) uses SQLite and local secret storage even with several clients.
+A dedicated server uses PostgreSQL and OpenBao.
+A [portable setup file](../src/server/internal/settings/portable.go) can help the owner rebuild a workspace.
+It carries a checklist of harnesses and repositories.
+Restoring the checklist grants no access to an account or repository.
+The owner still signs in and links each checkout.
+The checklist is separate from the server's automatic conversation backups.
