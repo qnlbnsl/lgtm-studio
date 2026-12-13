@@ -158,7 +158,7 @@ export function GlobalChat({ s }: { s: State }) {
     if (open) panel.current?.focus();
     else if (view === 'closed') launcher.current?.focus();
   }, [open, view, selected?.id]);
-  const focusCreated = useNewChatFocus(panel);
+  const focusCreated = useNewChatFocus(panel, open && !history && !requested ? selected?.id : undefined);
 
   // The on-screen keyboard reduces the visual viewport without changing the layout viewport.
   useLayoutEffect(() => {

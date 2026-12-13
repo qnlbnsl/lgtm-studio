@@ -10,7 +10,7 @@ import { toast } from '../actions';
 import { store } from '../lib';
 import { actionOptions, requestKey, withinReplayWindow } from './agent-actions';
 import { agentActionFailure, agentActionUnresolved } from './agent-copy';
-import { projectReady, repositoryAgentOf, retainedAgent } from './agent-records';
+import { currentLead, projectReady, repositoryAgentOf, retainedAgent } from './agent-records';
 import { offers } from './api';
 import { captureSession, expireSession, observeWatchUpdates, reason, refreshAgents, type SessionScope } from './sync';
 
@@ -31,6 +31,7 @@ interface Query<T> {
   error: string;
   readers: Set<() => void>;
   refresh(): void;
+  recheck(): Promise<T | undefined>;
   invalidate(): void;
   replace(value: T): void;
   close(): void;
@@ -75,9 +76,28 @@ export function promotionAwaitingJoin(projectId: string): boolean {
   return !!session && !!sessions.get(session)?.promotions.has(projectId);
 }
 
+// Only working repository chats can write a read-up or propose a promotion. The
+// watch can know about the chat before the list arrives, or vice versa.
+function repositoryWorking(records: Records, repositoryId: string | undefined) {
+  if (!repositoryId) return false;
+  const { chatAgents } = store.state;
+  const project = repositoryAgentOf(store.state, repositoryId)?.project;
+  if (project) {
+    for (const agent of chatAgents?.values() ?? []) {
+      if (agent.project === project && agent.state === 'working') return true;
+    }
+  }
+  const list = records.lists.get(listKey({ scope: ChatScope.REPOSITORY, repositoryId }));
+  return list?.value?.some((chat) => chatAgents?.get(chat.agentId)?.state === 'working');
+}
+
 // ListChats and GetReadUp have no streams. Share one read and one poll timer per visible parent.
 // A write supersedes any older read, even if its response has already reached the browser.
-function openQuery<T>(session: SessionScope, read: (options: CallOptions) => Promise<T>, onClose?: () => void): Query<T> {
+function openQuery<T>(
+  records: Records, repositoryId: string | undefined,
+  read: (options: CallOptions) => Promise<T>, onClose?: () => void,
+): Query<T> {
+  const { session } = records;
   let request: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout>;
   let dirty = false;
@@ -85,18 +105,21 @@ function openQuery<T>(session: SessionScope, read: (options: CallOptions) => Pro
   const query: Query<T> = {
     error: '', readers: new Set(),
     refresh() { void load(); },
+    recheck() {
+      request?.abort();
+      request = undefined;
+      return load();
+    },
     invalidate() {
       if (dirty) return;
       dirty = true;
       if (!request) schedule();
     },
     replace(value) {
-      request?.abort();
-      request = undefined;
       query.value = value;
       query.error = '';
       notify();
-      query.refresh();
+      void query.recheck();
     },
     close() {
       onClose?.();
@@ -107,7 +130,10 @@ function openQuery<T>(session: SessionScope, read: (options: CallOptions) => Pro
   };
   function schedule() {
     clearTimeout(timer);
-    timer = setTimeout(query.refresh, dirty ? 350 : 15_000);
+    // Tool writes need not produce any watch event. Poll on a fixed cadence
+    // during a turn, independent of the number or timing of output revisions.
+    const delay = dirty ? 350 : repositoryWorking(records, repositoryId) ? 2500 : 15_000;
+    timer = setTimeout(query.refresh, delay);
   }
   async function load() {
     if (!session.isCurrent() || request || !query.readers.size) return;
@@ -115,8 +141,9 @@ function openQuery<T>(session: SessionScope, read: (options: CallOptions) => Pro
     dirty = false;
     request = new AbortController();
     const signal = AbortSignal.any([session.signal, request.signal]);
+    let next: T | undefined;
     try {
-      const next = await read({ signal, timeoutMs: 15_000 });
+      next = await read({ signal, timeoutMs: 15_000 });
       if (signal.aborted) return;
       query.value = next;
       query.error = '';
@@ -127,6 +154,7 @@ function openQuery<T>(session: SessionScope, read: (options: CallOptions) => Pro
     request = undefined;
     notify();
     schedule();
+    return next;
   }
   return query;
 }
@@ -168,11 +196,11 @@ function openList(records: Records, parent: ChatParent) {
     for (const agent of store.state.chatAgents?.values() ?? []) {
       if (agent.project === project) ids.add(agent.id);
     }
-    return new Map([...ids].map((id) => [id, retainedAgent(session, id)?.agent]));
+    return new Map([...ids].map((id) => [id, currentLead(session, id)]));
   }
   let agents = store.state.agents;
   let seen = snapshot([]);
-  const query = openQuery(session, async (options) => {
+  const query = openQuery(records, parent.repositoryId, async (options) => {
     const { chats } = await session.clients.chats.listChats(parent, options);
     if (!options.signal?.aborted) seen = snapshot(chats);
     return chats;
@@ -181,7 +209,11 @@ function openList(records: Records, parent: ChatParent) {
     if (agents === store.state.agents) return;
     agents = store.state.agents;
     const next = snapshot(query.value ?? []);
-    if (seen.size !== next.size || [...next].some(([id, agent]) => !seen.has(id) || !sameChatState(agent, seen.get(id)))) {
+    // A fresh watch can have identical agents even though chat data changed in the gap.
+    if (seen.size !== next.size || [...next].some(([id, current]) => {
+      const previous = seen.get(id);
+      return !seen.has(id) || current?.attempt !== previous?.attempt || !sameChatState(current?.agent, previous?.agent);
+    })) {
       query.invalidate();
       if (parent.repositoryId) records.summaries.get(parent.repositoryId)?.invalidate();
     }
@@ -219,7 +251,7 @@ export function useChats(parent: ChatParent) {
 export function useReadUp(repositoryId: string) {
   const records = currentRecords();
   const { value, ...status } = useQuery(records?.summaries, repositoryId, () =>
-    openQuery(records!.session, async (options) => (await records!.session.clients.chats.getReadUp({ repositoryId }, options)).text));
+    openQuery(records!, repositoryId, async (options) => (await records!.session.clients.chats.getReadUp({ repositoryId }, options)).text));
   return { text: value ?? '', ...status };
 }
 
@@ -283,7 +315,20 @@ export async function renameChat(chat: Chat, title: string): Promise<boolean> {
   return !!reply;
 }
 
-export async function setReadUp(repositoryId: string, text: string): Promise<boolean> {
+export async function setReadUp(repositoryId: string, text: string, expected: string): Promise<boolean> {
+  const records = currentRecords();
+  const summary = records?.summaries.get(repositoryId);
+  if (!records || !summary) return false;
+  // SetReadUp has no revision condition. Check again at submission and let
+  // the editor show its warning before the owner chooses to overwrite a change.
+  const latest = await summary.recheck();
+  if (!records.session.isCurrent() || records.summaries.get(repositoryId) !== summary) return false;
+  if (latest === undefined) {
+    if (summary.error) toast(summary.error, 'error');
+    return false;
+  }
+  if (latest === text) return true;
+  if (latest !== expected) return false;
   const body = { repositoryId, text };
   return !!await write('SetReadUp', body, (client, options) => client.setReadUp(body, options),
     (records) => records.summaries.get(repositoryId)?.replace(text));

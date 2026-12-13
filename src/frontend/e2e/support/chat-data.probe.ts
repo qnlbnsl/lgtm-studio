@@ -41,7 +41,7 @@ const probe = {
   },
   rename(title: string) { return renameChat(first.chats[0]!, title); },
   create(text: string) { return createChat(parent, text).then((chat) => chat?.id); },
-  save(text: string) { return setReadUp(parent.repositoryId, text); },
+  save(text: string) { return setReadUp(parent.repositoryId, text, summary.text); },
   propose() { return proposePromotion(first.chats[0]!, 'Build it'); },
   accept() { return answerPromotion(first.chats[0]!, first.chats[0]!.promotion!.id, true, 'Build and verify it'); },
   connect,

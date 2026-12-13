@@ -173,7 +173,7 @@ function ReadUpEditor({ repositoryId, text, close }: { repositoryId: string; tex
   const save = async () => {
     if (disabled) return;
     setPending(true);
-    try { if (await setReadUp(repositoryId, draft)) close(); }
+    try { if (await setReadUp(repositoryId, draft, text)) close(); }
     finally { setPending(false); }
   };
   return <Dialog title={t('chat.controls.edit_read_up')} closeOnNavigation onClose={() => { if (!pending) close(); }}

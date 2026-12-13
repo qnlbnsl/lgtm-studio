@@ -75,13 +75,14 @@ test('The chat readers share one poll, isolate parents and refresh when their ag
   } finally { await f.close(); }
 });
 
-test('Streaming output updates history immediately without reloading the list or read-up', async ({ page }) => {
+test('Streaming output updates history immediately and bounds list and read-up polls during a turn', async ({ page }) => {
   const f = await fixture(page);
   try {
     const agent = { id: chat.agentId, chatId: chat.id, state: AgentState.WORKING, threadRevision: 1n };
     const feed = f.agents.attempts[0]!;
     feed.send({ change: { case: 'all', value: { agents: [agent] } } });
     await expect.poll(() => [f.list.calls.length, f.summary.calls.length]).toEqual([2, 2]);
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
     const other = { ...chat, id: 'other', agentId: 'other-agent', title: 'Other', updatedAt: { seconds: 10n } };
     f.list.calls[1]!.reply({ chats: [other, chat] });
     f.summary.calls[1]!.reply({ text: 'Updated' });
@@ -94,8 +95,49 @@ test('Streaming output updates history immediately without reloading the list or
     }
     expect([f.list.calls.length, f.summary.calls.length]).toEqual([2, 2]);
     expect(await current(page)).toMatchObject({ first: ['First', 'Other'] });
-    await page.clock.fastForward(15_000);
+    await page.clock.fastForward(1100);
     await expect.poll(() => [f.list.calls.length, f.summary.calls.length]).toEqual([3, 3]);
+    f.list.calls[2]!.reply({ chats: [other, { ...chat, promotion: { id: 'proposal', goal: 'Build it' } }] });
+    f.summary.calls[2]!.reply({ text: 'Agent edit' });
+    await expect.poll(() => current(page)).toMatchObject({ first: ['First', 'Other'], promotion: 'proposal', summary: 'Agent edit' });
+    // Tools can write again without producing another output event.
+    await page.clock.fastForward(2400);
+    expect([f.list.calls.length, f.summary.calls.length]).toEqual([3, 3]);
+    await page.clock.fastForward(200);
+    await expect.poll(() => [f.list.calls.length, f.summary.calls.length]).toEqual([4, 4]);
+    feed.send({ change: { case: 'saved', value: { ...agent, state: AgentState.IDLE } } });
+    await expect.poll(async () => (await current(page)).output).toBeUndefined();
+    f.list.calls[3]!.reply({ chats: [chat] });
+    f.summary.calls[3]!.reply({ text: 'Finishing' });
+    await expect.poll(() => current(page)).toMatchObject({ summary: 'Finishing', first: ['First'] });
+    await page.clock.fastForward(500);
+    await expect.poll(() => [f.list.calls.length, f.summary.calls.length]).toEqual([5, 5]);
+    f.list.calls[4]!.reply({ chats: [{ ...chat, title: 'Done' }] });
+    f.summary.calls[4]!.reply({ text: 'Done' });
+    await expect.poll(() => current(page)).toMatchObject({ summary: 'Done', first: ['Done'] });
+    await page.clock.fastForward(14_000);
+    expect([f.list.calls.length, f.summary.calls.length]).toEqual([5, 5]);
+    await page.clock.fastForward(1000);
+    await expect.poll(() => [f.list.calls.length, f.summary.calls.length]).toEqual([6, 6]);
+  } finally { await f.close(); }
+});
+
+test('A reconnect refreshes chat metadata even when the agent snapshot is unchanged', async ({ page }) => {
+  const f = await fixture(page);
+  try {
+    const agents = [{ id: chat.agentId, chatId: chat.id, state: AgentState.IDLE }];
+    f.agents.attempts[0]!.send({ change: { case: 'all', value: { agents } } });
+    await expect.poll(() => [f.list.calls.length, f.summary.calls.length]).toEqual([2, 2]);
+    f.list.calls[1]!.reply({ chats: [chat] });
+    f.summary.calls[1]!.reply({ text: 'Before disconnect' });
+    await expect.poll(() => current(page)).toMatchObject({ summary: 'Before disconnect' });
+    f.agents.attempts[0]!.send(Code.Aborted);
+    await expect.poll(() => f.agents.attempts.length).toBe(2);
+    f.agents.attempts[1]!.send({ change: { case: 'all', value: { agents } } });
+    await expect.poll(() => [f.list.calls.length, f.summary.calls.length]).toEqual([3, 3]);
+    f.list.calls[2]!.reply({ chats: [{ ...chat, title: 'Changed elsewhere' }] });
+    f.summary.calls[2]!.reply({ text: 'After reconnect' });
+    await expect.poll(() => current(page)).toMatchObject({ first: ['Changed elsewhere'], summary: 'After reconnect' });
   } finally { await f.close(); }
 });
 
@@ -131,6 +173,21 @@ test('A promotion conflict keeps one chat. Approval waits for the project and it
   } finally { await f.close(); }
 });
 
+test('A read-up save supersedes an older poll and stops if the fresh read fails', async ({ page }) => {
+  const f = await fixture(page);
+  try {
+    await page.clock.fastForward(15_000);
+    await expect.poll(() => f.summary.calls.length).toBe(2);
+    const save = page.evaluate(() => window.chatData.save('My draft'));
+    await expect.poll(() => f.summary.calls.length).toBe(3);
+    await expect.poll(() => f.summary.calls[1]!.aborted).toBe(true);
+    f.summary.calls[2]!.refuse(new ConnectError('Cannot read this repository.', Code.NotFound));
+    expect(await save).toBe(false);
+    expect(f.save.calls).toHaveLength(0);
+    await expect.poll(() => current(page)).toMatchObject({ summary: 'Original', toasts: ['Cannot read this repository.'] });
+  } finally { await f.close(); }
+});
+
 test('A write replaces a stale read immediately and a new session forgets the old data.', async ({ page }) => {
   const f = await fixture(page);
   try {
@@ -144,6 +201,8 @@ test('A write replaces a stale read immediately and a new session forgets the ol
     await expect.poll(() => f.list.calls[1]!.aborted).toBe(true);
     await expect.poll(() => current(page)).toMatchObject({ first: ['New title'], second: ['New title'] });
     const save = page.evaluate(() => window.chatData.save('Revised'));
+    await expect.poll(() => f.summary.calls.length).toBe(2);
+    f.summary.calls[1]!.reply({ text: 'Original' });
     await expect.poll(() => f.save.calls.length).toBe(1);
     expect(f.save.calls[0]!.body).toMatchObject({ repositoryId: 'repo', text: 'Revised' });
     f.save.calls[0]!.reply({});
