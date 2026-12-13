@@ -28,7 +28,8 @@ export function PhaseDetail({ draft, phase, block, edit, select, selectTransitio
   useLayoutEffect(() => { if (pane.current) pane.current.scrollTop = 0; }, [phase?.id, block?.id]);
   useEffect(() => { if (focusName && focusName === (block?.id ?? phase?.id)) { name.current?.focus(); name.current?.select(); } }, [focusName, phase?.id, block?.id]);
   useEffect(() => { if (focusSteps && focusSteps === block?.id) setEditing(true); }, [focusSteps, block?.id]);
-  useLayoutEffect(() => { if (editing && focusSteps === block?.id) { const frame = requestAnimationFrame(() => pane.current?.querySelector<HTMLElement>('.cm-content')?.focus()); return () => cancelAnimationFrame(frame); } }, [editing, focusSteps, block?.id]);
+  // Two frames: a closing phone sheet hands focus back to its trigger first, so the steps take it after that.
+  useLayoutEffect(() => { if (editing && focusSteps === block?.id) { let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(() => pane.current?.querySelector<HTMLElement>('.cm-content')?.focus()); }); return () => cancelAnimationFrame(frame); } }, [editing, focusSteps, block?.id]);
   if (!phase) return <div class="wfb-detail"><Empty title={t('workflows.phase.none')} /></div>;
   const index = draft.phases.indexOf(phase), bytes = bytesOf(phase);
   const inPhase = (d: wf.Workflow) => d.phases.find((p) => p.id === phase.id)!;

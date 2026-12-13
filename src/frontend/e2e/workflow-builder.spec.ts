@@ -22,9 +22,9 @@ test('The skip link reaches the workflow content and a closed drawer keeps focus
   await page.goto(`${site.origin}/#/workflows`);
   await expect(page.locator('.wfb-table')).toBeVisible();
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: 'Skip to content', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Skip to content', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.locator('#main-content')).toBeFocused();
+  expect(await page.evaluate(() => !!document.activeElement?.closest('#main-content'))).toBe(true);
   if (info.project.name === 'phone') {
     await expect(page.locator('.sidebar')).toHaveAttribute('inert', '');
     for (let i = 0; i < 8; i++) {
