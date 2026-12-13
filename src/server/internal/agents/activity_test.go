@@ -40,7 +40,14 @@ func TestLateToolResultPreservesActiveTurnSilence(t *testing.T) {
 	current := toolOutput(recordsID(t), "Next", 1, linkv1.ToolStatus_TOOL_STATUS_PENDING)
 	current.Turn = uint64(active)
 	at := f.apply(t, f.machine, current)
-	if !at.contains(*f.state(t).lastOutput) {
+	if !storetest.Scalar[bool](t, f.observer, `
+SELECT EXISTS (
+    SELECT FROM thread_output_items
+    WHERE agent_id = $1 AND item_id = $2 AND start_id = $3 AND turn = $4 AND kind = 'tools'
+)`, f.agentID, current.ItemId, f.startID, active) {
+		t.Fatal("The current tool was not stored on the active turn of its start.")
+	}
+	if last := f.state(t).lastOutput; last == nil || !at.contains(*last) {
 		t.Fatal("The current tool did not refresh the silence timer.")
 	}
 }
