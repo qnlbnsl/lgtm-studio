@@ -66,7 +66,7 @@ const routeTest = test.extend<{ rig: Rig }>({
 
 const busy = (page: Page) => page.locator('main[aria-busy="true"]');
 // The guided first run: its step rail at a desk, and its step line on a phone.
-const setupSteps = (page: Page) => page.getByRole('list', { name: 'Setup steps', exact: true }).or(page.getByText(/^Step \d of 3/)).first();
+const setupSteps = (page: Page) => page.getByRole('list', { name: 'Setup steps', exact: true }).or(page.getByText(/^Step \d of 4/)).first();
 const signInButton = (page: Page) => page.getByRole('button', { name: 'Sign in', ...exact });
 const settings = (page: Page) => page.getByRole('navigation', { name: 'Settings', ...exact });
 
