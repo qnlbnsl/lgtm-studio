@@ -259,6 +259,13 @@ message StartAgent {
   uint64 owner_account_revision = 80;
   // Fetch the server-held native session before opening resume_session_id.
   bool restore_session_backup = 81;
+  // The stable conversation identifier on a chat's initial start and every resume.
+  string chat_id = 82;
+  // A global chat uses an isolated, client-created scratch directory. There is no
+  // resolved path, folder target, shared claim, repository setup or Studio tool.
+  bool global_chat = 83;
+  // The repository chat whose edits the client staged for this new project's lead.
+  string promotion_source_agent_id = 91;
 }
 
 // AgentRunMode is how the client runs a harness for one start. The interactive run mode slice.
@@ -325,6 +332,8 @@ enum AgentToolSet {
   AGENT_TOOL_SET_WORKER = 2;
   // The tools of a lead and the tools of the agent of a repository: projects, merges and the plan.
   AGENT_TOOL_SET_REPOSITORY = 3;
+  // A side conversation may read project records without directing the team.
+  AGENT_TOOL_SET_PROJECT_CHAT = 4;
 }
 
 // Prompt sends a message to an idle agent. The command expires after 2 minutes.
