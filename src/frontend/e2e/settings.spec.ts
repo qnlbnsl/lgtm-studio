@@ -66,6 +66,7 @@ function fixture() {
     effective: 'https://127.0.0.1:8443',
     updates: [UpdateCheck.NO_SOURCE, UpdateCheck.NEWER],
     restartReply: Promise.resolve(),
+    localStorage: false,
     restartRefused: false,
     generateRefused: false,
     projects: new Map<string, ProjectRow>([
@@ -133,6 +134,7 @@ function fixture() {
         return { settings: state.settings };
       },
       getServerStatus: () => ({
+        localStorage: state.localStorage,
         version: '0.9.0', contract: 1, startedAt: timestampFromMs(Date.parse('2026-12-02T08:00:00Z')), databaseOk: true, vault: VaultState.READY,
         machinesOnline: 1, machines: 2, dataFolder: '~/.local/share/lgtm', licence: 'Apache License 2.0',
       }),
@@ -275,13 +277,22 @@ settingsTest('Defaults, Remote access, Git messages and Connections read and wri
   await expect(page.getByRole('combobox', { name: 'Model', ...exact })).toHaveCount(0);
 });
 
+settingsTest('About shows local storage even with a second client', async ({ page, site }) => {
+  site.server.state.localStorage = true;
+  await page.goto(`${site.origin}/#/settings?section=about`);
+  const pane = page.locator('.svc-pane');
+  await expect(pane.locator('.svc-row', { hasText: 'SQLite' })).toContainText('Answers');
+  await expect(pane.locator('.svc-row', { hasText: 'Local secret storage' })).toContainText('Ready');
+  await expect(pane).not.toContainText('OpenBao');
+});
+
 settingsTest('About shows the server, checks for an update and restarts the server', async ({ page, site }) => {
   await page.goto(`${site.origin}/#/settings?section=about`);
   const pane = page.locator('.svc-pane');
   await expect(pane).toContainText('LGTM Studio 0.9.0');
   await expect(pane.locator('.svc-row', { hasText: 'Data folder' })).toContainText('~/.local/share/lgtm');
-  await expect(pane.locator('.svc-row', { hasText: 'Database' })).toContainText('Answers');
-  await expect(pane.locator('.svc-row', { hasText: 'Vault' })).toContainText('Ready');
+  await expect(pane.locator('.svc-row', { hasText: 'PostgreSQL' })).toContainText('Answers');
+  await expect(pane.locator('.svc-row', { hasText: 'OpenBao' })).toContainText('Ready');
   await expect(pane.locator('.svc-row', { hasText: 'Machines' })).toContainText('1 of 2 online');
   await expect(pane.locator('.svc-row', { hasText: 'Licence' })).toContainText('Apache License 2.0');
   await page.getByRole('button', { name: 'Check for an update', ...exact }).click();

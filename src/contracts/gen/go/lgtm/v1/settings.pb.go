@@ -1024,7 +1024,9 @@ type GetServerStatusResponse struct {
 	// The server's data folder.
 	DataFolder string `protobuf:"bytes,8,opt,name=data_folder,json=dataFolder,proto3" json:"data_folder,omitempty"`
 	// The server's licence.
-	Licence       string `protobuf:"bytes,9,opt,name=licence,proto3" json:"licence,omitempty"`
+	Licence string `protobuf:"bytes,9,opt,name=licence,proto3" json:"licence,omitempty"`
+	// True for SQLite with operating system protected secrets, regardless of client count.
+	LocalStorage  bool `protobuf:"varint,10,opt,name=local_storage,json=localStorage,proto3" json:"local_storage,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1120,6 +1122,13 @@ func (x *GetServerStatusResponse) GetLicence() string {
 		return x.Licence
 	}
 	return ""
+}
+
+func (x *GetServerStatusResponse) GetLocalStorage() bool {
+	if x != nil {
+		return x.LocalStorage
+	}
+	return false
 }
 
 // CheckForUpdateRequest asks whether a newer version exists.
@@ -1737,7 +1746,7 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\bsettings\x18\x02 \x01(\v2\x18.lgtm.v1.ServiceSettingsR\bsettings\"R\n" +
 	"\x1aSetServiceSettingsResponse\x124\n" +
 	"\bsettings\x18\x01 \x01(\v2\x18.lgtm.v1.ServiceSettingsR\bsettings\"\x18\n" +
-	"\x16GetServerStatusRequest\"\xd6\x02\n" +
+	"\x16GetServerStatusRequest\"\xfb\x02\n" +
 	"\x17GetServerStatusResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x1a\n" +
 	"\bcontract\x18\x02 \x01(\rR\bcontract\x129\n" +
@@ -1750,7 +1759,9 @@ const file_lgtm_v1_settings_proto_rawDesc = "" +
 	"\bmachines\x18\a \x01(\rR\bmachines\x12\x1f\n" +
 	"\vdata_folder\x18\b \x01(\tR\n" +
 	"dataFolder\x12\x18\n" +
-	"\alicence\x18\t \x01(\tR\alicence\"\x17\n" +
+	"\alicence\x18\t \x01(\tR\alicence\x12#\n" +
+	"\rlocal_storage\x18\n" +
+	" \x01(\bR\flocalStorage\"\x17\n" +
 	"\x15CheckForUpdateRequest\"m\n" +
 	"\x16CheckForUpdateResponse\x12,\n" +
 	"\x06result\x18\x01 \x01(\x0e2\x14.lgtm.v1.UpdateCheckR\x06result\x12%\n" +

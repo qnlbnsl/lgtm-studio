@@ -935,6 +935,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		}
 	})
 	settingsService := settings.NewService(s, sessions, follower, st.life, settings.Options{
+		LocalStorage:     st.local,
 		ModelDefaults:    modelPolicy,
 		FallbackAddress:  cfg.PublicURL,
 		WebsiteAddress:   cfg.WebsiteAddress,

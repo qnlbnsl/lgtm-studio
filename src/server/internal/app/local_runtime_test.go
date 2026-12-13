@@ -91,7 +91,7 @@ func TestLocalProfileRestart(t *testing.T) {
 	checkVault := func(expected webv1.VaultState) {
 		t.Helper()
 		status, err := settings.GetServerStatus(t.Context(), connect.NewRequest(&webv1.GetServerStatusRequest{}))
-		if err != nil || !status.Msg.GetDatabaseOk() || status.Msg.GetVault() != expected {
+		if err != nil || !status.Msg.GetLocalStorage() || !status.Msg.GetDatabaseOk() || status.Msg.GetVault() != expected {
 			t.Fatalf("The website did not report a healthy database and vault state %v: %v", expected, err)
 		}
 	}

@@ -2782,10 +2782,10 @@ function ServerAbout({ s }: ScreenProps) {
         {status?.startedAt && <span class="muted">{tx('settings.about.started_at', { time: clock(timestampMs(status.startedAt)) })}</span>}
       </span>
     </Row>
-    <Row label={tx('settings.about.database')}>
+    <Row label={!status ? tx('settings.about.database') : status.localStorage ? tx('settings.about.local_database') : tx('settings.about.server_database')}>
       <span class="row" style="gap:6px">{status && <><i class={cx('dot', status.databaseOk ? 'working' : 'failed')} />{status.databaseOk ? tx('settings.about.database_answers') : tx('service.about.not_answering')}</>}</span>
     </Row>
-    <Row label={tx('settings.about.vault')}>
+    <Row label={status?.localStorage ? tx('settings.about.local_secrets') : tx('settings.about.vault')}>
       <span class="row" style="gap:6px">{status && <><i class={cx('dot', status.vault === settings.VaultState.READY ? 'working' : 'failed')} />{VAULT[status.vault]?.() ?? ''}</>}</span>
     </Row>
     <Row label={tx('service.about.data_folder')}><span class="mono" style="overflow-wrap:anywhere">{status?.dataFolder ?? ''}</span></Row>

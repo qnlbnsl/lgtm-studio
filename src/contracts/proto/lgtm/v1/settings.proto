@@ -203,6 +203,8 @@ message GetServerStatusResponse {
   string data_folder = 8;
   // The server's licence.
   string licence = 9;
+  // True for SQLite with operating system protected secrets, regardless of client count.
+  bool local_storage = 10;
 }
 
 // VaultState is the state of the vault.

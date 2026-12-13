@@ -537,6 +537,13 @@ export declare type GetServerStatusResponse = Message<"lgtm.v1.GetServerStatusRe
    * @generated from field: string licence = 9;
    */
   licence: string;
+
+  /**
+   * True for SQLite with operating system protected secrets, regardless of client count.
+   *
+   * @generated from field: bool local_storage = 10;
+   */
+  localStorage: boolean;
 };
 
 /**
