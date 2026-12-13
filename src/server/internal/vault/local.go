@@ -11,6 +11,8 @@ import (
 	"errors"
 	"os"
 	"sync"
+
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault/userkey"
 )
 
 var (
@@ -83,10 +85,18 @@ func (l *Local) unlock(ctx context.Context, keys UserKeys, initialize bool) erro
 		switch err {
 		case nil:
 			return l.publishHeader()
-		case os.ErrNotExist:
+		case os.ErrNotExist, userkey.ErrBlobStaged:
 			// A crash before Save left an unpublished candidate. Never
 			// remove it beside an account, protected key or unknown file.
-			if !l.onlyPending(header) || l.root.Remove(localPending) != nil {
+			if err == userkey.ErrBlobStaged {
+				// Windows may have stopped while flushing a private
+				// staging file, before linking it to the final name.
+				stage := userkey.BlobStageName(l.id)
+				if !l.onlyPending(header, stage) || l.root.Remove(stage) != nil {
+					return ErrLocalDamaged
+				}
+			}
+			if !l.onlyPending(header, "") || l.root.Remove(localPending) != nil {
 				return ErrLocalDamaged
 			}
 			if err := l.syncDir(); err != nil {
@@ -131,8 +141,11 @@ func (l *Local) loadHeader(ctx context.Context, keys UserKeys, header []byte, pe
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if pending && err == os.ErrNotExist && len(key) == 0 {
-		return os.ErrNotExist
+	if pending && len(key) == 0 && (err == os.ErrNotExist || err == userkey.ErrBlobStaged) {
+		return err
+	}
+	if errors.Is(err, userkey.ErrBlob) || errors.Is(err, userkey.ErrBlobStaged) {
+		return ErrLocalDamaged
 	}
 	if err != nil || len(key) != len(l.key) {
 		return ErrLocalLocked
@@ -163,12 +176,15 @@ func (l *Local) stage(ctx context.Context, keys UserKeys) ([]byte, error) {
 		_ = l.root.Remove(localPending)
 		return nil, err
 	}
-	if keys.Save(ctx, l.root.Name(), l.id, l.key[:]) != nil {
+	if err := keys.Save(ctx, l.root.Name(), l.id, l.key[:]); err != nil {
 		// An ambiguous Save may already have installed the Windows key.
 		// Keep its only locator so a retry can verify that same key.
-		if l.onlyPending(header) {
+		if l.onlyPending(header, "") {
 			_ = l.root.Remove(localPending)
 			_ = l.syncDir()
+		}
+		if errors.Is(err, userkey.ErrBlob) {
+			return nil, ErrLocalDamaged
 		}
 		return nil, ErrLocalLocked
 	}

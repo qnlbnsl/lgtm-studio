@@ -7,6 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault/userkey"
 )
 
 // The enclosing data folder is private to the server. Keep all record I/O
@@ -61,7 +64,7 @@ func (l *Local) emptyDir() bool {
 // Recheck the directory after the key provider returns. A prompt can
 // outlive a directory move. Even one account, key file or unknown entry
 // prevents the retry, including a Windows key that failed to decrypt.
-func (l *Local) onlyPending(header []byte) bool {
+func (l *Local) onlyPending(header []byte, stage string) bool {
 	info, err := os.Lstat(l.root.Name())
 	if err != nil || !sameLocalDir(l.root, info) || !privateLocalDir(l.root.Name(), info) {
 		return false
@@ -71,8 +74,18 @@ func (l *Local) onlyPending(header []byte) bool {
 		return false
 	}
 	defer dir.Close()
-	names, err := dir.Readdirnames(2)
-	if err != nil || len(names) != 1 || names[0] != localPending {
+	names, err := dir.Readdirnames(3)
+	if err != nil || !slices.Contains(names, localPending) {
+		return false
+	}
+	if stage != "" {
+		if len(names) != 2 || !slices.Contains(names, stage) {
+			return false
+		}
+		if _, found, err := l.readFile(stage, userkey.MaxBlobSize); err != nil || !found {
+			return false
+		}
+	} else if len(names) != 1 {
 		return false
 	}
 	pending, found, err := l.readFile(localPending, localHeaderBytes)

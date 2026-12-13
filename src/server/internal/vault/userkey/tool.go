@@ -15,6 +15,7 @@ import (
 
 type keyTool struct {
 	path     string
+	busctl   string
 	keychain bool
 }
 
@@ -22,7 +23,7 @@ func systemTool() keyTool {
 	if runtime.GOOS == "darwin" {
 		return keyTool{path: "/usr/bin/security", keychain: true}
 	}
-	return keyTool{path: "/usr/bin/secret-tool"}
+	return keyTool{path: "/usr/bin/secret-tool", busctl: "/usr/bin/busctl"}
 }
 
 func load(ctx context.Context, _, id string) ([]byte, error) {
@@ -46,7 +47,7 @@ func (tool keyTool) lookup(ctx context.Context, id string) ([]byte, error) {
 		args = []string{"find-generic-password", "-s", service, "-a", id, "-w"}
 	}
 	output := make(keyOutput, 0, 2*keySize+1)
-	err := tool.run(ctx, args, nil, &output)
+	err := tool.run(ctx, args, nil, &output, id)
 	defer clear(output)
 	if err != nil {
 		return nil, err
@@ -91,7 +92,7 @@ func (tool keyTool) store(ctx context.Context, id string, key []byte) error {
 		input = append(input, '\n')
 	}
 	defer clear(input)
-	return tool.run(ctx, args, input, nil)
+	return tool.run(ctx, args, input, nil, "")
 }
 
 // Record whether the helper complained without retaining its diagnostics.
@@ -102,10 +103,8 @@ func (seen *diagnosticSeen) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (tool keyTool) run(ctx context.Context, args []string, input []byte, output *keyOutput) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, tool.path, args...)
+func helperCommand(ctx context.Context, path string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, path, args...)
 	// Keep application passwords and diagnostic settings out of the helper.
 	cmd.Env = []string{"PATH=/usr/bin:/bin"}
 	for _, name := range []string{"HOME", "USER", "TMPDIR", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY"} {
@@ -113,6 +112,31 @@ func (tool keyTool) run(ctx context.Context, args []string, input []byte, output
 			cmd.Env = append(cmd.Env, name+"="+value)
 		}
 	}
+	return cmd
+}
+
+// A dismissed unlock and an absent item can both produce a silent exit 1.
+// SearchItems returns separate unlocked and locked object paths without
+// reading secrets or asking for another unlock. Require both lists empty.
+func (tool keyTool) confirmedMissing(ctx context.Context, id string) bool {
+	if tool.busctl == "" {
+		return false
+	}
+	cmd := helperCommand(ctx, tool.busctl, "--user", "--no-pager", "call",
+		"org.freedesktop.secrets", "/org/freedesktop/secrets",
+		"org.freedesktop.Secret.Service", "SearchItems", "a{ss}", "2",
+		"service", service, "installation", id)
+	const empty = "aoao 0 0\n"
+	output := make(keyOutput, 0, len(empty)+1)
+	var diagnostic diagnosticSeen
+	cmd.Stdout, cmd.Stderr = &output, &diagnostic
+	return cmd.Run() == nil && ctx.Err() == nil && !bool(diagnostic) && string(output) == empty
+}
+
+func (tool keyTool) run(ctx context.Context, args []string, input []byte, output *keyOutput, lookupID string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := helperCommand(ctx, tool.path, args...)
 	if input != nil {
 		cmd.Stdin = bytes.NewReader(input)
 	}
@@ -127,12 +151,14 @@ func (tool keyTool) run(ctx context.Context, args []string, input []byte, output
 			return ctx.Err()
 		}
 		// Only a completed lookup can report absence. Keychain returns
-		// errSecItemNotFound (-25300) as exit status 44. secret-tool
-		// reports no match with a silent exit 1. Never expose an OS
-		// error such as a missing executable as an absent key.
+		// errSecItemNotFound (-25300) as exit status 44. Never expose
+		// an OS error such as a missing executable as an absent key.
 		var exit *exec.ExitError
 		if output != nil && len(*output) == 0 && errors.As(err, &exit) {
-			if tool.keychain && exit.ExitCode() == 44 || !tool.keychain && exit.ExitCode() == 1 && !bool(diagnostic) {
+			if tool.keychain && exit.ExitCode() == 44 {
+				return os.ErrNotExist
+			}
+			if !tool.keychain && exit.ExitCode() == 1 && !bool(diagnostic) && tool.confirmedMissing(ctx, lookupID) {
 				return os.ErrNotExist
 			}
 		}
