@@ -43,6 +43,7 @@ type promotionRecord struct {
 
 type promotionLedger struct {
 	path    string
+	git     string
 	root    *os.File
 	record  promotionRecord
 	initial map[string]promotionImage
@@ -120,7 +121,10 @@ func (l *promotionLedger) save() error {
 	return state.WriteAtomic(filepath.Dir(l.path), filepath.Base(l.path), data)
 }
 
-func startPromotionLedger(ctx context.Context, stateDir, agent string, checkout *folders.Reserved) (*promotionLedger, error) {
+func openPromotionLedger(stateDir, agent string, checkout *folders.Reserved) (*promotionLedger, error) {
+	if !filepath.IsAbs(stateDir) {
+		return nil, errPromotionEvidence
+	}
 	path := promotionLedgerPath(stateDir, agent)
 	if _, err := privateHarnessFolder(filepath.Dir(path)); err != nil {
 		return nil, errPromotionEvidence
@@ -129,25 +133,51 @@ func startPromotionLedger(ctx context.Context, stateDir, agent string, checkout 
 	if err != nil {
 		return nil, err
 	}
-	l := &promotionLedger{
+	return &promotionLedger{
 		path: path, root: checkout.Dir, record: record, pending: make(map[string]*promotionCall),
 		unknown: record.Incomplete || record.Pending,
+	}, nil
+}
+
+// Only the client has the search path used by the checkout inspector. Resolve
+// an interrupted call before a new keeper takes ownership, and only if the
+// inspector can prove the entire checkout is clean.
+func (l *promotionLedger) recoverInterrupted(ctx context.Context) bool {
+	if !l.unknown {
+		return false
 	}
-	// A new process cannot complete a previous process's tool call. A clean
-	// checkout at restart resolves any previous break in the evidence.
-	if l.unknown {
-		if facts, _ := folders.Inspect(ctx, checkout.Path, ""); facts.GetClean() {
-			l.unknown = false
-			clear(record.Edits)
-			clear(record.Disputed)
-		}
+	facts, _ := folders.Inspect(ctx, l.record.Source, "")
+	if !facts.GetClean() {
+		return false
 	}
-	l.initial = promotionSnapshot(ctx, checkout.Dir, checkout.Path)
+	l.unknown = false
+	clear(l.record.Edits)
+	clear(l.record.Disputed)
+	return true
+}
+
+func (opts *Options) startPromotionLedger(ctx context.Context, agent string, checkout *folders.Reserved) (*promotionLedger, error) {
+	stateDir, git := opts.promotionStateDir, opts.promotionGit
+	if opts.keeperCheckout == nil {
+		stateDir, git = opts.StateDir, worktreeGit()
+	}
+	if !filepath.IsAbs(git) {
+		return nil, errPromotionEvidence
+	}
+	l, err := openPromotionLedger(stateDir, agent, checkout)
+	if err != nil {
+		return nil, err
+	}
+	l.git = git
+	if opts.keeperCheckout == nil {
+		l.recoverInterrupted(ctx)
+	}
+	l.initial = promotionSnapshot(ctx, git, checkout.Dir, checkout.Path)
 	if l.initial == nil {
 		l.unknown = true
 	}
 	// A restart cannot extend an earlier edit through an owner's change.
-	for path, edit := range record.Edits {
+	for path, edit := range l.record.Edits {
 		data, mode, err := readPromotionFile(l.root, path, promotionFileLimit)
 		if err != nil || mode != edit.AfterMode || !bytes.Equal(data, edit.After) {
 			l.record.Disputed[path] = true
@@ -159,8 +189,7 @@ func startPromotionLedger(ctx context.Context, stateDir, agent string, checkout 
 // Read the index as data. Running a worktree diff or status here could run a
 // repository's clean filters. Validate the Git blob against the bytes actually
 // observed before launch when an edit names a path.
-func promotionSnapshot(ctx context.Context, root *os.File, source string) map[string]promotionImage {
-	git := worktreeGit()
+func promotionSnapshot(ctx context.Context, git string, root *os.File, source string) map[string]promotionImage {
 	index, err := worktreeGitOutputLimit(ctx, git, source, maxWorktreeIndexListing, "ls-files", "-v", "--stage", "-z")
 	if err != nil {
 		return nil
@@ -216,7 +245,7 @@ func (l *promotionLedger) before(ctx context.Context, path string) (promotionEdi
 		if image.object == "" {
 			return edit, false
 		}
-		blob, err := worktreeGitOutputLimit(ctx, worktreeGit(), l.record.Source, promotionFileLimit, "cat-file", "blob", image.object)
+		blob, err := worktreeGitOutputLimit(ctx, l.git, l.record.Source, promotionFileLimit, "cat-file", "blob", image.object)
 		if err != nil {
 			return edit, false
 		}
@@ -231,7 +260,7 @@ func (l *promotionLedger) before(ctx context.Context, path string) (promotionEdi
 		}
 		edit.Before, edit.After, edit.BeforeMode, edit.AfterMode = data, data, image.mode, image.mode
 	}
-	return edit, promotionBaseMatches(ctx, l.record.Source, []promotionEdit{edit})
+	return edit, promotionBaseMatches(ctx, l.git, l.record.Source, []promotionEdit{edit})
 }
 
 func promotionEdits(ctx context.Context, stateDir, agent, source string) ([]promotionEdit, error) {
@@ -260,7 +289,7 @@ func promotionEdits(ctx context.Context, stateDir, agent, source string) ([]prom
 		// A committed or restored path needs no transfer. Other owners'
 		// changes elsewhere in the checkout need not be disturbed.
 		data, mode, err := readPromotionFile(root, name, promotionFileLimit)
-		if err != nil || !promotionBaseMatches(ctx, source, []promotionEdit{{Path: name, Before: data, BeforeMode: mode}}) {
+		if err != nil || !promotionBaseMatches(ctx, worktreeGit(), source, []promotionEdit{{Path: name, Before: data, BeforeMode: mode}}) {
 			return nil, errPromotionEvidence
 		}
 		delete(record.Edits, name)
@@ -288,7 +317,7 @@ func pendingPromotionEdits(ctx context.Context, source string, edits []promotion
 			return nil, errPromotionEvidence
 		}
 		if (mode == edit.BeforeMode && bytes.Equal(data, edit.Before) || mode == edit.AfterMode && bytes.Equal(data, edit.After)) &&
-			promotionBaseMatches(ctx, source, []promotionEdit{{Path: edit.Path, Before: data, BeforeMode: mode}}) {
+			promotionBaseMatches(ctx, worktreeGit(), source, []promotionEdit{{Path: edit.Path, Before: data, BeforeMode: mode}}) {
 			continue
 		}
 		pending = append(pending, edit)

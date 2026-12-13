@@ -124,6 +124,10 @@ type Options struct {
 	// keeperCheckout is the folder that a keeper's client prepared. A runner with it runs inside a
 	// keeper: it opens no folder and makes or removes no worktree.
 	keeperCheckout *folders.Reserved
+	// A keeper's own state disappears on release. Its repository chat records
+	// promotion evidence in the client's private state alongside other chats.
+	promotionStateDir string
+	promotionGit      string
 	// keepMarker is the client's marker of the keeper's start, where a keeper's runner saves the
 	// decision to keep the checkout (native_close.go).
 	keepMarker      string
@@ -222,9 +226,12 @@ type Runner struct {
 type lead struct {
 	agent, id, run string
 	promotion      *promotionLedger
-	held           bool
-	record         guardJournal
-	checkout       *folders.Reserved
+	// A preceding StopAgent can already be in the chat's keeper while the
+	// client still awaits its group exit and has no release job to join.
+	promotionStop <-chan struct{}
+	held          bool
+	record        guardJournal
+	checkout      *folders.Reserved
 	// roots are the root commits of the attached folder that the start opened, which its start
 	// report carries (issue 2033). A keeper's reopened checkout does not know them.
 	roots []string
@@ -591,6 +598,9 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 				r.opts.keeperCheckout == nil {
 				// The preceding stop and this start can be admitted together.
 				// Release the source before reusing its slot or restoring any files.
+				if current.keeper != nil && current.endReason != 0 && current.release == nil {
+					l.promotionStop = current.keeper.gone
+				}
 				l.fenced = append(l.fenced, current)
 				continue
 			}
@@ -620,6 +630,15 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	// Opening and inspecting a directory can pause. The admission is already visible.
 	setupCtx, endSetup := context.WithTimeout(ctx, cmp.Or(r.opts.GuardStartupLimit, guardStartupLimit))
 	defer endSetup()
+	if l.promotionStop != nil {
+		// keeperGone or keeperLost installs the release job under the runner
+		// lock. closeFenced still waits for its proof and propagates failures.
+		select {
+		case <-l.promotionStop:
+		case <-setupCtx.Done():
+			return r.finishStartup(ctx, l, startupReason(setupCtx.Err()))
+		}
+	}
 	if err := r.closeFenced(setupCtx, l); err != nil {
 		return r.finishStartup(ctx, l, reasonOther)
 	}
@@ -652,8 +671,8 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	if r.opts.Keepers {
 		return r.runKeeperStart(ctx, setupCtx, l, request)
 	}
-	if request.GetChatId() != "" && request.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY {
-		ledger, err := startPromotionLedger(setupCtx, r.opts.StateDir, l.agent, l.checkout)
+	if startToolScope(request).repositoryChat {
+		ledger, err := r.opts.startPromotionLedger(setupCtx, l.agent, l.checkout)
 		if err != nil {
 			return r.finishStartup(ctx, l, reasonOther)
 		}

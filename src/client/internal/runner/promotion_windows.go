@@ -22,7 +22,7 @@ func completeChatPromotion(context.Context, string, string, *linkv1.StartAgent) 
 	return errPromotionUnsupported
 }
 
-func startPromotionLedger(context.Context, string, string, *folders.Reserved) (*promotionLedger, error) {
+func (*Options) startPromotionLedger(context.Context, string, *folders.Reserved) (*promotionLedger, error) {
 	return nil, errPromotionUnsupported
 }
 

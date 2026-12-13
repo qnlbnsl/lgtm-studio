@@ -24,6 +24,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/state"
 	keeperv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/keeper/v1"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -68,6 +69,9 @@ type keeperHandoff struct {
 	// TerminalRecords is the client's folder of the terminals' records, in which the keeper of an
 	// interactive start registers its program's terminal (interactive.go).
 	TerminalRecords string `json:",omitempty"`
+	// A keeper has no search path. Only a repository chat needs the client's
+	// resolved Git executable to verify edits against the index and blobs.
+	PromotionGit string `json:",omitempty"`
 	// Secrets are the secrets of the client's filter when it started the keeper, so that the keeper
 	// never screens its agent's output with an empty list. They are the client's frame 1 (issue
 	// 1876).
@@ -213,6 +217,19 @@ func openKeeper(handoff keeperHandoff, lease, dir *os.File) (*keeper, error) {
 		!privateKeeperFolder(handoff.SocketDir) {
 		return nil, errors.New("the keeper state or socket folder is invalid")
 	}
+	if startToolScope(request).repositoryChat {
+		// The leased journal is in the client's runner directory. Do not
+		// accept a separate writable path from the start or the adapter.
+		root := filepath.Dir(journalDir)
+		if filepath.Base(journalDir) != "runner" || !privateKeeperFolder(journalDir) ||
+			!privateKeeperFolder(root) || state.CheckParents(root) != nil ||
+			handoff.Launch.Sandbox != nil && handoff.Launch.Sandbox.StateFolder != root {
+			return nil, errors.New("the repository chat's state folder is invalid")
+		}
+		if !filepath.IsAbs(handoff.PromotionGit) || filepath.Clean(handoff.PromotionGit) != handoff.PromotionGit {
+			return nil, errors.New("the repository chat's Git path is invalid")
+		}
+	}
 	secret := make([]byte, keeperSecretBytes)
 	if _, err := rand.Read(secret); err != nil {
 		return nil, fmt.Errorf("make the keeper's attach secret: %w", err)
@@ -316,6 +333,8 @@ func (k *keeper) run() int {
 		Logger:      logger,
 		toolsSocket: filepath.Join(k.handoff.SocketDir, keeperToolsSocketName), requestsBefore: k.requests,
 		attachmentsRoot: k.handoff.Attachments, terminalRecords: k.handoff.TerminalRecords,
+		promotionStateDir: filepath.Dir(filepath.Dir(k.handoff.JournalPath)),
+		promotionGit:      k.handoff.PromotionGit,
 		keeperCheckout: withRoots(folders.ReopenReserved(k.checkout, k.handoff.Checkout, k.handoff.Branch, k.handoff.Unborn,
 			k.gitIdentity, true), k.handoff.Roots),
 		keepMarker: keepMarkerFor(k.handoff.JournalPath),
