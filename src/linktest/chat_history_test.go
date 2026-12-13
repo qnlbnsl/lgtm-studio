@@ -85,3 +85,79 @@ func TestGlobalChatHistory(t *testing.T) {
 		})
 	}
 }
+
+// TestRepositoryChatPromotion follows the website calls through a real client.
+// No source edit is needed to promote a conversation about a proposed change.
+func TestRepositoryChatPromotion(t *testing.T) {
+	for _, local := range []bool{true, false} {
+		name := "dedicated"
+		if local {
+			name = "local"
+		}
+		t.Run(name, func(t *testing.T) {
+			if !local {
+				requirePostgres(t)
+			}
+
+			f := startSignInFixture(t, local)
+			wait := func(id, what string) {
+				t.Helper()
+				agent := f.log.wait(t, signInWait, what, id, func(a *webv1.Agent) bool {
+					return a.GetState() == webv1.AgentState_AGENT_STATE_FAILED || sprintFiveIdle(a) && a.ActiveTurn == nil
+				})
+				if agent.GetFailure() != nil {
+					t.Fatalf("Failed while waiting for %s: %v", what, agent.GetFailure().GetReason())
+				}
+			}
+			m := f.addMachine(t, "Desktop", false)
+			m.waitChoice(t, false)
+			f.setAccepted(t, signInTokenA)
+			m.writeDescription(t)
+			account := f.addSignIn(t, "Personal", signInTokenA)
+			f.waitState(t, account, m.id, works)
+			m.waitChoiceWithSignIn(t, true, account)
+			f.server.KeepModelDefaults(t, newPairedID())
+			repo := m.addRepository(t)
+			parent, err := f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{
+				ClientId: m.id, RepositoryId: repo, Goal: "Read this checkout.", Harness: "claude", SignInId: &account, Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			wait(parent.Msg.GetLeadAgentId(), "the repository agent to finish")
+			api := lgtmv1connect.NewChatServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
+			const question = "Where should we document a new feature?"
+			created, err := api.CreateChat(t.Context(), keyed(&webv1.CreateChatRequest{Scope: webv1.ChatScope_CHAT_SCOPE_REPOSITORY, RepositoryId: repo, Text: question}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			chat := created.Msg.Chat
+			wait(chat.AgentId, "the repository chat to finish")
+			proposal, err := api.ProposePromotion(t.Context(), keyed(&webv1.ProposePromotionRequest{ChatId: chat.Id, Goal: "Document a new feature."}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := keyed(&webv1.AnswerPromotionRequest{ChatId: chat.Id, PromotionId: proposal.Msg.Promotion.Id, Accept: true})
+			result, err := api.AnswerPromotion(t.Context(), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lead := result.Msg.AgentId
+			if result.Msg.ProjectId == "" || lead == "" || lead == parent.Msg.GetLeadAgentId() {
+				t.Fatal("The project needs its own lead.")
+			}
+			retry := connect.NewRequest(request.Msg)
+			retry.Header().Set("Lgtm-Request-Key", request.Header().Get("Lgtm-Request-Key"))
+			again, err := api.AnswerPromotion(t.Context(), retry)
+			if err != nil || again.Msg.AgentId != lead || again.Msg.ProjectId != result.Msg.ProjectId {
+				t.Fatalf("Lost promotion on retry: %v", err)
+			}
+			wait(lead, "the promoted lead to respond")
+			if !hasText(f.thread(t, lead), question) {
+				t.Fatal("The project lost its originating conversation.")
+			}
+			f.stop(t, lead)
+			f.stop(t, parent.Msg.GetLeadAgentId())
+		})
+	}
+}
