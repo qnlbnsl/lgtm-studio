@@ -724,21 +724,41 @@ func (r *Runner) acceptFence(agent string, fence uint64) error {
 	return nil
 }
 
-// closeFenced ends the earlier starts of the agent whose writer fence is lower than the start's, as
-// a stop ends them, and waits until each is released. The conversation then has one writer.
+// closeFenced ends earlier writers and the source of a promotion, and waits
+// until each is released. The conversation then has one writer.
 func (r *Runner) closeFenced(ctx context.Context, l *lead) error {
+	var pending []<-chan struct{}
 	r.mu.Lock()
 	fenced := l.fenced
 	l.fenced = nil
 	for _, earlier := range fenced {
+		keptChat := earlier.agent != l.agent && earlier.keeper != nil
 		if earlier.endReason == 0 && !earlier.interrupted {
 			r.signalEndLocked(earlier, reasonStopped, true)
-			if !earlier.preparing {
+			if !earlier.preparing && !keptChat {
 				r.startReleaseLocked(earlier, releaseEvidence{Reason: reasonStopped})
 			}
 		}
+		if keptChat && earlier.release == nil {
+			// HandedOver closes the old connection's gone channel before
+			// the reader has finished the handover. Only the release job
+			// can prove the chat stopped, including any replacement keeper.
+			if earlier.promotionRelease == nil {
+				earlier.promotionRelease = make(chan struct{})
+			}
+			pending = append(pending, earlier.promotionRelease)
+		}
 	}
 	r.mu.Unlock()
+	for _, ready := range pending {
+		select {
+		case <-ready:
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-r.ctx.Done():
+			return r.ctx.Err()
+		}
+	}
 	for _, earlier := range fenced {
 		if err := r.waitLeadRelease(ctx, earlier); err != nil {
 			return err

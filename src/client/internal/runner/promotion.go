@@ -3,14 +3,19 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"google.golang.org/protobuf/proto"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sessionfiles"
@@ -20,8 +25,8 @@ import (
 
 const promotionConflictMessage = "The repository or project changed during promotion. Check both copies, resolve the conflict and resume the project."
 
-// StageChatPromotion creates a fresh worktree. A lost reply or a transaction
-// rollback can leave a copy here, but never takes work out of the repository.
+// StageChatPromotion creates a fresh worktree or verifies the staged copy
+// after a lost reply. Only the durable start takes work out of the repository.
 // Neither the file contents nor the session cross the service stream.
 func StageChatPromotion(ctx context.Context, stateDir, workspace, source string, stage *linkv1.StageChatPromotion) (*linkv1.StageChatPromotionReply, *linkv1.CallError) {
 	conflict := &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_DIRTY, Detail: promotionConflictMessage}
@@ -36,6 +41,26 @@ func StageChatPromotion(ctx context.Context, stateDir, workspace, source string,
 		return nil, refusal
 	}
 	defer attached.Dir.Close()
+	// Serialize the first copy, retries after a lost reply and the durable
+	// start. A missing receipt is the only case that may create a worktree.
+	path := filepath.Join(stateDir, "promotions", stage.LeadAgentId+".json")
+	lease, err := openGuardLease(path, true)
+	if err != nil {
+		return nil, refusal
+	}
+	defer lease.Close()
+	if lockGuardLease(ctx, lease) != nil {
+		return nil, refusal
+	}
+	saved, err := readPromotionReceipt(path)
+	retry := err == nil
+	if retry {
+		if saved.Done || saved.StageDigest == "" || saved.SourceAgent != stage.SourceAgentId {
+			return nil, conflict
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, conflict
+	}
 	all, err := promotionEdits(ctx, stateDir, stage.SourceAgentId, source)
 	if err != nil {
 		return nil, conflict
@@ -44,22 +69,37 @@ func StageChatPromotion(ctx context.Context, stateDir, workspace, source string,
 	if err != nil || checkPromotionSource(ctx, source, edits) != nil {
 		return nil, conflict
 	}
-	target, err := prepareWorktree(ctx, workspace, stage.LeadAgentId, stage.Branch, &stage.StartPoint, attached, true)
-	if err != nil {
-		return nil, refusal
+	var target string
+	if retry {
+		target = ownWorktreePath(workspace, stage.LeadAgentId)
+		if target == "" || transferPromotion(ctx, source, target, edits, verifyPromotion) != nil {
+			return nil, conflict
+		}
+	} else {
+		target, err = prepareWorktree(ctx, workspace, stage.LeadAgentId, stage.Branch, &stage.StartPoint, attached, true)
+		if err != nil {
+			return nil, refusal
+		}
+		if err := stagePromotion(ctx, source, target, edits); err != nil {
+			return nil, conflict
+		}
 	}
-	if err := stagePromotion(ctx, source, target, edits); err != nil {
+	ready := saved.SessionReady
+	if !retry {
+		ready = stageSession(stateDir, target, stage)
+	}
+	manifest, err := promotionReceipt(ctx, stage, source, target, all, edits, ready)
+	if err != nil {
 		return nil, conflict
 	}
-	dir, err := privateHarnessFolder(filepath.Join(stateDir, "promotions"))
-	if err != nil {
+	if retry {
+		if saved.Digest != manifest.Digest || saved.StageDigest != manifest.StageDigest || !maps.Equal(saved.Paths, manifest.Paths) {
+			return nil, conflict
+		}
+	} else if data, err := json.Marshal(manifest); err != nil || state.CreateExclusive(filepath.Dir(path), filepath.Base(path), data) != nil {
 		return nil, refusal
 	}
-	receipt := promotionReceipt(stage.SourceAgentId, source, target, stage.Branch, all, edits)
-	if state.CreateExclusive(dir, stage.LeadAgentId+".json", receipt) != nil {
-		return nil, refusal
-	}
-	return &linkv1.StageChatPromotionReply{SessionReady: stageSession(stateDir, target, stage)}, nil
+	return &linkv1.StageChatPromotionReply{SessionReady: ready}, nil
 }
 
 // Codex and Claude have native snapshot formats with a checked destination.
@@ -87,6 +127,37 @@ type promotionManifest struct {
 	Paths       map[string]bool
 	Digest      [sha256.Size]byte
 	Done        bool
+	// Older receipts can still finish an approved start. They cannot
+	// answer a repeated stage because they did not record its result.
+	StageDigest  string `json:",omitempty"`
+	SessionReady bool   `json:",omitempty"`
+}
+
+func readPromotionReceipt(path string) (promotionManifest, error) {
+	file, err := openGuardPrivateFile(path, os.O_RDONLY)
+	if err != nil {
+		return promotionManifest{}, err
+	}
+	defer file.Close()
+	const limit = 1 << 20
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	var saved promotionManifest
+	if err != nil || len(data) > limit || json.Unmarshal(data, &saved) != nil {
+		return promotionManifest{}, errPromotionConflict
+	}
+	// Receipts are private canonical JSON. Reject unknown or duplicate
+	// fields, partial digests and trailing data instead of guessing.
+	if canonical, err := json.Marshal(saved); err != nil || !bytes.Equal(canonical, data) {
+		return promotionManifest{}, errPromotionConflict
+	}
+	if saved.Done {
+		if saved.Paths != nil || saved.Digest != [sha256.Size]byte{} || saved.StageDigest != "" || saved.SessionReady {
+			return promotionManifest{}, errPromotionConflict
+		}
+	} else if saved.Paths == nil {
+		return promotionManifest{}, errPromotionConflict
+	}
+	return saved, nil
 }
 
 func promotionDigest(agent, source, target, branch string, all []promotionEdit, paths map[string]bool) [sha256.Size]byte {
@@ -97,14 +168,39 @@ func promotionDigest(agent, source, target, branch string, all []promotionEdit, 
 	return sha256.Sum256(data)
 }
 
-func promotionReceipt(agent, source, target, branch string, all, edits []promotionEdit) []byte {
-	manifest := promotionManifest{SourceAgent: agent, Paths: make(map[string]bool)}
+func promotionReceipt(ctx context.Context, stage *linkv1.StageChatPromotion, source, target string, all, edits []promotionEdit, ready bool) (promotionManifest, error) {
+	manifest := promotionManifest{SourceAgent: stage.SourceAgentId, Paths: make(map[string]bool), SessionReady: ready}
 	for _, edit := range edits {
 		manifest.Paths[edit.Path] = true
 	}
-	manifest.Digest = promotionDigest(agent, source, target, branch, all, manifest.Paths)
-	data, _ := json.Marshal(manifest)
-	return data
+	manifest.Digest = promotionDigest(stage.SourceAgentId, source, target, stage.Branch, all, manifest.Paths)
+	// Bind the exact request and session result to this worktree and its
+	// original commit. A replacement on the same branch is not the copy.
+	request, err := (proto.MarshalOptions{Deterministic: true}).Marshal(stage)
+	if err != nil {
+		return promotionManifest{}, err
+	}
+	root, err := promotionRoot(ctx, target)
+	if err != nil {
+		return promotionManifest{}, err
+	}
+	defer root.Close()
+	git := worktreeGit()
+	common, err := worktreeGitPath(ctx, git, source, "--git-common-dir")
+	if err != nil || !reusableWorktree(ctx, git, target, stage.Branch, common) {
+		return promotionManifest{}, errPromotionConflict
+	}
+	head, err := worktreeStartCommit(ctx, git, target, nil)
+	device, inode, ok := runnerDirectoryID(root)
+	if err != nil || !fullCommitName(head) || !ok || !acpDirectoryMatches(root) {
+		return promotionManifest{}, errPromotionConflict
+	}
+	data, err := json.Marshal([]any{request, manifest.Digest, device, inode, head, ready})
+	if err != nil {
+		return promotionManifest{}, err
+	}
+	manifest.StageDigest = fmt.Sprintf("%x", sha256.Sum256(data))
+	return manifest, nil
 }
 
 func completeChatPromotion(ctx context.Context, stateDir, target string, start *linkv1.StartAgent) error {
@@ -123,13 +219,8 @@ func completeChatPromotion(ctx context.Context, stateDir, target string, start *
 	if err := lockGuardLease(ctx, lease); err != nil {
 		return err
 	}
-	file, err := openGuardPrivateFile(path, os.O_RDONLY)
-	if err != nil {
-		return fmt.Errorf("missing receipt: %w", errPromotionConflict)
-	}
-	defer file.Close()
-	var manifest promotionManifest
-	if json.NewDecoder(io.LimitReader(file, 1<<20)).Decode(&manifest) != nil || manifest.SourceAgent != agent {
+	manifest, err := readPromotionReceipt(path)
+	if err != nil || manifest.SourceAgent != agent {
 		return fmt.Errorf("invalid receipt: %w", errPromotionConflict)
 	}
 	if manifest.Done {
