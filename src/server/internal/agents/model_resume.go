@@ -11,14 +11,44 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine, agent, project string, mode v1.RunMode, targetSignIn string) (*v1.ModelResolution, error) {
-	if err := modelpolicy.CheckClient(ctx, tx, machine, false); err != nil {
-		return nil, err
+// A governed chat has an assignment for every start, even if that start
+// failed. A cancelled quota attempt still identifies the saved conversation.
+// Only owner-selected harness defaults resume outside this policy path.
+func (s *Service) resumeSelection(ctx context.Context, tx *store.Tx, agent, start string, chat bool) (*v1.AgentModelSelection, error) {
+	if !chat {
+		return s.modelPolicy.Selection(ctx, tx, agent, "")
 	}
-	selection, err := s.modelPolicy.Selection(ctx, tx, agent, "")
+	// An empty start asks for the latest selection, which may belong to an
+	// earlier process. It cannot establish this chat's identity.
+	if start == "" {
+		return nil, errResumeSessionChanged
+	}
+	previous, err := s.modelPolicy.Selection(ctx, tx, agent, start)
 	if err != nil {
 		return nil, err
 	}
+	r := previous.GetRequested()
+	if r.GetSelection() == nil || r.GetPlacement() == nil {
+		return nil, errResumeSessionChanged
+	}
+	var bound bool
+	if err = tx.QueryRow(ctx, `SELECT EXISTS (
+        SELECT 1 FROM model_policy_assignments
+        WHERE id=$1 AND agent_id=$2 AND start_id=$3 AND resolution_id=$4
+    )`, r.AssignmentId, agent, start, r.Id).Scan(&bound); err != nil {
+		return nil, err
+	}
+	if !bound {
+		return nil, errResumeSessionChanged
+	}
+	return previous, nil
+}
+
+func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine, agent, project string, mode v1.RunMode, targetSignIn string, selection *v1.AgentModelSelection) (*v1.ModelResolution, error) {
+	if err := modelpolicy.CheckClient(ctx, tx, machine, false); err != nil {
+		return nil, err
+	}
+	var err error
 	var r modelpolicy.ResolveRequest
 	if selection != nil {
 		r, err = s.modelPolicy.OriginalRequest(ctx, tx, selection.Requested.Id)

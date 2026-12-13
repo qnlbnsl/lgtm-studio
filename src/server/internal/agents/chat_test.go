@@ -156,6 +156,13 @@ func TestChatCapacityAndIsolation(t *testing.T) {
 // Use the production account revision and dispatch checks. The only account
 // data here is a synthetic harness description. No token material is needed.
 func TestChatManagedAccountDispatch(t *testing.T) {
+	for _, scope := range []webv1.ChatScope{webv1.ChatScope_CHAT_SCOPE_GLOBAL, webv1.ChatScope_CHAT_SCOPE_PROJECT, webv1.ChatScope_CHAT_SCOPE_REPOSITORY} {
+		t.Run(scope.String(), func(t *testing.T) { testOwnerDefaultChat(t, scope) })
+	}
+}
+
+func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope) {
+	t.Helper()
 	f, account := chatFixture(t, 8)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations(), roles.Migrations()); err != nil {
 		t.Fatal(err)
@@ -176,62 +183,75 @@ func TestChatManagedAccountDispatch(t *testing.T) {
 	f.service.signIns.Usable = func(_ context.Context, _ machines.Querier, machine, harness, wanted string) (SignInChoice, bool, error) {
 		return SignInChoice{ID: account, Revision: revision}, machine == f.connected && harness == "claude" && wanted == account, nil
 	}
-	for _, req := range []*webv1.CreateChatRequest{
-		{Scope: webv1.ChatScope_CHAT_SCOPE_GLOBAL, ClientId: f.connected, Harness: "claude", SignInId: account, Text: "Help with Studio."},
-		{Scope: webv1.ChatScope_CHAT_SCOPE_PROJECT, ProjectId: f.leadReport.project, Text: "Explain the tests."},
-	} {
-		chatID := recordsID(t)
-		id, err := f.chatStart(t, req, chatID, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		start := f.lastStart(t)
-		check := func(allowed bool) {
-			t.Helper()
-			cmd := &linkv1.Command{Id: storetest.Scalar[string](t, f.observer, "SELECT start_id FROM agents WHERE id=$1", id), Action: &linkv1.Command_StartAgent{StartAgent: start}}
-			f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
-				ok, err := f.service.CheckCommandModel(ctx, tx, f.connected, cmd)
-				if err == nil && ok != allowed {
-					t.Errorf("dispatch allowed = %t, expected %t", ok, allowed)
-				}
-				return err
-			})
-		}
-		if start.OwnerAccountRevision != uint64(revision) || start.ModelId != nil || start.EffortId != nil || (len(start.InstructionsSha256) == 0) != start.GlobalChat {
-			t.Fatal("wrong start authority or instructions")
-		}
-		check(true)
-		start.ChatId = recordsID(t)
-		check(false)
-		start.ChatId = chatID
-		storetest.Exec(t, f.observer, "UPDATE sign_ins SET document_revision=document_revision+1")
-		check(false)
-		storetest.Exec(t, f.observer, "UPDATE sign_ins SET document_revision=document_revision-1")
-		chat := f.workerReport(t, StartedWorker{ID: id, StartID: storetest.Scalar[string](t, f.observer, "SELECT start_id FROM agents WHERE id=$1", id)})
-		f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
-			return f.service.ApplyAgentStarted(ctx, tx, f.connected, chat.started(chat.run))
-		})
-		f.turnEnd(t, chat, chat.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
-		f.stopIdleChat(t, id, time.Now().Add(time.Minute))
-		f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
-			return f.service.ApplyAgentEnded(ctx, tx, f.connected, chat.ended(chat.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
-		})
-		// A new credential is not enough until the machine verifies that revision.
-		revision++
-		storetest.Exec(t, f.observer, "UPDATE sign_ins SET document_revision=$1", revision)
-		if _, err = f.resume(t, id, "Too early."); !errors.Is(err, errResumeSignedOut) {
-			t.Fatalf("stale sign-in description got %v", err)
-		}
-		storetest.Exec(t, f.observer, "UPDATE sign_in_machines SET session_revision=$1, description_revision=$1", revision)
-		if _, err = f.resume(t, id, "Continue."); err != nil {
-			t.Fatal(err)
-		}
-		start = f.lastStart(t)
-		if start.OwnerAccountRevision != uint64(revision) || start.GetResumeSessionId() != "scripted-session" || start.ChatId != chatID || start.GetSignInId() != account {
-			t.Fatal("reopened a different session")
-		}
-		check(true)
+	req := &webv1.CreateChatRequest{Scope: scope, Text: "Explain the tests."}
+	switch scope {
+	case webv1.ChatScope_CHAT_SCOPE_GLOBAL:
+		req.ClientId, req.Harness, req.SignInId = f.connected, "claude", account
+	case webv1.ChatScope_CHAT_SCOPE_PROJECT:
+		req.ProjectId = f.leadReport.project
+	case webv1.ChatScope_CHAT_SCOPE_REPOSITORY:
+		storetest.Exec(t, f.observer, "UPDATE projects SET kind='repository' WHERE id=$1", f.leadReport.project)
+		req.RepositoryId = f.leadReport.repository
 	}
+	chatID := recordsID(t)
+	id, err := f.chatStart(t, req, chatID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := f.lastStart(t)
+	check := func(allowed bool) {
+		t.Helper()
+		// The owner selected the harness default. Neither a first start nor a
+		// resume may invent a governed assignment from today's defaults.
+		if allowed && (start.LaunchPolicy != nil || !storetest.Scalar[bool](t, f.observer, `SELECT owner_harness_default
+                AND NOT EXISTS (SELECT 1 FROM model_policy_assignments WHERE agent_id=$1)
+                AND NOT EXISTS (SELECT 1 FROM model_policy_agent_selections WHERE agent_id=$1)
+                FROM agents WHERE id=$1`, id)) {
+			t.Fatal("the harness default was replaced by a model assignment")
+		}
+		cmd := &linkv1.Command{Id: storetest.Scalar[string](t, f.observer, "SELECT start_id FROM agents WHERE id=$1", id), Action: &linkv1.Command_StartAgent{StartAgent: start}}
+		f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+			ok, err := f.service.CheckCommandModel(ctx, tx, f.connected, cmd)
+			if err == nil && ok != allowed {
+				t.Errorf("dispatch allowed = %t, expected %t", ok, allowed)
+			}
+			return err
+		})
+	}
+	if start.OwnerAccountRevision != uint64(revision) || start.ModelId != nil || start.EffortId != nil || (len(start.InstructionsSha256) == 0) != start.GlobalChat {
+		t.Fatal("wrong start authority or instructions")
+	}
+	check(true)
+	start.ChatId = recordsID(t)
+	check(false)
+	start.ChatId = chatID
+	storetest.Exec(t, f.observer, "UPDATE sign_ins SET document_revision=document_revision+1")
+	check(false)
+	storetest.Exec(t, f.observer, "UPDATE sign_ins SET document_revision=document_revision-1")
+	chat := f.workerReport(t, StartedWorker{ID: id, StartID: storetest.Scalar[string](t, f.observer, "SELECT start_id FROM agents WHERE id=$1", id)})
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentStarted(ctx, tx, f.connected, chat.started(chat.run))
+	})
+	f.turnEnd(t, chat, chat.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	f.stopIdleChat(t, id, time.Now().Add(time.Minute))
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentEnded(ctx, tx, f.connected, chat.ended(chat.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
+	})
+	// A new credential is not enough until the machine verifies that revision.
+	revision++
+	storetest.Exec(t, f.observer, "UPDATE sign_ins SET document_revision=$1", revision)
+	if _, err = f.resume(t, id, "Too early."); !errors.Is(err, errResumeSignedOut) {
+		t.Fatalf("stale sign-in description got %v", err)
+	}
+	storetest.Exec(t, f.observer, "UPDATE sign_in_machines SET session_revision=$1, description_revision=$1", revision)
+	if _, err = f.resume(t, id, "Continue."); err != nil {
+		t.Fatal(err)
+	}
+	start = f.lastStart(t)
+	if start.OwnerAccountRevision != uint64(revision) || start.GetResumeSessionId() != "scripted-session" || start.ChatId != chatID || start.GetSignInId() != account {
+		t.Fatal("reopened a different session")
+	}
+	check(true)
 }
 
 func TestChatScopeBoundaries(t *testing.T) {
@@ -357,6 +377,9 @@ func testGovernedChatResume(t *testing.T, managed bool) {
 	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
 		return f.service.ApplyAgentEnded(ctx, tx, f.connected, chat.ended(chat.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_STOPPED))
 	})
+	if !managed {
+		f.checkChatMissingAuthority(t, id, chat.start)
+	}
 	// A refusal must leave the same conversation recoverable when the original
 	// choice becomes available again. No prompt, start or replacement session.
 	prior := f.record(t, id)
@@ -430,11 +453,49 @@ func testGovernedChatResume(t *testing.T, managed bool) {
 			t.Fatal("the incompatible retry was left pending")
 		}
 		rung.ModelID, rung.Canonical = model, model
+		// An older start still has a valid selection for this same agent.
+		f.checkChatMissingAuthority(t, id, startID)
 		if _, err = f.resume(t, id, "Try again."); err != nil {
 			t.Fatal(err)
 		}
 		if retry := f.lastStart(t); retry.GetResumeSessionId() != "scripted-session" || retry.GetSignInId() != account || retry.GetModelId() != model || retry.Goal != "Try again." {
 			t.Fatal("the original chat must remain resumable after a refused retry")
 		}
+	}
+}
+
+// Simulate incomplete records inside a transaction. Each refusal rolls back
+// the damage so the next attempt can prove the intact chat still resumes.
+func (f *workersFixture) checkChatMissingAuthority(t *testing.T, id, start string) {
+	t.Helper()
+	for _, tc := range []struct{ name, query string }{
+		{"missing selection", "DELETE FROM model_policy_agent_selections WHERE agent_id=$1 AND start_id=$2"},
+		{"missing assignment", "DELETE FROM model_policy_assignments WHERE agent_id=$1 AND start_id=$2"},
+		{"empty selection", "UPDATE model_policy_agent_selections SET selection='' WHERE agent_id=$1 AND start_id=$2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			starts := len(f.resumeStarts(t, f.connected))
+			err := f.write(t, f.connected, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
+				tag, err := tx.Exec(ctx, tc.query, id, start)
+				if err != nil {
+					return err
+				}
+				if tag.RowsAffected() != 1 {
+					return store.NewDomainError("The fixture row was missing.")
+				}
+				_, err = f.service.resumeLocked(ctx, tx, f.connected, id, resumeRequest{automatic: true, withoutTurn: true})
+				if !errors.Is(err, errResumeSessionChanged) || !automaticResumeRefused(err) {
+					return store.NewDomainError("The automatic restart did not safely refuse the missing chat identity.")
+				}
+				_, err = f.service.resumeAgent(ctx, tx, id, "Continue.")
+				if err == nil {
+					return store.NewDomainError("The chat resumed without authority for this start.")
+				}
+				return err
+			})
+			if !errors.Is(err, errResumeSessionChanged) || len(f.resumeStarts(t, f.connected)) != starts {
+				t.Fatalf("chat must refuse without issuing a new command, got %v", err)
+			}
+		})
 	}
 }
