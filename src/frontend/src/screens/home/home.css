@@ -50,7 +50,7 @@
 .hc-sizes { margin: 0 4px; }
 .hc-sizes > button { min-width: 24px; padding: 0 6px; justify-content: center; font-size: var(--text-xs); }
 .hc-sizes > button:disabled { opacity: .45; cursor: not-allowed; }
-.hc-corner { position: absolute; right: 0; bottom: 0; width: 20px; height: 20px; cursor: nwse-resize; touch-action: none; }
+.hc-corner { position: absolute; right: 0; bottom: 0; width: 24px; height: 24px; cursor: nwse-resize; touch-action: none; }
 .hc-corner::after { content: ''; position: absolute; right: 4px; bottom: 4px; width: 10px; height: 10px; border-right: 2px solid var(--color-line-strong); border-bottom: 2px solid var(--color-line-strong); border-bottom-right-radius: 4px; }
 @media (hover: hover) and (pointer: fine) {
   .hc-tool:not(:disabled):hover, .hc-handle:hover { background: var(--color-raised); color: var(--color-text); }
@@ -115,4 +115,17 @@
   .hc-actions .btn { padding: 0 8px; }
   /* The buttons keep their names for a screen reader and show their icons. */
   .hc-actions .hc-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+
+/* Scope, its dialog, and the phone sort menu. */
+.hc-scope-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 0 10px; min-width: 0; }
+.hc-scope-row .hc-scope { padding: 0; }
+.hc-scope-set { display: grid; gap: 6px; margin: 0 0 var(--space-3); padding: 0; border: 0; min-width: 0; }
+.hc-scope-set legend { padding: 0 0 6px; font-weight: var(--weight-strong); }
+.hc-scope-set .check { min-height: 24px; }
+.hc-status { margin: 0 0 10px; color: var(--color-muted); }
+.hc-item.off b { color: var(--color-muted); }
+.hc-sort { display: none; }
+@container home (max-width: 920px) {
+  .hc-attention .hc-sort { display: inline-flex; }
 }

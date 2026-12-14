@@ -24,13 +24,22 @@ export function nearestSize(want: Size, offered: readonly Size[]): Size {
   return best;
 }
 
+/** How far down or up a corner must move on a phone to choose between Medium and Large, which are both full width. */
+export const PHONE_STEP = 48;
+
 /**
  * The size a corner drag asks for, from the number of grid columns it covers. On a desk the grid has four columns.
- * On a phone it has two: a Small widget takes one, and Medium and Large take both.
+ * On a phone it has two: a Small widget takes one, and Medium and Large take both. There the corner chooses between
+ * them by height: dragging it down by `PHONE_STEP` asks for Large, and up by as much asks for Medium.
  */
-export function sizeForSpan(span: number, columns: number, current: Size): Size {
+export function sizeForSpan(span: number, columns: number, current: Size, down = 0): Size {
   const cover = Math.max(1, Math.min(columns, Math.round(span)));
-  if (columns <= 2) return cover <= 1 ? 'S' : current === 'S' ? 'M' : current;
+  if (columns <= 2) {
+    if (cover <= 1) return 'S';
+    if (down >= PHONE_STEP) return 'L';
+    if (down <= -PHONE_STEP) return 'M';
+    return current === 'S' ? 'M' : current;
+  }
   return cover <= 1 ? 'S' : cover <= 3 ? 'M' : 'L';
 }
 
@@ -40,8 +49,17 @@ export function spanAt(pointerX: number, left: number, gridWidth: number, column
   return (pointerX - left + gap) / column;
 }
 
-export const snapSize = (span: number, columns: number, current: Size, offered: readonly Size[]): Size =>
-  nearestSize(sizeForSpan(span, columns, current), offered);
+export const snapSize = (span: number, columns: number, current: Size, offered: readonly Size[], down = 0): Size =>
+  nearestSize(sizeForSpan(span, columns, current, down), offered);
+
+/** A CSS duration such as "120ms" or ".12s", in milliseconds. */
+export function durationMs(text: string, fallback = 120): number {
+  const match = /^\s*(-?[\d.]+)\s*(ms|s)?\s*$/.exec(text);
+  if (!match) return fallback;
+  const value = parseFloat(match[1]!);
+  if (!Number.isFinite(value)) return fallback;
+  return match[2] === 's' ? value * 1000 : value;
+}
 
 /** Moves one item to a new index, as a drag or "Move earlier" and "Move later" do. */
 export function moveTo<T>(list: readonly T[], from: number, to: number): T[] {
@@ -81,6 +99,11 @@ export function centerTabs<C extends CenterLike>(centers: readonly C[]): C[] {
   const rank = (center: C) => (center.key === 'default' ? 0 : center.origin === 'person' ? 2 : 1);
   return centers.filter((center) => center.shown).map((center, index) => ({ center, index }))
     .sort((a, b) => rank(a.center) - rank(b.center) || a.index - b.index).map(({ center }) => center);
+}
+
+/** The command center a tab address asks for, or the first tab. None when no command center is shown. */
+export function pickCenter<C extends { key: string }>(tabs: readonly C[], wanted: string): C | undefined {
+  return tabs.find((center) => center.key === wanted) ?? tabs[0];
 }
 
 /** A name for a new command center that no other one has. The server takes 1 to 24 characters. */

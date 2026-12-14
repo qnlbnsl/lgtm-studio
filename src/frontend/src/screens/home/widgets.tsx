@@ -77,10 +77,17 @@ export function WidgetBody({ entry, size }: { entry: Entry; size: Size }) {
       </td>)}</tr>)}</tbody>
     </table>;
   }
-  if (drawing?.case === 'bars' || bars.length) return bars.length ? <Bars bars={size === 'S' ? bars.slice(0, 2) : bars} /> : <Nothing />;
+  // A Small widget has room for one figure and one line, so bars show their first value.
+  if (drawing?.case === 'bars' || bars.length) {
+    if (!bars.length) return <Nothing />;
+    return size === 'S' ? <Figure value={bars[0]!.value} line={bars[0]!.label} /> : <Bars bars={bars} />;
+  }
   if (!rows.length) return <Nothing />;
-  return size === 'S' ? <Figure value={rows.length} line={rows[0]!.text} /> : <List rows={rows} />;
+  return size === 'S' ? <Figure value={rows.length} line={rows[0]!.text} /> : <List rows={size === 'M' ? rows.slice(0, MEDIUM_ROWS) : rows} />;
 }
+
+/** The rows a Medium widget lists when its view sets no limit. */
+const MEDIUM_ROWS = 5;
 
 function Nothing() {
   return <p class="hc-nothing">{tx('home.centers.nothing')}</p>;
