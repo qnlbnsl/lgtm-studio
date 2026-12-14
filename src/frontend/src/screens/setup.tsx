@@ -43,7 +43,7 @@ export function useGuidedSteps(firstStep: () => GuidedStep) {
   };
   return { step, reach, to };
 }
-const STEP_NAMES = { models: 'Models', agents: t('setup.steps.agents'), repositories: t('setup.steps.repositories'), addons: t('setup.addons.step_name'), done: t('setup.steps.done') };
+const STEP_NAMES = { models: t('setup.steps.models'), agents: t('setup.steps.agents'), repositories: t('setup.steps.repositories'), addons: t('setup.addons.step_name'), done: t('setup.steps.done') };
 const PATH_NAMES = { personal: t('setup.welcome.personal'), server: t('setup.welcome.server'), sample: t('setup.steps.sample') };
 /** The line above a step's title at a desk: the path chosen on the welcome and the step, as "Personal · step 1 of 4". */
 function stepLine(at: number): string {

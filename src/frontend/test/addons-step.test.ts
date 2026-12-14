@@ -4,7 +4,7 @@ import { create } from '@bufbuild/protobuf';
 import { AddonSchema, type Addon } from '@lgtm/api/addons';
 import { describe, expect, test } from 'vitest';
 import {
-  PAGE, chosenAddons, filterCounts, matching, needNames, offeredAddons, rowAction, rowState, searchWords, summary, visible,
+  PAGE, chosenAddons, filterCounts, hasMore, indexNote, matching, needNames, offeredAddons, recommendedList, rowAction, rowState, searchWords, summary, visible,
 } from '../src/screens/addons-step-logic.ts';
 
 interface Spec {
@@ -40,7 +40,7 @@ const list = [
   addon({ id: 'ci', name: 'CI runs', kind: 'widget', by: 'mira-okafor' }),
   addon({ id: 'unlisted', name: 'Unlisted', listed: false }),
 ];
-const recommended = new Set(['mcp', 'voice', 'release', 'spend']);
+const recommended = ['mcp', 'voice', 'release', 'spend'];
 
 describe('what is chosen and what is offered', () => {
   test('the chosen add-ons are the installed ones, in catalog order', () => {
@@ -106,10 +106,31 @@ describe('filters and counts', () => {
     }
   });
 
+  test('Recommended follows the order of the index, not the order of the catalog', () => {
+    expect(matching(offered, '', 'recommended', ['spend', 'release']).map((a) => a.id)).toEqual(['spend', 'release']);
+    expect(recommendedList(offered, ['ci', 'grok', 'release']).map((a) => a.id)).toEqual(['ci', 'grok', 'release']);
+  });
+
+  test('Recommended drops repeated, unknown and installed ids', () => {
+    expect(recommendedList(offered, ['spend', 'nobody', 'spend', 'mcp', 'release']).map((a) => a.id)).toEqual(['spend', 'release']);
+  });
+
+  test('with no eligible recommendation Recommended falls back to the first six of All', () => {
+    const many = Array.from({ length: 9 }, (_, i) => addon({ id: 'm' + i }));
+    expect(recommendedList(many, []).map((a) => a.id)).toEqual(['m0', 'm1', 'm2', 'm3', 'm4', 'm5']);
+    expect(recommendedList(many, ['gone', 'also-gone'])).toHaveLength(PAGE);
+    expect(filterCounts(many, '', []).recommended).toBe(PAGE);
+    expect(matching(many, '', 'recommended', ['gone'])).toHaveLength(PAGE);
+  });
+
+  test('a search reaches the whole pool whatever the filter says', () => {
+    expect(matching(offered, 'ci', 'recommended', ['release']).map((a) => a.id)).toEqual(['ci']);
+  });
+
   test('a kind the step does not know shows under All only', () => {
     const odd = [addon({ id: 'odd', kind: 'mystery' })];
-    expect(filterCounts(odd, '', new Set()).all).toBe(1);
-    expect(matching(odd, '', 'all', new Set())).toHaveLength(1);
+    expect(filterCounts(odd, '', []).all).toBe(1);
+    expect(matching(odd, '', 'all', [])).toHaveLength(1);
   });
 });
 
@@ -199,7 +220,7 @@ describe('a thousand add-ons', () => {
   }));
 
   test('searching, counting and paging stay fast', () => {
-    const rec = new Set(thousand.slice(0, 40).map((a) => a.id));
+    const rec = thousand.slice(0, 40).map((a) => a.id);
     const started = performance.now();
     for (let i = 0; i < 20; i++) {
       const found = matching(thousand, 'number 9', 'all', rec);
@@ -208,5 +229,24 @@ describe('a thousand add-ons', () => {
     }
     expect(performance.now() - started).toBeLessThan(500);
     expect(filterCounts(thousand, '', rec)).toEqual({ recommended: 40, all: 1000, control: 250, voice: 250, widget: 250, dashboard: 250 });
+  });
+});
+
+describe('the list of add-ons that the server reads', () => {
+  test('a current index has no note', () => {
+    expect(indexNote('current')).toBeNull();
+    expect(indexNote(undefined)).toBeNull();
+  });
+
+  test('a stale, missing or switched off index has a note of its own', () => {
+    expect(indexNote('stale')).toBe('stale');
+    expect(indexNote('missing')).toBe('missing');
+    expect(indexNote('off')).toBe('off');
+  });
+
+  test('paging shows a figure only when more results exist', () => {
+    expect(hasMore(6, 6)).toBe(false);
+    expect(hasMore(7, 6)).toBe(true);
+    expect(hasMore(0, 0)).toBe(false);
   });
 });

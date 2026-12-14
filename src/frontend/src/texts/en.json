@@ -4081,12 +4081,20 @@
   "setup.addons.filter_all": "All",
   "setup.addons.filter_label": "Kind",
   "setup.addons.filter_recommended": "Recommended",
+  "setup.addons.found": {
+    "one": "{count} add-on found",
+    "other": "{count} add-ons found"
+  },
   "setup.addons.in_list": {
     "one": "{count} in the list",
     "other": "{count} in the list"
   },
+  "setup.addons.index_missing": "The add-on list could not be read.",
+  "setup.addons.index_off": "The add-on list is switched off on this server.",
+  "setup.addons.index_stale": "The add-on list is out of date.",
   "setup.addons.key_default": "Key",
   "setup.addons.key_error": "The key was not saved.",
+  "setup.addons.key_get": "Get a key",
   "setup.addons.key_note": "The key stays on this server.",
   "setup.addons.key_placeholder": "Paste the key",
   "setup.addons.key_save": "Save key",
@@ -4098,6 +4106,7 @@
   "setup.addons.list_label": "Add-ons on this server",
   "setup.addons.loading": "Reading the add-ons…",
   "setup.addons.loading_slow": "Reading the add-ons is taking longer than usual.",
+  "setup.addons.need_unlisted": "Not on the list of this server: {names}.",
   "setup.addons.needs_key_count": {
     "one": "{count} needs a key",
     "other": "{count} need a key"
@@ -4108,7 +4117,9 @@
     "other": "{count} on"
   },
   "setup.addons.on_server": "On this server",
+  "setup.addons.retry": "Try again",
   "setup.addons.review_access": "What it may do",
+  "setup.addons.review_changed": "The plan changed. Review it again before you turn it on.",
   "setup.addons.review_errors": "This add-on has problems",
   "setup.addons.review_keys": "Needs a key",
   "setup.addons.review_network": "What it sends",
@@ -4136,7 +4147,7 @@
   "setup.addons.turn_off_name": "Turn off {name}",
   "setup.addons.turn_on": "Turn on",
   "setup.addons.turn_on_name": "Turn on {name}",
-  "setup.addons.working": "Working…",
+  "setup.addons.turned_on": "{name} is on.",
   "setup.agents.add_more": "Add more agents",
   "setup.agents.add_name_soon": "Add {name}, coming soon",
   "setup.agents.after_approval": "Studio looks for agents on a computer once it is approved.",
@@ -4278,6 +4289,7 @@
   "setup.repositories.title": "Add repositories",
   "setup.steps.agents": "Agents",
   "setup.steps.done": "Done",
+  "setup.steps.models": "Models",
   "setup.steps.path_step_of": {
     "one": "{path} · step {step} of {count}",
     "other": "{path} · step {step} of {count}"

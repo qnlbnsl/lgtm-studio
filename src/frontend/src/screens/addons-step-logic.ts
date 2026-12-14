@@ -37,32 +37,42 @@ function haystack(addon: Addon): string {
 const kindOf = (addon: Addon): string => addon.manifest?.kind ?? '';
 
 /**
- * True when the add-on belongs under the filter. A search reaches the whole list, so "Recommended" holds every hit while
- * a search is typed. A kind and "All" narrow it as usual.
+ * The recommended add-ons that the server still offers, in the order of the index. A recommended id that is installed, not
+ * listed or repeated is skipped. When none is left, the first six of the whole list stand in.
  */
-function inFilter(addon: Addon, filter: Filter, recommended: ReadonlySet<string>, searching: boolean): boolean {
-  if (filter === 'all') return true;
-  if (filter === 'recommended') return searching || recommended.has(addon.id);
-  return kindOf(addon) === filter;
+export function recommendedList(offered: readonly Addon[], order: readonly string[]): Addon[] {
+  const byId = new Map(offered.map((a) => [a.id, a]));
+  const seen = new Set<string>();
+  const list: Addon[] = [];
+  for (const id of order) {
+    const addon = byId.get(id);
+    if (addon && !seen.has(id)) { seen.add(id); list.push(addon); }
+  }
+  return list.length ? list : offered.slice(0, PAGE);
 }
 
-/** The offered add-ons that the search and the filter keep, in the order they were given. */
-export function matching(offered: readonly Addon[], query: string, filter: Filter, recommended: ReadonlySet<string>): Addon[] {
+/**
+ * The offered add-ons that the search and the filter keep. A search reaches the whole list, so "Recommended" holds every
+ * hit while a search is typed. Without a search, "Recommended" follows the order of the index, and a kind or "All" keep
+ * the order of the catalog.
+ */
+export function matching(offered: readonly Addon[], query: string, filter: Filter, recommended: readonly string[]): Addon[] {
   const words = searchWords(query);
-  return offered.filter((a) => (!words || haystack(a).includes(words)) && inFilter(a, filter, recommended, !!words));
+  if (filter === 'recommended' && !words) return recommendedList(offered, recommended);
+  return offered.filter((a) => (!words || haystack(a).includes(words)) && (filter === 'all' || filter === 'recommended' || kindOf(a) === filter));
 }
 
 /** The number of cards under each filter, taken over the offered add-ons after the search, in one pass. */
-export function filterCounts(offered: readonly Addon[], query: string, recommended: ReadonlySet<string>): Counts {
+export function filterCounts(offered: readonly Addon[], query: string, recommended: readonly string[]): Counts {
   const words = searchWords(query);
   const counts: Counts = { recommended: 0, all: 0, control: 0, voice: 0, widget: 0, dashboard: 0 };
   for (const a of offered) {
     if (words && !haystack(a).includes(words)) continue;
     counts.all++;
-    if (words || recommended.has(a.id)) counts.recommended++;
     const kind = kindOf(a);
     if ((KINDS as readonly string[]).includes(kind)) counts[kind as Kind]++;
   }
+  counts.recommended = words ? counts.all : recommendedList(offered, recommended).length;
   return counts;
 }
 
@@ -105,3 +115,12 @@ export function summary(rows: readonly Addon[]): { on: number; needsKey: number 
   }
   return { on, needsKey };
 }
+
+/** What the add-on list of the server says about itself: usable, or a reason that stands in place of an empty list. */
+export type IndexNote = 'stale' | 'missing' | 'off' | null;
+export function indexNote(state: string | undefined): IndexNote {
+  return state === 'stale' || state === 'missing' || state === 'off' ? state : null;
+}
+
+/** Whether a paging figure is useful: only when the list holds more than the cards that show. */
+export const hasMore = (found: number, shown: number): boolean => found > shown;
