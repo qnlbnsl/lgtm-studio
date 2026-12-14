@@ -269,7 +269,7 @@ func (s *sprintSixFixture) scenario(id string, start *linkv1.StartAgent) []byte 
 // standIn is the default configuration of a start: a signed-in harness that offers steering,
 // resume and load, opens sprintSixSession, finds it again, and answers each prompt.
 func (s *sprintSixFixture) standIn(id string) sprintSixConfig {
-	session := itemSevenSmallSession()
+	session := signInSession()
 	return sprintSixConfig{
 		Version: session.version, Journal: s.marker(id, "journal"), Marks: s.marker(id, ""),
 		Steering: true, Resume: true, Load: true,

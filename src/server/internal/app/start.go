@@ -841,6 +841,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		},
 		Commands: state,
 	})
+	agentService.SeedRestoredSession = streamService.SeedRestoredSession
 	browserService := api.NewBrowserService(s)
 	streamService.SetBrowserTab(browserService.CallTool)
 	st.workers.Go(func() { streamService.Run(st.life, follower) })

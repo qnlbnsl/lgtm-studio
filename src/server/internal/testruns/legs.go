@@ -161,7 +161,7 @@ func compareVersions(reported, needed string) int {
 type queuedJob struct {
 	ID, RunID, SuiteKey, OS, Kind string
 	MachineID                     *string
-	WaitingSince                  time.Time
+	OfflineSince                  *time.Time
 	Definition                    string
 }
 
@@ -176,7 +176,7 @@ func (p *Part) dispatch(ctx context.Context) error {
 	online := map[string]bool{}
 	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		rows, err := tx.Query(ctx, `
-SELECT j.id, j.run_id, j.suite_key, j.os, j.kind, j.machine_id, coalesce(j.offline_since, j.created_at), r.definition
+SELECT j.id, j.run_id, j.suite_key, j.os, j.kind, j.machine_id, j.offline_since, r.definition
 FROM test_jobs j JOIN test_runs r ON r.id = j.run_id
 WHERE j.state = 'queued' AND r.finished_at IS NULL
 ORDER BY r.class = 'full', r.created_at, r.id, j.created_at, j.id
@@ -245,7 +245,7 @@ LIMIT 200`)
 			}
 			continue
 		}
-		anyOnline := false
+		var anyOnline, sent bool
 		for _, r := range fitting {
 			if !online[r.ID] {
 				continue
@@ -254,7 +254,7 @@ LIMIT 200`)
 			if busy[r.ID] {
 				continue
 			}
-			sent, err := p.sendJob(ctx, job, suite, r.ID)
+			sent, err = p.sendJob(ctx, job, suite, r.ID)
 			if err != nil {
 				return err
 			}
@@ -263,14 +263,34 @@ LIMIT 200`)
 			}
 			break
 		}
-		if !anyOnline && job.MachineID == nil && time.Since(job.WaitingSince) >= p.limits.OnlineWait {
-			if err := p.endJobLeg(ctx, job, legNoMachineFits,
-				onlineNeed()); err != nil {
+		if job.MachineID == nil && !sent {
+			if err := p.updateOnlineWait(ctx, job, anyOnline); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// A busy fitting runner ends an unassigned job's outage. Only start another
+// wait when all fitting runners go offline again, regardless of the queue age.
+func (p *Part) updateOnlineWait(ctx context.Context, job queuedJob, anyOnline bool) error {
+	if !anyOnline && job.OfflineSince != nil {
+		if time.Since(*job.OfflineSince) >= p.limits.OnlineWait {
+			return p.endJobLeg(ctx, job, legNoMachineFits, onlineNeed())
+		}
+		return nil
+	}
+	if anyOnline && job.OfflineSince == nil {
+		return nil
+	}
+	return p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `
+UPDATE test_jobs SET offline_since = CASE WHEN $2 THEN NULL ELSE clock_timestamp() END
+WHERE id = $1 AND state = 'queued' AND machine_id IS NULL AND offline_since IS NOT DISTINCT FROM $3`,
+			job.ID, anyOnline, job.OfflineSince)
+		return err
+	})
 }
 
 func onlineNeed() []need {
@@ -294,7 +314,10 @@ func (p *Part) endJobLeg(ctx context.Context, job queuedJob, state string, unmet
 			return err
 		}
 		var queued bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM test_jobs WHERE id = $1 AND state = 'queued')`, job.ID).Scan(&queued); err != nil || !queued {
+		// A concurrent pass may have cleared or restarted the wait since dispatch read it.
+		if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT FROM test_jobs WHERE id = $1 AND state = 'queued'
+    AND offline_since IS NOT DISTINCT FROM $2 FOR UPDATE)`, job.ID, job.OfflineSince).Scan(&queued); err != nil || !queued {
 			return err
 		}
 		if job.Kind == "part" && state == legNoMachineFits {

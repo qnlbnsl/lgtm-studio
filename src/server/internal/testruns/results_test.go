@@ -2,15 +2,84 @@ package testruns
 
 import (
 	"context"
+	"io/fs"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
 
 	"connectrpc.com/connect"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
+
+func TestMigrationKeepsOutstandingBudgetException(t *testing.T) {
+	current := Migrations()
+	names, err := fs.Glob(current.Files, "000[1-9]_*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := fstest.MapFS{}
+	for _, name := range names {
+		data, err := fs.ReadFile(current.Files, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before[name] = &fstest.MapFile{Data: data}
+	}
+	s, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "upgrade.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	parts := []store.Migrations{auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations()}
+	if err := s.Migrate(t.Context(), append(parts, store.Migrations{Part: current.Part, Files: before})...); err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{store: s, part: New(Options{Store: s})}
+	runner := f.addMachine(t, "runner", "linux", "amd64", true)
+	run := newID(t)
+	exec := func(query string, args ...any) {
+		t.Helper()
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, query, args...)
+			return err
+		})
+	}
+	exec(`INSERT INTO repositories (id, name, main_branch, remote_omitted) VALUES ('repo', 'lake', 'main', false)`)
+	exec(`INSERT INTO test_budgets (repository_id, suite_key, test_budget_seconds) VALUES ('repo', 'unit', 5)`)
+	exec(`INSERT INTO test_budget_items (repository_id, suite_key, item, budget_seconds) VALUES ('repo', 'unit', 'pkg/TestSlow', 15)`)
+	exec(`INSERT INTO test_runs (id, repository_id, class, scope, tree_id, with_changes, source_bytes, source_sha256,
+    definition, definition_sha256, definition_differs, state, started_at)
+VALUES ($1, 'repo', 'check', 1, 'tree', false, 0, $2, $3, $2, false, 'running', clock_timestamp())`, run, make([]byte, 32), poolDefinition)
+	exec(`INSERT INTO test_legs (run_id, suite_key, os, position, state, test_budget_ms, items)
+VALUES ($1, 'unit', 'linux', 0, 'running', 5000, 1)`, run)
+	exec(`INSERT INTO test_jobs (id, run_id, suite_key, os, kind, machine_id, state, item_count, sent_at)
+VALUES ('part', $1, 'unit', 'linux', 'part', $2, 'sent', 1, clock_timestamp())`, run, runner)
+	exec(`INSERT INTO test_part_items (job_id, position, item) VALUES ('part', 0, 'pkg/TestSlow')`)
+
+	if err := s.Migrate(t.Context(), append(parts, current)...); err != nil {
+		t.Fatal(err)
+	}
+	exec(`DELETE FROM test_budget_items WHERE repository_id = 'repo'`)
+	finishPoolPart(t, f, runner, &linkv1.RunTestPart{JobId: "part", Items: []string{"pkg/TestSlow"}}, 10000)
+	reply, err := f.part.GetTestRun(t.Context(), connect.NewRequest(&lgtmv1.GetTestRunRequest{RunId: run}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reply.Msg.GetRun().GetState(); got != lgtmv1.TestRunState_TEST_RUN_STATE_PASSED {
+		t.Fatalf("The 10-second result should pass with its 15-second exception. Got %v.", got)
+	}
+	if got := reply.Msg.GetSlowest(); len(got) != 1 || got[0].GetBudgetMilliseconds() != 15000 {
+		t.Fatalf("Expected the original 15-second item budget. Got %v.", got)
+	}
+}
 
 func TestResultPagesUseDispatchBudget(t *testing.T) {
 	t.Run("SQLite", func(t *testing.T) {

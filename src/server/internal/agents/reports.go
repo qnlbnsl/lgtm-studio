@@ -132,6 +132,14 @@ WHERE id = $1 AND start_mode = $3 AND NOT writer_closed AND session_id IS DISTIN
 			}, "session_missing", lead.holdsFolder, false)
 		}
 		if source != "" {
+			if err := s.retireTransferredAnswers(ctx, tx, source); err != nil {
+				return err
+			}
+			if s.SeedRestoredSession != nil {
+				if err := s.SeedRestoredSession(ctx, tx, machineID, report); err != nil {
+					return err
+				}
+			}
 			if _, err := tx.Exec(ctx, `UPDATE native_session_backups SET transferred=true
 				WHERE id=(SELECT backup_id FROM native_session_restores WHERE agent_id=$1)`, report.AgentId); err != nil {
 				return err
@@ -577,7 +585,15 @@ func (s *Service) RunChanged(ctx context.Context, tx *store.Tx, change link.RunC
 // becomes its stored level, the Requests part closes the start's requests, and the end of a worker
 // passes to the registered function.
 func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind, subject string) error {
-	if err := settleLeadState(ctx, tx, agentID, state, reason, beforeStart, held, false, turn, note, subject); err != nil {
+	keepWaiting := false
+	if state == "failed" && reason == "process_ended" && !held && s.modelPolicy != nil {
+		var err error
+		keepWaiting, err = s.keepCrashMessages(ctx, tx, agentID, beforeStart)
+		if err != nil {
+			return err
+		}
+	}
+	if err := settleLeadState(ctx, tx, agentID, state, reason, beforeStart, held, keepWaiting, turn, note, subject); err != nil {
 		return err
 	}
 	if state != "failed" && state != "stopped" {
@@ -598,9 +614,8 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 // began is marked without a turn again, because its agent was idle in its saved session. Its
 // waiting messages then stay, so that the automatic resume sends them again.
 //
-// keepWaiting keeps the waiting messages of a start that ends to start again at once, as the
-// renewal of a credential does: its new start takes them, and only a refused new start withholds
-// them (issue 134).
+// keepWaiting leaves the queue to credential renewal or the crash watch. Each must
+// settle the remaining messages if the replacement cannot take them.
 func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held, keepWaiting bool, turn int64, note webv1.ThreadNoteKind, subject string) error {
 	refresh := link.UseFeedRefresh(ctx)
 	marked := state == "failed" && resumesByItself(reason)

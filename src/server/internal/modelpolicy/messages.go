@@ -39,11 +39,15 @@ func (s *Service) MessageBinding(ctx context.Context, q Querier, agent string, i
 	return b, err
 }
 func (s *Service) SaveWake(ctx context.Context, tx *store.Tx, post, agent string, b *v1.ModelContinuationBinding) (*v1.ModelWakeOutcome, error) {
+	return s.saveWake(ctx, tx, post, agent, b, true)
+}
+
+func (s *Service) saveWake(ctx context.Context, tx *store.Tx, post, agent string, b *v1.ModelContinuationBinding, queue bool) (*v1.ModelWakeOutcome, error) {
 	out := &v1.ModelWakeOutcome{PostId: post, Binding: proto.CloneOf(b)}
 	if b == nil || b.RecipientAgentId != agent {
 		out.Refusal = v1.ModelRejectionCode_MODEL_REJECTION_CODE_STALE_BINDING
 	} else {
-		v, err := s.ValidateContinuation(ctx, tx, b)
+		v, err := s.validateContinuation(ctx, tx, b, queue)
 		if errors.Is(err, ErrAssignment) {
 			out.Refusal = v1.ModelRejectionCode_MODEL_REJECTION_CODE_STALE_BINDING
 		} else if err != nil {
@@ -76,7 +80,9 @@ func (s *Service) storeWake(ctx context.Context, tx *store.Tx, post, agent strin
 	}
 	return tx.RecordOnce(store.ChangeRef{Topic: "posts", Scope: project, Key: post, Change: store.Saved})
 }
-func (s *Service) ValidateWake(ctx context.Context, tx *store.Tx, post, agent string) (*v1.ModelWakeOutcome, error) {
+
+// StoredWake reports the decision to queue a post. Delivery requires ValidateWake.
+func (s *Service) StoredWake(ctx context.Context, tx *store.Tx, post, agent string) (*v1.ModelWakeOutcome, error) {
 	var data []byte
 	err := tx.QueryRow(ctx, `SELECT outcome FROM model_policy_wakes WHERE post_id=$1 AND agent_id=$2`, post, agent).Scan(&data)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -89,10 +95,15 @@ func (s *Service) ValidateWake(ctx context.Context, tx *store.Tx, post, agent st
 	if err = proto.Unmarshal(data, out); err != nil {
 		return nil, err
 	}
-	if out.Refusal != 0 {
-		return out, nil
+	return out, nil
+}
+
+func (s *Service) ValidateWake(ctx context.Context, tx *store.Tx, post, agent string) (*v1.ModelWakeOutcome, error) {
+	out, err := s.StoredWake(ctx, tx, post, agent)
+	if err != nil || out.Refusal != 0 {
+		return out, err
 	}
-	return s.SaveWake(ctx, tx, post, agent, out.Binding)
+	return s.saveWake(ctx, tx, post, agent, out.Binding, false)
 }
 func (s *Service) WakeOutcomes(ctx context.Context, q Querier, post string) ([]*v1.ModelWakeOutcome, error) {
 	rows, err := q.Query(ctx, `SELECT outcome FROM model_policy_wakes WHERE post_id=$1 ORDER BY agent_id`, post)

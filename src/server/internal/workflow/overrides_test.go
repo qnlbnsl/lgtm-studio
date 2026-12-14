@@ -34,6 +34,7 @@ type fakeMachine struct {
 	online          bool
 	offlineMachine  string
 	loseDeleteReply func()
+	dropOnCleanup   bool
 	readOnly        bool
 	calls           int
 }
@@ -110,6 +111,11 @@ func (m *fakeMachine) Call(_ context.Context, machineID string, req machinecalls
 		}
 		return machinecalls.Result{Reply: &linkv1.CallReply{Result: &linkv1.CallReply_CreateEntry{CreateEntry: &linkv1.EntryDone{}}}}, nil
 	case call.GetDeleteEntry() != nil:
+		if m.dropOnCleanup && strings.HasPrefix(call.GetDeleteEntry().GetPath(), ".lgtm/versions/") {
+			m.dropOnCleanup = false
+			m.offlineMachine = machineID
+			return machinecalls.Result{}, machinecalls.NotConnected()
+		}
 		name := at(call.GetDeleteEntry().GetPath())
 		if _, ok := m.files[name]; !ok {
 			return notFound, nil
@@ -500,6 +506,140 @@ UPDATE projects SET kind = 'repository', deleted = true, folder_id = 'f1', machi
 	}
 	if body, ok := f.machine.file("/work/other/.lgtm/build-loop.json"); !ok || !strings.Contains(string(body), "Fallback") {
 		t.Fatal("The repository without an active project did not use the available folder.")
+	}
+}
+
+func TestUnpinnedRepositoryKeepsItsCheckout(t *testing.T) {
+	f := newOverridesFixture(t, "workflow_unpinned_checkout")
+	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO repository_folders VALUES ('f0', 'repo-one', 'machine-0', '/work/other')`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	scope := webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY
+	f.machine.set(func(m *fakeMachine) { m.offlineMachine = "machine-0" })
+	if _, err := f.save(t, scope, repoOne, 0, named("First"), "first-save"); err != nil {
+		t.Fatal(err)
+	}
+	f.machine.set(func(m *fakeMachine) { m.offlineMachine = "" })
+	f.workflows = workflow.NewWorkflows(f.service, f.machine, machinecalls.NewReceipts(f.db))
+	f.list(t)
+	if e := f.effective(t, "p1"); e.Source != webv1.WorkflowSource_WORKFLOW_SOURCE_REPOSITORY || e.Workflow.GetName() != "First" {
+		t.Fatalf("After reconnecting the other checkout the project used %v, %q", e.Source, e.Workflow.GetName())
+	}
+	if v, err := f.save(t, scope, repoOne, 0, named("First"), "first-save"); err != nil || v != 1 {
+		t.Fatalf("The original save did not replay as version 1: %d, %v", v, err)
+	}
+	if v, err := f.save(t, scope, repoOne, 1, named("Second")); err != nil || v != 2 {
+		t.Fatalf("Updating the unpinned override returned %d, %v", v, err)
+	}
+	if old, err := f.definition(t, scope, repoOne, proto.Uint32(1)); err != nil || old.GetWorkflow().GetName() != "First" {
+		t.Fatalf("The first version was lost: %v, %v", old, err)
+	}
+	edited, err := workflow.Marshal(named("Manual edit"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.machine.set(func(m *fakeMachine) { m.files[checkoutPath+"/.lgtm/build-loop.json"] = edited })
+	f.list(t)
+	f.machine.set(func(m *fakeMachine) { m.offlineMachine = "machine-1" })
+	f.list(t)
+	if latest, err := f.definition(t, scope, repoOne, nil); err != nil || latest.GetVersion() != 3 || latest.GetWorkflow().GetName() != "Manual edit" {
+		t.Fatalf("Losing the original machine lost the import: %v, %v", latest, err)
+	}
+	_, err = f.save(t, scope, repoOne, 3, named("Wrong checkout"))
+	wantRefusal(t, "Saving to another checkout", err, connect.CodeUnavailable, "")
+	_, err = f.workflows.DeleteWorkflow(t.Context(), keyed(f, &webv1.DeleteWorkflowRequest{Scope: scope, RepositoryId: proto.String(repoOne)}))
+	wantRefusal(t, "Deleting from another checkout", err, connect.CodeUnavailable, "")
+	if _, exists := f.machine.file("/work/other/.lgtm/build-loop.json"); exists {
+		t.Fatal("A save wrote to the other checkout.")
+	}
+}
+
+func TestLegacyOverrideWithAmbiguousCheckout(t *testing.T) {
+	f := newOverridesFixture(t, "workflow_legacy_checkout")
+	scope := webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY
+	if _, err := f.save(t, scope, repoOne, 0, named("Legacy")); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `
+UPDATE workflow_overrides SET save_id = 'old-save' WHERE repository_id = 'repo-one';
+INSERT INTO repository_folders VALUES ('f0', 'repo-one', 'machine-0', '/work/other')`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.list(t)
+	if e := f.effective(t, "p1"); e.Workflow.GetName() != "Legacy" {
+		t.Fatalf("Checking an ambiguous legacy override lost the stored version: %q", e.Workflow.GetName())
+	}
+	_, err := f.save(t, scope, repoOne, 1, named("Wrong checkout"))
+	wantRefusal(t, "Guessing the checkout on save", err, connect.CodeFailedPrecondition, "")
+	_, err = f.workflows.DeleteWorkflow(t.Context(), keyed(f, &webv1.DeleteWorkflowRequest{Scope: scope, RepositoryId: proto.String(repoOne)}))
+	wantRefusal(t, "Guessing the checkout on delete", err, connect.CodeFailedPrecondition, "")
+}
+
+func TestDeleteWorkflowInterruptedVersionCleanup(t *testing.T) {
+	f := newOverridesFixture(t, "workflow_interrupted_cleanup")
+	scope := webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY
+	if _, err := f.save(t, scope, repoOne, 0, named("Original")); err != nil {
+		t.Fatal(err)
+	}
+	request := keyed(f, &webv1.DeleteWorkflowRequest{Scope: scope, RepositoryId: proto.String(repoOne)})
+	f.machine.set(func(m *fakeMachine) { m.dropOnCleanup = true })
+	_, err := f.workflows.DeleteWorkflow(t.Context(), request)
+	wantRefusal(t, "Disconnecting during cleanup", err, connect.CodeUnavailable, "")
+	_, err = f.workflows.DeleteWorkflow(t.Context(), request)
+	wantRefusal(t, "Retrying offline", err, connect.CodeUnavailable, "")
+	f.machine.set(func(m *fakeMachine) { m.offlineMachine = "" })
+	f.workflows = workflow.NewWorkflows(f.service, f.machine, machinecalls.NewReceipts(f.db))
+	if _, err := f.workflows.DeleteWorkflow(t.Context(), request); err != nil {
+		t.Fatalf("Retrying after reconnect failed: %v", err)
+	}
+	_, err = f.definition(t, scope, repoOne, nil)
+	wantRefusal(t, "Reading the deleted override", err, connect.CodeNotFound, "")
+	for _, name := range []string{workflow.OverrideFile, workflow.VersionFile(1)} {
+		if _, exists := f.machine.file(checkoutPath + "/.lgtm/" + name); exists {
+			t.Fatalf("The retry left %s on the machine.", name)
+		}
+	}
+}
+
+func TestDeleteWorkflowReplayCannotChangeCheckout(t *testing.T) {
+	f := newOverridesFixture(t, "workflow_delete_checkout")
+	scope := webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY
+	if _, err := f.save(t, scope, repoOne, 0, named("Original")); err != nil {
+		t.Fatal(err)
+	}
+	request := keyed(f, &webv1.DeleteWorkflowRequest{Scope: scope, RepositoryId: proto.String(repoOne)})
+	f.machine.set(func(m *fakeMachine) { m.dropOnCleanup = true })
+	_, err := f.workflows.DeleteWorkflow(t.Context(), request)
+	wantRefusal(t, "Disconnecting during cleanup", err, connect.CodeUnavailable, "")
+
+	// The new project points to a different checkout on the same machine.
+	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `
+INSERT INTO repository_folders VALUES ('f0', 'repo-one', 'machine-1', '/work/other');
+UPDATE projects SET kind = 'repository', folder_id = 'f0', machine_id = 'machine-1' WHERE id = 'p1'`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const other = "/work/other/.lgtm/versions/build-loop.1.json"
+	f.machine.set(func(m *fakeMachine) {
+		m.offlineMachine = ""
+		m.folders[path.Dir(other)] = true
+		m.files[other] = []byte("Other history")
+	})
+	_, err = f.workflows.DeleteWorkflow(t.Context(), request)
+	wantRefusal(t, "Retrying against another checkout", err, connect.CodeAborted, "")
+	if body, ok := f.machine.file(other); !ok || string(body) != "Other history" {
+		t.Fatal("The retry removed another checkout's history.")
+	}
+	if latest, err := f.definition(t, scope, repoOne, nil); err != nil || latest.GetWorkflow().GetName() != "Original" {
+		t.Fatalf("The retry forgot the original record: %v, %v", latest, err)
 	}
 }
 

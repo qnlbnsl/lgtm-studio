@@ -19,7 +19,9 @@ import (
 
 // repositorySetupMessage is the whole first input of the repository agent of a set-up: its
 // inspection prompt alone, without the steps of its project's phase (issue 1894, review round 1).
-const repositorySetupMessage = "This repository was just cloned for you. Read the repository and its instructions file. " +
+const repositorySetupMessage = "This repository was just cloned for you. Read the repository. " +
+	"Introduce its instructions file in the conversation and summarise it as material awaiting approval. " +
+	"Point to Approve, Refuse and Open file in the conversation. Opening the file does not approve it. " +
 	"Find out how it is built and how its tests run, and run its tests when that is safe. " +
 	"Then report what you found. Do not change, add or remove any file."
 

@@ -13,6 +13,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
 )
 
 // modelPolicySession advertises approved launch identities and the medium effort used by
@@ -33,9 +34,7 @@ func modelPolicyWorkerArguments(role, task string) map[string]any {
 // and Models setup that an owner needs before starting a governed Claude Code agent.
 func newInteractiveFixture(t *testing.T) *accountUsageFixture {
 	t.Helper()
-	f := newAccountUsageFixture(t)
-	configureGovernedLead(t, f.sprintSixFixture, false)
-	return f
+	return accountUsageWithHarnesses(t, true)
 }
 
 // Both interactive and testing scenarios launch real governed projects. Supply
@@ -89,12 +88,30 @@ func configureGovernedLead(t *testing.T, f *sprintSixFixture, reviewer bool) {
 		return body
 	}
 	f.lifecycleFixture.mu.Unlock()
-	signIns := lgtmv1connect.NewSignInServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
+	f.lifecycleFixture.prepareProjectAccounts(t, reviewer)
+}
+
+// Project fixtures save Models only after the machine has described the account.
+// A second lead must use the same account and the owner's existing settings.
+func (f *lifecycleFixture) prepareProjectAccounts(t *testing.T, reviewer bool) {
+	t.Helper()
+	f.modelsOnce.Do(func() {
+		f.claudeAccount = setupProjectAccounts(t, f.server, f.id, reviewer)
+	})
+}
+
+func setupProjectAccounts(t *testing.T, server *servertest.Server, machine string, reviewer bool) string {
+	t.Helper()
+	httpClient := copyProjectHTTPClient(server.HTTPClient)
+	page := lgtmv1connect.NewClientServiceClient(httpClient, server.URL)
+	agents := lgtmv1connect.NewAgentServiceClient(httpClient, server.URL)
+	signIns := lgtmv1connect.NewSignInServiceClient(httpClient, server.URL)
 	added, err := signIns.AddSignIn(t.Context(), keyed(&v1.AddSignInRequest{Harness: "claude", Name: "Personal",
 		Secret: &v1.AddSignInRequest_ClaudeToken{ClaudeToken: signInTokenA}}))
 	if err != nil {
 		t.Fatal(err)
 	}
+	claudeAccount := added.Msg.GetSignIn().GetId()
 	var reviewerID string
 	if reviewer {
 		other, err := signIns.AddSignIn(t.Context(), keyed(&v1.AddSignInRequest{Harness: "codex", Name: "Independent reviewer", Secret: &v1.AddSignInRequest_ApiKey{ApiKey: methodCodexKey}}))
@@ -103,13 +120,13 @@ func configureGovernedLead(t *testing.T, f *sprintSixFixture, reviewer bool) {
 		}
 		reviewerID = other.Msg.GetSignIn().GetId()
 	}
-	if _, err := f.page.ScanClientHarnesses(t.Context(), keyed(&v1.ScanClientHarnessesRequest{Id: f.id})); err != nil {
+	if _, err := page.ScanClientHarnesses(t.Context(), keyed(&v1.ScanClientHarnessesRequest{Id: machine})); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, sprintSixWait, "the fixture's Studio account", func() bool {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
-		watch, err := f.agents.WatchHarnessChoices(ctx, connect.NewRequest(&v1.WatchHarnessChoicesRequest{}))
+		watch, err := agents.WatchHarnessChoices(ctx, connect.NewRequest(&v1.WatchHarnessChoicesRequest{}))
 		if err != nil {
 			return false
 		}
@@ -119,10 +136,11 @@ func configureGovernedLead(t *testing.T, f *sprintSixFixture, reviewer bool) {
 		}
 		ready := func(harness, account string) bool {
 			return slices.ContainsFunc(watch.Msg().GetAll().GetChoices(), func(choice *v1.HarnessChoice) bool {
-				return choice.GetClientId() == f.id && choice.GetHarness() == harness && choice.GetSignInId() == account && choice.GetDescription().GetSignedIn()
+				return choice.GetClientId() == machine && choice.GetHarness() == harness && choice.GetSignInId() == account && choice.GetDescription().GetSignedIn()
 			})
 		}
-		return ready("claude", added.Msg.GetSignIn().GetId()) && (!reviewer || ready("codex", reviewerID))
+		return ready("claude", claudeAccount) && (!reviewer || ready("codex", reviewerID))
 	})
-	f.server.KeepModelDefaults(t, newPairedID())
+	server.KeepModelDefaults(t, newPairedID())
+	return claudeAccount
 }

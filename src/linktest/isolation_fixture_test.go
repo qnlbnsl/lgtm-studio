@@ -26,11 +26,9 @@ import (
 // client against a real PostgreSQL, with the stand-in as the adapter of every agent and a real
 // bubblewrap around it. The design is docs/specs/2026-12-02-isolation-of-agents-design.md.
 //
-// The scripted client reads the stand-in's configuration from its script folder and lets the
-// stand-in write its markers to the marker folder. Inside the sandbox, the owner's home path shows
-// the agent home, so both folders would be hidden from the stand-in. The fixture therefore moves
-// them into the agent home and leaves a link at their old path. The test reads and writes them
-// through the link, and the stand-in reaches the same files at the same path inside.
+// The runner mounts each start's checked script read-only, including the description probe's
+// script. Each agent writes markers in its own home, which the sandbox mounts at the owner's
+// home path. The test reaches those files through the agent's backing directory on the host.
 
 const (
 	// isolationNoEntry and isolationReadOnly are the system's sentences of the two refusals that
@@ -77,7 +75,8 @@ type isolationAction struct {
 // isolationConfig is the stand-in's configuration of sprint 6 with the turns of part 12.
 type isolationConfig struct {
 	sprintSixConfig
-	Turns [][]isolationAction `json:"turns,omitempty"`
+	SignIns *signInStandInPart  `json:"sign_ins,omitempty"`
+	Turns   [][]isolationAction `json:"turns,omitempty"`
 }
 
 func isoNine(action sprintNineAction) isolationAction {
@@ -105,8 +104,8 @@ func isoRun(args ...string) isolationCheck { return isolationCheck{Op: "run", Ar
 type isolationFixture struct {
 	*sprintNineFixture
 
-	// home is the owner's home folder, and agentHome the folder that stands in for it inside.
-	home, agentHome string
+	// home is the owner's home folder.
+	home string
 	// program is the sandbox program that the client probes.
 	program string
 	// homeCheckout is a repository inside the owner's home, where a real one lies, and homeID its
@@ -157,23 +156,20 @@ func newIsolationFixture(t *testing.T, program string) *isolationFixture {
 	nine := newSprintNineFixture(t, lifecycleOptions{})
 	f := &isolationFixture{sprintNineFixture: nine, program: program, goals: make(map[string]string)}
 	f.home = f.opts.Getenv("HOME")
-	f.agentHome = filepath.Join(f.opts.StateDir, "sandbox", "home")
 	lifecycle := nine.sprintSixFixture.lifecycleFixture
 	lifecycle.mu.Lock()
 	lifecycle.scenario = f.scenario
 	lifecycle.mu.Unlock()
 
-	// The client of the sprint fixture runs without a sandbox. It stops while the folders move.
+	// ScriptedLaunch checks and mounts the individual script when its directory
+	// sits beside the adapter. The description probe has a temporary home of its own.
 	f.run.stop(t)
-	if err := os.MkdirAll(f.agentHome, 0o700); err != nil {
-		t.Fatal("Could not create the agent home.")
+	scripts := filepath.Join(filepath.Dir(f.tools.AdapterPath), "scripts")
+	if err := os.Rename(f.scripts, scripts); err != nil {
+		t.Fatalf("Could not move the scripts beside the stand-in: %v", err)
 	}
-	for _, folder := range []string{f.scripts, f.markers} {
-		inside := filepath.Join(f.agentHome, filepath.Base(folder))
-		if os.Rename(folder, inside) != nil || os.Symlink(inside, folder) != nil {
-			t.Fatal("Could not move a fixture folder into the agent home.")
-		}
-	}
+	f.scripts, f.tools.ScriptDirectory, f.opts.Runner.ScriptDirectory = scripts, scripts, scripts
+	f.markers = filepath.Join(f.opts.StateDir, "sandbox", "homes")
 	f.plantOwnerFiles(t)
 	// The client copies the owner's Git identity with the git of its search path, which in the other
 	// paired checks holds only the fixture's version probe of the harness. The system's folders hold no harness program on a machine
@@ -202,19 +198,20 @@ func newIsolationFixture(t *testing.T, program string) *isolationFixture {
 		if !t.Failed() {
 			return
 		}
-		if entries, err := os.ReadDir(f.markers); err == nil {
-			names := make([]string, 0, len(entries))
-			for _, entry := range entries {
-				names = append(names, entry.Name())
-			}
-			t.Logf("The marker folder holds %s.", strings.Join(names, ", "))
-		}
 		for _, agent := range f.agentsWhere(func(*webv1.Agent) bool { return true }) {
+			if entries, err := os.ReadDir(f.agentHome(agent.GetId())); err == nil {
+				names := make([]string, 0, len(entries))
+				for _, entry := range entries {
+					names = append(names, entry.Name())
+				}
+				t.Logf("The home of agent %s holds %s.", agent.GetId(), strings.Join(names, ", "))
+			}
 			t.Logf("The agent %s with the task %q is %s, failure %s.", agent.GetId(), agent.GetTask(), agent.GetState(),
 				agent.GetFailure().GetReason())
 		}
 	})
 
+	configureGovernedLead(t, f.sprintSixFixture, false)
 	f.homeCheckout = filepath.Join(f.home, "code", "checkout")
 	isolationGitRepository(t, f.homeCheckout)
 	reply := requireAddReply(t, addFolder(t.Context(), f.projects, f.id, newPairedID(), f.homeCheckout), f.id, f.homeCheckout)
@@ -276,6 +273,9 @@ func (f *isolationFixture) scenario(id string, start *linkv1.StartAgent) []byte 
 	if plan := f.plan; plan != nil {
 		config = plan(id, start, again)
 	}
+	config.Marks = filepath.Join(f.home, id+"-")
+	config.Journal = config.Marks + "journal"
+	config.SignIns = &signInStandInPart{Accept: []string{signInDigest(signInTokenA)}}
 	body, err := json.Marshal(config)
 	if err != nil {
 		panic("the stand-in configuration cannot be encoded")
@@ -295,12 +295,53 @@ func (f *isolationFixture) config(id string, start *linkv1.StartAgent, turns ...
 	return isolationConfig{sprintSixConfig: f.base(id, start).sprintSixConfig, Turns: turns}
 }
 
+// isolationHomeName follows sandbox.HomeFolder, which persists across starts of one agent.
+func isolationHomeName(agentID string) string {
+	sum := sha256.Sum256([]byte(agentID))
+	return hex.EncodeToString(sum[:])
+}
+
+func (f *isolationFixture) agentHome(agentID string) string {
+	return filepath.Join(f.markers, isolationHomeName(agentID))
+}
+
+// The shared fixture helpers append "-<name>" to this relative path under f.markers.
+func (f *isolationFixture) markerKey(startID string) string {
+	return filepath.Join(isolationHomeName(f.command(startID).GetAgentId()), startID)
+}
+
+func (f *isolationFixture) started(t *testing.T, startID, name string) sprintSevenRecord {
+	t.Helper()
+	return f.sprintSevenFixture.started(t, f.markerKey(startID), name)
+}
+
+func (f *isolationFixture) record(t *testing.T, startID, name string) sprintSevenRecord {
+	t.Helper()
+	return f.sprintSevenFixture.record(t, f.markerKey(startID), name)
+}
+
+func (f *isolationFixture) release(t *testing.T, startID, name string) {
+	t.Helper()
+	// StartAgent can reach the server before the client creates its private home.
+	waitFor(t, sprintSixWait, "the agent's private home", func() bool {
+		info, err := os.Stat(f.agentHome(f.command(startID).GetAgentId()))
+		return err == nil && info.IsDir()
+	})
+	f.sprintSixFixture.release(t, f.markerKey(startID), name)
+}
+
+func (f *isolationFixture) journal(t *testing.T, startID string) []sprintSixFrame {
+	t.Helper()
+	return f.sprintSixFixture.journal(t, f.markerKey(startID))
+}
+
 // outcomes waits for the outcomes of a step of the stand-in of a start.
 func (f *isolationFixture) outcomes(t *testing.T, startID, name string) []isolationOutcome {
 	t.Helper()
-	f.waitMarker(t, startID, name)
+	key := f.markerKey(startID)
+	f.waitMarker(t, key, name)
 	var outcomes []isolationOutcome
-	data, err := os.ReadFile(f.marker(startID, name))
+	data, err := os.ReadFile(f.marker(key, name))
 	if err != nil || json.Unmarshal(data, &outcomes) != nil {
 		t.Fatal("Could not read the outcomes of the stand-in's checks.")
 	}
@@ -311,7 +352,7 @@ func (f *isolationFixture) outcomes(t *testing.T, startID, name string) []isolat
 func (f *isolationFixture) writeChecks(t *testing.T, startID, name string, checks ...isolationCheck) {
 	t.Helper()
 	body, err := json.Marshal(checks)
-	if err != nil || writeLifecycleFile(f.marker(startID, name+".checks"), body) != nil {
+	if err != nil || writeLifecycleFile(f.marker(f.markerKey(startID), name+".checks"), body) != nil {
 		t.Fatal("Could not write the checks of the stand-in.")
 	}
 }
@@ -348,8 +389,8 @@ func (f *isolationFixture) leadOn(t *testing.T, repositoryID, goal string) (lead
 	t.Helper()
 	f.waitChoice(t)
 	waitFor(t, sprintSixWait, "the machine to accept the project", func() bool {
-		req := connect.NewRequest(&webv1.CreateProjectRequest{ClientId: f.id, RepositoryId: repositoryID, Goal: goal, Harness: "claude"})
-		req.Header().Set("Lgtm-Request-Key", newPairedID())
+		req := keyed(&webv1.CreateProjectRequest{ClientId: f.id, RepositoryId: repositoryID, Goal: goal,
+			Harness: "claude", SignInId: &f.claudeAccount})
 		reply, err := f.projects.CreateProject(t.Context(), req)
 		if connect.CodeOf(err) == connect.CodeUnavailable {
 			return false

@@ -819,6 +819,7 @@ func (b *Board) ClaimTask(ctx context.Context, tx *store.Tx, callerID string, re
 		return nil, errHoldsTask
 	}
 	var task taskRow
+	var resolution *webv1.ModelResolution
 	if req.TaskId != nil {
 		var found bool
 		task, found, err = readTask(ctx, tx, worker.ProjectID, req.GetTaskId())
@@ -836,6 +837,12 @@ func (b *Board) ClaimTask(ctx context.Context, tx *store.Tx, callerID string, re
 		}
 		if err := checkTakeable(ctx, tx, task, worker.Role, false); err != nil {
 			return nil, err
+		}
+		if b.modelPolicy != nil {
+			resolution, err = b.modelPolicy.Assign(ctx, tx, worker.ID, task.ID)
+			if err != nil {
+				return nil, err
+			}
 		}
 	} else {
 		rows, err := tx.Query(ctx, `
@@ -869,8 +876,11 @@ ORDER BY t.created_at, s.number, t.number LIMIT $4`, worker.ProjectID, kindsOf(w
 			if err != nil {
 				return nil, err
 			}
+			// Assign binds the candidate. A second assignment before hold would
+			// validate a continuation against a task that still has no holder.
 			if b.modelPolicy != nil {
-				if _, err := b.modelPolicy.Assign(ctx, tx, worker.ID, candidate.ID); err != nil {
+				resolution, err = b.modelPolicy.Assign(ctx, tx, worker.ID, candidate.ID)
+				if err != nil {
 					if errors.Is(err, modelpolicy.ErrAssignment) {
 						first = cmp.Or(first, err)
 						continue
@@ -886,13 +896,6 @@ ORDER BY t.created_at, s.number, t.number LIMIT $4`, worker.ProjectID, kindsOf(w
 				return nil, first
 			}
 			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_TASK_READY, "No ready task matches the worker's role.")
-		}
-	}
-	var resolution *webv1.ModelResolution
-	if b.modelPolicy != nil {
-		resolution, err = b.modelPolicy.Assign(ctx, tx, worker.ID, task.ID)
-		if err != nil {
-			return nil, err
 		}
 	}
 	if err := hold(ctx, tx, task, worker, webv1.TaskEventKind_TASK_EVENT_KIND_CLAIMED, nil); err != nil {

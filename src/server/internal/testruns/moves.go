@@ -154,7 +154,11 @@ UPDATE test_jobs SET state = 'moved', stop_requested = $2, ended_at = clock_time
 	}
 	if len(choices) == 0 {
 		// Leave a fresh job for the next fitting runner, including the old one if it
-		// returns. Count the grace period towards the existing wait for an online runner.
+		// returns. An uninterrupted outage already includes the grace period.
+		if offlineSince == nil {
+			now := time.Now()
+			offlineSince = &now
+		}
 		choices = []plannedPart{{slots: 1, prepare: coldPrepMilliseconds, offlineSince: offlineSince}}
 	}
 	if job.Kind == "part" {

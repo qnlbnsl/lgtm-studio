@@ -11,15 +11,14 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// A governed chat has an assignment for every start, even if that start
-// failed. A cancelled quota attempt still identifies the saved conversation.
-// Only owner-selected harness defaults resume outside this policy path.
-func (s *Service) resumeSelection(ctx context.Context, tx *store.Tx, agent, start string, chat bool) (*v1.AgentModelSelection, error) {
-	if !chat {
+// Chats and crash recovery of a saved session need the assignment of the
+// exact start. A cancelled quota attempt still identifies that conversation.
+func (s *Service) resumeSelection(ctx context.Context, tx *store.Tx, agent, start string, exactStart bool) (*v1.AgentModelSelection, error) {
+	if !exactStart {
 		return s.modelPolicy.Selection(ctx, tx, agent, "")
 	}
 	// An empty start asks for the latest selection, which may belong to an
-	// earlier process. It cannot establish this chat's identity.
+	// earlier process. It cannot establish this session's identity.
 	if start == "" {
 		return nil, errResumeSessionChanged
 	}
@@ -141,7 +140,7 @@ func resolvedSignIn(r *v1.ModelResolution) *SignInChoice {
 
 type waitingRetirement struct {
 	answers, otherMessages bool
-	// Only direct owner messages can follow this start into automatic recovery.
+	// Only direct owner messages and answers can follow this start into recovery.
 	// Even an owner-authored post needs its original wake binding.
 	keepOwnerStart string
 }
@@ -151,9 +150,9 @@ func (s *Service) retireWaitingMessages(ctx context.Context, tx *store.Tx, agent
 SELECT w.item, w.start_id FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
 WHERE w.agent_id = $1 AND CASE
-    WHEN t.answered_request_id IS NOT NULL THEN $2
     WHEN $4 <> '' AND w.start_id = $4 AND t.start_id = $4
         AND t.kind = 'user' AND t.origin = 'owner' AND t.post_id IS NULL THEN false
+    WHEN t.answered_request_id IS NOT NULL THEN $2
     ELSE $3
 END
 ORDER BY w.item`, agent, retire.answers, retire.otherMessages, retire.keepOwnerStart)

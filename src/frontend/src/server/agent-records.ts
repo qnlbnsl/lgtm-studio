@@ -6,6 +6,7 @@ import { PERMISSION_MODES } from '../data';
 import { store } from '../lib';
 import { t } from '../texts';
 import type { Agent as DisplayAgent, Machine, Project as DisplayProject, State } from '../types';
+import { registrySignIn, verifiedAccountChoices } from './signins';
 import { captureSession, followWatch, machineWatchReady, workspaceWatchReady, type SessionScope, type WatchFeed } from './sync';
 
 export type WatchDelivery = <T>(apply: (frame: T) => boolean, frame: T) => void;
@@ -399,6 +400,8 @@ export interface ChoiceOption { id: string; label: string }
 
 /** The model and effort menus of an agent, from the latest description of its harness on its machine. Stage 2, part 8. */
 export interface AgentChoiceMenus {
+  /** The server refuses SetAgentChoices for chats and governed assignments. */
+  readOnly: boolean;
   /** The models that the machine offers, each with its efforts. */
   models: readonly (ChoiceOption & { efforts: readonly ChoiceOption[] })[];
   /** The model shown: the requested one while a change waits, otherwise the one in effect. Absent for the default. */
@@ -413,21 +416,34 @@ export interface AgentChoiceMenus {
   levels: readonly number[];
 }
 
+/** Use the same account evidence for the running agent's labels and its menus. */
+export function agentHarnessDescription(scope: SessionScope, agentId: string, account?: string) {
+  const records = currentRecords(scope);
+  const agent = records?.agentsSeen ? records.agents.get(agentId) : undefined;
+  if (!records || !agent) return undefined;
+  const signInId = account ?? agent.signInId;
+  const description = verifiedAccountChoices(scope, agent.clientId)
+    .find((entry) => entry.account === signInId && entry.harness === agent.harness)?.description;
+  // Registry accounts need their own verified profile. A machine report can
+  // describe a different account, even for the same harness on this client.
+  if (description || registrySignIn(scope, signInId)) return description;
+  for (const choice of records.choices.values()) {
+    if (choice.clientId === agent.clientId && choice.harness === agent.harness && choice.signInId === signInId &&
+        choice.result.case === 'description' && choice.result.value.signedIn) {
+      return choice.result.value;
+    }
+  }
+}
+
 /**
  * The menus of an agent's model and effort. They read the last records that the watches accepted, also while a watch
  * reconnects, because the server checks every choice again. Undefined until the agents watch knows the agent.
  */
-export function agentChoiceMenus(scope: SessionScope, agentId: string): AgentChoiceMenus | undefined {
-  const records = currentRecords(scope);
-  const agent = records?.agentsSeen ? records.agents.get(agentId) : undefined;
-  if (!records || !agent) return undefined;
-  let description: Extract<HarnessChoice['result'], { case: 'description' }>['value'] | undefined;
-  for (const choice of records.choices.values()) {
-    if (agent.harness === 'antigravity' && choice.signInId !== agent.signInId) continue;
-    if (choice.clientId === agent.clientId && choice.harness === agent.harness && choice.result.case === 'description') {
-      description = choice.result.value;
-    }
-  }
+export function agentChoiceMenus(scope: SessionScope, agentId: string, account?: string): AgentChoiceMenus | undefined {
+  const agent = retainedAgent(scope, agentId)?.agent;
+  if (!agent) return undefined;
+  const switching = account !== undefined && account !== agent.signInId;
+  const description = agentHarnessDescription(scope, agentId, account);
   const models = (description?.models ?? []).map((model) => ({
     id: model.id, label: model.label || model.id,
     efforts: model.efforts.map((effort) => ({ id: effort.id, label: effort.label || effort.id })),
@@ -436,13 +452,14 @@ export function agentChoiceMenus(scope: SessionScope, agentId: string): AgentCho
   const modelId = pending ? agent.requestedModelId ?? agent.modelId : agent.modelId;
   const effortId = pending ? agent.requestedEffortId : agent.effortId;
   const offered = models.find((model) => model.id === modelId);
-  const efforts = offered ? offered.efforts : modelId === undefined
+  const efforts = offered ? offered.efforts : modelId === undefined && !switching
     ? (description?.defaultModelEfforts ?? []).map((effort) => ({ id: effort.id, label: effort.label || effort.id })) : [];
   return {
+    readOnly: !!agent.chatId || !!agent.modelSelection?.requested,
     models,
-    model: offered ?? (modelId === undefined ? undefined : { id: modelId, label: modelId }),
+    model: offered ?? (switching || modelId === undefined ? undefined : { id: modelId, label: modelId }),
     efforts,
-    effort: effortId === undefined ? undefined : efforts.find((effort) => effort.id === effortId) ?? { id: effortId, label: effortId },
+    effort: effortId === undefined ? undefined : efforts.find((effort) => effort.id === effortId) ?? (switching ? undefined : { id: effortId, label: effortId }),
     pending,
     levels: description?.levels ?? [],
   };

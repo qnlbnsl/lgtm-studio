@@ -101,6 +101,13 @@ ORDER BY id`, machineID)
 				if _, err := tx.Exec(ctx, "UPDATE agents SET run_id = $2 WHERE id = $1", lead.AgentID, currentRun); err != nil {
 					return err
 				}
+				// The keeper continues the same items under the new client's run.
+				// Include late output from earlier turns of this start.
+				if _, err := tx.Exec(ctx, `
+UPDATE thread_output_items SET run_id = $4
+WHERE agent_id = $1 AND start_id = $2 AND run_id = $3`, lead.AgentID, lead.StartID, lead.RunID, currentRun); err != nil {
+					return err
+				}
 				// The requests that the keeper still holds stay open, and the start's other ones close.
 				if err := s.keepAdoptedRequests(ctx, tx, lead.AgentID, lead.StartID, start.GetOpenRequests()); err != nil {
 					return err

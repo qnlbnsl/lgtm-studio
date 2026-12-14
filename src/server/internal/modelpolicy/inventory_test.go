@@ -137,6 +137,36 @@ func TestInventoryBindsAccountsModelsAndAvailability(t *testing.T) {
 	if len(inv.Placements[1].Models) != 0 || !inv.Placements[1].Cut {
 		t.Fatal("Missing account inventory borrowed the preferred account's models")
 	}
+
+	// A Codex device login renews only the session on this machine.
+	const device = "019b0000-0000-7000-8000-000000000004"
+	write(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO sign_ins(id,harness,name,position,revision,added_at,secret_changed_at)
+			VALUES($1,'codex','Device',2,1,now(),now())`, device)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO sign_in_machines(sign_in_id,harness,machine_id,state,has_session,session_revision,harness_description)
+			VALUES($1,'codex',$2,'works',true,1,$3)`, device, machine, b)
+		return err
+	})
+	before := read()
+	if len(before.Placements) != 3 || before.Placements[2].SignInID != device || before.Placements[2].CredentialRevision != 1 {
+		t.Fatal("The initial Codex device session was not available at revision 1")
+	}
+	write(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE sign_in_machines SET session_revision=session_revision+1
+			WHERE sign_in_id=$1 AND machine_id=$2`, device, machine)
+		return err
+	})
+	after := read()
+	if len(after.Placements) != 3 || after.Placements[2].SignInID != device || after.Placements[2].CredentialRevision != 2 || !after.Placements[2].SignedIn {
+		t.Fatal("The next Codex launch did not select the renewed machine session at revision 2")
+	}
+	if after.Revision == before.Revision {
+		t.Fatal("Renewing the Codex session left the inventory revision unchanged")
+	}
+
 	write(func(ctx context.Context, tx *store.Tx) error {
 		_, e := tx.Exec(ctx, `UPDATE sign_ins SET enabled=false`)
 		return e

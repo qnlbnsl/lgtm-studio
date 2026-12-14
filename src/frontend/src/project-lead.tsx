@@ -104,9 +104,10 @@ export function useProjectLead(s: State, machine: Id): ProjectLeadPick {
   useEffect(() => { if (!defaultsKnown) void Promise.resolve(loadSetup()).catch(() => {}).finally(() => setSetupTried(true)); }, []);
   const serviceReady = (!live.on || s.ui.serviceReady === true) && defaultsKnown;
   const [initialized, setInitialized] = useState(serviceReady);
-  const preferredAccount = (id: string) => {
+  const preferredAccount = (id?: string) => {
+    if (!id) return undefined;
     const matching = accounts.filter((a) => a.harness === id);
-    const saved = defaults?.harness === id && defaults.account?._tag === 'named' ? defaults.account.accountId : undefined;
+    const saved = defaults?.harness === id && defaults?.account?._tag === 'named' ? defaults.account.accountId : undefined;
     return matching.find((a) => a.id === saved) ?? matching.find((a) => a.useForNew) ?? matching[0];
   };
   const initial = () => {
@@ -127,7 +128,7 @@ export function useProjectLead(s: State, machine: Id): ProjectLeadPick {
   const accountValid = available.some((a) => a.id === selected.accountId);
   useEffect(() => {
     if (!initialized || accountValid || !accounts.length) return;
-    const account = preferredAccount(selected.harness) ?? preferredAccount(accounts[0].harness);
+    const account = preferredAccount(selected.harness) ?? preferredAccount(accounts[0].harness) ?? accounts[0];
     setSelected({ harness: account.harness, accountId: account.id, model: '', effort: '' });
   }, [initialized, machine, accountValid, accounts.map((a) => a.id + ':' + a.harness).join('|')]);
   useEffect(() => {

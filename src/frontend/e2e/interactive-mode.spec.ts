@@ -15,15 +15,16 @@ import { serveWebsite, test } from './support/repository-server';
 
 const sample = interactiveSample();
 const { repository, project, machine, otherMachine, terminal } = sample;
-// Launching Claude Code requires a Studio sign-in on the machine's harness report.
+// The lead and its machine report must describe the same Studio account.
+const claudeAccount = 'studio-claude';
 const choices = sample.choices.map((choice) => choice.harness === 'claude'
-  ? { ...choice, signInId: 'studio-claude' }
+  ? { ...choice, signInId: claudeAccount }
   : choice);
 const change = AgentService.method.changeAgentRunMode;
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
 async function sampleServer(pageOrigin: string, initialMode: RunMode) {
-  let agent = create(AgentSchema, { ...sample.lead, runMode: initialMode });
+  let agent = create(AgentSchema, { ...sample.lead, signInId: claudeAccount, runMode: initialMode });
   let native = initialMode === RunMode.INTERACTIVE;
   let attachId = 0;
   const agents = controlledAgentWatch(AgentService.method.watchAgents);

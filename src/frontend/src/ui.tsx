@@ -17,7 +17,7 @@ import * as act from './actions';
 import { bindRealLeadActions, type LeadActions, type MessageReference } from './server/agent-actions';
 import { MESSAGE_FILES, attachmentsOffered, uploadAttachments, type AttachmentUpload } from './server/attachments';
 import type { LeadThread } from './server/agent-thread';
-import { placeOf } from './server/agent-records';
+import { agentChoiceMenus, placeOf } from './server/agent-records';
 import { failure as filesFailure, filesOffered } from './server/checkouts';
 import { SIGN_IN_HARNESSES, SignInMachineState, ofHarness, signInsOffered, stateOn, usableOn, useSignIns } from './server/signins';
 import { captureSession, expireSession, type SessionScope } from './server/sync';
@@ -1354,6 +1354,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
     if (await actions.send(ids, messageReferences(), sendNow)) { setFiles([]); setCtx([]); setPicking(false); smalls.current.clear(); uploaded.current.clear(); }
   };
   const send = async (sendNow = false) => {
+    if (account) return;
     if (leadActions && files.length) { await sendFiles(leadActions, sendNow); return; }
     if (leadActions) {
       if (!(sendNow ? leadActions.canSubmitSendNow : canSubmitDraft)) return;
@@ -1386,37 +1387,55 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
     ? (files.length ? filesReady(true) : leadActions.canSubmitSendNow)
     : !!ready;
   const bareStop = bare && a.state === 'working' && !ready;
-  const machineId = leadActions ? a.failure?.machine || projectOf(s, a.project)?.machine : undefined;
+  const machineId = leadActions ? placeOf(a).clientId || a.failure?.machine || projectOf(s, a.project)?.machine : undefined;
   const machineName = machineId ? machineOf(s, machineId)?.name : undefined;
   // On the server, the menus list the models and efforts of the agent's machine. A change waits for the next turn,
   // and until the machine confirms it the menus show the requested choice with the mock's note as their tip.
-  const menus = leadActions?.choices;
+  const choiceScope = leadActions ? captureSession() : null;
+  const signIns = useSignIns(SIGN_IN_HARNESSES.includes(a.harness) ? choiceScope : null);
+  // SetAgentChoices requires a model. When the new account lacks the
+  // current model, wait for the owner to pick one before changing either.
+  const [nextAccount, setNextAccount] = useState<string>();
+  useEffect(() => setNextAccount(undefined), [agentId, leadActions?.signInId]);
+  const account = signIns.rows.find((x) => x.id === nextAccount && x.enabled && x.harness === a.harness &&
+    machineId && usableOn(x, machineId));
+  const menus = choiceScope ? agentChoiceMenus(choiceScope, agentId, account?.id) : leadActions?.choices;
   const share = <span class={cx('ctxuse', a.context >= CONTEXT_WARN_PERCENT && 'warn-text')} data-tip={tx('ui.composer.share_of_the_context_window_in')} data-tip-side="top">
     {a.context == null ? '—' : a.context + '%'}
   </span>;
   const choiceTip = menus?.pending ? tx('ui.composer.model_and_effort_apply_from_the') : undefined;
-  // The Subscription menu lists the sign-ins that the server holds for the agent's harness (stage 2, part 6). A pick
-  // is sent with the shown model and effort, because SetAgentChoices names a model.
-  const signIns = useSignIns(leadActions && SIGN_IN_HARNESSES.includes(a.harness) ? captureSession() : null);
-  const signInMenu = leadActions && menus && machineId && signInsOffered() && SIGN_IN_HARNESSES.includes(a.harness) && (() => {
-    const current = signIns.rows.find((x) => x.id === leadActions.signInId);
+  const signInMenu = leadActions && choiceScope && menus && machineId && signInsOffered() && SIGN_IN_HARNESSES.includes(a.harness) && (() => {
+    const current = account ?? signIns.rows.find((x) => x.id === leadActions.signInId);
     const why = (x: (typeof signIns.rows)[number]) => !x.enabled ? tx('service.sub_state.turned_off')
       : stateOn(x, machineId) === SignInMachineState.SIGNED_OUT ? tx('harnesses.state.signed_out')
         : stateOn(x, machineId) === SignInMachineState.NO_SESSION ? tx('signins.state.no_session') : null;
-    return <Menu class="pick" side="top" label={tx('ui.composer.subscription')} disabled={leadActions.choicesBusy || !menus.model || !signIns.ready}
+    return <Menu class="pick" side="top" label={tx('ui.composer.subscription')} disabled={menus.readOnly || leadActions.choicesBusy || !signIns.ready}
       trigger={<><span class="truncate">{!signIns.ready ? '—' : current?.name ?? tx('signins.no_account')}</span><Icon name="chevron-down" size={12} /></>}
       items={[{ heading: tx('ui.composer.subscription') }, ...ofHarness(signIns.rows, a.harness).map((x) => ({
-        label: `${h.name} · ${x.name}`, sub: machineName, checked: x.id === current?.id, disabled: !x.enabled || !usableOn(x, machineId), why: why(x),
-        onSelect: () => { if (menus.model && x.id !== current?.id) leadActions.setChoices(menus.model.id, menus.effort?.id, x.id); },
+        label: `${h.name} · ${x.name}`, sub: machineName, checked: x.id === current?.id, why: why(x),
+        disabled: x.id !== leadActions.signInId && (!x.enabled || !usableOn(x, machineId) || !agentChoiceMenus(choiceScope, agentId, x.id)?.models.length),
+        onSelect: () => {
+          setNextAccount(undefined);
+          if (x.id === leadActions.signInId) return;
+          const target = agentChoiceMenus(choiceScope, agentId, x.id);
+          if (target?.readOnly || !target?.models.length) return;
+          if (target.model) leadActions.setChoices(target.model.id, target.effort?.id, x.id);
+          else setNextAccount(x.id);
+        },
       }))]} />;
   })();
   const choiceMenus = leadActions && menus && <>
     {signInMenu}
-    <Menu class={cx('pick', menus.pending && 'muted')} side="top" label={tx('ui.composer.model')} tip={choiceTip} disabled={leadActions.choicesBusy || !menus.models.length}
-      trigger={<><span class="truncate">{menus.model?.label ?? '—'}</span><Icon name="chevron-down" size={12} /></>}
+    {account && <button type="button" class="pick" onClick={() => setNextAccount(undefined)}>{tx('service.add_subscription.cancel')}</button>}
+    <Menu class={cx('pick', menus.pending && 'muted')} side="top" label={tx('ui.composer.model')} tip={choiceTip} disabled={menus.readOnly || leadActions.choicesBusy || !menus.models.length}
+      trigger={<><span class="truncate">{menus.model?.label ?? (account ? tx('ui.composer.model') : '—')}</span><Icon name="chevron-down" size={12} /></>}
       items={[{ heading: tx('ui.composer.model_from_the_next_turn') }, ...menus.models.map((m) => ({ label: m.label, checked: m.id === menus.model?.id,
-        onSelect: () => { if (m.id !== menus.model?.id) leadActions.setChoices(m.id, m.efforts.some((e) => e.id === menus.effort?.id) ? menus.effort?.id : undefined); } }))]} />
-    {menus.efforts.length > 0 && <Menu class={cx('pick', menus.pending && 'muted')} side="top" label={tx('ui.composer.effort')} tip={choiceTip} disabled={leadActions.choicesBusy || !menus.model}
+        onSelect: () => {
+          if (m.id === menus.model?.id && !account) return;
+          leadActions.setChoices(m.id, m.efforts.some((e) => e.id === menus.effort?.id) ? menus.effort?.id : undefined, account?.id);
+          setNextAccount(undefined);
+        } }))]} />
+    {menus.efforts.length > 0 && <Menu class={cx('pick', menus.pending && 'muted')} side="top" label={tx('ui.composer.effort')} tip={choiceTip} disabled={menus.readOnly || leadActions.choicesBusy || !menus.model || !!account}
       trigger={<><span>{menus.effort?.label ?? '—'}</span><Icon name="chevron-down" size={12} /></>}
       items={[{ heading: tx('ui.composer.effort_from_the_next_turn') }, ...menus.efforts.map((e) => ({ label: e.label, checked: e.id === menus.effort?.id,
         onSelect: () => { if (menus.model && e.id !== menus.effort?.id) leadActions.setChoices(menus.model.id, e.id); } }))]} />}
@@ -1431,7 +1450,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
     // Each sentence keeps its own element, so the reason can be read and found by itself.
     const why = [a.failure?.reason, resumeSentence].filter(Boolean)
       .flatMap((sentence, index) => index ? [' ', <span key={index}>{sentence}</span>] : [<span key={index}>{sentence}</span>]);
-    const onResumeKey = (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); leadActions.resume(); } };
+    const onResumeKey = (e: KeyboardEvent) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!account) leadActions.resume(); } };
     return <div class={cx('composer-wrap', center && 'center')}>
       <div class="composer-state">
         <Icon name={failed ? 'circle-alert' : 'circle-stop'} class={failed ? 'error-text' : 'muted'} />
@@ -1443,7 +1462,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
           onClick={refusedSignIn && signInsOffered() ? () => act.openDialog({ type: 'sign-in-machine', signIn: refusedSignIn, machine: machineId }) : unavailable}>
           {tx('ui.composer.sign_in_on_machine_name', { machine_name: machineName })}
         </button>}
-        <button type="button" class="btn primary" disabled={!leadActions.canResume} onClick={() => leadActions.resume()}>
+        <button type="button" class="btn primary" disabled={!!account || !leadActions.canResume} onClick={() => leadActions.resume()}>
           <Icon name="play" size={13} />
           {tx('ui.composer.resume')}
         </button>
@@ -1522,7 +1541,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
             <Icon name="square" size={12} />
           </button>}
           <button type="button" class="send" aria-label={tx('ui.composer.send')} aria-busy={uploading}
-            disabled={files.length ? !filesReady() : !canSubmitDraft} onClick={() => send()}>
+            disabled={!!account || (files.length ? !filesReady() : !canSubmitDraft)} onClick={() => send()}>
             <Icon name="arrow-up" size={15} />
           </button>
         </> : <>
@@ -1542,7 +1561,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
         </button>}
         </>}
         {showSendNow && <button type="button" class="send" style="width:auto; margin-left:0; padding:0 6px; white-space:nowrap"
-          disabled={!canSendNow} onClick={() => send(true)}>{tx('ui.composer.send_now')}</button>}
+          disabled={!!account || !canSendNow} onClick={() => send(true)}>{tx('ui.composer.send_now')}</button>}
       </div>
     </div>
   </div>;

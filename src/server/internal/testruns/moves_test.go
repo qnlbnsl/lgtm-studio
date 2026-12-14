@@ -2,6 +2,7 @@ package testruns
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -398,6 +399,76 @@ WHERE run_id = $1 AND state = 'queued' AND machine_id IS NULL AND kind = 'part'`
 				t.Fatalf("The backup should pass under its dispatch budget. Got %v.", got)
 			}
 		})
+	}
+}
+
+func TestUnassignedRetryGetsFreshWaitAfterBusyReconnect(t *testing.T) {
+	s, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "studio.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFixtureFromStore(t, s)
+	machine := f.addMachine(t, "runner", "linux", "amd64", true)
+	run := startPoolLeg(t, f, poolSource(t, f), machine, []string{"pkg Test"})
+	if err := f.part.pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	old := f.commands.take(machine)[0]
+	f.commands.offline[machine] = true
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE machines SET last_seen_at = $2 WHERE id = $1", machine, time.Now().Add(-2*offlineGrace))
+		return err
+	})
+	if err := f.part.moveOfflineJobs(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	checkAssignment(t, f, machine, old, false)
+	ageWait := func() {
+		t.Helper()
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			tag, err := tx.Exec(ctx, `
+UPDATE test_jobs SET created_at = $2, offline_since = $2
+WHERE run_id = $1 AND state = 'queued' AND machine_id IS NULL AND offline_since IS NOT NULL`,
+				run, time.Now().Add(-2*f.part.limits.OnlineWait))
+			if err == nil && tag.RowsAffected() != 1 {
+				t.Error("Expected one unassigned retry with a recorded outage.")
+			}
+			return err
+		})
+	}
+	ageWait()
+	// The pending stop keeps the returning runner busy until the next stop sweep.
+	delete(f.commands.offline, machine)
+	if err := f.part.dispatch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.commands.take(machine); len(got) != 0 {
+		t.Fatalf("The retry overtook the pending stop. Got %v.", got)
+	}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		var cleared bool
+		err := tx.QueryRow(ctx, `SELECT offline_since IS NULL FROM test_jobs
+WHERE run_id = $1 AND state = 'queued' AND machine_id IS NULL`, run).Scan(&cleared)
+		if err == nil && !cleared {
+			t.Error("Time behind a busy runner still counts as an outage.")
+		}
+		return err
+	})
+	f.commands.offline[machine] = true
+	for range 2 {
+		if err := f.part.dispatch(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := f.run(t, run).GetState(); got != webv1.TestRunState_TEST_RUN_STATE_RUNNING {
+		t.Fatalf("The retry inherited the earlier outage. Got %v.", got)
+	}
+	ageWait()
+	if err := f.part.dispatch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.run(t, run).GetState(); got != webv1.TestRunState_TEST_RUN_STATE_NO_MACHINE_FITS {
+		t.Fatalf("The second continuous outage should have expired. Got %v.", got)
 	}
 }
 

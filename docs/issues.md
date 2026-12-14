@@ -3921,3 +3921,91 @@ The server removes the saved override only after the file operation succeeds.
 The fixtures provide approved model and account descriptions for governed projects.
 Transport tests use a deterministic client fixture for unrelated host checks.
 Tests of the sandbox itself retain their real isolation checks.
+
+## 2249. New project failed when the account list was empty
+
+On 2026-12-14, browser checks caught the failure at phone and desktop widths.
+The dialog now keeps the goal while repositories, machines and accounts arrive.
+
+## 2250. An existing chat could offer another account’s model list
+
+The header and account controls use the machine and sign-in for the current agent.
+An account switch that needs a different model waits for the owner to choose it.
+An existing global chat shows its assigned account as read-only.
+
+## 2251. A refused lead model looked like an unavailable database
+
+The server reports an unavailable choice when the initial model fails policy checks.
+A worker that exhausts the eligible choices can now report an account limit.
+The worker start carries the selected account.
+
+## 2252. A renewed local session could launch with an obsolete revision
+
+The server resolves the current session revision for a credential held on one machine.
+Shared documents and shared tokens keep their own revision rules.
+
+## 2253. A board claim or review could leave a worker with no valid assignment
+
+The server reuses the assignment it resolved during an automatic claim.
+When a reviewer requests changes, the server checks the assignment before returning work.
+A reply for a disconnected worker waits for validation at delivery.
+
+## 2254. A client restart could cut off a message or drop an attachment
+
+Keeper adoption moves the unfinished transcript to the new client run for that start.
+A waiting attachment stays with its original message for delivery in a separate prompt.
+A confirmed transfer records undelivered answers on the original thread.
+
+## 2255. A transfer could record the same successful session twice
+
+For a confirmed transfer, the report follows the original session through its restore records.
+A fresh conversation on the same account remains independent.
+
+## 2256. A popup could navigate away from Studio
+
+The main desktop window and its popups check top-level navigation and redirects.
+External web links open in the system browser.
+The browser pane retains its own navigation controls.
+
+## 2257. A failed history scan could look like a complete list of commits
+
+The client now reports oversized records and other scan errors.
+It does not present a partial history as the last page.
+
+## 2258. A busy test runner could retain a previous outage
+
+A runner that reconnects while busy ends the previous outage for unassigned jobs.
+The upgrade preserves known budget exceptions for outstanding work.
+A change made before the upgrade cannot be reconstructed from a missing snapshot.
+
+## 2259. A late cancellation could misreport an already saved sign-in
+
+Cancel leaves the final result to the machine after the server stores the credential.
+Signing out remains a separate action.
+
+## 2260. A workflow retry could follow a repository to the wrong checkout
+
+The server binds a saved override to the checkout and checks that binding during deletion.
+A retry can finish cleaning up saved versions after the main file is gone.
+The server refuses an ambiguous write to an older record.
+
+## 2261. A recovering preview could report a stop before cleanup
+
+The client orders cleanup and stop reports before a replacement preview starts.
+The client preserves a replacement record when the earlier command finishes late.
+
+## 2262. An unattended crash could discard the owner’s last answer
+
+The server retains eligible input until it knows whether the same session can restart.
+A failed recovery, an expired retry or removal of the machine settles the pending delivery.
+
+## 2263. A second machine failure could leave a transferred chat without a checkpoint
+
+The server encrypts the last confirmed snapshot for the new writer when the transfer completes.
+The original writer remains retired.
+The next backup replaces this copy.
+
+## 2264. The workflow problems panel could miss an immediate Escape key
+
+The panel takes focus as soon as it is mounted, before the next paint.
+The browser check verifies that Escape closes the panel before opening it again.

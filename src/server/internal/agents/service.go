@@ -60,6 +60,8 @@ type Service struct {
 	limits        Limits
 	// RecordSessionReport receives accepted turn outcomes and failures, including those of top-level agents.
 	RecordSessionReport func(context.Context, *store.Tx, string, linkv1.TurnOutcome, string) error
+	// SeedRestoredSession saves the confirmed checkpoint under the new writer's key.
+	SeedRestoredSession func(context.Context, *store.Tx, string, *linkv1.AgentStarted) error
 	// workerChanges hears every change of a worker, for the lead's notices.
 	workerChanges WorkerChangeFunc
 	// waitNotices composes the notice of a lead's waiting workers, which the sweep delivers.

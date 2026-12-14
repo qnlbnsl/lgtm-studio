@@ -597,9 +597,16 @@ func (c *Checkout) Log(ctx context.Context, request *linkv1.GitLog) (*linkv1.Git
 		}
 		reply.Commits = append(reply.Commits, info)
 	}
+	const tooLarge = "A commit in the Git history is too large to send."
+	if err := scanner.Err(); err != nil {
+		if errors.Is(err, bufio.ErrTooLong) {
+			return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, tooLarge)
+		}
+		return nil, gitFailed()
+	}
 	for !fitsMessage(reply) {
 		if len(reply.Commits) <= 1 {
-			return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, "A commit in the Git history is too large to send.")
+			return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, tooLarge)
 		}
 		reply.Commits, reply.More = reply.Commits[:len(reply.Commits)-1], true
 	}

@@ -19,6 +19,7 @@ import { NoticeAnswer, ThreadView, messageRefs, samplePageThread, type ThreadRow
 import { Avatar, Composer, Menu, Empty, StateWord, canMessage, ReadOnlyBar, Rich, useRealLeadActions, type SentAttachment } from '../ui';
 import { drawnAsPicture, readPicture } from '../server/attachments';
 import { retainedAgent } from '../server/agent-records';
+import { useSignIns } from '../server/signins';
 import { terminalsOffered } from '../server/terminals';
 import { browserToolOffered } from '../server/browser';
 import { BrowserTool } from './browser-tool';
@@ -383,7 +384,9 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId }:
   const word = progress ?? stateWord(record, agent);
   const unconfirmed = activity.tool !== undefined && record?.state === AgentState.IDLE;
   const composerState = { ...s, agents: s.agents.map((a) => a.id === agent.id ? shown : a) };
-  const interactive = retainedAgent(scope, agent.id)?.agent?.runMode === RunMode.INTERACTIVE;
+  const retained = retainedAgent(scope, agent.id)?.agent;
+  useSignIns(retained?.signInId ? scope : null);
+  const interactive = retained?.runMode === RunMode.INTERACTIVE;
   const runs = [interactive && tx('interactive.mode_interactive'), agentRunsLine(s, shown)].filter(Boolean).join(' · ');
   const place = agentTerminalPlace(s, agent);
   useTestRuns(scope, 'repositoryId' in place ? place.repositoryId : undefined);

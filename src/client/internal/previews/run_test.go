@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -147,6 +148,147 @@ func newRunner(t *testing.T, stateDir string) *Runner {
 }
 
 const previewOne = "0190a1b2-c3d4-7e5f-8a9b-000000000001"
+
+func TestPreviewRepeatedStopCannotFollowRestart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		runner := newRunner(t, t.TempDir())
+		defer runner.Shutdown()
+		got := newReports()
+		stop := &linkv1.StopPreviewCommand{PreviewId: previewOne}
+		p := &preview{id: previewOne, stopped: make(chan struct{})}
+		runner.previews[p.id] = p
+		runner.Stop(stop, got.emit)
+		runner.finish(p, got.emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")
+		synctest.Wait()
+
+		// A second command can arrive after the first report was numbered. Hold
+		// any duplicate until the replacement has reported running.
+		release := make(chan struct{})
+		runner.Stop(stop, func(ctx context.Context, event *linkv1.Event) (uint64, error) {
+			<-release
+			return got.emit(ctx, event)
+		})
+		synctest.Wait()
+		runner.report(got.emit, p.id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STARTING, "")
+		runner.report(got.emit, p.id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, "")
+		close(release)
+		runner.wait.Wait()
+		if len(got.events) != 3 || got.events[0].GetState() != linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED ||
+			got.events[2].GetState() != linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING {
+			t.Fatalf("The repeated stop left the replacement with reports %v.", states(got.events))
+		}
+	})
+}
+
+func TestPreviewMissingStopPrecedesNextStartFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		runner := newRunner(t, t.TempDir())
+		defer runner.Shutdown()
+		got := newReports()
+		release := make(chan struct{})
+		stop := &linkv1.StopPreviewCommand{PreviewId: previewOne}
+		runner.Stop(stop, func(ctx context.Context, event *linkv1.Event) (uint64, error) {
+			<-release
+			return got.emit(ctx, event)
+		})
+		runner.Stop(stop, got.emit)
+		// A missing folder target refuses the start without opening a port.
+		runner.Run(&linkv1.RunPreview{PreviewId: previewOne}, got.emit)
+		synctest.Wait()
+		if len(got.events) != 0 {
+			t.Errorf("Reports overtook the pending stop: %v.", states(got.events))
+		}
+		close(release)
+		runner.wait.Wait()
+		if len(got.events) != 2 || got.events[0].GetState() != linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED ||
+			got.events[1].GetState() != linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED {
+			t.Fatalf("The reports were %v, want stopped then failed.", states(got.events))
+		}
+	})
+}
+
+func TestPreviewRecoveryWaitsForCleanup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		runner := newRunner(t, t.TempDir())
+		defer runner.Shutdown()
+		got := newReports()
+		line := record{ID: previewOne, Group: 123}
+		if err := runner.remember(line); err != nil {
+			t.Fatal(err)
+		}
+		release := make(chan struct{})
+		runner.recover(line, func(context.Context, record, time.Duration) { <-release })
+		runner.Bind(t.Context(), got.emit)
+		runner.Stop(&linkv1.StopPreviewCommand{PreviewId: previewOne}, got.emit)
+		synctest.Wait()
+		if len(got.events) != 0 {
+			t.Errorf("Reports preceded cleanup: %v.", states(got.events))
+		}
+		if records, err := runner.readState(); err != nil || len(records) != 1 || records[0] != line {
+			t.Errorf("During cleanup the records were %v, error %v.", records, err)
+		}
+		close(release)
+		runner.wait.Wait()
+		if len(got.events) != 1 || got.events[0].GetState() != linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED {
+			t.Fatalf("Recovery reported %v, want one stop.", states(got.events))
+		}
+		if records, err := runner.readState(); err != nil || len(records) != 0 {
+			t.Fatalf("After cleanup the records were %v, error %v.", records, err)
+		}
+	})
+}
+
+func TestPreviewStopRetriesAfterReportError(t *testing.T) {
+	runner := newRunner(t, t.TempDir())
+	defer runner.Shutdown()
+	line := record{ID: previewOne}
+	if err := runner.remember(line); err != nil {
+		t.Fatal(err)
+	}
+	runner.recover(line, recoverGroup)
+	runner.Bind(t.Context(), func(context.Context, *linkv1.Event) (uint64, error) {
+		return 0, context.Canceled
+	})
+	runner.wait.Wait()
+	if records, err := runner.readState(); err != nil || len(records) != 1 || records[0] != line {
+		t.Fatalf("The failed report left records %v, error %v.", records, err)
+	}
+	got := newReports()
+	runner.Stop(&linkv1.StopPreviewCommand{PreviewId: previewOne}, got.emit)
+	runner.wait.Wait()
+	if len(got.events) != 1 || got.events[0].GetState() != linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED {
+		t.Fatalf("The retry reported %v, want one stop.", states(got.events))
+	}
+	if records, err := runner.readState(); err != nil || len(records) != 0 {
+		t.Fatalf("The successful retry left records %v, error %v.", records, err)
+	}
+}
+
+func TestPreviewStopRetainsIdenticalRestartRecord(t *testing.T) {
+	runner := newRunner(t, t.TempDir())
+	defer runner.Shutdown()
+	// A Windows job has no saved process group. Both runs have the same record.
+	line := record{ID: previewOne}
+	if err := runner.remember(line); err != nil {
+		t.Fatal(err)
+	}
+	runner.recover(line, recoverGroup)
+	runner.Bind(t.Context(), func(context.Context, *linkv1.Event) (uint64, error) {
+		// The replacement can start as soon as the stop is numbered.
+		runner.mu.Lock()
+		runner.previews[line.ID] = &preview{id: line.ID, processRecord: line}
+		delete(runner.ended, line.ID)
+		runner.mu.Unlock()
+		if err := runner.remember(line); err != nil {
+			t.Errorf("Saving the replacement failed: %v.", err)
+		}
+		return 1, nil
+	})
+	runner.wait.Wait()
+	if records, err := runner.readState(); err != nil || len(records) != 1 || records[0] != line {
+		t.Fatalf("The old stop left records %v, error %v, want the replacement.", records, err)
+	}
+}
 
 func TestPreviewStartRefusesWhileStopCleansUp(t *testing.T) {
 	runner := newRunner(t, t.TempDir())

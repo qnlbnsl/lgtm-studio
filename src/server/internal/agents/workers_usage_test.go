@@ -232,3 +232,24 @@ func TestStartReviewerUsageRefusal(t *testing.T) {
 		t.Fatalf("The reviewer after the reset started %+v with %v, want codex.", worker, err)
 	}
 }
+
+func TestGovernedWorkerQuotaRefusal(t *testing.T) {
+	const quota = webv1.ModelRejectionCode_MODEL_REJECTION_CODE_QUOTA_EXHAUSTED
+	rejected := &webv1.ModelRungRejection{Code: quota}
+	r := &webv1.ModelResolution{ScopeFallbacks: []*webv1.ModelScopeFallback{{Rejections: []*webv1.ModelRungRejection{rejected}}}}
+	if workerRejectedFor(r, quota) {
+		t.Fatal("An earlier policy scope changed the final refusal.")
+	}
+	r.Rejections = []*webv1.ModelRungRejection{rejected}
+	if !workerRejectedFor(r, quota) {
+		t.Fatal("The worker did not explain the account limit.")
+	}
+	r.UnavailableShippedSuggestions, r.Rejections = r.Rejections, nil
+	if !workerRejectedFor(r, quota) {
+		t.Fatal("Prefill suppressed the account limit.")
+	}
+	r.Selection = &webv1.ModelSelection{}
+	if workerRejectedFor(r, quota) {
+		t.Fatal("The worker reported a refusal despite finding a fallback.")
+	}
+}

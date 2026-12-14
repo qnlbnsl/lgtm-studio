@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { beforeRouteChange, go, Icon } from '../../lib';
 import { confirm } from '../../actions';
@@ -41,7 +41,7 @@ export function WorkflowEditor({ s, route, place, tab }: { s: State; route: Rout
   const problemButton = useRef<HTMLButtonElement>(null);
   const problemPanel = useRef<HTMLDivElement>(null);
   const closeProblems = () => { setShowProblems(false); problemButton.current?.focus(); };
-  useEffect(() => { if (showProblems) problemPanel.current?.querySelector('button')?.focus(); }, [showProblems]);
+  useLayoutEffect(() => { if (showProblems) problemPanel.current?.querySelector('button')?.focus(); }, [showProblems]);
   const [editorKey, setEditorKey] = useState(0), [focusName, setFocusName] = useState(''), [navWidth, setNavWidth] = useState(280);
   const generation = useRef(0), permitLeave = useRef(false);
   const readOnly = place.scope === wf.WorkflowScope.SHIPPED;

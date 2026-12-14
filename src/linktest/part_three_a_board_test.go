@@ -119,16 +119,16 @@ func TestPartThreeABoard(t *testing.T) {
 		t.Fatalf("The builder's start offered the tool set %s, want the set of a worker.", start.GetToolSet())
 	}
 	if tools := f.listed(t, builderStart, "worker-tools"); !partThreeASameSet(tools, partThreeAWorkerTools) {
-		t.Fatalf("The builder's tool server lists %v, want the fourteen tools of a worker.", tools)
+		t.Fatalf("The builder's tool server lists %v, want %v.", tools, partThreeAWorkerTools)
 	}
 	f.waitPrompt(t, builderStart, "the builder's first message with its task", "Your task is 1.1: Lexer", "lexer.go", ids["1.1"])
 	lexer := f.task(t, project, "1.1", "task 1.1 held by the builder", func(task *webv1.Task) bool {
 		return task.GetState() == webv1.TaskState_TASK_STATE_CLAIMED && task.GetHolderAgentId() == builder
 	})
-	if !slices.ContainsFunc(lexer.GetHistory(), func(event *webv1.TaskEvent) bool {
+	if start.GetModelId() == "" || start.GetEffortId() == "" || !slices.ContainsFunc(lexer.GetHistory(), func(event *webv1.TaskEvent) bool {
 		return (event.GetKind() == webv1.TaskEventKind_TASK_EVENT_KIND_ASSIGNED || event.GetKind() == webv1.TaskEventKind_TASK_EVENT_KIND_CLAIMED) &&
-			event.GetAgentId() == builder && event.GetHarness() == "claude" && event.GetModelId() == partThreeAModel &&
-			event.GetEffortId() == partThreeAEffort
+			event.GetAgentId() == builder && event.GetHarness() == "claude" && event.GetModelId() == start.GetModelId() &&
+			event.GetEffortId() == start.GetEffortId()
 	}) {
 		t.Fatalf("The history of task 1.1 does not name the builder's harness, model and effort: %v", lexer.GetHistory())
 	}
@@ -181,6 +181,7 @@ func TestPartThreeABoard(t *testing.T) {
 	f.noticeWith(t, lead, lead, "the lead's message about the owner's move", "The owner moved sprint 1", "4 Build")
 	add := connect.NewRequest(&webv1.AddTaskRequest{SprintId: sprintID, Task: &webv1.TaskSpec{
 		Title: "Errors", Brief: "Report the parser's errors.", Kind: webv1.TaskKind_TASK_KIND_BUILD, Files: []string{"errors.go"},
+		WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, ComplexityReason: "Report errors in one file.",
 		Complexity: webv1.WorkerComplexity_WORKER_COMPLEXITY_LOW}})
 	add.Header().Set("Lgtm-Request-Key", newPairedID())
 	if _, err := f.work.AddTask(t.Context(), add); err != nil {

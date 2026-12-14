@@ -2,6 +2,7 @@ package board
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -28,10 +29,7 @@ func TestFinishTaskAndObservedDriftSerializeWithoutCompletionCredit(t *testing.T
 			if _, err := f.claim(builder1, &id); err != nil {
 				t.Fatal(err)
 			}
-			policy := modelpolicy.New(modelpolicy.Options{Store: f.db, ProcessBinding: func(context.Context, modelpolicy.Querier, string, string, *v1.ModelResolution) error { return nil }, Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
-				return modelpolicy.Inventory{Revision: "snapshot", Placements: []md.Placement{{MachineID: "m1", SignInID: "account", CredentialRevision: 1, Harness: "codex", RunMode: "acp", EligibleMachine: true, SignedIn: true, Authorized: true, Models: []md.AdvertisedModel{{ModelID: "gpt-6.1-sol", Canonical: "gpt-6.1-sol", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"}}}}}}, nil
-			}})
-			f.board.SetModelPolicy(policy)
+			policy := boardBuilderPolicy(f)
 			var r *v1.ModelResolution
 			f.write("Bind the verified worker", func(ctx context.Context, tx *store.Tx) error {
 				req, err := policy.TaskRequest(ctx, tx, id)
@@ -93,6 +91,118 @@ func TestFinishTaskAndObservedDriftSerializeWithoutCompletionCredit(t *testing.T
 			if got.State != v1.TaskState_TASK_STATE_BLOCKED || got.GetOutcome() != v1.TaskOutcome_TASK_OUTCOME_UNSPECIFIED {
 				t.Fatalf("the race retained completion credit: %v", got)
 			}
+		})
+	}
+}
+
+func boardBuilderPolicy(f *fixture) *modelpolicy.Service {
+	policy := modelpolicy.New(modelpolicy.Options{
+		Store: f.db,
+		ProcessBinding: func(context.Context, modelpolicy.Querier, string, string, *v1.ModelResolution) error {
+			return nil
+		},
+		Inventory: func(context.Context, modelpolicy.Querier) (modelpolicy.Inventory, error) {
+			return modelpolicy.Inventory{Revision: "snapshot", Placements: []md.Placement{{
+				MachineID: "m1", SignInID: "account", CredentialRevision: 1, Harness: "codex", RunMode: "acp",
+				EligibleMachine: true, SignedIn: true, Authorized: true,
+				Models: []md.AdvertisedModel{{
+					ModelID: "gpt-6.1-sol", Canonical: "gpt-6.1-sol", Efforts: []string{"medium", "high"}, Tiers: []string{"standard"},
+				}},
+			}}}, nil
+		},
+	})
+	f.board.SetModelPolicy(policy)
+	return policy
+}
+
+func verifiedBuilderFixture(t *testing.T) (*fixture, *modelpolicy.Service, string) {
+	t.Helper()
+	f := newFixtureAt(t, workflow.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations())
+	sprint := f.plan(lead, "Automatic claim")
+	id := f.add(sprint.SprintId, &linkv1.TaskSpec{
+		Title: "Build the parser", Brief: "Implement the parser.", Kind: linkv1.TaskKind_TASK_KIND_BUILD,
+		Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM,
+		WorkArea:   v1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, ComplexityReason: "One component and its checks.",
+	})[0].TaskId
+	policy := boardBuilderPolicy(f)
+	f.write("Start the builder without a task", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "ALTER TABLE agents ADD COLUMN start_id text DEFAULT 'start'"); err != nil {
+			return err
+		}
+		r, err := policy.ResolveInTx(ctx, tx, modelpolicy.ResolveRequest{
+			Request:  md.Request{ProjectID: "p1", Key: md.Key{Kind: md.Builder, Area: "backend", Complexity: md.Medium}, RunMode: "acp"},
+			LaunchID: "start", AssignmentID: "initial",
+		})
+		if err != nil {
+			return err
+		}
+		if err := policy.BindAssignment(ctx, tx, builder2, "start", r); err != nil {
+			return err
+		}
+		return policy.Observe(ctx, tx, builder2, "start", &v1.ModelObservedSelection{ResolutionId: r.Id, Selection: r.Selection, Placement: r.Placement})
+	})
+	return f, policy, id
+}
+
+func TestAutomaticClaimBindsTheSelectedTaskOnce(t *testing.T) {
+	f, policy, id := verifiedBuilderFixture(t)
+	claim, err := f.claim(builder2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding := must(f, "Read the builder's current assignment", func(ctx context.Context, tx *store.Tx) (*v1.ModelContinuationBinding, error) {
+		return policy.Binding(ctx, tx, builder2)
+	})
+	resolution := claim.GetModelResolution()
+	if f.task(id).GetHolderAgentId() != builder2 || resolution.GetTaskId() != id ||
+		binding.GetAssignmentResolutionId() != resolution.GetId() || binding.GetAssignmentId() != resolution.GetAssignmentId() {
+		t.Fatalf("The claim and the saved assignment disagree: %v, %v", resolution, binding)
+	}
+}
+
+func TestReviewChangesRequireTheOriginalVerifiedAssignment(t *testing.T) {
+	for _, changed := range []bool{false, true} {
+		name := "same assignment"
+		if changed {
+			name = "changed classification"
+		}
+		t.Run(name, func(t *testing.T) {
+			f, policy, id := verifiedBuilderFixture(t)
+			claim, err := f.claim(builder2, &id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.finish(builder2, &linkv1.FinishTaskRequest{TaskId: id, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "The parser is ready."})
+			reviewID := f.task(id).GetReviewTaskIds()[0]
+			f.told = nil
+			f.write("Request changes to the completed task", func(ctx context.Context, tx *store.Tx) error {
+				if changed {
+					if _, err := tx.Exec(ctx, "UPDATE tasks SET classification_revision=classification_revision+1 WHERE id=$1", id); err != nil {
+						return err
+					}
+				}
+				review, _, err := readTask(ctx, tx, "p1", reviewID)
+				if err != nil {
+					return err
+				}
+				return f.board.settleSubject(ctx, tx, review, Agent{ID: builder1}, &linkv1.FinishTaskRequest{
+					Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES, Summary: "Handle empty tokens.",
+				})
+			})
+			current, err := call(f, func(ctx context.Context, tx *store.Tx) (*v1.ModelContinuationBinding, error) {
+				return policy.Binding(ctx, tx, builder2)
+			})
+			if changed {
+				if !errors.Is(err, modelpolicy.ErrAssignment) || len(f.told) != 0 || f.task(id).State != v1.TaskState_TASK_STATE_BLOCKED {
+					t.Fatal("The stale assignment must stay inactive and receive no work.")
+				}
+				return
+			}
+			if err != nil || current.GetAssignmentResolutionId() != claim.GetModelResolution().GetId() ||
+				len(f.told) != 1 || f.task(id).State != v1.TaskState_TASK_STATE_CLAIMED {
+				t.Fatalf("The review did not return the task to its original assignment: %v, %v", current, err)
+			}
+			f.finish(builder2, &linkv1.FinishTaskRequest{TaskId: id, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Handled empty tokens."})
 		})
 	}
 }

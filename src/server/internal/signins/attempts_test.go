@@ -283,6 +283,13 @@ func TestTerminalAttemptStoresTheToken(t *testing.T) {
 		t.Fatalf("The sign-in shows %v on a machine after its token arrived, want not checked.", shown.GetMachines()[0].GetState())
 	}
 
+	commands := f.link.count()
+	if _, err := f.service.CancelMachineSignIn(t.Context(), request(f.fixture, &lgtmv1.CancelMachineSignInRequest{AttemptId: attempt.GetId()})); err != nil {
+		t.Fatal(err)
+	}
+	if f.link.count() != commands {
+		t.Fatal("A cancellation after storage sent a command to the machine.")
+	}
 	f.report(t, studio, finished(attempt.GetId(), linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN))
 	f.requireState(t, signIn.GetId(), lgtmv1.SignInAttemptState_SIGN_IN_ATTEMPT_STATE_SIGNED_IN)
 	_, err = put(studio, &linkv1.PutSignInRequest{Document: &linkv1.PutSignInRequest_ClaudeToken{ClaudeToken: secondToken}})

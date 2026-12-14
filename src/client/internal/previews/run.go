@@ -91,10 +91,19 @@ type Runner struct {
 
 	mu       sync.Mutex
 	previews map[string]*preview
-	// earlier holds the previews that an earlier client left, which Bind reports as stopped.
-	earlier []record
+	// An earlier client left these previews. They stay in previews through cleanup.
+	earlier []*preview
+	// ended remembers a terminal report until the next run of the same preview.
+	ended map[string]endReport
 	// stateMu orders the writes of the state file.
 	stateMu sync.Mutex
+}
+
+// A pending report closes its channel after numbering. A failed emission
+// keeps the process record for a retry. The zero value means already sent.
+type endReport struct {
+	pending chan struct{}
+	retry   *record
 }
 
 // record is one line of the state file: a preview that runs, with its process group.
@@ -137,14 +146,32 @@ func New(opts Options) (*Runner, error) {
 		logger = slog.New(slog.DiscardHandler)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	r := &Runner{opts: opts, logger: logger, ctx: ctx, cancel: cancel, previews: make(map[string]*preview)}
+	r := &Runner{
+		opts: opts, logger: logger, ctx: ctx, cancel: cancel,
+		previews: make(map[string]*preview), ended: make(map[string]endReport),
+	}
 	earlier, err := r.readState()
 	if err != nil {
 		logger.Warn("previews_state_unreadable", "message", err.Error())
 	}
-	r.recoverGroups(earlier)
-	r.earlier = earlier
+	for _, line := range earlier {
+		r.recover(line, recoverGroup)
+	}
 	return r, nil
+}
+
+// A repeated stop must join recovery, even before Bind can send reports.
+func (r *Runner) recover(line record, cleanup func(context.Context, record, time.Duration)) {
+	p := &preview{id: line.ID, processRecord: line, stopped: make(chan struct{}), exited: make(chan struct{})}
+	p.stopOne.Do(func() { close(p.stopped) })
+	r.previews[p.id] = p
+	r.earlier = append(r.earlier, p)
+	r.wait.Add(1)
+	go func() {
+		defer r.wait.Done()
+		cleanup(r.ctx, line, r.opts.StopGrace)
+		close(p.exited)
+	}()
 }
 
 // Bind reports each preview that an earlier client left as stopped, and then forgets it. The
@@ -157,20 +184,19 @@ func (r *Runner) Bind(ctx context.Context, emit Emit) {
 	earlier := r.earlier
 	r.earlier = nil
 	r.mu.Unlock()
-	if len(earlier) == 0 {
-		return
-	}
-	r.wait.Add(1)
-	go func() {
-		defer r.wait.Done()
-		for _, line := range earlier {
-			if _, err := emit(ctx, observed(line.ID, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")); err != nil {
-				r.logger.Warn("preview_report_failed", "preview_id", line.ID, "message", err.Error())
-				continue
+	for _, p := range earlier {
+		r.wait.Add(1)
+		go func() {
+			defer r.wait.Done()
+			<-p.exited
+			if r.ctx.Err() != nil {
+				return
 			}
-			r.forgetRecord(line)
-		}
-	}()
+			r.finish(p, func(_ context.Context, event *linkv1.Event) (uint64, error) {
+				return emit(ctx, event)
+			}, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")
+		}()
+	}
 }
 
 // Run starts a preview. Done means that the process started or is already running. A preview
@@ -183,11 +209,11 @@ func (r *Runner) Run(request *linkv1.RunPreview, emit Emit) linkv1.CommandOutcom
 	// The report of a refusal runs beside the caller, because emit waits until the link numbers it,
 	// and the caller is the link's command handler.
 	fail := func(detail string) linkv1.CommandOutcome {
-		r.wait.Add(1)
-		go func() {
-			defer r.wait.Done()
-			r.report(emit, id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED, detail)
-		}()
+		r.mu.Lock()
+		if r.previews[id] == nil {
+			r.endLocked(id, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED, detail, nil)
+		}
+		r.mu.Unlock()
 		return linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
 	}
 	dir := request.GetCheckoutPath()
@@ -251,6 +277,8 @@ func (r *Runner) Run(request *linkv1.RunPreview, emit Emit) linkv1.CommandOutcom
 		state: linkv1.PreviewRunState_PREVIEW_RUN_STATE_STARTING, stopped: make(chan struct{}), exited: make(chan struct{}),
 	}
 	p.processRecord = p.runningRecord()
+	previous := r.ended[id].pending
+	delete(r.ended, id)
 	r.previews[id] = p
 	r.mu.Unlock()
 	if err := r.remember(p.processRecord); err != nil {
@@ -265,6 +293,9 @@ func (r *Runner) Run(request *linkv1.RunPreview, emit Emit) linkv1.CommandOutcom
 	r.wait.Add(1)
 	go func() {
 		defer r.wait.Done()
+		if previous != nil {
+			<-previous
+		}
 		r.follow(p, cmd, drained, emit)
 	}()
 	return linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
@@ -349,15 +380,48 @@ func (r *Runner) endGroup(p *preview) {
 	<-p.exited
 }
 
-// finish frees the ID for a new start, reports the old process ended, and forgets its record.
+// finish reserves the last report before freeing the ID for another start.
 func (r *Runner) finish(p *preview, emit Emit, state linkv1.PreviewRunState, detail string) {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.previews[p.id] == p {
+		r.endLocked(p.id, emit, state, detail, &p.processRecord)
 		delete(r.previews, p.id)
 	}
-	r.mu.Unlock()
-	r.report(emit, p.id, state, detail)
-	r.forgetRecord(p.processRecord)
+}
+
+// endLocked orders reports of the same preview without making the command
+// handler wait for the link. A numbered terminal report also covers later
+// stop commands for the same run, even while it is still in the outbox.
+func (r *Runner) endLocked(id string, emit Emit, state linkv1.PreviewRunState, detail string, line *record) {
+	previous := r.ended[id].pending
+	done := make(chan struct{})
+	r.ended[id] = endReport{pending: done}
+	r.wait.Add(1)
+	go func() {
+		defer r.wait.Done()
+		defer close(done)
+		if previous != nil {
+			<-previous
+		}
+		sent := r.report(emit, id, state, detail)
+		if sent && line != nil {
+			r.forgetRecord(*line)
+		}
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.ended[id].pending != done {
+			return
+		}
+		switch {
+		case sent:
+			r.ended[id] = endReport{}
+		case line != nil:
+			r.ended[id] = endReport{retry: line}
+		default:
+			delete(r.ended, id)
+		}
+	}()
 }
 
 // Stop stops a preview. A preview that this client does not hold is reported as stopped, so that
@@ -371,15 +435,10 @@ func (r *Runner) Stop(request *linkv1.StopPreviewCommand, emit Emit) linkv1.Comm
 	p := r.previews[id]
 	if p != nil {
 		p.stopOne.Do(func() { close(p.stopped) })
+	} else if last, ok := r.ended[id]; !ok || last.retry != nil {
+		r.endLocked(id, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "", last.retry)
 	}
 	r.mu.Unlock()
-	if p == nil {
-		r.wait.Add(1)
-		go func() {
-			defer r.wait.Done()
-			r.report(emit, id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")
-		}()
-	}
 	return linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
 }
 
@@ -414,10 +473,14 @@ func (r *Runner) setState(p *preview, state linkv1.PreviewRunState) {
 }
 
 // report emits one state of a preview. A report that the link refuses is written to the log.
-func (r *Runner) report(emit Emit, id string, state linkv1.PreviewRunState, detail string) {
-	if _, err := emit(r.ctx, observed(id, state, detail)); err != nil && r.ctx.Err() == nil {
-		r.logger.Warn("preview_report_failed", "preview_id", id, "message", err.Error())
+func (r *Runner) report(emit Emit, id string, state linkv1.PreviewRunState, detail string) bool {
+	if _, err := emit(r.ctx, observed(id, state, detail)); err != nil {
+		if r.ctx.Err() == nil {
+			r.logger.Warn("preview_report_failed", "preview_id", id, "message", err.Error())
+		}
+		return false
 	}
+	return true
 }
 
 func observed(id string, state linkv1.PreviewRunState, detail string) *linkv1.Event {
@@ -488,6 +551,14 @@ func (r *Runner) remember(line record) error {
 func (r *Runner) forgetRecord(line record) {
 	r.stateMu.Lock()
 	defer r.stateMu.Unlock()
+	// Windows records only the preview ID. A replacement registers before
+	// writing its record, so check while its state file write is excluded.
+	r.mu.Lock()
+	restarted := r.previews[line.ID] != nil
+	r.mu.Unlock()
+	if restarted {
+		return
+	}
 	lines, err := r.readStateLocked()
 	if err != nil {
 		return

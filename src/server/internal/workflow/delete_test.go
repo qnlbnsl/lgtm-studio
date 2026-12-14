@@ -2,11 +2,47 @@ package workflow
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"io/fs"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
 )
+
+type interruptedCleanup struct {
+	files
+}
+
+func (f interruptedCleanup) remove(ctx context.Context, name string) error {
+	if name == VersionFile(2) {
+		return context.Canceled
+	}
+	return f.files.remove(ctx, name)
+}
+
+func TestDeleteOverrideFilesInterruptedCleanup(t *testing.T) {
+	ctx := t.Context()
+	f := folderFiles{dir: t.TempDir()}
+	for version := uint32(1); version <= 2; version++ {
+		if err := writeVersion(ctx, f, version, []byte("original")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := deleteOverrideFiles(ctx, interruptedCleanup{f}, false); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Expected the second version removal to be interrupted, got %v", err)
+	}
+	if _, err := f.read(ctx, OverrideFile); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Version cleanup started while the override was still active: %v", err)
+	}
+	if err := deleteOverrideFiles(ctx, f, true); err != nil {
+		t.Fatal(err)
+	}
+	if names, err := f.list(ctx, versionsFolder); err != nil || len(names) != 0 {
+		t.Fatalf("The retry left version files %v, %v", names, err)
+	}
+}
 
 func TestDeleteGenerationDistinguishesIdenticalReplacements(t *testing.T) {
 	p := place{folder: "overrides"}

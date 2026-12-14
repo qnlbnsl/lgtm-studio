@@ -187,7 +187,8 @@ test('Chromium applies the commands only to the selected page and omits private 
   t.after(async () => {
     chrome.kill();
     await done;
-    await rm(profile, { recursive: true, force: true });
+    // Chromium helpers can finish their last profile writes just after the parent exits.
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
   let address, log = '';
   for await (const chunk of chrome.stderr.iterator({ destroyOnReturn: false })) {

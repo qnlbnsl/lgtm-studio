@@ -12,6 +12,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
@@ -214,7 +215,8 @@ func checkReviewDrop(ctx context.Context, q querier, review taskRow) error {
 
 // settleSubject applies a review's verdict to its subject while the subject is in review. A pass
 // makes it done. A request for changes returns it to its last holder: claimed, or blocked when the
-// holder holds another claimed task. A living holder hears the review's summary.
+// holder holds another claimed task or cannot resume its assignment. With model policy,
+// only the original verified assignment receives the review's summary.
 func (b *Board) settleSubject(ctx context.Context, tx *store.Tx, review taskRow, reviewer Agent, req *linkv1.FinishTaskRequest) error {
 	subject, found, err := readTask(ctx, tx, review.ProjectID, *review.SubjectID)
 	if err != nil || !found || subject.State != stateReview || subject.Holder == nil {
@@ -244,9 +246,24 @@ func (b *Board) settleSubject(ctx context.Context, tx *store.Tx, review taskRow,
 	if _, err := tx.Exec(ctx, "UPDATE tasks SET state = $2 WHERE id = $1", subject.ID, state); err != nil {
 		return err
 	}
+	// Continuations require a claimed task and its original, verified assignment.
+	// Keep the verdict but block the task if its author can no longer take it.
+	if state == stateClaimed && b.modelPolicy != nil {
+		if err := b.modelPolicy.ReturnForChanges(ctx, tx, holder, subject.ID); errors.Is(err, modelpolicy.ErrAssignment) {
+			state = stateBlocked
+			if _, err := tx.Exec(ctx, "UPDATE tasks SET state = 'blocked' WHERE id = $1", subject.ID); err != nil {
+				return err
+			}
+		} else if err != nil {
+			return err
+		}
+	}
 	if err := addEvent(ctx, tx, subject.ID, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_REVIEWED, agent: &reviewer,
 		note: "Review " + review.label() + " asked for changes" + grade + "."}); err != nil {
 		return err
+	}
+	if state == stateBlocked && b.modelPolicy != nil {
+		return nil
 	}
 	owner, err := ReadAgent(ctx, tx, holder)
 	if err != nil || owner.Ended() || b.tellLead == nil {

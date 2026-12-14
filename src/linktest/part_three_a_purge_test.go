@@ -52,8 +52,7 @@ func TestPartThreeAPurgePost(t *testing.T) {
 		case 1:
 			config.Turns = [][]sprintSevenAction{{
 				sevenWait("ask"),
-				sevenCall(sprintSevenCall{Tool: "post", Result: "asked", Arguments: map[string]any{
-					"to_lead": true, "kind": "question", "text": question, "needs_reply": true}}),
+				sevenCall(sprintSevenCall{Tool: "post", Result: "asked", ArgumentsFile: "question"}),
 				sevenCall(sprintSevenCall{Tool: "post", Result: "owner-question", Arguments: map[string]any{
 					"to_owner": true, "kind": "question", "text": ownerAsk, "needs_reply": true}}),
 				sevenText("the builder asked its lead and the owner"),
@@ -67,10 +66,12 @@ func TestPartThreeAPurgePost(t *testing.T) {
 	f.writeArguments(t, leadStart, "tasks", map[string]any{"sprint_id": sprintID, "tasks": []any{
 		partThreeATask("Lexer", "other", []string{"lexer.go"})}})
 	f.succeeded(t, leadStart, "added")
-	builder := partThreeAText(f.succeeded(t, leadStart, "started"), "worker_id")
+	started := f.succeeded(t, leadStart, "started")
+	builder := partThreeAText(started, "worker_id")
 	builderStart := f.start(t, 1)
 
 	// The question reaches the working lead as a message, and the lead reads it with read_posts.
+	f.writeArguments(t, builderStart, "question", partThreeAQuestion(t, started, lead, question))
 	f.release(t, builderStart, "ask")
 	questionID := partThreeAText(f.succeeded(t, builderStart, "asked"), "post_id")
 	ownerQuestionID := partThreeAText(f.succeeded(t, builderStart, "owner-question"), "post_id")

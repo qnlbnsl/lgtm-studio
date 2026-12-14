@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon, cx, parseRoute, store } from './lib';
 import { HARNESSES, HARNESS_ORDER, byId } from './data';
 import * as act from './actions';
-import { currentChoices, currentMachine, harnessMissing } from './server/agent-records';
+import { agentHarnessDescription, currentChoices, currentMachine, harnessMissing } from './server/agent-records';
 import { choiceSignedIn, machineOnlySignIn } from './server/harness-signin';
 import { agentFilesOffered, saveDocument, staleSave } from './server/agent-files';
 import { followHarnessInstall, harnessSettingsOffered, installHarness, readOwnSettings, useHarnessSettings } from './server/harness-settings';
@@ -99,10 +99,9 @@ const labelOf = (list: readonly HarnessOption[], id: string | null | undefined) 
  * What an agent runs: its harness, the model and effort it uses, and its permission level. A model or an effort
  * that the agent leaves to the harness is not named.
  */
-export function agentRunsLine(s: State, agent: Agent): string {
-  const project = byId(s.projects, agent.project);
-  const choice = project ? choiceOf(choices(), project.machine, agent.harness) : undefined;
-  const description = choice?.result.case === 'description' ? choice.result.value : undefined;
+export function agentRunsLine(_s: State, agent: Agent): string {
+  const scope = server.captureSession();
+  const description = scope ? agentHarnessDescription(scope, agent.id) : undefined;
   const model = agent.model ? description?.models.find((o) => o.id === agent.model) : undefined;
   const efforts = model?.efforts ?? (agent.model ? [] : description?.defaultModelEfforts ?? []);
   return [

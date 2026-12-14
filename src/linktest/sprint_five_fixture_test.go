@@ -47,28 +47,28 @@ func writeSprintFiveA1Scenario(t *testing.T, path, checkout string) {
 		{"mark_file":"session-open"},
 		{"write_frame":{"jsonrpc":"2.0","result":{"sessionId":"fixture-session","configOptions":[
 			{"id":"mode","name":"Mode","category":"mode","type":"select","currentValue":"auto","options":[{"value":"auto","name":"Auto"},{"value":"plan","name":"Plan"}]},
-			{"id":"model","name":"Model","category":"model","type":"select","currentValue":"standard","options":[{"value":"standard","name":"Standard"},{"value":"fixture-model","name":"Fixture model"}]},
+			{"id":"model","name":"Model","category":"model","type":"select","currentValue":"standard","options":[{"value":"standard","name":"Standard"},{"value":"claude-opus-5-5","name":"Fixture model"}]},
 			{"id":"effort","name":"Effort","category":"thought_level","type":"select","currentValue":"low","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}
 		]}},"reply_to_last_request":true},
 		{"expect_method":"session/set_config_option","expect_params":{"sessionId":"fixture-session","configId":"mode","value":"plan"}},
 		{"mark_file":"mode-set"},
 		{"write_frame":{"jsonrpc":"2.0","result":{"configOptions":[
 			{"id":"mode","name":"Mode","category":"mode","type":"select","currentValue":"plan","options":[{"value":"auto","name":"Auto"},{"value":"plan","name":"Plan"}]},
-			{"id":"model","name":"Model","category":"model","type":"select","currentValue":"standard","options":[{"value":"standard","name":"Standard"},{"value":"fixture-model","name":"Fixture model"}]},
+			{"id":"model","name":"Model","category":"model","type":"select","currentValue":"standard","options":[{"value":"standard","name":"Standard"},{"value":"claude-opus-5-5","name":"Fixture model"}]},
 			{"id":"effort","name":"Effort","category":"thought_level","type":"select","currentValue":"low","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}
 		]}},"reply_to_last_request":true},
-		{"expect_method":"session/set_config_option","expect_params":{"sessionId":"fixture-session","configId":"model","value":"fixture-model"}},
+		{"expect_method":"session/set_config_option","expect_params":{"sessionId":"fixture-session","configId":"model","value":"claude-opus-5-5"}},
 		{"mark_file":"model-set"},
 		{"write_frame":{"jsonrpc":"2.0","result":{"configOptions":[
 			{"id":"mode","name":"Mode","category":"mode","type":"select","currentValue":"plan","options":[{"value":"auto","name":"Auto"},{"value":"plan","name":"Plan"}]},
-			{"id":"model","name":"Model","category":"model","type":"select","currentValue":"fixture-model","options":[{"value":"standard","name":"Standard"},{"value":"fixture-model","name":"Fixture model"}]},
+			{"id":"model","name":"Model","category":"model","type":"select","currentValue":"claude-opus-5-5","options":[{"value":"standard","name":"Standard"},{"value":"claude-opus-5-5","name":"Fixture model"}]},
 			{"id":"effort","name":"Effort","category":"thought_level","type":"select","currentValue":"low","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}
 		]}},"reply_to_last_request":true},
 		{"expect_method":"session/set_config_option","expect_params":{"sessionId":"fixture-session","configId":"effort","value":"high"}},
 		{"mark_file":"effort-set"},
 		{"write_frame":{"jsonrpc":"2.0","result":{"configOptions":[
 			{"id":"mode","name":"Mode","category":"mode","type":"select","currentValue":"plan","options":[{"value":"auto","name":"Auto"},{"value":"plan","name":"Plan"}]},
-			{"id":"model","name":"Model","category":"model","type":"select","currentValue":"fixture-model","options":[{"value":"standard","name":"Standard"},{"value":"fixture-model","name":"Fixture model"}]},
+			{"id":"model","name":"Model","category":"model","type":"select","currentValue":"claude-opus-5-5","options":[{"value":"standard","name":"Standard"},{"value":"claude-opus-5-5","name":"Fixture model"}]},
 			{"id":"effort","name":"Effort","category":"thought_level","type":"select","currentValue":"high","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}
 		]}},"reply_to_last_request":true},
 		{"expect_method":"session/prompt","expect_params":{"sessionId":"fixture-session","prompt":[{"type":"text","text":"paired first goal"}]}},
@@ -228,7 +228,7 @@ func testSprintFiveScript(t *testing.T) {
 		{ID: "mode", Name: "Mode", Category: "mode", Type: "select", CurrentValue: "auto",
 			Options: []choice{{"auto", "Auto"}, {"plan", "Plan"}}},
 		{ID: "model", Name: "Model", Category: "model", Type: "select", CurrentValue: "standard",
-			Options: []choice{{"standard", "Standard"}, {"fixture-model", "Fixture model"}}},
+			Options: []choice{{"standard", "Standard"}, {"claude-opus-5-5", "Fixture model"}}},
 		{ID: "effort", Name: "Effort", Category: "thought_level", Type: "select", CurrentValue: "low",
 			Options: []choice{{"low", "Low"}, {"high", "High"}}},
 	}; !reflect.DeepEqual(session.ConfigOptions, want) {
@@ -236,7 +236,7 @@ func testSprintFiveScript(t *testing.T) {
 	}
 	for _, option := range []struct{ id, value, marker string }{
 		{"mode", "plan", "mode-set"},
-		{"model", "fixture-model", "model-set"},
+		{"model", "claude-opus-5-5", "model-set"},
 		{"effort", "high", "effort-set"},
 	} {
 		request("session/set_config_option", option.marker, map[string]string{

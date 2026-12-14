@@ -531,7 +531,9 @@ func (s *Service) CancelMachineSignIn(ctx context.Context, req *connect.Request[
 		if err != nil {
 			return nil, err
 		}
-		if a.endedAt != nil {
+		// After storage, cancellation cannot undo a credential replacement.
+		// Let the machine report completion. SignOut remains a separate action.
+		if a.endedAt != nil || a.stored {
 			return []byte{}, nil
 		}
 		return []byte{}, s.cancelAttempt(ctx, tx, a)

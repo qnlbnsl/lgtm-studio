@@ -74,6 +74,26 @@ func TestGitStatusTruncatesMergeConflicts(t *testing.T) {
 	}
 }
 
+func TestGitHistoryRefusesOversizedLogRecord(t *testing.T) {
+	f := newFixture(t)
+	c := f.open(t, f.worktree)
+	// A single subject fills the scanner buffer before parseCommit can shorten it.
+	message := filepath.Join(t.TempDir(), "message")
+	write(t, message, strings.Repeat("x", 1<<20))
+	run(t, f.worktree, "commit", "--allow-empty", "-qF", message)
+	run(t, f.worktree, "commit", "--allow-empty", "-qm", "Newer commit")
+	head := run(t, f.worktree, "rev-parse", "HEAD")
+
+	for _, after := range []*string{nil, &head} {
+		request := &linkv1.GitLog{Limit: maxLogPage, After: after}
+		page, err := c.Log(t.Context(), request)
+		if page != nil || kindOf(err) != linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE {
+			t.Errorf("after %q, got %d commits with more=%t and error %v, want no page and TOO_LARGE",
+				request.GetAfter(), len(page.GetCommits()), page.GetMore(), err)
+		}
+	}
+}
+
 func TestGitHistoryRefusesOversizedCommitMetadata(t *testing.T) {
 	f := newFixture(t)
 	c := f.open(t, f.worktree)

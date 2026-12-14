@@ -77,9 +77,10 @@ func (f *sprintSevenFixture) workingWorker(t *testing.T, worker string) *webv1.A
 }
 
 // T1. A stand-in lead calls start_worker through the real tool process, and asks for its own
-// checkout as sprint 9 allows. A worker stand-in starts in the lead's folder, with the task as its first message, the builder's instructions in its
-// session, and the chosen model, effort and level. No permission request reaches the runner's
-// refusal. The worker appears in WatchAgents with its role and its lead.
+// checkout as sprint 9 allows. The builder starts there with the task as its first message,
+// the builder's instructions and the requested permission level. The server selects the model
+// and effort for a medium backend task. The runner allows the tool call, and the worker appears
+// in WatchAgents with its role and lead.
 func testSprintSevenStartWorker(t *testing.T) {
 	const goal = "sprint seven lead goal"
 	f := newSprintSevenFixture(t, lifecycleOptions{})
@@ -91,8 +92,7 @@ func testSprintSevenStartWorker(t *testing.T) {
 			config.Turns = [][]sprintSevenAction{{
 				// From sprint 9 a worker without a branch gets a worktree, so the lead asks for its checkout.
 				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "started", Arguments: sprintSevenStartArguments("builder", sprintSevenTask,
-					map[string]any{"model_id": "fixture-model", "effort_id": "high", "permission_level": "automatic_review",
-						"in_lead_checkout": true})}),
+					map[string]any{"permission_level": "automatic_review", "in_lead_checkout": true})}),
 				sevenText("the lead started a builder"),
 			}}
 		}
@@ -120,7 +120,7 @@ func testSprintSevenStartWorker(t *testing.T) {
 		t.Fatal("The worker's start did not share the claim of its lead's folder.")
 	}
 	if start.GetPermissionLevel() != linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW ||
-		start.GetModelId() != "fixture-model" || start.GetEffortId() != "high" || start.GetGoal() != sprintSevenTask {
+		start.GetModelId() != settingsSonnet || start.GetEffortId() != "high" || start.GetGoal() != sprintSevenTask {
 		t.Fatal("The worker's start did not carry the chosen level, model, effort and task.")
 	}
 	if len(start.GetInstructionsSha256()) != 32 || len(leadAgentStart.GetInstructionsSha256()) != 32 ||
@@ -153,7 +153,7 @@ func testSprintSevenStartWorker(t *testing.T) {
 	for _, value := range choices {
 		values = append(values, value)
 	}
-	for _, want := range []string{"auto", "fixture-model", "high"} {
+	for _, want := range []string{"auto", settingsSonnet, "high"} {
 		if !slices.Contains(values, want) {
 			t.Fatalf("The worker's session was not set to %s; it was set to %v.", want, choices)
 		}
@@ -216,7 +216,7 @@ func testSprintSevenWorktreeBranch(t *testing.T) {
 
 	f.idle(t, lead)
 	f.writeArguments(t, leadStart, "second-arguments",
-		sprintSevenStartArguments("reviewer", "a second task on the same branch", map[string]any{"branch": sprintSevenBranch}))
+		sprintSevenStartArguments("builder", "a second task on the same branch", map[string]any{"branch": sprintSevenBranch}))
 	if _, err := f.message(t, lead, "start a second worker on the same branch"); err != nil {
 		t.Fatalf("The owner's message to the idle lead was refused (%s).", connect.CodeOf(err))
 	}

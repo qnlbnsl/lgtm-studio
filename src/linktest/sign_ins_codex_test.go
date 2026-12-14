@@ -280,7 +280,7 @@ func (m *codexMachine) beforeReply(_ context.Context, frame *linkv1.OpenResponse
 // of both harnesses and accepts the sessions that every stand-in accepts now.
 func (m *codexMachine) writeDescription(t *testing.T) {
 	t.Helper()
-	session := itemSevenSmallSession()
+	session := modelPolicySession()
 	session.modes = append(slices.Clone(session.modes), sprintEightCodexModes...)
 	config := codexStandIn{SignIns: codexStandInPin{Accept: m.f.accepted()}}
 	config.Version, config.SessionID = session.version, "codex-sign-in-describe"
@@ -382,6 +382,7 @@ func (m *codexMachine) createCodexLead(t *testing.T, goal string) string {
 	t.Helper()
 	checkout, _, _ := gitCheckout(t)
 	repository := requireAddReply(t, addFolder(t.Context(), m.f.projects, m.id, newPairedID(), checkout), m.id, checkout).GetRepository().GetId()
+	m.f.modelsOnce.Do(func() { m.f.server.KeepModelDefaults(t, newPairedID()) })
 	var lead string
 	waitFor(t, signInWait, "the machine to accept the Codex project", func() bool {
 		reply, err := m.f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{

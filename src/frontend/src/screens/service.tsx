@@ -3796,22 +3796,28 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
     else setDraft(undefined);
   };
   // The lead's model and effort, by the same call as the composer's menus. Stage 2, part 8.
-  const menus = scope && lead ? agentChoiceMenus(scope, lead.id) : undefined;
+  const storedMenus = scope && lead ? agentChoiceMenus(scope, lead.id) : undefined;
   const choicesBusy = !!scope && !!lead && agentChoicesPending(scope, lead.id);
+  const choicesDisabled = choicesBusy || !!storedMenus?.readOnly;
   const harness = record?.harness ?? '';
   const machineId = record?.clientId ?? '';
   const signIns = useSignIns(SIGN_IN_HARNESSES.includes(harness) ? scope : null);
   const showSignIns = signInsOffered() && SIGN_IN_HARNESSES.includes(harness);
   const subscriptions = ofHarness(signIns.rows, harness);
   const [choiceDraft, setChoiceDraft] = useState<{ model: string; effort: string | undefined; signInId?: string }>();
-  useEffect(() => setChoiceDraft(undefined), [lead?.id, record?.signInId, menus?.model?.id, menus?.effort?.id, menus?.pending]);
+  useEffect(() => setChoiceDraft(undefined), [lead?.id, record?.signInId, storedMenus?.model?.id, storedMenus?.effort?.id, storedMenus?.pending]);
+  const accountMenus = (id: string) => scope && lead ? agentChoiceMenus(scope, lead.id, id) : undefined;
+  const menus = choiceDraft?.signInId ? accountMenus(choiceDraft.signInId) : storedMenus;
   const signInValue = choiceDraft?.signInId ?? record?.signInId ?? '';
   const harnessLabel = HARNESSES[harness]?.name ?? harness;
   const modelValue = choiceDraft?.model ?? menus?.model?.id ?? '';
   const efforts = choiceDraft ? menus?.models.find((m) => m.id === choiceDraft.model)?.efforts ?? [] : menus?.efforts ?? [];
   const effortValue = choiceDraft ? choiceDraft.effort ?? '' : menus?.effort?.id ?? '';
-  const choose = async (model: string, effort: string | undefined, signInId?: string) => {
-    if (!lead || !scope || choicesBusy) return;
+  const choose = async (model: string, effort: string | undefined, signInId = choiceDraft?.signInId) => {
+    if (!lead || !scope || choicesDisabled) return;
+    if (signInId && (!signIns.ready || !subscriptions.some((x) => x.id === signInId && x.enabled && usableOn(x, machineId)))) return;
+    const offered = agentChoiceMenus(scope, lead.id, signInId)?.models.find((m) => m.id === model);
+    if (!offered || (effort !== undefined && !offered.efforts.some((e) => e.id === effort))) return;
     setChoiceDraft({ model, effort, ...(signInId !== undefined && { signInId }) });
     const stored = await setAgentChoicesOnServer(scope, lead.id, {
       modelId: model, ...(effort !== undefined && { effortId: effort }), ...(signInId !== undefined && { signInId }),
@@ -3833,31 +3839,35 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
             <td><b style="font-weight:var(--weight-medium)">{tx('service.project_settings.lead')}</b></td>
             <td><span class="table-key" aria-hidden="true" data-label={tx('service.project_settings.harness')} />{showSignIns && !interactive
               ? <select id="ps-sub" class="select" aria-label={tx('service.project_settings.lead_subscription')} value={signInValue}
-                  disabled={!machineId || !modelValue || !signIns.ready || choicesBusy}
+                  disabled={!machineId || !signIns.ready || choicesDisabled}
                   onChange={(e) => {
                     const id = e.currentTarget.value;
                     e.currentTarget.value = signInValue;
-                    if (id !== signInValue) void choose(modelValue, effortValue || undefined, id);
+                    if (id === record?.signInId) return setChoiceDraft(undefined);
+                    const target = accountMenus(id);
+                    if (!target?.models.length) return;
+                    if (target.model) void choose(target.model.id, target.effort?.id, id);
+                    else setChoiceDraft({ model: '', effort: undefined, signInId: id });
                   }}>
                   {!subscriptions.some((x) => x.id === signInValue) &&
                     <option value={signInValue} disabled>{tx('signins.no_account')}</option>}
                   {subscriptions.map((x) => {
-                    const usable = x.enabled && usableOn(x, machineId);
+                    const usable = x.enabled && usableOn(x, machineId) && !!accountMenus(x.id)?.models.length;
                     const state = x.enabled ? stateWord(stateOn(x, machineId)).word : tx('service.sub_state.turned_off');
                     return <option key={x.id} value={x.id} disabled={!usable}>{harnessLabel} · {x.name}{!usable && ' · ' + state}</option>;
                   })}
                 </select>
               : harnessLabel}</td>
             <td><span class="table-key" aria-hidden="true" data-label={tx('service.project_settings.model')} />{interactive ? menus?.model?.label || record?.modelId || '—' :
-              <select class="select" aria-label={tx('service.project_settings.lead_model')} value={modelValue} disabled={!menus?.models.length || choicesBusy}
+              <select class="select" aria-label={tx('service.project_settings.lead_model')} value={modelValue} disabled={!menus?.models.length || choicesDisabled}
                 onChange={(e) => { const model = e.currentTarget.value; e.currentTarget.value = modelValue; if (model !== modelValue) chooseModel(model); }}>
-                {!menus?.models.some((m) => m.id === modelValue) && <option value={modelValue} disabled>{menus?.model?.label ?? ''}</option>}
+                  {!menus?.models.some((m) => m.id === modelValue) && <option value={modelValue} disabled>{menus?.model?.label ?? tx('service.project_settings.lead_model')}</option>}
                 {menus?.models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
               </select>}
             </td>
             <td><span class="table-key" aria-hidden="true" data-label={tx('service.project_settings.effort')} />
               {interactive ? menus?.effort?.label || record?.effortId || '—' : efforts.length > 0
-                ? <select class="select" aria-label={tx('service.project_settings.lead_effort')} value={effortValue} disabled={!modelValue || choicesBusy}
+                ? <select class="select" aria-label={tx('service.project_settings.lead_effort')} value={effortValue} disabled={!modelValue || choicesDisabled}
                   onChange={(e) => { const effort = e.currentTarget.value; e.currentTarget.value = effortValue; if (effort !== effortValue) void choose(modelValue, effort); }}>
                   {!efforts.some((x) => x.id === effortValue) && <option value={effortValue} disabled />}
                   {efforts.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}

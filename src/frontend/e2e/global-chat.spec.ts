@@ -113,7 +113,7 @@ test('Studio chat skips an unchecked preference without an exact report and rest
     { id: 'unchecked', harness: 'claude', name: 'Unchecked', enabled: true,
       machines: [{ clientId, state: SignInMachineState.NOT_CHECKED, preferred: true }] },
     { id: 'verified', harness: 'claude', name: 'Verified', enabled: true, position: 1,
-      machines: [{ clientId, state: SignInMachineState.WORKS, description: { signedIn: true, models: [{ id: 'verified-model' }] } }] },
+      machines: [{ clientId, state: SignInMachineState.WORKS, description: { signedIn: true, models: [{ id: 'verified-model', label: 'Verified model' }] } }] },
   ]);
   try {
     const allowed = new Set([site.origin, peer.origin]);
@@ -204,6 +204,9 @@ test('Studio chat preserves an opening draft and switches between independent th
     await expect.poll(() => create.calls.length).toBe(2);
     chats.unshift(current);
     create.calls[1]!.commitReply({ chat: current });
+    const account = panel.getByRole('button', { name: 'Spare (Subscription)', exact: true });
+    await expect(account).toBeVisible();
+    await expect(account).toBeDisabled();
     await expect(panel.locator('b').filter({ hasText: 'Current answer' })).toBeVisible();
     await expect(message).toBeFocused();
     await history.click();

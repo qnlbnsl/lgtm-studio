@@ -192,7 +192,9 @@ test('A check problem marks its transition and can be fixed from its panel', asy
   await page.getByRole('button', { name: '1 problem', exact: true }).click();
   const problems = page.getByRole('region', { name: 'Workflow problems', exact: true });
   await expect(problems).toContainText('Choose a sprint check or none.');
+  await expect(problems.getByRole('button').first()).toBeFocused();
   await page.keyboard.press('Escape');
+  await expect(problems).toHaveCount(0);
   await expect(page.getByRole('button', { name: '1 problem', exact: true })).toBeFocused();
   await page.getByRole('button', { name: '1 problem', exact: true }).click();
   await problems.getByRole('button', { name: /The transition “Findings closed”/ }).click();
