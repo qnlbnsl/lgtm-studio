@@ -537,7 +537,11 @@ func (k *keeper) serve(raw net.Conn) {
 		conn.push(&keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_Report{Report: report}})
 	}
 	for _, id := range k.toolOrder {
-		conn.push(k.tools[id].frame)
+		frame := k.tools[id].frame
+		// A replacement client must not repeat an action on a live page.
+		if frame.GetToolCall().GetRequest().GetBrowserTab() == nil {
+			conn.push(frame)
+		}
 	}
 	for _, id := range k.checkpointOrder {
 		conn.push(k.checkpoints[id].frame)
@@ -977,6 +981,10 @@ func (k *keeper) CallTool(ctx context.Context, request *linkv1.CallToolRequest) 
 		return toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, errToolsTooLarge), nil
 	}
 	k.mu.Lock()
+	if call.GetBrowserTab() != nil && k.conn == nil {
+		k.mu.Unlock()
+		return nil, errBrowserLost
+	}
 	wait := k.tools[id]
 	if wait == nil {
 		wait = &keeperWait[*keeperv1.ToolAnswer]{frame: frame, done: make(chan struct{})}

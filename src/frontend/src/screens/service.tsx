@@ -1,3 +1,4 @@
+import { ExternalChrome } from './browser-tool';
 import { DesktopDebug } from './desktop-debug';
 import { SessionReports } from './session-reports';
 import { PortableBackup } from './portable-backup';
@@ -3414,9 +3415,11 @@ const SECTIONS: [id: string, label: string, icon: string, body: ComponentType<Sc
   ['connections', 'Connections', 'plug', Connections, 'Connected accounts and services.'],
   ['reports', tx('reports.title'), 'file-text', SessionReports, tx('reports.subtitle')],
   ['backup', tx('backup.title'), 'archive-restore', PortableBackup, tx('backup.subtitle')],
+  ['chrome', tx('browser.chrome.title'), 'monitor', ExternalChrome, tx('browser.chrome.subtitle')],
   ['debug', tx('debug.title'), 'terminal', DesktopDebug, tx('debug.subtitle')],
   ['about', 'About', 'info', About, 'Version and service status.'],
 ];
+const sectionAvailable = (id: string) => (id !== 'debug' || !!window.studioDebug) && (id !== 'chrome' || !!window.studioBrowserAgent);
 // The owner asked on 2026-11-24 to move Machines, Harnesses, Notifications and Workflows into Settings.
 // Each keeps its own address and opens beside the same list as the sections of the service's settings.
 const SETTINGS_PAGES: [id: string, label: string, icon: string][] = [['machines', tx('service.service_tabs.machines'), 'server'], ['harnesses', tx('service.service_tabs.harnesses'), 'key-round'], ['notifications', tx('service.service_tabs.notifications'), 'smartphone'], ['workflows', tx('service.service_tabs.workflows'), 'workflow']];
@@ -3435,7 +3438,7 @@ export function SettingsShell({ s, current, children }: { s: State; current: str
           {id === 'notifications' && failed > 0 && <span class="count error">{failed}</span>}
         </a>)}
         <span class="svc-nav-sep" />
-        {SECTIONS.filter(([id]) => id !== 'debug' || window.studioDebug).map(([id, label, icon]) => <a key={id} class="nav-item" href={href('/settings?section=' + id)} aria-current={current === id ? 'page' : undefined}>
+        {SECTIONS.filter(([id]) => sectionAvailable(id)).map(([id, label, icon]) => <a key={id} class="nav-item" href={href('/settings?section=' + id)} aria-current={current === id ? 'page' : undefined}>
           <Icon name={icon} size={15} />
           <span>{label}</span>
         </a>)}
@@ -3449,10 +3452,10 @@ export function ServiceSettings({ s, route }: { s: State; route: Route }) {
   const want = route.query.get('section');
   useEffect(() => { if (want === 'notifications') go('/notifications'); }, [want]);
   // The GitHub section is drawn on sample data only. The service has no GitHub connection yet.
-  const sections = SECTIONS.filter(([id]) => (!live.on || id !== 'github') && (id !== 'debug' || window.studioDebug));
+  const sections = SECTIONS.filter(([id]) => (!live.on || id !== 'github') && sectionAvailable(id));
   const cur = sections.find((x) => x[0] === want) || sections[0]!; const Body = cur[3];
   // The sections that only read and write the service's settings need nothing else from the server.
-  const ServerBody = cur[0] === 'debug' ? DesktopDebug : s.server.agentMode ? serverSection(cur[0])
+  const ServerBody = cur[0] === 'debug' || cur[0] === 'chrome' ? Body : s.server.agentMode ? serverSection(cur[0])
     : s.server.repositoryMode && settings.settingsOffered() ? SETTINGS_SECTIONS[cur[0]] : undefined;
   if (!live.on) return <SettingsShell s={s} current={cur[0]}>
     <div class="svc-pane" data-main>
@@ -3480,7 +3483,7 @@ export function ServiceSettings({ s, route }: { s: State; route: Route }) {
         <div class="page-head"><h1 class="page-title">{cur[1]}</h1><span class="sub">{cur[4]}</span><Saved s={s} /></div>
         <fieldset aria-busy={live.on && (liveGit.busy('settings') || liveGit.busy('read-service'))} style="border:0;padding:0;margin:0;min-width:0">
           {live.on && liveGit.busy('settings') && <span role="status">{tx('service.service_settings.saving')}</span>}
-          {(!live.on || s.ui.serviceReady || cur[0] === 'appearance' || cur[0] === 'debug') && <Body key={cur[0]} s={s} />}
+          {(!live.on || s.ui.serviceReady || cur[0] === 'appearance' || cur[0] === 'debug' || cur[0] === 'chrome') && <Body key={cur[0]} s={s} />}
         </fieldset>
       </div>
     </div>

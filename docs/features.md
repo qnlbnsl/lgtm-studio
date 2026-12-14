@@ -2565,22 +2565,31 @@ The site opens as a separate top-level page inside the app.
 The page can refuse to run in a frame and still open here.
 It has its own temporary browsing session and no access to the Studio desktop bridge.
 Closing the view ends the session.
-The address bar offers navigation, reload, stop and three widths.
+On 2026-12-13, the owner chose tabs, a resizable viewport, and an element picker.
+Inspect opens the developer tools for the active development page.
+Drag a handle or enter the viewport dimensions to check responsive layouts.
+Pick copies a description of one element for the owner to paste into a chat.
+Picking an element grants no access to the page.
 
 In every [deployment mode](modes.md), a local address refers to the computer displaying the desktop window.
 A server on another machine must be reachable from that computer.
 Project previews still use the managed connection to a client.
 The website offers those previews without the desktop address bar.
 
-The [element picker research](research/2026-11-23-element-picker-and-browser.md) records the earlier ideas below.
-The desktop browser does not yet send a selected element to a lead.
+On 2026-12-13, the owner chose explicit access to one open tab for one agent at a time.
+The owner selects Browser in the agent chat and approves the named page in the desktop window.
+An external Chrome connection in Settings provides a second source of tabs on the same computer.
+Connecting Chrome leaves every agent without access until the owner shares a tab.
+The [desktop instructions](../src/desktop/README.md#inspect-a-development-page-and-share-one-tab) describe the limits.
+
+The [element picker research](research/2026-11-23-element-picker-and-browser.md) records earlier proposals for other surfaces.
 
 - **An element picker.** The owner wants a tool that selects elements of the page. The selection is added by itself to the project lead's message box, or to any other open message box. The owner types the request after it, such as "I want to modify this row", so that an agent knows which element is meant. The owner named Cursor's browser as the model to look at.
 - **The picker also works on the Design file.** The picker works while the owner talks to a build lead with the design file or the Browser page open.
 - **A message to a build lead from any view.** Drawn on sample data on 2026-11-24: a menu beside the conversation's button chooses the project lead or a team lead, and a team lead takes a message. The picker needs a way to message a build lead from any view. The chat column beside a view holds only the project lead today.
 - **A command center.** The owner suggested ideas for a command center of a project, a command center of the repository, and more on the Design view. This is not specified further.
 
-What must be decided before the picker is built:
+The following questions remain for a picker inside a managed website preview.
 
 - A page in a sandboxed frame from another origin cannot be read by the website. This is the rule that keeps a product's page away from the session, in [SECURITY.md](../SECURITY.md). A picker therefore needs a helper inside the product's page. The server can add the helper when it passes the page on, or the product can load a small script in development.
 - The helper sends the website only a description of the chosen element: its selector, its text, its size, and the source file when the product's build records one. The website treats that description as untrusted text.

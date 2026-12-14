@@ -8,6 +8,13 @@ if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
       }
     },
   });
+  contextBridge.exposeInMainWorld('studioBrowserAgent', {
+    command(action, value) {
+      if (['connect', 'disconnect', 'status', 'grant', 'revoke', 'run'].includes(action)) {
+        return ipcRenderer.invoke('studio:browser-agent', action, value);
+      }
+    },
+  });
   contextBridge.exposeInMainWorld('studioBrowser', {
     listen(callback) {
       const listener = (_event, state) => callback(state);
@@ -15,7 +22,7 @@ if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
       return () => ipcRenderer.removeListener('studio:browser-state', listener);
     },
     command(name, value) {
-      if (['open', 'stop', 'reload', 'back', 'forward', 'bounds', 'close'].includes(name)) {
+      if (['start', 'new', 'select', 'remove', 'inspect', 'pick', 'unshare', 'open', 'stop', 'reload', 'back', 'forward', 'bounds', 'close'].includes(name)) {
         ipcRenderer.send('studio:browser', name, value);
       }
     },

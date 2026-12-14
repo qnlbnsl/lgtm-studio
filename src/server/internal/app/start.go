@@ -841,6 +841,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		},
 		Commands: state,
 	})
+	browserService := api.NewBrowserService(s)
+	streamService.SetBrowserTab(browserService.CallTool)
 	st.workers.Go(func() { streamService.Run(st.life, follower) })
 	// The website reaches the files and the Git state of each checkout through the service stream
 	// that the machine opens beside its stream. A changing call keeps a receipt under its request
@@ -1032,6 +1034,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Projects:    projectService,
 		Agents:      agentService,
 		Chats:       chatService,
+		Browser:     browserService,
 		Usage:       usageService,
 		Work:        workService,
 		Reviews:     reviewService,

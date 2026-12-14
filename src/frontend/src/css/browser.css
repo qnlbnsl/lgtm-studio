@@ -55,3 +55,30 @@ button.bw-pick:hover, button.bw-pick[aria-expanded="true"] { background: var(--c
   .pv-table .table-key { display: block; margin-bottom: var(--space-1); color: var(--color-muted); }
   .pv-table tr :is(.input, .select) { height: var(--control); }
 }
+
+.bw-tabs, .bw-strip, .bw-tab, .bw-tools, .bw-dimensions { display: flex; align-items: center; min-width: 0; gap: var(--space-1); }
+.bw-tabs { padding: 4px 8px 0; background: var(--color-bg); border-bottom: 1px solid var(--color-line); }
+.bw-strip { overflow-x: auto; scrollbar-width: thin; }
+.bw-tab { flex: 0 0 auto; max-width: min(185px, 62cqw); padding: 3px 4px 3px 10px; border-radius: 8px 8px 0 0; color: var(--color-muted); }
+.bw-tab[data-current=true] { background: var(--color-surface); box-shadow: inset 0 2px var(--color-accent); color: var(--color-text); }
+.bw-tab > .truncate { min-width: 0; text-align: left; font-size: var(--text-sm); }
+.bw-tab:hover, .bw-tools [aria-pressed=true] { background: var(--color-raised); color: var(--color-accent); }
+.bw-strip .icon-btn { height: 24px; width: 24px; flex-shrink: 0; }
+.bw-canvas { flex: 1; min-height: 0; min-width: 0; display: grid; place-items: center; overflow: hidden; }
+.bw-canvas.inspect { background: var(--color-bg) radial-gradient(var(--color-line) 1px, transparent 1px) 0 0 / 16px 16px; }
+.bw-surface { position: relative; width: calc(100% - 28px); height: 100%; }
+.bw-surface .bw-host { width: 100%; height: 100%; }
+.bw-dimensions { justify-content: center; gap: 6px; flex-wrap: wrap; padding: 6px; font-size: var(--text-sm); border-bottom: 1px solid var(--color-line); }
+.bw-dimensions .input { width: 70px; min-width: 0; padding-inline: 5px; }
+.bw-grip { position: absolute; background: var(--color-raised); border: 1px solid var(--color-line-strong); touch-action: none; border-radius: 3px; }
+.bw-grip:hover, .bw-grip:focus-visible, .bw-grip:active { background: var(--color-accent); }
+.bw-grip.left, .bw-grip.right { top: 50%; transform: translateY(-50%); height: min(56px, 80%); width: 12px; cursor: ew-resize; }
+.bw-grip.left { left: -15px; }
+.bw-grip.right { right: -15px; }
+.bw-grip.bottom { bottom: -15px; left: 50%; transform: translateX(-50%); width: min(56px, 80%); height: 12px; cursor: ns-resize; }
+.bw-grip.corner { right: -15px; bottom: -15px; height: 14px; width: 14px; cursor: nwse-resize; }
+.bw-native .bw-origin { overflow-wrap: anywhere; white-space: normal; }
+.bw-native .bw-bar { gap: 6px; }
+@container (max-width: 430px) {
+  .bw-native .bw-bar .seg { order: 1; }
+}
