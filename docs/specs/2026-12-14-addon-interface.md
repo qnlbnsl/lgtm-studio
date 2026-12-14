@@ -98,37 +98,49 @@ Each add-on that Studio knows has a **listing** and, once added, an **installati
 
 Effective state is derived in this order.
 
-1. **Blocked** when the add-on is critically removed from the index, or needs a newer Studio.
+1. **Blocked** when a stored critical removal names it, or it needs a newer Studio.
 2. **Off** when desired is off.
 3. **Needs a key** when it has a key in its manifest and none is saved.
-4. **Needs** when an add-on it needs is not effectively on.
+4. **Needs** when an add-on it needs is not effectively on, or is on at a version outside the range.
 5. **Errored** when its process stopped for good, or its machine is offline.
-6. **On** otherwise.
+6. **Starting** while its process has not yet sent `ready`. The built contract has no such value; see [Contract changes to make](#contract-changes-to-make).
+7. **On** otherwise.
 
 The row states of the approved interface map to these: On, Off, Needs a key, and Needs followed by a name.
-Errored and Blocked are proposed visible changes.
+Errored, Blocked and Starting are proposed visible changes.
 
-### The approval sheet
+### Preparing and confirming
 
-Before anything turns on that was not on, Studio computes the **activation set**.
-It is the add-on and every add-on it needs, followed through all levels, that is not already effectively on.
+Every action that can turn something on is two calls: `addAddon`, `setAddonOn` with on, and `updateAddon`.
+The first call carries no `approve`.
+It either completes, or returns a `Staged` plan and changes nothing.
+The second call repeats the action with `approve` set to the plan's `digest`.
+A source add, `addAddonFromSource`, only prepares; it returns the new id and the plan, and the person confirms with `addAddon` on that id.
 
-The approval sheet lists, for the whole set:
+The plan's **activation set** is the add-on and every add-on it needs, followed through all levels, that is not already effectively on.
+Studio first resolves one compatible version for each need.
+A need that is on at a version outside the range, a loop, or two incompatible ranges put an error in `errors`, and such a plan cannot be confirmed.
 
-- each add-on that will turn on, by name;
-- each permission line that none of them had approved before;
-- each network line, as "Send {sends} to {to}";
-- each process line, as "Run its own program on {machine}";
-- each key that will be needed.
+The first call completes with no plan only when the set is the add-on alone, every new permission is a read, and it adds no network host, process or key.
+Otherwise the plan lists the set, the new permission, network and process lines, and the keys needed.
+A changed `key.inject` counts as a new network line.
 
-Confirming the sheet approves the grant of every add-on in the set, for its current revision.
-If the sheet would be empty, there is no sheet.
+The server binds a digest to the signed-in session, the action, the exact revision and grant of each add-on in the set, and the machine chosen.
+It refuses the digest when any of these has changed, when a removal or the Studio version now blocks a member, or after 10 minutes.
+A digest is used once.
+On the Add-ons page the side panel shows the plan.
+In the first-run step, a small dialog shows it; that dialog is a proposed visible change.
 
-On the Add-ons page, the side panel is the sheet.
-Its "What it may do" lists the union for the whole set.
-The primary action names the other add-ons, as in "Add with Studio MCP server", as the approved interface says.
-In the first-run step, "Add" on a card opens the same list in a small dialog when the set holds more than the card's own add-on or any permission other than reading.
-That dialog is a proposed visible change.
+### When a revision becomes live
+
+The server applies the changes for one add-on one at a time.
+Turning off or removing it cancels any pending switch and invalidates its digests.
+
+1. Confirmation records the approved revision and grant of each member.
+2. A view or shipped add-on is live at once.
+3. For a process, the client starts the new revision beside the old one, in its own profile and with a new session. The new revision is live when it sends `ready`. The client then stops the old process and the server ends the old session.
+4. If the new process does not send `ready` within 30 seconds, it is stopped, the old revision keeps running, and the panel shows the reason.
+5. The server publishes the new state only after the switch, so the website never shows a revision that is not running.
 
 ### Actions
 
@@ -136,17 +148,17 @@ That dialog is a proposed visible change.
 |---|---|
 | A fresh server starts. | Shipped add-ons are installed with desired off. Nothing else is installed. |
 | The index is read, or its recommended set changes. | Listings change. No desired state changes. |
-| Add, from any source. | The package is fetched and checked. The approval sheet opens. On confirm, every add-on in the set is installed with desired on. |
-| Turn on. | As Add, for an installed add-on. No sheet when the approved revision is current and its needs are on. |
-| Save key. | The key is stored. If desired is on, the add-on can become effectively on. In the first-run step, "Save key" also sets desired on, as the approved interface says. |
+| Add, from any source. | Prepare and confirm as above. Every member is installed with desired on. |
+| Turn on. | As Add, for an installed add-on. |
+| Save key. | The key is stored and desired does not change. In the first-run step, "Save key" then calls `setAddonOn` with on, which may return a plan. |
 | Cancel, under the key field. | Desired becomes off. Nothing is deleted. |
 | Turn off. | Desired becomes off. Its process stops. Every session and token it holds ends. Its dependents show "Needs". |
 | Remove. | The installation, its key, its data folder and its places on Home are deleted. Its dependents show "Needs". |
 | "New from a template". | A folder add-on is installed with desired off. |
-| A new revision arrives: an update, or "Refresh" of a folder. | The revision is checked and staged. If its grant adds nothing, it replaces the approved revision. Otherwise it waits, the panel says "Update and allow", and the approved revision keeps running. |
+| A new revision arrives: an update, or "Refresh" of a folder. | The revision is checked and staged. If its grant adds nothing, it goes live as above. Otherwise the panel says "Update and allow", and the approved revision keeps running. |
 | A staged revision fails the check. | It is dropped. The approved revision keeps running, and the panel shows the errors. |
 | The index marks the add-on removed. | Updates stop. The panel shows the reason. |
-| The index marks it critical. | Desired becomes off, effective becomes blocked, and "Turn on" is disabled until the index clears it. |
+| The index marks it critical. | The server stores the block on the installation. Desired becomes off and effective becomes blocked. Only a newer good copy of the index that no longer lists it clears the block; a stale, missing or disabled index keeps it. |
 
 A person may remove any placed widget from any command center at any time, whatever the add-on's state.
 
@@ -159,7 +171,7 @@ A person may remove any placed widget from any command center at any time, whate
 | `schema` | number | yes | `1`. |
 | `id` | text | yes | Lower-case letters, digits and single dashes, 3 to 48 characters. `studio` and ids starting with `studio-` are reserved for shipped add-ons. |
 | `name` | text | yes | 1 to 40 characters. |
-| `kind` | text | yes | `control`, `voice`, `widget` or `dashboard`. |
+| `kind` | text | yes | `control`, `voice`, `widget` or `dashboard`. In schema 1, `voice` is allowed only for shipped add-ons, and the checker and the server refuse any other. |
 | `version` | text | yes | A semantic version, such as `2.0.1`. |
 | `line` | text | yes | One sentence of at most 90 characters. |
 | `by` | text | yes | The author, 1 to 40 characters. Shipped add-ons say `LGTM Studio`. |
@@ -184,7 +196,7 @@ Each list is optional, and the kind decides which lists are allowed.
 |---|---|---|---|
 | `centers` | dashboard | `id`, `name`, `scope`, `widgets` | The command center "{name}" on Home. |
 | `widgets` | widget, dashboard | `id`, `name`, `sizes`, `size`, `view` | The widget "{name}". Several join: The widgets "A" and "B". |
-| `composer` | voice | `id`, `does` (`dictate` or `talk`), `speaks` (true or false, false by default) | A dictation button in the composer, or A microphone button in the composer. With `speaks`: Spoken answers from a project lead. |
+| `composer` | voice, shipped only | `id`, `does` (`dictate` or `talk`), `speaks` (true or false, false by default) | A dictation button in the composer, or A microphone button in the composer. With `speaks`: Spoken answers from a project lead. |
 | `bots` | control | `id`, `name`, `line` | The bot's own `line`. |
 | `services` | control, shipped only | `id`, `type` (`mcp`), `tools` | An MCP server with {n} tools. An address and a token for each agent you allow. |
 
@@ -264,8 +276,7 @@ Studio's widgets are typed parts of the website, not views.
 
 A view reads one collection.
 Each collection is a projection: a fixed list of fields that the website builds from data it already has.
-The website joins names, so a view never sees a raw identifier.
-The contract unit freezes these fields.
+Each row keeps its repository and project identifiers internally, and the website joins names only for display, so a view never sees an identifier and a shared name never merges two rows.
 
 | Collection | Fields | Built from |
 |---|---|---|
@@ -274,10 +285,15 @@ The contract unit freezes these fields.
 | `projects` | `name`, `repository`, `stage` | The website's projects. |
 | `sprints` | `name`, `project`, `phase` | The website's sprints. |
 | `tasks` | `title`, `project`, `sprint`, `state` | The website's tasks. |
-| `runs` | `name`, `repository`, `project`, `branch`, `state` (`queued`, `running`, `passed`, `failed`, `cancelled`, `errored`), `started`, `ended`, `passed_tests`, `failed_tests` | One run watch for each repository on this server, newest 200 each ([`actions.proto`](../../src/contracts/proto/lgtm/v1/actions.proto), lines 300 to 312). |
+| `runs` | `name`, `repository`, `project`, `branch`, `state` (`queued`, `running`, `passed`, `failed`, `cancelled`, `errored`, `skipped`), `started`, `ended`, `passed_tests`, `failed_tests` | One run watch for each repository on this server, newest 200 each. Every run has a repository, so these watches cover project runs too ([`actions.proto`](../../src/contracts/proto/lgtm/v1/actions.proto), lines 300 to 312). |
 | `usage` | `group`, `tokens`, `cost` | `GetUsage` for the past 7 days, grouped by `project`, `account`, `agent` or `stage`, as the view names in `group_by` ([`usage.proto`](../../src/contracts/proto/lgtm/v1/usage.proto), lines 161 to 172). |
 
-A command center's scope filters every collection by repository, and `requests` also by kind.
+A command center's scope filters by repository identifier.
+`requests`, `projects` and `runs` carry a repository; `agents`, `sprints` and `tasks` take their project's repository; a request with no project keeps its own repository.
+`usage` in a scoped center counts only projects of those repositories; when that cannot be grouped as the view asks, the widget shows "All repositories" beside its title.
+`requests` is also filtered by the scope's kinds.
+A missing time, such as `ended` of a running run, shows empty and sorts last.
+Studio's own "Needs attention" keeps today's data source and takes the scope as an input.
 
 ### Sample-only widgets
 
@@ -367,9 +383,17 @@ When it is effectively on, the server answers MCP at `/mcp` on the website's add
 | An outside agent | A token from the "Callers" list. | The tool's permission must be in the token's chosen permissions, and the Studio MCP server must be effectively on. A token may be limited to chosen projects. |
 
 The server checks this on every list of tools and every call.
-Turning off or removing the add-on, the Studio MCP server or anything the add-on needs ends that authority at once.
+Turning off or removing the add-on, or turning off the Studio MCP server or anything the add-on needs, ends that authority at once.
 A new approved revision ends the old process's session.
-Removing the Studio MCP server deletes every outside token.
+
+Scope follows these rules.
+
+- A token's permissions are chosen from the Studio MCP server's own `may`, and at least one is required. It has no default.
+- A token with no project identifiers reaches every project, now and later, and the "Callers" list says "All projects".
+- A token limited to projects reaches only their rows. Requests and runs that belong to a repository but no project, and usage grouped other than by project, need "All projects".
+- A process has the scope "All projects", because Studio has one user.
+- `list_tools` shows only the tools the caller's permissions allow. A tool whose target falls outside the scope answers as if the target did not exist.
+- Turning the Studio MCP server off suspends every token: calls are refused and the list shows "Suspended". Turning it on resumes them. Only "Revoke" deletes a token.
 
 The tools call the server's services with an explicit caller identity.
 Today those handlers act for the website session, so each tool needs an internal entry that takes the caller instead.
@@ -442,10 +466,26 @@ The session accepts only these methods.
 | `status` | to Studio | One line of at most 120 characters, such as "Waiting for requests". |
 | `log` | to Studio | A line for its log, which the client keeps, 200 lines at most. |
 | `mcp.call` | to Studio | A Studio MCP tool call, checked as above. |
-| `http.request` | to Studio | An HTTPS request to a host in `network`. The client sends it and returns the answer. Bodies are at most 8 mebibytes, and a request takes at most 60 seconds. |
+| `http.request` | to Studio | An outside request, sent by the client's broker under the rules below. |
 | `stop` | to the process | Finish within 5 seconds. |
 
-The client removes any text equal to the key from status and log lines, as a second guard.
+The broker is trusted code in the client, with a fresh HTTP client that holds no cookies.
+It checks every request against the running instance and its approved grant, and refuses it after the process stops or its revision changes.
+
+| Part | Rule |
+|---|---|
+| Destination | `https://` and a host equal to a `network` entry, on port 443. No user name, password or fragment. |
+| Address | Resolved when connecting. A loopback, private, link-local or multicast address is refused. |
+| Method | `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. |
+| Path and query | Any, at most 2,048 characters. |
+| Headers from the process | Only `Accept`, `Content-Type` and `Idempotency-Key`. The broker sets every other header. |
+| The key | Added by the broker as `key.inject` says, only for the `inject` host. |
+| Redirects | Never followed. A redirect returns as its status. |
+| Request body | At most 1 mebibyte. |
+| Answer to the process | The status, the `Content-Type` and the body, at most 8 mebibytes, after the broker removes any text equal to the key. No other header. |
+| Time | At most 60 seconds. |
+
+The client also removes any text equal to the key from status and log lines.
 The panel shows status lines and fixed sentences, such as "Stopped with code 1".
 The log is shown only for add-ons the person made, from a folder or a template.
 
@@ -464,16 +504,19 @@ A key is write-only from the browser to the place it is used.
 | `pattern` | Optional regular expression that the key must match. |
 | `inject` | For processes: `{ "host", "header", "format" }`, such as `api.x.ai`, `Authorization` and `Bearer {key}`. The host must be in `network`. |
 
-1. The website sends the key once, in `SaveAddonKey`, and clears the field.
-2. The server checks `pattern`, then writes the value to the vault at `addons/<id>/key`. The OpenBao policy gains that path, and the local vault uses the same name.
-3. The server then records that a key exists. If that record fails, it deletes the vault value. Removal deletes the record first and then the value, and the server retries a value whose record is gone at its next start.
-4. The website receives only `hasKey` and, for a key of at least 20 characters, a hint of its last four characters. "Replace" writes a new value.
-5. A shipped add-on reads the key inside the server. A process never receives it: the client asks the server for the value when sending an `http.request` to the `inject` host, adds the header, and keeps the value in memory for that request only.
-6. No request, response, error or log contains the value.
+1. The website sends the key once, in `saveAddonKey`, and clears the field.
+2. The server checks `pattern` and writes the value to a new vault path, `addons/<id>/key/<random>`. The OpenBao policy gains `addons/*`, and the local vault uses the same names.
+3. In one database transaction, the server points the installation at the new path and queues the old path, if any, for deletion. If the transaction fails, the server deletes the new path and the old key stays in use.
+4. `removeAddonKey` and Remove first end the process's use of the key, then clear the pointer and queue the path in one transaction.
+5. A worker deletes each queued path and removes it from the queue only after the vault confirms. It retries at start and every hour. A path is never reused, so a reinstall cannot meet an old value.
+6. The website receives only whether a key exists and, for a key of at least 20 characters, its last four characters.
+7. A shipped add-on reads the key inside the server. A process never receives it; the broker fetches it for each request to the `inject` host.
+8. The value exists only in the browser's field, the save call, the vault, the broker's memory for one request, and the outside request it was made for.
 
 ## Voice
 
-The first release has one Voice add-on: the shipped ChatGPT Live voice.
+The first release has one Voice add-on: the shipped ChatGPT Live voice, which contributes `talk`.
+The checker and the server refuse any other Voice add-on, so the sample's Local dictation is sample-only.
 
 | Step | Rule |
 |---|---|
@@ -481,7 +524,6 @@ The first release has one Voice add-on: the shipped ChatGPT Live voice.
 | Recording | Studio's own code records while the person holds the button. |
 | Transport | The website streams audio to the server over a WebSocket on the website's address, which checks the session and the origin. |
 | `talk` | On release, the transcript is sent as the person's message in that conversation. An empty transcript sends nothing. |
-| `dictate` | On release, the transcript is inserted into the draft. Nothing is sent. |
 | `speaks` | The lead's next answer in that conversation is sent to the provider and played. Pressing the button again stops playback. |
 | Checks | The server checks that the person may send in that conversation, as it does for a typed message. |
 
@@ -503,7 +545,7 @@ The interface font is Inter or the system font only.
 
 ```json
 {
-  "schema": 1, "generated": "2026-12-14T09:00:00Z", "recommended": ["studio-mcp", "queue-age"],
+  "schema": 1, "generated": "2026-12-14T09:00:00Z", "recommended": ["queue-age"],
   "addons": [
     {
       "source": "https://github.com/example/lgtm-queue-age", "tag": "v1.0.0",
@@ -536,7 +578,7 @@ The interface font is Inter or the system font only.
 |---|---|
 | `schema` | `1`. |
 | `generated` | When the file was made. |
-| `recommended` | Ordered ids. Each is in `addons` or shipped. At most 12. |
+| `recommended` | Ordered ids, each in `addons`, at most 12. Shipped ids are not allowed, because shipped add-ons already show under "On this server". With no eligible id, or no current copy, "Recommended" shows the first six of "All". |
 | `addons[]` | Ids are unique and never a shipped id. |
 | `source` | An HTTPS Git link. |
 | `tag` | `v` followed by the manifest's `version`. This form is Studio's own choice. |
@@ -564,8 +606,8 @@ Every add, update and refresh goes through the same steps.
 
 1. **Fetch.** From the index: the pinned commit. From a Git link: the newest tag in the form `v` plus a version, or the default branch's newest commit if there is no tag. From a folder: the client reads the folder on the chosen machine.
 2. **Read safely.** Paths must be relative, without `..`, and without symbolic links. Two paths that differ only in letter case are refused. The reader stops at 2,000 files or 50 mebibytes.
-3. **Digest.** The package digest is SHA-256 over the sorted list of files, where each file adds its path, a zero byte, its size in decimal, a zero byte and the SHA-256 of its bytes. The folder `.git` is left out.
-4. **Match.** From the index, the digest must equal `sha256`, and the package's `addon.json` must equal the index's `manifest`.
+3. **Digest.** The package digest is SHA-256 over the files sorted by the bytes of their paths. Each file adds its path in UTF-8 with `/` separators, a zero byte, its size in decimal, a zero byte and the lower-case hexadecimal SHA-256 of its bytes. The folder `.git` is left out. Unit D1 publishes a fixture package and its digest.
+4. **Match.** From the index, the digest must equal `sha256`, and the package's `addon.json` must equal the index's `manifest` as parsed JSON values, ignoring key order and white space.
 5. **Check.** The checker runs. See [Errors](#errors).
 6. **Stage.** The revision goes through [activation](#activation-one-rule-for-every-source).
 
@@ -818,102 +860,50 @@ This manifest uses merge requests, which Studio has.
 }
 ```
 
-## The contract and the TypeScript shapes
+## The contract as built
 
-A new file, `src/contracts/proto/lgtm/v1/addons.proto`, holds two services.
-The generator writes their TypeScript to `src/contracts/gen/lgtm/v1/addons_pb.d.ts`, as for every other service.
-The three screen builds code against these generated types, and in sample mode the mock server's engine answers them in the page.
-Until unit A1 lands, a build writes against the shapes below; they are the generated names.
+Units A1 and A2 are built, and the built contract is the source of truth for them.
 
-```ts
-// AddonService
-watchAddons(): stream AddonsUpdate        // first a full AddonCatalog, then changed Addon records and removed ids
-addAddon({ id, approve: GrantDigest }): {}
-addAddonFromSource({ gitLink?, machineId?, folder? }): { staged: Staged }
-createFromTemplate({ kind, name, machineId, folder }): { id }
-setAddonOn({ id, on, machineId?, approve?: GrantDigest }): {}
-saveAddonKey({ id, value }): {}
-checkForAddonUpdates(): {}
-updateAddon({ id, approve?: GrantDigest }): {}
-refreshFolderAddon({ id }): { staged?: Staged, errors: CheckError[] }
-removeAddon({ id }): {}
-listMcpCallers(): { callers: McpCaller[] }
-createMcpCaller({ name, permissions, projectIds }): { caller: McpCaller, token }   // token shown once
-revokeMcpCaller({ id }): {}
+| Part | Where |
+|---|---|
+| Two services, `AddonService` and `HomeService` | [`addons.proto`](../../src/contracts/proto/lgtm/v1/addons.proto), generated into `src/contracts/gen/lgtm/v1/addons_pb.d.ts` and the Go package. |
+| The JSON Schemas of `addon.json` and `addons.json` | `src/contracts/schemas/`, with tests over the worked cases and invalid documents. |
+| The import for screens | [`src/frontend/src/server/addons.ts`](../../src/frontend/src/server/addons.ts), imported as `../server/addons`. |
+| Sample data | [`addons.ts`](../../src/mock-server/src/addons.ts) and [`addon-sample.ts`](../../src/mock-server/src/addon-sample.ts) in the mock server, served in the page in sample mode. |
 
-// HomeService
-watchCommandCenters(): stream CentersUpdate   // first all centers and the widget registry, then changes
-saveCommandCenter({ center: CommandCenter }): {}
-createCommandCenter({ name }): { key }
-deleteCommandCenter({ key }): {}
+### What the screens import
 
-interface AddonCatalog {
-  index: { state: 'current' | 'stale' | 'missing' | 'off'; generated?: Date; readAt?: Date };
-  recommended: string[];                 // ordered, only ids present in addons
-  addons: Addon[];                        // shipped, listed and installed
-}
-interface Addon {
-  id: string;
-  manifest: Manifest;                     // the parsed addon.json of the listed or approved revision
-  shipped: boolean;
-  listed: boolean;
-  installed?: Installation;               // absent when only listed
-  offer?: { version: string; notes: string; asksForMore: boolean };
-  removal?: { level: 'removed' | 'critical'; reason: string; since: string };
-  needsStudio?: string;                   // set when this Studio is too old
-  published?: string;                     // from the index
-}
-interface Installation {
-  origin: 'shipped' | 'index' | 'git' | 'folder' | 'template';
-  sourceLabel: string;                    // "Ships with Studio", "Add-on list", the link, or "Buildbox: ~/addons/x"
-  madeByMe: boolean;                      // folder or template, added by the signed-in person
-  version: string;
-  desired: 'off' | 'on';
-  effective: 'off' | 'on' | 'needs_key' | 'needs' | 'errored' | 'blocked';
-  missingNeeds: { id: string; name: string }[];   // name falls back to the id when unlisted
-  key: { has: boolean; hint?: string };
-  runsOn: { where: 'browser' | 'server' | 'machine'; machineId?: string; machineName?: string };
-  problem?: string;                       // one fixed sentence for errored or blocked
-  status?: string;                        // a process's status line
-  staged?: Staged;
-}
-interface Staged {
-  version: string;
-  activations: { id: string; name: string }[];  // the whole activation set, in order
-  newPermissions: string[];               // permission names; the website holds the words
-  newNetwork: { host: string; sends: string; to: string }[];
-  newProcesses: { id: string; machineName?: string }[];
-  keysNeeded: string[];                   // ids
-  digest: GrantDigest;                    // returned unchanged to approve exactly this
-  errors: CheckError[];
-}
-interface CheckError { file: string; field?: string; line?: number; text: string }
-interface McpCaller { id: string; name: string; permissions: string[]; projectIds: string[]; created: Date; lastUsed?: Date }
+- `watchAddons()` and `watchCommandCenters()`, called while rendering. Each returns the session's current snapshot, an `AddonCatalog` or `CommandCenters`, and `undefined` until the first frame.
+- One function for each call: `addAddon`, `addAddonFromSource`, `createFromTemplate`, `setAddonOn`, `saveAddonKey`, `removeAddonKey`, `removeAddon`, `checkForAddonUpdates`, `updateAddon`, `refreshFolderAddon`, `listMcpCallers`, `createMcpCaller`, `revokeMcpCaller`, `createCommandCenter`, `saveCommandCenter` and `deleteCommandCenter`.
+- `addonsOffered()` and `commandCentersOffered()`, which say whether the server offers each service, and `addonFailure(error)`, which turns an error into a sentence.
+- The generated types `Addon`, `AddonCatalog`, `Installation`, `Manifest`, `Staged`, `View`, `CommandCenter`, `CommandCenters` and `WidgetEntry`.
 
-interface CommandCenter {
-  key: string;                            // 'default', '<addon>/<center>' or 'own/<id>'
-  name: string;
-  by: string;
-  origin: 'studio' | 'addon' | 'person';
-  shown: boolean;
-  scope: { repositoryIds: string[]; kinds: string[] };
-  placements: { widget: string; size: 'S' | 'M' | 'L' }[];
-}
-interface WidgetEntry {                   // the registry sent with the centers
-  key: string;                            // 'studio/needs-attention' or '<addon>/<widget>'
-  name: string;
-  addonId?: string;
-  from: string;                           // "By LGTM Studio" or "From {add-on} · by {by}"
-  sizes: ('S' | 'M' | 'L')[];
-  size: 'S' | 'M' | 'L';
-  view?: View;                            // absent for Studio's own widgets
-  sampleOnly: boolean;
-}
-```
+### Rules of the wire
 
-`Manifest` and `View` are typed messages with exactly the fields of [the manifest](#the-manifest-addonjson).
-`GrantDigest` is an opaque text that names one staged grant.
-The sample fixtures hold the mock's 15 add-ons and 12 widgets, with the sample-only ones marked.
+- Both watches use the repository's shared envelope: a `change` that is `all`, a full snapshot; `saved`, one record; or `removedId`; and a `position`. The first frame is `all`. A change to the index, the recommended set or the widget registry sends `all` again. Reconnecting follows the shared watch code.
+- States, kinds, origins and levels are strings with the values listed in the proto's comments, such as `effective` of `off`, `on`, `needs_key`, `needs`, `errored` or `blocked`.
+- Times are `google.protobuf.Timestamp`. An absent message is `undefined` in TypeScript, and an `optional` text may be `undefined`.
+- A view's drawings are `small`, `medium` and `large` in TypeScript and `S`, `M` and `L` in JSON. A drawing is a one-of with the cases `figure`, `list`, `table` and `bars`. A condition is `{ field, operator, value }`, where `value` is any JSON value.
+- `addAddon`, `setAddonOn` and `updateAddon` are the two-call actions of [Preparing and confirming](#preparing-and-confirming). Without `approve` they return a `staged` plan when one is needed; with the plan's `digest` they apply it.
+- `addAddonFromSource` returns a new `id` and its plan; `addAddon` on that id confirms it.
+- `saveAddonKey` keeps desired state. `removeAddonKey` deletes the key and keeps the installation.
+- `Addon.sampleOnly` and `WidgetEntry.sampleOnly` mark records with no live data. `WidgetEntry.sample` holds their rows, requests and bars for sample mode.
+- `WidgetEntry.available` is true for Studio's widgets and those of effectively-on add-ons. The registry holds every widget, the gallery offers only available ones, a grid hides placements of unavailable ones, and saving keeps those hidden placements.
+
+In sample mode, a page opened for Setup or signed out starts with only the two shipped add-ons, both off.
+A signed-in page starts with the mock's installations and the Release watch tab.
+The sample keeps edits for the page's lifetime, never stores a key's value, downloads nothing and starts no process.
+
+### Contract changes to make
+
+| Change | Reason |
+|---|---|
+| Add `starting` to `Installation.effective`. | A process add-on is not on until it sends `ready`, and the screen must not say On before then. |
+| Give `Staged` a list of grants, one for each member: its id, exact version, permissions, network lines, process and machine, and `key.inject` host. | The built plan merges permissions over the set, so it cannot show which add-on receives which permission, or bind each member's revision. |
+| Add a log call for add-ons made by the person, for unit F3. | The panel's log has no call that reads it. |
+| In the sample, remove shipped ids from `recommendedAddons`, and mark Local dictation `sampleOnly`. | Shipped add-ons are not cards, and no outside Voice add-on exists in the first release. |
+| Drop `RefreshFolderAddonResponse.errors`. | It repeats `staged.errors`. |
+| Make states and kinds generated enumerations, before the screens integrate. | The repository's other contracts use enumerations, such as `RunState`, and a mistyped string compiles. |
 
 ## Where each screen region gets its data
 
@@ -923,14 +913,14 @@ The sample fixtures hold the mock's 15 add-ons and 12 widgets, with the sample-o
 |---|---|
 | "On this server" rows | Addons with `installed`: `manifest.name`, `manifest.kind`, `installed.effective`, `installed.desired`, `installed.missingNeeds`. Shipped add-ons are always installed. |
 | Row action | Derived: Off gives "Turn on"; Needs a key gives the key field; Needs gives "Turn on" for the missing add-on. |
-| Key field | `manifest.key.label`, `manifest.key.get`, `manifest.key.pattern`. "Save key" calls `saveAddonKey` and `setAddonOn`. "Cancel" calls `setAddonOn` with off. |
+| Key field | `manifest.key.label`, `get` and `pattern`. "Save key" calls `saveAddonKey`, then `setAddonOn` with on. "Cancel" calls `setAddonOn` with off. |
 | Card pool | Addons that are listed, not installed and not made by me. |
 | Search | `manifest.name`, `line`, `by` and `kind` over the whole pool, whatever filter is set. |
-| "Recommended" | `recommended`, in order, limited to the pool. |
+| "Recommended" | `recommended`, in order, limited to the pool; empty gives the first six of "All". |
 | "All" and kind counts | Counts over the pool after the search. |
 | Paging | Six cards, then "Show more" adds six. |
 | Empty search | The pool after search is empty: the line and "Clear". |
-| Approval dialog | `staged` from the add call, when the rule above opens it. |
+| Approval dialog | `staged` from `addAddon` or `setAddonOn` without `approve`; "Allow" repeats the call with its `digest`. A refused digest reopens the dialog with a new plan. |
 | "Continue" | Depends on nothing. |
 
 ### The Add-ons page
@@ -948,15 +938,16 @@ The sample fixtures hold the mock's 15 add-ons and 12 widgets, with the sample-o
 | Kind filter and counts | `manifest.kind`, counted after the search and the state filter. |
 | Panel head | `manifest.name`, `manifest.kind`, `manifest.by`. |
 | Switch | `installed.desired`. |
-| Key field and "Replace" | `manifest.key.label`; `installed.key.has` and `hint`, shown whether the add-on is on or off. |
+| Key field, "Replace" and "Remove key" | `manifest.key.label`; `installed.key.has` and `hint`, on or off. `saveAddonKey` and `removeAddonKey`. |
 | "What it adds" | Generated from `manifest.provides`. |
 | "Needs" | `manifest.needs`, with each needed add-on's name, kind and effective state, or its id when it is not listed. |
-| "What it may do" | Generated from `manifest.may`, `network`, `key.inject.host` and `run`, joined over the activation set when not installed. |
-| "Details" | `installed.version` or `manifest.version`; `sourceLabel` or "Add-on list"; "Runs on": "Your browser", "This server" or the machine's name; `problem`, `status` and `published`. |
-| Primary action | "Add", "Add with {names}", "Update to {version}", "Update and allow", or "Refresh". |
+| "What it may do" | Generated from `manifest.may`, `network`, `key.inject.host` and `run`; while a plan is open, from `staged`. |
+| "Details" | `installed.version` or `manifest.version`; `installed.sourceLabel`, or "Add-on list" when only listed; `installed.runsOn`; `problem`, `status`, `published`; check errors from `staged.errors`. |
+| Primary action | "Add", "Add with {names}" from `staged.activations`, "Update to {version}" or "Update and allow" from `offer`, or "Refresh". Each is a two-call action. |
 | Foot | "Ships with Studio" when `shipped`, otherwise "Remove". |
 | "Check for updates" | `checkForAddonUpdates`, then `index.readAt`. |
-| "New from a template" | Widget, Dashboard and Control; Voice shows "Coming soon". |
+| "New from a template" and the machine choice | `createFromTemplate`; machines from the existing client watch ([`clients.proto`](../../src/contracts/proto/lgtm/v1/clients.proto), lines 16 to 28). Voice shows "Coming soon". |
+| "Callers", in the Studio MCP server's panel | `listMcpCallers`, `createMcpCaller` and `revokeMcpCaller`; "Suspended" while the server is not effectively on. |
 
 ### Home
 
@@ -964,13 +955,13 @@ The sample fixtures hold the mock's 15 add-ons and 12 widgets, with the sample-o
 |---|---|
 | Tabs | Centers with `shown`, in order: Default, add-on centers, the person's own. Label `name`, with `by` for add-on centers. |
 | "New" | `createCommandCenter`. |
-| Scope chips and "Change scope" | `scope`. |
+| Scope chips and "Change scope" | `scope`; repositories from the website's existing repository data. |
 | "Recent repositories" | Unchanged from today's Home. |
-| Grid | `placements`, each drawn from its `WidgetEntry`. |
+| Grid | `placements` whose `WidgetEntry` is `available`; in sample mode drawn from `sample`. |
 | Widget title | `WidgetEntry.name`. |
 | S, M, L and disabled sizes | `WidgetEntry.sizes`. |
-| "Widgets" panel | The registry, split into placed and not placed, with `from`. Only widgets of effectively-on add-ons and Studio's own. |
-| Saving | `saveCommandCenter` after each move, resize or removal. |
+| "Widgets" panel | Available registry entries, split into placed and not placed, with `from`. |
+| Saving | `saveCommandCenter` after each move, resize or removal, keeping hidden placements. |
 
 ### Appearance
 
@@ -983,37 +974,37 @@ The sample fixtures hold the mock's 15 add-ons and 12 widgets, with the sample-o
 
 ## Build order
 
-Group A lets the three screen builds start.
+Group A lets the three screen builds start; A1 and A2 are built.
 Each later unit adds one thing that can be seen working.
 
 | # | Unit | Needed by | Acceptance check |
 |---|---|---|---|
-| A1 | `addons.proto` with both services, generated TypeScript and Go, and the JSON Schema of `addon.json` and `addons.json`. | First-run, Add-ons, Home | The contract builds. The five worked manifests and the index example pass the schema. A manifest with an unknown field, a `speaks` outside `composer`, or a size without a drawing fails it. |
-| A2 | Sample fixtures in the mock server's engine for both services: the mock's 15 add-ons, 12 widgets, Default and Release watch. | First-run, Add-ons, Home | In sample mode, a test calls `watchAddons` and `watchCommandCenters` and receives every field each region table names. |
+| A1 | Built. The contract, generated code and schemas, as [The contract as built](#the-contract-as-built) says. | First-run, Add-ons, Home | Done, with the changes in [Contract changes to make](#contract-changes-to-make) still open. |
+| A2 | Built. Sample data for both services. | First-run, Add-ons, Home | Done. Each screen build adds one scripted interaction in sample mode: prepare, confirm, a refused digest, and cancel. |
 | A3 | The first-run step, built against A2. | First-run | The screen-build checks of the approved interface, in sample mode. |
 | A4 | The Add-ons page, built against A2. | Add-ons | Same. |
 | A5 | Home, built against A2, including view drawings over sample collections. | Home | Same. |
 | A6 | Fonts by name in Appearance. | Appearance | A named font installed on the computer shows in an open terminal and the preview, and JetBrains Mono shows elsewhere. Size and ligatures change an open terminal. |
 | B1 | The checker: schema plus context rules. | none | Every rule has a failing fixture and an error that names the file and field. The examples in [Errors](#errors) appear word for word. |
 | B2 | Shipped records and the store of installations: desired and effective state, no activation. | none | A fresh server lists both shipped add-ons with desired off. |
-| B3 | Activation: the set, the sheet, approval bound to a grant digest. | none | Adding the Grok bot fixture stages itself and the Studio MCP server, and lists both grants. Approving an old digest after a change is refused. |
-| B4 | Keys: vault path and policy, both vaults, save, replace, remove, the hint. | none | Save, read back the state, replace and remove work on each vault. A failed record write leaves no vault value. No response contains the key. |
+| B3 | Activation: prepare, confirm, digest binding and the live switch, on an injected and verified Grok bot fixture. | none | Preparing the fixture plans it and the Studio MCP server, with each grant. A digest is refused after a revision, removal or machine change, and on second use. A turn-off during a switch cancels it. |
+| B4 | Keys: versioned vault paths, the pointer transaction, the deletion queue, both vaults. | none | On each vault: a failed transaction on replace keeps the old key; a failed delete is retried; a reinstall never reads an old path; no response contains the key. |
 | B5 | The index reader: link, redirects, limits, last good copy, `recommended`, `removed`. | none | With a local index fixture, the catalog has its recommended set. With the fixture gone, the copy is stale but present. A critical entry blocks the add-on. |
-| B6 | The real website on B2 to B5. | First-run, Add-ons | The first-run step and the Add-ons page work on a real server with the index fixture. |
+| B6 | The real website's catalog and state on B2 to B5. | First-run, Add-ons | The first-run step and the Add-ons page show the index fixture, and turn shipped add-ons on and off on a real server. Adding a listed package waits for D1. |
 | C1 | Command centers on the server, seeds, scope. | Home | A layout arranged in one browser shows in another. Turning Release watch off hides its tab, and turning it on restores the arrangement. |
 | C2 | Collections and the view renderer on real data. | Home | CI runs draws at each size from real runs. A widget with `runs` not granted never draws. |
 | D1 | Packages: Git link and folder through one route, digest, safe reading. | Add-ons | A Git fixture with a symbolic link or 2,001 files is refused. A folder's "Refresh" with a new permission waits for approval. |
 | D2 | Updates and "Update and allow". | Add-ons | An update that adds `agents.control` waits while the old revision runs. |
 | D3 | Widget and Dashboard templates. | Add-ons | Each new template passes the checker, and after "Turn on" draws on Home with no edits. |
 | E1 | `/mcp` with outside tokens and two tools: `list_requests`, and `answer_request` for the denial case. | Add-ons | A token with `requests.read` lists one tool and is refused `answer_request`. A call with only the website cookie is refused. A revoked token is refused. |
-| E2 | The other eleven tools, with target checks. | none | Each tool has a wrong-project denial test. |
-| E3 | The "Callers" list in the panel. | Add-ons | A token is shown once, and revoking it ends calls. |
+| E2 | The other eleven tools, with target checks and scope. | none | For each tool, a target in scope works and a target outside answers as missing. A project-limited token cannot read a repository-only run or usage grouped by account. |
+| E3 | The "Callers" list in the panel. | Add-ons | A token is shown once. Turning the Studio MCP server off shows "Suspended" and refuses calls; turning it on resumes them; "Revoke" ends them for good. |
 | F1 | The add-on sandbox profile and process start and stop on a client. | none | A fixture process starts on Linux and macOS, cannot open a network connection, and cannot read a repository folder. |
-| F2 | The socket session, `mcp.call` and `http.request` with key injection. | none | The fixture lists requests through `mcp.call`. A request to an undeclared host is refused. The process's environment holds no key. |
-| F3 | Restarts, status, log and redaction. | Add-ons | Three exits show "Errored". A status line containing the key shows without it. |
+| F2 | The socket session, `mcp.call` and the broker. Needs E1. | none | `mcp.call` lists requests and is refused an ungranted tool. A request to the `inject` host arrives at a stub with the key, and its answer reaches the process without it. A private address, a redirect, an undeclared host and a request after stop are refused. |
+| F3 | Restarts, status, the log call and redaction. | Add-ons | Three exits show "Errored". A status line containing the key shows without it. The log shows only for an add-on made by the person. |
 | F4 | The Control template and the Grok bot fixture. | Add-ons | The template lists requests with no edits. The Grok bot answers a test request through a stub of xAI. |
-| G1 | Voice capture and the WebSocket. | none | Holding the button sends audio to a stub; releasing ends it. |
-| G2 | Talk and dictate with ChatGPT Live voice. | none | Talk sends a transcript as a message, dictate fills the draft, and with no key the add-on stays "Needs a key". |
+| G1 | Voice capture and its WebSocket: the session check, the audio format, end on release, cancel on leaving the conversation. | none | Holding the button streams audio to a stub; releasing ends it; a person who may not send in that conversation is refused. |
+| G2 | Talk with ChatGPT Live voice. | none | Talk sends a transcript as a message, an empty transcript sends nothing, and with no key the add-on stays "Needs a key". |
 | G3 | Spoken answers. | none | A lead's answer plays, and pressing the button stops it. |
 
 ## Visible changes this design proposes
@@ -1021,13 +1012,13 @@ Each later unit adds one thing that can be seen working.
 The approved mock is decided.
 These go beyond it and wait for the owner.
 
-1. The states "Errored" and "Blocked".
+1. The states "Errored", "Blocked" and "Starting".
 2. The approval dialog in the first-run step, when adding turns on more than the card's own add-on or more than reading.
 3. "Update and allow" and "Refresh".
 4. The line "Run its own program on {machine}", and a machine choice when more than one machine can run it.
 5. "Stop and resume agents" instead of "Start and stop agents".
 6. A fourth line for ChatGPT Live voice, "Send messages to agents in your name", and its network line naming the lead's answers.
-7. "13 tools" instead of the sample's 14, and a "Callers" list in the Studio MCP server's panel.
+7. "13 tools" instead of the sample's 14, and a "Callers" list in the Studio MCP server's panel, with "All projects" and "Suspended".
 8. "Coming soon" for Voice in "New from a template".
 9. Merge requests in Release watch instead of pull requests, until pull request data exists.
 
@@ -1055,7 +1046,7 @@ These go beyond it and wait for the owner.
 | 1 | Do the first-release cuts above hold, with frames, font files and outside Voice later? | Yes. | Every approved screen works without them, and each needs its own safety work. |
 | 2 | Each kind has a template, by the owner's decision. May Voice show "Coming soon" until outside Voice add-ons exist? | Yes. | A Voice template needs the outside voice protocol, which is cut to Later. |
 | 3 | Should a process run on a client machine rather than in the server? | Yes. | The server image has no runtime, and the client has a sandbox. The cost is that a bot stops while its machine sleeps. |
-| 4 | Which add-ons form the recommended set at launch? | Only add-ons Studio makes: CI runs and Release watch, plus the shipped two. | The authors in the mock are invented. |
+| 4 | Which add-ons form the recommended set at launch? | Only add-ons Studio makes: CI runs and Release watch. Shipped add-ons are not cards. | The authors in the mock are invented. |
 | 5 | Where does the default index link live? | A file on lgtmstudio.dev, later generated from a public repository. | The link then never changes. |
 | 6 | Must the public index require an open-source licence? | Yes, as the HACS action requires ([source](https://hacs.xyz/docs/publish/action/)). | Anyone can then read what a process does. |
 | 7 | Should index signing wait for the penetration-testing sprint? | Yes. | The index pins commits and digests now. |
