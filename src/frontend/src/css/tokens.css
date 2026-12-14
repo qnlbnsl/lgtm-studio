@@ -80,6 +80,16 @@
 
 :root[data-density="regular"] { --row: 36px; --control: 32px; --inset: 12px; --gap-group: 24px; --control-lg: 38px; }
 
+:root[data-interface-font="system"] {
+  --font-body: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: var(--font-body);
+}
+
+:root[data-terminal-ligatures="true"] {
+  --term-font-features: 'liga' 1, 'calt' 1;
+  --term-ligatures: normal;
+}
+
 :root[data-theme="dark"] {
   color-scheme: dark;
   --color-sidebar: #19151c;

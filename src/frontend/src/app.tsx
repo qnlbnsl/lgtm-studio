@@ -47,6 +47,7 @@ import { actionsOffered } from './server/actions';
 import { inDefine, phaseName, projectStage, useStage, useWorkspaceTeams, workOffered } from './server/work-records';
 import { Machines, Harnesses, Notifications, ServiceSettings, SettingsShell, ProjectSettings, RealProjectSettings, ServerProjectGeneral, seedService, Saved, machineAction } from './screens/service';
 import { settingsOffered } from './server/settings';
+import { addonsOffered } from './server/addons';
 import { workflowsOffered } from './server/workflows';
 import { browserAvailable, designPage, PreviewSettings, previewsOffered } from './screens/browser';
 import { mapsOffered } from './screens/map';
@@ -408,6 +409,9 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
         {' online'}
       </span>)}
       {live.on && nav('/harnesses', 'key-round', 'Harnesses')}
+      {addonsOffered() && <a class="nav-item" href={href('/settings?section=addons')} aria-current={route.parts[0] === 'settings' && route.query.get('section') === 'addons' ? 'page' : undefined}>
+        <Icon name="package" size={15} /><span class="truncate">{tx('addons.page.title')}</span>
+      </a>}
       {usageLinked && nav('/usage', 'gauge', 'Usage')}
       {live.on && nav('/notifications', 'smartphone', 'Notifications', failedNotes > 0 && <span class="count error">{failedNotes}</span>)}
       {workflowsOffered() && nav('/workflows', 'workflow', tx('workflows.list.title'))}

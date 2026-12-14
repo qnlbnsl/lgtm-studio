@@ -93,15 +93,19 @@ func TestEveryWatchCallHasTheSharedShape(t *testing.T) {
 		all, saved := reply.Fields().ByName("all"), reply.Fields().ByName("saved")
 		if all != nil && saved != nil && all.Message() != nil && saved.Message() != nil {
 			list := all.Message()
-			if name == "lgtm.v1.AgentService.WatchThread" {
+			switch name {
+			case "lgtm.v1.AgentService.WatchThread":
 				checkThreadSnapshotShape(t, list)
-			} else if list.FullName() == "lgtm.v1.ThreadItemList" || list.Fields().Len() != 1 {
-				t.Errorf("%s: the type of all must have exactly one field", name)
-			} else if l := list.Fields().Get(0); !l.IsList() || l.Message() == nil || l.Message().FullName() != saved.Message().FullName() {
-				t.Errorf("%s: the one field of all must be a list of %s", name, saved.Message().FullName())
+			case "lgtm.v1.AddonService.WatchAddons":
+				checkAddonSnapshotShape(t, list, saved.Message())
+			case "lgtm.v1.HomeService.WatchCommandCenters":
+				checkHomeSnapshotShape(t, list, saved.Message())
+			default:
+				checkRecordListShape(t, name, list, saved.Message())
 			}
 		}
 	}
+
 	if !checked["lgtm.v1.ClientService.WatchClients"] {
 		t.Errorf("lgtm.v1.ClientService.WatchClients was not among the methods checked: %v", checked)
 	}
@@ -116,6 +120,48 @@ func TestEveryWatchCallHasTheSharedShape(t *testing.T) {
 		if !checked[fullName] {
 			t.Errorf("%s was not among the methods checked", fullName)
 		}
+	}
+}
+
+func checkRecordListShape(t *testing.T, name string, list, record protoreflect.MessageDescriptor) {
+	t.Helper()
+	if list.FullName() == "lgtm.v1.ThreadItemList" || list.Fields().Len() != 1 {
+		t.Errorf("%s: the type of all must have exactly one field", name)
+	} else if l := list.Fields().Get(0); !l.IsList() || l.Message() == nil || l.Message().FullName() != record.FullName() {
+		t.Errorf("%s: the one field of all must be a list of %s", name, record.FullName())
+	}
+}
+
+func checkAddonSnapshotShape(t *testing.T, list, record protoreflect.MessageDescriptor) {
+	t.Helper()
+	if list.FullName() != "lgtm.v1.AddonCatalog" || list.Fields().Len() != 3 {
+		t.Errorf("WatchAddons: all must be an AddonCatalog with three fields")
+		return
+	}
+	index, recommended, addons := list.Fields().ByNumber(1), list.Fields().ByNumber(2), list.Fields().ByNumber(3)
+	if index == nil || index.Name() != "index" || index.IsList() || index.Message() == nil || index.Message().FullName() != "lgtm.v1.AddonIndex" {
+		t.Error("WatchAddons: the catalog must have index metadata")
+	}
+	if recommended == nil || recommended.Name() != "recommended" || !recommended.IsList() || recommended.Kind() != protoreflect.StringKind {
+		t.Error("WatchAddons: the catalog must have a list of recommended add-on identifiers")
+	}
+	if addons == nil || addons.Name() != "addons" || !addons.IsList() || addons.Message() != record || record.FullName() != "lgtm.v1.Addon" {
+		t.Error("WatchAddons: the catalog must have a list of add-on records")
+	}
+}
+
+func checkHomeSnapshotShape(t *testing.T, list, record protoreflect.MessageDescriptor) {
+	t.Helper()
+	if list.FullName() != "lgtm.v1.CommandCenters" || list.Fields().Len() != 2 {
+		t.Error("WatchCommandCenters: all must be a CommandCenters snapshot with two fields")
+		return
+	}
+	centers, widgets := list.Fields().ByNumber(1), list.Fields().ByNumber(2)
+	if centers == nil || centers.Name() != "centers" || !centers.IsList() || centers.Message() != record || record.FullName() != "lgtm.v1.CommandCenter" {
+		t.Error("WatchCommandCenters: the snapshot must have a list of command centers")
+	}
+	if widgets == nil || widgets.Name() != "widgets" || !widgets.IsList() || widgets.Message() == nil || widgets.Message().FullName() != "lgtm.v1.WidgetEntry" {
+		t.Error("WatchCommandCenters: the snapshot must have a list of widget registry entries")
 	}
 }
 

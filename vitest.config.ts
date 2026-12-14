@@ -36,6 +36,13 @@ export default defineConfig({
       })),
       {
         test: {
+          name: "frontend",
+          environment: "jsdom",
+          include: ["src/frontend/test/**/*.test.ts"],
+        },
+      },
+      {
+        test: {
           name: "herdr-plugin",
           include: ["plugins/herdr/test/**/*.test.ts"],
         },

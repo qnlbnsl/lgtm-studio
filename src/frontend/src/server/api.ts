@@ -7,6 +7,7 @@ import { createClient, createRouterTransport, type Client, type Transport } from
 import { createConnectTransport } from '@connectrpc/connect-web';
 import { ActionService } from '@lgtm/api/actions';
 import { AgentFilesService } from '@lgtm/api/agent_files';
+import { AddonService, HomeService } from '@lgtm/api/addons';
 import { AgentService } from '@lgtm/api/agents';
 import { BrowserService } from '@lgtm/api/browser';
 import { ChatService } from '@lgtm/api/chats';
@@ -36,6 +37,8 @@ import { t } from '../texts';
 export const CONTRACT = 1;
 export interface Api {
   session: Client<typeof SessionService>;
+  addons: Client<typeof AddonService>;
+  home: Client<typeof HomeService>;
   clients: Client<typeof ClientService>;
   harnessSettings: Client<typeof HarnessSettingsService>;
   maps: Client<typeof MapService>;
@@ -91,7 +94,8 @@ export async function openServer(url: string, sample: { signedIn: boolean }): Pr
   if (url === SAMPLE) {
     // The sample engine is loaded only when it is used, so a website for a real server does not carry it.
     const { createEngine } = await import('@lgtm/mock-server/engine');
-    const engine = createEngine({ inPage: true, signedIn: sample.signedIn });
+    const freshAddons = !sample.signedIn || (typeof location !== 'undefined' && /^#\/?setup(?:[/?]|$)/.test(location.hash));
+    const engine = createEngine({ inPage: true, signedIn: sample.signedIn, freshAddons });
     setModelHarnesses = engine.setModelHarnesses;
     transport = createRouterTransport(engine.routes);
   } else {
@@ -117,6 +121,8 @@ export async function openServer(url: string, sample: { signedIn: boolean }): Pr
   }
   const clients: Api = {
     session: createClient(SessionService, transport),
+    addons: createClient(AddonService, transport),
+    home: createClient(HomeService, transport),
     clients: createClient(ClientService, transport),
     harnessSettings: createClient(HarnessSettingsService, transport),
     maps: createClient(MapService, transport),
