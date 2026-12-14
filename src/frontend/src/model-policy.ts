@@ -61,6 +61,23 @@ const selectionIdentity = (s?: ModelSelection) => s && [s.harness, s.modelId, s.
 export const sameLadder = (a?: ModelLadder, b?: ModelLadder) =>
   JSON.stringify(a?.rungs.map((r) => selectionIdentity(r.selection))) === JSON.stringify(b?.rungs.map((r) => selectionIdentity(r.selection)));
 
+// The mounted harness catalog supplies labels. Keeping the catalog here avoids
+// coupling pure projection helpers to the browser's workspace and routing state.
+let modelCatalog: Record<string, { modelLabels?: Record<string, string>; models: string[] }> = {};
+export function setModelCatalog(catalog: typeof modelCatalog) { modelCatalog = catalog; }
+export function modelName(harness: string, modelId: string): string {
+  const label = modelCatalog[harness]?.modelLabels?.[modelId];
+  if (label) return label;
+  if (modelCatalog[harness]?.models.includes(modelId) && /\s/.test(modelId)) return modelId;
+  if (!/^[a-zA-Z]+[a-zA-Z0-9]*(?:[-.][a-zA-Z0-9]+)*$/.test(modelId)) return modelId;
+  const readable = modelId.replace(/^(claude|anthropic|openai|google|meta|mistral)-/i, '')
+    .replace(/(\d)-(\d)/g, '$1.$2').replace(/(\d)-(\d)/g, '$1.$2');
+  return readable.split('-').map((word, i, words) => {
+    if (word.toLowerCase() === 'gpt') return `GPT${words[i + 1] && /^\d/.test(words[i + 1]) ? '-' : ''}`;
+    return word[0]!.toUpperCase() + word.slice(1);
+  }).join(' ').replace(/GPT- /g, 'GPT-');
+}
+
 export function configuredGroup(view: ResolvedModelDefaults, slot: Pick<ModelGroupSlot, 'group' | 'workArea' | 'complexity'>) {
   for (const scope of [view.local, ...view.inherited.filter((s) => s.scope?.target.case !== 'projectId')]) {
     const group = scope?.groupSlots.find((s) => slotId(s) === slotId(slot));

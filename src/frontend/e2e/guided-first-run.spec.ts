@@ -31,7 +31,7 @@ const exact = { exact: true };
 async function continueModels(page: Page) {
   await expect(page.getByRole('heading', { name: 'Models for your work', ...exact })).toBeVisible();
   // Legacy fixtures refuse this watch. Let that response settle before its error shifts the footer.
-  await expect(page.getByRole('alert').or(page.getByRole('heading', { name: 'Leads', ...exact })).first()).toBeVisible();
+  await expect(page.getByRole('alert').or(page.getByRole('table', { name: 'What runs for each kind of work', ...exact })).first()).toBeVisible();
   await page.getByRole('button', { name: /^(Keep defaults and continue|Continue without changing models)$/ }).first().click();
 }
 

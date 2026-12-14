@@ -3786,3 +3786,134 @@ Changing the top-level origin ends the grant.
 Returning to the original page needs new approval.
 
 Issues 2218 through 2223 concern the desktop in both local and multi-node deployments.
+
+## 2224. Some Models browser checks contradict the approved matrix
+
+Found on 2026-12-13 by reading the frozen Models walks and the approved build contract. State: closed by the test-owner corrections in commit `456d459f` on 2026-12-13.
+The narrow matrix check expects all four column headers on a phone, although the design exposes one complexity column below 760 pixels.
+The repository walk expects an “On machine” selector with only one online machine, although the design reserves it for multiple machines.
+Another check requires the “Kept as they are” heading itself to contain “Project lead”, although the design puts the preserved work in a list below that heading.
+The model-menu walk keeps a locator with the old model name after changing the model.
+The older guided-first-run and folder-picker walks expect the heading “Models for your work”.
+The owner retained that heading for the guided first run on 2026-12-13.
+Commit `35942835` restores it while Settings keeps the heading “Models”.
+Other walks attempt to use page controls while the approved modal sheet or comparison dialog covers them.
+What must hold: The walks must follow the approved control names and modal interactions without adding extra controls to the page.
+Where: `src/frontend/e2e/model-defaults.spec.ts`, `src/frontend/e2e/guided-first-run.spec.ts`, `src/frontend/e2e/real-server/folder-picker.spec.ts`, and `design/builds/models-page-handoff.md`.
+The design and its controls are the same in all deployment modes.
+It does not block the move.
+
+## 2225. Some Models walks assume choices or settings absent from their fixture
+
+Found on 2026-12-13 by comparing the first Models browser run with its accessibility snapshots. State: closed by the test-owner corrections in commit `5c101e8a` on 2026-12-13.
+The saved-preview walk expects a skipped choice when its sample preview has no rejected choice.
+The changed-work walk expects a Builders row when its sample has no changed cells.
+Three phone walks select a Low cell while the matrix shows Medium complexity.
+What must hold: Each walk must establish the saved state that it asserts and select the intended complexity before selecting a cell.
+The website must continue to display only the server's eligibility decisions and the rows that match the selected filter.
+Where: `src/frontend/e2e/model-defaults.spec.ts`, `src/mock-server/src/models.ts`, and the first Models browser run's accessibility snapshots.
+The filtering and preview rules are the same in all deployment modes.
+It does not block the move.
+
+## 2226. The first Models matrix pass hid lead rows and obscured editor controls
+
+Found on 2026-12-13 by the first Models browser run. State: closed after the coordinator verified the second builder pass on 2026-12-13.
+The matrix confused the base lead work area's None value with its group slot's Any value.
+The scope selects used labels that included their option text, and exact scope and empty-state text shared elements with other content.
+The choice actions occupied the same space as the model button.
+The preview also needed to keep a rejected scope's reasons beside that scope's configured order.
+What must hold: The matrix must expose all three base lead roles, its exact scope controls and its empty state.
+Every order control must remain reachable, and preview statuses must come from the matching server order.
+Where: `src/frontend/src/screens/model-defaults.tsx`, `src/frontend/src/screens/models/`, and `src/frontend/src/css/models.css`.
+The corrections apply in all deployment modes.
+It does not block the move.
+
+## 2227. The Models matrix and menus did not match the approved compact layout
+
+Found on 2026-12-13 in the coordinator's desktop and phone pictures. State: closed after the coordinator accepted the eight visual corrections on 2026-12-13.
+The settings section limited the matrix width, and narrow cells reduced model names to a letter.
+The model menu supplied numeric positions without the pixel units required by Preact 11.
+The Guide placed evidence disclosures inside every cell.
+The corrected Guide uses cell descriptions for individual evidence and one panel disclosure for the list evidence note.
+Scope controls and matrix options occupied extra bands above the table.
+Order cards repeated the Guide's provisional rating.
+The status for several selected cells inspected only the first cell.
+The phone save bar and cells wrapped, and its sheet put the context below the heading.
+What must hold: Model families must remain readable, menus must stay beside their trigger, and Guide rows must use the matrix row height.
+The status must describe the whole selection, and phone controls must stay reachable without widening the page.
+Where: `src/frontend/src/screens/models/`, `src/frontend/src/screens/model-defaults.tsx`, `src/frontend/src/css/models.css`, and the shared Dialog in `src/frontend/src/ui.tsx`.
+The corrections apply in all deployment modes.
+It does not block the move.
+
+## 2228. A Models availability transition hid cells, and the phone machine selector clipped text
+
+Found on 2026-12-13 in the coordinator's fifth browser run and phone picture. State: the phone correction is accepted, and the availability correction awaits browser verification on 2026-12-14.
+Two desktop walks could no longer find a Builder cell after every harness signed out.
+The snapshots show empty table cells despite their saved configured orders.
+The fourth builder pass changed the button's child structure, but the next browser run still failed both availability walks.
+The coordinator's captured document markup contains the configured Low button with its complete Cannot run accessible name and its selected state.
+The same button is absent from the accessibility snapshot.
+The coordinator's browser measurements found that the button had no layout box inside its per-cell size container.
+Its cell frame was 119.5 pixels wide and zero pixels high.
+No ancestor had a hiding attribute or style.
+The correction removes every per-cell size container and measures density once at the matrix scroller.
+The table retains fixed layout and a 200-pixel label column.
+The isolated matrix retains the selected configured button through sign-out in a browser-free Document Object Model probe.
+That probe also checks that unsaved rings appear only while edits exist.
+It does not evaluate browser layout or accessibility visibility.
+The phone scope controls and their fields now use the full row width below 760 pixels.
+What must hold: The server's unavailable and fallback states must remain readable on existing cell buttons after an availability update.
+The machine selector must display its current option without clipping its text.
+Where: `src/frontend/src/screens/models/matrix.tsx` and `src/frontend/src/css/models.css`.
+The corrections apply in all deployment modes.
+It does not block the move.
+
+## 2229. Embedded Models kept the desktop layout and showed ambiguous saved-state styling
+
+Found on 2026-12-14 in the coordinator's repository Models picture. State: corrected, awaiting browser verification.
+The Models area was about 680 pixels wide beside the repository agent pane.
+Its panel and matrix still followed the 1440-pixel window's desktop layout.
+The correction observes the Models root width for project and repository layouts.
+Below 1024 pixels of available width, selection opens the sheet.
+Below 760 pixels of available width, the matrix shows one complexity column.
+Service Settings and the guided first run retain their existing window breakpoints.
+The sixth builder pass derives the layout from fixed width thresholds instead of reading a stylesheet variable back from the rendered layout.
+The compact Cannot run badge appeared as a red ring beside cells without draft edits.
+It now uses a filled status dot with a title, while the unsaved mark keeps its ring.
+The primary button's hover styling could make a disabled Save look active after saving.
+The correction keeps disabled save actions visually disabled during hover.
+The existing disabled condition and draft logic are unchanged.
+What must hold: The panel must fit the Models area, and saved-state styling must distinguish an unavailable order from a draft edit.
+Where: `src/frontend/src/screens/model-defaults.tsx`, `src/frontend/src/screens/models/layout.ts`, and `src/frontend/src/css/models.css`.
+The original helper conflict is closed by the test-owner correction in commit `0d189bdd` on 2026-12-14.
+The panel, selection, and save helpers now follow the actual sheet and complexity control.
+Issue 2230 records the remaining direct Low-cell click and modal-navigation assumptions.
+The correction applies in all deployment modes.
+It does not block the move.
+
+## 2230. Models width changes lost column visibility and abbreviated spanning Guide names
+
+Found on 2026-12-14 in the ninth Models browser run. State: corrected in the sixth builder pass, awaiting browser verification.
+The run passed 47 checks, failed 11 checks, and skipped 16 checks.
+The layout hook read its mode from a stylesheet variable while observing the rendered area's size.
+The correction uses fixed thresholds from the root width in embedded Models areas.
+Service Settings and the guided first run continue to use the window width.
+Height changes cannot change the chosen mode.
+Complexity switches retain the table, column, header, cell, and button nodes while updating their contents.
+The header remains a native table header with column scope.
+The Guide shared abbreviation thresholds with cells that also hold harness and fallback text.
+Guide cells now retain the model version until their choice column is narrower than 120 pixels.
+Spanning cells always retain the complete model name.
+The frozen repository walk at line 438 still clicks Low directly after navigation.
+Its failure snapshot shows the single-column matrix with Medium selected.
+That direct click needs the existing selection helper to choose Low first.
+The leaving-draft walk at line 376 tries to click Home while the full-screen sheet is open.
+The hand-off requires a modal sheet through the shared Dialog.
+Done, Close, and Escape dismiss that sheet without discarding the draft.
+The walk must dismiss it before checking the navigation guard.
+What must hold: Layout decisions must stay stable when content changes, and a column switch must keep one complexity header and its matching cells.
+Where: `src/frontend/src/screens/models/layout.ts`, `src/frontend/src/screens/models/matrix.tsx`, `src/frontend/src/css/models.css`, and the two frozen walk steps.
+Typecheck, all seven frozen helper tests, and three browser-free probes pass.
+Those probes do not prove browser layout or accessibility visibility.
+The correction applies in all deployment modes.
+It does not block the move.
