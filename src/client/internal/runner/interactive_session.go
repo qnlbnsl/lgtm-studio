@@ -12,6 +12,7 @@ import (
 	"github.com/creack/pty"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/devenv"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/screen"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -456,8 +457,8 @@ func (s *nativeSession) flushQueue() {
 // runInteractive runs a start in the interactive mode. It launches the program on the chosen or
 // resumed session, waits for the program to report the session, reports AgentStarted and READY,
 // and types the goal.
-func (r *Runner) runInteractive(ctx, setupCtx context.Context, l *lead, request *linkv1.StartAgent) (linkv1.CommandOutcome, error) {
-	s, repositoryFile, err := r.openNative(setupCtx, l, request)
+func (r *Runner) runInteractive(ctx, setupCtx context.Context, l *lead, request *linkv1.StartAgent, development devenv.Selection) (linkv1.CommandOutcome, error) {
+	s, repositoryFile, err := r.openNative(setupCtx, l, request, development)
 	if err != nil {
 		return r.finishStartupFailure(ctx, l, err)
 	}
@@ -533,7 +534,7 @@ func (r *Runner) runInteractive(ctx, setupCtx context.Context, l *lead, request 
 }
 
 // openNative prepares and launches the program of a start, and serves its terminal.
-func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartAgent) (*nativeSession, *linkv1.RepositoryFile, error) {
+func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartAgent, development devenv.Selection) (*nativeSession, *linkv1.RepositoryFile, error) {
 	adapter := nativeAdapterOf(request.GetHarness())
 	if adapter == nil || !adapter.proven {
 		return nil, nil, errInteractiveRefused
@@ -544,7 +545,7 @@ func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartA
 		return nil, nil, err
 	}
 	repositoryFile, given := readRepositoryFile(l.checkout.Dir, request.GetHarness(), request.GetApprovedRepositoryFiles())
-	launch, err := r.resolveLaunch(ctx, l, request)
+	launch, err := r.resolveLaunch(ctx, l, request, development)
 	if err != nil {
 		return nil, nil, err
 	}

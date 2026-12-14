@@ -16,22 +16,29 @@ An Actions run uses the requested commit, even when the original folder has unco
 | File at the checkout root | What the client checks |
 | --- | --- |
 | `.nvmrc` and `.node-version` | Each file can pin a numeric Node.js major, minor or patch version. |
-| `package.json` | The `engines.node` range must agree with the other Node.js pins. The `packageManager` field can pin an exact stable npm, pnpm or Yarn version. |
+| `package.json` | The `engines.node` range must agree with the other Node.js pins. The `packageManager` field can pin an exact stable npm, pnpm, Yarn or Bun version. |
 | `go.mod` and `go.work` | Each `go` directive sets a minimum. An explicit numeric `toolchain` directive pins an installed Go release. |
+| `.python-version` and `pyproject.toml` | The version file can pin Python. The `project.requires-python` field declares a Python version range. |
+| `rust-toolchain.toml` and `rust-toolchain` | The file can request the stable Rust channel or a numeric release. |
+| `.java-version` and `.sdkmanrc` | The files can select a Java feature or release version. |
+| `.dvmrc` and `deno.json` | The version file or an explicit `engines.deno` field can select a Deno release. |
+| `.tool-versions` and `mise.toml` | The files can select versions of the built-in toolsets. |
 
 The client accepts stable numeric versions, partial versions, wildcards and common comparison ranges.
-It rejects version aliases, executable configuration and symbolic links in place of the listed files.
+It rejects executable configuration, unsupported version aliases and symbolic links in place of the listed files.
 A Corepack hash suffix must be well formed.
 The version probe cannot verify the hash of the original distribution archive.
 
-## How to resolve a missing tool
+## Where the client looks for tools
 
-Install the required version on the client that will run the job.
-Make the tool available in a trusted `bin` directory on the client's search path.
-The client also checks the standard Node Version Manager installations, local Go toolchains and the installed pnpm packages.
-It skips Corepack dispatchers because they can fetch a missing package manager.
-It runs version probes outside the checkout.
-It does not run a version manager's install command or change the user's defaults.
+The client first searches the person's installations and then its own toolsets.
+It checks the trusted search path and common installation directories.
+It skips Corepack dispatchers and probes executables outside the checkout.
+When no installation matches, it asks the [toolset installer](../toolsets/README.md)
+for a matching release. It reports any tools that remain missing together,
+including the locations checked and the reason an installation could not finish.
+Set `LGTM_CLIENT_INSTALL_TOOLS=0` in the client's environment to use only
+existing installations.
 
 The server checks the machine's reported versions against a suite's minimums before dispatch.
 The executing client checks the precise checkout requirements and the approved suite together.

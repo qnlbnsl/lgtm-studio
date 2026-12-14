@@ -54,7 +54,8 @@ func (c *run) resolveTools() (devenv.Selection, error) {
 	}
 	c.cmdCancel = cancel
 	c.mu.Unlock()
-	return devenv.Resolve(ctx, c.worktree, c.runner.opts.Env)
+	opts := c.runner.opts
+	return devenv.Resolve(ctx, c.worktree, opts.Env, devenv.Options{StateDir: opts.StateDir, DisableInstall: opts.DisableToolInstall})
 }
 
 // The artifact server, the action cache and the reports all live in scratch.

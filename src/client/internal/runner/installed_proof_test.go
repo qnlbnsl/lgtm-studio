@@ -36,7 +36,7 @@ func TestInstalledCheckoutTools(t *testing.T) {
 	}
 	before := defaultNode()
 	state := t.TempDir()
-	iso := NewIsolation(t.Context(), IsolationOptions{StateFolder: state, Home: home, SearchPath: path})
+	iso := NewIsolation(t.Context(), IsolationOptions{StateFolder: state, Home: home, SearchPath: path, DisableToolInstall: true})
 	iso.record(sandbox.Result{Kind: sandbox.KindBubblewrap, State: sandbox.StateWorks, Program: program})
 	req := &linkv1.StartAgent{AgentId: "tools", Harness: "claude", PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS}
 	first, second := t.TempDir(), t.TempDir()

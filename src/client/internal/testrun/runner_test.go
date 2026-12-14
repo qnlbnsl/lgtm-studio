@@ -197,6 +197,7 @@ func testRunner(t *testing.T, state string, source *testSource, rec *recorder, c
 	opts := Options{
 		StateDir: state, Env: testEnv(t), SystemEnv: append(testEnv(t), "HOME="+os.Getenv("HOME"), "XDG_RUNTIME_DIR="+os.Getenv("XDG_RUNTIME_DIR")),
 		Processors: 4, MemoryBytes: 8 << 30, NoMemoryCap: true, StopMinimum: 2 * time.Second,
+		DisableToolInstall: true,
 	}
 	if source != nil {
 		opts.Fetch = source.fetch
