@@ -1,21 +1,24 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { timestampDate } from '@bufbuild/protobuf/wkt';
+import { Code, ConnectError } from '@connectrpc/connect';
 import { Icon, cx, useMedia } from '../lib';
 import { Dialog, Menu } from '../ui';
 import { t as tx } from '../texts';
 import {
   addAddon, addAddonFromSource, addonFailure, addonsOffered, checkForAddonUpdates, createFromTemplate,
-  refreshFolderAddon, removeAddon, saveAddonKey, setAddonOn, updateAddon, watchAddons,
+  refreshFolderAddon, removeAddon, removeAddonKey, saveAddonKey, setAddonOn, updateAddon, watchAddons,
   type Addon, type AddonCatalog, type Manifest, type Staged,
 } from '../server/addons';
 import { reconnectNow } from '../server/sync';
 import type { State } from '../types';
+import {
+  AddonStateWord, ApprovalPlan, KindIcon, addonEffectiveState, kindIconName, kindLabel, manifestPermissionLines,
+} from './addons-shared';
 import '../css/addons-page.css';
 
 const kinds = ['control', 'voice', 'widget', 'dashboard'] as const;
 type Kind = typeof kinds[number];
-const kindIcons = { control: 'plug', voice: 'megaphone', widget: 'component', dashboard: 'layout-dashboard' };
 const filters = ['all', 'on', 'setup', 'mine'] as const;
 type Filter = typeof filters[number];
 type KindFilter = 'all' | Kind;
@@ -24,27 +27,10 @@ const emptyAddons: readonly Addon[] = [];
 const perPage = 40;
 const list = (items: string[]) => new Intl.ListFormat(undefined, { type: 'conjunction' }).format(items);
 const isKind = (kind: string | undefined): kind is Kind => kinds.some((entry) => entry === kind);
-const kindName = (kind: string | undefined) => isKind(kind) ? tx(`addons.page.${kind}`) : tx('addons.page.unknown_kind');
-const kindIcon = (kind: string | undefined) => isKind(kind) ? kindIcons[kind] : 'package';
 const nameOf = (addon: Addon) => addon.manifest?.name || addon.id;
 const authorOf = (addon: Addon) => addon.installed?.madeByMe ? tx('addons.page.you') : addon.manifest?.by;
 const inSetup = (addon: Addon) => addon.installed?.effective === 'needs_key' || addon.installed?.effective === 'needs';
-const isBlocked = (addon: Addon | undefined) =>
-  addon?.installed?.effective === 'blocked' || addon?.removal?.level === 'critical' || !!addon?.needsStudio;
-
-export function addonStateWord(addon: Addon): string {
-  if (isBlocked(addon)) return tx('addons.page.blocked');
-  switch (addon.installed?.effective) {
-    case 'on': return tx('addons.page.on');
-    case 'needs_key': return tx('addons.page.needs_key');
-    case 'needs': {
-      const names = addon.installed.missingNeeds.map(({ id, name }) => name || id);
-      return names.length ? tx('addons.page.needs', { names: list(names) }) : tx('addons.page.setup');
-    }
-    case 'errored': return tx('addons.page.errored');
-    default: return tx(addon.installed ? 'addons.page.off' : 'addons.page.available');
-  }
-}
+const isBlocked = (addon: Addon | undefined) => addon && addonEffectiveState(addon) === 'blocked';
 
 export function catalogCounts(addons: readonly Addon[]) {
   const counts = { on: 0, keys: 0, available: 0 };
@@ -65,7 +51,7 @@ export function addonFilters(addons: readonly Addon[], query: string, filter: Fi
     if (!addon.installed && !addon.listed) continue;
     const manifest = addon.manifest;
     const addonKind = manifest?.kind;
-    if (search && ![nameOf(addon), manifest?.line, manifest?.by, addonKind, kindName(addonKind), authorOf(addon)]
+    if (search && ![nameOf(addon), manifest?.line, manifest?.by, addonKind, kindLabel(addonKind), authorOf(addon)]
       .some((field) => field?.toLocaleLowerCase().includes(search))) continue;
 
     const state = { all: true, on: addon.installed?.effective === 'on', setup: inSetup(addon), mine: !!addon.installed?.madeByMe };
@@ -96,29 +82,6 @@ export function activationDependencies(root: Addon, byId: ById) {
   return dependencies;
 }
 
-const reads = [
-  ['projects.read', 'addons.page.read_projects'], ['sprints.read', 'addons.page.read_sprints'],
-  ['tasks.read', 'addons.page.read_tasks'], ['requests.read', 'addons.page.read_requests'],
-  ['agents.read', 'addons.page.read_agents'], ['runs.read', 'addons.page.read_runs'], ['usage.read', 'addons.page.read_usage'],
-] as const;
-const permissionEntries = [
-  ['requests.answer', 'addons.page.answer_requests'], ['agents.message', 'addons.page.message_agents'],
-  ['agents.control', 'addons.page.control_agents'], ['tasks.write', 'addons.page.write_tasks'], ['runs.start', 'addons.page.start_runs'],
-  ['microphone', 'addons.page.microphone'], ['conversation.read', 'addons.page.read_conversation'],
-] as const;
-const permissions = new Map<string, (typeof permissionEntries)[number][1]>(permissionEntries);
-
-export function permissionLines(grants: readonly string[]) {
-  const remaining = new Set(grants);
-  const reading = reads.filter(([grant]) => remaining.delete(grant)).map(([, key]) => tx(key));
-  const lines = reading.length ? [tx('addons.page.read', { items: list(reading) })] : [];
-  for (const grant of remaining) {
-    const key = permissions.get(grant);
-    lines.push(key ? tx(key) : tx('addons.page.unknown_permission', { permission: grant }));
-  }
-  return lines;
-}
-
 function contributionLines(provides: Manifest['provides']) {
   if (!provides) return [];
   return [
@@ -134,33 +97,6 @@ function contributionLines(provides: Manifest['provides']) {
       ...(speaks ? [tx('addons.page.adds_speech')] : []),
     ]),
   ];
-}
-
-function networkLine(network: NonNullable<Manifest['network']>[number], hasKey: boolean) {
-  return tx(hasKey ? 'addons.page.send_with_key' : 'addons.page.send', { sends: network.sends, to: network.to });
-}
-
-function grantLines(addon: Addon | undefined, dependencies: ReturnType<typeof activationDependencies>, byId: ById, plan?: Staged) {
-  const activationIds = plan?.activations.map(({ id }) => id) ?? [addon?.id, ...dependencies.map(({ id }) => id)];
-  const members = activationIds.flatMap((id) => id === undefined ? [] : byId.get(id) ?? []);
-  const usesKey = (host: string) => members.some(({ manifest }) => manifest?.key?.inject?.host === host);
-  const machine = (name?: string) => tx('addons.page.program', { machine: name || tx('addons.page.client_machine') });
-  const lines = plan ? [
-    ...permissionLines(plan.newPermissions),
-    ...plan.newNetwork.map((network) => networkLine(network, usesKey(network.host))),
-    ...plan.newProcesses.map(({ machineName }) => machine(machineName)),
-  ] : [
-    ...permissionLines(members.flatMap(({ manifest }) => manifest?.may ?? [])),
-    ...members.flatMap(({ manifest }) => (manifest?.network ?? []).map((network) => networkLine(network, manifest?.key?.inject?.host === network.host))),
-    ...members.flatMap(({ manifest, installed }) => manifest?.run?.where === 'machine' ? [machine(installed?.runsOn?.machineName)] : []),
-  ];
-  return [...new Set(lines)];
-}
-
-function StateWord({ addon }: { addon: Addon }) {
-  return <span class="addons-state" data-state={isBlocked(addon) ? 'blocked' : addon.installed?.effective} title={addonStateWord(addon)}>
-    <i aria-hidden="true" />{addonStateWord(addon)}
-  </span>;
 }
 
 function GroupRows({ label, rows, page, setPage, selected, narrow, busy, open }: {
@@ -188,14 +124,14 @@ function GroupRows({ label, rows, page, setPage, selected, narrow, busy, open }:
         <td><button type="button" class="addons-row-button"
           aria-expanded={selected === addon.id} title={description ? `${name} · ${description}` : name} disabled={busy}
           onClick={(event) => open(addon, event.currentTarget, false)}>
-          <span class="addons-kind-icon"><Icon name={kindIcon(addon.manifest?.kind)} size={14} /></span>
+          <span class="addons-kind-icon"><KindIcon kind={addon.manifest?.kind} size={14} /></span>
           <span class="addons-row-text"><strong>{name}</strong>{description && <> <small>{description}</small></>}</span>
         </button></td>
-        <td class="addons-kind-cell" title={kindName(addon.manifest?.kind)}>{kindName(addon.manifest?.kind)}</td>
+        <td class="addons-kind-cell" title={kindLabel(addon.manifest?.kind)}>{kindLabel(addon.manifest?.kind)}</td>
         {!narrow && <><td class="addons-table-secondary" title={adds}>{adds}</td><td class="addons-table-secondary" title={by}>{by}</td></>}
         <td class="addons-row-action">{addon.installed || isBlocked(addon) ? <div class="addons-row-state">
           {update && <span role="img" aria-label={update} title={update}><Icon name="download" size={13} /></span>}
-          <StateWord addon={addon} />
+          <AddonStateWord addon={addon} />
         </div>
           : <button type="button" class="btn" aria-label={tx('addons.page.add_named', { name })} disabled={busy}
             onClick={(event) => open(addon, event.currentTarget, true)}><Icon name="plus" size={13} />{tx('addons.page.add')}</button>}</td>
@@ -213,7 +149,14 @@ function GroupRows({ label, rows, page, setPage, selected, narrow, busy, open }:
 
 type CreateChoice = { kind: Kind } | 'source';
 type ApprovalAction = 'add' | 'enable' | 'update';
-type Approval = { id: string; action: ApprovalAction; plan: Staged };
+type Approval = { id: string; action: ApprovalAction; plan?: Staged; addons: ById };
+
+function requestActivation(id: string, action: ApprovalAction, approve?: string) {
+  const input = approve === undefined ? { id } : { id, approve };
+  return action === 'add' ? addAddon(input) : action === 'enable' ? setAddonOn({ ...input, on: true }) : updateAddon(input);
+}
+
+const approvalRefusals = [Code.FailedPrecondition, Code.Aborted, Code.InvalidArgument, Code.PermissionDenied, Code.NotFound];
 type Selected = { id: string; waitingForRecord?: boolean };
 type Toggle = (props: { on: boolean; onChange: (value: boolean) => unknown; label: string; disabled?: boolean }) => ComponentChildren;
 
@@ -260,7 +203,7 @@ function SourceDialog({ choice, machines, onClose, onDone }: {
       setBusy(false);
     }
   }
-  return <Dialog title={template ? tx('addons.page.template_title', { kind: kindName(template) }) : tx('addons.page.source')}
+  return <Dialog title={template ? tx('addons.page.template_title', { kind: kindLabel(template) }) : tx('addons.page.source')}
     size="narrow" onClose={close} onSubmit={submit} initialFocus={template ? '#addons-template-name' : '#addons-source-git'} foot={<>
       <button type="button" class="btn" onClick={close} disabled={busy}>{tx('addons.page.cancel')}</button>
       <button type="submit" class="btn primary" disabled={!valid || busy}>
@@ -299,10 +242,12 @@ function PanelLines({ lines, icon, empty }: { lines: string[]; icon: string; emp
     : <p class="muted">{empty}</p>;
 }
 
-function KeyField({ addon, busy, save, cancel }: { addon: Addon; busy: boolean; save: (key: string) => Promise<boolean>; cancel: () => void }) {
+function KeyField({ addon, busy, save, remove, cancel }: {
+  addon: Addon; busy: boolean; save: (key: string) => Promise<boolean>; remove: () => Promise<boolean>; cancel: () => void;
+}) {
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
-  const [saved, setSaved] = useState(false);
+  const [status, setStatus] = useState<'saved' | 'removed'>();
   const key = addon.manifest?.key;
   if (!key) return null;
   const hasKey = addon.installed?.key?.has;
@@ -319,11 +264,20 @@ function KeyField({ addon, busy, save, cancel }: { addon: Addon; busy: boolean; 
         }
       } catch { /* The server owns the manifest's pattern validation. */ }
     }
-    const pending = save(value);
-    setValue('');
     setError('');
-    if (await pending) setSaved(true);
-    else setError(tx('addons.page.key_save_failed'));
+    setStatus(undefined);
+    if (await save(value)) {
+      setValue('');
+      setStatus('saved');
+    } else setError(tx('addons.page.key_save_failed'));
+  }
+  async function removeKey() {
+    setError('');
+    setStatus(undefined);
+    if (await remove()) {
+      setValue('');
+      setStatus('removed');
+    } else setError(tx('addons.page.key_remove_failed'));
   }
   return <form class="addons-key" onSubmit={submit} autocomplete="off">
     <label htmlFor="addons-key">{key.label}</label>
@@ -331,22 +285,24 @@ function KeyField({ addon, busy, save, cancel }: { addon: Addon; busy: boolean; 
     <div class="addons-key-input">
       <input id="addons-key" class="input mono" type="password" autocomplete="new-password" placeholder={tx('addons.page.paste_key')}
         value={value} readOnly={busy} aria-invalid={!!error} aria-describedby={error ? 'addons-key-error' : undefined}
-        onInput={(event) => { setValue(event.currentTarget.value); setSaved(false); setError(''); }} />
+        onInput={(event) => { setValue(event.currentTarget.value); setStatus(undefined); setError(''); }} />
       <button type="submit" class={cx('btn', !hasKey && 'primary')} disabled={busy || !value.trim()}>
         {tx(hasKey ? 'addons.page.replace' : 'addons.page.save_key')}
       </button>
     </div>
-    <span class="addons-key-note" role="status">{saved ? tx('addons.page.key_saved') : hint ? tx('addons.page.key_hint', { hint }) : ''}</span>
+    <span class="addons-key-note" role="status">{status ? tx(`addons.page.key_${status}`) : hint ? tx('addons.page.key_hint', { hint }) : ''}</span>
     {error && <p id="addons-key-error" class="addons-error" role="alert">{error}</p>}
-    {addon.installed?.effective === 'needs_key' && <button type="button" class="btn ghost addons-key-cancel" disabled={busy}
-      onClick={() => { setValue(''); setError(''); cancel(); }}>{tx('addons.page.cancel')}</button>}
+    {hasKey ? <button type="button" class="btn ghost addons-key-secondary" disabled={busy} onClick={removeKey}>
+      {tx('addons.page.remove_key')}
+    </button> : addon.installed?.effective === 'needs_key' && <button type="button" class="btn ghost addons-key-secondary" disabled={busy}
+      onClick={() => { setValue(''); setError(''); setStatus(undefined); cancel(); }}>{tx('addons.page.cancel')}</button>}
   </form>;
 }
 
 function AddonDetails({ addon }: { addon: Addon }) {
   const source = addon.installed?.sourceLabel || tx(addon.shipped ? 'addons.page.shipped' : 'addons.page.index_source');
   const where = addon.installed?.runsOn?.where ?? addon.manifest?.run?.where ?? 'browser';
-  const runsOn = where === 'machine' ? addon.installed?.runsOn?.machineName || tx('addons.page.client_machine')
+  const runsOn = where === 'machine' ? addon.installed?.runsOn?.machineName || tx('addons.shared.client_machine')
     : tx(where === 'server' ? 'addons.page.server' : 'addons.page.browser');
   return <PanelSection title={tx('addons.page.details')}>
     <dl>
@@ -374,34 +330,40 @@ interface PanelProps {
   phone: boolean; busy: boolean; error: string; feedback: string; Switch: Toggle;
   close: () => void; cancelApproval: () => void; openDependency: (id: string) => void;
   activate: (action: ApprovalAction) => void; turnOff: () => void; refresh: () => void;
-  remove: () => void; saveKey: (value: string) => Promise<boolean>;
+  remove: () => void; saveKey: (value: string) => Promise<boolean>; removeKey: () => Promise<boolean>;
 }
 
 function AddonPanel({ selected, addon, byId, approval, phone, busy, error, feedback, Switch,
-  close, cancelApproval, openDependency, activate, turnOff, refresh, remove, saveKey }: PanelProps) {
+  close, cancelApproval, openDependency, activate, turnOff, refresh, remove, saveKey, removeKey }: PanelProps) {
   const [removing, setRemoving] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const approvalHeading = useRef<HTMLHeadingElement>(null);
+  const approvalError = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => { if (!phone) heading.current?.focus({ preventScroll: true }); }, [phone]);
-  useLayoutEffect(() => { if (approval) approvalHeading.current?.focus(); }, [approval]);
+  useLayoutEffect(() => {
+    if (approval) (approvalError.current ?? approvalHeading.current)?.focus();
+  }, [approval]);
   const id = selected.id;
   const plan = approval?.plan;
   const name = addon ? nameOf(addon) : plan?.activations.find((item) => item.id === id)?.name || tx('addons.page.source_addon');
   const author = addon && authorOf(addon);
-  const kind = addon && kindName(addon.manifest?.kind);
+  const kind = addon && kindLabel(addon.manifest?.kind);
   const context = author ? tx('addons.page.byline', { kind, author }) : kind;
   const installed = addon?.installed;
   const dependencies = addon ? activationDependencies(addon, byId) : [];
   const blocked = isBlocked(addon);
   const adds = contributionLines(addon?.manifest?.provides);
-  const grants = grantLines(addon, installed ? [] : dependencies, byId, plan);
+  const grants = !plan && addon ? manifestPermissionLines([
+    addon, ...(!installed ? dependencies.flatMap(({ id }) => byId.get(id) ?? []) : []),
+  ]) : [];
   const action: ApprovalAction | undefined = approval?.action ?? (blocked ? undefined : addon?.offer && installed ? 'update'
     : installed ? dependencies.length ? 'enable' : undefined : addon ? 'add' : undefined);
   const names = (plan?.activations ?? dependencies).filter((entry) => entry.id !== id).map((entry) => entry.name || entry.id);
-  const actionLabel = action && approvalLabel(action, names, addon?.offer?.asksForMore ? undefined : addon?.offer?.version, approval?.plan);
+  const actionLabel = approval && !plan ? tx('addons.page.retry')
+    : action && approvalLabel(action, names, addon?.offer?.asksForMore ? undefined : addon?.offer?.version, plan);
   const workingLabel = tx('addons.page.working');
   const foot = <>
-    {error && <p class="addons-error" role="alert">{error}</p>}
+    {error && !plan && <p class="addons-error" ref={approvalError} role="alert" tabIndex={approval ? -1 : undefined}>{error}</p>}
     {feedback && <p role="status">{feedback}</p>}
     {removing && <p>{tx('addons.page.remove_confirm', { name })}</p>}
     <div class="addons-panel-actions">
@@ -412,7 +374,7 @@ function AddonPanel({ selected, addon, byId, approval, phone, busy, error, feedb
       {removing ? <button type="button" class="btn danger" disabled={busy} onClick={remove}>{busy ? workingLabel : tx('addons.page.remove')}</button>
         : action && <button type="button" class="btn primary" disabled={busy || !!plan?.errors.length}
           onClick={() => activate(action)}>{busy ? workingLabel : actionLabel}</button>}
-      {!removing && !plan && !blocked && installed?.madeByMe && <button type="button" class="btn" disabled={busy} onClick={refresh}>
+      {!removing && !approval && !blocked && installed?.madeByMe && <button type="button" class="btn" disabled={busy} onClick={refresh}>
         {busy ? workingLabel : tx('addons.page.refresh')}
       </button>}
     </div>
@@ -422,11 +384,11 @@ function AddonPanel({ selected, addon, byId, approval, phone, busy, error, feedb
   </p> : <>
     {addon?.manifest?.line && <p class="addons-panel-summary">{addon.manifest.line}</p>}
     {addon && installed && <section class="addons-panel-section">
-      <div class="addons-switch-row"><StateWord addon={addon} />
-        <Switch on={installed.desired === 'on'} label={tx('addons.page.toggle', { name })} disabled={busy || blocked || !!plan}
+      <div class="addons-switch-row"><AddonStateWord addon={addon} />
+        <Switch on={installed.desired === 'on'} label={tx('addons.page.toggle', { name })} disabled={busy || blocked || !!approval}
           onChange={(on) => on ? activate('enable') : turnOff()} />
       </div>
-      <KeyField addon={addon} busy={busy || !!plan} save={saveKey} cancel={turnOff} />
+      <KeyField addon={addon} busy={busy || !!approval} save={saveKey} remove={removeKey} cancel={turnOff} />
     </section>}
     {addon && <PanelSection title={tx('addons.page.what_adds')}>
       <PanelLines lines={adds} icon="plus" empty={tx('addons.page.no_adds')} />
@@ -435,33 +397,17 @@ function AddonPanel({ selected, addon, byId, approval, phone, busy, error, feedb
       <ul>{addon.manifest.needs.map(({ id: dependency }) => {
         const needed = byId.get(dependency);
         const canTurnOn = needed && !isBlocked(needed) && needed.installed?.effective !== 'on';
-        return <li class="addons-dependency" key={dependency}><Icon name={kindIcon(needed?.manifest?.kind)} size={14} />
-          <span>{needed ? nameOf(needed) : dependency}{needed && <small>{kindName(needed.manifest?.kind)}</small>}</span>
-          {canTurnOn && !plan ? <button type="button" class="btn" disabled={busy} onClick={() => openDependency(dependency)}>{tx('addons.page.turn_on')}</button>
-            : needed ? <StateWord addon={needed} /> : <small>{tx('addons.page.missing')}</small>}
+        return <li class="addons-dependency" key={dependency}><KindIcon kind={needed?.manifest?.kind} size={14} />
+          <span>{needed ? nameOf(needed) : dependency}{needed && <small>{kindLabel(needed.manifest?.kind)}</small>}</span>
+          {canTurnOn && !approval ? <button type="button" class="btn" disabled={busy} onClick={() => openDependency(dependency)}>{tx('addons.page.turn_on')}</button>
+            : needed ? <AddonStateWord addon={needed} /> : <small>{tx('addons.page.missing')}</small>}
         </li>;
       })}</ul>
     </PanelSection>}
-    {plan && <section class="addons-panel-section">
-      <h3 ref={approvalHeading} tabIndex={-1}>{tx('addons.page.activation')}</h3>
-      {plan.version && plan.version !== (installed?.version ?? addon?.manifest?.version) &&
-        <p class="addons-revision">{tx('addons.page.revision', { version: plan.version })}</p>}
-      <PanelLines lines={plan.activations.map((entry) => entry.name || entry.id)} icon="check" empty={tx('addons.page.no_adds')} />
-    </section>}
-    <PanelSection title={tx('addons.page.what_may')}>
-      <PanelLines lines={grants} icon="key-round" empty={tx(plan ? 'addons.page.no_new_permissions' : 'addons.page.no_permissions')} />
-    </PanelSection>
-    {!!plan?.keysNeeded.length && <PanelSection title={tx('addons.page.keys_needed')}>
-      <PanelLines icon="key-round" empty="" lines={plan.keysNeeded.map((id) => {
-        const needed = byId.get(id);
-        const label = needed?.manifest?.key?.label;
-        const name = needed ? nameOf(needed) : plan.activations.find((entry) => entry.id === id)?.name || id;
-        return label ? tx('addons.page.key_for', { key: label, name }) : name;
-      })} />
+    {approval?.plan ? <ApprovalPlan plan={approval.plan} rootId={id} addons={approval.addons}
+      error={error} headingRef={approvalHeading} errorRef={approvalError} /> : addon && <PanelSection title={tx('addons.shared.what_may')}>
+      <PanelLines lines={grants} icon="key-round" empty={tx('addons.shared.no_permissions')} />
     </PanelSection>}
-    {!!plan?.errors.length && <ul class="addons-panel-section addons-error" role="alert">
-      {plan.errors.map((issue, index) => <li key={index}>{tx('addons.page.check_error', { file: issue.file, problem: issue.text })}</li>)}
-    </ul>}
     {addon && <AddonDetails addon={addon} />}
   </>;
   if (phone) return <Dialog title={name} context={context} size="addons-sheet" onClose={close} initialFocus=".dialog-head button" foot={foot}>{body}</Dialog>;
@@ -513,6 +459,8 @@ export function AddonsPage({ s, Switch }: { s: State; Switch: Toggle }) {
   const panelInFlight = useRef(false);
   const addons = catalog?.addons ?? emptyAddons;
   const byId = useMemo(() => new Map(addons.map((addon) => [addon.id, addon])), [addons]);
+  const latestAddons = useRef(byId);
+  latestAddons.current = byId;
   const visible = useMemo(() => addonFilters(addons, query, filter, kind), [addons, query, filter, kind]);
   const counts = useMemo(() => catalogCounts(addons), [addons]);
   const narrowed = !!selected || phone;
@@ -563,12 +511,36 @@ export function AddonsPage({ s, Switch }: { s: State; Switch: Toggle }) {
       setBusy(false);
     }
   }
-  function activate(id: string, action: ApprovalAction) {
-    const approve = approval?.id === id && approval.action === action ? approval.plan.digest : undefined;
+  function stage(id: string, action: ApprovalAction, plan?: Staged) {
+    setApproval({ id, action, plan, addons: latestAddons.current });
+  }
+  function activate(id: string, action: ApprovalAction, confirm = false) {
+    const approve = confirm && approval?.id === id && approval.action === action ? approval.plan?.digest : undefined;
     return panelWork(async () => {
-      const input = { id, approve };
-      const result = await (action === 'add' ? addAddon(input) : action === 'enable' ? setAddonOn({ ...input, on: true }) : updateAddon(input));
-      setApproval(result.staged ? { id, action, plan: result.staged } : undefined);
+      try {
+        const result = await requestActivation(id, action, approve);
+        if (result.staged) {
+          stage(id, action, result.staged);
+          if (approve) setPanelError(tx('addons.page.approval_changed'));
+        } else setApproval(undefined);
+      } catch (error) {
+        if (!approve) throw error;
+        stage(id, action);
+        if (!(error instanceof ConnectError) || !approvalRefusals.includes(error.code)) throw error;
+        const reason = addonFailure(error);
+        try {
+          const fresh = await requestActivation(id, action);
+          if (fresh.staged) {
+            stage(id, action, fresh.staged);
+            setPanelError(reason);
+          } else {
+            setApproval(undefined);
+            setFeedback(tx('addons.page.approval_no_longer_needed'));
+          }
+        } catch (refreshError) {
+          setPanelError(tx('addons.page.approval_refresh_failed', { reason, refresh: addonFailure(refreshError) }));
+        }
+      }
     });
   }
   function open(addon: Addon, trigger: HTMLElement, add: boolean) {
@@ -616,7 +588,7 @@ export function AddonsPage({ s, Switch }: { s: State; Switch: Toggle }) {
           <Menu class="btn" trigger={<><Icon name="file-code" size={14} />{tx('addons.page.template')}</>}
             align="end" width={254} disabled={!offered || busy}
             items={kinds.map((entry) => ({
-              id: entry, label: kindName(entry), icon: kindIcon(entry), hint: templateHints[entry], disabled: entry === 'voice',
+              id: entry, label: kindLabel(entry), icon: kindIconName(entry), hint: templateHints[entry], disabled: entry === 'voice',
               onSelect: () => { opener.current = actions.current?.querySelector('button') ?? null; setDialog({ kind: entry }); },
             }))} />
           <button type="button" class="btn" disabled={!offered || busy} onClick={(event) => { opener.current = event.currentTarget; setDialog('source'); }}>
@@ -653,11 +625,11 @@ export function AddonsPage({ s, Switch }: { s: State; Switch: Toggle }) {
         <thead><tr>
           <th scope="col">{tx('addons.page.addon')}</th>
           <th scope="col"><div class="addons-kind-heading">
-            <span>{kind === 'all' ? tx('addons.page.kind') : tx('addons.page.kind_selected', { kind: kindName(kind) })}</span>
+            <span>{kind === 'all' ? tx('addons.page.kind') : tx('addons.page.kind_selected', { kind: kindLabel(kind) })}</span>
             <Menu class={cx('icon-btn', kind !== 'all' && 'addons-filter-active')} label={tx('addons.page.kind_filter')}
               tip={tx('addons.page.kind_filter')} trigger={<Icon name="filter" size={14} />} width={184} disabled={!catalog}
               items={(['all', ...kinds] as const).map((entry) => ({
-                id: entry, label: entry === 'all' ? tx('addons.page.all_kinds') : kindName(entry), sub: String(visible.kindCounts[entry]),
+                id: entry, label: entry === 'all' ? tx('addons.page.all_kinds') : kindLabel(entry), sub: String(visible.kindCounts[entry]),
                 checked: entry === kind, onSelect: () => { setKind(entry); resetPages(); },
               }))} />
           </div></th>
@@ -688,14 +660,15 @@ export function AddonsPage({ s, Switch }: { s: State; Switch: Toggle }) {
         if (!selectedAddon) close();
         else { resetPanel(); setFeedback(tx('addons.page.cancelled')); }
       }}
-      activate={(action) => void activate(selected.id, action)}
+      activate={(action) => void activate(selected.id, action, true)}
       turnOff={() => void panelWork(() => setAddonOn({ id: selected.id, on: false }))}
       saveKey={(value) => panelWork(() => saveAddonKey({ id: selected.id, value }), false)}
+      removeKey={() => panelWork(() => removeAddonKey({ id: selected.id }), false)}
       refresh={() => void panelWork(async () => {
         const result = await refreshFolderAddon({ id: selected.id });
-        if (result.staged) setApproval({ id: selected.id, action: 'update', plan: result.staged });
+        if (result.staged) stage(selected.id, 'update', result.staged);
         else if (result.errors.length) {
-          setPanelError(result.errors.map((issue) => tx('addons.page.check_error', { file: issue.file, problem: issue.text })).join(' '));
+          setPanelError(result.errors.map((issue) => tx('addons.shared.check_error', { file: issue.file, problem: issue.text })).join(' '));
         } else setFeedback(tx('addons.page.refreshed'));
       })}
       remove={() => void panelWork(async () => { await removeAddon({ id: selected.id }); close(); })} />}
@@ -703,7 +676,7 @@ export function AddonsPage({ s, Switch }: { s: State; Switch: Toggle }) {
       onClose={() => setDialog(undefined)} onDone={(id, fromSource, plan) => {
         setDialog(undefined);
         select(id, true);
-        if (fromSource && plan) setApproval({ id, action: 'add', plan });
+        if (fromSource && plan) stage(id, 'add', plan);
       }} />}
   </div>;
 }

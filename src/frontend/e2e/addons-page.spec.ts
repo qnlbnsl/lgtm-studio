@@ -52,6 +52,8 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(detail('Studio MCP server')).toBeVisible();
       if (!phone) {
         await expect(detail('Studio MCP server')).toHaveCSS('width', '344px');
+        await expect.poll(() => detail('Studio MCP server').evaluate((panel) =>
+          Math.abs(window.innerHeight - panel.getBoundingClientRect().bottom))).toBeLessThanOrEqual(1);
         await expect(table.getByRole('columnheader', { name: 'Adds', exact: true })).toHaveCount(0);
         await expect(table.getByRole('columnheader', { name: 'By', exact: true })).toHaveCount(0);
       }
@@ -65,7 +67,7 @@ for (const theme of ['light', 'dark'] as const) {
       const grok = detail('Grok bot');
       await expect(grok.getByRole('heading', { name: 'What will turn on' })).toBeVisible();
       await expect(grok.getByText('Stop and resume agents', { exact: true })).toBeVisible();
-      await expect(grok.getByText('Send requests and project names to xAI with your key', { exact: true })).toBeVisible();
+      await expect(grok.getByText('Send requests and project names to xAI (api.x.ai) with your key', { exact: true })).toBeVisible();
       await expect(grok.getByText(/Run its own program on/)).toBeVisible();
       await expect(grok.getByText('xAI API key for Grok bot', { exact: true })).toBeVisible();
       await expect(grok.getByRole('heading', { name: 'What will turn on' })).toBeFocused();
@@ -82,6 +84,13 @@ for (const theme of ['light', 'dark'] as const) {
       await grok.getByRole('button', { name: 'Save key', exact: true }).click();
       await expect(key).toHaveValue('');
       await expect(grok.getByText('Key saved', { exact: true })).toBeVisible();
+      await expect(grok.getByText('On', { exact: true }).first()).toBeVisible();
+      await grok.getByRole('button', { name: 'Remove key', exact: true }).click();
+      await expect(grok.getByText('Key removed', { exact: true })).toBeVisible();
+      await expect(grok.getByText('Needs a key', { exact: true })).toBeVisible();
+      await expect(grok.getByRole('switch')).toBeChecked();
+      await key.fill('sample-value-for-the-addons-test');
+      await grok.getByRole('button', { name: 'Save key', exact: true }).click();
       await expect(grok.getByText('On', { exact: true }).first()).toBeVisible();
 
       if (phone) {

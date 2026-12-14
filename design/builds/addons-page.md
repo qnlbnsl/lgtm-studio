@@ -10,13 +10,13 @@ State. The owner approved this design on 2026-12-14. The page is implemented aga
 
 | Region | Website part | What it does |
 | --- | --- | --- |
-| Settings and sidebar footer | Navigation links | Settings places “Add-ons” after “Harnesses”. The footer opens the same page. |
+| Settings and sidebar footer | Navigation links | Settings places “Add-ons” after “Harnesses”. The footer links to the page when the server offers Add-ons. |
 | Page head | Heading, buttons and menu | The heading shows the catalog counts. The template menu shows all four kinds. Voice says “Coming soon”. The source dialog accepts a public Git link over Hypertext Transfer Protocol Secure (HTTPS) or a path on an online machine. “Check for updates” reports the index read time. |
 | Toolbar | Search field and segmented control | Search covers the whole catalog. State counts reflect search and kind. “Clear” resets both filters and search. |
 | Added and Available | Table with row groups | Each group shows up to 40 records at a time. Paging one group leaves the other group in place. |
 | Kind | Menu beside the column title | Counts reflect search and the selected state. A chosen kind appears in the title, such as “Kind · Dashboard”. |
-| Details | A 344-pixel panel on desktop and a full-width dialog on the phone | The panel contains the switch, the key field, contributions, dependencies, permissions and details. The table hides “Adds” and “By” while the panel is open. |
-| Approval | The same panel | The staged activation names the add-ons, new permissions, network destinations, processes and required keys. Confirmation sends back the digest from the server. |
+| Details | A 344-pixel-wide, full-height desktop panel and a full-width dialog on the phone | The panel contains the switch, the key field, contributions, dependencies, permissions and details. The table hides “Adds” and “By” while the panel is open. |
+| Approval | The same panel | The staged activation names the add-ons, new permissions, network hosts, processes and required keys. Each process names its machine when the server supplies one. Confirmation sends back the digest from the server. A refusal loads the current plan and shows the error above it. |
 | Maintenance | Panel controls | The person can turn an add-on off, refresh a folder package, apply an update, or confirm removal. Shipped add-ons show “Ships with Studio”. |
 
 Main offset. The title starts at the top of the Settings content pane. The desktop toolbar wraps inside its pane. The phone table keeps the name, kind and state columns visible.
@@ -27,6 +27,10 @@ Motion. The desktop panel appears beside the table. The phone uses the existing 
 
 Feedback. Selected rows use a surface fill. Effective states carry words. The primary action lists what else it turns on. The page keeps its headings during loading, shows a way to retry a missing first snapshot, and leaves the filters visible when results are empty. Each visible action reports a change where it happened.
 
+The key field keeps the pasted text after a failed save so the person can retry. “Remove key” clears the saved key and leaves the add-on's desired state on if it was on.
+
+The “Callers” controls for the Studio Model Context Protocol server belong to unit E3 of the add-on interface.
+
 ## Deployment modes and service limits
 
 In sample mode, the browser's sample engine answers the calls and keeps changes for the lifetime of the sample.
@@ -35,7 +39,7 @@ A server that advertises the Add-on Service supplies the catalog and handles cha
 
 A server without the Add-on Service shows that the page is unavailable. The sample exercises the unchanged-folder refresh, and its update fixture covers an update with the same grant. A real folder revision that adds permissions still needs end-to-end verification with the real server.
 
-A staged source import can return an identifier and approval plan before its manifest is listed. The panel can then name the add-on and show the approval plan. Its full kind, author, contributions and source details arrive on installation.
+A staged source import can return an identifier and approval plan before its manifest is listed. The panel can then name the add-on and show the approval plan. Its full kind, author, contributions and source details arrive on installation. The plan lists each network host and indicates when the available manifest data leaves key use unknown.
 
 ## Where the build differs from the mock
 
@@ -52,7 +56,7 @@ A staged source import can return an identifier and approval plan before its man
 
 Captured. The approval panel at 1,440 by 900 pixels in [Field](addons-and-home/T5-addons-light.png) and [Dusk](addons-and-home/T5-addons-dark.png).
 
-Walked. The mock's template choices, source and update placeholders, filters, search, keyboard row selection, dependency button, switch, key field and removal were exercised in Chromium. Playwright drives Settings navigation, filters, staged activation, dependency loss, key entry, templates, folder refresh, removal, Git import and update in both themes on desktop and phone.
+Walked. The mock's template choices, source and update placeholders, filters, search, keyboard row selection, dependency button, switch, key field and removal were exercised in Chromium. Playwright drives Settings navigation, filters, staged activation, dependency loss, key entry and removal, templates, folder refresh, add-on removal, Git import and update in both themes on desktop and phone.
 
 Worst case. The thousand-record fixture has 500 added and 500 available records. A unit test checks that each group renders 40 records, retains the full accessible name for an unbroken 500-character name, and can page independently.
 
