@@ -13,7 +13,8 @@ import { resolve } from 'node:path';
 import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
-const shots = resolve(import.meta.dirname, '../../../design/builds/addons-and-home');
+// Pictures are written only when LGTM_ADDONS_SCREENSHOTS names a folder, so an ordinary run leaves tracked files alone.
+const shots = process.env.LGTM_ADDONS_SCREENSHOTS;
 
 const guided = test.extend<{ web: string }>({
   web: async ({ website }, use) => {
@@ -61,7 +62,7 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(page.getByRole('button', { name: 'Add-on from a folder or Git link', ...exact })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Continue', ...exact })).toBeEnabled();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-      if (info.project.name === 'desktop') {
+      if (info.project.name === 'desktop' && shots) {
         mkdirSync(shots, { recursive: true });
         await page.screenshot({ path: resolve(shots, `T4-first-run-${scheme}.png`), animations: 'disabled' });
       }

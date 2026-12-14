@@ -306,3 +306,5 @@ button.gs-tree-row:focus-visible { outline: 2px solid var(--color-focus); outlin
   .guided .input, .gs-name { font-size: var(--text-input); }
 }
 @media (prefers-reduced-motion: reduce) { .gs-step { animation: none; } }
+.ad-changed { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm, 6px); background: var(--color-warn-bg, var(--color-surface-2, transparent)); color: var(--color-text); font-size: var(--text-sm); }
+.ad-note { color: var(--color-muted); font-size: var(--text-sm); }
