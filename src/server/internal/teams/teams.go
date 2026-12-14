@@ -11,6 +11,7 @@ import (
 	"embed"
 	"io/fs"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -43,7 +44,8 @@ type Workers interface {
 
 // Part is the Teams part.
 type Part struct {
-	workers Workers
+	SubmitReport func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (bool, error)
+	workers      Workers
 }
 
 // New makes the Teams part over the Agents part.

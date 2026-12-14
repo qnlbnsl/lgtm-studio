@@ -2,6 +2,8 @@ package modelpolicy
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -36,6 +38,19 @@ func (s *Service) PrepareGeneration(ctx context.Context, tx *store.Tx, project, 
 	return s.generationCall(ctx, tx, id, machine, path, prompt, r)
 }
 
+// A checkout-free review contains private report text. Retain only its
+// digest in the model policy ledger, so deleting reports removes the source.
+// The client still receives the original text after dispatch validation.
+func generationRecord(call *linkv1.MachineCall) *linkv1.MachineCall {
+	if call.CheckoutPath != "" || call.GetGenerateText() == nil {
+		return call
+	}
+	record := proto.CloneOf(call)
+	sum := sha256.Sum256([]byte(call.GetGenerateText().Prompt))
+	record.GetGenerateText().Prompt = hex.EncodeToString(sum[:])
+	return record
+}
+
 func (s *Service) generationCall(ctx context.Context, tx *store.Tx, id, machine, path, prompt string, r *v1.ModelResolution) (*linkv1.MachineCall, *v1.ModelResolution, error) {
 	p, err := s.LaunchPolicy(r)
 	if err != nil {
@@ -46,7 +61,7 @@ func (s *Service) generationCall(ctx context.Context, tx *store.Tx, id, machine,
 		q.SignInId = proto.String(r.Placement.SignInId)
 	}
 	call := &linkv1.MachineCall{CallId: id, CheckoutPath: path, Kind: &linkv1.MachineCall_GenerateText{GenerateText: q}}
-	data, err := proto.Marshal(call)
+	data, err := proto.Marshal(generationRecord(call))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -80,7 +95,7 @@ func (s *Service) ValidateGeneration(ctx context.Context, tx *store.Tx, machine 
 	if err = proto.Unmarshal(resolution, r); err != nil {
 		return err
 	}
-	if blocked || !proto.Equal(stored, call) {
+	if blocked || !proto.Equal(stored, generationRecord(call)) {
 		return ErrAssignment
 	}
 	original, err := s.OriginalRequest(ctx, tx, r.Id)

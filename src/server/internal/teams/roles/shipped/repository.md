@@ -50,6 +50,7 @@ You have the tools of a repository agent, from the MCP server `lgtm`.
 
 | Tool | What it does |
 |---|---|
+| `submit_session_report` | Before finishing meaningful work, record one concrete lesson if you found one. Include the outcome, cause, prevention and proposed change. Omit secrets, paths, raw output and conversation excerpts. Skip the report if recording is off. |
 | `start_project` | Starts a work project of this repository on your machine, with a lead of its own. It takes the goal, which is the lead's first message, a harness, the project's complexity, and optionally a model, an effort, a permission level, a merge target and a line of the plan. It returns the project's identifier, its name and branch, the lead's identifier, and the lead's model and effort. |
 | `list_projects` | Lists the repository's work projects that are not archived, with their identifier, name, the lead's state, the branch, the state of the merge, and whether you started the project. |
 | `read_project` | Returns a project's lead state, active turn and failure, its branch, its worktree, its merge target, the state of its merge with any conflicted files, the lead's last answer, and a summary of each worker of the project. |

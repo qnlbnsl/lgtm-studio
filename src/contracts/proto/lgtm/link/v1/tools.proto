@@ -158,6 +158,8 @@ message CallToolRequest {
     ReadPromotedChatRequest read_promoted_chat = 56;
     // Operate the tab that the signed-in owner is sharing with the caller.
     lgtm.v1.BrowserCommand browser_tab = 57;
+    // Record a lesson for owner review, scoped to this agent.
+    SubmitSessionReportRequest submit_session_report = 58;
 
     // Leave 20 unassigned, because the result's refusal uses it.
   }
@@ -264,6 +266,8 @@ message CallToolResponse {
     ReadPromotedChatResult read_promoted_chat = 56;
     // The reply from the shared browser tab.
     BrowserTabResult browser_tab = 57;
+    // Record a lesson for owner review, scoped to this agent.
+    SubmitSessionReportResult submit_session_report = 58;
     // The server refused the call.
     ToolRefusal refusal = 20;
   }
@@ -2216,3 +2220,20 @@ message BrowserTabResult {
   // The reply holds at most 48 kibibytes.
   string result = 1;
 }
+
+// SubmitSessionReportRequest never accepts identity or repository identifiers.
+message SubmitSessionReportRequest {
+  // What happened during the task.
+  string outcome = 1;
+  // The obstacle or failure.
+  string what_went_wrong = 2;
+  // How to prevent a recurrence.
+  string prevention = 3;
+  // A concrete change to consider.
+  string improvement = 4;
+  // One of rule, skill, workflow, product, reliability or other.
+  string category = 5;
+}
+
+// SubmitSessionReportResult acknowledges a saved retrospective.
+message SubmitSessionReportResult {}

@@ -991,13 +991,13 @@ const proposeModelsTool = "propose_models"
 // tasks and the posts. The repository agent shares the lead's general tools and has its own
 // project and plan tools. Project chats have read-only board tools. Every set can request the shared tab.
 var (
-	projectChatToolNames       = []string{"list_tasks", "read_task", "read_posts", browserTabTool}
+	projectChatToolNames       = []string{"list_tasks", "read_task", "read_posts", "submit_session_report", browserTabTool}
 	leadAndRepositoryToolNames = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers",
 		answerWorkerTool, "plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
-		"start_review_round", "close_review_round", "run_tests", "read_test_run", "ask_owner", "request_personal_file", "record_mocks", "reply_on_mockup", "run_action", "read_action_run", "openpencil", browserTabTool}
+		"start_review_round", "close_review_round", "run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file", "record_mocks", "reply_on_mockup", "run_action", "read_action_run", "openpencil", browserTabTool}
 	workerToolNames = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",
-		"run_tests", "read_test_run", "ask_owner", "request_personal_file", "record_mocks", "reply_on_mockup", "run_action", "read_action_run", browserTabTool}
+		"run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file", "record_mocks", "reply_on_mockup", "run_action", "read_action_run", browserTabTool}
 	leadToolNames       = append([]string{proposeModelsTool, readPromotedChatTool}, leadAndRepositoryToolNames...)
 	repositoryToolNames = append(slices.Clone(leadAndRepositoryToolNames), "start_project", "list_projects", "read_project",
 		"message_project", "stop_project", "merge_project", "archive_project", "list_plan", "set_plan_goal",
@@ -1058,7 +1058,7 @@ func testToolDefinitions(str func(string) map[string]any,
 // for a copy of a file that the owner labelled "Personal" (sprint J, item s2-rest-J-C). Their
 // requests and results are written field by field like those of the board, and an empty optional
 // text is absent.
-var askTools = map[string]bool{"ask_owner": true, "request_personal_file": true}
+var askTools = map[string]bool{"submit_session_report": true, "ask_owner": true, "request_personal_file": true}
 
 // askToolDefinitions returns the schema of ask_owner. str and object are the helpers of
 // toolDefinitions. The names of the arguments are the names of the contract's fields, because
@@ -1074,6 +1074,14 @@ func askToolDefinitions(str func(string) map[string]any,
 			"description": text(1024, "What the option means. Absent for none."),
 		}}
 	return []toolSchema{
+		{"submit_session_report", object("Before finishing meaningful work, submit one short retrospective when you have a concrete lesson. "+
+			"The owner reviews these suggestions. Omit secrets, paths, raw output and conversation excerpts. If recording is off, skip this step.", map[string]any{
+			"outcome":         text(2000, "What happened, in your own words."),
+			"what_went_wrong": text(2000, "The obstacle and its cause, if known."),
+			"prevention":      text(2000, "How to prevent a recurrence."),
+			"improvement":     text(2000, "A specific change for the owner to consider."),
+			"category":        map[string]any{"type": "string", "description": "What should change.", "enum": []string{"rule", "skill", "workflow", "product", "reliability", "other"}},
+		}, "outcome", "improvement")},
 		{"ask_owner", object("Ask the owner a question or a decision. The owner sees it as a request with your "+
 			"recommendation, its rationale, its references, and the task or statement that it is about, and may accept "+
 			"your recommendation. The call returns the request's identifier at once, and the owner's answer reaches you "+

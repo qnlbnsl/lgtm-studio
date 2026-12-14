@@ -1,3 +1,4 @@
+import { Recommendations, useRecommendations } from './recommendations';
 import { watchHome, busy } from '../live/chat';
 import { openRepositoryChat } from '../repository-chat';
 import { useState, useEffect } from 'preact/hooks';
@@ -79,8 +80,21 @@ function RecentRepositories({ s }: { s: State }) {
 // its widgets.
 export function Home({ s, route }: { s: State; route: Route }) {
   useEffect(watchHome, []);
+  const showRecommendations = settingsOffered() && route.query.get('view') === 'recommendations';
+  const { data: summary } = useRecommendations('', false, 0, !showRecommendations);
+  if (showRecommendations) return <div class="view home">
+    <div class="home-head rec-nav">
+      <a class="link" href={href('/home')}>{tx('home.centers.title')}</a>
+      <h1>{tx('recommend.title')}</h1>
+    </div>
+    <div class="view-body rec-home"><Recommendations s={s} /></div>
+  </div>;
   return <CommandCenters s={s} route={route} top={<>
     {!live.on && (!s.server.repositoryMode || s.server.agentMode) && <RecentRepositories s={s} />}
+    {settingsOffered() && <div class="home-head rec-nav">
+      <a class="link" href={href('/home?view=recommendations')}>{tx('recommend.title')}
+        {!!summary?.suggestionCount && <span class="count">{summary.suggestionCount}</span>}</a>
+    </div>}
     <PhoneOffer s={s} />
   </>} />;
 }

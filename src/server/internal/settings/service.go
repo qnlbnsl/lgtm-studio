@@ -29,6 +29,7 @@ type ModelDefaultsHandler interface {
 }
 
 type Options struct {
+	ReviewText    func(context.Context, string, string, string) (string, error)
 	ModelDefaults ModelDefaultsHandler
 	// FallbackAddress is LGTM_PUBLIC_URL, which an empty public address leaves in use.
 	FallbackAddress  string
@@ -62,6 +63,7 @@ type Service struct {
 	watchShutdown context.Context
 	options       Options
 	website       websiteRuntime
+	reviewWake    chan struct{}
 }
 
 // NewService creates the Settings part. The follower serves the watch, and the watch ends when
@@ -70,7 +72,7 @@ func NewService(s *store.Store, sessions *auth.Sessions, follower *store.Followe
 	if options.HTTP == nil {
 		options.HTTP = &http.Client{Timeout: updateCheckLimit}
 	}
-	return &Service{store: s, sessions: sessions, follower: follower, watchShutdown: shutdown, options: options}
+	return &Service{reviewWake: make(chan struct{}, 1), store: s, sessions: sessions, follower: follower, watchShutdown: shutdown, options: options}
 }
 
 // view is the record as the watch sends it: the settings and the public address in effect.

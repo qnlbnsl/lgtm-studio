@@ -315,6 +315,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	if err == nil {
 		// Older personal connections have no saved mode. Set it before the first settings watch.
 		err = s.Write(migration, func(ctx context.Context, tx *store.Tx) error {
+			if err := settings.ScopeExistingReports(ctx, tx); err != nil {
+				return err
+			}
 			if err := settings.LockGitHubMode(ctx, tx); err != nil {
 				return err
 			}
@@ -501,6 +504,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	tools.SetRepositories(teams.NewRepositories(projectService, agentService))
 	chatService := chats.New(s, agentService, projectService)
 	tools.SetRepositoryChats(chatService)
+	tools.SubmitReport = settings.SubmitAgentReport
 	if err := tools.Register(state); err != nil {
 		return nil, []string{err.Error()}
 	}
@@ -951,6 +955,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	settingsService := settings.NewService(s, sessions, follower, st.life, settings.Options{
 		LocalStorage:     st.local,
 		ModelDefaults:    modelPolicy,
+		ReviewText:       checkoutService.GenerateReview,
 		FallbackAddress:  cfg.PublicURL,
 		WebsiteAddress:   cfg.WebsiteAddress,
 		WebsiteHTTPSPort: cfg.WebsiteHTTPSPort,

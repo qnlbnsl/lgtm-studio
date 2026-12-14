@@ -29,6 +29,7 @@ import { formatTokens, periodBounds, readUsage, usageOffered } from '../server/u
 import { agentRunsLine, harnessName } from '../harnesses';
 import * as work from '../server/work-records';
 import { PhaseScope, SprintLane } from '../server/work-records';
+import { Recommendations } from './recommendations';
 import { MainBranch } from './main-branch';
 import * as actions from '../server/actions';
 import * as co from '../server/checkouts';
@@ -1053,13 +1054,17 @@ function UsageByProject({ s, r }: { s: State; r: Repo }) {
 
 // The real command center adds the projects merged to the sample's widgets, after the sprints merged.
 const REAL_REPO_WIDGETS: { id: string; name: string }[] = [
-  ...REPO_WIDGETS.slice(0, 4), { id: 'projects-merged', name: t('repositories.trends.projects_merged') }, ...REPO_WIDGETS.slice(4),
+  ...REPO_WIDGETS.slice(0, 2), { id: 'recommendations', name: t('recommend.title') },
+  ...REPO_WIDGETS.slice(2, 4), { id: 'projects-merged', name: t('repositories.trends.projects_merged') }, ...REPO_WIDGETS.slice(4),
 ];
 
 function RealRepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
   const now = useNow();
   return <Grid s={s} k={REPO_KEYS} all={REAL_REPO_WIDGETS} parts={{
     projects: <RealProjects s={s} r={r} />,
+    recommendations: <Widget title={t('recommend.title')} to="/home?view=recommendations" wide>
+      <Recommendations key={r.id} s={s} repositoryId={r.id} />
+    </Widget>,
     needs: <RealNeeds s={s} r={r} now={now} />,
     plan: <Plan s={s} r={r} />,
     merged: <SprintsMerged s={s} r={r} now={now} />,

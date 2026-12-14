@@ -471,6 +471,14 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
      */
     value: BrowserCommand;
     case: "browserTab";
+  } | {
+    /**
+     * Record a lesson for owner review, scoped to this agent.
+     *
+     * @generated from field: lgtm.link.v1.SubmitSessionReportRequest submit_session_report = 58;
+     */
+    value: SubmitSessionReportRequest;
+    case: "submitSessionReport";
   } | { case: undefined; value?: undefined };
 };
 
@@ -875,6 +883,14 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
      */
     value: BrowserTabResult;
     case: "browserTab";
+  } | {
+    /**
+     * Record a lesson for owner review, scoped to this agent.
+     *
+     * @generated from field: lgtm.link.v1.SubmitSessionReportResult submit_session_report = 58;
+     */
+    value: SubmitSessionReportResult;
+    case: "submitSessionReport";
   } | {
     /**
      * The server refused the call.
@@ -5850,6 +5866,68 @@ export declare type BrowserTabResult = Message<"lgtm.link.v1.BrowserTabResult"> 
  * Use `create(BrowserTabResultSchema)` to create a new message.
  */
 export declare const BrowserTabResultSchema: GenMessage<BrowserTabResult>;
+
+/**
+ * SubmitSessionReportRequest never accepts identity or repository identifiers.
+ *
+ * @generated from message lgtm.link.v1.SubmitSessionReportRequest
+ */
+export declare type SubmitSessionReportRequest = Message<"lgtm.link.v1.SubmitSessionReportRequest"> & {
+  /**
+   * What happened during the task.
+   *
+   * @generated from field: string outcome = 1;
+   */
+  outcome: string;
+
+  /**
+   * The obstacle or failure.
+   *
+   * @generated from field: string what_went_wrong = 2;
+   */
+  whatWentWrong: string;
+
+  /**
+   * How to prevent a recurrence.
+   *
+   * @generated from field: string prevention = 3;
+   */
+  prevention: string;
+
+  /**
+   * A concrete change to consider.
+   *
+   * @generated from field: string improvement = 4;
+   */
+  improvement: string;
+
+  /**
+   * One of rule, skill, workflow, product, reliability or other.
+   *
+   * @generated from field: string category = 5;
+   */
+  category: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.SubmitSessionReportRequest.
+ * Use `create(SubmitSessionReportRequestSchema)` to create a new message.
+ */
+export declare const SubmitSessionReportRequestSchema: GenMessage<SubmitSessionReportRequest>;
+
+/**
+ * SubmitSessionReportResult acknowledges a saved retrospective.
+ *
+ * @generated from message lgtm.link.v1.SubmitSessionReportResult
+ */
+export declare type SubmitSessionReportResult = Message<"lgtm.link.v1.SubmitSessionReportResult"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.SubmitSessionReportResult.
+ * Use `create(SubmitSessionReportResultSchema)` to create a new message.
+ */
+export declare const SubmitSessionReportResultSchema: GenMessage<SubmitSessionReportResult>;
 
 /**
  * MessageWorkerDelivery is how the server sent a message to a worker.

@@ -872,6 +872,27 @@ export declare type SessionReport = Message<"lgtm.v1.SessionReport"> & {
    * @generated from field: bool automatic = 9;
    */
   automatic: boolean;
+
+  /**
+   * The repository at the time of recording. Empty for a general lesson.
+   *
+   * @generated from field: string repository_id = 10;
+   */
+  repositoryId: string;
+
+  /**
+   * A structured retrospective submitted through the private agent tools.
+   *
+   * @generated from field: bool agent_submitted = 11;
+   */
+  agentSubmitted: boolean;
+
+  /**
+   * The proposed area of change.
+   *
+   * @generated from field: string category = 12;
+   */
+  category: string;
 };
 
 /**
@@ -906,6 +927,34 @@ export declare type SessionSuggestion = Message<"lgtm.v1.SessionSuggestion"> & {
    * @generated from field: repeated string report_ids = 3;
    */
   reportIds: string[];
+
+  /**
+   * The owner decides separately for each repository.
+   *
+   * @generated from field: string repository_id = 4;
+   */
+  repositoryId: string;
+
+  /**
+   * The area to change, such as a workflow, skill or product.
+   *
+   * @generated from field: string category = 5;
+   */
+  category: string;
+
+  /**
+   * Total supporting reports, including those beyond the evidence preview.
+   *
+   * @generated from field: uint32 evidence_count = 6;
+   */
+  evidenceCount: number;
+
+  /**
+   * True if a model synthesized this proposal.
+   *
+   * @generated from field: bool synthesized = 7;
+   */
+  synthesized: boolean;
 };
 
 /**
@@ -947,6 +996,27 @@ export declare type ListSessionReportsRequest = Message<"lgtm.v1.ListSessionRepo
    * @generated from field: uint32 suggestion_offset = 4;
    */
   suggestionOffset: number;
+
+  /**
+   * Scope both lists and the evidence lookup. Empty shows all repositories.
+   *
+   * @generated from field: string repository_id = 5;
+   */
+  repositoryId: string;
+
+  /**
+   * Skip the reports page when displaying a widget.
+   *
+   * @generated from field: bool suggestions_only = 6;
+   */
+  suggestionsOnly: boolean;
+
+  /**
+   * Show approved actions instead of pending ones.
+   *
+   * @generated from field: bool approved = 7;
+   */
+  approved: boolean;
 };
 
 /**
@@ -1009,6 +1079,27 @@ export declare type ListSessionReportsResponse = Message<"lgtm.v1.ListSessionRep
    * @generated from field: bool has_more_suggestions = 7;
    */
   hasMoreSuggestions: boolean;
+
+  /**
+   * Total number of action groups in the selected view.
+   *
+   * @generated from field: uint32 suggestion_count = 8;
+   */
+  suggestionCount: number;
+
+  /**
+   * An empty identifier disables model review.
+   *
+   * @generated from field: string review_client_id = 9;
+   */
+  reviewClientId: string;
+
+  /**
+   * Whether the latest optional model pass is queued, completed or unavailable.
+   *
+   * @generated from field: string model_review_state = 10;
+   */
+  modelReviewState: string;
 };
 
 /**
@@ -1036,6 +1127,13 @@ export declare type ConfigureSessionReportsRequest = Message<"lgtm.v1.ConfigureS
    * @generated from field: bool automatic_review = 2;
    */
   automaticReview: boolean;
+
+  /**
+   * Explicit opt-in to run the configured text model on this machine.
+   *
+   * @generated from field: string review_client_id = 3;
+   */
+  reviewClientId: string;
 };
 
 /**
@@ -1105,6 +1203,20 @@ export declare type AddSessionReportRequest = Message<"lgtm.v1.AddSessionReportR
    * @generated from field: string project_id = 6;
    */
   projectId: string;
+
+  /**
+   * A repository for a manual report without a project.
+   *
+   * @generated from field: string repository_id = 7;
+   */
+  repositoryId: string;
+
+  /**
+   * One of rule, skill, workflow, product, reliability or other.
+   *
+   * @generated from field: string category = 8;
+   */
+  category: string;
 };
 
 /**
@@ -1190,6 +1302,47 @@ export declare type ReviewSessionReportsResponse = Message<"lgtm.v1.ReviewSessio
 export declare const ReviewSessionReportsResponseSchema: GenMessage<ReviewSessionReportsResponse>;
 
 /**
+ * ApproveSessionSuggestionRequest identifies the exact proposal the owner saw.
+ *
+ * @generated from message lgtm.v1.ApproveSessionSuggestionRequest
+ */
+export declare type ApproveSessionSuggestionRequest = Message<"lgtm.v1.ApproveSessionSuggestionRequest"> & {
+  /**
+   * The group head.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * Refuse a proposal rewritten since it was displayed.
+   *
+   * @generated from field: string suggestion = 2;
+   */
+  suggestion: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ApproveSessionSuggestionRequest.
+ * Use `create(ApproveSessionSuggestionRequestSchema)` to create a new message.
+ */
+export declare const ApproveSessionSuggestionRequestSchema: GenMessage<ApproveSessionSuggestionRequest>;
+
+/**
+ * ApproveSessionSuggestionResponse acknowledges the decision.
+ *
+ * @generated from message lgtm.v1.ApproveSessionSuggestionResponse
+ */
+export declare type ApproveSessionSuggestionResponse = Message<"lgtm.v1.ApproveSessionSuggestionResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.ApproveSessionSuggestionResponse.
+ * Use `create(ApproveSessionSuggestionResponseSchema)` to create a new message.
+ */
+export declare const ApproveSessionSuggestionResponseSchema: GenMessage<ApproveSessionSuggestionResponse>;
+
+/**
  * DismissSessionSuggestionRequest identifies a suggestion.
  *
  * @generated from message lgtm.v1.DismissSessionSuggestionRequest
@@ -1201,6 +1354,13 @@ export declare type DismissSessionSuggestionRequest = Message<"lgtm.v1.DismissSe
    * @generated from field: string id = 1;
    */
   id: string;
+
+  /**
+   * The displayed text when supported by the caller.
+   *
+   * @generated from field: string suggestion = 2;
+   */
+  suggestion: string;
 };
 
 /**
@@ -1463,6 +1623,16 @@ export declare const SettingsService: GenService<{
     methodKind: "unary";
     input: typeof ReviewSessionReportsRequestSchema;
     output: typeof ReviewSessionReportsResponseSchema;
+  },
+  /**
+   * ApproveSessionSuggestion keeps the reviewed action for follow-up without executing it.
+   *
+   * @generated from rpc lgtm.v1.SettingsService.ApproveSessionSuggestion
+   */
+  approveSessionSuggestion: {
+    methodKind: "unary";
+    input: typeof ApproveSessionSuggestionRequestSchema;
+    output: typeof ApproveSessionSuggestionResponseSchema;
   },
   /**
    * DismissSessionSuggestion hides a suggestion for the evidence reviewed so far.

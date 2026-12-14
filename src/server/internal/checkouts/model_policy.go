@@ -32,11 +32,44 @@ func (s *Service) governedCommitMessage(ctx context.Context, c checkout) (*conne
 	if err != nil {
 		return nil, generationPolicyError(err)
 	}
+	reply, resolution, err := s.generateText(ctx, c.machineID, call, resolution)
+	if err != nil {
+		return nil, err
+	}
+	message := oneLine(reply.Text)
+	if message == "" {
+		return nil, refuse(connect.CodeInternal, sentenceNoMessage)
+	}
+	return connect.NewResponse(&v1.GenerateCommitMessageResponse{Message: message, ModelResolution: resolution, ObservedSelection: reply.ObservedSelection}), nil
+}
+
+// GenerateReview uses the configured short-text model and its normal credential,
+// placement and outcome checks. It never reads a diff or opens a checkout.
+func (s *Service) GenerateReview(ctx context.Context, machine, repository, prompt string) (string, error) {
+	var call *linkv1.MachineCall
+	var resolution *v1.ModelResolution
+	err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		var err error
+		call, resolution, err = s.modelPolicy.PrepareGeneration(ctx, tx, "", repository, machine, "", prompt)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	reply, _, err := s.generateText(ctx, machine, call, resolution)
+	if err != nil {
+		return "", err
+	}
+	return reply.Text, nil
+}
+
+func (s *Service) generateText(ctx context.Context, machine string, call *linkv1.MachineCall, resolution *v1.ModelResolution) (*linkv1.GenerateTextReply, *v1.ModelResolution, error) {
+	var err error
 	var result machinecalls.Result
 	for {
-		result, err = s.machines.Call(ctx, c.machineID, machinecalls.Request{Call: call})
+		result, err = s.machines.Call(ctx, machine, machinecalls.Request{Call: call})
 		if err != nil {
-			return nil, callTransportError(err)
+			return nil, nil, callTransportError(err)
 		}
 		failure := result.EndError
 		if failure == nil {
@@ -49,20 +82,20 @@ func (s *Service) governedCommitMessage(ctx context.Context, c checkout) (*conne
 		var nextResolution *v1.ModelResolution
 		err = s.store.Write(context.WithoutCancel(ctx), func(ctx context.Context, tx *store.Tx) error {
 			var err error
-			next, nextResolution, err = s.modelPolicy.GenerationFailure(ctx, tx, resolution, failure)
+			next, nextResolution, err = s.modelPolicy.GenerationFailure(ctx, tx, resolution, failure, call)
 			return err
 		})
 		if err != nil {
-			return nil, generationPolicyError(err)
+			return nil, nil, generationPolicyError(err)
 		}
 		if next == nil {
-			return nil, callError(failure, overrides{})
+			return nil, nil, callError(failure, overrides{})
 		}
 		call, resolution = next, nextResolution
 	}
 	reply := result.Reply.GetGenerateText()
 	if reply == nil {
-		return nil, wrongReply()
+		return nil, nil, wrongReply()
 	}
 	var verified bool
 	err = s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
@@ -71,17 +104,14 @@ func (s *Service) governedCommitMessage(ctx context.Context, c checkout) (*conne
 		return err
 	})
 	if err != nil {
-		return nil, generationPolicyError(err)
+		return nil, nil, generationPolicyError(err)
 	}
 	if !verified {
-		return nil, generationPolicyError(modelpolicy.ErrAssignment)
+		return nil, nil, generationPolicyError(modelpolicy.ErrAssignment)
 	}
-	message := oneLine(reply.Text)
-	if message == "" {
-		return nil, refuse(connect.CodeInternal, sentenceNoMessage)
-	}
-	return connect.NewResponse(&v1.GenerateCommitMessageResponse{Message: message, ModelResolution: resolution, ObservedSelection: reply.ObservedSelection}), nil
+	return reply, resolution, nil
 }
+
 func generationPolicyError(err error) error {
 	if errors.Is(err, modelpolicy.ErrAssignment) {
 		return connect.NewError(connect.CodeFailedPrecondition, err)

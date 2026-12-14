@@ -41,6 +41,8 @@ service SettingsService {
   rpc DeleteSessionReport(DeleteSessionReportRequest) returns (DeleteSessionReportResponse);
   // ReviewSessionReports reconciles the evidence without editing any skill or workflow.
   rpc ReviewSessionReports(ReviewSessionReportsRequest) returns (ReviewSessionReportsResponse);
+  // ApproveSessionSuggestion keeps the reviewed action for follow-up without executing it.
+  rpc ApproveSessionSuggestion(ApproveSessionSuggestionRequest) returns (ApproveSessionSuggestionResponse);
   // DismissSessionSuggestion hides a suggestion for the evidence reviewed so far.
   rpc DismissSessionSuggestion(DismissSessionSuggestionRequest) returns (DismissSessionSuggestionResponse);
   // GetServerStatus reads the status of the server. It only reads.
@@ -333,6 +335,12 @@ message SessionReport {
   string improvement = 8;
   // True for an outcome recorded from an agent state transition.
   bool automatic = 9;
+  // The repository at the time of recording. Empty for a general lesson.
+  string repository_id = 10;
+  // A structured retrospective submitted through the private agent tools.
+  bool agent_submitted = 11;
+  // The proposed area of change.
+  string category = 12;
 }
 
 // SessionSuggestion is a proposal for the owner to review.
@@ -343,6 +351,14 @@ message SessionSuggestion {
   string suggestion = 2;
   // Reports that support this proposal.
   repeated string report_ids = 3;
+  // The owner decides separately for each repository.
+  string repository_id = 4;
+  // The area to change, such as a workflow, skill or product.
+  string category = 5;
+  // Total supporting reports, including those beyond the evidence preview.
+  uint32 evidence_count = 6;
+  // True if a model synthesized this proposal.
+  bool synthesized = 7;
 }
 
 // ListSessionReportsRequest filters the reports, newest first.
@@ -355,6 +371,12 @@ message ListSessionReportsRequest {
   uint32 offset = 3;
   // How many suggestion groups to skip, independent of the report search.
   uint32 suggestion_offset = 4;
+  // Scope both lists and the evidence lookup. Empty shows all repositories.
+  string repository_id = 5;
+  // Skip the reports page when displaying a widget.
+  bool suggestions_only = 6;
+  // Show approved actions instead of pending ones.
+  bool approved = 7;
 }
 
 // ListSessionReportsResponse contains up to 100 matches and the current review.
@@ -373,6 +395,12 @@ message ListSessionReportsResponse {
   bool has_more = 6;
   // True if more suggestion groups follow this page of up to 100.
   bool has_more_suggestions = 7;
+  // Total number of action groups in the selected view.
+  uint32 suggestion_count = 8;
+  // An empty identifier disables model review.
+  string review_client_id = 9;
+  // Whether the latest optional model pass is queued, completed or unavailable.
+  string model_review_state = 10;
 }
 
 // ConfigureSessionReportsRequest replaces both opt-in choices.
@@ -381,6 +409,8 @@ message ConfigureSessionReportsRequest {
   bool enabled = 1;
   // Whether to reconcile reports daily while recording is enabled.
   bool automatic_review = 2;
+  // Explicit opt-in to run the configured text model on this machine.
+  string review_client_id = 3;
 }
 
 // ConfigureSessionReportsResponse acknowledges the change.
@@ -400,6 +430,10 @@ message AddSessionReportRequest {
   string agent_id = 5;
   // The optional project identifier.
   string project_id = 6;
+  // A repository for a manual report without a project.
+  string repository_id = 7;
+  // One of rule, skill, workflow, product, reliability or other.
+  string category = 8;
 }
 
 // AddSessionReportResponse acknowledges the new lesson.
@@ -420,10 +454,23 @@ message ReviewSessionReportsRequest {}
 // ReviewSessionReportsResponse acknowledges a completed review.
 message ReviewSessionReportsResponse {}
 
+// ApproveSessionSuggestionRequest identifies the exact proposal the owner saw.
+message ApproveSessionSuggestionRequest {
+  // The group head.
+  string id = 1;
+  // Refuse a proposal rewritten since it was displayed.
+  string suggestion = 2;
+}
+
+// ApproveSessionSuggestionResponse acknowledges the decision.
+message ApproveSessionSuggestionResponse {}
+
 // DismissSessionSuggestionRequest identifies a suggestion.
 message DismissSessionSuggestionRequest {
   // The suggestion identifier.
   string id = 1;
+  // The displayed text when supported by the caller.
+  string suggestion = 2;
 }
 
 // DismissSessionSuggestionResponse acknowledges the dismissal.

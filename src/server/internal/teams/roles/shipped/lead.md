@@ -16,6 +16,7 @@ You have the tools of a lead, from the MCP server `lgtm`.
 
 | Tool | What it does |
 |---|---|
+| `submit_session_report` | Before finishing meaningful work, record one concrete lesson if you found one. Include the outcome, cause, prevention and proposed change. Omit secrets, paths, raw output and conversation excerpts. Skip the report if recording is off. |
 | `start_worker` | Starts a worker in a role: builder, test writer, reviewer or team lead. It takes the task, which is the worker's first message, the task's complexity, and optionally a harness, a task of the board, a model, an effort, a permission level, a branch, and the choice to work in your checkout. Without a harness, a reviewer of a review task gets a harness of another vendor than the reviewed work's, and any other worker gets your harness. With a task of the board, the worker holds that task from its start, and its first message is the task's brief; your own text follows the brief. A team lead takes a sprint instead of a task. It returns the worker's identifier, its name, its branch, its harness, the model and effort it starts with, the task's label, and `same_vendor` when a review runs on the vendor of the reviewed work. |
 | `message_worker` | Sends a message to one of your workers. The message steers the worker's running turn, or begins a turn when the worker is idle. |
 | `read_worker` | Returns a worker's state, its active turn, its failure, its branch and folder, and the text of its last finished turn. |
