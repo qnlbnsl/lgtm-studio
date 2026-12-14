@@ -1,6 +1,13 @@
 // Only the trusted Studio window gets a preload. Never expose IPC or its event.
 const { contextBridge, ipcRenderer } = require('electron');
 if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
+  contextBridge.exposeInMainWorld('studioDebug', {
+    command(action, value) {
+      if (['status', 'enable', 'disable', 'show', 'hide', 'connect', 'disconnect'].includes(action)) {
+        return ipcRenderer.invoke('studio:debug', action, typeof value === 'string' ? value.slice(0, 128) : undefined);
+      }
+    },
+  });
   contextBridge.exposeInMainWorld('studioBrowser', {
     listen(callback) {
       const listener = (_event, state) => callback(state);

@@ -1,5 +1,5 @@
-// Temporary development tooling. Delete this module and its one installation call
-// to restore the ordinary development app. The Go helper owns all screening.
+// The Go helper owns screening for both the local viewer and remote delivery.
+import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { isIP } from 'node:net';
@@ -83,13 +83,13 @@ export function boundedInput(pipe, generation) {
   };
 }
 
-export function installDebugShipping({ app, BrowserWindow, session, settings = {}, argv = process.argv, env = process.env, spawnHelper = spawn }) {
+export function installDebugShipping({ app, BrowserWindow, session, settings = {}, argv = process.argv, env = process.env, spawnHelper = spawn, config: requested, onView, onPairingError }) {
   // The desktop normally owns the lock before installing the optional helper.
   if (!app.hasSingleInstanceLock?.() && app.requestSingleInstanceLock && !app.requestSingleInstanceLock()) { app.exit(0);return () => {}; }
   const windows = new Map();
   let config, error = '', helper, input, status = 'Connecting', stats = {}, disposed = false;
   let secondary = false;
-  try { config = parseDebugArgs(argv, env); } catch (e) { error = e.message; }
+  try { config = requested ?? parseDebugArgs(argv, env); } catch (e) { error = e.message; }
   const sessionID=config?(config.session || id()):undefined,generation=config?id():undefined,mainProcess=config?id():undefined;
   const state = () => {
     if (!config && !error) return 'Debug off' + (secondary ? ' — Relaunch required to change debug arguments' : '');
@@ -100,9 +100,13 @@ export function installDebugShipping({ app, BrowserWindow, session, settings = {
     const totals = Object.values(dropped).reduce((n, x) => ({ fragments: n.fragments + (x.Fragments || x.fragments || 0), bytes: n.bytes + (x.Bytes || x.bytes || 0) }), { fragments: 0, bytes: 0 });
     return `${error ? 'Debug unavailable' : 'Debug on'} ${config?.destination || ''} session ${sessionID || ''} — ${error || status} — ${buffered} buffered bytes — ${totals.fragments} dropped fragments, ${totals.bytes} dropped bytes — ${inputLoss} input chunks and ${inputByteLoss} input bytes lost — best effort; external sources: explicitly attached by their own launch settings` + (secondary ? ' — Relaunch required to change debug arguments' : '');
   };
-  const update = () => { for (const win of windows.keys()) if (!win.isDestroyed()) win.setTitle(`LGTM Studio — ${state()}`); };
+  const update = () => {
+    if (disposed) return;
+    const title = requested && config ? `LGTM Studio — Debug · ${config.destination || 'Local'} · ${error ? 'Unavailable' : status}` : `LGTM Studio — ${state()}`;
+    for (const win of windows.keys()) if (!win.isDestroyed()) win.setTitle(title);
+  };
   const listeners = [];
-  const listen = (object, name, fn) => { object.on(name, fn); listeners.push(() => object.removeListener(name, fn)); };
+  const listen = (object, name, fn, group = listeners) => { object.on(name, fn); group.push(() => object.removeListener(name, fn)); };
   listen(app, 'second-instance', () => { secondary = true; update(); });
   const capture = (component, processID, message, level, stream) => {
     if (disposed) return;
@@ -156,8 +160,17 @@ export function installDebugShipping({ app, BrowserWindow, session, settings = {
 
   const setup = () => {
     if (!config || error || disposed) return;
-    const executable = env.LGTM_DEBUG_FORWARDER || fileURLToPath(new URL('./.debug-bin/lgtm-log-forwarder', import.meta.url));
-    const args = ['--destination', config.destination, '--pin', config.pin, '--credential-file', config.credentialFile, '--session', sessionID, '--generation', generation];
+    const name = 'lgtm-log-forwarder' + (process.platform === 'win32' ? '.exe' : '');
+    const executable = app.isPackaged ? join(process.resourcesPath, 'bin', name) :
+      env.LGTM_DEBUG_FORWARDER || (env.LGTM_DESKTOP_RESOURCES ? join(env.LGTM_DESKTOP_RESOURCES, 'bin', name) :
+        fileURLToPath(new URL('./.debug-bin/' + name, import.meta.url)));
+    const args = ['--session', sessionID, '--generation', generation];
+    if (onView) args.push('--view');
+    if (config.destination) {
+      args.push('--destination', config.destination);
+      if (config.pairingFile) args.push('--pairing-file', config.pairingFile);
+      else args.push('--pin', config.pin, '--credential-file', config.credentialFile);
+    }
     if (config.publicAllowed) args.push('--allow-public');
     if (settings.passwordFile) args.push('--secret-file', settings.passwordFile);
     try {
@@ -167,18 +180,40 @@ export function installDebugShipping({ app, BrowserWindow, session, settings = {
       helper.stdout.setEncoding('utf8');
       helper.stdout.on('data', data => {
         buffer += data;
-        if (buffer.length > 16384) { error = 'invalid forwarder status'; helper.kill(); update(); return; }
+        if (buffer.length > (onView ? 2 * 1024 * 1024 : 16384)) { error = 'invalid forwarder status'; helper.kill(); update(); return; }
         let end;
         while ((end = buffer.indexOf('\n')) >= 0) {
           const line = buffer.slice(0, end); buffer = buffer.slice(end + 1);
-          try { const value = JSON.parse(line); status = value.state; stats = value.stats; input.consume(value.consumed); input.flushLoss(); if (value.error && value.state === 'Unavailable') error = value.error; update(); } catch { error = 'invalid forwarder status'; update(); }
+          try {
+            const value = JSON.parse(line);
+            status = value.state;
+            stats = value.stats;
+            input.consume(value.consumed);
+            input.flushLoss();
+            if (value.error && value.state === 'Unavailable') {
+              error = value.error;
+              if (config.pairingFile && !disposed && error === 'certificate pin mismatch') {
+                void onPairingError?.('The certificate does not match the pairing file. Logging continues locally.');
+              }
+            }
+            if (!disposed) onView?.(value.view || [], value.skipped || 0);
+            update();
+          } catch { error = 'invalid forwarder status'; update(); }
         }
       });
       let helperError = '';
       helper.stderr.setEncoding('utf8');
       helper.stderr.on('data', data => { helperError = (helperError + data).slice(0, 1024); });
-      helper.on('error', () => { error = 'forwarder executable unavailable; run start-debug to build it'; update(); });
-      helper.on('exit', code => { if (!disposed && !error) { error = helperError.trim() || `forwarder exited (${code})`; update(); } });
+      helper.on('error', () => { error = app.isPackaged ? 'The debug helper is missing. Reinstall Studio.' : 'The debug helper is missing. Launch with npm run start-debug.'; update(); });
+      helper.on('exit', code => {
+        if (disposed) return;
+        if (config.pairingFile && onPairingError) {
+          void onPairingError('Remote logging stopped. Check the collector address and the private pairing file. Logging continues locally.');
+          return;
+        }
+        if (!error) error = helperError.trim() || `forwarder exited (${code})`;
+        update();
+      });
       helper.stdin.on('error', () => { error = 'forwarder input unavailable'; update(); });
       const cookies = session?.defaultSession?.cookies;
       // Electron's cookie notification precedes page callbacks that can log the
@@ -216,23 +251,33 @@ export function installDebugShipping({ app, BrowserWindow, session, settings = {
   // The window is created immediately. Helper setup and resolution run later.
   if (config) app.whenReady().then(() => setImmediate(setup));
   const attach = win => {
+    const cleanup = [];
+    const track = (object, name, fn) => listen(object, name, fn, cleanup);
+    const detach = () => {
+      windows.delete(win);
+      for (const remove of cleanup) remove();
+      listeners.splice(listeners.indexOf(detach), 1);
+    };
     const contents = win.webContents;
+    if (contents.session && contents.session !== session?.defaultSession) return;
+    listeners.push(detach);
     let rendererProcess = id();
     windows.set(win, rendererProcess);
-    if (config) {
+    if (config && !requested) {
       const load = win.loadURL;
+      cleanup.push(() => { if (!win.isDestroyed()) win.loadURL = load; });
       win.loadURL = function(address, options) { return load.call(this, url(address).href, options); };
     }
-    contents.on('page-title-updated', event => { event.preventDefault(); update(); });
-    contents.on('did-finish-load', () => {
+    track(contents, 'page-title-updated', event => { event.preventDefault(); update(); });
+    track(contents, 'did-finish-load', () => {
       if(config && !error && settings.passwordFile && !sendFrame({secretFile:settings.passwordFile})) {
         error='password screening input full';input?.revoke();helper?.kill();
       }
       update();
     });
-    contents.on('render-process-gone', () => { rendererProcess = id(); recentErrors.length = 0; windows.set(win, rendererProcess); update(); });
+    track(contents, 'render-process-gone', () => { rendererProcess = id(); recentErrors.length = 0; windows.set(win, rendererProcess); update(); });
     const recentErrors = [];
-    if (config && !error) contents.on('console-message', details => {
+    if (config && !error) track(contents, 'console-message', details => {
       if (details.frame && details.frame !== contents.mainFrame) return;
       const firstLine = details.message.split('\n', 1)[0].slice(0, 512);
       if (firstLine.startsWith('Uncaught ')) {
@@ -243,10 +288,11 @@ export function installDebugShipping({ app, BrowserWindow, session, settings = {
       }
       capture('renderer', rendererProcess, details.message, details.level === 'warning' ? 'warn' : details.level, 'console');
     });
-    win.on('closed', () => windows.delete(win));
+    track(win, 'closed', detach);
     update();
   };
   listen(app, 'browser-window-created', (_event, win) => attach(win));
+  if (app.isReady?.()) for (const win of BrowserWindow.getAllWindows()) attach(win);
   const watchdog = config ? setInterval(() => {
     if (disposed) return;
     expireEarly();
@@ -261,21 +307,30 @@ export function installDebugShipping({ app, BrowserWindow, session, settings = {
     event.preventDefault(); quitPending = true;
     dispose().finally(() => app.quit());
   });
-  async function dispose() {
+  async function dispose(discard = false) {
     if (disposed) return;
     disposed = true;
     if (watchdog) clearInterval(watchdog);
     for (const restore of originals) restore();
-    for (const remove of listeners) remove();
+    for (const remove of [...listeners]) remove();
     if (!helper) return;
     input?.revoke();
+    if (helper.exitCode != null || helper.signalCode != null || !helper.pid && helper.stdin.destroyed) return;
+    if (discard) helper.kill('SIGKILL');
     helper.stdin.end();
     await new Promise(resolve => {
       const timer = setTimeout(() => { helper.kill('SIGKILL'); resolve(); }, 1850);
       helper.once('exit', () => { clearTimeout(timer); resolve(); });
     });
   }
-  // Add only a display flag. The web page cannot enable the main-process hooks.
+  // Preserve the display flag for the original command-line launcher.
   const url = value => { const result = new URL(value); if (config) result.searchParams.set('lgtmDesktopDebug', 'on'); return result; };
-  return Object.assign(dispose, { dispose, state, url, sessionID });
+  const processes = { desktop: mainProcess, server: id(), client: id(), renderer: id() };
+  return Object.assign(dispose, { dispose, state, url, sessionID,
+    destination: config?.destination || '',
+    status: () => ({ status, error, drops: Object.values(stats.Drops || {}).reduce((n, d) => n + d.fragments, 0) + (input?.losses().chunks || 0) }),
+    record(component, message, level = 'info', stream = 'stdout') {
+      if (config && !error) capture(component, processes[component], message, level, stream);
+    },
+  });
 }

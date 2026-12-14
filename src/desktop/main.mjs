@@ -2,7 +2,7 @@
 // be hidden, reopened or recreated without launching a second set of children.
 import { app, BrowserWindow, WebContentsView, dialog, Menu, MenuItem, nativeImage, safeStorage, session, shell, Tray } from 'electron';
 import { attachBrowser, studioDestination } from './browser.mjs';
-import { installDebugShipping } from './debug-shipping.mjs';
+import { debugPanel } from './debug-panel.mjs';
 import { startNative } from './native.mjs';
 import { limitLocalCookie } from './local-sessions.mjs';
 import { WorkerCancelled } from './windows-worker.mjs';
@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const stopping = new AbortController();
-let settings, tray, primary, loading, service, ready = false;
+let debug, settings, tray, primary, loading, service, ready = false;
 let startup;
 
 /** True for an address of the website itself. */
@@ -92,8 +92,10 @@ function createWindow(show) {
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: join(here, 'browser-preload.cjs') },
   });
   const blocked = studioDestination({ ...settings, editorURL: service?.editorURL });
+  debug.attach(win);
   attachBrowser(win, { WebContentsView, session }, ownAddress, blocked);
   win.webContents.on('did-create-window', child => {
+    debug.attach(child);
     attachBrowser(child, { WebContentsView, session }, ownAddress, blocked);
     child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   });
@@ -226,7 +228,7 @@ async function start() {
     if (settings.profile === 'compose') {
       verifyLocal = await startSingleNode(here, settings.data, stopping.signal, onExit, process.env, progress);
     } else {
-      service = await startNative({ settings, safeStorage, cookies: ses.cookies, progress, signal: stopping.signal,
+      service = await startNative({ diagnostic: debug.service, settings, safeStorage, cookies: ses.cookies, progress, signal: stopping.signal,
         promptWorker: options => dialog.showMessageBox(options), onExit, setRole: tray.setRole });
     }
   }
@@ -242,7 +244,7 @@ async function launch() {
   if (!app.requestSingleInstanceLock()) return app.exit(0);
   try {
     settings = readSettings({ here, userData: app.getPath('userData'), resources: process.resourcesPath, packaged: app.isPackaged });
-    installDebugShipping({ app, BrowserWindow, session, settings });
+    debug = debugPanel({ app, BrowserWindow, session, settings, dialog, ownAddress });
     await app.whenReady();
     startup = start();
     await startup;

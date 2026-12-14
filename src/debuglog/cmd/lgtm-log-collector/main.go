@@ -19,6 +19,7 @@ import (
 
 func run() error {
 	listen := flag.String("listen", "127.0.0.1:0", "Literal private interface and port; zero allocates a throwaway port.")
+	pairing := flag.String("pairing-file", "", "Create a new private pairing file for Desktop Settings instead of printing a launcher.")
 	dir := flag.String("dir", "", "Private output directory.")
 	material := flag.String("credentials-dir", "", "Private TLS and credential directory; defaults beside output.")
 	certFile := flag.String("cert", "", "Optional certificate file.")
@@ -79,7 +80,15 @@ func run() error {
 	server := &http.Server{Handler: collector, ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 5 * time.Second, MaxHeaderBytes: 8192, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}}, ErrorLog: log.New(os.Stderr, "collector: ", 0)}
 	// Limit accepted connections before HTTP allocates per-connection buffers.
 	limited := debuglog.LimitListener(listener, 16)
-	fmt.Printf("Collector ready on %s. In src/desktop on the Mac, paste this one command:\n\n%s\n\n", listener.Addr(), debuglog.LaunchCommand(listener.Addr().String(), pin, token))
+	if *pairing != "" {
+		if err := debuglog.WritePairing(*pairing, listener.Addr().String(), pin, token); err != nil {
+			listener.Close()
+			return err
+		}
+		fmt.Printf("Collector ready on %s. Select the private pairing file in Settings > Debug.\n", listener.Addr())
+	} else {
+		fmt.Printf("Collector ready on %s. In src/desktop on the Mac, paste this one command:\n\n%s\n\n", listener.Addr(), debuglog.LaunchCommand(listener.Addr().String(), pin, token))
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {
