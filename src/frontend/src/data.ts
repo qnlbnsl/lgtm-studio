@@ -5,6 +5,7 @@ import { t as tx } from './texts';
 import { createSampleIdentifiers, sampleProjects, sampleRepositories } from '@lgtm/mock-server/identifiers';
 import { composerDrafts } from './drafts';
 import { MIN, HOUR, DAY, persist, FRAMED, live, store, parseRoute } from './lib';
+import { clampTerminalSize, fontDefaults, normalizeTerminalFontName } from './font-preferences';
 import type {
   Agent, Channel, Epic, Harness, Id, Machine, Post, Prefs, Project, Repo, Request, Route, Settings, Sprint, State, Status, Subscription, Task, Team, ThreadItem, ToolLine,
 } from './types';
@@ -469,6 +470,10 @@ function base(mode: 'sample' | 'empty' | 'live'): Pick<State, 'prefs' | 'drafts'
     harnessCatalog: createHarnessCatalog(),
     prefs: {
       theme: persist('theme', 'system'), density: persist('density', 'compact'),
+      interfaceFont: persist<unknown>('interfaceFont', fontDefaults.interfaceFont) === 'system' ? 'system' : fontDefaults.interfaceFont,
+      terminalFontName: normalizeTerminalFontName(persist('terminalFontName', fontDefaults.terminalFontName)),
+      termFont: clampTerminalSize(persist('termFont', fontDefaults.termFont)),
+      terminalLigatures: persist<unknown>('terminalLigatures', fontDefaults.terminalLigatures) === true,
       sidebarFolded: persist('sidebarFolded', false), sidebarWidth: persist('sidebarWidth', 264),
       panelWidth: persist('panelWidth', 420), panelOpen: persist('panelOpen', true), onlyNeedingYou: false,
       // The width the owner dragged the conversation to, or null for the width the page picks.

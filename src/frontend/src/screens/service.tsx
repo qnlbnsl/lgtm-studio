@@ -7,6 +7,7 @@ import { ModelsPage } from './model-defaults';
 import { FolderPickerDialog } from '../folder-picker';
 import { errorText } from '../live/reads';
 import { copyText } from '../secure-context';
+import { clampTerminalSize, maxTerminalSize, minTerminalSize, normalizeTerminalFontName, terminalFontStack, terminalFontSuggestions } from '../font-preferences';
 import { AddHarness, SUPPORTED, installCommands } from './harness-catalog';
 import * as liveGit from '../live/git';
 import * as signInUi from '../live/signin';
@@ -2860,6 +2861,77 @@ function ServerWorkflowDefaults({ s }: ScreenProps) {
   </div>;
 }
 
+function AppearanceFonts({ prefs }: { prefs: State['prefs'] }) {
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const [sizeDraft, setSizeDraft] = useState<string | null>(null);
+  const previewLabel = tx('service.appearance.terminal_preview_label');
+  const saveName = (value: string) => {
+    const name = normalizeTerminalFontName(value);
+    setNameDraft(null);
+    if (name === prefs.terminalFontName) return;
+    act.setPref('terminalFontName', name);
+    markSaved();
+  };
+  const saveSize = (size: number) => {
+    if (size === prefs.termFont) return;
+    act.setPref('termFont', size);
+    markSaved();
+  };
+  return <section class="svc-group svc-fonts" aria-labelledby="appearance-fonts">
+    <h3 id="appearance-fonts">{tx('service.appearance.fonts')}</h3>
+    <Row label={tx('service.appearance.interface_font')} id="appearance-interface-font">
+      <select id="appearance-interface-font" class="select" value={prefs.interfaceFont} onChange={(e) => {
+        act.setPref('interfaceFont', e.currentTarget.value === 'system' ? 'system' : 'inter');
+        markSaved();
+      }}>
+        <option value="inter">{tx('service.appearance.inter_font')}</option>
+        <option value="system">{tx('service.appearance.system_font')}</option>
+      </select>
+    </Row>
+    <Row label={tx('service.appearance.terminal_and_code')} id="appearance-terminal-font" top>
+      <input id="appearance-terminal-font" class="input mono svc-font-name" list="appearance-font-names"
+        aria-describedby="appearance-font-hint" value={nameDraft ?? prefs.terminalFontName} spellcheck={false}
+        onInput={(e) => setNameDraft(e.currentTarget.value)}
+        onBlur={(e) => saveName(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' || e.isComposing) return;
+          e.preventDefault();
+          saveName(e.currentTarget.value);
+        }} />
+      <datalist id="appearance-font-names">
+        {terminalFontSuggestions.map((name) => <option key={name} value={name} />)}
+      </datalist>
+      <small id="appearance-font-hint" class="svc-hint">{tx('service.appearance.font_name_hint')}</small>
+    </Row>
+    <Row label={tx('service.appearance.terminal_size')} id="appearance-terminal-size">
+      <span class="row">
+        <input id="appearance-terminal-size" class="input num-field" type="number" inputmode="numeric"
+          min={minTerminalSize} max={maxTerminalSize} value={sizeDraft ?? prefs.termFont} aria-describedby="appearance-font-unit"
+          onInput={(e) => {
+            const { value, valueAsNumber } = e.currentTarget;
+            setSizeDraft(value);
+            if (valueAsNumber === clampTerminalSize(valueAsNumber)) saveSize(valueAsNumber);
+          }}
+          onBlur={(e) => {
+            if (Number.isFinite(e.currentTarget.valueAsNumber)) saveSize(clampTerminalSize(e.currentTarget.valueAsNumber));
+            setSizeDraft(null);
+          }}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+        <span id="appearance-font-unit" class="muted">{tx('service.appearance.pixels')}</span>
+      </span>
+    </Row>
+    <Row label={tx('service.appearance.ligatures')}>
+      <Switch label={tx('service.appearance.ligatures')} on={prefs.terminalLigatures} onChange={(v) => { act.setPref('terminalLigatures', v); markSaved(); }} />
+    </Row>
+    <Row label={previewLabel} top>
+      <pre class="svc-font-preview" role="group" aria-label={previewLabel}
+        style={nameDraft === null ? undefined : { '--font-mono': terminalFontStack(nameDraft) }}>
+        {tx('service.appearance.terminal_preview')}
+      </pre>
+    </Row>
+  </section>;
+}
+
 function Appearance({ s }: ScreenProps) {
   const p = s.prefs;
   return <div class="svc-rows">
@@ -2872,6 +2944,7 @@ function Appearance({ s }: ScreenProps) {
     <Row label={tx('service.appearance.sidebar')} hint={tx('service.appearance.fold_it_to_a_rail_of')}>
       <Switch on={p.sidebarFolded} label={tx('service.appearance.fold_the_sidebar')} onChange={(v) => { act.setPref('sidebarFolded', v); markSaved(); }} />
     </Row>
+    <AppearanceFonts prefs={p} />
     <Row label={tx('service.appearance.preview')} top>
       <div class="svc-preview" aria-hidden="true">
         <div class="list-row" aria-selected="true">
