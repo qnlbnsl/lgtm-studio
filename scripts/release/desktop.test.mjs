@@ -29,6 +29,7 @@ function fixture(t) {
   }
   const suffix = process.platform === 'win32' ? '.exe' : '';
   write('bin/lgtm-client' + suffix, '#!/bin/sh\ntest "$1" = version && echo 1.2.3\n');
+  write('bin/lgtm-log-forwarder' + suffix, '#!/bin/sh\nexit 0\n');
   write('bin/lgtm-server' + suffix, '#!/bin/sh\ntest "$1" = --help && echo "Usage: lgtm-server" >&2\nexit 2\n');
   if (!suffix) write('bin/lgtm-act', '#!/bin/sh\ntest "$1" = --version\n');
   return { work, input, output, args: ['v1.2.3', input, output] };

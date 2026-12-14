@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Studio logs</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template-rows: auto 1fr auto;
+    background: #19151b; color: #f6edf3; font: 14px system-ui, sans-serif; color-scheme: dark; }
+  header, footer { display: flex; align-items: center; flex-wrap: wrap; padding: 12px 16px; gap: 8px; background: #29222c; }
+  input, select, button { min-width: 0; padding: 7px 10px; color: inherit; border: 1px solid #857789;
+    background: #211c24; border-radius: 6px; font: inherit; }
+  input { flex: 1 1 160px; }
+  button { cursor: pointer; }
+  button:hover, button[aria-pressed=true] { border-color: #efb8a0; color: #efb8a0; }
+  :focus-visible { outline: 2px solid #efb8a0; }
+  main { min-height: 0; overflow: auto; padding: 0 16px; }
+  article { display: grid; grid-template-columns: 100px 78px 52px 1fr; gap: 10px;
+    border-bottom: 1px solid #372e39; padding: 8px 0; font: 13px/1.55 ui-monospace, monospace; }
+  article span { color: #ecc2ac; }
+  time, footer, p { color: #cabeca; }
+  strong { text-transform: uppercase; color: #98cabe; }
+  [data-level=error] strong { color: #ff979f; }
+  [data-level=warn] strong { color: #ffd077; }
+  pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; font: inherit; }
+  footer { justify-content: space-between; font-size: 13px; overflow-wrap: anywhere; }
+  @media(max-width: 640px) { article { grid-template-columns: auto auto 1fr; } pre { grid-column: 1/-1; } }
+</style>
+</head>
+<body>
+<header>
+  <input type="search" id="search" aria-label="Filter logs" placeholder="Filter logs…">
+  <select id="source" aria-label="Source"><option value="">All sources</option>
+    <option value="desktop">Desktop</option><option value="renderer">Website</option>
+    <option value="server">Server</option><option value="client">Client</option><option value="forwarder">Forwarder</option>
+  </select>
+  <select id="level" aria-label="Level"><option value="">All levels</option>
+    <option value="error">Error</option><option value="warn">Warning</option><option value="info">Info</option>
+    <option value="debug">Debug</option><option value="trace">Trace</option>
+  </select>
+  <button id="pause" aria-pressed="false">Pause</button>
+  <button id="clear" title="Clear the local display only">Clear</button>
+</header>
+<main tabindex="0" aria-label="Log entries"></main>
+<footer><span id="state"></span><span id="count"></span></footer>
+</body>
+</html>

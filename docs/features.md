@@ -19,6 +19,14 @@ An earlier, much longer list of message-board features was written for the
 Synapse fork. It is at `docs/message-board/features.md` in the
 `herdr-synapse` checkout, and it is the main input for section 2 below.
 
+## Desktop diagnostics
+
+- **Debug settings and a live log window** (agreed, 2026-12-13).
+  A desktop user can inspect logs locally and optionally send new records to a paired collector.
+  In each deployment mode, the window shows only the services the app runs on this machine.
+  The standalone website has no control over desktop capture.
+  See the [desktop instructions](../src/desktop/README.md#debug-log-shipping).
+
 ## The next piece: installation and configuration
 
 - **A desktop app containing the Personal installation** (agreed, 2026-12-08).

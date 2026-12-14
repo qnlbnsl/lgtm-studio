@@ -68,11 +68,47 @@ func ReadMaskValue(path string) (string, error) {
 	return value, nil
 }
 
+type Pairing struct{ Destination, Pin, Credential string }
+
+func WritePairing(path, destination, pin, token string) error {
+	data, err := json.Marshal(Pairing{destination, pin, token})
+	if err != nil || len(data) > 16384 {
+		return errors.New("invalid pairing data")
+	}
+	return writePrivate(path, data)
+}
+
+func (cfg *HelperConfig) pair() (string, error) {
+	if cfg.PairingFile == "" {
+		return ReadCredential(cfg.CredentialFile)
+	}
+	raw, err := ReadCredential(cfg.PairingFile)
+	if err != nil {
+		return "", err
+	}
+	var p Pairing
+	if json.Unmarshal([]byte(raw), &p) != nil || p.Credential == "" || p.Pin == "" || p.Destination != cfg.Destination {
+		return "", errors.New("select the pairing file for this exact address")
+	}
+	cfg.Pin = p.Pin
+	return p.Credential, nil
+}
+
 type HelperConfig struct {
+	View                                                                     bool
+	PairingFile                                                              string
 	Destination, Pin, CredentialFile, SecretFile, Session, Generation, Build string
 	Public                                                                   bool
 }
+type viewRecord struct {
+	Time    string `json:"time"`
+	Source  string `json:"source"`
+	Level   string `json:"level"`
+	Message string `json:"message"`
+}
 type HelperStatus struct {
+	View        []viewRecord `json:"view,omitempty"`
+	Skipped     uint64       `json:"skipped,omitempty"`
 	State       string       `json:"state"`
 	Error       string       `json:"error,omitempty"`
 	Stats       ForwardStats `json:"stats"`
@@ -83,22 +119,45 @@ type HelperStatus struct {
 // RunHelper consumes private, bounded pipe frames. A separate goroutine sends
 // records, so stalled network requests never prevent input admission.
 func RunHelper(ctx context.Context, cfg HelperConfig, input io.Reader, status io.Writer) error {
-	credential, e := ReadCredential(cfg.CredentialFile)
-	if e != nil {
-		return e
-	}
-	client, e := PinnedClient(cfg.Destination, cfg.Pin, cfg.Public)
-	if e != nil {
-		return e
-	}
-	resolveCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	_, e = Destination(resolveCtx, cfg.Destination, cfg.Public)
-	cancel()
-	if e != nil {
-		return e
-	}
 	f := NewForwarder(cfg.Session, cfg.Build)
-	f.Register([]string{credential})
+	f.localOnly = cfg.View && cfg.Destination == ""
+	var credential string
+	var client *http.Client
+	var e error
+	if !f.localOnly {
+		credential, e = cfg.pair()
+		if e != nil {
+			return e
+		}
+		client, e = PinnedClient(cfg.Destination, cfg.Pin, cfg.Public)
+		if e != nil {
+			return e
+		}
+		resolveCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		_, e = Destination(resolveCtx, cfg.Destination, cfg.Public)
+		cancel()
+		if e != nil {
+			return e
+		}
+		f.Register([]string{credential})
+	}
+	// Keep display traffic bounded separately from delivery and never retry it.
+	var previewMu sync.Mutex
+	var preview []viewRecord
+	var size int
+	var skipped uint64
+	if cfg.View {
+		f.view = func(r *debugv1.DebugRecord) {
+			previewMu.Lock()
+			defer previewMu.Unlock()
+			if len(preview) >= 200 || size+len(r.Message) > 128<<10 {
+				skipped++
+				return
+			}
+			size += len(r.Message)
+			preview = append(preview, viewRecord{r.Time, strings.ToLower(strings.TrimPrefix(r.Component.String(), "COMPONENT_")), strings.ToLower(strings.TrimPrefix(r.Level.String(), "LEVEL_")), strings.Clone(r.Message)})
+		}
+	}
 	if cfg.SecretFile != "" {
 		secret, err := ReadMaskValue(cfg.SecretFile)
 		if err != nil {
@@ -108,6 +167,9 @@ func RunHelper(ctx context.Context, cfg HelperConfig, input io.Reader, status io
 	}
 	var mu sync.Mutex
 	state := "Connecting"
+	if f.localOnly {
+		state = "Local only"
+	}
 	connectionError := ""
 	var consumed [2]uint64
 	done := make(chan struct{})
@@ -175,7 +237,32 @@ func RunHelper(ctx context.Context, cfg HelperConfig, input io.Reader, status io
 		if s.State != "Unavailable" && s.Stats.Drops.Capacity.Fragments+s.Stats.Drops.Age.Fragments+s.Stats.InputChunks > 0 {
 			s.State = "Dropping records"
 		}
+		if cfg.View {
+			previewMu.Lock()
+			s.View, s.Skipped = preview, skipped
+			preview = nil
+			size = 0
+			previewMu.Unlock()
+		}
 		_ = json.NewEncoder(status).Encode(s)
+	}
+	// Refresh the viewer and pipe credits even during a stalled remote request.
+	if cfg.View {
+		stop, exited := make(chan struct{}), make(chan struct{})
+		go func() {
+			defer close(exited)
+			refresh := time.NewTicker(200 * time.Millisecond)
+			defer refresh.Stop()
+			for {
+				select {
+				case <-refresh.C:
+					encodeStatus()
+				case <-stop:
+					return
+				}
+			}
+		}()
+		defer func() { close(stop); <-exited; encodeStatus() }()
 	}
 	ticker := time.NewTicker(200 * time.Millisecond)
 	defer ticker.Stop()
@@ -204,13 +291,17 @@ func RunHelper(ctx context.Context, cfg HelperConfig, input io.Reader, status io
 		}
 		now := time.Now()
 		f.Expire(now)
-		encodeStatus()
+		if !cfg.View {
+			encodeStatus()
+		}
 		if stopping && (f.Stats().Records == 0 || !now.Before(stopAt)) {
 			f.Discard()
-			encodeStatus()
+			if !cfg.View {
+				encodeStatus()
+			}
 			return nil
 		}
-		if now.Before(next) {
+		if f.localOnly || now.Before(next) {
 			continue
 		}
 		batch := f.Batch(now)

@@ -73,7 +73,7 @@ const localDiagnostics = new Set([
 
 // A previously running listener must never be mistaken for the child we just
 // launched. Wait for the child's own post-bind record before probing its port.
-function launch(kind, program, onExit) {
+function launch(kind, program, onExit, observe) {
   const server = kind === 'server';
   const { file, prefix, options } = program;
   const child = spawn(file, server ? [] : [...prefix, 'run'], {
@@ -86,6 +86,7 @@ function launch(kind, program, onExit) {
   const started = Promise.withResolvers();
   const log = createInterface({ input: server ? child.stdout : child.stderr });
   log.on('line', line => {
+    observe?.(kind, line, server ? 'stdout' : 'stderr');
     if (ready) return;
     try {
       if (JSON.parse(line).msg !== (server ? 'link_signing_key_loaded' : 'client_starting')) return;
@@ -95,6 +96,7 @@ function launch(kind, program, onExit) {
   });
   if (server) {
     createInterface({ input: child.stderr }).on('line', line => {
+      observe?.(kind, line, 'stderr');
       if (localDiagnostics.has(line)) diagnostic = line;
       else if (localDiagnostics.has(diagnostic)) return;
       else if (/LGTM_CLIENT_DOWNLOADS/i.test(line)) {
@@ -185,7 +187,7 @@ async function waitForClient(request, id, signal) {
   throw new Error('The local client did not connect to Studio. Check the saved enrollment.');
 }
 
-export async function startNative({ settings, safeStorage, cookies, env = process.env, signal, platform = process.platform, promptWorker,
+export async function startNative({ diagnostic, settings, safeStorage, cookies, env = process.env, signal, platform = process.platform, promptWorker,
   progress = () => {}, onExit = () => {}, setRole = () => {} }) {
   const { resources, data, clientDir, url, serverURL } = settings;
   const local = settings.profile === 'local';
@@ -246,7 +248,7 @@ export async function startNative({ settings, safeStorage, cookies, env = proces
         host.disconnect();
         sessions.disconnected();
         exited(message);
-      });
+      }, diagnostic);
       await waitStarted(serverProcess, startup);
       const health = await fetch(new URL('/healthz', url), { redirect: 'error', signal: startup });
       if (health.status !== 204) throw new Error('The local Studio server is unavailable.');
@@ -279,7 +281,7 @@ export async function startNative({ settings, safeStorage, cookies, env = proces
       const id = await enroll(settings, client, server, request, startup, worker);
       if (worker) workerId = id;
       startup.throwIfAborted();
-      clientProcess = launch('client', client, exited);
+      clientProcess = launch('client', client, exited, diagnostic);
       await waitStarted(clientProcess, startup);
       if (local) await waitForClient(request, id, startup);
     }
