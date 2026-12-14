@@ -21,6 +21,7 @@ The owner chose Protocol Buffers and gRPC, a protocol for remote procedure calls
 | `session.proto` | `SessionService` | What answers at an address, signing in and signing out |
 | `clients.proto` | `ClientService` | The clients of a server, and the tokens that let a client join |
 | `common.proto` | | The shape of a `Watch` reply and its position in the change feed |
+| `browser.proto` | `BrowserService` | Sharing one desktop browser tab with a running agent |
 | `chats.proto` | `ChatService` | Independent conversations, repository summaries and requests to turn a chat into a project |
 | `projects.proto` | `ProjectService` | Watching saved repositories, inspecting a folder, scanning named folders for repositories, listing a folder's child folders, and adding a repository or attaching a folder |
 | `map.proto` | `MapService` | The codebase map of a project, or of a repository's main checkout: its state, a request to build it, and a short-lived address of its page |
@@ -205,3 +206,11 @@ The website sends each pending decision with the revision the owner read.
 An older website can still agree a draft without pending proposals.
 Plan reviews gained a blockers-only mode and optional inline plan measurements.
 These additions apply in every deployment mode.
+
+On 2026-12-13, the development amendment to link revision 4 added the `browser_tab` tool.
+In each deployment mode, the signed-in desktop owner can share one tab with one running agent that has Studio tools.
+A new grant replaces the previous grant on that server.
+A grant ends when the desktop closes it or stops polling for 15 seconds.
+The server keeps the grant and the pending command in memory.
+Only the desktop holds the tab selection.
+A browser-only website and the sample transports do not offer sharing.

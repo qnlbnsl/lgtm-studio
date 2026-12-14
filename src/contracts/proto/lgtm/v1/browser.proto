@@ -1,0 +1,64 @@
+// The signed-in owner can share a desktop browser tab with one agent.
+syntax = "proto3";
+
+package lgtm.v1;
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+// All calls require a website session. The relay keeps one lease per server in
+// memory only. The owner keeps its secret token inside the desktop renderer.
+service BrowserService {
+  // Opening a lease revokes the previous lease and any unanswered command.
+  rpc OpenBrowser(OpenBrowserRequest) returns (OpenBrowserResponse);
+  // Poll for up to three seconds. Poll again immediately to renew the lease.
+  rpc PollBrowser(PollBrowserRequest) returns (PollBrowserResponse);
+  // Answer only a command from this lease.
+  rpc AnswerBrowser(AnswerBrowserRequest) returns (AnswerBrowserResponse);
+  // Revoke the lease immediately. A lease expires after 15 seconds without polls.
+  rpc CloseBrowser(CloseBrowserRequest) returns (CloseBrowserResponse);
+}
+
+message OpenBrowserRequest {
+  string agent_id = 1;
+}
+
+message OpenBrowserResponse {
+  string token = 1;
+}
+
+message PollBrowserRequest {
+  string token = 1;
+}
+
+message PollBrowserResponse {
+  string request_id = 1;
+  // Absent on a poll timeout.
+  BrowserCommand command = 2;
+}
+
+message AnswerBrowserRequest {
+  string token = 1;
+  string request_id = 2;
+  // Return at most 48 kibibytes of untrusted page content.
+  string result = 3;
+  // On failure, send at most two kibibytes here and leave the result empty.
+  string error = 4;
+}
+
+message AnswerBrowserResponse {}
+
+message CloseBrowserRequest {
+  string token = 1;
+}
+
+message CloseBrowserResponse {}
+
+// A command operates only on the shared tab. The agent cannot choose a tab.
+message BrowserCommand {
+  // One of read, click, fill, scroll or navigate.
+  string action = 1;
+  string selector = 2;
+  string text = 3;
+  string url = 4;
+  int32 delta = 5;
+}

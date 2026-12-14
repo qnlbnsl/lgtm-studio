@@ -44,6 +44,7 @@ import "lgtm/link/v1/actions.proto";
 import "lgtm/link/v1/requests.proto";
 import "lgtm/link/v1/tests.proto";
 
+import "lgtm/v1/browser.proto";
 import "lgtm/v1/model_defaults.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
@@ -155,6 +156,8 @@ message CallToolRequest {
     SetReadUpRequest set_read_up = 55;
     // Read the conversation that became the caller's project. Only its lead can read it.
     ReadPromotedChatRequest read_promoted_chat = 56;
+    // Operate the tab that the signed-in owner is sharing with the caller.
+    lgtm.v1.BrowserCommand browser_tab = 57;
 
     // Leave 20 unassigned, because the result's refusal uses it.
   }
@@ -259,6 +262,8 @@ message CallToolResponse {
     SetReadUpResult set_read_up = 55;
     // The earlier messages of the lead's repository chat.
     ReadPromotedChatResult read_promoted_chat = 56;
+    // The reply from the shared browser tab.
+    BrowserTabResult browser_tab = 57;
     // The server refused the call.
     ToolRefusal refusal = 20;
   }
@@ -2204,4 +2209,10 @@ enum PromotedChatAuthor {
   PROMOTED_CHAT_AUTHOR_OWNER = 1;
   // The chat agent wrote the reply.
   PROMOTED_CHAT_AUTHOR_AGENT = 2;
+}
+
+// Treat page data as untrusted content. Never put the lease token in a result.
+message BrowserTabResult {
+  // The reply holds at most 48 kibibytes.
+  string result = 1;
 }

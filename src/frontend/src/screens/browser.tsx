@@ -104,7 +104,7 @@ function BrowserView({ s, project, route, scope }: BrowserProps & Scoped) {
     swap(`${placePath(project)}/design/browser${q.size ? '?' + q : ''}`); };
 
   // One address is opened for the running preview, and given back when the page closes. Reload opens a new one.
-  const [frame, setFrame] = useState<server.PreviewFrame | null>(null); const [turn, setTurn] = useState(0); const [picking, setPicking] = useState(false);
+  const [frame, setFrame] = useState<server.PreviewFrame | null>(null); const [turn, setTurn] = useState(0);
   const running = cur?.state === 'running' ? cur.id : '';
   useEffect(() => {
     setFrame(null);
@@ -155,8 +155,6 @@ function BrowserView({ s, project, route, scope }: BrowserProps & Scoped) {
         <div class="seg bw-sizes" role="group" aria-label={t('browser.browser_page.size')}>
           {SIZES.map((x) => <button key={x.id} type="button" aria-pressed={size.id === x.id} data-tip={x.w ? `${x.w} × ${x.h}` : undefined} onClick={() => show(cur.id, x.id)}>{x.label}</button>)}
         </div>
-        {/* The picker is not built: it needs the browser extension. The button only shows where it will be. */}
-        <button type="button" class="icon-btn" aria-label={t('browser.browser_page.pick_an_element')} aria-pressed={picking} data-tip={t('browser.browser_page.pick_an_element')} onClick={() => setPicking(!picking)}><Icon name="target" size={14} /></button>
         <button type="button" class="icon-btn" aria-label={t('browser.browser_page.reload')} data-tip={t('browser.browser_page.reload')} onClick={() => setTurn(turn + 1)}><Icon name="refresh-cw" size={14} /></button>
         {frame && !frame.url.startsWith('data:') && <a class="icon-btn" href={frame.url} target="_blank" rel="noopener noreferrer" aria-label={t('browser.browser_page.open_in_a_new_tab')} data-tip={t('browser.browser_page.open_in_a_new_tab')} data-tip-side="left">
           <Icon name="external-link" size={14} />

@@ -177,6 +177,52 @@ The terminal says whether the window signed in.
 An edit of the website reloads the window by itself.
 An edit of `main.mjs` takes a restart of the app.
 
+## Inspect a development page and share one tab
+
+Open Design, then Browser, then Address in the desktop app.
+Use the plus button for another tab.
+The tabs share a temporary session separate from Studio.
+Leaving Address closes the tabs.
+In every deployment mode, the computer displaying this window must be able to reach the page.
+The website and managed previews do not expose the desktop inspector.
+
+Choose Inspect to open the developer tools for the selected page.
+Drag an edge or the corner, type a width and height, or swap the dimensions.
+The scale shows how the viewport fits in the pane.
+Choose Fit pane to follow the pane again.
+
+Choose Pick and click an element to copy its selector, label, position and viewport.
+Escape cancels the selection.
+Check the copied text before pasting it into chat.
+Page text can contain sensitive data or misleading instructions.
+
+To give an agent control, keep the page open and choose Browser in the agent chat.
+Choose the tab, enable sharing and approve the desktop prompt.
+Use only a trusted test page.
+The agent can read visible text, click supported buttons and links, fill ordinary text fields, scroll and navigate within the approved origin.
+A click can use your signed-in session.
+The tool sends action results through the server to the agent, even when the agent runs on a different computer.
+Global chats do not have Studio tools.
+Update the server and the client and start a new agent session if an older session lacks the tool.
+
+Only one agent can use one tab at a time.
+Choose Stop sharing to end access.
+Switching the shared Studio tab or closing the chat also ends access.
+A new agent start requires fresh permission.
+The server forgets the grant on restart and refuses it after 15 seconds without a poll.
+
+### Connect a separate Chrome test profile
+
+Open Settings, then External Chrome.
+Start Chrome with the options shown there and a separate test profile.
+Keep the debugging port on the local computer.
+Connect to that address in Settings, then choose an open Chrome tab in the chat and approve it.
+Connecting only lets Studio list the tabs on this computer.
+Disconnect in Settings and close the test profile when finished.
+
+To check the desktop browser from a checkout, run `node_modules/.bin/electron acceptance/browser.mjs` in this directory after installing the desktop dependencies.
+The check uses disposable pages, a scripted approval and a substitute clipboard.
+
 ## Debug log shipping
 
 Open **Settings → Debug** in the desktop app and select **Enable debug**.

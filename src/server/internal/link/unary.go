@@ -187,7 +187,7 @@ func (s *Service) GetStartSecrets(ctx context.Context, req *connect.Request[link
 // CallTool routes a typed tool request from the authenticated producer of a current start.
 func (s *Service) CallTool(ctx context.Context, req *connect.Request[linkv1.CallToolRequest]) (*connect.Response[linkv1.CallToolResponse], error) {
 	msg := req.Msg
-	return serveUnaryLink(ctx, s, req.Header().Values(linkTokenHeader), validCallTool(msg),
+	response, err := serveUnaryLink(ctx, s, req.Header().Values(linkTokenHeader), validCallTool(msg),
 		func(ctx context.Context, tx *store.Tx, state *State, machineID, admittedRun string) (*linkv1.CallToolResponse, error) {
 			agentState, run, err := readUnaryStart(ctx, tx, machineID, msg.GetAgentId(), msg.GetStartId())
 			if err != nil {
@@ -213,6 +213,14 @@ SELECT agent_starts_received FROM link_connections WHERE machine_id = $1`, machi
 			if run == "" {
 				return nil, connect.NewError(connect.CodeUnavailable, errors.New("The server has not applied the agent's start yet."))
 			}
+			if msg.GetBrowserTab() != nil {
+				if s.browserTab == nil || agentState != "working" {
+					return nil, wrongUnaryStart()
+				}
+				// The relay must never hold the machine lock while the desktop answers,
+				// or write the page content to the normal tool receipt.
+				return &linkv1.CallToolResponse{}, nil
+			}
 			if state.callTool == nil {
 				return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part answers tool calls."))
 			}
@@ -222,6 +230,10 @@ SELECT agent_starts_received FROM link_connections WHERE machine_id = $1`, machi
 			}
 			return reply, err
 		})
+	if err == nil && msg.GetBrowserTab() != nil {
+		response.Msg = s.browserTab(ctx, msg)
+	}
+	return response, err
 }
 
 // GetSignIn hands the secret of a sign-in to the machine of the current stream. The part that

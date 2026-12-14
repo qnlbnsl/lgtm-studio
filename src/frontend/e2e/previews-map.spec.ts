@@ -474,3 +474,64 @@ designTest('new previews keep an editable command beside narrow project layouts'
     await expect.poll(() => editor.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
   }
 });
+
+designTest('desktop tabs preserve size choices and Inspect sends real page dimensions while fitting the pane', async ({ page, site }) => {
+  await page.addInitScript(() => {
+    let receive = (_value: unknown) => {};
+    let active = 1, inspecting = false, picking = false;
+    let tabs = [{ id: 1, title: 'First site' }];
+    Object.defineProperty(window, 'studioBrowser', { value: {
+      listen(fn: typeof receive) { receive = fn; return () => {}; },
+      command(name: string, value: number | Record<string, number>) {
+        if (name === 'bounds') {
+          document.documentElement.dataset.viewport = JSON.stringify(value || null);
+          return;
+        }
+        if (name === 'inspect') inspecting = !inspecting;
+        if (name === 'pick') picking = !picking;
+        if (name === 'new') { tabs.push({ id: 2, title: 'Second site' }); active = 2; inspecting = false; }
+        if (name === 'select') active = Number(value);
+        if (name === 'remove') tabs = tabs.filter(tab => tab.id !== value);
+        receive({ tabs: [...tabs], active, inspecting, picking, url: 'http://localhost:5173/' + active, error: '' });
+      },
+    } });
+  });
+  site.server.state.offered = false;
+  await page.goto(site.origin + '/#' + root + '/design/browser');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const width = page.getByRole('spinbutton', { name: 'Viewport width' });
+  const height = page.getByRole('spinbutton', { name: 'Viewport height' });
+  await button('Inspect').click();
+  await width.fill('1410');
+  await width.press('Enter');
+  await height.fill('933');
+  await height.press('Enter');
+  const measure = () => page.locator('html').evaluate(el => JSON.parse(el.dataset.viewport || 'null'));
+  await expect.poll(measure).toMatchObject({ viewportWidth: 1410, viewportHeight: 933 });
+  expect((await measure()).width).toBeLessThan(1410);
+  await button('Swap width and height').click();
+  await expect(width).toHaveValue('933');
+  await button('Fit pane').click();
+  const before = Number(await width.inputValue());
+  const grip = (await button('Resize viewport').boundingBox())!;
+  await expect(button('Resize viewport')).toBeInViewport();
+  await page.mouse.move(grip.x + 4, grip.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(grip.x - 46, grip.y - 46, { steps: 5 });
+  await page.mouse.up();
+  await expect(width).toHaveValue(String(before - 100));
+  await button('New tab').click();
+  await expect(page.getByRole('textbox', { name: 'Website address' })).toHaveValue('http://localhost:5173/2');
+  await button('First site').click();
+  await button('Close tab Second site').click();
+  await expect(button('Second site')).toHaveCount(0);
+  await button('Inspect').click();
+  await expect(width).toHaveValue(String(before - 100));
+  await button('Pick an element').click();
+  await expect(page.locator('.bw-origin')).toContainText('Click to copy');
+  for (const w of [1024, 390, 320]) {
+    await page.setViewportSize({ width: w, height: 840 });
+    await expect.poll(measure).toMatchObject({ viewportWidth: before - 100 });
+    await expect.poll(() => page.locator('.bw-native').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThan(2);
+  }
+});

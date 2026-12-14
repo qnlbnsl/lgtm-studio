@@ -1,7 +1,9 @@
 // Electron keeps one background owner of the configured services. Windows can
 // be hidden, reopened or recreated without launching a second set of children.
-import { app, BrowserWindow, WebContentsView, dialog, Menu, MenuItem, nativeImage, safeStorage, session, shell, Tray } from 'electron';
+import { app, BrowserWindow, WebContentsView, clipboard, dialog, Menu, MenuItem, nativeImage, safeStorage, session, shell, Tray } from 'electron';
 import { attachBrowser, studioDestination } from './browser.mjs';
+import { createBrowserAccess } from './browser-access.mjs';
+import { chromeTabs, runChrome, runGuest } from './browser-agent.mjs';
 import { debugPanel } from './debug-panel.mjs';
 import { startNative } from './native.mjs';
 import { limitLocalCookie } from './local-sessions.mjs';
@@ -16,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const stopping = new AbortController();
+const access = createBrowserAccess({ dialog, chromeTabs, runChrome, runGuest });
 let debug, settings, tray, primary, loading, service, ready = false;
 let startup;
 
@@ -89,14 +92,14 @@ async function signIn(contents) {
 function createWindow(show) {
   const win = new BrowserWindow({
     width: 1440, height: 900, title: 'LGTM Studio', show: false,
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: join(here, 'browser-preload.cjs') },
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, devTools: false, preload: join(here, 'browser-preload.cjs') },
   });
   const blocked = studioDestination({ ...settings, editorURL: service?.editorURL });
   debug.attach(win);
-  attachBrowser(win, { WebContentsView, session }, ownAddress, blocked);
+  attachBrowser(win, { WebContentsView, session, clipboard, access }, ownAddress, blocked);
   win.webContents.on('did-create-window', child => {
     debug.attach(child);
-    attachBrowser(child, { WebContentsView, session }, ownAddress, blocked);
+    attachBrowser(child, { WebContentsView, session, clipboard, access }, ownAddress, blocked);
     child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   });
   primary = win;

@@ -89,6 +89,7 @@ message lgtm.link.v1.CallToolRequest
   54 propose_promotion lgtm.link.v1.ProposePromotionRequest oneof=tool
   55 set_read_up lgtm.link.v1.SetReadUpRequest oneof=tool
   56 read_promoted_chat lgtm.link.v1.ReadPromotedChatRequest oneof=tool
+  57 browser_tab lgtm.v1.BrowserCommand oneof=tool
 message lgtm.link.v1.CallToolResponse
   1 model_bindings lgtm.v1.ModelContinuationBinding repeated
   10 start_worker lgtm.link.v1.StartWorkerResult oneof=result
@@ -137,6 +138,7 @@ message lgtm.link.v1.CallToolResponse
   54 propose_promotion lgtm.link.v1.ProposePromotionResult oneof=result
   55 set_read_up lgtm.link.v1.SetReadUpResult oneof=result
   56 read_promoted_chat lgtm.link.v1.ReadPromotedChatResult oneof=result
+  57 browser_tab lgtm.link.v1.BrowserTabResult oneof=result
   20 refusal lgtm.link.v1.ToolRefusal oneof=result
 message lgtm.link.v1.StartWorkerRequest
   1 role lgtm.link.v1.WorkerRole
@@ -334,3 +336,5 @@ enum lgtm.link.v1.PromotedChatAuthor
   0 PROMOTED_CHAT_AUTHOR_UNSPECIFIED
   1 PROMOTED_CHAT_AUTHOR_OWNER
   2 PROMOTED_CHAT_AUTHOR_AGENT
+message lgtm.link.v1.BrowserTabResult
+  1 result string
