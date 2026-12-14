@@ -4,7 +4,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { AddAddonResponseSchema, AddonCatalogSchema, AddonSchema, RemoveAddonKeyResponseSchema, SaveAddonKeyResponseSchema, StagedSchema } from '@lgtm/api/addons';
 import { h, render } from 'preact';
 import { AddonsPage, addonFilters, activationDependencies, catalogCounts } from '../src/screens/addons-page';
-import { ApprovalPlan, addonStateWord, kindIconName, kindLabel, permissionLines } from '../src/screens/addons-shared';
+import { ApprovalPlan, addonAuthor, addonByline, addonStateWord, kindIconName, kindLabel, permissionLines } from '../src/screens/addons-shared';
 import { addAddon, addonsOffered, removeAddonKey, saveAddonKey, watchAddons, type Addon } from '../src/server/addons';
 import type { State } from '../src/types';
 
@@ -46,6 +46,14 @@ describe('Add-ons page', () => {
     for (const [effective, word] of [['blocked', 'Blocked'], ['errored', 'Errored'], ['needs', 'Needs setup'], ['starting', 'Starting']] as const) {
       expect(addonStateWord(create(AddonSchema, { installed: { effective } }))).toBe(word);
     }
+  });
+
+  it('shows and searches the catalog attribution of a built-in add-on', () => {
+    const builtin = create(AddonSchema, { id: 'voice', shipped: true, listed: true, manifest: { by: 'LGTM Studio' } });
+    expect(addonAuthor(builtin)).toBe('Built in');
+    expect(addonByline(builtin.shipped, builtin.manifest?.by)).toBe('Built in');
+    expect(addonByline(false, 'Ada')).toBe('by Ada');
+    expect(addonFilters([...fixtures, builtin], ' BUILT in ', 'all', 'all').available).toEqual([builtin]);
   });
 
   it('finds each unmet dependency once, including transitive dependencies and unknown IDs', () => {

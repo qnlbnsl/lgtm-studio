@@ -34,7 +34,7 @@ const list = [
   addon({ id: 'mcp', name: 'Studio MCP server', kind: 'control', line: 'Lets other agents read and drive Studio.', shipped: true, installed: true, effective: 'off', desired: 'off' }),
   addon({ id: 'voice', name: 'ChatGPT Live voice', kind: 'voice', line: 'Talk to a lead.', shipped: true, installed: true, effective: 'off', desired: 'off' }),
   addon({ id: 'release', name: 'Release watch', kind: 'dashboard', line: 'A command center for release week.', by: 'tomas-lind' }),
-  addon({ id: 'spend', name: 'Spend by repository', kind: 'widget', line: 'What each repository costs.' }),
+  addon({ id: 'spend', name: 'Spend by repository', kind: 'widget', line: 'What each repository costs.', shipped: true }),
   addon({ id: 'queue', name: 'My queue', kind: 'widget', by: 'You', installed: true, madeByMe: true, effective: 'on' }),
   addon({ id: 'grok', name: 'Grok bot', kind: 'control', by: 'anneli-voss', needs: ['mcp'] }),
   addon({ id: 'ci', name: 'CI runs', kind: 'widget', by: 'mira-okafor' }),
@@ -66,6 +66,7 @@ describe('search', () => {
     expect(ids('RELEASE')).toEqual(['release']);
     expect(ids('costs')).toEqual(['spend']);
     expect(ids('mira')).toEqual(['ci']);
+    expect(ids('Built IN')).toEqual(['spend']);
     expect(ids('control')).toEqual(['grok']);
     expect(ids('nothing like it')).toEqual([]);
   });

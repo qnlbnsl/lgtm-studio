@@ -13,7 +13,7 @@ import {
 import { reconnectNow } from '../server/sync';
 import type { State } from '../types';
 import {
-  AddonStateWord, ApprovalPlan, KindIcon, addonEffectiveState, kindIconName, kindLabel, manifestPermissionLines,
+  AddonStateWord, ApprovalPlan, KindIcon, NeedsWarning, addonAuthor, addonByline, addonEffectiveState, kindIconName, kindLabel, manifestPermissionLines,
 } from './addons-shared';
 import '../css/addons-page.css';
 
@@ -28,7 +28,6 @@ const perPage = 40;
 const list = (items: string[]) => new Intl.ListFormat(undefined, { type: 'conjunction' }).format(items);
 const isKind = (kind: string | undefined): kind is Kind => kinds.some((entry) => entry === kind);
 const nameOf = (addon: Addon) => addon.manifest?.name || addon.id;
-const authorOf = (addon: Addon) => addon.installed?.madeByMe ? tx('addons.page.you') : addon.manifest?.by;
 const inSetup = (addon: Addon) => addon.installed?.effective === 'needs_key' || addon.installed?.effective === 'needs';
 const isBlocked = (addon: Addon | undefined) => addon && addonEffectiveState(addon) === 'blocked';
 
@@ -51,7 +50,7 @@ export function addonFilters(addons: readonly Addon[], query: string, filter: Fi
     if (!addon.installed && !addon.listed) continue;
     const manifest = addon.manifest;
     const addonKind = manifest?.kind;
-    if (search && ![nameOf(addon), manifest?.line, manifest?.by, addonKind, kindLabel(addonKind), authorOf(addon)]
+    if (search && ![nameOf(addon), manifest?.line, manifest?.by, addonKind, kindLabel(addonKind), addonAuthor(addon)]
       .some((field) => field?.toLocaleLowerCase().includes(search))) continue;
 
     const state = { all: true, on: addon.installed?.effective === 'on', setup: inSetup(addon), mine: !!addon.installed?.madeByMe };
@@ -99,8 +98,8 @@ function contributionLines(provides: Manifest['provides']) {
   ];
 }
 
-function GroupRows({ label, rows, page, setPage, selected, narrow, busy, open }: {
-  label: string; rows: Addon[]; page: number; setPage: (index: number) => void;
+function GroupRows({ label, rows, byId, page, setPage, selected, narrow, busy, open }: {
+  label: string; rows: Addon[]; byId: ById; page: number; setPage: (index: number) => void;
   selected: string | undefined; narrow: boolean; busy: boolean;
   open: (addon: Addon, trigger: HTMLElement, add: boolean) => void;
 }) {
@@ -114,7 +113,10 @@ function GroupRows({ label, rows, page, setPage, selected, narrow, busy, open }:
       const description = addon.manifest?.line;
       const adds = narrow ? undefined : contributionLines(addon.manifest?.provides)[0];
       const update = addon.offer && tx('addons.page.update_available', { version: addon.offer.version });
-      const by = authorOf(addon);
+      const by = addonAuthor(addon);
+      const needs = (addon.manifest?.needs ?? []).map(({ id }) => byId.get(id)?.manifest?.name || id);
+      const needsLabel = needs.length && addonEffectiveState(addon) !== 'needs'
+        ? tx('addons.shared.state_needs_named', { names: list(needs) }) : undefined;
       return <tr key={addon.id} class="addons-row" data-selected={selected === addon.id}
         onClick={(event) => {
           if (busy || (event.target as HTMLElement).closest('button')) return;
@@ -125,7 +127,9 @@ function GroupRows({ label, rows, page, setPage, selected, narrow, busy, open }:
           aria-expanded={selected === addon.id} title={description ? `${name} · ${description}` : name} disabled={busy}
           onClick={(event) => open(addon, event.currentTarget, false)}>
           <span class="addons-kind-icon"><KindIcon kind={addon.manifest?.kind} size={14} /></span>
-          <span class="addons-row-text"><strong>{name}</strong>{description && <> <small>{description}</small></>}</span>
+          <span class="addons-row-text"><strong>{name}</strong>{description && <> <small>{description}</small></>}
+            {needsLabel && <> <small title={needsLabel}><NeedsWarning>{needsLabel}</NeedsWarning></small></>}
+          </span>
         </button></td>
         <td class="addons-kind-cell" title={kindLabel(addon.manifest?.kind)}>{kindLabel(addon.manifest?.kind)}</td>
         {!narrow && <><td class="addons-table-secondary" title={adds}>{adds}</td><td class="addons-table-secondary" title={by}>{by}</td></>}
@@ -233,7 +237,7 @@ function SourceDialog({ choice, machines, onClose, onDone }: {
   </Dialog>;
 }
 
-function PanelSection({ title, children }: { title: string; children: ComponentChildren }) {
+function PanelSection({ title, children }: { title: ComponentChildren; children: ComponentChildren }) {
   return <section class="addons-panel-section"><h3>{title}</h3>{children}</section>;
 }
 
@@ -300,7 +304,7 @@ function KeyField({ addon, busy, save, remove, cancel }: {
 }
 
 function AddonDetails({ addon }: { addon: Addon }) {
-  const source = addon.installed?.sourceLabel || tx(addon.shipped ? 'addons.page.shipped' : 'addons.page.index_source');
+  const source = addon.installed?.sourceLabel || tx('addons.page.index_source');
   const where = addon.installed?.runsOn?.where ?? addon.manifest?.run?.where ?? 'browser';
   const runsOn = where === 'machine' ? addon.installed?.runsOn?.machineName || tx('addons.shared.client_machine')
     : tx(where === 'server' ? 'addons.page.server' : 'addons.page.browser');
@@ -346,10 +350,11 @@ function AddonPanel({ selected, addon, byId, approval, phone, busy, error, feedb
   const id = selected.id;
   const plan = approval?.plan;
   const name = addon ? nameOf(addon) : plan?.activations.find((item) => item.id === id)?.name || tx('addons.page.source_addon');
-  const author = addon && authorOf(addon);
+  const byline = addon && addonByline(addon.shipped, addonAuthor(addon));
   const kind = addon && kindLabel(addon.manifest?.kind);
-  const context = author ? tx('addons.page.byline', { kind, author }) : kind;
+  const context = byline ? tx('addons.shared.kind_byline', { kind, byline }) : kind;
   const installed = addon?.installed;
+  const canRemove = installed && id !== 'studio-mcp';
   const dependencies = addon ? activationDependencies(addon, byId) : [];
   const blocked = isBlocked(addon);
   const adds = contributionLines(addon?.manifest?.provides);
@@ -369,8 +374,7 @@ function AddonPanel({ selected, addon, byId, approval, phone, busy, error, feedb
     <div class="addons-panel-actions">
       {approval ? <button type="button" class="btn" disabled={busy} onClick={cancelApproval}>{tx('addons.page.cancel')}</button>
         : removing ? <button type="button" class="btn" disabled={busy} onClick={() => setRemoving(false)}>{tx('addons.page.cancel')}</button>
-        : installed && (addon?.shipped ? <span class="muted">{tx('addons.page.shipped')}</span>
-          : <button type="button" class="btn ghost" disabled={busy} onClick={() => setRemoving(true)}>{tx('addons.page.remove')}</button>)}
+        : canRemove && <button type="button" class="btn ghost" disabled={busy} onClick={() => setRemoving(true)}>{tx('addons.page.remove')}</button>}
       {removing ? <button type="button" class="btn danger" disabled={busy} onClick={remove}>{busy ? workingLabel : tx('addons.page.remove')}</button>
         : action && <button type="button" class="btn primary" disabled={busy || !!plan?.errors.length}
           onClick={() => activate(action)}>{busy ? workingLabel : actionLabel}</button>}
@@ -393,7 +397,7 @@ function AddonPanel({ selected, addon, byId, approval, phone, busy, error, feedb
     {addon && <PanelSection title={tx('addons.page.what_adds')}>
       <PanelLines lines={adds} icon="plus" empty={tx('addons.page.no_adds')} />
     </PanelSection>}
-    {!!addon?.manifest?.needs.length && <PanelSection title={tx('addons.page.requires')}>
+    {!!addon?.manifest?.needs.length && <PanelSection title={<NeedsWarning>{tx('addons.page.requires')}</NeedsWarning>}>
       <ul>{addon.manifest.needs.map(({ id: dependency }) => {
         const needed = byId.get(dependency);
         const canTurnOn = needed && !isBlocked(needed) && needed.installed?.effective !== 'on';
@@ -637,8 +641,8 @@ export function AddonsPage({ s, Switch }: { s: State; Switch: Toggle }) {
           <th scope="col" class="addons-last-heading">{tx('addons.page.state')}</th>
         </tr></thead>
         {catalog && (visible.added.length > 0 || visible.available.length > 0) ? <>
-          <GroupRows label={tx('addons.page.added')} rows={visible.added} page={addedPage} setPage={setAddedPage} selected={selected?.id} narrow={narrowed} busy={busy} open={open} />
-          <GroupRows label={tx('addons.page.available')} rows={visible.available} page={availablePage} setPage={setAvailablePage}
+          <GroupRows label={tx('addons.page.added')} rows={visible.added} byId={byId} page={addedPage} setPage={setAddedPage} selected={selected?.id} narrow={narrowed} busy={busy} open={open} />
+          <GroupRows label={tx('addons.page.available')} rows={visible.available} byId={byId} page={availablePage} setPage={setAvailablePage}
             selected={selected?.id} narrow={narrowed} busy={busy} open={open} />
         </> : <tbody><tr><td colSpan={narrowed ? 3 : 5} class="addons-empty">
           {!offered ? <p>{tx('addons.page.unavailable')}</p> : catalog ? <>

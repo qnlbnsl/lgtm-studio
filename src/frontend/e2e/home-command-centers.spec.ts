@@ -1,5 +1,12 @@
+import { AddonService, HomeService } from '@lgtm/api/addons';
+import { ClientService } from '@lgtm/api/clients';
+import { ProjectService } from '@lgtm/api/projects';
+import { SessionService } from '@lgtm/api/session';
+import { SettingsService } from '@lgtm/api/settings';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
+import { serveAgentServer } from './support/agent-server';
+import { untilAborted } from './support/final-gaps-pages';
 import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
@@ -77,6 +84,11 @@ test('Home shows command center tabs over widgets, sorts Needs attention and ope
     const panel = panelOf(page);
     await expect(panel.getByText('On this command center · 3', exact)).toBeVisible();
     await expect(panel.getByText('From Release watch · by tomas-lind').first()).toBeVisible();
+    for (const name of ['Needs attention', 'Spend by repository']) {
+      const entry = panel.getByRole('listitem').filter({ has: page.getByText(name, exact) });
+      await expect(entry.getByText('Built in', exact)).toBeVisible();
+    }
+    await expect(panel.getByText(/by LGTM Studio/i)).toHaveCount(0);
     if (!phone) {
       await expect(attention.getByRole('columnheader', { name: 'Repository' })).toBeHidden();
       await expect(attention.getByRole('columnheader', { name: 'Stage' })).toBeVisible();
@@ -113,6 +125,47 @@ test('Home shows command center tabs over widgets, sorts Needs attention and ope
     await expect(page.getByText('This command center has no widgets yet.', exact)).toBeVisible();
     await expect(panelOf(page)).toBeVisible();
   } finally {
+    await web.stop();
+  }
+});
+
+test('a command center from a shipped Dashboard shows Built in', async ({ browser, viewport, website }) => {
+  const web = await serveWebsite(website);
+  const server = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes(router) {
+    router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true,
+      services: [AddonService.typeName, HomeService.typeName, ProjectService.typeName, SettingsService.typeName] }));
+    router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { clients: [] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { repositories: [] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(SettingsService.method.watchServiceSettings, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { views: [{ settings: { firstRunDone: true } }] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(AddonService.method.watchAddons, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { addons: [{ id: 'studio-board', shipped: true,
+        manifest: { name: 'Studio board', kind: 'dashboard', by: 'LGTM Studio' }, installed: { effective: 'on' } }] } } };
+      await untilAborted(signal);
+    });
+    router.rpc(HomeService.method.watchCommandCenters, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { centers: [{ key: 'studio-board/main', name: 'Studio board',
+        by: 'LGTM Studio', shown: true, origin: 'addon' }] } } };
+      await untilAborted(signal);
+    });
+  } });
+  const page = await browser.newPage({ ignoreHTTPSErrors: true, viewport });
+  try {
+    await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server.origin);
+    await page.goto(web.origin + '/#/home');
+    const tabs = page.getByRole('navigation', { name: 'Command centers', ...exact });
+    await expect(tabs.getByRole('link', { name: 'Studio board Built in', ...exact })).toBeVisible();
+  } finally {
+    await page.close();
+    await server.stop();
     await web.stop();
   }
 });

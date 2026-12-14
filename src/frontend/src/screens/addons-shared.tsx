@@ -1,4 +1,4 @@
-import type { Ref } from 'preact';
+import type { ComponentChildren, Ref } from 'preact';
 import { ICONS } from '../icons';
 import { Icon } from '../lib';
 import type { Addon, Manifest, Staged } from '../server/addons';
@@ -32,6 +32,20 @@ export function kindLabel(kind: string | undefined): string {
   }
 }
 
+export function addonByline(shipped: boolean, author?: string): string {
+  if (shipped) return t('addons.shared.built_in');
+  return author ? t('addons.shared.by', { author }) : '';
+}
+
+export function addonAuthor(addon: Addon) {
+  if (addon.shipped) return addonByline(true);
+  return addon.installed?.madeByMe ? t('addons.page.you') : addon.manifest?.by;
+}
+
+export function NeedsWarning({ children }: { children: ComponentChildren }) {
+  return <><Icon name="triangle-alert" size={13} class="addons-needs-mark" />{children}</>;
+}
+
 export function addonEffectiveState(addon: Addon) {
   if (addon.removal?.level === 'critical' || addon.needsStudio) return 'blocked';
   if (!addon.installed) return 'available';
@@ -55,8 +69,9 @@ export function addonStateWord(addon: Addon): string {
 
 export function AddonStateWord({ addon }: { addon: Addon }) {
   const word = addonStateWord(addon);
-  return <span class="addons-state" data-state={addonEffectiveState(addon)} title={word}>
-    <i aria-hidden="true" />{word}
+  const state = addonEffectiveState(addon);
+  return <span class="addons-state" data-state={state} title={word}>
+    {state === 'needs' ? <NeedsWarning>{word}</NeedsWarning> : <><i aria-hidden="true" />{word}</>}
   </span>;
 }
 

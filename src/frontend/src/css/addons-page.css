@@ -109,6 +109,7 @@
 .addons-row-state { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-1); }
 .addons-row-state > [role="img"] { display: flex; color: var(--color-primary); flex: none; }
 .addons-state i { display: inline-block; width: 6px; height: 6px; margin-inline-end: var(--space-1); border-radius: 50%; background: currentColor; vertical-align: 1px; }
+.addons-needs-mark { color: var(--color-warn); margin-inline-end: var(--space-1); vertical-align: -2px; }
 .addons-state[data-state="on"] { color: var(--color-success); }
 .addons-state:is([data-state="needs_key"], [data-state="needs"]) { color: var(--color-warn); }
 .addons-state:is([data-state="blocked"], [data-state="errored"]) { color: var(--color-error); }

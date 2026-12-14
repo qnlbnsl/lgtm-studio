@@ -344,6 +344,9 @@ guided('an add-on that waits for several add-ons turns them all on with one plan
     router.rpc(AddonService.method.setAddonOn, (req) => { calls.push(`${req.id}:${req.on}:${req.approve ?? ''}`); return req.approve ? {} : { staged: staged('n1', 'Studio MCP', 'Speech', 'Bot add-on') }; });
   } });
   try {
+    const needs = page.getByText('Needs Studio MCP and Speech', exact);
+    await expect(needs.locator('.addons-needs-mark')).toBeVisible();
+    await expect(needs.locator('.addons-needs-mark')).toHaveAttribute('aria-hidden', 'true');
     const turnOn = page.getByRole('button', { name: 'Turn on Studio MCP, Speech', ...exact });
     await expect(turnOn).toHaveText('Turn on');
     await turnOn.click();

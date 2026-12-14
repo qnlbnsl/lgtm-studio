@@ -1,6 +1,20 @@
-import { expect } from '@playwright/test';
+import { expect, type Locator } from '@playwright/test';
 import { resolve } from 'node:path';
 import { serveWebsite, test } from './support/repository-server';
+
+async function expectWarning(mark: Locator) {
+  await expect(mark).toBeVisible();
+  await expect(mark).toHaveAttribute('aria-hidden', 'true');
+  const warningColor = await mark.evaluate((icon) => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--color-warn)';
+    icon.parentElement!.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  });
+  await expect(mark).toHaveCSS('color', warningColor);
+}
 
 for (const theme of ['light', 'dark'] as const) {
   test(`Add-ons filters, stages activation and saves a key in ${theme}`, async ({ page, website }, info) => {
@@ -27,15 +41,39 @@ for (const theme of ['light', 'dark'] as const) {
       const search = page.getByRole('searchbox', { name: 'Search add-ons' });
       const segments = page.getByRole('group', { name: 'Show add-ons' });
       const kind = page.getByRole('button', { name: 'Filter by kind' });
-      await expect(row('Studio MCP server')).toContainText('On');
-      await expect(row('ChatGPT Live voice')).toContainText('Needs a key');
+      const mcp = detail('Studio MCP server');
+      const voice = detail('ChatGPT Live voice');
+      const addVoice = row('ChatGPT Live voice').getByRole('button', { name: 'Add ChatGPT Live voice', exact: true });
+      await expect(row('Studio MCP server')).toContainText('Off');
+      await expect(addVoice).toBeVisible();
+      if (!phone) {
+        await expect(row('Studio MCP server').getByRole('cell', { name: 'Built in', exact: true })).toBeVisible();
+        await expect(row('Release watch').getByRole('cell', { name: 'tomas-lind', exact: true })).toBeVisible();
+      }
+      await expect(row('Grok bot')).toContainText('Needs Studio MCP server');
+      await expectWarning(row('Grok bot').locator('.addons-needs-mark'));
+      await search.fill('built in');
+      await expect(addVoice).toBeVisible();
+      await expect(row('Release watch')).toHaveCount(0);
+      await search.clear();
+      await addVoice.click();
+      await expect(voice.getByText('Voice · Built in', { exact: true })).toBeVisible();
+      await voice.getByRole('button', { name: 'Add', exact: true }).click();
+      await expect(voice.getByText('Needs a key', { exact: true })).toBeVisible();
+      await voice.getByRole('button', { name: 'Close', exact: true }).click();
 
       await segments.getByRole('button', { name: /^Needs setup / }).click();
       await expect(row('Studio MCP server')).toHaveCount(0);
-      await expect(row('ChatGPT Live voice')).toBeVisible();
+      await row('ChatGPT Live voice').getByRole('button', { name: /^ChatGPT Live voice/ }).click();
+      await voice.getByRole('button', { name: 'Remove', exact: true }).click();
+      await expect(voice.getByText(/Remove ChatGPT Live voice/)).toBeVisible();
+      await voice.getByRole('button', { name: 'Remove', exact: true }).click();
+      await expect(voice).toHaveCount(0);
+      await expect(row('ChatGPT Live voice')).toHaveCount(0);
       await segments.getByRole('button', { name: /^Made by me / }).click();
       await expect(row('My queue')).toBeVisible();
       await segments.getByRole('button', { name: /^All / }).click();
+      await expect(addVoice).toBeVisible();
       await kind.press('Enter');
       await kind.press('End');
       await page.keyboard.press('Enter');
@@ -49,7 +87,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(search).toHaveValue('');
 
       await row('Studio MCP server').getByRole('button').press('Space');
-      await expect(detail('Studio MCP server')).toBeVisible();
+      await expect(mcp).toBeVisible();
       if (!phone) {
         await expect(detail('Studio MCP server')).toHaveCSS('width', '344px');
         await expect.poll(() => detail('Studio MCP server').evaluate((panel) =>
@@ -57,14 +95,15 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(table.getByRole('columnheader', { name: 'Adds', exact: true })).toHaveCount(0);
         await expect(table.getByRole('columnheader', { name: 'By', exact: true })).toHaveCount(0);
       }
-      await detail('Studio MCP server').getByRole('switch').click();
-      await expect(detail('Studio MCP server').getByRole('switch')).not.toBeChecked();
+      await expect(mcp.getByRole('switch')).not.toBeChecked();
+      await expect(mcp.getByRole('button', { name: 'Remove', exact: true })).toHaveCount(0);
       await page.keyboard.press('Escape');
       await expect(detail('Studio MCP server')).toHaveCount(0);
       await expect(row('Studio MCP server').getByRole('button')).toBeFocused();
 
       await row('Grok bot').getByRole('button', { name: 'Add Grok bot' }).click();
       const grok = detail('Grok bot');
+      await expectWarning(grok.getByRole('heading', { name: 'Needs', exact: true }).locator('.addons-needs-mark'));
       await expect(grok.getByRole('heading', { name: 'What will turn on' })).toBeVisible();
       await expect(grok.getByText('Stop and resume agents', { exact: true })).toBeVisible();
       await expect(grok.getByText('Send requests and project names to xAI (api.x.ai) with your key', { exact: true })).toBeVisible();
@@ -116,6 +155,7 @@ for (const theme of ['light', 'dark'] as const) {
       await detail('Studio MCP server').getByRole('switch').click();
       await detail('Studio MCP server').getByRole('button', { name: 'Close', exact: true }).click();
       await expect(row('Grok bot')).toContainText('Needs Studio MCP server');
+      await expectWarning(row('Grok bot').locator('.addons-state .addons-needs-mark'));
 
       const template = page.getByRole('button', { name: 'New from a template', exact: true });
       await template.click();

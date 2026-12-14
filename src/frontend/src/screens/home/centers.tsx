@@ -15,6 +15,7 @@ import {
 } from '../../server/addons';
 import type { Route, State } from '../../types';
 import { t as tx } from '../../texts';
+import { addonByline } from '../addons-shared';
 import { NeedsAttention, homePath, useAttention } from './attention';
 import { WidgetGrid, type Tile } from './grid';
 import { centerTabs, pickCenter, isSize, joinWords, mergeShown, nearestSize, newCenterName, offeredSizes, type Size } from './layout';
@@ -94,7 +95,8 @@ function ScopeDialog({ s, center, scope, onSave, onClose }: { s: State; center: 
 export function CommandCenters({ s, route, top }: { s: State; route: Route; top?: ComponentChildren }) {
   const offered = commandCentersOffered();
   const home = offered ? watchCommandCenters() : undefined;
-  const catalog = addonsOffered() ? watchAddons() : undefined;
+  const hasAddons = addonsOffered();
+  const catalog = hasAddons ? watchAddons() : undefined;
   const loading = offered && !home;
   const [editing, setEditing] = useState(false);
   const [panel, setPanel] = useState(false);
@@ -106,7 +108,7 @@ export function CommandCenters({ s, route, top }: { s: State; route: Route; top?
     ? centerTabs(home.centers).map((record) => ({ ...record, placements: record.placements.map(({ widget, size }) => ({ widget, size })), record }))
     : [FALLBACK_CENTER];
   const registry = new Map<string, Entry>((home?.widgets ?? [FALLBACK_ENTRY]).map((entry) => [entry.key, entry]));
-  const manifests = new Map((catalog?.addons ?? []).map((addon) => [addon.id, addon.manifest]));
+  const addons = new Map((catalog?.addons ?? []).map((addon) => [addon.id, addon]));
   const wanted = route.query.get('center') ?? 'default';
   const center = pickCenter(centers, wanted);
 
@@ -177,9 +179,18 @@ export function CommandCenters({ s, route, top }: { s: State; route: Route; top?
 
   const sourceOf = (entry: Entry): ComponentChildren => {
     if (!entry.addonId) return undefined;
-    const manifest = manifests.get(entry.addonId);
-    const label = !manifest ? entry.from : manifest.name === entry.name ? tx('home.centers.by', { name: manifest.by }) : manifest.name;
+    const addon = addons.get(entry.addonId);
+    const manifest = addon?.manifest;
+    const label = !manifest ? entry.from : manifest.name === entry.name ? addonByline(addon.shipped, manifest.by) : manifest.name;
     return <><Icon name="package" size={12} /><span>{label}</span></>;
+  };
+  const panelSource = (entry: Entry) => {
+    if (!entry.addonId && entry.key.startsWith('studio/')) return addonByline(true);
+    const addon = entry.addonId ? addons.get(entry.addonId) : undefined;
+    const manifest = addon?.manifest;
+    const byline = addon && addonByline(addon.shipped, manifest?.by);
+    if (!manifest || !byline) return entry.from;
+    return manifest.name === entry.name ? byline : tx('home.centers.widget_source', { name: manifest.name, byline });
   };
   const tiles: Tile[] = visible.map((placement) => {
     const entry = registry.get(placement.widget)!;
@@ -196,19 +207,25 @@ export function CommandCenters({ s, route, top }: { s: State; route: Route; top?
   // A placed widget whose add-on is off is not drawn, but the panel lists it so it can be removed.
   const placed: PanelEntry[] = placements.map((p) => {
     const entry = registry.get(p.widget);
-    return entry ? { ...entry, off: !entry.available } : { ...FALLBACK_ENTRY, key: p.widget, name: p.widget, from: '', off: true };
+    return entry ? { ...entry, from: panelSource(entry), off: !entry.available } : { ...FALLBACK_ENTRY, key: p.widget, name: p.widget, from: '', off: true };
   });
   const placedKeys = new Set(placements.map((p) => p.widget));
-  const available = [...registry.values()].filter((entry) => entry.available && !placedKeys.has(entry.key));
+  const available = [...registry.values()].filter((entry) => entry.available && !placedKeys.has(entry.key))
+    .map((entry) => ({ ...entry, from: panelSource(entry) }));
 
   return <div class="view home hc-home">
     <h1 class="sr">{tx('home.centers.title')}</h1>
     <div class="hc-bar" aria-busy={loading || busy}>
       <nav class="tabrow hc-tabs" aria-label={tx('home.centers.tabs')}>
-        <Tabs base="/home?center=" current={key} tabs={centers.map((c) => ({
-          id: c.key, icon: c.key === 'default' ? 'house' : 'layout-dashboard',
-          label: <>{c.name}{(c.origin === 'person' || c.by) && <>{' '}<small class="hc-by">{c.origin === 'person' ? tx('home.centers.by_you') : tx('home.centers.by', { name: c.by })}</small></>}</>,
-        }))} />
+        <Tabs base="/home?center=" current={key} tabs={centers.map((c) => {
+          const addon = c.origin === 'addon' ? addons.get(c.key.split('/', 1)[0]!) : undefined;
+          const byline = c.origin === 'person' ? tx('home.centers.by_you')
+            : c.origin === 'addon' && hasAddons && !catalog ? undefined : addonByline(addon?.shipped ?? false, c.by);
+          return {
+            id: c.key, icon: c.key === 'default' ? 'house' : 'layout-dashboard',
+            label: <>{c.name}{byline && <>{' '}<small class="hc-by">{byline}</small></>}</>,
+          };
+        })} />
         {offered && <button type="button" class="tab hc-new" disabled={!home || creating} aria-busy={creating} onClick={() => void makeNew()}>
           <Icon name="plus" size={14} /><span>{tx('home.centers.new')}</span>
         </button>}

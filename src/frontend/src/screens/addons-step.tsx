@@ -13,7 +13,7 @@ import {
   addAddon, addAddonFromSource, addonFailure, addonsOffered, checkForAddonUpdates, saveAddonKey, setAddonOn, watchAddons, type Addon, type Staged,
 } from '../server/addons';
 import type { Machine } from '../types';
-import { AddonStateWord, ApprovalPlan, KindIcon, kindLabel } from './addons-shared';
+import { AddonStateWord, ApprovalPlan, KindIcon, NeedsWarning, addonAuthor, addonByline, kindLabel } from './addons-shared';
 import '../css/addons-page.css';
 import {
   FILTERS, PAGE, chosenAddons, filterCounts, hasMore, indexNote, matching, needNames, offeredAddons, rowAction, rowState, summary, visible,
@@ -417,10 +417,13 @@ export function AddonsStep({ machine }: { machine: Machine | undefined }) {
         const name = nameOf(a);
         const kind = kindLabel(a.manifest?.kind);
         const needs = (a.manifest?.needs ?? []).map((n) => names(n.id));
-        const line = needs.length ? t('setup.addons.card_needs', { kind, names: needs.join(', ') }) : t('setup.addons.by', { kind, author: a.manifest?.by ?? '' });
+        const byline = addonByline(a.shipped, addonAuthor(a));
         return <li key={a.id} class="gs-agc">
           <span class="gs-tile"><KindIcon kind={a.manifest?.kind} size={14} /></span>
-          <span title={a.manifest?.line || undefined}><b title={name}>{name}</b><small>{line}</small></span>
+          <span title={a.manifest?.line || undefined}><b title={name}>{name}</b><small>
+            {needs.length ? <>{kind}{' · '}<NeedsWarning>{t('setup.addons.card_needs', { names: needs.join(', ') })}</NeedsWarning></>
+              : byline ? t('addons.shared.kind_byline', { kind, byline }) : kind}
+          </small></span>
           <button type="button" class="btn sm" disabled={isBusy(a.id) || locked} aria-label={t('setup.addons.add_name', { name })} onClick={() => void add(a)}>
             {isBusy(a.id) ? <Spinner /> : <Icon name="plus" size={14} />}<span>{t('setup.addons.add')}</span>
           </button>

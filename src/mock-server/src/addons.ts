@@ -43,6 +43,7 @@ function watchChanges<T>() {
 
 const allSizes = ['S', 'M', 'L'];
 const attention = 'studio/needs-attention';
+const studioMcpId = 'studio-mcp';
 const releaseId = 'release-watch';
 const machineName = (id: string) => ({ buildbox: 'Buildbox', studio: 'Workstation' } as Record<string, string>)[id];
 function machineLocation(id = 'buildbox') {
@@ -137,9 +138,9 @@ export function sampleAddonServices(fresh: boolean) {
   }
 
   for (const addon of addons.values()) {
-    const preinstalled = !fresh && [releaseId, 'spend-by-repository', 'my-queue'].includes(addon.id);
-    if (!addon.shipped && !preinstalled) continue;
-    const desired = !fresh ? 'on' : 'off';
+    const sampleInstalled = !fresh && [releaseId, 'spend-by-repository', 'my-queue'].includes(addon.id);
+    if (addon.id !== studioMcpId && !sampleInstalled) continue;
+    const desired = sampleInstalled ? 'on' : 'off';
     addon.installed = installation(addon, desired);
     if (desired === 'on') approvedVersions.set(addon.id, addon.installed.version);
   }
@@ -176,7 +177,8 @@ export function sampleAddonServices(fresh: boolean) {
       }));
       const sampleBars = bars[key as keyof typeof bars];
       return [create(WidgetEntrySchema, {
-        key, name, addonId, sampleOnly, from: addon ? 'From ' + nameOf(addon.id) + ' · by ' + addon.manifest?.by : 'By LGTM Studio',
+        key, name, addonId, sampleOnly, from: !addon ? name : addon.shipped ? nameOf(addon.id)
+          : 'From ' + nameOf(addon.id) + ' · by ' + addon.manifest?.by,
         sizes: widget?.sizes ?? (key === attention ? ['M', 'L'] : allSizes),
         size: widget?.size ?? (key === attention ? 'L' : 'M'), view: widget?.view,
         available: !addon || addon.installed?.effective === 'on',
@@ -442,7 +444,7 @@ export function sampleAddonServices(fresh: boolean) {
         removeAddon({ id }, ctx) {
           needSession(ctx);
           const addon: Addon = installed(id);
-          if (addon.shipped) throw refused('This add-on ships with Studio.');
+          if (addon.id === studioMcpId) throw refused('The Studio MCP server cannot be removed.');
           mutate(() => {
             addon.installed = undefined;
             if (!addon.listed) addons.delete(id);
@@ -461,7 +463,7 @@ export function sampleAddonServices(fresh: boolean) {
         },
         createMcpCaller({ name, permissions, projectIds }, ctx) {
           needSession(ctx);
-          if (addons.get('studio-mcp')?.installed?.effective !== 'on') throw refused('Turn on the Studio MCP server first.');
+          if (addons.get(studioMcpId)?.installed?.effective !== 'on') throw refused('Turn on the Studio MCP server first.');
           if (!name.trim()) throw invalid('Enter a name for the caller.');
           const caller = create(McpCallerSchema, {
             id: sampleId(), name: name.trim(), permissions, projectIds, created: timestampFromMs(Date.now()),

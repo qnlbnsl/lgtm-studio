@@ -2,6 +2,7 @@
 // filters with their counts, six cards at a time, and the state word and the one action of a row.
 // The spec is docs/specs/2026-12-14-addons-home-and-fonts-ui.md, section "The first-run step".
 import type { Addon } from '@lgtm/api/addons';
+import { addonAuthor } from './addons-shared';
 
 /** The kinds of add-on, in the order of the filter. */
 export const KINDS = ['control', 'voice', 'widget', 'dashboard'] as const;
@@ -28,7 +29,7 @@ function haystack(addon: Addon): string {
   let text = haystacks.get(addon);
   if (text === undefined) {
     const m = addon.manifest;
-    text = [m?.name, m?.line, m?.by, m?.kind].filter(Boolean).join('\n').toLowerCase();
+    text = [m?.name, m?.line, m?.by, m?.kind, addonAuthor(addon)].filter(Boolean).join('\n').toLowerCase();
     haystacks.set(addon, text);
   }
   return text;

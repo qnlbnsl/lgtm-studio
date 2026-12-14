@@ -2,7 +2,7 @@
 // sample, which answers the add-on calls in the page. Each case runs at the desk and on a phone, in light and in dark.
 //
 // - The step is the fourth of five and opens with nothing on. Recommended shows six cards, and each kind has a count.
-// - Turning on an add-on that wants a key opens the key field under its row, and saving the key turns it on.
+// - Adding ChatGPT Live voice opens the key field under its row, and saving the key turns it on.
 // - Adding an add-on that needs another shows what will turn on, and turns both on.
 // - Search reaches the whole list, filters and "Show more" narrow and widen it, and a search with no hit says so.
 // - "Continue" and "Skip for now" both go to Done without choosing anything, and Back from Done returns here.
@@ -51,13 +51,14 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(page.locator('html')).toHaveAttribute('data-theme', scheme);
       if (info.project.name === 'desktop') await expect(page.getByRole('list', { name: /steps|progress/i }).or(page.locator('.gs-rail')).first()).toContainText('Add-ons');
       else await expect(page.locator('.gs-mstep')).toContainText('4 of 5');
-      for (const name of ['Studio MCP server', 'ChatGPT Live voice']) {
-        await expect(row(page, name)).toContainText('Off');
-        await expect(row(page, name).getByRole('button', { name: 'Turn on ' + name, ...exact })).toBeVisible();
-      }
+      await expect(row(page, 'Studio MCP server')).toContainText('Off');
+      await expect(row(page, 'Studio MCP server').getByRole('button', { name: 'Turn on Studio MCP server', ...exact })).toBeVisible();
+      await expect(row(page, 'ChatGPT Live voice')).toHaveCount(0);
       await expect(page.getByText(/On this server · 0 on/i)).toBeVisible();
       await expect(page.getByRole('button', { name: /^Recommended \d+$/ })).toHaveAttribute('aria-pressed', 'true');
       await expect(cards(page)).toHaveCount(6);
+      await expect(cards(page).filter({ hasText: 'ChatGPT Live voice' })).toContainText('Voice · Built in');
+      await expect(cards(page).filter({ hasText: 'Release watch' })).toContainText('by tomas-lind');
       for (const name of ['Control', 'Voice', 'Widget', 'Dashboard', 'All']) await expect(kind(page, name)).toBeVisible();
       await expect(page.getByRole('button', { name: 'Add-on from a folder or Git link', ...exact })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Continue', ...exact })).toBeEnabled();
@@ -71,11 +72,12 @@ for (const scheme of ['light', 'dark'] as const) {
     guided('an add-on that wants a key opens the key field, and saving the key turns it on', async ({ page, web }) => {
       await addonStep(page, web);
       const voice = row(page, 'ChatGPT Live voice');
-      await voice.getByRole('button', { name: 'Turn on ChatGPT Live voice', ...exact }).click();
+      await page.getByRole('button', { name: 'Add ChatGPT Live voice', ...exact }).click();
       const sheet = page.getByRole('dialog', { name: 'Turn on ChatGPT Live voice', ...exact });
       await expect(sheet).toContainText('api.openai.com');
       await sheet.getByRole('button', { name: 'Turn on', ...exact }).click();
       await expect(voice).toContainText('Needs a key');
+      await expect(page.getByRole('button', { name: 'Add ChatGPT Live voice', ...exact })).toHaveCount(0);
       const key = voice.getByLabel('OpenAI API key', exact);
       await expect(key).toBeVisible();
       await expect(voice.getByRole('button', { name: 'Save key', ...exact })).toBeDisabled();
@@ -90,7 +92,10 @@ for (const scheme of ['light', 'dark'] as const) {
 
     guided('adding an add-on that needs another shows what turns on and turns both on', async ({ page, web }) => {
       await addonStep(page, web);
-      await expect(page.getByRole('listitem').filter({ hasText: 'Grok bot' })).toContainText('needs Studio MCP server');
+      const card = cards(page).filter({ hasText: 'Grok bot' });
+      await expect(card).toContainText('needs Studio MCP server');
+      await expect(card.locator('.addons-needs-mark')).toBeVisible();
+      await expect(card.locator('.addons-needs-mark')).toHaveAttribute('aria-hidden', 'true');
       await page.getByRole('button', { name: 'Add Grok bot', ...exact }).click();
       const sheet = page.getByRole('dialog', { name: 'Turn on Grok bot', ...exact });
       await expect(sheet).toContainText('Studio MCP server');
@@ -107,6 +112,9 @@ for (const scheme of ['light', 'dark'] as const) {
 guided('search reaches the whole list, filters and Show more change it, and an empty search says so', async ({ page, web }) => {
   await addonStep(page, web);
   const search = page.getByRole('searchbox', { name: 'Search add-ons', ...exact });
+  await search.fill('built in');
+  await expect(cards(page)).toHaveCount(3);
+  await expect(cards(page).filter({ hasText: 'ChatGPT Live voice' })).toBeVisible();
   await search.fill('mira');
   await expect(cards(page)).toHaveCount(2);
   await expect(cards(page).filter({ hasText: 'Review heatmap' })).toBeVisible();

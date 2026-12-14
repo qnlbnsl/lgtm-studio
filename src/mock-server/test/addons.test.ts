@@ -62,9 +62,10 @@ test('both watches supply the region data for first run, Add-ons and Home', asyn
     assert.ok(manifest.provides);
     assert.ok(Array.isArray(manifest.may) && Array.isArray(manifest.needs) && Array.isArray(manifest.network));
     assert.equal(typeof addon.listed, 'boolean');
-    if (addon.shipped) assert.equal(addon.installed?.origin, 'shipped');
+    assert.equal(addon.shipped, manifest.by === 'LGTM Studio');
     if (addon.installed) {
       const installation = addon.installed;
+      if (addon.shipped) assert.equal(installation.origin, 'shipped');
       assert.ok(installation.version && installation.sourceLabel && installation.desired && installation.effective);
       assert.ok(installation.key && installation.runsOn?.where);
       assert.equal(typeof installation.madeByMe, 'boolean');
@@ -74,7 +75,8 @@ test('both watches supply the region data for first run, Add-ons and Home', asyn
   const local = catalog.addons.find((addon) => addon.id === 'my-queue');
   assert.equal(local?.installed?.madeByMe, true);
   const voice = catalog.addons.find((addon) => addon.id === 'studio-chatgpt-voice');
-  assert.equal(voice?.installed?.effective, 'needs_key');
+  assert.ok(voice?.shipped && voice.listed);
+  assert.equal(voice.installed, undefined);
   assert.equal(voice.manifest?.key?.label, 'OpenAI API key');
   assert.match(voice.manifest?.key?.get ?? '', /^https:/);
   assert.equal(voice.manifest?.key?.pattern, '^sk-');
@@ -111,7 +113,7 @@ test('first run adds Grok with the Studio MCP server and handles keys, needs and
   const feed = await api.watch((signal) => api.addons.watchAddons({}, { signal }));
   const opening = (await feed.next()).change;
   assert.equal(opening.case, 'all');
-  assert.deepEqual(opening.value.addons.filter((a) => a.installed).map((a) => a.installed?.desired), ['off', 'off']);
+  assert.deepEqual(opening.value.addons.filter((a) => a.installed).map((a) => [a.id, a.installed?.effective]), [['studio-mcp', 'off']]);
 
   const id = 'grok-bot';
   const { staged } = await api.addons.addAddon({ id });
@@ -157,6 +159,30 @@ test('first run adds Grok with the Studio MCP server and handles keys, needs and
 
   const other = sample(t, { freshAddons: true });
   assert.equal((await other.catalog()).addons.find((addon) => addon.id === 'studio-mcp')?.installed?.effective, 'off');
+});
+
+test('both catalogs offer built-in voice until it is added and offer it again after removal', async (t) => {
+  for (const freshAddons of [true, false]) {
+    const api = sample(t, { freshAddons });
+    const id = 'studio-chatgpt-voice';
+    const opening = await api.catalog();
+    assert.deepEqual(opening.addons.filter((addon) => addon.installed).map(({ id, installed }) => [id, installed?.effective]), freshAddons
+      ? [['studio-mcp', 'off']]
+      : [['studio-mcp', 'off'], ['release-watch', 'on'], ['spend-by-repository', 'on'], ['my-queue', 'on']]);
+    const getVoice = async () => (await api.catalog()).addons.find((addon) => addon.id === id);
+    const voice = await getVoice();
+    assert.ok(voice?.shipped && voice.listed);
+    assert.equal(voice.installed, undefined);
+    const { staged } = await api.addons.addAddon({ id });
+    assert.ok(staged?.digest);
+    await api.addons.addAddon({ id, approve: staged.digest });
+    assert.equal((await getVoice())?.installed?.effective, 'needs_key');
+    await api.addons.removeAddon({ id });
+    const available = await getVoice();
+    assert.ok(available?.shipped && available.listed);
+    assert.equal(available.installed, undefined);
+    await assert.rejects(api.addons.removeAddon({ id: 'studio-mcp' }), fails(Code.FailedPrecondition));
+  }
 });
 
 test('saves placement, order, size and scope and preserves a disabled dashboard layout', async (t) => {
@@ -238,6 +264,10 @@ test('sample source, template, refresh, caller and update calls finish with sess
   assert.deepEqual((await api.addons.refreshFolderAddon({ id: template.id })).errors, []);
   await api.addons.setAddonOn({ id: template.id, on: true });
   assert.ok((await api.centers()).centers.some((center) => center.key === template.id + '/home'));
+  const mcp = { id: 'studio-mcp', on: true };
+  const { staged: mcpPlan } = await api.addons.setAddonOn(mcp);
+  assert.ok(mcpPlan);
+  await api.addons.setAddonOn({ ...mcp, approve: mcpPlan.digest });
   const { caller, token } = await api.addons.createMcpCaller({ name: 'Sample caller', permissions: ['requests.read'] });
   assert.ok(token && caller);
   const listed = await api.addons.listMcpCallers({});
