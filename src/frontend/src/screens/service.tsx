@@ -3460,7 +3460,7 @@ export function ServiceSettings({ s, route }: { s: State; route: Route }) {
   if (!live.on) return <SettingsShell s={s} current={cur[0]}>
     <div class="svc-pane" data-main>
       {s.server.repositoryMode && cur[0] !== 'appearance' && !ServerBody ? <NotConnected what="This page" /> : <>
-        <div class="page-head"><h1 class="page-title">{cur[1]}</h1><span class="sub">{cur[4]}</span><Saved s={s} /></div>
+        {cur[0] !== 'models' && <div class="page-head"><h1 class="page-title">{cur[1]}</h1><span class="sub">{cur[4]}</span><Saved s={s} /></div>}
         {ServerBody ? <ServerBody key={'server-' + cur[0]} s={s} /> : <Body key={cur[0]} s={s} />}
       </>}
     </div>
@@ -3480,7 +3480,7 @@ export function ServiceSettings({ s, route }: { s: State; route: Route }) {
         </a>
       </nav>
       <div class="svc-pane" data-main>
-        <div class="page-head"><h1 class="page-title">{cur[1]}</h1><span class="sub">{cur[4]}</span><Saved s={s} /></div>
+        {cur[0] !== 'models' && <div class="page-head"><h1 class="page-title">{cur[1]}</h1><span class="sub">{cur[4]}</span><Saved s={s} /></div>}
         <fieldset aria-busy={live.on && (liveGit.busy('settings') || liveGit.busy('read-service'))} style="border:0;padding:0;margin:0;min-width:0">
           {live.on && liveGit.busy('settings') && <span role="status">{tx('service.service_settings.saving')}</span>}
           {(!live.on || s.ui.serviceReady || cur[0] === 'appearance' || cur[0] === 'debug' || cur[0] === 'chrome') && <Body key={cur[0]} s={s} />}

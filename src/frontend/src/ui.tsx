@@ -408,13 +408,13 @@ export function Menu({ trigger, items, align = 'start', side = 'bottom', class: 
 
 // ---- dialogs ------------------------------------------------------------------
 export interface DialogProps {
-  title: string; onClose: () => void; children?: ComponentChildren; foot?: ComponentChildren; size?: string | undefined;
+  title: string; onClose: () => void; children?: ComponentChildren; foot?: ComponentChildren; size?: string | undefined; context?: string;
   onSubmit?: ((e: Event) => unknown) | undefined;
   /** A dialog that belongs to the page it opened on closes when the address changes. */
   closeOnNavigation?: boolean;
   initialFocus?: string;
 }
-export function Dialog({ title, onClose, children, foot, size, onSubmit, closeOnNavigation, initialFocus }: DialogProps) {
+export function Dialog({ title, onClose, children, foot, size, context, onSubmit, closeOnNavigation, initialFocus }: DialogProps) {
   const ref = useRef<HTMLDivElement>(null);
   const closing = useRef(onClose);
   closing.current = onClose;
@@ -450,7 +450,7 @@ export function Dialog({ title, onClose, children, foot, size, onSubmit, closeOn
   return <div class="scrim" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
     <Tag ref={ref} class={cx('dialog', size)} role="dialog" aria-modal="true" aria-label={title} onKeyDown={key} onSubmit={onSubmit && ((e) => { e.preventDefault(); onSubmit(e); })}>
       <div class="dialog-head">
-        <h2>{title}</h2>
+        {context ? <div><div class="dialog-context">{context}</div><h2>{title}</h2></div> : <h2>{title}</h2>}
         <button type="button" class="icon-btn" aria-label={tx('ui.dialog.close')} onClick={onClose}><Icon name="x" /></button>
       </div>
       <div class="dialog-body">{children}</div>
