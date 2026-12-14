@@ -217,3 +217,8 @@ On 2026-12-13, click and fill began requiring an opaque reference from the lates
 An old positional selector is refused because a different control can occupy the same position.
 Update the client with the server to use these actions.
 A browser-only website and the sample transports do not offer sharing.
+
+On 2026-12-14, the development amendment to link revision 4 added the `submit_session_report` tool.
+In all deployment modes, agents with Studio tools can submit a structured lesson when the owner enables session reports.
+The server derives the agent and repository from the authenticated start.
+An agent cannot decide a recommendation or select the review machine.

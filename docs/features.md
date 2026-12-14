@@ -1958,8 +1958,37 @@ The owner can dismiss a suggestion without losing the reports.
 Deleting a report removes its contribution to a suggestion.
 Only the owner applies changes to a skill or a workflow.
 
-The earlier proposal for a model to read reports and file public issues remains separate.
-Studio sends no reports to a model or a public issue tracker during a review.
+## Recommendations on Home and in the repository Command center
+
+On 2026-12-14, the owner chose a Recommendations view beside Needs attention.
+In all four deployment modes, Home shows recommendations for the whole server.
+The repository widget shows only recommendations for that repository.
+Identical advice for two repositories has separate evidence and decisions.
+A person can add a general lesson or choose its repository in Settings.
+
+Agents with Studio tools can use `submit_session_report` to record a lesson when recording is on.
+The server identifies the caller and the repository from the current start.
+Reports can suggest changes to rules, skills, workflows, product behavior and reliability.
+An agent cannot approve a proposal through this tool.
+
+The built-in review runs locally.
+The owner can also choose a model review machine in Settings under Session reports.
+That choice sends report text to the selected client and its configured Small jobs model.
+This can use provider quota.
+Studio sends one repository's lessons at a time and handles general lessons separately.
+The daily pass queues new actionable reports.
+Review now can also analyze open suggestions that still use the built-in rules.
+The server runs up to four batches per pass, with up to twelve reports in a batch.
+It checks the remaining queue hourly and after a manual review.
+If the selected machine is offline, the review waits for another pass.
+An invalid model response leaves the built-in recommendations available.
+
+Approve saves a decision in the Approved list.
+Discuss opens a separate chat draft.
+Start work on an approved repository recommendation prepares a request for its repository chat.
+The owner sends the request before an agent starts work.
+Dismissing a proposal preserves the searchable reports.
+Studio does not publish these reports or automatically delete them after review.
 Hooks installed outside Studio still follow their own settings.
 
 ## How an agent receives its purpose, and which settings, hooks and memory it gets

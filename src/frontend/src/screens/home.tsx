@@ -1,3 +1,4 @@
+import { Recommendations, useRecommendations } from './recommendations';
 import { watchHome, loadRequest, busy } from '../live/chat';
 import { openRepositoryChat } from '../repository-chat';
 import { useState, useEffect } from 'preact/hooks';
@@ -176,6 +177,8 @@ function RecentRepositories({ s }: { s: State }) {
 
 export function Home({ s, route }: { s: State; route: Route }) {
   useEffect(watchHome, []);
+  const showRecommendations = settingsOffered() && route.query.get('view') === 'recommendations';
+  const { data: summary } = useRecommendations('', false, 0, !showRecommendations);
   const now = useNow();
   // Each request opens and closes on its own, by the owner's rule of 2026-11-20 for every collapsible thing (issue 1549).
   const [openIds, setOpenIds] = useState<ReadonlySet<Id>>(() => new Set());
@@ -224,12 +227,17 @@ export function Home({ s, route }: { s: State; route: Route }) {
 
   return <div class="view home">
     {!live.on && (!s.server.repositoryMode || s.server.agentMode) && <RecentRepositories s={s} />}
-    <div class="home-head">
-      <h1>{tx('home.home.needs_attention')}</h1>
+    <div class="home-head rec-nav">
+      {showRecommendations ? <a class="link" href={href('/home')}>{tx('home.home.needs_attention')}</a>
+        : <h1>{tx('home.home.needs_attention')}</h1>}
       <span class={cx('count', (all.length || files.length) && 'warn')}>{all.length + files.length}</span>
+      {settingsOffered() && (showRecommendations ? <h1>{tx('recommend.title')}</h1>
+        : <a class="link" href={href('/home?view=recommendations')}>{tx('recommend.title')}
+          {!!summary?.suggestionCount && <span class="count">{summary.suggestionCount}</span>}</a>)}
       <span class="grow" />
       <PhoneOffer s={s} />
     </div>
+    {showRecommendations ? <div class="view-body rec-home"><Recommendations s={s} /></div> : <>
     <div class="toolbar home-filters">
       <div class="search">
         <Icon name="search" size={14} />
@@ -299,6 +307,7 @@ export function Home({ s, route }: { s: State; route: Route }) {
         </tbody>
       </table>
     </div>
+    </>}
   </div>;
 }
 

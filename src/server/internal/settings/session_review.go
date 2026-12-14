@@ -28,11 +28,11 @@ func RecordAgentOutcome(ctx context.Context, tx *store.Tx, agentID string, outco
 	r := &v1.AddSessionReportRequest{AgentId: agentID, Outcome: "Agent failed"}
 	var session, source string
 	if err := tx.QueryRow(ctx, `
-SELECT coalesce(a.project_id, ''), coalesce(a.session_id, a.start_id, ''), coalesce(b.agent_id, '')
-FROM agents a
+SELECT coalesce(a.project_id, ''), coalesce(p.repository_id,''), coalesce(a.session_id, a.start_id, ''), coalesce(b.agent_id, '')
+FROM agents a LEFT JOIN projects p ON p.id=a.project_id
 LEFT JOIN native_session_restores r ON r.agent_id = a.id
 LEFT JOIN native_session_backups b ON b.id = r.backup_id AND b.transferred AND b.session_id = a.session_id
-WHERE a.id = $1`, agentID).Scan(&r.ProjectId, &session, &source); err != nil {
+WHERE a.id = $1`, agentID).Scan(&r.ProjectId, &r.RepositoryId, &session, &source); err != nil {
 		return err
 	}
 	var fingerprint []byte
@@ -68,6 +68,7 @@ SELECT EXISTS (SELECT 1 FROM session_reports WHERE success_session = $1),
 	}
 	if reason != "" {
 		r.WhatWentWrong, r.Prevention = preventionFor(reason)
+		r.Category = "reliability"
 	}
 	return insertReport(ctx, tx, r, true, fingerprint)
 }
@@ -99,7 +100,11 @@ func preventionFor(reason string) (string, string) {
 
 func (s *Service) ReviewSessionReports(ctx context.Context, req *connect.Request[v1.ReviewSessionReportsRequest]) (*connect.Response[v1.ReviewSessionReportsResponse], error) {
 	err := s.changeReports(ctx, req.Header(), lgtmv1connect.SettingsServiceReviewSessionReportsProcedure, req.Msg, func(ctx context.Context, tx *store.Tx) error {
-		return reviewReports(ctx, tx, false)
+		if err := reviewReports(ctx, tx, false); err != nil {
+			return err
+		}
+		tx.AfterCommit(s.wakeReview)
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -125,26 +130,43 @@ WHERE id = 1 AND enabled AND (NOT $2 OR (automatic_review AND (last_review_at IS
 		return errReportsDisabled
 	}
 	tag, err = tx.Exec(ctx, `
-UPDATE session_reports SET reviewed = true, review_number = (SELECT review_number FROM session_report_settings WHERE id = 1), proposal = CASE
+UPDATE session_reports SET reviewed = true,
+ model_pending = (SELECT review_client_id<>'' FROM session_report_settings WHERE id=1) AND (improvement<>'' OR what_went_wrong<>'' OR prevention<>''),
+ review_number = (SELECT review_number FROM session_report_settings WHERE id = 1), proposal = CASE
     WHEN improvement <> '' THEN improvement
     WHEN prevention <> '' THEN 'Add a prevention step to the workflow. ' || prevention
     WHEN what_went_wrong <> '' THEN 'Add a regression check to the skill. ' || what_went_wrong
     ELSE NULL END
 WHERE NOT reviewed`)
-	if err != nil || tag.RowsAffected() == 0 {
+	if err != nil {
 		return err
 	}
-	// Only the previous heads and the new evidence compete for the head
-	// position. A page read can then seek directly into the partial index.
-	_, err = tx.Exec(ctx, `
+	if !scheduled {
+		// An explicit review can pick up older open lessons after the owner
+		// opts in or retry a failed batch. Never revisit a decided action.
+		if _, err := tx.Exec(ctx, `UPDATE session_reports SET model_pending=true
+ WHERE proposal IS NOT NULL AND NOT approved AND NOT synthesized AND NOT model_pending
+ AND (SELECT review_client_id<>'' AND model_review_state<>'queued' FROM session_report_settings WHERE id=1)`); err != nil {
+			return err
+		}
+	}
+	if tag.RowsAffected() > 0 {
+		// Only the previous heads and the new evidence compete for the head
+		// position. A page read can then seek directly into the partial index.
+		_, err = tx.Exec(ctx, `
 UPDATE session_reports SET suggestion_head = id IN (
     SELECT id FROM (
-        SELECT id, row_number() OVER (PARTITION BY lower(proposal) ORDER BY review_number DESC, created_at DESC, id DESC) AS position
+        SELECT id, row_number() OVER (PARTITION BY repository_id,approved,category,lower(proposal) ORDER BY review_number DESC, created_at DESC, id DESC) AS position
         FROM session_reports WHERE proposal IS NOT NULL AND
             (suggestion_head OR review_number = (SELECT review_number FROM session_report_settings WHERE id = 1))
     ) AS grouped WHERE position = 1
 )
 WHERE proposal IS NOT NULL AND (suggestion_head OR review_number = (SELECT review_number FROM session_report_settings WHERE id = 1))`)
+		if err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(ctx, `UPDATE session_report_settings SET model_review_state='queued' WHERE id=1 AND review_client_id<>'' AND EXISTS(SELECT 1 FROM session_reports WHERE model_pending)`)
 	return err
 }
 
@@ -157,7 +179,11 @@ func (s *Service) RunReportReviews(ctx context.Context, report func(error)) {
 		if err != nil && ctx.Err() == nil && report != nil {
 			report(err)
 		}
+		if err == nil {
+			s.runModelReviews(ctx, report)
+		}
 		select {
+		case <-s.reviewWake:
 		case <-ctx.Done():
 			return
 		case <-ticker.C:

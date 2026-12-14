@@ -1,6 +1,8 @@
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import type { HandlerContext } from '@connectrpc/connect';
-import { ClientService } from '@lgtm/api/clients';
+import { AgentService } from '@lgtm/api/agents';
+import { ChatService } from '@lgtm/api/chats';
+import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService, type AddSessionReportRequest } from '@lgtm/api/settings';
@@ -13,7 +15,10 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
   else signal.addEventListener('abort', () => done(), { once: true });
 });
 
-async function reportsServer(pageOrigin: string) {
+async function reportsServer(pageOrigin: string, dashboard = false) {
+  const approved = new Set<string>();
+  const repos = ['shop', 'studio'].map(id => ({ id, name: id, mainBranch: 'main',
+    folders: [{ id: 'folder-' + id, clientId: 'machine', resolvedPath: '/checkout/' + id }] }));
   const keys: (string | null)[] = [];
   const record = (context: HandlerContext) => keys.push(context.requestHeader.get('Lgtm-Request-Key'));
   const configurations: { enabled: boolean; automaticReview: boolean }[] = [];
@@ -28,21 +33,41 @@ async function reportsServer(pageOrigin: string) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, SettingsService.typeName],
+        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, SettingsService.typeName, ...(dashboard ? [AgentService.typeName, ChatService.typeName] : [])],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { clients: [] } } };
+        yield { change: { case: 'all', value: { clients: dashboard ? [{ id: 'machine', name: 'Desktop', state: ClientState.ONLINE }] : [] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { repositories: [] } } };
+        yield { change: { case: 'all', value: { repositories: dashboard ? repos : [] } } };
         await untilAborted(signal);
       });
       router.rpc(SettingsService.method.watchServiceSettings, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { views: [{ settings: { revision: 1n, firstRunDone: true } }] } } };
         await untilAborted(signal);
       });
-      router.rpc(SettingsService.method.listSessionReports, ({ query, reportId, suggestionOffset }) => {
+      router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { projects: [] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { agents: [] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(SettingsService.method.approveSessionSuggestion, ({ id }, context) => {
+        record(context);
+        approved.add(id);
+        return {};
+      });
+      router.rpc(SettingsService.method.listSessionReports, ({ query, reportId, suggestionOffset, repositoryId, approved: decided }) => {
+        if (dashboard) {
+          const suggestions = repos.filter(r => (!repositoryId || repositoryId === r.id) && approved.has(r.id) === decided &&
+            !dismissed.includes(r.id)).map(r => ({ id: r.id, suggestion: 'Check ' + r.id + ' before launch',
+              category: 'product', repositoryId: r.id, reportIds: [r.id], evidenceCount: 1 }));
+          return { enabled: true, suggestions, suggestionCount: suggestions.length,
+            reports: reportId ? [{ id: reportId, repositoryId: reportId, outcome: 'Could not start ' + reportId }] : [] };
+        }
         reads.push({ query, reportId });
         const lesson = lessons.at(-1);
         const all = lesson ? [{ ...lesson, id: 'manual', createdAt: when }, automatic] : [automatic];
@@ -80,7 +105,7 @@ async function reportsServer(pageOrigin: string) {
       });
     },
   });
-  return { ...peer, configurations, reads, lessons, deleted, dismissed, keys, automatic, reviews: () => reviews };
+  return { ...peer, approved, configurations, reads, lessons, deleted, dismissed, keys, automatic, reviews: () => reviews };
 }
 
 test.use({ ignoreHTTPSErrors: true });
@@ -196,4 +221,40 @@ test('Session reports keep evidence searchable after recording stops and separat
   } finally {
     await web.stop();
   }
+});
+
+test('Recommendations open evidence and keep repository decisions separate on Home and Command center', async ({ page, website }, info) => {
+  const web = await serveWebsite(website);
+  try {
+    const server = await reportsServer(web.origin, true);
+    try {
+      if (info.project.name === 'phone') await page.setViewportSize({ width: 320, height: 720 });
+      await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server.origin);
+      await page.goto(web.origin + '/#/home');
+      await page.getByRole('link', { name: /Recommendations.*2/ }).click();
+      const list = page.locator('.rec-list');
+      await expect(list.locator('article')).toHaveCount(2);
+      await list.getByRole('combobox').selectOption('shop');
+      await expect(list.locator('article')).toHaveCount(1);
+      await list.getByRole('button', { name: '1 report' }).click();
+      await expect(list.getByText('Could not start shop')).toBeVisible();
+      await list.getByRole('button', { name: 'Discuss' }).click();
+      await expect(list.locator('textarea')).toHaveValue(/read-only/);
+      await list.getByRole('button', { name: 'Cancel' }).click();
+      await list.getByRole('button', { name: 'Approve', exact: true }).click();
+      await expect.poll(() => server.approved.has('shop')).toBe(true);
+      await list.getByRole('button', { name: 'Approved', exact: true }).click();
+      await list.getByRole('button', { name: 'Start work' }).click();
+      await expect(list.locator('textarea')).toHaveValue(/implement/);
+      expect(await list.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      await page.goto(web.origin + '/#/r/studio/center');
+      const widget = page.getByRole('region', { name: 'Recommendations' });
+      await expect(widget.getByText('Check studio before launch')).toBeVisible();
+      await expect(widget.locator('article')).toHaveCount(1);
+      await widget.getByRole('button', { name: 'Dismiss' }).click();
+      await expect(widget.locator('article')).toHaveCount(0);
+      expect(server.dismissed).toEqual(['studio']);
+      expect(server.keys.every(Boolean)).toBeTruthy();
+    } finally { await server.stop(); }
+  } finally { await web.stop(); }
 });

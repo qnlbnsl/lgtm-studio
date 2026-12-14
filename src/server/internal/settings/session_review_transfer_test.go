@@ -53,6 +53,7 @@ func TestSessionReportsSuccessAfterTransfer(t *testing.T) {
     SELECT $1, id, session_id, harness, sign_in_id, 'backup', $2, $2, true FROM agents WHERE id = $1`, from, make([]byte, 32))
 		exec("INSERT INTO native_session_restores (agent_id, backup_id) VALUES ($1, $2)", to, from)
 	}
+	exec("CREATE TABLE projects (id text PRIMARY KEY, repository_id text)")
 	exec("UPDATE session_report_settings SET enabled = true")
 	for _, id := range []string{"source", "middle", "destination", "unrelated"} {
 		exec(`INSERT INTO agents (id, project_id, machine_id, name, harness, permission_level, state,

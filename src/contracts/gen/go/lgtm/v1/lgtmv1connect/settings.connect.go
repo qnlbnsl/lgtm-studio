@@ -68,6 +68,9 @@ const (
 	// SettingsServiceReviewSessionReportsProcedure is the fully-qualified name of the SettingsService's
 	// ReviewSessionReports RPC.
 	SettingsServiceReviewSessionReportsProcedure = "/lgtm.v1.SettingsService/ReviewSessionReports"
+	// SettingsServiceApproveSessionSuggestionProcedure is the fully-qualified name of the
+	// SettingsService's ApproveSessionSuggestion RPC.
+	SettingsServiceApproveSessionSuggestionProcedure = "/lgtm.v1.SettingsService/ApproveSessionSuggestion"
 	// SettingsServiceDismissSessionSuggestionProcedure is the fully-qualified name of the
 	// SettingsService's DismissSessionSuggestion RPC.
 	SettingsServiceDismissSessionSuggestionProcedure = "/lgtm.v1.SettingsService/DismissSessionSuggestion"
@@ -108,6 +111,8 @@ type SettingsServiceClient interface {
 	DeleteSessionReport(context.Context, *connect.Request[v1.DeleteSessionReportRequest]) (*connect.Response[v1.DeleteSessionReportResponse], error)
 	// ReviewSessionReports reconciles the evidence without editing any skill or workflow.
 	ReviewSessionReports(context.Context, *connect.Request[v1.ReviewSessionReportsRequest]) (*connect.Response[v1.ReviewSessionReportsResponse], error)
+	// ApproveSessionSuggestion keeps the reviewed action for follow-up without executing it.
+	ApproveSessionSuggestion(context.Context, *connect.Request[v1.ApproveSessionSuggestionRequest]) (*connect.Response[v1.ApproveSessionSuggestionResponse], error)
 	// DismissSessionSuggestion hides a suggestion for the evidence reviewed so far.
 	DismissSessionSuggestion(context.Context, *connect.Request[v1.DismissSessionSuggestionRequest]) (*connect.Response[v1.DismissSessionSuggestionResponse], error)
 	// GetServerStatus reads the status of the server. It only reads.
@@ -195,6 +200,12 @@ func NewSettingsServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(settingsServiceMethods.ByName("ReviewSessionReports")),
 			connect.WithClientOptions(opts...),
 		),
+		approveSessionSuggestion: connect.NewClient[v1.ApproveSessionSuggestionRequest, v1.ApproveSessionSuggestionResponse](
+			httpClient,
+			baseURL+SettingsServiceApproveSessionSuggestionProcedure,
+			connect.WithSchema(settingsServiceMethods.ByName("ApproveSessionSuggestion")),
+			connect.WithClientOptions(opts...),
+		),
 		dismissSessionSuggestion: connect.NewClient[v1.DismissSessionSuggestionRequest, v1.DismissSessionSuggestionResponse](
 			httpClient,
 			baseURL+SettingsServiceDismissSessionSuggestionProcedure,
@@ -235,6 +246,7 @@ type settingsServiceClient struct {
 	addSessionReport         *connect.Client[v1.AddSessionReportRequest, v1.AddSessionReportResponse]
 	deleteSessionReport      *connect.Client[v1.DeleteSessionReportRequest, v1.DeleteSessionReportResponse]
 	reviewSessionReports     *connect.Client[v1.ReviewSessionReportsRequest, v1.ReviewSessionReportsResponse]
+	approveSessionSuggestion *connect.Client[v1.ApproveSessionSuggestionRequest, v1.ApproveSessionSuggestionResponse]
 	dismissSessionSuggestion *connect.Client[v1.DismissSessionSuggestionRequest, v1.DismissSessionSuggestionResponse]
 	getServerStatus          *connect.Client[v1.GetServerStatusRequest, v1.GetServerStatusResponse]
 	checkForUpdate           *connect.Client[v1.CheckForUpdateRequest, v1.CheckForUpdateResponse]
@@ -296,6 +308,11 @@ func (c *settingsServiceClient) ReviewSessionReports(ctx context.Context, req *c
 	return c.reviewSessionReports.CallUnary(ctx, req)
 }
 
+// ApproveSessionSuggestion calls lgtm.v1.SettingsService.ApproveSessionSuggestion.
+func (c *settingsServiceClient) ApproveSessionSuggestion(ctx context.Context, req *connect.Request[v1.ApproveSessionSuggestionRequest]) (*connect.Response[v1.ApproveSessionSuggestionResponse], error) {
+	return c.approveSessionSuggestion.CallUnary(ctx, req)
+}
+
 // DismissSessionSuggestion calls lgtm.v1.SettingsService.DismissSessionSuggestion.
 func (c *settingsServiceClient) DismissSessionSuggestion(ctx context.Context, req *connect.Request[v1.DismissSessionSuggestionRequest]) (*connect.Response[v1.DismissSessionSuggestionResponse], error) {
 	return c.dismissSessionSuggestion.CallUnary(ctx, req)
@@ -342,6 +359,8 @@ type SettingsServiceHandler interface {
 	DeleteSessionReport(context.Context, *connect.Request[v1.DeleteSessionReportRequest]) (*connect.Response[v1.DeleteSessionReportResponse], error)
 	// ReviewSessionReports reconciles the evidence without editing any skill or workflow.
 	ReviewSessionReports(context.Context, *connect.Request[v1.ReviewSessionReportsRequest]) (*connect.Response[v1.ReviewSessionReportsResponse], error)
+	// ApproveSessionSuggestion keeps the reviewed action for follow-up without executing it.
+	ApproveSessionSuggestion(context.Context, *connect.Request[v1.ApproveSessionSuggestionRequest]) (*connect.Response[v1.ApproveSessionSuggestionResponse], error)
 	// DismissSessionSuggestion hides a suggestion for the evidence reviewed so far.
 	DismissSessionSuggestion(context.Context, *connect.Request[v1.DismissSessionSuggestionRequest]) (*connect.Response[v1.DismissSessionSuggestionResponse], error)
 	// GetServerStatus reads the status of the server. It only reads.
@@ -425,6 +444,12 @@ func NewSettingsServiceHandler(svc SettingsServiceHandler, opts ...connect.Handl
 		connect.WithSchema(settingsServiceMethods.ByName("ReviewSessionReports")),
 		connect.WithHandlerOptions(opts...),
 	)
+	settingsServiceApproveSessionSuggestionHandler := connect.NewUnaryHandler(
+		SettingsServiceApproveSessionSuggestionProcedure,
+		svc.ApproveSessionSuggestion,
+		connect.WithSchema(settingsServiceMethods.ByName("ApproveSessionSuggestion")),
+		connect.WithHandlerOptions(opts...),
+	)
 	settingsServiceDismissSessionSuggestionHandler := connect.NewUnaryHandler(
 		SettingsServiceDismissSessionSuggestionProcedure,
 		svc.DismissSessionSuggestion,
@@ -473,6 +498,8 @@ func NewSettingsServiceHandler(svc SettingsServiceHandler, opts ...connect.Handl
 			settingsServiceDeleteSessionReportHandler.ServeHTTP(w, r)
 		case SettingsServiceReviewSessionReportsProcedure:
 			settingsServiceReviewSessionReportsHandler.ServeHTTP(w, r)
+		case SettingsServiceApproveSessionSuggestionProcedure:
+			settingsServiceApproveSessionSuggestionHandler.ServeHTTP(w, r)
 		case SettingsServiceDismissSessionSuggestionProcedure:
 			settingsServiceDismissSessionSuggestionHandler.ServeHTTP(w, r)
 		case SettingsServiceGetServerStatusProcedure:
@@ -532,6 +559,10 @@ func (UnimplementedSettingsServiceHandler) DeleteSessionReport(context.Context, 
 
 func (UnimplementedSettingsServiceHandler) ReviewSessionReports(context.Context, *connect.Request[v1.ReviewSessionReportsRequest]) (*connect.Response[v1.ReviewSessionReportsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.SettingsService.ReviewSessionReports is not implemented"))
+}
+
+func (UnimplementedSettingsServiceHandler) ApproveSessionSuggestion(context.Context, *connect.Request[v1.ApproveSessionSuggestionRequest]) (*connect.Response[v1.ApproveSessionSuggestionResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.SettingsService.ApproveSessionSuggestion is not implemented"))
 }
 
 func (UnimplementedSettingsServiceHandler) DismissSessionSuggestion(context.Context, *connect.Request[v1.DismissSessionSuggestionRequest]) (*connect.Response[v1.DismissSessionSuggestionResponse], error) {
