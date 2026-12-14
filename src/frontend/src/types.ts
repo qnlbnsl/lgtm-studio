@@ -187,6 +187,7 @@ export interface Post {
 // ---- the page's own state ---------------------------------------------------------------
 export interface Prefs {
   theme: string; density: string; sidebarFolded: boolean; sidebarWidth: number; panelWidth: number; panelOpen: boolean;
+  interfaceFont: 'inter' | 'system'; terminalFontName: string; termFont: number; terminalLigatures: boolean;
   onlyNeedingYou: boolean; talkWidth: number | null; listWidth: number | null; listOpen: boolean; termOpen: boolean; peek: boolean; pinned: Id[];
   centerHidden: string[]; repoCenterHidden: string[];
   // The owner's own order of the widgets, and the widgets whose width the owner changed (true is two columns).

@@ -4,7 +4,8 @@ import type { Terminal as XTerminal } from '@xterm/xterm';
 import { measureXterm, newXterm } from './terminal';
 import { fitSize } from '../server/terminals';
 import { copyText } from '../secure-context';
-import { Icon, live, store, engineWrite, update, uid, persist } from '../lib';
+import { Icon, live, store, engineWrite, update, uid } from '../lib';
+import { terminalFontStack } from '../font-preferences';
 import * as engine from '../engine';
 import * as liveGit from './git';
 import type { Id, Subscription } from '../types';
@@ -125,10 +126,11 @@ function TerminalPanel({ terminal, visible, address }: { terminal: SignInTermina
     if (visible && pasted) pasteStatus.current?.scrollIntoView({ block: 'nearest' });
   }, [visible, pasted]);
   const [renderError, setRenderError] = useState(false);
-  const [font] = useState(() => Math.max(11, Math.min(18, persist('termFont', 13))));
+  const { termFont: font, terminalFontName } = store.state.prefs;
+  const fontFamily = terminalFontStack(terminalFontName);
   useEffect(() => {
     let gone = false;
-    void newXterm({ cols: 80, rows: 24, fontSize: font, scrollback: 1000, disableStdin: true }).then((xterm) => {
+    void newXterm({ cols: 80, rows: 24, fontFamily, fontSize: font, scrollback: 1000, disableStdin: true }).then((xterm) => {
       if (gone) { xterm.dispose(); return; }
       xterm.open(host.current!);
       xterm.textarea?.setAttribute('aria-label', tx('live.signin.terminal_panel.sign_in_terminal'));
@@ -154,7 +156,7 @@ function TerminalPanel({ terminal, visible, address }: { terminal: SignInTermina
       });
     }).catch(() => { if (!gone) setRenderError(true); });
     return () => { gone = true; view.current?.xterm.dispose(); view.current = null; };
-  }, [font]);
+  }, []);
   useLayoutEffect(() => {
     const current = view.current;
     if (!current) return;
@@ -164,7 +166,10 @@ function TerminalPanel({ terminal, visible, address }: { terminal: SignInTermina
   }, [terminal.output, terminal.running, visible, ready]);
   useLayoutEffect(() => {
     const el = host.current, xterm = view.current?.xterm;
-    if (!el || !xterm || !visible || !ready || !terminal.resize) return;
+    if (!el || !xterm || !visible || !ready) return;
+    xterm.options.fontFamily = fontFamily;
+    xterm.options.fontSize = font;
+    if (!terminal.resize) return;
     const fit = () => {
       const size = measureXterm(el, xterm, font);
       if (!size) return;
@@ -177,7 +182,7 @@ function TerminalPanel({ terminal, visible, address }: { terminal: SignInTermina
     const observer = new ResizeObserver(fit);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [visible, ready, font, !!terminal.resize]);
+  }, [visible, ready, fontFamily, font, !!terminal.resize]);
   useLayoutEffect(() => {
     if (visible && ready && !matchMedia('(max-width: 860px)').matches) view.current?.xterm.focus();
   }, [visible, ready]);
