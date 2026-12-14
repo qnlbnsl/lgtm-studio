@@ -19,7 +19,10 @@ import { NoticeAnswer, ThreadView, messageRefs, samplePageThread, type ThreadRow
 import { Avatar, Composer, Menu, Empty, StateWord, canMessage, ReadOnlyBar, Rich, useRealLeadActions, type SentAttachment } from '../ui';
 import { drawnAsPicture, readPicture } from '../server/attachments';
 import { retainedAgent } from '../server/agent-records';
+import { useSignIns } from '../server/signins';
 import { terminalsOffered } from '../server/terminals';
+import { browserToolOffered } from '../server/browser';
+import { BrowserTool } from './browser-tool';
 import { followLeadThread, messageReferences, type LeadThreadView } from '../server/agent-thread';
 import { refusedAgentSignIn, survivalFailureText, threadNote, threadToolStatus } from '../server/agent-copy';
 import { captureSession, type SessionScope } from '../server/sync';
@@ -381,10 +384,17 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId }:
   const word = progress ?? stateWord(record, agent);
   const unconfirmed = activity.tool !== undefined && record?.state === AgentState.IDLE;
   const composerState = { ...s, agents: s.agents.map((a) => a.id === agent.id ? shown : a) };
-  const interactive = retainedAgent(scope, agent.id)?.agent?.runMode === RunMode.INTERACTIVE;
+  const retained = retainedAgent(scope, agent.id)?.agent;
+  useSignIns(retained?.signInId ? scope : null);
+  const interactive = retained?.runMode === RunMode.INTERACTIVE;
   const runs = [interactive && tx('interactive.mode_interactive'), agentRunsLine(s, shown)].filter(Boolean).join(' · ');
   const place = agentTerminalPlace(s, agent);
   useTestRuns(scope, 'repositoryId' in place ? place.repositoryId : undefined);
+  const browser = !readOnly && browserToolOffered() && s.conn.status === 'live' && record && !stopping &&
+    machineOf(s, record.clientId)?.status === 'online' &&
+    [AgentState.STARTING, AgentState.IDLE, AgentState.WORKING].includes(record.state) &&
+    !(agent.role === 'chat' && !agent.project) &&
+    <BrowserTool key={agent.startedAt} scope={scope} agentId={agent.id} name={agent.name} />;
   const terminalButton = interactive && terminalsOffered() &&
     <button type="button" class="btn sm" onClick={() => openServerAgentTerminal(place, agent.id)}>
       <Icon name="square-terminal" size={14} /><span>{tx('interactive.open_terminal')}</span>
@@ -424,12 +434,14 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId }:
         </div>
         {status}
       </div>
+      {browser}
       {terminal}
       {menu}
     </header> : <div class="panel-head">
       <Avatar agent={shown} size="sm" status={false} />
       <span class="who truncate">{agent.name}</span>
       <span class="what truncate grow">{status}</span>
+      {browser}
       {terminal}
       {menu}
     </div>}

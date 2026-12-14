@@ -35,6 +35,7 @@ type Service struct {
 	// readAttachment answers ReadAttachment. Nil answers it with `unimplemented`. Stage 2, part 8.
 	readAttachment ReadAttachmentFunc
 	getPushToken   GetPushTokenFunc
+	browserTab     BrowserTabFunc
 	backupKeys     SessionBackupKeys
 	backupSlots    chan struct{}
 }
@@ -86,6 +87,11 @@ type GetPushTokenFunc func(ctx context.Context, tx *store.Tx, machineID string, 
 
 // SetGetPushToken installs the credential provider before the server serves.
 func (s *Service) SetGetPushToken(get GetPushTokenFunc) { s.getPushToken = get }
+
+// BrowserTabFunc receives a verified call after the machine lock has been released.
+type BrowserTabFunc func(context.Context, *linkv1.CallToolRequest) *linkv1.CallToolResponse
+
+func (s *Service) SetBrowserTab(call BrowserTabFunc) { s.browserTab = call }
 
 type callerRole uint8
 

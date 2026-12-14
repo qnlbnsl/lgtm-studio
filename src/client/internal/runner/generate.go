@@ -85,7 +85,7 @@ func (r *Runner) GenerateText(ctx context.Context, request *linkv1.GenerateText)
 		harness:  request.GetHarness(),
 		stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.opts.Env,
 		filter: r.opts.Filter, start: r.opts.StartGuard, startupLimit: r.opts.GuardStartupLimit,
-		signIns: r.opts.SignIns,
+		signIns: r.opts.SignIns, signInStore: r.opts.SignInStore,
 	}
 	switch {
 	case r.opts.Launch != nil:

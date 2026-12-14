@@ -117,13 +117,14 @@ try {
   page.setDefaultTimeout(15_000);
   const check = expect.configure({ timeout: 15_000 });
   await signIn(page);
-  // This fixture has no repository, so the first sign-in opens setup.
+  // Enter Personal before leaving setup on this empty server.
+  await page.getByRole('region', { name: 'Personal', ...exact }).getByRole('button').click();
   await page.getByRole('button', { name: 'Skip setup', ...exact }).click();
   await check(page).toHaveURL(/#\/home$/);
-  await page.goto('/#/harnesses');
+  await check(page.getByRole('heading', { name: 'Recent repositories', ...exact })).toBeVisible();
+  await page.evaluate(() => { location.hash = '/harnesses'; });
   const work = page.getByRole('region', { name: 'Codex', ...exact }).getByRole('group', { name: 'Work', ...exact });
-  await work.getByRole('button', { name: 'Actions for Work', ...exact }).click();
-  await page.getByRole('menuitem', { name: 'Sign in on Studio', ...exact }).click();
+  await work.getByRole('button', { name: 'Sign in', ...exact }).click();
   const dialog = page.getByRole('dialog', { name: 'Sign in · Work', ...exact });
   const address = process.env.LGTM_DEVICE_ADDRESS;
   await check(dialog.getByRole('link', { name: address, ...exact })).toHaveAttribute('href', address);

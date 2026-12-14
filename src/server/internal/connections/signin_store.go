@@ -373,6 +373,11 @@ func (s *Service) refreshSignIn(ctx context.Context) error {
 	}
 	installations, refused, err := s.fetchSignInInstallations(ctx, in.loginKey)
 	return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		// An older network reply must not affect a newly connected account.
+		current, exists, readErr := readSignIn(ctx, tx)
+		if readErr != nil || !exists || current.loginKey != in.loginKey || !current.connectedAt.Equal(in.connectedAt) {
+			return readErr
+		}
 		if refused {
 			return markSignInRefused(ctx, tx, in.loginKey)
 		}

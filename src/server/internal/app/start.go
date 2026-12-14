@@ -315,6 +315,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	if err == nil {
 		// Older personal connections have no saved mode. Set it before the first settings watch.
 		err = s.Write(migration, func(ctx context.Context, tx *store.Tx) error {
+			if err := settings.ScopeExistingReports(ctx, tx); err != nil {
+				return err
+			}
 			if err := settings.LockGitHubMode(ctx, tx); err != nil {
 				return err
 			}
@@ -501,6 +504,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	tools.SetRepositories(teams.NewRepositories(projectService, agentService))
 	chatService := chats.New(s, agentService, projectService)
 	tools.SetRepositoryChats(chatService)
+	tools.SubmitReport = settings.SubmitAgentReport
 	if err := tools.Register(state); err != nil {
 		return nil, []string{err.Error()}
 	}
@@ -841,6 +845,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		},
 		Commands: state,
 	})
+	agentService.SeedRestoredSession = streamService.SeedRestoredSession
+	browserService := api.NewBrowserService(s)
+	streamService.SetBrowserTab(browserService.CallTool)
 	st.workers.Go(func() { streamService.Run(st.life, follower) })
 	// The website reaches the files and the Git state of each checkout through the service stream
 	// that the machine opens beside its stream. A changing call keeps a receipt under its request
@@ -948,6 +955,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	settingsService := settings.NewService(s, sessions, follower, st.life, settings.Options{
 		LocalStorage:     st.local,
 		ModelDefaults:    modelPolicy,
+		ReviewText:       checkoutService.GenerateReview,
 		FallbackAddress:  cfg.PublicURL,
 		WebsiteAddress:   cfg.WebsiteAddress,
 		WebsiteHTTPSPort: cfg.WebsiteHTTPSPort,
@@ -1011,6 +1019,22 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	clients := machines.NewService(s, sessions, registry, tokens).
 		WithEnrollment(clientAccess, installer.Digest()).
 		WithFollower(follower).WithWatchShutdown(st.life).WithLink(state).WithCommands(state)
+	if st.local {
+		githubChecks := make(chan struct{}, 1)
+		st.workers.Go(func() { connectionService.RunLocalChecks(st.life, githubChecks) })
+		clients = clients.WithLocalAccounts(func(ctx context.Context, tx *store.Tx, m machines.Machine) error {
+			if err := signInService.CheckLocalAccounts(ctx, tx, m); err != nil {
+				return err
+			}
+			tx.AfterCommit(func() {
+				select {
+				case githubChecks <- struct{}{}:
+				default:
+				}
+			})
+			return nil
+		})
+	}
 	harnessSettingsService := harnesssettings.New(harnesssettings.Options{
 		ModelPolicy: modelPolicy,
 		Store:       s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls,
@@ -1032,6 +1056,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Projects:    projectService,
 		Agents:      agentService,
 		Chats:       chatService,
+		Browser:     browserService,
 		Usage:       usageService,
 		Work:        workService,
 		Reviews:     reviewService,

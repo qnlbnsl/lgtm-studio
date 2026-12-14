@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -44,10 +45,37 @@ func versionOf(name string) (uint32, bool) {
 
 // override is the record of an override's latest version.
 type override struct {
-	version uint32
-	body    []byte
-	savedAt time.Time
-	saveID  string
+	version     uint32
+	body        []byte
+	savedAt     time.Time
+	saveID      string
+	checkout    string
+	fromProject bool
+}
+
+// Repository save identifiers include the checkout that owns the versions. An
+// import has an empty receipt identifier but still needs a checkout. Service
+// overrides and old rows keep their original receipt identifiers.
+func scopedSaveID(f files, id string) string {
+	m, ok := f.(machineFiles)
+	if !ok {
+		return id
+	}
+	scope := "checkout"
+	if m.pinned {
+		scope = "project"
+	}
+	return scope + ":" + m.checkoutKey() + ":" + id
+}
+
+func (o *override) splitSaveID() {
+	scope, rest, ok := strings.Cut(o.saveID, ":")
+	if !ok || (scope != "checkout" && scope != "project") {
+		return
+	}
+	if key, id, ok := strings.Cut(rest, ":"); ok && len(key) == checkoutKeySize {
+		o.checkout, o.fromProject, o.saveID = key, scope == "project", id
+	}
 }
 
 // rowsQuerier reads rows. Both a write and a read transaction of the store are one.
@@ -72,6 +100,9 @@ func readOverride(ctx context.Context, q Querier, p place, lock bool) (override,
 		return override{}, false, err
 	}
 	o.version = uint32(version)
+	if p.scope == webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY {
+		o.splitSaveID()
+	}
 	return o, true, nil
 }
 
@@ -157,8 +188,8 @@ func writeVersion(ctx context.Context, f files, version uint32, body []byte) err
 	return nil
 }
 
-// removeFiles removes an override's file and every copy of its versions.
-func removeFiles(ctx context.Context, f files) error {
+// removeVersions removes the copies after the override file is gone.
+func removeVersions(ctx context.Context, f files) error {
 	names, err := f.list(ctx, versionsFolder)
 	if err != nil {
 		return err
@@ -171,5 +202,5 @@ func removeFiles(ctx context.Context, f files) error {
 			}
 		}
 	}
-	return f.remove(ctx, OverrideFile)
+	return nil
 }

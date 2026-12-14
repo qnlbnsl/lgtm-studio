@@ -296,6 +296,9 @@ function keepLevel(level: Level | undefined): void {
   if (!level) return;
   const f = feeds.get('level:' + levelId(level)) as Feed<Level | undefined> | undefined;
   if (!f || (f.value && f.value.revision > level.revision)) return;
+  // Only the live watch computes this count. A save receipt for the same
+  // revision may arrive later with the protobuf default of zero.
+  if (f.value) level = { ...level, changedAgents: f.value.changedAgents };
   f.value = level;
   emit();
 }

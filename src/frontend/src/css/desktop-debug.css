@@ -1,0 +1,17 @@
+.desktop-debug {
+  display: grid; gap: var(--space-4); min-width: 0; max-width: 720px;
+  margin: 0; padding: 0; border: 0; overflow-wrap: anywhere;
+}
+.desktop-debug section {
+  display: grid; min-width: 0; gap: var(--space-3); padding: var(--space-4);
+  border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface);
+}
+.desktop-debug h2 { margin: 0; font-size: var(--text-md); }
+.desktop-debug p { line-height: 1.5; margin: 0; }
+.desktop-debug form { display: grid; gap: var(--space-2); min-width: 0; }
+.desktop-debug label, .debug-line { display: flex; align-items: center; gap: var(--space-2); }
+.desktop-debug label { font-weight: 600; }
+.desktop-debug label:has(:disabled) { opacity: .65; }
+.debug-line { flex-wrap: wrap; justify-content: space-between; min-width: 0; }
+.debug-line .input { flex: 1 1 225px; min-width: 0; }
+.debug-line .btn { max-width: 100%; white-space: normal; height: auto; }

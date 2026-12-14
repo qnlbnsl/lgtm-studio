@@ -83,7 +83,7 @@ export function buildMac({ work, artifact, input, version, publish, credentials,
         ...(publish && path !== artifact ? ['--options', 'runtime'] : []), ...(jit ? ['--entitlements', entitlements] : []), path]);
     };
     signFrameworks(frameworks, sign, run);
-    for (const file of ['bin/lgtm-client', 'bin/lgtm-server', 'bin/lgtm-act',
+    for (const file of ['bin/lgtm-client', 'bin/lgtm-server', 'bin/lgtm-log-forwarder', 'bin/lgtm-act',
       'client-downloads/lgtm-client-darwin-arm64', 'client-downloads/lgtm-act-darwin-arm64']) {
       sign(join(resources, file));
     }

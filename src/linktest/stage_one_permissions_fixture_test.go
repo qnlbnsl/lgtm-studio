@@ -38,7 +38,7 @@ var stageOneClaudeModes = []itemSevenOption{{"plan", "Plan"}, {"default", "Defau
 // stageOneSessionOptions are the options of a session of the harness, without the modes named in
 // drop.
 func stageOneSessionOptions(harness string, drop ...string) []map[string]any {
-	session := itemSevenSmallSession()
+	session := modelPolicySession()
 	modes, current := stageOneClaudeModes, "auto"
 	if harness == "codex" {
 		modes, current = sprintEightCodexModes, "read-only"
@@ -65,7 +65,7 @@ func newStageOnePermissionsFixture(t *testing.T, options lifecycleOptions) *stag
 
 	describe := f.standIn("describe")
 	describe.SessionID, describe.Journal = sprintSixDescribe, ""
-	session := itemSevenSmallSession()
+	session := modelPolicySession()
 	session.modes = append(slices.Clone(stageOneClaudeModes), sprintEightCodexModes...)
 	describe.Options = session.config("auto", session.models[0].id, session.efforts[0].id, session.efforts)
 	body, err := json.Marshal(describe)

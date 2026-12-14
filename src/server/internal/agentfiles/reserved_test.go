@@ -80,7 +80,9 @@ func TestSkillsAreChecked(t *testing.T) {
 		return &lgtmv1.Skill{Name: "lint-go", Text: "---\nname: lint-go\ndescription: \"Lints Go.\"\n---\nRun it.\n",
 			Files: []*lgtmv1.SkillFile{{Path: "scripts/run.sh", Content: []byte("x"), Program: true}, {Path: "references/a.md"}}}
 	}
-	if err := validateSkill(good()); err != nil {
+	withNestedReference := good()
+	withNestedReference.Files = append(withNestedReference.Files, &lgtmv1.SkillFile{Path: "references/SKILL.md/guide.txt"})
+	if err := validateSkill(withNestedReference); err != nil {
 		t.Fatalf("A good skill was refused: %v", err)
 	}
 	cases := map[string]func(*lgtmv1.Skill){
@@ -91,6 +93,9 @@ func TestSkillsAreChecked(t *testing.T) {
 		"dot element":      func(s *lgtmv1.Skill) { s.Files[0].Path = "scripts/.hidden" },
 		"parent element":   func(s *lgtmv1.Skill) { s.Files[0].Path = "../x" },
 		"SKILL.md":         func(s *lgtmv1.Skill) { s.Files[0].Path = "SKILL.md" },
+		"SKILL.md folder":  func(s *lgtmv1.Skill) { s.Files[0].Path = "SKILL.md/guide.txt" },
+		"skill.md folder":  func(s *lgtmv1.Skill) { s.Files[0].Path = "skill.md/guide.txt" },
+		"Skill.MD file":    func(s *lgtmv1.Skill) { s.Files[0].Path = "Skill.MD" },
 		"absolute":         func(s *lgtmv1.Skill) { s.Files[0].Path = "/x" },
 		"twice":            func(s *lgtmv1.Skill) { s.Files[1].Path = s.Files[0].Path },
 		"file and folder":  func(s *lgtmv1.Skill) { s.Files[1].Path = "scripts" },

@@ -533,7 +533,7 @@ func newItemSevenFixture(t *testing.T, options itemSevenOptions) *itemSevenFixtu
 		options.limit = 4
 	}
 	if options.session.version == "" {
-		options.session = itemSevenSmallSession()
+		options.session = lifecycleSession()
 	}
 	f := &itemSevenFixture{projectFixture: new(projectFixture), wire: new(itemSevenWire),
 		gate: new(itemSevenCheckpoints), session: options.session}
@@ -580,6 +580,7 @@ func newItemSevenFixture(t *testing.T, options itemSevenOptions) *itemSevenFixtu
 		return report.facts.RepositoryRoot != nil
 	})
 	f.wire.waitAck(t, facts.number)
+	setupProjectAccounts(t, f.server, f.id, false)
 	f.appliedRoot = facts.facts.GetRepositoryRoot()
 	if f.appliedRoot != f.root {
 		t.Fatal("The applied Facts did not report the canonical configured repository root.")
@@ -885,8 +886,10 @@ type itemSevenSession struct {
 	version string
 	modes   []itemSevenOption
 	efforts []itemSevenOption
-	// models[0] is the adapter's default model.
-	models []itemSevenOption
+	// models[0] is the default model, with efforts above. Other models can
+	// advertise their own efforts when the probe selects them.
+	models       []itemSevenOption
+	otherEfforts map[string][]itemSevenOption
 }
 
 func itemSevenSmallSession() itemSevenSession {
@@ -1001,8 +1004,7 @@ func itemSevenStartScenario(start *linkv1.StartAgent, session itemSevenSession, 
 	return script.encode()
 }
 
-// itemSevenDescribeScenario offers the session's choices to the description probe. Each
-// non-default model has no efforts of its own.
+// itemSevenDescribeScenario offers the session's choices to the description probe.
 func itemSevenDescribeScenario(session itemSevenSession, never string) []byte {
 	var script itemSevenScript
 	script.expect("initialize", nil)
@@ -1012,7 +1014,12 @@ func itemSevenDescribeScenario(session itemSevenSession, never string) []byte {
 		"configOptions": session.config(session.modes[0].id, session.models[0].id, session.efforts[0].id, session.efforts)})
 	for _, model := range session.models[1:] {
 		script.expect("session/set_config_option", map[string]string{"sessionId": itemSevenDescribeID, "configId": "model", "value": model.id})
-		script.reply(map[string]any{"configOptions": session.config(session.modes[0].id, model.id, "", nil)})
+		efforts := session.otherEfforts[model.id]
+		current := ""
+		if len(efforts) > 0 {
+			current = efforts[0].id
+		}
+		script.reply(map[string]any{"configOptions": session.config(session.modes[0].id, model.id, current, efforts)})
 	}
 	script.step("wait_file", never)
 	return script.encode()

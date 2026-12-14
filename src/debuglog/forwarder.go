@@ -81,6 +81,9 @@ type sourceState struct {
 	stream, level                      string
 }
 type Forwarder struct {
+	// Only the desktop helper subscribes. The callback must never block capture.
+	view                              func(*debugv1.DebugRecord)
+	localOnly                         bool
 	mu                                sync.Mutex
 	stop                              <-chan struct{}
 	session, build                    string
@@ -506,6 +509,12 @@ func (f *Forwarder) admit(q *Queued) {
 	if time.Since(q.created) >= 60*time.Second {
 		f.drop(q, "age")
 		return
+	}
+	if f.view != nil {
+		f.view(q.Record)
+		if f.localOnly {
+			return
+		}
 	}
 	f.expire(time.Now())
 	for len(f.queue) >= QueueRecords || f.bytes+len(q.Encoded) > f.queueBytes {

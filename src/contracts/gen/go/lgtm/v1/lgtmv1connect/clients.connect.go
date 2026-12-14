@@ -62,6 +62,9 @@ const (
 	// ClientServiceScanClientHarnessesProcedure is the fully-qualified name of the ClientService's
 	// ScanClientHarnesses RPC.
 	ClientServiceScanClientHarnessesProcedure = "/lgtm.v1.ClientService/ScanClientHarnesses"
+	// ClientServiceRecheckLocalAccountsProcedure is the fully-qualified name of the ClientService's
+	// RecheckLocalAccounts RPC.
+	ClientServiceRecheckLocalAccountsProcedure = "/lgtm.v1.ClientService/RecheckLocalAccounts"
 	// ClientServiceReconnectClientProcedure is the fully-qualified name of the ClientService's
 	// ReconnectClient RPC.
 	ClientServiceReconnectClientProcedure = "/lgtm.v1.ClientService/ReconnectClient"
@@ -108,6 +111,9 @@ type ClientServiceClient interface {
 	RenameClient(context.Context, *connect.Request[v1.RenameClientRequest]) (*connect.Response[v1.RenameClientResponse], error)
 	// ScanClientHarnesses asks an online client to look for harnesses again. The result arrives on WatchClients.
 	ScanClientHarnesses(context.Context, *connect.Request[v1.ScanClientHarnessesRequest]) (*connect.Response[v1.ScanClientHarnessesResponse], error)
+	// RecheckLocalAccounts verifies the local desktop client's saved accounts.
+	// This operation is unavailable on dedicated servers.
+	RecheckLocalAccounts(context.Context, *connect.Request[v1.RecheckLocalAccountsRequest]) (*connect.Response[v1.RecheckLocalAccountsResponse], error)
 	// ReconnectClient restarts a client that is connected. A client that is not connected is refused
 	// with `failed_precondition`, because the server never dials a machine.
 	ReconnectClient(context.Context, *connect.Request[v1.ReconnectClientRequest]) (*connect.Response[v1.ReconnectClientResponse], error)
@@ -180,6 +186,12 @@ func NewClientServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(clientServiceMethods.ByName("ScanClientHarnesses")),
 			connect.WithClientOptions(opts...),
 		),
+		recheckLocalAccounts: connect.NewClient[v1.RecheckLocalAccountsRequest, v1.RecheckLocalAccountsResponse](
+			httpClient,
+			baseURL+ClientServiceRecheckLocalAccountsProcedure,
+			connect.WithSchema(clientServiceMethods.ByName("RecheckLocalAccounts")),
+			connect.WithClientOptions(opts...),
+		),
 		reconnectClient: connect.NewClient[v1.ReconnectClientRequest, v1.ReconnectClientResponse](
 			httpClient,
 			baseURL+ClientServiceReconnectClientProcedure,
@@ -209,18 +221,19 @@ func NewClientServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 
 // clientServiceClient implements ClientServiceClient.
 type clientServiceClient struct {
-	watchClients        *connect.Client[v1.WatchClientsRequest, v1.WatchClientsResponse]
-	getClientEnrollment *connect.Client[v1.GetClientEnrollmentRequest, v1.GetClientEnrollmentResponse]
-	setClientAccess     *connect.Client[v1.SetClientAccessRequest, v1.SetClientAccessResponse]
-	createClientToken   *connect.Client[v1.CreateClientTokenRequest, v1.CreateClientTokenResponse]
-	revokeClientToken   *connect.Client[v1.RevokeClientTokenRequest, v1.RevokeClientTokenResponse]
-	approveClient       *connect.Client[v1.ApproveClientRequest, v1.ApproveClientResponse]
-	renameClient        *connect.Client[v1.RenameClientRequest, v1.RenameClientResponse]
-	scanClientHarnesses *connect.Client[v1.ScanClientHarnessesRequest, v1.ScanClientHarnessesResponse]
-	reconnectClient     *connect.Client[v1.ReconnectClientRequest, v1.ReconnectClientResponse]
-	removeClient        *connect.Client[v1.RemoveClientRequest, v1.RemoveClientResponse]
-	setClientAgentLimit *connect.Client[v1.SetClientAgentLimitRequest, v1.SetClientAgentLimitResponse]
-	setClientRoles      *connect.Client[v1.SetClientRolesRequest, v1.SetClientRolesResponse]
+	watchClients         *connect.Client[v1.WatchClientsRequest, v1.WatchClientsResponse]
+	getClientEnrollment  *connect.Client[v1.GetClientEnrollmentRequest, v1.GetClientEnrollmentResponse]
+	setClientAccess      *connect.Client[v1.SetClientAccessRequest, v1.SetClientAccessResponse]
+	createClientToken    *connect.Client[v1.CreateClientTokenRequest, v1.CreateClientTokenResponse]
+	revokeClientToken    *connect.Client[v1.RevokeClientTokenRequest, v1.RevokeClientTokenResponse]
+	approveClient        *connect.Client[v1.ApproveClientRequest, v1.ApproveClientResponse]
+	renameClient         *connect.Client[v1.RenameClientRequest, v1.RenameClientResponse]
+	scanClientHarnesses  *connect.Client[v1.ScanClientHarnessesRequest, v1.ScanClientHarnessesResponse]
+	recheckLocalAccounts *connect.Client[v1.RecheckLocalAccountsRequest, v1.RecheckLocalAccountsResponse]
+	reconnectClient      *connect.Client[v1.ReconnectClientRequest, v1.ReconnectClientResponse]
+	removeClient         *connect.Client[v1.RemoveClientRequest, v1.RemoveClientResponse]
+	setClientAgentLimit  *connect.Client[v1.SetClientAgentLimitRequest, v1.SetClientAgentLimitResponse]
+	setClientRoles       *connect.Client[v1.SetClientRolesRequest, v1.SetClientRolesResponse]
 }
 
 // WatchClients calls lgtm.v1.ClientService.WatchClients.
@@ -261,6 +274,11 @@ func (c *clientServiceClient) RenameClient(ctx context.Context, req *connect.Req
 // ScanClientHarnesses calls lgtm.v1.ClientService.ScanClientHarnesses.
 func (c *clientServiceClient) ScanClientHarnesses(ctx context.Context, req *connect.Request[v1.ScanClientHarnessesRequest]) (*connect.Response[v1.ScanClientHarnessesResponse], error) {
 	return c.scanClientHarnesses.CallUnary(ctx, req)
+}
+
+// RecheckLocalAccounts calls lgtm.v1.ClientService.RecheckLocalAccounts.
+func (c *clientServiceClient) RecheckLocalAccounts(ctx context.Context, req *connect.Request[v1.RecheckLocalAccountsRequest]) (*connect.Response[v1.RecheckLocalAccountsResponse], error) {
+	return c.recheckLocalAccounts.CallUnary(ctx, req)
 }
 
 // ReconnectClient calls lgtm.v1.ClientService.ReconnectClient.
@@ -315,6 +333,9 @@ type ClientServiceHandler interface {
 	RenameClient(context.Context, *connect.Request[v1.RenameClientRequest]) (*connect.Response[v1.RenameClientResponse], error)
 	// ScanClientHarnesses asks an online client to look for harnesses again. The result arrives on WatchClients.
 	ScanClientHarnesses(context.Context, *connect.Request[v1.ScanClientHarnessesRequest]) (*connect.Response[v1.ScanClientHarnessesResponse], error)
+	// RecheckLocalAccounts verifies the local desktop client's saved accounts.
+	// This operation is unavailable on dedicated servers.
+	RecheckLocalAccounts(context.Context, *connect.Request[v1.RecheckLocalAccountsRequest]) (*connect.Response[v1.RecheckLocalAccountsResponse], error)
 	// ReconnectClient restarts a client that is connected. A client that is not connected is refused
 	// with `failed_precondition`, because the server never dials a machine.
 	ReconnectClient(context.Context, *connect.Request[v1.ReconnectClientRequest]) (*connect.Response[v1.ReconnectClientResponse], error)
@@ -383,6 +404,12 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(clientServiceMethods.ByName("ScanClientHarnesses")),
 		connect.WithHandlerOptions(opts...),
 	)
+	clientServiceRecheckLocalAccountsHandler := connect.NewUnaryHandler(
+		ClientServiceRecheckLocalAccountsProcedure,
+		svc.RecheckLocalAccounts,
+		connect.WithSchema(clientServiceMethods.ByName("RecheckLocalAccounts")),
+		connect.WithHandlerOptions(opts...),
+	)
 	clientServiceReconnectClientHandler := connect.NewUnaryHandler(
 		ClientServiceReconnectClientProcedure,
 		svc.ReconnectClient,
@@ -425,6 +452,8 @@ func NewClientServiceHandler(svc ClientServiceHandler, opts ...connect.HandlerOp
 			clientServiceRenameClientHandler.ServeHTTP(w, r)
 		case ClientServiceScanClientHarnessesProcedure:
 			clientServiceScanClientHarnessesHandler.ServeHTTP(w, r)
+		case ClientServiceRecheckLocalAccountsProcedure:
+			clientServiceRecheckLocalAccountsHandler.ServeHTTP(w, r)
 		case ClientServiceReconnectClientProcedure:
 			clientServiceReconnectClientHandler.ServeHTTP(w, r)
 		case ClientServiceRemoveClientProcedure:
@@ -472,6 +501,10 @@ func (UnimplementedClientServiceHandler) RenameClient(context.Context, *connect.
 
 func (UnimplementedClientServiceHandler) ScanClientHarnesses(context.Context, *connect.Request[v1.ScanClientHarnessesRequest]) (*connect.Response[v1.ScanClientHarnessesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ClientService.ScanClientHarnesses is not implemented"))
+}
+
+func (UnimplementedClientServiceHandler) RecheckLocalAccounts(context.Context, *connect.Request[v1.RecheckLocalAccountsRequest]) (*connect.Response[v1.RecheckLocalAccountsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ClientService.RecheckLocalAccounts is not implemented"))
 }
 
 func (UnimplementedClientServiceHandler) ReconnectClient(context.Context, *connect.Request[v1.ReconnectClientRequest]) (*connect.Response[v1.ReconnectClientResponse], error) {

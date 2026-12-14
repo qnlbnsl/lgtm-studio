@@ -106,6 +106,10 @@ func (s *Service) Binding(ctx context.Context, q Querier, agentID string) (*v1.M
 // ValidateContinuation retains the original selection and authority, but reloads hard policy
 // against the exact running placement. Preferences alone cannot replace a granted assignment.
 func (s *Service) ValidateContinuation(ctx context.Context, tx *store.Tx, b *v1.ModelContinuationBinding) (*v1.ModelContinuationValidation, error) {
+	return s.validateContinuation(ctx, tx, b, false)
+}
+
+func (s *Service) validateContinuation(ctx context.Context, tx *store.Tx, b *v1.ModelContinuationBinding, queueWake bool) (*v1.ModelContinuationValidation, error) {
 	if err := Lock(ctx, tx); err != nil {
 		return nil, err
 	}
@@ -139,6 +143,11 @@ func (s *Service) ValidateContinuation(ctx context.Context, tx *store.Tx, b *v1.
 	}
 	if err = s.checkTaskBinding(ctx, tx, r, agent); err != nil {
 		return nil, err
+	}
+	// A post may wait for the original machine to reconnect. The stored binding
+	// carries no validation until delivery checks the current placement and policy.
+	if queueWake && s.options.Online != nil && !s.options.Online(r.GetPlacement().GetMachineId()) {
+		return nil, nil
 	}
 	var original ResolveRequest
 	if err = json.Unmarshal(request, &original); err != nil {

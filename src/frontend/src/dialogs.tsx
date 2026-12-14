@@ -16,8 +16,7 @@ import { PermissionLevel } from '@lgtm/api/agents';
 import { type InteractiveSupport, RunMode } from '@lgtm/api/harness_settings';
 import { ClientState } from '@lgtm/api/clients';
 import { ProjectKind, type SessionBackupSummary } from '@lgtm/api/projects';
-import { SignInMachineState } from '@lgtm/api/signins';
-import { stateOn } from './server/signins';
+import { verifiedOn } from './server/signins';
 import { LeadRunModeField, realLeadChoiceOptions, resolveRealLeadChoice, useProjectLead } from './project-lead';
 import { LeadSignInMenu, useLeadSignIn } from './signins';
 import { Dialog, registerDialog, Avatar, Empty, MergeFacts, Menu } from './ui';
@@ -353,13 +352,12 @@ function RealNewProject({ s, d }: DialogProps) {
     if (!scope || currentMachine(scope, f.clientId)?.state !== ClientState.ONLINE) return undefined;
     const pick = leadFor(f);
     const { modelId, effortId, permissionLevel } = pick;
-    const available = realLeadChoiceOptions(scope, f.clientId, leadSignIn.id);
-    const harness = leadHarness(pick, available);
+    const harness = leadHarness(pick, realLeadChoiceOptions(scope, f.clientId));
     const choice = resolveRealLeadChoice(scope, f.clientId, {
       harness, signInId: leadSignIn.id, ...(modelId !== undefined && { modelId }), ...(effortId !== undefined && { effortId }),
       permissionLevel: permissionLevel ?? defaultLeadLevel(scope), defaultLevel: defaultLeadLevel(scope),
     });
-    const support = available.find((option) => option.harness === harness)?.interactiveSupport;
+    const support = realLeadChoiceOptions(scope, f.clientId, leadSignIn.id).find((option) => option.harness === harness)?.interactiveSupport;
     return choice && { ...choice, runMode: runModeFor(harness, support, f.runMode) ?? (f.explicitHarness ? RunMode.ACP : undefined) };
   };
   const freshProject = (f: CreationForm): ProjectIntent['body'] | undefined => {
@@ -537,7 +535,7 @@ function RealNewProject({ s, d }: DialogProps) {
   const leadSignIn = useLeadSignIn(harness, clientId, lead.signInId);
   const recovery = form.current.recovery;
   const account = leadSignIn.rows.find((row) => row.id === leadSignIn.id);
-  const verified = account && stateOn(account, clientId) === SignInMachineState.WORKS;
+  const verified = account && verifiedOn(account, clientId);
   const portable = harness === 'claude' || harness === 'codex';
   const lookup = !isNew && hasRepo && verified && portable ? JSON.stringify([repo, clientId, harness, leadSignIn.id]) : '';
   const [refresh, setRefresh] = useState(0);

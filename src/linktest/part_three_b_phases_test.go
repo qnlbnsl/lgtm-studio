@@ -14,8 +14,8 @@ import (
 // The checks LB1 and LB2 of sprint B: the gates of the moves of a sprint, the owner's override, a
 // fix sprint, and the steps of a phase that reach the lead from the sprint's copy of its workflow.
 //
-// The task of sprint 1 is of the kind other, so that it is done when its builder finishes it and
-// the check does not wait for a review. The case starts a server, a client, a lead and a builder,
+// The project turns off agent review so finishing the task satisfies the gate.
+// The case starts a server, a client, a lead and a builder,
 // so it takes longer than 20 seconds on a loaded host; it waits for no limit of the product.
 func TestPartThreeBPhases(t *testing.T) {
 	const ownSteps = "Build the printer by the owner's own steps."
@@ -65,7 +65,7 @@ func TestPartThreeBPhases(t *testing.T) {
 	// the website), and refuses the move to Done without one. This check is of the gates of stage 1,
 	// so the project turns the automatic merge off; TestStageTwoRestBProjectWorkflow checks the merge.
 	if _, err := f.projects.SetProjectSettings(t.Context(), s1RepoKeyed(&webv1.SetProjectSettingsRequest{
-		ProjectId: project, Settings: &webv1.ProjectSettings{AutoMergeFix: false, NightlyFullRun: false},
+		ProjectId: project, Settings: &webv1.ProjectSettings{AutoMergeFix: false, NightlyFullRun: false, AgentReview: new(bool)},
 	})); err != nil {
 		t.Fatalf("Could not turn off the automatic merge of fix sprints: %v.", err)
 	}
@@ -168,7 +168,8 @@ func TestPartThreeBPhases(t *testing.T) {
 	// LB1. The owner's move of sprint 3 past its unmet gate is refused without override_gate, and
 	// allowed with it. The sprint's output records the override, and the lead hears of it.
 	add := &webv1.AddTaskRequest{SprintId: printer, Task: &webv1.TaskSpec{Title: "Layout", Brief: "Lay the output out.",
-		Kind: webv1.TaskKind_TASK_KIND_OTHER, Complexity: webv1.WorkerComplexity_WORKER_COMPLEXITY_LOW}}
+		Kind: webv1.TaskKind_TASK_KIND_OTHER, Complexity: webv1.WorkerComplexity_WORKER_COMPLEXITY_LOW,
+		WorkArea: webv1.ModelWorkArea_MODEL_WORK_AREA_BACKEND, ComplexityReason: "Format one output stream."}}
 	if _, err := f.work.AddTask(t.Context(), partThreeBKeyed(add)); err != nil {
 		t.Fatalf("The owner could not add a task to sprint 3 (%s).", connect.CodeOf(err))
 	}

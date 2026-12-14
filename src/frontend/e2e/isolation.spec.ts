@@ -3,13 +3,16 @@ import { AgentFailureReason, AgentRole, AgentService, AgentState } from '@lgtm/a
 import { ClientIsolationKind, ClientIsolationState, ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
+import { SignInService } from '@lgtm/api/signins';
 import { expect } from '@playwright/test';
+import { verifiedClaude } from './fixtures/verified-claude';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
 const gibibyte = 1024n ** 3n;
 const machine = { id: 'iso-studio', name: 'Studio', state: ClientState.ONLINE, agentLimit: 4, hostsServer: true };
+const claude = verifiedClaude(machine.id, 'Studio Claude', { models: [{ id: 'model', label: 'Fixture model' }] });
 const bubblewrap = { kind: ClientIsolationKind.BUBBLEWRAP, state: ClientIsolationState.WORKS, version: '0.11.0' };
 const mac = { ...machine, id: 'iso-mac', name: 'Mac', hostsServer: false,
   isolation: { kind: ClientIsolationKind.SEATBELT, state: ClientIsolationState.MISSING } };
@@ -29,13 +32,13 @@ async function servePeer(pageOrigin: string) {
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
   const thread = controlledAgentWatch(AgentService.method.watchThread);
   const updates: { paths?: string[]; key: string | null }[] = [];
-  const starts: string[] = [];
+  const starts: { clientId: string | undefined; signInId: string | undefined }[] = [];
   const server = await serveAgentServer({
     pageOrigin,
     tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
+        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName],
       }));
       for (const watch of [clients, projects, agents, thread]) watch.register(router);
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
@@ -43,12 +46,14 @@ async function servePeer(pageOrigin: string) {
         await new Promise<void>((done) => signal.addEventListener('abort', () => done(), { once: true }));
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { choices: [{
-          id: 'iso-claude', clientId: machine.id, harness: 'claude',
-          result: { case: 'description', value: { signedIn: true, models: [{ id: 'model', label: 'Fixture model' }] } },
-        }] } } };
+        yield { change: { case: 'all', value: { choices: [claude.choice] } } };
         await new Promise<void>((done) => signal.addEventListener('abort', () => done(), { once: true }));
       });
+      router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { signIns: [claude.signIn] } } };
+        await new Promise<void>((done) => signal.addEventListener('abort', () => done(), { once: true }));
+      });
+      router.rpc(ProjectService.method.listSessionBackups, () => ({ backups: [] }));
       router.rpc(ProjectService.method.updateProject, ({ readOnlyFolders }, context) => {
         const paths = readOnlyFolders?.paths;
         updates.push({ paths, key: context.requestHeader.get('Lgtm-Request-Key') });
@@ -57,8 +62,8 @@ async function servePeer(pageOrigin: string) {
         projects.attempts[0]!.send({ change: { case: 'saved', value: saved } });
         return { project: saved };
       });
-      router.rpc(ProjectService.method.createProject, ({ clientId }) => {
-        starts.push(clientId);
+      router.rpc(ProjectService.method.createProject, ({ clientId, signInId }) => {
+        starts.push({ clientId, signInId });
         throw new ConnectError('Isolation unavailable on Studio', Code.FailedPrecondition);
       });
     },
@@ -155,6 +160,7 @@ isolationTest('Project Settings saves, keeps a rejected draft, and clears read-o
 
 isolationTest('New project shows the server refusal with the machine name', async ({ page, rig }) => {
   await rig.open('/machines');
+  await expect(page.getByRole('button', { name: 'Show details for Studio', ...exact })).toBeVisible();
   rig.peer.clients.attempts[0]!.send({ change: { case: 'saved', value: { ...machine, isolation: {
     ...bubblewrap, state: ClientIsolationState.REFUSED,
   } } } });
@@ -162,7 +168,8 @@ isolationTest('New project shows the server refusal with the machine name', asyn
     { clientId: machine.id, repo: repository.id });
   const dialog = page.getByRole('dialog', { name: 'New project', ...exact });
   await dialog.getByRole('textbox', { name: 'Goal', ...exact }).fill('Start a project.');
+  await expect(dialog.getByRole('button', { name: `${claude.signIn.name} (Account)`, ...exact })).toBeVisible();
   await dialog.getByRole('button', { name: 'Create project', ...exact }).click();
-  await expect.poll(() => rig.peer.starts).toEqual([machine.id]);
+  await expect.poll(() => rig.peer.starts).toEqual([{ clientId: machine.id, signInId: claude.signIn.id }]);
   await expect(dialog.getByText('Isolation unavailable on Studio', exact)).toBeVisible();
 });

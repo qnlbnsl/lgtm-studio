@@ -5,7 +5,7 @@ import { HARNESSES } from '../data';
 import { ago, href, Icon, swap, useMedia, useNow, useRoute } from '../lib';
 import { realLeadChoiceOptions, resolveRealLeadChoice } from '../project-lead';
 import { useChats, type ChatChoices } from '../server/chats';
-import { ofHarness, preferredOn, signInsOffered, usableOn, useSignIns } from '../server/signins';
+import { ofHarness, preferredOn, signInsOffered, usableOn, useSignIns, verifiedAccountChoices } from '../server/signins';
 import { captureSession } from '../server/sync';
 import { runsAgents } from '../server/tests';
 import { t } from '../texts';
@@ -40,15 +40,24 @@ export function StudioSetup({ s, active, pending, onPending, onCreated, close, o
   const { rows, ready } = useSignIns(scope);
   const [pick, setPick] = useState<ChatChoices>({});
   const machines = s.machines.filter(runsAgents);
-  const available = (id: string) => scope ? realLeadChoiceOptions(scope, id).filter((c) =>
-    (c.harness === 'claude' || c.harness === 'codex') && preferredOn(rows, c.harness, id)) : [];
+  const available = (id: string) => {
+    if (!scope) return [];
+    const verified = new Set(verifiedAccountChoices(scope, id).map((a) => a.account));
+    return realLeadChoiceOptions(scope, id).flatMap(({ harness, signInId }) => {
+      if (harness !== 'claude' && harness !== 'codex') return [];
+      // Only the named account can use the machine report. Other accounts need their own description.
+      const described = rows.filter((a) => a.id === signInId || verified.has(a.id));
+      const account = preferredOn(described, harness, id);
+      return account ? [{ harness, signInId: account.id }] : [];
+    });
+  };
   const online = machines.filter((m) => m.status === 'online');
   const clientId = pick.clientId ?? (online.find((m) => available(m.id).length) ?? online[0])?.id ?? '';
   const harnesses = available(clientId);
   const harness = pick.harness ?? harnesses[0]?.harness ?? '';
   const accounts = ofHarness(rows, harness).filter((a) => a.enabled && usableOn(a, clientId));
-  const signInId = pick.signInId ?? preferredOn(rows, harness, clientId)?.id;
-  const report = scope && realLeadChoiceOptions(scope, clientId, signInId).find((c) => c.harness === harness);
+  const signInId = pick.signInId ?? harnesses.find((c) => c.harness === harness)?.signInId;
+  const report = scope && signInId ? realLeadChoiceOptions(scope, clientId, signInId).find((c) => c.harness === harness) : undefined;
   const description = report?.result.case === 'description' ? report.result.value : undefined;
   const models = description?.models ?? [];
   const efforts = pick.modelId ? models.find((m) => m.id === pick.modelId)?.efforts ?? [] : description?.defaultModelEfforts ?? [];

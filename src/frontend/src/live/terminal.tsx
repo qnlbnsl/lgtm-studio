@@ -2,7 +2,8 @@ import { errorText } from './reads';
 import { copyText } from '../secure-context';
 // Terminal renderers stay in this page's memory.
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
-import { Icon, cx, notify, href, persist, remember } from '../lib';
+import { Icon, cx, notify, href } from '../lib';
+import { clampTerminalSize, maxTerminalSize, minTerminalSize, terminalFontStack } from '../font-preferences';
 import { machineOf } from '../data';
 import { Menu } from '../ui';
 import { TerminalLaunch } from '../terminal-launch';
@@ -46,7 +47,7 @@ export function measureXterm(el: HTMLElement, term: XTerminal, font: number) {
 
 /** The parts of an xterm.js terminal this tab uses. The live connection lends the class. */
 interface XTerm {
-  options: { disableStdin?: boolean; fontSize?: number }; element?: HTMLElement; cols: number; rows: number;
+  options: { disableStdin?: boolean; fontFamily?: string; fontSize?: number }; element?: HTMLElement; cols: number; rows: number;
   buffer: { active: { length: number; type: string; getLine(row: number): { translateToString(trimRight?: boolean): string } | undefined } };
   open(el: HTMLElement): void; resize(cols: number, rows: number): void; focus(): void; dispose(): void; clear(): void; write(text: string): void;
   onData(listener: (text: string) => void): unknown;
@@ -61,7 +62,7 @@ interface ProjectShells { sessions: Shell[]; active: string | null; dismissed: S
 /** The parts of a store patch that change the open shells. */
 interface ShellPatch { chatEvent?: { event?: { _tag?: string; settings?: { terminalEnabled?: boolean } } }; conn?: { status: string }; session?: { status: string } }
 
-let mapping: LiveMaps | undefined, enabled: boolean | undefined, loading: Promise<void> | null = null, fontSize = Math.max(11, Math.min(18, persist('termFont', 13)));
+let mapping: LiveMaps | undefined, enabled: boolean | undefined, loading: Promise<void> | null = null;
 const projects = new Map<Id, ProjectShells>();
 export function setMapping(value: LiveMaps | undefined): void { mapping = value; }
 function end(session: Shell, reason: string): void {
@@ -106,14 +107,17 @@ function textOf(terminal: XTerm): string {
   for (let row = 0; row < buffer.length; row++) lines.push(buffer.getLine(row)?.translateToString(true) || '');
   return lines.join('\n');
 }
-function TerminalView({ session, active, sizeChanged }: { session: Shell; active: boolean; sizeChanged: () => void }) {
+function TerminalView({ session, active, sizeChanged, fontFamily, fontSize }: {
+  session: Shell; active: boolean; sizeChanged: () => void; fontFamily: string; fontSize: number;
+}) {
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = host.current!, term = session.terminal;
-    if (!term.element) term.open(el); else el.appendChild(term.element);
+    term.options.fontFamily = fontFamily;
+    term.options.fontSize = fontSize;
+    if (!term.element) term.open(el); else if (term.element.parentElement !== el) el.appendChild(term.element);
     const fit = () => {
       if (!active || !el.clientWidth || !el.clientHeight) return;
-      term.options.fontSize = fontSize;
       const screen = term.element!.querySelector('.xterm-screen')!;
       const style = getComputedStyle(el);
       const width = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 14;
@@ -124,14 +128,18 @@ function TerminalView({ session, active, sizeChanged }: { session: Shell; active
         if (!session.ended) engine.request('client.terminal.resize', { sessionId: session.id, ...dim }).catch(e => end(session, errorText(e)));
       }
     };
-    fit(); const observer = new ResizeObserver(fit); observer.observe(el); document.fonts?.ready.then(fit);
-    if (active) term.focus();
-    return () => observer.disconnect();
-  }, [session.id, active, fontSize]);
+    fit(); const observer = new ResizeObserver(fit); observer.observe(el);
+    let current = true;
+    void document.fonts?.ready.then(() => { if (current) fit(); });
+    return () => { current = false; observer.disconnect(); };
+  }, [session.id, active, fontFamily, fontSize]);
+  useLayoutEffect(() => { if (active) session.terminal.focus(); }, [session.id, active]);
   return <div ref={host} class="term-host" hidden={!active} aria-label={t('live.terminal.terminal_view.shell_in_label', { label: session.label })} />;
 }
 const keys: [label: string, text: string | null][] = [[t('live.terminal.keyboard.esc'), '\x1b'], [t('live.terminal.keyboard.tab'), '\t'], [t('live.terminal.keyboard.ctrl'), null], [t('live.terminal.keyboard.left_arrow'), '\x1b[D'], [t('live.terminal.keyboard.down_arrow'), '\x1b[B'], [t('live.terminal.keyboard.up_arrow'), '\x1b[A'], [t('live.terminal.keyboard.right_arrow'), '\x1b[C'], [t('live.terminal.keyboard.pipe_symbol'), '|'], [t('live.terminal.keyboard.slash_symbol'), '/'], [t('live.terminal.keyboard.dash_symbol'), '-'], [t('live.terminal.keyboard.tilde_symbol'), '~'], [t('live.terminal.keyboard.colon_symbol'), ':']];
 export function LiveTerminalTab({ s, project }: { s: State; project: Project }) {
+  const fontSize = s.prefs.termFont;
+  const fontFamily = terminalFontStack(s.prefs.terminalFontName);
   const [, changed] = useState(0), [notice, setNotice] = useState(''), [opening, setOpening] = useState(false);
   const redraw = () => changed(n => n + 1);
   if (!projects.has(project.id)) projects.set(project.id, { sessions: [], active: null, dismissed: new Set() });
@@ -151,7 +159,7 @@ export function LiveTerminalTab({ s, project }: { s: State; project: Project }) 
     engine.request('client.terminal.write', { sessionId: session.id, text }).catch(e => end(session, errorText(e)));
   };
   const attach = (worktree: ShellWorktree, sessionId: string) => {
-    const terminal = new (mapping!.Terminal as unknown as new (options: object) => XTerm)({ cols: 80, rows: 24, fontSize, fontFamily: getComputedStyle(document.documentElement).getPropertyValue('--font-mono').trim() || 'monospace', lineHeight: 1.45, scrollback: 1500, cursorBlink: true, logLevel: 'off', theme: { background: getComputedStyle(document.documentElement).getPropertyValue('--color-term-bg').trim() || '#181818', foreground: getComputedStyle(document.documentElement).getPropertyValue('--color-term-text').trim() || '#dddddd' } });
+    const terminal = new (mapping!.Terminal as unknown as new (options: object) => XTerm)({ cols: 80, rows: 24, fontSize, fontFamily, lineHeight: 1.45, scrollback: 1500, cursorBlink: true, logLevel: 'off', theme: { background: getComputedStyle(document.documentElement).getPropertyValue('--color-term-bg').trim() || '#181818', foreground: getComputedStyle(document.documentElement).getPropertyValue('--color-term-text').trim() || '#dddddd' } });
     const item: Shell = { id: sessionId, terminal, label: worktree.kind === 'project' ? project.name : worktree.branch, worktree, dim: { cols: 80, rows: 24 }, ended: '' };
     terminal.onData(text => {
       if (item.ended) return;
@@ -218,7 +226,7 @@ export function LiveTerminalTab({ s, project }: { s: State; project: Project }) 
   }, [s.conn.status, enabled, project.id]);
   const options = worktrees.map(w => ({ value: w.id, label: (w.kind === 'project' ? project.name : w.branch) + ' · ' + (machineOf(s, w.machine)?.name || w.machine), folder: w.folder, reason: w.machine !== 'local' ? 'Engine work needed: local machine only' : null }));
   const newSession = (className = 'btn sm') => <TerminalLaunch options={options} disabled={opening || s.conn.status !== 'live'} onOpen={(value) => { const place = worktrees.find(w => w.id === value); if (place) open(place); }} className={className} />;
-  const font = (n: number) => { fontSize = Math.max(11, Math.min(18, n)); remember('termFont', fontSize); redraw(); };
+  const font = (n: number) => act.setPref('termFont', clampTerminalSize(n));
   const rename = (item: Shell) => act.openDialog({ type: 'rename', title: t('live.terminal.rename_session.rename_session'), value: item.label, taken: state.sessions.filter(x => x !== item).map(x => x.label), note: t('live.terminal.rename_session.the_name_is_only_a_label_for_this'), onRename: (value: string) => { item.label = value; redraw(); } });
   if (enabled === false) return <div class="term">
     <div class="term-none">
@@ -259,11 +267,11 @@ export function LiveTerminalTab({ s, project }: { s: State; project: Project }) 
       <span class="grow" />
       <div class="term-tools">
         <div class="term-font not-phone" role="group" aria-label={t('live.terminal.live_terminal_tab.text_size')}>
-          <button type="button" class="icon-btn" aria-label={t('live.terminal.live_terminal_tab.smaller_text')} disabled={fontSize <= 11} onClick={() => font(fontSize - 1)}>
+          <button type="button" class="icon-btn" aria-label={t('live.terminal.live_terminal_tab.smaller_text')} disabled={fontSize <= minTerminalSize} onClick={() => font(fontSize - 1)}>
             <Icon name="minus" size={14} />
           </button>
           <span class="num">{fontSize}</span>
-          <button type="button" class="icon-btn" aria-label={t('live.terminal.live_terminal_tab.larger_text')} disabled={fontSize >= 18} onClick={() => font(fontSize + 1)}>
+          <button type="button" class="icon-btn" aria-label={t('live.terminal.live_terminal_tab.larger_text')} disabled={fontSize >= maxTerminalSize} onClick={() => font(fontSize + 1)}>
             <Icon name="plus" size={14} />
           </button>
         </div>
@@ -271,8 +279,8 @@ export function LiveTerminalTab({ s, project }: { s: State; project: Project }) 
       { label: t('live.terminal.live_terminal_tab.rename_session'), icon: 'pencil', onSelect: () => rename(session) },
       { label: t('live.terminal.live_terminal_tab.copy_all_output'), icon: 'copy', onSelect: () => copyText(textOf(session.terminal)).catch(() => setNotice('Copying is blocked in this browser')) },
       { label: t('live.terminal.live_terminal_tab.clear_scrollback'), icon: 'rotate-ccw', disabled: session.terminal.buffer.active.type === 'alternate', onSelect: () => session.terminal.clear() },
-      { label: t('live.terminal.live_terminal_tab.larger_text'), icon: 'plus', disabled: fontSize >= 18, onSelect: () => font(fontSize + 1) },
-      { label: t('live.terminal.live_terminal_tab.smaller_text'), icon: 'minus', disabled: fontSize <= 11, onSelect: () => font(fontSize - 1) },
+      { label: t('live.terminal.live_terminal_tab.larger_text'), icon: 'plus', disabled: fontSize >= maxTerminalSize, onSelect: () => font(fontSize + 1) },
+      { label: t('live.terminal.live_terminal_tab.smaller_text'), icon: 'minus', disabled: fontSize <= minTerminalSize, onSelect: () => font(fontSize - 1) },
       { sep: true }, { label: t('live.terminal.live_terminal_tab.close_session'), icon: 'x', danger: true, onSelect: () => close(session) }
     ]} />
       </div>
@@ -292,7 +300,7 @@ export function LiveTerminalTab({ s, project }: { s: State; project: Project }) 
       <span class="grow">{t('live.terminal.live_terminal_tab.this_terminal_is_open_in_another')}</span>
     </div>}
     {notice && <div class="term-bar error" role="status">{notice}</div>}
-    {state.sessions.map(item => <TerminalView key={item.id} session={item} active={item === session} sizeChanged={redraw} />)}
+    {state.sessions.map(item => <TerminalView key={item.id} session={item} active={item === session} sizeChanged={redraw} fontFamily={fontFamily} fontSize={fontSize} />)}
     <div class="term-keys only-phone-keys" role="group" aria-label={t('live.terminal.live_terminal_tab.extra_keys')}>
       {keys.map(([label, key]) => <button type="button" aria-label={label} disabled={!!ended} aria-pressed={key === null ? !!session.ctrl : undefined} onPointerDown={e => e.preventDefault()} onClick={() => { if (key === null) { session.ctrl = !session.ctrl; redraw(); } else { write(key); session.terminal.focus(); } }}>
       {label}

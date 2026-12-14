@@ -21,11 +21,11 @@ var (
 	wantLeadToolsBeforeMockups = []string{"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
 		"plan_sprint", "update_sprint", "move_sprint", "add_tasks", "update_task", "assign_task",
 		"list_tasks", "read_task", "post", "read_posts", "write_end_result", "move_project",
-		"start_review_round", "close_review_round", "run_tests", "read_test_run", "ask_owner", "request_personal_file"}
-	wantLeadTools   = slices.Concat([]string{"propose_models", "read_promoted_chat"}, wantLeadToolsBeforeMockups, []string{"record_mocks", "reply_on_mockup", "openpencil", "run_action", "read_action_run"})
+		"start_review_round", "close_review_round", "run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file"}
+	wantLeadTools   = slices.Concat([]string{"propose_models", "read_promoted_chat"}, wantLeadToolsBeforeMockups, []string{"record_mocks", "reply_on_mockup", "openpencil", "run_action", "read_action_run", "browser_tab"})
 	wantWorkerTools = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",
-		"run_tests", "read_test_run", "ask_owner", "request_personal_file", "record_mocks", "reply_on_mockup", "run_action", "read_action_run"}
-	wantRepositoryTools = slices.Concat(wantLeadToolsBeforeMockups, wantProjectTools, []string{"record_mocks", "reply_on_mockup", "record_design", "openpencil", "run_action", "read_action_run"})
+		"run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file", "record_mocks", "reply_on_mockup", "run_action", "read_action_run", "browser_tab"}
+	wantRepositoryTools = slices.Concat(wantLeadToolsBeforeMockups, wantProjectTools, []string{"record_mocks", "reply_on_mockup", "record_design", "openpencil", "run_action", "read_action_run", "browser_tab"})
 )
 
 func requireToolDefinition(t *testing.T, name string) map[string]any {
@@ -207,7 +207,7 @@ func TestToolSetLists(t *testing.T) {
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, wantLeadTools},
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, wantWorkerTools},
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY, wantRepositoryTools},
-		{linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT, []string{"list_tasks", "read_task", "read_posts"}},
+		{linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT, []string{"list_tasks", "read_task", "read_posts", "submit_session_report", "browser_tab"}},
 	}
 	for i, tc := range cases {
 		start := "start-" + string(rune('a'+i))
@@ -238,6 +238,8 @@ func TestToolSetLists(t *testing.T) {
 func TestProjectChatToolRelay(t *testing.T) {
 	caller := &fakeToolCaller{replies: []*linkv1.CallToolResponse{
 		{Result: &linkv1.CallToolResponse_ListTasks{ListTasks: &linkv1.ListTasksResult{}}},
+		{Result: &linkv1.CallToolResponse_BrowserTab{BrowserTab: &linkv1.BrowserTabResult{Result: "page"}}},
+		{Result: &linkv1.CallToolResponse_SubmitSessionReport{SubmitSessionReport: &linkv1.SubmitSessionReportResult{}}},
 	}}
 	r, err := New(t.Context(), Options{
 		StateDir: t.TempDir(), RunID: "run-1", Limit: 1, Tools: caller, toolsSocket: shortRunnerSocket(t),
@@ -270,6 +272,31 @@ func TestProjectChatToolRelay(t *testing.T) {
 	read := &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ListTasks{ListTasks: &linkv1.ListTasksRequest{}}}
 	if result, err := r.relayTool(t.Context(), secret, read); err != nil || result.GetListTasks() == nil {
 		t.Fatalf("The relay failed to read project tasks: %v", err)
+	}
+	tab, refusal := toolRequest(browserTabTool, json.RawMessage(`{"action":"read"}`))
+	if refusal != "" {
+		t.Fatal(refusal)
+	}
+	tab.AgentId, tab.StartId, tab.RunId = "other", "other", "other"
+	if reply, err := r.relayTool(t.Context(), secret, tab); err != nil || reply.GetBrowserTab().GetResult() != "page" {
+		t.Fatalf("The browser relay failed: %v", err)
+	}
+	if call := caller.recorded()[1]; call.AgentId != "chat" || call.StartId != "start" || call.RunId != "run-1" || call.GetBrowserTab().GetAction() != "read" {
+		t.Fatalf("The browser relay lost the authenticated caller or action: %v", call)
+	}
+	report, refusal := toolRequest("submit_session_report", json.RawMessage(`{"outcome":"A timeout","improvement":"Set a deadline","category":"rule"}`))
+	if refusal != "" {
+		t.Fatal(refusal)
+	}
+	report.AgentId, report.StartId = "someone-else", "other"
+	if reply, err := r.relayTool(t.Context(), secret, report); err != nil || reply.GetSubmitSessionReport() == nil || toolResult(reply)["isError"] != false {
+		t.Fatalf("report relay: %v %v", err, reply)
+	}
+	if sent := caller.recorded()[2]; sent.AgentId != "chat" || sent.StartId != "start" || sent.GetSubmitSessionReport().GetImprovement() != "Set a deadline" {
+		t.Fatal(sent)
+	}
+	if _, refusal := toolRequest("submit_session_report", json.RawMessage(`{"outcome":"A timeout","improvement":"Set a deadline","repository_id":"other"}`)); refusal == "" {
+		t.Fatal("accepted caller-chosen repository")
 	}
 }
 

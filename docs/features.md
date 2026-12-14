@@ -19,6 +19,14 @@ An earlier, much longer list of message-board features was written for the
 Synapse fork. It is at `docs/message-board/features.md` in the
 `herdr-synapse` checkout, and it is the main input for section 2 below.
 
+## Desktop diagnostics
+
+- **Debug settings and a live log window** (agreed, 2026-12-13).
+  A desktop user can inspect logs locally and optionally send new records to a paired collector.
+  In each deployment mode, the window shows only the services the app runs on this machine.
+  The standalone website has no control over desktop capture.
+  See the [desktop instructions](../src/desktop/README.md#debug-log-shipping).
+
 ## The next piece: installation and configuration
 
 - **A desktop app containing the Personal installation** (agreed, 2026-12-08).
@@ -1950,8 +1958,37 @@ The owner can dismiss a suggestion without losing the reports.
 Deleting a report removes its contribution to a suggestion.
 Only the owner applies changes to a skill or a workflow.
 
-The earlier proposal for a model to read reports and file public issues remains separate.
-Studio sends no reports to a model or a public issue tracker during a review.
+## Recommendations on Home and in the repository Command center
+
+On 2026-12-14, the owner chose a Recommendations view beside Needs attention.
+In all four deployment modes, Home shows recommendations for the whole server.
+The repository widget shows only recommendations for that repository.
+Identical advice for two repositories has separate evidence and decisions.
+A person can add a general lesson or choose its repository in Settings.
+
+Agents with Studio tools can use `submit_session_report` to record a lesson when recording is on.
+The server identifies the caller and the repository from the current start.
+Reports can suggest changes to rules, skills, workflows, product behavior and reliability.
+An agent cannot approve a proposal through this tool.
+
+The built-in review runs locally.
+The owner can also choose a model review machine in Settings under Session reports.
+That choice sends report text to the selected client and its configured Small jobs model.
+This can use provider quota.
+Studio sends one repository's lessons at a time and handles general lessons separately.
+The daily pass queues new actionable reports.
+Review now can also analyze open suggestions that still use the built-in rules.
+The server runs up to four batches per pass, with up to twelve reports in a batch.
+It checks the remaining queue hourly and after a manual review.
+If the selected machine is offline, the review waits for another pass.
+An invalid model response leaves the built-in recommendations available.
+
+Approve saves a decision in the Approved list.
+Discuss opens a separate chat draft.
+Start work on an approved repository recommendation prepares a request for its repository chat.
+The owner sends the request before an agent starts work.
+Dismissing a proposal preserves the searchable reports.
+Studio does not publish these reports or automatically delete them after review.
 Hooks installed outside Studio still follow their own settings.
 
 ## How an agent receives its purpose, and which settings, hooks and memory it gets
@@ -2552,27 +2589,39 @@ What is not decided:
 
 On 2026-12-12, the owner chose an embedded browser in the desktop app.
 In a project or repository, open Design, then Browser.
-Enter the address of a running development server in Address.
+Enter the address of a running development server in the address bar.
 The site opens as a separate top-level page inside the app.
 The page can refuse to run in a frame and still open here.
 It has its own temporary browsing session and no access to the Studio desktop bridge.
 Closing the view ends the session.
-The address bar offers navigation, reload, stop and three widths.
+On 2026-12-13, the owner chose tabs, a resizable viewport, and an element picker.
+Inspect opens the developer tools for the active development page.
+Drag a handle or enter the viewport dimensions to check responsive layouts.
+Pick copies a description of one element for the owner to paste into a chat.
+Picking an element grants no access to the page.
 
 In every [deployment mode](modes.md), a local address refers to the computer displaying the desktop window.
 A server on another machine must be reachable from that computer.
-Project previews still use the managed connection to a client.
-The website offers those previews without the desktop address bar.
+On 2026-12-13, the owner moved Previews beside Browser in the Design row.
+Previews runs a configured command in a checkout and displays the product through the managed client connection.
+The website offers Previews without the desktop address bar.
+Older links to a specific preview still open it.
+In a narrow desktop window, opening the lead conversation keeps the browser visible beside or above the chat.
 
-The [element picker research](research/2026-11-23-element-picker-and-browser.md) records the earlier ideas below.
-The desktop browser does not yet send a selected element to a lead.
+On 2026-12-13, the owner chose explicit access to one open tab for one agent at a time.
+The owner selects Browser in the agent chat and approves the named page in the desktop window.
+An external Chrome connection in Settings provides a second source of tabs on the same computer.
+Connecting Chrome leaves every agent without access until the owner shares a tab.
+The [desktop instructions](../src/desktop/README.md#inspect-a-development-page-and-share-one-tab) describe the limits.
+
+The [element picker research](research/2026-11-23-element-picker-and-browser.md) records earlier proposals for other surfaces.
 
 - **An element picker.** The owner wants a tool that selects elements of the page. The selection is added by itself to the project lead's message box, or to any other open message box. The owner types the request after it, such as "I want to modify this row", so that an agent knows which element is meant. The owner named Cursor's browser as the model to look at.
 - **The picker also works on the Design file.** The picker works while the owner talks to a build lead with the design file or the Browser page open.
 - **A message to a build lead from any view.** Drawn on sample data on 2026-11-24: a menu beside the conversation's button chooses the project lead or a team lead, and a team lead takes a message. The picker needs a way to message a build lead from any view. The chat column beside a view holds only the project lead today.
 - **A command center.** The owner suggested ideas for a command center of a project, a command center of the repository, and more on the Design view. This is not specified further.
 
-What must be decided before the picker is built:
+The following questions remain for a picker inside a managed website preview.
 
 - A page in a sandboxed frame from another origin cannot be read by the website. This is the rule that keeps a product's page away from the session, in [SECURITY.md](../SECURITY.md). A picker therefore needs a helper inside the product's page. The server can add the helper when it passes the page on, or the product can load a small script in development.
 - The helper sends the website only a description of the chosen element: its selector, its text, its size, and the source file when the product's build records one. The website treats that description as untrusted text.
@@ -3040,12 +3089,12 @@ The checklist is separate from the server's automatic conversation backups.
 
 ## Install the tools that a checkout requires
 
-Asked by the owner on 2026-12-13, as an idea that is not designed.
-A client refuses a turn today when the checkout requires a tool version that the machine lacks, in `src/client/internal/devenv/resolve.go`.
-The owner met this on a laptop that had four versions of Node and none that the repository allows.
-The client should install the required version itself, through the version manager that it finds on the machine, and then start the turn.
-An install changes the owner's machine, so the design must say whether the client asks first or follows a setting.
-It applies to every client in all four deployment modes.
+The owner requested automatic tool installation on 2026-12-13 after four local versions of Node failed to meet a checkout’s requirement.
+On 2026-12-14, Studio adopted the [client tool installer](specs/2026-12-13-toolsets-design.md) in all four deployment modes.
+The client looks for an existing compatible installation before it downloads a missing tool.
+It keeps a verified copy in its own state directory and leaves the person’s version managers alone.
+Set `LGTM_CLIENT_INSTALL_TOOLS=0` on a client to disable downloads.
+Issues 2286 and 2287 cover slow installations and the selection of test machines.
 
 ## Choose the lead and a first message when a repository is added
 

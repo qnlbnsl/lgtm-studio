@@ -2,26 +2,54 @@
 // alone opens the database and its separate store of protected account secrets.
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, watchFile, unwatchFile } from 'node:fs';
-import { lstat, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { constants, existsSync, watchFile, unwatchFile } from 'node:fs';
+import { lstat, mkdir, open, rename, unlink, writeFile } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { startHosting } from './hosting.mjs';
+import { startLocalChecks } from './local-checks.mjs';
 import { localSessions } from './local-sessions.mjs';
 import { watch } from './work.mjs';
 import { prepareWorker } from './windows-worker.mjs';
 
-async function privateFile(path, limit) {
-  const info = await lstat(path);
-  if (!info.isFile() || info.size > limit ||
-      (process.platform !== 'win32' && (info.uid !== process.getuid() || (info.mode & 0o077)))) {
-    throw new Error('Studio needs a private file owned by this user.');
-  }
-  return readFile(path);
+// Pass the exact handle to the bundled client. Reopening the path to check
+// its owner and grants would let a replacement file pass for the original.
+async function windowsPrivate(file, resources) {
+  if (!resources || !isAbsolute(resources)) return false;
+  return new Promise(resolve => {
+    const child = spawn(join(resources, 'bin', 'lgtm-client.exe'), ['check-private-file'], {
+      stdio: [file.fd, 'ignore', 'ignore'], windowsHide: true, signal: AbortSignal.timeout(10000), killSignal: 'SIGKILL',
+      env: { SystemRoot: process.env.SystemRoot },
+    });
+    child.once('error', () => resolve(false));
+    child.once('close', code => resolve(code === 0));
+  });
 }
 
-async function passwordFor(data, safeStorage) {
+export async function privateFile(path, limit, resources, platform = process.platform) {
+  const invalid = new Error('Studio needs a private file owned by this user.');
+  const before = await lstat(path, { bigint: true });
+  if (!before.isFile()) throw invalid;
+  const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    const info = await file.stat({ bigint: true });
+    if (info.dev !== before.dev || info.ino !== before.ino || !info.isFile() || info.size > limit) throw invalid;
+    if (platform === 'win32') {
+      if (!await windowsPrivate(file, resources)) throw invalid;
+    } else if (info.uid !== BigInt(process.getuid()) || (info.mode & 0o077n)) throw invalid;
+    const data = Buffer.alloc(limit + 1);
+    let size = 0;
+    while (size <= limit) {
+      const { bytesRead } = await file.read(data, size, data.length - size);
+      if (!bytesRead) return data.subarray(0, size);
+      size += bytesRead;
+    }
+    throw invalid;
+  } finally { await file.close(); }
+}
+
+async function passwordFor(data, safeStorage, resources) {
   const file = join(data, 'website.encrypted');
   try {
     if (!await safeStorage.isAsyncEncryptionAvailable() ||
@@ -29,7 +57,7 @@ async function passwordFor(data, safeStorage) {
       throw new Error();
     }
     let encrypted;
-    try { encrypted = await privateFile(file, 16384); } catch (error) {
+    try { encrypted = await privateFile(file, 16384, resources); } catch (error) {
       if (error.code !== 'ENOENT' || existsSync(join(data, 'server'))) throw error;
     }
     if (encrypted) {
@@ -73,7 +101,7 @@ const localDiagnostics = new Set([
 
 // A previously running listener must never be mistaken for the child we just
 // launched. Wait for the child's own post-bind record before probing its port.
-function launch(kind, program, onExit) {
+function launch(kind, program, onExit, observe) {
   const server = kind === 'server';
   const { file, prefix, options } = program;
   const child = spawn(file, server ? [] : [...prefix, 'run'], {
@@ -86,6 +114,7 @@ function launch(kind, program, onExit) {
   const started = Promise.withResolvers();
   const log = createInterface({ input: server ? child.stdout : child.stderr });
   log.on('line', line => {
+    observe?.(kind, line, server ? 'stdout' : 'stderr');
     if (ready) return;
     try {
       if (JSON.parse(line).msg !== (server ? 'link_signing_key_loaded' : 'client_starting')) return;
@@ -95,6 +124,7 @@ function launch(kind, program, onExit) {
   });
   if (server) {
     createInterface({ input: child.stderr }).on('line', line => {
+      observe?.(kind, line, 'stderr');
       if (localDiagnostics.has(line)) diagnostic = line;
       else if (localDiagnostics.has(diagnostic)) return;
       else if (/LGTM_CLIENT_DOWNLOADS/i.test(line)) {
@@ -106,14 +136,17 @@ function launch(kind, program, onExit) {
   } else child.stdout.resume();
   child.once('error', () => { diagnostic = 'The packaged Studio ' + kind + ' could not be launched.'; });
   let exited = false;
-  child.once('exit', () => {
+  // Descendants can keep the output pipes open after the child has exited.
+  const finished = Promise.withResolvers();
+  child.once('exit', code => {
     exited = true;
+    finished.resolve(code);
     if (ready && !stopping) onExit('The local ' + kind + ' stopped unexpectedly.');
   });
-  const closed = new Promise(resolve => child.once('close', code => {
+  child.once('close', code => {
     if (!ready) started.reject(new Error(diagnostic));
-    resolve(code);
-  }));
+    finished.resolve(code); // A failed spawn can close without an exit event.
+  });
   return {
     started: started.promise,
     get ready() { return ready && !exited && !stopping; },
@@ -128,13 +161,23 @@ function launch(kind, program, onExit) {
     async stop() {
       stopping = true;
       child.stdin.end();
-      const timer = setTimeout(() => child.kill('SIGKILL'), 20000);
-      try { return await closed === 0; } finally { clearTimeout(timer); }
+      const timer = setTimeout(() => {
+        try { child.kill('SIGKILL'); } catch { /* Shutdown is unconfirmed either way. */ }
+        child.unref();
+        finished.resolve(null);
+      }, 20000);
+      try { return await finished.promise === 0; }
+      finally {
+        clearTimeout(timer);
+        child.stdin.destroy();
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }
     },
   };
 }
 
-async function enroll(settings, client, server, request, signal, worker) {
+async function enroll(settings, client, server, request, signal, worker, registerSecret) {
   const { clientDir } = settings;
   const identity = join(clientDir, 'identity.json');
   const pending = join(clientDir, 'approve-local');
@@ -147,9 +190,10 @@ async function enroll(settings, client, server, request, signal, worker) {
       token = await command(server, ['join-token', '--hosts-server'], signal, failure);
     } else {
       if (!settings.tokenFile) throw new Error('Choose an enrolled client folder or provide a private Studio invitation file.');
-      token = (await privateFile(settings.tokenFile, 4098)).toString().trim();
+      token = (await privateFile(settings.tokenFile, 4098, settings.resources)).toString().trim();
     }
     if (!/^lgtm1_[A-Za-z0-9_-]+$/.test(token) || token.length > 4096) throw new Error(failure);
+    registerSecret(token);
     await command(client, ['join', address, '-'], signal,
       worker ? 'The Linux worker could not enroll. Check Windows 11 mirrored networking and retry.' : failure,
       token + '\n', worker ? 120000 : 30000);
@@ -157,7 +201,7 @@ async function enroll(settings, client, server, request, signal, worker) {
   let saved;
   if (worker) saved = await worker.identity();
   else {
-    try { saved = JSON.parse(await privateFile(identity, 4096)); } catch { /* Preserve a damaged identity. */ }
+    try { saved = JSON.parse(await privateFile(identity, 4096, settings.resources)); } catch { /* Preserve a damaged identity. */ }
   }
   if (!saved?.machineId || saved.address !== address) {
     throw new Error('This client enrollment does not match the chosen server. Choose its original profile or enroll a separate client.');
@@ -185,7 +229,7 @@ async function waitForClient(request, id, signal) {
   throw new Error('The local client did not connect to Studio. Check the saved enrollment.');
 }
 
-export async function startNative({ settings, safeStorage, cookies, env = process.env, signal, platform = process.platform, promptWorker,
+export async function startNative({ connectivity, diagnostic, registerSecret = () => {}, settings, safeStorage, cookies, env = process.env, signal, platform = process.platform, promptWorker,
   progress = () => {}, onExit = () => {}, setRole = () => {} }) {
   const { resources, data, clientDir, url, serverURL } = settings;
   const local = settings.profile === 'local';
@@ -206,7 +250,9 @@ export async function startNative({ settings, safeStorage, cookies, env = proces
     if (!running) failure.abort(new Error(message));
     else if (!closing) onExit(message);
   }
+  const checks = new AbortController();
   async function shutdown() {
+    checks.abort();
     let ok = true;
     if (accessFile) unwatchFile(accessFile);
     if (clientProcess) {
@@ -229,9 +275,10 @@ export async function startNative({ settings, safeStorage, cookies, env = proces
     if (local) {
       progress('Opening the protected local workspace…');
       await mkdir(data, { recursive: true, mode: 0o700 });
-      const password = await passwordFor(data, safeStorage);
+      const password = await passwordFor(data, safeStorage, resources);
       startup.throwIfAborted();
-      const localAuth = localSessions({ url, data, password, cookies });
+      registerSecret(password);
+      const localAuth = localSessions({ url, data, password, cookies, registerSecret });
       host = await startHosting({ resources, serverURL, webPort: Number(url.port),
         ready: () => serverProcess?.ready, verify: () => serverProcess.verify(), authorize: localAuth.authorize });
       sessions = localAuth;
@@ -246,7 +293,7 @@ export async function startNative({ settings, safeStorage, cookies, env = proces
         host.disconnect();
         sessions.disconnected();
         exited(message);
-      });
+      }, diagnostic);
       await waitStarted(serverProcess, startup);
       const health = await fetch(new URL('/healthz', url), { redirect: 'error', signal: startup });
       if (health.status !== 204) throw new Error('The local Studio server is unavailable.');
@@ -276,12 +323,17 @@ export async function startNative({ settings, safeStorage, cookies, env = proces
     if (role !== 'server') {
       progress('Connecting this computer to Studio…');
       await mkdir(clientDir, { recursive: true, mode: 0o700 });
-      const id = await enroll(settings, client, server, request, startup, worker);
+      const id = await enroll(settings, client, server, request, startup, worker, registerSecret);
       if (worker) workerId = id;
       startup.throwIfAborted();
-      clientProcess = launch('client', client, exited);
+      clientProcess = launch('client', client, exited, diagnostic);
       await waitStarted(clientProcess, startup);
       if (local) await waitForClient(request, id, startup);
+      if (local && role === 'single' && connectivity) {
+        startLocalChecks({ ...connectivity, request, id, diagnostic,
+          enabled: () => !existsSync(accessFile),
+          signal: signal ? AbortSignal.any([signal, checks.signal]) : checks.signal });
+      }
     }
     startup.throwIfAborted();
     running = true;

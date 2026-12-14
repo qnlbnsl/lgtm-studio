@@ -88,6 +88,10 @@ Outside a project:
 - `r/<repository>/settings/models`: the repository's Models page.
 - `settings?section=models`: the service's Models page.
 - `setup`: the guided first run, whose Models step follows Agents.
+- `workflows/<place>/<view>`: the full-width workflow editor.
+  A place is `default`, `server`, or `repo/<repository>`.
+  Its views are `diagram` and `text`.
+  The query can select `phase`, `block`, `transition`, or `details`.
 
 ## Switches, which show no Back
 
@@ -123,6 +127,35 @@ draft or unapplied ladder edit requires a discard decision.
 All four deployment modes use these same routes. Multiple-client modes
 offer a machine constraint within Models. Changing that constraint
 updates availability without navigating to another scope.
+
+### Workflows and the workflow editor
+
+The owner approved these routes on 2026-12-11.
+Workflows is a section switch inside Settings.
+Opening a workflow row opens its full-width editor.
+The Workflows breadcrumb returns to the list.
+The Settings breadcrumb returns to Settings.
+The editor hides the Settings navigation column.
+
+The owner approved the diagram editor on 2026-12-12.
+Diagram and Text switch views of one draft.
+Selecting a phase, block, or transition records that selection in the query.
+Browser Back returns through these selections.
+Workflow details opens the shared panel with Loop settings and History.
+On a phone, Text is the only view.
+Selecting a phase opens its detail sheet.
+Close details returns to the navigator.
+The former phases address opens Text.
+The former map address opens Diagram.
+The former settings and history addresses open Workflow details.
+
+A link from a project's Workflow settings opens the Workflows list.
+The existing project navigation returns to the project's settings.
+An older workflow version opens as an unsaved draft in the editor.
+Copying a workflow opens the new place's editor.
+Deleting an override returns to the list.
+Leaving an unsaved editor asks before discarding its draft.
+All four deployment modes use these same moves.
 
 ### A file in the Files view
 
@@ -364,10 +397,11 @@ Each flow has a start, the moves, and the place Back returns to.
   choose "Arrange the widgets". Move "Checks" earlier, make "Progress" two
   columns wide, hide "Usage", and press "Done". Reload: the arrangement is
   kept. "Reset layout" restores it. Walked.
-- **F-34. An older version of a workflow comes back.** On Workflows, clone the
-  default. Change a phase name and save, twice. Open "Version 3" and choose
-  "Version 1". The editor says that version 1 is in it, not saved. Save: it
-  becomes version 4. Walked, on sample data.
+- **F-34. An older version of a workflow comes back.** On Workflows, copy the
+  shipped workflow into a repository. Change it and save version 2.
+  Another editor saves version 3. Reload, open Workflow details and its History section, and open version 1
+  in the editor. Save its draft as version 4. Walked on 2026-12-11, against
+  the browser fixture on desktop and phone.
 - **F-35. A repository is added and set up.** Press the plus beside
   "Repositories". Paste `git@github.com:acme/storefront.git` and press "Add".
   The repository's page says it is tracked and on no machine. Press "Set up on

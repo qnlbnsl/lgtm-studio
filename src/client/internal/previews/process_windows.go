@@ -1,6 +1,7 @@
 package previews
 
 import (
+	"context"
 	"os/exec"
 	"path/filepath"
 	"syscall"
@@ -44,4 +45,5 @@ func startTree(cmd *exec.Cmd) (func(time.Duration), error) {
 // The job handle dies with the owning client. Remember the preview for
 // reporting only. Never signal a process identified by a stale record.
 func (p *preview) runningRecord() record { return record{ID: p.id} }
-func (r *Runner) recoverGroups([]record) {}
+
+func recoverGroup(context.Context, record, time.Duration) {}

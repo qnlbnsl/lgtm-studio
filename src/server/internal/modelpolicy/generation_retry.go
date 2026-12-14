@@ -11,6 +11,10 @@ import (
 )
 
 func (s *Service) pendingGeneration(ctx context.Context, tx *store.Tx, project, repository, machine, path, prompt string) (*linkv1.MachineCall, *v1.ModelResolution, error) {
+	// Review batches claim their evidence once and keep no replayable prompt.
+	if path == "" {
+		return nil, nil, nil
+	}
 	rows, err := tx.Query(ctx, `SELECT g.request,r.resolution FROM model_policy_generations g JOIN model_policy_resolutions r ON r.id=g.resolution_id JOIN model_policy_attempts a ON a.resolution_id=r.id WHERE g.machine_id=$1 AND NOT g.blocked AND a.state IN ('prepared','uncertain') ORDER BY r.recorded_at DESC,r.id DESC`, machine)
 	if err != nil {
 		return nil, nil, err
@@ -71,7 +75,7 @@ func (s *Service) validateGenerationQuery(ctx context.Context, tx *store.Tx, mac
 }
 
 // GenerationFailure reconciles an explicit client reply. Transport errors stay uncertain.
-func (s *Service) GenerationFailure(ctx context.Context, tx *store.Tx, r *v1.ModelResolution, failure *linkv1.CallError) (*linkv1.MachineCall, *v1.ModelResolution, error) {
+func (s *Service) GenerationFailure(ctx context.Context, tx *store.Tx, r *v1.ModelResolution, failure *linkv1.CallError, original *linkv1.MachineCall) (*linkv1.MachineCall, *v1.ModelResolution, error) {
 	if err := Lock(ctx, tx); err != nil {
 		return nil, nil, err
 	}
@@ -105,6 +109,12 @@ func (s *Service) GenerationFailure(ctx context.Context, tx *store.Tx, r *v1.Mod
 	old := &linkv1.MachineCall{}
 	if err = proto.Unmarshal(data, old); err != nil {
 		return nil, nil, err
+	}
+	if old.CheckoutPath == "" {
+		if original == nil || original.GetGenerateText() == nil || !proto.Equal(old, generationRecord(original)) {
+			return nil, nil, ErrAssignment
+		}
+		old = original
 	}
 	return s.generationCall(ctx, tx, next.AssignmentId, machine, old.CheckoutPath, old.GetGenerateText().Prompt, next)
 }

@@ -29,6 +29,7 @@ function fixture(t) {
   }
   const suffix = process.platform === 'win32' ? '.exe' : '';
   write('bin/lgtm-client' + suffix, '#!/bin/sh\ntest "$1" = version && echo 1.2.3\n');
+  write('bin/lgtm-log-forwarder' + suffix, '#!/bin/sh\nexit 0\n');
   write('bin/lgtm-server' + suffix, '#!/bin/sh\ntest "$1" = --help && echo "Usage: lgtm-server" >&2\nexit 2\n');
   if (!suffix) write('bin/lgtm-act', '#!/bin/sh\ntest "$1" = --version\n');
   return { work, input, output, args: ['v1.2.3', input, output] };
@@ -198,7 +199,7 @@ test('Debian packaging checks the unpacked runtime and withholds a mismatched bu
   writeFileSync(join(dist, 'chrome-sandbox'), 'fixture');
   writeFileSync(join(dist, 'electron'), `#!/bin/sh\ntest "$ELECTRON_RUN_AS_NODE" = 1 && echo x64/${electron}\n`);
   chmodSync(join(dist, 'electron'), 0o755);
-  const build = () => execFileSync(process.execPath, [join(work, script), ...args], { stdio: 'pipe' });
+  const build = () => execFileSync('/bin/sh', ['-c', 'umask 077; exec "$@"', 'build', process.execPath, join(work, script), ...args], { stdio: 'pipe' });
   build();
   const artifact = join(output, 'LGTM-Studio-linux-amd64.deb');
   assert.equal(execFileSync('dpkg-deb', ['-f', artifact, 'Version'], { encoding: 'utf8' }).trim(), '1.2.3');

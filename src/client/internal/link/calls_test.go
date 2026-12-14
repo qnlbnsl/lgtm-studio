@@ -14,6 +14,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
 // fakeCallServer answers the calls beside the stream. answer returns the error of the n-th
@@ -208,4 +209,20 @@ func TestCallToolKeepsSecretsOnTheMachine(t *testing.T) {
 			t.Fatalf("error %v after %d calls, want a refusal before sending", err, len(fake.seen()))
 		}
 	})
+}
+
+func TestBrowserToolDoesNotRetryALostReply(t *testing.T) {
+	fake := &fakeCallServer{answer: func(n int) error {
+		if n == 0 {
+			return connect.NewError(connect.CodeUnavailable, errors.New("lost reply"))
+		}
+		return nil
+	}}
+	calls, _ := boundCalls(t, fake, nil)
+	calls.setToken("token")
+	req := stopWorkerCall()
+	req.Tool = &linkv1.CallToolRequest_BrowserTab{BrowserTab: &webv1.BrowserCommand{Action: "click", Selector: "ref:0123456789abcdef0123456789abcdef"}}
+	if _, err := calls.CallTool(t.Context(), req); err == nil || len(fake.seen()) != 1 {
+		t.Fatalf("attempts = %d, error = %v", len(fake.seen()), err)
+	}
 }

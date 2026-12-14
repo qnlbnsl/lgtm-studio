@@ -181,6 +181,71 @@ func (s *Service) publishSession(ctx context.Context, tx *store.Tx, machine stri
 	return err
 }
 
+const restoreCheckpoint = `SELECT b.id,b.agent_id,b.session_id,b.harness,b.filename,b.digest,b.ciphertext FROM agents a
+ JOIN native_session_restores r ON r.agent_id=a.id JOIN native_session_backups b ON b.id=r.backup_id
+ WHERE a.id=$1 AND a.machine_id=$2 AND a.start_id=$3 AND a.harness=b.harness AND a.sign_in_id=b.sign_in_id
+     AND a.state='starting' AND a.holds_folder AND a.session_id IS NULL AND NOT b.transferred`
+
+func (s *Service) openCheckpoint(ctx context.Context, agent, backup string, digest, data []byte) ([]byte, error) {
+	aead, err := s.sessionCipher(ctx, agent, false)
+	if err != nil {
+		return nil, err
+	}
+	if len(data) <= aead.Overhead() || len(data) > sessionbackup.MaxBytes+aead.Overhead() {
+		return nil, errors.New("invalid backup")
+	}
+	plain, err := aead.Open(nil, nil, data, []byte(backup))
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(plain)
+	if !bytes.Equal(sum[:], digest) {
+		clear(plain)
+		return nil, errors.New("session backup digest mismatch")
+	}
+	return plain, nil
+}
+
+// SeedRestoredSession runs under the destination machine lock in the same
+// transaction that retires the source. Preserve the time of the original
+// snapshot until the new writer publishes more history.
+func (s *Service) SeedRestoredSession(ctx context.Context, tx *store.Tx, machine string, report *linkv1.AgentStarted) error {
+	var backup, source, session, harness, filename string
+	var digest, data []byte
+	err := tx.QueryRow(ctx, restoreCheckpoint+`
+     AND b.session_id=$4 AND b.agent_id<>a.id
+     AND NOT EXISTS (SELECT FROM native_session_heads WHERE agent_id=a.id)`,
+		report.AgentId, machine, report.StartId, report.SessionId).Scan(&backup, &source, &session, &harness, &filename, &digest, &data)
+	if err != nil {
+		return err
+	}
+	if _, ok := sessionbackup.RelativeDir(harness, session, filename); !ok {
+		return errors.New("invalid restored session filename")
+	}
+	plain, err := s.openCheckpoint(ctx, source, backup, digest, data)
+	if err != nil {
+		return err
+	}
+	defer clear(plain)
+	aead, err := s.sessionCipher(ctx, report.AgentId, true)
+	if err != nil {
+		return err
+	}
+	id, err := store.NewID()
+	if err != nil {
+		return err
+	}
+	sealed := aead.Seal(nil, nil, plain, []byte(id))
+	if _, err = tx.Exec(ctx, `INSERT INTO native_session_backups
+        (id,agent_id,session_id,harness,sign_in_id,filename,digest,ciphertext,saved_at)
+        SELECT $1,$2,session_id,harness,sign_in_id,filename,digest,$3,saved_at
+        FROM native_session_backups WHERE id=$4`, id, report.AgentId, sealed, backup); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO native_session_heads VALUES($1,$2)`, report.AgentId, id)
+	return err
+}
+
 func (s *Service) GetSessionBackup(ctx context.Context, req *connect.Request[linkv1.GetSessionBackupRequest], stream *connect.ServerStream[linkv1.GetSessionBackupResponse]) error {
 	handle, err := s.linkCaller(ctx, req.Header().Values(linkTokenHeader), agentCaller)
 	if err != nil {
@@ -190,10 +255,7 @@ func (s *Service) GetSessionBackup(ctx context.Context, req *connect.Request[lin
 	var data []byte
 	h := &linkv1.SessionBackupHeader{Target: new(linkv1.SessionBackupTarget)}
 	err = s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		return tx.QueryRow(ctx, `SELECT b.id,b.agent_id,b.session_id,b.harness,b.filename,b.digest,b.ciphertext FROM agents a
- JOIN native_session_restores r ON r.agent_id=a.id JOIN native_session_backups b ON b.id=r.backup_id
- WHERE a.id=$1 AND a.machine_id=$2 AND a.start_id=$3 AND a.harness=b.harness AND a.sign_in_id=b.sign_in_id
-     AND a.state='starting' AND a.holds_folder AND a.session_id IS NULL AND NOT b.transferred`,
+		return tx.QueryRow(ctx, restoreCheckpoint,
 			req.Msg.GetAgentId(), handle.machineID, req.Msg.GetStartId()).Scan(&backup, &h.Target.AgentId, &h.Target.SessionId, &h.Target.Harness, &h.Filename, &h.Sha256, &data)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -202,14 +264,7 @@ func (s *Service) GetSessionBackup(ctx context.Context, req *connect.Request[lin
 	if err != nil {
 		return linkCallError(err)
 	}
-	aead, err := s.sessionCipher(ctx, h.Target.AgentId, false)
-	if err != nil {
-		return linkCallError(err)
-	}
-	if len(data) < aead.Overhead() {
-		return linkCallError(errors.New("invalid backup"))
-	}
-	plain, err := aead.Open(nil, nil, data, []byte(backup))
+	plain, err := s.openCheckpoint(ctx, h.Target.AgentId, backup, h.Sha256, data)
 	if err != nil {
 		return linkCallError(err)
 	}

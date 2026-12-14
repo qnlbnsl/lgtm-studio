@@ -519,9 +519,7 @@ func (s *Service) CancelMachineSignIn(ctx context.Context, req *connect.Request[
 		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part sends commands to machines."))
 	}
 	write := receipt(key, lgtmv1connect.SignInServiceCancelMachineSignInProcedure, attemptID)
-	ended := false
 	_, err = s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		ended = false
 		current, err := readAttempt(ctx, tx, attemptID)
 		if err != nil {
 			return nil, err
@@ -533,30 +531,69 @@ func (s *Service) CancelMachineSignIn(ctx context.Context, req *connect.Request[
 		if err != nil {
 			return nil, err
 		}
-		if a.endedAt != nil {
+		// After storage, cancellation cannot undo a credential replacement.
+		// Let the machine report completion. SignOut remains a separate action.
+		if a.endedAt != nil || a.stored {
 			return []byte{}, nil
 		}
-		if err := s.endAttempt(ctx, tx, a, attemptCancelled, "", ""); err != nil {
-			return nil, err
-		}
-		ended = true
-		if !a.open {
-			// The machine ended an expired attempt by itself.
-			return []byte{}, nil
-		}
-		command := &linkv1.Command{Action: &linkv1.Command_CancelSignIn{CancelSignIn: &linkv1.CancelSignIn{AttemptId: attemptID}}}
-		if _, err := s.commands.EnqueueCommand(ctx, tx, a.machineID, command, attemptCommandLifetime); err != nil {
-			return nil, err
-		}
-		return []byte{}, nil
+		return []byte{}, s.cancelAttempt(ctx, tx, a)
 	})
 	if err != nil {
 		return nil, s.attemptPublicError(err)
 	}
-	if ended {
-		s.outputs.end(attemptID)
-	}
 	return connect.NewResponse(&lgtmv1.CancelMachineSignInResponse{}), nil
+}
+
+// The caller holds the machine and attempt locks. Retire queued starts and input
+// before asking the client to stop any program that already received its start.
+func (s *Service) cancelAttempt(ctx context.Context, tx *store.Tx, a attempt) error {
+	if err := s.endAttempt(ctx, tx, a, attemptCancelled, "", ""); err != nil {
+		return err
+	}
+	tx.AfterCommit(func() { s.outputs.end(a.id) })
+	if err := removeAttemptCommands(ctx, tx, a); err != nil {
+		return err
+	}
+	if !a.open || s.commands == nil {
+		return nil
+	}
+	command := &linkv1.Command{Action: &linkv1.Command_CancelSignIn{CancelSignIn: &linkv1.CancelSignIn{AttemptId: a.id}}}
+	_, err := s.commands.EnqueueCommand(ctx, tx, a.machineID, command, attemptCommandLifetime)
+	return err
+}
+
+// Only the command payload identifies the attempt. A staged result already
+// prevents dispatch and must settle in the link's event order.
+func removeAttemptCommands(ctx context.Context, tx *store.Tx, a attempt) error {
+	rows, err := tx.Query(ctx, `SELECT id, payload FROM link_commands
+WHERE machine_id = $1 AND action IN ('begin_sign_in', 'sign_in_input')
+  AND outcome IS NULL AND staged_outcome IS NULL`, a.machineID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		var payload []byte
+		if err := rows.Scan(&id, &payload); err != nil {
+			return err
+		}
+		var cmd linkv1.Command
+		if err := proto.Unmarshal(payload, &cmd); err != nil {
+			// An unreadable command cannot dispatch or identify this attempt.
+			continue
+		}
+		if cmd.GetBeginSignIn().GetAttemptId() == a.id || cmd.GetSignInInput().GetAttemptId() == a.id {
+			ids = append(ids, id)
+		}
+	}
+	if err := rows.Err(); err != nil || len(ids) == 0 {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE link_commands SET outcome = 'removed', finished_at = clock_timestamp(), payload = NULL
+WHERE id = ANY($1) AND outcome IS NULL AND staged_outcome IS NULL`, ids)
+	return err
 }
 
 // SendSignInInput sends the owner's keys to the program of an open attempt of the terminal method.
@@ -828,8 +865,14 @@ func (s *Service) ApplySignInFinished(ctx context.Context, tx *store.Tx, machine
 // holds none of their programs. An attempt whose BeginSignIn has not settled waits for it.
 func (s *Service) AttemptsRunChanged(ctx context.Context, tx *store.Tx, change link.RunChange) error {
 	if change.PreviousRunID != change.RunID && s.commands != nil {
-		if err := s.reconcileRegistryMachine(ctx, tx, change.MachineID); err != nil {
+		checkErr, err := s.reconcileRegistryMachine(ctx, tx, change.MachineID)
+		if err != nil {
 			return err
+		}
+		if checkErr != nil {
+			tx.AfterCommit(func() {
+				s.logger.Warn("registry_reconciliation_failed", "machine_id", change.MachineID, "error", checkErr)
+			})
 		}
 	}
 	if change.PreviousRunID == "" || change.PreviousRunID == change.RunID {
@@ -866,7 +909,8 @@ WHERE machine_id = $1 AND ended_at IS NULL AND state = 'waiting_for_owner' ORDER
 // receiveAttempt answers PutSignIn with an attempt. It runs in the link's write, which holds the
 // machine's lock. The attempt must be an open attempt of this machine and of this sign-in. The
 // terminal method stores a shared Claude Code token or a machine session. A login folder or Codex
-// device sign-in also stores a machine session. A shared secret resets checks on every machine.
+// device sign-in also stores a machine session. A shared document resets checks on machines
+// that are still enrolled, and on the machine whose owner just signed in.
 // A machine session resets checks only on that machine. Replacing a secret refreshes living
 // agents after their turns. The attempt decides the base revision.
 func (s *Service) receiveAttempt(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.PutSignInRequest) (*linkv1.PutSignInResponse, error) {
@@ -977,7 +1021,8 @@ func (s *Service) receiveAttempt(ctx context.Context, tx *store.Tx, machineID st
 		if err := tx.QueryRow(ctx, `
 INSERT INTO sign_in_machines (sign_in_id, harness, machine_id, has_session, session_revision) VALUES ($1, $2, $3, true, 1)
 ON CONFLICT (sign_in_id, machine_id) DO UPDATE
-SET has_session = true, session_revision = sign_in_machines.session_revision + 1, state = 'not_checked', checked_at = NULL
+SET has_session = true, session_revision = sign_in_machines.session_revision + 1,
+    state = 'not_checked', checked_at = NULL, harness_description = NULL
 RETURNING session_revision`, r.id, r.harness, machineID).Scan(&revision); err != nil {
 			return nil, err
 		}
@@ -1009,7 +1054,8 @@ WHERE id = $1`, r.id, replaced && r.harness != HarnessAntigravity); err != nil {
 			return nil, err
 		}
 		if _, err := tx.Exec(ctx, `
-UPDATE sign_in_machines SET state = 'not_checked', checked_at = NULL WHERE sign_in_id = $1`, r.id); err != nil {
+UPDATE sign_in_machines SET state = 'not_checked', checked_at = NULL, harness_description = NULL
+WHERE sign_in_id = $1 AND (NOT $3 OR machine_id = $2 OR state <> 'signed_out')`, r.id, machineID, sharedDocument); err != nil {
 			return nil, err
 		}
 	}

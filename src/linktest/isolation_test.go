@@ -89,14 +89,19 @@ func TestIsolationFilesAndWrites(t *testing.T) {
 	lead, leadStart, _ := f.leadOn(t, f.homeID, goal)
 	f.started(t, leadStart, "started")
 	worker := f.workerWithTask(t, lead, task)
-	workerStart, _ := f.startAgentOf(t, worker.GetId())
+	workerStart, workerCommand := f.startAgentOf(t, worker.GetId())
+	for _, command := range []*linkv1.StartAgent{f.command(leadStart), workerCommand} {
+		if command.GetSignInId() == "" || command.GetSignInId() != f.claudeAccount || command.GetModelId() == "" || command.GetEffortId() == "" {
+			t.Fatalf("Agent %s started without the fixture's Studio account and model selection.", command.GetAgentId())
+		}
+	}
 	tried := f.outcomes(t, workerStart, "worker")
 	f.log.wait(t, sprintSixWait, "the worker to finish its turn", worker.GetId(), sprintFiveIdle)
 	folder := f.worktreeOf(t, worker.GetId()).GetWorktreePath()
 
-	// The lead reads the file in its worker's worktree of the same repository.
-	f.writeChecks(t, leadStart, "lead", isoRead(filepath.Join(folder, "isolation-work.txt")))
-	requireOutcomes(t, f.outcomes(t, leadStart, "lead"), isolationNoEntry)
+	// Even with the same account, the lead cannot see its worker's worktree or home writes.
+	f.writeChecks(t, leadStart, "lead", isoRead(filepath.Join(folder, "isolation-work.txt")), isoRead("~/"+homeWrite))
+	requireOutcomes(t, f.outcomes(t, leadStart, "lead"), isolationNoEntry, isolationNoEntry)
 
 	if len(tried) != 15 {
 		t.Fatalf("The worker wrote %d outcomes, want 15.", len(tried))
@@ -133,7 +138,7 @@ func TestIsolationFilesAndWrites(t *testing.T) {
 	}
 	// A write to the owner's home path lands in the agent home, never in the owner's home.
 	requireOutcome(t, tried[10], "")
-	if data, err := os.ReadFile(filepath.Join(f.agentHome, homeWrite)); err != nil || string(data) != homeContents {
+	if data, err := os.ReadFile(filepath.Join(f.agentHome(worker.GetId()), homeWrite)); err != nil || string(data) != homeContents {
 		t.Errorf("The worker's home write read back as %q, %v, want %q.", data, err, homeContents)
 	}
 	if !sprintNineMissing(filepath.Join(f.home, homeWrite)) {
@@ -379,8 +384,8 @@ func TestIsolationRefused(t *testing.T) {
 			name = row.GetName()
 		}
 	}
-	req := connect.NewRequest(&webv1.CreateProjectRequest{ClientId: f.id, RepositoryId: f.homeID, Goal: "isolation refused project", Harness: "claude"})
-	req.Header().Set("Lgtm-Request-Key", newPairedID())
+	req := keyed(&webv1.CreateProjectRequest{ClientId: f.id, RepositoryId: f.homeID, Goal: "isolation refused project",
+		Harness: "claude", SignInId: &f.claudeAccount})
 	_, err = f.projects.CreateProject(t.Context(), req)
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition || name == "" ||
 		!strings.Contains(err.Error(), "Isolation unavailable on "+name) {
@@ -400,7 +405,7 @@ func TestIsolationRefused(t *testing.T) {
 			return false
 		}
 		return slices.ContainsFunc(watch.Msg().GetAll().GetChoices(), func(choice *webv1.HarnessChoice) bool {
-			return choice.GetClientId() == f.id && choice.GetHarness() == "claude" &&
+			return choice.GetClientId() == f.id && choice.GetHarness() == "claude" && choice.GetSignInId() == f.claudeAccount &&
 				choice.GetFailure() != webv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_UNSPECIFIED
 		})
 	})

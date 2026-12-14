@@ -45,6 +45,7 @@ const (
 	sentenceNoFolder         = "No folder of workflow overrides is set."
 	sentenceFolderReadOnly   = "The folder of workflow overrides cannot be written."
 	sentenceNoRepository     = "The repository was not found."
+	sentenceNeedCheckout     = "Choose a repository checkout for the workflow."
 	sentenceMainReadOnly     = "The main checkout is read-only here."
 	sentenceMachineBusy      = "The machine is busy."
 	sentenceMachineFailed    = "The machine could not complete the call."
@@ -253,6 +254,14 @@ type machineFiles struct {
 	machines  Machines
 	machineID string
 	checkout  string
+	pinned    bool
+}
+
+const checkoutKeySize = 2 * sha256.Size
+
+func (m machineFiles) checkoutKey() string {
+	key := sha256.Sum256([]byte(m.machineID + "\x00" + m.checkout))
+	return hex.EncodeToString(key[:])
 }
 
 func (m machineFiles) at(name string) string { return RepositoryFolder + "/" + name }

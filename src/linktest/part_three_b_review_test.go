@@ -60,14 +60,12 @@ func TestPartThreeBReview(t *testing.T) {
 	_, leadStart, project := f.createLead(t, "part three b review goal")
 	f.agree(t, project, leadStart)
 	sprintID := partThreeAText(f.succeeded(t, leadStart, "plan"), "sprint_id")
-	// The gate of a passing test run (rule 57 of the testing client) holds a build task while the
-	// switch tests is on. This check is of the review, so the sprint's copy turns the switch off,
-	// and the paired checks of the testing client check the gate.
-	f.keepChangedCopy(t, sprintID, func(workflow map[string]any) {
-		workflow["settings"].(map[string]any)["tests"] = false
-	})
-	f.writeArguments(t, leadStart, "tasks", map[string]any{"sprint_id": sprintID, "tasks": []any{
-		partThreeATask("Lexer", "build", []string{"lexer.go"})}})
+	f.withoutTestRuns(t, sprintID)
+	// The shipped policy prefers Claude for medium debugging work. Codex
+	// can then independently review the fix to the last token.
+	build := partThreeATask("Lexer", "build", []string{"lexer.go"})
+	build["work_area"] = "debugging"
+	f.writeArguments(t, leadStart, "tasks", map[string]any{"sprint_id": sprintID, "tasks": []any{build}})
 	lexer := partThreeATaskIDs(t, f.succeeded(t, leadStart, "added"))["1.1"]
 	f.writeArguments(t, leadStart, "start-builder", partThreeAStartOnTask(lexer))
 	builder := partThreeAText(f.succeeded(t, leadStart, "builder-started"), "worker_id")

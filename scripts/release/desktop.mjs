@@ -65,8 +65,8 @@ function required(path) {
 }
 
 const suffix = process.platform === 'win32' ? '.exe' : '';
-const binaries = ['lgtm-client', 'lgtm-server', ...(suffix ? [] : ['lgtm-act'])].map(name => name + suffix);
-const modules = readdirSync(desktop).filter(file => file === 'browser-preload.cjs' || (file.endsWith('.mjs') && !file.endsWith('.test.mjs')));
+const binaries = ['lgtm-client', 'lgtm-server', 'lgtm-log-forwarder', ...(suffix ? [] : ['lgtm-act'])].map(name => name + suffix);
+const modules = readdirSync(desktop).filter(file => ['browser-preload.cjs', 'debug-view.cjs', 'debug-view.html'].includes(file) || (file.endsWith('.mjs') && !file.endsWith('.test.mjs')));
 
 function checkPayload(dir) {
   for (const name of binaries) required(join(dir, 'bin', name));
@@ -128,6 +128,14 @@ function verify(executable, resources, version) {
 }
 
 function linux({ work, artifact, input, version }) {
+  // The work directory is private. The installed directories and control
+  // files inside it must be readable even on restrictive builders.
+  const previous = process.umask(0o022);
+  try { buildDebian({ work, artifact, input, version }); }
+  finally { process.umask(previous); }
+}
+
+function buildDebian({ work, artifact, input, version }) {
   const tree = join(work, 'deb');
   const dir = join(tree, 'opt/lgtm-studio');
   cpSync(electron, dir, { recursive: true });

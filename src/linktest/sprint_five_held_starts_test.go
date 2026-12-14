@@ -250,7 +250,7 @@ func (f *heldStartsFixture) create(t *testing.T, repository string) (*webv1.Crea
 	fixture := itemSevenFixture{projectFixture: &projectFixture{commandFixture: commandFixture{id: f.id}}}
 	return fixture.createProject(t.Context(), f.web.projects, newPairedID(), &webv1.CreateProjectRequest{
 		RepositoryId: repository, Goal: heldStartsGoal,
-		ModelId: proto.String("fixture-model"), EffortId: proto.String("high"),
+		ModelId: proto.String(accountUsageOpus), EffortId: proto.String("high"),
 		PermissionLevel: webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY.Enum(),
 	})
 }

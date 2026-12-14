@@ -1,0 +1,636 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lgtm.studio/schemas/addon.schema.json",
+  "title": "Studio add-on manifest",
+  "type": "object",
+  "properties": {
+    "schema": {"const": 1},
+    "id": {"$ref": "#/$defs/id"},
+    "name": {"type": "string", "minLength": 1, "maxLength": 40},
+    "kind": {"enum": ["control", "voice", "widget", "dashboard"]},
+    "version": {"$ref": "#/$defs/version"},
+    "line": {"type": "string", "minLength": 1, "maxLength": 90},
+    "by": {"type": "string", "minLength": 1, "maxLength": 40},
+    "studio": {"type": "string", "minLength": 1},
+    "license": {"type": "string", "minLength": 1},
+    "links": {
+      "type": "object",
+      "properties": {
+        "home": {"$ref": "#/$defs/https"},
+        "issues": {"$ref": "#/$defs/https"},
+        "source": {"$ref": "#/$defs/https"}
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "needs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {"id": {"$ref": "#/$defs/id"}, "version": {"type": "string", "minLength": 1}},
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "maxItems": 8
+    },
+    "may": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "projects.read",
+          "sprints.read",
+          "tasks.read",
+          "requests.read",
+          "agents.read",
+          "runs.read",
+          "usage.read",
+          "requests.answer",
+          "agents.message",
+          "agents.control",
+          "tasks.write",
+          "runs.start",
+          "microphone",
+          "conversation.read"
+        ]
+      },
+      "uniqueItems": true
+    },
+    "network": {"type": "array", "items": {"$ref": "#/$defs/network"}, "maxItems": 4},
+    "key": {"$ref": "#/$defs/key"},
+    "run": {"oneOf": [{"$ref": "#/$defs/serverRun"}, {"$ref": "#/$defs/machineRun"}]},
+    "provides": {"$ref": "#/$defs/provides"}
+  },
+  "required": ["schema", "id", "name", "kind", "version", "line", "by", "studio", "may", "provides"],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {"properties": {"kind": {"const": "control"}}, "required": ["kind"]},
+      "then": {
+        "properties": {"provides": {"properties": {"centers": false, "widgets": false, "composer": false}}},
+        "required": ["provides"]
+      }
+    },
+    {
+      "if": {"properties": {"kind": {"const": "voice"}}, "required": ["kind"]},
+      "then": {
+        "properties": {"provides": {"properties": {"centers": false, "widgets": false, "bots": false, "services": false}}},
+        "required": ["provides"]
+      }
+    },
+    {
+      "if": {"properties": {"kind": {"const": "widget"}}, "required": ["kind"]},
+      "then": {
+        "properties": {
+          "provides": {"properties": {"centers": false, "composer": false, "bots": false, "services": false}}
+        },
+        "required": ["provides"]
+      }
+    },
+    {
+      "if": {"properties": {"kind": {"const": "dashboard"}}, "required": ["kind"]},
+      "then": {
+        "properties": {"provides": {"properties": {"composer": false, "bots": false, "services": false}}},
+        "required": ["provides"]
+      }
+    },
+    {
+      "if": {"properties": {"id": {"pattern": "^studio(?:-|$)"}}, "required": ["id"]},
+      "then": {
+        "properties": {"by": {"const": "LGTM Studio"}, "run": {"$ref": "#/$defs/serverRun"}},
+        "required": ["run"]
+      },
+      "else": {
+        "properties": {"run": {"$ref": "#/$defs/machineRun"}, "provides": {"properties": {"services": false}}}
+      }
+    },
+    {
+      "if": {
+        "not": {
+          "anyOf": [
+            {"properties": {"id": {"pattern": "^studio(?:-|$)"}}, "required": ["id"]},
+            {"properties": {"kind": {"const": "control"}}, "required": ["kind"]}
+          ]
+        }
+      },
+      "then": {"properties": {"network": false, "run": false}}
+    },
+    {
+      "if": {
+        "not": {
+          "allOf": [
+            {"properties": {"id": {"pattern": "^studio(?:-|$)"}}, "required": ["id"]},
+            {"properties": {"kind": {"const": "voice"}}, "required": ["kind"]}
+          ]
+        }
+      },
+      "then": {"properties": {"may": {"items": {"not": {"enum": ["microphone", "conversation.read"]}}}}}
+    },
+    {
+      "if": {"properties": {"key": {"required": ["inject"]}}, "required": ["key"]},
+      "then": {"properties": {"run": {"$ref": "#/$defs/machineRun"}}, "required": ["run", "network"]}
+    },
+    {
+      "if": {
+        "allOf": [
+          {"properties": {"kind": {"const": "control"}}, "required": ["kind"]},
+          {"not": {"properties": {"id": {"pattern": "^studio(?:-|$)"}}, "required": ["id"]}},
+          {"properties": {"provides": {"required": ["bots"]}}, "required": ["provides"]}
+        ]
+      },
+      "then": {"required": ["run"]}
+    }
+  ],
+  "$defs": {
+    "id": {"type": "string", "minLength": 3, "maxLength": 48, "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"},
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+    },
+    "https": {"type": "string", "format": "uri", "pattern": "^https://[^/?#\\s]+(?:[/?#]|$)"},
+    "requestKinds": {"type": "array", "items": {"enum": ["question", "approval", "merge", "failed"]}, "uniqueItems": true},
+    "network": {
+      "type": "object",
+      "properties": {
+        "host": {"type": "string", "pattern": "^[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?$"},
+        "sends": {"type": "string", "minLength": 1},
+        "to": {"type": "string", "minLength": 1}
+      },
+      "required": ["host", "sends", "to"],
+      "additionalProperties": false
+    },
+    "key": {
+      "type": "object",
+      "properties": {
+        "label": {"type": "string", "minLength": 1},
+        "vendor": {"type": "string", "minLength": 1},
+        "get": {"$ref": "#/$defs/https"},
+        "pattern": {"type": "string", "format": "regex"},
+        "inject": {
+          "type": "object",
+          "properties": {
+            "host": {"type": "string", "minLength": 1},
+            "header": {"type": "string", "minLength": 1},
+            "format": {"type": "string", "pattern": "^[^\\r\\n]*\\{key\\}[^\\r\\n]*$"}
+          },
+          "required": ["host", "header", "format"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["label", "vendor"],
+      "additionalProperties": false
+    },
+    "serverRun": {
+      "type": "object",
+      "properties": {"where": {"const": "server"}},
+      "required": ["where"],
+      "additionalProperties": false
+    },
+    "machineRun": {
+      "type": "object",
+      "properties": {
+        "where": {"const": "machine"},
+        "node": {"type": "string", "minLength": 1},
+        "entry": {"type": "string", "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.(?:/|$))[^\\\\]+\\.js$"}
+      },
+      "required": ["where", "node", "entry"],
+      "additionalProperties": false
+    },
+    "condition": {
+      "oneOf": [
+        {
+          "type": "array",
+          "items": false,
+          "prefixItems": [
+            {
+              "enum": [
+                "title",
+                "kind",
+                "repository",
+                "project",
+                "agent",
+                "asked",
+                "answered",
+                "name",
+                "role",
+                "state",
+                "stage",
+                "phase",
+                "sprint",
+                "branch",
+                "started",
+                "ended",
+                "passed_tests",
+                "failed_tests",
+                "group",
+                "tokens",
+                "cost"
+              ]
+            },
+            {"enum": ["=", "!=", "<", ">"]},
+            {"type": ["string", "number", "boolean"]}
+          ],
+          "minItems": 3,
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "items": false,
+          "prefixItems": [
+            {
+              "enum": [
+                "title",
+                "kind",
+                "repository",
+                "project",
+                "agent",
+                "asked",
+                "answered",
+                "name",
+                "role",
+                "state",
+                "stage",
+                "phase",
+                "sprint",
+                "branch",
+                "started",
+                "ended",
+                "passed_tests",
+                "failed_tests",
+                "group",
+                "tokens",
+                "cost"
+              ]
+            },
+            {"const": "in"},
+            {"type": "array", "items": {"type": ["string", "number", "boolean"]}, "minItems": 1}
+          ],
+          "minItems": 3,
+          "maxItems": 3
+        },
+        {
+          "type": "array",
+          "items": false,
+          "prefixItems": [
+            {"enum": ["asked", "started", "ended"]},
+            {"enum": ["within", "older"]},
+            {"enum": ["1h", "24h", "7d"]}
+          ],
+          "minItems": 3,
+          "maxItems": 3
+        }
+      ]
+    },
+    "drawing": {
+      "type": "object",
+      "properties": {
+        "figure": {
+          "type": "object",
+          "properties": {
+            "count": {"type": "array", "items": {"$ref": "#/$defs/condition"}, "maxItems": 8},
+            "sum": {
+              "enum": [
+                "title",
+                "kind",
+                "repository",
+                "project",
+                "agent",
+                "asked",
+                "answered",
+                "name",
+                "role",
+                "state",
+                "stage",
+                "phase",
+                "sprint",
+                "branch",
+                "started",
+                "ended",
+                "passed_tests",
+                "failed_tests",
+                "group",
+                "tokens",
+                "cost"
+              ]
+            },
+            "line": {"type": "string", "minLength": 1, "maxLength": 40}
+          },
+          "required": ["line"],
+          "additionalProperties": false,
+          "oneOf": [{"required": ["count"]}, {"required": ["sum"]}]
+        },
+        "list": {
+          "type": "object",
+          "properties": {
+            "text": {"type": "string"},
+            "end": {"type": "string"},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 5}
+          },
+          "required": ["text", "end"],
+          "additionalProperties": false
+        },
+        "table": {
+          "type": "object",
+          "properties": {
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {"type": "string"},
+                  "value": {"type": "string"},
+                  "align": {"enum": ["start", "end"]}
+                },
+                "required": ["title", "value"],
+                "additionalProperties": false
+              },
+              "minItems": 1,
+              "maxItems": 6
+            }
+          },
+          "required": ["columns"],
+          "additionalProperties": false
+        },
+        "bars": {
+          "type": "object",
+          "properties": {
+            "label": {
+              "enum": [
+                "title",
+                "kind",
+                "repository",
+                "project",
+                "agent",
+                "asked",
+                "answered",
+                "name",
+                "role",
+                "state",
+                "stage",
+                "phase",
+                "sprint",
+                "branch",
+                "started",
+                "ended",
+                "passed_tests",
+                "failed_tests",
+                "group",
+                "tokens",
+                "cost"
+              ]
+            },
+            "value": {
+              "enum": [
+                "title",
+                "kind",
+                "repository",
+                "project",
+                "agent",
+                "asked",
+                "answered",
+                "name",
+                "role",
+                "state",
+                "stage",
+                "phase",
+                "sprint",
+                "branch",
+                "started",
+                "ended",
+                "passed_tests",
+                "failed_tests",
+                "group",
+                "tokens",
+                "cost"
+              ]
+            },
+            "limit": {"type": "integer", "minimum": 1, "maximum": 12}
+          },
+          "required": ["label", "value", "limit"],
+          "additionalProperties": false
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "minProperties": 1,
+      "maxProperties": 1
+    },
+    "view": {
+      "type": "object",
+      "properties": {
+        "from": {"enum": ["requests", "agents", "projects", "sprints", "tasks", "runs", "usage"]},
+        "where": {"type": "array", "items": {"$ref": "#/$defs/condition"}, "maxItems": 8},
+        "sort": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": false,
+            "prefixItems": [
+              {
+                "enum": [
+                  "title",
+                  "kind",
+                  "repository",
+                  "project",
+                  "agent",
+                  "asked",
+                  "answered",
+                  "name",
+                  "role",
+                  "state",
+                  "stage",
+                  "phase",
+                  "sprint",
+                  "branch",
+                  "started",
+                  "ended",
+                  "passed_tests",
+                  "failed_tests",
+                  "group",
+                  "tokens",
+                  "cost"
+                ]
+              },
+              {"enum": ["asc", "desc"]}
+            ],
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "maxItems": 2
+        },
+        "group_by": {"enum": ["project", "account", "agent", "stage"]},
+        "tone": {
+          "type": "object",
+          "properties": {
+            "field": {
+              "enum": [
+                "title",
+                "kind",
+                "repository",
+                "project",
+                "agent",
+                "asked",
+                "answered",
+                "name",
+                "role",
+                "state",
+                "stage",
+                "phase",
+                "sprint",
+                "branch",
+                "started",
+                "ended",
+                "passed_tests",
+                "failed_tests",
+                "group",
+                "tokens",
+                "cost"
+              ]
+            },
+            "map": {
+              "type": "object",
+              "additionalProperties": {"enum": ["working", "waiting", "failed", "idle", "stopped", "starting", "paused"]}
+            }
+          },
+          "required": ["field", "map"],
+          "additionalProperties": false
+        },
+        "S": {"$ref": "#/$defs/drawing"},
+        "M": {"$ref": "#/$defs/drawing"},
+        "L": {"$ref": "#/$defs/drawing"}
+      },
+      "required": ["from"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {"properties": {"group_by": true}, "required": ["group_by"]},
+          "then": {"properties": {"from": {"const": "usage"}}, "required": ["from"]}
+        }
+      ]
+    },
+    "widget": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "name": {"type": "string", "minLength": 1, "maxLength": 32},
+        "sizes": {
+          "type": "array",
+          "items": {"enum": ["S", "M", "L"]},
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true
+        },
+        "size": {"enum": ["S", "M", "L"]},
+        "view": {"$ref": "#/$defs/view"}
+      },
+      "required": ["id", "name", "sizes", "size", "view"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {"properties": {"sizes": {"contains": {"const": "S"}}}, "required": ["sizes"]},
+          "then": {"properties": {"view": {"required": ["S"]}}, "required": ["view"]}
+        },
+        {
+          "if": {"not": {"properties": {"sizes": {"contains": {"const": "S"}}}, "required": ["sizes"]}},
+          "then": {"properties": {"view": {"properties": {"S": false}}, "size": {"not": {"const": "S"}}}}
+        },
+        {
+          "if": {"properties": {"sizes": {"contains": {"const": "M"}}}, "required": ["sizes"]},
+          "then": {"properties": {"view": {"required": ["M"]}}, "required": ["view"]}
+        },
+        {
+          "if": {"not": {"properties": {"sizes": {"contains": {"const": "M"}}}, "required": ["sizes"]}},
+          "then": {"properties": {"view": {"properties": {"M": false}}, "size": {"not": {"const": "M"}}}}
+        },
+        {
+          "if": {"properties": {"sizes": {"contains": {"const": "L"}}}, "required": ["sizes"]},
+          "then": {"properties": {"view": {"required": ["L"]}}, "required": ["view"]}
+        },
+        {
+          "if": {"not": {"properties": {"sizes": {"contains": {"const": "L"}}}, "required": ["sizes"]}},
+          "then": {"properties": {"view": {"properties": {"L": false}}, "size": {"not": {"const": "L"}}}}
+        }
+      ]
+    },
+    "center": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "name": {"type": "string", "minLength": 1, "maxLength": 24},
+        "scope": {
+          "type": "object",
+          "properties": {"kinds": {"$ref": "#/$defs/requestKinds"}},
+          "required": [],
+          "additionalProperties": false
+        },
+        "widgets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "widget": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)?$"},
+              "size": {"enum": ["S", "M", "L"]}
+            },
+            "required": ["widget", "size"],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 12
+        }
+      },
+      "required": ["id", "name", "widgets"],
+      "additionalProperties": false
+    },
+    "provides": {
+      "type": "object",
+      "properties": {
+        "centers": {"type": "array", "items": {"$ref": "#/$defs/center"}, "minItems": 1, "maxItems": 4},
+        "widgets": {"type": "array", "items": {"$ref": "#/$defs/widget"}, "minItems": 1, "maxItems": 8},
+        "composer": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"$ref": "#/$defs/id"},
+              "does": {"enum": ["dictate", "talk"]},
+              "speaks": {"type": "boolean", "default": false}
+            },
+            "required": ["id", "does"],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "bots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"$ref": "#/$defs/id"},
+              "name": {"type": "string", "minLength": 1, "maxLength": 40},
+              "line": {"type": "string", "minLength": 1, "maxLength": 90}
+            },
+            "required": ["id", "name", "line"],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"$ref": "#/$defs/id"},
+              "type": {"const": "mcp"},
+              "tools": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}
+            },
+            "required": ["id", "type", "tools"],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        }
+      },
+      "required": [],
+      "additionalProperties": false,
+      "minProperties": 1
+    }
+  }
+}

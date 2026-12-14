@@ -35,7 +35,7 @@ var sprintEightCodexModes = []itemSevenOption{{"read-only", "Read-only"}, {"work
 // sprintEightCodexOptions are the options of a Codex session, with the models and efforts of the
 // fixture's description.
 func sprintEightCodexOptions() []map[string]any {
-	session := itemSevenSmallSession()
+	session := modelPolicySession()
 	session.modes = sprintEightCodexModes
 	return session.config("read-only", session.models[0].id, session.efforts[0].id, session.efforts)
 }
@@ -57,7 +57,7 @@ func newSprintEightFixture(t *testing.T) *sprintEightFixture {
 	// The description probe offers the modes of both harnesses. Each description keeps its own.
 	describe := f.standIn("describe")
 	describe.SessionID, describe.Journal = sprintSixDescribe, ""
-	session := itemSevenSmallSession()
+	session := modelPolicySession()
 	session.modes = append(slices.Clone(session.modes), sprintEightCodexModes...)
 	describe.Options = session.config(session.modes[0].id, session.models[0].id, session.efforts[0].id, session.efforts)
 	body, err := json.Marshal(describe)
@@ -112,8 +112,10 @@ func (f *sprintEightFixture) scenario(id string, start *linkv1.StartAgent) []byt
 // createCodexLead creates a project whose lead runs on Codex, and returns the lead and its start.
 func (f *sprintEightFixture) createCodexLead(t *testing.T, goal string) (agentID, startID string) {
 	t.Helper()
+	f.prepareProjectAccounts(t, false)
+	model := "gpt-6.1-sol"
 	waitFor(t, sprintSixWait, "the machine to accept the Codex project", func() bool {
-		req := connect.NewRequest(&webv1.CreateProjectRequest{ClientId: f.id, RepositoryId: f.repositoryID, Goal: goal, Harness: "codex"})
+		req := connect.NewRequest(&webv1.CreateProjectRequest{ClientId: f.id, RepositoryId: f.repositoryID, Goal: goal, Harness: "codex", ModelId: &model})
 		req.Header().Set("Lgtm-Request-Key", newPairedID())
 		reply, err := f.projects.CreateProject(t.Context(), req)
 		if connect.CodeOf(err) == connect.CodeUnavailable {

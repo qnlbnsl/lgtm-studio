@@ -534,16 +534,16 @@ func (s *Service) page(ctx context.Context, a account, page int) ([]gitHubRepo, 
 		return nil, false, err
 	}
 	if refused != a.refused {
-		if markErr := s.markRefused(ctx, a.key, refused); markErr != nil {
+		if markErr := s.markRefused(ctx, a, refused); markErr != nil {
 			return nil, false, markErr
 		}
 	}
 	return repos, more, err
 }
 
-func (s *Service) markRefused(ctx context.Context, loginKey string, refused bool) error {
+func (s *Service) markRefused(ctx context.Context, checked account, refused bool) error {
 	return s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE github_accounts SET refused = $2 WHERE login_key = $1 AND via = 'token'`, loginKey, refused)
+		_, err := tx.Exec(ctx, `UPDATE github_accounts SET refused = $2 WHERE login_key = $1 AND via = 'token' AND connected_at=$3`, checked.key, refused, checked.connectedAt)
 		return err
 	})
 }

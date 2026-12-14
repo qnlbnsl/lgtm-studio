@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, cp, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 import test from 'node:test';
 import { readSettings } from './settings.mjs';
 import { limitLocalCookie } from './local-sessions.mjs';
-import { startNative } from './native.mjs';
+import { privateFile, startNative } from './native.mjs';
 
 // Real executable children, actual loopback listeners and the same resource tree as the package.
 const server = `#!/usr/bin/env node
@@ -68,6 +68,23 @@ const service = http.createServer(async (req,res) => {
   if (req.url.endsWith('/ApproveClient') && req.headers['lgtm-request-key']) {
     if (require('node:fs').existsSync('delay-approval')) return res.writeHead(503).end();
     record('approved');
+    return res.end('{}');
+  }
+  if (req.url.endsWith('/RecheckLocalAccounts') && req.headers['lgtm-request-key']) {
+    let data = '';
+    for await (const chunk of req) data += chunk;
+    if (JSON.parse(data).id !== 'local') return res.writeHead(400).end();
+    record('checked local accounts');
+    return res.end('{}');
+  }
+  if (req.url.endsWith('/WatchRepositories')) {
+    const body = Buffer.from(JSON.stringify({all:{repositories:[{folders:[{clientId:'local',id:'one'}]}]}}));
+    const header = Buffer.alloc(5);
+    header.writeUInt32BE(body.length, 1);
+    return res.end(Buffer.concat([header,body]));
+  }
+  if (req.url.endsWith('/GetGitStatus')) {
+    record('checked Git');
     return res.end('{}');
   }
   if (req.url.endsWith('/WatchClients')) {
@@ -159,7 +176,10 @@ async function fixture(t, role = 'single') {
 
 test('native launch signs in, approves once and waits for client shutdown before stopping the server', async t => {
   const f = await fixture(t);
-  const launched = await f.start();
+  const screened = [];
+  const launched = await f.start({ registerSecret: value => screened.push(value) });
+  assert.ok(screened.includes(f.secrets.get('cipher')));
+  assert.ok(screened.includes('fixture-1') && screened.includes('fixture-2'));
   const html = await (await fetch(f.settings.url)).text();
   assert.match(html, /<title>LGTM Studio/);
   for (const [, asset] of html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) {
@@ -184,6 +204,27 @@ test('a host without a client never enrolls or stops a client', async t => {
   assert.deepEqual(await f.log(), ['server', 'signed in', 'server stopped']);
 });
 
+test('the Windows permission check receives the open file and fails closed', { skip: process.platform === 'win32' }, async t => {
+  const { settings: { resources, tokenFile } } = await fixture(t, 'client');
+  const helper = join(resources, 'bin/lgtm-client.exe');
+  const read = () => privateFile(tokenFile, 4098, resources, 'win32');
+  await assert.rejects(read(), /private file/);
+  await writeFile(helper, '#!/bin/sh\necho private_fixture >&2\nexit 1\n', { mode: 0o700 });
+  await assert.rejects(read(), { message: 'Studio needs a private file owned by this user.' });
+  const expected = await stat(tokenFile, { bigint: true });
+  await writeFile(helper, `#!${process.execPath}
+const info = require('node:fs').fstatSync(0, { bigint: true });
+if (process.argv.slice(2).join(' ') !== 'check-private-file' ||
+    info.ino !== ${expected.ino}n || info.dev !== ${expected.dev}n) process.exit(1);
+`);
+  assert.equal((await read()).toString(), 'lgtm1_private_fixture\n');
+  await assert.rejects(privateFile(tokenFile, 2, resources, 'win32'), /private file/);
+  await symlink(tokenFile, tokenFile + '.link');
+  await assert.rejects(privateFile(tokenFile + '.link', 4098, resources, 'win32'), /private file/);
+  await chmod(tokenFile, 0o644);
+  await assert.rejects(privateFile(tokenFile, 4098, resources), /private file/);
+});
+
 test('a remote client starts without server resources and keeps its own enrollment', async t => {
   const f = await fixture(t, 'client');
   await (await f.start()).stop();
@@ -192,6 +233,47 @@ test('a remote client starts without server resources and keeps its own enrollme
   assert.deepEqual(await f.log(), ['join', 'run', 'end-agents', 'client stopped', 'run', 'end-agents', 'client stopped']);
   f.settings.clientURL = 'https://different.test';
   await assert.rejects(f.start(), /enrollment/);
+});
+
+async function clientWithInheritedPipes(t, linger) {
+  const f = await fixture(t, 'client');
+  const { clientDir, clientURL, resources } = f.settings;
+  await mkdir(clientDir, { recursive: true });
+  await writeFile(join(clientDir, 'identity.json'), JSON.stringify({ machineId: 'local', address: clientURL }), { mode: 0o600 });
+  await writeFile(join(resources, 'bin/lgtm-client'), `#!/usr/bin/env node
+const fs = require('node:fs');
+if (process.argv[2] === 'end-agents') process.exit(0);
+fs.writeSync(2, '{"msg":"client_starting"}\\n');
+fs.readFileSync(0);
+require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 3000)'],
+  { stdio: ['ignore', 'inherit', 'inherit'] }).unref();
+fs.writeFileSync('events', 'received EOF');
+if (${linger}) {
+  setTimeout(() => {}, 3000);
+  fs.writeSync(2, 'still running\\n');
+}
+`);
+  return f;
+}
+
+test('shutdown finishes when the client exits even if a descendant holds its output pipes', { timeout: 2000 }, async t => {
+  const f = await clientWithInheritedPipes(t, false);
+  const launched = await f.start();
+  await launched.stop();
+  assert.deepEqual(await f.log(), ['received EOF']);
+});
+
+test('shutdown reports a forced stop even if a descendant holds the client pipes', { timeout: 2000 }, async t => {
+  const f = await clientWithInheritedPipes(t, true);
+  const waiting = Promise.withResolvers();
+  const launched = await f.start({ expectStopFailure: true, diagnostic: (_, line) => {
+    if (line === 'still running') waiting.resolve();
+  } });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stopped = assert.rejects(launched.stop(), /clean shutdown/);
+  await waiting.promise;
+  t.mock.timers.tick(20000);
+  await stopped;
 });
 
 test('an unavailable key store or unreadable password never resets a saved installation', async t => {
@@ -700,4 +782,15 @@ test('a foreign origin cannot reserve the desktop sign-out marker', async t => {
   await assert.rejects(readFile(join(f.settings.data, 'website.signed-out')), { code: 'ENOENT' });
   assert.equal((await (await browser(f, 'GetServer')).json()).signedIn, true);
   await launched.stop();
+});
+
+test('a native laptop checks Git and accounts via its management session and detaches on stop', async t => {
+  const f = await fixture(t);
+  const power = new EventEmitter();
+  const service = await f.start({ connectivity: { online: () => true, power, settleMs: 10 } });
+  for (let i = 0; i < 100 && !(await f.log()).includes('checked local accounts'); i++) await sleep(25);
+  assert.ok((await f.log()).includes('checked local accounts'));
+  assert.ok((await f.log()).includes('checked Git'));
+  await service.stop();
+  assert.equal(power.listenerCount('resume'), 0);
 });

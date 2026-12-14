@@ -162,6 +162,8 @@ test('first run opens the repository agent pane without starting a project', asy
     await expect(page.getByRole('checkbox', { name: /^repository/ })).toHaveAttribute('aria-checked', 'false');
     await page.getByRole('checkbox', { name: /^repository/ }).click();
     await page.getByRole('button', { name: 'Add 1 repository', ...exact }).click();
+    await expect(page.getByRole('heading', { name: 'Choose your add-ons', ...exact })).toBeVisible();
+    await page.getByRole('button', { name: 'Continue', ...exact }).click();
     await expect(page.getByRole('heading', { name: 'repository is ready', ...exact })).toBeVisible();
     const talk = page.getByRole('button', { name: 'Talk to a repository', ...exact });
     await expect(talk).toBeInViewport();

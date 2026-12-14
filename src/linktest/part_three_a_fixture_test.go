@@ -30,13 +30,8 @@ import (
 //   - The kind of a refusal is read from the reply that the relay forwarded, because the agent reads
 //     only the server's sentence.
 
-const (
-	// partThreeAAgreed is the marker that releases a lead's first call of the board.
-	partThreeAAgreed = "agreed"
-	// partThreeAModel and partThreeAEffort are the choices of a worker whose seat a task records.
-	partThreeAModel  = "fixture-model"
-	partThreeAEffort = "high"
-)
+// partThreeAAgreed is the marker that releases a lead's first call of the board.
+const partThreeAAgreed = "agreed"
 
 // partThreeALeadTools are the tools of a lead in sprint A: the five of sprint 7 and ten of the
 // board.
@@ -46,13 +41,10 @@ var partThreeALeadTools = []string{
 	"list_tasks", "read_task", "post", "read_posts",
 }
 
-// partThreeAWorkerTools are the fourteen tools of a worker: the six of the board, the two of test runs
-// (stage 2, part 11), ask_owner and request_personal_file (stage 2, part 9), record_mocks and
-// reply_on_mockup of the mockups (sprint H of the rest of the website), and run_action and
-// read_action_run of the actions (sprint F and the move), which every set lists.
+// partThreeAWorkerTools lists every tool a worker receives.
 var partThreeAWorkerTools = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",
 	"run_tests", "read_test_run", "ask_owner", "request_personal_file", "record_mocks", "reply_on_mockup", "run_action",
-	"read_action_run"}
+	"read_action_run", "browser_tab"}
 
 // partThreeAFixture is the fixture of sprint 7 with a client of WorkService.
 type partThreeAFixture struct {
@@ -187,18 +179,17 @@ func partThreeATaskIDs(t *testing.T, fields map[string]any) map[string]string {
 	return ids
 }
 
-// partThreeAStartOnTask are the arguments of start_worker for a builder on a task of the board,
-// with the model and the effort that the task's history records. The task text is left out.
+// The board supplies the task text and classification. The server chooses the model and effort.
 func partThreeAStartOnTask(taskID string) map[string]any {
-	return map[string]any{"role": "builder", "harness": "claude", "task_id": taskID,
-		"model_id": partThreeAModel, "effort_id": partThreeAEffort}
+	return map[string]any{"role": "builder", "task_id": taskID}
 }
 
 // partThreeATask is one task of add_tasks's arguments. A file list or a dependency list may be
 // empty.
 func partThreeATask(title, kind string, files []string, dependsOn ...string) map[string]any {
 	task := map[string]any{"title": title, "brief": "Build the " + strings.ToLower(title) + ".", "kind": kind,
-		"files": files, "done_when": "The " + strings.ToLower(title) + " checks pass.", "complexity": "medium"}
+		"files": files, "done_when": "The " + strings.ToLower(title) + " checks pass.",
+		"work_area": "backend", "complexity": "medium", "complexity_reason": "One component and its checks."}
 	if len(dependsOn) > 0 {
 		task["depends_on"] = dependsOn
 	}

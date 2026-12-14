@@ -17,6 +17,7 @@ You have the tools of a lead, from the MCP server `lgtm`, for the sprints of you
 
 | Tool | What it does |
 |---|---|
+| `submit_session_report` | Before finishing meaningful work, record one concrete lesson if you found one. Include the outcome, cause, prevention and proposed change. Omit secrets, paths, raw output and conversation excerpts. Skip the report if recording is off. |
 | `start_worker` | Starts a worker in a role: builder, test writer or reviewer. It takes the task, which is the worker's first message, a harness, the task's complexity, and optionally a task of your sprint, a model, an effort, a permission level, a branch, and the choice to work in your checkout. With a task of the board, the worker holds that task from its start, and its first message is the task's brief; your own text follows the brief. It returns the worker's identifier, its name, its branch, the model and effort it starts with, and the task's label. |
 | `message_worker` | Sends a message to one of your workers. The message steers the worker's running turn, or begins a turn when the worker is idle. |
 | `read_worker` | Returns a worker's state, its active turn, its failure, its branch and folder, and the text of its last finished turn. |

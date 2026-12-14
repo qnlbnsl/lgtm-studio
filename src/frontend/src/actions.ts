@@ -18,6 +18,7 @@ import {
 } from './data';
 import type { Agent, Attachment, DialogState, Id, Prefs, Request, State, Team, ThreadItem } from './types';
 import { t as tx } from './texts';
+import { normalizeTerminalFontName, terminalFontStack } from './font-preferences';
 
 const S = () => store.state;
 
@@ -69,14 +70,24 @@ export function confirm({ title, body, lost = [], action, danger = true, waitFor
 }
 
 // ---- preferences ---------------------------------------------------------------
-export function setPref<K extends keyof Prefs & string>(key: K, value: Prefs[K]): void { update((s) => { s.prefs[key] = value; }); remember(key, value); applyPrefs(); }
+export function setPref<K extends keyof Prefs & string>(key: K, value: Prefs[K]): void {
+  const saved = (key === 'terminalFontName' ? normalizeTerminalFontName(value) : value) as Prefs[K];
+  update((s) => { s.prefs[key] = saved; });
+  remember(key, saved);
+  applyPrefs();
+}
 // Pin a project to the folded sidebar, or take it off.
 export function togglePin(pid: Id): void { const now = S().prefs.pinned || []; setPref('pinned', now.includes(pid) ? now.filter((x) => x !== pid) : [...now, pid]); }
 export function applyPrefs(): void {
-  const { theme, density } = S().prefs;
+  const { theme, density, interfaceFont, terminalFontName, termFont, terminalLigatures } = S().prefs;
   const dark = theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.documentElement.dataset.density = density;
+  const root = document.documentElement;
+  root.dataset.theme = dark ? 'dark' : 'light';
+  root.dataset.density = density;
+  root.dataset.interfaceFont = interfaceFont;
+  root.dataset.terminalLigatures = String(terminalLigatures);
+  root.style.setProperty('--font-mono', terminalFontStack(terminalFontName));
+  root.style.setProperty('--term-fs', termFont + 'px');
 }
 export function toggleExpanded(key: string, force?: boolean): void { update((s) => { s.expanded[key] = force ?? !s.expanded[key]; }); }
 

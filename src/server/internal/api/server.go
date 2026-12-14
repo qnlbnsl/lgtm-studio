@@ -60,6 +60,7 @@ type Options struct {
 	Projects    lgtmv1connect.ProjectServiceHandler
 	Agents      lgtmv1connect.AgentServiceHandler
 	Chats       lgtmv1connect.ChatServiceHandler
+	Browser     lgtmv1connect.BrowserServiceHandler
 	Link        linkv1connect.LinkServiceHandler
 	// Work is the board of each project: sprints, tasks, posts and the workflow. GetServer lists it
 	// when it is mounted.
@@ -214,18 +215,19 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.SessionServiceSignInProcedure:    true,
 	lgtmv1connect.SessionServiceSignOutProcedure:   true,
 
-	lgtmv1connect.ClientServiceWatchClientsProcedure:        true,
-	lgtmv1connect.ClientServiceGetClientEnrollmentProcedure: true,
-	lgtmv1connect.ClientServiceSetClientAccessProcedure:     true,
-	lgtmv1connect.ClientServiceCreateClientTokenProcedure:   true,
-	lgtmv1connect.ClientServiceRevokeClientTokenProcedure:   true,
-	lgtmv1connect.ClientServiceApproveClientProcedure:       true,
-	lgtmv1connect.ClientServiceRenameClientProcedure:        true,
-	lgtmv1connect.ClientServiceScanClientHarnessesProcedure: true,
-	lgtmv1connect.ClientServiceReconnectClientProcedure:     true,
-	lgtmv1connect.ClientServiceRemoveClientProcedure:        true,
-	lgtmv1connect.ClientServiceSetClientAgentLimitProcedure: true,
-	lgtmv1connect.ClientServiceSetClientRolesProcedure:      true,
+	lgtmv1connect.ClientServiceWatchClientsProcedure:         true,
+	lgtmv1connect.ClientServiceGetClientEnrollmentProcedure:  true,
+	lgtmv1connect.ClientServiceSetClientAccessProcedure:      true,
+	lgtmv1connect.ClientServiceCreateClientTokenProcedure:    true,
+	lgtmv1connect.ClientServiceRevokeClientTokenProcedure:    true,
+	lgtmv1connect.ClientServiceApproveClientProcedure:        true,
+	lgtmv1connect.ClientServiceRenameClientProcedure:         true,
+	lgtmv1connect.ClientServiceScanClientHarnessesProcedure:  true,
+	lgtmv1connect.ClientServiceRecheckLocalAccountsProcedure: true,
+	lgtmv1connect.ClientServiceReconnectClientProcedure:      true,
+	lgtmv1connect.ClientServiceRemoveClientProcedure:         true,
+	lgtmv1connect.ClientServiceSetClientAgentLimitProcedure:  true,
+	lgtmv1connect.ClientServiceSetClientRolesProcedure:       true,
 
 	lgtmv1connect.ProjectServiceWatchRepositoriesProcedure:  true,
 	lgtmv1connect.ProjectServiceInspectFolderProcedure:      true,
@@ -264,6 +266,7 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.SettingsServiceAddSessionReportProcedure:         true,
 	lgtmv1connect.SettingsServiceDeleteSessionReportProcedure:      true,
 	lgtmv1connect.SettingsServiceReviewSessionReportsProcedure:     true,
+	lgtmv1connect.SettingsServiceApproveSessionSuggestionProcedure: true,
 	lgtmv1connect.SettingsServiceDismissSessionSuggestionProcedure: true,
 	lgtmv1connect.SettingsServiceGetServerStatusProcedure:          true,
 	lgtmv1connect.SettingsServiceCheckForUpdateProcedure:           true,
@@ -276,6 +279,11 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.NotificationServiceWatchNotificationsProcedure:        true,
 	lgtmv1connect.NotificationServiceRetryNotificationProcedure:         true,
 	lgtmv1connect.NotificationServiceMarkNotificationsReadProcedure:     true,
+
+	lgtmv1connect.BrowserServiceOpenBrowserProcedure:   true,
+	lgtmv1connect.BrowserServicePollBrowserProcedure:   true,
+	lgtmv1connect.BrowserServiceAnswerBrowserProcedure: true,
+	lgtmv1connect.BrowserServiceCloseBrowserProcedure:  true,
 
 	lgtmv1connect.ChatServiceListChatsProcedure:        true,
 	lgtmv1connect.ChatServiceCreateChatProcedure:       true,
@@ -607,6 +615,7 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ClientServiceApproveClientProcedure,
 			lgtmv1connect.ClientServiceRenameClientProcedure,
 			lgtmv1connect.ClientServiceScanClientHarnessesProcedure,
+			lgtmv1connect.ClientServiceRecheckLocalAccountsProcedure,
 			lgtmv1connect.ClientServiceReconnectClientProcedure,
 			lgtmv1connect.ClientServiceRemoveClientProcedure,
 			lgtmv1connect.ClientServiceSetClientAgentLimitProcedure,
@@ -654,6 +663,14 @@ func NewHandler(options Options) http.Handler {
 			// The guided first run of 2026-12-07: the folder scan and the folder tree.
 			lgtmv1connect.ProjectServiceScanFoldersProcedure,
 			lgtmv1connect.ProjectServiceListFoldersProcedure)
+	}
+	if options.Browser != nil {
+		_, handler := lgtmv1connect.NewBrowserServiceHandler(options.Browser, protocol, guard, readLimit, webDecoding)
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.BrowserServiceOpenBrowserProcedure,
+			lgtmv1connect.BrowserServicePollBrowserProcedure,
+			lgtmv1connect.BrowserServiceAnswerBrowserProcedure,
+			lgtmv1connect.BrowserServiceCloseBrowserProcedure)
 	}
 	if options.Chats != nil {
 		_, handler := lgtmv1connect.NewChatServiceHandler(options.Chats, protocol, guard, readLimit, webDecoding)
@@ -734,6 +751,7 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.SettingsServiceAddSessionReportProcedure,
 			lgtmv1connect.SettingsServiceDeleteSessionReportProcedure,
 			lgtmv1connect.SettingsServiceReviewSessionReportsProcedure,
+			lgtmv1connect.SettingsServiceApproveSessionSuggestionProcedure,
 			lgtmv1connect.SettingsServiceDismissSessionSuggestionProcedure,
 			lgtmv1connect.SettingsServiceGetServerStatusProcedure,
 			lgtmv1connect.SettingsServiceCheckForUpdateProcedure,
@@ -994,7 +1012,7 @@ func (r *router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		http.NotFound(w, req)
 		return
 	}
-	if sessionProcedures[p] {
+	if sessionProcedures[p] || strings.HasPrefix(p, "/"+lgtmv1connect.BrowserServiceName+"/") {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 
@@ -1186,6 +1204,9 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		if r.web[lgtmv1connect.ProjectServiceWatchRepositoriesProcedure] != nil {
 			services = append(services, lgtmv1connect.ProjectServiceName)
 		}
+		if r.web[lgtmv1connect.BrowserServiceOpenBrowserProcedure] != nil {
+			services = append(services, lgtmv1connect.BrowserServiceName)
+		}
 		if r.web[lgtmv1connect.ChatServiceListChatsProcedure] != nil {
 			services = append(services, lgtmv1connect.ChatServiceName)
 		}
@@ -1282,7 +1303,8 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 // A task, a post, a project and a message carry long text, so the calls that write them read more.
 func webReadMaxBytes(procedure string) int {
 	switch procedure {
-	case lgtmv1connect.ChatServiceCreateChatProcedure,
+	case lgtmv1connect.BrowserServiceAnswerBrowserProcedure,
+		lgtmv1connect.ChatServiceCreateChatProcedure,
 		lgtmv1connect.ChatServiceSetReadUpProcedure,
 		lgtmv1connect.ChatServiceProposePromotionProcedure,
 		lgtmv1connect.ChatServiceAnswerPromotionProcedure,

@@ -1,5 +1,6 @@
 // A development site runs in its own top-level page. It cannot use Studio's
 // session, preload or certificate exceptions, even when both use localhost.
+import { pickElement, cancelPick, elementText } from './browser-picker.mjs';
 import { randomUUID } from 'node:crypto';
 
 // Treat different loopback names for the same Studio service as one endpoint.
@@ -30,156 +31,273 @@ export function webAddress(raw, ownAddress) {
   } catch { return null; }
 }
 
-export function attachBrowser(win, { WebContentsView, session }, ownAddress, blocked = ownAddress) {
+export function attachBrowser(win, { WebContentsView, session, clipboard, access }, ownAddress, blocked = ownAddress) {
   const host = win.webContents;
-  let guest, box, error = '', intended = '';
-  let isolated, generation = 0;
-  let cleared = Promise.resolve(true);
-  function close() {
-    generation++;
-    if (!guest) return;
-    const old = guest;
-    guest = undefined;
-    error = intended = '';
-    if (!win.isDestroyed()) win.contentView.removeChildView(old);
-    if (old.webContents && !old.webContents.isDestroyed()) old.webContents.close();
-    // A partition lives until app exit. Reuse it only after removing the
-    // previous site's data, connections, workers and HTTP credentials.
-    cleared = Promise.all([isolated.closeAllConnections(), isolated.clearAuthCache(), isolated.clearData()])
-      .then(() => true, () => false);
+  const tabs = new Map();
+  let active, isolated, nextId = 1;
+  let cleared = Promise.resolve();
+  const agent = access?.(win, ownAddress, blocked, () => active?.error ? undefined : active?.view?.webContents, report,
+    () => !!active?.box && !active.picking && active.view?.getVisible() && win.isVisible() && !win.isMinimized());
+
+  function report() {
+    if (!active || host.isDestroyed() || !ownAddress(host.getURL())) return;
+    const { view, intended, error, id, picking, notice, inspecting } = active;
+    const wc = view?.webContents;
+    host.send('studio:browser-state', {
+      sharing: agent?.sharing(), active: id, tabs: [...tabs.values()].map(tab => ({ id: tab.id, title: tab.title })),
+      url: error || wc?.isLoadingMainFrame() ? intended : wc?.getURL() || intended,
+      loading: !!wc?.isLoadingMainFrame(), error, picking, inspecting, notice,
+      back: !!wc?.navigationHistory.canGoBack(), forward: !!wc?.navigationHistory.canGoForward(),
+    });
   }
-  function position() {
-    if (!guest) return;
-    if (!box || error) { guest.setVisible(false); return; }
+
+  function position(tab) {
+    const { view, box, error } = tab;
+    if (!view || win.isDestroyed()) return;
+    if (tab !== active || !box || error) { view.setVisible(false); return; }
     const { width, height } = win.getContentBounds();
     const zoom = host.getZoomFactor();
     const x = Math.ceil(box.x * zoom), y = Math.ceil(box.y * zoom);
     const w = Math.min(width, Math.floor((box.x + box.width) * zoom)) - x;
     const h = Math.min(height, Math.floor((box.y + box.height) * zoom)) - y;
-    if (x < 0 || y < 0 || w < 2 || h < 2) { guest.setVisible(false); return; }
-    guest.setBounds({ x, y, width: w, height: h });
-    guest.setVisible(true);
+    if (x < 0 || y < 0 || w < 2 || h < 2) { view.setVisible(false); return; }
+    view.setBounds({ x, y, width: w, height: h });
+    if (tab.inspecting && [box.viewportWidth, box.viewportHeight].every(n => Number.isInteger(n) && n >= 100 && n <= 4096)) {
+      const viewSize = { width: box.viewportWidth, height: box.viewportHeight };
+      tab.scale = Math.min(w / viewSize.width, h / viewSize.height);
+      view.webContents.enableDeviceEmulation({ screenPosition: 'desktop', viewSize, scale: tab.scale });
+      tab.emulated = true;
+    } else if (tab.emulated) {
+      view.webContents.disableDeviceEmulation();
+      tab.emulated = false;
+    }
+    view.setVisible(true);
   }
-  function report() {
-    if (host.isDestroyed() || !ownAddress(host.getURL())) return;
-    const wc = guest?.webContents;
-    const history = wc?.navigationHistory;
-    host.send('studio:browser-state', {
-      url: error || wc?.isLoadingMainFrame() ? intended : wc?.getURL() || intended,
-      loading: !!wc?.isLoadingMainFrame(), back: !!history?.canGoBack(), forward: !!history?.canGoForward(), error,
-    });
+
+  function cancel(tab) {
+    if (tab.picking) cancelPick(tab.view.webContents);
+    tab.picking = false;
+    tab.pickId++;
+    tab.notice = '';
   }
-  function prepareSession() {
-    isolated = session.fromPartition('studio-browser-' + randomUUID(), { cache: false });
-    isolated.setPermissionCheckHandler(() => false);
-    isolated.setPermissionRequestHandler((_wc, _name, answer) => answer(false));
-    isolated.on('will-download', event => event.preventDefault());
-    const partition = isolated;
-    isolated.webRequest.onBeforeRequest((details, answer) => {
-      const url = details.url.replace(/^ws(s?):/i, 'http$1:');
-      const main = details.resourceType === 'mainFrame';
-      const cancel = partition !== isolated || !guest || blocked(url) || (main && !webAddress(url, blocked));
-      if (cancel && main && guest?.webContents?.id === details.webContentsId) refuse();
-      answer({ cancel });
-    });
+  function deactivate(tab) {
+    if (tab === active) agent?.stop();
+    cancel(tab);
+    tab.box = undefined;
+    const wc = tab.view?.webContents;
+    if (wc && !wc.isDestroyed()) {
+      if (tab.emulated) wc.disableDeviceEmulation();
+      if (tab.inspecting || wc.isDevToolsOpened()) wc.closeDevTools();
+      if (!win.isDestroyed()) tab.view.setVisible(false);
+    }
+    tab.inspecting = tab.emulated = false;
   }
-  function refuse() {
-    error = 'blocked';
-    position();
+  function select(tab) {
+    if (active && active !== tab) deactivate(active);
+    active = tab;
     report();
   }
-  function create() {
+  function add() {
+    const tab = { id: nextId++, intended: '', title: '', error: '', notice: '', pickId: 0, generation: 0 };
+    tabs.set(tab.id, tab);
+    select(tab);
+  }
+  function release(tab) {
+    deactivate(tab);
+    tab.generation++;
+    const view = tab.view;
+    tab.view = undefined;
+    if (!view) return;
+    if (!win.isDestroyed()) win.contentView.removeChildView(view);
+    if (!view.webContents.isDestroyed()) view.webContents.close();
+  }
+  function close() {
+    agent?.stop();
+    active = undefined;
+    for (const tab of tabs.values()) release(tab);
+    tabs.clear();
+    if (!isolated) return;
+    const old = isolated;
+    isolated = undefined;
+    // Clear the temporary session after its final tab, never on a tab switch.
+    cleared = Promise.all([old.closeAllConnections(), old.clearAuthCache(), old.clearData()])
+      .then(() => { if (!isolated) isolated = old; }, () => {});
+  }
+  function remove(tab) {
+    if (tabs.size === 1) { close(); add(); return; }
+    const index = [...tabs.keys()].indexOf(tab.id);
+    tabs.delete(tab.id);
+    release(tab);
+    if (tab === active) active = [...tabs.values()][Math.min(index, tabs.size - 1)];
+    report();
+  }
+  function fail(tab, error) {
+    deactivate(tab);
+    tab.error = error;
+    position(tab);
+    report();
+  }
+  function prepareSession() {
+    const partition = session.fromPartition('studio-browser-' + randomUUID(), { cache: false });
+    partition.setPermissionCheckHandler(() => false);
+    partition.setPermissionRequestHandler((_wc, _name, answer) => answer(false));
+    partition.on('will-download', event => event.preventDefault());
+    partition.webRequest.onBeforeRequest((details, answer) => {
+      // Chromium loads its inspector in this partition. Only its own
+      // WebContents may load its bundled frontend, never a guest navigation.
+      if (details.url.startsWith('devtools://devtools/bundled/') && partition === isolated &&
+          active?.inspecting && details.webContents?.getType() === 'remote') {
+        answer({ cancel: false });
+        return;
+      }
+      const url = details.url.replace(/^ws(s?):/i, 'http$1:');
+      const main = details.resourceType === 'mainFrame';
+      const cancel = partition !== isolated || !tabs.size || blocked(url) || (main && !webAddress(url, blocked));
+      if (cancel && main && partition === isolated) {
+        const tab = [...tabs.values()].find(t => t.view?.webContents.id === details.webContentsId);
+        if (tab) fail(tab, 'blocked');
+      }
+      answer({ cancel });
+    });
+    isolated = partition;
+  }
+  function create(tab) {
     if (!isolated) prepareSession();
     const view = new WebContentsView({ webPreferences: {
       session: isolated, nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true,
       navigateOnDragDrop: false, disableDialogs: true, webviewTag: false,
     } });
-    guest = view;
+    tab.view = view;
     const wc = view.webContents;
     wc.setWindowOpenHandler(() => ({ action: 'deny' }));
     wc.on('will-prevent-unload', event => event.preventDefault());
     wc.on('will-attach-webview', event => event.preventDefault());
     function allowNavigation(event, url, _inPlace, main = true) {
       if (!main || webAddress(url, blocked)) return;
-      if (view === guest) refuse();
+      if (view === tab.view) fail(tab, 'blocked');
       event.preventDefault();
     }
     wc.on('will-navigate', allowNavigation);
     wc.on('will-redirect', allowNavigation);
+    // A redirect can leave the approved origin and return before the next poll.
+    wc.on('did-redirect-navigation', (_event, url, _inPlace, main) => {
+      if (main && tab.view === view) agent?.navigating(wc, url);
+    });
+    wc.on('did-navigate', () => {
+      if (tab.view === view) agent?.navigating(wc, wc.getURL());
+    });
     wc.on('did-start-navigation', (_event, url, _inPlace, main) => {
-      if (guest !== view || !main) return;
-      intended = webAddress(url, blocked) || intended;
-      error = '';
-      position();
+      if (tab.view !== view || !main) return;
+      cancel(tab);
+      agent?.navigating(wc, url);
+      tab.intended = webAddress(url, blocked) || tab.intended;
+      tab.error = '';
+      position(tab);
       report();
     });
-    for (const event of ['did-navigate', 'did-navigate-in-page', 'did-stop-loading']) {
-      wc.on(event, () => { if (guest === view) report(); });
+    for (const event of ['did-navigate', 'did-navigate-in-page', 'did-stop-loading', 'page-title-updated']) {
+      wc.on(event, () => {
+        if (tab.view !== view) return;
+        tab.title = wc.getTitle().slice(0, 120) || URL.parse(tab.intended)?.host || '';
+        report();
+      });
     }
-    wc.on('did-fail-load', (_event, code, _reason, _url, main) => {
-      if (guest !== view || !main || code === -3 || error === 'blocked') return;
-      error = 'failed';
-      position();
+    wc.on('devtools-closed', () => {
+      if (tab.view !== view) return;
+      tab.inspecting = false;
+      position(tab);
       report();
+    });
+    wc.on('did-fail-load', (_event, code, _reason, _url, main) => {
+      if (tab.view === view && main && code !== -3 && tab.error !== 'blocked') fail(tab, 'failed');
     });
     wc.on('render-process-gone', () => {
-      if (guest !== view) return;
-      const url = intended;
-      close();
-      intended = url;
-      error = 'failed';
-      report();
+      if (tab.view !== view) return;
+      release(tab);
+      fail(tab, 'failed');
     });
-    wc.once('destroyed', () => { if (guest === view) { close(); report(); } });
+    wc.once('destroyed', () => {
+      if (tab.view !== view) return;
+      release(tab);
+      fail(tab, 'failed');
+    });
     view.setVisible(false);
     win.contentView.addChildView(view);
   }
-  host.ipc.on('studio:browser', async (event, command, value) => {
+
+  async function open(tab, raw) {
+    const token = ++tab.generation;
+    const url = webAddress(raw, blocked);
+    if (!url) return fail(tab, 'invalid');
+    if (!tab.view) {
+      await cleared;
+      if (token !== tab.generation || host.isDestroyed() || !ownAddress(host.getURL())) return;
+      create(tab);
+    }
+    tab.intended = url;
+    tab.title = new URL(url).host;
+    tab.error = '';
+    void tab.view.webContents.loadURL(url).catch(e => {
+      if (token === tab.generation && tab.error !== 'blocked' && e.code !== 'ERR_ABORTED' && tab.intended === url) fail(tab, 'failed');
+    });
+    position(tab);
+    report();
+  }
+
+  async function pick(tab) {
+    if (tab.picking) { cancel(tab); report(); return; }
+    const token = ++tab.pickId;
+    tab.picking = true;
+    tab.notice = '';
+    report();
+    const current = () => token === tab.pickId && tab === active && !host.isDestroyed() && ownAddress(host.getURL());
+    try {
+      tab.view.webContents.focus();
+      const data = await pickElement(tab.view.webContents, () => tab.emulated ? tab.scale : 1);
+      if (current() && data && tab.box) {
+        clipboard.writeText(elementText(data));
+        tab.notice = 'copied';
+      }
+    } catch { if (current()) tab.notice = 'failed'; }
+    if (current()) { tab.picking = false; report(); }
+  }
+
+  host.ipc.on('studio:browser', (event, command, value) => {
     if (!event.senderFrame || event.senderFrame !== host.mainFrame || !ownAddress(event.senderFrame.url)) return;
-    if (command === 'close') { close(); box = undefined; return; }
+    if (command === 'unshare') { agent?.stop(); return; }
+    if (command === 'close') { close(); return; }
+    if (command === 'start') { if (!active) add(); else report(); return; }
+    if (command === 'new') { if (tabs.size < 16) add(); return; }
+    if (command === 'select' && tabs.has(value)) { select(tabs.get(value)); return; }
+    if (command === 'remove' && tabs.has(value)) { remove(tabs.get(value)); return; }
+    if (!active && command === 'open') add();
+    const tab = active;
+    if (!tab) return;
     if (command === 'bounds') {
-      box = value && [value.x, value.y, value.width, value.height].every(n => Number.isFinite(n) && n >= 0 && n < 100000) ? value : undefined;
-      position();
+      if (value && value.tab !== tab.id) return;
+      tab.box = value && [value.x, value.y, value.width, value.height].every(n => Number.isFinite(n) && n >= 0 && n < 100000) ? value : undefined;
+      position(tab);
       return;
     }
-    if (command === 'open') {
-      const token = ++generation;
-      const url = webAddress(value, blocked);
-      if (!url) {
-        error = 'invalid';
-        position();
-        report();
-        return;
-      }
-      if (!guest) {
-        const ready = await cleared;
-        if (token !== generation || host.isDestroyed() || !ownAddress(host.getURL())) return;
-        // Never reopen data from a partition whose cleanup failed.
-        if (!ready) { isolated = undefined; cleared = Promise.resolve(true); }
-        create();
-      }
-      intended = url;
-      error = '';
-      const view = guest;
-      void view.webContents.loadURL(url).catch(e => {
-        if (view !== guest || token !== generation || error === 'blocked' || e.code === 'ERR_ABORTED' || intended !== url) return;
-        error = 'failed';
-        position();
-        report();
-      });
-      position();
-      report();
-      return;
-    }
-    if (!guest) return;
-    const wc = guest.webContents;
-    if (command === 'stop') { wc.stop(); if (!wc.getURL()) { close(); report(); } }
+    if (command === 'open') { void open(tab, value); return; }
+    if (command === 'reload' && tab.error) { void open(tab, tab.intended); return; }
+    if (!tab.view) return;
+    const wc = tab.view.webContents;
+    if (command === 'stop') { wc.stop(); if (!wc.getURL()) { release(tab); tab.intended = tab.title = ''; report(); } }
     if (command === 'reload') wc.reload();
     if (command === 'back' && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
     if (command === 'forward' && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
+    if ((command === 'pick' || command === 'inspect') && !tab.error && webAddress(wc.getURL(), blocked)) {
+      if (command === 'pick') { void pick(tab); return; }
+      tab.inspecting = !tab.inspecting;
+      if (tab.inspecting) wc.openDevTools({ mode: 'detach', activate: false, title: 'Inspect · ' + new URL(wc.getURL()).host });
+      else wc.closeDevTools();
+      position(tab);
+      report();
+    }
   });
   host.on('did-start-navigation', (_event, _url, inPlace, main) => {
-    if (main && !inPlace) { close(); box = undefined; }
+    if (main && !inPlace) close();
   });
   host.on('render-process-gone', close);
   win.once('closed', close);

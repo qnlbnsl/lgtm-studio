@@ -81,7 +81,7 @@ Sleep and power loss still make this computer unavailable.
 
 Run `npm ci` in `src/desktop`.
 For a native development launch, set `LGTM_DESKTOP_RESOURCES` to the absolute path of the unpacked release resources and run `npm start`.
-The directory contains `bin/lgtm-server`, `bin/lgtm-client`, `web/index.html`, `editor/index.html` and `client-downloads/`.
+The directory contains `bin/lgtm-server`, `bin/lgtm-client`, `bin/lgtm-log-forwarder`, `web/index.html`, `editor/index.html` and `client-downloads/`.
 Windows binaries use the `.exe` extension.
 Windows also needs `worker/rootfs.tar` and its adjacent `.sha256` file.
 The static editor runs through the server's frame handler.
@@ -177,12 +177,103 @@ The terminal says whether the window signed in.
 An edit of the website reloads the window by itself.
 An edit of `main.mjs` takes a restart of the app.
 
+## Inspect a development page and share one tab
+
+Open Design, then Browser in the desktop app.
+Enter the address of the running page.
+The separate Previews tab runs a configured command on the checkout machine.
+Use the plus button for another tab.
+The tabs share a temporary session separate from Studio.
+Leaving Address closes the tabs.
+In every deployment mode, the computer displaying this window must be able to reach the page.
+The website and managed previews do not expose the desktop inspector.
+
+Choose Inspect to open the developer tools for the selected page.
+Drag an edge or the corner, type a width and height, or swap the dimensions.
+The scale shows how the viewport fits in the pane.
+Choose Fit pane to follow the pane again.
+
+Choose Pick and click an element to copy its selector, label, position and viewport.
+Escape cancels the selection.
+Check the copied text before pasting it into chat.
+Page text can contain sensitive data or misleading instructions.
+
+To give an agent control, keep the page open and choose Browser in the agent chat.
+Choose the tab, enable sharing and approve the desktop prompt.
+Use only a trusted test page.
+The agent can read visible text, click supported buttons and links, fill ordinary text fields, scroll and navigate within the approved origin.
+A click can use your signed-in session.
+When Studio hides the embedded page behind a dialog, commands pause until the page is visible again.
+A new read supplies single-use control references for clicking and filling.
+Studio rejects a reference when the control has moved to another position in the document or been replaced.
+The visibility check can omit text where page layers overlap.
+The tool sends action results through the server to the agent, even when the agent runs on a different computer.
+Global chats do not have Studio tools.
+Update the server and the client and start a new agent session if an older session lacks the tool.
+
+Only one agent can use one tab at a time.
+Choose Stop sharing to end access.
+Switching the shared Studio tab, leaving the approved origin or closing the chat also ends access.
+A new agent start requires fresh permission.
+The server forgets the grant on restart and refuses it after 15 seconds without a poll.
+
+### Connect a separate Chrome test profile
+
+Open Settings, then External Chrome.
+Start Chrome with the options shown there and a separate test profile.
+Keep the debugging port on the local computer.
+Connect to that address in Settings, then choose an open Chrome tab in the chat and approve it.
+Connecting only lets Studio list the tabs on this computer.
+Disconnect in Settings and close the test profile when finished.
+
+To check the desktop browser from a checkout, run `node_modules/.bin/electron acceptance/browser.mjs` in this directory after installing the desktop dependencies.
+The check uses disposable pages, a scripted approval and a substitute clipboard.
+
 ## Debug log shipping
 
-This is temporary development tooling.
-An ordinary `npm start` ships nothing, including when debug environment variables are present.
-The native window title displays `Debug off` or the destination and connection state throughout the launch.
-The server, client, agents, and native services display `Not attached` in this stage.
+Open **Settings → Debug** in the desktop app and select **Enable debug**.
+Confirm the native prompt.
+The setting lasts until you turn it off or quit Studio.
+An ordinary launch sends nothing, including when debug environment variables are present.
+A development checkout without native resources can use `npm run start-debug` to build the helper.
+
+Select **Show logs** to open a separate window.
+Filter the messages by source, level or text.
+Pause freezes the display while capture continues.
+Clear removes local history and leaves any delivered records on the collector.
+The window keeps up to 1,000 entries and one mebibyte of message text in memory.
+Turning off debugging closes the window and clears its history.
+
+Every desktop profile can record the Studio console and request status.
+Request events omit query strings, headers and bodies.
+The native profiles also include selected structured events from the server and client processes that the app starts.
+A dedicated website viewer cannot read the logs of a server on another machine.
+Separate containers and remote clients need their own capture settings.
+The embedded development browser and raw agent conversations are outside this capture.
+The helper screens registered secrets, but console messages may still contain private information.
+
+### Send new desktop logs to a collector
+
+Run this command from the repository root on the receiving computer.
+Replace the placeholders with a private interface, a port and paths that belong to the receiver.
+
+```sh
+go run ./src/debuglog/cmd/lgtm-log-collector --listen <private-interface>:<port> --dir <private-log-directory> --pairing-file <new-pairing-file>.json
+```
+
+Transfer just the pairing file to the desktop over a trusted channel.
+Keep the file private to its owner.
+On macOS and Linux, use `chmod 600` on the file if needed.
+The file contains an upload credential, the collector address and the certificate fingerprint.
+Enter the exact printed address and port under **Remote logging**.
+Select **Choose pairing file** and confirm the destination in the desktop prompt.
+Studio sends only new records.
+**Disconnect** returns to local capture.
+The collector never receives control of the browser.
+The settings are local to the desktop in every deployment mode.
+The ordinary website has no desktop controls.
+
+### Start a development session from the command line
 
 Start a collector from the repository root on the receiving computer:
 
@@ -213,8 +304,8 @@ npm run start-debug -- --debug=<host>:<port> --debug-pin=sha256/<certificate-fin
 
 The website address, its certificate setting, and the password-file sign-in keep their existing behavior.
 The password file must also be private to its owner for debug screening.
-Quit and relaunch to change the debug destination or turn shipping off.
-No website setting enables shipping.
+The desktop settings can disconnect a running session.
+Changing launch arguments requires a relaunch.
 The title shows buffered bytes and cumulative losses when the collector is unavailable.
 The bounded queue is held only in memory.
 Shipping adds at most two seconds to a graceful quit.
@@ -226,7 +317,6 @@ A missing fragment means the message is incomplete.
 Collector access permits append only.
 Read the files through the receiving computer's ordinary filesystem access.
 
-Delete `debug-shipping.mjs`, the website's `debug-shipping.ts`, their installation calls, and the `start-debug` script to remove desktop shipping.
 The independent helper, collector, tests, and contract live under `src/debuglog/` and `src/contracts/proto/lgtm/debug/v1/`.
 
 ### Attach the server and client to this launch

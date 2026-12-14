@@ -143,6 +143,15 @@ func (f *partThreeBFixture) keepChangedCopy(t *testing.T, sprintID string, chang
 	return func() { execute(t, f.db, "UPDATE sprints SET workflow_sha256 = $2 WHERE id = $1", sprintID, earlier) }
 }
 
+// These board scenarios have no test runner. Only their sprint skips the run
+// requirement. TestTestingPoolGatesTheBuildTree exercises that requirement.
+func (f *partThreeBFixture) withoutTestRuns(t *testing.T, sprintID string) {
+	t.Helper()
+	f.keepChangedCopy(t, sprintID, func(workflow map[string]any) {
+		workflow["settings"].(map[string]any)["tests"] = false
+	})
+}
+
 // partThreeBSetSteps changes the steps of one phase of a workflow in its JSON form.
 func partThreeBSetSteps(t *testing.T, workflow map[string]any, phaseID, steps string) {
 	t.Helper()

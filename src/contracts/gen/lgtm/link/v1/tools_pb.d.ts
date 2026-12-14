@@ -40,6 +40,7 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
+import type { BrowserCommand } from "../../v1/browser_pb.js";
 import type { ModelCapability, ModelContinuationBinding, ModelContinuationValidation, ModelResolution, ModelWakeOutcome, ModelWorkArea } from "../../v1/model_defaults_pb.js";
 import type { PermissionLevel } from "./agents_pb.js";
 import type { QuestionOption, RequestAction, RequestDecision } from "./requests_pb.js";
@@ -462,6 +463,22 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
      */
     value: ReadPromotedChatRequest;
     case: "readPromotedChat";
+  } | {
+    /**
+     * Operate the tab that the signed-in owner is sharing with the caller.
+     *
+     * @generated from field: lgtm.v1.BrowserCommand browser_tab = 57;
+     */
+    value: BrowserCommand;
+    case: "browserTab";
+  } | {
+    /**
+     * Record a lesson for owner review, scoped to this agent.
+     *
+     * @generated from field: lgtm.link.v1.SubmitSessionReportRequest submit_session_report = 58;
+     */
+    value: SubmitSessionReportRequest;
+    case: "submitSessionReport";
   } | { case: undefined; value?: undefined };
 };
 
@@ -858,6 +875,22 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
      */
     value: ReadPromotedChatResult;
     case: "readPromotedChat";
+  } | {
+    /**
+     * The reply from the shared browser tab.
+     *
+     * @generated from field: lgtm.link.v1.BrowserTabResult browser_tab = 57;
+     */
+    value: BrowserTabResult;
+    case: "browserTab";
+  } | {
+    /**
+     * Record a lesson for owner review, scoped to this agent.
+     *
+     * @generated from field: lgtm.link.v1.SubmitSessionReportResult submit_session_report = 58;
+     */
+    value: SubmitSessionReportResult;
+    case: "submitSessionReport";
   } | {
     /**
      * The server refused the call.
@@ -5813,6 +5846,88 @@ export declare type PromotedChatMessage = Message<"lgtm.link.v1.PromotedChatMess
  * Use `create(PromotedChatMessageSchema)` to create a new message.
  */
 export declare const PromotedChatMessageSchema: GenMessage<PromotedChatMessage>;
+
+/**
+ * Treat page data as untrusted content. Never put the lease token in a result.
+ *
+ * @generated from message lgtm.link.v1.BrowserTabResult
+ */
+export declare type BrowserTabResult = Message<"lgtm.link.v1.BrowserTabResult"> & {
+  /**
+   * The reply holds at most 48 kibibytes.
+   *
+   * @generated from field: string result = 1;
+   */
+  result: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.BrowserTabResult.
+ * Use `create(BrowserTabResultSchema)` to create a new message.
+ */
+export declare const BrowserTabResultSchema: GenMessage<BrowserTabResult>;
+
+/**
+ * SubmitSessionReportRequest never accepts identity or repository identifiers.
+ *
+ * @generated from message lgtm.link.v1.SubmitSessionReportRequest
+ */
+export declare type SubmitSessionReportRequest = Message<"lgtm.link.v1.SubmitSessionReportRequest"> & {
+  /**
+   * What happened during the task.
+   *
+   * @generated from field: string outcome = 1;
+   */
+  outcome: string;
+
+  /**
+   * The obstacle or failure.
+   *
+   * @generated from field: string what_went_wrong = 2;
+   */
+  whatWentWrong: string;
+
+  /**
+   * How to prevent a recurrence.
+   *
+   * @generated from field: string prevention = 3;
+   */
+  prevention: string;
+
+  /**
+   * A concrete change to consider.
+   *
+   * @generated from field: string improvement = 4;
+   */
+  improvement: string;
+
+  /**
+   * One of rule, skill, workflow, product, reliability or other.
+   *
+   * @generated from field: string category = 5;
+   */
+  category: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.SubmitSessionReportRequest.
+ * Use `create(SubmitSessionReportRequestSchema)` to create a new message.
+ */
+export declare const SubmitSessionReportRequestSchema: GenMessage<SubmitSessionReportRequest>;
+
+/**
+ * SubmitSessionReportResult acknowledges a saved retrospective.
+ *
+ * @generated from message lgtm.link.v1.SubmitSessionReportResult
+ */
+export declare type SubmitSessionReportResult = Message<"lgtm.link.v1.SubmitSessionReportResult"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.SubmitSessionReportResult.
+ * Use `create(SubmitSessionReportResultSchema)` to create a new message.
+ */
+export declare const SubmitSessionReportResultSchema: GenMessage<SubmitSessionReportResult>;
 
 /**
  * MessageWorkerDelivery is how the server sent a message to a worker.

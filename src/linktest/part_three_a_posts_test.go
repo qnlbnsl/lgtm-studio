@@ -53,8 +53,7 @@ func TestPartThreeAPosts(t *testing.T) {
 		case 1:
 			config.Turns = [][]sprintSevenAction{
 				{sevenWait("ask"),
-					sevenCall(sprintSevenCall{Tool: "post", Result: "asked", Arguments: map[string]any{
-						"to_lead": true, "kind": "question", "text": question, "needs_reply": true}}),
+					sevenCall(sprintSevenCall{Tool: "post", Result: "asked", ArgumentsFile: "question"}),
 					sevenText("the builder asked its lead")},
 				// The lead's answer begins this turn. The builder writes a note to its team and asks the
 				// owner.
@@ -73,7 +72,8 @@ func TestPartThreeAPosts(t *testing.T) {
 	f.writeArguments(t, leadStart, "tasks", map[string]any{"sprint_id": sprintID, "tasks": []any{
 		partThreeATask("Lexer", "other", []string{"lexer.go"})}})
 	taskID := partThreeATaskIDs(t, f.succeeded(t, leadStart, "added"))["1.1"]
-	builder := partThreeAText(f.succeeded(t, leadStart, "started"), "worker_id")
+	started := f.succeeded(t, leadStart, "started")
+	builder := partThreeAText(started, "worker_id")
 	builderStart := f.start(t, 1)
 	if id, _ := f.startAgentOf(t, builder); id != builderStart {
 		t.Fatal("The builder's start was not the second start, so the plan of the starts does not hold.")
@@ -81,6 +81,7 @@ func TestPartThreeAPosts(t *testing.T) {
 
 	// A question to the lead that needs a reply wakes the working lead: it reaches the lead as a
 	// message from the builder.
+	f.writeArguments(t, builderStart, "question", partThreeAQuestion(t, started, lead, question))
 	f.release(t, builderStart, "ask")
 	asked := f.succeeded(t, builderStart, "asked")
 	questionID := partThreeAText(asked, "post_id")
@@ -182,6 +183,22 @@ SELECT count(*) FROM agent_waiting_notices WHERE lead_id = $1 AND post_id IS NOT
 		t.Fatalf("The owner's message that names a task was refused (%s).", connect.CodeOf(err))
 	}
 	f.waitPrompt(t, builderStart, "the builder's message with the task's title and state", "Look at this task.", "1.1", "Lexer", "queued")
+}
+
+// The builder addresses the lead's current assignment using the binding
+// returned by the tool that started the builder.
+func partThreeAQuestion(t *testing.T, started map[string]any, lead, question string) map[string]any {
+	t.Helper()
+	bindings, _ := started["model_bindings"].([]any)
+	for _, entry := range bindings {
+		binding, _ := entry.(map[string]any)
+		if binding["recipient_agent_id"] == lead {
+			return map[string]any{"to_lead": true, "kind": "question", "text": question, "needs_reply": true,
+				"continuations": []any{binding}}
+		}
+	}
+	t.Fatal("The worker start did not return the lead's continuation binding.")
+	return nil
 }
 
 // partThreeAPostsHold reports whether a read_posts result holds a post with the text.

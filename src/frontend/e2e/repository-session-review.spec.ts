@@ -1,6 +1,7 @@
 import { create } from '@bufbuild/protobuf';
 import { ClientSchema, ClientState } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
+import { WorkflowScope, WorkflowService } from '@lgtm/api/workflows';
 import { expect, type Page } from '@playwright/test';
 import { observeRepositorySession, observeWebsite, serveRepositoryDiscovery, serveWebsite, test } from './support/repository-server';
 import { passWelcome } from './support/welcome';
@@ -49,6 +50,7 @@ test('post-1b 2: a held sample workflow clone cannot write after switching serve
     ]);
     try {
       const trace = await observeRepositorySession(page, [web.origin, real.origin]);
+      await page.clock.resume();
       await page.goto(web.origin + '/#/home');
       await page.getByRole('button', { name: 'Use sample data', exact: true }).click();
       await expect.poll(() => page.evaluate(() => {
@@ -56,31 +58,56 @@ test('post-1b 2: a held sample workflow clone cannot write after switching serve
         return s.session.status === 'in' && s.server.synced && !s.server.repositoryMode;
       })).toBe(true);
       await navigate(page, '/workflows');
-      const buildLoop = page.getByRole('heading', { name: 'Build loop', exact: true });
-      await expect.poll(async () => {
-        await page.clock.runFor(128);
-        return buildLoop.isVisible();
-      }).toBe(true);
-      await page.getByRole('button', { name: 'Clone', exact: true }).click();
-      const clone = page.getByRole('dialog', { name: 'Clone workflow', exact: true });
+      const shipped = page.getByRole('row').filter({ has: page.getByRole('link', { name: 'Build loop', exact: true }) });
+      await shipped.getByRole('button', { name: 'Workflow actions', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Copy to…', exact: true }).click();
+      const clone = page.getByRole('dialog', { name: 'Copy to…', exact: true });
       const name = 'Clone from the departed workspace';
-      await clone.getByLabel('Workflow name', { exact: true }).fill(name);
-      await page.evaluate((origin) => {
-        window.repositorySessionProbe.reply = window.repositorySessionProbe.hold(origin, 'build-loop');
-      }, web.origin);
-      await clone.getByRole('button', { name: 'Create copy', exact: true }).click();
-      await expect.poll(() => page.evaluate(() => window.repositorySessionProbe.reply?.ready)).toBe(true);
+      await clone.getByRole('combobox', { name: 'A repository', exact: true }).selectOption({ label: 'lgtm-studio' });
+      await clone.getByLabel('Name', { exact: true }).fill(name);
+      const reply = await page.evaluateHandle(({ readPath, scope }) => {
+        let release!: () => void;
+        const gate = new Promise<void>((done) => { release = done; });
+        const reply = { ready: false, release };
+        window.discoveryProbe.holdLocalReply = (path, request) => {
+          if (path !== readPath || (request as { scope?: number }).scope !== scope) return;
+          delete window.discoveryProbe.holdLocalReply;
+          reply.ready = true;
+          return gate;
+        };
+        return reply;
+      }, { readPath: `/${WorkflowService.typeName}/${WorkflowService.method.getWorkflowDefinition.name}`, scope: WorkflowScope.SHIPPED });
+      const createCopy = clone.getByRole('button', { name: 'Create', exact: true });
+      await expect(createCopy).toBeEnabled();
+      await createCopy.click();
+      await expect.poll(() => reply.evaluate((held) => held.ready)).toBe(true);
+      await expect(createCopy).toBeDisabled();
       expect(await workflowStorage(page)).toEqual([false, false]);
 
       await leaveServer(page);
       await selectServer(page, real);
       expect(await workflowStorage(page)).toEqual([false, false]);
-      await page.evaluate(() => window.repositorySessionProbe.reply!.release());
       await navigate(page, '/workflows');
-      await page.clock.runFor(128);
+      const unavailable = page.getByText('Workflows is not connected yet', { exact: true });
+      await expect(unavailable).toBeVisible();
+      await reply.evaluate((held) => new Promise<void>((done) => {
+        // Let the delivered reply and its promise continuations reach the application.
+        const channel = new MessageChannel();
+        channel.port1.onmessage = () => { channel.port1.close(); channel.port2.close(); done(); };
+        held.release();
+        channel.port2.postMessage(null);
+      }));
+      await reply.dispose();
       await expect(page).toHaveURL(/#\/workflows$/);
+      await expect(unavailable).toBeVisible();
       expect.soft(await workflowStorage(page), 'The released sample clone leaves both storage records absent.').toEqual([false, false]);
-      await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+      const savePath = `/${WorkflowService.typeName}/${WorkflowService.method.saveWorkflow.name}`;
+      const saves = await page.evaluate((path) => ({
+        sample: window.discoveryProbe.calls.filter((call) => call === path),
+        remote: window.repositorySessionProbe.requests.filter((call) => call.endsWith(path)),
+      }), savePath);
+      expect(saves).toEqual({ sample: [], remote: [] });
+      await expect(page.getByText(name, { exact: true })).toHaveCount(0);
       expect(trace.errors).toEqual([]);
     } finally {
       await real.stop();

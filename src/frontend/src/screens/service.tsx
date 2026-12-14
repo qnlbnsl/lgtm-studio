@@ -1,9 +1,14 @@
+import { AddonsPage } from './addons-page';
+import { ExternalChrome } from './browser-tool';
+import { DesktopDebug } from './desktop-debug';
 import { SessionReports } from './session-reports';
 import { PortableBackup } from './portable-backup';
+import { WorkflowStepper } from './workflows/stepper';
 import { ModelsPage } from './model-defaults';
 import { FolderPickerDialog } from '../folder-picker';
 import { errorText } from '../live/reads';
 import { copyText } from '../secure-context';
+import { clampTerminalSize, maxTerminalSize, minTerminalSize, normalizeTerminalFontName, terminalFontStack, terminalFontSuggestions } from '../font-preferences';
 import { AddHarness, SUPPORTED, installCommands } from './harness-catalog';
 import * as liveGit from '../live/git';
 import * as signInUi from '../live/signin';
@@ -72,8 +77,8 @@ import { create } from '@bufbuild/protobuf';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { StallWatchSchema } from '@lgtm/api/settings';
 import * as wf from '../server/workflows';
-import { MachineSignInCount, stateWord } from '../signins';
-import { ofHarness, SIGN_IN_HARNESSES, signInsOffered, stateOn, usableOn, useSignIns, workingOn } from '../server/signins';
+import { MachineSignInCount, accountStateWord } from '../signins';
+import { ofHarness, SIGN_IN_HARNESSES, signInsOffered, usableOn, useSignIns } from '../server/signins';
 import { ApprovalRoles, BOTH_ROLES, MachineRolesDetail, RunnerFacts, RunnerTools, rolesChosen } from './tests';
 import { runsAgents } from '../server/tests';
 import { agentFilesOffered } from '../agent-files';
@@ -330,7 +335,7 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
         <Icon name={h.installed ? 'circle-check' : 'circle-alert'} size={14} />
         <b>{HARNESSES[h.id]?.name || h.id}</b>
         <span class="muted">{h.installed ? tx('service.machine_detail.installed_signed_in_signed_in', { signed_in: String(h.signedIn) }) : tx('service.machine_detail.not_installed')}</span>
-      </li>) : agentMode ? machineHarnesses(m).map((h) => { const line = machineHarnessLine(m, h, workingOn(signIns, h, m.id) > 0);
+      </li>) : agentMode ? machineHarnesses(m).map((h) => { const line = machineHarnessLine(m, h, signIns);
         return <li key={h}>
           <Icon name={line.icon} size={14} class={line.tone} />
           <b>{harnessName(h)}</b>
@@ -2857,6 +2862,77 @@ function ServerWorkflowDefaults({ s }: ScreenProps) {
   </div>;
 }
 
+function AppearanceFonts({ prefs }: { prefs: State['prefs'] }) {
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const [sizeDraft, setSizeDraft] = useState<string | null>(null);
+  const previewLabel = tx('service.appearance.terminal_preview_label');
+  const saveName = (value: string) => {
+    const name = normalizeTerminalFontName(value);
+    setNameDraft(null);
+    if (name === prefs.terminalFontName) return;
+    act.setPref('terminalFontName', name);
+    markSaved();
+  };
+  const saveSize = (size: number) => {
+    if (size === prefs.termFont) return;
+    act.setPref('termFont', size);
+    markSaved();
+  };
+  return <section class="svc-group svc-fonts" aria-labelledby="appearance-fonts">
+    <h3 id="appearance-fonts">{tx('service.appearance.fonts')}</h3>
+    <Row label={tx('service.appearance.interface_font')} id="appearance-interface-font">
+      <select id="appearance-interface-font" class="select" value={prefs.interfaceFont} onChange={(e) => {
+        act.setPref('interfaceFont', e.currentTarget.value === 'system' ? 'system' : 'inter');
+        markSaved();
+      }}>
+        <option value="inter">{tx('service.appearance.inter_font')}</option>
+        <option value="system">{tx('service.appearance.system_font')}</option>
+      </select>
+    </Row>
+    <Row label={tx('service.appearance.terminal_and_code')} id="appearance-terminal-font" top>
+      <input id="appearance-terminal-font" class="input mono svc-font-name" list="appearance-font-names"
+        aria-describedby="appearance-font-hint" value={nameDraft ?? prefs.terminalFontName} spellcheck={false}
+        onInput={(e) => setNameDraft(e.currentTarget.value)}
+        onBlur={(e) => saveName(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter' || e.isComposing) return;
+          e.preventDefault();
+          saveName(e.currentTarget.value);
+        }} />
+      <datalist id="appearance-font-names">
+        {terminalFontSuggestions.map((name) => <option key={name} value={name} />)}
+      </datalist>
+      <small id="appearance-font-hint" class="svc-hint">{tx('service.appearance.font_name_hint')}</small>
+    </Row>
+    <Row label={tx('service.appearance.terminal_size')} id="appearance-terminal-size">
+      <span class="row">
+        <input id="appearance-terminal-size" class="input num-field" type="number" inputmode="numeric"
+          min={minTerminalSize} max={maxTerminalSize} value={sizeDraft ?? prefs.termFont} aria-describedby="appearance-font-unit"
+          onInput={(e) => {
+            const { value, valueAsNumber } = e.currentTarget;
+            setSizeDraft(value);
+            if (valueAsNumber === clampTerminalSize(valueAsNumber)) saveSize(valueAsNumber);
+          }}
+          onBlur={(e) => {
+            if (Number.isFinite(e.currentTarget.valueAsNumber)) saveSize(clampTerminalSize(e.currentTarget.valueAsNumber));
+            setSizeDraft(null);
+          }}
+          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+        <span id="appearance-font-unit" class="muted">{tx('service.appearance.pixels')}</span>
+      </span>
+    </Row>
+    <Row label={tx('service.appearance.ligatures')}>
+      <Switch label={tx('service.appearance.ligatures')} on={prefs.terminalLigatures} onChange={(v) => { act.setPref('terminalLigatures', v); markSaved(); }} />
+    </Row>
+    <Row label={previewLabel} top>
+      <pre class="svc-font-preview" role="group" aria-label={previewLabel}
+        style={nameDraft === null ? undefined : { '--font-mono': terminalFontStack(nameDraft) }}>
+        {tx('service.appearance.terminal_preview')}
+      </pre>
+    </Row>
+  </section>;
+}
+
 function Appearance({ s }: ScreenProps) {
   const p = s.prefs;
   return <div class="svc-rows">
@@ -2869,6 +2945,7 @@ function Appearance({ s }: ScreenProps) {
     <Row label={tx('service.appearance.sidebar')} hint={tx('service.appearance.fold_it_to_a_rail_of')}>
       <Switch on={p.sidebarFolded} label={tx('service.appearance.fold_the_sidebar')} onChange={(v) => { act.setPref('sidebarFolded', v); markSaved(); }} />
     </Row>
+    <AppearanceFonts prefs={p} />
     <Row label={tx('service.appearance.preview')} top>
       <div class="svc-preview" aria-hidden="true">
         <div class="list-row" aria-selected="true">
@@ -3412,25 +3489,30 @@ const SECTIONS: [id: string, label: string, icon: string, body: ComponentType<Sc
   ['connections', 'Connections', 'plug', Connections, 'Connected accounts and services.'],
   ['reports', tx('reports.title'), 'file-text', SessionReports, tx('reports.subtitle')],
   ['backup', tx('backup.title'), 'archive-restore', PortableBackup, tx('backup.subtitle')],
+  ['chrome', tx('browser.chrome.title'), 'monitor', ExternalChrome, tx('browser.chrome.subtitle')],
+  ['debug', tx('debug.title'), 'terminal', DesktopDebug, tx('debug.subtitle')],
   ['about', 'About', 'info', About, 'Version and service status.'],
 ];
+const sectionAvailable = (id: string) => (id !== 'debug' || !!window.studioDebug) && (id !== 'chrome' || !!window.studioBrowserAgent);
 // The owner asked on 2026-11-24 to move Machines, Harnesses, Notifications and Workflows into Settings.
 // Each keeps its own address and opens beside the same list as the sections of the service's settings.
-const SETTINGS_PAGES: [id: string, label: string, icon: string][] = [['machines', tx('service.service_tabs.machines'), 'server'], ['harnesses', tx('service.service_tabs.harnesses'), 'key-round'], ['notifications', tx('service.service_tabs.notifications'), 'smartphone'], ['workflows', tx('service.service_tabs.workflows'), 'workflow']];
+const SETTINGS_PAGES: [id: string, label: string, icon: string][] = [['machines', tx('service.service_tabs.machines'), 'server'], ['harnesses', tx('service.service_tabs.harnesses'), 'key-round'], ['addons', tx('addons.page.title'), 'package'], ['notifications', tx('service.service_tabs.notifications'), 'smartphone'], ['workflows', tx('service.service_tabs.workflows'), 'workflow']];
 /** Settings: one list of its pages and sections on the left, and the open one beside it. */
 export function SettingsShell({ s, current, children }: { s: State; current: string; children: ComponentChildren }) {
+  const settingsNav = useRef<HTMLElement>(null);
+  useEffect(() => { settingsNav.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [current]);
   const failed = (s.notifications || []).filter((x) => x.delivery === 'failed').length;
   return <div class="view-body svc-shell">
     <div class="svc-settings">
-      <nav class="svc-nav" aria-label={tx('service.settings_shell.settings')}>
-        {[...SETTINGS_PAGES, ...(agentFilesOffered() ? [['agent-files', tx('agent_files.nav'), 'file-text'] as [string, string, string]] : [])].map(([id, label, icon]) => <a key={id} class="nav-item" href={href('/' + id)} aria-current={current === id ? 'page' : undefined}>
+      <nav class="svc-nav" ref={settingsNav} aria-label={tx('service.settings_shell.settings')}>
+        {[...SETTINGS_PAGES, ...(agentFilesOffered() ? [['agent-files', tx('agent_files.nav'), 'file-text'] as [string, string, string]] : [])].map(([id, label, icon]) => <a key={id} class="nav-item" href={href(id === 'addons' ? '/settings?section=addons' : '/' + id)} aria-current={current === id ? 'page' : undefined}>
           <Icon name={icon} size={15} />
           <span>{label}</span>
           {id === 'machines' && <span class="muted svc-nav-n">{tx('service.settings_shell.online_of_machines_online', { online: s.machines.filter((m) => m.status === 'online').length, machines: s.machines.length })}</span>}
           {id === 'notifications' && failed > 0 && <span class="count error">{failed}</span>}
         </a>)}
         <span class="svc-nav-sep" />
-        {SECTIONS.map(([id, label, icon]) => <a key={id} class="nav-item" href={href('/settings?section=' + id)} aria-current={current === id ? 'page' : undefined}>
+        {SECTIONS.filter(([id]) => sectionAvailable(id)).map(([id, label, icon]) => <a key={id} class="nav-item" href={href('/settings?section=' + id)} aria-current={current === id ? 'page' : undefined}>
           <Icon name={icon} size={15} />
           <span>{label}</span>
         </a>)}
@@ -3443,16 +3525,17 @@ export function ServiceSettings({ s, route }: { s: State; route: Route }) {
   useEffect(() => liveGit.openScreen('settings'), []);
   const want = route.query.get('section');
   useEffect(() => { if (want === 'notifications') go('/notifications'); }, [want]);
+  if (want === 'addons') return <SettingsShell s={s} current="addons"><AddonsPage s={s} Switch={Switch} /></SettingsShell>;
   // The GitHub section is drawn on sample data only. The service has no GitHub connection yet.
-  const sections = SECTIONS.filter((x) => !live.on || x[0] !== 'github');
+  const sections = SECTIONS.filter(([id]) => (!live.on || id !== 'github') && sectionAvailable(id));
   const cur = sections.find((x) => x[0] === want) || sections[0]!; const Body = cur[3];
   // The sections that only read and write the service's settings need nothing else from the server.
-  const ServerBody = s.server.agentMode ? serverSection(cur[0])
+  const ServerBody = cur[0] === 'debug' || cur[0] === 'chrome' ? Body : s.server.agentMode ? serverSection(cur[0])
     : s.server.repositoryMode && settings.settingsOffered() ? SETTINGS_SECTIONS[cur[0]] : undefined;
   if (!live.on) return <SettingsShell s={s} current={cur[0]}>
     <div class="svc-pane" data-main>
       {s.server.repositoryMode && cur[0] !== 'appearance' && !ServerBody ? <NotConnected what="This page" /> : <>
-        <div class="page-head"><h1 class="page-title">{cur[1]}</h1><span class="sub">{cur[4]}</span><Saved s={s} /></div>
+        {cur[0] !== 'models' && <div class="page-head"><h1 class="page-title">{cur[1]}</h1><span class="sub">{cur[4]}</span><Saved s={s} /></div>}
         {ServerBody ? <ServerBody key={'server-' + cur[0]} s={s} /> : <Body key={cur[0]} s={s} />}
       </>}
     </div>
@@ -3472,10 +3555,10 @@ export function ServiceSettings({ s, route }: { s: State; route: Route }) {
         </a>
       </nav>
       <div class="svc-pane" data-main>
-        <div class="page-head"><h1 class="page-title">{cur[1]}</h1><span class="sub">{cur[4]}</span><Saved s={s} /></div>
+        {cur[0] !== 'models' && <div class="page-head"><h1 class="page-title">{cur[1]}</h1><span class="sub">{cur[4]}</span><Saved s={s} /></div>}
         <fieldset aria-busy={live.on && (liveGit.busy('settings') || liveGit.busy('read-service'))} style="border:0;padding:0;margin:0;min-width:0">
           {live.on && liveGit.busy('settings') && <span role="status">{tx('service.service_settings.saving')}</span>}
-          {(!live.on || s.ui.serviceReady || cur[0] === 'appearance') && <Body key={cur[0]} s={s} />}
+          {(!live.on || s.ui.serviceReady || cur[0] === 'appearance' || cur[0] === 'debug' || cur[0] === 'chrome') && <Body key={cur[0]} s={s} />}
         </fieldset>
       </div>
     </div>
@@ -3788,22 +3871,28 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
     else setDraft(undefined);
   };
   // The lead's model and effort, by the same call as the composer's menus. Stage 2, part 8.
-  const menus = scope && lead ? agentChoiceMenus(scope, lead.id) : undefined;
+  const storedMenus = scope && lead ? agentChoiceMenus(scope, lead.id) : undefined;
   const choicesBusy = !!scope && !!lead && agentChoicesPending(scope, lead.id);
+  const choicesDisabled = choicesBusy || !!storedMenus?.readOnly;
   const harness = record?.harness ?? '';
   const machineId = record?.clientId ?? '';
   const signIns = useSignIns(SIGN_IN_HARNESSES.includes(harness) ? scope : null);
   const showSignIns = signInsOffered() && SIGN_IN_HARNESSES.includes(harness);
   const subscriptions = ofHarness(signIns.rows, harness);
   const [choiceDraft, setChoiceDraft] = useState<{ model: string; effort: string | undefined; signInId?: string }>();
-  useEffect(() => setChoiceDraft(undefined), [lead?.id, record?.signInId, menus?.model?.id, menus?.effort?.id, menus?.pending]);
+  useEffect(() => setChoiceDraft(undefined), [lead?.id, record?.signInId, storedMenus?.model?.id, storedMenus?.effort?.id, storedMenus?.pending]);
+  const accountMenus = (id: string) => scope && lead ? agentChoiceMenus(scope, lead.id, id) : undefined;
+  const menus = choiceDraft?.signInId ? accountMenus(choiceDraft.signInId) : storedMenus;
   const signInValue = choiceDraft?.signInId ?? record?.signInId ?? '';
   const harnessLabel = HARNESSES[harness]?.name ?? harness;
   const modelValue = choiceDraft?.model ?? menus?.model?.id ?? '';
   const efforts = choiceDraft ? menus?.models.find((m) => m.id === choiceDraft.model)?.efforts ?? [] : menus?.efforts ?? [];
   const effortValue = choiceDraft ? choiceDraft.effort ?? '' : menus?.effort?.id ?? '';
-  const choose = async (model: string, effort: string | undefined, signInId?: string) => {
-    if (!lead || !scope || choicesBusy) return;
+  const choose = async (model: string, effort: string | undefined, signInId = choiceDraft?.signInId) => {
+    if (!lead || !scope || choicesDisabled) return;
+    if (signInId && (!signIns.ready || !subscriptions.some((x) => x.id === signInId && x.enabled && usableOn(x, machineId)))) return;
+    const offered = agentChoiceMenus(scope, lead.id, signInId)?.models.find((m) => m.id === model);
+    if (!offered || (effort !== undefined && !offered.efforts.some((e) => e.id === effort))) return;
     setChoiceDraft({ model, effort, ...(signInId !== undefined && { signInId }) });
     const stored = await setAgentChoicesOnServer(scope, lead.id, {
       modelId: model, ...(effort !== undefined && { effortId: effort }), ...(signInId !== undefined && { signInId }),
@@ -3825,31 +3914,35 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
             <td><b style="font-weight:var(--weight-medium)">{tx('service.project_settings.lead')}</b></td>
             <td><span class="table-key" aria-hidden="true" data-label={tx('service.project_settings.harness')} />{showSignIns && !interactive
               ? <select id="ps-sub" class="select" aria-label={tx('service.project_settings.lead_subscription')} value={signInValue}
-                  disabled={!machineId || !modelValue || !signIns.ready || choicesBusy}
+                  disabled={!machineId || !signIns.ready || choicesDisabled}
                   onChange={(e) => {
                     const id = e.currentTarget.value;
                     e.currentTarget.value = signInValue;
-                    if (id !== signInValue) void choose(modelValue, effortValue || undefined, id);
+                    if (id === record?.signInId) return setChoiceDraft(undefined);
+                    const target = accountMenus(id);
+                    if (!target?.models.length) return;
+                    if (target.model) void choose(target.model.id, target.effort?.id, id);
+                    else setChoiceDraft({ model: '', effort: undefined, signInId: id });
                   }}>
                   {!subscriptions.some((x) => x.id === signInValue) &&
                     <option value={signInValue} disabled>{tx('signins.no_account')}</option>}
                   {subscriptions.map((x) => {
-                    const usable = x.enabled && usableOn(x, machineId);
-                    const state = x.enabled ? stateWord(stateOn(x, machineId)).word : tx('service.sub_state.turned_off');
+                    const usable = x.enabled && usableOn(x, machineId) && !!accountMenus(x.id)?.models.length;
+                    const state = x.enabled ? accountStateWord(x, machineId).word : tx('service.sub_state.turned_off');
                     return <option key={x.id} value={x.id} disabled={!usable}>{harnessLabel} · {x.name}{!usable && ' · ' + state}</option>;
                   })}
                 </select>
               : harnessLabel}</td>
             <td><span class="table-key" aria-hidden="true" data-label={tx('service.project_settings.model')} />{interactive ? menus?.model?.label || record?.modelId || '—' :
-              <select class="select" aria-label={tx('service.project_settings.lead_model')} value={modelValue} disabled={!menus?.models.length || choicesBusy}
+              <select class="select" aria-label={tx('service.project_settings.lead_model')} value={modelValue} disabled={!menus?.models.length || choicesDisabled}
                 onChange={(e) => { const model = e.currentTarget.value; e.currentTarget.value = modelValue; if (model !== modelValue) chooseModel(model); }}>
-                {!menus?.models.some((m) => m.id === modelValue) && <option value={modelValue} disabled>{menus?.model?.label ?? ''}</option>}
+                  {!menus?.models.some((m) => m.id === modelValue) && <option value={modelValue} disabled>{menus?.model?.label ?? tx('service.project_settings.lead_model')}</option>}
                 {menus?.models.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
               </select>}
             </td>
             <td><span class="table-key" aria-hidden="true" data-label={tx('service.project_settings.effort')} />
               {interactive ? menus?.effort?.label || record?.effortId || '—' : efforts.length > 0
-                ? <select class="select" aria-label={tx('service.project_settings.lead_effort')} value={effortValue} disabled={!modelValue || choicesBusy}
+                ? <select class="select" aria-label={tx('service.project_settings.lead_effort')} value={effortValue} disabled={!modelValue || choicesDisabled}
                   onChange={(e) => { const effort = e.currentTarget.value; e.currentTarget.value = effortValue; if (effort !== effortValue) void choose(modelValue, effort); }}>
                   {!efforts.some((x) => x.id === effortValue) && <option value={effortValue} disabled />}
                   {efforts.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
@@ -4287,12 +4380,7 @@ export function ServerWorkflowSettings({ s: _s, project: p }: { s: State; projec
   const rounds = record.fullRounds ?? flow?.settings?.fullRounds;
   const stuck = record.stuckPoints ?? flow?.settings?.stuckPoints;
   const credits = record.removeCredits ?? service?.settings.removeAgentCredits;
-  const stepper = (value: number | undefined, lo: number, hi: number, less: string, more: string, set: (n: settings.ProjectSettings, v: number) => void, unit?: string) => <div class="wf-step">
-    <button type="button" class="btn icon sm" aria-label={less} disabled={busy || value === undefined || value <= lo} onClick={() => save((n) => set(n, Math.max(lo, value! - 1)))}><Icon name="minus" size={13} /></button>
-    <b class="num">{value ?? '—'}</b>
-    <button type="button" class="btn icon sm" aria-label={more} disabled={busy || value === undefined || value >= hi} onClick={() => save((n) => set(n, Math.min(hi, value! + 1)))}><Icon name="plus" size={13} /></button>
-    {unit && <span class="muted">{unit}</span>}
-  </div>;
+  const stepper = (value: number | undefined, lo: number, hi: number, less: string, more: string, set: (n: settings.ProjectSettings, v: number) => void, unit?: string) => <WorkflowStepper value={value} min={lo} max={hi} label={less} less={less} more={more} disabled={busy} unit={unit} onChange={(v) => save((n) => set(n, v))} />;
   return <div class="page svc-project" aria-busy={busy}>
     <dl class="ps-facts">
       <div><dt>{tx('workflow.settings.workflow')}</dt><dd><a class="link" href={href('/workflows')}>{flow?.name || tx('workflow.settings.build_loop')}</a></dd></div>

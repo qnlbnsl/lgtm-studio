@@ -100,6 +100,11 @@ func TestLocalHostEnrollmentSurvivesRestart(t *testing.T) {
 	for watch.Receive() {
 		row := watch.Msg().GetSaved()
 		if row.GetId() == machine.ID && row.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE && row.GetCores() == 4 {
+			check := connect.NewRequest(&webv1.RecheckLocalAccountsRequest{Id: machine.ID})
+			check.Header().Set("Lgtm-Request-Key", "desktop-after-restart")
+			if _, err := clients.RecheckLocalAccounts(ctx, check); err != nil {
+				t.Fatalf("Local check after restart: %v", err)
+			}
 			return
 		}
 	}

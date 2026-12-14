@@ -330,7 +330,7 @@ func testPairedGrowingAnswer(t *testing.T) {
 	f.repositoryID = repo.Msg.GetRepository().GetId()
 
 	scenario := pairedA1Script(t, checkout)
-	model, effort := "fixture-model", "high"
+	model, effort := accountUsageOpus, "high"
 	advertisePairedEffort(t, f, model, effort)
 	level := webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 	// Since stage 1, part 5, only the repository agent works in the repository's checkout itself. A
@@ -407,7 +407,7 @@ WHERE r.id=$1 AND f.id=$2`, f.repositoryID, project.GetFolderId(), firstCommit)
 func advertisePairedEffort(t *testing.T, f *lifecycleFixture, model, effort string) {
 	t.Helper()
 	f.waitChoice(t)
-	session := itemSevenSmallSession()
+	session := signInSession()
 	var script itemSevenScript
 	script.expect("initialize", nil)
 	script.reply(map[string]any{"protocolVersion": 1, "agentInfo": map[string]string{"version": session.version}})
@@ -462,7 +462,8 @@ func pairedConversationScript(f *lifecycleFixture, goal string, level linkv1.Per
 		if openingGoal(actual) == goal {
 			prompt = actual.GetGoal()
 		}
-		start := &linkv1.StartAgent{ResolvedPath: f.checkout, Goal: prompt, PermissionLevel: level}
+		start := &linkv1.StartAgent{ResolvedPath: f.checkout, Goal: prompt, PermissionLevel: level,
+			ModelId: actual.ModelId, EffortId: actual.EffortId}
 		script := lifecycleScript(start, marker, false)
 		play(script, marker)
 		script.step("wait_file", marker("never"))

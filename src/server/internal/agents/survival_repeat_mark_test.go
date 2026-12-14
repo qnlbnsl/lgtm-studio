@@ -43,3 +43,36 @@ func TestCarriedMessagesMarkPossibleRepeats(t *testing.T) {
 		t.Errorf("The message that waited for Send now is carried as %q, want it unmarked.", got)
 	}
 }
+
+func TestCarriedMessagesKeepAttachmentsForPrompt(t *testing.T) {
+	f, _ := newSurvivalFixture(t)
+	lead := f.leadReport
+	first := f.waitingMessage(t, lead)
+	file := f.waitingMessage(t, lead)
+	last := f.waitingMessage(t, lead)
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE thread_items SET message_references = ARRAY[$3] WHERE agent_id = $1 AND number = $2",
+			lead.agent, file, attachmentReferencePrefix+"image")
+		if err != nil {
+			return err
+		}
+		carried, resent, err := readCarriedMessages(ctx, tx, lead.agent)
+		if err != nil {
+			return err
+		}
+		if len(carried) != 1 || carried[0].Item != first || len(resent) != 0 {
+			t.Error("Only the text before the attachment belongs in the restart goal.")
+		}
+		if err = settleCarriedMessages(ctx, tx, lead.machine, lead.agent, carried, resent); err != nil {
+			return err
+		}
+		var queued int
+		if err = tx.QueryRow(ctx, "SELECT count(*) FROM agent_waiting_messages WHERE agent_id = $1 AND item IN ($2,$3) AND NOT dispatched", lead.agent, file, last).Scan(&queued); err != nil {
+			return err
+		}
+		if queued != 2 {
+			t.Error("The attachment and following message must remain queued in order.")
+		}
+		return nil
+	})
+}

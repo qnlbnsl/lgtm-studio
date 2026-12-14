@@ -68,9 +68,10 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 		if err = proto.Unmarshal(d.data, choice); err != nil {
 			return inv, err
 		}
+		// Match GetSignIn. A machine session can renew without changing the sign-in revision.
 		accounts, err := q.Query(ctx, `SELECT s.id,
   CASE WHEN s.registry_id<>'' OR s.document_revision>0 THEN s.document_revision
-       WHEN NOT s.sync_session AND s.harness='antigravity' AND s.kind='subscription' THEN coalesce(a.session_revision,0)
+       WHEN NOT s.has_token AND a.has_session THEN a.session_revision
        ELSE s.revision END,
   s.registry_id<>'',coalesce(a.state,'not_checked'),coalesce(a.session_revision,0),
   coalesce(a.description_revision,0),a.harness_description

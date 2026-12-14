@@ -1,6 +1,7 @@
 package checkouts
 
 import (
+	"bytes"
 	"context"
 	"testing"
 
@@ -72,6 +73,31 @@ func TestGeneratedCommitMessageRequiresVerifiedPolicyObservation(t *testing.T) {
 				return nil
 			}); err != nil {
 				t.Fatal(err)
+			}
+			if observation == "matching" {
+				for _, repo := range []string{"r1", ""} {
+					text, err := f.git.GenerateReview(t.Context(), machine, repo, "Review the supplied reports.")
+					if err != nil || text != "Update the parser." {
+						t.Fatalf("review %q: %q %v", repo, text, err)
+					}
+					calls := f.machines.took()
+					call := calls[len(calls)-1].req.Call
+					if err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+						var raw []byte
+						if err := tx.QueryRow(ctx, "SELECT request FROM model_policy_generations WHERE call_id=$1", call.CallId).Scan(&raw); err != nil {
+							return err
+						}
+						if bytes.Contains(raw, []byte("Review the supplied reports.")) {
+							t.Error("private report text persisted in generation history")
+						}
+						return nil
+					}); err != nil {
+						t.Fatal(err)
+					}
+					if call.CheckoutPath != "" || call.GetGenerateText().Prompt != "Review the supplied reports." {
+						t.Fatal("review read the checkout or changed the prompt")
+					}
+				}
 			}
 		})
 	}

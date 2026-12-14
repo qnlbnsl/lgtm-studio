@@ -131,7 +131,7 @@ func newHistoryFixture(t *testing.T, configure ...func(*servertest.Options)) *hi
 		t.Fatal("The real client does not expose the scripted Runner fixture.")
 	}
 	if writeLifecycleFile(filepath.Join(f.scripts, "describe.json"),
-		itemSevenDescribeScenario(itemSevenSmallSession(), filepath.Join(f.marks, "describe-never"))) != nil {
+		itemSevenDescribeScenario(lifecycleSession(), filepath.Join(f.marks, "describe-never"))) != nil {
 		t.Fatal("Could not write the history description script.")
 	}
 	f.wire.onStart = func(id string, start *linkv1.StartAgent) {

@@ -109,7 +109,7 @@ The client states which requirement came from which file.
 
 ## What changes in the parts
 
-- **The client.** A toolset engine beside `devenv`: the descriptions, the download with verification, the unpacking, the folder, and a lock so that two jobs do not install one tool twice. `devenv` asks the engine when a tool is missing and reports all missing tools at once. The search for `pnpm` also covers the Homebrew folder (issue 2221).
+- **The client.** A toolset engine beside `devenv`: the descriptions, the download with verification, the unpacking, the folder, and a lock so that two jobs do not install one tool twice. `devenv` asks the engine when a tool is missing and reports all missing tools at once. The search for `pnpm` also covers the Homebrew folder (issue 2283).
 - **The contract and the server.** The client reports the required tools of a checkout with their states, and the installs it made. The server stores the setting of the last section.
 - **The website.** The list after a repository is added, the notice in the thread, and the tools on the machine's page.
 

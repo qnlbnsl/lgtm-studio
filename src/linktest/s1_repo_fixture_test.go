@@ -30,15 +30,15 @@ import (
 //     by their names in the proto file, and an enumeration is its lowercase word, as s1-repo-C3
 //     built them.
 //   - A lead's model and effort from the selection registry are those of the role "lead" with the
-//     complexity medium for Claude Code, opus and high. The fixture's harness offers them.
+//     complexity medium for Claude Code, Opus and medium. The fixture's harness offers them.
 //   - A notice reaches the repository agent's thread as an item whose origin is a notice and whose
 //     origin agent is the project's lead, whether it steers a running turn or begins one.
 
 const (
 	// s1RepoLeadModel and s1RepoLeadEffort are the registry's choice for a lead of medium
 	// complexity on Claude Code.
-	s1RepoLeadModel  = "opus"
-	s1RepoLeadEffort = "high"
+	s1RepoLeadModel  = accountUsageOpus
+	s1RepoLeadEffort = "medium"
 )
 
 // s1RepoFixture is the fixture of sprint 9 with the watches of projects and repositories, and a
@@ -66,6 +66,7 @@ func newS1RepoFixture(t *testing.T, options lifecycleOptions) *s1RepoFixture {
 		return config
 	}
 	f.describeLeadChoice(t)
+	f.prepareProjectAccounts(t, false)
 	f.projectsSeen = startItemSevenWatch(t,
 		func(ctx context.Context) (*connect.ServerStreamForClient[webv1.WatchProjectsResponse], error) {
 			return f.projects.WatchProjects(ctx, connect.NewRequest(&webv1.WatchProjectsRequest{}))
@@ -95,8 +96,7 @@ func (f *s1RepoFixture) setTurns(turns func(start *linkv1.StartAgent, again bool
 // s1RepoOptions are the session's options of every start: the small session of the fixture, with
 // the registry's model for a lead as well.
 func s1RepoOptions() []map[string]any {
-	session := itemSevenSmallSession()
-	session.models = append(session.models, itemSevenOption{s1RepoLeadModel, "Lead model"})
+	session := signInSession()
 	return session.config(session.modes[0].id, session.models[0].id, session.efforts[0].id, session.efforts)
 }
 

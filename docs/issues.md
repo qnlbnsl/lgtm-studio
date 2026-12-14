@@ -3751,7 +3751,456 @@ The navigation drawer keeps links reachable on phones.
 The same rules apply to the website and the desktop app in all deployment modes.
 The browser checks exercise sign-ins, setup, settings and project screens down to 320 pixels.
 
-## 2218. Resume fills the first message with a different text
+## 2218. Picking a button in a modal dialog activated it
+
+On 2026-12-13, a dialog appeared above the element picker.
+The desktop now consumes the mouse gesture before the page receives it.
+A test picks a confirmation button in a scaled dialog and checks that neither the press nor the click reached it.
+
+## 2219. An agent could act while the embedded page was hidden
+
+On 2026-12-13, the desktop hid a guest view without pausing commands.
+It now checks visibility before dispatch and before returning a result.
+A hidden view stays listed while the owner chooses a tab.
+
+## 2220. A reordered page could send an agent click to a different button
+
+On 2026-12-13, the browser tool changed from positions to single-use references.
+Each reference belongs to one grant and one control from the most recent read.
+A replaced or reordered control requires another read.
+
+## 2221. Opening chat in a narrow window closed the shared page
+
+On 2026-12-13, the project and repository views began keeping the browser mounted alongside the conversation.
+Smaller panes stack the page and conversation vertically.
+
+## 2222. The browser tool read text behind a loading screen
+
+On 2026-12-13, the browser tool began checking rendered words and controls against the viewport, clipping and overlapping layers.
+Where the layer order is ambiguous, the tool may omit visible content.
+
+## 2223. A redirect could leave the approved site and return between checks
+
+On 2026-12-13, the desktop began observing the embedded page's redirects and the selected Chrome tab's navigation.
+Changing the top-level origin ends the grant.
+Returning to the original page needs new approval.
+
+Issues 2218 through 2223 concern the desktop in both local and multi-node deployments.
+
+## 2224. Some Models browser checks contradict the approved matrix
+
+Found on 2026-12-13 by reading the frozen Models walks and the approved build contract. State: closed by the test-owner corrections in commit `456d459f` on 2026-12-13.
+The narrow matrix check expects all four column headers on a phone, although the design exposes one complexity column below 760 pixels.
+The repository walk expects an “On machine” selector with only one online machine, although the design reserves it for multiple machines.
+Another check requires the “Kept as they are” heading itself to contain “Project lead”, although the design puts the preserved work in a list below that heading.
+The model-menu walk keeps a locator with the old model name after changing the model.
+The older guided-first-run and folder-picker walks expect the heading “Models for your work”.
+The owner retained that heading for the guided first run on 2026-12-13.
+Commit `35942835` restores it while Settings keeps the heading “Models”.
+Other walks attempt to use page controls while the approved modal sheet or comparison dialog covers them.
+What must hold: The walks must follow the approved control names and modal interactions without adding extra controls to the page.
+Where: `src/frontend/e2e/model-defaults.spec.ts`, `src/frontend/e2e/guided-first-run.spec.ts`, `src/frontend/e2e/real-server/folder-picker.spec.ts`, and `design/builds/models-page-handoff.md`.
+The design and its controls are the same in all deployment modes.
+It does not block the move.
+
+## 2225. Some Models walks assume choices or settings absent from their fixture
+
+Found on 2026-12-13 by comparing the first Models browser run with its accessibility snapshots. State: closed by the test-owner corrections in commit `5c101e8a` on 2026-12-13.
+The saved-preview walk expects a skipped choice when its sample preview has no rejected choice.
+The changed-work walk expects a Builders row when its sample has no changed cells.
+Three phone walks select a Low cell while the matrix shows Medium complexity.
+What must hold: Each walk must establish the saved state that it asserts and select the intended complexity before selecting a cell.
+The website must continue to display only the server's eligibility decisions and the rows that match the selected filter.
+Where: `src/frontend/e2e/model-defaults.spec.ts`, `src/mock-server/src/models.ts`, and the first Models browser run's accessibility snapshots.
+The filtering and preview rules are the same in all deployment modes.
+It does not block the move.
+
+## 2226. The first Models matrix pass hid lead rows and obscured editor controls
+
+Found on 2026-12-13 by the first Models browser run. State: closed after the coordinator verified the second builder pass on 2026-12-13.
+The matrix confused the base lead work area's None value with its group slot's Any value.
+The scope selects used labels that included their option text, and exact scope and empty-state text shared elements with other content.
+The choice actions occupied the same space as the model button.
+The preview also needed to keep a rejected scope's reasons beside that scope's configured order.
+What must hold: The matrix must expose all three base lead roles, its exact scope controls and its empty state.
+Every order control must remain reachable, and preview statuses must come from the matching server order.
+Where: `src/frontend/src/screens/model-defaults.tsx`, `src/frontend/src/screens/models/`, and `src/frontend/src/css/models.css`.
+The corrections apply in all deployment modes.
+It does not block the move.
+
+## 2227. The Models matrix and menus did not match the approved compact layout
+
+Found on 2026-12-13 in the coordinator's desktop and phone pictures. State: closed after the coordinator accepted the eight visual corrections on 2026-12-13.
+The settings section limited the matrix width, and narrow cells reduced model names to a letter.
+The model menu supplied numeric positions without the pixel units required by Preact 11.
+The Guide placed evidence disclosures inside every cell.
+The corrected Guide uses cell descriptions for individual evidence and one panel disclosure for the list evidence note.
+Scope controls and matrix options occupied extra bands above the table.
+Order cards repeated the Guide's provisional rating.
+The status for several selected cells inspected only the first cell.
+The phone save bar and cells wrapped, and its sheet put the context below the heading.
+What must hold: Model families must remain readable, menus must stay beside their trigger, and Guide rows must use the matrix row height.
+The status must describe the whole selection, and phone controls must stay reachable without widening the page.
+Where: `src/frontend/src/screens/models/`, `src/frontend/src/screens/model-defaults.tsx`, `src/frontend/src/css/models.css`, and the shared Dialog in `src/frontend/src/ui.tsx`.
+The corrections apply in all deployment modes.
+It does not block the move.
+
+## 2228. A Models availability transition hid cells, and the phone machine selector clipped text
+
+Found on 2026-12-13 in the coordinator's fifth browser run and phone picture. State: the phone correction is accepted, and the availability correction awaits browser verification on 2026-12-14.
+Two desktop walks could no longer find a Builder cell after every harness signed out.
+The snapshots show empty table cells despite their saved configured orders.
+The fourth builder pass changed the button's child structure, but the next browser run still failed both availability walks.
+The coordinator's captured document markup contains the configured Low button with its complete Cannot run accessible name and its selected state.
+The same button is absent from the accessibility snapshot.
+The coordinator's browser measurements found that the button had no layout box inside its per-cell size container.
+Its cell frame was 119.5 pixels wide and zero pixels high.
+No ancestor had a hiding attribute or style.
+The correction removes every per-cell size container and measures density once at the matrix scroller.
+The table retains fixed layout and a 200-pixel label column.
+The isolated matrix retains the selected configured button through sign-out in a browser-free Document Object Model probe.
+That probe also checks that unsaved rings appear only while edits exist.
+It does not evaluate browser layout or accessibility visibility.
+The phone scope controls and their fields now use the full row width below 760 pixels.
+What must hold: The server's unavailable and fallback states must remain readable on existing cell buttons after an availability update.
+The machine selector must display its current option without clipping its text.
+Where: `src/frontend/src/screens/models/matrix.tsx` and `src/frontend/src/css/models.css`.
+The corrections apply in all deployment modes.
+It does not block the move.
+
+## 2229. Embedded Models kept the desktop layout and showed ambiguous saved-state styling
+
+Found on 2026-12-14 in the coordinator's repository Models picture. State: corrected, awaiting browser verification.
+The Models area was about 680 pixels wide beside the repository agent pane.
+Its panel and matrix still followed the 1440-pixel window's desktop layout.
+The correction observes the Models root width for project and repository layouts.
+Below 1024 pixels of available width, selection opens the sheet.
+Below 760 pixels of available width, the matrix shows one complexity column.
+Service Settings and the guided first run retain their existing window breakpoints.
+The sixth builder pass derives the layout from fixed width thresholds instead of reading a stylesheet variable back from the rendered layout.
+The compact Cannot run badge appeared as a red ring beside cells without draft edits.
+It now uses a filled status dot with a title, while the unsaved mark keeps its ring.
+The primary button's hover styling could make a disabled Save look active after saving.
+The correction keeps disabled save actions visually disabled during hover.
+The existing disabled condition and draft logic are unchanged.
+What must hold: The panel must fit the Models area, and saved-state styling must distinguish an unavailable order from a draft edit.
+Where: `src/frontend/src/screens/model-defaults.tsx`, `src/frontend/src/screens/models/layout.ts`, and `src/frontend/src/css/models.css`.
+The original helper conflict is closed by the test-owner correction in commit `0d189bdd` on 2026-12-14.
+The panel, selection, and save helpers now follow the actual sheet and complexity control.
+Issue 2230 records the remaining direct Low-cell click and modal-navigation assumptions.
+The correction applies in all deployment modes.
+It does not block the move.
+
+## 2230. Models width changes lost column visibility and abbreviated spanning Guide names
+
+Found on 2026-12-14 in the ninth Models browser run. State: corrected in the sixth builder pass, awaiting browser verification.
+The run passed 47 checks, failed 11 checks, and skipped 16 checks.
+The layout hook read its mode from a stylesheet variable while observing the rendered area's size.
+The correction uses fixed thresholds from the root width in embedded Models areas.
+Service Settings and the guided first run continue to use the window width.
+Height changes cannot change the chosen mode.
+Complexity switches retain the table, column, header, cell, and button nodes while updating their contents.
+The header remains a native table header with column scope.
+The Guide shared abbreviation thresholds with cells that also hold harness and fallback text.
+Guide cells now retain the model version until their choice column is narrower than 120 pixels.
+Spanning cells always retain the complete model name.
+The frozen repository walk at line 438 still clicks Low directly after navigation.
+Its failure snapshot shows the single-column matrix with Medium selected.
+That direct click needs the existing selection helper to choose Low first.
+The leaving-draft walk at line 376 tries to click Home while the full-screen sheet is open.
+The hand-off requires a modal sheet through the shared Dialog.
+Done, Close, and Escape dismiss that sheet without discarding the draft.
+The walk must dismiss it before checking the navigation guard.
+What must hold: Layout decisions must stay stable when content changes, and a column switch must keep one complexity header and its matching cells.
+Where: `src/frontend/src/screens/models/layout.ts`, `src/frontend/src/screens/models/matrix.tsx`, `src/frontend/src/css/models.css`, and the two frozen walk steps.
+Typecheck, all seven frozen helper tests, and three browser-free probes pass.
+Those probes do not prove browser layout or accessibility visibility.
+The correction applies in all deployment modes.
+It does not block the move.
+
+## 2231. The model menu kept another account’s choices
+
+On 2026-12-14, Studio began matching the selected sign-in to its own verified model and effort report.
+A missing report leaves those choices unavailable.
+This applies to fresh conversations on a local or a connected client.
+
+## 2232. A harness found through search could land below the phone screen
+
+The selected heading stays in view while machine reports load.
+The first manual interaction ends this adjustment.
+
+## 2233. A late save reply reset the number of agents that needed a restart
+
+The live feed supplies the count of affected agents.
+A save receipt now preserves that count until the next update.
+
+## 2234. A shared login could sign a machine back in after the owner had signed it out
+
+Refreshing an account on another machine preserves each explicit sign-out.
+A failed account check keeps its own retry deadline while the other accounts and clients continue.
+
+## 2235. A fresh session could receive an answer to an earlier conversation
+
+Studio records an undelivered answer in the thread when a fresh session replaces the interrupted one.
+A return to the same session still permits delivery.
+On PostgreSQL, promotion checks for a competing recovery after locking the conversation.
+
+## 2236. A skill attachment could prevent the next agent from starting
+
+The server and the client reserve the name SKILL.md for the skill document.
+The client validates the incoming tree before removing its previous files.
+
+## 2237. A large merge could leave the checkout report running indefinitely
+
+The client stops shrinking a report once no further change fits.
+An oversized report produces a refusal when its required metadata alone exceeds the limit.
+Unstaging a rename also unstages the original path.
+
+## 2238. A repository action or architecture view could use a different checkout
+
+Actions and architecture reads follow the repository project’s attachment when it exists.
+The selection matters when the same repository has folders on several clients.
+The action reader also recognizes inline and unindented branch filters.
+
+## 2239. Retrying a workflow deletion could remove a newly restored workflow
+
+A retry of a completed deletion returns the saved result.
+A new deletion requires a new request.
+
+## 2240. Editing time budgets could change the score of a test already running
+
+Each dispatched part keeps its default budget and item exceptions.
+The score uses those values for every result page.
+
+## 2241. Stopping a preview could leave its process running
+
+The server waits for the stop report before treating the preview as stopped.
+A client refuses a new start while it is still stopping the old process.
+The next start uses a fresh request after a stop.
+
+## 2242. Design and browser controls could lose track of an action
+
+The design view permits another request after the first one returns.
+Mockup approval confirms the approval without assuming a phase change.
+Closing a background browser tab preserves the active address draft.
+
+## 2243. Debug capture lacked the native session values needed for screening
+
+The desktop registers private login values before forwarding log records.
+It registers them again when the user changes collectors.
+The desktop checks and reads each private file through the same open handle.
+
+## 2244. An inherited output pipe could keep the desktop running after Quit
+
+The desktop bounds its wait for the direct child and releases inherited pipes.
+A forced shutdown still reports an unconfirmed stop.
+
+## 2245. A restrictive build environment produced an invalid Debian package
+
+The Linux builder sets predictable permissions inside the private staging directory.
+It restores the original creation mask after the build.
+
+## 2246. The browser checks and workflow checks used obsolete sample data
+
+On 2026-12-14, the tests began using account-specific fixtures, current navigation and the same shipped workflow as the sample application.
+The browser checks cover both desktop and phone widths.
+The local and dedicated servers share the workflow definition.
+
+## 2247. Signing out could leave an earlier sign-in attempt active
+
+Both server modes cancel pending work for the selected machine and reject late results.
+Replacing a credential also clears the old model description.
+Other machines keep their synchronized sessions when one machine signs out.
+
+## 2248. The desktop used different privacy checks for its password and invitation files
+
+The desktop checks the open file before reading either value.
+On Windows, the bundled client checks the owner and access rules for the same handle.
+The desktop registers the website password for log filtering before use.
+
+## 2249. Automatic recovery could lose a queued message from the owner
+
+When the original session and its authority are unchanged, the server preserves direct messages from the owner.
+A deliberate change of mode still interrupts the original work.
+
+## 2250. A running preview could appear to use a new configuration
+
+The server permits renaming an active preview.
+It requires a confirmed stop before changing the command, port or machine.
+
+## 2251. A test runner could inherit time from a previous outage
+
+A reconnect clears the outage timer.
+A later disconnect starts a new wait before reassignment.
+
+## 2252. A long list of merge conflicts could exceed the client message limit
+
+The client reports the conflict and includes as many complete paths as fit, in order.
+
+## 2253. A chat could default to an account without a matching description
+
+Global chat checks the account and machine together before suggesting a sign-in.
+The project dialog honors a usable saved selection and then a preferred account.
+
+## 2254. A retried workflow deletion could forget the wrong revision
+
+The server records the checkout and revision for a deletion and checks them again on retry.
+The server removes the saved override only after the file operation succeeds.
+
+## 2255. Paired tests used outdated project setup and host probes
+
+The fixtures provide approved model and account descriptions for governed projects.
+Transport tests use a deterministic client fixture for unrelated host checks.
+Tests of the sandbox itself retain their real isolation checks.
+
+## 2256. New project failed when the account list was empty
+
+On 2026-12-14, browser checks caught the failure at phone and desktop widths.
+The dialog now keeps the goal while repositories, machines and accounts arrive.
+
+## 2257. An existing chat could offer another account’s model list
+
+The header and account controls use the machine and sign-in for the current agent.
+An account switch that needs a different model waits for the owner to choose it.
+An existing global chat shows its assigned account as read-only.
+
+## 2258. A refused lead model looked like an unavailable database
+
+The server reports an unavailable choice when the initial model fails policy checks.
+A worker that exhausts the eligible choices can now report an account limit.
+The worker start carries the selected account.
+
+## 2259. A renewed local session could launch with an obsolete revision
+
+The server resolves the current session revision for a credential held on one machine.
+Shared documents and shared tokens keep their own revision rules.
+
+## 2260. A board claim or review could leave a worker with no valid assignment
+
+The server reuses the assignment it resolved during an automatic claim.
+When a reviewer requests changes, the server checks the assignment before returning work.
+A reply for a disconnected worker waits for validation at delivery.
+
+## 2261. A client restart could cut off a message or drop an attachment
+
+Keeper adoption moves the unfinished transcript to the new client run for that start.
+A waiting attachment stays with its original message for delivery in a separate prompt.
+A confirmed transfer records undelivered answers on the original thread.
+
+## 2262. A transfer could record the same successful session twice
+
+For a confirmed transfer, the report follows the original session through its restore records.
+A fresh conversation on the same account remains independent.
+
+## 2263. A popup could navigate away from Studio
+
+The main desktop window and its popups check top-level navigation and redirects.
+External web links open in the system browser.
+The browser pane retains its own navigation controls.
+
+## 2264. A failed history scan could look like a complete list of commits
+
+The client now reports oversized records and other scan errors.
+It does not present a partial history as the last page.
+
+## 2265. A busy test runner could retain a previous outage
+
+A runner that reconnects while busy ends the previous outage for unassigned jobs.
+The upgrade preserves known budget exceptions for outstanding work.
+A change made before the upgrade cannot be reconstructed from a missing snapshot.
+
+## 2266. A late cancellation could misreport an already saved sign-in
+
+Cancel leaves the final result to the machine after the server stores the credential.
+Signing out remains a separate action.
+
+## 2267. A workflow retry could follow a repository to the wrong checkout
+
+The server binds a saved override to the checkout and checks that binding during deletion.
+A retry can finish cleaning up saved versions after the main file is gone.
+The server refuses an ambiguous write to an older record.
+
+## 2268. A recovering preview could report a stop before cleanup
+
+The client orders cleanup and stop reports before a replacement preview starts.
+The client preserves a replacement record when the earlier command finishes late.
+
+## 2269. An unattended crash could discard the owner’s last answer
+
+The server retains eligible input until it knows whether the same session can restart.
+A failed recovery, an expired retry or removal of the machine settles the pending delivery.
+
+## 2270. A second machine failure could leave a transferred chat without a checkpoint
+
+The server encrypts the last confirmed snapshot for the new writer when the transfer completes.
+The original writer remains retired.
+The next backup replaces this copy.
+
+## 2271. The workflow problems panel could miss an immediate Escape key
+
+The panel takes focus as soon as it is mounted, before the next paint.
+The browser check verifies that Escape closes the panel before opening it again.
+
+## 2272. The Models table credited the wrong source for an inherited lead
+
+A project can inherit a repository’s choice for a particular lead.
+The row now names the repository when its choice overrides the general setting for leads.
+The browser checks compare the displayed source with the server’s actual choice.
+
+## 2273. The chat button covered Save on a phone
+
+The Models footer reserves room for the floating Studio chat button when it is present.
+The actions can wrap when the panel is narrow.
+The phone check saves a project choice with a real click.
+
+## 2274. A temporary Claude account check could discard a renewed sign-in
+
+Claude can replace its credential file during a check.
+The client used to remove the temporary folder before saving the change.
+The client now gives an expired subscription a chance to renew before launch.
+A bound start checks the account identity before saving the new file.
+The server rejects a write against an older account revision.
+The same rules apply to a local client and a connected client.
+
+## 2275. A failed start and the Harnesses page could disagree about a sign-in
+
+An unreadable identity and a different identity used to produce the same explanation.
+A failed check could refresh the preferred account instead of the account used for the start.
+The server now checks the selected account on the affected machine.
+The website distinguishes a missing chat profile, a failed check and a request to sign in.
+Both chat layouts show the failure detail.
+
+## 2276. A retry could lose the owner’s follow-up
+
+The server combined the original goal and a new message in one transcript item.
+A later retry could show the goal as a Studio message and drop the follow-up.
+The transcript now keeps the owner’s message separate from the launch instructions.
+A manual retry without new text can recover the last undelivered opening on the same account.
+A new draft replaces it.
+
+## 2277. Concurrent usage checks could mix accounts
+
+The client grouped simultaneous usage requests by harness and machine.
+Two sign-ins for the same harness could share one reading.
+The grouping now includes the sign-in and the credential revision.
+
+## 2278. A laptop could keep an outdated sign-in after sleep
+
+The regular server sweep can skip an account whose last check succeeded.
+A desktop running its own server and client now checks saved accounts in the background on startup, wake and network recovery.
+A disabled account, an explicit sign-out or a pending sign-in stays untouched.
+One failed launch of a check cannot cancel the other checks.
+GitHub checks use the saved connections.
+A dedicated server and a desktop connected to another server keep their existing behavior.
+
+## 2279. A local checkout could go unchecked until the first Git action
+
+The single-computer desktop now asks for Git status in each attached local folder.
+It checks one folder at a time and can run while offline.
+The desktop records counts in the debug log.
+The check does not contact a Git remote or change the working tree.
+
+## 2280. Resume fills the first message with a different text
 
 Reported by the owner on 2026-12-13 in the desktop app.
 A new repository agent waits for a first message that the owner types.
@@ -3759,7 +4208,7 @@ After an interruption, Resume put a different message into the conversation than
 The exact text that appears is not recorded yet.
 State: open, not investigated.
 
-## 2219. The desktop app does not say which program holds its port
+## 2281. The desktop app does not say which program holds its port
 
 Found on 2026-12-13 on the owner's laptop.
 The app reports that the local website port is busy and asks to stop the other installation, in `src/desktop/native.mjs`.
@@ -3767,7 +4216,7 @@ It names neither the port nor the program that holds it, and an earlier copy of 
 The message should name the port and the holder.
 State: open.
 
-## 2220. The page reported no answer from the server while the local server was running
+## 2282. The page reported no answer from the server while the local server was running
 
 Reported by the owner on 2026-12-13 in the desktop app, which was started from its disk image and not from the Applications folder.
 The page showed that the server did not answer.
@@ -3776,18 +4225,17 @@ Shortly after, the agent's turn errored because the checkout's required version 
 The call that got no answer is not known, and neither is whether the two events are one.
 State: open, not investigated.
 
-## 2221. The client does not find a pnpm that Homebrew installed
+## 2283. The client could miss a pnpm installation from Homebrew
 
 Reported by the owner on 2026-12-13 on a laptop that runs the desktop app.
 The checkout pins pnpm in `package.json`, and the owner had installed pnpm with Homebrew.
 The client answered that no working installation was found.
-The search for pnpm in `src/client/internal/devenv/installed.go` covers the selected Node's folder, the client's own search path, the pnpm home folders and the Node versions of nvm.
-It does not add the Homebrew folder, which the searches for Node and Go do add.
-An app that is started from the Finder has a short search path without the Homebrew folder.
-The message also does not say where the client looked.
-State: open.
+The desktop app started from Finder had a short search path.
+On 2026-12-14, the client added the Homebrew folders to the pnpm search in `src/client/internal/devenv/installed.go`.
+The client now reports the places it searched.
+The original laptop still needs a check from Finder.
 
-## 2222. A new chat of a repository stays on "Starting" for a long time
+## 2284. A new chat of a repository stays on "Starting" for a long time
 
 Reported by the owner on 2026-12-13 in the desktop app on a laptop.
 A new chat of a repository showed "Starting" long enough to look stuck, and then answered.
@@ -3796,7 +4244,7 @@ The candidates are the check of the checkout's tools before each start, the star
 The screen shows no step while it waits.
 State: open, to be measured.
 
-## 2223. The paired check of read-only folders in the isolation times out on the base branch
+## 2285. The paired check of read-only folders in the isolation times out on the base branch
 
 Found on 2026-12-13 during the host checks of the tool installer.
 `TestIsolationReadOnlyFolders` in `src/linktest` stops at `isolation_test.go:462` with a timeout while it waits for a usable description of the scripted harness.
@@ -3804,16 +4252,17 @@ It fails the same way on the base branch without the tool installer, so an earli
 No check that runs before a merge requires this paired test.
 State: open, not investigated.
 
-## 2224. The server ends a start after eight minutes while the client still installs tools
+## 2286. The server ends a start after eight minutes while the client still installs tools
 
 Found on 2026-12-13 by the builder of the tool installer, by reading.
 The client gives each tool ten minutes to install before a start.
 A sweep of the server marks a start as timed out once it is eight minutes old and queues a stop, which the client obeys.
 A fresh machine that needs several large tools can therefore lose its first start.
-Installing when a repository is added removes most of the cases; the server's sweep must also know that a start waits for an install.
+Installing when a repository is added could reduce the number of affected starts.
+The server also needs to know when a start is waiting for an installation.
 State: open, for the second part of the toolsets work.
 
-## 2225. A test machine without a required tool is never offered the job that would install it
+## 2287. A test machine without a required tool is never offered the job that would install it
 
 Found on 2026-12-13 by the review of the tool installer, by reading.
 The server chooses a test machine by the tool versions that the machine has reported, in `src/server/internal/testruns/legs.go`.

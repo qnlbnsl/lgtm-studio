@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -483,7 +484,7 @@ func (d *describer) readAccount(ctx context.Context, launch adapterLaunch, withL
 			return err
 		})
 		switch {
-		case errors.Is(err, errGuardUnproved), errors.Is(err, errGuardAdapter):
+		case errors.Is(err, errGuardUnproved), errors.Is(err, errGuardAdapter), errors.Is(err, acpSignedOut), signInDiagnostic(err) != "":
 			return usageAccount{}, err
 		case err != nil:
 			return usageAccount{}, nil
@@ -493,7 +494,11 @@ func (d *describer) readAccount(ctx context.Context, launch adapterLaunch, withL
 	if !withLimits {
 		return read(ctx)
 	}
-	return accountReads.do(ctx, d.stateDir+"\x00"+usageHarness(d.harness), read)
+	key := d.stateDir + "\x00" + usageHarness(d.harness)
+	if s := launch.SignIn; s != nil {
+		key += "\x00" + s.SignInID + "\x00" + strconv.FormatUint(s.CredentialRevision, 10)
+	}
+	return accountReads.do(ctx, key, read)
 }
 
 // attachUsage adds the account and its first complete reading to a signed-in description. A read
@@ -528,11 +533,17 @@ func (d *describer) attachUsage(ctx context.Context, launch adapterLaunch, descr
 }
 
 // checkStartAccount checks the account that the server bound a new start to, before the start's
-// process is launched and its first prompt written. A start without a binding and a resume are
-// not checked: a resume keeps its original binding. A different account, or one that cannot be
-// verified, fails the start with account changed. A guard refusal records its cause separately.
+// process is launched and its first prompt written. A resume keeps its binding.
+// Expired Claude profiles also get one prompt-free chance to renew on resume.
 func (r *Runner) checkStartAccount(ctx context.Context, l *lead, request *linkv1.StartAgent) linkv1.AgentReportReason {
-	if request.AccountId == nil || request.ResumeSessionId != nil || r.opts.keeperCheckout != nil {
+	l.preparationRefusal = ""
+	if r.opts.keeperCheckout != nil {
+		return startPrepared
+	}
+	original := r.accountSignIn(l)
+	renew := request.GetHarness() == claudeHarness && original.needsClaudeRenewal() && r.opts.SignInStore != nil
+	bound := request.AccountId != nil && (request.ResumeSessionId == nil || renew)
+	if !bound && !renew {
 		return startPrepared
 	}
 	harness := request.GetHarness()
@@ -550,10 +561,10 @@ func (r *Runner) checkStartAccount(ctx context.Context, l *lead, request *linkv1
 		return startupReason(errGuardAdapter)
 	}
 	d := describer{
-		harness: harness, stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.opts.Env,
+		harness: profileHarness(harness), stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.opts.Env,
 		filter: r.opts.Filter, start: r.opts.StartGuard, startupLimit: r.opts.GuardStartupLimit,
+		signIns: r.opts.SignIns, signInStore: r.opts.SignInStore, stageRenewal: true,
 	}
-	d.harness = profileHarness(harness)
 	if request.GetGlobalChat() {
 		// The account probe uses a fresh directory and the same restricted file
 		// and environment policy as the agent it is checking.
@@ -574,14 +585,40 @@ func (r *Runner) checkStartAccount(ctx context.Context, l *lead, request *linkv1
 	}
 	if signInHarness(harness) {
 		// The account of the start's sign-in, read in a new harness folder (harness_home.go).
-		launch.SignIn = r.accountSignIn(l)
+		launch.SignIn = original
+		if original != nil {
+			if err := validatePolicyCredentials(request, original); err != nil {
+				return startupReason(err)
+			}
+			material := *original
+			launch.SignIn = &material
+		}
 	}
-	account, err := d.readAccount(ctx, launch, false)
+	if renew {
+		var unlock func()
+		unlock, err = d.claimClaudeRenewal(ctx, original)
+		if err == nil {
+			defer unlock()
+			err = d.renewClaude(ctx, launch)
+		}
+	}
+	var account usageAccount
+	if err == nil && bound {
+		before := launch.SignIn.material()
+		account, err = d.readAccount(ctx, launch, false)
+		if err == nil && account.subject == "" && !bytes.Equal(before.ClaudeCredentials, launch.SignIn.material().ClaudeCredentials) {
+			account, err = d.readAccount(ctx, launch, false)
+		}
+	}
 	if errors.Is(err, errGuardAdapter) {
 		l.accountRefusal = guardAdapterRefusal(err)
 		if l.accountRefusal == "" {
 			l.accountRefusal = "The guard refused the adapter."
 		}
+		return reasonOther
+	}
+	if detail := signInDiagnostic(err); detail != "" {
+		l.preparationRefusal = detail
 		return reasonOther
 	}
 	if err != nil {
@@ -590,10 +627,38 @@ func (r *Runner) checkStartAccount(ctx context.Context, l *lead, request *linkv1
 	if ctx.Err() != nil {
 		return startupReason(ctx.Err())
 	}
-	key, keyErr := loadUsageKey(r.opts.StateDir)
-	if account.subject == "" || keyErr != nil ||
-		!hmac.Equal([]byte(usageAccountID(key, harness, account.subject)), []byte(request.GetAccountId())) {
-		return linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED
+	if bound {
+		key, keyErr := loadUsageKey(r.opts.StateDir)
+		switch {
+		case !account.known && account.subject == "":
+			l.preparationRefusal = "Studio could not read the account from the harness. Retry the account check in Harnesses."
+		case account.subject == "":
+			l.preparationRefusal = "The harness returned no account identity. Check the selected sign-in in Harnesses."
+		case keyErr != nil:
+			l.preparationRefusal = "Studio could not read the local account verification key. Check the client storage and retry."
+		case !hmac.Equal([]byte(usageAccountID(key, harness, account.subject)), []byte(request.GetAccountId())):
+			l.preparationRefusal = "The harness returned a different account. Select the original sign-in in Harnesses."
+		}
+		if l.preparationRefusal != "" {
+			return linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED
+		}
+	}
+	if original != nil && len(original.ClaudeCredentials) > 0 && !bytes.Equal(original.ClaudeCredentials, launch.SignIn.ClaudeCredentials) {
+		document := launch.SignIn.ClaudeCredentials
+		revision, err := saveClaudeRenewal(ctx, d.signIns, d.signInStore, original, document)
+		if err != nil {
+			l.preparationRefusal = signInDiagnostic(err)
+			return reasonOther
+		}
+		r.mu.Lock()
+		next := *l.signIn
+		next.ClaudeCredentials, next.ClaudeSyncRevision = document, revision
+		l.signIn = &next
+		r.mu.Unlock()
+		if prepareClaudeCredentials(next.Home, document) != nil {
+			l.preparationRefusal = "Studio saved the renewed sign-in but could not prepare the agent folder. Retry the start."
+			return reasonOther
+		}
 	}
 	return startPrepared
 }
@@ -1000,6 +1065,7 @@ func (r *Runner) rereadUsage(binding usageBinding, signIn string) {
 		d := describer{
 			harness: harness, stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.opts.Env,
 			filter: r.opts.Filter, start: r.opts.StartGuard, startupLimit: r.opts.GuardStartupLimit,
+			signIns: r.opts.SignIns, signInStore: r.opts.SignInStore,
 		}
 		if signIn != "" && signInHarness(binding.harness) {
 			fetched, err := fetchHarnessSignIn(ctx, r.opts.SignIns, r.opts.StateDir, binding.harness, signIn)
@@ -1027,4 +1093,25 @@ func (r *Runner) rereadUsage(binding usageBinding, signIn string) {
 			HappenedAt: timestamppb.Now(), Report: &linkv1.Event_AccountUsageObserved{AccountUsageObserved: observed},
 		})
 	}()
+}
+
+// Let the pinned adapter perform its normal authentication without a prompt.
+// If it reports the old signed-out state while rotating, verify the new file
+// once in a fresh home. Never retry a refusal with the same credentials.
+func (d *describer) renewClaude(ctx context.Context, launch adapterLaunch) error {
+	probe := func() error {
+		return d.guarded(ctx, launch, usageProbeLimit, func(ctx context.Context, process *guardProcess, dir *os.File) error {
+			session, err := openHarnessSession(ctx, process, dir, d.harness, "")
+			if err == nil && !session.signedIn() {
+				return acpSignedOut
+			}
+			return err
+		})
+	}
+	before := launch.SignIn.ClaudeCredentials
+	err := probe()
+	if errors.Is(err, acpSignedOut) && !bytes.Equal(before, launch.SignIn.ClaudeCredentials) && !launch.SignIn.needsClaudeRenewal() {
+		return probe()
+	}
+	return err
 }

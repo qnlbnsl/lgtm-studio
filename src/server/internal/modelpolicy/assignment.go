@@ -188,6 +188,33 @@ func (s *Service) CompleteAssignment(ctx context.Context, tx *store.Tx, agent, t
 	return err
 }
 
+// ReturnForChanges restores the author's exact assignment after a review.
+// A different assignment, launch, or classification cannot inherit its authority.
+func (s *Service) ReturnForChanges(ctx context.Context, tx *store.Tx, agent, task string) error {
+	return tx.Savepoint(ctx, func(child *store.Tx) error {
+		if err := Lock(ctx, child); err != nil {
+			return err
+		}
+		result, err := child.Exec(ctx, `
+UPDATE model_policy_assignments SET state='active'
+WHERE agent_id=$1 AND task_id=$2 AND state='completed'
+  AND id=(SELECT id FROM model_policy_assignments WHERE agent_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1)
+  AND EXISTS (SELECT FROM agents WHERE id=$1 AND state IN ('working','idle'))`, agent, task)
+		if err != nil {
+			return err
+		}
+		if result.RowsAffected() != 1 {
+			return ErrAssignment
+		}
+		binding, err := s.Binding(ctx, child, agent)
+		if err != nil {
+			return err
+		}
+		_, err = s.ValidateContinuation(ctx, child, binding)
+		return err
+	})
+}
+
 func (s *Service) InvalidateTask(ctx context.Context, tx *store.Tx, task string) error {
 	if err := Lock(ctx, tx); err != nil {
 		return err

@@ -37,7 +37,7 @@ const codexCallLimit = 64
 // run_action of stage 2, part 9, and answer_worker of issue 1904. A start's tool server lists only the tools of its set, and the
 // server refuses a tool of another set, so the approval does not depend on the set.
 var lgtmTools = map[string]bool{
-	proposeModelsTool: true, answerWorkerTool: true, readPromotedChatTool: true,
+	proposeModelsTool: true, answerWorkerTool: true, readPromotedChatTool: true, browserTabTool: true,
 
 	"start_worker": true, "message_worker": true, "read_worker": true, "stop_worker": true, "list_workers": true,
 	"plan_sprint": true, "update_sprint": true, "move_sprint": true, "add_tasks": true, "update_task": true,
@@ -47,7 +47,7 @@ var lgtmTools = map[string]bool{
 	"start_project": true, "list_projects": true, "read_project": true, "message_project": true, "stop_project": true,
 	"merge_project": true, "archive_project": true, "list_plan": true, "set_plan_goal": true, "remove_plan_goal": true,
 	"propose_promotion": true, "set_read_up": true,
-	"run_tests": true, "read_test_run": true, "ask_owner": true, "request_personal_file": true,
+	"run_tests": true, "read_test_run": true, "submit_session_report": true, "ask_owner": true, "request_personal_file": true,
 	"record_mocks": true, "reply_on_mockup": true, "record_design": true, "run_action": true, "read_action_run": true, "openpencil": true,
 }
 

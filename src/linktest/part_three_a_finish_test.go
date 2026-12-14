@@ -12,13 +12,13 @@ import (
 // The check LA3 of sprint A: a worker finishes its task, a handoff returns a task with its note,
 // and a stopped holder's claim moves to another worker with assign_task.
 //
-// The tasks are of the kind other, which a builder takes: from sprint B on, a complete build task
-// goes to review, and this check is of sprint A. The case starts a server, a client, a lead and two
+// This sprint exercises task handoffs without test runs or review.
+// The case starts a server, a client, a lead and two
 // workers, so it takes longer than 20 seconds on a loaded host; it waits for no limit of the
 // product.
 func TestPartThreeAFinish(t *testing.T) {
 	const handoffNote = "The parser's grammar is half written; the expressions remain."
-	f := newPartThreeAFixture(t)
+	f := newPartThreeBFixture(t)
 	commit := sprintSevenGit(t, f.checkout, "rev-parse", "HEAD")
 	f.plan7 = func(n int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
 		config := f.config(id)
@@ -62,6 +62,10 @@ func TestPartThreeAFinish(t *testing.T) {
 	lead, leadStart, project := f.createLead(t, "part three finish goal")
 	f.agree(t, project, leadStart)
 	sprintID := partThreeAText(f.succeeded(t, leadStart, "plan"), "sprint_id")
+	f.keepChangedCopy(t, sprintID, func(workflow map[string]any) {
+		settings := workflow["settings"].(map[string]any)
+		settings["tests"], settings["agent_review"] = false, false
+	})
 	f.writeArguments(t, leadStart, "tasks", map[string]any{"sprint_id": sprintID, "tasks": []any{
 		partThreeATask("Lexer", "other", []string{"lexer.go"}),
 		partThreeATask("Parser", "other", []string{"parser.go"}),

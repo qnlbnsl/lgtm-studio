@@ -9,13 +9,18 @@ import (
 	"os"
 	"strings"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/toolsets"
+
 	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 )
 
 type requirements struct {
 	node, manager, goTool requirement
 	managerName           string
+	additional            map[string]*requirement
 }
+
+var manifestNames = append(toolsets.Manifests(), ".tool-versions", "mise.toml")
 
 // Only read known, top-level data files. Never source a version manager or
 // ask a tool in the checkout to interpret its configuration.
@@ -26,7 +31,7 @@ func readRequirements(checkout string) (requirements, error) {
 	}
 	defer root.Close()
 	var r requirements
-	for _, name := range []string{".nvmrc", ".node-version", "package.json", "go.mod", "go.work"} {
+	for _, name := range manifestNames {
 		data, err := readManifest(root, name)
 		if err != nil {
 			return requirements{}, err
@@ -41,6 +46,8 @@ func readRequirements(checkout string) (requirements, error) {
 			err = r.packageJSON(data)
 		case "go.mod", "go.work":
 			err = r.goFile(name, string(data))
+		default:
+			err = r.toolsetFile(name, data)
 		}
 		if err != nil {
 			return requirements{}, err
@@ -127,15 +134,15 @@ func (r *requirements) packageJSON(data []byte) error {
 		return errors.New("package.json packageManager must be a string")
 	}
 	name, spec, _ := strings.Cut(pin, "@")
-	if name != "npm" && name != "pnpm" && name != "yarn" {
-		return errors.New("package.json packageManager must pin npm, pnpm or yarn")
+	if name != "npm" && name != "pnpm" && name != "yarn" && name != "bun" {
+		return errors.New("package.json packageManager must pin npm, pnpm, Yarn or Bun")
 	}
 	version, hash, hashed := strings.Cut(spec, "+")
 	if !validVersion(version) || (hashed && !corepackHash(hash)) {
 		return errors.New("package.json packageManager needs an exact version with an optional Corepack hash")
 	}
 	r.managerName = name
-	if !r.node.required() {
+	if nodeManager(name) && !r.node.required() {
 		if err := r.node.add("package.json packageManager", "*"); err != nil {
 			return err
 		}
@@ -207,34 +214,57 @@ func (r *requirements) goFile(name, data string) error {
 	return nil
 }
 
-func (r *requirements) includeMinimums(minimum map[string]string) error {
-	for _, name := range []string{"node", "go", "pnpm", "npm", "yarn"} {
-		version := minimum[name]
-		if version == "" {
-			continue
+func nodeManager(name string) bool {
+	return name == "npm" || name == "pnpm" || name == "yarn"
+}
+
+func (r *requirements) named(name string) *requirement {
+	switch name {
+	case "node":
+		return &r.node
+	case "go":
+		return &r.goTool
+	case r.managerName:
+		return &r.manager
+	}
+	if r.additional == nil {
+		r.additional = map[string]*requirement{}
+	}
+	if r.additional[name] == nil {
+		r.additional[name] = &requirement{}
+	}
+	return r.additional[name]
+}
+
+func (r *requirements) all() []string {
+	var names []string
+	for _, name := range toolsets.Names() {
+		if r.named(name).required() {
+			names = append(names, name)
 		}
-		var target *requirement
-		switch name {
-		case "node":
-			target = &r.node
-		case "go":
-			target = &r.goTool
-		default:
-			// A suite can also require auxiliary tools. Keep the checkout's
-			// manager authoritative and let the runner check the remaining tools.
-			if r.managerName != "" && r.managerName != name {
-				continue
+	}
+	return names
+}
+
+func (r *requirements) finish(minimum map[string]string) error {
+	for _, name := range append(toolsets.Names(), "python3") {
+		if version, needed := minimum[name]; needed {
+			target := r.named(toolName(name))
+			expr := "*"
+			if version != "" {
+				expr = ">=" + version
 			}
-			if !r.node.required() {
-				if err := r.node.add("test suite "+name, "*"); err != nil {
-					return err
-				}
+			if name == "python3" {
+				target.program = name
 			}
-			r.managerName = name
-			target = &r.manager
+			if err := target.add("test suite "+name, expr); err != nil {
+				return err
+			}
 		}
-		if err := target.add("test suite "+name, ">="+version); err != nil {
-			return err
+	}
+	for _, name := range []string{"npm", "pnpm", "yarn"} {
+		if r.named(name).required() && !r.node.required() {
+			return r.node.add("required by "+name, "*")
 		}
 	}
 	return nil

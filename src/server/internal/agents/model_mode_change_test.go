@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"testing"
+	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -22,7 +23,11 @@ import (
 
 func TestGovernedModeChangePreservesSessionAuthority(t *testing.T) {
 	for _, target := range []v1.RunMode{modeInteractive, modeACP} {
-		for _, change := range []string{"same-credential", "changed-inventory", "changed-credential", "idle-renewal", "idle-other-account", "active-renewal", "active-other-account"} {
+		for _, change := range []string{
+			"same-credential", "changed-inventory", "changed-credential", "idle-renewal", "idle-other-account",
+			"active-renewal", "active-other-account", "queued-restart",
+			"crash", "crash-other-account", "crash-other-start", "manual-after-crash",
+		} {
 			t.Run(target.String()+"/"+change, func(t *testing.T) {
 				f, _, lead := newInteractiveAgent(t)
 				// Sign-ins imports Agents. Load its schema directly so this fixture
@@ -70,9 +75,21 @@ func TestGovernedModeChangePreservesSessionAuthority(t *testing.T) {
 					if err = p.BindAssignment(ctx, tx, lead.agent, lead.start, original); err != nil {
 						return err
 					}
-					_, err = tx.Exec(ctx, "UPDATE agents SET state='idle',active_turn=NULL,holds_folder=false,writer_closed=true,model_id=$2,effort_id=$3,run_mode=$4,start_mode=$4 WHERE id=$1", lead.agent, original.Selection.ModelId, original.Selection.EffortId, initial)
+					_, err = tx.Exec(ctx, "UPDATE agents SET model_id=$2,effort_id=$3,run_mode=$4,start_mode=$4 WHERE id=$1", lead.agent, original.Selection.ModelId, original.Selection.EffortId, initial)
 					return err
 				})
+				switch change {
+				case "queued-restart":
+					testGovernedRestartQueue(t, f, lead)
+					return
+				case "crash", "crash-other-account", "crash-other-start", "manual-after-crash":
+					if change == "crash-other-account" {
+						signInID = recordsID(t)
+					}
+					testGovernedCrashQueue(t, f, lead, change)
+					return
+				}
+				storetest.Exec(t, f.observer, "UPDATE agents SET state='idle',active_turn=NULL,holds_folder=false,writer_closed=true WHERE id=$1", lead.agent)
 				if change == "changed-credential" {
 					credentialRevision++
 				}
@@ -137,5 +154,140 @@ func TestGovernedModeChangePreservesSessionAuthority(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func testGovernedCrashQueue(t *testing.T, f interactiveActionsFixture, lead reportLead, change string) {
+	t.Helper()
+	request, staleRequest, olderStart := recordsID(t), recordsID(t), recordsID(t)
+	var owner, answer, stale, notice, exhausted DeliveredMessage
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		var err error
+		owner, err = f.service.DeliverMessage(ctx, tx, lead.machine, lead.agent, ownerMessage, survivalWaitingMessage)
+		if err != nil {
+			return err
+		}
+		if _, err = AppendRequestItem(ctx, tx, lead.agent, int64(owner.Turn), request); err != nil {
+			return err
+		}
+		reply := ownerMessage
+		reply.answeredRequestID = request
+		answer, err = f.service.DeliverMessage(ctx, tx, lead.machine, lead.agent, reply, "Proceed.")
+		if err != nil {
+			return err
+		}
+		exhausted, err = f.service.DeliverMessage(ctx, tx, lead.machine, lead.agent, ownerMessage, "Already sent at the limit.")
+		if err != nil {
+			return err
+		}
+		// Both prompts lack receipts. Only the answer has a send left.
+		if _, err = tx.Exec(ctx, `
+UPDATE agent_waiting_messages SET dispatched=true, sends=CASE WHEN item=$2 THEN 2 ELSE $4::smallint END
+WHERE agent_id=$1 AND item IN ($2,$3)`, lead.agent, answer.Item, exhausted.Item, messageSendLimit); err != nil {
+			return err
+		}
+		reply.answeredRequestID = staleRequest
+		stale, err = queueUsageMessage(ctx, tx, actionLead{agentID: lead.agent, startID: &olderStart}, reply, "An older answer.")
+		if err != nil {
+			return err
+		}
+		notice, err = queueUsageMessage(ctx, tx, actionLead{agentID: lead.agent, startID: &lead.start},
+			MessageOrigin{Kind: v1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO}, "Previous assignment only.")
+		if err != nil {
+			return err
+		}
+		// Exercise the watch with messages still waiting when it examines the failed start.
+		return settleLeadState(ctx, tx, lead.agent, "failed", "process_ended", false, false, true,
+			int64(owner.Turn), v1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_FAILED, "")
+	})
+	if change == "crash-other-start" {
+		storetest.Exec(t, f.observer, "UPDATE model_policy_assignments SET start_id=$2 WHERE agent_id=$1", lead.agent, olderStart)
+	}
+	now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		if change == "manual-after-crash" {
+			_, err := f.service.resumeLocked(ctx, tx, lead.machine, lead.agent, resumeRequest{})
+			return err
+		}
+		return f.service.watchCrashes(ctx, tx, lead.machine, now, stallRules{crashRestarts: 1})
+	})
+	if change == "crash-other-account" || change == "crash-other-start" {
+		if len(f.resumeStarts(t, lead.machine)) != 0 || !storetest.Scalar[bool](t, f.observer, `
+SELECT start_id=$2 AND session_id='scripted-session' AND state='failed'
+    AND EXISTS (SELECT FROM agent_crash_restarts WHERE agent_id=$1 AND failed_start_id=$2 AND resumed_start_id IS NULL)
+FROM agents WHERE id=$1`, lead.agent, lead.start) {
+			t.Fatal("The watch did not refuse the changed authority and preserve the original session.")
+		}
+		return
+	}
+	next, start := interactiveStart(t, f, lead, 1)
+	if start.GetResumeSessionId() != "scripted-session" || start.GetLaunchPolicy() == nil || next.start == lead.start {
+		t.Fatal("Expected a new governed start on the saved session.")
+	}
+	retired := []uint64{stale.Item, notice.Item, exhausted.Item}
+	if change == "manual-after-crash" {
+		if start.GetGoal() != carryOnMessage {
+			t.Fatal("The manual resume replayed earlier input.")
+		}
+		retired = append(retired, owner.Item, answer.Item)
+	} else {
+		if start.GetGoal() != crashRestartMessage {
+			t.Fatal("The crash opening must contain only the crash message.")
+		}
+		if !storetest.Scalar[bool](t, f.observer, `
+SELECT count(*) = 2 AND bool_and(w.start_id=$2 AND t.start_id=$2 AND t.delivery='sent' AND NOT w.dispatched)
+    AND bool_or(w.item=$3 AND w.sends=1)
+    AND bool_or(w.item=$4 AND w.sends=2 AND t.answered_request_id=$5)
+FROM agent_waiting_messages w JOIN thread_items t ON t.agent_id=w.agent_id AND t.number=w.item
+WHERE w.agent_id=$1`, lead.agent, next.start, owner.Item, answer.Item, request) {
+			t.Fatal("The new writer did not inherit just the owner's two pending items and their send counts.")
+		}
+	}
+	for _, item := range retired {
+		if !storetest.Scalar[bool](t, f.observer, `
+SELECT delivery='not_delivered' AND NOT EXISTS (SELECT FROM agent_waiting_messages WHERE agent_id=$1 AND item=$2)
+FROM thread_items WHERE agent_id=$1 AND number=$2`, lead.agent, item) {
+			t.Errorf("Item %d survived a change of start without authority.", item)
+		}
+	}
+}
+
+func testGovernedRestartQueue(t *testing.T, f interactiveActionsFixture, lead reportLead) {
+	t.Helper()
+	var owner, notice DeliveredMessage
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		var err error
+		owner, err = f.service.DeliverMessage(ctx, tx, lead.machine, lead.agent, ownerMessage, survivalWaitingMessage)
+		if err != nil {
+			return err
+		}
+		// A notice queued for the previous assignment cannot follow the owner into the new start.
+		notice, err = queueUsageMessage(ctx, tx, actionLead{agentID: lead.agent, startID: &lead.start},
+			MessageOrigin{Kind: v1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO}, "Previous assignment only.")
+		if err != nil {
+			return err
+		}
+		return settleLeadState(ctx, tx, lead.agent, "failed", "machine_restarted", false, false, false,
+			int64(owner.Turn), v1.ThreadNoteKind_THREAD_NOTE_KIND_MACHINE_RESTARTED, "")
+	})
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.resumeMarkedAgents(ctx, tx, lead.machine)
+	})
+	starts := f.resumeStarts(t, lead.machine)
+	if len(starts) != 1 {
+		t.Fatalf("Got %d automatic starts, want one.", len(starts))
+	}
+	start := starts[0].GetStartAgent()
+	want := restartMessage + "\n\n" + repeatLine + "\n" + survivalWaitingMessage
+	if start.GetResumeSessionId() != "scripted-session" || start.GetLaunchPolicy() == nil || start.GetGoal() != want {
+		t.Fatalf("The governed restart did not carry the owner's message into the saved session: %v", start)
+	}
+	for item, want := range map[uint64]string{owner.Item: "sent", notice.Item: "not_delivered"} {
+		if got := storetest.Scalar[string](t, f.observer, "SELECT delivery FROM thread_items WHERE agent_id=$1 AND number=$2", lead.agent, item); got != want {
+			t.Errorf("Item %d has delivery %q, want %q.", item, got, want)
+		}
+	}
+	if storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM agent_waiting_messages WHERE agent_id=$1", lead.agent) != 0 {
+		t.Fatal("The restart left a carried or retired message in the queue.")
 	}
 }

@@ -6,7 +6,7 @@ import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
 import { RequestService, RequestState } from '@lgtm/api/requests';
 import { SessionService } from '@lgtm/api/session';
-import { SignInMachineState, SignInService } from '@lgtm/api/signins';
+import { SignInMachineState, SignInService, type SignInSchema } from '@lgtm/api/signins';
 import { expect } from '@playwright/test';
 import { controlledAgentUnary, serveAgentServer } from './support/agent-server';
 import { controlledWatch, serveWebsite, test } from './support/repository-server';
@@ -16,16 +16,16 @@ const clientId = 'laptop';
 const older = { id: 'earlier', title: 'Machine setup', scope, agentId: 'previous', state: ChatState.CLOSED, clientId };
 const current = { id: 'created', title: 'Available models', scope, agentId: 'current', state: ChatState.OPEN, clientId };
 const accounts = [
-  { id: 'spare', harness: 'codex', name: 'Spare', enabled: true },
+  { id: 'spare', harness: 'codex', name: 'Spare', enabled: true,
+    description: { signedIn: true, models: [{ id: 'spare-model', label: 'Spare model', efforts: [{ id: 'deep', label: 'Deep' }] }] } },
   { id: 'work', harness: 'codex', name: 'Work', enabled: true },
   { id: 'off', harness: 'codex', name: 'Disabled', enabled: false },
   { id: 'other', harness: 'cursor', name: 'Other', enabled: true },
-].map((account) => ({ ...account, machines: [{ clientId, state: SignInMachineState.WORKS, preferred: account.id === 'work' }] }));
+].map(({ description, ...account }) => ({ ...account, machines: [{ clientId, description, state: SignInMachineState.WORKS, preferred: account.id === 'work' }] }));
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => signal.addEventListener('abort', () => done(), { once: true }));
 
 test.use({ ignoreHTTPSErrors: true });
-test('Studio chat preserves an opening draft and switches between independent threads over a repository page.', async ({ page, website }) => {
-  const site = await serveWebsite(website);
+async function studioPeer(pageOrigin: string, signIns: MessageInitShape<typeof SignInSchema>[]) {
   const create = controlledAgentUnary(ChatService.method.createChat);
   const lists: { scope: ChatScope; repositoryId: string; projectId: string }[] = [];
   const chats = [older];
@@ -36,7 +36,7 @@ test('Studio chat preserves an opening draft and switches between independent th
   });
   const rows = [older, current].map(agentFor);
   const peer = await serveAgentServer({
-    pageOrigin: site.origin, tls: true,
+    pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: 1, signedIn: true,
@@ -73,7 +73,7 @@ test('Studio chat preserves an opening draft and switches between independent th
         await untilAborted(signal);
       });
       router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { signIns: accounts } } };
+        yield { change: { case: 'all', value: { signIns } } };
         await untilAborted(signal);
       });
       router.rpc(RequestService.method.watchRequests, async function* (_, { signal }) {
@@ -103,6 +103,55 @@ test('Studio chat preserves an opening draft and switches between independent th
       create.register(router);
     },
   });
+  return { peer, create, lists, chats, agents, rows, agentFor };
+}
+
+test('Studio chat skips an unchecked preference without an exact report and restores the usable preference on a harness switch', async ({ page, website }) => {
+  const site = await serveWebsite(website);
+  const { peer, create } = await studioPeer(site.origin, [
+    ...accounts,
+    { id: 'unchecked', harness: 'claude', name: 'Unchecked', enabled: true,
+      machines: [{ clientId, state: SignInMachineState.NOT_CHECKED, preferred: true }] },
+    { id: 'verified', harness: 'claude', name: 'Verified', enabled: true, position: 1,
+      machines: [{ clientId, state: SignInMachineState.WORKS, description: { signedIn: true, models: [{ id: 'verified-model', label: 'Verified model' }] } }] },
+  ]);
+  try {
+    const allowed = new Set([site.origin, peer.origin]);
+    await page.route((url) => !allowed.has(url.origin), (route) => route.abort());
+    await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), peer.origin);
+    await page.goto(site.origin + '/#/r/repo');
+    await page.getByRole('button', { name: 'Open Studio chat' }).click();
+    const panel = page.getByRole('dialog', { name: 'Studio chat' });
+    const choice = (name: string) => panel.getByRole('combobox', { name, exact: true });
+    const send = panel.getByRole('button', { name: 'Send', exact: true });
+    await expect(choice('Harness')).toHaveValue('claude');
+    await expect(choice('Account')).toHaveValue('verified');
+    await expect(choice('Model').locator('option[value="verified-model"]')).toHaveCount(1);
+    await panel.getByRole('textbox', { name: 'Message' }).fill('Check the account.');
+    await expect(send).toBeEnabled();
+    await choice('Account').selectOption('unchecked');
+    await expect(choice('Account')).toHaveValue('unchecked');
+    await expect(choice('Model').locator('option[value="verified-model"]')).toHaveCount(0);
+    await expect(send).toBeDisabled();
+    await choice('Harness').selectOption('codex');
+    await expect(choice('Account')).toHaveValue('work');
+    await expect(choice('Model').locator('option[value="sample"]')).toHaveCount(1);
+    await choice('Harness').selectOption('claude');
+    await expect(choice('Account')).toHaveValue('verified');
+    await send.click();
+    await expect.poll(() => create.calls.length).toBe(1);
+    expect(create.calls[0]!.body).toMatchObject({ clientId, harness: 'claude', signInId: 'verified' });
+    create.calls[0]!.refuse(new ConnectError('At capacity.', Code.FailedPrecondition));
+    await expect(panel.getByRole('alert')).toBeVisible();
+  } finally {
+    await peer.stop();
+    await site.stop();
+  }
+});
+
+test('Studio chat preserves an opening draft and switches between independent threads over a repository page.', async ({ page, website }) => {
+  const site = await serveWebsite(website);
+  const { peer, create, lists, chats, agents, rows, agentFor } = await studioPeer(site.origin, accounts);
   try {
     const allowed = new Set([site.origin, peer.origin]);
     await page.route((url) => !allowed.has(url.origin), (route) => route.abort());
@@ -121,13 +170,15 @@ test('Studio chat preserves an opening draft and switches between independent th
     await expect(choice('Account').locator('option')).toHaveCount(2);
     await expect(choice('Harness').locator('option')).toHaveCount(1);
     await expect(choice('Machine').locator('[value="offline"]')).toHaveAttribute('disabled', '');
+    await expect(choice('Model').locator('option[value="sample"]')).toHaveCount(1);
     await message.fill('Which models can I use?');
     await choice('Machine').selectOption('desk');
     const send = panel.getByRole('button', { name: 'Send', exact: true });
     await expect(send).toBeDisabled();
     await choice('Machine').selectOption(clientId);
     await choice('Account').selectOption('spare');
-    await choice('Model').selectOption('sample');
+    await expect(choice('Model').locator('option[value="sample"]')).toHaveCount(0);
+    await choice('Model').selectOption('spare-model');
     await choice('Effort').selectOption('deep');
     await expect(choice('Account')).toHaveValue('spare');
     await history.click();
@@ -145,7 +196,7 @@ test('Studio chat preserves an opening draft and switches between independent th
     await expect(history).toBeDisabled();
     await expect(choice('Account')).toBeDisabled();
     expect(create.calls[0]!.body).toMatchObject({ scope, repositoryId: '', projectId: '', clientId, harness: 'codex',
-      signInId: 'spare', modelId: 'sample', effortId: 'deep', text: 'Which models can I use?' });
+      signInId: 'spare', modelId: 'spare-model', effortId: 'deep', text: 'Which models can I use?' });
     create.calls[0]!.refuse(new ConnectError('At capacity.', Code.FailedPrecondition));
     await expect(panel.getByRole('alert')).toBeVisible();
     await expect(message).toHaveValue('Which models can I use?');
@@ -153,6 +204,9 @@ test('Studio chat preserves an opening draft and switches between independent th
     await expect.poll(() => create.calls.length).toBe(2);
     chats.unshift(current);
     create.calls[1]!.commitReply({ chat: current });
+    const account = panel.getByRole('button', { name: 'Spare (Subscription)', exact: true });
+    await expect(account).toBeVisible();
+    await expect(account).toBeDisabled();
     await expect(panel.locator('b').filter({ hasText: 'Current answer' })).toBeVisible();
     await expect(message).toBeFocused();
     await history.click();

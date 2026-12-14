@@ -28,12 +28,13 @@ const leadRefreshKey = "!refresh"
 var leadReportID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 type leadReportState struct {
-	state       string
-	runID       *string
-	activeTurn  *int64
-	lastTurn    int64
-	holdsFolder bool
-	signInID    *string
+	state          string
+	runID          *string
+	activeTurn     *int64
+	lastTurn       int64
+	holdsFolder    bool
+	signInID       *string
+	signInRevision *int64
 }
 
 func (lead *leadReportState) final() bool {
@@ -43,9 +44,9 @@ func (lead *leadReportState) final() bool {
 func readLeadForReport(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) (*leadReportState, error) {
 	var lead leadReportState
 	err := tx.QueryRow(ctx, `
-SELECT state, run_id, active_turn, last_turn, holds_folder, sign_in_id FROM agents
+SELECT state, run_id, active_turn, last_turn, holds_folder, sign_in_id, sign_in_revision FROM agents
 WHERE machine_id = $1 AND id = $2 AND start_id = $3`, machineID, agentID, startID).
-		Scan(&lead.state, &lead.runID, &lead.activeTurn, &lead.lastTurn, &lead.holdsFolder, &lead.signInID)
+		Scan(&lead.state, &lead.runID, &lead.activeTurn, &lead.lastTurn, &lead.holdsFolder, &lead.signInID, &lead.signInRevision)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -132,6 +133,14 @@ WHERE id = $1 AND start_mode = $3 AND NOT writer_closed AND session_id IS DISTIN
 			}, "session_missing", lead.holdsFolder, false)
 		}
 		if source != "" {
+			if err := s.retireTransferredAnswers(ctx, tx, source); err != nil {
+				return err
+			}
+			if s.SeedRestoredSession != nil {
+				if err := s.SeedRestoredSession(ctx, tx, machineID, report); err != nil {
+					return err
+				}
+			}
 			if _, err := tx.Exec(ctx, `UPDATE native_session_backups SET transferred=true
 				WHERE id=(SELECT backup_id FROM native_session_restores WHERE agent_id=$1)`, report.AgentId); err != nil {
 				return err
@@ -292,21 +301,14 @@ func (s *Service) ApplyAgentStartFailed(ctx context.Context, tx *store.Tx, machi
 		}
 		return err
 	}
-	if reason == "signed_out" {
-		// The harness refused the start's sign-in on the machine, and the note of the failure names
-		// it (rules 40 and 46 of stage 2, part 6).
-		if err := s.recordAgentOutcome(ctx, tx, machineID, report.AgentId, signInStartRefused); err != nil {
-			return err
-		}
-	}
-	if reason == "account_changed" || reason == "signed_out" || report.GetAdapterRefusal() != "" {
+	if report.GetAdapterRefusal() != "" && reason != "account_changed" && reason != "signed_out" {
 		return s.describeHarnessAgain(ctx, tx, machineID, report.AgentId)
 	}
 	return nil
 }
 
-// describeHarnessAgain asks the machine to describe the agent's harness again, after a start found
-// another account than the one it expected, the guard refused the adapter, or the harness refused
+// describeHarnessAgain asks the machine to describe the agent's harness again after a local
+// account check failed, the guard refused the adapter, or the harness refused
 // a goal with its authentication error. A description that says signed in is a claim, not proof (issue 1724). The
 // new description binds the account that is now signed in, or says that none is
 // (docs/specs/2026-12-01-account-usage-design.md, "Rules for reading usage and choosing a
@@ -544,6 +546,22 @@ UPDATE agents SET holds_folder = false, state_thread_revision = thread_revision 
 	if err := s.finishLeadState(ctx, tx, agentID, state, reason, beforeStart, false, turn, note, message); err != nil {
 		return err
 	}
+	// Only the report that released this start may act on its account. An old
+	// failure can otherwise invalidate the sign-in of a later start.
+	if startFailed && reason == "account_changed" {
+		if lead.signInID != nil && lead.signInRevision != nil && s.signIns.RecheckRegistry != nil {
+			if handled, err := s.signIns.RecheckRegistry(ctx, tx, s.commands, machineID, *lead.signInID, *lead.signInRevision); err != nil || handled {
+				return err
+			}
+		}
+		return s.describeHarnessAgain(ctx, tx, machineID, agentID)
+	}
+	if startFailed && reason == "signed_out" {
+		if err := s.recordAgentOutcome(ctx, tx, machineID, agentID, signInStartRefused); err != nil {
+			return err
+		}
+		return s.describeHarnessAgain(ctx, tx, machineID, agentID)
+	}
 	if state != "failed" || !resumesByItself(reason) {
 		return nil
 	}
@@ -577,7 +595,15 @@ func (s *Service) RunChanged(ctx context.Context, tx *store.Tx, change link.RunC
 // becomes its stored level, the Requests part closes the start's requests, and the end of a worker
 // passes to the registered function.
 func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held bool, turn int64, note webv1.ThreadNoteKind, subject string) error {
-	if err := settleLeadState(ctx, tx, agentID, state, reason, beforeStart, held, false, turn, note, subject); err != nil {
+	keepWaiting := false
+	if state == "failed" && reason == "process_ended" && !held && s.modelPolicy != nil {
+		var err error
+		keepWaiting, err = s.keepCrashMessages(ctx, tx, agentID, beforeStart)
+		if err != nil {
+			return err
+		}
+	}
+	if err := settleLeadState(ctx, tx, agentID, state, reason, beforeStart, held, keepWaiting, turn, note, subject); err != nil {
 		return err
 	}
 	if state != "failed" && state != "stopped" {
@@ -598,9 +624,8 @@ func (s *Service) finishLeadState(ctx context.Context, tx *store.Tx, agentID, st
 // began is marked without a turn again, because its agent was idle in its saved session. Its
 // waiting messages then stay, so that the automatic resume sends them again.
 //
-// keepWaiting keeps the waiting messages of a start that ends to start again at once, as the
-// renewal of a credential does: its new start takes them, and only a refused new start withholds
-// them (issue 134).
+// keepWaiting leaves the queue to credential renewal or the crash watch. Each must
+// settle the remaining messages if the replacement cannot take them.
 func settleLeadState(ctx context.Context, tx *store.Tx, agentID, state, reason string, beforeStart, held, keepWaiting bool, turn int64, note webv1.ThreadNoteKind, subject string) error {
 	refresh := link.UseFeedRefresh(ctx)
 	marked := state == "failed" && resumesByItself(reason)
@@ -749,8 +774,7 @@ func startFailureReason(reason linkv1.AgentReportReason) string {
 		// report was dropped, and the agent stayed starting until the sweep.
 		return "worktree_refused"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED:
-		// The harness is signed in with another account than the one the start expected. The
-		// watch publishes it as AGENT_FAILURE_REASON_ACCOUNT_CHANGED.
+		// The identity check found another account or could not confirm the expected one.
 		return "account_changed"
 	case linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED:
 		// The machine restarted before the start finished. The agent resumes by itself.

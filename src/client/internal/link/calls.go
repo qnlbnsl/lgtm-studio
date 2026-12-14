@@ -219,7 +219,8 @@ func (c *Calls) GetStartInstructions(ctx context.Context, agentID, startID strin
 // CallTool runs one tool call through the server. It fills an empty run identifier with this run's
 // and an empty call identifier with a new version 7 UUID, which every try keeps, so that the
 // server's receipt answers a repeated try with its first reply. It tries for at most 10 minutes,
-// or until ctx ends. A tool's own refusal is a reply and not an error.
+// or until ctx ends. Browser actions have no receipt and are sent only once.
+// A tool's own refusal is a reply and not an error.
 func (c *Calls) CallTool(ctx context.Context, request *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	if c == nil || request == nil {
 		return nil, fmt.Errorf("%w: no call", ErrCallRefused)
@@ -240,7 +241,12 @@ func (c *Calls) CallTool(ctx context.Context, request *linkv1.CallToolRequest) (
 	ctx, cancel := context.WithTimeout(ctx, c.toolBudget)
 	defer cancel()
 	response, err := call(ctx, c, request, func(ctx context.Context, client linkv1connect.LinkServiceClient, request *connect.Request[linkv1.CallToolRequest]) (*connect.Response[linkv1.CallToolResponse], error) {
-		return client.CallTool(ctx, request)
+		reply, err := client.CallTool(ctx, request)
+		if err != nil && request.Msg.GetBrowserTab() != nil {
+			// The tab may already have acted. Never retry a lost response.
+			return nil, errors.Join(ErrCallRefused, err)
+		}
+		return reply, err
 	})
 	if err != nil {
 		return nil, err

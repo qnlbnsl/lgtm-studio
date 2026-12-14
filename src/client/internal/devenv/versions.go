@@ -128,10 +128,22 @@ func parseInterval(text string) (interval, bool) {
 type requirement struct {
 	choices     []interval
 	description string
+	program     string
 }
 
 func (r requirement) required() bool { return len(r.choices) > 0 }
 func (r requirement) String() string { return r.description }
+
+func (r requirement) exact() string {
+	if len(r.choices) != 1 {
+		return ""
+	}
+	a := r.choices[0]
+	if a.high != a.low.next(3) {
+		return ""
+	}
+	return fmt.Sprintf("%d.%d.%d", a.low[0], a.low[1], a.low[2])
+}
 
 func (r requirement) matches(version string) bool {
 	v, n, ok := parseRelease(version)
@@ -152,16 +164,24 @@ func (r *requirement) add(source, expr string) error {
 	if len(expr) > 256 {
 		return fmt.Errorf("%s version constraint is too long", source)
 	}
-	previous := r.choices
-	if !r.required() {
-		previous = []interval{{high: release{}.next(0)}}
-	}
-	var choices []interval
+	var parts []interval
 	for alternative := range strings.SplitSeq(expr, "||") {
 		part, ok := parseInterval(alternative)
 		if !ok {
 			return fmt.Errorf("%s needs a supported numeric version or range", source)
 		}
+		parts = append(parts, part)
+	}
+	return r.addIntervals(source, expr, parts)
+}
+
+func (r *requirement) addIntervals(source, expr string, parts []interval) error {
+	previous := r.choices
+	if !r.required() {
+		previous = []interval{{high: release{}.next(0)}}
+	}
+	var choices []interval
+	for _, part := range parts {
 		for _, earlier := range previous {
 			if both := earlier.intersect(part); both.low.less(both.high) {
 				choices = append(choices, both)

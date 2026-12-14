@@ -50,8 +50,14 @@ type commandFixture struct {
 
 func newCommandFixture(t *testing.T, controls relayControls) *commandFixture {
 	t.Helper()
+	return newCommandFixtureWithOptions(t, servertest.Options{}, controls)
+}
+
+func newCommandFixtureWithOptions(t *testing.T, options servertest.Options, controls relayControls) *commandFixture {
+	t.Helper()
+	options.Password = fixturePassword
 	f := new(commandFixture)
-	f.server = servertest.Start(t, servertest.Options{Password: fixturePassword})
+	f.server = servertest.Start(t, options)
 	f.page = f.server.Clients(t)
 	dropResult := controls.dropResult
 	controls.dropResult = func(result noticeResult) bool {
@@ -59,6 +65,9 @@ func newCommandFixture(t *testing.T, controls relayControls) *commandFixture {
 	}
 	f.relay = startRelayWithControls(t, f.server.Link(), controls)
 	f.opts = newClient(t, new(diagnostics))
+	// A scan checks isolation before running the version probe. Use the stand-in so
+	// host checks cannot delay the probe or add a Facts event to the replay.
+	f.opts.Runner = &clienttest.RunnerFixture{}
 	f.probe = installVersionProbe(t, &f.opts)
 	f.id = join(t, f.page, f.opts, f.relay.address)
 	f.db = openObserver(t, f.server)

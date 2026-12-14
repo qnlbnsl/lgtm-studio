@@ -74,7 +74,7 @@ func TestNativeBackupDispatch(t *testing.T) {
 	}
 }
 
-// Exercise the real streams and encrypted store with two live fixture links.
+// Exercise the real streams and encrypted store with three live fixture links.
 func TestNativeBackupAcrossClients(t *testing.T) {
 	f := newHandshakeFixture(t, handshakeFixtureOptions{})
 	f.svc.backupKeys = backupTestKeys{}
@@ -103,6 +103,7 @@ func TestNativeBackupAcrossClients(t *testing.T) {
 	}
 	source, first := enroll("source")
 	destination, second := enroll("destination")
+	recovery, third := enroll("recovery")
 	storetest.Exec(t, f.obs, `CREATE TABLE agents(id text PRIMARY KEY,machine_id text,state text,holds_folder boolean,start_id text,session_id text,harness text,sign_in_id text,project_id text,
         chat_retired boolean NOT NULL DEFAULT false);
         CREATE TABLE projects(id text PRIMARY KEY,repository_id text,deleted boolean DEFAULT false);
@@ -127,7 +128,7 @@ func TestNativeBackupAcrossClients(t *testing.T) {
 			}
 			storetest.Exec(t, f.obs, `INSERT INTO agents (id,machine_id,state,holds_folder,start_id,session_id,harness,sign_in_id,project_id) VALUES
               ($1,$2,'stopped',false,$8,$3,$4,'account','project'),
-              ($5,$6,'starting',true,$7,NULL,$4,'account','new')`, agent, source, session, harness, next, destination, start, fixtureStreamID(t))
+              ($5,$6,'starting',true,$7,NULL,$4,'account','project')`, agent, source, session, harness, next, destination, start, fixtureStreamID(t))
 			target := func(token, id string) *linkv1.SessionBackupTarget {
 				t.Helper()
 				req := connect.NewRequest(&linkv1.ListSessionBackupTargetsRequest{})
@@ -209,8 +210,8 @@ func TestNativeBackupAcrossClients(t *testing.T) {
 			if err := put(first, saved, latest+"{}\n"); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 				t.Fatalf("late source upload: %v", err)
 			}
-			get := func(token, id string) (string, error) {
-				req := connect.NewRequest(&linkv1.GetSessionBackupRequest{AgentId: next, StartId: id})
+			get := func(token, dest, id string) (string, error) {
+				req := connect.NewRequest(&linkv1.GetSessionBackupRequest{AgentId: dest, StartId: id})
 				req.Header().Set(linkTokenHeader, token)
 				stream, err := client.GetSessionBackup(t.Context(), req)
 				if err != nil {
@@ -223,24 +224,54 @@ func TestNativeBackupAcrossClients(t *testing.T) {
 				}
 				return string(data), stream.Err()
 			}
-			if _, err := get(first, start); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+			if _, err := get(first, next, start); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 				t.Fatalf("wrong client: %v", err)
 			}
-			if _, err := get(second, fixtureStreamID(t)); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+			if _, err := get(second, next, fixtureStreamID(t)); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 				t.Fatalf("wrong start: %v", err)
 			}
-			if got, err := get(second, start); err != nil || got != latest {
+			if got, err := get(second, next, start); err != nil || got != latest {
 				t.Fatalf("destination got %d bytes: %v", len(got), err)
 			}
-			// The next checkpoint belongs to the new writer. Resuming it later
-			// must not fetch the initial restore again.
-			storetest.Exec(t, f.obs, `UPDATE agents SET session_id=$1 WHERE id=$2`, session, next)
-			if _, err := get(second, start); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+			confirm := func() error {
+				return f.s.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+					report := &linkv1.AgentStarted{AgentId: next, StartId: start, SessionId: session}
+					return f.svc.SeedRestoredSession(ctx, tx, destination, report)
+				})
+			}
+			storetest.Exec(t, f.obs, "UPDATE agents SET sign_in_id='other' WHERE id=$1", next)
+			if err := confirm(); err == nil {
+				t.Fatal("copied a native checkpoint to a different account")
+			}
+			storetest.Exec(t, f.obs, "UPDATE agents SET sign_in_id='account' WHERE id=$1", next)
+			if err := confirm(); err != nil {
+				t.Fatal(err)
+			}
+			storetest.Exec(t, f.obs, `UPDATE native_session_backups SET transferred=true WHERE agent_id=$1`, agent)
+			storetest.Exec(t, f.obs, `UPDATE agents SET session_id=$1,state='stopped',holds_folder=false WHERE id=$2`, session, next)
+			if _, err := get(second, next, start); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 				t.Fatalf("replayed initial restore: %v", err)
 			}
-			storetest.Exec(t, f.obs, `UPDATE agents SET state='idle' WHERE id=$1`, next)
+			// The second machine went away before its first scan. A third can
+			// already recover the snapshot, even without the first machine's key.
+			delete(f.svc.backupKeys.(backupTestKeys), "session-backup-keys/"+agent)
+			last, restart := fixtureStreamID(t), fixtureStreamID(t)
+			storetest.Exec(t, f.obs, `INSERT INTO agents (id,machine_id,state,holds_folder,start_id,harness,sign_in_id,project_id)
+                VALUES ($1,$2,'starting',true,$3,$4,'account','project')`, last, recovery, restart, harness)
+			if err := f.s.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+				_, err := sessionrecovery.Claim(ctx, tx, next, "repository", "account", harness, last)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := get(third, last, restart); err != nil || got != latest {
+				t.Fatalf("third client got %d bytes: %v", len(got), err)
+			}
+			// A failed launch releases the reservation for the second writer.
+			storetest.Exec(t, f.obs, `UPDATE agents SET state='failed',holds_folder=false WHERE id=$1`, last)
+			storetest.Exec(t, f.obs, `UPDATE agents SET state='idle',holds_folder=true WHERE id=$1`, next)
 			fresh := target(second, next)
-			if fresh == nil || fresh.SessionId != session || len(fresh.PreviousSha256) != 0 {
+			if fresh == nil || fresh.SessionId != session || !bytes.Equal(fresh.PreviousSha256, sum[:]) {
 				t.Fatal("destination did not become a backup target")
 			}
 			if err := put(second, fresh, latest+"{}\n"); err != nil {

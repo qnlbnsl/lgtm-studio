@@ -1,21 +1,26 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { create } from '@bufbuild/protobuf';
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { AgentService, AgentRole, AgentState } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
 import { SettingsService } from '@lgtm/api/settings';
 import { SessionService } from '@lgtm/api/session';
-import { ModelDefaultsScopeSchema, WatchModelDefaultsRequestSchema } from '@lgtm/api/model_defaults';
+import { ModelDefaultsScopeSchema, WatchModelDefaultsRequestSchema, ModelComplexity as C, ModelWorkKind as K, ModelWorkArea as A } from '@lgtm/api/model_defaults';
 import { sampleModels } from '../../mock-server/src/models';
 import { serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 import { untilAborted } from './support/final-gaps-pages';
+import { withGpt61MediumOnly } from './support/models-limited-effort';
 
-const exact = { exact: true };
-const modelTest = test.extend<{ noFolder: boolean; rig: { origin: string; models: ReturnType<typeof sampleModels>; keys: string[]; fail: (error: ConnectError) => void } }>({
+const exact = { exact: true as const };
+const matrixName = 'What runs for each kind of work';
+const headers = ['Kind of work', 'Low complexity', 'Medium complexity', 'High complexity'];
+const work = { kind: K.BUILDER, area: A.BACKEND, complexity: C.MEDIUM };
+const modelTest = test.extend<{ noFolder: boolean; limitedEffort: boolean; rig: { origin: string; models: ReturnType<typeof sampleModels>; keys: string[]; fail: (error: ConnectError) => void } }>({
   noFolder: [false, { option: true }],
-  rig: async ({ page, website, noFolder }, use) => {
+  limitedEffort: [false, { option: true }],
+  rig: async ({ page, website, noFolder, limitedEffort }, use) => {
     const web = await serveWebsite(website);
     const models = sampleModels();
     const keys: string[] = [];
@@ -37,7 +42,7 @@ const modelTest = test.extend<{ noFolder: boolean; rig: { origin: string; models
       router.rpc(SettingsService.method.watchServiceSettings, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { views: [{ settings: { revision: 1n, firstRunDone: true } }] } } }; await untilAborted(signal);
       });
-      models.register(router, (ctx) => {
+      models.register(limitedEffort ? withGpt61MediumOnly(router) : router, (ctx) => {
         const key = ctx.requestHeader.get('Lgtm-Request-Key');
         if (!key) return;
         keys.push(key);
@@ -51,315 +56,682 @@ const modelTest = test.extend<{ noFolder: boolean; rig: { origin: string; models
   },
 });
 modelTest.use({ ignoreHTTPSErrors: true });
-
 const noFolderTest = modelTest.extend({ noFolder: true });
+const openModels = async (page: Page, path = '/#/settings?section=models') => {
+  await page.goto('/' + path.replace(/^\//, ''));
+  await expect(page.getByRole('heading', { name: 'Models', ...exact })).toBeVisible();
+  await expect(page.getByRole('table', { name: matrixName, ...exact })).toBeVisible();
+};
+const matrix = (page: Page) => page.getByRole('table', { name: matrixName, ...exact });
+const cell = (page: Page, label: RegExp | string) => matrix(page).getByRole('button', { name: label });
+type ModelPage = Page;
+function panel(page: ModelPage, heading: string | RegExp = 'Server logic') {
+  // The layout follows the width of the Models area, so a wide window may still use the sheet.
+  return page.getByRole('complementary', { name: 'Selected work', ...exact }).or(page.getByRole('dialog', { name: heading })).first();
+}
+const complexityCell = (page: ModelPage, complexity: 'Low' | 'Medium' | 'High') =>
+  cell(page, new RegExp(`^Builder · Server logic · ${complexity}:`));
+// Select a cell without toggling it off, after showing its complexity column on a narrow screen.
+async function pick(page: ModelPage, target: ReturnType<typeof cell>, complexity?: 'Low' | 'Medium' | 'High') {
+  await closeSheetForSave(page);
+  await expect(matrix(page)).toBeVisible();
+  const complexitySwitch = page.getByRole('group', { name: 'Complexity', ...exact });
+  if (complexity && await complexitySwitch.count()) await complexitySwitch.getByRole('button', { name: complexity, ...exact }).click();
+  if (await target.getAttribute('aria-pressed') !== 'true') await target.click();
+}
+async function captureWrites(page: ModelPage) {
+  const writes: Record<string, unknown>[] = [];
+  await page.route('**/lgtm.v1.SettingsService/SetModelDefaults', async (route) => {
+    writes.push(route.request().postDataJSON() as Record<string, unknown>);
+    await route.continue();
+  });
+  return writes;
+}
+const changeCases = (request: Record<string, unknown>) =>
+  // Protocol Buffers JSON writes a oneof as its member's own key.
+  ((request.edits as Record<string, unknown>[] | undefined) ?? []).map((edit) => ['groupSlot', 'resetGroup', 'workOverride', 'resetWork', 'resetAll'].find((name) => name in edit) ?? 'unknown');
+async function closeSheetForSave(page: ModelPage) {
+  const done = page.getByRole('dialog').getByRole('button', { name: 'Done', ...exact });
+  if (await done.count()) await done.click();
+}
+async function save(page: ModelPage) {
+  await closeSheetForSave(page);
+  await page.getByRole('button', { name: 'Save', ...exact }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+}
+async function attemptSave(page: ModelPage) {
+  await closeSheetForSave(page);
+  await page.getByRole('button', { name: 'Save', ...exact }).click();
+}
+
 noFolderTest('repository Models can be configured before its first checkout exists', async ({ page, rig }) => {
   await page.goto(rig.origin + '/#/r/lgtm/settings/models');
   await expect(page.getByText('Repository: Studio repository', exact)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Override group: Leads', ...exact })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Select all of Leads', ...exact })).toBeVisible();
 });
 
-modelTest('Models has a read-only Guide and prefilled ranked Defaults at both widths', async ({ page, rig }, info) => {
+modelTest('the matrix exposes its name, headers, five groups, row and cell counts, names and marks', async ({ page, rig }) => {
   await page.goto(rig.origin + '/#/settings?section=models');
-  await expect(page.getByRole('heading', { name: 'Models for your work', ...exact })).toBeVisible();
-  const guide = page.getByRole('region', { name: 'Guide', ...exact });
-  await expect(guide.locator(info.project.name === 'desktop' ? '.model-guide-table' : '.model-guide-cards').getByText('Claude Code', exact).first()).toBeVisible();
-  await expect(guide.locator('select')).toHaveCount(0);
-  await expect(guide.locator(info.project.name === 'desktop' ? 'table' : '.model-guide-cards')).toBeVisible();
-  const defaults = page.getByRole('region', { name: 'Defaults', ...exact });
-  for (const name of ['Leads', 'Builders', 'Test writers', 'Reviewers', 'Small jobs']) await expect(defaults.getByRole('heading', { name, ...exact })).toBeVisible();
-  await expect(defaults).toContainText('Claude Code · claude-opus-5-5 · Medium effort');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.screenshot({ path: info.outputPath('models.png'), fullPage: true });
+  const table = matrix(page);
+  // Below 760 pixels the matrix shows one complexity column at a time.
+  if ((page.viewportSize()?.width ?? 1440) >= 760) for (const header of headers) await expect(table.getByRole('columnheader', { name: header, ...exact })).toBeVisible();
+  else await expect(table.getByRole('columnheader', { name: /complexity/ })).toHaveCount(1);
+  for (const group of ['Leads', 'Builders', 'Test writers', 'Reviewers', 'Small jobs']) await expect(table.getByRole('button', { name: `Select all of ${group}`, ...exact })).toBeVisible();
+  await expect(table.getByRole('row')).toHaveCount(21); // One header row, five group rows and fifteen work rows.
+  await expect(table.getByRole('rowgroup').nth(0).getByRole('row')).toHaveCount(1);
+  await expect(table.getByRole('rowgroup').nth(1).getByRole('row')).toHaveCount(20);
+  await expect(complexityCell(page, 'Medium')).toHaveCount(1);
+  await expect(complexityCell(page, 'Medium')).toHaveAccessibleName(/^Builder · Server logic · Medium: /);
+  await expect(complexityCell(page, 'Medium')).toHaveAttribute('aria-pressed', 'false');
+  for (const filter of ['All work', 'Changed by you', 'Falling back today']) await expect(page.getByRole('button', { name: new RegExp(`^${filter} \\d+$`) })).toBeVisible();
 });
 
-modelTest('a group edit preserves its work override and keeps keyboard ordering controls', async ({ page, rig }) => {
+modelTest('one cell selects, toggles off, adds with Control, and Escape clears the selection', async ({ page, rig }) => {
+  test.skip((page.viewportSize()?.width ?? 1440) < 1024, 'The second cell is covered by the sheet after the first selection.');
   await page.goto(rig.origin + '/#/settings?section=models');
-  await page.getByRole('button', { name: 'Override this work: Project lead', ...exact }).click();
-  const editor = page.getByRole('dialog');
-  await editor.getByRole('button', { name: 'Move down: Project lead, rung 1', ...exact }).click();
-  await editor.getByRole('button', { name: 'Apply to draft', ...exact }).click();
-  await page.getByRole('button', { name: 'Edit group: Leads', ...exact }).click();
-  await expect(editor).toContainText('Preserved overrides');
-  await expect(editor).toContainText('Project lead');
-  await editor.getByRole('button', { name: 'Apply to draft', ...exact }).click();
-  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
-  const view = rig.models.view(create(WatchModelDefaultsRequestSchema, { scope: create(ModelDefaultsScopeSchema, { target: { case: 'serviceId', value: 'service' } }) }));
-  expect(view.local?.workOverrides[0]?.ladder?.rungs[0]?.selection?.harness).toBe('codex');
+  const first = complexityCell(page, 'Low');
+  const second = complexityCell(page, 'Medium');
+  await first.click();
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await first.click();
+  await expect(first).toHaveAttribute('aria-pressed', 'false');
+  await first.click();
+  await second.click({ modifiers: ['Control'] });
+  await expect((await panel(page, '2 kinds of work')).getByRole('heading', { name: '2 kinds of work', ...exact })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Nothing selected', exact)).toBeVisible();
 });
 
-modelTest('a scoped unavailable override stays overridden while its lower-scope fallback is visible', async ({ page, rig }) => {
-  await page.goto(rig.origin + '/#/p/console/settings/models');
-  await expect(page.getByText('Project: Console project', exact)).toBeVisible();
-  await page.getByRole('button', { name: 'Override group: Leads', ...exact }).click();
-  const editor = page.getByRole('dialog');
-  await editor.getByRole('button', { name: 'Remove: Leads, rung 2', ...exact }).click();
-  await editor.getByRole('button', { name: 'Apply to draft', ...exact }).click();
-  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
-  rig.models.setHarnesses(['codex']);
-  const leads = page.getByRole('group', { name: 'Leads', ...exact });
-  await expect(leads).toContainText('Overridden for this project');
-  await expect(leads).toContainText('Using fallback from');
-  await expect(leads).toContainText('Studio would use Codex');
-  await expect(leads).toContainText('This harness is not signed in.');
+modelTest('row and group names select their cells and filters keep rows intact', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/settings?section=models');
+  test.skip(await page.evaluate(() => innerWidth < 1024), 'Selecting more cells requires the matrix to remain exposed beside the sheet.');
+  await page.getByRole('button', { name: 'Select row: Server logic', ...exact }).click();
+  await expect((await panel(page, '3 kinds of work')).getByRole('heading', { name: '3 kinds of work' })).toBeVisible();
+  await page.getByRole('button', { name: 'Select all of Test writers', ...exact }).click();
+  await expect((await panel(page, '3 kinds of work')).getByRole('heading', { name: '3 kinds of work', ...exact })).toBeVisible();
+  await (await panel(page, '3 kinds of work')).getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await page.getByRole('button', { name: /^Changed by you/ }).click();
+  await expect(matrix(page).getByRole('row', { name: /Test writers/ })).toBeVisible();
+  await expect(matrix(page).getByRole('button', { name: /^Test writer · Low:/ })).toBeVisible();
+  await expect(matrix(page).getByRole('row', { name: /Builders/ })).toHaveCount(0);
 });
 
-modelTest('repository Models offers a labelled project preview and local inheritance actions', async ({ page, rig }) => {
+modelTest('the side panel reports each scope state and exposes the order controls', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/settings?section=models');
+  await pick(page, complexityCell(page, 'Medium'), 'Medium');
+  const aside = panel(page);
+  await expect(aside.getByRole('heading', { name: /Server logic/ })).toBeVisible();
+  await expect(aside.getByText(/Matches Studio’s pick|Differs from Studio’s pick/)).toBeVisible();
+  const order = aside.getByRole('list', { name: 'Order', ...exact });
+  await expect(order.getByRole('listitem')).toHaveCount(2);
+  await expect(order.getByRole('button', { name: 'Choice 1: GPT-6.1 Sol on Codex. Change model', ...exact })).toBeVisible();
+  await expect(order.getByRole('group', { name: 'Effort, choice 1', ...exact })).toBeVisible();
+  await expect(order.getByRole('button', { name: 'Move choice 1 down', ...exact })).toBeVisible();
+  await expect(order.getByRole('button', { name: 'Remove choice 1', ...exact })).toBeVisible();
+  await expect(aside.getByRole('button', { name: 'Add a fallback', ...exact })).toBeVisible();
+  await expect(aside.getByRole('heading', { name: 'Studio’s pick', ...exact })).toBeVisible();
+});
+
+modelTest('the model menu groups roles, explains disabled choices, supports keyboard and returns focus', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/settings?section=models');
+  test.skip(await page.evaluate(() => innerWidth < 1024), 'The menu keyboard walk is desktop only while the matrix is behind the sheet.');
+  await pick(page, complexityCell(page, 'Medium'), 'Medium');
+  const aside = panel(page);
+  const trigger = aside.getByRole('button', { name: 'Choice 1: GPT-6.1 Sol on Codex. Change model', ...exact });
+  await trigger.click();
+  const menu = page.getByRole('menu', { name: 'Model for choice 1', ...exact });
+  await expect(menu.getByRole('group', { name: 'Codex', ...exact })).toBeVisible();
+  await expect(menu.getByRole('menuitemradio', { name: /Studio’s pick/ }).first()).toBeVisible();
+  const unavailable = menu.getByRole('menuitemradio', { name: /claude-haiku-5-5/ });
+  await expect(unavailable).toBeDisabled();
+  await expect(unavailable).toContainText('Missing: ');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+});
+
+modelTest('effort changes, move, remove, fallback limit, and saved preview status follow the contract', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/settings?section=models');
+  await pick(page, complexityCell(page, 'Medium'), 'Medium');
+  const aside = panel(page);
+  const order = aside.getByRole('list', { name: 'Order', ...exact });
+  await order.getByRole('group', { name: 'Effort, choice 1', ...exact }).getByRole('button', { name: 'High' }).click();
+  await order.getByRole('button', { name: 'Move choice 1 down', ...exact }).click();
+  await expect(order.getByRole('button', { name: /Choice 2:/ })).toBeFocused();
+  await order.getByRole('button', { name: 'Remove choice 1', ...exact }).click();
+  await expect(order.getByRole('button', { name: /Choice 1:/ })).toBeFocused();
+  await expect(aside.getByText('Save to check what runs.', exact)).toBeVisible();
+  await expect(order.getByText('Runs now', exact)).toHaveCount(0);
+  await aside.getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await expect(order.getByRole('listitem')).toHaveCount(2);
+});
+
+modelTest('saved previews name the running and skipped choices, and unsaved edits suspend the preview', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/settings?section=models');
+  await pick(page, complexityCell(page, 'Medium'), 'Medium');
+  const order = panel(page).getByRole('list', { name: 'Order', ...exact });
+  await expect(order.getByText('Runs now', exact)).toBeVisible();
+  await expect(order.getByText(/On Workstation · account/)).toBeVisible();
+  await order.getByRole('button', { name: 'Move choice 1 down', ...exact }).click();
+  await expect(panel(page).getByText('Save to check what runs.', exact)).toBeVisible();
+  await expect(order.getByText('Runs now', exact)).toHaveCount(0);
+});
+
+modelTest('editing several cells warns about different orders and keeps explicit settings by default', async ({ page, rig }) => {
+  test.skip((page.viewportSize()?.width ?? 1440) < 1024, 'The multi-cell walk needs the matrix beside the side panel.');
+  await page.goto(rig.origin + '/#/settings?section=models');
+  await pick(page, complexityCell(page, 'Low'), 'Low');
+  await panel(page).getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  await pick(page, complexityCell(page, 'Low'), 'Low');
+  await complexityCell(page, 'Medium').click({ modifiers: ['Control'] });
+  const aside = panel(page, '2 kinds of work');
+  await expect(aside.getByRole('status').filter({ hasText: 'different orders' })).toHaveText('These have different orders today. An edit replaces all 2 with the order below, which starts from Builder · Server logic · Low.');
+});
+
+modelTest('Kept as they are lists the own setting, and Also replace these changes the saved edits', async ({ page, rig }) => {
+  test.skip((page.viewportSize()?.width ?? 1440) < 1024, 'The multi-cell Leads selection requires the desktop matrix beside the panel.');
+  await page.goto(rig.origin + '/#/settings?section=models');
+  const writes = await captureWrites(page);
+  await pick(page, cell(page, /^Project lead:/));
+  await panel(page, 'Project lead').getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  expect(changeCases(writes[0]!)).toEqual(['workOverride']);
+  writes.length = 0;
+  await page.getByRole('button', { name: 'Select all of Leads', ...exact }).click();
+  const aside = panel(page, /kinds of work/);
+  await expect(aside.getByRole('heading', { name: 'Kept as they are', ...exact })).toBeVisible();
+  await expect(aside.getByRole('listitem').filter({ hasText: 'Project lead' })).toBeVisible();
+  const replace = aside.getByRole('checkbox', { name: 'Also replace these', ...exact });
+  await expect(replace).not.toBeChecked();
+  await aside.getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  expect(changeCases(writes[0]!)).toEqual(['groupSlot']);
+  writes.length = 0;
+  await page.getByRole('button', { name: 'Select all of Leads', ...exact }).click();
+  const next = panel(page, /kinds of work/);
+  await next.getByRole('checkbox', { name: 'Also replace these', ...exact }).check();
+  await next.getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  expect(changeCases(writes[0]!)).toContain('workOverride');
+});
+
+modelTest('Guide is read only, Studio’s pick can move first, and filters and scope inheritance work', async ({ page, rig }) => {
+  test.skip((page.viewportSize()?.width ?? 1440) < 1024, 'This walk switches views after using the selected-work panel.');
+  await page.goto(rig.origin + '/#/settings?section=models');
+  await pick(page, complexityCell(page, 'Medium'), 'Medium');
+  const aside = panel(page);
+  await aside.getByRole('button', { name: 'Use first: Claude Code', ...exact }).click();
+  await expect(aside.getByText('First', exact)).toBeVisible();
+  await page.getByRole('button', { name: 'Studio’s guide', ...exact }).click();
+  const guide = page.getByRole('table', { name: 'Studio’s guide for each kind of work', ...exact });
+  await expect(guide).toBeVisible();
+  await expect(guide.getByRole('button')).toHaveCount(0);
+  await expect(guide.getByText('Studio’s guide', exact)).toBeVisible();
+});
+
+modelTest('repository preview, inheritance, and machine selection are named controls', async ({ page, rig }) => {
   await page.goto(rig.origin + '/#/r/lgtm/settings/models');
-  await expect(page.getByText('Repository: Studio repository', exact)).toBeVisible();
   await expect(page.getByLabel('Preview in project', exact)).toBeVisible();
   await page.getByLabel('Preview in project', exact).selectOption('console');
-  await expect(page.getByText('Previewing project: Console project', exact)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Inherit all', ...exact })).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect(page.getByText(/Previewing project/)).toContainText('Console project');
+  // "On machine" appears only with more than one online client; this rig has one.
+  await expect(page.getByLabel('On machine', exact)).toHaveCount(0);
+  await pick(page, complexityCell(page, 'Medium'), 'Medium');
+  // An inherited cell has no action. A local edit gains "Inherit", and inheriting again empties the draft.
+  await expect(panel(page).getByRole('button', { name: /^Inherit from / })).toHaveCount(0);
+  await panel(page).getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await panel(page).getByRole('button', { name: /^Inherit from / }).click();
+  await expect(panel(page).getByText(/Inherited from /)).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'No unsaved changes' })).toBeVisible();
 });
 
-modelTest('an inherited work override has its own preview beside a different group choice', async ({ page, rig }) => {
-  await page.goto(rig.origin + '/#/r/lgtm/settings/models');
-  await page.getByRole('button', { name: 'Override this work: Project lead', ...exact }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Move down: Project lead, rung 1', ...exact }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Apply to draft', ...exact }).click();
-  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
-  await page.goto(rig.origin + '/#/p/console/settings/models');
-  const work = page.locator('.model-work').filter({ has: page.getByRole('heading', { name: 'Project lead', ...exact }) });
-  await expect(work).toContainText('Inherits from repository');
-  await expect(work).toContainText('Studio would use Codex');
-  await expect(page.getByRole('button', { name: 'Override this work: Project lead', ...exact })).toBeVisible();
-});
-
-modelTest('repository choices save while previewing a project with its own revision', async ({ page, rig }) => {
-  await page.goto(rig.origin + '/#/p/console/settings/models');
-  await page.getByRole('button', { name: 'Override group: Leads', ...exact }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Apply to draft', ...exact }).click();
-  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
-  await page.evaluate(() => { location.hash = '/r/lgtm/settings/models'; });
-  await page.getByLabel('Preview in project', exact).selectOption('console');
-  await expect(page.getByText('Previewing project: Console project', exact)).toBeVisible();
-  await page.getByRole('button', { name: 'Override group: Leads', ...exact }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Apply to draft', ...exact }).click();
-  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
-  const req = create(WatchModelDefaultsRequestSchema, { scope: { target: { case: 'repositoryId', value: 'lgtm' } }, previewProjectId: 'console' });
-  const view = rig.models.view(req);
-  expect(view.local?.revision).toBe(2n);
-  expect(view.sources?.projectRevision).toBe(0n);
-  expect(view.previews[0]?.resolution?.sources?.projectRevision).toBe(2n);
-});
-
-modelTest('list comparison accepts a group suggestion while preserving explicit work overrides after reload', async ({ page, rig }) => {
+modelTest('the order stops at 32 choices', async ({ page, rig }) => {
   await page.goto(rig.origin + '/#/settings?section=models');
-  await page.getByRole('button', { name: 'Override this work: Project lead', ...exact }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Move down: Project lead, rung 1', ...exact }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Apply to draft', ...exact }).click();
-  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
-  await page.getByRole('button', { name: 'Use Studio’s suggestions', ...exact }).first().click();
-  const compare = page.getByRole('dialog');
-  await expect(compare).toContainText('Explicit work overrides remain unchanged.');
-  await compare.getByRole('button', { name: 'Accept selected suggestions', ...exact }).click();
-  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
-  await page.reload();
-  await expect(page.getByRole('button', { name: 'Edit: Project lead', ...exact })).toBeVisible();
-  const view = rig.models.view(create(WatchModelDefaultsRequestSchema, { scope: { target: { case: 'serviceId', value: 'service' } } }));
-  expect(view.local?.workOverrides[0]?.ladder?.rungs[0]?.selection?.harness).toBe('codex');
-  expect(view.local?.groupSlots[0]?.ladder?.rungs[0]?.selection?.harness).toBe('claude');
+  await pick(page, complexityCell(page, 'Medium'), 'Medium');
+  const aside = panel(page);
+  const order = aside.getByRole('list', { name: 'Order', ...exact });
+  for (let count = await order.getByRole('listitem').count(); count < 32; count = await order.getByRole('listitem').count()) {
+    await aside.getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  }
+  await expect(order.getByRole('listitem')).toHaveCount(32);
+  await expect(aside.getByRole('button', { name: 'Add a fallback', ...exact })).toBeDisabled();
 });
 
-test('Models keeps a draft through Agents and visits its empty state after skipping sign-in', async ({ page, website }) => {
-  // The in-page sample animates sign-ins without calling any provider.
+modelTest('save is atomic, retains a failed draft, and reviews changes made elsewhere', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/settings?section=models');
+  await pick(page, cell(page, /^Repository agent:/));
+  await panel(page, 'Repository agent').getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  rig.fail(new ConnectError('The server did not answer.', Code.Unavailable));
+  await attemptSave(page);
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: '1 unsaved' })).toBeVisible();
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  await pick(page, cell(page, /^Repository agent:/));
+  await panel(page, 'Repository agent').getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  rig.models.setHarnesses(['claude']);
+  await expect(page.getByRole('alert')).toContainText('Model settings changed elsewhere.');
+  await closeSheetForSave(page);
+  await page.getByRole('button', { name: 'Review latest choices', ...exact }).click();
+  await expect(page.getByRole('dialog', { name: 'Review model changes', ...exact })).toContainText('Latest saved');
+});
+
+modelTest('unknown save outcome retries the same request, compares suggestions, and acknowledges list versions', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/settings?section=models');
+  await pick(page, cell(page, /^Repository agent:/));
+  await panel(page, 'Repository agent').getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await page.route('**/lgtm.v1.SettingsService/SetModelDefaults', async (route) => { await route.fetch(); await route.abort('connectionfailed'); }, { times: 1 });
+  await attemptSave(page);
+  await expect(page.getByRole('status').filter({ hasText: 'outcome is unknown' })).toBeVisible();
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  expect(rig.keys[1]).toBe(rig.keys[0]);
+  await page.getByRole('button', { name: 'Compare with Studio’s suggestions', ...exact }).click();
+  await expect(page.getByRole('dialog', { name: /Studio’s suggestions/ })).toBeVisible();
+  await page.getByRole('dialog', { name: /Studio’s suggestions/ }).getByRole('button', { name: 'Cancel', ...exact }).click();
+  await page.getByRole('button', { name: 'Acknowledge list version', ...exact }).click();
+});
+
+modelTest('the guided first run keeps defaults, saves a draft, and offers its empty state without sign-in', async ({ page, website }) => {
   const web = await serveWebsite(website);
   try {
     await page.goto(web.origin + '/#/setup');
     await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
     await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
-    await expect(page.getByRole('region', { name: 'Guide', ...exact })).toContainText('Sign in to an agent to see its evaluation.');
+    await expect(page.getByRole('table', { name: matrixName, ...exact })).toBeVisible();
+    await expect(page.getByText('Sign in to an agent to choose models.', exact)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Keep defaults and continue', ...exact })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Continue without changing models', ...exact })).toBeVisible();
     await page.getByRole('button', { name: 'Back', ...exact }).click();
-    const claude = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem').first();
+    const claude = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem').filter({ hasText: 'Claude Code' });
     await claude.getByRole('button', { name: 'Sign in', ...exact }).click();
-    await expect(claude).toContainText('Ready', { timeout: 5000 });
+    await expect(claude).toContainText('Ready');
     await page.getByRole('button', { name: 'Continue', ...exact }).click();
-    const footer = page.locator('.model-footer');
-    await expect(footer.getByRole('button', { name: 'Keep defaults and continue', ...exact })).toBeVisible();
-    const gap = () => footer.evaluate(el => Math.abs(innerHeight - el.getBoundingClientRect().bottom));
-    await expect.poll(gap).toBeLessThan(1);
-    const body = page.locator('.gs-body');
-    await body.evaluate(el => { el.scrollTop = el.scrollHeight / 2; });
-    await expect.poll(gap).toBeLessThan(1);
-    await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
-    await expect.poll(gap).toBeLessThan(1);
-    await page.getByRole('button', { name: 'Edit group: Leads', ...exact }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Remove: Leads, rung 1', ...exact }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Apply to draft', ...exact }).click();
-    await page.getByRole('button', { name: 'Back', ...exact }).click();
-    await page.getByRole('button', { name: 'Continue', ...exact }).click();
-    await expect(page.getByRole('status').filter({ hasText: '1 unsaved change.' })).toBeVisible();
+    await page.getByRole('button', { name: 'Select all of Leads', ...exact }).click();
+    await panel(page, /kinds of work/).getByRole('button', { name: 'Add a fallback', ...exact }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'unsaved' })).toBeVisible();
+    if ((page.viewportSize()?.width ?? 1440) < 1024) await panel(page, /kinds of work/).getByRole('button', { name: 'Done', ...exact }).click();
     await page.getByRole('button', { name: 'Save and continue', ...exact }).click();
     await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
-    await page.getByRole('button', { name: 'Back', ...exact }).click();
-    await expect(page.getByRole('heading', { name: 'Models for your work', ...exact })).toBeVisible();
   } finally { await web.stop(); }
 });
 
-modelTest('a failed save retains the draft and an uncertain retry keeps its request key', async ({ page, rig }) => {
+modelTest('a permission-denied save turns the viewer read only', async ({ page, rig }) => {
   await page.goto(rig.origin + '/#/settings?section=models');
-  await page.getByRole('button', { name: 'Edit group: Leads', ...exact }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Move down: Leads, rung 1', ...exact }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Apply to draft', ...exact }).click();
-  rig.fail(new ConnectError('The server did not answer.', Code.Unavailable));
-  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
-  await expect(page.getByRole('alert')).toContainText('Your model choices were not saved. Try again.');
-  await expect(page.getByRole('status').filter({ hasText: '1 unsaved change.' })).toBeVisible();
-  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
-  expect(rig.keys).toHaveLength(2);
-  expect(rig.keys[1]).toBe(rig.keys[0]);
+  await pick(page, complexityCell(page, 'Medium'), 'Medium');
+  await panel(page).getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  rig.fail(new ConnectError('Permission denied.', Code.PermissionDenied));
+  await attemptSave(page);
+  await expect(matrix(page)).toBeVisible();
+  await pick(page, complexityCell(page, 'Medium'), 'Medium');
+  await expect(panel(page).getByRole('button', { name: 'Add a fallback', ...exact })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save', ...exact })).toHaveCount(0);
 });
 
-modelTest('Inherit previews the replacement and removes only the project override', async ({ page, rig }) => {
+modelTest('leaving with a draft asks before discarding', async ({ page, rig }) => {
+  test.skip((page.viewportSize()?.width ?? 1440) < 1024, 'The navigation guard is tested with the desktop matrix visible.');
   await page.goto(rig.origin + '/#/p/console/settings/models');
-  await page.getByRole('button', { name: 'Override group: Leads', ...exact }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Apply to draft', ...exact }).click();
-  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
-  await page.getByRole('button', { name: 'Inherit group: Leads', ...exact }).click();
-  const dialog = page.getByRole('dialog', { name: 'Inherit: Leads', ...exact });
-  await expect(dialog).toContainText('The configured replacement comes from');
-  await expect(dialog).toContainText('Claude Code');
-  await dialog.getByRole('button', { name: 'Apply to draft', ...exact }).click();
-  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
-  const view = rig.models.view(create(WatchModelDefaultsRequestSchema, { scope: { target: { case: 'projectId', value: 'console' } } }));
-  expect(view.local?.groupSlots).toEqual([]);
-});
-
-modelTest('a scope change asks to discard the draft and never saves it to the repository', async ({ page, rig }) => {
-  await page.goto(rig.origin + '/#/p/console/settings/models');
-  await page.getByRole('button', { name: 'Override group: Leads', ...exact }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Apply to draft', ...exact }).click();
+  await pick(page, cell(page, /^Project lead:/));
+  await panel(page, 'Project lead').getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await closeSheetForSave(page);
   page.once('dialog', (dialog) => dialog.dismiss());
-  await page.evaluate(() => { location.hash = '/r/lgtm/settings/models'; });
-  await expect(page).toHaveURL(/#\/p\/console\/settings\/models$/);
-  await expect(page.getByRole('status').filter({ hasText: '1 unsaved change.' })).toBeVisible();
-  page.once('dialog', (dialog) => dialog.accept());
-  await page.evaluate(() => { location.hash = '/r/lgtm/settings/models'; });
-  await expect(page.getByText('Repository: Studio repository', exact)).toBeVisible();
-  expect(rig.keys).toHaveLength(0);
+  await page.getByRole('link', { name: 'Home', ...exact }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'unsaved' })).toBeVisible();
 });
 
-modelTest('inventory changes require an explicit review while preserving the draft', async ({ page, rig }) => {
+for (const width of [1023, 759, 390]) modelTest(`the matrix and panel fit the ${width}px layout`, async ({ page, rig }) => {
+  await page.setViewportSize({ width, height: 844 });
   await page.goto(rig.origin + '/#/settings?section=models');
-  await page.getByRole('button', { name: 'Edit group: Leads', ...exact }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Move down: Leads, rung 1', ...exact }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Apply to draft', ...exact }).click();
-  rig.models.setHarnesses(['codex']);
-  await expect(page.getByRole('alert')).toContainText('Model settings changed elsewhere.');
-  await expect(page.getByRole('button', { name: 'Save model choices', ...exact })).toBeDisabled();
-  await page.getByRole('button', { name: 'Review latest choices', ...exact }).first().click();
-  const dialog = page.getByRole('dialog', { name: 'Review model changes', ...exact });
-  await expect(dialog).toContainText('Your draft');
-  await expect(dialog).toContainText('Latest saved ladder');
-  await dialog.getByRole('button', { name: 'Keep draft with latest revisions', ...exact }).click();
-  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
-  const view = rig.models.view(create(WatchModelDefaultsRequestSchema, { scope: { target: { case: 'serviceId', value: 'service' } } }));
-  expect(view.local?.groupSlots[0]?.ladder?.rungs.map((r) => r.selection?.harness)).toEqual(['codex', 'claude']);
-});
-
-for (const failure of ['lost reply', 'internal error']) for (const review of [false, true]) modelTest(`a committed save with ${failure === 'internal error' ? 'an' : 'a'} ${failure} replays once${review ? ' after keeping the reviewed draft' : ''}`, async ({ page, rig }) => {
-  await page.goto(rig.origin + '/#/settings?section=models');
-  await page.getByRole('button', { name: 'Edit group: Leads', ...exact }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Move down: Leads, rung 1', ...exact }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Apply to draft', ...exact }).click();
-  await page.route('**/lgtm.v1.SettingsService/SetModelDefaults', async (route) => {
-    await route.fetch(); // The server commits and publishes before the browser loses the reply.
-    if (failure === 'lost reply') await route.abort('connectionfailed');
-    else await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ code: 'internal', message: 'The reply could not be delivered.' }) });
-  }, { times: 1 });
-  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
-  await expect(page.getByRole('alert').filter({ hasText: 'Try again' })).toBeVisible();
-  const req = create(WatchModelDefaultsRequestSchema, { scope: { target: { case: 'serviceId', value: 'service' } } });
-  expect(rig.models.view(req).local?.revision).toBe(2n);
-  if (review) {
-    await page.getByRole('button', { name: 'Review latest choices', ...exact }).first().click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Keep draft with latest revisions', ...exact }).click();
+  await expect(matrix(page)).toBeVisible();
+  if (width < 1024) {
+    await pick(page, complexityCell(page, 'Medium'), 'Medium');
+    await expect(panel(page).getByRole('button', { name: 'Done', ...exact })).toBeVisible();
+    await panel(page).getByRole('button', { name: 'Done', ...exact }).click();
   }
-  await expect(page.getByRole('button', { name: 'Save model choices', ...exact })).toBeEnabled();
-  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
-  expect(rig.keys).toHaveLength(2);
-  expect(rig.keys[1]).toBe(rig.keys[0]);
-  expect(rig.models.view(req).local?.revision).toBe(2n);
+  if (width < 760) {
+    for (const value of ['Low', 'Medium', 'High']) {
+      const switchButton = page.getByRole('button', { name: value, ...exact });
+      await expect(switchButton).toBeVisible();
+      await switchButton.click();
+      await expect(matrix(page).getByRole('columnheader', { name: /complexity/i })).toHaveCount(1);
+      await expect(cell(page, /^All leads/)).toBeVisible();
+      await expect(cell(page, /^Commit and pull request messages/)).toBeVisible();
+    }
+  }
+  if (width === 390) expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-modelTest('an unapplied ladder edit guards scope navigation and survives a cancelled discard', async ({ page, rig }) => {
+modelTest('the page uses order language throughout', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/settings?section=models');
+  await expect(page.getByText(/Differs from Studio’s pick|Not saved yet|Falling back/).first()).toBeVisible();
+  await expect(page.getByText(/\b(ladder|rung|Apply to draft)\b/i)).toHaveCount(0);
+});
+
+modelTest('a saved preview marks a rejected first choice and the filter count follows a draft', async ({ page, rig }) => {
+  test.skip((page.viewportSize()?.width ?? 1440) < 1024, 'The filter bar is covered by the sheet while work is selected.');
+  await page.goto(rig.origin + '/#/settings?section=models');
+  const changedFilter = () => page.getByRole('button', { name: /^Changed by you \d+$/ });
+  const count = async () => Number((await changedFilter().innerText()).match(/\d+/)?.[0]);
+  const before = await count();
+  await pick(page, complexityCell(page, 'Low'), 'Low');
+  await panel(page).getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await expect.poll(count).toBeGreaterThan(before);
+  await page.getByRole('button', { name: /^All work \d+$/ }).click();
+  await expect(matrix(page).getByRole('row', { name: /Server logic/ })).toBeVisible();
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  rig.models.setHarnesses(['claude']);
+  await pick(page, complexityCell(page, 'Low'), 'Low');
+  const preview = panel(page).getByRole('list', { name: 'Order', ...exact });
+  await expect(preview.getByText('Skipped', exact)).toBeVisible();
+  await expect(preview).toContainText('This harness is not signed in.');
+  await expect(preview.getByText('Runs now', exact)).toBeVisible();
+  rig.models.setHarnesses([]);
+  await pick(page, complexityCell(page, 'Low'), 'Low');
+  await expect(complexityCell(page, 'Low')).toHaveAccessibleName(/Cannot run/);
+});
+
+modelTest('all five accessible cell marks change with saved and draft state', async ({ page, rig }) => {
+  test.skip((page.viewportSize()?.width ?? 1440) < 1024, 'The mark walk changes selection while keeping the matrix exposed.');
+  await page.goto(rig.origin + '/#/settings?section=models');
+  const low = complexityCell(page, 'Low');
+  await low.click();
+  await panel(page).getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await expect(low).toHaveAccessibleName(/not saved yet/);
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  await expect(low).toHaveAccessibleName(/Differs from Studio’s pick/);
+  await page.goto(rig.origin + '/#/r/lgtm/settings/models');
+  await pick(page, low, 'Low');
+  await panel(page).getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  await expect(low).toHaveAccessibleName(/Own setting/);
+  rig.models.setHarnesses(['claude']);
+  await expect(low).toHaveAccessibleName(/Falling back/);
+  rig.models.setHarnesses([]);
+  await expect(low).toHaveAccessibleName(/Cannot run/);
+});
+
+modelTest('the Guide table contains evaluated, provisional and unevaluated cells without controls', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/settings?section=models');
+  await page.getByRole('button', { name: 'Studio’s guide', ...exact }).click();
+  const guide = page.getByRole('table', { name: 'Studio’s guide for each kind of work', ...exact });
+  await expect(guide.getByRole('cell').filter({ hasText: /Opus 5\.5.*High/ })).not.toHaveCount(0);
+  await expect(guide.getByRole('cell', { name: /Provisional/ })).not.toHaveCount(0);
+  await expect(guide.getByRole('cell', { name: /Not evaluated/ })).not.toHaveCount(0);
+  await expect(guide.getByRole('button')).toHaveCount(0);
+});
+
+modelTest('All leads is a spanning choice, lead rows inherit it, and expanded leads add nine areas each', async ({ page, rig }) => {
+  test.skip((page.viewportSize()?.width ?? 1440) < 1024, 'The expanded Leads rows are checked with the desktop matrix exposed.');
+  await page.goto(rig.origin + '/#/settings?section=models');
+  await expect(cell(page, /^All leads/)).toHaveAccessibleName(/All leads/);
+  await expect(cell(page, /^Project lead:/)).toHaveAccessibleName(/Project lead.*inherited/i);
+  await page.getByRole('checkbox', { name: 'Show lead work areas', ...exact }).check();
+  for (const role of ['Repository agent', 'Project lead', 'Team lead']) {
+    await expect(matrix(page).getByRole('button', { name: new RegExp(`^Select row: ${role} · `) })).toHaveCount(9);
+  }
+});
+
+modelTest('the model menu changes the cell name, keeps an offered effort, and supports keyboard and outside click', async ({ page, rig }) => {
+  test.skip((page.viewportSize()?.width ?? 1440) < 1024, 'The model menu keyboard walk is desktop only while the sheet covers the matrix.');
+  await page.goto(rig.origin + '/#/settings?section=models');
+  const selected = complexityCell(page, 'Medium');
+  await expect(selected).toHaveAccessibleName(/^Builder · Server logic · Medium: GPT-6\.1 Sol/);
+  await selected.click();
+  const aside = panel(page);
+  await aside.getByRole('group', { name: 'Effort, choice 1', ...exact }).getByRole('button', { name: 'Medium', ...exact }).click();
+  const trigger = aside.getByRole('button', { name: 'Choice 1: GPT-6.1 Sol on Codex. Change model', ...exact });
+  await trigger.click();
+  const menu = page.getByRole('menu', { name: 'Model for choice 1', ...exact });
+  const sonnet = menu.getByRole('menuitemradio', { name: /claude-sonnet-5-5/ });
+  const menuItems = await menu.getByRole('menuitemradio').all();
+  const enabled = [] as number[];
+  for (let i = 0; i < menuItems.length; i++) if (await menuItems[i]!.isEnabled()) enabled.push(i);
+  let sonnetIndex = -1;
+  for (let i = 0; i < menuItems.length; i++) if ((await menuItems[i]!.innerText()).includes('claude-sonnet-5-5')) sonnetIndex = i;
+  const nextEnabled = enabled.find((index) => index > sonnetIndex) ?? enabled[0]!;
+  await sonnet.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(menuItems[nextEnabled]!).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(sonnet).toBeFocused();
+  await sonnet.click();
+  await expect(aside.getByRole('group', { name: 'Effort, choice 1', ...exact }).getByRole('button', { name: 'Medium', ...exact })).toHaveAttribute('aria-pressed', 'true');
+  await expect(selected).toHaveAccessibleName(/Sonnet 5\.5/);
+  await expect(selected).not.toHaveAccessibleName(/: GPT-6\.1 Sol/);
+  await aside.getByRole('button', { name: /^Choice 1: .* Change model$/ }).click();
+  await page.getByRole('heading', { name: 'Models', ...exact }).click();
+  await expect(page.getByRole('menu', { name: 'Model for choice 1', ...exact })).toHaveCount(0);
+});
+
+const limitedEffortTest = modelTest.extend({ limitedEffort: true });
+limitedEffortTest('choosing a model without the current effort moves to its nearest offered effort', async ({ page, rig }) => {
+  test.skip((page.viewportSize()?.width ?? 1440) < 1024, 'The nearest-effort menu walk is desktop only while the matrix is exposed.');
+  await page.goto(rig.origin + '/#/settings?section=models');
+  await pick(page, complexityCell(page, 'Medium'), 'Medium');
+  const aside = panel(page);
+  await expect(aside.getByRole('group', { name: 'Effort, choice 1', ...exact }).getByRole('button', { name: 'High', ...exact })).toHaveAttribute('aria-pressed', 'true');
+  await aside.getByRole('button', { name: 'Choice 1: GPT-6.1 Sol on Codex. Change model', ...exact }).click();
+  await page.getByRole('menu', { name: 'Model for choice 1', ...exact }).getByRole('menuitemradio', { name: /gpt-6\.1-sol/ }).click();
+  await expect(aside.getByRole('group', { name: 'Effort, choice 1', ...exact }).getByRole('button', { name: 'Medium', ...exact })).toHaveAttribute('aria-pressed', 'true');
+});
+
+modelTest('Lead work area keyboard selection and save need no pointer actions', async ({ page, rig }) => {
+  test.skip((page.viewportSize()?.width ?? 1440) < 1024, 'The keyboard-only full edit is covered on desktop; the phone uses the sheet footer.');
+  await page.goto(rig.origin + '/#/settings?section=models');
+  const target = complexityCell(page, 'Medium');
+  await target.focus();
+  const next = complexityCell(page, 'High');
+  await page.keyboard.press('ArrowRight');
+  await expect(next).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Enter');
+  await expect(target).toHaveAttribute('aria-pressed', 'true');
+  await panel(page).getByRole('button', { name: 'Add a fallback', ...exact }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('status').filter({ hasText: 'unsaved' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save', ...exact }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+});
+
+modelTest('one cell stages one group slot and sends one request only when Save is pressed', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/settings?section=models');
+  const writes = await captureWrites(page);
+  await pick(page, complexityCell(page, 'Low'), 'Low');
+  await panel(page).getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  expect(writes).toHaveLength(0);
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  expect(writes).toHaveLength(1);
+  expect(changeCases(writes[0]!)).toEqual(['groupSlot']);
+});
+
+modelTest('a lead row writes its work override, and All leads writes the group slot', async ({ page, rig }) => {
+  test.skip((page.viewportSize()?.width ?? 1440) < 1024, 'The lead row and group cells are checked with the desktop matrix exposed.');
+  await page.goto(rig.origin + '/#/settings?section=models');
+  const writes = await captureWrites(page);
+  await page.getByRole('button', { name: 'Select row: Project lead', ...exact }).click();
+  await panel(page, 'Project lead').getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  expect(writes).toHaveLength(0);
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  expect(changeCases(writes[0]!)).toEqual(['workOverride']);
+  writes.length = 0;
+  await page.getByRole('button', { name: 'Select all of Leads', ...exact }).click();
+  await panel(page, /kinds of work/).getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  expect(writes).toHaveLength(0);
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  expect(changeCases(writes[0]!)).toEqual(['groupSlot']);
+});
+
+modelTest('a multi-cell edit stages every group slot in one saved request', async ({ page, rig }) => {
+  test.skip((page.viewportSize()?.width ?? 1440) < 1024, 'The multi-cell matrix selection is desktop only.');
+  await page.goto(rig.origin + '/#/settings?section=models');
+  const writes = await captureWrites(page);
+  await pick(page, complexityCell(page, 'Low'), 'Low');
+  await complexityCell(page, 'Medium').click({ modifiers: ['Control'] });
+  await panel(page, '2 kinds of work').getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  expect(writes).toHaveLength(0);
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  expect(writes).toHaveLength(1);
+  expect(changeCases(writes[0]!)).toEqual(['groupSlot', 'groupSlot']);
+});
+
+modelTest('Reset and Inherit confirmation actions stage resetAll edits without sending until Save', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/settings?section=models');
+  const writes = await captureWrites(page);
+  await pick(page, complexityCell(page, 'Medium'), 'Medium');
+  await panel(page).getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  writes.length = 0;
+  await page.getByRole('button', { name: 'Use all of Studio’s picks', ...exact }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Reset', ...exact }).click();
+  expect(writes).toHaveLength(0);
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  // At service scope the reset is followed by Studio's suggested group slots, as before the redesign.
+  expect(changeCases(writes[0]!)[0]).toBe('resetAll');
+  writes.length = 0;
   await page.goto(rig.origin + '/#/p/console/settings/models');
-  await page.getByRole('button', { name: 'Override group: Leads', ...exact }).click();
-  const editor = page.getByRole('dialog');
-  await editor.getByRole('button', { name: 'Move down: Leads, rung 1', ...exact }).click();
-  const first = editor.getByLabel('Model for Leads, rung 1', exact);
-  const reordered = await first.inputValue();
-  page.once('dialog', (dialog) => dialog.dismiss());
-  await page.evaluate(() => { location.hash = '/r/lgtm/settings/models'; });
-  await expect(page).toHaveURL(/#\/p\/console\/settings\/models$/);
-  await expect(first).toHaveValue(reordered);
-  page.once('dialog', (dialog) => dialog.accept());
-  await page.evaluate(() => { location.hash = '/r/lgtm/settings/models'; });
-  await expect(page.getByText('Repository: Studio repository', exact)).toBeVisible();
-  await expect(editor).toHaveCount(0);
-  expect(rig.keys).toHaveLength(0);
-});
-
-modelTest('Test writers disables a choice missing Writes tests and explains its tags', async ({ page, rig }) => {
-  await page.goto(rig.origin + '/#/settings?section=models');
-  await page.getByRole('heading', { name: 'Test writers', ...exact }).click();
-  await page.getByRole('button', { name: 'Edit group: Test writers', ...exact }).click();
-  const editor = page.getByRole('dialog');
-  const option = editor.getByLabel('Add a model to Test writers', exact).locator('option').filter({ hasText: 'claude-haiku' }).first();
-  await expect(option).toBeDisabled();
-  await expect(option).toContainText('Missing: Writes tests');
-  await editor.getByText('Choice capabilities and availability', exact).click();
-  await expect(editor.locator('details').filter({ has: page.getByText('Choice capabilities and availability', exact) }).getByRole('listitem').filter({ hasText: 'claude-haiku' }).first()).toContainText('Tags:');
-  await expect(editor.locator('details').filter({ has: page.getByText('Choice capabilities and availability', exact) }).getByRole('listitem').filter({ hasText: 'claude-haiku' }).first()).toContainText('Missing: Writes tests');
-});
-
-modelTest('the phone ladder editor fills the viewport as a sheet', async ({ page, rig }, info) => {
-  test.skip(info.project.name !== 'phone', 'The sheet is the phone layout.');
-  await page.goto(rig.origin + '/#/settings?section=models');
-  await page.getByRole('button', { name: 'Edit group: Leads', ...exact }).click();
-  const editor = page.getByRole('dialog');
-  await expect(editor).toBeVisible();
-  await expect.poll(() => editor.evaluate((el) => {
-    const box = el.getBoundingClientRect();
-    return { width: Math.round(box.width), height: Math.round(box.height), x: Math.round(box.x), y: Math.round(box.y), radius: getComputedStyle(el).borderRadius };
-  })).toEqual({ width: 390, height: 844, x: 0, y: 0, radius: '0px' });
-  await expect(editor.getByRole('button', { name: 'Apply to draft', ...exact })).toBeInViewport();
-});
-
-for (const omitLocal of [false, true]) modelTest(`a bounded save receipt restores the full watch projection${omitLocal ? ' without a local record' : ''}`, async ({ page, rig }) => {
-  await page.goto(rig.origin + '/#/settings?section=models');
-  await page.getByRole('button', { name: 'Edit group: Leads', ...exact }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Move down: Leads, rung 1', ...exact }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Apply to draft', ...exact }).click();
-  await page.route('**/lgtm.v1.SettingsService/SetModelDefaults', async (route) => {
-    const response = await route.fetch();
-    const body = await response.json();
-    for (const field of ['guide', 'previews', 'suggestedUpdates', 'inherited', ...(omitLocal ? ['local'] : [])]) delete body.view[field];
-    await route.fulfill({ response, json: body });
-  }, { times: 1 });
-  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
+  await pick(page, complexityCell(page, 'Medium'), 'Medium');
+  await panel(page).getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await save(page);
   await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
-  const leads = page.getByRole('group', { name: 'Leads', ...exact });
-  await expect(leads).toContainText('Studio would use Codex');
-  await page.getByRole('button', { name: 'Edit group: Leads', ...exact }).click();
-  const editor = page.getByRole('dialog');
-  await expect(editor.getByLabel('Model for Leads, rung 1', exact)).toHaveValue(/Codex/);
-  await expect(editor.getByLabel('Add a model to Leads', exact).locator('option:not([disabled])')).not.toHaveCount(0);
-  await editor.getByRole('button', { name: 'Cancel', ...exact }).click();
+  writes.length = 0;
+  await pick(page, complexityCell(page, 'Medium'), 'Medium');
+  await panel(page).getByRole('button', { name: /^Inherit from / }).click();
+  expect(writes).toHaveLength(0);
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  expect(changeCases(writes[0]!)).toEqual(['resetGroup']);
+  writes.length = 0;
+  await page.goto(rig.origin + '/#/r/lgtm/settings/models');
+  await pick(page, complexityCell(page, 'Medium'), 'Medium');
+  await panel(page).getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  writes.length = 0;
+  await page.getByRole('button', { name: 'Inherit everything', ...exact }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Inherit', ...exact }).click();
+  expect(writes).toHaveLength(0);
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  expect(changeCases(writes[0]!)).toEqual(['resetAll']);
+});
+
+modelTest('Use group default writes resetWork, and Use first writes the selected lead work override', async ({ page, rig }) => {
+  test.skip((page.viewportSize()?.width ?? 1440) < 1024, 'The lead work selection stays visible beside the desktop panel.');
+  await page.goto(rig.origin + '/#/p/console/settings/models');
+  const writes = await captureWrites(page);
+  await page.getByRole('button', { name: 'Select row: Project lead', ...exact }).click();
+  await panel(page, 'Project lead').getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  expect(changeCases(writes[0]!)).toEqual(['workOverride']);
+  writes.length = 0;
+  await pick(page, cell(page, /^Project lead:/));
+  await panel(page, 'Project lead').getByRole('button', { name: 'Use group default: Project lead', ...exact }).click();
+  expect(writes).toHaveLength(0);
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  expect(changeCases(writes[0]!)).toEqual(['resetWork']);
+  writes.length = 0;
+  await page.getByRole('button', { name: 'Select row: Project lead', ...exact }).click();
+  await panel(page, 'Project lead').getByRole('button', { name: 'Use first: Claude Code', ...exact }).click();
+  expect(writes).toHaveLength(0);
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  expect(changeCases(writes[0]!)).toEqual(['workOverride']);
+});
+
+modelTest('Discard asks for confirmation and leaves no unsaved edits when accepted', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/settings?section=models');
+  await pick(page, complexityCell(page, 'Low'), 'Low');
+  await panel(page).getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await closeSheetForSave(page);
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Discard', ...exact }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'No unsaved changes.' })).toBeVisible();
+});
+
+modelTest('the status line shows the service match, difference action, scoped local state, and inherited state', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/settings?section=models');
+  await pick(page, complexityCell(page, 'Low'), 'Low');
+  await expect(panel(page).getByText('Matches Studio’s pick', exact)).toBeVisible();
+  await expect(panel(page).getByRole('button', { name: /^Reset to Studio’s pick:/ })).toHaveCount(0);
+  await panel(page).getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await expect(panel(page).getByText(/Differs from Studio’s pick · not saved yet/)).toBeVisible();
+  await expect(panel(page).getByRole('button', { name: /^Reset to Studio’s pick:/ })).toHaveCount(1);
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+
+  await page.goto(rig.origin + '/#/r/lgtm/settings/models');
+  await pick(page, complexityCell(page, 'Low'), 'Low');
+  await expect(panel(page).getByText(/Inherited from /)).toBeVisible();
+  await expect(panel(page).getByRole('button', { name: /^Inherit from / })).toHaveCount(0);
+  await panel(page).getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  await pick(page, complexityCell(page, 'Low'), 'Low');
+  await expect(panel(page).getByText('Set for this repository', exact)).toBeVisible();
+  await expect(panel(page).getByRole('button', { name: /^Inherit from / })).toHaveCount(1);
+
+  await page.goto(rig.origin + '/#/p/console/settings/models');
+  await pick(page, complexityCell(page, 'Low'), 'Low');
+  await expect(panel(page).getByText(/Inherited from /)).toBeVisible();
+  await expect(panel(page).getByText(/An edit sets it for this project only\./)).toBeVisible();
+  await panel(page).getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  await pick(page, complexityCell(page, 'Low'), 'Low');
+  await expect(panel(page).getByText('Set for this project', exact)).toBeVisible();
+  await expect(panel(page).getByRole('button', { name: /^Inherit from / })).toHaveCount(1);
+
+  await pick(page, cell(page, /^All leads/));
+  await panel(page, /All leads|kinds of work/).getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  await pick(page, cell(page, /^Project lead:/));
+  await panel(page, 'Project lead').getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  await pick(page, cell(page, /^Project lead:/));
+  await expect(panel(page, 'Project lead').getByText('Own setting, apart from its group', exact)).toBeVisible();
+  await expect(panel(page, 'Project lead').getByRole('button', { name: 'Use group default: Project lead', ...exact })).toHaveCount(1);
+});
+
+modelTest('Use all of Studio’s picks and Inherit everything require confirmation and stage their edits', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/settings?section=models');
+  await pick(page, complexityCell(page, 'Medium'), 'Medium');
+  await panel(page).getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  await page.getByRole('button', { name: 'Use all of Studio’s picks', ...exact }).click();
+  const resetDialog = page.getByRole('dialog');
+  await expect(resetDialog).toContainText('Builder');
+  await resetDialog.getByRole('button', { name: 'Reset', ...exact }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'unsaved' })).toBeVisible();
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Discard', ...exact }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'No unsaved changes.' })).toBeVisible();
+  await page.goto(rig.origin + '/#/r/lgtm/settings/models');
+  await pick(page, complexityCell(page, 'Medium'), 'Medium');
+  await panel(page).getByRole('button', { name: 'Add a fallback', ...exact }).click();
+  await save(page);
+  await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
+  await page.getByRole('button', { name: 'Inherit everything', ...exact }).click();
+  await expect(page.getByRole('dialog')).toContainText('Server logic');
+  await page.getByRole('dialog').getByRole('button', { name: 'Inherit', ...exact }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'unsaved' })).toBeVisible();
 });

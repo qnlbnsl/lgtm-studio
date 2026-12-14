@@ -41,6 +41,8 @@ const (
 	// toolsRelayBudget is how long a call tries to reach the server. The full survival design holds a
 	// call through an outage of up to 10 minutes; after it, the tool returns an error to the agent.
 	toolsRelayBudget = 10 * time.Minute
+	// A browser command applies to the live view. Never replay it minutes later.
+	browserToolBudget = 15 * time.Second
 	// toolsReplySlack is the time that a reply may take beyond the budget of the link's tries.
 	toolsReplySlack = 15 * time.Second
 	// toolsRequestLimit bounds the reading of one request on the client's side.
@@ -58,6 +60,7 @@ const (
 
 // Sentences that the agent reads when a call does not reach a result.
 var (
+	errBrowserLost      = errors.New("The browser action was not confirmed. Check the tab before trying again.")
 	errToolsUnreachable = errors.New("The LGTM Studio client could not be reached, so the call did not run.")
 	errToolsNoAnswer    = errors.New("LGTM Studio's server did not answer the call within 10 minutes.")
 	errToolsRefused     = errors.New("LGTM Studio's server refused the call.")
@@ -367,6 +370,11 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		request.Tool = tool
 	case *linkv1.CallToolRequest_MessageWorker:
 		request.Tool = tool
+	case *linkv1.CallToolRequest_BrowserTab:
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, browserToolBudget)
+		defer cancel()
+		request.Tool = tool
 	case *linkv1.CallToolRequest_ReadWorker, *linkv1.CallToolRequest_ReadPromotedChat:
 		request.Tool = tool
 	case *linkv1.CallToolRequest_StopWorker:
@@ -422,6 +430,8 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	case *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup,
 		*linkv1.CallToolRequest_Openpencil:
 		request.Tool = call.GetTool()
+	case *linkv1.CallToolRequest_SubmitSessionReport:
+		request.Tool = tool
 	case *linkv1.CallToolRequest_ProposeModels, *linkv1.CallToolRequest_AskOwner:
 		// A lead proposes its project's models (stage 2, part 10), and every set asks the owner
 		// (part 9). The server refuses a caller that may not use the tool.
@@ -440,6 +450,8 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		return r.personalFileCopy(folder, agent, request.GetCallId(), request.GetRequestPersonalFile().GetPath(), response)
 	case err == nil && response.GetResult() != nil:
 		return response, nil
+	case request.GetBrowserTab() != nil:
+		return nil, errBrowserLost
 	case err == nil:
 		return nil, errToolsRefused
 	case ctx.Err() != nil:
@@ -588,6 +600,9 @@ func dialToolRelay(ctx context.Context, socket, secret string, call *linkv1.Call
 				return nil, errToolsRefused
 			}
 			return response, nil
+		}
+		if call.GetBrowserTab() != nil {
+			return nil, errBrowserLost
 		}
 		if ctx.Err() != nil || time.Now().Add(delay).After(deadline) {
 			if sent {

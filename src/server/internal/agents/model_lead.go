@@ -30,6 +30,9 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 			return modelpolicy.ErrAssignment
 		}
 	} else if err := s.modelPolicy.InitializeProject(ctx, tx, lead.ProjectId, msg.ModelOverrides, msg.Harness, msg.ModelId, msg.EffortId); err != nil {
+		if modelpolicy.Refusal(err) {
+			return projects.ErrLeadChoiceUnavailable
+		}
 		return err
 	}
 	role := v1.AgentRole_AGENT_ROLE_PROJECT_LEAD
@@ -115,7 +118,7 @@ func (s *Service) syncModelSelection(ctx context.Context, tx *store.Tx, agent, s
 	if err != nil {
 		return err
 	}
-	if err = s.retireGovernedWaiting(ctx, tx, agent, false); err != nil {
+	if err = s.retireWaitingMessages(ctx, tx, agent, waitingRetirement{answers: true, otherMessages: true}); err != nil {
 		return err
 	}
 	return s.stopForSignIn(ctx, tx, machine, a, "model_discrepancy")

@@ -2,9 +2,6 @@ package testruns
 
 import (
 	"context"
-	"errors"
-
-	"github.com/jackc/pgx/v5"
 
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
@@ -33,40 +30,29 @@ type suiteBudget struct {
 // owner set none (rule 31).
 func readBudget(ctx context.Context, q machines.Querier, repositoryID, suiteKey string) (suiteBudget, error) {
 	budget := suiteBudget{TestSeconds: defaultTestBudgetSeconds, Exceptions: map[string]uint32{}}
-	err := q.QueryRow(ctx, `
-SELECT suite_budget_seconds, test_budget_seconds, proposed_suite_budget_seconds, proposed_from_run_id
-FROM test_budgets WHERE repository_id = $1 AND suite_key = $2`, repositoryID, suiteKey).Scan(
-		&budget.SuiteSeconds, &budget.TestSeconds, &budget.ProposedSeconds, &budget.ProposedFrom)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return budget, nil
-	}
-	if err != nil {
-		return suiteBudget{}, err
-	}
+	// Read the default and exceptions together so a concurrent edit cannot split them.
 	rows, err := q.Query(ctx, `
-SELECT item, budget_seconds FROM test_budget_items WHERE repository_id = $1 AND suite_key = $2 ORDER BY item`,
+SELECT b.suite_budget_seconds, b.test_budget_seconds, b.proposed_suite_budget_seconds, b.proposed_from_run_id,
+       i.item, i.budget_seconds
+FROM test_budgets b LEFT JOIN test_budget_items i USING (repository_id, suite_key)
+WHERE b.repository_id = $1 AND b.suite_key = $2`,
 		repositoryID, suiteKey)
 	if err != nil {
 		return suiteBudget{}, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var item string
-		var seconds uint32
-		if err := rows.Scan(&item, &seconds); err != nil {
+		var item *string
+		var seconds *uint32
+		if err := rows.Scan(&budget.SuiteSeconds, &budget.TestSeconds, &budget.ProposedSeconds, &budget.ProposedFrom,
+			&item, &seconds); err != nil {
 			return suiteBudget{}, err
 		}
-		budget.Exceptions[item] = seconds
+		if item != nil {
+			budget.Exceptions[*item] = *seconds
+		}
 	}
 	return budget, rows.Err()
-}
-
-// itemBudgetMilliseconds is the budget of one item: its exception, or the test budget.
-func (b suiteBudget) itemBudgetMilliseconds(item string) uint32 {
-	if seconds, ok := b.Exceptions[item]; ok {
-		return seconds * 1000
-	}
-	return b.TestSeconds * 1000
 }
 
 // project returns the budget as the Tests view shows it.

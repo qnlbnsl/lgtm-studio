@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { CallOptions } from '@connectrpc/connect';
 import { timestampDate } from '@bufbuild/protobuf/wkt';
 import type { ListSessionReportsResponse, SessionReport } from '@lgtm/api/settings';
+import { categoryLabel, categories } from './recommendations';
+import { href } from '../lib';
+import { runsAgents } from '../server/tests';
 import { confirm } from '../actions';
 import { actionOptions, requestKey } from '../server/agent-actions';
 import { agentActionUnresolved } from '../server/agent-copy';
@@ -11,7 +14,7 @@ import { t } from '../texts';
 import type { State } from '../types';
 import '../css/session-reports.css';
 
-const blank = { outcome: '', whatWentWrong: '', prevention: '', improvement: '', projectId: '', agentId: '' };
+const blank = { repositoryId: '', category: 'workflow', outcome: '', whatWentWrong: '', prevention: '', improvement: '', projectId: '', agentId: '' };
 const fields = [
   ['outcome', 'reports.outcome'], ['whatWentWrong', 'reports.problem'],
   ['prevention', 'reports.prevention'], ['improvement', 'reports.improvement'],
@@ -48,6 +51,12 @@ function ReportList({ scope, s }: { scope: SessionScope; s: State }) {
     return () => { active = false; };
   }, [filter, scope]);
 
+  useEffect(() => {
+    if (result?.modelReviewState !== 'queued' || busy || reading || error || editor) return;
+    const timer = setTimeout(() => setFilter(f => ({ ...f })), 5000);
+    return () => clearTimeout(timer);
+  }, [result, busy, reading, error, editor]);
+
   async function change(intent: string, write: (options: CallOptions) => Promise<unknown>, message = '') {
     if (busy || reading || !scope.isCurrent()) return;
     if (retry.current.intent !== intent) retry.current = { intent, key: requestKey() };
@@ -66,8 +75,8 @@ function ReportList({ scope, s }: { scope: SessionScope; s: State }) {
       if (scope.isCurrent() && !expireSession(scope, e)) { setError(reason(e)); setBusy(false); }
     }
   }
-  const configure = (enabled: boolean, automaticReview: boolean) => {
-    void change('configure:' + enabled + automaticReview, o => api.configureSessionReports({ enabled, automaticReview }, o));
+  const configure = (enabled: boolean, automaticReview: boolean, reviewClientId = result?.reviewClientId ?? '') => {
+    void change('configure:' + enabled + automaticReview, o => api.configureSessionReports({ enabled, automaticReview, reviewClientId: enabled ? reviewClientId : '' }, o));
   };
   const search = (query: string) => {
     if (bytes(query) > 256) { setError(t('reports.querylong')); return; }
@@ -91,6 +100,18 @@ function ReportList({ scope, s }: { scope: SessionScope; s: State }) {
         <label><input type="checkbox" checked={result.enabled} onChange={e => { edit(undefined); configure(e.currentTarget.checked, false); }} /> {t('reports.record')}</label>
         <p>{t('reports.about')}</p>
         {!result.enabled && <p class="muted">{t('reports.disabled')}</p>}
+        <a class="link" href={href('/home?view=recommendations')}>{t('recommend.actionlink')}</a>
+        {result.enabled && <label class="review-machine">{t('recommend.model_label')}
+          <select class="input" value={result.reviewClientId} onChange={e => configure(true, result.automaticReview, e.currentTarget.value)}>
+            <option value="">{t('recommend.off_model')}</option>
+            {result.reviewClientId && !s.machines.some(m => m.id === result.reviewClientId && runsAgents(m)) &&
+              <option value={result.reviewClientId} disabled>{t('recommend.unlisted')}</option>}
+            {s.machines.filter(runsAgents).map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+          <span class="muted">{t('recommend.model_hint')}</span>
+        </label>}
+        {result.modelReviewState && <p role="status">{t(result.modelReviewState === 'queued' ? 'recommend.queued'
+          : result.modelReviewState === 'offline' ? 'recommend.offline' : result.modelReviewState === 'completed' ? 'recommend.completed' : 'recommend.unavailable')}</p>}
         {result.enabled && <div class="report-actions">
           <label><input type="checkbox" checked={result.automaticReview} onChange={e => configure(true, e.currentTarget.checked)} /> {t('reports.daily')}</label>
           <button class="btn sm" type="button" onClick={() => void change('review', o => api.reviewSessionReports({}, o), t('reports.done'))}>{t('reports.review')}</button>
@@ -101,11 +122,13 @@ function ReportList({ scope, s }: { scope: SessionScope; s: State }) {
         <h2>{t('reports.suggestions')}</h2>
         <p>{t('reports.rules')}</p>
         {result.suggestions.map(item => <article key={item.id}>
+          <span class="muted">{categoryLabel(item.category)} · {item.repositoryId
+            ? s.repos.find(r => r.id === item.repositoryId)?.name ?? t('recommend.unknown') : t('recommend.general')}</span>
           <strong>{item.suggestion}</strong>
           <div class="report-actions">
             {item.reportIds.map((id, index) => <button type="button" class="btn sm" key={id}
               onClick={() => setFilter({ ...filter, reportId: id })}>{t('reports.evidence', { number: index + 1 })}</button>)}
-            <button type="button" class="btn sm" onClick={() => void change('dismiss:' + item.id, o => api.dismissSessionSuggestion({ id: item.id }, o))}>{t('reports.dismiss')}</button>
+            <button type="button" class="btn sm" onClick={() => void change('dismiss:' + item.id, o => api.dismissSessionSuggestion({ id: item.id, suggestion: item.suggestion }, o))}>{t('reports.dismiss')}</button>
           </div>
         </article>)}
         {(filter.suggestionOffset > 0 || result.hasMoreSuggestions) && <div class="report-actions">
@@ -121,6 +144,17 @@ function ReportList({ scope, s }: { scope: SessionScope; s: State }) {
         </div>
         {result.enabled && editor && <form class="report-editor" onSubmit={e => { e.preventDefault(); save(); }}>
           <p>{t('reports.privacy')}</p>
+          <label>{t('recommend.repolabel')}
+            <select class="input" disabled={!!editor.projectId} value={editor.repositoryId} onChange={e => edit({ ...editor, repositoryId: e.currentTarget.value })}>
+              <option value="">{t('recommend.general')}</option>
+              {s.repos.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+          </label>
+          <label>{t('recommend.category')}
+            <select class="input" value={editor.category} onChange={e => edit({ ...editor, category: e.currentTarget.value })}>
+              {categories.map(c => <option key={c} value={c}>{categoryLabel(c)}</option>)}
+            </select>
+          </label>
           {fields.map(([key, label]) => <label key={key}>{t(label)}
             <textarea class="textarea" rows={2} required={key === 'outcome'} value={editor[key]} onInput={e => edit({ ...editor, [key]: e.currentTarget.value })} />
           </label>)}
@@ -139,7 +173,7 @@ function ReportList({ scope, s }: { scope: SessionScope; s: State }) {
         {result.reports.map(report => <article key={report.id}>
           <div class="report-actions muted">
             <time>{date(report.createdAt)}</time>
-            <span>{t(report.automatic ? 'reports.automatic' : 'reports.manual')}</span>
+            <span>{t(report.agentSubmitted ? 'recommend.agent' : report.automatic ? 'reports.automatic' : 'reports.manual')}</span>
             {report.projectId && <span>{t('reports.project')} · {s.projects.find(p => p.id === report.projectId)?.name || report.projectId}</span>}
             {report.agentId && <span>{t('reports.agent')} · {s.agents.find(a => a.id === report.agentId)?.name || report.agentId}</span>}
           </div>
@@ -147,7 +181,7 @@ function ReportList({ scope, s }: { scope: SessionScope; s: State }) {
           {fields.slice(1).map(([key, label]) => report[key] && <div key={key}><b>{t(label)}</b><p>{report[key]}</p></div>)}
           <div class="report-actions">
             {report.automatic && result.enabled && !editor && <button class="btn sm" type="button"
-              onClick={() => { edit({ ...blank, projectId: report.projectId, agentId: report.agentId, outcome: report.outcome, whatWentWrong: report.whatWentWrong, prevention: report.prevention });
+              onClick={() => { edit({ ...blank, repositoryId: report.repositoryId, category: report.category || blank.category, projectId: report.projectId, agentId: report.agentId, outcome: report.outcome, whatWentWrong: report.whatWentWrong, prevention: report.prevention });
                 requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.report-editor textarea')?.focus()); }}>{t('reports.source')}</button>}
             <button type="button" class="btn sm" onClick={() => remove(report.id)}>{t('reports.delete')}</button>
           </div>

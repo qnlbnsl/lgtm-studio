@@ -3,6 +3,7 @@ package testruns
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"strings"
 	"testing"
 
@@ -22,9 +23,10 @@ func poolSource(t *testing.T, f *fixture) *linkv1.TestSource {
 	if _, err := f.upload(t, f.header(tree, []byte("source")), []byte("source")); err != nil {
 		t.Fatal(err)
 	}
+	sum := sha256.Sum256([]byte(poolDefinition))
 	f.write(t, func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO test_definitions (repository_id, definition, sha256)
-VALUES ($1, $2, sha256(convert_to($2, 'UTF8')))`, f.repository, poolDefinition)
+VALUES ($1, $2, $3)`, f.repository, poolDefinition, sum[:])
 		return err
 	})
 	return &linkv1.TestSource{TreeId: tree}

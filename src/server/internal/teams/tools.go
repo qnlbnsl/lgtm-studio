@@ -190,6 +190,18 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	leadID := req.GetAgentId()
 	switch req.GetTool().(type) {
+	case *linkv1.CallToolRequest_SubmitSessionReport:
+		if p.SubmitReport == nil {
+			return nil, connect.NewError(connect.CodeUnimplemented, errors.New("Session reporting is unavailable."))
+		}
+		saved, err := p.SubmitReport(ctx, tx, machineID, req)
+		if err != nil {
+			return nil, err
+		}
+		if !saved {
+			return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: "Session recording is off or this report is invalid. Skip the report and continue."}
+		}
+		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_SubmitSessionReport{SubmitSessionReport: &linkv1.SubmitSessionReportResult{}}}, nil
 	case *linkv1.CallToolRequest_ProposePromotion, *linkv1.CallToolRequest_SetReadUp:
 		return p.runRepositoryChat(ctx, tx, machineID, req)
 	case *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup, *linkv1.CallToolRequest_Openpencil:
@@ -451,7 +463,7 @@ var failureSentences = map[string]string{
 	"session_missing":        "The saved session is missing.",
 	"instructions_missing":   "The start's instructions could not be fetched or did not match.",
 	"worktree_refused":       "The worktree could not be made.",
-	"account_changed":        "The harness is signed in with another account than the one the start expected.",
+	"account_changed":        "Studio could not verify the selected account on this machine. Check the sign-in before trying again.",
 	"machine_restarted":      "The machine restarted, and LGTM Studio could not resume the agent.",
 	"client_updated":         "The client was updated, and LGTM Studio could not resume the agent.",
 }

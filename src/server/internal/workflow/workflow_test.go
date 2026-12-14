@@ -2,8 +2,6 @@ package workflow_test
 
 import (
 	"crypto/sha256"
-	"encoding/json"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -107,11 +105,11 @@ func TestShippedBuildLoop(t *testing.T) {
 	requireScreensBranches(t, "the shipped workflow", steps, "Change approved", "Screens change?", "Tests on?", "Mockups read",
 		func(node string) bool { return strings.Contains(node, "Mockup") })
 	gateEdges := []struct {
-		from, to, sampleFrom, sampleTo, label string
+		from, to, label string
 	}{
-		{"Screens change?", "Mockups made", "phase-2-screens", "phase-2-mockups", "yes: record screens_change true with write_end_result, then make mockups from the agreed page"},
-		{"Mockups made", "Mockups read", "phase-2-mockups", "phase-2-mockups-read", "Open and approve the design [OWNER]"},
-		{"Screens change?", "Tests on?", "phase-2-screens", "phase-2-state-2", "no: record screens_change false with write_end_result"},
+		{"Screens change?", "Mockups made", "yes: record screens_change true with write_end_result, then make mockups from the agreed page"},
+		{"Mockups made", "Mockups read", "Open and approve the design [OWNER]"},
+		{"Screens change?", "Tests on?", "no: record screens_change false with write_end_result"},
 	}
 	for _, edge := range gateEdges {
 		line := edge.from + " -> " + edge.to + ": " + edge.label
@@ -122,41 +120,6 @@ func TestShippedBuildLoop(t *testing.T) {
 	if !slices.Contains(design, "Tests on? -> User-flow tests written: yes: write from page, and from mockups when they exist") {
 		t.Errorf("The user-flow tests of the shipped workflow do not use mockups only when they exist:\n%v", design)
 	}
-	sampleBody, err := os.ReadFile("../../../frontend/assets/build-loop.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var sample struct {
-		Phases []struct {
-			Blocks []struct{ ID, Name string }
-		}
-		Moves []struct{ From, To, When string }
-	}
-	if err := json.Unmarshal(sampleBody, &sample); err != nil {
-		t.Fatal(err)
-	}
-	names, graph := map[string]string{}, map[string][]labeledEdge{}
-	for _, phase := range sample.Phases {
-		for _, block := range phase.Blocks {
-			names[block.ID] = block.Name
-		}
-	}
-	userFlows := false
-	for _, m := range sample.Moves {
-		graph[m.From] = append(graph[m.From], labeledEdge{m.To, m.When})
-		userFlows = userFlows || m.When == "yes: write from page, and from mockups when they exist"
-	}
-	requireScreensBranches(t, "the sample workflow", graph, "phase-2-state-1", "phase-2-screens", "phase-2-state-2", "phase-2-mockups-read",
-		func(node string) bool { return strings.Contains(names[node], "Mockup") })
-	for _, edge := range gateEdges {
-		if !slices.Contains(graph[edge.sampleFrom], labeledEdge{edge.sampleTo, edge.label}) {
-			t.Errorf("The sample workflow lacks the move from %q to %q labeled %q.", edge.from, edge.to, edge.label)
-		}
-	}
-	if !userFlows {
-		t.Error("The user-flow tests of the sample workflow do not use mockups only when they exist.")
-	}
-
 	type move struct {
 		from, to string
 		by       webv1.MoveActor
@@ -213,8 +176,7 @@ func TestSizedLowMediumOrHigh(t *testing.T) {
 		}
 	}
 	// The sizing step carries what each size means, the rule for a doubt and the split of a high
-	// unit (review finding 4), and the website's copy of the build loop says the same in the inner
-	// moves of its state Sized low, medium or high.
+	// unit (review finding 4). The sample now imports this same file.
 	meanings := []string{
 		"Low: One file or a mechanical change, such as a rename, a setting, a text or a small fix with a plain cause; its check is clear; no design choice",
 		"Medium: A few files that follow an existing pattern; tests exist or are easy to add; the approach is known",
@@ -226,36 +188,6 @@ func TestSizedLowMediumOrHigh(t *testing.T) {
 	for _, want := range meanings {
 		if !strings.Contains(sizing, "\n  "+want+".\n") {
 			t.Errorf("The sizing step lacks the line %q.", want)
-		}
-	}
-	data, err := os.ReadFile("../../../frontend/assets/build-loop.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var website struct {
-		Phases []struct {
-			Blocks []struct {
-				Name  string
-				Steps []struct{ To, When string }
-			}
-		}
-	}
-	if err := json.Unmarshal(data, &website); err != nil {
-		t.Fatal(err)
-	}
-	var inner []string
-	for _, phase := range website.Phases {
-		for _, block := range phase.Blocks {
-			if block.Name == "Sized low, medium or high" {
-				for _, step := range block.Steps {
-					inner = append(inner, step.To+": "+step.When)
-				}
-			}
-		}
-	}
-	for i, want := range meanings {
-		if i < 3 && !slices.Contains(inner, want) || i >= 3 && !slices.ContainsFunc(inner, func(s string) bool { return strings.HasSuffix(s, ": "+want) }) {
-			t.Errorf("The website's state Sized low, medium or high lacks the inner move %q; it has %q.", want, inner)
 		}
 	}
 	for _, p := range w.GetPhases() {

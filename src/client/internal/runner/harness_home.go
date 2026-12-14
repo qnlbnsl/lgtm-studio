@@ -8,9 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"connectrpc.com/connect"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
+	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 )
 
 // The sign-ins of a harness that the server holds, stage 2, part 6. The server keeps every sign-in,
@@ -49,9 +53,11 @@ var errHarnessHome = errors.New("runner: the harness folder could not be made")
 // the guard passes in the harness's environment (start_secrets.go). The values live as the token
 // does: in memory and in the handoffs that pipes carry.
 type harnessSignIn struct {
-	SignInID            string         `json:",omitempty"`
-	CredentialRevision  uint64         `json:",omitempty"`
-	Home                string         `json:",omitempty"`
+	SignInID           string `json:",omitempty"`
+	CredentialRevision uint64 `json:",omitempty"`
+	Home               string `json:",omitempty"`
+	// CredentialRevision remains the revision authorized by the launch policy.
+	ClaudeSyncRevision  uint64         `json:"-"`
 	ClaudeCredentials   []byte         `json:"-"`
 	ClaudeToken         string         `json:",omitempty"`
 	AntigravitySignIn   string         `json:",omitempty"`
@@ -189,6 +195,10 @@ func fetchSignIn(ctx context.Context, fetcher SignInFetcher, signInID string) (*
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
+		switch connect.CodeOf(err) {
+		case connect.CodeUnavailable, connect.CodeDeadlineExceeded, connect.CodeResourceExhausted, connect.CodeCanceled, connect.CodeInternal:
+			return nil, errSignInUnavailable
+		}
 		return nil, acpSignedOut
 	}
 	return response, nil
@@ -202,6 +212,10 @@ func (r *Runner) prepareSignIn(ctx context.Context, l *lead, request *linkv1.Sta
 		return startPrepared
 	}
 	signIn, err := r.leadSignIn(ctx, l, request)
+	if detail := signInDiagnostic(err); detail != "" {
+		l.preparationRefusal = detail
+		return startupReason(acpSetupFailed)
+	}
 	if err != nil {
 		return startupReason(err)
 	}
@@ -242,7 +256,7 @@ func (r *Runner) leadSignIn(ctx context.Context, l *lead, request *linkv1.StartA
 			return harnessSignIn{}, err
 		}
 		if revision := request.GetOwnerAccountRevision(); revision != 0 && fetched.CredentialRevision != revision {
-			return harnessSignIn{}, acpSignedOut
+			return harnessSignIn{}, errSignInStale
 		}
 		signIn = fetched
 	}
@@ -387,7 +401,7 @@ func (d *describer) describeSignIn(ctx context.Context, command *linkv1.Describe
 	}
 	signIn, err := fetchHarnessSignIn(ctx, d.signIns, d.stateDir, command.GetHarness(), command.GetSignInId())
 	if err == nil && command.AccountRevision != 0 && command.AccountRevision != signIn.CredentialRevision {
-		return nil, acpSignedOut
+		return nil, errSignInStale
 	}
 	return signIn, err
 }
@@ -477,7 +491,7 @@ func (r *Runner) syncLiveClaudeProfiles(ctx context.Context) {
 	r.mu.Lock()
 	active := map[*lead]*harnessSignIn{}
 	for _, l := range r.leads {
-		if l.signIn != nil && len(l.signIn.ClaudeCredentials) > 0 {
+		if !l.preparing && l.signIn != nil && len(l.signIn.ClaudeCredentials) > 0 {
 			active[l] = l.signIn
 		}
 	}
@@ -487,35 +501,143 @@ func (r *Runner) syncLiveClaudeProfiles(ctx context.Context) {
 		if err != nil || bytes.Equal(document, account.ClaudeCredentials) {
 			continue
 		}
-		_, secrets, valid := claudeCredentials(document)
-		if !valid {
-			continue
-		}
-		r.opts.SignInStore.MaskSignIn(secrets...)
-		saved, err := r.opts.SignIns.GetSignIn(ctx, account.SignInID)
-		if err != nil || saved.GetRevision() != account.CredentialRevision {
-			continue
-		}
-		home, ok := registryhome.Decode(saved.GetSessionDocument())
-		if !ok || home.Agent != "claude-acp" || !bytes.Equal(home.Files[registryClaudeAuth], account.ClaudeCredentials) {
-			continue
-		}
-		home.Files[registryClaudeAuth] = document
-		updated, err := json.Marshal(home)
-		if err != nil || len(updated) > registryhome.Limit {
-			continue
-		}
-		reply, err := r.opts.SignInStore.PutSignIn(ctx, &linkv1.PutSignInRequest{SignInId: account.SignInID, BaseRevision: saved.Revision, Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: updated}})
-		clear(updated)
-		if err != nil || !reply.GetStored() {
+		revision, err := saveClaudeRenewal(ctx, r.opts.SignIns, r.opts.SignInStore, account, document)
+		if err != nil {
 			continue
 		}
 		r.mu.Lock()
 		if l.signIn == account {
 			next := *account
-			next.ClaudeCredentials, next.CredentialRevision = document, reply.Revision
+			next.ClaudeCredentials, next.ClaudeSyncRevision = document, revision
 			l.signIn = &next
 		}
 		r.mu.Unlock()
 	}
+}
+
+var (
+	errSignInStale       = errors.New("The saved sign-in changed before launch. Retry with the current sign-in.")
+	errSignInUnavailable = errors.New("Studio could not retrieve the saved sign-in. Check the server connection and retry.")
+	errClaudeRenewal     = errors.New("Studio could not save the renewed Claude sign-in. Check the account in Harnesses and retry.")
+)
+
+// Only these fixed messages may leave the client. Wrapped errors may contain
+// process output, paths or server details.
+func signInDiagnostic(err error) string {
+	for _, safe := range []error{errSignInStale, errSignInUnavailable, errClaudeRenewal} {
+		if errors.Is(err, safe) {
+			return safe.Error()
+		}
+	}
+	return ""
+}
+
+func (s *harnessSignIn) needsClaudeRenewal() bool {
+	if s == nil || len(s.ClaudeCredentials) == 0 {
+		return false
+	}
+	var doc struct {
+		OAuth struct {
+			ExpiresAt    int64  `json:"expiresAt"`
+			RefreshToken string `json:"refreshToken"`
+		} `json:"claudeAiOauth"`
+	}
+	return json.Unmarshal(s.ClaudeCredentials, &doc) == nil && doc.OAuth.RefreshToken != "" && doc.OAuth.ExpiresAt > 0 && doc.OAuth.ExpiresAt <= time.Now().UnixMilli()
+}
+
+// A native probe only owns the credentials file. Keep every other file from
+// the registry document and refuse a concurrent replacement, even on retry.
+func saveClaudeRenewal(ctx context.Context, fetcher SignInFetcher, store SignInStore, account *harnessSignIn, document []byte) (uint64, error) {
+	_, secrets, valid := claudeCredentials(document)
+	if !valid || fetcher == nil || store == nil {
+		return 0, errClaudeRenewal
+	}
+	store.MaskSignIn(secrets...)
+	base := account.CredentialRevision
+	if account.ClaudeSyncRevision != 0 {
+		base = account.ClaudeSyncRevision
+	}
+	saved, err := fetcher.GetSignIn(ctx, account.SignInID)
+	if err != nil {
+		return 0, errSignInUnavailable
+	}
+	home, ok := registryhome.Decode(saved.GetSessionDocument())
+	if !ok || home.Agent != "claude-acp" || saved.GetRevision() != base || !bytes.Equal(home.Files[registryClaudeAuth], account.ClaudeCredentials) {
+		return 0, errSignInStale
+	}
+	home.Files[registryClaudeAuth] = document
+	updated, err := json.Marshal(home)
+	if err != nil || len(updated) > registryhome.Limit {
+		return 0, errClaudeRenewal
+	}
+	defer clear(updated)
+	reply, err := store.PutSignIn(ctx, &linkv1.PutSignInRequest{SignInId: account.SignInID, BaseRevision: base, Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: updated}})
+	if err != nil || !reply.GetStored() || reply.Revision <= base {
+		return 0, errClaudeRenewal
+	}
+	return reply.Revision, nil
+}
+
+// Only read the temporary profile after the guard proved that its process exited.
+// source belongs to the caller of guarded. It is never the live lead.
+func (d *describer) captureClaudeRenewal(ctx context.Context, source *harnessSignIn, home string) error {
+	document, err := readPrivateFile(filepath.Join(home, ".credentials.json"), claudeSessionLimit)
+	if err != nil {
+		return errClaudeRenewal
+	}
+	if bytes.Equal(document, source.ClaudeCredentials) {
+		return nil
+	}
+	if d.stageRenewal {
+		_, secrets, valid := claudeCredentials(document)
+		if !valid {
+			return errClaudeRenewal
+		}
+		d.signInStore.MaskSignIn(secrets...)
+	} else {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), acpCleanupLimit)
+		defer cancel()
+		revision, err := saveClaudeRenewal(cleanup, d.signIns, d.signInStore, source, document)
+		if err != nil {
+			return err
+		}
+		source.CredentialRevision = revision
+	}
+	source.ClaudeCredentials = document
+	return nil
+}
+
+// Serialize probes of an expired profile on this client. A waiter must check
+// its pinned revision again before letting Claude use a rotating refresh token.
+func lockClaudeRenewal(ctx context.Context, state, id string) (func(), error) {
+	folder, err := signInHome(state, "claude-acp", id)
+	if err != nil {
+		return nil, err
+	}
+	file, err := platform.Open(filepath.Join(folder, ".renew.lock"), os.O_RDWR|os.O_CREATE, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := lockGuardLease(ctx, file); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return func() { _ = file.Close() }, nil
+}
+
+func (d *describer) claimClaudeRenewal(ctx context.Context, s *harnessSignIn) (func(), error) {
+	unlock, err := lockClaudeRenewal(ctx, d.stateDir, s.SignInID)
+	if err != nil {
+		return nil, errClaudeRenewal
+	}
+	current, err := fetchSignIn(ctx, d.signIns, s.SignInID)
+	if err != nil {
+		unlock()
+		return nil, err
+	}
+	if current.GetRevision() != s.CredentialRevision {
+		unlock()
+		return nil, errSignInStale
+	}
+	return unlock, nil
 }

@@ -347,16 +347,25 @@ func (c *Checkout) Status(ctx context.Context, request *linkv1.GitStatus) (*link
 	unstaged, _ := c.gitRead(ctx, "diff", "--numstat", "-z", "--no-ext-diff", "--no-textconv")
 	stagedCounts, unstagedCounts := parseNumstat(staged), parseNumstat(unstaged)
 	var conflicted []string
+	var conflictsTruncated bool
 	for _, entry := range report.entries {
 		if entry.kind == '!' {
+			continue
+		}
+		if entry.kind == 'u' {
+			if len(conflicted) < maxConflicted {
+				conflicted = append(conflicted, entry.path)
+			} else {
+				conflictsTruncated = true
+			}
+		}
+		if len(reply.Changes) == maxChanges {
+			reply.Truncated = true
 			continue
 		}
 		change := &linkv1.GitChange{Path: entry.path, Index: statusLetter(entry.xy[0]), Worktree: statusLetter(entry.xy[1])}
 		if entry.original != "" {
 			change.OldPath = proto.String(entry.original)
-		}
-		if entry.kind == 'u' {
-			conflicted = append(conflicted, entry.path)
 		}
 		first, inStaged := stagedCounts[entry.path]
 		second, inUnstaged := unstagedCounts[entry.path]
@@ -366,17 +375,30 @@ func (c *Checkout) Status(ctx context.Context, request *linkv1.GitStatus) (*link
 				change.Added, change.Deleted = proto.Uint32(first.added+second.added), proto.Uint32(first.deleted+second.deleted)
 			}
 		}
-		if len(reply.Changes) == maxChanges {
-			reply.Truncated = true
-			break
-		}
 		reply.Changes = append(reply.Changes, change)
 	}
 	if merging, ok := c.mergeHead(ctx); ok {
-		reply.Merge = &linkv1.GitMergeState{FromRef: c.mergeSource(ctx, merging), Conflicted: conflicted[:min(len(conflicted), maxConflicted)]}
+		reply.Merge = &linkv1.GitMergeState{FromRef: c.mergeSource(ctx, merging), Conflicted: conflicted}
+		reply.Truncated = reply.Truncated || conflictsTruncated
+	}
+	if fitsMessage(reply) {
+		return reply, nil
+	}
+	reply.Truncated = true
+	if reply.Merge != nil {
+		// Size the conflict list on its own before spending the remaining space on changes.
+		changes := reply.Changes
+		reply.Changes = nil
+		for len(reply.Merge.Conflicted) > 0 && !fitsMessage(reply) {
+			reply.Merge.Conflicted = reply.Merge.Conflicted[:len(reply.Merge.Conflicted)*9/10]
+		}
+		reply.Changes = changes
 	}
 	for !fitsMessage(reply) {
-		reply.Changes, reply.Truncated = reply.Changes[:len(reply.Changes)*9/10], true
+		if len(reply.Changes) == 0 {
+			return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, "The Git status is too large to send.")
+		}
+		reply.Changes = reply.Changes[:len(reply.Changes)*9/10]
 	}
 	return reply, nil
 }
@@ -575,7 +597,17 @@ func (c *Checkout) Log(ctx context.Context, request *linkv1.GitLog) (*linkv1.Git
 		}
 		reply.Commits = append(reply.Commits, info)
 	}
+	const tooLarge = "A commit in the Git history is too large to send."
+	if err := scanner.Err(); err != nil {
+		if errors.Is(err, bufio.ErrTooLong) {
+			return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, tooLarge)
+		}
+		return nil, gitFailed()
+	}
 	for !fitsMessage(reply) {
+		if len(reply.Commits) <= 1 {
+			return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, tooLarge)
+		}
 		reply.Commits, reply.More = reply.Commits[:len(reply.Commits)-1], true
 	}
 	return reply, nil
@@ -650,6 +682,9 @@ func (c *Checkout) ShowCommit(ctx context.Context, request *linkv1.GitShowCommit
 		reply.Files = append(reply.Files, change)
 	}
 	for !fitsMessage(reply) {
+		if len(reply.Files) == 0 {
+			return nil, refuse(linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, "The commit details are too large to send.")
+		}
 		reply.Files, reply.Truncated = reply.Files[:len(reply.Files)*9/10], true
 	}
 	return reply, nil
@@ -900,7 +935,11 @@ func (c *Checkout) MergeRef(ctx context.Context, request *linkv1.GitMergeRef) (*
 		}
 		conflicted := c.conflictedPaths(ctx)
 		if _, merging := c.mergeHead(ctx); merging && len(conflicted) > 0 {
-			return &linkv1.GitMergeReply{Outcome: linkv1.GitMergeOutcome_GIT_MERGE_OUTCOME_CONFLICTS, Conflicted: conflicted}, nil
+			reply := &linkv1.GitMergeReply{Outcome: linkv1.GitMergeOutcome_GIT_MERGE_OUTCOME_CONFLICTS, Conflicted: conflicted}
+			for !fitsMessage(reply) {
+				reply.Conflicted = reply.Conflicted[:len(reply.Conflicted)-1]
+			}
+			return reply, nil
 		}
 		return nil, gitFailed()
 	}

@@ -275,3 +275,37 @@ func TestActionRequestKeyReplays(t *testing.T) {
 		})
 	}
 }
+
+func TestDesktopChecksRequireLocalOnlineHost(t *testing.T) {
+	f := newStateCommandsFixture(t, nil)
+	id := f.join(t, f.issue(t, false))
+	approveActionMachine(t, f, id)
+	base := machines.NewService(f.s, nil, f.reg, f.tokens).WithLink(f.presence)
+	call := func(s *machines.Service, key string) error {
+		req := connect.NewRequest(&webv1.RecheckLocalAccountsRequest{Id: id})
+		req.Header().Set(store.RequestKeyHeader, key)
+		_, err := s.RecheckLocalAccounts(t.Context(), req)
+		return err
+	}
+	if connect.CodeOf(call(base, "dedicated")) != connect.CodeUnimplemented {
+		t.Fatal("dedicated server allowed local checks")
+	}
+	n := 0
+	local := base.WithEnrollment(machines.NewClientAccess(t.TempDir()), "").WithLocalAccounts(func(_ context.Context, _ *store.Tx, m machines.Machine) error { n++; return nil })
+	stream, cancel := f.admit(t, id, 1)
+	defer cancel(nil)
+	f.apply(t, id, stream.ID, 1, true)
+	f.apply(t, id, stream.ID, 2, false)
+	if connect.CodeOf(call(local, "remote")) != connect.CodeFailedPrecondition {
+		t.Fatal("accepted a remote machine")
+	}
+	storetest.Exec(t, f.obs, "UPDATE machines SET hosts_server=true WHERE id=$1", id)
+	for range 2 {
+		if err := call(local, "desktop-check"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n != 1 {
+		t.Fatalf("check ran %d times", n)
+	}
+}

@@ -254,8 +254,8 @@ func startStack(t *testing.T, built tools, site string, codex, models bool) *sta
 	})
 	s.addRepository(t)
 	// A terminal login is not a credential that Studio can put in an agent's private home.
-	// Models and device-sign-in specs exercise account setup themselves.
-	if !models && !codex {
+	// The device-sign-in spec exercises account setup itself.
+	if !codex {
 		signIns := lgtmv1connect.NewSignInServiceClient(&signedIn, s.server.URL)
 		request := connect.NewRequest(&webv1.AddSignInRequest{Harness: "claude", Name: "Personal",
 			Secret: &webv1.AddSignInRequest_ClaudeToken{ClaudeToken: "browser-fixture-token"}})
@@ -272,7 +272,7 @@ func startStack(t *testing.T, built tools, site string, codex, models bool) *sta
 		defer watch.Close()
 		return watch.Receive() && slices.ContainsFunc(watch.Msg().GetAll().GetChoices(), func(choice *webv1.HarnessChoice) bool {
 			return choice.GetClientId() == s.machineID && choice.GetHarness() == "claude" && choice.GetDescription().GetSignedIn() &&
-				(models || codex || choice.GetSignInId() != "")
+				(codex || choice.GetSignInId() != "")
 		})
 	})
 	if !models && !codex {

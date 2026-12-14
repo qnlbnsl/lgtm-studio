@@ -243,6 +243,7 @@ func TestAgentFilesAreWrittenIntoTheHarnessFolder(t *testing.T) {
 	files := []*linkv1.AgentFile{
 		{Path: "settings.json", Content: []byte(`{"hooks":{}}`)},
 		{Path: "skills/team-rules/SKILL.md", Content: []byte("---\nname: team-rules\ndescription: Rules.\n---\n")},
+		{Path: "skills/team-rules/references/SKILL.md/guide.txt", Content: []byte("reference")},
 		{Path: "skills/team-rules/scripts/check.sh", Content: []byte("#!/bin/sh\n"), Program: true},
 	}
 	if err := writeAgentFiles(home, claudeHarness, files); err != nil {
@@ -291,6 +292,36 @@ func TestAgentFilesAreWrittenIntoTheHarnessFolder(t *testing.T) {
 	}
 	if err := writeAgentFiles(codex, codexHarness, []*linkv1.AgentFile{{Path: "mcp.json", Content: []byte("{}")}}); err == nil {
 		t.Error("a Codex start wrote a path that its harness does not own")
+	}
+}
+
+func TestReservedSkillPathsAreRejectedBeforeClearingOldSkills(t *testing.T) {
+	for _, path := range []string{"SKILL.md/guide.txt", "skill.md/guide.txt", "Skill.MD"} {
+		t.Run(path, func(t *testing.T) {
+			home := t.TempDir()
+			old := filepath.Join(home, "skills", "old", "SKILL.md")
+			if err := os.MkdirAll(filepath.Dir(old), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(old, []byte("old skill"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			files := []*linkv1.AgentFile{
+				{Path: "skills/new/SKILL.md", Content: []byte("new skill")},
+				{Path: "skills/new/" + path},
+			}
+			double := &startFilesDouble{pages: onePage(files...)}
+			if _, err := fetchAgentFiles(t.Context(), double, filesStart(claudeHarness, files), signInTestStart, noGap); !errors.Is(err, errInstructionsMissing) {
+				t.Errorf("fetching the conflicting skill returned %v, want instructions missing", err)
+			}
+			if err := writeAgentFiles(home, claudeHarness, files); !errors.Is(err, errHarnessHome) {
+				t.Errorf("writing the conflicting skill returned %v, want %v", err, errHarnessHome)
+			}
+			if content, err := os.ReadFile(old); err != nil || string(content) != "old skill" {
+				t.Errorf("the previous skill contains %q, want %q (%v)", content, "old skill", err)
+			}
+		})
 	}
 }
 

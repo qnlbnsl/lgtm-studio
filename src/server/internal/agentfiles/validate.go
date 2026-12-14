@@ -245,7 +245,7 @@ func validateSkill(skill *lgtmv1.Skill) error {
 	for _, file := range skill.GetFiles() {
 		path := file.GetPath()
 		if !validSkillPath(path) {
-			return invalid("A skill's file path must be at most 256 bytes of letters, digits, dots, dashes and underscores, and no element may begin with a dot.")
+			return invalid("A skill's file path must be at most 256 bytes of letters, digits, dots, dashes and underscores, and no element may begin with a dot. The first element must differ from SKILL.md even when case is ignored.")
 		}
 		if len(file.GetContent()) > MaxSkillFileBytes {
 			return invalid("A skill's file is at most 65,536 bytes: %s", path)
@@ -271,7 +271,8 @@ func validateSkill(skill *lgtmv1.Skill) error {
 }
 
 func validSkillPath(path string) bool {
-	if path == "" || len(path) > MaxSkillPathBytes || path == "SKILL.md" {
+	first, _, _ := strings.Cut(path, "/")
+	if path == "" || len(path) > MaxSkillPathBytes || strings.EqualFold(first, "SKILL.md") {
 		return false
 	}
 	for _, element := range strings.Split(path, "/") {

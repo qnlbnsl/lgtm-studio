@@ -1,4 +1,4 @@
-// Package devenv selects already installed tools for one checkout. The
+// Package devenv selects development tools for one checkout. The
 // checkout may constrain versions, but never supplies a program or a path.
 package devenv
 
@@ -13,7 +13,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/harness"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/toolsets"
 )
 
 // Selection travels with the agent launch. The child environment is rebuilt
@@ -69,65 +71,123 @@ func joinPath(prefix, rest []string) string {
 	return strings.Join(dirs, string(os.PathListSeparator))
 }
 
-// Resolve reads only PATH and HOME from the trusted client environment.
-// Apply the returned selection separately to the scrubbed child environment.
-func Resolve(ctx context.Context, checkout string, env []string) (Selection, error) {
-	return ResolveForTest(ctx, checkout, env, nil)
+// Options names the client's state folder and its installation setting.
+type Options struct {
+	StateDir       string
+	DisableInstall bool
+	// Installing reports a missing tool just before its installation starts.
+	Installing func(name string)
+}
+
+// Resolve reads the checkout requirements and selects installed tools from the trusted
+// client environment. Apply its result separately to the scrubbed child environment.
+func Resolve(ctx context.Context, checkout string, env []string, opts ...Options) (Selection, error) {
+	return ResolveForTest(ctx, checkout, env, nil, opts...)
 }
 
 // ResolveForTest intersects the approved suite's minimum versions with the
 // checkout's declarations. No tool names from a suite become commands.
-func ResolveForTest(ctx context.Context, checkout string, env []string, minimum map[string]string) (Selection, error) {
+func ResolveForTest(ctx context.Context, checkout string, env []string, minimum map[string]string, opts ...Options) (Selection, error) {
+	options := scanOptions(env, opts)
+	return resolve(ctx, checkout, env, minimum, options,
+		toolsets.Engine{Root: toolsFolder(options.StateDir)}.Install)
+}
+
+type installer func(context.Context, string, string, func(string) bool, []string) error
+
+func resolve(ctx context.Context, checkout string, env []string, minimum map[string]string, options Options, install installer) (Selection, error) {
+	key := resolutionKey{checkout, variable(env, "HOME"), variable(env, "PATH"), options.StateDir}
+	var stamp checkoutStamp
+	cacheable := len(minimum) == 0 && filepath.IsAbs(checkout)
+	if cacheable {
+		stamp, cacheable = readCheckoutStamp(checkout)
+		if cacheable {
+			if cached, ok := key.recall(stamp); ok {
+				if err := ctx.Err(); err != nil {
+					return Selection{}, err
+				}
+				return cached, nil
+			}
+		}
+	}
 	req, err := readRequirements(checkout)
 	if err != nil {
 		return Selection{}, fmt.Errorf("development environment: %w", err)
 	}
-	if err := req.includeMinimums(minimum); err != nil {
+	if err := req.finish(minimum); err != nil {
 		return Selection{}, err
 	}
-	if !req.node.required() && !req.goTool.required() {
+	names := req.all()
+	if len(names) == 0 {
+		if cacheable {
+			key.remember(stamp, Selection{}, nil)
+		}
 		return Selection{}, nil
 	}
 	root, err := filepath.EvalSymlinks(checkout)
 	if err != nil || !filepath.IsAbs(root) {
 		return Selection{}, errors.New("cannot locate the checkout for tool selection")
 	}
-	scan, closeScan, err := newScan(ctx, root, env)
+	scan, closeScan, err := newScan(ctx, root, env, options.StateDir)
 	if err != nil {
 		return Selection{}, err
 	}
-	defer closeScan()
-	var selected []tool
-	if req.node.required() {
-		// A broad engine range can admit several Node installations.
-		// Pick one whose package manager can run under the very same PATH.
-		var manager tool
-		node, err := scan.find("node", req.node, nil, func(node tool) error {
-			if !req.manager.required() {
-				return nil
+	selected, missing := scan.collect(&req, names)
+	closeScan()
+	installErrors := map[string]error{}
+	if len(missing) > 0 && !options.DisableInstall && toolsFolder(options.StateDir) != "" {
+		// Node goes first so a package manager can be checked against it. A
+		// failure leaves independent tools eligible for installation.
+		for _, name := range names {
+			if _, needed := missing[name]; !needed {
+				continue
 			}
-			var err error
-			manager, err = scan.find(req.managerName, req.manager, []tool{node}, nil)
-			return err
-		})
+			if ctx.Err() != nil {
+				break
+			}
+			bins, _ := orderBins(selected)
+			want := req.named(name)
+			if options.Installing != nil {
+				options.Installing(name)
+			}
+			installErrors[name] = install(ctx, name, want.exact(), want.matches, bins)
+			if name == "node" && installErrors[name] == nil {
+				scan, closeScan, err := newScan(ctx, root, env, options.StateDir)
+				if err != nil {
+					return Selection{}, err
+				}
+				if node, err := scan.find("node", *want, nil, nil); err == nil {
+					selected = append(selected, node)
+				}
+				closeScan()
+			}
+		}
+		scan, closeScan, err := newScan(ctx, root, env, options.StateDir)
 		if err != nil {
 			return Selection{}, err
 		}
-		selected = append(selected, node)
-		if req.manager.required() {
-			selected = append(selected, manager)
-		}
+		selected, missing = scan.collect(&req, names)
+		closeScan()
 	}
-	if req.goTool.required() {
-		goTool, err := scan.find("go", req.goTool, selected, nil)
-		if err != nil {
-			return Selection{}, err
+	if len(missing) > 0 {
+		var lines []string
+		for _, name := range names {
+			if err := missing[name]; err != nil {
+				line := err.Error()
+				if cause := installErrors[name]; cause != nil {
+					line += ". Installation: " + cause.Error()
+				}
+				lines = append(lines, line)
+			}
 		}
-		selected = append(selected, goTool)
+		if options.DisableInstall {
+			lines = append(lines, "Automatic installation is disabled on this client.")
+		}
+		return Selection{}, fmt.Errorf("development environment requires these tools:\n%s", strings.Join(lines, "\n"))
 	}
 	s := Selection{Versions: map[string]string{}}
 	for _, t := range selected {
-		s.Versions[t.name] = t.version
+		t.reportVersions(s.Versions)
 		for _, root := range t.roots {
 			if !slices.Contains(s.ReadOnly, root) {
 				s.ReadOnly = append(s.ReadOnly, root)
@@ -139,29 +199,79 @@ func ResolveForTest(ctx context.Context, checkout string, env []string, minimum 
 	if !ok {
 		return Selection{}, errors.New("installed tools changed during selection")
 	}
+	if cacheable {
+		key.remember(stamp, s, selected)
+	}
 	return s, nil
+}
+
+// Find all requirements even if one tool is absent. A compatible Node
+// installation can depend on the required package manager that runs with it.
+func (s *scan) collect(req *requirements, names []string) ([]tool, map[string]error) {
+	var selected []tool
+	missing := map[string]error{}
+	var paired tool
+	for _, name := range names {
+		if name == paired.name {
+			continue
+		}
+		var compatible func(tool) error
+		if name == "node" && nodeManager(req.managerName) {
+			compatible = func(node tool) error {
+				var err error
+				paired, err = s.find(req.managerName, req.manager, []tool{node}, nil)
+				return err
+			}
+		}
+		t, err := s.find(name, *req.named(name), selected, compatible)
+		if err != nil {
+			missing[name] = err
+			continue
+		}
+		selected = append(selected, t)
+		if name == "node" && paired.name != "" {
+			selected = append(selected, paired)
+		}
+	}
+	return selected, missing
+}
+
+func scanOptions(env []string, opts []Options) Options {
+	options := Options{StateDir: variable(env, config.StateDirVariable)}
+	if len(opts) > 0 {
+		options = opts[0]
+	}
+	options.DisableInstall = options.DisableInstall || toolsets.Disabled(variable(env, toolsets.DisableVariable))
+	return options
+}
+
+func toolsFolder(state string) string {
+	if filepath.IsAbs(state) && filepath.Clean(state) != "/" {
+		return filepath.Join(state, "tools")
+	}
+	return ""
 }
 
 // Available reports installed capabilities for the server's minimum-version
 // check. Each job still checks its own selected versions against its suite.
-func Available(ctx context.Context, env []string) map[string]string {
-	scan, closeScan, err := newScan(ctx, "", env)
+func Available(ctx context.Context, env []string, opts ...Options) map[string]string {
+	scan, closeScan, err := newScan(ctx, "", env, scanOptions(env, opts).StateDir)
 	if err != nil {
 		return nil
 	}
 	defer closeScan()
 	found := map[string]string{}
 	var node []tool
-	for _, name := range []string{"node", "go", "pnpm", "npm", "yarn"} {
+	for _, name := range toolsets.Names() {
 		var use []tool
-		if name != "node" && name != "go" {
+		if nodeManager(name) {
 			if len(node) == 0 {
 				continue
 			}
 			use = node
 		}
 		if t, err := scan.find(name, requirement{}, use, nil); err == nil {
-			found[name] = t.version
+			t.reportVersions(found)
 			if name == "node" {
 				node = []tool{t}
 			}
@@ -171,8 +281,17 @@ func Available(ctx context.Context, env []string) map[string]string {
 }
 
 type tool struct {
-	name, version, bin string
-	roots              []string
+	name, binary, version, bin string
+	roots                      []string
+	probed                     os.FileInfo
+	managed                    bool
+}
+
+func (t tool) reportVersions(found map[string]string) {
+	found[t.name] = t.version
+	if t.name == "python" && t.binary == "python3" {
+		found["python3"] = t.version
+	}
 }
 
 // Choose a PATH order in which each selected executable wins. For example,
@@ -188,7 +307,7 @@ func orderBins(tools []tool) ([]string, bool) {
 	for len(bins) > 0 {
 		i := slices.IndexFunc(bins, func(dir string) bool {
 			for _, t := range tools {
-				if t.bin != dir && !slices.Contains(ordered, t.bin) && executable(filepath.Join(dir, t.name)) {
+				if t.bin != dir && !slices.Contains(ordered, t.bin) && executable(filepath.Join(dir, t.binary)) {
 					return false
 				}
 			}
@@ -206,11 +325,12 @@ func orderBins(tools []tool) ([]string, bool) {
 type scan struct {
 	ctx                     context.Context
 	home, checkout, scratch string
+	state, tools            string
 	path                    []string
 	trusted                 func(string) bool
 }
 
-func newScan(ctx context.Context, checkout string, env []string) (*scan, func(), error) {
+func newScan(ctx context.Context, checkout string, env []string, state string) (*scan, func(), error) {
 	// The isolated worker resolves its own installations. Probing native
 	// Windows executables would expose the host and report unusable tools.
 	if runtime.GOOS == "windows" {
@@ -221,8 +341,11 @@ func newScan(ctx context.Context, checkout string, env []string) (*scan, func(),
 		return nil, nil, errors.New("cannot prepare a private tool version check")
 	}
 	home := variable(env, "HOME")
+	if resolved, err := filepath.EvalSymlinks(state); state != "" && err == nil {
+		state = resolved
+	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	s := &scan{ctx: ctx, home: home, checkout: checkout, scratch: scratch,
+	s := &scan{ctx: ctx, home: home, checkout: checkout, scratch: scratch, state: state, tools: toolsFolder(state),
 		path: filepath.SplitList(variable(env, "PATH")), trusted: harness.ToolCheck(home)}
 	return s, func() { cancel(); _ = os.RemoveAll(scratch) }, nil
 }
@@ -230,16 +353,16 @@ func newScan(ctx context.Context, checkout string, env []string) (*scan, func(),
 // With no checkout constraint the capability scan wants the highest
 // installed version. A launch wants the first compatible installation.
 func (s *scan) find(name string, req requirement, selected []tool, compatible func(tool) error) (tool, error) {
-	var incompatible error
-	var best tool
+	var fallback, best tool
 	var found []string
 	var shadowed bool
 	seen := map[string]bool{}
-	for _, dir := range s.candidates(name, selected) {
+	dirs := s.candidates(name, selected)
+	for _, dir := range dirs {
 		if s.ctx.Err() != nil {
 			break
 		}
-		t, ok := s.installation(dir, name)
+		t, ok := s.installation(dir, name, req.program)
 		if !ok || seen[t.bin] {
 			continue
 		}
@@ -249,8 +372,14 @@ func (s *scan) find(name string, req requirement, selected []tool, compatible fu
 			shadowed = true
 			continue
 		}
-		t.version = s.probe(t, bins)
+		program := filepath.Join(t.bin, t.binary)
+		t.probed, _ = os.Stat(program)
+		t.version = toolsets.Probe(s.ctx, name, program, s.scratch, bins)
 		if t.version == "" {
+			continue
+		}
+		if versionDir := filepath.Dir(t.bin); toolsets.ManagedVersion(s.tools, versionDir) &&
+			filepath.Base(filepath.Dir(versionDir)) == name && filepath.Base(versionDir) != t.version {
 			continue
 		}
 		if !req.matches(t.version) {
@@ -261,34 +390,34 @@ func (s *scan) find(name string, req requirement, selected []tool, compatible fu
 		}
 		if compatible != nil {
 			if err := compatible(t); err != nil {
-				incompatible = err
+				if fallback.version == "" {
+					fallback = t
+				}
 				continue
 			}
 		}
 		if req.required() {
 			return t, nil
 		}
-		prev, _, _ := parseRelease(best.version)
-		next, _, _ := parseRelease(t.version)
-		if best.version == "" || prev.less(next) {
+		if toolsets.CompareVersions(t.version, best.version) > 0 {
 			best = t
 		}
 	}
-	if incompatible != nil {
-		return tool{}, incompatible
+	if fallback.version != "" {
+		return fallback, nil
 	}
 	if best.version != "" {
 		return best, nil
 	}
-	if err := s.ctx.Err(); err != nil {
-		return tool{}, fmt.Errorf("checking installed %s: %w", name, err)
-	}
 	detail := "no working installation found"
 	if len(found) > 0 {
-		detail = "found " + strings.Join(found, ", ")
+		detail = "found versions " + strings.Join(found, ", ")
 	}
 	if shadowed {
-		detail += "; conflicting executables share a bin directory"
+		detail += " with conflicting executables on the search path"
 	}
-	return tool{}, fmt.Errorf("this checkout requires %s (%s), but %s. Install a matching version on this client", name, req, detail)
+	if err := s.ctx.Err(); err != nil {
+		detail += " (" + err.Error() + ")"
+	}
+	return tool{}, fmt.Errorf("%s (%s): %s. Looked in %s", name, req, detail, s.locations(name))
 }

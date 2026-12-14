@@ -58,6 +58,37 @@ func TestBotIdentityStandInAcceptsBothHTTPProtocols(t *testing.T) {
 	}
 }
 
+// Git asks the paired client's credential helper only after a Basic challenge.
+// An immediate 403 ends discovery before the client can read the remote branch.
+func (g *botGitHub) servePairedRequest(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/Octo/") &&
+		strings.HasSuffix(r.URL.Path, ".git/info/refs") && r.Header.Get("Authorization") == "" {
+		w.Header().Set("WWW-Authenticate", `Basic realm="GitHub"`)
+		botError(w, http.StatusUnauthorized, "Git needs a credential.")
+		return
+	}
+	g.ServeHTTP(w, r)
+}
+
+func TestBotIdentityGitCredentialChallenge(t *testing.T) {
+	g := new(botGitHub)
+	for _, service := range []string{"git-upload-pack", "git-receive-pack"} {
+		r := httptest.NewRequest(http.MethodGet, "/Octo/shop.git/info/refs?service="+service, nil)
+		w := httptest.NewRecorder()
+		g.servePairedRequest(w, r)
+		if w.Code != http.StatusUnauthorized || !strings.HasPrefix(w.Header().Get("WWW-Authenticate"), "Basic ") {
+			t.Errorf("The anonymous %s request got %d without a usable Basic challenge.", service, w.Code)
+		}
+
+		r.SetBasicAuth("x-access-token", "invalid-token")
+		w = httptest.NewRecorder()
+		g.servePairedRequest(w, r)
+		if w.Code != http.StatusForbidden {
+			t.Errorf("The invalid %s credential got %d, want 403.", service, w.Code)
+		}
+	}
+}
+
 func TestBotIdentityStandInChecksScopeAndVerification(t *testing.T) {
 	g := newBotGitHub(t)
 	checkout, _, _ := gitCheckout(t)
@@ -126,7 +157,13 @@ type botPaired struct {
 func newBotPaired(t *testing.T) *botPaired {
 	t.Helper()
 	github := newBotGitHub(t)
-	provider := github.serve(t)
+	server := httptest.NewUnstartedServer(http.HandlerFunc(github.servePairedRequest))
+	server.Config.Protocols = new(http.Protocols)
+	server.Config.Protocols.SetHTTP1(true)
+	server.Config.Protocols.SetUnencryptedHTTP2(true)
+	server.Start()
+	t.Cleanup(server.Close)
+	provider := server.URL
 	f := newS1RepoFixture(t, lifecycleOptions{server: func(opts *servertest.Options) {
 		opts.GitHubAPI, opts.GitHubWeb, opts.GitHubNow = provider, provider, github.now
 	}})
@@ -842,6 +879,9 @@ func TestBotIdentityG6Failures(t *testing.T) {
 	concurrent := botCommit(t, f.checkout, "concurrent.txt", "Someone else moved the remote branch")
 	sprintSevenGit(t, f.checkout, "push", repo, concurrent+":refs/heads/moved")
 	f.pushError(t, "refusal-work", "moved", "The branch moved on GitHub.")
+	if got := sprintSevenGit(t, f.checkout, "rev-parse", "refs/remotes/origin/moved"); got != concurrent {
+		t.Fatalf("The client fetched %s for the moved branch, want %s.", got, concurrent)
+	}
 	if got := sprintSevenGit(t, repo, "rev-parse", "refs/heads/moved"); got != concurrent || got == local {
 		t.Fatal("The client displaced the other writer's commit.")
 	}

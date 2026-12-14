@@ -127,8 +127,7 @@ type Workflows struct {
 	callIDs  CallIDs
 	now      func() time.Time
 
-	// saves serializes the changes of overrides, so that the version that a save checks is the one
-	// that it replaces on disk.
+	// saves serializes changes to overrides and the active folder.
 	saves sync.Mutex
 }
 
@@ -150,33 +149,56 @@ func storeError(err error) error {
 
 // filesOf returns the folder of an override. The service's needs the owner's folder. A repository's
 // is its main checkout on a machine with a service stream.
-func (w *Workflows) filesOf(ctx context.Context, p place) (files, error) {
+func (w *Workflows) filesOf(ctx context.Context, p place, current override, saving bool) (files, error) {
+	if p.scope != webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY {
+		return w.filesAt(ctx, nil, p, current, saving)
+	}
+	var f files
+	var refusal *connect.Error
+	err := w.service.db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var err error
+		f, err = w.filesAt(ctx, tx, p, current, saving)
+		errors.As(err, &refusal)
+		return err
+	})
+	if refusal != nil {
+		return nil, refusal
+	}
+	if err != nil {
+		return nil, storeError(err)
+	}
+	return f, nil
+}
+
+// filesAt follows the active repository project even when its machine is offline.
+// Without that project, prefer the checkout that owns the stored versions.
+func (w *Workflows) filesAt(ctx context.Context, q rowsQuerier, p place, current override, saving bool) (files, error) {
 	if p.scope != webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY {
 		if p.folder == "" {
 			return nil, refuse(connect.CodeFailedPrecondition, sentenceNoFolder)
 		}
 		return folderFiles{dir: p.folder}, nil
 	}
-	type folder struct{ machineID, path string }
-	var folders []folder
-	err := w.service.db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		rows, err := tx.Query(ctx, `
-SELECT machine_id, resolved_path FROM repository_folders WHERE repository_id = $1 ORDER BY id`, p.repositoryID)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var f folder
-			if err := rows.Scan(&f.machineID, &f.path); err != nil {
-				return err
-			}
-			folders = append(folders, f)
-		}
-		return rows.Err()
-	})
+	var folders []machineFiles
+	rows, err := q.Query(ctx, `
+SELECT f.machine_id, f.resolved_path, p.id IS NOT NULL
+FROM repository_folders f
+LEFT JOIN projects p ON p.repository_id = f.repository_id AND p.kind = 'repository' AND NOT p.archived AND NOT p.deleted
+WHERE f.repository_id = $1 AND (p.id IS NULL OR (f.id = p.folder_id AND f.machine_id = p.machine_id))
+ORDER BY f.id`, p.repositoryID)
 	if err != nil {
-		return nil, storeError(err)
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		f := machineFiles{machines: w.machines}
+		if err := rows.Scan(&f.machineID, &f.checkout, &f.pinned); err != nil {
+			return nil, err
+		}
+		folders = append(folders, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	if len(folders) == 0 {
 		return nil, refuse(connect.CodeNotFound, sentenceNoRepository)
@@ -184,10 +206,27 @@ SELECT machine_id, resolved_path FROM repository_folders WHERE repository_id = $
 	if w.machines == nil {
 		return nil, machinecalls.NotConnected()
 	}
+	// An older record with several possible owners cannot safely be
+	// reconciled until a repository project identifies its checkout.
+	if !folders[0].pinned && current.version != 0 && current.checkout == "" && len(folders) > 1 {
+		return nil, refuse(connect.CodeFailedPrecondition, sentenceNeedCheckout)
+	}
+	var fallback files
 	for _, f := range folders {
-		if w.machines.Online(f.machineID) {
-			return machineFiles{machines: w.machines, machineID: f.machineID, checkout: f.path}, nil
+		if !w.machines.Online(f.machineID) {
+			continue
 		}
+		if f.pinned || current.checkout == "" || current.checkout == f.checkoutKey() {
+			return f, nil
+		}
+		// An explicit save can move off a formerly pinned checkout after
+		// its project is archived or deleted and that checkout is offline.
+		if saving && current.fromProject && fallback == nil {
+			fallback = f
+		}
+	}
+	if fallback != nil {
+		return fallback, nil
 	}
 	return nil, machinecalls.NotConnected()
 }
@@ -357,15 +396,15 @@ func (w *Workflows) checkOne(ctx context.Context, p place) {
 	if err != nil {
 		return
 	}
-	f, err := w.filesOf(ctx, p)
-	if err != nil {
-		return
-	}
-	body, readErr := f.read(ctx, OverrideFile)
 	current, exists, err := w.read(ctx, p)
 	if err != nil {
 		return
 	}
+	f, err := w.filesOf(ctx, p, current, false)
+	if err != nil {
+		return
+	}
+	body, readErr := f.read(ctx, OverrideFile)
 	switch {
 	case errors.Is(readErr, fs.ErrNotExist):
 		if exists {
@@ -382,7 +421,7 @@ func (w *Workflows) checkOne(ctx context.Context, p place) {
 		_ = f.write(ctx, VersionFile(next), body)
 		at := w.now()
 		_ = w.service.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-			return recordVersion(ctx, tx, p, current.version, next, body, "", at)
+			return recordVersion(ctx, tx, p, current.version, next, body, scopedSaveID(f, ""), at)
 		})
 	}
 }
@@ -430,7 +469,7 @@ func (w *Workflows) GetWorkflowDefinition(ctx context.Context, req *connect.Requ
 		if !slices.ContainsFunc(versions, func(v *webv1.WorkflowVersion) bool { return v.GetVersion() == version }) {
 			return nil, refuse(connect.CodeNotFound, sentenceVersionGone)
 		}
-		f, err := w.filesOf(ctx, p)
+		f, err := w.filesOf(ctx, p, current, false)
 		if err != nil {
 			return nil, err
 		}
@@ -507,7 +546,7 @@ func (w *Workflows) SaveWorkflow(ctx context.Context, req *connect.Request[webv1
 	if req.Msg.GetBaseVersion() != current.version {
 		return nil, refuse(connect.CodeAborted, sentenceChanged)
 	}
-	f, err := w.filesOf(ctx, p)
+	f, err := w.filesOf(ctx, p, current, true)
 	if err != nil {
 		return nil, err
 	}
@@ -528,7 +567,7 @@ func (w *Workflows) SaveWorkflow(ctx context.Context, req *connect.Request[webv1
 	}
 	at := w.now()
 	err = w.service.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		return recordVersion(ctx, tx, p, current.version, next, body, saveID, at)
+		return recordVersion(ctx, tx, p, current.version, next, body, scopedSaveID(f, saveID), at)
 	})
 	if errors.Is(err, errVersionMoved) {
 		return nil, refuse(connect.CodeAborted, sentenceChanged)
@@ -539,31 +578,138 @@ func (w *Workflows) SaveWorkflow(ctx context.Context, req *connect.Request[webv1
 	return connect.NewResponse(&webv1.SaveWorkflowResponse{Version: next}), nil
 }
 
-// DeleteWorkflow removes an override's file and its versions, and its record. Its projects use the
-// next workflow in the order. A scope without an override is already deleted.
+// deleteGeneration identifies the record that a delete can forget. A replacement can
+// reuse both the version number and the body. Imports from disk have no save ID.
+func deleteGeneration(p place, o override) []byte {
+	h := sha256.New()
+	fmt.Fprintf(h, "%q %d %s %q ", p.folder, o.version, o.savedAt.UTC().Format(time.RFC3339Nano), o.saveID)
+	if o.checkout != "" {
+		fmt.Fprintf(h, "%q %t ", o.checkout, o.fromProject)
+	}
+	h.Write(o.body)
+	return h.Sum(nil)
+}
+
+// A project can switch checkouts without changing the override record. Bind
+// cleanup to the actual checkout selected on the first attempt as well.
+func deleteTarget(f files) string {
+	if m, ok := f.(machineFiles); ok {
+		return m.checkoutKey()
+	}
+	return "" // The service folder is already part of deleteGeneration.
+}
+
+// Remove the main file before any history. A retry can finish cleanup only
+// while the file is absent. Even an identical file could be a replacement.
+func deleteOverrideFiles(ctx context.Context, f files, replay bool) error {
+	if replay {
+		_, err := f.read(ctx, OverrideFile)
+		if err == nil {
+			return refuse(connect.CodeAborted, sentenceChanged)
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	} else if err := f.remove(ctx, OverrideFile); err != nil {
+		return err
+	}
+	return removeVersions(ctx, f)
+}
+
+// DeleteWorkflow records which override the request targets before touching its files.
+// Only the first attempt may remove the override itself.
 func (w *Workflows) DeleteWorkflow(ctx context.Context, req *connect.Request[webv1.DeleteWorkflowRequest]) (*connect.Response[webv1.DeleteWorkflowResponse], error) {
 	p, err := placeOf(req.Msg.GetScope(), req.Msg.RepositoryId)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := w.callIDs.CallID(ctx, req.Header(), lgtmv1connect.WorkflowServiceDeleteWorkflowProcedure, req.Msg); err != nil {
-		return nil, err
+	keys := req.Header().Values(store.RequestKeyHeader)
+	if len(keys) != 1 || keys[0] == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, store.ErrInvalidRequestKey)
 	}
+	fingerprint, err := proto.MarshalOptions{Deterministic: true}.Marshal(req.Msg)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, store.ErrInvalidRequest)
+	}
+	// Match the original CallID fingerprint so a pre-upgrade receipt also prevents a deletion.
+	const version = 1
+	fingerprint = append([]byte{1}, fingerprint...)
 	w.saves.Lock()
 	defer w.saves.Unlock()
-	p, err = w.folderPlace(ctx, p, req.Msg.Folder)
+	var f files
+	var refusal *connect.Error
+	receipt, err := w.service.db.WriteOnce(ctx, store.Request{
+		Key: keys[0], Caller: "owner", Procedure: lgtmv1connect.WorkflowServiceDeleteWorkflowProcedure,
+		ReceiptSafe: true, FingerprintVersion: version, Fingerprints: map[int16][]byte{version: fingerprint},
+	}, func(ctx context.Context, tx *store.Tx) (_ []byte, err error) {
+		// The store strips foreign errors, so keep refusals from folder and machine operations.
+		defer func() { errors.As(err, &refusal) }()
+		p, err = w.service.activePlace(ctx, tx, p)
+		if err != nil {
+			return nil, err
+		}
+		if err := p.checkFolder(req.Msg.Folder); err != nil {
+			return nil, err
+		}
+		current, _, err := readOverride(ctx, tx, p, false)
+		if err != nil {
+			return nil, err
+		}
+		f, err = w.filesAt(ctx, tx, p, current, false)
+		if err != nil {
+			return nil, err
+		}
+		return append(deleteGeneration(p, current), deleteTarget(f)...), nil
+	})
+	if refusal != nil {
+		return nil, refusal
+	}
 	if err != nil {
+		return nil, workflowReceiptError(err)
+	}
+	done := connect.NewResponse(&webv1.DeleteWorkflowResponse{})
+	// Older receipts may be empty, a call ID, or lack a repository checkout.
+	size := sha256.Size
+	if p.scope == webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY {
+		size += checkoutKeySize
+	}
+	if len(receipt) != size {
+		return done, nil
+	}
+	generation := receipt[:sha256.Size]
+	replay := f == nil
+	if replay {
+		p, err = w.folderPlace(ctx, p, nil)
+		if err != nil {
+			return nil, err
+		}
+		current, exists, err := w.read(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		if !exists || !bytes.Equal(generation, deleteGeneration(p, current)) {
+			return done, nil
+		}
+		f, err = w.filesOf(ctx, p, current, false)
+		if err != nil {
+			return nil, err
+		}
+		if deleteTarget(f) != string(receipt[sha256.Size:]) {
+			return nil, refuse(connect.CodeAborted, sentenceChanged)
+		}
+	}
+	if err := deleteOverrideFiles(ctx, f, replay); err != nil {
 		return nil, err
 	}
-	f, err := w.filesOf(ctx, p)
+	err = w.service.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		current, exists, err := readOverride(ctx, tx, p, true)
+		if err != nil || !exists || !bytes.Equal(generation, deleteGeneration(p, current)) {
+			return err
+		}
+		return forgetOverride(ctx, tx, p)
+	})
 	if err != nil {
-		return nil, err
-	}
-	if err := removeFiles(ctx, f); err != nil {
-		return nil, err
-	}
-	if err := w.service.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error { return forgetOverride(ctx, tx, p) }); err != nil {
 		return nil, storeError(err)
 	}
-	return connect.NewResponse(&webv1.DeleteWorkflowResponse{}), nil
+	return done, nil
 }

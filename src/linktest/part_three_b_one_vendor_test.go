@@ -9,7 +9,7 @@ import (
 )
 
 // The checks LB6 and LB7 of sprint B on a machine with only Claude Code signed in: the review of a
-// finished tests task starts on Claude Code with the mark same_vendor under "other preferred", and
+// finished tests task needs an explicit same-vendor grant under "other preferred", and
 // is refused under "other required". The test writer that finished the tests task cannot hold its
 // review, and is refused the build task that names its tests, by claim_task and by assign_task.
 //
@@ -50,6 +50,7 @@ func TestPartThreeBOneVendor(t *testing.T) {
 	lead, leadStart, project := f.createLead(t, "part three b one vendor goal")
 	f.agree(t, project, leadStart)
 	sprintID := partThreeAText(f.succeeded(t, leadStart, "plan"), "sprint_id")
+	f.withoutTestRuns(t, sprintID)
 	build := partThreeATask("Lexer", "build", []string{"lexer.go"})
 	build["tests_task_id"] = "#1"
 	f.writeArguments(t, leadStart, "tasks", map[string]any{"sprint_id": sprintID, "tasks": []any{
@@ -99,9 +100,20 @@ func TestPartThreeBOneVendor(t *testing.T) {
 	f.refusedWith(t, leadStart, lead, "required", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_OTHER_VENDOR,
 		func(request *linkv1.CallToolRequest) bool { return request.GetStartWorker() != nil })
 
-	// LB6. Under the shipped "other preferred", the review starts on Claude Code with the mark.
+	// The owner grants the same-vendor exception for this review alone.
 	restore()
-	f.writeArguments(t, leadStart, "start-preferred", map[string]any{"role": "reviewer", "task_id": review.GetId()})
+	granted, err := f.agents.GrantModelOverride(t.Context(), partThreeBKeyed(&webv1.GrantModelOverrideRequest{
+		Scope: &webv1.ModelGrantScope{
+			PolicyScope: &webv1.ModelDefaultsScope{Target: &webv1.ModelDefaultsScope_ProjectId{ProjectId: project}},
+			TaskId:      review.GetId(), ReviewedSubjectId: ids["1.1"],
+		},
+		AllowSameVendorReview: true, AuthoritySurface: webv1.ModelGrantSurface_MODEL_GRANT_SURFACE_TASK_MODEL_CARD,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.writeArguments(t, leadStart, "start-preferred", map[string]any{"role": "reviewer", "task_id": review.GetId(),
+		"user_model_grant_id": granted.Msg.GetGrant().GetId()})
 	started := f.succeeded(t, leadStart, "preferred")
 	reviewer := partThreeAText(started, "worker_id")
 	if partThreeAText(started, "harness") != "claude" || started["same_vendor"] != true {

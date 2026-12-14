@@ -11,13 +11,16 @@
   "scripts": {
     "generate": "buf generate",
     "lint": "buf lint",
-    "check": "buf lint && buf generate && go test ./... && git diff --exit-code -- gen && test -z \"$(git status --porcelain --untracked-files=all -- gen)\""
+    "check": "buf lint && buf generate && go test ./... && node --test schemas/*.test.mjs && git diff --exit-code -- gen && test -z \"$(git status --porcelain --untracked-files=all -- gen)\"",
+    "test": "node --test schemas/*.test.mjs"
   },
   "dependencies": {
     "@bufbuild/protobuf": "catalog:"
   },
   "devDependencies": {
     "@bufbuild/buf": "catalog:",
-    "@bufbuild/protoc-gen-es": "catalog:"
+    "@bufbuild/protoc-gen-es": "catalog:",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1"
   }
 }

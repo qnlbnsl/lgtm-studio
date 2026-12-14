@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/devenv"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/sandbox"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
@@ -257,7 +258,7 @@ type lead struct {
 	dispatchOrder  uint64 // Highest server dispatch revision admitted for this start.
 	// accountRefusal is the adapter diagnostic from the start's account check. Only runStart uses it.
 	accountRefusal string
-	// preparationRefusal explains an isolation or checkout failure before sign-in.
+	// preparationRefusal explains a failure before launching the agent.
 	// Only runStart uses it.
 	preparationRefusal string
 	// instructions are the start's composed role instructions, fetched before its session opens.
@@ -626,7 +627,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 
 	// Opening and inspecting a directory can pause. The admission is already visible.
 	setupCtx, endSetup := context.WithTimeout(ctx, cmp.Or(r.opts.GuardStartupLimit, guardStartupLimit))
-	defer endSetup()
+	defer func() { endSetup() }()
 	if err := r.closeFenced(setupCtx, l); err != nil {
 		return r.finishStartup(ctx, l, reasonOther)
 	}
@@ -640,7 +641,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	// A start of a covered harness gets its harness folder and the token of its sign-in first, so
 	// that the check of its account already uses the sign-in (harness_home.go).
 	if reason := r.prepareSignIn(setupCtx, l, request); reason != startPrepared {
-		return r.finishStartup(ctx, l, reason)
+		return r.finishStartupReport(ctx, l, reason, l.preparationRefusal)
 	}
 	// A start that the server bound to an account checks it before its process is launched.
 	if reason := r.checkStartAccount(setupCtx, l, request); reason != startPrepared {
@@ -648,16 +649,27 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 			r.opts.Logger.Warn("Agent start refused during the account check",
 				"agent", l.agent, "start", l.id, "cause", l.accountRefusal)
 		}
-		return r.finishStartup(ctx, l, reason)
+		return r.finishStartupReport(ctx, l, reason, l.preparationRefusal)
 	}
 	if request.GetPromotionSourceAgentId() != "" && r.opts.keeperCheckout == nil {
 		if err := completeChatPromotion(setupCtx, r.opts.StateDir, l.checkout.Path, request); err != nil {
 			return r.finishStartupReport(ctx, l, linkv1.AgentReportReason_AGENT_REPORT_REASON_WORKTREE_REFUSED, promotionConflictMessage)
 		}
 	}
+	var development devenv.Selection
+	if r.opts.Isolation.needsDevelopment(request) {
+		var err error
+		setupCtx, endSetup, err = prepareOutsideStartupBudget(ctx, setupCtx, endSetup, func(ctx context.Context) error {
+			development, err = r.prepareStartDevelopment(ctx, l)
+			return err
+		})
+		if err != nil {
+			return r.finishStartupFailure(ctx, l, err)
+		}
+	}
 	r.usage.bindSignIn(l.id, request.GetHarness(), request.GetAccountId(), request.GetSignInId())
 	if r.opts.Keepers {
-		return r.runKeeperStart(ctx, setupCtx, l, request)
+		return r.runKeeperStart(ctx, setupCtx, l, request, development)
 	}
 	if startToolScope(request).repositoryChat {
 		ledger, err := r.opts.startPromotionLedger(setupCtx, l.agent, l.checkout)
@@ -667,7 +679,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 		l.promotion = ledger
 	}
 	if interactiveStart(request) {
-		return r.runInteractive(ctx, setupCtx, l, request)
+		return r.runInteractive(ctx, setupCtx, l, request, development)
 	}
 	// The instructions enter the session when it opens, so they are fetched before the guard
 	// spawns.
@@ -685,7 +697,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	r.mu.Lock()
 	l.instructions = withRepositoryFile(instructions, given)
 	r.mu.Unlock()
-	session, choices, err := r.openStart(setupCtx, l, request)
+	session, choices, err := r.openStart(setupCtx, l, request, development)
 	if err != nil {
 		return r.finishStartupFailure(ctx, l, err)
 	}
@@ -903,7 +915,7 @@ func (r *Runner) prepareStart(ctx context.Context, l *lead, request *linkv1.Star
 	return startPrepared
 }
 
-func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAgent) (*acpSession, sessionChoices, error) {
+func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAgent, development ...devenv.Selection) (*acpSession, sessionChoices, error) {
 	var launch adapterLaunch
 	var err error
 	switch {
@@ -932,7 +944,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 		return nil, sessionChoices{}, err
 	}
 	if launch.Sandbox == nil || request.GetGlobalChat() && r.opts.keeperCheckout == nil {
-		if launch, err = r.opts.Isolation.startLaunch(launch, l.id, l.checkout.Path, "", request); err != nil {
+		if launch, err = r.opts.Isolation.startLaunch(launch, l.id, l.checkout.Path, "", request, launchDevelopment{ctx, development}); err != nil {
 			return nil, sessionChoices{}, err
 		}
 	}

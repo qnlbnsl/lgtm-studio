@@ -23,7 +23,7 @@ import {
   SIGN_IN_HARNESSES, SignInAttemptState, SignInKind, SignInMachineState, SignInMethod, addSignIn, attemptOpen, bytes, cancelMachineSignIn,
   checkSignIn, checkedAt, followOutput, machineEntry, machineMethod, nameProblem, ofHarness, preferredOn, removeSignIn, replaceSignInSecret,
   sendInput, setPreferred, signInKind, signInsOffered, signOut, startMachineSignIn, stateOn, tokenShaped, updateSignIn, usableOn,
-  useSignInMethods, useSignIns, workingOn, CREDENTIALS_BYTES, INPUT_BYTES, VARIABLE_BYTES,
+  needsRecheck, registryIssue, useSignInMethods, useSignIns, verifiedOn, workingOn, CREDENTIALS_BYTES, INPUT_BYTES, VARIABLE_BYTES,
   type PlatformFields, type SignIn, type SignInAttempt, type SignInSecret,
 } from './server/signins';
 import type { Agent, DialogState, Machine, State } from './types';
@@ -94,6 +94,16 @@ export function stateWord(state: SignInMachineState): { word: string; tone: 'suc
     default: return { word: t('signins.state.not_checked'), tone: null, dot: 'idle' };
   }
 }
+export function accountStateWord(account: SignIn, clientId: string): ReturnType<typeof stateWord> {
+  if (!account.enabled) return { word: t('service.sub_state.turned_off'), tone: null, dot: 'idle' };
+  switch (registryIssue(account, clientId)) {
+    case 'auth': return { word: t('signins.state.auth_required'), tone: 'error', dot: 'failed' };
+    case 'check': return { word: t('signins.state.check_failed'), tone: 'warn', dot: 'waiting' };
+    case 'profile': return { word: t('signins.state.missing_chat_profile'), tone: 'warn', dot: 'waiting' };
+    default: return stateWord(stateOn(account, clientId));
+  }
+}
+
 const toneClass = (tone: string | null) => cx(tone === 'success' && 'success-text', tone === 'warn' && 'warn-text', tone === 'error' && 'error-text');
 
 const ATTEMPT_WORD: Partial<Record<SignInAttemptState, string>> = {
@@ -292,13 +302,7 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
   const machines = machinesOf(s, x);
   const missing = new Set(machines.filter((m) => !x.registryId && harnessMissing(m, x.harness, describedHarness(m, x.harness))).map((m) => m.id));
   const available = machines.filter((m) => !missing.has(m.id));
-  const machineWord = (m: Machine): ReturnType<typeof stateWord> => {
-    const entry = machineEntry(x, m.id);
-    if (x.registryId && SIGN_IN_HARNESSES.includes(x.harness) && entry?.state === SignInMachineState.WORKS && !entry.description?.signedIn) {
-      return { word: t('signins.state.missing_chat_profile'), tone: 'warn', dot: 'waiting' };
-    }
-    return stateWord(missing.has(m.id) ? SignInMachineState.NOT_CHECKED : stateOn(x, m.id));
-  };
+  const machineWord = (m: Machine) => missing.has(m.id) ? stateWord(SignInMachineState.NOT_CHECKED) : accountStateWord(x, m.id);
   const missingText = t('service.add_subscription.name_is_not_installed_on_this', { name: harnessName(x.harness) });
   const agents = agentsOf(s, scope, x.id);
   const active = agents.filter((a) => a.active).length;
@@ -306,9 +310,12 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
   const subscription = kind === SignInKind.SUBSCRIPTION;
   const antigravity = x.harness === 'antigravity';
   const kindLine = [kindWord(x.harness, kind), x.platform && platformWord(x.harness, x.platform)].filter(Boolean).join(' · ');
-  const works = available.some((m) => stateOn(x, m.id) === SignInMachineState.WORKS);
+  const works = available.some((m) => verifiedOn(x, m.id));
   const canSignOut = !!x.registryId || works || (!subscription && (machines.length === 0 || available.some((m) => usableOn(x, m.id))));
-  const needs = available.filter((m) => (x.registryId && stateOn(x, m.id) !== SignInMachineState.WORKS) || !usableOn(x, m.id) || stateOn(x, m.id) === SignInMachineState.REFUSED);
+  const needs = available.filter((m) => !usableOn(x, m.id) || stateOn(x, m.id) === SignInMachineState.REFUSED);
+  const unverified = needs.some((m) => needsRecheck(x, m.id));
+  const signInTarget = needs.find((m) => registryIssue(x, m.id) === 'auth')
+    ?? (!works && !unverified ? needs[0] : undefined);
   const preferredHere = available.filter((m) => machineEntry(x, m.id)?.preferred);
   const accounts = [...new Set(x.machines.map((e) => e.account).filter(Boolean))].join(', ');
   const choices = currentChoices(scope) ?? [];
@@ -343,7 +350,7 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
     (!x.registryId && (!subscription || hasPastedSubscription(x.harness))) && { label: replaceWord(kind), icon: 'key-round', onSelect: () => act.openDialog({ type: 'sign-in-machine', signIn: x.id, token: true }) },
     { sep: true },
     ...(subscription ? (antigravity ? available : needs).map((m): MenuItem => ({
-      label: t(antigravity && stateOn(x, m.id) === SignInMachineState.WORKS ? 'signins.sign_in_again_on' : 'signins.sign_in_on', { machine: m.name }),
+      label: t(antigravity && verifiedOn(x, m.id) ? 'signins.sign_in_again_on' : 'signins.sign_in_on', { machine: m.name }),
       icon: 'log-in', onSelect: () => act.openDialog({ type: 'sign-in-machine', signIn: x.id, machine: m.id }),
     })) : []),
     canSignOut && { label: t('service.sub_row.sign_out'), icon: 'log-out', onSelect: () => act.confirm({
@@ -372,7 +379,7 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
       </div>
       <div class="c-state">
         {x.enabled && restriction && <RestrictionStatus restriction={restriction} />}
-        {x.attempt && <AttemptSummary attempt={x.attempt} />}
+        {x.attempt && (!x.registryId || x.attempt.state !== SignInAttemptState.SIGNED_IN || verifiedOn(x, x.attempt.clientId)) && <AttemptSummary attempt={x.attempt} />}
         {!x.enabled ? <span class="row" style="gap:6px"><i class="dot idle" /><span>{t('service.sub_state.turned_off')}</span></span>
           : machines.map((m) => { const w = machineWord(m);
             return <span key={m.id} class="row" style="gap:6px" data-machine={m.id}>
@@ -380,6 +387,9 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
               <span class={toneClass(w.tone)} style={w.tone && w.tone !== 'success' ? 'font-weight:var(--weight-medium)' : ''}>{machines.length > 1 ? m.name + ' · ' + w.word : w.word}</span>
               {missing.has(m.id) && <span class="muted">{missingText}</span>}
             </span>; })}
+        {x.enabled && unverified && <button type="button" class="link" style="justify-self:start" onClick={() => run(checkSignIn(scope, x.id))}>
+          {t('service.sub_row.check_sign_in_again')}
+        </button>}
       </div>
       <div class="c-use" data-label={t('service.harnesses.5_hours')}><Window limit={five} now={now} /></div>
       <div class="c-use" data-label={t('service.harnesses.this_week')}><Window limit={week} now={now} /></div>
@@ -397,7 +407,7 @@ function SignInRow({ s, scope, x, list, first, last, now, account }: {
         </select>
       </div>
       <div class="c-act">
-        {!works && needs.length > 0 && <button type="button" class="btn sm primary" onClick={() => act.openDialog({ type: 'sign-in-machine', signIn: x.id, machine: needs[0]!.id })}>{t('service.sub_row.sign_in')}</button>}
+        {signInTarget && <button type="button" class="btn sm primary" onClick={() => act.openDialog({ type: 'sign-in-machine', signIn: x.id, machine: signInTarget.id })}>{t('service.sub_row.sign_in')}</button>}
         <Menu class="icon-btn sm" label={t('service.sub_row.actions_for_name', { name: x.name })} align="end" width={250} trigger={<Icon name="ellipsis" size={15} />}
           items={items.filter((i): i is MenuItem => !!i)} />
       </div>
@@ -669,7 +679,7 @@ function AddSignIn({ s, d }: { s: State; d: DialogState }) {
     return made?.id;
   };
   const attempt = signIn?.attempt?.clientId === machine ? signIn.attempt : undefined;
-  const verified = !!signIn && stateOn(signIn, machine) === SignInMachineState.WORKS;
+  const verified = !!signIn && verifiedOn(signIn, machine);
   const inTerminal = !verified && !terminal.device && !!(terminal.own || terminal.error || terminal.pending);
   const attemptBusy = attemptOpen(attempt) || terminal.pending || terminal.running;
   const blocked = inTerminal || !kind || !!why || pending || (subscription
@@ -872,7 +882,8 @@ function AgentSignIn({ s, d }: { s: State; d: DialogState }) {
   const current = () => !!scope?.isCurrent();
   const offline = !m || m.status !== 'online';
   const state = signIn && m ? stateOn(signIn, m.id) : undefined;
-  const works = state === SignInMachineState.WORKS;
+  const works = !!signIn && verifiedOn(signIn, machine);
+  const unverified = signIn && needsRecheck(signIn, machine);
   const saved = own?.state === SignInAttemptState.SIGNED_IN;
   const verifying = saved && state === SignInMachineState.NOT_CHECKED;
   const busy = !!problem || !ready || verifying || !!pending || terminal.pending || terminal.running || (!registryId && attemptOpen(own));
@@ -920,6 +931,13 @@ function AgentSignIn({ s, d }: { s: State; d: DialogState }) {
       {t(works ? 'service.harness_sign_in.done' : 'service.add_subscription.cancel')}
     </button>
   </>}>
+    {registryId && !inTerminal && s.machines.length > 1 && <div class="field">
+      <label for="registry-client">{t('service.add_subscription.machine')}</label>
+      <select class="select" id="registry-client" value={machine} disabled={busy}
+        onChange={(event) => { setMachine(event.currentTarget.value); setError(''); }}>
+        {s.machines.map((client) => <option key={client.id} value={client.id} disabled={client.status !== 'online'}>{client.name}</option>)}
+      </select>
+    </div>}
     {works ? <ul class="gs-rows" style="border-top:0"><li class="gs-row">
       <span class="gs-tile ok"><Icon name="circle-check" size={15} /></span>
       <span><b>{t('setup.agents.signin.signed_in', { name: signIn?.name ?? name })}</b>
@@ -931,12 +949,7 @@ function AgentSignIn({ s, d }: { s: State; d: DialogState }) {
         <input id="registry-account-name" class="input" value={label} disabled={!!pending} onInput={(event) => setCustomName(event.currentTarget.value)} />
         {problem && <small role="status">{t(problem === 'taken' ? 'service.add_subscription.this_harness_already_has_an_account' : problem === 'long' ? 'signins.name_too_long' : 'service.add_subscription.give_the_account_a_name')}</small>}
       </div>}
-      {registryId && s.machines.length > 1 ? <div class="field">
-        <label for="registry-client">{t('service.add_subscription.machine')}</label>
-        <select class="select" id="registry-client" value={machine} disabled={busy} onChange={(event) => setMachine(event.currentTarget.value)}>
-          {s.machines.map((client) => <option key={client.id} value={client.id} disabled={client.status !== 'online'}>{client.name}</option>)}
-        </select>
-      </div> : <p class="muted">{where}</p>}
+      {(!registryId || s.machines.length <= 1) && <p class="muted">{where}</p>}
       <ul class="gs-rows" aria-label={t('setup.agents.signin.ways')}>
         {existing && way('monitor', t(d.thisComputer ? 'setup.agents.signin.existing_here' : 'setup.agents.signin.existing_on', { machine: m?.name ?? '' }),
           t('setup.agents.signin.existing_detail', { name }), t('setup.agents.signin.existing_action'), 'existing')}
@@ -949,7 +962,13 @@ function AgentSignIn({ s, d }: { s: State; d: DialogState }) {
       <CancelAttempt attempt={terminal} />
     </>}
     {verifying && <p role="status">{t('setup.agents.checking')}</p>}
-    {saved && state === SignInMachineState.REFUSED && <p role="alert">{checkFailureText(signIn && m ? machineEntry(signIn, m.id)?.checkFailure : undefined) || t('signins.account_check_refused')}</p>}
+    {!inTerminal && signIn && (unverified || state === SignInMachineState.REFUSED) && <p role="alert">
+      {state === SignInMachineState.REFUSED
+        ? checkFailureText(machineEntry(signIn, machine)?.checkFailure) || t('signins.account_check_refused')
+        : t('signins.state.missing_chat_profile')}
+      {unverified && scope && <> · <button type="button" class="link" disabled={busy || offline}
+        onClick={() => void checkSignIn(scope, signIn.id).catch((e) => fail(scope, e))}>{t('service.sub_row.check_sign_in_again')}</button></>}
+    </p>}
     {!saved && !works && <TerminalAttempt terminal={terminal} harness={registryId ? 'registry' : harness} signIn={signIn} account={signIn?.name ?? name} retry={() => void start('login')} />}
     {(error || (terminal.device && terminal.error)) && <p role="alert" class="error-text">{error || terminal.error}</p>}
   </Dialog>;
@@ -1142,7 +1161,7 @@ export function RefusedStartNote({ s, signInId, clientId }: { s: State; signInId
 // ---- the first run ---------------------------------------------------------------------------------------
 /** True when a sign-in of the harness works on some machine. */
 export function workingAnywhere(s: State, rows: readonly SignIn[], harness: string): boolean {
-  return rows.some((x) => x.enabled && x.harness === harness && s.machines.some((m) => stateOn(x, m.id) === SignInMachineState.WORKS));
+  return s.machines.some((m) => workingOn(rows, harness, m.id) > 0);
 }
 
 /** Opens the Harnesses page at a sign-in. */

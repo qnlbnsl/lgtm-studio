@@ -109,6 +109,7 @@ func (f *restHFixture) designerLead(t *testing.T, goal string) (lead, start, pro
 // its project.
 func (f *restHFixture) repositoryAgent(t *testing.T, goal string) (agent, start, project string) {
 	t.Helper()
+	f.waitChoice(t)
 	waitFor(t, sprintSixWait, "the machine to accept the repository agent", func() bool {
 		reply, err := f.projects.CreateProject(t.Context(), s1RepoKeyed(&webv1.CreateProjectRequest{
 			ClientId: f.id, RepositoryId: f.repositoryID, Goal: goal, Harness: "claude",

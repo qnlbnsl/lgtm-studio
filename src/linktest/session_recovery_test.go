@@ -133,6 +133,16 @@ func TestNativeRecoveryAfterDisconnect(t *testing.T) {
 	}
 	f.idle(t, next, "the restored turn")
 	requireResumed(t, dst, start, first)
+	var seeded bool
+	if err := f.db.QueryRow(t.Context(), `SELECT EXISTS (
+        SELECT FROM native_session_heads h JOIN native_session_backups b ON b.id=h.backup_id
+        JOIN native_session_backups original ON original.id=$2
+        WHERE h.agent_id=$1 AND b.agent_id=$1 AND original.transferred AND NOT b.transferred
+          AND b.session_id=original.session_id AND b.sign_in_id=original.sign_in_id
+          AND b.digest=original.digest AND b.saved_at=original.saved_at AND b.ciphertext<>original.ciphertext
+    )`, next, backup.BackupId).Scan(&seeded); err != nil || !seeded {
+		t.Fatalf("missing destination checkpoint at confirmation: %v", err)
+	}
 	files, err := filepath.Glob(filepath.Join(dst.agentHome(next), "projects", "*", first+".jsonl"))
 	if err != nil || len(files) != 1 {
 		t.Fatal("missing native history in the new checkout")

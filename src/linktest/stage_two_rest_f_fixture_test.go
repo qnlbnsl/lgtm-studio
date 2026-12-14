@@ -3,6 +3,7 @@ package linktest
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -74,9 +75,9 @@ func restFRequireRunner(t *testing.T) {
 	}
 }
 
-// restFNodeFolder returns a private folder that holds only a link to the host's Node.js, or nothing
+// restFNodeFolder returns a private folder that holds only a copy of the host's Node.js, or nothing
 // without one. Node's own folder can also hold real harnesses, which the client's scan would start.
-func restFNodeFolder(t *testing.T) string {
+func restFNodeFolder(t *testing.T, home string) string {
 	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -85,9 +86,24 @@ func restFNodeFolder(t *testing.T) string {
 	if node, err = filepath.Abs(node); err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(t.TempDir(), "node")
-	if err := os.Mkdir(dir, 0o700); err != nil || os.Symlink(node, filepath.Join(dir, "node")) != nil {
-		t.Fatal("Could not link Node.js into a private folder.")
+	// JobToolFolders mounts a private bin directory under the fixture home.
+	// A link outside that mount would be dangling inside the action sandbox.
+	dir := filepath.Join(home, "runtime", "bin")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.Open(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer src.Close()
+	dst, err := os.OpenFile(filepath.Join(dir, "node"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, copyErr := io.Copy(dst, src)
+	if err := errors.Join(copyErr, dst.Close()); err != nil {
+		t.Fatal(err)
 	}
 	return dir
 }
@@ -158,8 +174,10 @@ func newRestFFixtureNode(t *testing.T, withAgents, withNode bool) *restFFixture 
 	// A JavaScript action of a step needs Node.js, which the path reaches through a folder of its own.
 	getenv := life.opts.Getenv
 	system := "/usr/bin:/bin"
-	if node := restFNodeFolder(t); withNode && node != "" {
-		system = node + ":" + system
+	if withNode {
+		if node := restFNodeFolder(t, home); node != "" {
+			system = node + ":" + system
+		}
 	}
 	life.opts.Getenv = func(name string) string {
 		if name != "PATH" {

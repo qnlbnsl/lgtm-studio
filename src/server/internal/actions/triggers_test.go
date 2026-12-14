@@ -1,6 +1,7 @@
 package actions
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -34,12 +35,41 @@ func TestTriggersReadTheLinesUnderOn(t *testing.T) {
 		{"flow list", []string{"[push, pull_request, workflow_dispatch]"}, func(tr triggers) bool {
 			return tr.push != nil && tr.pullRequest != nil && tr.dispatch
 		}, "a flow list of events"},
+		{"flow mapping", []string{"{push: {branches: [main]}, pull_request: {branches-ignore: ['release/**'], types: [opened]}}"}, func(tr triggers) bool {
+			return tr.push != nil && tr.push.matches("main") && !tr.push.matches("feature") &&
+				tr.pullRequest != nil && tr.pullRequest.matches("feature") && !tr.pullRequest.matches("release/2026") &&
+				slices.Equal(tr.pullRequestTypes, []string{"opened"})
+		}, "each event has its own filters"},
+		{"inline push filter", []string{"push: {branches: [main]}"}, func(tr triggers) bool {
+			return tr.push != nil && tr.push.matches("main") && !tr.push.matches("feature")
+		}, "an inline mapping can filter one event"},
+		{"aliased branches", []string{"push: {branches: &allowed [main]}", "pull_request: {branches: *allowed}"}, func(tr triggers) bool {
+			return tr.push != nil && tr.push.matches("main") && !tr.push.matches("feature") &&
+				tr.pullRequest != nil && tr.pullRequest.matches("main") && !tr.pullRequest.matches("feature")
+		}, "an alias within the trigger snippet preserves the branch filter"},
 		{"block events", []string{"workflow_dispatch:", "push:", "  branches: [ main, 'dev*' ] # comment"}, func(tr triggers) bool {
 			return tr.dispatch && tr.push.matches("develop") && tr.push.matches("main") && !tr.push.matches("dev/x")
 		}, "an empty event, then one with filters and a comment"},
 		{"negation", []string{"push:", "  branches:", "    - 'release/**'", "    - '!release/old/**'"}, func(tr triggers) bool {
 			return tr.push.matches("release/new") && !tr.push.matches("release/old/1")
 		}, "a later negative pattern wins"},
+		{"indentless filters", []string{
+			"push:", "  branches-ignore:", "  - 'draft/**'",
+			"pull_request:", "  branches:", "  - 'release/**'", "  - '!release/old/**'", "  - 'release/old/kept'",
+			"  types:", "  - reopened", "  - synchronize", "  paths: ['src/**']",
+		}, func(tr triggers) bool {
+			return tr.push != nil && tr.push.matches("main") && !tr.push.matches("draft/feature") &&
+				tr.pullRequest != nil && tr.pullRequest.matches("release/new") && !tr.pullRequest.matches("release/old/1") &&
+				tr.pullRequest.matches("release/old/kept") && !tr.pullRequest.matches("main") &&
+				slices.Equal(tr.pullRequestTypes, []string{"reopened", "synchronize"})
+		}, "indentless lists preserve exclusions, pattern order, and pull request types"},
+		{"nested fields", []string{
+			"push: {tags: ['v*']}", "pull_request:", "  other: {branches: ['release/**'], types: [closed]}",
+			"  types: [opened]", "workflow_dispatch:", "  inputs: {branches: {type: string}}",
+		}, func(tr triggers) bool {
+			return tr.push != nil && !tr.push.matches("main") && tr.pullRequest != nil && tr.pullRequest.matches("main") &&
+				tr.dispatch && slices.Equal(tr.pullRequestTypes, []string{"opened"})
+		}, "branches and types are scoped to direct event fields"},
 	}
 	for _, c := range cases {
 		if got := parseTriggers(c.lines); !c.check(got) {

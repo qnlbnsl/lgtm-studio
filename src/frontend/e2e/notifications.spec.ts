@@ -367,6 +367,9 @@ notificationsTest.describe('a fresh server', () => {
     await page.getByRole('checkbox', { name: /^app/ }).click();
     expect(site.server.callsOf('scanFolders').at(-1)!.body).toEqual({ clientId: machine.id, folders: ['~/studio-test'] });
     await page.getByRole('button', { name: 'Add 1 repository', ...exact }).click();
+    // The step Add-ons comes before Done. This server offers none, so the person goes on without choosing.
+    await expect(page.getByRole('heading', { name: 'Choose your add-ons', ...exact })).toBeVisible();
+    await page.getByRole('button', { name: 'Continue', ...exact }).click();
     await expect(page.getByRole('heading', { name: 'app is ready', ...exact })).toBeVisible();
     const added = site.server.callsOf('addRepository');
     expect(added.map((c) => c.body)).toEqual([{ clientId: machine.id, path: '/work/app' }]);

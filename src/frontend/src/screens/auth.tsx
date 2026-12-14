@@ -8,6 +8,7 @@ import { Icon, cx, update, go, live, refuse, FRAMED } from '../lib';
 import { HARNESSES } from '../data';
 import * as act from '../actions';
 import { SUPPORTED, addable } from './harness-catalog';
+import { AddonsStep } from './addons-step';
 import { AgentsStep, ServerAgents, agentsWhere, installLine, serverAgents, type AgentRowView } from './agents-step';
 import { runsAgents } from '../server/tests';
 import { captureSession, changeServer } from '../server/sync';
@@ -157,6 +158,16 @@ function repositoriesFoot(p: Picker, { back, skip, add }: { back: () => void; sk
   </>;
 }
 
+/** The foot of the add-on step. Continue and Skip for now both go on, so no add-on is ever needed to finish. */
+function addonsFoot({ back, next, locked }: { back: () => void; next: () => void; locked: boolean }) {
+  return <>
+    <button type="button" class="btn ghost" disabled={locked} onClick={back}><Icon name="arrow-left" size={14} /><span>{t('auth.first_run.back')}</span></button>
+    <span class="grow" />
+    <button type="button" class="btn ghost" onClick={next}>{t('auth.first_run.skip_for_now')}</button>
+    <button type="button" class="btn primary" onClick={next}>{t('auth.first_run.continue')}</button>
+  </>;
+}
+
 function doneStep(adding: ReturnType<typeof useAdding>, machine: Machine | undefined,
   back: () => void, finish: (repositoryId?: string) => void, working = false) {
   const ready = adding.rows.filter(readyRepository);
@@ -265,11 +276,14 @@ function SampleFirstRun({ s }: ScreenProps) {
   } else if (step === 'repositories') {
     body = <RepositoriesStep s={s} p={picker} machine={master} workspace={workspace} />;
     foot = repositoriesFoot(picker, {
-      back: () => move('models'), skip: () => { adding.reset(); move('done'); },
-      add: () => { adding.add(picker.picks()); picker.clear(); move('done'); },
+      back: () => move('models'), skip: () => { adding.reset(); move('addons'); },
+      add: () => { adding.add(picker.picks()); picker.clear(); move('addons'); },
     });
+  } else if (step === 'addons') {
+    body = <AddonsStep machine={master} />;
+    foot = addonsFoot({ back: () => move('repositories'), next: () => move('done'), locked: adding.running });
   } else {
-    ({ body, foot } = doneStep(adding, master, () => move('repositories'), finish));
+    ({ body, foot } = doneStep(adding, master, () => move('addons'), finish));
   }
   return <Guided step={step} reach={reach} onStep={move} wide={step === 'models'} locked={adding.running} onSkip={skipAll} foot={foot}>
     <div class="gs-step" key={step}>{body}</div>
@@ -352,11 +366,14 @@ function ServerFirstRun({ s }: ScreenProps) {
     </div>;
     body = <RepositoriesStep s={s} p={picker} machine={machine} workspace={workspace} machines={machines} />;
     foot = repositoriesFoot(picker, {
-      back: () => move('models'), skip: () => { adding.reset(); move('done'); },
-      add: () => { adding.add(picker.picks()); picker.clear(); move('done'); },
+      back: () => move('models'), skip: () => { adding.reset(); move('addons'); },
+      add: () => { adding.add(picker.picks()); picker.clear(); move('addons'); },
     });
+  } else if (step === 'addons') {
+    body = <AddonsStep machine={machine} />;
+    foot = addonsFoot({ back: () => move('repositories'), next: () => move('done'), locked: adding.running });
   } else {
-    ({ body, foot } = doneStep(adding, machine, () => move('repositories'), finish, working));
+    ({ body, foot } = doneStep(adding, machine, () => move('addons'), finish, working));
   }
   return <Guided step={step} reach={reach} onStep={move} wide={step === 'models'} locked={adding.running || working} onSkip={() => void finish()} skipping={working} foot={foot}>
     <div class="gs-step" key={step}>{body}</div>

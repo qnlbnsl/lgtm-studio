@@ -3,6 +3,7 @@
 // that streams, and a modal editor that takes over the whole grid.
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { copyText } from '../secure-context';
+import { clampTerminalSize, maxTerminalSize, minTerminalSize, terminalFontStack } from '../font-preferences';
 import { Icon, cx, update, notify, href, ago, store, useNow, persist, remember, uid, clamp, useMedia } from '../lib';
 import { teamsOf, teamName, agentsOfTeam, machineOf, repoOf, mainOf, byId, MAIN } from '../data';
 import * as act from '../actions';
@@ -38,7 +39,7 @@ export interface TermSession {
 }
 export interface ProjectTerminals { sessions: TermSession[]; active: Id | null; pasted?: number }
 /** The Terminal tab's slice of the store. */
-export interface TerminalState { byProject: Record<Id, ProjectTerminals>; fontSize: number }
+export interface TerminalState { byProject: Record<Id, ProjectTerminals> }
 interface Worktree { label?: string; root: string; branch: string; machine: Id; team?: Team; status?: string }
 interface Key { key: string; ctrl?: boolean }
 
@@ -479,7 +480,7 @@ export function TerminalPanel({ s, place, onClose }: { s: State; place: Project;
   </section>;
 }
 export function seedTerminal(state: Omit<State, SeededSlices> & { terminal?: TerminalState }): void {
-  state.terminal = { byProject: {}, fontSize: clamp(persist('termFont', 13), 11, 18) };
+  state.terminal = { byProject: {} };
 }
 
 // ---- the tab ---------------------------------------------------------------------
@@ -544,8 +545,9 @@ export function TerminalTab({ s, project }: { s: State; project: Project; route?
   const [focused, setFocused] = useState(false);
   const [ctrl, setCtrl] = useState(false);
   const [dim, setDim] = useState({ cols: 80, rows: 24 });
-  const fs = s.terminal.fontSize;
-  const setFont = (n: number) => { const v = clamp(n, 11, 18); update((st) => { st.terminal.fontSize = v; }); remember('termFont', v); };
+  const fs = s.prefs.termFont;
+  const fontFamily = terminalFontStack(s.prefs.terminalFontName);
+  const setFont = (n: number) => act.setPref('termFont', clampTerminalSize(n));
 
   const select = (id: Id) => update(() => { term.active = id; });
   const remove = (x: TermSession) => update(() => {
@@ -620,7 +622,7 @@ export function TerminalTab({ s, project }: { s: State; project: Project; route?
     const ro = new ResizeObserver(measure); ro.observe(el);
     document.fonts?.ready.then(measure);
     return () => ro.disconnect();
-  }, [fs, sess?.id, !!sess]);
+  }, [fs, fontFamily, sess?.id, !!sess]);
   useLayoutEffect(() => { const el = screen.current; if (el && stick.current && !sess?.vim) el.scrollTop = el.scrollHeight; });
   useEffect(() => { stick.current = true; if (!phone) focus(); }, [sess?.id]);
   // A pasted command waits at the prompt with the keyboard on it.
@@ -654,7 +656,7 @@ export function TerminalTab({ s, project }: { s: State; project: Project; route?
   const stateWord = sess.status === 'offline' ? t('terminal.terminal_tab.machine_offline') : sess.status === 'dropped' ? t('terminal.terminal_tab.disconnected') : sess.status === 'reconnecting' ? t('terminal.terminal_tab.reconnecting')
     : sess.watching ? t('terminal.terminal_tab.watching') : sess.vim ? t('terminal.session.vim_mode', { mode: sess.vim.mode === 'insert' ? t('terminal.session.vim_insert') : t('terminal.session.vim_normal') }) : sess.running ? t('terminal.terminal_tab.running_label', { label: sess.running.label }) : t('terminal.terminal_tab.ready');
 
-  return <div class="term" style={{ '--term-fs': fs + 'px', '--term-lh': Math.round(fs * 1.45) + 'px' }}>
+  return <div class="term" style={{ '--term-lh': Math.round(fs * 1.45) + 'px' }}>
     <div class="term-tabs">
       <div class="term-tablist" role="tablist" aria-label={t('terminal.terminal_tab.terminal_sessions')}>
         {term.sessions.map((x) => <div key={x.id} class={cx('term-tab', x.id === sess.id && 'on')}>
@@ -671,11 +673,11 @@ export function TerminalTab({ s, project }: { s: State; project: Project; route?
       <span class="grow" />
       <div class="term-tools">
         <div class="term-font not-phone" role="group" aria-label={t('terminal.terminal_tab.text_size')}>
-          <button type="button" class="icon-btn" aria-label={t('terminal.terminal_tab.smaller_text')} data-tip={t('terminal.terminal_tab.smaller_text')} disabled={fs <= 11} onClick={() => setFont(fs - 1)}>
+          <button type="button" class="icon-btn" aria-label={t('terminal.terminal_tab.smaller_text')} data-tip={t('terminal.terminal_tab.smaller_text')} disabled={fs <= minTerminalSize} onClick={() => setFont(fs - 1)}>
             <Icon name="minus" size={14} />
           </button>
           <span class="num">{fs}</span>
-          <button type="button" class="icon-btn" aria-label={t('terminal.terminal_tab.larger_text')} data-tip={t('terminal.terminal_tab.larger_text')} disabled={fs >= 18} onClick={() => setFont(fs + 1)}>
+          <button type="button" class="icon-btn" aria-label={t('terminal.terminal_tab.larger_text')} data-tip={t('terminal.terminal_tab.larger_text')} disabled={fs >= maxTerminalSize} onClick={() => setFont(fs + 1)}>
             <Icon name="plus" size={14} />
           </button>
         </div>
@@ -683,7 +685,7 @@ export function TerminalTab({ s, project }: { s: State; project: Project; route?
           { label: t('terminal.terminal_tab.rename_session'), icon: 'pencil', onSelect: () => rename(sess) },
           { label: t('terminal.terminal_tab.copy_all_output'), icon: 'copy', onSelect: () => copyAll(sess) },
           { label: t('terminal.terminal_tab.clear_scrollback'), icon: 'rotate-ccw', disabled: !!sess.vim, onSelect: () => update(() => { sess.lines = []; }) },
-          ...(phone ? [{ sep: true }, { label: t('terminal.terminal_tab.larger_text'), icon: 'plus', disabled: fs >= 18, onSelect: () => setFont(fs + 1) }, { label: t('terminal.terminal_tab.smaller_text'), icon: 'minus', disabled: fs <= 11, onSelect: () => setFont(fs - 1) }] : []),
+          ...(phone ? [{ sep: true }, { label: t('terminal.terminal_tab.larger_text'), icon: 'plus', disabled: fs >= maxTerminalSize, onSelect: () => setFont(fs + 1) }, { label: t('terminal.terminal_tab.smaller_text'), icon: 'minus', disabled: fs <= minTerminalSize, onSelect: () => setFont(fs - 1) }] : []),
           { sep: true },
           { label: t('terminal.terminal_tab.close_session'), icon: 'x', danger: true, onSelect: () => close(sess) },
         ]} />
@@ -778,7 +780,6 @@ const screenOf = (id: string): Screen => {
   return screen;
 };
 const draw = (screen: Screen, data: string | Uint8Array) => { if (screen.xterm) screen.xterm.write(data); else screen.pending.push(data); };
-let termFont = clamp(persist('termFont', 13), 11, 18);
 /** The terminal the owner chose last in each place. */
 const chosen = new Map<string, string>();
 /** Ended terminals that the owner closed on this page. The server keeps an ended terminal in its list for 10 minutes. */
@@ -843,7 +844,9 @@ function ownerContext(terminal: srv.Terminal, attachment: srv.Attachment | undef
 }
 
 /** One terminal's renderer. It fills its host, follows the host's size, and sends the keys of a page that holds the input. */
-function ServerScreen({ terminal, attachment, active, onSize }: { terminal: srv.Terminal; attachment: srv.Attachment | undefined; active: boolean; onSize: () => void }) {
+function ServerScreen({ terminal, attachment, active, onSize, fontFamily, fontSize }: {
+  terminal: srv.Terminal; attachment: srv.Attachment | undefined; active: boolean; onSize: () => void; fontFamily: string; fontSize: number;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const screen = screenOf(terminal.id);
   const [ready, setReady] = useState(!!screen.xterm);
@@ -852,7 +855,7 @@ function ServerScreen({ terminal, attachment, active, onSize }: { terminal: srv.
   useEffect(() => {
     if (screen.xterm) return;
     let gone = false;
-    void newXterm({ cols: screen.size.cols, rows: screen.size.rows, fontSize: termFont, scrollback: 5000 }).then((xterm) => {
+    void newXterm({ cols: screen.size.cols, rows: screen.size.rows, fontFamily, fontSize, scrollback: 5000 }).then((xterm) => {
       if (gone || screen.xterm) { xterm.dispose(); return; }
       // Control and the backtick key belong to the page, and so do pasting and copying a selection.
       xterm.attachCustomKeyEventHandler((e) => !(e.ctrlKey && (e.code === 'Backquote' || (e.key.toLowerCase() === 'v' && !e.altKey) || (e.key.toLowerCase() === 'c' && (e.shiftKey || xterm.hasSelection())))));
@@ -871,10 +874,11 @@ function ServerScreen({ terminal, attachment, active, onSize }: { terminal: srv.
   useLayoutEffect(() => {
     const el = host.current; const xterm = screen.xterm;
     if (!el || !xterm || !active) return undefined;
+    xterm.options.fontFamily = fontFamily;
+    xterm.options.fontSize = fontSize;
     if (!xterm.element) xterm.open(el); else if (xterm.element.parentElement !== el) el.appendChild(xterm.element);
     const fit = () => {
-      if (xterm.options.fontSize !== termFont) xterm.options.fontSize = termFont;
-      const measured = measureXterm(el, xterm, termFont);
+      const measured = measureXterm(el, xterm, fontSize);
       if (!measured) return;
       const size = srv.fitSize(measured.cols, measured.rows);
       if (xterm.cols !== size.cols || xterm.rows !== size.rows) { xterm.resize(size.cols, size.rows); screen.size = size; onSize(); }
@@ -882,10 +886,13 @@ function ServerScreen({ terminal, attachment, active, onSize }: { terminal: srv.
     };
     fit();
     const observer = new ResizeObserver(fit); observer.observe(el);
-    void document.fonts?.ready.then(fit);
-    if (!matchMedia('(max-width: 860px)').matches) xterm.focus();
-    return () => observer.disconnect();
-  }, [terminal.id, active, ready, termFont, attachment, acceptsInput]);
+    let current = true;
+    void document.fonts?.ready.then(() => { if (current) fit(); });
+    return () => { current = false; observer.disconnect(); };
+  }, [terminal.id, active, ready, fontFamily, fontSize, attachment, acceptsInput]);
+  useLayoutEffect(() => {
+    if (active && ready && !matchMedia('(max-width: 860px)').matches) screen.xterm?.focus();
+  }, [terminal.id, active, ready, attachment, acceptsInput]);
   // Disable keys while the attachment cannot write.
   useEffect(() => { if (screen.xterm) screen.xterm.options.disableStdin = !acceptsInput; });
   return <div ref={host} class="term-host" hidden={!active} aria-label={t('terminal.terminal_tab.terminal_input_for_session_label', { session_label: terminal.name })} />;
@@ -893,6 +900,8 @@ function ServerScreen({ terminal, attachment, active, onSize }: { terminal: srv.
 
 /** The terminals of one place on a server. */
 function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
+  const termFont = s.prefs.termFont;
+  const fontFamily = terminalFontStack(s.prefs.terminalFontName);
   const key = srv.placeKey(place);
   const all = srv.terminalsOf(place);
   // Repository agents use their project's terminal record even on the repository page.
@@ -1024,11 +1033,7 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
   const stateWord = ended ? t('live.terminal.live_terminal_tab.ended') : offline ? t('terminal.terminal_tab.machine_offline') : reconnecting || att?.state === 'attaching' ? t('terminal.terminal_tab.reconnecting')
     : running ? t('terminal.terminal_tab.running_label', { label: running })
       : watching ? t('terminal.terminal_tab.watching') : t('terminal.terminal_tab.ready');
-  const setFont = (n: number) => {
-    termFont = clamp(n, 11, 18); remember('termFont', termFont);
-    for (const x of screens.values()) if (x.xterm) x.xterm.options.fontSize = termFont;
-    redraw((k) => k + 1);
-  };
+  const setFont = (n: number) => act.setPref('termFont', clampTerminalSize(n));
   const close = async (x: srv.Terminal) => {
     const left = list.filter((y) => y.id !== x.id);
     const after = left[Math.max(0, list.indexOf(x) - 1)];
@@ -1076,7 +1081,7 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
     screen.xterm?.focus();
   };
 
-  return <div class="term" style={{ '--term-fs': termFont + 'px' }}>
+  return <div class="term">
     <div class="term-tabs">
       <div class="term-tablist" role="tablist" aria-label={t('terminal.terminal_tab.terminal_sessions')}>
         {list.map((x) => <div key={x.id} class={cx('term-tab', x.id === sess.id && 'on')}>
@@ -1094,11 +1099,11 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
       <span class="grow" />
       <div class="term-tools">
         <div class="term-font not-phone" role="group" aria-label={t('terminal.terminal_tab.text_size')}>
-          <button type="button" class="icon-btn" aria-label={t('terminal.terminal_tab.smaller_text')} data-tip={t('terminal.terminal_tab.smaller_text')} disabled={termFont <= 11} onClick={() => setFont(termFont - 1)}>
+          <button type="button" class="icon-btn" aria-label={t('terminal.terminal_tab.smaller_text')} data-tip={t('terminal.terminal_tab.smaller_text')} disabled={termFont <= minTerminalSize} onClick={() => setFont(termFont - 1)}>
             <Icon name="minus" size={14} />
           </button>
           <span class="num">{termFont}</span>
-          <button type="button" class="icon-btn" aria-label={t('terminal.terminal_tab.larger_text')} data-tip={t('terminal.terminal_tab.larger_text')} disabled={termFont >= 18} onClick={() => setFont(termFont + 1)}>
+          <button type="button" class="icon-btn" aria-label={t('terminal.terminal_tab.larger_text')} data-tip={t('terminal.terminal_tab.larger_text')} disabled={termFont >= maxTerminalSize} onClick={() => setFont(termFont + 1)}>
             <Icon name="plus" size={14} />
           </button>
         </div>
@@ -1106,7 +1111,7 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
           ...(!sess.agentId ? [{ label: t('terminal.terminal_tab.rename_session'), icon: 'pencil', disabled: ended, onSelect: () => rename(sess) }] : []),
           { label: t('terminal.terminal_tab.copy_all_output'), icon: 'copy', onSelect: copyAll },
           { label: t('terminal.terminal_tab.clear_scrollback'), icon: 'rotate-ccw', disabled: !screen.xterm || screen.xterm.buffer.active.type === 'alternate', onSelect: () => screen.xterm?.clear() },
-          ...(phone ? [{ sep: true }, { label: t('terminal.terminal_tab.larger_text'), icon: 'plus', disabled: termFont >= 18, onSelect: () => setFont(termFont + 1) }, { label: t('terminal.terminal_tab.smaller_text'), icon: 'minus', disabled: termFont <= 11, onSelect: () => setFont(termFont - 1) }] : []),
+          ...(phone ? [{ sep: true }, { label: t('terminal.terminal_tab.larger_text'), icon: 'plus', disabled: termFont >= maxTerminalSize, onSelect: () => setFont(termFont + 1) }, { label: t('terminal.terminal_tab.smaller_text'), icon: 'minus', disabled: termFont <= minTerminalSize, onSelect: () => setFont(termFont - 1) }] : []),
           ...(!sess.agentId ? [{ sep: true }, { label: t('terminal.terminal_tab.close_session'), icon: 'x', danger: true, onSelect: () => void close(sess) }] : []),
         ]} />
       </div>
@@ -1132,7 +1137,7 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
       <span class="grow">{att?.error || (exit !== undefined ? t('terminals.ended_with', { code: exit }) : t('terminals.ended'))}</span>
     </div>}
     {!ended && att?.error && <div class="term-bar error" role="status">{att.error}</div>}
-    {list.map((x) => <ServerScreen key={x.id} terminal={x} attachment={srv.attachmentOf(x.id)} active={x.id === sess.id} onSize={() => redraw((k) => k + 1)} />)}
+    {list.map((x) => <ServerScreen key={x.id} terminal={x} attachment={srv.attachmentOf(x.id)} active={x.id === sess.id} onSize={() => redraw((k) => k + 1)} fontFamily={fontFamily} fontSize={termFont} />)}
     <div class="term-keys only-phone-keys" role="group" aria-label={t('terminal.terminal_tab.extra_keys')}>
       {PHONE_KEYS.map(([label, text, name]) => <button type="button" key={label} aria-label={name || label} aria-pressed={text === null ? screen.ctrl : undefined} disabled={!live}
         onPointerDown={(e) => e.preventDefault()} onClick={() => tapKey(text)}>{label}</button>)}

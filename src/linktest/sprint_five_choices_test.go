@@ -49,8 +49,8 @@ func itemSevenLargeSession() itemSevenSession {
 	return session
 }
 
-// itemSevenExpectedDescription is the oracle of the contract's priority for a session whose
-// other models have no efforts of their own. It returns the description the client must send.
+// itemSevenExpectedDescription returns the description the client must send according to the
+// contract's priority for models and their efforts.
 // Every description carries the permission levels of the harness's profile, which are all five
 // for Claude Code, and they count in the budget before any option (issue 272).
 func itemSevenExpectedDescription(session itemSevenSession) *linkv1.HarnessDescription {
@@ -89,9 +89,10 @@ func itemSevenExpectedDescription(session itemSevenSession) *linkv1.HarnessDescr
 			cut = true
 			break
 		}
-		// Only the default model has efforts in the fixture's sessions.
 		if i == 0 {
 			take(&model.Efforts, session.efforts, nil)
+		} else {
+			take(&model.Efforts, session.otherEfforts[option.id], nil)
 		}
 	}
 	description.Cut = cut
@@ -104,7 +105,8 @@ func itemSevenExactDescription(t *testing.T, size int) *linkv1.HarnessDescriptio
 	t.Helper()
 	description := &linkv1.HarnessDescription{
 		AdapterVersion: itemSevenAdapter, SignedIn: true, Cut: true,
-		Modes: []*linkv1.HarnessOption{{Id: "auto", Label: "Auto"}},
+		Modes:  []*linkv1.HarnessOption{{Id: "auto", Label: "Auto"}},
+		Models: []*linkv1.HarnessModel{{Id: accountUsageOpus, Label: "Opus", Efforts: []*linkv1.HarnessOption{{Id: "medium", Label: "Medium"}}}},
 	}
 	for n := 0; size-proto.Size(description) > 200; n++ {
 		id := fmt.Sprintf("pad-%04d-", n)
@@ -279,6 +281,12 @@ func testItemSevenScriptedDescription(t *testing.T) {
 func testItemSevenCutAndUnusable(t *testing.T) {
 	requirePostgres(t)
 	session := itemSevenLargeSession()
+	// Keep two approved models ahead of the cut so an explicit choice can
+	// differ from the saved default in both its model and its effort.
+	approved := modelPolicySession()
+	copy(session.models, approved.models[:2])
+	session.efforts = approved.efforts
+	session.otherEfforts = map[string][]itemSevenOption{session.models[1].id: approved.efforts}
 	want := itemSevenExpectedDescription(session)
 	f := newItemSevenFixture(t, itemSevenOptions{session: session})
 
@@ -320,17 +328,17 @@ func testItemSevenCutAndUnusable(t *testing.T) {
 		return f.addCheckout(t, path).GetRepository().GetId()
 	}
 
-	// Omitted choices start with the adapter defaults, an advertised model starts, and a cut
+	// Omitted choices use the saved defaults, an explicit model and effort start, and a cut
 	// model is refused before any row is written.
 	lead, start := f.startLead(t, &webv1.CreateProjectRequest{RepositoryId: repository(), Goal: "item seven default choices"})
-	if start.start.ModelId != nil || start.start.EffortId != nil ||
+	if start.start.GetModelId() != accountUsageOpus || start.start.GetEffortId() != "medium" ||
 		start.start.GetPermissionLevel() != linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW {
-		t.Fatal("A project without explicit choices did not start with the adapter defaults and automatic review.")
+		t.Fatal("A project without explicit choices did not start with the saved defaults and automatic review.")
 	}
 	advertised := want.GetModels()[1].GetId()
-	explicit, start := f.startLead(t, &webv1.CreateProjectRequest{RepositoryId: repository(), Goal: "item seven advertised model", ModelId: proto.String(advertised)})
-	if start.start.GetModelId() != advertised {
-		t.Fatal("The advertised model did not reach the start.")
+	explicit, start := f.startLead(t, &webv1.CreateProjectRequest{RepositoryId: repository(), Goal: "item seven advertised model", ModelId: proto.String(advertised), EffortId: proto.String("high")})
+	if start.start.GetModelId() != advertised || start.start.GetEffortId() != "high" {
+		t.Fatal("The advertised model and effort did not reach the start.")
 	}
 	f.stopLead(t, lead.GetLeadAgentId())
 	f.stopLead(t, explicit.GetLeadAgentId())

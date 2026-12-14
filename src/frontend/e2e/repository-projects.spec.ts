@@ -4,11 +4,13 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { AgentRole, AgentService, AgentState, type AgentSchema, type HarnessChoiceSchema } from '@lgtm/api/agents';
+import { AgentRole, AgentService, AgentState, type AgentSchema } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectKind, ProjectMergeState, ProjectService, type ProjectSchema } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
+import { SignInService } from '@lgtm/api/signins';
 import { expect, type Page } from '@playwright/test';
+import { verifiedClaude } from './fixtures/verified-claude';
 import { controlledAgentUnary, controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
@@ -42,10 +44,7 @@ const agents = [
   lead(finished, AgentState.STOPPED),
   lead(archived, AgentState.STOPPED),
 ];
-const choice: MessageInitShape<typeof HarnessChoiceSchema> = {
-  id: machine.id + '-claude', clientId: machine.id, harness: 'claude',
-  result: { case: 'description', value: { signedIn: true, cut: true, models: [], defaultModelEfforts: [] } },
-};
+const claude = verifiedClaude(machine.id, 'Worktree Claude', { cut: true });
 
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
   if (signal.aborted) done();
@@ -59,10 +58,10 @@ async function servePeer(pageOrigin: string) {
   const updateProject = controlledAgentUnary(ProjectService.method.updateProject);
   const createProject = controlledAgentUnary(ProjectService.method.createProject);
   const server = await serveAgentServer({
-    pageOrigin,
+    pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName],
+        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { clients: [machine] } } };
@@ -73,9 +72,14 @@ async function servePeer(pageOrigin: string) {
         await untilAborted(signal);
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { choices: [choice] } } };
+        yield { change: { case: 'all', value: { choices: [claude.choice] } } };
         await untilAborted(signal);
       });
+      router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { signIns: [claude.signIn] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(ProjectService.method.listSessionBackups, () => ({ backups: [] }));
       for (const endpoint of [projects, agentWatch, archive, updateProject, createProject]) endpoint.register(router);
     },
   });
@@ -101,6 +105,7 @@ const projectsTest = test.extend<{ peer: Peer & { websiteOrigin: string } }>({
     }
   },
 });
+projectsTest.use({ ignoreHTTPSErrors: true });
 
 /** Opens a page of the website and sends the first snapshots of the projects and the agents. */
 async function open(page: Page, peer: Peer, path: string, projects: ProjectRecord[], records: AgentRecord[] = agents) {
@@ -203,11 +208,14 @@ projectsTest('New project sends the merge target and names the branch of the new
   const target = dialog.getByLabel('Merge into', exact);
   await expect(target).toHaveAttribute('placeholder', 'main');
   await target.fill('release/next');
+  await expect(dialog.getByRole('button', { name: `${claude.signIn.name} (Account)`, ...exact })).toBeVisible();
   await dialog.getByRole('button', { name: 'Create project', ...exact }).click();
 
   await expect.poll(() => peer.createProject.calls.length).toBe(1);
   const call = peer.createProject.calls[0]!;
-  expect(call.body).toMatchObject({ clientId: machine.id, repositoryId: repository.id, goal: 'Ship the wishlist.', mergeTarget: 'release/next' });
+  expect(call.body).toMatchObject({
+    clientId: machine.id, repositoryId: repository.id, goal: 'Ship the wishlist.', mergeTarget: 'release/next', signInId: claude.signIn.id,
+  });
   const project: ProjectRecord = {
     ...base, id: 'wishlist-project', name: 'Ship the wishlist', goal: 'Ship the wishlist.', leadAgentId: 'wishlist-lead',
     branch: 'lgtm/ship-the-wishlist-9f8e7d', mergeTarget: 'release/next',
@@ -224,7 +232,9 @@ projectsTest('New project leaves the merge target out when the field is empty', 
   await page.getByRole('button', { name: 'New project', ...exact }).click();
   const dialog = page.getByRole('dialog', { name: 'New project' });
   await dialog.getByLabel('Goal', exact).fill('Ship the wishlist.');
+  await expect(dialog.getByRole('button', { name: `${claude.signIn.name} (Account)`, ...exact })).toBeVisible();
   await dialog.getByRole('button', { name: 'Create project', ...exact }).click();
   await expect.poll(() => peer.createProject.calls.length).toBe(1);
+  expect(peer.createProject.calls[0]!.body.signInId).toBe(claude.signIn.id);
   expect(peer.createProject.calls[0]!.body.mergeTarget, 'An empty field means the main branch.').toBeUndefined();
 });

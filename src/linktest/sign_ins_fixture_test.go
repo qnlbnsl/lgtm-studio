@@ -22,6 +22,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/servertest"
@@ -44,9 +45,17 @@ import (
 // copy of either call, because each carries a secret.
 
 func (r *relay) GetSignIn(ctx context.Context, call *connect.Request[linkv1.GetSignInRequest]) (*connect.Response[linkv1.GetSignInResponse], error) {
+	return forwardGetSignIn(ctx, r.upstream, call)
+}
+
+func (p *sprintFiveOutputTap) GetSignIn(ctx context.Context, call *connect.Request[linkv1.GetSignInRequest]) (*connect.Response[linkv1.GetSignInResponse], error) {
+	return forwardGetSignIn(ctx, p.upstream, call)
+}
+
+func forwardGetSignIn(ctx context.Context, upstream linkv1connect.LinkServiceClient, call *connect.Request[linkv1.GetSignInRequest]) (*connect.Response[linkv1.GetSignInResponse], error) {
 	forward := connect.NewRequest(call.Msg)
 	forward.Header().Set(sprintSevenTokenHeader, call.Header().Get(sprintSevenTokenHeader))
-	reply, err := r.upstream.GetSignIn(ctx, forward)
+	reply, err := upstream.GetSignIn(ctx, forward)
 	if err != nil {
 		return nil, err
 	}
