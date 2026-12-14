@@ -131,8 +131,12 @@ export function homePath(center: string, type: string | null): string {
   return text ? '/home?' + text : '/home';
 }
 
-export interface NeedsAttentionProps { s: State; route: Route; center: string; scope: ScopeLike | undefined; size: Size; panelOpen: boolean }
-export function NeedsAttention({ s, route, center, scope, size, panelOpen }: NeedsAttentionProps) {
+export interface NeedsAttentionProps {
+  s: State; route: Route; center: string; scope: ScopeLike | undefined; size: Size; panelOpen: boolean;
+  /** What `useAttention` found for this scope; the command center computes it once for the count and the table. */
+  attention: ReturnType<typeof useAttention>;
+}
+export function NeedsAttention({ s, route, center, scope, size, panelOpen, attention }: NeedsAttentionProps) {
   const now = useNow();
   // Each request opens and closes on its own, by the owner's rule of 2026-11-20 for every collapsible thing (issue 1549).
   const [openIds, setOpenIds] = useState<ReadonlySet<Id>>(() => new Set());
@@ -144,7 +148,7 @@ export function NeedsAttention({ s, route, center, scope, size, panelOpen }: Nee
   const kind = KIND_FROM_ROUTE[route.parts[1]!] || route.query.get('type') || null;
   const setKind = (k: string | null) => go(homePath(center, k));
 
-  const { all, files } = useAttention(s, scope);
+  const { all, files } = attention;
   const fileKind = tx('agent_files.repository_file');
   const filesInScope = (skip?: string) => files.filter((file) => !f.project
     && (skip === 'kind' || !kind || kind === REPOSITORY_FILE)
@@ -207,6 +211,15 @@ export function NeedsAttention({ s, route, center, scope, size, panelOpen }: Nee
         {tx('home.home.show_answered')}
       </label>
       {anyFilter && <button type="button" class="btn ghost sm" onClick={clear}>{tx('home.home.clear')}</button>}
+      {/* The phone layout hides the column titles, so a menu offers the same orders there. */}
+      <Menu class="btn filter-btn hc-sort" label={tx('home.centers.sort_by', { column: col.label, direction: tx(sort.dir === 'asc' ? 'home.centers.ascending' : 'home.centers.descending').toLowerCase() })} width={240}
+        trigger={<><span class="muted">{tx('home.centers.sort')}</span><b>{col.label}</b><Icon name={sort.dir === 'asc' ? 'arrow-up' : 'arrow-down'} size={12} /></>}
+        items={[
+          ...COLS.map((c) => ({ label: c.label, checked: sort.col === c.id, onSelect: () => setSort(sort.col === c.id ? sort : nextSort(sort, c.id, !!c.num)) })),
+          { sep: true },
+          { label: tx('home.centers.ascending'), checked: sort.dir === 'asc', onSelect: () => setSort({ ...sort, dir: 'asc' }) },
+          { label: tx('home.centers.descending'), checked: sort.dir === 'desc', onSelect: () => setSort({ ...sort, dir: 'desc' }) },
+        ]} />
     </div>
     <table class="table rq-table" data-hide={hidden.join(' ') || undefined}>
       <colgroup>

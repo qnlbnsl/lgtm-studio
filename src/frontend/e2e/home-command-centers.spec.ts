@@ -4,6 +4,8 @@ import { serveWebsite, test } from './support/repository-server';
 
 const exact = { exact: true };
 const shots = resolve(import.meta.dirname, '../../../design/builds/addons-and-home');
+/** The design captures are written only when asked, so an ordinary run never changes tracked files. */
+const capture = (page: Page, name: string) => process.env.HOME_CAPTURE === '1' ? page.screenshot({ path: `${shots}/${name}` }) : Promise.resolve();
 
 async function openSample(page: Page, origin: string) {
   await page.goto(origin + '/?sample=1#/home');
@@ -15,7 +17,12 @@ async function openSample(page: Page, origin: string) {
 
 const widget = (page: Page, name: string) => page.locator('.hc-grid > section.hc-w:not([data-dnd-placeholder])', { has: page.getByRole('heading', { name, ...exact }) });
 const order = (page: Page) => page.locator('.hc-grid > section.hc-w:not([data-dnd-placeholder]) h2').allTextContents();
+/** The "Widgets" panel: a side region on a desk, and a dialog where it covers the page. */
+const panelOf = (page: Page) => page.locator('.hc-panel[aria-labelledby="hc-panel-title"]');
 const sizeOf = async (tile: Locator) => (await tile.getAttribute('class'))!.split(/\s+/).find((c) => /^[SML]$/.test(c));
+
+/** Waits until no widget is settling from the last change, so its box is where it stands. */
+const settled = (page: Page) => page.waitForFunction(() => [...document.querySelectorAll('.hc-grid > .hc-w')].every((el) => !el.getAnimations().length));
 
 /** Leaves Default and comes back, so the order on screen is the one the server saved. */
 async function reopenDefault(page: Page) {
@@ -63,11 +70,11 @@ test('Home shows command center tabs over widgets, sorts Needs attention and ope
     await page.emulateMedia({ colorScheme: 'light' });
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await page.waitForTimeout(400);
-    await page.screenshot({ path: `${shots}/T6-home-${phone ? 'phone' : 'desktop'}-light.png` });
+    await capture(page, `T6-home-${phone ? 'phone' : 'desktop'}-light.png`);
 
     // The Widgets panel lists every widget with where it comes from. Needs attention loses three columns meanwhile.
     await page.getByRole('button', { name: /^Widgets/ }).click();
-    const panel = page.getByRole('complementary', { name: 'Widgets' });
+    const panel = panelOf(page);
     await expect(panel.getByText('On this command center · 3', exact)).toBeVisible();
     await expect(panel.getByText('From Release watch · by tomas-lind').first()).toBeVisible();
     if (!phone) {
@@ -81,7 +88,7 @@ test('Home shows command center tabs over widgets, sorts Needs attention and ope
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     // Colours change with a short transition; the picture waits for it to end.
     await page.waitForTimeout(400);
-    await page.screenshot({ path: `${shots}/T6-home-${phone ? 'phone' : 'desktop'}-dark.png` });
+    await capture(page, `T6-home-${phone ? 'phone' : 'desktop'}-dark.png`);
     await panel.getByRole('button', { name: 'Remove Working now', ...exact }).click();
     await expect(panel.getByText('On this command center · 3', exact)).toBeVisible();
     await page.keyboard.press('Escape');
@@ -104,7 +111,7 @@ test('Home shows command center tabs over widgets, sorts Needs attention and ope
     await page.getByRole('button', { name: 'New', ...exact }).click();
     await expect(page.getByRole('link', { name: 'My command center by you', ...exact })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByText('This command center has no widgets yet.', exact)).toBeVisible();
-    await expect(page.getByRole('complementary', { name: 'Widgets' })).toBeVisible();
+    await expect(panelOf(page)).toBeVisible();
   } finally {
     await web.stop();
   }
@@ -137,6 +144,8 @@ test('a widget moves by dragging its handle and resizes by its corner and by the
     await expect(page.locator('.hc-drop')).toBeHidden();
 
     // Drag the corner of "Agents waiting on you" to one column: it becomes Small.
+    // The widgets settle from their old places first; the corner is measured once they stand still.
+    await settled(page);
     const tile = widget(page, 'Agents waiting on you');
     const corner = tile.locator('.hc-corner');
     const box = (await corner.boundingBox())!;
@@ -202,12 +211,130 @@ test('the keyboard alone moves, resizes and removes a widget', async ({ page, we
     await page.getByRole('button', { name: 'Remove Agents waiting on you', ...exact }).focus();
     await page.keyboard.press('Enter');
     await expect.poll(() => order(page)).toEqual(['Needs attention', 'Coming up']);
+    // Focus goes to the handle of the widget beside the removed one, not to the page.
+    await expect(page.getByRole('button', { name: 'Move Coming up', ...exact })).toBeFocused();
 
     await page.getByRole('button', { name: 'Done', ...exact }).focus();
     await page.keyboard.press('Enter');
     await reopenDefault(page);
     expect(await order(page)).toEqual(['Needs attention', 'Coming up']);
     expect(await sizeOf(widget(page, 'Coming up'))).toBe('S');
+  } finally {
+    await web.stop();
+  }
+});
+
+test('Change scope saves the repositories and request types of a command center', async ({ page, website }) => {
+  const web = await serveWebsite(website);
+  try {
+    await openSample(page, web.origin);
+    // Default holds everything, so it offers no scope to change.
+    await expect(page.getByRole('button', { name: 'Change scope', ...exact })).toHaveCount(0);
+    await page.getByRole('link', { name: /Release watch/ }).click();
+    const chips = page.getByRole('list', { name: 'Scope', ...exact }).getByRole('listitem');
+    await expect(chips).toHaveText(['lgtm-studio', 'billing-api', 'Merge and Errored start']);
+    await page.getByRole('button', { name: 'Change scope', ...exact }).click();
+    const dialog = page.getByRole('dialog', { name: 'Change scope' });
+    await expect(dialog.getByRole('checkbox', { name: 'billing-api', ...exact })).toBeChecked();
+    await dialog.getByRole('checkbox', { name: 'billing-api', ...exact }).uncheck();
+    await dialog.getByRole('checkbox', { name: 'Approval', ...exact }).check();
+    await dialog.getByRole('button', { name: 'Save scope', ...exact }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(chips).toHaveText(['lgtm-studio', 'Approval, Merge and Errored start']);
+    // The scope was saved: it stands after leaving the command center and coming back.
+    await page.getByRole('link', { name: /^Default/ }).click();
+    await expect(page.getByRole('list', { name: 'Scope', ...exact }).getByRole('listitem')).toHaveText(['All repositories', 'Every type']);
+    await page.getByRole('link', { name: /Release watch/ }).click();
+    await expect(chips).toHaveText(['lgtm-studio', 'Approval, Merge and Errored start']);
+    // Clearing every box means every repository and every type.
+    await page.getByRole('button', { name: 'Change scope', ...exact }).click();
+    await dialog.getByRole('checkbox', { name: 'lgtm-studio', ...exact }).uncheck();
+    for (const kind of ['Approval', 'Merge', 'Errored start']) await dialog.getByRole('checkbox', { name: kind, ...exact }).uncheck();
+    await dialog.getByRole('button', { name: 'Save scope', ...exact }).click();
+    await expect(chips).toHaveText(['All repositories', 'Every type']);
+  } finally {
+    await web.stop();
+  }
+});
+
+test('on a phone, Needs attention sorts from a menu and the Widgets panel keeps the keyboard', async ({ page, website }, info) => {
+  test.skip(info.project.name !== 'phone', 'The column titles sort on a desk.');
+  const web = await serveWebsite(website);
+  try {
+    await openSample(page, web.origin);
+    const attention = widget(page, 'Needs attention');
+    const titles = attention.locator('tr.rq .rq-title .truncate');
+    await expect(attention.getByRole('columnheader', { name: 'Title' })).toBeHidden();
+    const sort = attention.getByRole('button', { name: /^Sort requests by/ });
+    await expect(sort).toHaveAccessibleName('Sort requests by Waiting, descending');
+    await expect(titles.first()).toHaveText('Merge docs/api-reference into main');
+    await sort.click();
+    await page.getByRole('menuitemradio', { name: 'Title', ...exact }).click();
+    await expect(sort).toHaveAccessibleName('Sort requests by Title, ascending');
+    await expect(titles.first()).toHaveText('How big is a large item?');
+    await sort.click();
+    await page.getByRole('menuitemradio', { name: 'Descending', ...exact }).click();
+    await expect(sort).toHaveAccessibleName('Sort requests by Title, descending');
+    await expect(titles.first()).not.toHaveText('How big is a large item?');
+
+    // The panel covers the page here, so it is a dialog that Tab and Shift+Tab do not leave.
+    const opener = page.getByRole('button', { name: /^Widgets/ });
+    await opener.click();
+    const panel = page.getByRole('dialog', { name: 'Widgets' });
+    await expect(panel.getByRole('button', { name: 'Close Widgets', ...exact })).toBeFocused();
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('Shift+Tab');
+      expect(await panel.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    }
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab');
+      expect(await panel.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    }
+    // Escape closes it from any control inside, and focus goes back to the button that opened it.
+    await panel.getByRole('button', { name: 'Add Working now', ...exact }).focus();
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+    await expect(opener).toBeFocused();
+  } finally {
+    await web.stop();
+  }
+});
+
+test('a change made while a save runs wins, and an interrupted corner drag changes nothing', async ({ page, website }, info) => {
+  test.skip(info.project.name === 'phone', 'The corner is checked with a mouse at desk width.');
+  const web = await serveWebsite(website);
+  try {
+    await openSample(page, web.origin);
+    await page.getByRole('button', { name: 'Arrange', ...exact }).click();
+    const tile = widget(page, 'Coming up');
+    // Three sizes in a row, with no wait between them: the last one is what stays and what is saved.
+    await page.evaluate(() => {
+      const tile = [...document.querySelectorAll('.hc-grid > section.hc-w')].find((el) => el.querySelector('h2')?.textContent === 'Coming up')!;
+      for (const name of ['Small', 'Large', 'Small']) tile.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!.click();
+    });
+    await expect.poll(() => sizeOf(tile)).toBe('S');
+    await settled(page);
+    await page.getByRole('button', { name: 'Done', ...exact }).click();
+    await reopenDefault(page);
+    expect(await sizeOf(widget(page, 'Coming up'))).toBe('S');
+
+    // A corner drag that the browser cancels puts the widget back as it was and saves nothing.
+    await page.getByRole('button', { name: 'Arrange', ...exact }).click();
+    const waiting = widget(page, 'Agents waiting on you');
+    const corner = waiting.locator('.hc-corner');
+    expect((await corner.boundingBox())!.width).toBeGreaterThanOrEqual(24);
+    const box = (await corner.boundingBox())!;
+    const left = (await waiting.boundingBox())!.x;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(left + 200, box.y, { steps: 6 });
+    await expect(waiting).toHaveClass(/\bS\b/);
+    await corner.dispatchEvent('pointercancel', { pointerId: 1, bubbles: true });
+    await page.mouse.up();
+    await expect.poll(() => sizeOf(waiting)).toBe('M');
+    await page.getByRole('button', { name: 'Done', ...exact }).click();
+    await reopenDefault(page);
+    expect(await sizeOf(widget(page, 'Agents waiting on you'))).toBe('M');
   } finally {
     await web.stop();
   }

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import {
-  centerTabs, countRows, inScope, joinWords, landingIndex, mergeShown, moveTo, nearestSize, newCenterName, nextSort,
-  offeredSizes, shownColumns, sizeForSpan, snapSize, spanAt, compareBy,
+  centerTabs, pickCenter, countRows, inScope, joinWords, landingIndex, mergeShown, moveTo, nearestSize, newCenterName, nextSort,
+  offeredSizes, shownColumns, sizeForSpan, snapSize, spanAt, compareBy, durationMs, PHONE_STEP,
 } from '../src/screens/home/layout.ts';
 
 test('a widget offers its listed sizes in the order S, M, L, and Medium when it lists none', () => {
@@ -115,4 +115,31 @@ test('a figure counts sample rows through the tone map', () => {
   expect(countRows(rows, [either], tone)).toBe(3);
   expect(countRows(rows, [{ field: 'asked', operator: 'older', value: { kind: { case: 'stringValue', value: '1h' } } }], tone)).toBe(3);
   expect(countRows(rows, [failed])).toBe(3);
+});
+
+test('on a phone the corner chooses Medium or Large by height, since both fill the row', () => {
+  expect(sizeForSpan(2, 2, 'M', PHONE_STEP)).toBe('L');
+  expect(sizeForSpan(2, 2, 'L', -PHONE_STEP)).toBe('M');
+  expect(sizeForSpan(2, 2, 'L', PHONE_STEP - 1)).toBe('L');
+  expect(sizeForSpan(2, 2, 'S', 0)).toBe('M');
+  expect(sizeForSpan(1, 2, 'L', PHONE_STEP)).toBe('S');
+  // A desk ignores the height.
+  expect(sizeForSpan(2, 4, 'M', 500)).toBe('M');
+});
+
+test('a CSS duration in seconds or milliseconds becomes milliseconds', () => {
+  expect(durationMs('.12s')).toBe(120);
+  expect(durationMs(' 120ms ')).toBe(120);
+  expect(durationMs('0.2s')).toBe(200);
+  expect(durationMs('90')).toBe(90);
+  expect(durationMs('')).toBe(120);
+  expect(durationMs('fast', 80)).toBe(80);
+});
+
+test('with no shown command center, none is picked, and Home draws its empty state', () => {
+  const c = (key: string, shown = true) => ({ key, name: key, by: '', origin: 'addon', shown });
+  expect(pickCenter(centerTabs([]), 'default')).toBeUndefined();
+  expect(pickCenter(centerTabs([c('release', false), c('night', false)]), 'release')).toBeUndefined();
+  expect(pickCenter(centerTabs([c('release'), c('night')]), 'gone')?.key).toBe('release');
+  expect(pickCenter(centerTabs([c('release'), c('night')]), 'night')?.key).toBe('night');
 });

@@ -14,7 +14,7 @@ import {
 import { Sortable, SortableKeyboardPlugin } from '@dnd-kit/dom/sortable';
 import { Icon, cx } from '../../lib';
 import { t as tx } from '../../texts';
-import { landingIndex, moveTo, offeredSizes, snapSize, spanAt, SIZES, type Size } from './layout';
+import { durationMs, landingIndex, moveTo, offeredSizes, snapSize, spanAt, SIZES, type Size } from './layout';
 
 export interface Tile {
   key: string;
@@ -45,7 +45,8 @@ interface Landing { target: string; after: boolean }
 function motion(): { duration: number; easing: string } | null {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
   const style = getComputedStyle(document.documentElement);
-  const duration = parseFloat(style.getPropertyValue('--motion-fast')) || 120;
+  // The token may be written in seconds or milliseconds; the browser takes milliseconds.
+  const duration = durationMs(style.getPropertyValue('--motion-fast'));
   return { duration, easing: style.getPropertyValue('--ease').trim() || 'ease' };
 }
 
@@ -56,7 +57,9 @@ export function WidgetGrid({ tiles, editing, onOrder, onSize, onRemove }: GridPr
   const handles = useRef(new Map<string, HTMLElement>());
   const before = useRef<Map<string, DOMRect> | null>(null);
   const [preview, setPreview] = useState<{ key: string; size: Size } | null>(null);
-  const resize = useRef<{ key: string; left: number; width: number; columns: number; gap: number; size: Size; offered: Size[] } | null>(null);
+  const resize = useRef<{ key: string; left: number; top: number; width: number; columns: number; gap: number; size: Size; offered: Size[]; preview: Size } | null>(null);
+  /** After a removal, focus goes to the widget that took its place, or to "Done". */
+  const focusNext = useRef<string | null>(null);
   const latest = useRef({ tiles, onOrder });
   latest.current = { tiles, onOrder };
   const order = tiles.map((tile) => tile.key).join('\n');
@@ -168,27 +171,41 @@ export function WidgetGrid({ tiles, editing, onOrder, onSize, onRemove }: GridPr
     if (!el || !grid.current || event.button !== 0) return;
     event.preventDefault();
     (event.currentTarget as Element).setPointerCapture(event.pointerId);
+    // A widget still settling from the last change jumps to its place first, so the drag measures where it stands.
+    for (const tileEl of elements.current.values()) for (const animation of tileEl.getAnimations()) animation.finish();
     const style = getComputedStyle(grid.current);
     resize.current = {
-      key: tile.key, left: el.getBoundingClientRect().left, width: grid.current.clientWidth,
+      key: tile.key, left: el.getBoundingClientRect().left, top: event.clientY, width: grid.current.clientWidth,
       columns: style.gridTemplateColumns.split(' ').filter(Boolean).length || 4, gap: parseFloat(style.columnGap) || 12,
-      size: tile.size, offered: offeredSizes(tile.sizes),
+      size: tile.size, offered: offeredSizes(tile.sizes), preview: tile.size,
     };
     setPreview({ key: tile.key, size: tile.size });
   };
   const moveResize = (event: PointerEvent) => {
     const r = resize.current;
     if (!r) return;
-    const size = snapSize(spanAt(event.clientX, r.left, r.width, r.columns, r.gap), r.columns, r.size, r.offered);
-    if (size !== preview?.size) setPreview({ key: r.key, size });
+    const size = snapSize(spanAt(event.clientX, r.left, r.width, r.columns, r.gap), r.columns, r.size, r.offered, event.clientY - r.top);
+    if (size !== r.preview) { r.preview = size; setPreview({ key: r.key, size }); }
   };
-  const endResize = () => {
+  // Release commits the size shown last. An interrupted drag puts the widget back as it was.
+  const endResize = (commit: boolean) => {
     const r = resize.current;
     resize.current = null;
-    const size = preview?.size;
     setPreview(null);
-    if (r && size && size !== r.size) { remember(); onSize(r.key, size); }
+    if (commit && r && r.preview !== r.size) { remember(); onSize(r.key, r.preview); }
   };
+  const removeTile = (index: number) => {
+    const key = tiles[index]!.key;
+    focusNext.current = tiles[index + 1]?.key ?? tiles[index - 1]?.key ?? '';
+    onRemove(key);
+  };
+  useLayoutEffect(() => {
+    const next = focusNext.current;
+    if (next === null) return;
+    focusNext.current = null;
+    const target = next ? handles.current.get(next) : document.querySelector<HTMLElement>('.hc-actions .btn.primary');
+    target?.focus();
+  }, [order]);
 
   return <div class={cx('hc-grid', editing && 'editing')} ref={grid}>
     {tiles.map((tile, index) => {
@@ -221,14 +238,15 @@ export function WidgetGrid({ tiles, editing, onOrder, onSize, onRemove }: GridPr
               </button>)}
             </span>
             <button type="button" class="hc-tool" aria-label={tx('home.centers.remove', { name: tile.name })} title={tx('home.centers.remove_short')}
-              onClick={() => onRemove(tile.key)}>
+              onClick={() => removeTile(index)}>
               <Icon name="x" size={14} />
             </button>
           </span>}
         </div>
         <div class="hc-w-body">{tile.body}</div>
         {editing && offered.length > 1 && <span class="hc-corner" aria-hidden="true" title={tx('home.centers.drag_to_resize')}
-          onPointerDown={(e) => startResize(e, tile)} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize} />}
+          onPointerDown={(e) => startResize(e, tile)} onPointerMove={moveResize} onPointerUp={() => endResize(true)}
+          onPointerCancel={() => endResize(false)} onLostPointerCapture={() => resize.current && endResize(false)} />}
       </section>;
     })}
     <div class="hc-drop" ref={line} hidden aria-hidden="true" />
