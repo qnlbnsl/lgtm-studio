@@ -175,6 +175,9 @@ type SignInHooks struct {
 	// Outcome records "Works" or "Refused" for the sign-in on the machine, with the account that
 	// the harness reported (rules 39, 40 and 69).
 	Outcome func(ctx context.Context, tx *store.Tx, machineID, id string, works bool, account *string) error
+	// RecheckRegistry handles a failed identity probe for the exact sign-in used by a start.
+	// A registry account must never fall back to the machine's preferred account.
+	RecheckRegistry func(ctx context.Context, tx *store.Tx, commands CommandLink, machineID, id string, revision int64) (bool, error)
 	// Usage reads the usage account of a sign-in as the machine sees it. Nil excludes nothing.
 	Usage SignInUsageFunc
 }

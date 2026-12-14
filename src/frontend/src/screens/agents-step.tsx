@@ -16,10 +16,10 @@ import { choiceSignedIn, machineOnlySignIn } from '../server/harness-signin';
 import { harnessSettingsOffered } from '../server/harness-settings';
 import { approveClient, captureSession, reason, type SessionScope } from '../server/sync';
 import { canInstall } from '../harnesses';
-import { useSignIns, workingAnywhere } from '../signins';
+import { accountStateWord, useSignIns, workingAnywhere } from '../signins';
 import { harnessId, useRegistry } from '../server/registry';
 import { SignInAttemptState, SignInMachineState, type RegistryAgent } from '@lgtm/api/signins';
-import { attemptOpen, type SignIn } from '../server/signins';
+import { attemptOpen, registryProblemOn, type SignIn } from '../server/signins';
 import { BOTH_ROLES } from './tests';
 import { WaitingMachines, offeredName } from './service';
 import { SUPPORTED, type Supported } from './harness-catalog';
@@ -158,7 +158,15 @@ function hasHarness(m: Machine, harness: string, choices: readonly HarnessChoice
 function harnessState(harness: string, machines: Machine[], choices: readonly HarnessChoice[], signIns: readonly SignIn[], works: boolean):
   Pick<AgentRowView, 'state' | 'stateText'> & { signIn: boolean } {
   const results = machines.map((m) => choiceOf(choices, m.id, harness)?.result);
-  if (works || machines.some((m) => choiceSignedIn(choiceOf(choices, m.id, harness)))) return { state: 'ready', signIn: false };
+  if (works) return { state: 'ready', signIn: false };
+  let problem = '';
+  for (const machine of machines) {
+    const choice = choiceOf(choices, machine.id, harness);
+    const account = registryProblemOn(signIns, harness, machine.id, choice?.signInId);
+    if (account) problem ||= accountStateWord(account, machine.id).word;
+    else if (choiceSignedIn(choice)) return { state: 'ready', signIn: false };
+  }
+  if (problem) return { state: 'error', stateText: problem, signIn: true };
   if (machines.some((m) => machineOnlySignIn(choiceOf(choices, m.id, harness)))) return { state: 'signin', signIn: true };
   if (results.some((r) => r?.case === 'failure' && r.value === HarnessDescriptionFailure.ADAPTER_MISSING)) {
     return { state: 'error', stateText: t('harnesses.state.adapter_missing'), signIn: false };

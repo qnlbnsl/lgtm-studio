@@ -635,10 +635,14 @@ func (s *Service) queueSignInCheck(ctx context.Context, tx *store.Tx, machineID 
 			return err
 		}
 	}
+	return enqueueSignInCheck(ctx, tx, s.commands, machineID, r)
+}
+
+func enqueueSignInCheck(ctx context.Context, tx *store.Tx, commands Commands, machineID string, r record) error {
 	command := &linkv1.Command{Action: &linkv1.Command_DescribeHarness{
 		DescribeHarness: &linkv1.DescribeHarness{Harness: r.harness, RegistryId: r.registryID, SignInId: &r.id},
 	}}
-	id, err := s.commands.EnqueueCommand(ctx, tx, machineID, command, describeLifetime)
+	id, err := commands.EnqueueCommand(ctx, tx, machineID, command, describeLifetime)
 	if err != nil || r.registryID == "" {
 		return err
 	}

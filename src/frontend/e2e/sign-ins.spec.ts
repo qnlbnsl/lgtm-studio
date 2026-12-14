@@ -12,7 +12,7 @@ import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectService, type CreateProjectRequest } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import {
-  SignInAttemptState, SignInMachineState, SignInMethod, SignInService,
+  RegistryCheckFailure, SignInAttemptState, SignInMachineState, SignInMethod, SignInService,
   type AddSignInRequest, type CancelMachineSignInRequest, type SendSignInInputRequest, type SignInSchema, type StartMachineSignInRequest, type WatchSignInsResponseSchema,
 } from '@lgtm/api/signins';
 import { AccountLimitSignal } from '@lgtm/api/usage';
@@ -286,6 +286,68 @@ signInTest('a late account list updates the suggested name and preserves an edit
   await answerSignIns(rig, [{ ...max, name: 'Personal' }, { ...team, name: 'Personal 2' }]);
   await expect(page.locator('#sign-in-' + TEAM)).toHaveAttribute('aria-label', 'Personal 2');
   await expect(name).toHaveValue('My account');
+});
+
+signInTest('a saved registry session must verify its chat profile and a refused machine can sign in separately', async ({ page, rig }) => {
+  rig.replies.studioSignIn = true;
+  const saved: SignInInit = { ...max, registryId: 'claude-acp',
+    attempt: { id: 'old-login', clientId: desk.id, state: SignInAttemptState.SIGNED_IN },
+    machines: [{ clientId: desk.id, state: SignInMachineState.WORKS }] };
+  await enter(page, rig, '/harnesses', [], [saved]);
+  const card = claudeCard(page);
+  const account = row(page, 'Max');
+  const badge = card.locator('.badge').first();
+  const machine = card.getByRole('group', { name: desk.name, ...exact });
+  await expect(machine).toContainText('Chat profile unverified');
+  await expect(badge).toHaveText('Signed in on 0 machines');
+  await expect(account).toContainText('Chat profile unverified');
+  await expect(account).not.toContainText('Signed in');
+  const signIn = account.getByRole('button', { name: 'Sign in', ...exact });
+  await expect(signIn).toHaveCount(0);
+  await account.getByRole('button', { name: 'Check sign-in again', ...exact }).click();
+  expect((await recorded(rig.calls.check, 0, 'Recheck unverified profile')).body).toMatchObject({ signInId: MAX });
+
+  await answerSignIns(rig, [{ ...saved, machines: [
+    { clientId: desk.id, state: SignInMachineState.REFUSED, checkFailure: RegistryCheckFailure.AUTH_STATUS }] }]);
+  await expect(account).toContainText('Sign-in check failed');
+  await expect(account.getByRole('button', { name: 'Check sign-in again', ...exact })).toBeVisible();
+  await expect(signIn).toHaveCount(0);
+
+  const ready = { state: SignInMachineState.WORKS, description: { signedIn: true } };
+  await answerSignIns(rig, [{ ...saved, machines: [{ clientId: laptop.id, ...ready },
+    { clientId: desk.id, state: SignInMachineState.REFUSED, checkFailure: RegistryCheckFailure.AUTH_REQUIRED }] }]);
+  await expect(machine).toContainText('Sign-in required');
+  await expect(badge).toHaveText('Signed in on 1 machine');
+  await expect(account).toContainText(desk.name + ' · Sign-in required');
+  await signIn.click();
+  const dialog = page.getByRole('dialog');
+  const picker = dialog.getByRole('combobox', { name: 'Machine', ...exact });
+  await expect(picker).toHaveValue(desk.id);
+  await picker.selectOption(laptop.id);
+  await expect(dialog.getByRole('button', { name: 'Done', ...exact })).toBeVisible();
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await picker.selectOption(desk.id);
+  await expect(dialog.getByRole('alert')).toContainText('Sign in again to use this account on this machine.');
+  await answerSignIns(rig, [{ ...saved, machines: [{ clientId: laptop.id, ...ready }, { clientId: desk.id, ...ready }] }]);
+  await expect(dialog.getByRole('button', { name: 'Done', ...exact })).toBeVisible();
+  await expect(badge).toHaveText('Signed in on 2 machines');
+  await expect(account).not.toContainText('Sign-in required');
+  await answerSignIns(rig, [{ ...saved, enabled: false, machines: [{ clientId: desk.id, ...ready }] }]);
+  await expect(badge).toHaveText('Signed in on 0 machines');
+});
+
+signInTest('an account check failure preserves the safe diagnostic without claiming the user changed accounts', async ({ page, rig }) => {
+  const failed: Agent = { ...lead, state: AgentState.FAILED, threadRevision: 2n,
+    failure: { beforeStart: true, reason: AgentFailureReason.ACCOUNT_CHANGED } };
+  await enter(page, rig, `/p/${project.id}/conversation/${lead.id}`, [failed], null);
+  await expect.poll(() => rig.thread.attempts.length, { timeout: 20_000 }).toBeGreaterThan(0);
+  const diagnostic = 'The harness could not read the selected account.';
+  const goal: Item = { number: 1n, turn: 1n, threadRevision: 1n, kind: ThreadItemKind.USER, content: { case: 'text', value: project.goal } };
+  const note: Item = { number: 2n, turn: 1n, threadRevision: 2n, kind: ThreadItemKind.NOTE,
+    content: { case: 'note', value: { kind: ThreadNoteKind.AGENT_FAILED, subject: diagnostic } } };
+  rig.thread.attempts.at(-1)!.send({ change: { case: 'all', value: { threadRevision: 2n, items: [goal, note] } }, position: { value: 500n } });
+  await expect(page.getByText(diagnostic, exact)).toBeVisible();
+  await expect(page.getByText(/Studio could not verify the selected account on this machine/).first()).toBeVisible();
 });
 
 signInTest('Settings counts enabled Studio sign-ins that work on the machine', async ({ page, rig }) => {

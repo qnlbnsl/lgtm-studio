@@ -198,6 +198,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		&chatID, &chatOpening, &retired, &name, &savedStart); err != nil {
 		return 0, err
 	}
+	hadSession := lead.sessionID != nil
 	handoff := req.handoffMode != nil
 	if retired {
 		return 0, errResumeTransferred
@@ -487,16 +488,26 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		start.ModelId, start.EffortId = optionalChoice(choice.Model), optionalChoice(choice.Effort)
 	}
 
+	freshSession := !handoff && lead.resumeOpensNewSession()
+	withoutTurn := handoff || req.automatic && req.withoutTurn && !freshSession
+	// An empty manual retry can recover the owner's last unstarted turn. A
+	// new draft supersedes it. Never carry it across a change of session or
+	// account, or mix it into a handoff, restart or model-policy retry.
+	if message == "" && !unattended && !handoff && req.modelRetry == nil &&
+		lead.beforeStart && lead.failureReason != "session_missing" && !(hadSession && freshSession) &&
+		savedSignIn != "" && savedSignIn == start.GetSignInId() {
+		message, err = failedOwnerOpening(ctx, tx, agentID, savedStart, start.Harness)
+		if err != nil {
+			return 0, err
+		}
+	}
 	origin := ownerMessage
 	if message == "" {
 		origin.Kind = webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO
 	}
-	freshSession := !handoff && lead.resumeOpensNewSession()
-	withoutTurn := handoff || req.automatic && req.withoutTurn && !freshSession
 	var carried, resent []carriedMessage
-	// opening is the text of the opening item of a fresh session: the original goal, and the owner's
-	// message after it. The item keeps the steps of a lead's phase apart (issue 1967), and the
-	// session's first input holds the goal, the steps when there are any, and the message.
+	// The harness needs the goal and current phase steps again. Keep those
+	// separate from the owner's follow-up in the visible thread.
 	var opening string
 	var openingSteps *webv1.PhaseSteps
 	if resolution != nil || freshSession {
@@ -544,8 +555,14 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 			start.Goal += "\n\n" + openingSteps.GetText()
 		}
 		if message != "" {
+			if req.message == "" {
+				// Older versions stored a fresh start's goal and follow-up together.
+				if suffix, ok := strings.CutPrefix(message, opening+"\n\n"); ok && validMessageText(suffix) {
+					message = suffix
+				}
+			}
 			start.Goal += "\n\n" + message
-			opening += "\n\n" + message
+			opening = message
 		}
 	case withoutTurn:
 		// The runner resumes the session and writes nothing, so the start opens no turn.
@@ -736,6 +753,27 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 		return 0, err
 	}
 	return turn, recordLeadReference(tx, false, "agents", "", agentID)
+}
+
+// failedOwnerOpening reads only the failed start's own resume item. A
+// late start report or delivery rules it out, even after a start timeout.
+// Never search backwards for another turn that might already have run.
+func failedOwnerOpening(ctx context.Context, tx *store.Tx, agentID, startID, harness string) (string, error) {
+	var message string
+	err := tx.QueryRow(ctx, `
+SELECT t.text FROM agents a
+JOIN thread_items t ON t.agent_id = a.id AND t.number = a.start_turn AND t.start_id = a.start_id
+JOIN thread_items n ON n.agent_id = a.id AND n.number = t.number - 1
+WHERE a.id = $1 AND a.start_id = $2 AND a.harness = $3
+    AND a.run_id IS NULL AND a.started_at IS NULL
+    AND n.kind = 'note' AND n.note_kind = $4
+    AND t.kind = 'user' AND t.origin = 'owner' AND t.delivery = 'sent' AND t.turn = t.number AND t.turn_opened_at IS NULL
+    AND t.answered_request_id IS NULL AND t.post_id IS NULL AND t.terminal_turn_id IS NULL`,
+		agentID, startID, harness, webv1.ThreadNoteKind_THREAD_NOTE_KIND_AGENT_RESUMED).Scan(&message)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return message, err
 }
 
 // readCarriedMessages selects the messages of an agent that never reported their delivery, in the

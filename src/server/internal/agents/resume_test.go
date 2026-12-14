@@ -258,3 +258,121 @@ func TestResumeStoppedBeforeStartKeepsSession(t *testing.T) {
 		t.Fatal("The Resume after a stop before AgentStarted did not ask for the saved session.")
 	}
 }
+
+func TestResumeRetriesOnlyTheUnstartedOwnerOpening(t *testing.T) {
+	for _, tc := range []struct{ name, state, prefix string }{
+		{"fresh", "starting", initialRecordsGoal + "\n\n"},
+		{"saved", "stopped", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newActionsFixture(t)
+			f.service.commands = resumeCommandFixture{f.commands}
+			lead := f.lead(t, f.connected, tc.state, tc.state == "starting")
+			f.signedInChoice(t, lead)
+			fail := func() {
+				t.Helper()
+				f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+					return f.service.ApplyAgentStartFailed(ctx, tx, lead.machine, &linkv1.AgentStartFailed{
+						AgentId: lead.agent, StartId: lead.start, RunId: recordsID(t),
+						Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED,
+					})
+				})
+			}
+			prefix := tc.prefix
+			resume := func(text, want, origin string) int64 {
+				t.Helper()
+				var turn int64
+				f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+					var err error
+					turn, err = f.service.resumeAgent(ctx, tx, lead.agent, text)
+					return err
+				})
+				lead.start = storetest.Scalar[string](t, f.observer, "SELECT start_id FROM agents WHERE id=$1", lead.agent)
+				if !storetest.Scalar[bool](t, f.observer, `
+SELECT EXISTS (SELECT FROM thread_items WHERE agent_id=$1 AND number=$2 AND turn=$2
+    AND kind='user' AND origin=$3 AND text=$4 AND start_id=$5)`, lead.agent, turn, origin, want, lead.start) {
+					t.Fatalf("turn %d must show only %q from %s", turn, want, origin)
+				}
+				starts := f.resumeStarts(t, lead.machine)
+				start := starts[len(starts)-1].GetStartAgent()
+				if start.GetGoal() != prefix+want || start.GetOpeningTurn() != uint64(turn) {
+					t.Fatalf("unexpected retry goal %q or opening turn %d", start.GetGoal(), start.GetOpeningTurn())
+				}
+				return turn
+			}
+			if tc.state == "starting" {
+				fail()
+			}
+			const followUp = "  Investigate the failed check.  "
+			first := resume(followUp, followUp, "owner")
+			fail()
+			if tc.state == "starting" {
+				// An earlier server stored the goal in the owner's row too.
+				f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+					_, err := tx.Exec(ctx, "UPDATE thread_items SET text=$3 WHERE agent_id=$1 AND number=$2", lead.agent, first, tc.prefix+followUp)
+					return err
+				})
+			}
+			resume("", followUp, "owner")
+			fail()
+			resume("", followUp, "owner")
+			fail()
+			const replacement = "Only summarize the error."
+			resume(replacement, replacement, "owner")
+			fail()
+			turn := resume("", replacement, "owner")
+
+			// Once a run actually starts, its opening is no longer pending,
+			// even when the process exits before producing any output.
+			lead.run = recordsID(t)
+			f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+				if err := f.service.ApplyAgentStarted(ctx, tx, lead.machine, lead.started(lead.run)); err != nil {
+					return err
+				}
+				return f.service.ApplyAgentEnded(ctx, tx, lead.machine, lead.ended(lead.run, linkv1.AgentReportReason_AGENT_REPORT_REASON_PROCESS_ENDED))
+			})
+			if storetest.Scalar[int64](t, f.observer, "SELECT last_turn FROM agents WHERE id=$1", lead.agent) != turn {
+				t.Fatal("the completed start no longer owns the last turn")
+			}
+			prefix = ""
+			resume("", carryOnMessage, "lgtm_studio")
+		})
+	}
+}
+
+func TestResumeExcludesStaleOrDeliveredOwnerOpenings(t *testing.T) {
+	for _, tc := range []struct{ name, change string }{
+		{"different start", "UPDATE thread_items SET start_id=agent_id WHERE agent_id=$1 AND origin='owner'"},
+		{"different sign-in", "UPDATE agents SET sign_in_id=id WHERE id=$1"},
+		{"delivery receipt", "UPDATE thread_items SET delivery='began_turn' WHERE agent_id=$1 AND origin='owner'"},
+		{"late run report", "UPDATE agents SET run_id=id WHERE id=$1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newActionsFixture(t)
+			f.service.commands = resumeCommandFixture{f.commands}
+			lead := f.lead(t, f.connected, "stopped", false)
+			f.signedInChoice(t, lead)
+			resume := func(message string) {
+				t.Helper()
+				f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+					_, err := f.service.resumeAgent(ctx, tx, lead.agent, message)
+					return err
+				})
+			}
+			resume("Do not repeat.")
+			start := storetest.Scalar[string](t, f.observer, "SELECT start_id FROM agents WHERE id=$1", lead.agent)
+			f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+				return f.service.ApplyAgentStartFailed(ctx, tx, lead.machine, &linkv1.AgentStartFailed{
+					AgentId: lead.agent, StartId: start, RunId: recordsID(t),
+					Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED,
+				})
+			})
+			storetest.Exec(t, f.observer, tc.change, lead.agent)
+			resume("")
+			starts := f.resumeStarts(t, lead.machine)
+			if len(starts) != 2 || starts[1].GetStartAgent().GetGoal() != carryOnMessage {
+				t.Fatal("an empty retry repeated the old owner opening")
+			}
+		})
+	}
+}

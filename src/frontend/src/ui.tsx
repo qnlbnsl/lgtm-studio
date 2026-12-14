@@ -19,7 +19,7 @@ import { MESSAGE_FILES, attachmentsOffered, uploadAttachments, type AttachmentUp
 import type { LeadThread } from './server/agent-thread';
 import { agentChoiceMenus, placeOf } from './server/agent-records';
 import { failure as filesFailure, filesOffered } from './server/checkouts';
-import { SIGN_IN_HARNESSES, SignInMachineState, ofHarness, signInsOffered, stateOn, usableOn, useSignIns } from './server/signins';
+import { SIGN_IN_HARNESSES, SignInMachineState, ofHarness, registryIssue, signInsOffered, stateOn, usableOn, useSignIns } from './server/signins';
 import { captureSession, expireSession, type SessionScope } from './server/sync';
 import * as work from './server/work-records';
 // The recommendation and "Accept" of a request from the server, for BriefCard. Stage 2, part 9, sprint I.
@@ -1406,9 +1406,17 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   const choiceTip = menus?.pending ? tx('ui.composer.model_and_effort_apply_from_the') : undefined;
   const signInMenu = leadActions && choiceScope && menus && machineId && signInsOffered() && SIGN_IN_HARNESSES.includes(a.harness) && (() => {
     const current = account ?? signIns.rows.find((x) => x.id === leadActions.signInId);
-    const why = (x: (typeof signIns.rows)[number]) => !x.enabled ? tx('service.sub_state.turned_off')
-      : stateOn(x, machineId) === SignInMachineState.SIGNED_OUT ? tx('harnesses.state.signed_out')
-        : stateOn(x, machineId) === SignInMachineState.NO_SESSION ? tx('signins.state.no_session') : null;
+    const why = (x: (typeof signIns.rows)[number]) => {
+      if (!x.enabled) return tx('service.sub_state.turned_off');
+      switch (registryIssue(x, machineId)) {
+        case 'auth': return tx('signins.state.auth_required');
+        case 'profile': return tx('signins.state.missing_chat_profile');
+        case 'check': return tx('signins.state.check_failed');
+      }
+      const state = stateOn(x, machineId);
+      return state === SignInMachineState.SIGNED_OUT ? tx('harnesses.state.signed_out')
+        : state === SignInMachineState.NO_SESSION ? tx('signins.state.no_session') : null;
+    };
     return <Menu class="pick" side="top" label={tx('ui.composer.subscription')} disabled={menus.readOnly || leadActions.choicesBusy || !signIns.ready}
       trigger={<><span class="truncate">{!signIns.ready ? '—' : current?.name ?? tx('signins.no_account')}</span><Icon name="chevron-down" size={12} /></>}
       items={[{ heading: tx('ui.composer.subscription') }, ...ofHarness(signIns.rows, a.harness).map((x) => ({

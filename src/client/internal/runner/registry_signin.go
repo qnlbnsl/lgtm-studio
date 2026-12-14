@@ -494,6 +494,13 @@ func (r *Runner) describeRegistry(ctx context.Context, id string, cmd *linkv1.De
 	if r.opts.SignIns == nil || !validSignInID(cmd.GetSignInId()) || !registryhome.ValidID(cmd.RegistryId) {
 		return report, nil
 	}
+	if cmd.RegistryId == "claude-acp" {
+		unlock, err := lockClaudeRenewal(ctx, r.opts.StateDir, cmd.GetSignInId())
+		if err != nil {
+			return report, nil
+		}
+		defer unlock()
+	}
 	saved, err := r.opts.SignIns.GetSignIn(ctx, cmd.GetSignInId())
 	if err != nil {
 		return report, nil

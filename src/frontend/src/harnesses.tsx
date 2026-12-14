@@ -16,7 +16,8 @@ import { followHarnessInstall, harnessSettingsOffered, installHarness, readOwnSe
 import { interactiveSupportText } from './server/interactive';
 import * as server from './server/sync';
 import type { Agent, DialogState, Machine, State } from './types';
-import { AddSignInButton, SignInsSeg, signInsOffered, useSignIns, workingOn } from './signins';
+import { registryProblemOn, type SignIn } from './server/signins';
+import { accountStateWord, AddSignInButton, SignInsSeg, signInsOffered, useSignIns, workingOn } from './signins';
 import { HarnessDefaults, ModelsOfWork, useSaveHarnessDefaults } from './models';
 import { CodeBox, Dialog, registerDialog } from './ui';
 import { t } from './texts';
@@ -42,8 +43,12 @@ function choiceOf(list: readonly HarnessChoice[], clientId: string, harness: str
 }
 
 /** The state of one harness on one machine, as a word and a tone. */
-export function signInState(choice: HarnessChoice | undefined, missing: boolean, works = false): { word: string; tone: 'success' | 'warn' | 'error' | null } {
-  if (works) return { word: t('harnesses.state.signed_in'), tone: 'success' };
+function signInState(machine: Machine, harness: string, choice: HarnessChoice | undefined, accounts: readonly SignIn[]):
+  { word: string; tone: 'success' | 'warn' | 'error' | null; fromAccount?: boolean } {
+  if (workingOn(accounts, harness, machine.id)) return { word: t('harnesses.state.signed_in'), tone: 'success', fromAccount: true };
+  const problem = registryProblemOn(accounts, harness, machine.id, choice?.signInId);
+  if (problem) return { ...accountStateWord(problem, machine.id), fromAccount: true };
+  const missing = harnessMissing(machine, harness, !!choice);
   if (missing) return { word: t('signins.state.not_checked'), tone: null };
   const result = choice?.result;
   if (result?.case === 'description') {
@@ -59,13 +64,13 @@ export function signInState(choice: HarnessChoice | undefined, missing: boolean,
 }
 
 /** The machine's harness state for its Machines row: the version the scan found, and the sign-in. */
-export function machineHarnessLine(machine: Machine, harness: string, works: boolean): { text: string; icon: string; tone: string } {
+export function machineHarnessLine(machine: Machine, harness: string, accounts: readonly SignIn[]): { text: string; icon: string; tone: string } {
   const version = machine.harnesses?.[harness];
   const choice = choiceOf(choices(), machine.id, harness);
   const missing = harnessMissing(machine, harness, !!choice);
-  const state = signInState(choice, missing, works);
+  const state = signInState(machine, harness, choice, accounts);
   return {
-    text: missing && !works ? state.word + ' · ' + t('service.machine_detail.not_installed')
+    text: missing && !state.fromAccount ? state.word + ' · ' + t('service.machine_detail.not_installed')
       : [version, state.word].filter(Boolean).join(' · '),
     icon: state.tone === 'success' ? 'circle-check' : 'circle-alert',
     tone: state.tone ? state.tone + '-text' : 'faint',
@@ -187,9 +192,9 @@ export async function rescanHarnesses(machine: Machine): Promise<void> {
 
 const joined = (list: readonly HarnessOption[]) => list.map((o) => o.label || o.id).join(', ');
 
-function MachineHarness({ machine, harness, choice, install, works }: { machine: Machine; harness: string; choice: HarnessChoice | undefined; install: boolean; works: boolean }) {
+function MachineHarness({ machine, harness, choice, install, accounts }: { machine: Machine; harness: string; choice: HarnessChoice | undefined; install: boolean; accounts: readonly SignIn[] }) {
   const missing = harnessMissing(machine, harness, !!choice);
-  const state = signInState(choice, missing, works);
+  const state = signInState(machine, harness, choice, accounts);
   const scope = server.captureSession();
   const program = scope && currentMachine(scope, machine.id)?.harnesses.find((item) => item.harness === harness);
   const version = program?.version ?? machine.harnesses?.[harness];
@@ -199,8 +204,8 @@ function MachineHarness({ machine, harness, choice, install, works }: { machine:
     <dl class="dl">
       <dt>{t('harnesses.machine.sign_in')}</dt>
       <dd class={cx(state.tone === 'success' && 'success-text', state.tone === 'warn' && 'warn-text', state.tone === 'error' && 'error-text')}>
-        {state.word}{!missing && choice?.adapterRefusal && <> · {choice.adapterRefusal}</>}
-        {!missing && !works && machineOnlySignIn(choice) && signInsOffered() && <div>
+        {state.word}{!missing && !state.fromAccount && choice?.adapterRefusal && <> · {choice.adapterRefusal}</>}
+        {!missing && !state.fromAccount && machineOnlySignIn(choice) && signInsOffered() && <div>
           <button type="button" class="btn sm" disabled={machine.status !== 'online'}
             onClick={() => act.openDialog({ type: 'sign-in-add', harness, machine: machine.id })}>
             {t('setup.agents.signin.terminal')}
@@ -309,10 +314,10 @@ export function RealHarnesses({ s }: { s: State }) {
         {ids.map((harness) => {
           const entry = catalogue.agents.find((e) => harnessId(e) === harness);
           const installable = offered ? s.machines.filter((m) => canInstall(m, harness)) : [];
-          const machines = s.machines.filter((m) => reportedHarnesses(m).includes(harness) || installable.includes(m) || workingOn(signIns, harness, m.id) > 0);
+          const machines = s.machines.filter((m) => reportedHarnesses(m).includes(harness) || installable.includes(m) || workingOn(signIns, harness, m.id) > 0 || registryProblemOn(signIns, harness, m.id));
           const signedIn = machines.filter((m) => {
             const choice = choiceOf(list, m.id, harness);
-            return workingOn(signIns,harness,m.id) > 0 || signInState(choice, harnessMissing(m, harness, !!choice), false).tone === 'success';
+            return signInState(m, harness, choice, signIns).tone === 'success';
           }).length;
           return <section key={harness} id={'harness-' + harness} class="svc-harness svc-card" aria-label={harnessName(harness)}>
             <div class="section-head svc-card-head">
@@ -328,7 +333,7 @@ export function RealHarnesses({ s }: { s: State }) {
                 : <AddSignInButton harness={harness} />}
             </div>
             {offered && <HarnessDefaults listed={ids} choices={list} settings={settings} harness={harness} {...saving} />}
-            {machines.map((m) => <MachineHarness key={m.id} machine={m} harness={harness} choice={choiceOf(list, m.id, harness)} install={installable.includes(m)} works={workingOn(signIns, harness, m.id) > 0} />)}
+            {machines.map((m) => <MachineHarness key={m.id} machine={m} harness={harness} choice={choiceOf(list, m.id, harness)} install={installable.includes(m)} accounts={signIns} />)}
             {machines.length === 0 && <div class="svc-seg"><p class="muted">{t('harnesses.card.on_no_machine')}</p></div>}
             <SignInsSeg s={s} harness={harness} />
           </section>;

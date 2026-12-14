@@ -35,8 +35,10 @@ type describer struct {
 	// the description runs (harness_home.go).
 	signIns     SignInFetcher
 	signInStore SignInStore
-	signIn      *harnessSignIn
-	signInID    string
+	// A bound start verifies the subject before publishing a changed file.
+	stageRenewal bool
+	signIn       *harnessSignIn
+	signInID     string
 }
 
 func (d *describer) Describe(ctx context.Context, commandID string, command *linkv1.DescribeHarness) (*linkv1.HarnessDescribed, error) {
@@ -156,6 +158,14 @@ func (d *describer) guarded(ctx context.Context, launch adapterLaunch, limit tim
 	}()
 	// A covered harness runs in a new harness folder of its own, which goes with the work
 	// (stage 2, part 6, rule 27).
+	source := launch.SignIn
+	if !launch.Registry && !d.stageRenewal && source.needsClaudeRenewal() && d.signInStore != nil {
+		unlock, err := d.claimClaudeRenewal(ctx, source)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
 	launch, removeHome, err := d.withDescriptionHome(ctx, launch)
 	if errors.Is(err, acpSignedOut) {
 		return err
@@ -179,6 +189,11 @@ func (d *describer) guarded(ctx context.Context, launch adapterLaunch, limit tim
 					_ = removeAntigravityRevision(d.stateDir, home)
 				}
 				unlock()
+			}
+		}
+		if !keep && !launch.Registry && source != nil && len(source.ClaudeCredentials) > 0 && d.signInStore != nil {
+			if err := d.captureClaudeRenewal(ctx, source, launch.SignIn.Home); result == nil {
+				result = err
 			}
 		}
 		removeHome(keep)

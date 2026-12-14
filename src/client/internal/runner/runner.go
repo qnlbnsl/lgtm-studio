@@ -257,7 +257,7 @@ type lead struct {
 	dispatchOrder  uint64 // Highest server dispatch revision admitted for this start.
 	// accountRefusal is the adapter diagnostic from the start's account check. Only runStart uses it.
 	accountRefusal string
-	// preparationRefusal explains an isolation or checkout failure before sign-in.
+	// preparationRefusal explains a failure before launching the agent.
 	// Only runStart uses it.
 	preparationRefusal string
 	// instructions are the start's composed role instructions, fetched before its session opens.
@@ -640,7 +640,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	// A start of a covered harness gets its harness folder and the token of its sign-in first, so
 	// that the check of its account already uses the sign-in (harness_home.go).
 	if reason := r.prepareSignIn(setupCtx, l, request); reason != startPrepared {
-		return r.finishStartup(ctx, l, reason)
+		return r.finishStartupReport(ctx, l, reason, l.preparationRefusal)
 	}
 	// A start that the server bound to an account checks it before its process is launched.
 	if reason := r.checkStartAccount(setupCtx, l, request); reason != startPrepared {
@@ -648,7 +648,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 			r.opts.Logger.Warn("Agent start refused during the account check",
 				"agent", l.agent, "start", l.id, "cause", l.accountRefusal)
 		}
-		return r.finishStartup(ctx, l, reason)
+		return r.finishStartupReport(ctx, l, reason, l.preparationRefusal)
 	}
 	if request.GetPromotionSourceAgentId() != "" && r.opts.keeperCheckout == nil {
 		if err := completeChatPromotion(setupCtx, r.opts.StateDir, l.checkout.Path, request); err != nil {

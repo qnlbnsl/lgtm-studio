@@ -7,8 +7,48 @@ import (
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
+
+// recheckRegistry runs under the reporting machine's lock. A failed identity
+// probe invalidates the chat profile, but does not prove that OAuth expired.
+// Let a live check finish, including its revision-bound profile step, which
+// needs the registry verification to remain valid.
+func recheckRegistry(ctx context.Context, tx *store.Tx, commands agents.CommandLink, machine, id string, revision int64) (bool, error) {
+	r, err := readRecord(ctx, tx, id)
+	if errors.Is(err, errNoSignIn) {
+		return true, nil
+	}
+	if err != nil || r.registryID == "" {
+		return false, err
+	}
+	if !r.enabled || revision <= 0 || revision != r.documentRevision {
+		return true, nil
+	}
+	var state string
+	err = tx.QueryRow(ctx, `
+UPDATE sign_in_machines AS m SET harness_description=NULL, check_failure=0,
+    state=CASE WHEN EXISTS (
+        SELECT 1 FROM link_commands c WHERE c.id=m.registry_check_id AND c.machine_id=m.machine_id
+          AND c.outcome IS NULL AND c.expires_at>now()
+    ) THEN 'works' ELSE 'not_checked' END
+FROM sign_ins s, machines host
+WHERE s.id=$1 AND s.enabled AND s.document_revision=$3 AND m.sign_in_id=s.id
+  AND m.machine_id=$2 AND m.session_revision=$3 AND m.state='works'
+  AND host.id=m.machine_id AND host.approval='approved' AND host.runs_agents
+RETURNING state`, id, machine, revision).Scan(&state)
+	if isNoRows(err) {
+		return true, nil
+	}
+	if err != nil {
+		return true, err
+	}
+	if err := recordChange(tx, id, store.Saved); err != nil || state == "works" {
+		return true, err
+	}
+	return true, enqueueSignInCheck(ctx, tx, commands, machine, r)
+}
 
 // Recover delivery after a credential renewal or a missed connection notification.
 // A pending check owns the pair until it settles or expires.

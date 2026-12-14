@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -208,6 +209,8 @@ func TestStartChecksBoundAccount(t *testing.T) {
 	r.opts.Launch = func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) { return unverified, nil }
 	if got := r.checkStartAccount(ctx, l, &linkv1.StartAgent{Harness: "claude", AccountId: proto.String(bound)}); got != linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED {
 		t.Errorf("An unverifiable account gave %v.", got)
+	} else if !strings.Contains(l.preparationRefusal, "no account identity") {
+		t.Errorf("Missing identity reported as %q", l.preparationRefusal)
 	}
 	r.opts.Launch = func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) { return launch, nil }
 
@@ -697,4 +700,34 @@ func TestUsageProbeSampleTime(t *testing.T) {
 		}, func(process *guardProcess) (usageAccount, error) { return readClaudeAccount(ctx, process, true) })
 		check(t, account, before, answered)
 	})
+}
+
+func TestOverlappingUsageReadsStayWithTheirAccountAndRevision(t *testing.T) {
+	root := claimTestRoot(t)
+	first := adapterLaunch{SignIn: &harnessSignIn{SignInID: signInTestID, CredentialRevision: 3}}
+	addUsageCompanion(t, &first, root)
+	d := describer{stateDir: root, harness: claudeHarness, filter: fixtureFilter()}
+	d.start = func(ctx context.Context, _ guardSpec) (*guardProcess, error) {
+		// Hold the first read open while another account and a replacement
+		// revision of the same account both request their own reading.
+		other := d
+		other.start = func(context.Context, guardSpec) (*guardProcess, error) { return nil, errGuardAdapter }
+		for _, account := range []*harnessSignIn{
+			{SignInID: "2b1e0c55-2d6f-4a8e-9c1d-1f2e3a4b5c6d", CredentialRevision: 3},
+			{SignInID: signInTestID, CredentialRevision: 4},
+		} {
+			next := first
+			next.SignIn = account
+			check, cancel := context.WithTimeout(ctx, time.Second)
+			_, err := other.readAccount(check, next, true)
+			cancel()
+			if !errors.Is(err, errGuardAdapter) {
+				t.Errorf("second account did not use its own probe: %v", err)
+			}
+		}
+		return nil, errGuardAdapter
+	}
+	if _, err := d.readAccount(t.Context(), first, true); !errors.Is(err, errGuardAdapter) {
+		t.Fatal("missing first probe")
+	}
 }

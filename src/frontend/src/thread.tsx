@@ -302,6 +302,12 @@ function PhaseSteps({ steps }: { steps: { phase: string; text: string } }) {
   </>;
 }
 
+function noteText(row: RowOf<'note'>) {
+  return row.subject
+    ? <span style="overflow-wrap:anywhere"><span>{row.text}</span><span class="mc-lead-subject">{row.subject}</span></span>
+    : <span>{row.text}</span>;
+}
+
 // ---- the layout `column` ------------------------------------------------------------------
 function columnRow(row: ThreadRow, head: boolean): VNode | null {
   switch (row.kind) {
@@ -331,7 +337,7 @@ function columnRow(row: ThreadRow, head: boolean): VNode | null {
     case 'activity': return activity(row, 'column');
     case 'note': return <div class={cx('mc-note', row.tone)} key={row.key}>
       {row.icon && <Icon name={row.icon} size={13} />}
-      {row.subject ? <span><span>{row.text}</span><span class="mc-lead-subject">{row.subject}</span></span> : <span>{row.text}</span>}
+      {noteText(row)}
       {row.ts != null && <time>{clock(row.ts)}</time>}
     </div>;
     case 'request': case 'question': return <Fragment key={row.key}>{row.body}</Fragment>;
@@ -369,7 +375,7 @@ function pageRow(row: ThreadRow): VNode | null {
       <div class="body"><Rich {...row.text} />{row.refs && <ReferenceTags refs={row.refs} />}</div>
     </div>;
     case 'activity': return activity(row, 'page');
-    case 'note': return <div class="day" key={row.key} style="text-transform:none;letter-spacing:0">{row.text}{row.ts != null && <> · {clock(row.ts)}</>}</div>;
+    case 'note': return <div class="day" key={row.key} style="text-transform:none;letter-spacing:0">{noteText(row)}{row.ts != null && <> · {clock(row.ts)}</>}</div>;
     case 'request': case 'question': return <div class="msg" key={row.key}><span /><div class="req-stack">{row.body}</div></div>;
     case 'large': return <div class="msg" key={row.key}><span /><LargeItem item={row.item} /></div>;
     case 'working': return row.typing ? <div class="msg" key={row.key}>

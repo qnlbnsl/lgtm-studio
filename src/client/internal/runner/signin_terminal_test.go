@@ -54,7 +54,7 @@ func (s *signInStoreDouble) PutSignIn(_ context.Context, request *linkv1.PutSign
 	s.maskedFirst = append(s.maskedFirst, slices.ContainsFunc(s.masked, func(value string) bool {
 		return value != "" && strings.Contains(secret, value)
 	}))
-	return &linkv1.PutSignInResponse{Revision: 1, Stored: s.stored}, nil
+	return &linkv1.PutSignInResponse{Revision: request.GetBaseRevision() + 1, Stored: s.stored}, nil
 }
 
 func (s *signInStoreDouble) state() ([]string, []*linkv1.PutSignInRequest, []bool) {
