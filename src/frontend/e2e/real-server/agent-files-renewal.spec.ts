@@ -119,10 +119,27 @@ test('H13, H14, H15, H17 and H18: levels, skills, secrets, history and renewal o
   await agentStart(request, { project: stopped });
   await stopLead(page, stopped);
   await page.goto('/#/agent-files');
-  await saveText(page, 'H18 rule after.');
-  // The leads of the history, the helper and the working project changed; the stopped lead is not counted.
-  await expect(restartButton(page)).toContainText('3');
-  await restartButton(page).click();
+  const restart = restartButton(page);
+  const threeChanged = /^Restart changed agents\s*3$/;
+  const guardrail = part(page, 'Guardrail text');
+  // Deliver the live count for the three running leads before returning the historical revision from Save.
+  let releaseSaveReply!: () => void;
+  const heldSaveReply = new Promise<void>((resolve) => { releaseSaveReply = resolve; });
+  await page.route('**/lgtm.v1.AgentFilesService/SaveText', async (route) => {
+    const response = await route.fetch();
+    await heldSaveReply;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  try {
+    await guardrail.getByRole('textbox', { name: 'Guardrail text', ...exact }).fill('H18 rule after.');
+    await guardrail.getByRole('button', { name: 'Save', ...exact }).click();
+    await expect(restart, 'The watch reports three changed leads while the save reply is held.').toHaveText(threeChanged);
+  } finally {
+    releaseSaveReply();
+  }
+  await expect(guardrail.getByRole('status')).toHaveText('Saved');
+  expect(await restart.textContent(), 'The save reply preserves the changed-lead count.').toMatch(threeChanged);
+  await restart.click();
   await expect(page.getByText('3 agents start again', exact)).toBeVisible();
   const renewed: AgentStart = await agentStart(request, { project: lead }, start.starts);
   expect(renewed.systemPrompt).toContain('H18 rule after.');

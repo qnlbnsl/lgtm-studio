@@ -2,6 +2,20 @@ import { expect } from '@playwright/test';
 import { workflowTest as test } from './support/workflow-server';
 import { workflowSample } from '../../mock-server/src/workflows';
 
+test('the sample uses the shipped screen gates and sizing instructions', () => {
+  const steps = workflowSample().shipped.phases.find(p => p.id === 'design')!.steps;
+  for (const line of [
+    'Screens change? -> Mockups made: yes: record screens_change true with write_end_result, then make mockups from the agreed page',
+    'Screens change? -> Tests on?: no: record screens_change false with write_end_result',
+    'Mockups made -> Mockups read: Open and approve the design [OWNER]',
+    'Tests on? -> User-flow tests written: yes: write from page, and from mockups when they exist',
+    'Sized low, medium or high -> Teams decided',
+    'When unsure, choose one level up.',
+    'Before you rate a unit high, try to split it into medium units with their own checks.',
+  ]) expect(steps).toContain(line);
+  for (const size of ['Low', 'Medium', 'High']) expect(steps).toContain('  ' + size + ': ');
+});
+
 test('The list explains precedence and opens the shipped workflow as read only', async ({ page, site }, info) => {
   await page.goto(`${site.origin}/#/workflows`);
   await expect(page.getByText("A project uses its repository's workflow, then this server's, then LGTM Studio's.")).toBeVisible();

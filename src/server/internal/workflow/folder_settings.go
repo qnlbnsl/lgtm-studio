@@ -46,25 +46,39 @@ func (s *Service) libraryAt(ctx context.Context, q Querier) (*Library, string, e
 // folderPlace binds a service operation to the active folder while the caller holds saves.
 func (w *Workflows) folderPlace(ctx context.Context, p place, expected *string) (place, error) {
 	if p.scope == webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY {
-		if expected != nil {
-			return place{}, refuse(connect.CodeInvalidArgument, sentenceInvalidRequest)
-		}
-		return p, nil
+		return p, p.checkFolder(expected)
 	}
 	err := w.service.db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		library, key, err := w.service.libraryAt(ctx, tx)
-		if err == nil {
-			p.folder, p.repositoryID = library.folder, key
-		}
+		var err error
+		p, err = w.service.activePlace(ctx, tx, p)
 		return err
 	})
 	if err != nil {
 		return place{}, storeError(err)
 	}
-	if expected != nil && *expected != p.folder {
-		return place{}, refuse(connect.CodeAborted, errFolderChanged.Error())
+	return p, p.checkFolder(expected)
+}
+
+// activePlace binds a service override to the active folder in the caller's transaction.
+func (s *Service) activePlace(ctx context.Context, q Querier, p place) (place, error) {
+	if p.scope != webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY {
+		library, key, err := s.libraryAt(ctx, q)
+		if err != nil {
+			return place{}, err
+		}
+		p.folder, p.repositoryID = library.folder, key
 	}
 	return p, nil
+}
+
+func (p place) checkFolder(expected *string) error {
+	if expected != nil && p.scope == webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY {
+		return refuse(connect.CodeInvalidArgument, sentenceInvalidRequest)
+	}
+	if expected != nil && *expected != p.folder {
+		return refuse(connect.CodeAborted, errFolderChanged.Error())
+	}
+	return nil
 }
 
 // SetWorkflowFolder validates the directory and replaces the previous choice in a keyed write.
@@ -124,16 +138,23 @@ ON CONFLICT (id) DO UPDATE SET folder = excluded.folder`, folder, current.folder
 		return nil, connect.NewError(connect.CodeAborted, err)
 	case errors.Is(err, errFolderUnusable):
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
-	case errors.Is(err, store.ErrInvalidRequestKey):
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
-	case errors.Is(err, store.ErrRequestKeyConflict):
-		return nil, connect.NewError(connect.CodeAlreadyExists, err)
-	case errors.Is(err, store.ErrRequestFingerprintUnavailable):
-		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	case err != nil:
-		return nil, storeError(err)
+		return nil, workflowReceiptError(err)
 	}
 	return connect.NewResponse(&webv1.SetWorkflowFolderResponse{Folder: string(reply)}), nil
+}
+
+func workflowReceiptError(err error) error {
+	switch {
+	case errors.Is(err, store.ErrInvalidRequestKey):
+		return connect.NewError(connect.CodeInvalidArgument, err)
+	case errors.Is(err, store.ErrRequestKeyConflict):
+		return connect.NewError(connect.CodeAlreadyExists, err)
+	case errors.Is(err, store.ErrRequestFingerprintUnavailable):
+		return connect.NewError(connect.CodeFailedPrecondition, err)
+	default:
+		return storeError(err)
+	}
 }
 
 func checkWorkflowFolder(folder string) error {

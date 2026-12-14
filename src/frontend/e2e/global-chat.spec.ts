@@ -16,11 +16,12 @@ const clientId = 'laptop';
 const older = { id: 'earlier', title: 'Machine setup', scope, agentId: 'previous', state: ChatState.CLOSED, clientId };
 const current = { id: 'created', title: 'Available models', scope, agentId: 'current', state: ChatState.OPEN, clientId };
 const accounts = [
-  { id: 'spare', harness: 'codex', name: 'Spare', enabled: true },
+  { id: 'spare', harness: 'codex', name: 'Spare', enabled: true,
+    description: { signedIn: true, models: [{ id: 'spare-model', label: 'Spare model', efforts: [{ id: 'deep', label: 'Deep' }] }] } },
   { id: 'work', harness: 'codex', name: 'Work', enabled: true },
   { id: 'off', harness: 'codex', name: 'Disabled', enabled: false },
   { id: 'other', harness: 'cursor', name: 'Other', enabled: true },
-].map((account) => ({ ...account, machines: [{ clientId, state: SignInMachineState.WORKS, preferred: account.id === 'work' }] }));
+].map(({ description, ...account }) => ({ ...account, machines: [{ clientId, description, state: SignInMachineState.WORKS, preferred: account.id === 'work' }] }));
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => signal.addEventListener('abort', () => done(), { once: true }));
 
 test.use({ ignoreHTTPSErrors: true });
@@ -121,13 +122,15 @@ test('Studio chat preserves an opening draft and switches between independent th
     await expect(choice('Account').locator('option')).toHaveCount(2);
     await expect(choice('Harness').locator('option')).toHaveCount(1);
     await expect(choice('Machine').locator('[value="offline"]')).toHaveAttribute('disabled', '');
+    await expect(choice('Model').locator('option[value="sample"]')).toHaveCount(1);
     await message.fill('Which models can I use?');
     await choice('Machine').selectOption('desk');
     const send = panel.getByRole('button', { name: 'Send', exact: true });
     await expect(send).toBeDisabled();
     await choice('Machine').selectOption(clientId);
     await choice('Account').selectOption('spare');
-    await choice('Model').selectOption('sample');
+    await expect(choice('Model').locator('option[value="sample"]')).toHaveCount(0);
+    await choice('Model').selectOption('spare-model');
     await choice('Effort').selectOption('deep');
     await expect(choice('Account')).toHaveValue('spare');
     await history.click();
@@ -145,7 +148,7 @@ test('Studio chat preserves an opening draft and switches between independent th
     await expect(history).toBeDisabled();
     await expect(choice('Account')).toBeDisabled();
     expect(create.calls[0]!.body).toMatchObject({ scope, repositoryId: '', projectId: '', clientId, harness: 'codex',
-      signInId: 'spare', modelId: 'sample', effortId: 'deep', text: 'Which models can I use?' });
+      signInId: 'spare', modelId: 'spare-model', effortId: 'deep', text: 'Which models can I use?' });
     create.calls[0]!.refuse(new ConnectError('At capacity.', Code.FailedPrecondition));
     await expect(panel.getByRole('alert')).toBeVisible();
     await expect(message).toHaveValue('Which models can I use?');

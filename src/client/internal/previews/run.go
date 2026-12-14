@@ -108,15 +108,16 @@ type record struct {
 
 // preview is one preview that this client started.
 type preview struct {
-	id       string
-	port     uint32
-	group    int
-	stopTree func(time.Duration)
-	output   *ring
-	state    linkv1.PreviewRunState
-	stopped  chan struct{}
-	stopOne  sync.Once
-	exited   chan struct{}
+	id            string
+	port          uint32
+	group         int
+	processRecord record
+	stopTree      func(time.Duration)
+	output        *ring
+	state         linkv1.PreviewRunState
+	stopped       chan struct{}
+	stopOne       sync.Once
+	exited        chan struct{}
 }
 
 // New makes a runner. It stops the process groups that an earlier client of the state folder left
@@ -172,8 +173,8 @@ func (r *Runner) Bind(ctx context.Context, emit Emit) {
 	}()
 }
 
-// Run starts a preview. Done means that the process started; its states follow as reports. A
-// preview that runs already keeps running, and its command is done.
+// Run starts a preview. Done means that the process started or is already running. A preview
+// whose stop is still in progress refuses another start.
 func (r *Runner) Run(request *linkv1.RunPreview, emit Emit) linkv1.CommandOutcome {
 	if r == nil || emit == nil {
 		return linkv1.CommandOutcome_COMMAND_OUTCOME_UNSUPPORTED
@@ -203,8 +204,13 @@ func (r *Runner) Run(request *linkv1.RunPreview, emit Emit) linkv1.CommandOutcom
 	}
 	r.mu.Lock()
 	if running := r.previews[id]; running != nil {
-		r.mu.Unlock()
-		return linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
+		defer r.mu.Unlock()
+		select {
+		case <-running.stopped:
+			return linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
+		default:
+			return linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
+		}
 	}
 	for _, other := range r.previews {
 		if other.port == port {
@@ -244,9 +250,10 @@ func (r *Runner) Run(request *linkv1.RunPreview, emit Emit) linkv1.CommandOutcom
 		id: id, port: port, group: cmd.Process.Pid, stopTree: stop, output: newRing(outputKept),
 		state: linkv1.PreviewRunState_PREVIEW_RUN_STATE_STARTING, stopped: make(chan struct{}), exited: make(chan struct{}),
 	}
+	p.processRecord = p.runningRecord()
 	r.previews[id] = p
 	r.mu.Unlock()
-	if err := r.remember(p.runningRecord()); err != nil {
+	if err := r.remember(p.processRecord); err != nil {
 		r.logger.Warn("previews_state_unwritable", "preview_id", id, "message", err.Error())
 	}
 	drained := make(chan struct{})
@@ -342,7 +349,7 @@ func (r *Runner) endGroup(p *preview) {
 	<-p.exited
 }
 
-// finish reports the last state of a preview and forgets it.
+// finish frees the ID for a new start, reports the old process ended, and forgets its record.
 func (r *Runner) finish(p *preview, emit Emit, state linkv1.PreviewRunState, detail string) {
 	r.mu.Lock()
 	if r.previews[p.id] == p {
@@ -350,7 +357,7 @@ func (r *Runner) finish(p *preview, emit Emit, state linkv1.PreviewRunState, det
 	}
 	r.mu.Unlock()
 	r.report(emit, p.id, state, detail)
-	r.forget(p.id)
+	r.forgetRecord(p.processRecord)
 }
 
 // Stop stops a preview. A preview that this client does not hold is reported as stopped, so that
@@ -362,6 +369,9 @@ func (r *Runner) Stop(request *linkv1.StopPreviewCommand, emit Emit) linkv1.Comm
 	id := request.GetPreviewId()
 	r.mu.Lock()
 	p := r.previews[id]
+	if p != nil {
+		p.stopOne.Do(func() { close(p.stopped) })
+	}
 	r.mu.Unlock()
 	if p == nil {
 		r.wait.Add(1)
@@ -369,9 +379,7 @@ func (r *Runner) Stop(request *linkv1.StopPreviewCommand, emit Emit) linkv1.Comm
 			defer r.wait.Done()
 			r.report(emit, id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")
 		}()
-		return linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
 	}
-	p.stopOne.Do(func() { close(p.stopped) })
 	return linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
 }
 
@@ -476,8 +484,7 @@ func (r *Runner) remember(line record) error {
 	return r.writeStateLocked(append(kept, line))
 }
 
-// forgetRecord removes the line of an earlier client from the state file, unless a preview of the
-// same identifier started since.
+// forgetRecord removes a process from the state file, unless another process started for its preview.
 func (r *Runner) forgetRecord(line record) {
 	r.stateMu.Lock()
 	defer r.stateMu.Unlock()
@@ -491,30 +498,11 @@ func (r *Runner) forgetRecord(line record) {
 			kept = append(kept, old)
 		}
 	}
-	if err := r.writeStateLocked(kept); err != nil {
-		r.logger.Warn("previews_state_unwritable", "preview_id", line.ID, "message", err.Error())
-	}
-}
-
-// forget removes a preview from the state file.
-func (r *Runner) forget(id string) {
-	r.stateMu.Lock()
-	defer r.stateMu.Unlock()
-	lines, err := r.readStateLocked()
-	if err != nil {
-		return
-	}
-	kept := lines[:0]
-	for _, old := range lines {
-		if old.ID != id {
-			kept = append(kept, old)
-		}
-	}
 	if len(kept) == len(lines) {
 		return
 	}
 	if err := r.writeStateLocked(kept); err != nil {
-		r.logger.Warn("previews_state_unwritable", "preview_id", id, "message", err.Error())
+		r.logger.Warn("previews_state_unwritable", "preview_id", line.ID, "message", err.Error())
 	}
 }
 

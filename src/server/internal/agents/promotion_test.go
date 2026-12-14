@@ -15,6 +15,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/sessionrecovery"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
@@ -23,6 +24,72 @@ type promotionCommands struct{ resumeCommandFixture }
 
 func (promotionCommands) AllowAgentStart(context.Context, *store.Tx, string) (bool, error) {
 	return true, nil
+}
+
+func TestPromotionSeesRecoveryClaimCommittedWhileWaiting(t *testing.T) {
+	ctx := t.Context()
+	machine := &promotionMachine{}
+	f, service, promoter := newRepositoryChatService(t, machine)
+	source := startRepositoryChat(t, f, service, "Check the search index.")
+	finishChatOpening(t, f, source)
+	session, backup := recordsID(t), recordsID(t)
+	storetest.Exec(t, f.observer, `UPDATE agents SET state='stopped', holds_folder=false, session_id=$2 WHERE id=$1`, source.AgentId, session)
+	storetest.Exec(t, f.observer, `INSERT INTO native_session_backups
+(id,agent_id,session_id,harness,sign_in_id,filename,digest,ciphertext)
+VALUES ($1,$2,$3,'claude',$4,'example',$5,'example')`, backup, source.AgentId, session, source.SignInId, make([]byte, 32))
+	storetest.Exec(t, f.observer, "INSERT INTO native_session_heads VALUES ($1,$2)", source.AgentId, backup)
+	destination := f.seedCountLead(t, f.machine(t), "starting", true)
+	const goal = "Implement offline search."
+	control := &projects.PromotionStage{ProjectID: recordsID(t), LeadID: recordsID(t), CallID: recordsID(t)}
+	if err := f.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		return promoter.PrepareChatPromotion(ctx, tx, source, goal, control)
+	}); err != nil || control.Fingerprint == "" {
+		t.Fatalf("The source could not be promoted before the claim: %v", err)
+	}
+	claimed := make(chan int32, 1)
+	finish, release := storetest.Signal(t)
+	claim := storetest.Start(t, func() error {
+		return f.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			if _, err := sessionrecovery.Claim(ctx, tx, source.AgentId, source.RepositoryId, source.SignInId, "claude", destination); err != nil {
+				return err
+			}
+			var pid int32
+			if err := tx.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+				return err
+			}
+			claimed <- pid
+			<-finish
+			return nil
+		})
+	})
+	defer release()
+	blocker := storetest.ReceiveFrom(t, claim, "the locked recovery source", claimed)
+	promoting := make(chan int32, 1)
+	stage := &projects.PromotionStage{ProjectID: recordsID(t), LeadID: recordsID(t), CallID: recordsID(t)}
+	promotion := storetest.Start(t, func() error {
+		return f.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			var pid int32
+			if err := tx.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+				return err
+			}
+			promoting <- pid
+			return promoter.PrepareChatPromotion(ctx, tx, source, goal, stage)
+		})
+	})
+	waiter := storetest.ReceiveFrom(t, promotion, "the promotion transaction", promoting)
+	storetest.WaitOnRow(t, f.observer, waiter, blocker)
+	release()
+	if err := claim.Wait(t); err != nil {
+		t.Fatal(err)
+	}
+	if err := promotion.Wait(t); err == nil || !strings.Contains(err.Error(), "no longer available for promotion") {
+		t.Fatalf("Promotion did not see the committed recovery claim: %v", err)
+	}
+	if stage.Fingerprint != "" || !storetest.Scalar[bool](t, f.observer, `
+SELECT NOT chat_retired AND EXISTS (SELECT FROM native_session_restores WHERE agent_id=$2 AND backup_id=$3)
+FROM agents WHERE id=$1`, source.AgentId, destination, backup) {
+		t.Fatal("The promotion changed the source or its recovery reservation.")
+	}
 }
 
 type promotionMachine struct {

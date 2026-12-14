@@ -5,6 +5,7 @@ import { ProjectService } from '@lgtm/api/projects';
 import { GetServerResponseSchema } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
 import { WorkService } from '@lgtm/api/work';
+import { WorkflowService } from '@lgtm/api/workflows';
 import { expect, type Page } from '@playwright/test';
 import {
   observeWebsite, procedure, serveRepositoryDiscovery, serveWebsite, startStandaloneMock, test,
@@ -17,7 +18,7 @@ const compatibilityId = 'console';
 const workerId = 'discovery-worker';
 const simulationPeriod = 4200;
 // The sample answers these calls itself, so its discovery reply names their services.
-const sampleDiscovery = { contract: 1, sample: true, services: [WorkService.typeName, SettingsService.typeName] };
+const sampleDiscovery = { contract: 1, sample: true, services: [WorkService.typeName, SettingsService.typeName, WorkflowService.typeName] };
 const addedProcedures = new Set([
   ...Object.values(AgentService.method).map((method) => `/${AgentService.typeName}/${method.name}`),
   ...[ProjectService.method.watchProjects, ProjectService.method.createRepository, ProjectService.method.createProject]
@@ -298,6 +299,18 @@ test.describe('discovery chooses the workspace and simulation', () => {
           if (mode === 'in-page sample') {
             const replies = await page.evaluate(() => window.discoveryProbe.localDiscoveryReplies);
             expect.soft(replies[0], 'The in-page sample returned this discovery reply.').toEqual(sampleDiscovery);
+          }
+
+          await navigate(page, '/workflows');
+          if (mode === 'older server') {
+            await expect(page.getByText('Workflows is not connected yet', { exact: true })).toBeVisible();
+          } else {
+            const buildLoop = page.getByRole('table', { name: 'Workflows', exact: true })
+              .getByRole('link', { name: 'Build loop', exact: true });
+            await expect.poll(async () => {
+              await page.clock.runFor(16);
+              return buildLoop.isVisible();
+            }).toBe(true);
           }
 
           await navigate(page, '/p/console');

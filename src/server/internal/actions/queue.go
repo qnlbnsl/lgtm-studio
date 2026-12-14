@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"gopkg.in/yaml.v3"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -321,21 +322,24 @@ func (p *Part) fireOnce(ctx context.Context, key string, pl place, kind, branch,
 	if err != nil {
 		return err
 	}
-	var chosen []cachedFile
+	type chosenFile struct {
+		cachedFile
+		pullRequestTypes []string
+	}
+	var chosen []chosenFile
 	for _, file := range files {
 		tr := parseTriggers(file.triggerLines)
 		switch kind {
 		case "push":
-			if tr.push != nil && tr.push.matches(branch) {
-				chosen = append(chosen, file)
+			if tr.push == nil || !tr.push.matches(branch) {
+				continue
 			}
 		case "pull_request":
-			if tr.pullRequest != nil && tr.pullRequest.matches(branch) {
-				chosen = append(chosen, file)
+			if tr.pullRequest == nil || !tr.pullRequest.matches(branch) {
+				continue
 			}
-		default:
-			chosen = append(chosen, file)
 		}
+		chosen = append(chosen, chosenFile{file, tr.pullRequestTypes})
 	}
 	var where target
 	if len(chosen) > 0 {
@@ -369,11 +373,8 @@ func (p *Part) fireOnce(ctx context.Context, key string, pl place, kind, branch,
 			}
 		}
 		for _, file := range chosen {
-			if kind == "pull_request" {
-				types := parseTriggers(file.triggerLines).pullRequestTypes
-				if len(types) > 0 && !slices.Contains(types, pullAction) {
-					continue
-				}
+			if kind == "pull_request" && len(file.pullRequestTypes) > 0 && !slices.Contains(file.pullRequestTypes, pullAction) {
+				continue
 			}
 			if _, err := createRun(ctx, tx, newRun{
 				where: where, path: file.path, name: file.name, commit: commit, starter: starterTrigger, trigger: kind,
@@ -596,76 +597,50 @@ type triggers struct {
 	dispatch          bool
 }
 
-// triggerLine is one line under `on:`, without its comment.
-type triggerLine struct {
-	indent int
-	text   string
-}
-
 // parseTriggers reads the lines under `on:` of an action file: an event name, a list of names, or
 // a mapping of events. Of the filters it reads branches and branches-ignore; a push filtered only by
 // tags matches no branch. Paths filters are not read, so they match every change.
 func parseTriggers(lines []string) triggers {
 	var tr triggers
-	var all []triggerLine
-	for _, raw := range lines {
-		text := stripComment(strings.ReplaceAll(raw, "\t", "    "))
-		trimmed := strings.TrimSpace(text)
-		if trimmed == "" {
-			continue
-		}
-		all = append(all, triggerLine{indent: len(text) - len(strings.TrimLeft(text, " ")), text: trimmed})
-	}
-	if len(all) == 0 {
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(strings.Join(lines, "\n")), &doc); err != nil || len(doc.Content) != 1 {
 		return tr
 	}
-	base := all[0].indent
-	for _, l := range all {
-		base = min(base, l.indent)
-	}
-	for i := 0; i < len(all); i++ {
-		if all[i].indent != base {
-			continue
-		}
-		end := i + 1
-		for end < len(all) && all[end].indent > base {
-			end++
-		}
-		children := all[i+1 : end]
-		text := strings.TrimSpace(strings.TrimPrefix(all[i].text, "-"))
-		if strings.HasPrefix(text, "[") {
-			for _, event := range flowList(text) {
-				tr.add(event, nil)
+	on := doc.Content[0]
+	if on.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(on.Content); i += 2 {
+			if key := on.Content[i]; key.Kind == yaml.ScalarNode {
+				tr.add(key.Value, on.Content[i+1])
 			}
-			continue
 		}
-		key, _, found := strings.Cut(text, ":")
-		if !found {
-			tr.add(unquote(text), nil)
-			continue
+	} else {
+		for _, event := range triggerItems(on) {
+			tr.add(event, nil)
 		}
-		tr.add(unquote(key), children)
-		i = end - 1
 	}
 	return tr
 }
 
-func (tr *triggers) add(event string, children []triggerLine) {
+func (tr *triggers) add(event string, filters *yaml.Node) {
+	filters = triggerValue(filters)
 	switch event {
 	case "push":
-		tr.push = parseFilter(children)
+		tr.push = parseFilter(filters)
 	case "pull_request":
-		tr.pullRequest = parseFilter(children)
-		tr.pullRequestTypes = triggerItems(children, "types")
+		tr.pullRequest = parseFilter(filters)
+		tr.pullRequestTypes = triggerItems(triggerField(filters, "types"))
 	case "workflow_run":
-		tr.workflowRuns = triggerItems(children, "workflows")
-		tr.workflowRunTypes = triggerItems(children, "types")
-		tr.workflowRunFilter = parseFilter(children)
+		tr.workflowRuns = triggerItems(triggerField(filters, "workflows"))
+		tr.workflowRunTypes = triggerItems(triggerField(filters, "types"))
+		tr.workflowRunFilter = parseFilter(filters)
 	case "schedule":
-		for _, l := range children {
-			text := strings.TrimSpace(strings.TrimPrefix(l.text, "-"))
-			if key, value, ok := strings.Cut(text, ":"); ok && strings.TrimSpace(key) == "cron" {
-				if spec, ok := parseCron(unquote(value)); ok {
+		if filters != nil && filters.Kind == yaml.SequenceNode {
+			for _, entry := range filters.Content {
+				cron := triggerField(entry, "cron")
+				if cron == nil || cron.Kind != yaml.ScalarNode {
+					continue
+				}
+				if spec, ok := parseCron(cron.Value); ok {
 					tr.schedules = append(tr.schedules, spec)
 				}
 			}
@@ -675,29 +650,42 @@ func (tr *triggers) add(event string, children []triggerLine) {
 	}
 }
 
-func triggerItems(children []triggerLine, field string) []string {
-	for i, child := range children {
-		key, value, found := strings.Cut(child.text, ":")
-		if !found || strings.TrimSpace(key) != field {
-			continue
+// triggerField returns a field directly under an event.
+func triggerField(filters *yaml.Node, field string) *yaml.Node {
+	if filters == nil || filters.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(filters.Content); i += 2 {
+		if key := filters.Content[i]; key.Kind == yaml.ScalarNode && key.Value == field {
+			return triggerValue(filters.Content[i+1])
 		}
-		value = strings.TrimSpace(value)
-		if strings.HasPrefix(value, "[") {
-			return flowList(value)
-		}
-		if value != "" {
-			return []string{unquote(value)}
-		}
-		var list []string
-		for _, next := range children[i+1:] {
-			if next.indent < child.indent || !strings.HasPrefix(next.text, "-") {
-				break
-			}
-			list = append(list, unquote(strings.TrimPrefix(next.text, "-")))
-		}
-		return list
 	}
 	return nil
+}
+
+func triggerValue(node *yaml.Node) *yaml.Node {
+	if node != nil && node.Kind == yaml.AliasNode {
+		return node.Alias
+	}
+	return node
+}
+
+func triggerItems(node *yaml.Node) []string {
+	if node == nil {
+		return nil
+	}
+	if node.Kind == yaml.ScalarNode && node.Tag != "!!null" && node.Value != "" {
+		return []string{node.Value}
+	}
+	var list []string
+	if node.Kind == yaml.SequenceNode {
+		for _, item := range node.Content {
+			if item := triggerValue(item); item != nil && item.Kind == yaml.ScalarNode && item.Tag != "!!null" && item.Value != "" {
+				list = append(list, item.Value)
+			}
+		}
+	}
+	return list
 }
 
 // branchFilter is the branches filter of a push or a pull_request.
@@ -709,41 +697,15 @@ type branchFilter struct {
 }
 
 // parseFilter reads branches, branches-ignore and the presence of tags under an event.
-func parseFilter(children []triggerLine) *branchFilter {
-	filter := &branchFilter{}
-	tags := false
-	branches := false
-	for i := 0; i < len(children); i++ {
-		key, value, found := strings.Cut(children[i].text, ":")
-		if !found {
-			continue
-		}
-		key = strings.TrimSpace(key)
-		var items []string
-		if value = strings.TrimSpace(value); value != "" {
-			if strings.HasPrefix(value, "[") {
-				items = flowList(value)
-			} else {
-				items = []string{unquote(value)}
-			}
-		} else {
-			keyIndent := children[i].indent
-			for i+1 < len(children) && children[i+1].indent > keyIndent {
-				i++
-				items = append(items, unquote(strings.TrimPrefix(children[i].text, "-")))
-			}
-		}
-		switch key {
-		case "branches":
-			filter.include, branches = items, true
-		case "branches-ignore":
-			filter.ignore, branches = items, true
-		case "tags", "tags-ignore":
-			tags = true
-		}
+func parseFilter(filters *yaml.Node) *branchFilter {
+	branches := triggerField(filters, "branches")
+	ignore := triggerField(filters, "branches-ignore")
+	tags := triggerField(filters, "tags") != nil || triggerField(filters, "tags-ignore") != nil
+	return &branchFilter{
+		include: triggerItems(branches),
+		ignore:  triggerItems(ignore),
+		none:    tags && branches == nil && ignore == nil,
 	}
-	filter.none = tags && !branches
-	return filter
 }
 
 // matches reports whether the filter lets a branch start the event. In branches a later pattern
@@ -804,47 +766,6 @@ func globMatch(pattern, name string) bool {
 		pattern, name = pattern[1:], name[1:]
 	}
 	return name == ""
-}
-
-// stripComment removes a comment that starts with # at the line's start or after a space, outside
-// quotes.
-func stripComment(line string) string {
-	var quote byte
-	for i := 0; i < len(line); i++ {
-		c := line[i]
-		switch {
-		case quote != 0:
-			if c == quote {
-				quote = 0
-			}
-		case c == '\'' || c == '"':
-			quote = c
-		case c == '#' && (i == 0 || line[i-1] == ' '):
-			return line[:i]
-		}
-	}
-	return line
-}
-
-// unquote trims a scalar and the quotes around it.
-func unquote(value string) string {
-	value = strings.TrimSpace(value)
-	if len(value) >= 2 && (value[0] == '\'' || value[0] == '"') && value[len(value)-1] == value[0] {
-		return value[1 : len(value)-1]
-	}
-	return value
-}
-
-// flowList reads a list such as [a, 'b'].
-func flowList(value string) []string {
-	value = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(value), "["), "]")
-	var items []string
-	for _, item := range strings.Split(value, ",") {
-		if item = unquote(item); item != "" {
-			items = append(items, item)
-		}
-	}
-	return items
 }
 
 // cronSpec is one cron line of a schedule: minute, hour, day of the month, month and day of the week.

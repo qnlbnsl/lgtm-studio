@@ -367,13 +367,25 @@ WHERE id = $1`, job.ID, errPartBudgetPayload.Error()); err != nil {
 		if err != nil {
 			return err
 		}
+		// Every page of a part carries the same budget. Save it with the dispatch.
+		var testBudgetMS *uint32
+		if part := commands[0].GetRunTestPart(); part != nil {
+			testBudgetMS = &part.TestBudgetMilliseconds
+			for _, exception := range part.GetExceptions() {
+				if _, err := tx.Exec(ctx, `UPDATE test_part_items SET dispatch_budget_ms = $3 WHERE job_id = $1 AND item = $2`,
+					job.ID, exception.GetItem(), exception.GetBudgetMilliseconds()); err != nil {
+					return err
+				}
+			}
+		}
 		for _, command := range commands {
 			if _, err := p.commands.EnqueueCommand(ctx, tx, machineID, command, commandLifetime); err != nil {
 				return err
 			}
 		}
 		if _, err := tx.Exec(ctx, `
-UPDATE test_jobs SET state = 'sent', machine_id = $2, sent_at = clock_timestamp(), offline_since = NULL WHERE id = $1`, job.ID, machineID); err != nil {
+UPDATE test_jobs SET state = 'sent', machine_id = $2, sent_at = clock_timestamp(), offline_since = NULL, dispatch_test_budget_ms = $3
+WHERE id = $1`, job.ID, machineID, testBudgetMS); err != nil {
 			return err
 		}
 		legState := legListing

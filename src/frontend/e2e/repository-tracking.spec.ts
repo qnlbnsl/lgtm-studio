@@ -3,19 +3,20 @@
 // account with a personal access token and removes it. "Repository setup" sets a tracked repository up on a machine,
 // shows the clone and its failure, and stops the tracking.
 //
-// "Add a repository" and Settings run in the whole website against a fixture server. "Repository setup" runs in the
-// probe in support/repository-setup.probe.tsx, because the website's shell shows "not connected" for a repository
-// without a folder on a server.
+// "Add a repository" and Settings run in the whole website against a fixture server. The probe in
+// support/repository-setup.probe.tsx exercises "Repository setup" directly with the same server feeds.
 import { fileURLToPath } from 'node:url';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { AgentService, PermissionLevel } from '@lgtm/api/agents';
+import { AgentService, PermissionLevel, type HarnessChoiceSchema } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ConnectionService } from '@lgtm/api/connections';
 import { CloneFailureReason, ProjectService, RepositorySetupState, type RepositorySchema } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
+import { SignInService } from '@lgtm/api/signins';
 import { expect, test as plain, type Page } from '@playwright/test';
+import { verifiedClaude } from './fixtures/verified-claude';
 import { controlledAgentUnary, controlledAgentWatch, serveAgentProbe, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
@@ -32,15 +33,10 @@ const tracked: RepositoryRecord = {
   id: 'tracked-repo', name: 'shop', mainBranch: 'main', remote: 'github.com/acme/shop', tracked: true,
   cloneLink: 'git@github.com:acme/shop.git', folders: [],
 };
-const choice = {
-  id: machine.id + '-claude', clientId: machine.id, harness: 'claude',
-  result: {
-    case: 'description' as const, value: {
-      signedIn: true, cut: true, defaultModelEfforts: [{ id: 'high', label: 'High' }],
-      models: [{ id: 'opus', label: 'Opus', efforts: [{ id: 'high', label: 'High' }, { id: 'low', label: 'Low' }] }],
-    },
-  },
-};
+const claude = verifiedClaude(machine.id, 'Tracking Claude', {
+  cut: true, defaultModelEfforts: [{ id: 'high', label: 'High' }],
+  models: [{ id: 'opus', label: 'Opus', efforts: [{ id: 'high', label: 'High' }, { id: 'low', label: 'Low' }] }],
+});
 
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
   if (signal.aborted) done();
@@ -49,6 +45,7 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
 
 async function peer(pageOrigin: string, { github, repositories }: { github: boolean; repositories: RepositoryRecord[] }) {
   const repositoryWatch = controlledAgentWatch(ProjectService.method.watchRepositories);
+  const choiceWatch = controlledAgentWatch(AgentService.method.watchHarnessChoices);
   const track = controlledAgentUnary(ProjectService.method.trackRepository);
   const untrack = controlledAgentUnary(ProjectService.method.untrackRepository);
   const setUp = controlledAgentUnary(ProjectService.method.setUpRepository);
@@ -62,7 +59,7 @@ async function peer(pageOrigin: string, { github, repositories }: { github: bool
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: 1, signedIn: true,
-        services: [ProjectService.typeName, AgentService.typeName, ...github ? [ConnectionService.typeName] : []],
+        services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName, ...github ? [ConnectionService.typeName] : []],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { clients: [machine, offline] } } };
@@ -76,18 +73,18 @@ async function peer(pageOrigin: string, { github, repositories }: { github: bool
         yield { change: { case: 'all', value: { agents: [] } } };
         await untilAborted(signal);
       });
-      router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { choices: [choice] } } };
+      router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { signIns: [claude.signIn] } } };
         await untilAborted(signal);
       });
-      for (const endpoint of [repositoryWatch, track, untrack, setUp, mainBranch, accounts, connect, disconnect, search]) endpoint.register(router);
+      for (const endpoint of [repositoryWatch, choiceWatch, track, untrack, setUp, mainBranch, accounts, connect, disconnect, search]) endpoint.register(router);
     },
   });
   const repositoriesSent = async () => {
     await expect.poll(() => repositoryWatch.attempts.length).toBeGreaterThan(0);
     repositoryWatch.attempts.at(-1)!.send({ change: { case: 'all', value: { repositories } } });
   };
-  return { origin: server.origin, close: server.stop, repositoryWatch, repositoriesSent, track, untrack, setUp, mainBranch, accounts, connect, disconnect, search };
+  return { origin: server.origin, close: server.stop, repositoryWatch, choiceWatch, repositoriesSent, track, untrack, setUp, mainBranch, accounts, connect, disconnect, search };
 }
 
 type Peer = Awaited<ReturnType<typeof peer>>;
@@ -137,9 +134,11 @@ const probeTest = plain.extend<{ rig: Rig }>({
 });
 probeTest.use({ ignoreHTTPSErrors: true });
 
-async function open(page: Page, rig: Rig, path: string) {
+async function open(page: Page, rig: Rig, path: string, choice: MessageInitShape<typeof HarnessChoiceSchema> = claude.choice) {
   await page.goto(`${rig.web}/#${path}`);
   await rig.repositoriesSent();
+  await expect.poll(() => rig.choiceWatch.attempts.length).toBeGreaterThan(0);
+  rig.choiceWatch.attempts.at(-1)!.send({ change: { case: 'all', value: { choices: [choice] } } });
 }
 
 /** Opens "Add a repository" by link: the plus of the sidebar opens the dialog of a folder, which leads to tracking. */
@@ -316,14 +315,20 @@ siteTest.describe('with GitHub connections', () => {
 });
 
 probeTest('Repository setup sets up a tracked repository, shows the clone and its failure, and stops the tracking', async ({ page, rig }) => {
-  await open(page, rig, `/r/${tracked.id}`);
+  const { id, clientId, harness, result } = claude.choice;
+  await open(page, rig, `/r/${tracked.id}`, { id, clientId, harness, result });
   await expect(page.getByRole('heading', { name: 'shop', ...exact })).toBeVisible();
   await expect(page.getByText(tracked.cloneLink!, exact)).toBeVisible();
   await expect(page.getByText('Tracked. On no machine.', exact)).toBeVisible();
+  await expect(page.getByText('No harness is signed in on this machine.', exact)).toBeVisible();
+  const setUp = page.getByRole('button', { name: 'Set up on Track machine', ...exact });
+  await expect(setUp, 'A Claude Code machine login cannot start a repository agent.').toBeDisabled();
+  expect(rig.setUp.calls).toHaveLength(0);
 
+  rig.choiceWatch.attempts.at(-1)!.send({ change: { case: 'saved', value: claude.choice } });
   await page.getByLabel('Model', exact).selectOption('opus');
   await page.getByLabel('Effort', exact).selectOption('low');
-  await page.getByRole('button', { name: 'Set up on Track machine', ...exact }).click();
+  await setUp.click();
   await expect.poll(() => rig.setUp.calls.length).toBe(1);
   const call = rig.setUp.calls[0]!;
   expect(call.body).toMatchObject({
@@ -345,7 +350,7 @@ probeTest('Repository setup sets up a tracked repository, shows the clone and it
   await expect(page.getByText('A folder named shop already exists on Track machine.', exact)).toBeVisible();
   // A refused repository agent leaves the clone's folder stored, so its reason shows on the repository page instead
   // (repository-page.spec.ts).
-  await expect(page.getByRole('button', { name: 'Set up on Track machine', ...exact }), 'A failed clone can be set up again.').toBeEnabled();
+  await expect(setUp, 'A failed clone can be set up again.').toBeEnabled();
 
   await page.getByRole('button', { name: 'Stop tracking', ...exact }).click();
   await page.getByRole('dialog', { name: 'Stop tracking shop?', ...exact }).getByRole('button', { name: 'Stop tracking', ...exact }).click();

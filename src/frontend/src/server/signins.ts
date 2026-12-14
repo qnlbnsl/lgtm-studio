@@ -111,7 +111,7 @@ export function verifiedAccountChoices(scope: SessionScope, clientId: string) {
   if (!feed?.ready || feed.scope !== scope) return [];
   return [...feed.rows.values()].flatMap((account) => {
     const machine = machineEntry(account, clientId);
-    return account.enabled && account.registryId && machine?.state === SignInMachineState.WORKS && machine.description?.signedIn
+    return account.enabled && machine?.state === SignInMachineState.WORKS && machine.description?.signedIn
       ? [{ harness: account.harness, account: account.id, preferred: machine.preferred, description: machine.description }] : [];
   });
 }

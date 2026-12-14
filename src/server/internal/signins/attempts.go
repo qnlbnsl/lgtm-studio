@@ -828,8 +828,14 @@ func (s *Service) ApplySignInFinished(ctx context.Context, tx *store.Tx, machine
 // holds none of their programs. An attempt whose BeginSignIn has not settled waits for it.
 func (s *Service) AttemptsRunChanged(ctx context.Context, tx *store.Tx, change link.RunChange) error {
 	if change.PreviousRunID != change.RunID && s.commands != nil {
-		if err := s.reconcileRegistryMachine(ctx, tx, change.MachineID); err != nil {
+		checkErr, err := s.reconcileRegistryMachine(ctx, tx, change.MachineID)
+		if err != nil {
 			return err
+		}
+		if checkErr != nil {
+			tx.AfterCommit(func() {
+				s.logger.Warn("registry_reconciliation_failed", "machine_id", change.MachineID, "error", checkErr)
+			})
 		}
 	}
 	if change.PreviousRunID == "" || change.PreviousRunID == change.RunID {
@@ -866,7 +872,8 @@ WHERE machine_id = $1 AND ended_at IS NULL AND state = 'waiting_for_owner' ORDER
 // receiveAttempt answers PutSignIn with an attempt. It runs in the link's write, which holds the
 // machine's lock. The attempt must be an open attempt of this machine and of this sign-in. The
 // terminal method stores a shared Claude Code token or a machine session. A login folder or Codex
-// device sign-in also stores a machine session. A shared secret resets checks on every machine.
+// device sign-in also stores a machine session. A shared document resets checks on machines
+// that are still enrolled, and on the machine whose owner just signed in.
 // A machine session resets checks only on that machine. Replacing a secret refreshes living
 // agents after their turns. The attempt decides the base revision.
 func (s *Service) receiveAttempt(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.PutSignInRequest) (*linkv1.PutSignInResponse, error) {
@@ -1009,7 +1016,8 @@ WHERE id = $1`, r.id, replaced && r.harness != HarnessAntigravity); err != nil {
 			return nil, err
 		}
 		if _, err := tx.Exec(ctx, `
-UPDATE sign_in_machines SET state = 'not_checked', checked_at = NULL WHERE sign_in_id = $1`, r.id); err != nil {
+UPDATE sign_in_machines SET state = 'not_checked', checked_at = NULL
+WHERE sign_in_id = $1 AND (NOT $3 OR machine_id = $2 OR state <> 'signed_out')`, r.id, machineID, sharedDocument); err != nil {
 			return nil, err
 		}
 	}

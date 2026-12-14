@@ -8,7 +8,7 @@ type Resolution = { id: string; projectId: string; assignmentId: string; selecti
   winningSource?: { scope?: { projectId?: string; repositoryId?: string; serviceId?: string } };
   scopeFallbacks?: { attentionItemId: string }[]; userModelGrantId?: string };
 type State = { repository: string; folder: string; machine: string; openItems: number; resolutions: Resolution[];
-  settings: { modelDefaults: { acknowledgedListVersion: string } }[];
+  settings: { modelDefaults: { acknowledgedListVersion: string; initialSignInSnapshotId?: string } }[];
   agents: { requested: Resolution; observations?: unknown[]; modelDiscrepancy?: boolean }[];
   fallbacks: { replacement?: { launchConfirmed?: boolean; selection: Selection } }[] };
 
@@ -62,19 +62,10 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     const telemetry: string[] = [];
     page.on('request', (request) => { if (/telemetry/i.test(request.url())) telemetry.push(request.url()); });
-    // A reported terminal login is deliberately insufficient for Claude Code launches.
-    if (width === 1280) {
-      await signIn(page, '/harnesses');
-      const card = page.getByRole('region', { name: 'Claude Code', ...exact });
-      await card.getByRole('button', { name: 'Add account', ...exact }).click();
-      const signInDialog = page.getByRole('dialog', { name: 'Add account · Claude Code', ...exact });
-      await signInDialog.getByLabel('Token', exact).fill('models-fixture-token');
-      await signInDialog.getByRole('button', { name: 'Add account', ...exact }).click();
-      await expect(signInDialog).toHaveCount(0);
-      await expect(card.getByRole('group', { name: 'Personal', ...exact })).toContainText('Works');
-      await page.goto('/#/setup');
-    } else await signIn(page, '/setup');
+    await signIn(page, '/setup');
     await startSetup(page);
+    const claude = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem').filter({ hasText: 'Claude Code' });
+    await expect(claude.getByText('Ready', exact)).toBeVisible();
     await page.getByRole('button', { name: 'Continue', ...exact }).click();
     await expect(page.getByRole('heading', { name: 'Models for your work', ...exact })).toBeVisible();
     await expect(group(page)).toContainText('claude-opus-5-5');
@@ -82,6 +73,7 @@ for (const width of [1280, 390]) {
     await noOverflow(page);
     await page.getByRole('button', { name: 'Keep defaults and continue', ...exact }).click();
     await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
+    expect((await state(page)).settings[0]!.modelDefaults.initialSignInSnapshotId).toBeTruthy();
     await openModels(page, '/settings?section=models');
     await expect(group(page)).toContainText('claude-opus-5-5');
     await page.reload();

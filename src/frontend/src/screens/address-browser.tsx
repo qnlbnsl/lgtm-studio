@@ -127,8 +127,10 @@ export function AddressBrowser({ bridge }: { bridge: BrowserBridge }) {
   }, [bridge]);
   useLayoutEffect(() => {
     setDraft(null);
-    strip.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (page.active && !page.url) address.current?.focus();
+  }, [page.active]);
+  useLayoutEffect(() => {
+    strip.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     setSizes(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => page.tabs?.some(tab => tab.id === +id))));
   }, [page.active, page.tabs?.length]);
   useLayoutEffect(() => {

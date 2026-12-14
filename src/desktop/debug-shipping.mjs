@@ -83,7 +83,7 @@ export function boundedInput(pipe, generation) {
   };
 }
 
-export function installDebugShipping({ app, BrowserWindow, session, settings = {}, argv = process.argv, env = process.env, spawnHelper = spawn, config: requested, onView, onPairingError }) {
+export function installDebugShipping({ app, BrowserWindow, session, settings = {}, argv = process.argv, env = process.env, spawnHelper = spawn, config: requested, nativeSecrets = [], onView, onPairingError }) {
   // The desktop normally owns the lock before installing the optional helper.
   if (!app.hasSingleInstanceLock?.() && app.requestSingleInstanceLock && !app.requestSingleInstanceLock()) { app.exit(0);return () => {}; }
   const windows = new Map();
@@ -215,6 +215,10 @@ export function installDebugShipping({ app, BrowserWindow, session, settings = {
         update();
       });
       helper.stdin.on('error', () => { error = 'forwarder input unavailable'; update(); });
+      for (const value of nativeSecrets) {
+        register(value);
+        if (error) return;
+      }
       const cookies = session?.defaultSession?.cookies;
       // Electron's cookie notification precedes page callbacks that can log the
       // new cookie. The page never receives the secret registry or a bridge.
@@ -326,7 +330,7 @@ export function installDebugShipping({ app, BrowserWindow, session, settings = {
   // Preserve the display flag for the original command-line launcher.
   const url = value => { const result = new URL(value); if (config) result.searchParams.set('lgtmDesktopDebug', 'on'); return result; };
   const processes = { desktop: mainProcess, server: id(), client: id(), renderer: id() };
-  return Object.assign(dispose, { dispose, state, url, sessionID,
+  return Object.assign(dispose, { dispose, state, url, sessionID, register,
     destination: config?.destination || '',
     status: () => ({ status, error, drops: Object.values(stats.Drops || {}).reduce((n, d) => n + d.fragments, 0) + (input?.losses().chunks || 0) }),
     record(component, message, level = 'info', stream = 'stdout') {

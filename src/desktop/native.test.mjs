@@ -159,7 +159,10 @@ async function fixture(t, role = 'single') {
 
 test('native launch signs in, approves once and waits for client shutdown before stopping the server', async t => {
   const f = await fixture(t);
-  const launched = await f.start();
+  const screened = [];
+  const launched = await f.start({ registerSecret: value => screened.push(value) });
+  assert.ok(screened.includes(f.secrets.get('cipher')));
+  assert.ok(screened.includes('fixture-1') && screened.includes('fixture-2'));
   const html = await (await fetch(f.settings.url)).text();
   assert.match(html, /<title>LGTM Studio/);
   for (const [, asset] of html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)) {
@@ -192,6 +195,47 @@ test('a remote client starts without server resources and keeps its own enrollme
   assert.deepEqual(await f.log(), ['join', 'run', 'end-agents', 'client stopped', 'run', 'end-agents', 'client stopped']);
   f.settings.clientURL = 'https://different.test';
   await assert.rejects(f.start(), /enrollment/);
+});
+
+async function clientWithInheritedPipes(t, linger) {
+  const f = await fixture(t, 'client');
+  const { clientDir, clientURL, resources } = f.settings;
+  await mkdir(clientDir, { recursive: true });
+  await writeFile(join(clientDir, 'identity.json'), JSON.stringify({ machineId: 'local', address: clientURL }), { mode: 0o600 });
+  await writeFile(join(resources, 'bin/lgtm-client'), `#!/usr/bin/env node
+const fs = require('node:fs');
+if (process.argv[2] === 'end-agents') process.exit(0);
+fs.writeSync(2, '{"msg":"client_starting"}\\n');
+fs.readFileSync(0);
+require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 3000)'],
+  { stdio: ['ignore', 'inherit', 'inherit'] }).unref();
+fs.writeFileSync('events', 'received EOF');
+if (${linger}) {
+  setTimeout(() => {}, 3000);
+  fs.writeSync(2, 'still running\\n');
+}
+`);
+  return f;
+}
+
+test('shutdown finishes when the client exits even if a descendant holds its output pipes', { timeout: 2000 }, async t => {
+  const f = await clientWithInheritedPipes(t, false);
+  const launched = await f.start();
+  await launched.stop();
+  assert.deepEqual(await f.log(), ['received EOF']);
+});
+
+test('shutdown reports a forced stop even if a descendant holds the client pipes', { timeout: 2000 }, async t => {
+  const f = await clientWithInheritedPipes(t, true);
+  const waiting = Promise.withResolvers();
+  const launched = await f.start({ expectStopFailure: true, diagnostic: (_, line) => {
+    if (line === 'still running') waiting.resolve();
+  } });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stopped = assert.rejects(launched.stop(), /clean shutdown/);
+  await waiting.promise;
+  t.mock.timers.tick(20000);
+  await stopped;
 });
 
 test('an unavailable key store or unreadable password never resets a saved installation', async t => {

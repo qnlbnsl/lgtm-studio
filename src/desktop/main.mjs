@@ -231,7 +231,7 @@ async function start() {
     if (settings.profile === 'compose') {
       verifyLocal = await startSingleNode(here, settings.data, stopping.signal, onExit, process.env, progress);
     } else {
-      service = await startNative({ diagnostic: debug.service, settings, safeStorage, cookies: ses.cookies, progress, signal: stopping.signal,
+      service = await startNative({ diagnostic: debug.service, registerSecret: debug.registerSecret, settings, safeStorage, cookies: ses.cookies, progress, signal: stopping.signal,
         promptWorker: options => dialog.showMessageBox(options), onExit, setRole: tray.setRole });
     }
   }

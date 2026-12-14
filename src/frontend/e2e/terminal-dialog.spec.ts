@@ -109,7 +109,7 @@ test('The chat page and the bell show the dialog at which an interactive agent w
     await expect(head.locator('.warn-text', { hasText: /^Question$/ })).toBeVisible();
 
     const bell = page.locator('.topbar button.bell');
-    await expect(bell).toHaveAccessibleName('1 open request');
+    await expect(bell).toHaveAccessibleName('1 · 1 open request');
     await bell.click();
     await expect(page.getByRole('menuitem', { name: `Builder 1: ${statement}` })).toHaveCount(1);
     await page.keyboard.press('Escape');
@@ -178,7 +178,7 @@ test('The bell keeps a dialog selectable beside its cap of requests', async ({ p
   }));
   await withSample(page, website, () => '/home', async (rig) => {
     const bell = page.locator('.topbar button.bell');
-    await expect(bell).toHaveAccessibleName('8 open requests');
+    await expect(bell).toHaveAccessibleName('8 · 8 open requests');
     await bell.click();
     await expect(page.getByRole('menuitem', { name: `${rig.sample.dialogWorker.name}: ${statement}` })).toHaveCount(1);
     await expect(page.getByRole('menuitem', { name: /^Permission|^Approval/ })).toHaveCount(6);

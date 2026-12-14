@@ -139,10 +139,6 @@ func (p *Part) testResults(ctx context.Context, tx *store.Tx, machineID string, 
 	if err != nil || !found || job.StopRequested {
 		return err
 	}
-	budget, err := readBudget(ctx, tx, job.RepositoryID, job.SuiteKey)
-	if err != nil {
-		return err
-	}
 	for _, result := range results.GetResults() {
 		outcome := int32(result.GetOutcome())
 		if outcome < 1 || outcome > 7 {
@@ -150,10 +146,11 @@ func (p *Part) testResults(ctx context.Context, tx *store.Tx, machineID string, 
 		}
 		if _, err := tx.Exec(ctx, `
 INSERT INTO test_results (run_id, suite_key, os, item, job_id, machine_id, outcome, duration_ms, budget_ms, output)
-SELECT $1, $2, $3, i.item, $5, $6, $7, $8, $9, $10
-FROM test_part_items i WHERE i.job_id = $5 AND i.item = $4
-ON CONFLICT DO NOTHING`, job.RunID, job.SuiteKey, job.OS, result.GetItem(), job.ID, machineID, outcome,
-			milliseconds(result.GetDurationMilliseconds()), int64(budget.itemBudgetMilliseconds(result.GetItem())), result.Output); err != nil {
+SELECT j.run_id, j.suite_key, j.os, i.item, j.id, j.machine_id, $3, $4,
+       coalesce(i.dispatch_budget_ms, j.dispatch_test_budget_ms, l.test_budget_ms), $5
+FROM test_part_items i JOIN test_jobs j ON j.id = i.job_id JOIN test_legs l USING (run_id, suite_key, os)
+WHERE i.job_id = $1 AND i.item = $2
+ON CONFLICT DO NOTHING`, job.ID, result.GetItem(), outcome, milliseconds(result.GetDurationMilliseconds()), result.Output); err != nil {
 			return err
 		}
 	}

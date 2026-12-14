@@ -39,6 +39,7 @@ func TestSharedAccountSessionFollowsAuthorizedClients(t *testing.T) {
 	if err != nil || retry.GetRevision() != stored.GetRevision() {
 		t.Fatal("a retried attempt changed its revision")
 	}
+	f.report(t, first, finished(attempt.Id, linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN))
 	_, err = f.handOut(t, second, id)
 	requireCode(t, err, connect.CodePermissionDenied)
 	renew := &linkv1.PutSignInRequest{SignInId: id, BaseRevision: stored.Revision, Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: codexSession("renewed")}}
@@ -63,6 +64,26 @@ func TestSharedAccountSessionFollowsAuthorizedClients(t *testing.T) {
 	}
 	_, err = f.handOut(t, second, id)
 	requireCode(t, err, connect.CodeFailedPrecondition)
+	login, err := f.start(t, id, first, webv1.SignInMethod_SIGN_IN_METHOD_DEVICE_CODE, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err = f.receive(t, first, &linkv1.PutSignInRequest{SignInId: id, AttemptId: &login.Id,
+		Document: &linkv1.PutSignInRequest_SessionDocument{SessionDocument: codexSession("relocated")}})
+	if err != nil || !stored.GetStored() {
+		t.Fatalf("the new shared session did not save: %v", err)
+	}
+	if state := f.machineState(t, id, second).GetState(); state != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_SIGNED_OUT {
+		t.Fatalf("the peer's state is %s, want signed out", state)
+	}
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		if _, usable, err := Usable(ctx, tx, second, HarnessCodex, id); err != nil || usable {
+			t.Fatalf("signed-out sign-in is usable=%t, error=%v", usable, err)
+		}
+		return nil
+	})
+	_, err = f.handOut(t, second, id)
+	requireCode(t, err, connect.CodePermissionDenied)
 }
 
 func TestRegistryAccountOnTwoClientsWithEmptyInventories(t *testing.T) {

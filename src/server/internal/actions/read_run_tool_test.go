@@ -17,7 +17,6 @@ func TestReadActionRunScopeAndLogBudget(t *testing.T) {
 	var ids []string
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
-ALTER TABLE projects ADD COLUMN kind text NOT NULL DEFAULT 'work';
 INSERT INTO projects (id, repository_id, lead_agent_id, kind) VALUES ('repo-project', 'r1', 'repo-lead', 'repository');
 INSERT INTO agents (id, project_id, machine_id) VALUES ('repo-lead', 'repo-project', '`+desk+`');`); err != nil {
 			return err

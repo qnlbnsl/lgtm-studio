@@ -51,8 +51,11 @@ for (const width of [1440, 390]) {
     // Each width shares the server, so restore the switch that the previous walk turned off.
     await page.goto('/#/settings?section=stall-watch');
     const standingRules = page.getByRole('switch', { name: 'Standing rules answer requests', ...exact });
+    // Until the settings watch delivers its snapshot, the switch is disabled and displays off.
+    await expect(standingRules).toBeEnabled();
     if (await standingRules.getAttribute('aria-checked') === 'false') await standingRules.click();
     await expect(standingRules).toHaveAttribute('aria-checked', 'true');
+    await expect(standingRules).toBeEnabled();
 
     // Settings → Defaults stores the default levels on the server, and a fresh page reads them back.
     await page.goto('/#/settings?section=defaults');
@@ -176,6 +179,7 @@ for (const width of [1440, 390]) {
     await expect(rules).toHaveAttribute('aria-checked', 'true');
     await rules.click();
     await expect(rules).toHaveAttribute('aria-checked', 'false');
+    await expect(rules).toBeEnabled();
     await release(request, `rules-off-${width}`);
     await expect(bell(page)).toHaveAccessibleName(/1 open request/);
     await page.goto(`/#/p/${alpha.id}/questions`);

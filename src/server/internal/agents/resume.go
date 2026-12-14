@@ -488,21 +488,27 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	if message == "" {
 		origin.Kind = webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO
 	}
-	withoutTurn := handoff || req.automatic && req.withoutTurn && !lead.resumeOpensNewSession()
+	freshSession := !handoff && lead.resumeOpensNewSession()
+	withoutTurn := handoff || req.automatic && req.withoutTurn && !freshSession
 	var carried, resent []carriedMessage
 	// opening is the text of the opening item of a fresh session: the original goal, and the owner's
 	// message after it. The item keeps the steps of a lead's phase apart (issue 1967), and the
 	// session's first input holds the goal, the steps when there are any, and the message.
 	var opening string
 	var openingSteps *webv1.PhaseSteps
-	if resolution != nil {
-		if err := s.retireGovernedWaiting(ctx, tx, agentID, (req.automatic || handoff) && !lead.resumeOpensNewSession()); err != nil {
+	if resolution != nil || freshSession {
+		// An automatic resume or writer handoff can retry an owner's answer in its original conversation.
+		retireAnswers := freshSession || resolution != nil && !req.automatic && !handoff
+		if err := s.retireWaitingMessages(ctx, tx, agentID, retireAnswers, resolution != nil); err != nil {
 			return 0, err
 		}
 	}
 	start.Goal = message
 	switch {
-	case !handoff && lead.resumeOpensNewSession():
+	case freshSession:
+		if err := retireWaitingAnswerNotices(ctx, tx, agentID); err != nil {
+			return 0, err
+		}
 		if req.automatic {
 			if err := s.closeRestartQuestions(ctx, tx, agentID); err != nil {
 				return 0, err

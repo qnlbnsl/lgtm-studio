@@ -39,6 +39,7 @@ interface DiscoveryProbe {
   calls: string[];
   localDiscovery?: { sample: boolean; services: string[] };
   localDiscoveryReplies: Pick<GetServerResponse, 'contract' | 'sample' | 'services'>[];
+  holdLocalReply?: (path: string, request: unknown) => Promise<void> | undefined;
   simulationIntervals: () => number;
   timeouts: Record<number, number>;
   harnessInstalled?: (id: string) => boolean;
@@ -128,6 +129,8 @@ function observeBrowserCalls(): Plugin {
               const discovery = window.discoveryProbe.localDiscovery;
               if (discovery) Object.assign(response.message, discovery);
             }
+            const held = window.discoveryProbe?.holdLocalReply?.(path, request.message);
+            if (held) await held;
             return response;
           };
           return create(routes, { ...options, transport: {

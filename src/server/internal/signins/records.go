@@ -268,7 +268,8 @@ func publicSignIn(r record, installed []string, rows map[string]machineRow) *lgt
 		row, found := rows[machineID]
 		machine := &lgtmv1.SignInMachine{ClientId: machineID, State: machineState(r, row, found, hasSessions)}
 		if found {
-			if machine.State == lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS && r.registryID != "" && r.documentRevision > 0 && row.descriptionRevision == r.documentRevision && len(row.description) > 0 {
+			currentDescription := r.registryID == "" || r.documentRevision > 0 && row.descriptionRevision == r.documentRevision
+			if machine.State == lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS && currentDescription && len(row.description) > 0 {
 				var d lgtmv1.HarnessDescription
 				if proto.Unmarshal(row.description, &d) == nil && d.SignedIn {
 					machine.Description = &d

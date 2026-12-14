@@ -62,7 +62,9 @@ export function debugPanel({ app, session, BrowserWindow, dialog, settings, ownA
       pairingError = message;
     } finally { busy = false; }
   }
-  const options = { app, BrowserWindow, session, settings, onView, onPairingError };
+  // A local login may precede enabling capture or changing collectors.
+  const nativeSecrets = new Set();
+  const options = { app, BrowserWindow, session, settings, onView, onPairingError, nativeSecrets };
   let shipping = install(options);
   const enabled = () => !!shipping.sessionID;
   const state = () => {
@@ -161,7 +163,14 @@ export function debugPanel({ app, session, BrowserWindow, dialog, settings, ownA
     request.onCompleted(report);
     request.onErrorOccurred(report);
   });
-  return { attach, service(kind, line, stream) {
+  function registerSecret(value) {
+    if (!value || nativeSecrets.has(value)) return;
+    // Match the forwarder's limit. Keep an overflow marker so a new helper fails closed too.
+    if (nativeSecrets.size > 4096) return;
+    nativeSecrets.add(value);
+    if (enabled()) shipping.register(value);
+  }
+  return { attach, registerSecret, service(kind, line, stream) {
     if (!enabled()) return;
     const event = serviceEvent(line);
     if (event) shipping.record(kind, event.message, event.level, stream);

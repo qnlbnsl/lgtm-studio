@@ -2,8 +2,8 @@
 // alone opens the database and its separate store of protected account secrets.
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, watchFile, unwatchFile } from 'node:fs';
-import { lstat, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { constants, existsSync, watchFile, unwatchFile } from 'node:fs';
+import { lstat, mkdir, open, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -13,12 +13,23 @@ import { watch } from './work.mjs';
 import { prepareWorker } from './windows-worker.mjs';
 
 async function privateFile(path, limit) {
-  const info = await lstat(path);
-  if (!info.isFile() || info.size > limit ||
-      (process.platform !== 'win32' && (info.uid !== process.getuid() || (info.mode & 0o077)))) {
-    throw new Error('Studio needs a private file owned by this user.');
-  }
-  return readFile(path);
+  const invalid = new Error('Studio needs a private file owned by this user.');
+  const before = await lstat(path, { bigint: true });
+  if (!before.isFile()) throw invalid;
+  const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    const info = await file.stat({ bigint: true });
+    if (info.dev !== before.dev || info.ino !== before.ino || !info.isFile() || info.size > limit ||
+        (process.platform !== 'win32' && (info.uid !== BigInt(process.getuid()) || (info.mode & 0o077n)))) throw invalid;
+    const data = Buffer.alloc(limit + 1);
+    let size = 0;
+    while (size <= limit) {
+      const { bytesRead } = await file.read(data, size, data.length - size);
+      if (!bytesRead) return data.subarray(0, size);
+      size += bytesRead;
+    }
+    throw invalid;
+  } finally { await file.close(); }
 }
 
 async function passwordFor(data, safeStorage) {
@@ -108,14 +119,17 @@ function launch(kind, program, onExit, observe) {
   } else child.stdout.resume();
   child.once('error', () => { diagnostic = 'The packaged Studio ' + kind + ' could not be launched.'; });
   let exited = false;
-  child.once('exit', () => {
+  // Descendants can keep the output pipes open after the child has exited.
+  const finished = Promise.withResolvers();
+  child.once('exit', code => {
     exited = true;
+    finished.resolve(code);
     if (ready && !stopping) onExit('The local ' + kind + ' stopped unexpectedly.');
   });
-  const closed = new Promise(resolve => child.once('close', code => {
+  child.once('close', code => {
     if (!ready) started.reject(new Error(diagnostic));
-    resolve(code);
-  }));
+    finished.resolve(code); // A failed spawn can close without an exit event.
+  });
   return {
     started: started.promise,
     get ready() { return ready && !exited && !stopping; },
@@ -130,13 +144,23 @@ function launch(kind, program, onExit, observe) {
     async stop() {
       stopping = true;
       child.stdin.end();
-      const timer = setTimeout(() => child.kill('SIGKILL'), 20000);
-      try { return await closed === 0; } finally { clearTimeout(timer); }
+      const timer = setTimeout(() => {
+        try { child.kill('SIGKILL'); } catch { /* Shutdown is unconfirmed either way. */ }
+        child.unref();
+        finished.resolve(null);
+      }, 20000);
+      try { return await finished.promise === 0; }
+      finally {
+        clearTimeout(timer);
+        child.stdin.destroy();
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }
     },
   };
 }
 
-async function enroll(settings, client, server, request, signal, worker) {
+async function enroll(settings, client, server, request, signal, worker, registerSecret) {
   const { clientDir } = settings;
   const identity = join(clientDir, 'identity.json');
   const pending = join(clientDir, 'approve-local');
@@ -152,6 +176,7 @@ async function enroll(settings, client, server, request, signal, worker) {
       token = (await privateFile(settings.tokenFile, 4098)).toString().trim();
     }
     if (!/^lgtm1_[A-Za-z0-9_-]+$/.test(token) || token.length > 4096) throw new Error(failure);
+    registerSecret(token);
     await command(client, ['join', address, '-'], signal,
       worker ? 'The Linux worker could not enroll. Check Windows 11 mirrored networking and retry.' : failure,
       token + '\n', worker ? 120000 : 30000);
@@ -187,7 +212,7 @@ async function waitForClient(request, id, signal) {
   throw new Error('The local client did not connect to Studio. Check the saved enrollment.');
 }
 
-export async function startNative({ diagnostic, settings, safeStorage, cookies, env = process.env, signal, platform = process.platform, promptWorker,
+export async function startNative({ diagnostic, registerSecret = () => {}, settings, safeStorage, cookies, env = process.env, signal, platform = process.platform, promptWorker,
   progress = () => {}, onExit = () => {}, setRole = () => {} }) {
   const { resources, data, clientDir, url, serverURL } = settings;
   const local = settings.profile === 'local';
@@ -233,7 +258,8 @@ export async function startNative({ diagnostic, settings, safeStorage, cookies, 
       await mkdir(data, { recursive: true, mode: 0o700 });
       const password = await passwordFor(data, safeStorage);
       startup.throwIfAborted();
-      const localAuth = localSessions({ url, data, password, cookies });
+      registerSecret(password);
+      const localAuth = localSessions({ url, data, password, cookies, registerSecret });
       host = await startHosting({ resources, serverURL, webPort: Number(url.port),
         ready: () => serverProcess?.ready, verify: () => serverProcess.verify(), authorize: localAuth.authorize });
       sessions = localAuth;
@@ -278,7 +304,7 @@ export async function startNative({ diagnostic, settings, safeStorage, cookies, 
     if (role !== 'server') {
       progress('Connecting this computer to Studio…');
       await mkdir(clientDir, { recursive: true, mode: 0o700 });
-      const id = await enroll(settings, client, server, request, startup, worker);
+      const id = await enroll(settings, client, server, request, startup, worker, registerSecret);
       if (worker) workerId = id;
       startup.throwIfAborted();
       clientProcess = launch('client', client, exited, diagnostic);

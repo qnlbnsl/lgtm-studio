@@ -251,7 +251,23 @@ function MachineHarness({ machine, harness, choice, install, works }: { machine:
 export function RealHarnesses({ s }: { s: State }) {
   const selected = parseRoute().query.get('harness');
   useEffect(() => {
-    if (selected) document.getElementById('harness-' + selected)?.scrollIntoView({ block: 'start' });
+    if (!selected) return;
+    const card = document.getElementById('harness-' + selected);
+    const list = card?.parentElement;
+    const heading = card?.querySelector('h2');
+    if (!list || !heading) return;
+    // Accounts and machine reports may arrive after navigation. Keep the heading
+    // in view while cards above it expand, until the owner begins interacting.
+    const reveal = () => heading.scrollIntoView({ block: 'start' });
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    const controller = new AbortController();
+    const stop = () => { observer.disconnect(); controller.abort(); };
+    for (const event of ['wheel', 'touchstart', 'keydown', 'pointerdown']) {
+      window.addEventListener(event, stop, { capture: true, passive: true, signal: controller.signal });
+    }
+    reveal();
+    return stop;
   }, [selected]);
   const list = choices();
   const offered = harnessSettingsOffered();

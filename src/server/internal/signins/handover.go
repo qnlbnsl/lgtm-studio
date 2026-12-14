@@ -58,6 +58,21 @@ func (s *Service) HandOut(ctx context.Context, tx *store.Tx, machineID string, r
 		}
 	}
 	if r.hasToken {
+		if r.documentRevision > 0 {
+			row, _, err := readMachineRow(ctx, tx, id, machineID)
+			if err != nil {
+				return nil, err
+			}
+			if row.state == "signed_out" {
+				restoring, err := registryRestoreOpen(ctx, tx, machineID, id)
+				if err != nil {
+					return nil, err
+				}
+				if !restoring {
+					return nil, connect.NewError(connect.CodePermissionDenied, errDenied)
+				}
+			}
+		}
 		material, found, err := s.secrets.ReadSecret(ctx, tokenName(id))
 		defer clear(material)
 		switch {
@@ -138,17 +153,21 @@ WHERE machine_id = $1 AND outcome IS NULL AND staged_outcome IS NULL AND expires
 		return false, err
 	}
 	rows.Close()
-	var signing bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM sign_in_attempts WHERE sign_in_id=$1 AND machine_id=$2 AND method='registry' AND ended_at IS NULL AND expires_at>clock_timestamp())`, id, machineID).Scan(&signing); err != nil {
-		return false, err
-	}
-	if signing {
-		return true, nil
+	if restoring, err := registryRestoreOpen(ctx, tx, machineID, id); err != nil || restoring {
+		return restoring, err
 	}
 	if s.currentStart == nil {
 		return false, nil
 	}
 	return s.currentStart(ctx, tx, machineID, id)
+}
+
+func registryRestoreOpen(ctx context.Context, tx *store.Tx, machineID, id string) (bool, error) {
+	var open bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM sign_in_attempts
+WHERE sign_in_id=$1 AND machine_id=$2 AND method='registry' AND reauth_revision=0
+  AND ended_at IS NULL AND expires_at>clock_timestamp())`, id, machineID).Scan(&open)
+	return open, err
 }
 
 // commandNames reports whether a stored command names the sign-in.
@@ -233,6 +252,15 @@ func (s *Service) Receive(ctx context.Context, tx *store.Tx, machineID string, r
 		if !found || row.sessionRevision == 0 || r.documentRevision == 0 || req.GetBaseRevision() == 0 {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, errNoSession)
 		}
+		if row.state == "signed_out" {
+			restoring, err := registryRestoreOpen(ctx, tx, machineID, id)
+			if err != nil {
+				return nil, err
+			}
+			if !restoring {
+				return nil, connect.NewError(connect.CodeFailedPrecondition, errNoSession)
+			}
+		}
 		if req.GetBaseRevision() != uint64(r.documentRevision) || row.sessionRevision != r.documentRevision {
 			return &linkv1.PutSignInResponse{Revision: uint64(r.documentRevision)}, nil
 		}
@@ -284,8 +312,10 @@ WHERE sign_in_id = $1 AND machine_id = $2 RETURNING session_revision`, id, machi
 func recordSessionDelivery(ctx context.Context, tx *store.Tx, r record, machineID string, revision int64) error {
 	_, err := tx.Exec(ctx, `INSERT INTO sign_in_machines(sign_in_id,harness,machine_id,session_revision)
         VALUES ($1,$2,$3,$4) ON CONFLICT(sign_in_id,machine_id) DO UPDATE SET session_revision=EXCLUDED.session_revision,
- state=CASE WHEN sign_in_machines.session_revision<>EXCLUDED.session_revision AND $5 THEN 'not_checked' ELSE sign_in_machines.state END,
- checked_at=CASE WHEN sign_in_machines.session_revision<>EXCLUDED.session_revision AND $5 THEN NULL ELSE sign_in_machines.checked_at END`, r.id, r.harness, machineID, revision, r.registryID != "")
+ state=CASE WHEN sign_in_machines.session_revision<>EXCLUDED.session_revision AND $5 AND sign_in_machines.state<>'signed_out'
+            THEN 'not_checked' ELSE sign_in_machines.state END,
+ checked_at=CASE WHEN sign_in_machines.session_revision<>EXCLUDED.session_revision AND $5 AND sign_in_machines.state<>'signed_out'
+                 THEN NULL ELSE sign_in_machines.checked_at END`, r.id, r.harness, machineID, revision, r.registryID != "")
 	return err
 }
 

@@ -2,7 +2,10 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -10,6 +13,97 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
+
+func TestOfflineOwnerAnswerRequiresSameSession(t *testing.T) {
+	for _, name := range []string{"saved session resumes", "saved session is missing"} {
+		t.Run(name, func(t *testing.T) {
+			f, _ := newSurvivalFixture(t)
+			lead := f.leadReport
+			requestID := recordsID(t)
+			const answer = "Use SQLite."
+			f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+				_, err := AppendRequestItem(ctx, tx, lead.agent, 1, requestID)
+				return err
+			})
+			f.turnEnd(t, lead, lead.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+			f.commands.disconnect(lead.machine)
+			f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+				return f.service.SendOwnerAnswer(ctx, tx, lead.machine, lead.agent, requestID, answer)
+			})
+			queued := func() bool {
+				return storetest.Scalar[bool](t, f.observer, "SELECT EXISTS (SELECT FROM agent_waiting_notices WHERE lead_id=$1 AND answered_request_id=$2)", lead.agent, requestID)
+			}
+			currentStart := func() string {
+				return storetest.Scalar[string](t, f.observer, "SELECT start_id FROM agents WHERE id=$1", lead.agent)
+			}
+			if !queued() {
+				t.Fatal("The offline answer did not wait.")
+			}
+
+			_, run := f.restartClient(t)
+			f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+				return f.service.ApplyAgentEnded(ctx, tx, lead.machine, lead.ended(run, linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED))
+			})
+			f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+				return f.service.AgentStartsApplied(ctx, tx, lead.machine, &linkv1.AgentStarts{})
+			})
+			starts := f.resumeStarts(t, lead.machine)
+			if len(starts) != 1 || starts[0].GetStartAgent().GetResumeSessionId() != "scripted-session" || !queued() {
+				t.Fatal("The answer did not wait for the saved session's writer.")
+			}
+			resumed := lead
+			resumed.start, resumed.run = currentStart(), run
+			if name == "saved session resumes" {
+				f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+					return f.service.ApplyAgentStarted(ctx, tx, lead.machine, resumed.started(run))
+				})
+				prompts := f.agentCommands(t, resumed, link.CommandPrompt)
+				if len(prompts) != 1 || prompts[0].GetPrompt().GetStartId() != resumed.start || prompts[0].GetPrompt().GetText() != answer || queued() {
+					t.Fatalf("Expected one answer for the resumed session, got %v.", prompts)
+				}
+				return
+			}
+
+			f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+				return f.service.ApplyAgentStartFailed(ctx, tx, lead.machine, &linkv1.AgentStartFailed{
+					AgentId: lead.agent, StartId: resumed.start, RunId: run, Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_SESSION_MISSING,
+				})
+			})
+			const notice = "A worker finished its task."
+			storetest.Exec(t, f.observer, `INSERT INTO agent_waiting_notices (machine_id, lead_id, origin, text)
+VALUES ($1, $2, 'lgtm_studio', $3)`, lead.machine, lead.agent, notice)
+			f.gate.closed.Store(true)
+			if _, err := f.resume(t, lead.agent, ""); !errors.Is(err, errResumeNotReady) || !queued() {
+				t.Fatalf("A refused fresh start changed the waiting answer: %v", err)
+			}
+			f.gate.closed.Store(false)
+			if _, err := f.resume(t, lead.agent, ""); err != nil {
+				t.Fatal(err)
+			}
+			starts = f.resumeStarts(t, lead.machine)
+			if len(starts) != 2 || starts[1].GetStartAgent().GetResumeSessionId() != "" || queued() {
+				t.Fatal("The new session kept the old answer waiting.")
+			}
+			oldStart := resumed.start
+			resumed.start = currentStart()
+			started := resumed.started(run)
+			started.SessionId = "replacement-session"
+			f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+				return f.service.ApplyAgentStarted(ctx, tx, lead.machine, started)
+			})
+			steers := storetest.Rows[[]byte](t, f.observer, "SELECT payload FROM link_commands WHERE machine_id=$1 AND action='steer'", lead.machine)
+			command := new(linkv1.Command)
+			if len(steers) != 1 || proto.Unmarshal(steers[0], command) != nil || command.GetSteer().GetStartId() != resumed.start || command.GetSteer().GetText() != notice {
+				t.Fatal("The worker notice did not reach the new session on its own.")
+			}
+			if !storetest.Scalar[bool](t, f.observer, `
+SELECT count(*) = 1 AND bool_and(turn = 1 AND text = $3 AND delivery = 'not_delivered' AND start_id = $4)
+FROM thread_items WHERE agent_id = $1 AND answered_request_id = $2`, lead.agent, requestID, answer, oldStart) {
+				t.Fatal("The old question did not retain its undelivered answer.")
+			}
+		})
+	}
+}
 
 func TestAutomaticResumeKeepsAnswerReceipt(t *testing.T) {
 	for _, tc := range []struct {
@@ -129,7 +223,7 @@ func TestWaitingAnswerRequiresSameConversation(t *testing.T) {
 	other := f.waitingMessage(t, lead)
 	for _, keep := range []bool{true, false} {
 		f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
-			return f.service.retireGovernedWaiting(ctx, tx, lead.agent, keep)
+			return f.service.retireWaitingMessages(ctx, tx, lead.agent, !keep, true)
 		})
 		if f.messageWaits(t, lead, item) != keep || f.messageWaits(t, lead, other) {
 			t.Fatalf("The assignment change did not isolate the linked answer with keep=%t.", keep)

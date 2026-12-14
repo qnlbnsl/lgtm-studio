@@ -403,6 +403,45 @@ func TestServiceOverrideVersions(t *testing.T) {
 	}
 }
 
+func TestDeleteWorkflowReplayPreservesRecreatedOverride(t *testing.T) {
+	f := newOverridesFixture(t, "workflow_delete_replay")
+	scope := webv1.WorkflowScope_WORKFLOW_SCOPE_SERVICE
+	if _, err := f.save(t, scope, "", 0, named("Original loop")); err != nil {
+		t.Fatal(err)
+	}
+	request := &webv1.DeleteWorkflowRequest{Scope: scope}
+	const key = "delete-original"
+	if _, err := f.workflows.DeleteWorkflow(t.Context(), keyed(f, request, key)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.definition(t, scope, "", nil); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("The first delete left the original override: %v.", err)
+	}
+	version, err := f.save(t, scope, "", 0, named("Recreated loop"))
+	if err != nil || version != 1 {
+		t.Fatalf("Recreating the override returned version %d, %v.", version, err)
+	}
+
+	// A new handler must replay the same receipt after a server restart.
+	f.workflows = workflow.NewWorkflows(f.service, f.machine, machinecalls.NewReceipts(f.db))
+	if _, err := f.workflows.DeleteWorkflow(t.Context(), keyed(f, request, key)); err != nil {
+		t.Fatalf("Replaying the original delete failed: %v.", err)
+	}
+	changed := &webv1.DeleteWorkflowRequest{Scope: scope, Folder: proto.String(f.folder)}
+	_, err = f.workflows.DeleteWorkflow(t.Context(), keyed(f, changed, key))
+	wantRefusal(t, "A different delete under the same key", err, connect.CodeAlreadyExists, "")
+	definition, err := f.definition(t, scope, "", nil)
+	if err != nil || definition.GetVersion() != version || definition.GetWorkflow().GetName() != "Recreated loop" {
+		t.Fatalf("The replay changed the recreated override: %v, %v.", definition, err)
+	}
+	for _, file := range []string{workflow.OverrideFile, workflow.VersionFile(version)} {
+		body, err := os.ReadFile(filepath.Join(f.folder, file))
+		if err != nil || !strings.Contains(string(body), "Recreated loop") {
+			t.Fatalf("After replay, %s must contain the recreated workflow: %v.", file, err)
+		}
+	}
+}
+
 // A repository's override is a file of the .lgtm folder of its main checkout, read and written
 // through its machine. It wins over the service's override for that repository only. "Check again"
 // (ListWorkflows) reads the file again. A machine that refuses or is offline changes nothing.

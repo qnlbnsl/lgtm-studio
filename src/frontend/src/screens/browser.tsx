@@ -44,28 +44,30 @@ export function designPage(route: Route) {
 // A call that changes a preview or a map carries a request key. A call that got no answer keeps its key, so a second
 // click with the same request is answered from the server's receipt. Any other outcome gives the next click a new key.
 const sessionKeys = new WeakMap<server.SessionScope, Map<string, string>>();
-export async function keyedCall(scope: server.SessionScope | null, intent: string, call: (clients: Api, options: CallOptions) => Promise<unknown>): Promise<void> {
+export async function keyedCall(scope: server.SessionScope | null, intent: string, call: (clients: Api, options: CallOptions) => Promise<unknown>, supersedes?: string): Promise<void> {
   if (!scope?.isCurrent()) throw new Error(t('browser.labels.the_website_has_no_server_yet'));
   let keys = sessionKeys.get(scope);
   if (!keys) {
     keys = new Map();
     sessionKeys.set(scope, keys);
   }
+  if (supersedes !== undefined) keys.delete(supersedes);
   const key = keys.get(intent) ?? requestKey();
   keys.set(intent, key);
   try {
     await call(scope.clients, actionOptions(scope, key, scope.signal));
-    keys.delete(intent);
+    if (keys.get(intent) === key) keys.delete(intent);
   } catch (e) {
-    if (!agentActionUnresolved(e)) keys.delete(intent);
+    if (keys.get(intent) === key && !agentActionUnresolved(e)) keys.delete(intent);
     server.expireSession(scope, e);
     throw e;
   }
 }
 /** A project, or the main checkout of a repository, as the calls name it. */
 export const placeOf = (id: string) => (id.startsWith(MAIN) ? { projectId: '', repositoryId: id.slice(MAIN.length) } : { projectId: id, repositoryId: '' });
-const startPreview = (scope: server.SessionScope | null, id: string) => keyedCall(scope, 'start-preview:' + id, (c, o) => c.previews.startPreview({ id }, o));
-const stopPreview = (scope: server.SessionScope | null, id: string) => keyedCall(scope, 'stop-preview:' + id, (c, o) => c.previews.stopPreview({ id }, o));
+// A change of direction ends the previous intent, even if its reply never arrived.
+const startPreview = (scope: server.SessionScope | null, id: string) => keyedCall(scope, 'start-preview:' + id, (c, o) => c.previews.startPreview({ id }, o), 'stop-preview:' + id);
+const stopPreview = (scope: server.SessionScope | null, id: string) => keyedCall(scope, 'stop-preview:' + id, (c, o) => c.previews.stopPreview({ id }, o), 'start-preview:' + id);
 const removePreview = (scope: server.SessionScope | null, id: string) => keyedCall(scope, 'remove-preview:' + id, (c, o) => c.previews.removePreview({ id }, o));
 function savePreview(scope: server.SessionScope | null, p: { id?: string; projectId: string; name: string; command: string; port: number; machineId: string }) {
   const request = { id: p.id ?? '', ...placeOf(p.projectId), name: p.name, command: p.command, port: p.port, clientId: p.machineId };

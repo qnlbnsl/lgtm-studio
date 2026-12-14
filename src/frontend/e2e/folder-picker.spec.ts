@@ -69,6 +69,10 @@ test('the picker follows machine choice, reports a cut and refusals, and retains
   router.rpc(SettingsService.method.watchServiceSettings, async function* (_, { signal }) {
    yield { change: { case: 'all', value: { views: [{ settings: { revision: 1n, firstRunDone: false } }] } } }; await untilAborted(signal);
   });
+  router.rpc(SettingsService.method.watchModelDefaults, async function* ({ scope }, { signal }) {
+   yield { change: { case: 'all', value: { views: [{ scope, signedInHarnesses: [] }] } } };
+   await untilAborted(signal);
+  });
   router.rpc(ProjectService.method.scanFolders, (body) => ({ folders: body.folders.map((path) => ({ path, resolvedPath: '/work', repositories: [] })) }));
   router.rpc(ProjectService.method.listFolders, async (body) => {
    calls.push({ clientId: body.clientId, path: body.path });
@@ -86,6 +90,7 @@ test('the picker follows machine choice, reports a cut and refusals, and retains
   clients.attempts.at(-1)!.send({ change: { case: 'all', value: { clients: [first, second] } } });
   await startSetup(page);
   await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
+  await expect(page.getByText('Sign in to an agent to see its evaluation.', exact)).toBeVisible();
   await page.getByRole('button', { name: 'Continue without changing models', ...exact }).click();
   await page.getByLabel('Machine', exact).selectOption('second');
   await page.getByRole('button', { name: 'Add folder', ...exact }).click();
@@ -109,8 +114,13 @@ test('the picker follows machine choice, reports a cut and refusals, and retains
    await expect(picker.getByRole('alert')).toHaveText(sentence!);
    await expect(picker.getByRole('button', { name: 'Add this folder', ...exact })).toBeDisabled();
   }
+  await shortcut.fill('~/work');
+  await picker.getByRole('button', { name: 'Go', ...exact }).click();
+  const addFolder = picker.getByRole('button', { name: 'Add this folder', ...exact });
+  await expect(addFolder).toBeEnabled();
   clients.attempts.at(-1)!.send({ change: { case: 'saved', value: { ...second, state: ClientState.OFFLINE } } });
   await expect(picker.getByRole('alert')).toHaveText('Remote computer is disconnected. Reconnect the machine to browse its folders.');
+  await expect(addFolder).toBeDisabled();
   await picker.getByRole('button', { name: 'Cancel', ...exact }).click();
   await expect(page.getByLabel('Machine', exact)).toHaveValue('second');
   await page.getByLabel('Machine', exact).selectOption('first');

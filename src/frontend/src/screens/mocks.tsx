@@ -762,14 +762,14 @@ registerDialog('server-approve-design', ({ d }) => {
   const approve = async () => {
     if (await approval.run(() => approveDesign(d.projectId, d.rev))) {
       act.closeDialog();
-      act.toast(t('mocks.approve_all.design_approved_the_project_moved_to'));
+      act.toast(t('mocks.approve_all.owner_approved'));
     }
   };
   return <Dialog title={t('mocks.approve_all.approve_the_design')} onClose={close} onSubmit={approve} size="narrow" foot={<>
     <button type="button" class="btn" disabled={approval.busy} onClick={close}>{t('ui.confirm_dialog.cancel')}</button>
     <button type="submit" class="btn primary" disabled={approval.busy}>{approval.busy ? t('mocks.design_tab.approving') : t('mocks.design_tab.approve_design')}</button>
   </>}>
-    <p>{t('mocks.approve_all.count_screens_become_the_reference_for', { count: d.count, name: d.name })}</p>
+    <p>{d.name} · {t('mocks.screen_view.revision_rev', { rev: d.rev })}</p>
     {approval.error && <p class="warn-text" role="alert">{approval.error}</p>}
   </Dialog>;
 });
@@ -797,7 +797,7 @@ function ServerMockPages({ s, p, m, server, view, revision, frameVersion, design
         {t('mocks.design_tab.request_changes')}
       </button>
       {!m.approvedAt && <button type="button" class="btn sm primary" disabled={!revision} onClick={() => act.openDialog({
-        type: 'server-approve-design', projectId: p.id, rev: revision, name: p.name, count: m.screens.length,
+        type: 'server-approve-design', projectId: p.id, rev: revision, name: p.name,
       })}>
         <Icon name="check" size={13} />
         {t('mocks.design_tab.approve_design')}

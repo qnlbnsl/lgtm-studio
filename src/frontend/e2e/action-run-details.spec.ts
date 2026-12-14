@@ -7,7 +7,7 @@ import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
 import { expect } from '@playwright/test';
-import { sampleActionFiles, sampleCheckPath } from '../../mock-server/src/workflow-sample';
+import { sampleActionFiles, sampleCheckPath, sampleDispatchPath } from '../../mock-server/src/workflow-sample';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { project, registerHandoverWorkspace, repositoryRoot, untilAborted } from './support/final-gaps-pages';
 import { controlledWatch, serveWebsite, test as base } from './support/repository-server';
@@ -15,6 +15,9 @@ import { startSetup } from './support/welcome';
 
 const repositoryId = project.repositoryId;
 const actionsPath = repositoryRoot + '/actions';
+const actionFiles = sampleActionFiles.map((file) => ({
+  ...file, workflowSha256: 'a'.repeat(64), approved: file.path === sampleDispatchPath,
+}));
 const first = { id: 'first', repositoryId, path: sampleCheckPath, name: 'Check', state: RunState.FAILED };
 const retry = { ...first, id: 'retry', attempt: 2, retryOfRunId: first.id, state: RunState.QUEUED };
 const running = { ...first, id: 'running', name: 'Running check', state: RunState.RUNNING, jobs: [
@@ -54,6 +57,10 @@ const test = base.extend<{ firstRun: boolean; rig: {
             yield { change: { case: 'all', value: { repositories: [] } } };
             await untilAborted(signal);
           });
+          router.rpc(SettingsService.method.watchModelDefaults, async function* ({ scope }, { signal }) {
+            yield { change: { case: 'all', value: { views: [{ scope, signedInHarnesses: [] }] } } };
+            await untilAborted(signal);
+          });
         } else {
           registerHandoverWorkspace(router, [ActionService.typeName, MockupService.typeName, SettingsService.typeName]);
         }
@@ -71,7 +78,7 @@ const test = base.extend<{ firstRun: boolean; rig: {
           yield { change: { case: 'all', value: { runs: [running, retry, first] } } };
           yield* changes;
         });
-        router.rpc(ActionService.method.listActions, () => ({ actions: sampleActionFiles }));
+        router.rpc(ActionService.method.listActions, () => ({ actions: actionFiles }));
         router.rpc(ActionService.method.cancelActionRun, ({ runId }) => {
           expect(runId).toBe(running.id);
           const jobs = running.jobs.map((j) => {
@@ -141,7 +148,9 @@ test('A retry is marked in the run list and links to its first run', async ({ pa
 test('The dispatch dialog associates descriptions with their workflow fields', async ({ page, rig }) => {
   await rig.open(actionsPath);
   await page.getByRole('button', { name: 'Run an action' }).click();
-  await page.getByRole('menuitem', { name: /^Publish/ }).click();
+  const menu = page.getByRole('menu');
+  await expect(menu.getByRole('menuitem')).toHaveCount(1);
+  await menu.getByRole('menuitem', { name: /^Publish/ }).click();
   const form = page.getByRole('dialog', { name: 'Run Publish' });
   await expect(form.getByLabel('version')).toHaveAccessibleDescription('The version to publish.');
   await expect(form.getByLabel('channel')).toHaveAccessibleDescription('The release channel.');
@@ -158,8 +167,12 @@ test.describe('First-run setup', () => {
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(statement).toHaveAttribute('role', 'alert');
     await expect(page.getByRole('heading', { name: 'Choose your agents', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Skip for now' }).click();
-    await expect(page.getByRole('heading', { name: 'Add repositories' })).toBeVisible();
+    await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Models for your work', exact: true })).toBeVisible();
+    await expect(statement).toHaveCount(0);
+    await expect(page.getByText('Sign in to an agent to see its evaluation.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Continue without changing models', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Add repositories', exact: true })).toBeVisible();
     await expect(statement).toHaveCount(0);
   });
 });

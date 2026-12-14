@@ -107,7 +107,7 @@ lostTest('the bell names the agents a restart ended, opens the lead, and leaves 
   const column = page.getByRole('region', { name: lead.name, ...exact });
   await expect(column).toBeHidden();
 
-  await expect(bell(page)).toHaveAccessibleName('Agents lost in 1 project, No open requests');
+  await expect(bell(page)).toHaveAccessibleName('1 · Agents lost in 1 project, No open requests');
   await expect(bell(page).locator('.count.error')).toHaveText('1');
   await bell(page).click();
   const entry = lostEntry(page);
@@ -121,7 +121,7 @@ lostTest('the bell names the agents a restart ended, opens the lead, and leaves 
 
   // A resume clears an agent's mark, and the entry counts the agents still lost.
   watch.send({ change: { case: 'saved', value: { ...lead, state: AgentState.WORKING, failure: undefined, activeTurn: 3n } } });
-  await expect(bell(page)).toHaveAccessibleName('Agents lost in 1 project, No open requests');
+  await expect(bell(page)).toHaveAccessibleName('1 · Agents lost in 1 project, No open requests');
   await bell(page).click();
   await expect(lostEntry(page).getByText('2 agents of Lost project errored', exact)).toBeVisible();
   await page.keyboard.press('Escape');
@@ -160,7 +160,7 @@ lostTest('a lost repository agent is on the bell, and its entry opens the reposi
   rig.agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [
     { ...lead, state: AgentState.IDLE, failure: undefined }, { ...repoAgent, lostAt: timestampFromMs(Date.now() - 5 * minute) },
   ] } } });
-  await expect(bell(page)).toHaveAccessibleName('Agents lost in 1 project, No open requests');
+  await expect(bell(page)).toHaveAccessibleName('1 · Agents lost in 1 project, No open requests');
   await bell(page).click();
   const entry = lostEntry(page);
   await expect(entry.getByText('1 agent of Lost repository errored', exact)).toBeVisible();

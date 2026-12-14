@@ -89,38 +89,49 @@ func (t target) key() string {
 
 // place is where a map lives and who builds it.
 type place struct {
-	// machineID and path name the checkout: the lead's worktree, or the main checkout.
+	// machineID and path name the checkout that serves the map and where the agent builds it.
 	machineID, path string
 	// agentID is the agent that builds the map: the project's lead or the repository agent. It is
-	// empty when the repository has none. agentMachineID is its machine, and activeTurn its turn.
-	agentID, agentMachineID string
-	activeTurn              *int64
+	// empty when the repository has none.
+	agentID    string
+	activeTurn *int64
 }
 
 type querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
+// The lead uses its worktree if it has a branch, and its attached folder otherwise.
+const leadPlaceQuery = `
+SELECT a.machine_id,
+    coalesce(CASE WHEN a.branch IS NOT NULL THEN a.worktree_path ELSE f.resolved_path END, ''),
+    a.id, a.active_turn
+FROM projects p JOIN agents a ON a.id = p.lead_agent_id
+LEFT JOIN repository_folders f ON f.id = coalesce(a.checkout_folder_id, p.folder_id)
+    AND f.machine_id = a.machine_id AND f.repository_id = p.repository_id
+`
+
 // resolve finds the checkout of a map and its agent.
 func resolve(ctx context.Context, q querier, t target) (place, error) {
+	id, match := t.projectID, `WHERE p.id = $1`
+	if id == "" {
+		id, match = t.repositoryID, `WHERE p.repository_id = $1 AND p.kind = 'repository' AND NOT p.archived ORDER BY p.id LIMIT 1`
+	}
 	var p place
-	if t.projectID != "" {
-		err := q.QueryRow(ctx, `
-SELECT a.id, a.machine_id, coalesce(a.worktree_path, ''), a.active_turn
-FROM projects p JOIN agents a ON a.id = p.lead_agent_id WHERE p.id = $1`, t.projectID).
-			Scan(&p.agentID, &p.agentMachineID, &p.path, &p.activeTurn)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return place{}, errNoPlace
-		}
-		if err != nil {
-			return place{}, err
-		}
+	err := q.QueryRow(ctx, leadPlaceQuery+match, id).Scan(&p.machineID, &p.path, &p.agentID, &p.activeTurn)
+	switch {
+	case err == nil:
 		if p.path == "" {
 			return place{}, errNoCheckout
 		}
-		p.machineID = p.agentMachineID
 		return p, nil
+	case !errors.Is(err, pgx.ErrNoRows):
+		return place{}, err
+	case t.projectID != "":
+		return place{}, errNoPlace
 	}
+
+	// A repository without an agent can still show the map in its first attachment.
 	var exists bool
 	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT FROM repositories WHERE id = $1)`, t.repositoryID).Scan(&exists); err != nil {
 		return place{}, err
@@ -128,20 +139,13 @@ FROM projects p JOIN agents a ON a.id = p.lead_agent_id WHERE p.id = $1`, t.proj
 	if !exists {
 		return place{}, errNoPlace
 	}
-	err := q.QueryRow(ctx, `
+	err = q.QueryRow(ctx, `
 SELECT machine_id, resolved_path FROM repository_folders WHERE repository_id = $1 ORDER BY id LIMIT 1`, t.repositoryID).
 		Scan(&p.machineID, &p.path)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return place{}, errNoCheckout
 	}
 	if err != nil {
-		return place{}, err
-	}
-	err = q.QueryRow(ctx, `
-SELECT a.id, a.machine_id, a.active_turn FROM projects p JOIN agents a ON a.id = p.lead_agent_id
-WHERE p.repository_id = $1 AND p.kind = 'repository' AND NOT p.archived ORDER BY p.id LIMIT 1`, t.repositoryID).
-		Scan(&p.agentID, &p.agentMachineID, &p.activeTurn)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return place{}, err
 	}
 	return p, nil

@@ -595,7 +595,8 @@ function abortMerge(s: State, w: Worktree) { if (live.on) return refuse();
 // its sentence.
 const failed = (error: unknown) => act.toast(co.failure(error), 'error');
 function serverStage(w: Worktree, files: GitFile[], staged: boolean, all = false) {
-  co.stageFiles(w.serverKey!, all ? [] : files.map((f) => f.path), all, !staged).catch(failed);
+  const paths = all ? [] : files.flatMap((f) => !staged && f.status === 'R' && f.oldPath ? [f.path, f.oldPath] : [f.path]);
+  co.stageFiles(w.serverKey!, paths, all, !staged).catch(failed);
 }
 function serverDiscard(w: Worktree, files: GitFile[], all: boolean) {
   act.confirm({

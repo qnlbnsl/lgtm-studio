@@ -148,6 +148,62 @@ func newRunner(t *testing.T, stateDir string) *Runner {
 
 const previewOne = "0190a1b2-c3d4-7e5f-8a9b-000000000001"
 
+func TestPreviewStartRefusesWhileStopCleansUp(t *testing.T) {
+	runner := newRunner(t, t.TempDir())
+	t.Cleanup(runner.Shutdown)
+	got := newReports()
+	stop := &linkv1.StopPreviewCommand{PreviewId: previewOne}
+	run := &linkv1.RunPreview{PreviewId: previewOne, FolderTarget: inWorktree()}
+	cleanupStarted := make(chan struct{})
+	finishCleanup := make(chan struct{})
+	exited := make(chan struct{})
+	oldRecord := record{ID: previewOne, Group: 123}
+	newRecord := record{ID: previewOne, Group: 456}
+	if err := runner.remember(oldRecord); err != nil {
+		t.Fatal(err)
+	}
+	p := &preview{
+		id: previewOne, stopped: make(chan struct{}), exited: exited, processRecord: oldRecord,
+		stopTree: func(time.Duration) {
+			close(cleanupStarted)
+			<-finishCleanup
+			close(exited)
+		},
+	}
+	runner.previews[p.id] = p
+	if outcome := runner.Run(run, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
+		t.Fatalf("Start while the preview is already held returned %v.", outcome)
+	}
+	if outcome := runner.Stop(stop, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
+		t.Fatalf("Stop returned %v.", outcome)
+	}
+	runner.wait.Add(1)
+	go func() {
+		defer runner.wait.Done()
+		runner.endGroup(p)
+		runner.finish(p, func(ctx context.Context, event *linkv1.Event) (uint64, error) {
+			// A new start can persist its process as soon as the stop report is sent.
+			if err := runner.remember(newRecord); err != nil {
+				return 0, err
+			}
+			return got.emit(ctx, event)
+		}, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")
+	}()
+	<-cleanupStarted
+	outcome := runner.Run(run, got.emit)
+	close(finishCleanup)
+	if outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED {
+		t.Fatalf("Start during cleanup returned %v, want failed.", outcome)
+	}
+	runner.wait.Wait()
+	if len(got.events) != 1 || got.events[0].GetState() != linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED {
+		t.Fatalf("The refused start and finished stop reported %v, want only stopped.", got.events)
+	}
+	if records, err := runner.readState(); err != nil || len(records) != 1 || records[0] != newRecord {
+		t.Fatalf("The old preview's cleanup left records %v, error %v, want the new process's record.", records, err)
+	}
+}
+
 // G2, the client's half: a preview goes from starting to running, answers on loopback, and its stop
 // ends its process group and reports it stopped.
 func TestPreviewRunsAndStops(t *testing.T) {

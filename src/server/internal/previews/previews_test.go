@@ -20,6 +20,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/display"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
@@ -33,6 +34,7 @@ const (
 // fakeLink stands in for Link's commands, the machines' presence and the hub of service streams.
 type fakeLink struct {
 	mu       sync.Mutex
+	now      time.Time
 	online   map[string]bool
 	commands []sentCommand
 	answer   func(machinecalls.Request) (machinecalls.Result, error)
@@ -42,12 +44,13 @@ type fakeLink struct {
 type sentCommand struct {
 	machineID string
 	command   *linkv1.Command
+	expiresAt time.Time
 }
 
-func (f *fakeLink) EnqueueCommand(_ context.Context, _ *store.Tx, machineID string, action *linkv1.Command, _ time.Duration) (string, error) {
+func (f *fakeLink) EnqueueCommand(_ context.Context, _ *store.Tx, machineID string, action *linkv1.Command, ttl time.Duration) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.commands = append(f.commands, sentCommand{machineID, action})
+	f.commands = append(f.commands, sentCommand{machineID, action, f.now.Add(ttl)})
 	return "c" + strconv.Itoa(len(f.commands)), nil
 }
 
@@ -69,6 +72,13 @@ func (f *fakeLink) sent() []sentCommand {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]sentCommand(nil), f.commands...)
+}
+
+func (f *fakeLink) deliverable(index int) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	command := f.commands[index]
+	return f.online[command.machineID] && f.now.Before(command.expiresAt)
 }
 
 type fixture struct {
@@ -242,7 +252,7 @@ func TestPreviewsAreKept(t *testing.T) {
 
 // Start stores RunPreview with the lead's worktree, and the machine's reports move the state. A
 // start that the machine did not take fails. A change of the command stops a running preview, and
-// Stop stores StopPreviewCommand and ends the preview's frames.
+// Stop stores StopPreviewCommand and waits for the machine's report to show stopped.
 func TestStartStopAndReports(t *testing.T) {
 	f := newFixture(t)
 	site, err := f.save(&lgtmv1.SavePreviewRequest{ProjectId: "p1", Name: "Website", Command: "pnpm dev", Port: 5173})
@@ -330,6 +340,10 @@ func TestStartStopAndReports(t *testing.T) {
 	if stop := sent[len(sent)-1].command.GetStopPreview(); stop.GetPreviewId() != id || sent[len(sent)-1].machineID != desk {
 		t.Fatalf("Stop sent %v.", sent[len(sent)-1])
 	}
+	if state, _ := f.state(id); state != lgtmv1.PreviewState_PREVIEW_STATE_RUNNING {
+		t.Fatalf("Stop before the machine's report left %v, want running.", state)
+	}
+	f.observe(desk, id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")
 	if state, _ := f.state(id); state != lgtmv1.PreviewState_PREVIEW_STATE_STOPPED {
 		t.Fatalf("A stopped preview is %v.", state)
 	}
@@ -344,6 +358,69 @@ func TestStartStopAndReports(t *testing.T) {
 	f.apply(func(ctx context.Context, tx *store.Tx) error { return f.service.machineRemoved(ctx, tx, desk) })
 	if state, _ := f.state(id); state != lgtmv1.PreviewState_PREVIEW_STATE_STOPPED {
 		t.Fatalf("A preview of a removed machine is %v.", state)
+	}
+}
+
+func TestExpiredPreviewStopKeepsRepositoryBusy(t *testing.T) {
+	f := newFixture(t)
+	const repositoryID = "0190a000-0000-7000-8000-0000000000cc"
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+ALTER TABLE repositories ADD tracked boolean NOT NULL DEFAULT true, ADD removed boolean NOT NULL DEFAULT false;
+ALTER TABLE projects ADD repository_id text, ADD kind text, ADD archived boolean, ADD deleted boolean;
+CREATE TABLE repository_setups (repository_id text, state text);
+CREATE TABLE terminals (state text, agent_id text, place_kind text, place_id text);
+CREATE TABLE action_runs (repository_id text, state integer);
+CREATE TABLE test_runs (repository_id text, finished_at timestamptz)`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO repositories (id, main_branch) VALUES ($1, 'main')`, repositoryID)
+		return err
+	})
+	preview, err := f.save(&lgtmv1.SavePreviewRequest{RepositoryId: repositoryID, Name: "Shop", Command: "make run", Port: 8080, ClientId: laptop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := preview.GetId()
+	f.observe(laptop, id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, "")
+	f.link.online[laptop] = false
+	stop := func(key string) {
+		t.Helper()
+		req := connect.NewRequest(&lgtmv1.StopPreviewRequest{Id: id})
+		req.Header().Set(store.RequestKeyHeader, key)
+		if _, err := f.service.StopPreview(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stop("offline-stop")
+	sent := f.link.sent()
+	if len(sent) != 1 || sent[0].machineID != laptop || sent[0].command.GetStopPreview().GetPreviewId() != id {
+		t.Fatalf("Stop while disconnected sent %v.", sent)
+	}
+	// The offline command expires without the client seeing it or sending a report.
+	f.link.now = sent[0].expiresAt.Add(time.Second)
+	projectService := projects.NewService(f.db, nil, nil, nil, nil, t.Context())
+	untrack := func() error {
+		req := connect.NewRequest(&lgtmv1.UntrackRepositoryRequest{RepositoryId: repositoryID})
+		req.Header().Set(store.RequestKeyHeader, "untrack-with-preview")
+		_, err := projectService.UntrackRepository(t.Context(), req)
+		return err
+	}
+	wantCode(t, untrack(), connect.CodeFailedPrecondition, "A preview of the repository has not stopped.")
+
+	f.link.online[laptop] = true
+	if f.link.deliverable(0) {
+		t.Fatal("The command should have expired while the machine was disconnected.")
+	}
+	stop("retry-stop")
+	sent = f.link.sent()
+	if len(sent) != 2 || sent[1].machineID != laptop || sent[1].command.GetStopPreview().GetPreviewId() != id || !f.link.deliverable(1) {
+		t.Fatalf("The retry sent %v.", sent)
+	}
+	wantCode(t, untrack(), connect.CodeFailedPrecondition, "A preview of the repository has not stopped.")
+	f.observe(laptop, id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")
+	if err := untrack(); err != nil {
+		t.Fatalf("Repository removal after the preview stopped failed: %v.", err)
 	}
 }
 

@@ -439,6 +439,16 @@ filesTest('Git stages, discards and commits with request keys', async ({ page, s
   expect(new Set(site.server.calls.map((c) => c.key)).size, 'Every change has its own request key.').toBe(site.server.calls.length);
 });
 
+filesTest('Git unstages both paths of a rename', async ({ page, site }) => {
+  await page.goto(`${site.origin}/#${root}/git`);
+  const rename = page.locator('.git-groups .git-file', { hasText: 'new.md' });
+  await rename.hover();
+  await rename.getByRole('button', { name: 'Unstage new.md', ...exact }).click();
+  await expect.poll(() => site.server.callsOf('stageFiles').map((c) => c.body)).toEqual([
+    { paths: ['docs/new.md', 'docs/old.md'], all: false, unstage: true },
+  ]);
+});
+
 filesTest('Git updates into a conflict, resolves it per block, continues, and integrates a team after its blockers', async ({ page, site }) => {
   await page.goto(`${site.origin}/#${root}/git`);
   await page.locator('.git-integrate').getByRole('button', { name: 'Update from base', ...exact }).click();

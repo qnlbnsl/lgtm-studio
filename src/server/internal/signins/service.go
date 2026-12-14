@@ -629,6 +629,12 @@ func (s *Service) queueSignInCheck(ctx context.Context, tx *store.Tx, machineID 
 	if eligible, err := agentMachine(ctx, tx, machineID); err != nil || !eligible {
 		return err
 	}
+	if r.syncSession {
+		row, _, err := readMachineRow(ctx, tx, r.id, machineID)
+		if err != nil || row.state == "signed_out" {
+			return err
+		}
+	}
 	command := &linkv1.Command{Action: &linkv1.Command_DescribeHarness{
 		DescribeHarness: &linkv1.DescribeHarness{Harness: r.harness, RegistryId: r.registryID, SignInId: &r.id},
 	}}
@@ -818,7 +824,7 @@ UPDATE sign_in_machines SET preferred = false WHERE sign_in_id = $1 AND machine_
 		if !r.enabled {
 			return nil, errTurnedOff
 		}
-		if !usableOn(r, row, found) {
+		if !usableOn(r, row, found) || (r.documentRevision > 0 && row.state == "signed_out") {
 			return nil, errNotUsable
 		}
 		previous, err := collectIDs(ctx, tx, `

@@ -3786,3 +3786,91 @@ Changing the top-level origin ends the grant.
 Returning to the original page needs new approval.
 
 Issues 2218 through 2223 concern the desktop in both local and multi-node deployments.
+
+## 2224. The model menu kept another account’s choices
+
+On 2026-12-14, Studio began matching the selected sign-in to its own verified model and effort report.
+A missing report leaves those choices unavailable.
+This applies to fresh conversations on a local or a connected client.
+
+## 2225. A harness found through search could land below the phone screen
+
+The selected heading stays in view while machine reports load.
+The first manual interaction ends this adjustment.
+
+## 2226. A late save reply reset the number of agents that needed a restart
+
+The live feed supplies the count of affected agents.
+A save receipt now preserves that count until the next update.
+
+## 2227. A shared login could sign a machine back in after the owner had signed it out
+
+Refreshing an account on another machine preserves each explicit sign-out.
+A failed account check keeps its own retry deadline while the other accounts and clients continue.
+
+## 2228. A fresh session could receive an answer to an earlier conversation
+
+Studio records an undelivered answer in the thread when a fresh session replaces the interrupted one.
+A return to the same session still permits delivery.
+On PostgreSQL, promotion checks for a competing recovery after locking the conversation.
+
+## 2229. A skill attachment could prevent the next agent from starting
+
+The server and the client reserve the name SKILL.md for the skill document.
+The client validates the incoming tree before removing its previous files.
+
+## 2230. A large merge could leave the checkout report running indefinitely
+
+The client stops shrinking a report once no further change fits.
+An oversized report produces a refusal when its required metadata alone exceeds the limit.
+Unstaging a rename also unstages the original path.
+
+## 2231. A repository action or architecture view could use a different checkout
+
+Actions and architecture reads follow the repository project’s attachment when it exists.
+The selection matters when the same repository has folders on several clients.
+The action reader also recognizes inline and unindented branch filters.
+
+## 2232. Retrying a workflow deletion could remove a newly restored workflow
+
+A retry of a completed deletion returns the saved result.
+A new deletion requires a new request.
+
+## 2233. Editing time budgets could change the score of a test already running
+
+Each dispatched part keeps its default budget and item exceptions.
+The score uses those values for every result page.
+
+## 2234. Stopping a preview could leave its process running
+
+The server waits for the stop report before treating the preview as stopped.
+A client refuses a new start while it is still stopping the old process.
+The next start uses a fresh request after a stop.
+
+## 2235. Design and browser controls could lose track of an action
+
+The design view permits another request after the first one returns.
+Mockup approval confirms the approval without assuming a phase change.
+Closing a background browser tab preserves the active address draft.
+
+## 2236. Debug capture lacked the native session values needed for screening
+
+The desktop registers private login values before forwarding log records.
+It registers them again when the user changes collectors.
+The desktop checks and reads each private file through the same open handle.
+
+## 2237. An inherited output pipe could keep the desktop running after Quit
+
+The desktop bounds its wait for the direct child and releases inherited pipes.
+A forced shutdown still reports an unconfirmed stop.
+
+## 2238. A restrictive build environment produced an invalid Debian package
+
+The Linux builder sets predictable permissions inside the private staging directory.
+It restores the original creation mask after the build.
+
+## 2239. The browser checks and workflow checks used obsolete sample data
+
+On 2026-12-14, the tests began using account-specific fixtures, current navigation and the same shipped workflow as the sample application.
+The browser checks cover both desktop and phone widths.
+The local and dedicated servers share the workflow definition.

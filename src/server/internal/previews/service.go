@@ -351,8 +351,8 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 	return connect.NewResponse(&lgtmv1.StartPreviewResponse{}), nil
 }
 
-// StopPreview asks the preview's machine to stop its command. The preview shows stopped at once,
-// and every open frame of it ends.
+// StopPreview asks the preview's machine to stop its command. An active preview stays active
+// until the machine reports that the process ended, even if the stop command expires.
 func (s *Service) StopPreview(ctx context.Context, req *connect.Request[lgtmv1.StopPreviewRequest]) (*connect.Response[lgtmv1.StopPreviewResponse], error) {
 	id := req.Msg.GetId()
 	_, err := s.write(ctx, req.Header(), lgtmv1connect.PreviewServiceStopPreviewProcedure, req.Msg,
@@ -362,9 +362,7 @@ func (s *Service) StopPreview(ctx context.Context, req *connect.Request[lgtmv1.S
 				return nil, err
 			}
 			if active(r.state) {
-				if err := s.stopOnMachine(ctx, tx, r); err != nil {
-					return nil, err
-				}
+				return []byte{}, s.stopOnMachine(ctx, tx, r)
 			}
 			if r.state == stateStopped {
 				return []byte{}, nil
@@ -374,7 +372,6 @@ func (s *Service) StopPreview(ctx context.Context, req *connect.Request[lgtmv1.S
 	if err != nil {
 		return nil, publicError(err)
 	}
-	s.endFrames(id)
 	return connect.NewResponse(&lgtmv1.StopPreviewResponse{}), nil
 }
 

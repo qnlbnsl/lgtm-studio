@@ -31,7 +31,8 @@ const codexId = 'b'.repeat(64);
 const namedSignInId = '7c5b409d-bac6-4e87-aeef-8b3011edb694';
 
 type AccountFrame = MessageInitShape<typeof WatchAccountUsageResponseSchema>;
-type AccountInit = Extract<NonNullable<AccountFrame['change']>, { case: 'saved' }>['value'];
+type AccountChange = NonNullable<AccountFrame['change']>;
+type AccountInit = Extract<AccountChange, { case: 'saved' }>['value'];
 const claude = (usedBasisPoints: number, observedAt = NOW - 2 * MIN): AccountInit => ({
   id: 'host/claude', accountId: claudeId, clientId: host.id, harness: 'claude', signedIn: true, observedAt: ts(observedAt), limits: [
     { key: 'five_hour', windowMinutes: 300, usedBasisPoints, observedAt: ts(observedAt), resetsAt: ts(NOW + 90 * MIN), signal: AccountLimitSignal.ALLOWED },
@@ -83,6 +84,14 @@ usageTest.use({ timezoneId: 'Europe/Berlin', ignoreHTTPSErrors: true });
 async function peer(pageOrigin: string) {
   const clients = controlledWatch<MessageInitShape<typeof WatchClientsResponseSchema>>();
   const accounts = controlledWatch<AccountFrame>();
+  let accountRows: Map<string, AccountInit> | undefined;
+  const sendAccountChange = (frame: { change: AccountChange }) => {
+    const { change } = frame;
+    if (change.case === 'all') accountRows = new Map(change.value.accounts?.map((row) => [row.id!, row]));
+    else if (change.case === 'saved') accountRows?.set(change.value.id!, change.value);
+    else if (change.case === 'removedId') accountRows?.delete(change.value);
+    accounts.attempts.at(-1)?.send(frame);
+  };
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
   const thread = controlledAgentWatch(AgentService.method.watchThread);
   const usage: GetUsageRequest[] = [];
@@ -110,11 +119,17 @@ async function peer(pageOrigin: string) {
         yield { change: { case: 'all', value: { projects: [] } } };
         await untilAborted(signal);
       });
-      router.rpc(AgentService.method.watchHarnessChoices, async function* () {
+      router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { choices: [] } } };
+        await untilAborted(signal);
       });
       for (const endpoint of [agents, thread]) endpoint.register(router);
-      router.rpc(UsageService.method.watchAccountUsage, (_, { signal }) => accounts.read(signal));
+      router.rpc(UsageService.method.watchAccountUsage, (_, { signal }) => {
+        const stream = accounts.read(signal);
+        // The server starts each new watch with its latest account rows.
+        if (accountRows) accounts.attempts.at(-1)!.send({ change: { case: 'all', value: { accounts: [...accountRows.values()] } } });
+        return stream;
+      });
       router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { signIns: [{
           id: namedSignInId, name: 'Claude subscription', harness: 'claude', enabled: true, kind: SignInKind.SUBSCRIPTION,
@@ -160,7 +175,7 @@ async function peer(pageOrigin: string) {
       });
     },
   });
-  return { origin: server.origin, close: server.stop, clients, accounts, agents, usage, actions, clears, refusals,
+  return { origin: server.origin, close: server.stop, clients, accounts: { ...accounts, send: sendAccountChange }, agents, usage, actions, clears, refusals,
     offerSignIns: () => { offersSignIns = true; } };
 }
 
@@ -171,7 +186,7 @@ async function enter(page: Page, rig: Awaited<ReturnType<typeof peer>> & { websi
   rig.agents.attempts[0]!.send({ change: { case: 'all', value: { agents: [] } } });
   rig.clients.attempts[0]!.send({ change: { case: 'all', value: { clients: [host, spare] } } });
   await expect.poll(() => rig.accounts.attempts.length).toBe(1);
-  return rig.accounts.attempts[0]!;
+  return rig.accounts;
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -226,6 +241,7 @@ usageTest('accounts show their windows, and the bell warns once for an account n
 
   // One bell entry names the account and its window, and a repeated report adds none.
   const bell = page.locator('.topbar .bell');
+  await expect(bell).toHaveAccessibleName('1 · 1 account near its limit, No open requests');
   await bell.click();
   const warning = page.getByRole('menuitem', { name: /Claude Code on Build box/ });
   await expect(warning).toHaveCount(1);
@@ -244,6 +260,7 @@ usageTest('accounts show their windows, and the bell warns once for an account n
   const accounts = page.getByRole('region', { name: 'Accounts', ...exact });
   const row = accounts.locator('#usg-acc-host\\/claude');
   await expect(row).toHaveClass(/usg-here/);
+  await expect(row).toHaveClass(/usg-warns/);
   await expect(row).toContainText('Build box');
   await expect(row).toContainText('5 hours');
   await expect(row).toContainText('8% left');
@@ -258,14 +275,23 @@ usageTest('accounts show their windows, and the bell warns once for an account n
   await expect(accounts.locator('#usg-acc-spare\\/claude')).toContainText('Spare box');
 
   // A fresh reading below the threshold clears the warning.
-  watch.send({ change: { case: 'saved', value: claude(3000, NOW) } });
+  watch.send({ change: { case: 'saved', value: claude(3000, NOW - 1000) } });
   await expect(row).toContainText('70% left');
+  await expect(row).not.toHaveClass(/usg-warns/);
+  await expect(bell).toHaveAccessibleName('No open requests');
   await bell.click();
   await expect(page.getByRole('menuitem', { name: /Claude Code on Build box/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
 
+  // A watch that reconnects while the Usage page is open still receives account changes.
+  const attempts = rig.accounts.attempts.length;
+  rig.accounts.attempts[attempts - 1]!.send('end');
+  await expect.poll(() => rig.accounts.attempts.length).toBeGreaterThan(attempts);
+
   // A removed machine's account leaves the page.
   watch.send({ change: { case: 'removedId', value: 'spare/claude' } });
+  watch.send({ change: { case: 'saved', value: claude(2900, NOW) } });
+  await expect(row).toContainText('71% left');
   await expect(accounts.locator('#usg-acc-spare\\/claude')).toHaveCount(0);
 });
 
