@@ -132,6 +132,7 @@ web_image_context_is_allow_listed() {
 !src/frontend/**
 !src/contracts/**
 !src/mock-server/**
+!src/server/internal/workflow/build-loop.json
 !third_party/inter/**
 !third_party/jetbrains-mono/**
 !third_party/codemirror/**

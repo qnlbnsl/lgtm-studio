@@ -11,6 +11,7 @@
 !src/contracts/clientupdate/**
 !src/contracts/agentcapacity/**
 !src/contracts/commandrole/**
+!src/contracts/browsercommand/**
 !src/contracts/managedfiles/**
 !src/client/**
 !src/screening/**
