@@ -17,7 +17,7 @@ import { Dialog, Empty, NotConnected, registerDialog, Tabs, type TabItem } from 
 import { useLeadSignIn } from '../signins';
 import { ProjectShell, TalkToggle } from './mission';
 import { RepoDesign } from './design';
-import { BrowserPage, browserAvailable } from './browser';
+import { BrowserPage, browserAvailable, browserTabs, designPage } from './browser';
 import { MapTab, mapsOffered } from './map';
 import { mockupsOffered } from '../server/mockups';
 import { FilesTab, ServerFilesTab } from './files';
@@ -49,11 +49,10 @@ import { AgentFilesPage, WaitingRepositoryFiles, agentFilesOffered } from '../ag
 
 /** The shell that puts an agent's conversation beside the views. The application passes it in. */
 export type AgentShell = ComponentType<{
-  s: State; lead?: Agent | undefined; column?: ComponentChildren; columnHeader?: ComponentChildren; label: string; path: string; home: boolean;
+  s: State; lead?: Agent | undefined; column?: ComponentChildren; columnHeader?: ComponentChildren; label: string; route: Route; home: boolean;
   tabrow: ComponentChildren; flush: boolean; children: ComponentChildren;
 }>;
 
-const PAGES: [string, string][] = [['screens', t('repo.navigation.screens')], ['file', t('repo.pages.design_file')], ['browser', t('repo.navigation.browser')], ['architecture', t('repo.navigation.architecture')]];
 const TITLES: Record<string, string> = { center: t('repo.titles.center'), board: t('repo.titles.board'), design: t('repo.titles.design'), files: t('repo.titles.files'), git: t('repo.titles.git'), tests: t('tests.view.title'), actions: t('workflow.runs.actions') };
 const REPO_TABS: TabItem[] = [
   { id: 'center', label: t('repo.navigation.command_center'), icon: 'layout-dashboard', short: true },
@@ -88,6 +87,7 @@ function isWatchedRepositoryPage(parts: Route['parts'], child: string): boolean 
           return true;
         case 'screens':
         case 'browser':
+        case 'previews':
         case 'architecture':
           return parts.length === 4;
         case 'screen':
@@ -120,9 +120,13 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
   // An older address named a part of the design file straight after "design".
   // Screens is the first page. It lists every drawn screen of the main checkout, where a project
   // lists only the screens it draws or changes.
-  const p3 = route.parts[3]; const page = p3 === 'screen' || !p3 ? 'screens' : PAGES.some(([id]) => id === p3) ? p3 : 'file';
+  // A repository-only server keeps the existing disconnected page links.
+  const pages: [string, string][] = [['screens', t('repo.navigation.screens')], ['file', t('repo.pages.design_file')],
+    ...(browserAvailable() ? browserTabs() : [['browser', t('repo.navigation.browser')] as [string, string]]),
+    ['architecture', t('repo.navigation.architecture')]];
+  const p3 = designPage(route); const page = p3 === 'screen' || !p3 ? 'screens' : pages.some(([id]) => id === p3) ? p3 : 'file';
   const designNav = (drawn = 0) => <nav class="wf-nav mk-nav" aria-label={t('repo.repo_view.design_views')} ref={row}>
-    {PAGES.map(([id, label]) => <a key={id} class="wf-tab" aria-current={page === id ? 'page' : undefined} href={href(`/r/${r.id}/design${id === 'screens' ? '' : '/' + id}`)}>{label}{id === 'screens' && drawn > 0 && <span class="count">{drawn}</span>}</a>)}
+    {pages.map(([id, label]) => <a key={id} class="wf-tab" aria-current={page === id ? 'page' : undefined} href={href(`/r/${r.id}/design${id === 'screens' ? '' : '/' + id}`)}>{label}{id === 'screens' && drawn > 0 && <span class="count">{drawn}</span>}</a>)}
   </nav>;
   const tabLinks = <Tabs tabs={repoTabs} current={tab} base={`/r/${r.id}/`} />;
 
@@ -183,7 +187,7 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
       return <div class="workspace"><div class="view">
         <Shell s={s} lead={agent} column={agent ? undefined : <StartRepositoryAgent key={r.id} s={s} r={r} />}
           columnHeader={<WaitingRepositoryFiles key={r.id} repositoryId={r.id} />}
-          label={who} path={route.path} home={false} flush={tab === 'board' || !!code || serverTerm}
+          label={who} route={route} home={false} flush={tab === 'board' || !!code || serverTerm}
           tabrow={<nav class="tabrow" aria-label={t('repo.repo_view.repository_views')}>
             <TalkToggle s={s} home={false} locked={false} who={who} short={t('repositories.page.agent_short')} />
             {tabLinks}
@@ -213,7 +217,7 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
   if (tab === 'design' && page === 'screens') body = <div class={cx('wf', p3 === 'screen' && 'mk-full')} data-main={p3 === 'screen' ? undefined : true}>{nav}<RepoScreens s={s} project={place} open={p3 === 'screen' ? route.parts[4] || 'none' : null} /></div>;
   else if (tab === 'design') body = <div class="wf mk-full">
     {!(page === 'architecture' && s.ui.focus) && nav}
-    {page === 'browser' ? <BrowserPage s={s} project={place} route={route} />
+    {page === 'browser' || page === 'previews' ? <BrowserPage s={s} project={place} route={route} />
       : page === 'architecture' ? <MapTab s={s} project={place} />
       : <RepoDesign s={s} repoId={r.id} within={{ base: `/r/${r.id}/design/file`, cat: old ? p3 : route.parts[4], item: old ? route.parts[4] : route.parts[5] }} />}
   </div>;

@@ -221,7 +221,7 @@ func TestBrowserToolDoesNotRetryALostReply(t *testing.T) {
 	calls, _ := boundCalls(t, fake, nil)
 	calls.setToken("token")
 	req := stopWorkerCall()
-	req.Tool = &linkv1.CallToolRequest_BrowserTab{BrowserTab: &webv1.BrowserCommand{Action: "click", Selector: "body > :nth-child(1)"}}
+	req.Tool = &linkv1.CallToolRequest_BrowserTab{BrowserTab: &webv1.BrowserCommand{Action: "click", Selector: "ref:0123456789abcdef0123456789abcdef"}}
 	if _, err := calls.CallTool(t.Context(), req); err == nil || len(fake.seen()) != 1 {
 		t.Fatalf("attempts = %d, error = %v", len(fake.seen()), err)
 	}

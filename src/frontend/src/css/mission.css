@@ -44,6 +44,17 @@ button.mc-count:hover { text-decoration: underline; }
 .mc-cols.solo, .mc.narrow .mc-cols { grid-template-columns: minmax(0, 1fr); }
 /* The chosen view of the project, to the right of the conversation. */
 .mc-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--color-line); }
+/* A shared native browser must remain on screen when the chat opens.
+   Use the workspace width after the sidebar, including a custom sidebar width. */
+.mc.browser-split { container: browser-workspace / inline-size; }
+.mc.browser-split .mc-cols { grid-template-columns: max(320px, 43%) minmax(0, 1fr); }
+@container browser-workspace (max-width: 679px) {
+  .mc.browser-split .mc-cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
+  .mc.browser-split .mc-pane { grid-row: 1; border-left: 0; border-bottom: 1px solid var(--color-line); }
+  .mc.browser-split .mc-talk { grid-row: 2; overflow-y: auto; }
+  /* The floating chat button sits below the browser in this arrangement. */
+  .mc.browser-split .bw-origin { min-height: 28px; padding: var(--space-1) var(--space-2); }
+}
 .mc-cols.solo .mc-pane { border-left: 0; }
 .mc-pane .mc-doc { flex: 1; border-left: 0; }
 /* Another agent's thread in the conversation's column. */

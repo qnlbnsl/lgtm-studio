@@ -48,7 +48,7 @@ import { inDefine, phaseName, projectStage, useStage, useWorkspaceTeams, workOff
 import { Machines, Harnesses, Notifications, ServiceSettings, SettingsShell, ProjectSettings, RealProjectSettings, ServerProjectGeneral, seedService, Saved, machineAction } from './screens/service';
 import { settingsOffered } from './server/settings';
 import { workflowsOffered } from './server/workflows';
-import { browserAvailable, PreviewSettings, previewsOffered } from './screens/browser';
+import { browserAvailable, designPage, PreviewSettings, previewsOffered } from './screens/browser';
 import { mapsOffered } from './screens/map';
 import { mockupsOffered } from './server/mockups';
 import { Login, FirstRun, seedAuth, serverFirstRunOpens, serverFirstRunPending } from './screens/auth';
@@ -648,7 +648,7 @@ const REAL_VIEWS: Record<string, { name: string; subs: string[][] }> = {
   center: { name: tx('app.command_center_navigation.command_center'), subs: [[]] },
   status: { name: '', subs: [[], ['overview'], ['review'], ['messages'], ['result'], ['runs']] },
   actions: { name: tx('app.command_center_navigation.actions'), subs: [[]] },
-  design: { name: tx('app.command_center_navigation.design'), subs: [[], ...['screens', 'changes', 'components', 'data', 'file', 'browser', 'architecture'].map((v) => [v]), ['screen', ANY], ['file', ANY], ['file', ANY, ANY]] },
+  design: { name: tx('app.command_center_navigation.design'), subs: [[], ...['screens', 'changes', 'components', 'data', 'file', 'browser', 'previews', 'architecture'].map((v) => [v]), ['screen', ANY], ['file', ANY], ['file', ANY, ANY]] },
   files: { name: tx('app.command_center_navigation.files'), subs: [[]] }, git: { name: tx('app.command_center_navigation.git'), subs: [[]] },
   settings: { name: tx('app.command_center_navigation.settings'), subs: [[], ['general'], ['agents'], ['models'], ['workflow'], ['previews'], ['agent-files']] },
   board: { name: '', subs: [[], ['table'], ['roadmap']] },
@@ -667,16 +667,22 @@ const realView = (tab: string, rest: string[]) => {
 const REAL_TABS = ['end-result', 'center', 'board', 'questions', 'status', 'message-board', 'agents', 'actions', 'design', 'files', 'git', 'settings'];
 
 // `column` takes the place of the agent's conversation, such as the start of a repository agent that does not exist yet.
-function RealProjectShell({ s, lead, column, columnHeader, label, path, home, tabrow, flush, list = false, children }: {
-  s: State; lead?: Agent | undefined; column?: ComponentChildren; columnHeader?: ComponentChildren; label?: string; path: string; home: boolean; tabrow: ComponentChildren; flush: boolean;
+function RealProjectShell({ s, lead, column, columnHeader, label, route, home, tabrow, flush, list = false, children }: {
+  s: State; lead?: Agent | undefined; column?: ComponentChildren; columnHeader?: ComponentChildren; label?: string; route: Route; home: boolean; tabrow: ComponentChildren; flush: boolean;
   list?: boolean; children: ComponentChildren;
 }) {
   const scope = server.captureSession();
   const narrow = useMedia('(max-width: 1100px)');
   const pane = s.ui.mcPane || (home ? 'talk' : 'doc');
   const talk = narrow ? pane === 'talk' : !!s.prefs.panelOpen;
-  const side = !narrow || pane === 'doc';
+  // The native browser closes its tabs on unmount. Keep it beside the chat
+  // on both repository and project views so the owner can share an open tab.
+  const { path } = route;
+  const browser = !!window.studioBrowser && route.parts[2] === 'design' &&
+    (designPage(route) === 'browser' || (!route.parts[3] && !mockupsOffered()));
+  const side = !narrow || pane === 'doc' || browser;
   const both = talk && side;
+  const resizable = both && !narrow;
   const previousPath = useRef(path);
   const root = useRef<HTMLDivElement>(null);
   const cols = useRef<HTMLDivElement>(null);
@@ -697,7 +703,7 @@ function RealProjectShell({ s, lead, column, columnHeader, label, path, home, ta
   }, [path, narrow]);
   useLayoutEffect(() => {
     const all = cols.current; const column = talkEl.current;
-    if (!both || !all || !column || typeof ResizeObserver === 'undefined') return;
+    if (!resizable || !all || !column || typeof ResizeObserver === 'undefined') return;
     const measure = () => setWidths((old) => {
       const talk = column.offsetWidth; const width = all.offsetWidth;
       return old.talk === talk && old.all === width ? old : { talk, all: width };
@@ -707,14 +713,14 @@ function RealProjectShell({ s, lead, column, columnHeader, label, path, home, ta
     observer.observe(all);
     observer.observe(column);
     return () => observer.disconnect();
-  }, [both]);
-  return <div ref={root} class={cx('mc', narrow && 'narrow')}>
+  }, [resizable]);
+  return <div ref={root} class={cx('mc', narrow && 'narrow', narrow && browser && talk && 'browser-split')}>
     {tabrow}
-    <div ref={cols} class={cx('mc-cols', !both && 'solo')} style={both && s.prefs.talkWidth ? { '--talk-w': s.prefs.talkWidth + 'px' } : undefined}>
+    <div ref={cols} class={cx('mc-cols', !both && 'solo')} style={resizable && s.prefs.talkWidth ? { '--talk-w': s.prefs.talkWidth + 'px' } : undefined}>
       {talk && <section ref={talkEl} class="mc-talk" aria-label={label ?? lead?.name}>
         {columnHeader}
         {column ?? (scope && lead && <RealAgentThread key={lead.id} s={s} agent={lead} scope={scope} />)}
-        {both && <Resizer side="right" label={tx('mission.project_shell.resize_the_conversation')} tip={false}
+        {resizable && <Resizer side="right" label={tx('mission.project_shell.resize_the_conversation')} tip={false}
           value={widths.talk} min={320} max={Math.max(320, widths.all - 360)} reset={null} onChange={(v) => act.setPref('talkWidth', v)} />}
       </section>}
       {side && <div class={cx('mc-pane', !list && 'no-list')} style={list && s.prefs.listWidth ? { '--list-w': s.prefs.listWidth + 'px' } : undefined}>
@@ -799,7 +805,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     if (tab === 'agents') return tx('app.project_page_titles.agents');
     if (tab === 'status') return finishedPage ? tx('workflow.finished.title') : p3 === 'review' ? tx('app.project_page_titles.reviews') : tx('app.project_page_titles.status');
     if (tab === 'settings') return ({ agents: tx('app.project_view.page_name.agents'), workflow: tx('app.project_view.page_name.workflow'), previews: tx('app.project_view.page_name.previews') } as Record<string, string>)[p3 || ''] || tx('app.project_page_titles.settings');
-    if (tab === 'design') return ({ architecture: tx('app.project_view.page_name.architecture'), browser: tx('app.project_view.page_name.browser'), file: tx('app.project_view.page_name.file') } as Record<string, string>)[p3 || ''] || tx('app.project_page_titles.design');
+    if (tab === 'design') return ({ architecture: tx('app.project_view.page_name.architecture'), browser: tx('app.project_view.page_name.browser'), previews: tx('browser.preview_settings.previews'), file: tx('app.project_view.page_name.file') } as Record<string, string>)[designPage(route) || ''] || tx('app.project_page_titles.design');
     return ({ center: tx('app.project_view.page_name.center'), board: tx('app.project_view.page_name.board'), 'end-result': tx('app.project_view.page_name.end_result'), questions: tx('app.project_view.page_name.questions'), actions: tx('app.project_view.page_name.actions'), 'message-board': tx('app.project_view.page_name.message_board'), files: tx('app.project_view.page_name.files'), git: tx('app.project_view.page_name.git') } as Record<string, string>)[tab] || tx('app.project_view.not_found');
   };
   useEffect(() => { document.title = tx('app.document_title.project', { page: pageName(), project: project.name }); return () => { document.title = tx('app.document_title.default'); }; }, [route.path, project.name, chatName, finishedPage]);
@@ -990,7 +996,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     const talkTo = serverAgentDetails || (side && side.role === 'team-lead' ? side : lead);
     const column = serverAgentDetails && <ChatTab s={s} project={project} agentId={serverAgentDetails.id} route={route} />;
     return <div class="workspace"><div class="view">
-      <RealProjectShell s={s} lead={talkTo} column={column} path={route.path} home={home} flush={fill || serverTerm} list={!!realPage && (tab === 'message-board' || tab === 'questions') || serverCode} tabrow={<nav class="tabrow"
+      <RealProjectShell s={s} lead={talkTo} column={column} route={route} home={home} flush={fill || serverTerm} list={!!realPage && (tab === 'message-board' || tab === 'questions') || serverCode} tabrow={<nav class="tabrow"
         aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
         <TalkToggle s={s} home={home} locked={false} {...(serverAgentDetails && { who: talkTo.name, short: talkTo.name })} />
         {!serverAgentDetails && <TalkPick s={s} project={project} current={talkTo} />}

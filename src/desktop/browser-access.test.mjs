@@ -5,12 +5,13 @@ import { createBrowserAccess } from './browser-access.mjs';
 
 function fixture() {
   const dialogs = [], calls = [];
-  const answers = [];
+  const answers = [], watchers = [];
   const allow = createBrowserAccess({
     dialog: { async showMessageBox(_win, options) {
       dialogs.push(options.message);
       return { response: answers.shift() ?? 0 };
     } },
+    async watchChrome(address, id, origin, blocked, signal, revoke) { watchers.push({ signal, revoke }); },
     async chromeTabs() { return [{ id: 'ex', title: 'Chrome', url: 'https://example.org/app' }]; },
     async runGuest(wc, origin, blocked, action, signal) { calls.push({ wc, origin, action, signal }); return 'local'; },
     async runChrome(address, id, origin, blocked, action, signal) { calls.push({ address, id, origin, action, signal }); return 'external'; },
@@ -29,7 +30,7 @@ function fixture() {
     const send = (name, value, from = frame) => handle({ senderFrame: from }, name, value);
     return { send, win, browser, page };
   }
-  return { calls, dialogs, answers, open };
+  return { calls, dialogs, answers, watchers, open };
 }
 
 const request = { agentId: 'agent', agentName: 'Build lead', tabId: 'studio' };
@@ -79,4 +80,17 @@ test('connecting Chrome does not grant an agent tools and disconnect revokes the
   await send('disconnect');
   assert.equal(calls[0].signal.aborted, true);
   assert.ok((await send('run', action(lease))).error);
+});
+
+test('a navigation ends external access even before the next status refresh', async () => {
+  const { watchers, calls, answers, open } = fixture();
+  const { send } = open();
+  answers.push(1, 1);
+  await send('connect', '127.0.0.1:9222');
+  const { lease } = await send('grant', { ...request, tabId: 'chrome:ex' });
+  assert.ok(lease);
+  watchers[0].revoke();
+  assert.ok(watchers[0].signal.aborted);
+  assert.ok((await send('run', action(lease))).error);
+  assert.equal(calls.length, 0);
 });

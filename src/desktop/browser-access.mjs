@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 const unavailable = { error: 'The selected browser tab is unavailable. Choose an open web page.' };
 const refused = { error: 'Browser access has ended. Enable the tool again in chat.' };
 
-export function createBrowserAccess({ dialog, chromeTabs, runChrome, runGuest }) {
+export function createBrowserAccess({ dialog, chromeTabs, watchChrome, runChrome, runGuest }) {
   let grant, prompting = false;
   function revoke() {
     const old = grant;
@@ -21,7 +21,7 @@ export function createBrowserAccess({ dialog, chromeTabs, runChrome, runGuest })
     selected.timeout.unref();
   }
 
-  return function attach(win, ownAddress, blocked, current, notify) {
+  return function attach(win, ownAddress, blocked, current, notify, visible = () => true) {
     const host = win.webContents;
     let address = '', pending, cached = [], checked = 0, version = 0;
     const mine = () => grant?.host === host ? grant : undefined;
@@ -42,6 +42,17 @@ export function createBrowserAccess({ dialog, chromeTabs, runChrome, runGuest })
         if (!['http:', 'https:'].includes(url.protocol) || blocked(url.href) || url.username || url.password) return;
         return { id: 'studio', url: url.origin + url.pathname, title: wc.getTitle().slice(0, 120), wc };
       } catch { return; }
+    }
+    function usable(active) {
+      if (!active.wc) return true;
+      const page = local();
+      if (page?.wc !== active.wc || new URL(page.url).origin !== active.origin) {
+        if (mine() === active) revoke();
+        return false;
+      }
+      // A Studio dialog hides the native view, including while choosing a
+      // tab. Keep it listed, but pause commands until it is visible again.
+      return visible();
     }
     async function external(force = false) {
       if (!address) return [];
@@ -92,7 +103,18 @@ export function createBrowserAccess({ dialog, chromeTabs, runChrome, runGuest })
         '\n\nThis agent can read page text, click, fill fields, scroll and navigate on this site. It can perform actions using the signed-in session. Share only a trusted test page.')) return refused;
       const latest = await find();
       if (grant || !trusted() || !latest || latest.wc !== tab.wc || latest.url !== tab.url) return unavailable;
-      grant = { host, tabId, agentId, origin, wc: tab.wc, lease: randomUUID(), controller: new AbortController(), notify };
+      const selected = { host, tabId, agentId, origin, wc: tab.wc, lease: randomUUID(), controller: new AbortController(), notify };
+      if (!tab.wc) {
+        await watchChrome(address, tabId.slice(7), origin, blocked, selected.controller.signal, () => {
+          if (grant === selected) revoke();
+          else selected.controller.abort();
+        });
+        if (!trusted() || selected.controller.signal.aborted) {
+          selected.controller.abort();
+          return unavailable;
+        }
+      }
+      grant = selected;
       renew(grant);
       notify();
       return { lease: grant.lease, agentId, tabId };
@@ -121,14 +143,14 @@ export function createBrowserAccess({ dialog, chromeTabs, runChrome, runGuest })
         if (!active || active.lease !== value?.lease || active.agentId !== value?.agentId || active.running) return refused;
         active.running = true;
         try {
-          if (active.wc && local()?.wc !== active.wc) { revoke(); return unavailable; }
+          if (!usable(active)) return unavailable;
           const args = [active.origin, blocked, value.action, active.controller.signal];
           const result = active.wc ? await runGuest(active.wc, ...args) :
             await runChrome(address, active.tabId.slice(7), ...args);
-          if (!trusted() || grant !== active) return refused;
+          if (!trusted() || grant !== active || !usable(active)) return refused;
           return { result };
         } catch {
-          if (grant === active && active.wc && local()?.wc !== active.wc) revoke();
+          if (grant === active) usable(active);
           return { error: 'The browser action was refused or the element is unavailable.' };
         } finally { active.running = false; }
       }

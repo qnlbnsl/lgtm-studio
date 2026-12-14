@@ -179,7 +179,9 @@ An edit of `main.mjs` takes a restart of the app.
 
 ## Inspect a development page and share one tab
 
-Open Design, then Browser, then Address in the desktop app.
+Open Design, then Browser in the desktop app.
+Enter the address of the running page.
+The separate Previews tab runs a configured command on the checkout machine.
 Use the plus button for another tab.
 The tabs share a temporary session separate from Studio.
 Leaving Address closes the tabs.
@@ -201,13 +203,17 @@ Choose the tab, enable sharing and approve the desktop prompt.
 Use only a trusted test page.
 The agent can read visible text, click supported buttons and links, fill ordinary text fields, scroll and navigate within the approved origin.
 A click can use your signed-in session.
+When Studio hides the embedded page behind a dialog, commands pause until the page is visible again.
+A new read supplies single-use control references for clicking and filling.
+Studio rejects a reference when the control has moved to another position in the document or been replaced.
+The visibility check can omit text where page layers overlap.
 The tool sends action results through the server to the agent, even when the agent runs on a different computer.
 Global chats do not have Studio tools.
 Update the server and the client and start a new agent session if an older session lacks the tool.
 
 Only one agent can use one tab at a time.
 Choose Stop sharing to end access.
-Switching the shared Studio tab or closing the chat also ends access.
+Switching the shared Studio tab, leaving the approved origin or closing the chat also ends access.
 A new agent start requires fresh permission.
 The server forgets the grant on restart and refuses it after 15 seconds without a poll.
 
