@@ -35,7 +35,7 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
   const [reset, setReset] = useState(false);
   const [saved, setSaved] = useState(false);
   const [complexity, setComplexity] = useState<number>(C.MEDIUM);
-  const { root, layout, sheet, oneColumn } = useModelsLayout(!!(projectId || repositoryId));
+  const { root, layout, sheet, oneColumn } = useModelsLayout();
   const base = model.base;
   const live = model.latest ?? base;
   // A preview describes saved settings. Only the configured orders receive draft edits.

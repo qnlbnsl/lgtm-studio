@@ -134,6 +134,10 @@ button.model-choice-model:hover { background: var(--color-raised); }
 .model-matrix:not([data-density="full"]) .model-marks .model-badge { width: var(--space-2); height: var(--space-2); padding: 0; font-size: 0; background: currentColor; border-color: currentColor; }
 .model-matrix:is([data-density="family"], [data-density="guide-family"]) .model-matrix-cell .model-full-name { display: none; }
 .model-matrix:is([data-density="family"], [data-density="guide-family"]) .model-matrix-cell .model-family-name { display: inline; }
+/* A spanning cell has the room of three columns, so it keeps the full name and the next choice. */
+.model-matrix:not(.model-one-complexity) td[colspan="3"] .model-next { display: revert; }
+.model-matrix:not(.model-one-complexity) td[colspan="3"] .model-matrix-cell .model-full-name { display: inline; }
+.model-matrix:not(.model-one-complexity) td[colspan="3"] .model-matrix-cell .model-family-name { display: none; }
 /* Guide cells have no harness or fallback text. Keep the version until their choice column is under 120px. */
 .model-matrix[data-density="guide-family"] .model-guide-cell .model-full-name { display: none; }
 .model-matrix[data-density="guide-family"] .model-guide-cell .model-family-name { display: inline; }
