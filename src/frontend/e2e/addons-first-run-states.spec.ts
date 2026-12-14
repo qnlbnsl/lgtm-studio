@@ -384,3 +384,27 @@ guided('the approval of a folder add-on takes focus, names the add-on, and Escap
     await expect(open).toBeFocused();
   } finally { await server.stop(); }
 });
+
+guided('the approval shows new processes, what is sent and whether the key goes with it, as the Add-ons page does', async ({ page, web }) => {
+  const speaker = off('speaker', 'Speaker add-on');
+  speaker.manifest = { ...speaker.manifest!, id: 'speaker', name: 'Speaker add-on', kind: 'voice', network: [
+    { host: 'api.vendor.example', sends: 'audio', to: 'Vendor' }, { host: 'logs.example', sends: 'error counts', to: 'Logs' },
+  ], key: { label: 'Vendor key', vendor: 'Vendor', get: '', pattern: '', inject: { host: 'api.vendor.example' } } } as typeof speaker.manifest;
+  const server = await stepOn(page, web, { catalog: { addons: [speaker] }, routes(router) {
+    router.rpc(AddonService.method.setAddonOn, (req) => req.approve ? {} : { staged: {
+      digest: 'p1', activations: [{ id: 'speaker', name: 'Speaker add-on' }], newPermissions: ['microphone', 'tasks.read'],
+      newProcesses: [{ id: 'speaker', machineName: 'Studio PC' }],
+      newNetwork: [{ host: 'api.vendor.example', sends: 'audio', to: 'Vendor' }, { host: 'logs.example', sends: 'error counts', to: 'Logs' }],
+      keysNeeded: ['speaker'],
+    } });
+  } });
+  try {
+    await page.getByRole('button', { name: 'Turn on Speaker add-on', ...exact }).click();
+    const approval = dialog(page, 'Turn on Speaker add-on');
+    await expect(approval.getByText('Run its own program on Studio PC (Speaker add-on)', exact)).toBeVisible();
+    await expect(approval.getByText('Send audio to Vendor (api.vendor.example) with your key', exact)).toBeVisible();
+    await expect(approval.getByText('Send error counts to Logs (logs.example) without your key', exact)).toBeVisible();
+    await expect(approval.getByText('Vendor key for Speaker add-on', exact)).toBeVisible();
+    await expect(approval.getByText('Hear the microphone while you hold the button', exact)).toBeVisible();
+  } finally { await server.stop(); }
+});

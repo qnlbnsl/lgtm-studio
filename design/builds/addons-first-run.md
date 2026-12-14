@@ -2,7 +2,7 @@
 
 surface:    app screen, step 4 of 5 of the guided first run
 reference:  the approved mock `design/builds/addons-and-home/mock.html`, screen "1", and the section "The first-run step" of `docs/specs/2026-12-14-addons-home-and-fonts-ui.md`. The spec wins where the two differ. The frame and the foot come from the Agents step, `src/frontend/src/screens/agents-step.tsx`.
-state:      built on 2026-12-14 on sample data and, for the states a sample cannot show, on a fake server. Changed the same day after the independent review R3 (task T4b, part 1). The owner decided the mock on 2026-12-02, so no part of its look was reopened.
+state:      built on 2026-12-14 on sample data and, for the states a sample cannot show, on a fake server. Changed the same day after the independent review R3 (task T4b, parts 1 and 2). The owner decided the mock on 2026-12-02, so no part of its look was reopened.
 
 ## The plan
 
@@ -13,13 +13,13 @@ state:      built on 2026-12-14 on sample data and, for the states a sample cann
 | 3 | Key field under a row | form inside the row of an add-on that needs a key | 1 field and 1 button | none |
 | 4 | Add more add-ons | search field, one segmented filter, a grid of cards | 6 cards, then "Show more" | "No add-on matches.", "No add-ons in this list.", "There is nothing more to add.", or a line that says the add-on list is out of date, could not be read or is switched off, with "Try again" |
 | 5 | Add-on from a folder or Git link | button that opens a dialog | 1 button | none |
-| 6 | Approval | the website's `Dialog`, one at a time | what turns on, what it may do, what it sends, what needs a key, and a line when the plan changed | none |
+| 6 | Approval | the website's `Dialog`, one at a time | what turns on, what it may do (permissions, own programs and the machine they run on), what it sends and whether the key goes with it, what needs a key, and a line when the plan changed | none |
 | 7 | Foot | Back, Skip for now, Continue | 3 buttons | none |
 
 main offset: 0. The step sits in the 540 pixel column of the first-run frame, under the same step line as the other steps.
 navigation: the rail names the step "Add-ons" as the fourth of five. Back returns to Repositories, and both Skip for now and Continue go to Done. Back from Done returns here.
 
-parts:      the website's own `Dialog`, `Spinner`, `Icon` and the segmented control of the first run (`gs-seg`). The icons are Lucide icons by the name of the kind. Nothing is drawn by hand.
+parts:      the website's own `Dialog`, `Spinner`, `Icon` and the segmented control of the first run (`gs-seg`). The icons are Lucide icons by the name of the kind. Nothing is drawn by hand. The kind icon and name, the state word and the plan of the approval are the shared parts of `addons-shared.tsx`, so this step and the Add-ons page say the same things. The step loads the stylesheet of the Add-ons page for them.
 motion:     none of its own.
 feedback:
 - Turn on, Add and Turn off → the state word of the row changes at once, and the count in the section line follows.

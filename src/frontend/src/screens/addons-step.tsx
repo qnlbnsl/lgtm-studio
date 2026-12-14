@@ -5,19 +5,19 @@
 // The step reads the add-on catalog of the connected server. Nothing is on before the person chooses, and the foot of
 // the step, which auth.tsx draws, never waits for an add-on.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { ComponentChildren } from 'preact';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { Icon, cx } from '../lib';
+import { Icon } from '../lib';
 import { Dialog } from '../ui';
 import * as act from '../actions';
 import {
   addAddon, addAddonFromSource, addonFailure, addonsOffered, checkForAddonUpdates, saveAddonKey, setAddonOn, watchAddons, type Addon, type Staged,
 } from '../server/addons';
 import type { Machine } from '../types';
-import { KindIcon, kindLabel } from './addons-shared';
+import { AddonStateWord, ApprovalPlan, KindIcon, kindLabel } from './addons-shared';
+import '../css/addons-page.css';
 import {
   FILTERS, PAGE, chosenAddons, filterCounts, hasMore, indexNote, matching, needNames, offeredAddons, rowAction, rowState, summary, visible,
-  type Filter, type Word,
+  type Filter,
 } from './addons-step-logic';
 import { t } from '../texts';
 
@@ -54,33 +54,12 @@ interface Review { action: Action; staged: Staged; changed: boolean; error: stri
 /** A digest that the server no longer accepts: the plan changed after the person was shown it. */
 const isStale = (error: unknown): boolean => ConnectError.from(error).code === Code.FailedPrecondition;
 
-// ---- the state word of a row -------------------------------------------------------------------------------------
-function StateWord({ addon }: { addon: Addon }) {
-  const { word } = rowState(addon);
-  const view: Record<Word, [string, string, string]> = {
-    on: ['ok', 'circle-check', t('setup.addons.state_on')],
-    off: ['off', 'circle', t('setup.addons.state_off')],
-    needs_key: ['warn', 'key-round', t('setup.addons.state_needs_key')],
-    needs: ['warn', 'circle-alert', t('setup.addons.state_needs', { names: needNames(addon).join(', ') })],
-    errored: ['err', 'circle-x', t('setup.addons.state_errored')],
-    blocked: ['err', 'shield-alert', t('setup.addons.state_blocked')],
-  };
-  const [tone, icon, text] = view[word];
-  return <span class={cx('gs-state', 'ad-state', tone)}><Icon name={icon} size={14} /><span>{text}</span></span>;
-}
-
 // ---- the approval -----------------------------------------------------------------------------------------------
-/** What will turn on, what it can do, what it sends and which keys it needs, with the one button that confirms. */
-function ApprovalDialog({ review, title, keyLabel, working, onApprove, onClose }: {
-  review: Review; title: string; keyLabel: (id: string) => string; working: boolean; onApprove: () => void; onClose: () => void;
+/** What will turn on, what it may do, what it sends and which keys it needs, with the one button that confirms. */
+function ApprovalDialog({ review, rootId, title, addons, working, onApprove, onClose }: {
+  review: Review; rootId: string; title: string; addons: ReadonlyMap<string, Addon>; working: boolean; onApprove: () => void; onClose: () => void;
 }) {
-  const { staged } = review;
-  const together = staged.activations.length > 1;
-  const blocked = staged.errors.length > 0;
-  const part = (heading: string, items: ComponentChildren[]) => items.length > 0 && <section class="ad-review-part">
-    <h3 class="gs-sect">{heading}</h3>
-    <ul>{items.map((item, i) => <li key={i}>{item}</li>)}</ul>
-  </section>;
+  const blocked = review.staged.errors.length > 0;
   return <Dialog title={t('setup.addons.approve_title', { name: title })} onClose={onClose} onSubmit={() => { if (!blocked && !working) onApprove(); }}
     foot={<>
       <button type="button" class="btn" onClick={onClose}>{t('setup.addons.cancel')}</button>
@@ -88,12 +67,7 @@ function ApprovalDialog({ review, title, keyLabel, working, onApprove, onClose }
     </>}>
     <div class="ad-review">
       {review.changed && <p class="ad-changed" role="status">{t('setup.addons.review_changed')}</p>}
-      {together && part(t('setup.addons.review_turns_on'), staged.activations.map((a) => <b>{a.name || a.id}</b>))}
-      {part(t('setup.addons.review_access'), staged.newPermissions.map((p) => <span class="mono">{p}</span>))}
-      {part(t('setup.addons.review_network'), staged.newNetwork.map((n) => t('setup.addons.review_network_line', { sends: n.sends, to: n.to, host: n.host })))}
-      {part(t('setup.addons.review_keys'), staged.keysNeeded.map((id) => keyLabel(id)))}
-      {part(t('setup.addons.review_errors'), staged.errors.map((e) => e.text))}
-      {review.error && <p class="error-text" role="alert">{review.error}</p>}
+      <ApprovalPlan plan={review.staged} rootId={rootId} addons={addons} error={review.error || undefined} />
     </div>
   </Dialog>;
 }
@@ -156,7 +130,6 @@ export function AddonsStep({ machine }: { machine: Machine | undefined }) {
   const order = catalog?.recommended;
   const byId = useMemo(() => new Map((addons ?? []).map((a) => [a.id, a])), [addons]);
   const names = (id: string) => { const a = byId.get(id); return a ? nameOf(a) : id; };
-  const keyLabel = (id: string) => byId.get(id)?.manifest?.key?.label || names(id);
 
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('recommended');
@@ -393,10 +366,10 @@ export function AddonsStep({ machine }: { machine: Machine | undefined }) {
         const known = missing.some((n) => byId.has(n.id));
         const keyLink = safeLink(a.manifest?.key?.get);
         return <li key={a.id} id={rowId(a.id)} tabIndex={-1} class="gs-row ad-row">
-          <span class="gs-tile"><KindIcon kind={a.manifest?.kind ?? ''} /></span>
+          <span class="gs-tile"><KindIcon kind={a.manifest?.kind} /></span>
           <span><b>{name}</b>{a.manifest?.line && <small>{a.manifest.line}</small>}</span>
           <span class="gs-end">
-            <StateWord addon={a} />
+            <AddonStateWord addon={a} />
             {working && <Spinner />}
             {action === 'turn_on' && <button type="button" class="btn sm" disabled={working || locked} aria-label={t('setup.addons.turn_on_name', { name })} onClick={() => void turnOn(a)}>{t('setup.addons.turn_on')}</button>}
             {action === 'turn_off' && <button type="button" class="btn sm ghost" disabled={working} aria-label={t('setup.addons.turn_off_name', { name })} onClick={() => void turnOff(a)}>{t('setup.addons.turn_off')}</button>}
@@ -442,11 +415,11 @@ export function AddonsStep({ machine }: { machine: Machine | undefined }) {
     {cards.length > 0 && <ul class="gs-agrid ad-cards" aria-label={t('setup.addons.add_more')}>
       {cards.map((a) => {
         const name = nameOf(a);
-        const kind = kindLabel(a.manifest?.kind ?? '');
+        const kind = kindLabel(a.manifest?.kind);
         const needs = (a.manifest?.needs ?? []).map((n) => names(n.id));
         const line = needs.length ? t('setup.addons.card_needs', { kind, names: needs.join(', ') }) : t('setup.addons.by', { kind, author: a.manifest?.by ?? '' });
         return <li key={a.id} class="gs-agc">
-          <span class="gs-tile"><KindIcon kind={a.manifest?.kind ?? ''} size={14} /></span>
+          <span class="gs-tile"><KindIcon kind={a.manifest?.kind} size={14} /></span>
           <span title={a.manifest?.line || undefined}><b title={name}>{name}</b><small>{line}</small></span>
           <button type="button" class="btn sm" disabled={isBusy(a.id) || locked} aria-label={t('setup.addons.add_name', { name })} onClick={() => void add(a)}>
             {isBusy(a.id) ? <Spinner /> : <Icon name="plus" size={14} />}<span>{t('setup.addons.add')}</span>
@@ -466,7 +439,7 @@ export function AddonsStep({ machine }: { machine: Machine | undefined }) {
     </div>
     <p class="gs-sr" role="status" aria-live="polite">{note}</p>
     <p class="gs-sr" role="status" aria-live="polite">{searching ? t('setup.addons.found', { count: found.length }) : ''}</p>
-    {review && <ApprovalDialog key={review.staged.digest} review={review} title={reviewTitle} keyLabel={keyLabel} working={approving} onApprove={() => void approve()}
+    {review && <ApprovalDialog key={review.staged.digest} review={review} rootId={review.action.id} addons={byId} title={reviewTitle} working={approving} onApprove={() => void approve()}
       onClose={() => { if (approving) return; closeReview(); focusSource.current = !!review.action.fromSource; }} />}
     {source && <SourceDialog machine={machine} onClose={closeSource} onChecked={checkSource} />}
   </>;
