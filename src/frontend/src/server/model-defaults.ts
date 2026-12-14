@@ -1,4 +1,4 @@
-import { compactEdits } from '../model-policy';
+import { compactEdits, configuredGroup, configuredLadder, keyId, sameLadder, slotId } from '../model-policy';
 import { create, fromJsonString, toJsonString } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { useEffect, useReducer } from 'preact/hooks';
@@ -57,7 +57,20 @@ export function useModelDefaults(target: ModelDefaultsScope, machineId = '', pro
     });
     return () => feed.controller.abort();
   }, [session, id, machineId, projectId, reload]);
-  const stage = (edits: ModelDefaultsEdit[]) => { if (draft.pending) return; draft.edits = compactEdits([...draft.edits, ...edits]); render(0); };
+  const stage = (edits: ModelDefaultsEdit[]) => {
+    if (draft.pending || draft.readOnly || draft.saving) return;
+    const compact = compactEdits([...draft.edits, ...edits]);
+    // Returning a choice to its saved value clears its draft entry. A reset-all
+    // batch deliberately rebuilds the service slots, so retain that whole batch.
+    draft.edits = !draft.base || compact.some((e) => e.change.case === 'resetAll') ? compact : compact.filter(({ change: c }) => {
+      if (c.case === 'groupSlot') return !sameLadder(c.value.ladder, configuredGroup(draft.base!, c.value).ladder);
+      if (c.case === 'workOverride' && c.value.key) return !sameLadder(c.value.ladder, configuredLadder(draft.base!, c.value.key).ladder);
+      if (c.case === 'resetGroup') return draft.base!.local?.groupSlots.some((s) => slotId(s) === slotId(c.value));
+      if (c.case === 'resetWork') return draft.base!.local?.workOverrides.some((w) => keyId(w.key) === keyId(c.value));
+      return true;
+    });
+    render(0);
+  };
   const discard = () => { if (draft.pending) return; draft.edits = []; draft.base = draft.latest; draft.error = ''; render(0); };
   const rebase = () => { if (draft.pending) return; draft.base = draft.latest; draft.error = ''; render(0); };
   const save = async (initialFill = false, acknowledge = false) => {

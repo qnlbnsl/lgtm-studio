@@ -24,31 +24,50 @@ async function rpc(page: Page, service: string, method: string, data: unknown) {
   expect(response.ok(), await response.text()).toBe(true);
   return response.json();
 }
-const group = (page: Page, name = 'Leads') => page.getByRole('group', { name, ...exact });
+const matrix = (page: Page) => page.getByRole('table', { name: 'What runs for each kind of work', ...exact });
+const cell = (page: Page, name: RegExp) => matrix(page).getByRole('button', { name });
+const group = (page: Page, name = 'Leads') => name === 'Leads'
+  ? cell(page, /^All leads/)
+  : cell(page, /^Builder · Server logic · Low:/);
+function selectedPanel(page: Page, title: string) {
+  const heading = title === 'Builders' ? /kinds of work/ : title === 'Leads' ? /All leads|kinds of work/ : title;
+  return (page.viewportSize()?.width ?? 1440) < 1024
+    ? page.getByRole('dialog', { name: heading })
+    : page.getByRole('complementary', { name: 'Selected work', ...exact });
+}
 async function openModels(page: Page, path: string) {
   await page.goto('/#' + path);
-  await expect(page.getByRole('heading', { name: 'Models for your work', ...exact })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Models', ...exact })).toBeVisible();
+  await expect(matrix(page)).toBeVisible();
   await expect(page.getByText('Reading the models your agents offer…', exact)).toHaveCount(0);
 }
 async function edit(page: Page, control: string, title: string, model: string | null) {
-  await page.getByRole('button', { name: control, ...exact }).click();
-  const dialog = page.getByRole('dialog', { name: `Edit ${title}`, ...exact });
-  while (await dialog.getByRole('button', { name: `Remove: ${title}, rung 1`, ...exact }).count()) {
-    await dialog.getByRole('button', { name: `Remove: ${title}, rung 1`, ...exact }).click();
-  }
+  if (title === 'Builders') await page.getByRole('button', { name: 'Select all of Builders', ...exact }).click();
+  else if (title === 'Leads') await group(page, title).click();
+  else if (control.includes('this work') || title === 'Repository agent') await cell(page, new RegExp(`^${title}:`)).click();
+  else await page.getByRole('button', { name: `Select row: ${title}`, ...exact }).click();
+  const editor = selectedPanel(page, title);
+  const order = editor.getByRole('list', { name: 'Order', ...exact });
   if (model) {
-    await dialog.getByLabel(`Add a model to ${title}`, exact).selectOption({ label: `Claude Code · ${model} · Medium effort` });
-    await dialog.getByRole('button', { name: 'Add rung', ...exact }).click();
+    await editor.getByRole('button', { name: /^Choice 1: .* Change model$/ }).click();
+    await page.getByRole('menu', { name: 'Model for choice 1', ...exact }).getByRole('menuitemradio', { name: new RegExp(model) }).click();
+  } else {
+    while (await order.getByRole('listitem').count()) await order.getByRole('button', { name: 'Remove choice 1', ...exact }).click();
   }
-  await dialog.getByRole('button', { name: 'Apply to draft', ...exact }).click();
 }
 async function save(page: Page) {
-  await page.getByRole('button', { name: 'Save model choices', ...exact }).click();
+  if ((page.viewportSize()?.width ?? 1440) < 1024) {
+    const done = page.getByRole('dialog').getByRole('button', { name: 'Done', ...exact });
+    if (await done.count()) await done.click();
+  }
+  await page.getByRole('button', { name: 'Save', ...exact }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible({ timeout: 45_000 });
 }
-async function inherited(page: Page, control: string, title: string) {
-  await page.getByRole('button', { name: control, ...exact }).click();
-  await page.getByRole('dialog', { name: `Inherit: ${title}`, ...exact }).getByRole('button', { name: 'Apply to draft', ...exact }).click();
+async function inherited(page: Page, title: string) {
+  if (title === 'Builders') await page.getByRole('button', { name: 'Select all of Builders', ...exact }).click();
+  else if (title === 'Leads') await group(page, title).click();
+  else await cell(page, new RegExp(`^${title}:`)).click();
+  await selectedPanel(page, title).getByRole('button', { name: /^Inherit from / }).click();
   await save(page);
 }
 async function noOverflow(page: Page, region?: Locator) {
@@ -57,9 +76,9 @@ async function noOverflow(page: Page, region?: Locator) {
 }
 
 // One real server and client serve both walks. Every project has its own durable policy.
-for (const width of [1280, 390]) {
+for (const width of [1440, 390]) {
   test(`Models saves the first run, resolves scopes and launches one Git writer at ${width} pixels`, async ({ page }, info) => {
-    await page.setViewportSize({ width, height: 900 });
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     const telemetry: string[] = [];
     page.on('request', (request) => { if (/telemetry/i.test(request.url())) telemetry.push(request.url()); });
     await signIn(page, '/setup');
@@ -67,17 +86,21 @@ for (const width of [1280, 390]) {
     const claude = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem').filter({ hasText: 'Claude Code' });
     await expect(claude.getByText('Ready', exact)).toBeVisible();
     await page.getByRole('button', { name: 'Continue', ...exact }).click();
-    await expect(page.getByRole('heading', { name: 'Models for your work', ...exact })).toBeVisible();
-    await expect(group(page)).toContainText('claude-opus-5-5');
-    await expect(page.getByRole('region', { name: 'Guide', ...exact }).locator('select')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Models', ...exact })).toBeVisible();
+    await expect(group(page)).toHaveAccessibleName(/Opus 5\.5/);
+    await page.getByRole('button', { name: 'Studio’s guide', ...exact }).click();
+    const guideTable = page.getByRole('table', { name: 'Studio’s guide for each kind of work', ...exact });
+    await expect(guideTable.getByRole('button')).toHaveCount(0);
+    await expect(guideTable.getByRole('cell', { name: /Provisional/ })).not.toHaveCount(0);
+    await page.getByRole('button', { name: 'What runs', ...exact }).click();
     await noOverflow(page);
     await page.getByRole('button', { name: 'Keep defaults and continue', ...exact }).click();
     await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
     expect((await state(page)).settings[0]!.modelDefaults.initialSignInSnapshotId).toBeTruthy();
     await openModels(page, '/settings?section=models');
-    await expect(group(page)).toContainText('claude-opus-5-5');
+    await expect(group(page)).toHaveAccessibleName(/Opus 5\.5/);
     await page.reload();
-    await expect(group(page)).toContainText('claude-opus-5-5');
+    await expect(group(page)).toHaveAccessibleName(/Opus 5\.5/);
     await edit(page, 'Edit group: Leads', 'Leads', 'claude-sonnet-5-5');
     await save(page);
     const context = await state(page);
@@ -102,14 +125,13 @@ for (const width of [1280, 390]) {
     expect(actual.modelDiscrepancy).toBeFalsy();
     const projectPath = `/p/${project}/settings/models`;
     await openModels(page, projectPath);
-    await expect(group(page)).toContainText('repository');
+    await expect(group(page)).toHaveAccessibleName(/repository/i);
     await edit(page, 'Override group: Leads', 'Leads', 'claude-sonnet-5-5');
     await save(page);
-    await expect(group(page)).toContainText('Studio would use Claude Code, claude-sonnet-5-5');
+    await expect(group(page)).toHaveAccessibleName(/Sonnet 5\.5/);
     await openModels(page, repoPath);
     await page.getByLabel('Preview in project', exact).selectOption(project);
-    await expect(group(page)).toContainText('claude-opus-5-5');
-    await expect(group(page)).toContainText('Studio would use Claude Code, claude-sonnet-5-5');
+    await expect(group(page)).toHaveAccessibleName(/Sonnet 5\.5/);
 
     // The tool must state the read-only capability and permission boundary explicitly.
     const worker = async (marker: string) => {
@@ -133,17 +155,16 @@ for (const width of [1280, 390]) {
       return resolved.requested;
     };
     await openModels(page, projectPath);
-    await inherited(page, 'Inherit group: Leads', 'Leads');
-    await expect(group(page)).toContainText('Studio would use Claude Code, claude-opus-5-5');
+    await inherited(page, 'Leads');
+    await expect(group(page)).toHaveAccessibleName(/Opus 5\.5/);
     await openModels(page, repoPath);
-    await page.getByRole('button', { name: 'Use group default: Project lead', ...exact }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Apply to draft', ...exact }).click();
+    await cell(page, /^Project lead:/).click();
+    await selectedPanel(page, 'Project lead').getByRole('button', { name: 'Use group default: Project lead', ...exact }).click();
     await save(page);
     await openModels(page, projectPath);
-    await expect(group(page)).toContainText('Studio would use Claude Code, claude-sonnet-5-5');
+    await expect(group(page)).toHaveAccessibleName(/Sonnet 5\.5/);
 
     // Builders also exercise durable fallback and coalescing through the actual tool transport.
-    await page.getByRole('region', { name: 'Defaults', ...exact }).getByRole('button', { name: 'Expand all', ...exact }).click();
     await edit(page, 'Override group: Builders', 'Builders', 'claude-sonnet-5-5');
     await save(page);
     const projectWorker = await worker(`project-${width}`);
@@ -157,8 +178,7 @@ for (const width of [1280, 390]) {
     await expect.poll(async () => (await state(page)).openItems).toBe(before + 1);
     await expect.poll(async () => (await state(page)).fallbacks.filter((f) => f.replacement?.launchConfirmed).length).toBeGreaterThanOrEqual(2);
     await page.reload();
-    await page.getByRole('region', { name: 'Defaults', ...exact }).getByRole('button', { name: 'Expand all', ...exact }).click();
-    await expect(group(page, 'Builders')).toContainText('Overridden for this project');
+    await expect(group(page, 'Builders')).toHaveAccessibleName(/Set for this project|Falling back/);
 
     await expect((await page.request.post(`/.harness/models-stage?project=${project}`)).status()).toBe(204);
     await plan(page.request, { turns: [[text('The governed stand-in answered.')]] });
@@ -174,30 +194,31 @@ for (const width of [1280, 390]) {
     expect((await page.request.post('/.harness/models-prior-release')).status()).toBe(204);
     await page.reload();
     expect((await state(page)).settings[0]!.modelDefaults.acknowledgedListVersion).toBe('browser-previous-release');
-    await expect(page.getByText(/Based on Studio’s model evaluation · 2026-12-08.1/)).toBeVisible();
+    await expect(page.getByText(/2026-12-08\.1/)).toBeVisible();
     await page.getByRole('button', { name: 'Compare with Studio’s suggestions', ...exact }).click();
     const compare = page.getByRole('dialog', { name: 'Compare Studio’s suggestions', ...exact });
-    await expect(compare).toContainText('Saved ladders change only after you accept and save.');
-    await expect(compare).toContainText('claude-sonnet-5-5');
-    await expect(compare).toContainText('claude-opus-5-5');
+    await expect(compare).toBeVisible();
+    await expect(compare).toContainText('Sonnet 5.5');
+    await expect(compare).toContainText('Opus 5.5');
     await expect(compare).toContainText('Preserved work overrides');
     await noOverflow(page, compare);
     await compare.getByRole('button', { name: 'Accept selected suggestions', ...exact }).click();
     await save(page);
-    const overridden = page.locator('.model-work').filter({ has: page.getByRole('heading', { name: 'Repository agent', ...exact }) });
-    await expect(overridden).toContainText('claude-sonnet-5-5');
+    const overridden = cell(page, /^Repository agent:/);
+    await expect(overridden).toHaveAccessibleName(/Sonnet 5\.5/);
     // Restore the shared first-run seed for the next viewport.
-    await page.getByRole('button', { name: 'Use all Studio suggestions', ...exact }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Apply to draft', ...exact }).click();
+    await page.getByRole('button', { name: 'Use all of Studio’s picks', ...exact }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Reset', ...exact }).click();
     await save(page);
     expect(telemetry).toEqual([]);
     await page.screenshot({ path: info.outputPath('models-settings.png'), fullPage: true });
     await rpc(page, 'AgentService', 'StopAgent', { agentId: lead });
     await readings(page.request, { five_hour: { utilization: 100, resetsAt: new Date(Date.now() + 60 * 60 * 1000) } });
-    const guide = page.getByRole('region', { name: 'Guide', ...exact }).locator(width === 1280 ? '.model-guide-table' : '.model-guide-cards');
+    await page.getByRole('button', { name: 'Studio’s guide', ...exact }).click();
+    const guide = page.getByRole('table', { name: 'Studio’s guide for each kind of work', ...exact });
     try {
-      await expect(guide.getByText(/Unavailable now/).first()).toBeVisible();
-      await expect(guide).toContainText('claude-opus-5-5');
+      await expect(guide.getByRole('cell', { name: /Unavailable now/ })).not.toHaveCount(0);
+      await expect(guide.getByRole('cell', { name: /Opus 5\.5/ })).not.toHaveCount(0);
     } finally { await readings(page.request, {}); }
   });
 }

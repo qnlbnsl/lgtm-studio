@@ -241,28 +241,36 @@ presents repository file approvals.
 
 ### The shared page and its reading order
 
-“Models for your work” appears in the guided first run and in service,
-project and repository Settings. The introduction distinguishes the
-read-only evaluation from the choices Studio launches. The list version
-opens evidence notes. A scoped page names its project or repository
-above Guide. The page uses the normal type, spacing, border and focus tokens.
+“Models” appears in the guided first run and in service, project and
+repository Settings. The owner replaced the page's layout on 2026-12-13.
+The build contract is `design/builds/models-page-handoff.md`. A scoped
+page names its project or repository in its heading line. The page uses
+the normal type, spacing, border and focus tokens.
 
-Guide comes before Defaults. At widths of at least 1,024 pixels, Guide
-is a table with one work label per row and one signed-in harness per
-column. Its column headers and work labels stay visible inside the
-scrolling table. At narrower widths, Guide uses expandable work cards
-with a labelled line for each harness. Neither layout makes Guide editable.
-A cell shows the evaluated model and effort. “Provisional” and “Not
-evaluated” are text labels. Evidence details explain the limits of the
-evaluation. Current unavailability is separate from the evaluated winner.
-Changing availability never replaces that winner with the launch fallback.
+The page has two views behind one switch. “What runs” opens first.
+“Studio’s guide” is the read-only evaluation. Both views use one matrix.
+Its rows are kinds of work in five groups: Leads, Builders, Test writers,
+Reviewers and Small jobs. Its columns are Low, Medium and High
+complexity. Builders has nine area rows of three cells. Test writers and
+Reviewers each have one row of three cells. A lead role and Small jobs
+each have one cell across the three columns. The lead roles can expose
+their work-area rows.
 
-Defaults has five expandable groups: Leads, Builders, Test writers,
-Reviewers and Small jobs. Leads starts expanded. Each group reports its
-inherited work count and explicit override count. Builders has 27 area
-and complexity slots. Test writers and Reviewers each have three
-complexity slots. The lead roles can expose their work-area overrides.
-The two sections have separate filters and “Expand all” controls.
+A cell in “What runs” names the first choice, its effort and the next
+choice. A cell carries a mark only when it differs from Studio’s pick,
+is set at this scope, has an unsaved edit, or is falling back. Filters
+show all work, changed work, or work that is falling back today.
+
+A Guide cell shows the evaluated model and effort for one signed-in
+harness. A switch picks the harness. “Provisional” and “Not evaluated”
+are text labels. Evidence details explain the limits of the evaluation.
+Current unavailability is separate from the evaluated winner. Changing
+availability never replaces that winner with the launch fallback. A
+Guide cell is never a setting and takes no selection.
+
+On the screen, a ladder is an “order”, a rung is a “choice”, and a later
+rung is a “fallback”. A cell shows a short model name. The launch
+identifier appears in the model menu.
 
 ### Ladders, scope inheritance and launch previews
 
@@ -297,22 +305,30 @@ or current availability reason.
 
 ### Editors, saves and list comparisons
 
-The ladder editor offers model and effort controls, Add rung, Remove,
-Move up and Move down. Every ordering control names its work and rung
-in its accessible label. A group editor lists the slots that will change.
-Its preview lists the explicit work overrides that will remain.
-“Apply to draft” changes the local draft. The page's Save action writes
-the complete edit atomically.
+A person selects one cell, a row, a group, or several cells. A side
+panel edits the order for the whole selection. The panel shows the
+choices as a numbered chain. Each choice has a model menu, an effort
+control, Move up, Move down and Remove. Every ordering control names
+its choice in its accessible label. The choice that would launch says
+“Runs now” with its machine and account. A skipped choice gives the
+server's reason. The panel lists Studio’s pick for each harness beside
+the order.
 
-At a desk, the editor is a dialog up to 760 pixels wide. Below 1,024
-pixels, it fills the viewport as a sheet with a scrolling body and
-reachable footer. The heading can wrap. Controls have visible keyboard
-focus. Phone targets are at least 44 pixels. The page and sheet keep
-long labels within the viewport at 390 pixels.
+Every edit changes the local draft at once. The step named “Apply to
+draft” was removed on 2026-12-13. The page's Save action writes the
+complete edit atomically. An edit to several cells lists the explicit
+work overrides in the selection. It keeps them unless the person
+chooses to replace them.
+
+At widths of at least 1,024 pixels, the panel sits beside the matrix.
+Below 1,024 pixels, it fills the viewport as a sheet with a scrolling
+body and reachable footer. The heading can wrap. Controls have visible
+keyboard focus. Phone targets are at least 44 pixels. The page and
+sheet keep long labels within the viewport at 390 pixels.
 
 An unsaved-change count remains visible when filtering. Back to Agents
 retains the draft. Leaving an editing scope asks before discarding a
-draft or an unapplied ladder edit. Failed saves retain the draft.
+draft. Failed saves retain the draft.
 Concurrent changes offer a comparison with the latest choices. An
 unknown save outcome retains its original request until a retry recovers
 that outcome. A new user session does not inherit the previous session's draft.
