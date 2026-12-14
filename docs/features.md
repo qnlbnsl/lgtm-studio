@@ -3086,3 +3086,20 @@ It carries a checklist of harnesses and repositories.
 Restoring the checklist grants no access to an account or repository.
 The owner still signs in and links each checkout.
 The checklist is separate from the server's automatic conversation backups.
+
+## Install the tools that a checkout requires
+
+The owner requested automatic tool installation on 2026-12-13 after four local versions of Node failed to meet a checkout’s requirement.
+On 2026-12-14, Studio adopted the [client tool installer](specs/2026-12-13-toolsets-design.md) in all four deployment modes.
+The client looks for an existing compatible installation before it downloads a missing tool.
+It keeps a verified copy in its own state directory and leaves the person’s version managers alone.
+Set `LGTM_CLIENT_INSTALL_TOOLS=0` on a client to disable downloads.
+Issues 2286 and 2287 cover slow installations and the selection of test machines.
+
+## Choose the lead and a first message when a repository is added
+
+Asked by the owner on 2026-12-13, as an idea that is not designed.
+After a repository is added, the screen asks which harness and model lead the repository.
+It then shows a first message for the repository agent that is filled from a template.
+The template tells the agent to read the repository, report what it found, propose the set-up for Studio and write the read-up.
+The owner can change the text before sending it.

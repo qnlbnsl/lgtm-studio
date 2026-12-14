@@ -4199,3 +4199,73 @@ The single-computer desktop now asks for Git status in each attached local folde
 It checks one folder at a time and can run while offline.
 The desktop records counts in the debug log.
 The check does not contact a Git remote or change the working tree.
+
+## 2280. Resume fills the first message with a different text
+
+Reported by the owner on 2026-12-13 in the desktop app.
+A new repository agent waits for a first message that the owner types.
+After an interruption, Resume put a different message into the conversation than the one the owner meant to send.
+The exact text that appears is not recorded yet.
+State: open, not investigated.
+
+## 2281. The desktop app does not say which program holds its port
+
+Found on 2026-12-13 on the owner's laptop.
+The app reports that the local website port is busy and asks to stop the other installation, in `src/desktop/native.mjs`.
+It names neither the port nor the program that holds it, and an earlier copy of the app in the tray is easy to miss.
+The message should name the port and the holder.
+State: open.
+
+## 2282. The page reported no answer from the server while the local server was running
+
+Reported by the owner on 2026-12-13 in the desktop app, which was started from its disk image and not from the Applications folder.
+The page showed that the server did not answer.
+Both the local server and the website answered on their ports right afterwards.
+Shortly after, the agent's turn errored because the checkout's required version of Node was missing on the machine.
+The call that got no answer is not known, and neither is whether the two events are one.
+State: open, not investigated.
+
+## 2283. The client could miss a pnpm installation from Homebrew
+
+Reported by the owner on 2026-12-13 on a laptop that runs the desktop app.
+The checkout pins pnpm in `package.json`, and the owner had installed pnpm with Homebrew.
+The client answered that no working installation was found.
+The desktop app started from Finder had a short search path.
+On 2026-12-14, the client added the Homebrew folders to the pnpm search in `src/client/internal/devenv/installed.go`.
+The client now reports the places it searched.
+The original laptop still needs a check from Finder.
+
+## 2284. A new chat of a repository stays on "Starting" for a long time
+
+Reported by the owner on 2026-12-13 in the desktop app on a laptop.
+A new chat of a repository showed "Starting" long enough to look stuck, and then answered.
+The time was not measured, and the step that takes it is not known.
+The candidates are the check of the checkout's tools before each start, the start of the harness in its isolation, and the page learning late that the start finished.
+The screen shows no step while it waits.
+State: open, to be measured.
+
+## 2285. The paired check of read-only folders in the isolation times out on the base branch
+
+Found on 2026-12-13 during the host checks of the tool installer.
+`TestIsolationReadOnlyFolders` in `src/linktest` stops at `isolation_test.go:462` with a timeout while it waits for a usable description of the scripted harness.
+It fails the same way on the base branch without the tool installer, so an earlier merge broke it.
+No check that runs before a merge requires this paired test.
+State: open, not investigated.
+
+## 2286. The server ends a start after eight minutes while the client still installs tools
+
+Found on 2026-12-13 by the builder of the tool installer, by reading.
+The client gives each tool ten minutes to install before a start.
+A sweep of the server marks a start as timed out once it is eight minutes old and queues a stop, which the client obeys.
+A fresh machine that needs several large tools can therefore lose its first start.
+Installing when a repository is added could reduce the number of affected starts.
+The server also needs to know when a start is waiting for an installation.
+State: open, for the second part of the toolsets work.
+
+## 2287. A test machine without a required tool is never offered the job that would install it
+
+Found on 2026-12-13 by the review of the tool installer, by reading.
+The server chooses a test machine by the tool versions that the machine has reported, in `src/server/internal/testruns/legs.go`.
+The client installs a missing tool only after a job has reached it.
+A machine without Go is therefore never offered a suite that requires Go.
+State: open, for the second part of the toolsets work.
