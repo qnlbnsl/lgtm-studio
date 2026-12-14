@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AddAddonResponseSchema, AddonCatalogSchema, AddonSchema, RemoveAddonKeyResponseSchema, SaveAddonKeyResponseSchema, StagedSchema } from '@lgtm/api/addons';
@@ -16,6 +16,10 @@ vi.mock('../src/server/addons', async (importOriginal) => ({
   saveAddonKey: vi.fn(),
   watchAddons: vi.fn(),
 }));
+
+// Preact schedules its effects with a 35 ms timer that calls cancelAnimationFrame. Let the last one
+// run before the page environment is torn down, or the run reports an unhandled error.
+afterAll(() => new Promise((done) => setTimeout(done, 60)));
 
 const fixtures = [
   create(AddonSchema, { id: 'studio', listed: true, manifest: { name: 'Studio server', kind: 'control', by: 'Studio' }, installed: { effective: 'off' } }),
