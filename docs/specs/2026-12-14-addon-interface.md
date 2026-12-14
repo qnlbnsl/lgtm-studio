@@ -19,7 +19,7 @@ Claims about today's code name a file and a line.
 - **A view widget** is a widget described by data in the manifest. Studio's own code draws it.
 - **A grant** is the set of permissions, network hosts and needs that the person approved for one revision.
 - **A process** is the program of a Control add-on. It runs on one of the person's machines, beside the client.
-- **Shipped** means the add-on comes with Studio, and its code is part of Studio.
+- **Shipped** means the add-on comes with Studio, and its code is part of Studio. On screen it says "Built in".
 - **MCP**, the Model Context Protocol, is a standard way for an agent to call tools.
 
 ## What the owner decided
@@ -35,6 +35,12 @@ Claims about today's code name a file and a line.
 | 2026-12-14 | Each kind has a template to start from. |
 | 2026-12-14 | Add-ons can come from a folder or a Git link, and a person can start one with "New from a template". |
 | 2026-12-14 | HACS, the Home Assistant Community Store, is the model to study. |
+| 2026-12-14 | An add-on made in the Studio repository is built in and says "Built in" instead of "by" and a name. Every other add-on comes from the public repository [`lgtm-studio-plugins`](https://github.com/qnlbnsl/lgtm-studio-plugins), which holds the list, the templates and the form to propose an add-on. A proposal is a link to a manifest, and a maintainer reviews it before it is listed. |
+| 2026-12-14 | ChatGPT Live voice is built in but not installed by default. It stays in the list people add from. |
+| 2026-12-14 | An add-on that needs another add-on shows a warning triangle in the warning colour beside the words. |
+| 2026-12-14 | A process runs on a client machine, not in the server. |
+| 2026-12-14 | Voice shows "Coming soon" in "New from a template" until outside Voice add-ons exist. |
+| 2026-12-14 | The model list's public home is the repository [`lgtm-studio-model-evals`](https://github.com/qnlbnsl/lgtm-studio-model-evals). Evaluations may later run on a person's computer and send an anonymous report of model name, task type and score, only when the person opted in. |
 | 2026-11-28 | Nothing has shipped, so this design keeps no compatibility with earlier versions. |
 | 2026-12-06 | Studio on a local network needs no extra hardening. Hardening findings go to the penetration-testing list. |
 
@@ -146,7 +152,7 @@ Turning off or removing it cancels any pending switch and invalidates its digest
 
 | Action | Result |
 |---|---|
-| A fresh server starts. | Shipped add-ons are installed with desired off. Nothing else is installed. |
+| A fresh server starts. | The Studio MCP server is installed with desired off. Nothing else is installed. ChatGPT Live voice is built in and listed, and a person adds it like any listed add-on. |
 | The index is read, or its recommended set changes. | Listings change. No desired state changes. |
 | Add, from any source. | Prepare and confirm as above. Every member is installed with desired on. |
 | Turn on. | As Add, for an installed add-on. |
@@ -174,7 +180,7 @@ A person may remove any placed widget from any command center at any time, whate
 | `kind` | text | yes | `control`, `voice`, `widget` or `dashboard`. In schema 1, `voice` is allowed only for shipped add-ons, and the checker and the server refuse any other. |
 | `version` | text | yes | A semantic version, such as `2.0.1`. |
 | `line` | text | yes | One sentence of at most 90 characters. |
-| `by` | text | yes | The author, 1 to 40 characters. Shipped add-ons say `LGTM Studio`. |
+| `by` | text | yes | The author, 1 to 40 characters. Shipped add-ons say `LGTM Studio`, and the website shows "Built in" for them. |
 | `studio` | text | yes | A range of Studio versions, such as `>=0.1.0`. |
 | `license` | text | for the index | A licence identifier, such as `MIT`. |
 | `links` | object | no | `home`, `issues` and `source`, each an HTTPS link. |
@@ -578,7 +584,7 @@ The interface font is Inter or the system font only.
 |---|---|
 | `schema` | `1`. |
 | `generated` | When the file was made. |
-| `recommended` | Ordered ids, each in `addons`, at most 12. Shipped ids are not allowed, because shipped add-ons already show under "On this server". With no eligible id, or no current copy, "Recommended" shows the first six of "All". |
+| `recommended` | Ordered ids, each in `addons`, at most 12. Shipped ids are not allowed, because the index never lists shipped add-ons. With no eligible id, or no current copy, "Recommended" shows the first six of "All". |
 | `addons[]` | Ids are unique and never a shipped id. |
 | `source` | An HTTPS Git link. |
 | `tag` | `v` followed by the manifest's `version`. This form is Studio's own choice. |
@@ -592,7 +598,7 @@ The interface font is Inter or the system font only.
 
 The server reads the link in `LGTM_ADDONS_URL`, with the same address rule as `LGTM_RELEASE_URL`.
 Each redirect is checked against the same rule, and at most 3 are followed.
-An empty value uses a default link built into Studio, and `off` turns the index off.
+An empty value uses the default link, `https://raw.githubusercontent.com/qnlbnsl/lgtm-studio-plugins/main/addons.json`, and `off` turns the index off.
 The server reads it at start, on "Check for updates" and once a day.
 It waits at most 10 seconds and accepts at most 8 mebibytes.
 It keeps the last good copy, and the website sees whether the copy is current, stale or missing.
@@ -634,7 +640,7 @@ A folder add-on shows "Refresh" instead.
 
 "New from a template" asks for a name, a machine and a folder.
 The client writes the template there, and Studio installs it with desired off and "By" set to you.
-Templates ship with Studio.
+Templates live in [`lgtm-studio-plugins`](https://github.com/qnlbnsl/lgtm-studio-plugins/tree/main/templates), by the owner's decision of 2026-12-14. Widget and Dashboard are there; Control waits for the process runtime.
 
 Every template holds `addon.json`, `README.md`, `LICENSE` with the MIT licence, `CHANGELOG.md`, and a GitHub Actions workflow that runs the checker.
 
@@ -645,7 +651,7 @@ Every template holds `addon.json`, `README.md`, `LICENSE` with the MIT licence, 
 | Control | `process/main.ts`, `process/instructions.md`, `package.json` with a build into `process/main.js`, and `process/main.js` already built. `needs` names `studio-mcp`. | `process/instructions.md`, then the loop in `process/main.ts`. | It lists open requests through the Studio MCP server and reports their count as its status. It needs no key. |
 
 The menu shows Voice as "Coming soon" until outside Voice add-ons exist.
-That is a proposed visible change, and an open question below.
+The owner approved this on 2026-12-14.
 
 ## Local development and errors
 
@@ -911,7 +917,7 @@ The sample keeps edits for the page's lifetime, never stores a key's value, down
 
 | Region | Fields |
 |---|---|
-| "On this server" rows | Addons with `installed`: `manifest.name`, `manifest.kind`, `installed.effective`, `installed.desired`, `installed.missingNeeds`. Shipped add-ons are always installed. |
+| "On this server" rows | Addons with `installed`: `manifest.name`, `manifest.kind`, `installed.effective`, `installed.desired`, `installed.missingNeeds`. The Studio MCP server is always installed; other shipped add-ons are installed when the person adds them. |
 | Row action | Derived: Off gives "Turn on"; Needs a key gives the key field; Needs gives "Turn on" for the missing add-on. |
 | Key field | `manifest.key.label`, `get` and `pattern`. "Save key" calls `saveAddonKey`, then `setAddonOn` with on. "Cancel" calls `setAddonOn` with off. |
 | Card pool | Addons that are listed, not installed and not made by me. |
@@ -944,7 +950,7 @@ The sample keeps edits for the page's lifetime, never stores a key's value, down
 | "What it may do" | Generated from `manifest.may`, `network`, `key.inject.host` and `run`; while a plan is open, from `staged`. |
 | "Details" | `installed.version` or `manifest.version`; `installed.sourceLabel`, or "Add-on list" when only listed; `installed.runsOn`; `problem`, `status`, `published`; check errors from `staged.errors`. |
 | Primary action | "Add", "Add with {names}" from `staged.activations`, "Update to {version}" or "Update and allow" from `offer`, or "Refresh". Each is a two-call action. |
-| Foot | "Ships with Studio" when `shipped`, otherwise "Remove". |
+| Foot | "Remove" for every installed add-on except the Studio MCP server. A removed built-in add-on returns to the list people add from. |
 | "Check for updates" | `checkForAddonUpdates`, then `index.readAt`. |
 | "New from a template" and the machine choice | `createFromTemplate`; machines from the existing client watch ([`clients.proto`](../../src/contracts/proto/lgtm/v1/clients.proto), lines 16 to 28). Voice shows "Coming soon". |
 | "Callers", in the Studio MCP server's panel | `listMcpCallers`, `createMcpCaller` and `revokeMcpCaller`; "Suspended" while the server is not effectively on. |
@@ -1029,8 +1035,7 @@ These go beyond it and wait for the owner.
 | Frame widgets and their template | Author code in a frame, served from a cookie-free origin with no Studio routes, a bridge bound to the frame and its grant, and an allowlist of routes it may open. | A frame on the website's address can still make requests to it. The boundary needs its own origin and browser tests. |
 | Outside Voice add-ons and the Voice template | A Voice process with `voice.transcribe` and `voice.speak`, audio through the client. | The shipped voice proves the audio path first. |
 | Font files and a Font kind | The server serves font files under the add-on's path, and the website adds a `@font-face` for each, so every device gets them. | The approved interface leaves "Add a font file" undesigned. |
-| A public index repository | One file per add-on, an action that runs the checker and regenerates the same file at the same link. | The link stays the same, so servers notice no change. |
-| A public template repository | The shipped templates, published. | Templates ship with Studio, so nothing waits for it. |
+| One file per add-on in the index repository | An action that runs the checker and regenerates `addons.json` at the same link. | The repository exists with one hand-kept file, and the link stays the same. |
 | Team grants | Admins add, turn on, approve and save keys; members arrange their own Home and make their own add-ons. | Team is not built. |
 | Private Git links | A connected GitHub account chosen for each source, with redirects held to that host. | Public links cover the first release. |
 | Binary programs | One file for each operating system and processor. | Node.js covers the examples. |
@@ -1044,9 +1049,9 @@ These go beyond it and wait for the owner.
 | # | Question | Recommendation | Reason |
 |---|---|---|---|
 | 1 | Do the first-release cuts above hold, with frames, font files and outside Voice later? | Yes. | Every approved screen works without them, and each needs its own safety work. |
-| 2 | Each kind has a template, by the owner's decision. May Voice show "Coming soon" until outside Voice add-ons exist? | Yes. | A Voice template needs the outside voice protocol, which is cut to Later. |
-| 3 | Should a process run on a client machine rather than in the server? | Yes. | The server image has no runtime, and the client has a sandbox. The cost is that a bot stops while its machine sleeps. |
+| 2 | Answered yes on 2026-12-14. Each kind has a template, by the owner's decision. May Voice show "Coming soon" until outside Voice add-ons exist? | Yes. | A Voice template needs the outside voice protocol, which is cut to Later. |
+| 3 | Answered yes on 2026-12-14. Should a process run on a client machine rather than in the server? | Yes. | The server image has no runtime, and the client has a sandbox. The cost is that a bot stops while its machine sleeps. |
 | 4 | Which add-ons form the recommended set at launch? | Only add-ons Studio makes: CI runs and Release watch. Shipped add-ons are not cards. | The authors in the mock are invented. |
-| 5 | Where does the default index link live? | A file on lgtmstudio.dev, later generated from a public repository. | The link then never changes. |
+| 5 | Answered on 2026-12-14: `addons.json` in the public repository `lgtm-studio-plugins`. Where does the default index link live? | A file on lgtmstudio.dev, later generated from a public repository. | The link then never changes. |
 | 6 | Must the public index require an open-source licence? | Yes, as the HACS action requires ([source](https://hacs.xyz/docs/publish/action/)). | Anyone can then read what a process does. |
 | 7 | Should index signing wait for the penetration-testing sprint? | Yes. | The index pins commits and digests now. |

@@ -1181,6 +1181,11 @@ and Done, and nothing is on before the person chooses. The page is in
 Settings after Harnesses, with a second link in the sidebar’s foot. An
 add-on can need another, and adding it turns on what it needs.
 
+An add-on made in the Studio repository says “Built in” where others
+say “by” and a name. ChatGPT Live voice is built in but not installed
+by default; it stays in the list people add from. Words that say an
+add-on needs another carry a warning triangle in `--color-warn`.
+
 ### Home
 
 Home holds command centers as tabs. “Default” answers “What needs me

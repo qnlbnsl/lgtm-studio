@@ -14,10 +14,11 @@ Until it exists, the screens read sample data.
 | Kinds | Control, Voice, Widget and Dashboard. The plugin specification may add kinds. |
 | First run | “Add-ons” is step 4 of 5, between Repositories and Done. Nothing is on before the person chooses. |
 | Recommended set | The first-run grid opens on a recommended set. Which add-ons are in it is not decided. |
-| Needs | An add-on can need another add-on. The Grok bot is a Control add-on that needs the Studio MCP server. |
+| Needs | An add-on can need another add-on. The Grok bot is a Control add-on that needs the Studio MCP server. Words that say so carry a warning triangle in the warning colour. |
+| Built in | An add-on made in the Studio repository says “Built in” instead of “by” and a name. ChatGPT Live voice is built in but not installed by default; it stays in the list people add from. |
 | Where the page lives | Settings, after Harnesses. The sidebar’s foot has a second link. |
 | Filtering | Both add-on screens filter, because the list may hold a thousand add-ons. |
-| Source of the list | One file at a link for now. A repository of its own later, like the one planned for the model list. |
+| Source of the list | `addons.json` in the public repository `lgtm-studio-plugins`, which also holds the templates and the form to propose an add-on. |
 | Home | Home holds several command centers. “Default” answers “What needs me and when”. |
 | Nothing is forced | A person may move, resize or remove any widget on any command center, “Needs attention” included. |
 | “Needs attention” | One plain table with filters. Clicking a column title sorts it. It has no group rows. |
