@@ -170,6 +170,93 @@ func TestRegistryAccountAndProfileOnSecondMachine(t *testing.T) {
 	}
 }
 
+func TestRegistryIdentityFailureRechecksTheCurrentAccount(t *testing.T) {
+	registryBackends(t, "registry_identity", func(t *testing.T, f *registryFixture) {
+		f.service.prepareProfile = f.agents.PrepareRegistryProfile
+		doc := &linkv1.PutSignInRequest_SessionDocument{SessionDocument: []byte(`{"acpRegistryAccount":"codex-acp","files":{"session":"b25l"}}`)}
+		id := f.loginAccount(t, "Personal", HarnessCodex, "codex-acp", doc)
+		f.accountResult(t, HarnessCodex, f.peer, f.checkID(t, f.peer, id), 1, 0)
+		writerCheck := f.checkID(t, f.writer, id)
+		recheck := func(revision int64) string {
+			t.Helper()
+			f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
+				handled, err := AgentHooks(nil).RecheckRegistry(ctx, tx, f.service.commands, f.peer, id, revision)
+				if !handled {
+					t.Fatal("Fell back to generic harness discovery for a registry account.")
+				}
+				return err
+			})
+			return f.checkID(t, f.peer, id)
+		}
+		profile := func(failure linkv1.HarnessDescriptionFailure) {
+			t.Helper()
+			cmd := f.checkID(t, f.peer, id)
+			r := &linkv1.HarnessDescribed{Harness: HarnessCodex, CommandId: cmd,
+				Result: &linkv1.HarnessDescribed_Description{Description: &linkv1.HarnessDescription{
+					SignedIn: true, AdapterVersion: "fixture", Modes: []*linkv1.HarnessOption{{Id: "agent", Label: "agent"}},
+				}},
+			}
+			if failure != 0 {
+				r.Result = &linkv1.HarnessDescribed_Failure{Failure: failure}
+			}
+			f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
+				return f.agents.ApplyHarnessDescribed(ctx, tx, f.peer, r)
+			})
+			f.settle(t, cmd)
+		}
+		first := f.checkID(t, f.peer, id)
+		profile(0)
+		if recheck(2) != first || !f.machineState(t, id, f.peer).GetDescription().GetSignedIn() {
+			t.Fatal("A launch from a different revision invalidated a verified profile.")
+		}
+		check := recheck(1)
+		if check == first || recheck(1) != check || f.checkID(t, f.writer, id) != writerCheck {
+			t.Fatal("An identity failure must schedule one check on the affected machine.")
+		}
+		if m := f.machineState(t, id, f.peer); m.GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_NOT_CHECKED || m.Description != nil {
+			t.Fatal("The unconfirmed profile remained eligible during verification.")
+		}
+		f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
+			cmd, err := link.PendingHarnessDescription(ctx, tx, f.peer, HarnessCodex, check)
+			if err != nil || cmd.GetSignInId() != id || cmd.GetRegistryId() != "codex-acp" {
+				t.Fatalf("The check did not verify the selected registry account: %v", err)
+			}
+			return nil
+		})
+		f.accountResult(t, HarnessCodex, f.peer, check, 1, 0)
+		pending := f.checkID(t, f.peer, id)
+		if pending == check || recheck(1) != pending {
+			t.Fatal("A duplicate failure displaced the ongoing profile check.")
+		}
+		profile(linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER)
+		if m := f.machineState(t, id, f.peer); m.GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS || m.GetDescription() != nil || m.GetCheckFailure() != 0 || m.GetCheckedAt() == nil {
+			t.Fatal("A temporary profile error must leave the account verified without offering a chat profile.")
+		}
+		if err := f.service.reconcileRegistryAccounts(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if pending == f.checkID(t, f.peer, id) {
+			t.Fatal("A missing profile did not recover on the next sweep.")
+		}
+		profile(0)
+		if !f.machineState(t, id, f.peer).GetDescription().GetSignedIn() {
+			t.Fatal("A valid replacement profile did not restore chat readiness.")
+		}
+		check = recheck(1)
+		f.accountResult(t, HarnessCodex, f.peer, check, 1, webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED)
+		if recheck(1) != check || f.machineState(t, id, f.peer).GetCheckFailure() != webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED {
+			t.Fatal("Another start retried a definitive authentication failure.")
+		}
+		if _, err := f.service.SignOut(t.Context(), request(f.fixture, &webv1.SignInServiceSignOutRequest{SignInId: id, ClientId: &f.peer})); err != nil {
+			t.Fatal(err)
+		}
+		signedOut := f.checkID(t, f.peer, id)
+		if recheck(1) != signedOut || f.machineState(t, id, f.peer).GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_SIGNED_OUT {
+			t.Fatal("A late launch failure reopened the account after an explicit sign-out.")
+		}
+	})
+}
+
 func TestRegistryReconnectRetriesOnlyDueTransientChecks(t *testing.T) {
 	f := newRegistryFixture(t, "registry_reconnect")
 	transient := f.login(t, "Transient")
@@ -633,4 +720,89 @@ func TestRegistryReconnectResumesInterruptedProfile(t *testing.T) {
 	if next := f.checkID(t, f.peer, id); next == "" || next == retry {
 		t.Fatal("The interrupted installation never resumed after the delay.")
 	}
+}
+
+func TestDesktopRechecksSavedAccountsOnOneClient(t *testing.T) {
+	registryBackends(t, "desktop_checks", func(t *testing.T, f *registryFixture) {
+		first, second := f.login(t, "First"), f.login(t, "Second")
+		disabled, removed := f.login(t, "Off"), f.login(t, "Signed out")
+		blank := f.add(t, HarnessClaude, "Empty", "")
+		native := f.add(t, HarnessClaude, "Native", firstToken)
+		data, err := proto.Marshal(&linkv1.HarnessesFound{Harnesses: []*linkv1.Harness{{Name: HarnessClaude, Version: proto.String("1.0")}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		peerChecks := map[string]string{first: f.checkID(t, f.peer, first), second: f.checkID(t, f.peer, second)}
+		machine := machines.Machine{ID: f.writer, HostsServer: true, RunsAgents: true, Harnesses: data}
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, "UPDATE sign_ins SET enabled=false WHERE id=$1", disabled); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "UPDATE sign_in_machines SET state='signed_out' WHERE sign_in_id=$1 AND machine_id=$2", removed, f.writer); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "UPDATE sign_in_machines SET state='refused',check_failure=8 WHERE sign_in_id=$1 AND machine_id=$2", second, f.writer); err != nil {
+				return err
+			}
+			return f.service.CheckLocalAccounts(ctx, tx, machine)
+		})
+		commands := map[string]string{}
+		for _, id := range []string{first, second} {
+			commands[id] = f.checkID(t, f.writer, id)
+			if commands[id] == "" || f.checkID(t, f.peer, id) != peerChecks[id] {
+				t.Fatal("wrong target or missing recheck")
+			}
+		}
+		for _, id := range []string{disabled, removed} {
+			if f.checkID(t, f.writer, id) != "" {
+				t.Fatal("retried disabled or signed-out subscription")
+			}
+		}
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			if err := f.service.CheckLocalAccounts(ctx, tx, machine); err != nil {
+				return err
+			}
+			rows, err := tx.Query(ctx, "SELECT payload FROM link_commands WHERE machine_id=$1 AND action='describe_harness' AND outcome IS NULL", f.writer)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			count := 0
+			for rows.Next() {
+				var data []byte
+				if err := rows.Scan(&data); err != nil {
+					return err
+				}
+				if commandNames(data, blank.Id) {
+					t.Fatal("checked an empty account")
+				}
+				if commandNames(data, native.Id) {
+					count++
+				}
+			}
+			if count != 1 {
+				t.Fatalf("native checks = %d", count)
+			}
+			return rows.Err()
+		})
+		for id, cmd := range commands {
+			if f.checkID(t, f.writer, id) != cmd {
+				t.Fatal("duplicate pass superseded a live account check")
+			}
+		}
+	})
+}
+
+func TestDesktopRecheckIsolatesOneFailedCommand(t *testing.T) {
+	registryBackends(t, "desktop_queue_failure", func(t *testing.T, f *registryFixture) {
+		failed, working := f.login(t, "Broken"), f.login(t, "Working")
+		queue := &failingRegistryQueue{Commands: f.service.commands, machine: f.writer, account: failed}
+		f.service.commands = queue
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.CheckLocalAccounts(ctx, tx, machines.Machine{ID: f.writer, HostsServer: true, RunsAgents: true})
+		})
+		if queue.failures != 1 || f.checkID(t, f.writer, failed) != "" || f.checkID(t, f.writer, working) == "" {
+			t.Fatal("failed check affected another account")
+		}
+	})
 }

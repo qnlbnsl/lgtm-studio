@@ -1,0 +1,192 @@
+package runner
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
+)
+
+const expiredFixture = `{"claudeAiOauth":{"accessToken":"old-access","refreshToken":"old-refresh","expiresAt":1}}`
+const renewedFixture = `{"claudeAiOauth":{"accessToken":"new-access","refreshToken":"new-refresh","expiresAt":4102444800000}}`
+
+func claudeRenewalFixture(t *testing.T, credentials string, revision uint64) *signInFetcherDouble {
+	t.Helper()
+	doc, err := json.Marshal(registryhome.Document{Agent: "claude-acp", Files: map[string][]byte{registryClaudeAuth: []byte(credentials), "account-id": []byte("original")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &signInFetcherDouble{reply: codexSessionReply(doc, revision)}
+}
+
+func TestClaudeRenewalBeforeAccountCheck(t *testing.T) {
+	build := buildACPFixture(t)
+	for _, tc := range []struct {
+		name                                             string
+		signedOut, mismatch, refuse, stale, warm, resume bool
+		reason                                           linkv1.AgentReportReason
+		detail                                           string
+	}{
+		{name: "renew and verify", reason: startPrepared},
+		{name: "renew on resume", resume: true, reason: startPrepared},
+		{name: "warm account", warm: true, reason: startPrepared},
+		{name: "explicit sign out", signedOut: true, reason: startupReason(acpSignedOut)},
+		{name: "different identity", mismatch: true, reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED, detail: "different account"},
+		{name: "server refused write", refuse: true, reason: reasonOther, detail: "could not save"},
+		{name: "replaced during probe", stale: true, reason: reasonOther, detail: "sign-in changed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := claimTestRoot(t)
+			key, err := loadUsageKey(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := expiredFixture
+			if tc.warm {
+				before = renewedFixture
+			}
+			fetcher := claudeRenewalFixture(t, before, 7)
+			store := &signInStoreDouble{stored: !tc.refuse}
+			r := &Runner{opts: Options{StateDir: root, HelperExecutable: build.helper, Env: []string{"HOME=" + root}, Filter: fixtureFilter(), SignIns: fetcher, SignInStore: store}}
+			req := signInStartRequest(claudeHarness, proto.String(signInTestID))
+			req.AccountId = proto.String(usageAccountID(key, claudeHarness, "email\x00owner@example.test\x00organization\x00Fixture "+acpFixturePrivate))
+			if tc.mismatch {
+				req.AccountId = proto.String(strings.Repeat("0", 64))
+			}
+			if tc.resume {
+				req.ResumeSessionId = proto.String("prior")
+			}
+			l := &lead{id: signInTestStart, agent: signInTestAgent, preparing: true}
+			original, err := r.leadSignIn(t.Context(), l, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			script := describeACPChoices("fixture", !tc.signedOut).wait("never-release-description")
+			launch := build.launch(t, root, "renew.json", "fixture", script)
+			addUsageCompanion(t, &launch, root, claudeCompanionLines(usageFixtureEmail)...)
+			r.opts.Launch = func(context.Context, string, *linkv1.StartAgent) (adapterLaunch, error) { return launch, nil }
+			var homes []string
+			r.opts.StartGuard = func(ctx context.Context, spec guardSpec) (*guardProcess, error) {
+				home := spec.Launch.SignIn.Home
+				homes = append(homes, home)
+				if home == original.Home {
+					t.Fatal("probe used the live home")
+				}
+				if spec.Launch.Program == launch.Program {
+					if tc.warm {
+						t.Fatal("unexpected expiry probe")
+					}
+					if !tc.signedOut {
+						if err := prepareClaudeCredentials(home, []byte(renewedFixture)); err != nil {
+							t.Fatal(err)
+						}
+					}
+					if tc.stale {
+						fetcher.reply = claudeRenewalFixture(t, renewedFixture, 8).reply
+					}
+				} else {
+					data, err := os.ReadFile(filepath.Join(home, ".credentials.json"))
+					if err != nil || string(data) != renewedFixture {
+						t.Fatal("identity check did not use the renewed profile")
+					}
+				}
+				return startGuard(ctx, spec)
+			}
+			if got := r.checkStartAccount(t.Context(), l, req); got != tc.reason || !strings.Contains(l.preparationRefusal, tc.detail) {
+				t.Fatalf("got %v %q, want %v containing %q", got, l.preparationRefusal, tc.reason, tc.detail)
+			}
+			for _, home := range homes {
+				if _, err := os.Stat(home); !errors.Is(err, os.ErrNotExist) {
+					t.Fatal("probe home left behind")
+				}
+			}
+			masked, writes, _ := store.state()
+			wantWrites := 0
+			wantFile := before
+			if !tc.warm && (tc.reason == startPrepared || tc.refuse) {
+				wantWrites = 1
+			}
+			if tc.reason == startPrepared {
+				wantFile = renewedFixture
+			}
+			if len(writes) != wantWrites {
+				t.Fatalf("got %d writes, want %d", len(writes), wantWrites)
+			}
+			if wantWrites > 0 {
+				saved, ok := registryhome.Decode(writes[0].GetSessionDocument())
+				if !ok || writes[0].BaseRevision != 7 || writes[0].SignInId != signInTestID || string(saved.Files["account-id"]) != "original" || string(saved.Files[registryClaudeAuth]) != renewedFixture || !slices.Contains(masked, "new-refresh") {
+					t.Fatal("did not safely rotate only the selected credential")
+				}
+			}
+			data, err := os.ReadFile(filepath.Join(original.Home, ".credentials.json"))
+			if err != nil || string(data) != wantFile || l.signIn.CredentialRevision != 7 {
+				t.Fatal("unexpected agent file or launch revision")
+			}
+		})
+	}
+}
+
+func TestSignInServiceUnavailableIsNotSignOut(t *testing.T) {
+	fetcher := &signInFetcherDouble{reply: func(string) (*linkv1.GetSignInResponse, error) {
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("sensitive details"))
+	}}
+	r := &Runner{opts: Options{StateDir: claimTestRoot(t), SignIns: fetcher}}
+	l := &lead{}
+	reason := r.prepareSignIn(t.Context(), l, signInStartRequest(claudeHarness, proto.String(signInTestID)))
+	if reason != reasonOther || l.preparationRefusal != errSignInUnavailable.Error() {
+		t.Fatalf("unexpected reason %v, %q", reason, l.preparationRefusal)
+	}
+}
+
+func TestClaudeProbePublishesBeforeRemovingTemporaryHome(t *testing.T) {
+	root := claimTestRoot(t)
+	fetcher := claudeRenewalFixture(t, expiredFixture, 7)
+	store := &signInStoreDouble{stored: true}
+	d := describer{stateDir: root, signIns: fetcher, signInStore: store, filter: fixtureFilter()}
+	account, err := fetchHarnessSignIn(t.Context(), fetcher, root, claudeHarness, signInTestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := account.material()
+	var home string
+	d.start = func(ctx context.Context, spec guardSpec) (*guardProcess, error) {
+		home = spec.Launch.SignIn.Home
+		if err := prepareClaudeCredentials(home, []byte(renewedFixture)); err != nil {
+			t.Fatal(err)
+		}
+		return nil, context.DeadlineExceeded
+	}
+	err = d.guarded(t.Context(), adapterLaunch{SignIn: account}, usageProbeLimit, nil)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("lost original failure")
+	}
+	if _, err := os.Stat(home); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("profile retained")
+	}
+	_, writes, _ := store.state()
+	if len(writes) != 1 || account.CredentialRevision != 8 || string(account.ClaudeCredentials) != renewedFixture {
+		t.Fatal("temporary rotation was lost")
+	}
+	d.signIns = claudeRenewalFixture(t, renewedFixture, 8)
+	if err := d.guarded(t.Context(), adapterLaunch{SignIn: &stale}, usageProbeLimit, nil); !errors.Is(err, errSignInStale) {
+		t.Fatal("second probe reused stale credentials")
+	}
+}
+
+func TestClaudeExpiryRequiresRefreshMaterial(t *testing.T) {
+	for _, data := range []string{"", renewedFixture, `{"claudeAiOauth":{"accessToken":"example","expiresAt":1}}`, `{"claudeAiOauth":{"accessToken":"example","refreshToken":"example"}}`} {
+		if (&harnessSignIn{ClaudeCredentials: []byte(data)}).needsClaudeRenewal() {
+			t.Fatal("unexpected renewal")
+		}
+	}
+}

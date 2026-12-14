@@ -9,7 +9,7 @@ import { timestampMs } from '@bufbuild/protobuf/wkt';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError, type CallOptions } from '@connectrpc/connect';
 import {
-  SignInAttemptState, SignInKind, SignInMachineState, SignInMethod, SignInService,
+  RegistryCheckFailure, SignInAttemptState, SignInKind, SignInMachineState, SignInMethod, SignInService,
   type AddSignInRequestSchema, type HarnessSignInMethods, type PlatformFields,
   type SendSignInInputRequest, type SignIn, type SignInAttempt, type SignInMachine, type WatchSignInsResponse,
 } from '@lgtm/api/signins';
@@ -68,13 +68,37 @@ export function machineEntry(signIn: SignIn, clientId: string): SignInMachine | 
 export function stateOn(signIn: SignIn, clientId: string): SignInMachineState {
   return machineEntry(signIn, clientId)?.state ?? SignInMachineState.NOT_CHECKED;
 }
-/**
- * True when a new start on the machine could use the sign-in (rule 8): it is not signed out there and, for a sign-in
- * with sessions, the machine has its session. A refused sign-in stays usable, because the owner may have fixed it.
- */
+/** Session delivery and a verified chat profile are separate for registry accounts with a Studio chat adapter. */
+export function registryIssue(signIn: SignIn, clientId: string): 'auth' | 'profile' | 'check' | undefined {
+  if (!signIn.registryId) return;
+  const entry = machineEntry(signIn, clientId);
+  if (entry?.state === SignInMachineState.REFUSED) {
+    return entry.checkFailure === RegistryCheckFailure.AUTH_REQUIRED ? 'auth' : 'check';
+  }
+  if (entry?.state === SignInMachineState.WORKS && SIGN_IN_HARNESSES.includes(signIn.harness) && !entry.description?.signedIn) return 'profile';
+}
+
+export function needsRecheck(signIn: SignIn, clientId: string): boolean {
+  const issue = registryIssue(signIn, clientId);
+  return issue === 'profile' || issue === 'check';
+}
+
+export function verifiedOn(signIn: SignIn, clientId: string): boolean {
+  return stateOn(signIn, clientId) === SignInMachineState.WORKS && !registryIssue(signIn, clientId);
+}
+
+/** Use the current account check in preference to an older machine scan for the same registry sign-in. */
+export function registryProblemOn(rows: readonly SignIn[], harness: string, clientId: string, choiceId?: string): SignIn | undefined {
+  const accounts = rows.filter((x) => x.enabled && x.harness === harness && x.registryId);
+  return accounts.find((x) => registryIssue(x, clientId) === 'auth')
+    ?? accounts.find((x) => needsRecheck(x, clientId))
+    ?? rows.find((x) => x.id === choiceId && x.harness === harness && x.registryId && (!x.enabled || !verifiedOn(x, clientId)));
+}
+
+/** Registry sign-ins need verification. Legacy accounts can be retried after refusal. */
 export function usableOn(signIn: SignIn, clientId: string): boolean {
+  if (signIn.registryId) return verifiedOn(signIn, clientId);
   const state = stateOn(signIn, clientId);
-  if (signIn.registryId) return state === SignInMachineState.WORKS;
   return state !== SignInMachineState.NO_SESSION && state !== SignInMachineState.SIGNED_OUT;
 }
 /** The sign-ins of one harness in their order. */
@@ -91,7 +115,7 @@ export function preferredOn(list: readonly SignIn[], harness: string, clientId: 
 }
 /** How many sign-ins of a harness work on a machine. */
 export const workingOn = (list: readonly SignIn[], harness: string, clientId: string): number =>
-  list.filter((x) => x.enabled && x.harness === harness && stateOn(x, clientId) === SignInMachineState.WORKS).length;
+  list.filter((x) => x.enabled && x.harness === harness && verifiedOn(x, clientId)).length;
 
 /** The time of the last check on a machine, or zero. */
 export const checkedAt = (entry: SignInMachine | undefined): number => (entry?.checkedAt ? timestampMs(entry.checkedAt) : 0);

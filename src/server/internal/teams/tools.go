@@ -463,7 +463,7 @@ var failureSentences = map[string]string{
 	"session_missing":        "The saved session is missing.",
 	"instructions_missing":   "The start's instructions could not be fetched or did not match.",
 	"worktree_refused":       "The worktree could not be made.",
-	"account_changed":        "The harness is signed in with another account than the one the start expected.",
+	"account_changed":        "Studio could not verify the selected account on this machine. Check the sign-in before trying again.",
 	"machine_restarted":      "The machine restarted, and LGTM Studio could not resume the agent.",
 	"client_updated":         "The client was updated, and LGTM Studio could not resume the agent.",
 }

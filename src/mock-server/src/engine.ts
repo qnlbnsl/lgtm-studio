@@ -380,6 +380,10 @@ export function createEngine(options: EngineOptions = {}) {
         save(scanned);
         return {};
       },
+      recheckLocalAccounts(_req, ctx) {
+        needSession(ctx);
+        throw new ConnectError('Local account checks require the desktop server.', Code.Unimplemented);
+      },
       reconnectClient(req, ctx) {
         needSession(ctx);
         const c = need(req.id);

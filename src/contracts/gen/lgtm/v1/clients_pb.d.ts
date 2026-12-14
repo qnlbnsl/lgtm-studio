@@ -794,6 +794,36 @@ export declare type ScanClientHarnessesResponse = Message<"lgtm.v1.ScanClientHar
 export declare const ScanClientHarnessesResponseSchema: GenMessage<ScanClientHarnessesResponse>;
 
 /**
+ * @generated from message lgtm.v1.RecheckLocalAccountsRequest
+ */
+export declare type RecheckLocalAccountsRequest = Message<"lgtm.v1.RecheckLocalAccountsRequest"> & {
+  /**
+   * The enrolled client on the same computer as the local server.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+};
+
+/**
+ * Describes the message lgtm.v1.RecheckLocalAccountsRequest.
+ * Use `create(RecheckLocalAccountsRequestSchema)` to create a new message.
+ */
+export declare const RecheckLocalAccountsRequestSchema: GenMessage<RecheckLocalAccountsRequest>;
+
+/**
+ * @generated from message lgtm.v1.RecheckLocalAccountsResponse
+ */
+export declare type RecheckLocalAccountsResponse = Message<"lgtm.v1.RecheckLocalAccountsResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.RecheckLocalAccountsResponse.
+ * Use `create(RecheckLocalAccountsResponseSchema)` to create a new message.
+ */
+export declare const RecheckLocalAccountsResponseSchema: GenMessage<RecheckLocalAccountsResponse>;
+
+/**
  * @generated from message lgtm.v1.ReconnectClientRequest
  */
 export declare type ReconnectClientRequest = Message<"lgtm.v1.ReconnectClientRequest"> & {
@@ -1186,6 +1216,17 @@ export declare const ClientService: GenService<{
     methodKind: "unary";
     input: typeof ScanClientHarnessesRequestSchema;
     output: typeof ScanClientHarnessesResponseSchema;
+  },
+  /**
+   * RecheckLocalAccounts verifies the local desktop client's saved accounts.
+   * This operation is unavailable on dedicated servers.
+   *
+   * @generated from rpc lgtm.v1.ClientService.RecheckLocalAccounts
+   */
+  recheckLocalAccounts: {
+    methodKind: "unary";
+    input: typeof RecheckLocalAccountsRequestSchema;
+    output: typeof RecheckLocalAccountsResponseSchema;
   },
   /**
    * ReconnectClient restarts a client that is connected. A client that is not connected is refused

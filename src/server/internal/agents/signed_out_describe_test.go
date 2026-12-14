@@ -63,6 +63,35 @@ func requirePendingDescription(t *testing.T, f *leadReportsFixture, choiceID, co
 	}
 }
 
+func TestIdentityFailureChecksOnlyTheFailedStart(t *testing.T) {
+	f := newSettlementFixture(t)
+	machine, selected := f.machine(t), recordsID(t)
+	f.saveChoice(t, machine)
+	lead := f.lead(t, machine, "starting", true)
+	storetest.Exec(t, f.observer, "UPDATE agents SET sign_in_id=$1,sign_in_revision=7 WHERE id=$2", selected, lead.agent)
+	var checks int
+	f.service.signIns.RecheckRegistry = func(_ context.Context, _ *store.Tx, _ CommandLink, host, id string, revision int64) (bool, error) {
+		if host != machine || id != selected || revision != 7 {
+			t.Fatal("The identity failure did not target the failed launch's account and revision.")
+		}
+		checks++
+		return true, nil
+	}
+	for _, start := range []string{recordsID(t), lead.start, lead.start} {
+		f.apply(t, machine, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.ApplyAgentStartFailed(ctx, tx, machine, &linkv1.AgentStartFailed{
+				AgentId: lead.agent, StartId: start, RunId: recordsID(t),
+				Reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED,
+			})
+		})
+	}
+	if checks != 1 {
+		t.Fatalf("Expected one check for the released start, got %d.", checks)
+	}
+	f.requireLead(t, lead, "failed", "", 0, "account_changed", true, false, 2)
+	requireDescribeCommands(t, f.leadRecordsFixture, machine, 0)
+}
+
 func TestRegistryChatAuthentication(t *testing.T) {
 	f := newSettlementFixture(t)
 	machine, peer, id := f.machine(t), f.machine(t), recordsID(t)

@@ -4152,3 +4152,50 @@ The browser checks compare the displayed source with the server’s actual choic
 The Models footer reserves room for the floating Studio chat button when it is present.
 The actions can wrap when the panel is narrow.
 The phone check saves a project choice with a real click.
+
+## 2274. A temporary Claude account check could discard a renewed sign-in
+
+Claude can replace its credential file during a check.
+The client used to remove the temporary folder before saving the change.
+The client now gives an expired subscription a chance to renew before launch.
+A bound start checks the account identity before saving the new file.
+The server rejects a write against an older account revision.
+The same rules apply to a local client and a connected client.
+
+## 2275. A failed start and the Harnesses page could disagree about a sign-in
+
+An unreadable identity and a different identity used to produce the same explanation.
+A failed check could refresh the preferred account instead of the account used for the start.
+The server now checks the selected account on the affected machine.
+The website distinguishes a missing chat profile, a failed check and a request to sign in.
+Both chat layouts show the failure detail.
+
+## 2276. A retry could lose the owner’s follow-up
+
+The server combined the original goal and a new message in one transcript item.
+A later retry could show the goal as a Studio message and drop the follow-up.
+The transcript now keeps the owner’s message separate from the launch instructions.
+A manual retry without new text can recover the last undelivered opening on the same account.
+A new draft replaces it.
+
+## 2277. Concurrent usage checks could mix accounts
+
+The client grouped simultaneous usage requests by harness and machine.
+Two sign-ins for the same harness could share one reading.
+The grouping now includes the sign-in and the credential revision.
+
+## 2278. A laptop could keep an outdated sign-in after sleep
+
+The regular server sweep can skip an account whose last check succeeded.
+A desktop running its own server and client now checks saved accounts in the background on startup, wake and network recovery.
+A disabled account, an explicit sign-out or a pending sign-in stays untouched.
+One failed launch of a check cannot cancel the other checks.
+GitHub checks use the saved connections.
+A dedicated server and a desktop connected to another server keep their existing behavior.
+
+## 2279. A local checkout could go unchecked until the first Git action
+
+The single-computer desktop now asks for Git status in each attached local folder.
+It checks one folder at a time and can run while offline.
+The desktop records counts in the debug log.
+The check does not contact a Git remote or change the working tree.

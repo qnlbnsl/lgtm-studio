@@ -8,6 +8,7 @@ import { isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { startHosting } from './hosting.mjs';
+import { startLocalChecks } from './local-checks.mjs';
 import { localSessions } from './local-sessions.mjs';
 import { watch } from './work.mjs';
 import { prepareWorker } from './windows-worker.mjs';
@@ -228,7 +229,7 @@ async function waitForClient(request, id, signal) {
   throw new Error('The local client did not connect to Studio. Check the saved enrollment.');
 }
 
-export async function startNative({ diagnostic, registerSecret = () => {}, settings, safeStorage, cookies, env = process.env, signal, platform = process.platform, promptWorker,
+export async function startNative({ connectivity, diagnostic, registerSecret = () => {}, settings, safeStorage, cookies, env = process.env, signal, platform = process.platform, promptWorker,
   progress = () => {}, onExit = () => {}, setRole = () => {} }) {
   const { resources, data, clientDir, url, serverURL } = settings;
   const local = settings.profile === 'local';
@@ -249,7 +250,9 @@ export async function startNative({ diagnostic, registerSecret = () => {}, setti
     if (!running) failure.abort(new Error(message));
     else if (!closing) onExit(message);
   }
+  const checks = new AbortController();
   async function shutdown() {
+    checks.abort();
     let ok = true;
     if (accessFile) unwatchFile(accessFile);
     if (clientProcess) {
@@ -326,6 +329,11 @@ export async function startNative({ diagnostic, registerSecret = () => {}, setti
       clientProcess = launch('client', client, exited, diagnostic);
       await waitStarted(clientProcess, startup);
       if (local) await waitForClient(request, id, startup);
+      if (local && role === 'single' && connectivity) {
+        startLocalChecks({ ...connectivity, request, id, diagnostic,
+          enabled: () => !existsSync(accessFile),
+          signal: signal ? AbortSignal.any([signal, checks.signal]) : checks.signal });
+      }
     }
     startup.throwIfAborted();
     running = true;

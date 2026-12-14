@@ -1745,6 +1745,87 @@ func (*ScanClientHarnessesResponse) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{21}
 }
 
+type RecheckLocalAccountsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The enrolled client on the same computer as the local server.
+	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RecheckLocalAccountsRequest) Reset() {
+	*x = RecheckLocalAccountsRequest{}
+	mi := &file_lgtm_v1_clients_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RecheckLocalAccountsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RecheckLocalAccountsRequest) ProtoMessage() {}
+
+func (x *RecheckLocalAccountsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_clients_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RecheckLocalAccountsRequest.ProtoReflect.Descriptor instead.
+func (*RecheckLocalAccountsRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *RecheckLocalAccountsRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+type RecheckLocalAccountsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RecheckLocalAccountsResponse) Reset() {
+	*x = RecheckLocalAccountsResponse{}
+	mi := &file_lgtm_v1_clients_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RecheckLocalAccountsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RecheckLocalAccountsResponse) ProtoMessage() {}
+
+func (x *RecheckLocalAccountsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_clients_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RecheckLocalAccountsResponse.ProtoReflect.Descriptor instead.
+func (*RecheckLocalAccountsResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{23}
+}
+
 type ReconnectClientRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -1754,7 +1835,7 @@ type ReconnectClientRequest struct {
 
 func (x *ReconnectClientRequest) Reset() {
 	*x = ReconnectClientRequest{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[22]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1766,7 +1847,7 @@ func (x *ReconnectClientRequest) String() string {
 func (*ReconnectClientRequest) ProtoMessage() {}
 
 func (x *ReconnectClientRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[22]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1779,7 +1860,7 @@ func (x *ReconnectClientRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReconnectClientRequest.ProtoReflect.Descriptor instead.
 func (*ReconnectClientRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{22}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ReconnectClientRequest) GetId() string {
@@ -1797,7 +1878,7 @@ type ReconnectClientResponse struct {
 
 func (x *ReconnectClientResponse) Reset() {
 	*x = ReconnectClientResponse{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[23]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1809,7 +1890,7 @@ func (x *ReconnectClientResponse) String() string {
 func (*ReconnectClientResponse) ProtoMessage() {}
 
 func (x *ReconnectClientResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[23]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1822,7 +1903,7 @@ func (x *ReconnectClientResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReconnectClientResponse.ProtoReflect.Descriptor instead.
 func (*ReconnectClientResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{23}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{25}
 }
 
 type RemoveClientRequest struct {
@@ -1834,7 +1915,7 @@ type RemoveClientRequest struct {
 
 func (x *RemoveClientRequest) Reset() {
 	*x = RemoveClientRequest{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[24]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1846,7 +1927,7 @@ func (x *RemoveClientRequest) String() string {
 func (*RemoveClientRequest) ProtoMessage() {}
 
 func (x *RemoveClientRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[24]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1859,7 +1940,7 @@ func (x *RemoveClientRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveClientRequest.ProtoReflect.Descriptor instead.
 func (*RemoveClientRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{24}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *RemoveClientRequest) GetId() string {
@@ -1877,7 +1958,7 @@ type RemoveClientResponse struct {
 
 func (x *RemoveClientResponse) Reset() {
 	*x = RemoveClientResponse{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[25]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1889,7 +1970,7 @@ func (x *RemoveClientResponse) String() string {
 func (*RemoveClientResponse) ProtoMessage() {}
 
 func (x *RemoveClientResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[25]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1902,7 +1983,7 @@ func (x *RemoveClientResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveClientResponse.ProtoReflect.Descriptor instead.
 func (*RemoveClientResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{25}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{27}
 }
 
 // SetClientAgentLimitRequest sets the limit of agents of a client. Stage 2, part 9.
@@ -1918,7 +1999,7 @@ type SetClientAgentLimitRequest struct {
 
 func (x *SetClientAgentLimitRequest) Reset() {
 	*x = SetClientAgentLimitRequest{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[26]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1930,7 +2011,7 @@ func (x *SetClientAgentLimitRequest) String() string {
 func (*SetClientAgentLimitRequest) ProtoMessage() {}
 
 func (x *SetClientAgentLimitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[26]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1943,7 +2024,7 @@ func (x *SetClientAgentLimitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetClientAgentLimitRequest.ProtoReflect.Descriptor instead.
 func (*SetClientAgentLimitRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{26}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *SetClientAgentLimitRequest) GetId() string {
@@ -1969,7 +2050,7 @@ type SetClientAgentLimitResponse struct {
 
 func (x *SetClientAgentLimitResponse) Reset() {
 	*x = SetClientAgentLimitResponse{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[27]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1981,7 +2062,7 @@ func (x *SetClientAgentLimitResponse) String() string {
 func (*SetClientAgentLimitResponse) ProtoMessage() {}
 
 func (x *SetClientAgentLimitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[27]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1994,7 +2075,7 @@ func (x *SetClientAgentLimitResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetClientAgentLimitResponse.ProtoReflect.Descriptor instead.
 func (*SetClientAgentLimitResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{27}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{29}
 }
 
 // SetClientRolesRequest sets the roles of a client. Stage 2, part 11.
@@ -2014,7 +2095,7 @@ type SetClientRolesRequest struct {
 
 func (x *SetClientRolesRequest) Reset() {
 	*x = SetClientRolesRequest{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[28]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2026,7 +2107,7 @@ func (x *SetClientRolesRequest) String() string {
 func (*SetClientRolesRequest) ProtoMessage() {}
 
 func (x *SetClientRolesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[28]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2039,7 +2120,7 @@ func (x *SetClientRolesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetClientRolesRequest.ProtoReflect.Descriptor instead.
 func (*SetClientRolesRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{28}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *SetClientRolesRequest) GetId() string {
@@ -2079,7 +2160,7 @@ type SetClientRolesResponse struct {
 
 func (x *SetClientRolesResponse) Reset() {
 	*x = SetClientRolesResponse{}
-	mi := &file_lgtm_v1_clients_proto_msgTypes[29]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2091,7 +2172,7 @@ func (x *SetClientRolesResponse) String() string {
 func (*SetClientRolesResponse) ProtoMessage() {}
 
 func (x *SetClientRolesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_clients_proto_msgTypes[29]
+	mi := &file_lgtm_v1_clients_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2104,7 +2185,7 @@ func (x *SetClientRolesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetClientRolesResponse.ProtoReflect.Descriptor instead.
 func (*SetClientRolesResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{29}
+	return file_lgtm_v1_clients_proto_rawDescGZIP(), []int{31}
 }
 
 var File_lgtm_v1_clients_proto protoreflect.FileDescriptor
@@ -2236,7 +2317,10 @@ const file_lgtm_v1_clients_proto_rawDesc = "" +
 	"\x14RenameClientResponse\",\n" +
 	"\x1aScanClientHarnessesRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x1d\n" +
-	"\x1bScanClientHarnessesResponse\"(\n" +
+	"\x1bScanClientHarnessesResponse\"-\n" +
+	"\x1bRecheckLocalAccountsRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\x1e\n" +
+	"\x1cRecheckLocalAccountsResponse\"(\n" +
 	"\x16ReconnectClientRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x19\n" +
 	"\x17ReconnectClientResponse\"%\n" +
@@ -2274,7 +2358,7 @@ const file_lgtm_v1_clients_proto_rawDesc = "" +
 	"!CLIENT_STATE_WAITING_FOR_APPROVAL\x10\x01\x12\x18\n" +
 	"\x14CLIENT_STATE_JOINING\x10\x02\x12\x17\n" +
 	"\x13CLIENT_STATE_ONLINE\x10\x03\x12\x18\n" +
-	"\x14CLIENT_STATE_OFFLINE\x10\x042\xa5\b\n" +
+	"\x14CLIENT_STATE_OFFLINE\x10\x042\x8a\t\n" +
 	"\rClientService\x12M\n" +
 	"\fWatchClients\x12\x1c.lgtm.v1.WatchClientsRequest\x1a\x1d.lgtm.v1.WatchClientsResponse0\x01\x12`\n" +
 	"\x13GetClientEnrollment\x12#.lgtm.v1.GetClientEnrollmentRequest\x1a$.lgtm.v1.GetClientEnrollmentResponse\x12T\n" +
@@ -2283,7 +2367,8 @@ const file_lgtm_v1_clients_proto_rawDesc = "" +
 	"\x11RevokeClientToken\x12!.lgtm.v1.RevokeClientTokenRequest\x1a\".lgtm.v1.RevokeClientTokenResponse\x12N\n" +
 	"\rApproveClient\x12\x1d.lgtm.v1.ApproveClientRequest\x1a\x1e.lgtm.v1.ApproveClientResponse\x12K\n" +
 	"\fRenameClient\x12\x1c.lgtm.v1.RenameClientRequest\x1a\x1d.lgtm.v1.RenameClientResponse\x12`\n" +
-	"\x13ScanClientHarnesses\x12#.lgtm.v1.ScanClientHarnessesRequest\x1a$.lgtm.v1.ScanClientHarnessesResponse\x12T\n" +
+	"\x13ScanClientHarnesses\x12#.lgtm.v1.ScanClientHarnessesRequest\x1a$.lgtm.v1.ScanClientHarnessesResponse\x12c\n" +
+	"\x14RecheckLocalAccounts\x12$.lgtm.v1.RecheckLocalAccountsRequest\x1a%.lgtm.v1.RecheckLocalAccountsResponse\x12T\n" +
 	"\x0fReconnectClient\x12\x1f.lgtm.v1.ReconnectClientRequest\x1a .lgtm.v1.ReconnectClientResponse\x12K\n" +
 	"\fRemoveClient\x12\x1c.lgtm.v1.RemoveClientRequest\x1a\x1d.lgtm.v1.RemoveClientResponse\x12`\n" +
 	"\x13SetClientAgentLimit\x12#.lgtm.v1.SetClientAgentLimitRequest\x1a$.lgtm.v1.SetClientAgentLimitResponse\x12Q\n" +
@@ -2302,65 +2387,67 @@ func file_lgtm_v1_clients_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_clients_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_lgtm_v1_clients_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_lgtm_v1_clients_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
 var file_lgtm_v1_clients_proto_goTypes = []any{
-	(ClientIsolationKind)(0),            // 0: lgtm.v1.ClientIsolationKind
-	(ClientIsolationState)(0),           // 1: lgtm.v1.ClientIsolationState
-	(FailedClientRequestKind)(0),        // 2: lgtm.v1.FailedClientRequestKind
-	(ClientState)(0),                    // 3: lgtm.v1.ClientState
-	(*Client)(nil),                      // 4: lgtm.v1.Client
-	(*ClientIsolation)(nil),             // 5: lgtm.v1.ClientIsolation
-	(*ClientIsolationLimits)(nil),       // 6: lgtm.v1.ClientIsolationLimits
-	(*FailedClientRequest)(nil),         // 7: lgtm.v1.FailedClientRequest
-	(*InstalledHarness)(nil),            // 8: lgtm.v1.InstalledHarness
-	(*WatchClientsRequest)(nil),         // 9: lgtm.v1.WatchClientsRequest
-	(*WatchClientsResponse)(nil),        // 10: lgtm.v1.WatchClientsResponse
-	(*ClientList)(nil),                  // 11: lgtm.v1.ClientList
-	(*GetClientEnrollmentRequest)(nil),  // 12: lgtm.v1.GetClientEnrollmentRequest
-	(*GetClientEnrollmentResponse)(nil), // 13: lgtm.v1.GetClientEnrollmentResponse
-	(*SetClientAccessRequest)(nil),      // 14: lgtm.v1.SetClientAccessRequest
-	(*SetClientAccessResponse)(nil),     // 15: lgtm.v1.SetClientAccessResponse
-	(*CreateClientTokenRequest)(nil),    // 16: lgtm.v1.CreateClientTokenRequest
-	(*CreateClientTokenResponse)(nil),   // 17: lgtm.v1.CreateClientTokenResponse
-	(*RevokeClientTokenRequest)(nil),    // 18: lgtm.v1.RevokeClientTokenRequest
-	(*RevokeClientTokenResponse)(nil),   // 19: lgtm.v1.RevokeClientTokenResponse
-	(*ApproveClientRequest)(nil),        // 20: lgtm.v1.ApproveClientRequest
-	(*ApproveClientResponse)(nil),       // 21: lgtm.v1.ApproveClientResponse
-	(*RenameClientRequest)(nil),         // 22: lgtm.v1.RenameClientRequest
-	(*RenameClientResponse)(nil),        // 23: lgtm.v1.RenameClientResponse
-	(*ScanClientHarnessesRequest)(nil),  // 24: lgtm.v1.ScanClientHarnessesRequest
-	(*ScanClientHarnessesResponse)(nil), // 25: lgtm.v1.ScanClientHarnessesResponse
-	(*ReconnectClientRequest)(nil),      // 26: lgtm.v1.ReconnectClientRequest
-	(*ReconnectClientResponse)(nil),     // 27: lgtm.v1.ReconnectClientResponse
-	(*RemoveClientRequest)(nil),         // 28: lgtm.v1.RemoveClientRequest
-	(*RemoveClientResponse)(nil),        // 29: lgtm.v1.RemoveClientResponse
-	(*SetClientAgentLimitRequest)(nil),  // 30: lgtm.v1.SetClientAgentLimitRequest
-	(*SetClientAgentLimitResponse)(nil), // 31: lgtm.v1.SetClientAgentLimitResponse
-	(*SetClientRolesRequest)(nil),       // 32: lgtm.v1.SetClientRolesRequest
-	(*SetClientRolesResponse)(nil),      // 33: lgtm.v1.SetClientRolesResponse
-	(*timestamppb.Timestamp)(nil),       // 34: google.protobuf.Timestamp
-	(*FeedPosition)(nil),                // 35: lgtm.v1.FeedPosition
+	(ClientIsolationKind)(0),             // 0: lgtm.v1.ClientIsolationKind
+	(ClientIsolationState)(0),            // 1: lgtm.v1.ClientIsolationState
+	(FailedClientRequestKind)(0),         // 2: lgtm.v1.FailedClientRequestKind
+	(ClientState)(0),                     // 3: lgtm.v1.ClientState
+	(*Client)(nil),                       // 4: lgtm.v1.Client
+	(*ClientIsolation)(nil),              // 5: lgtm.v1.ClientIsolation
+	(*ClientIsolationLimits)(nil),        // 6: lgtm.v1.ClientIsolationLimits
+	(*FailedClientRequest)(nil),          // 7: lgtm.v1.FailedClientRequest
+	(*InstalledHarness)(nil),             // 8: lgtm.v1.InstalledHarness
+	(*WatchClientsRequest)(nil),          // 9: lgtm.v1.WatchClientsRequest
+	(*WatchClientsResponse)(nil),         // 10: lgtm.v1.WatchClientsResponse
+	(*ClientList)(nil),                   // 11: lgtm.v1.ClientList
+	(*GetClientEnrollmentRequest)(nil),   // 12: lgtm.v1.GetClientEnrollmentRequest
+	(*GetClientEnrollmentResponse)(nil),  // 13: lgtm.v1.GetClientEnrollmentResponse
+	(*SetClientAccessRequest)(nil),       // 14: lgtm.v1.SetClientAccessRequest
+	(*SetClientAccessResponse)(nil),      // 15: lgtm.v1.SetClientAccessResponse
+	(*CreateClientTokenRequest)(nil),     // 16: lgtm.v1.CreateClientTokenRequest
+	(*CreateClientTokenResponse)(nil),    // 17: lgtm.v1.CreateClientTokenResponse
+	(*RevokeClientTokenRequest)(nil),     // 18: lgtm.v1.RevokeClientTokenRequest
+	(*RevokeClientTokenResponse)(nil),    // 19: lgtm.v1.RevokeClientTokenResponse
+	(*ApproveClientRequest)(nil),         // 20: lgtm.v1.ApproveClientRequest
+	(*ApproveClientResponse)(nil),        // 21: lgtm.v1.ApproveClientResponse
+	(*RenameClientRequest)(nil),          // 22: lgtm.v1.RenameClientRequest
+	(*RenameClientResponse)(nil),         // 23: lgtm.v1.RenameClientResponse
+	(*ScanClientHarnessesRequest)(nil),   // 24: lgtm.v1.ScanClientHarnessesRequest
+	(*ScanClientHarnessesResponse)(nil),  // 25: lgtm.v1.ScanClientHarnessesResponse
+	(*RecheckLocalAccountsRequest)(nil),  // 26: lgtm.v1.RecheckLocalAccountsRequest
+	(*RecheckLocalAccountsResponse)(nil), // 27: lgtm.v1.RecheckLocalAccountsResponse
+	(*ReconnectClientRequest)(nil),       // 28: lgtm.v1.ReconnectClientRequest
+	(*ReconnectClientResponse)(nil),      // 29: lgtm.v1.ReconnectClientResponse
+	(*RemoveClientRequest)(nil),          // 30: lgtm.v1.RemoveClientRequest
+	(*RemoveClientResponse)(nil),         // 31: lgtm.v1.RemoveClientResponse
+	(*SetClientAgentLimitRequest)(nil),   // 32: lgtm.v1.SetClientAgentLimitRequest
+	(*SetClientAgentLimitResponse)(nil),  // 33: lgtm.v1.SetClientAgentLimitResponse
+	(*SetClientRolesRequest)(nil),        // 34: lgtm.v1.SetClientRolesRequest
+	(*SetClientRolesResponse)(nil),       // 35: lgtm.v1.SetClientRolesResponse
+	(*timestamppb.Timestamp)(nil),        // 36: google.protobuf.Timestamp
+	(*FeedPosition)(nil),                 // 37: lgtm.v1.FeedPosition
 }
 var file_lgtm_v1_clients_proto_depIdxs = []int32{
 	3,  // 0: lgtm.v1.Client.state:type_name -> lgtm.v1.ClientState
-	34, // 1: lgtm.v1.Client.last_seen:type_name -> google.protobuf.Timestamp
-	34, // 2: lgtm.v1.Client.connected_at:type_name -> google.protobuf.Timestamp
+	36, // 1: lgtm.v1.Client.last_seen:type_name -> google.protobuf.Timestamp
+	36, // 2: lgtm.v1.Client.connected_at:type_name -> google.protobuf.Timestamp
 	8,  // 3: lgtm.v1.Client.harnesses:type_name -> lgtm.v1.InstalledHarness
 	7,  // 4: lgtm.v1.Client.failed_requests:type_name -> lgtm.v1.FailedClientRequest
 	8,  // 5: lgtm.v1.Client.test_tools:type_name -> lgtm.v1.InstalledHarness
 	5,  // 6: lgtm.v1.Client.isolation:type_name -> lgtm.v1.ClientIsolation
 	0,  // 7: lgtm.v1.ClientIsolation.kind:type_name -> lgtm.v1.ClientIsolationKind
 	1,  // 8: lgtm.v1.ClientIsolation.state:type_name -> lgtm.v1.ClientIsolationState
-	34, // 9: lgtm.v1.ClientIsolation.probed_at:type_name -> google.protobuf.Timestamp
+	36, // 9: lgtm.v1.ClientIsolation.probed_at:type_name -> google.protobuf.Timestamp
 	6,  // 10: lgtm.v1.ClientIsolation.limits:type_name -> lgtm.v1.ClientIsolationLimits
 	1,  // 11: lgtm.v1.ClientIsolation.private_network:type_name -> lgtm.v1.ClientIsolationState
 	2,  // 12: lgtm.v1.FailedClientRequest.kind:type_name -> lgtm.v1.FailedClientRequestKind
-	34, // 13: lgtm.v1.FailedClientRequest.failed_at:type_name -> google.protobuf.Timestamp
+	36, // 13: lgtm.v1.FailedClientRequest.failed_at:type_name -> google.protobuf.Timestamp
 	11, // 14: lgtm.v1.WatchClientsResponse.all:type_name -> lgtm.v1.ClientList
 	4,  // 15: lgtm.v1.WatchClientsResponse.saved:type_name -> lgtm.v1.Client
-	35, // 16: lgtm.v1.WatchClientsResponse.position:type_name -> lgtm.v1.FeedPosition
+	37, // 16: lgtm.v1.WatchClientsResponse.position:type_name -> lgtm.v1.FeedPosition
 	4,  // 17: lgtm.v1.ClientList.clients:type_name -> lgtm.v1.Client
-	34, // 18: lgtm.v1.CreateClientTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
+	36, // 18: lgtm.v1.CreateClientTokenResponse.expires_at:type_name -> google.protobuf.Timestamp
 	4,  // 19: lgtm.v1.ApproveClientResponse.client:type_name -> lgtm.v1.Client
 	9,  // 20: lgtm.v1.ClientService.WatchClients:input_type -> lgtm.v1.WatchClientsRequest
 	12, // 21: lgtm.v1.ClientService.GetClientEnrollment:input_type -> lgtm.v1.GetClientEnrollmentRequest
@@ -2370,24 +2457,26 @@ var file_lgtm_v1_clients_proto_depIdxs = []int32{
 	20, // 25: lgtm.v1.ClientService.ApproveClient:input_type -> lgtm.v1.ApproveClientRequest
 	22, // 26: lgtm.v1.ClientService.RenameClient:input_type -> lgtm.v1.RenameClientRequest
 	24, // 27: lgtm.v1.ClientService.ScanClientHarnesses:input_type -> lgtm.v1.ScanClientHarnessesRequest
-	26, // 28: lgtm.v1.ClientService.ReconnectClient:input_type -> lgtm.v1.ReconnectClientRequest
-	28, // 29: lgtm.v1.ClientService.RemoveClient:input_type -> lgtm.v1.RemoveClientRequest
-	30, // 30: lgtm.v1.ClientService.SetClientAgentLimit:input_type -> lgtm.v1.SetClientAgentLimitRequest
-	32, // 31: lgtm.v1.ClientService.SetClientRoles:input_type -> lgtm.v1.SetClientRolesRequest
-	10, // 32: lgtm.v1.ClientService.WatchClients:output_type -> lgtm.v1.WatchClientsResponse
-	13, // 33: lgtm.v1.ClientService.GetClientEnrollment:output_type -> lgtm.v1.GetClientEnrollmentResponse
-	15, // 34: lgtm.v1.ClientService.SetClientAccess:output_type -> lgtm.v1.SetClientAccessResponse
-	17, // 35: lgtm.v1.ClientService.CreateClientToken:output_type -> lgtm.v1.CreateClientTokenResponse
-	19, // 36: lgtm.v1.ClientService.RevokeClientToken:output_type -> lgtm.v1.RevokeClientTokenResponse
-	21, // 37: lgtm.v1.ClientService.ApproveClient:output_type -> lgtm.v1.ApproveClientResponse
-	23, // 38: lgtm.v1.ClientService.RenameClient:output_type -> lgtm.v1.RenameClientResponse
-	25, // 39: lgtm.v1.ClientService.ScanClientHarnesses:output_type -> lgtm.v1.ScanClientHarnessesResponse
-	27, // 40: lgtm.v1.ClientService.ReconnectClient:output_type -> lgtm.v1.ReconnectClientResponse
-	29, // 41: lgtm.v1.ClientService.RemoveClient:output_type -> lgtm.v1.RemoveClientResponse
-	31, // 42: lgtm.v1.ClientService.SetClientAgentLimit:output_type -> lgtm.v1.SetClientAgentLimitResponse
-	33, // 43: lgtm.v1.ClientService.SetClientRoles:output_type -> lgtm.v1.SetClientRolesResponse
-	32, // [32:44] is the sub-list for method output_type
-	20, // [20:32] is the sub-list for method input_type
+	26, // 28: lgtm.v1.ClientService.RecheckLocalAccounts:input_type -> lgtm.v1.RecheckLocalAccountsRequest
+	28, // 29: lgtm.v1.ClientService.ReconnectClient:input_type -> lgtm.v1.ReconnectClientRequest
+	30, // 30: lgtm.v1.ClientService.RemoveClient:input_type -> lgtm.v1.RemoveClientRequest
+	32, // 31: lgtm.v1.ClientService.SetClientAgentLimit:input_type -> lgtm.v1.SetClientAgentLimitRequest
+	34, // 32: lgtm.v1.ClientService.SetClientRoles:input_type -> lgtm.v1.SetClientRolesRequest
+	10, // 33: lgtm.v1.ClientService.WatchClients:output_type -> lgtm.v1.WatchClientsResponse
+	13, // 34: lgtm.v1.ClientService.GetClientEnrollment:output_type -> lgtm.v1.GetClientEnrollmentResponse
+	15, // 35: lgtm.v1.ClientService.SetClientAccess:output_type -> lgtm.v1.SetClientAccessResponse
+	17, // 36: lgtm.v1.ClientService.CreateClientToken:output_type -> lgtm.v1.CreateClientTokenResponse
+	19, // 37: lgtm.v1.ClientService.RevokeClientToken:output_type -> lgtm.v1.RevokeClientTokenResponse
+	21, // 38: lgtm.v1.ClientService.ApproveClient:output_type -> lgtm.v1.ApproveClientResponse
+	23, // 39: lgtm.v1.ClientService.RenameClient:output_type -> lgtm.v1.RenameClientResponse
+	25, // 40: lgtm.v1.ClientService.ScanClientHarnesses:output_type -> lgtm.v1.ScanClientHarnessesResponse
+	27, // 41: lgtm.v1.ClientService.RecheckLocalAccounts:output_type -> lgtm.v1.RecheckLocalAccountsResponse
+	29, // 42: lgtm.v1.ClientService.ReconnectClient:output_type -> lgtm.v1.ReconnectClientResponse
+	31, // 43: lgtm.v1.ClientService.RemoveClient:output_type -> lgtm.v1.RemoveClientResponse
+	33, // 44: lgtm.v1.ClientService.SetClientAgentLimit:output_type -> lgtm.v1.SetClientAgentLimitResponse
+	35, // 45: lgtm.v1.ClientService.SetClientRoles:output_type -> lgtm.v1.SetClientRolesResponse
+	33, // [33:46] is the sub-list for method output_type
+	20, // [20:33] is the sub-list for method input_type
 	20, // [20:20] is the sub-list for extension type_name
 	20, // [20:20] is the sub-list for extension extendee
 	0,  // [0:20] is the sub-list for field type_name
@@ -2415,7 +2504,7 @@ func file_lgtm_v1_clients_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_clients_proto_rawDesc), len(file_lgtm_v1_clients_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   30,
+			NumMessages:   32,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

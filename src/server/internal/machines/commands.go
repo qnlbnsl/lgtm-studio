@@ -106,3 +106,41 @@ func (s *Service) CheckHarnessInstall(ctx context.Context, tx *store.Tx, id, har
 	}
 	return nil
 }
+
+// WithLocalAccounts wires the desktop check only on the local server.
+func (s *Service) WithLocalAccounts(check func(context.Context, *store.Tx, Machine) error) *Service {
+	service := *s
+	service.localAccounts = check
+	return &service
+}
+
+// RecheckLocalAccounts targets only the approved client that hosts this server.
+// It neither enrolls a client nor changes the preferred account.
+func (s *Service) RecheckLocalAccounts(ctx context.Context, req *connect.Request[lgtmv1.RecheckLocalAccountsRequest]) (*connect.Response[lgtmv1.RecheckLocalAccountsResponse], error) {
+	if s.localAccounts == nil || s.access == nil || s.link == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("Local account checks require the desktop server."))
+	}
+	id := req.Msg.GetId()
+	write := recordRequest(req.Header(), lgtmv1connect.ClientServiceRecheckLocalAccountsProcedure, id)
+	err := s.writeRecordChange(ctx, write, func(ctx context.Context, tx *store.Tx) error {
+		machine, err := s.registry.Lock(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if !machine.HostsServer || machine.Approval != ApprovalApproved {
+			return errNotConnected
+		}
+		rows, err := s.link.Presence(ctx, tx, []string{id})
+		if err != nil {
+			return err
+		}
+		if online := rows[id]; !online.Held || !online.FactsReceived || !online.HarnessesReceived {
+			return errNotOnline
+		}
+		return s.localAccounts(ctx, tx, machine)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&lgtmv1.RecheckLocalAccountsResponse{}), nil
+}

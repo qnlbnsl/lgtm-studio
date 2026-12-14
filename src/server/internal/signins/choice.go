@@ -149,7 +149,7 @@ func Revision(ctx context.Context, q machines.Querier, id string) (int64, bool, 
 func AgentHooks(usage agents.SignInUsageFunc) agents.SignInHooks {
 	return agents.SignInHooks{
 		Held: Held, Usable: Usable, Preferred: Preferred, Candidates: Candidates, Name: Name,
-		Outcome: RecordOutcome, Usage: usage,
+		Outcome: RecordOutcome, RecheckRegistry: recheckRegistry, Usage: usage,
 	}
 }
 

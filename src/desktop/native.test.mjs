@@ -3,7 +3,7 @@ import { chmod, cp, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } fro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
 import test from 'node:test';
 import { readSettings } from './settings.mjs';
@@ -68,6 +68,23 @@ const service = http.createServer(async (req,res) => {
   if (req.url.endsWith('/ApproveClient') && req.headers['lgtm-request-key']) {
     if (require('node:fs').existsSync('delay-approval')) return res.writeHead(503).end();
     record('approved');
+    return res.end('{}');
+  }
+  if (req.url.endsWith('/RecheckLocalAccounts') && req.headers['lgtm-request-key']) {
+    let data = '';
+    for await (const chunk of req) data += chunk;
+    if (JSON.parse(data).id !== 'local') return res.writeHead(400).end();
+    record('checked local accounts');
+    return res.end('{}');
+  }
+  if (req.url.endsWith('/WatchRepositories')) {
+    const body = Buffer.from(JSON.stringify({all:{repositories:[{folders:[{clientId:'local',id:'one'}]}]}}));
+    const header = Buffer.alloc(5);
+    header.writeUInt32BE(body.length, 1);
+    return res.end(Buffer.concat([header,body]));
+  }
+  if (req.url.endsWith('/GetGitStatus')) {
+    record('checked Git');
     return res.end('{}');
   }
   if (req.url.endsWith('/WatchClients')) {
@@ -765,4 +782,15 @@ test('a foreign origin cannot reserve the desktop sign-out marker', async t => {
   await assert.rejects(readFile(join(f.settings.data, 'website.signed-out')), { code: 'ENOENT' });
   assert.equal((await (await browser(f, 'GetServer')).json()).signedIn, true);
   await launched.stop();
+});
+
+test('a native laptop checks Git and accounts via its management session and detaches on stop', async t => {
+  const f = await fixture(t);
+  const power = new EventEmitter();
+  const service = await f.start({ connectivity: { online: () => true, power, settleMs: 10 } });
+  for (let i = 0; i < 100 && !(await f.log()).includes('checked local accounts'); i++) await sleep(25);
+  assert.ok((await f.log()).includes('checked local accounts'));
+  assert.ok((await f.log()).includes('checked Git'));
+  await service.stop();
+  assert.equal(power.listenerCount('resume'), 0);
 });

@@ -77,8 +77,8 @@ import { create } from '@bufbuild/protobuf';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { StallWatchSchema } from '@lgtm/api/settings';
 import * as wf from '../server/workflows';
-import { MachineSignInCount, stateWord } from '../signins';
-import { ofHarness, SIGN_IN_HARNESSES, signInsOffered, stateOn, usableOn, useSignIns, workingOn } from '../server/signins';
+import { MachineSignInCount, accountStateWord } from '../signins';
+import { ofHarness, SIGN_IN_HARNESSES, signInsOffered, usableOn, useSignIns } from '../server/signins';
 import { ApprovalRoles, BOTH_ROLES, MachineRolesDetail, RunnerFacts, RunnerTools, rolesChosen } from './tests';
 import { runsAgents } from '../server/tests';
 import { agentFilesOffered } from '../agent-files';
@@ -335,7 +335,7 @@ function MachineDetail({ s, m, now }: { s: State; m: Machine; now: Ms }) {
         <Icon name={h.installed ? 'circle-check' : 'circle-alert'} size={14} />
         <b>{HARNESSES[h.id]?.name || h.id}</b>
         <span class="muted">{h.installed ? tx('service.machine_detail.installed_signed_in_signed_in', { signed_in: String(h.signedIn) }) : tx('service.machine_detail.not_installed')}</span>
-      </li>) : agentMode ? machineHarnesses(m).map((h) => { const line = machineHarnessLine(m, h, workingOn(signIns, h, m.id) > 0);
+      </li>) : agentMode ? machineHarnesses(m).map((h) => { const line = machineHarnessLine(m, h, signIns);
         return <li key={h}>
           <Icon name={line.icon} size={14} class={line.tone} />
           <b>{harnessName(h)}</b>
@@ -3928,7 +3928,7 @@ export function RealProjectSettings({ s, project: p }: { s: State; project: Proj
                     <option value={signInValue} disabled>{tx('signins.no_account')}</option>}
                   {subscriptions.map((x) => {
                     const usable = x.enabled && usableOn(x, machineId) && !!accountMenus(x.id)?.models.length;
-                    const state = x.enabled ? stateWord(stateOn(x, machineId)).word : tx('service.sub_state.turned_off');
+                    const state = x.enabled ? accountStateWord(x, machineId).word : tx('service.sub_state.turned_off');
                     return <option key={x.id} value={x.id} disabled={!usable}>{harnessLabel} · {x.name}{!usable && ' · ' + state}</option>;
                   })}
                 </select>

@@ -1,6 +1,6 @@
 // Electron keeps one background owner of the configured services. Windows can
 // be hidden, reopened or recreated without launching a second set of children.
-import { app, BrowserWindow, WebContentsView, clipboard, dialog, Menu, MenuItem, nativeImage, safeStorage, session, shell, Tray } from 'electron';
+import { app, BrowserWindow, WebContentsView, clipboard, dialog, Menu, MenuItem, nativeImage, net, powerMonitor, safeStorage, session, shell, Tray } from 'electron';
 import { attachBrowser, studioDestination } from './browser.mjs';
 import { createBrowserAccess } from './browser-access.mjs';
 import { chromeTabs, watchChrome, runChrome, runGuest } from './browser-agent.mjs';
@@ -210,7 +210,7 @@ async function start() {
     if (settings.profile === 'compose') {
       verifyLocal = await startSingleNode(here, settings.data, stopping.signal, onExit, process.env, progress);
     } else {
-      service = await startNative({ diagnostic: debug.service, registerSecret: debug.registerSecret, settings, safeStorage, cookies: ses.cookies, progress, signal: stopping.signal,
+      service = await startNative({ connectivity: { online: () => net.isOnline(), power: powerMonitor }, diagnostic: debug.service, registerSecret: debug.registerSecret, settings, safeStorage, cookies: ses.cookies, progress, signal: stopping.signal,
         promptWorker: options => dialog.showMessageBox(options), onExit, setRole: tray.setRole });
     }
   }

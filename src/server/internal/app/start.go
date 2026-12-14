@@ -1019,6 +1019,22 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	clients := machines.NewService(s, sessions, registry, tokens).
 		WithEnrollment(clientAccess, installer.Digest()).
 		WithFollower(follower).WithWatchShutdown(st.life).WithLink(state).WithCommands(state)
+	if st.local {
+		githubChecks := make(chan struct{}, 1)
+		st.workers.Go(func() { connectionService.RunLocalChecks(st.life, githubChecks) })
+		clients = clients.WithLocalAccounts(func(ctx context.Context, tx *store.Tx, m machines.Machine) error {
+			if err := signInService.CheckLocalAccounts(ctx, tx, m); err != nil {
+				return err
+			}
+			tx.AfterCommit(func() {
+				select {
+				case githubChecks <- struct{}{}:
+				default:
+				}
+			})
+			return nil
+		})
+	}
 	harnessSettingsService := harnesssettings.New(harnesssettings.Options{
 		ModelPolicy: modelPolicy,
 		Store:       s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls,
