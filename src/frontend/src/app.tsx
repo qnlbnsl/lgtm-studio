@@ -408,6 +408,9 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
         {' online'}
       </span>)}
       {live.on && nav('/harnesses', 'key-round', 'Harnesses')}
+      <a class="nav-item" href={href('/settings?section=addons')} aria-current={route.parts[0] === 'settings' && route.query.get('section') === 'addons' ? 'page' : undefined}>
+        <Icon name="package" size={15} /><span class="truncate">{tx('addons.page.title')}</span>
+      </a>
       {usageLinked && nav('/usage', 'gauge', 'Usage')}
       {live.on && nav('/notifications', 'smartphone', 'Notifications', failedNotes > 0 && <span class="count error">{failedNotes}</span>)}
       {workflowsOffered() && nav('/workflows', 'workflow', tx('workflows.list.title'))}

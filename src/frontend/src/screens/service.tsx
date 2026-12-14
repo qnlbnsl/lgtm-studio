@@ -1,3 +1,4 @@
+import { AddonsPage } from './addons-page';
 import { ExternalChrome } from './browser-tool';
 import { DesktopDebug } from './desktop-debug';
 import { SessionReports } from './session-reports';
@@ -3495,7 +3496,7 @@ const SECTIONS: [id: string, label: string, icon: string, body: ComponentType<Sc
 const sectionAvailable = (id: string) => (id !== 'debug' || !!window.studioDebug) && (id !== 'chrome' || !!window.studioBrowserAgent);
 // The owner asked on 2026-11-24 to move Machines, Harnesses, Notifications and Workflows into Settings.
 // Each keeps its own address and opens beside the same list as the sections of the service's settings.
-const SETTINGS_PAGES: [id: string, label: string, icon: string][] = [['machines', tx('service.service_tabs.machines'), 'server'], ['harnesses', tx('service.service_tabs.harnesses'), 'key-round'], ['notifications', tx('service.service_tabs.notifications'), 'smartphone'], ['workflows', tx('service.service_tabs.workflows'), 'workflow']];
+const SETTINGS_PAGES: [id: string, label: string, icon: string][] = [['machines', tx('service.service_tabs.machines'), 'server'], ['harnesses', tx('service.service_tabs.harnesses'), 'key-round'], ['addons', tx('addons.page.title'), 'package'], ['notifications', tx('service.service_tabs.notifications'), 'smartphone'], ['workflows', tx('service.service_tabs.workflows'), 'workflow']];
 /** Settings: one list of its pages and sections on the left, and the open one beside it. */
 export function SettingsShell({ s, current, children }: { s: State; current: string; children: ComponentChildren }) {
   const settingsNav = useRef<HTMLElement>(null);
@@ -3504,7 +3505,7 @@ export function SettingsShell({ s, current, children }: { s: State; current: str
   return <div class="view-body svc-shell">
     <div class="svc-settings">
       <nav class="svc-nav" ref={settingsNav} aria-label={tx('service.settings_shell.settings')}>
-        {[...SETTINGS_PAGES, ...(agentFilesOffered() ? [['agent-files', tx('agent_files.nav'), 'file-text'] as [string, string, string]] : [])].map(([id, label, icon]) => <a key={id} class="nav-item" href={href('/' + id)} aria-current={current === id ? 'page' : undefined}>
+        {[...SETTINGS_PAGES, ...(agentFilesOffered() ? [['agent-files', tx('agent_files.nav'), 'file-text'] as [string, string, string]] : [])].map(([id, label, icon]) => <a key={id} class="nav-item" href={href(id === 'addons' ? '/settings?section=addons' : '/' + id)} aria-current={current === id ? 'page' : undefined}>
           <Icon name={icon} size={15} />
           <span>{label}</span>
           {id === 'machines' && <span class="muted svc-nav-n">{tx('service.settings_shell.online_of_machines_online', { online: s.machines.filter((m) => m.status === 'online').length, machines: s.machines.length })}</span>}
@@ -3524,6 +3525,7 @@ export function ServiceSettings({ s, route }: { s: State; route: Route }) {
   useEffect(() => liveGit.openScreen('settings'), []);
   const want = route.query.get('section');
   useEffect(() => { if (want === 'notifications') go('/notifications'); }, [want]);
+  if (want === 'addons') return <SettingsShell s={s} current="addons"><AddonsPage s={s} Switch={Switch} /></SettingsShell>;
   // The GitHub section is drawn on sample data only. The service has no GitHub connection yet.
   const sections = SECTIONS.filter(([id]) => (!live.on || id !== 'github') && sectionAvailable(id));
   const cur = sections.find((x) => x[0] === want) || sections[0]!; const Body = cur[3];
