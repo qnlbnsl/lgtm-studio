@@ -811,7 +811,7 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 		map[string]any{
 			"action": map[string]any{"type": "string", "enum": []string{"read", "click", "fill", "scroll", "navigate"},
 				"description": "Use read without arguments to get the current view."},
-			"selector": str("For click and fill only, copy the exact selector returned by read."),
+			"selector": str("Read immediately before each click or fill. Copy the exact control reference from that read. It expires after one action."),
 			"text":     str("For fill only, up to 8192 bytes of ordinary text. Never enter credentials or payment data."),
 			"url":      str("For navigate only, use an absolute HTTP or HTTPS address on the shared page's origin."),
 			"delta": map[string]any{"type": "integer", "minimum": -10000, "maximum": 10000,

@@ -9,7 +9,9 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-var browserSelector = regexp.MustCompile(`^body( > :nth-child\([1-9][0-9]{0,4}\)){1,32}$`)
+// A control reference comes from the last read in this grant. A CSS path
+// could address another control after the page changes.
+var browserSelector = regexp.MustCompile(`^ref:[0-9a-f]{32}$`)
 
 func Valid(c *webv1.BrowserCommand) bool {
 	if c == nil || len(c.Selector) > 2048 || len(c.Text) > 8192 || len(c.Url) > 4096 || strings.ContainsRune(c.Text, 0) {

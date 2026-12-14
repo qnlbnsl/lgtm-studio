@@ -1,4 +1,4 @@
-// The Browser page of a project's Design view: the product as it runs, in a frame.
+// The desktop Browser opens an address. Previews shows a product running on a Studio client.
 // A preview is a command that a machine runs in a worktree. The server passes the product's
 // pages on, so the owner sees the product from any device. The page comes through the contract
 // only; see src/contracts/proto/lgtm/v1/preview.proto.
@@ -24,9 +24,22 @@ const SIZES: { id: string; label: string; w: number; h: number }[] = [
   { id: 'tablet', label: t('browser.viewport.tablet'), w: 820, h: 1180 },
   { id: 'full', label: t('browser.viewport.full'), w: 0, h: 0 },
 ];
-/** True when the server answers the previews of a project or a repository. */
-export const previewsOffered = (): boolean => offers(PreviewService.typeName);
+// The built-in sample serves its own previews without advertising a service.
+export const previewsOffered = (): boolean => store.state.server.sample || offers(PreviewService.typeName);
 export const browserAvailable = () => !!window.studioBrowser || previewsOffered();
+
+export function browserTabs(): [string, string][] {
+  const tabs: [string, string][] = [];
+  if (window.studioBrowser) tabs.push(['browser', t('mocks.repository_tabs.browser')]);
+  if (previewsOffered()) tabs.push(['previews', t('browser.preview_settings.previews')]);
+  return tabs;
+}
+
+// Old preview links used the Browser route. The website has no native address bar.
+export function designPage(route: Route) {
+  const page = route.parts[3];
+  return page === 'browser' && previewsOffered() && (!window.studioBrowser || route.query.has('show')) ? 'previews' : page;
+}
 
 // A call that changes a preview or a map carries a request key. A call that got no answer keeps its key, so a second
 // click with the same request is answered from the server's receipt. Any other outcome gives the next click a new key.
@@ -77,23 +90,11 @@ type Scoped = { scope: server.SessionScope | null };
 export function BrowserPage(props: BrowserProps) {
   const scope = server.captureSession();
   const key = useMemo(() => uid('browser'), [props.s, props.project.id, scope]);
-  if (!window.studioBrowser) return <BrowserView key={key} {...props} scope={scope} />;
-  return <DesktopBrowser key={key} {...props} scope={scope} />;
+  if (window.studioBrowser && designPage(props.route) !== 'previews') return <AddressBrowser key={key} bridge={window.studioBrowser} />;
+  return <PreviewView key={key} {...props} scope={scope} />;
 }
 
-function DesktopBrowser(props: BrowserProps & Scoped) {
-  const [managed, setManaged] = useState(props.route.query.has('show'));
-  const previews = previewsOffered();
-  return <div class="bw bw-desktop">
-    {previews && <div class="seg bw-switch">
-      <button type="button" aria-pressed={!managed} onClick={() => setManaged(false)}>{t('browser.address.title')}</button>
-      <button type="button" aria-pressed={managed} onClick={() => setManaged(true)}>{t('browser.address.previews')}</button>
-    </div>}
-    {previews && managed ? <BrowserView {...props} /> : <AddressBrowser bridge={window.studioBrowser!} />}
-  </div>;
-}
-
-function BrowserView({ s, project, route, scope }: BrowserProps & Scoped) {
+function PreviewView({ s, project, route, scope }: BrowserProps & Scoped) {
   const { list, error, setError } = usePreviews(project.id);
   const current = () => store.state === s && !!scope?.isCurrent();
 
@@ -101,7 +102,7 @@ function BrowserView({ s, project, route, scope }: BrowserProps & Scoped) {
   const cur = list?.find((p) => p.id === route.query.get('show')) || list?.find((p) => p.state === 'running') || list?.[0] || null;
   const size = SIZES.find((x) => x.id === route.query.get('size')) || SIZES[2]!;
   const show = (id: string | undefined, sz: string) => { const q = new URLSearchParams(); if (id) q.set('show', id); if (sz !== 'full') q.set('size', sz);
-    swap(`${placePath(project)}/design/browser${q.size ? '?' + q : ''}`); };
+    swap(`${placePath(project)}/design/previews${q.size ? '?' + q : ''}`); };
 
   // One address is opened for the running preview, and given back when the page closes. Reload opens a new one.
   const [frame, setFrame] = useState<server.PreviewFrame | null>(null); const [turn, setTurn] = useState(0);
@@ -184,8 +185,8 @@ function BrowserView({ s, project, route, scope }: BrowserProps & Scoped) {
 }
 
 // ---- the previews of a project, in its Settings -----------------------------------------
-// A preview is set here and shown on the Browser page. Each field saves when it loses the cursor,
-// or on Enter. The list comes through the contract, as it does on the Browser page.
+// A preview is set here and shown on the Previews page. Each field saves when it loses the cursor,
+// or on Enter. The list comes through the contract, as it does on the Previews page.
 interface Draft { name: string; command: string; port: string; machineId: string }
 // A refused value is named on the field that holds it. The reason comes from the server.
 const fieldOf = (reason: string): 'name' | 'command' | 'port' => /port/i.test(reason) ? 'port' : /command/i.test(reason) ? 'command' : 'name';
@@ -228,7 +229,7 @@ function PreviewRow({ s, project, p, scope }: { s: State; project: Project; p: s
       </select>
     </td>
     <td class="pv-state">
-      {p ? <a class={cx('bw-state', p.state)} href={href(`${placePath(project)}/design/browser?show=${p.id}`)} data-tip={t('browser.preview_row.open_in_browser')}><i class={cx('dot', p.state === 'running' ? 'working' : p.state === 'failed' ? 'failed' : 'idle')} />{STATE_WORD[p.state]}</a>
+      {p ? <a class={cx('bw-state', p.state)} href={href(`${placePath(project)}/design/previews?show=${p.id}`)} data-tip={t('browser.preview_row.open_preview')}><i class={cx('dot', p.state === 'running' ? 'working' : p.state === 'failed' ? 'failed' : 'idle')} />{STATE_WORD[p.state]}</a>
         : <button type="button" class="btn sm" disabled={!ready} onClick={() => save()}><Icon name="plus" size={13} />{t('browser.preview_row.add_preview')}</button>}
     </td>
     <td class="c-act">

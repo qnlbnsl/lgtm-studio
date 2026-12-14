@@ -3750,3 +3750,39 @@ The fix uses the available pane width to wrap controls and stack account details
 The navigation drawer keeps links reachable on phones.
 The same rules apply to the website and the desktop app in all deployment modes.
 The browser checks exercise sign-ins, setup, settings and project screens down to 320 pixels.
+
+## 2218. Picking a button in a modal dialog activated it
+
+On 2026-12-13, a dialog appeared above the element picker.
+The desktop now consumes the mouse gesture before the page receives it.
+A test picks a confirmation button in a scaled dialog and checks that neither the press nor the click reached it.
+
+## 2219. An agent could act while the embedded page was hidden
+
+On 2026-12-13, the desktop hid a guest view without pausing commands.
+It now checks visibility before dispatch and before returning a result.
+A hidden view stays listed while the owner chooses a tab.
+
+## 2220. A reordered page could send an agent click to a different button
+
+On 2026-12-13, the browser tool changed from positions to single-use references.
+Each reference belongs to one grant and one control from the most recent read.
+A replaced or reordered control requires another read.
+
+## 2221. Opening chat in a narrow window closed the shared page
+
+On 2026-12-13, the project and repository views began keeping the browser mounted alongside the conversation.
+Smaller panes stack the page and conversation vertically.
+
+## 2222. The browser tool read text behind a loading screen
+
+On 2026-12-13, the browser tool began checking rendered words and controls against the viewport, clipping and overlapping layers.
+Where the layer order is ambiguous, the tool may omit visible content.
+
+## 2223. A redirect could leave the approved site and return between checks
+
+On 2026-12-13, the desktop began observing the embedded page's redirects and the selected Chrome tab's navigation.
+Changing the top-level origin ends the grant.
+Returning to the original page needs new approval.
+
+Issues 2218 through 2223 concern the desktop in both local and multi-node deployments.

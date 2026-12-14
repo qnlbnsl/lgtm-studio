@@ -273,11 +273,11 @@ const toast = (page: Page) => page.locator('.toasts');
 const designRow = (page: Page) => page.getByRole('navigation', { name: 'Design views', ...exact });
 const keyed = (call: Call | undefined) => expect(call?.key, `${call?.method} carries a request key.`).toMatch(/^[0-9a-f]{32}$/);
 
-designTest('the Design view shows Browser and Architecture when the server offers them, and says not connected otherwise', async ({ page, site }) => {
+designTest('the website Design view shows Previews and Architecture when the server offers them, and says not connected otherwise', async ({ page, site }) => {
   await page.goto(`${site.origin}/#${root}/design`);
   // The row holds only the pages that the server answers, and the first of them opens.
-  await expect(designRow(page).getByRole('link')).toHaveText(['Browser', 'Architecture']);
-  await expect(designRow(page).getByRole('link', { name: 'Browser', ...exact })).toHaveAttribute('aria-current', 'page');
+  await expect(designRow(page).getByRole('link')).toHaveText(['Previews', 'Architecture']);
+  await expect(designRow(page).getByRole('link', { name: 'Previews', ...exact })).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.bw-pick')).toContainText('Website');
   await designRow(page).getByRole('link', { name: 'Architecture', ...exact }).click();
   await expect(page.getByRole('button', { name: 'Draw the architecture', ...exact })).toBeVisible();
@@ -327,9 +327,9 @@ designTest('Settings → Previews adds, changes and removes previews with reques
   keyed(site.server.callsOf('removePreview')[0]);
   await expect(page.getByRole('textbox', { name: 'Name of Website', ...exact })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Name of Docs', ...exact })).toBeVisible();
-  // A preview's state opens it in Browser.
+  // A preview's state opens it in Previews.
   await page.getByRole('link', { name: /Stopped/ }).first().click();
-  await expect(page).toHaveURL(/\/design\/browser\?show=pv-web$/);
+  await expect(page).toHaveURL(/\/design\/previews\?show=pv-web$/);
 });
 
 // Issue 1632: the watch sends one change at a time, so a watch that opens again must not add to the list it held.
@@ -353,7 +353,7 @@ designTest('a previews watch that opens again shows the previews as they are now
   await expect(page.getByRole('textbox', { name: 'Name of Website', ...exact })).toBeVisible();
 });
 
-designTest('Browser starts a preview, shows it in a frame with its scripts, reloads, opens a new tab, and stops it', async ({ page, site }) => {
+designTest('Previews starts a preview, shows it in a frame with its scripts, reloads, opens a new tab, and stops it', async ({ page, site }) => {
   await page.goto(`${site.origin}/#${root}/design/browser?show=pv-docs`);
   // A failed preview shows its error, and the bar names its machine and port.
   await expect(page.getByText('Docs errored while starting', exact)).toBeVisible();
@@ -361,7 +361,7 @@ designTest('Browser starts a preview, shows it in a frame with its scripts, relo
   await expect(page.locator('.bw-where')).toHaveText(`${machine.name}:4000`);
   await expect(page.locator('.bw-where')).toHaveAttribute('title', `pnpm docs on ${machine.name}, in lgtm/preview-project`);
   // Start sends the request with a key, and the page shows the preview starting.
-  await page.goto(`${site.origin}/#${root}/design/browser?show=pv-web`);
+  await page.goto(`${site.origin}/#${root}/design/previews?show=pv-web`);
   await page.getByRole('button', { name: 'Run pnpm dev', ...exact }).click();
   await expect(page.getByText('Starting Website', exact)).toBeVisible();
   keyed(site.server.callsOf('startPreview')[0]);
@@ -411,7 +411,7 @@ designTest('Architecture asks for the map, shows it being built, and then shows 
 
 designTest('a repository\'s Design view shows the previews and the map of its main checkout', async ({ page, site }) => {
   await page.goto(`${site.origin}/#/r/${repository.id}/design`);
-  await expect(designRow(page).getByRole('link')).toHaveText(['Browser', 'Architecture']);
+  await expect(designRow(page).getByRole('link')).toHaveText(['Previews', 'Architecture']);
   await expect(page.locator('.bw-pick')).toContainText('Main site');
   expect(site.server.callsOf('watchPreviews').at(-1)!.body).toEqual({ projectId: '', repositoryId: repository.id });
   await expect(page.locator('.bw-where')).toHaveAttribute('title', `make serve on ${machine.name}, in main`);
@@ -419,6 +419,37 @@ designTest('a repository\'s Design view shows the previews and the map of its ma
   await expect(page.frameLocator('iframe.map-frame').getByRole('heading', { name: 'Codebase map page', ...exact })).toBeVisible();
   expect(site.server.callsOf('openMap').at(-1)!.body).toEqual({ projectId: '', repositoryId: repository.id });
   await expect(page.locator('.map-facts')).toHaveText(/^Built (2 hr 59 min|3 hr) ago$/);
+});
+
+designTest('desktop projects and repositories put Previews beside Browser and retain older preview links', async ({ page, site }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'studioBrowser', { value: {
+      listen() { return () => {}; },
+      command(name: string) { if (name === 'close') document.documentElement.dataset.closed = 'yes'; },
+    } });
+  });
+  for (const [base, name, id] of [[root, 'Website', 'pv-web'], ['/r/' + repository.id, 'Main site', 'pv-main']] as const) {
+    await page.goto(site.origin + '/#' + base + '/design');
+    const row = designRow(page);
+    const browser = row.getByRole('link', { name: 'Browser', ...exact });
+    const previews = row.getByRole('link', { name: 'Previews', ...exact });
+    const address = page.getByRole('textbox', { name: 'Website address' });
+    await expect(row.getByRole('link')).toHaveText(['Browser', 'Previews', 'Architecture']);
+    await expect(browser).toHaveAttribute('aria-current', 'page');
+    await expect(address).toBeVisible();
+    await expect(page.getByRole('button', { name: /^(Address|Project previews)$/ })).toHaveCount(0);
+    await expect(previews).toHaveAttribute('href', '#' + base + '/design/previews');
+    await previews.click();
+    await expect(page.locator('html')).toHaveAttribute('data-closed', 'yes');
+    await expect(previews).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('.bw-pick')).toContainText(name);
+    await expect(address).toHaveCount(0);
+    await browser.click();
+    await expect(address).toBeVisible();
+    await page.goto(site.origin + '/#' + base + '/design/browser?show=' + id);
+    await expect(previews).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('.bw-pick')).toContainText(name);
+  }
 });
 
 designTest('desktop sites work without a preview service and yield to Studio dialogs', async ({ page, site }) => {
@@ -441,6 +472,7 @@ designTest('desktop sites work without a preview service and yield to Studio dia
   site.server.state.offered = false;
   await page.goto(site.origin + '/#' + root + '/design/browser');
   const url = page.getByRole('textbox', { name: 'Website address' });
+  await expect(designRow(page).getByRole('link')).toHaveText(['Browser']);
   await url.fill('localhost:5173');
   await url.press('Enter');
   const html = page.locator('html');

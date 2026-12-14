@@ -3,7 +3,7 @@
 import { app, BrowserWindow, WebContentsView, clipboard, dialog, Menu, MenuItem, nativeImage, safeStorage, session, shell, Tray } from 'electron';
 import { attachBrowser, studioDestination } from './browser.mjs';
 import { createBrowserAccess } from './browser-access.mjs';
-import { chromeTabs, runChrome, runGuest } from './browser-agent.mjs';
+import { chromeTabs, watchChrome, runChrome, runGuest } from './browser-agent.mjs';
 import { debugPanel } from './debug-panel.mjs';
 import { startNative } from './native.mjs';
 import { limitLocalCookie } from './local-sessions.mjs';
@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const stopping = new AbortController();
-const access = createBrowserAccess({ dialog, chromeTabs, runChrome, runGuest });
+const access = createBrowserAccess({ dialog, chromeTabs, watchChrome, runChrome, runGuest });
 let debug, settings, tray, primary, loading, service, ready = false;
 let startup;
 

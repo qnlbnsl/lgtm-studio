@@ -2560,7 +2560,7 @@ What is not decided:
 
 On 2026-12-12, the owner chose an embedded browser in the desktop app.
 In a project or repository, open Design, then Browser.
-Enter the address of a running development server in Address.
+Enter the address of a running development server in the address bar.
 The site opens as a separate top-level page inside the app.
 The page can refuse to run in a frame and still open here.
 It has its own temporary browsing session and no access to the Studio desktop bridge.
@@ -2573,8 +2573,11 @@ Picking an element grants no access to the page.
 
 In every [deployment mode](modes.md), a local address refers to the computer displaying the desktop window.
 A server on another machine must be reachable from that computer.
-Project previews still use the managed connection to a client.
-The website offers those previews without the desktop address bar.
+On 2026-12-13, the owner moved Previews beside Browser in the Design row.
+Previews runs a configured command in a checkout and displays the product through the managed client connection.
+The website offers Previews without the desktop address bar.
+Older links to a specific preview still open it.
+In a narrow desktop window, opening the lead conversation keeps the browser visible beside or above the chat.
 
 On 2026-12-13, the owner chose explicit access to one open tab for one agent at a time.
 The owner selects Browser in the agent chat and approves the named page in the desktop window.

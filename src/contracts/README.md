@@ -213,4 +213,7 @@ A new grant replaces the previous grant on that server.
 A grant ends when the desktop closes it or stops polling for 15 seconds.
 The server keeps the grant and the pending command in memory.
 Only the desktop holds the tab selection.
+On 2026-12-13, click and fill began requiring an opaque reference from the latest read on the approved page.
+An old positional selector is refused because a different control can occupy the same position.
+Update the client with the server to use these actions.
 A browser-only website and the sample transports do not offer sharing.

@@ -36,7 +36,8 @@ export function attachBrowser(win, { WebContentsView, session, clipboard, access
   const tabs = new Map();
   let active, isolated, nextId = 1;
   let cleared = Promise.resolve();
-  const agent = access?.(win, ownAddress, blocked, () => active?.error ? undefined : active?.view?.webContents, report);
+  const agent = access?.(win, ownAddress, blocked, () => active?.error ? undefined : active?.view?.webContents, report,
+    () => !!active?.box && !active.picking && active.view?.getVisible() && win.isVisible() && !win.isMinimized());
 
   function report() {
     if (!active || host.isDestroyed() || !ownAddress(host.getURL())) return;
@@ -63,8 +64,8 @@ export function attachBrowser(win, { WebContentsView, session, clipboard, access
     view.setBounds({ x, y, width: w, height: h });
     if (tab.inspecting && [box.viewportWidth, box.viewportHeight].every(n => Number.isInteger(n) && n >= 100 && n <= 4096)) {
       const viewSize = { width: box.viewportWidth, height: box.viewportHeight };
-      view.webContents.enableDeviceEmulation({ screenPosition: 'desktop', viewSize,
-        scale: Math.min(w / viewSize.width, h / viewSize.height) });
+      tab.scale = Math.min(w / viewSize.width, h / viewSize.height);
+      view.webContents.enableDeviceEmulation({ screenPosition: 'desktop', viewSize, scale: tab.scale });
       tab.emulated = true;
     } else if (tab.emulated) {
       view.webContents.disableDeviceEmulation();
@@ -178,6 +179,13 @@ export function attachBrowser(win, { WebContentsView, session, clipboard, access
     }
     wc.on('will-navigate', allowNavigation);
     wc.on('will-redirect', allowNavigation);
+    // A redirect can leave the approved origin and return before the next poll.
+    wc.on('did-redirect-navigation', (_event, url, _inPlace, main) => {
+      if (main && tab.view === view) agent?.navigating(wc, url);
+    });
+    wc.on('did-navigate', () => {
+      if (tab.view === view) agent?.navigating(wc, wc.getURL());
+    });
     wc.on('did-start-navigation', (_event, url, _inPlace, main) => {
       if (tab.view !== view || !main) return;
       cancel(tab);
@@ -245,7 +253,7 @@ export function attachBrowser(win, { WebContentsView, session, clipboard, access
     const current = () => token === tab.pickId && tab === active && !host.isDestroyed() && ownAddress(host.getURL());
     try {
       tab.view.webContents.focus();
-      const data = await pickElement(tab.view.webContents);
+      const data = await pickElement(tab.view.webContents, () => tab.emulated ? tab.scale : 1);
       if (current() && data && tab.box) {
         clipboard.writeText(elementText(data));
         tab.notice = 'copied';

@@ -10,8 +10,8 @@ import (
 func TestBrowserTool(t *testing.T) {
 	for _, raw := range []string{
 		`{"action":"read"}`, `{"action":"scroll","delta":-20}`,
-		`{"action":"click","selector":"body > :nth-child(1)"}`,
-		`{"action":"fill","selector":"body > :nth-child(1) > :nth-child(2)","text":"hello"}`,
+		`{"action":"click","selector":"ref:0123456789abcdef0123456789abcdef"}`,
+		`{"action":"fill","selector":"ref:0123456789abcdef0123456789abcdef","text":"hello"}`,
 		`{"action":"navigate","url":"https://example.test/page"}`,
 	} {
 		request, refusal := toolRequest(browserTabTool, json.RawMessage(raw))
@@ -20,6 +20,7 @@ func TestBrowserTool(t *testing.T) {
 		}
 	}
 	for _, raw := range []string{
+		`{"action":"click","selector":"body > :nth-child(1)"}`, `{"action":"fill","selector":"ref:1234","text":"hello"}`,
 		`{"action":"read","token":"secret"}`, `{"action":"read","agent_id":"other"}`,
 		`{"action":"read","selector":"body"}`, `{"action":"click","selector":"input[value]"}`,
 		`{"action":"navigate","url":"javascript:alert(1)"}`, `{"action":"navigate","url":"https://u:p@example.test"}`,

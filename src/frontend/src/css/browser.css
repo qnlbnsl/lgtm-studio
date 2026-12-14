@@ -24,8 +24,6 @@ button.bw-pick:hover, button.bw-pick[aria-expanded="true"] { background: var(--c
 /* A narrow pane keeps the name, the state, Reload and Stop. The product already has a phone's width there. */
 @container (max-width: 520px) { .bw-where, .bw-sizes { display: none; } }
 
-.bw-desktop > .bw { flex: 1; }
-.bw-switch { align-self: start; margin: var(--space-2); flex: none; }
 .bw-bar { height: auto; min-height: 44px; padding: var(--space-2); flex-wrap: wrap; }
 .bw-bar .bw-pick { max-width: 100%; min-width: 0; }
 .bw-pick b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

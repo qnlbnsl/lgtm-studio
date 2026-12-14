@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromeTabs, runChrome, runGuest } from './browser-agent.mjs';
+import { chromeTabs, runChrome, runGuest, watchChrome } from './browser-agent.mjs';
 
 const origin = 'https://example.test';
 const blocked = url => new URL(url).hostname === 'studio.test';
@@ -82,7 +82,8 @@ test('an untrusted command cannot supply script, CSS tests, data URLs or another
   for (const action of [{ action: 'eval' }, { action: 'click', selector: 'body:has(input[value])' },
     { action: 'navigate', url: 'https://other.test/' }, { action: 'navigate', url: 'https://name:pass@example.test/' },
     { action: 'navigate', url: 'javascript:void(0)' }, { action: 'scroll', delta: -10001 },
-    { action: 'fill', selector: 'body > :nth-child(1)', text: 'π'.repeat(4097) }]) {
+    { action: 'click', selector: 'body > :nth-child(1)' },
+    { action: 'fill', selector: 'ref:' + '1'.repeat(32), text: 'π'.repeat(4097) }]) {
     await assert.rejects(runGuest(wc, origin, blocked, action));
   }
   await assert.rejects(runGuest(wc, origin, () => true, read));
@@ -113,9 +114,58 @@ test('Chromium applies the commands only to the selected page and omits private 
   skip: !process.env.LGTM_TEST_CHROME, timeout: 20000,
 }, async t => {
   const away = 'http://' + await listen(t, (_req, res) => res.end('Different site'));
+  // The test server can change the live page between an observation and a click.
+  const edits = [];
+  const edit = () => {
+    const started = Promise.withResolvers(), finished = Promise.withResolvers();
+    edits.push({ started, finished });
+    return async () => {
+      (await started.promise).end();
+      await finished.promise;
+    };
+  };
   const site = 'http://' + await listen(t, (req, res) => {
+    if (req.url === '/wait') { edits[0].started.resolve(res); return; }
+    if (req.url === '/done') { edits.shift().finished.resolve(); return res.end(); }
     if (req.url === '/redirect') return res.writeHead(302, { location: away }).end();
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    if (req.url === '/visibility') return res.end(`<!doctype html><body>
+      <div style="overflow:hidden;line-height:20px;height:20px">First<br>Clipped</div>
+      <div style="overflow:hidden;white-space:pre;line-height:20px;height:20px">Shown\nWrappedHidden</div>
+      <div style="position:relative">
+        <span>Obscured</span><button>ObscuredButton</button>
+        <div style="position:absolute;inset:0;background:white">Loading</div>
+      </div>
+      <div style="overflow:hidden;height:10px"><br><button>BelowClip</button></div>
+      <div style="position:fixed;top:-100px;left:0">Outside</div>
+      <div style="position:relative">
+        <span>UnderPaint</span><button>CoveredButton</button>
+        <div style="position:absolute;inset:0;background:white;pointer-events:none"></div>
+      </div>
+      <span style="color:transparent">Transparent</span>
+      <span style="-webkit-text-security:disc">Masked</span>
+      <button>Accessible</button>
+      <script>document.title = 'Ready' + location.pathname</script>
+    </body>`);
+    if (['/reorder', '/replace', '/relabel', '/refill'].includes(req.url)) return res.end(`<!doctype html><body>
+      <button onclick="this.innerText='Clicked'">First</button>
+      <button onclick="this.innerText='Clicked'">Second</button>
+      <input type="text" oninput="document.querySelector('button').innerText='Filled'">
+      <script>
+        document.title = 'Ready' + location.pathname;
+        fetch('/wait').then(() => {
+          const first = document.querySelector('button');
+          if (location.pathname === '/reorder') first.before(first.nextElementSibling);
+          if (location.pathname === '/replace') first.replaceWith(first.cloneNode(true));
+          if (location.pathname === '/relabel') first.innerText = 'New';
+          if (location.pathname === '/refill') {
+            const field = document.querySelector('input');
+            field.replaceWith(field.cloneNode(true));
+          }
+          return fetch('/done');
+        });
+      </script>
+    </body>`);
     res.end(`<!doctype html><body>
       <h1 id="heading">Welcome</h1>
       <button onclick="document.getElementById('heading').innerText='Clicked'">Try me</button>
@@ -157,15 +207,20 @@ test('Chromium applies the commands only to the selected page and omits private 
     assert.fail('The test page did not load.');
   }
   const tab = await waitForTab(site + '/');
-  const run = action => runChrome(address, tab.id, site, blocked, action);
+  const share = new AbortController();
+  const run = action => runChrome(address, tab.id, site, blocked, action, share.signal);
+  const controlsOf = result => result.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line));
   const result = await run(read);
   assert.match(result, /Welcome/);
   assert.doesNotMatch(result, /private/);
-  const controls = result.split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line));
+  const controls = controlsOf(result);
+  assert.ok(controls.every(c => /^ref:[0-9a-f]{32}$/.test(c.selector)));
   assert.deepEqual(controls.map(c => c.tag), ['button', 'input', 'textarea']);
   await run(controls[0]);
-  assert.match(await run(read), /Clicked/);
-  await run({ ...controls[1], text: 'Test "string"' });
+  await assert.rejects(run(controls[0]), 'a control cannot be used twice');
+  const afterClick = await run(read);
+  assert.match(afterClick, /Clicked/);
+  await run({ ...controlsOf(afterClick)[1], text: 'Test "string"' });
   assert.match(await run(read), /Test "string"/);
   await assert.rejects(run({ action: 'click', selector: 'body > :nth-child(8)' }));
   await assert.rejects(run({ action: 'fill', selector: 'body > :nth-child(4) > :nth-child(2)', text: 'bad' }));
@@ -174,8 +229,48 @@ test('Chromium applies the commands only to the selected page and omits private 
   assert.match(await run(read), /Bottom/);
   await run({ action: 'navigate', url: site + '/new' });
   assert.equal((await waitForTab(site + '/new')).id, tab.id);
-  // A site's own redirect can move the tab, but cannot extend its grant.
+  await run({ action: 'navigate', url: site + '/visibility' });
+  await waitForTab(site + '/visibility');
+  const visible = await run(read);
+  for (const label of ['First', 'Shown', 'Loading', 'Accessible']) assert.ok(visible.includes(label), visible);
+  assert.doesNotMatch(visible, /Clipped|WrappedHidden|Obscured|BelowClip|Outside|UnderPaint|CoveredButton|Transparent|Masked/);
+  assert.deepEqual(controlsOf(visible).map(c => c.tag), ['button']);
+
+  // References are bound to the observation and approved share.
+  const stale = controlsOf(visible)[0];
+  await run(read);
+  await assert.rejects(run(stale));
+  const fresh = controlsOf(await run(read))[0];
+  await assert.rejects(runChrome(address, tab.id, site, blocked, fresh, new AbortController().signal));
+
+  for (const change of ['reorder', 'replace', 'relabel', 'refill']) {
+    const apply = edit();
+    await run({ action: 'navigate', url: site + '/' + change });
+    await waitForTab(site + '/' + change);
+    const seen = controlsOf(await run(read));
+    assert.deepEqual(seen.map(c => c.action), ['click', 'click', 'fill']);
+    const before = change === 'refill' ? { ...seen[2], text: 'example' } : seen[0];
+    await apply();
+    await assert.rejects(run(before), change);
+    assert.doesNotMatch(await run(read), /Clicked|Filled/);
+  }
+
+  // The dedicated watcher keeps the grant through normal navigation and
+  // revokes it on a cross-origin redirect without waiting for another poll.
+  const watch = new AbortController();
+  const revoked = Promise.withResolvers();
+  let ended = false;
+  t.after(() => watch.abort());
+  await watchChrome(address, tab.id, site, blocked, watch.signal, () => {
+    ended = true;
+    revoked.resolve();
+  });
+  await run({ action: 'navigate', url: site + '/normal' });
+  await waitForTab(site + '/normal');
+  assert.match(await run(read), /Welcome/);
+  assert.equal(ended, false);
   await run({ action: 'navigate', url: site + '/redirect' });
   assert.equal((await waitForTab(away + '/')).id, tab.id);
+  await revoked.promise;
   await assert.rejects(run(read));
 });

@@ -16,7 +16,9 @@ async function run() {
   const { createBrowserAccess } = await import(join(desktop, 'browser-access.mjs'));
   const api = await import(join(desktop, 'browser-agent.mjs'));
   const access = createBrowserAccess({ ...api, dialog: { showMessageBox: async () => ({ response: 1 }) } });
+  const away = createServer((_req, res) => res.writeHead(302, { location: target + '/back' }).end());
   const page = createServer((req, res) => {
+    if (req.url === '/leaving') return res.writeHead(302, { location: 'http://127.0.0.1:' + away.address().port }).end();
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('content-type', 'text/html');
     res.end(
@@ -29,7 +31,7 @@ async function run() {
     res.setHeader('content-type', 'text/html');
     res.end('<script>studioBrowser.listen(s=>window.last=s);studioBrowser.command("start")</script>');
   });
-  for (const http of [host, page]) {
+  for (const http of [host, page, away]) {
     http.listen(0, '127.0.0.1');
     await once(http, 'listening');
   }
@@ -107,6 +109,29 @@ async function run() {
 
   assert.ok(picked.includes('#launch') && picked.includes('Checkout') && !picked.includes('private-value'));
   assert.ok(!(await guest('window.clicked')));
+
+  // The top layer sits above ordinary page overlays. Pick must consume even
+  // the initial press and respect the scale of an emulated viewport.
+  await bounds(first, 195, 422, 390, 844);
+  await wait(async () => (await guest('innerWidth')) === 390, 'scaled modal');
+  const [x, y] = await guest(`(() => {
+    const dialog = document.createElement('dialog');
+    const button = document.createElement('button');
+    button.textContent = 'Confirm';
+    button.onpointerdown = button.onclick = () => window.activated = true;
+    dialog.append(button);
+    document.body.append(dialog);
+    dialog.showModal();
+    const r = button.getBoundingClientRect();
+    return [Math.round((r.left + r.width / 2) / 2), Math.round((r.top + r.height / 2) / 2)];
+  })()`);
+  picked = '';
+  await cmd('pick');
+  await wait(async () => (await state()).picking, 'pick on modal');
+  await click(x, y);
+  await wait(() => !!picked, 'modal selection');
+  assert.ok(picked.includes('Confirm') && !await guest('window.activated'));
+  await guest("document.querySelector('dialog').remove()");
   await cmd('pick');
   await delay(160);
   wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
@@ -124,7 +149,21 @@ async function run() {
     const read = await call({ action: 'read' });
 
     assert.ok(read.result.includes('Checkout') && !read.result.includes('private-value'));
-    assert.ok((await call({ action: 'click', selector: 'body > :nth-child(1)' })).result);
+    const button = result => JSON.parse(result.split('\n').find(line => line.startsWith('{') && line.includes('"click"')));
+    const old = button(read.result);
+    await guest("const other = document.createElement('button'); other.onclick = () => window.otherClicked = true; document.body.prepend(other)");
+    assert.ok((await call(old)).error);
+    assert.equal(await guest('!!window.otherClicked'), false);
+    await guest('other.remove()');
+    const current = button((await call({ action: 'read' })).result);
+    await cmd('bounds');
+    await wait(() => !view.getVisible(), 'hidden page');
+    assert.ok((await call(current)).error);
+    assert.ok((await call({ action: 'read' })).error);
+    assert.equal(await guest('!!window.clicked'), false);
+    await bounds(first);
+    await wait(() => view.getVisible(), 'visible page');
+    assert.ok((await call(button((await call({ action: 'read' })).result))).result);
     assert.equal(await guest('window.clicked'), true);
   }
   assert.ok((await state()).sharing);
@@ -142,6 +181,12 @@ async function run() {
   assert.equal(await guest('window.preserved'), 41);
   await cmd('remove', second);
   assert.equal(win.contentView.children.length, 1);
+  const next = await agent('grant', { agentName: 'Test', agentId: 'first', tabId: 'studio' });
+  assert.ok(next.lease);
+  await cmd('open', target + '/leaving');
+  await wait(() => wc.getURL() === target + '/back' && !wc.isLoadingMainFrame(), 'redirect chain');
+  assert.equal((await state()).sharing, false);
+  assert.ok((await agent('run', { lease: next.lease, agentId: 'first', action: { action: 'read' } })).error);
   await cmd('open', origin);
   await wait(async () => (await state()).error === 'invalid', 'blocked');
   await cmd('close');
