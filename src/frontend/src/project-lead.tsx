@@ -104,10 +104,14 @@ export function useProjectLead(s: State, machine: Id): ProjectLeadPick {
   useEffect(() => { if (!defaultsKnown) void Promise.resolve(loadSetup()).catch(() => {}).finally(() => setSetupTried(true)); }, []);
   const serviceReady = (!live.on || s.ui.serviceReady === true) && defaultsKnown;
   const [initialized, setInitialized] = useState(serviceReady);
+  const preferredAccount = (id: string) => {
+    const matching = accounts.filter((a) => a.harness === id);
+    const saved = defaults?.harness === id && defaults.account?._tag === 'named' ? defaults.account.accountId : undefined;
+    return matching.find((a) => a.id === saved) ?? matching.find((a) => a.useForNew) ?? matching[0];
+  };
   const initial = () => {
     const harness = defaults?.harness || s.settings.defaultHarness;
-    const account = accounts.find((a) => a.harness === harness && (defaults?.account?._tag === 'named' ? a.id === defaults.account.accountId : a.useForNew))
-      || accounts.find((a) => a.harness === harness) || accounts[0];
+    const account = preferredAccount(harness) ?? preferredAccount(accounts[0]?.harness);
     return { harness: account?.harness || '', accountId: account?.id || '',
       model: defaults?.model || s.settings.defaultModel || '', effort: defaults?.effort || s.settings.defaultEffort || '' };
   };
@@ -123,7 +127,7 @@ export function useProjectLead(s: State, machine: Id): ProjectLeadPick {
   const accountValid = available.some((a) => a.id === selected.accountId);
   useEffect(() => {
     if (!initialized || accountValid || !accounts.length) return;
-    const account = available[0] || accounts[0];
+    const account = preferredAccount(selected.harness) ?? preferredAccount(accounts[0].harness);
     setSelected({ harness: account.harness, accountId: account.id, model: '', effort: '' });
   }, [initialized, machine, accountValid, accounts.map((a) => a.id + ':' + a.harness).join('|')]);
   useEffect(() => {
@@ -154,7 +158,7 @@ export function useProjectLead(s: State, machine: Id): ProjectLeadPick {
     ...(model ? { model } : {}), ...(effort ? { effort } : {}), permission: defaults?.permission || 'auto' } : undefined;
   // The engine treats the permission of a requested lead as final. It comes from the saved default as the engine reports it.
   const changeHarness = (id: string) => {
-    const account = accounts.find((a) => a.harness === id);
+    const account = preferredAccount(id);
     setSelected({ harness: id, accountId: account?.id || '', model: '', effort: '' });
   };
   const modelLabel = models.find((o) => o.id === model)?.label || model || t('project_lead.use_project_lead.model');

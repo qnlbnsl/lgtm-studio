@@ -36,6 +36,16 @@ func TestGitStatusTruncatesMergeConflicts(t *testing.T) {
 			if err != nil || merged.GetOutcome() != linkv1.GitMergeOutcome_GIT_MERGE_OUTCOME_CONFLICTS {
 				t.Fatalf("merge outcome %v, error %v", merged.GetOutcome(), err)
 			}
+			if !fitsMessage(merged) {
+				t.Errorf("merge reply size %d exceeds %d bytes", proto.Size(merged), messageLimit)
+			}
+			mergePaths := merged.GetConflicted()
+			if len(mergePaths) == 0 || len(mergePaths) >= len(paths) || !slices.Equal(mergePaths, paths[:len(mergePaths)]) {
+				t.Errorf("merge returned %d conflicts, want a nonempty prefix of %d paths", len(mergePaths), len(paths))
+			}
+			if tc.count > maxConflicted && len(mergePaths) != maxConflicted {
+				t.Errorf("merge returned %d conflicts, want %d", len(mergePaths), maxConflicted)
+			}
 			if remaining := (&linkv1.GitMergeState{FromRef: "main", Conflicted: paths}); tc.count < maxConflicted && fitsMessage(remaining) {
 				t.Fatal("the conflict list alone must exceed the message limit")
 			}

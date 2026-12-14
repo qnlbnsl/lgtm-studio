@@ -5,14 +5,13 @@ import { attachBrowser, studioDestination } from './browser.mjs';
 import { createBrowserAccess } from './browser-access.mjs';
 import { chromeTabs, watchChrome, runChrome, runGuest } from './browser-agent.mjs';
 import { debugPanel } from './debug-panel.mjs';
-import { startNative } from './native.mjs';
+import { privateFile, startNative } from './native.mjs';
 import { limitLocalCookie } from './local-sessions.mjs';
 import { WorkerCancelled } from './windows-worker.mjs';
 import { readSettings } from './settings.mjs';
 import { startSingleNode } from './single-node.mjs';
 import { installTray } from './tray.mjs';
 import { describeWork, stopLocalWork } from './work.mjs';
-import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -69,8 +68,9 @@ async function signIn(contents) {
   if (!ownAddress(contents.getURL())) return 'waiting for the Studio website';
   if (!settings.passwordFile) return 'no password file is set, so the website asks for the password';
   let password;
-  try { password = readFileSync(settings.passwordFile, 'utf8').trim(); } catch { return 'the password file could not be read'; }
+  try { password = (await privateFile(settings.passwordFile, 4096, settings.resources)).toString('utf8').trim(); } catch { return 'the password file could not be read'; }
   if (!password) return 'the password file is empty';
+  debug.registerSecret(password);
   const code = `(async () => {
     const call = (method, body) => fetch('/lgtm.v1.SessionService/' + method, {
       method: 'POST', credentials: 'include',

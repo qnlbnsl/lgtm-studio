@@ -223,7 +223,7 @@ func TestWaitingAnswerRequiresSameConversation(t *testing.T) {
 	other := f.waitingMessage(t, lead)
 	for _, keep := range []bool{true, false} {
 		f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
-			return f.service.retireWaitingMessages(ctx, tx, lead.agent, !keep, true)
+			return f.service.retireWaitingMessages(ctx, tx, lead.agent, waitingRetirement{answers: !keep, otherMessages: true})
 		})
 		if f.messageWaits(t, lead, item) != keep || f.messageWaits(t, lead, other) {
 			t.Fatalf("The assignment change did not isolate the linked answer with keep=%t.", keep)

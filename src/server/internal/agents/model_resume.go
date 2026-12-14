@@ -139,12 +139,24 @@ func resolvedSignIn(r *v1.ModelResolution) *SignInChoice {
 	return &SignInChoice{ID: r.Placement.SignInId, Revision: int64(r.Placement.CredentialRevision)}
 }
 
-func (s *Service) retireWaitingMessages(ctx context.Context, tx *store.Tx, agent string, answers, otherMessages bool) error {
+type waitingRetirement struct {
+	answers, otherMessages bool
+	// Only direct owner messages can follow this start into automatic recovery.
+	// Even an owner-authored post needs its original wake binding.
+	keepOwnerStart string
+}
+
+func (s *Service) retireWaitingMessages(ctx context.Context, tx *store.Tx, agent string, retire waitingRetirement) error {
 	rows, err := tx.Query(ctx, `
 SELECT w.item, w.start_id FROM agent_waiting_messages w
 JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
-WHERE w.agent_id = $1 AND (($2 AND t.answered_request_id IS NOT NULL) OR ($3 AND t.answered_request_id IS NULL))
-ORDER BY w.item`, agent, answers, otherMessages)
+WHERE w.agent_id = $1 AND CASE
+    WHEN t.answered_request_id IS NOT NULL THEN $2
+    WHEN $4 <> '' AND w.start_id = $4 AND t.start_id = $4
+        AND t.kind = 'user' AND t.origin = 'owner' AND t.post_id IS NULL THEN false
+    ELSE $3
+END
+ORDER BY w.item`, agent, retire.answers, retire.otherMessages, retire.keepOwnerStart)
 	if err != nil {
 		return err
 	}

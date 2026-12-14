@@ -498,8 +498,16 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	var openingSteps *webv1.PhaseSteps
 	if resolution != nil || freshSession {
 		// An automatic resume or writer handoff can retry an owner's answer in its original conversation.
-		retireAnswers := freshSession || resolution != nil && !req.automatic && !handoff
-		if err := s.retireWaitingMessages(ctx, tx, agentID, retireAnswers, resolution != nil); err != nil {
+		retire := waitingRetirement{
+			answers:       freshSession || resolution != nil && !req.automatic && !handoff,
+			otherMessages: resolution != nil,
+		}
+		// Recovery has passed the saved session and account checks. A deliberate
+		// writer change still interrupts the old turn.
+		if recovering && !handoff {
+			retire.keepOwnerStart = savedStart
+		}
+		if err := s.retireWaitingMessages(ctx, tx, agentID, retire); err != nil {
 			return 0, err
 		}
 	}

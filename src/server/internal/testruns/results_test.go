@@ -26,7 +26,6 @@ func TestResultPagesUseDispatchBudget(t *testing.T) {
 }
 
 func checkResultPagesUseDispatchBudget(t *testing.T, f *fixture) {
-	t.Helper()
 	runner := f.addMachine(t, "runner", "linux", "amd64", true)
 	const defaultA, defaultB = "pkg/TestDefaultA", "pkg/TestDefaultB"
 	const exceptionA, exceptionB = "pkg/TestExceptionA", "pkg/TestExceptionB"
@@ -39,7 +38,8 @@ func checkResultPagesUseDispatchBudget(t *testing.T, f *fixture) {
 			t.Fatal(err)
 		}
 	}
-	runID := startPoolLeg(t, f, poolSource(t, f), runner, []string{defaultA, defaultB, exceptionA, exceptionB})
+	source := poolSource(t, f)
+	runID := startPoolLeg(t, f, source, runner, []string{defaultA, defaultB, exceptionA, exceptionB})
 	setBudget(5, &lgtmv1.TestBudgetItem{Item: exceptionA, BudgetSeconds: 15}, &lgtmv1.TestBudgetItem{Item: exceptionB, BudgetSeconds: 18})
 	if err := f.part.pass(t.Context()); err != nil {
 		t.Fatal(err)
@@ -49,7 +49,12 @@ func checkResultPagesUseDispatchBudget(t *testing.T, f *fixture) {
 		t.Fatalf("The runner received %v, want one test part.", commands)
 	}
 	part := commands[0].GetRunTestPart()
-	if part.GetTestBudgetMilliseconds() != 5000 || len(part.GetExceptions()) != 2 {
+	exceptions := make(map[string]uint32)
+	for _, exception := range part.GetExceptions() {
+		exceptions[exception.GetItem()] = exception.GetBudgetMilliseconds()
+	}
+	if part.GetTestBudgetMilliseconds() != 5000 || len(part.GetExceptions()) != 2 ||
+		exceptions[exceptionA] != 15000 || exceptions[exceptionB] != 18000 {
 		t.Fatalf("The runner received the wrong budget: %v", part)
 	}
 	reportPage := func(defaultItem, exceptionItem string) {

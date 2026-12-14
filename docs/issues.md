@@ -3874,3 +3874,50 @@ It restores the original creation mask after the build.
 On 2026-12-14, the tests began using account-specific fixtures, current navigation and the same shipped workflow as the sample application.
 The browser checks cover both desktop and phone widths.
 The local and dedicated servers share the workflow definition.
+
+## 2240. Signing out could leave an earlier sign-in attempt active
+
+Both server modes cancel pending work for the selected machine and reject late results.
+Replacing a credential also clears the old model description.
+Other machines keep their synchronized sessions when one machine signs out.
+
+## 2241. The desktop used different privacy checks for its password and invitation files
+
+The desktop checks the open file before reading either value.
+On Windows, the bundled client checks the owner and access rules for the same handle.
+The desktop registers the website password for log filtering before use.
+
+## 2242. Automatic recovery could lose a queued message from the owner
+
+When the original session and its authority are unchanged, the server preserves direct messages from the owner.
+A deliberate change of mode still interrupts the original work.
+
+## 2243. A running preview could appear to use a new configuration
+
+The server permits renaming an active preview.
+It requires a confirmed stop before changing the command, port or machine.
+
+## 2244. A test runner could inherit time from a previous outage
+
+A reconnect clears the outage timer.
+A later disconnect starts a new wait before reassignment.
+
+## 2245. A long list of merge conflicts could exceed the client message limit
+
+The client reports the conflict and includes as many complete paths as fit, in order.
+
+## 2246. A chat could default to an account without a matching description
+
+Global chat checks the account and machine together before suggesting a sign-in.
+The project dialog honors a usable saved selection and then a preferred account.
+
+## 2247. A retried workflow deletion could forget the wrong revision
+
+The server records the checkout and revision for a deletion and checks them again on retry.
+The server removes the saved override only after the file operation succeeds.
+
+## 2248. Paired tests used outdated project setup and host probes
+
+The fixtures provide approved model and account descriptions for governed projects.
+Transport tests use a deterministic client fixture for unrelated host checks.
+Tests of the sandbox itself retain their real isolation checks.

@@ -310,9 +310,12 @@ func (p *Part) endJobLeg(ctx context.Context, job queuedJob, state string, unmet
 }
 
 // releaseJob lets any fitting runner take a queued part whose lister cannot.
+// Its original queue time can predate the wait for another runner.
 func (p *Part) releaseJob(ctx context.Context, jobID string) error {
 	return p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE test_jobs SET machine_id = NULL, list_job_id = NULL WHERE id = $1 AND state = 'queued'`, jobID)
+		_, err := tx.Exec(ctx, `
+UPDATE test_jobs SET machine_id = NULL, list_job_id = NULL, offline_since = clock_timestamp()
+WHERE id = $1 AND state = 'queued' AND machine_id IS NOT NULL`, jobID)
 		return err
 	})
 }

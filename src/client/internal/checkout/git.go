@@ -928,7 +928,11 @@ func (c *Checkout) MergeRef(ctx context.Context, request *linkv1.GitMergeRef) (*
 		}
 		conflicted := c.conflictedPaths(ctx)
 		if _, merging := c.mergeHead(ctx); merging && len(conflicted) > 0 {
-			return &linkv1.GitMergeReply{Outcome: linkv1.GitMergeOutcome_GIT_MERGE_OUTCOME_CONFLICTS, Conflicted: conflicted}, nil
+			reply := &linkv1.GitMergeReply{Outcome: linkv1.GitMergeOutcome_GIT_MERGE_OUTCOME_CONFLICTS, Conflicted: conflicted}
+			for !fitsMessage(reply) {
+				reply.Conflicted = reply.Conflicted[:len(reply.Conflicted)-1]
+			}
+			return reply, nil
 		}
 		return nil, gitFailed()
 	}

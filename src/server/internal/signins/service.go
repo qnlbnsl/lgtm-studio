@@ -690,9 +690,9 @@ SELECT `+machineColumns+` FROM sign_in_machines WHERE sign_in_id = $1 AND machin
 	return m, err == nil, err
 }
 
-// SignOut removes the token of a sign-in, which serves every machine, or the session of one
-// machine of a sign-in with sessions; without a machine, every session. The record stays and shows
-// signed out there, and loses its marks for new agents there. Agents that run with it keep running.
+// SignOut ends the affected attempts and sessions. Signing one machine out of a
+// synchronized session preserves the document for the others. A token without
+// machine sessions is always removed everywhere. Running agents keep running.
 func (s *Service) SignOut(ctx context.Context, req *connect.Request[lgtmv1.SignInServiceSignOutRequest]) (*connect.Response[lgtmv1.SignInServiceSignOutResponse], error) {
 	key, err := requestKey(req.Header())
 	if err != nil {
@@ -708,11 +708,8 @@ func (s *Service) SignOut(ctx context.Context, req *connect.Request[lgtmv1.SignI
 	}
 	write := receipt(key, lgtmv1connect.SignInServiceSignOutProcedure, id, optionalText(msg.ClientId))
 	_, err = s.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-		current, err := readRecord(ctx, tx, id)
-		if err != nil {
-			return nil, err
-		}
-		descriptionMachines, err := s.lockMachinesForSecretChange(ctx, tx, current.kind)
+		// Serialize with command dispatch and PutSignIn even without a description hook.
+		descriptionMachines, err := lockApprovedMachines(ctx, tx, "", true)
 		if err != nil {
 			return nil, err
 		}
@@ -720,8 +717,22 @@ func (s *Service) SignOut(ctx context.Context, req *connect.Request[lgtmv1.SignI
 		if err != nil {
 			return nil, err
 		}
-		if r.hasToken {
-			// A shared secret serves every machine, so signing out ends it everywhere.
+		target := msg.ClientId
+		if r.hasToken && r.documentRevision == 0 {
+			target = nil
+		}
+		// Each sign-in has at most one unfinished attempt.
+		a, err := scanAttempt(tx.QueryRow(ctx, `SELECT `+attemptColumns+` FROM sign_in_attempts
+WHERE sign_in_id = $1 AND ($2::text IS NULL OR machine_id = $2) AND ended_at IS NULL FOR UPDATE`, id, target))
+		if err != nil && !isNoRows(err) {
+			return nil, err
+		}
+		if err == nil {
+			if err := s.cancelAttempt(ctx, tx, a); err != nil {
+				return nil, err
+			}
+		}
+		if r.hasToken && target == nil {
 			if r.kind == platformKind {
 				if err := s.queueCredentialDeletion(ctx, tx, r, descriptionMachines); err != nil {
 					return nil, err
@@ -744,22 +755,34 @@ UPDATE sign_in_machines SET state = 'signed_out', preferred = false, harness_des
 			}
 			return []byte{}, recordChange(tx, id, store.Saved)
 		}
-		machineIDs, err := collectIDs(ctx, tx, `
+		if !r.hasToken {
+			machineIDs, err := collectIDs(ctx, tx, `
 SELECT machine_id FROM sign_in_machines
-WHERE sign_in_id = $1 AND ($2::text IS NULL OR machine_id = $2) ORDER BY machine_id FOR UPDATE`, id, msg.ClientId)
-		if err != nil {
-			return nil, err
+WHERE sign_in_id = $1 AND ($2::text IS NULL OR machine_id = $2) ORDER BY machine_id FOR UPDATE`, id, target)
+			if err != nil {
+				return nil, err
+			}
+			for _, machineID := range machineIDs {
+				if err := s.secrets.DeleteSecret(ctx, sessionName(id, machineID)); err != nil {
+					return nil, errVault
+				}
+			}
 		}
-		for _, machineID := range machineIDs {
-			if err := s.secrets.DeleteSecret(ctx, sessionName(id, machineID)); err != nil {
-				return nil, errVault
+		if target != nil {
+			descriptionMachines = slices.DeleteFunc(descriptionMachines, func(machine string) bool { return machine != *target })
+			// An attempt or a shared session can precede the first delivery to this machine.
+			if len(descriptionMachines) > 0 && (a.id != "" || r.documentRevision > 0) {
+				if _, err := tx.Exec(ctx, `INSERT INTO sign_in_machines (sign_in_id, harness, machine_id)
+VALUES ($1, $2, $3) ON CONFLICT (sign_in_id, machine_id) DO NOTHING`, id, r.harness, *target); err != nil {
+					return nil, err
+				}
 			}
 		}
 		if _, err := tx.Exec(ctx, `
 UPDATE sign_in_machines
 SET state = 'signed_out', preferred = false, has_session = false, harness_description = NULL,
-    session_revision = session_revision + CASE WHEN has_session THEN 1 ELSE 0 END
-WHERE sign_in_id = $1 AND ($2::text IS NULL OR machine_id = $2)`, id, msg.ClientId); err != nil {
+    session_revision = CASE WHEN $3 THEN 0 WHEN has_session THEN session_revision + 1 ELSE session_revision END
+WHERE sign_in_id = $1 AND ($2::text IS NULL OR machine_id = $2)`, id, target, r.documentRevision > 0); err != nil {
 			return nil, err
 		}
 		if err := s.refreshDescriptions(ctx, tx, r.harness, descriptionMachines); err != nil {

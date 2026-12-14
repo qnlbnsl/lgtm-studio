@@ -115,7 +115,7 @@ func (s *Service) syncModelSelection(ctx context.Context, tx *store.Tx, agent, s
 	if err != nil {
 		return err
 	}
-	if err = s.retireWaitingMessages(ctx, tx, agent, true, true); err != nil {
+	if err = s.retireWaitingMessages(ctx, tx, agent, waitingRetirement{answers: true, otherMessages: true}); err != nil {
 		return err
 	}
 	return s.stopForSignIn(ctx, tx, machine, a, "model_discrepancy")

@@ -170,7 +170,8 @@ func (w *Workflows) filesOf(ctx context.Context, p place) (files, error) {
 	return f, nil
 }
 
-// filesAt resolves a repository's checkout using the caller's transaction.
+// filesAt follows the active repository project even when its machine is offline.
+// Only repositories without that project may use the first online attachment.
 func (w *Workflows) filesAt(ctx context.Context, q rowsQuerier, p place) (files, error) {
 	if p.scope != webv1.WorkflowScope_WORKFLOW_SCOPE_REPOSITORY {
 		if p.folder == "" {
@@ -181,7 +182,11 @@ func (w *Workflows) filesAt(ctx context.Context, q rowsQuerier, p place) (files,
 	type folder struct{ machineID, path string }
 	var folders []folder
 	rows, err := q.Query(ctx, `
-SELECT machine_id, resolved_path FROM repository_folders WHERE repository_id = $1 ORDER BY id`, p.repositoryID)
+SELECT f.machine_id, f.resolved_path
+FROM repository_folders f
+LEFT JOIN projects p ON p.repository_id = f.repository_id AND p.kind = 'repository' AND NOT p.archived AND NOT p.deleted
+WHERE f.repository_id = $1 AND (p.id IS NULL OR (f.id = p.folder_id AND f.machine_id = p.machine_id))
+ORDER BY f.id`, p.repositoryID)
 	if err != nil {
 		return nil, err
 	}
@@ -557,8 +562,33 @@ func (w *Workflows) SaveWorkflow(ctx context.Context, req *connect.Request[webv1
 	return connect.NewResponse(&webv1.SaveWorkflowResponse{Version: next}), nil
 }
 
-// DeleteWorkflow removes an override's file and its versions, and its record. Its projects use the
-// next workflow in the order. A retry of a completed deletion returns its receipt.
+// deleteGeneration identifies the record that a delete can forget. A replacement can
+// reuse both the version number and the body. Imports from disk have no save ID.
+func deleteGeneration(p place, o override) []byte {
+	h := sha256.New()
+	fmt.Fprintf(h, "%q %d %s %q ", p.folder, o.version, o.savedAt.UTC().Format(time.RFC3339Nano), o.saveID)
+	h.Write(o.body)
+	return h.Sum(nil)
+}
+
+// A lost reply can leave the record behind. On replay, even an identical file
+// might have been recreated by hand since the first attempt.
+func deleteOverrideFiles(ctx context.Context, f files, replay bool) error {
+	if !replay {
+		return removeFiles(ctx, f)
+	}
+	_, err := f.read(ctx, OverrideFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return refuse(connect.CodeAborted, sentenceChanged)
+}
+
+// DeleteWorkflow records which override the request targets before touching its files.
+// Only the first attempt may remove files. A retry can finish recording their removal.
 func (w *Workflows) DeleteWorkflow(ctx context.Context, req *connect.Request[webv1.DeleteWorkflowRequest]) (*connect.Response[webv1.DeleteWorkflowResponse], error) {
 	p, err := placeOf(req.Msg.GetScope(), req.Msg.RepositoryId)
 	if err != nil {
@@ -577,28 +607,30 @@ func (w *Workflows) DeleteWorkflow(ctx context.Context, req *connect.Request[web
 	fingerprint = append([]byte{1}, fingerprint...)
 	w.saves.Lock()
 	defer w.saves.Unlock()
+	var f files
 	var refusal *connect.Error
-	_, err = w.service.db.WriteOnce(ctx, store.Request{
+	generation, err := w.service.db.WriteOnce(ctx, store.Request{
 		Key: keys[0], Caller: "owner", Procedure: lgtmv1connect.WorkflowServiceDeleteWorkflowProcedure,
 		ReceiptSafe: true, FingerprintVersion: version, Fingerprints: map[int16][]byte{version: fingerprint},
 	}, func(ctx context.Context, tx *store.Tx) (_ []byte, err error) {
 		// The store strips foreign errors, so keep refusals from folder and machine operations.
 		defer func() { errors.As(err, &refusal) }()
-		p, err := w.service.activePlace(ctx, tx, p)
+		p, err = w.service.activePlace(ctx, tx, p)
 		if err != nil {
 			return nil, err
 		}
 		if err := p.checkFolder(req.Msg.Folder); err != nil {
 			return nil, err
 		}
-		f, err := w.filesAt(ctx, tx, p)
+		f, err = w.filesAt(ctx, tx, p)
 		if err != nil {
 			return nil, err
 		}
-		if err := forgetOverride(ctx, tx, p); err != nil {
+		current, _, err := readOverride(ctx, tx, p, false)
+		if err != nil {
 			return nil, err
 		}
-		return nil, removeFiles(ctx, f)
+		return deleteGeneration(p, current), nil
 	})
 	if refusal != nil {
 		return nil, refusal
@@ -606,5 +638,41 @@ func (w *Workflows) DeleteWorkflow(ctx context.Context, req *connect.Request[web
 	if err != nil {
 		return nil, workflowReceiptError(err)
 	}
-	return connect.NewResponse(&webv1.DeleteWorkflowResponse{}), nil
+	done := connect.NewResponse(&webv1.DeleteWorkflowResponse{})
+	replay := f == nil
+	if replay {
+		// WriteOnce replayed the receipt. Older receipts were empty or a call ID.
+		if len(generation) != sha256.Size {
+			return done, nil
+		}
+		p, err = w.folderPlace(ctx, p, nil)
+		if err != nil {
+			return nil, err
+		}
+		current, exists, err := w.read(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		if !exists || !bytes.Equal(generation, deleteGeneration(p, current)) {
+			return done, nil
+		}
+		f, err = w.filesOf(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := deleteOverrideFiles(ctx, f, replay); err != nil {
+		return nil, err
+	}
+	err = w.service.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		current, exists, err := readOverride(ctx, tx, p, true)
+		if err != nil || !exists || !bytes.Equal(generation, deleteGeneration(p, current)) {
+			return err
+		}
+		return forgetOverride(ctx, tx, p)
+	})
+	if err != nil {
+		return nil, storeError(err)
+	}
+	return done, nil
 }

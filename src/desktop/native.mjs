@@ -4,7 +4,7 @@ import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { constants, existsSync, watchFile, unwatchFile } from 'node:fs';
 import { lstat, mkdir, open, rename, unlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { startHosting } from './hosting.mjs';
@@ -12,15 +12,31 @@ import { localSessions } from './local-sessions.mjs';
 import { watch } from './work.mjs';
 import { prepareWorker } from './windows-worker.mjs';
 
-async function privateFile(path, limit) {
+// Pass the exact handle to the bundled client. Reopening the path to check
+// its owner and grants would let a replacement file pass for the original.
+async function windowsPrivate(file, resources) {
+  if (!resources || !isAbsolute(resources)) return false;
+  return new Promise(resolve => {
+    const child = spawn(join(resources, 'bin', 'lgtm-client.exe'), ['check-private-file'], {
+      stdio: [file.fd, 'ignore', 'ignore'], windowsHide: true, signal: AbortSignal.timeout(10000), killSignal: 'SIGKILL',
+      env: { SystemRoot: process.env.SystemRoot },
+    });
+    child.once('error', () => resolve(false));
+    child.once('close', code => resolve(code === 0));
+  });
+}
+
+export async function privateFile(path, limit, resources, platform = process.platform) {
   const invalid = new Error('Studio needs a private file owned by this user.');
   const before = await lstat(path, { bigint: true });
   if (!before.isFile()) throw invalid;
   const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   try {
     const info = await file.stat({ bigint: true });
-    if (info.dev !== before.dev || info.ino !== before.ino || !info.isFile() || info.size > limit ||
-        (process.platform !== 'win32' && (info.uid !== BigInt(process.getuid()) || (info.mode & 0o077n)))) throw invalid;
+    if (info.dev !== before.dev || info.ino !== before.ino || !info.isFile() || info.size > limit) throw invalid;
+    if (platform === 'win32') {
+      if (!await windowsPrivate(file, resources)) throw invalid;
+    } else if (info.uid !== BigInt(process.getuid()) || (info.mode & 0o077n)) throw invalid;
     const data = Buffer.alloc(limit + 1);
     let size = 0;
     while (size <= limit) {
@@ -32,7 +48,7 @@ async function privateFile(path, limit) {
   } finally { await file.close(); }
 }
 
-async function passwordFor(data, safeStorage) {
+async function passwordFor(data, safeStorage, resources) {
   const file = join(data, 'website.encrypted');
   try {
     if (!await safeStorage.isAsyncEncryptionAvailable() ||
@@ -40,7 +56,7 @@ async function passwordFor(data, safeStorage) {
       throw new Error();
     }
     let encrypted;
-    try { encrypted = await privateFile(file, 16384); } catch (error) {
+    try { encrypted = await privateFile(file, 16384, resources); } catch (error) {
       if (error.code !== 'ENOENT' || existsSync(join(data, 'server'))) throw error;
     }
     if (encrypted) {
@@ -173,7 +189,7 @@ async function enroll(settings, client, server, request, signal, worker, registe
       token = await command(server, ['join-token', '--hosts-server'], signal, failure);
     } else {
       if (!settings.tokenFile) throw new Error('Choose an enrolled client folder or provide a private Studio invitation file.');
-      token = (await privateFile(settings.tokenFile, 4098)).toString().trim();
+      token = (await privateFile(settings.tokenFile, 4098, settings.resources)).toString().trim();
     }
     if (!/^lgtm1_[A-Za-z0-9_-]+$/.test(token) || token.length > 4096) throw new Error(failure);
     registerSecret(token);
@@ -184,7 +200,7 @@ async function enroll(settings, client, server, request, signal, worker, registe
   let saved;
   if (worker) saved = await worker.identity();
   else {
-    try { saved = JSON.parse(await privateFile(identity, 4096)); } catch { /* Preserve a damaged identity. */ }
+    try { saved = JSON.parse(await privateFile(identity, 4096, settings.resources)); } catch { /* Preserve a damaged identity. */ }
   }
   if (!saved?.machineId || saved.address !== address) {
     throw new Error('This client enrollment does not match the chosen server. Choose its original profile or enroll a separate client.');
@@ -256,7 +272,7 @@ export async function startNative({ diagnostic, registerSecret = () => {}, setti
     if (local) {
       progress('Opening the protected local workspace…');
       await mkdir(data, { recursive: true, mode: 0o700 });
-      const password = await passwordFor(data, safeStorage);
+      const password = await passwordFor(data, safeStorage, resources);
       startup.throwIfAborted();
       registerSecret(password);
       const localAuth = localSessions({ url, data, password, cookies, registerSecret });

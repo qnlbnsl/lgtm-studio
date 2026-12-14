@@ -109,7 +109,7 @@ func publicError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errors.Is(err, errNotConnected):
 		return connect.NewError(connect.CodeUnavailable, err)
-	case errors.Is(err, errNoCheckout), errors.Is(err, errNotRunning):
+	case errors.Is(err, errNoCheckout), errors.Is(err, errNotRunning), errors.Is(err, errStopFirst):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, store.ErrInvalidRequestKey):
 		return connect.NewError(connect.CodeInvalidArgument, err)
@@ -182,8 +182,7 @@ func (s *Service) endFrames(id string) {
 	}
 }
 
-// SavePreview adds a preview, or changes one. A change of the command, the port or the machine
-// stops a preview that runs.
+// SavePreview adds a preview or changes one. An active preview can only be renamed.
 func (s *Service) SavePreview(ctx context.Context, req *connect.Request[lgtmv1.SavePreviewRequest]) (*connect.Response[lgtmv1.SavePreviewResponse], error) {
 	msg := req.Msg
 	if !validText(msg.GetName(), maxNameBytes) {
@@ -202,11 +201,9 @@ func (s *Service) SavePreview(ctx context.Context, req *connect.Request[lgtmv1.S
 	if msg.GetId() == "" && !where.valid() {
 		return nil, publicError(errInvalid)
 	}
-	stopped := false
 	reply, err := s.write(ctx, req.Header(), lgtmv1connect.PreviewServiceSavePreviewProcedure, msg,
 		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
-			stopped = false
-			r, err := s.save(ctx, tx, msg, where, &stopped)
+			r, err := s.save(ctx, tx, msg, where)
 			if err != nil {
 				return nil, err
 			}
@@ -223,14 +220,26 @@ func (s *Service) SavePreview(ctx context.Context, req *connect.Request[lgtmv1.S
 	if err := proto.Unmarshal(reply, &response); err != nil {
 		return nil, publicError(err)
 	}
-	if stopped {
-		s.endFrames(response.GetPreview().GetId())
-	}
 	return connect.NewResponse(&response), nil
 }
 
+// withDefinition keeps the current machine when the request omits it. Only the machine's
+// report can confirm that a requested stop has finished.
+func (current record) withDefinition(next record) (record, error) {
+	if next.machineID == "" {
+		next.machineID = current.machineID
+	}
+	changed := next.command != current.command || next.port != current.port || next.machineID != current.machineID
+	if changed && active(current.state) {
+		return record{}, errStopFirst
+	}
+	current.name, current.command = next.name, next.command
+	current.port, current.machineID = next.port, next.machineID
+	return current, nil
+}
+
 // save stores a new or changed definition in the caller's write.
-func (s *Service) save(ctx context.Context, tx *store.Tx, msg *lgtmv1.SavePreviewRequest, where place, stopped *bool) (record, error) {
+func (s *Service) save(ctx context.Context, tx *store.Tx, msg *lgtmv1.SavePreviewRequest, where place) (record, error) {
 	next := record{name: msg.GetName(), command: msg.GetCommand(), port: int(msg.GetPort()), machineID: msg.GetClientId()}
 	if msg.GetId() == "" {
 		exists, err := placeExists(ctx, tx, where)
@@ -262,9 +271,9 @@ func (s *Service) save(ctx context.Context, tx *store.Tx, msg *lgtmv1.SavePrevie
 	if err != nil {
 		return record{}, err
 	}
-	next.id, next.place, next.state = current.id, current.place, current.state
-	if next.machineID == "" {
-		next.machineID = current.machineID
+	next, err = current.withDefinition(next)
+	if err != nil {
+		return record{}, err
 	}
 	if next.machineID != current.machineID {
 		if err := s.requireConnected(ctx, tx, next.machineID); err != nil {
@@ -273,14 +282,6 @@ func (s *Service) save(ctx context.Context, tx *store.Tx, msg *lgtmv1.SavePrevie
 	}
 	if err := updateDefinition(ctx, tx, next); err != nil {
 		return record{}, err
-	}
-	changed := next.command != current.command || next.port != current.port || next.machineID != current.machineID
-	if changed && active(current.state) {
-		if err := s.stopOnMachine(ctx, tx, current); err != nil {
-			return record{}, err
-		}
-		*stopped = true
-		return next, setState(ctx, tx, next, stateStopped, "", false)
 	}
 	return next, saved(tx, next)
 }
@@ -547,7 +548,9 @@ func (s *Service) applyObserved(ctx context.Context, tx *store.Tx, machineID str
 	if err != nil {
 		return err
 	}
-	if r.machineID != machineID {
+	// Link delivers reports in event-number order. After a stop, only StartPreview can
+	// begin another run. The machine's clock cannot be compared with the server's.
+	if r.machineID != machineID || r.state == stateStopped {
 		return nil
 	}
 	state := reportedState(report.GetState())
