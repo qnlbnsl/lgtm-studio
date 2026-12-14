@@ -16,6 +16,8 @@ import { ProjectService, type WatchRepositoriesResponse } from '@lgtm/api/projec
 import { SessionService, SignInResult } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
 import { WorkService } from '@lgtm/api/work';
+import { AddonService, HomeService } from '@lgtm/api/addons';
+import { sampleAddonServices } from './addons.ts';
 import { WorkflowService } from '@lgtm/api/workflows';
 import { sampleWorkflows } from './workflows.ts';
 import { registerBoard } from './board.ts';
@@ -31,6 +33,8 @@ export interface EngineOptions {
   inPage?: boolean;
   /** Whether that one visitor starts signed in. */
   signedIn?: boolean;
+  /** Begin with only the two shipped add-ons, both off. Used by guided first run. */
+  freshAddons?: boolean;
   /** Exposes the repository contract to the website with sample checkouts. */
   repositoryMode?: boolean;
   /** How long a made-up event takes, as a factor. Tests pass 0. */
@@ -75,6 +79,7 @@ const FRAME_LIFE = 10 * 60_000;
 export function createEngine(options: EngineOptions = {}) {
   const pace = options.pace ?? 1;
   const models = sampleModels();
+  const addons = sampleAddonServices(options.freshAddons ?? false);
   const workflows = sampleWorkflows(options.worst ?? (options.inPage === true && typeof location !== 'undefined' && new URLSearchParams(location.search).get('data') === 'worst'));
   let pageSignedIn = options.signedIn ?? false;
   const clients = new Map<string, Client>(sampleClients(Date.now()).map((c) => [c.id, c]));
@@ -219,11 +224,12 @@ export function createEngine(options: EngineOptions = {}) {
     if (!interactive) registerBoard(router, needSession);
     models.register(router, needSession);
     workflows.register(router, needSession);
+    addons.register(router, needSession);
     router.service(SessionService, {
       getServer(_req, ctx) {
         // The interactive sample answers the project and work services itself, so it names its own services.
         const services = [...(interactive ? interactiveServices
-          : options.repositoryMode ? [ProjectService.typeName, PreviewService.typeName] : [WorkService.typeName, SettingsService.typeName]), WorkflowService.typeName];
+          : options.repositoryMode ? [ProjectService.typeName, PreviewService.typeName] : [WorkService.typeName, SettingsService.typeName]), WorkflowService.typeName, AddonService.typeName, HomeService.typeName];
         return { product: 'lgtm-studio', version: '0.9.0-sample', contract: CONTRACT, sample: !options.repositoryMode, signedIn: signedIn(ctx), services };
       },
       signIn(req, ctx) {

@@ -830,6 +830,10 @@ the frontend’s Lucide collection. Fonts are bundled with the static
 site. Common menus, dialogs, tabs, and toasts live in the frontend.
 The terminal uses xterm.
 
+Dragging uses dnd kit, approved on 2026-12-14. The website has no React
+compatibility layer, so it takes the framework-free `@dnd-kit/dom`
+package at an exact version.
+
 ## The Project view, decided on 2026-11-20
 
 ### Command center and project navigation
@@ -1161,3 +1165,41 @@ A cut list explains the 1,000-folder limit.
 Refusals and disconnects have visible explanations.
 A missing path says that nothing exists there, and a file says that it is not a folder.
 The picker fills the phone screen.
+
+## Add-ons, a Home people build, and fonts, set on 2026-12-14
+
+The design is `docs/specs/2026-12-14-addons-home-and-fonts-ui.md`. The
+mock is `design/builds/addons-and-home/mock.html`, and the references
+are `design/references/addons-and-home.md`. Where this section and an
+earlier one disagree about Home or the first run, this section holds.
+
+### Add-ons
+
+The word on screen is “Add-ons”. The kinds are Control, Voice, Widget
+and Dashboard. The first run has an “Add-ons” step between Repositories
+and Done, and nothing is on before the person chooses. The page is in
+Settings after Harnesses, with a second link in the sidebar’s foot. An
+add-on can need another, and adding it turns on what it needs.
+
+An add-on made in the Studio repository says “Built in” where others
+say “by” and a name. ChatGPT Live voice is built in but not installed
+by default; it stays in the list people add from. Words that say an
+add-on needs another carry a warning triangle in `--color-warn`.
+
+### Home
+
+Home holds command centers as tabs. “Default” answers “What needs me
+and when”. No widget is fixed: a person may move, resize or remove any
+of them. Widgets come in Small, Medium and Large on a grid of four
+columns. “Arrange” offers a handle to drag, a corner to resize, and
+buttons that do the same.
+
+### Words under a title
+
+A screen or section title has one sentence under it at most. A fact
+appears once on a screen.
+
+### Fonts
+
+Appearance has a “Fonts” group. The terminal and code font is a name
+that leads the font stack, and JetBrains Mono follows it.

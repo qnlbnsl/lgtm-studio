@@ -6,6 +6,7 @@ import { GetServerResponseSchema } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
 import { WorkService } from '@lgtm/api/work';
 import { WorkflowService } from '@lgtm/api/workflows';
+import { AddonService, HomeService } from '@lgtm/api/addons';
 import { expect, type Page } from '@playwright/test';
 import {
   observeWebsite, procedure, serveRepositoryDiscovery, serveWebsite, startStandaloneMock, test,
@@ -18,7 +19,7 @@ const compatibilityId = 'console';
 const workerId = 'discovery-worker';
 const simulationPeriod = 4200;
 // The sample answers these calls itself, so its discovery reply names their services.
-const sampleDiscovery = { contract: 1, sample: true, services: [WorkService.typeName, SettingsService.typeName, WorkflowService.typeName] };
+const sampleDiscovery = { contract: 1, sample: true, services: [WorkService.typeName, SettingsService.typeName, WorkflowService.typeName, AddonService.typeName, HomeService.typeName] };
 const addedProcedures = new Set([
   ...Object.values(AgentService.method).map((method) => `/${AgentService.typeName}/${method.name}`),
   ...[ProjectService.method.watchProjects, ProjectService.method.createRepository, ProjectService.method.createProject]

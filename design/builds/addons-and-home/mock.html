@@ -1,0 +1,775 @@
+<title>Add-ons and Home</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a working brief. What was asked, one clickable mock at Studio's Compact density, the plan, the references, then decision cards. */
+:root {
+  --bg: #f7f9f5; --surface: #ffffff; --raised: #f0f4ee; --sunken: #e8ede5; --sidebar: #edf1ea;
+  --line: #dbe3d8; --line-strong: #778673; --text: #15231b; --muted: #55645a;
+  --primary: #1d6843; --primary-hover: #17573a; --primary-contrast: #ffffff; --primary-soft: #e0efe4; --selected: #dcebdc;
+  --warn: #8f5600; --warn-soft: #fcf1d9; --warn-line: #e3bd62;
+  --error: #b02f3d; --error-soft: #fbe9eb; --info: #2a5f8c; --info-soft: #e4eef6; --info-line: #9dbbd6;
+  --success: #1f7446; --success-soft: #e0efe4; --success-line: #9cc7ab;
+  --shadow: 0 1px 2px rgb(22 48 28 / .06), 0 2px 8px rgb(22 48 28 / .06);
+  --font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Consolas, monospace;
+  --xs: 11px; --sm: 12px; --md: 13px; --lg: 15px;
+  --row: 30px; --control: 28px; --inset: 10px; --r-sm: 5px; --r-md: 8px;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  color-scheme: dark;
+  --bg: #1e1921; --surface: #262028; --raised: #2f2832; --sunken: #151117; --sidebar: #19151c;
+  --line: #382f3b; --line-strong: #8b7c8f; --text: #f3ebf0; --muted: #b6a7b2;
+  --primary: #f0b89f; --primary-hover: #f6c9b4; --primary-contrast: #2c1a1f; --primary-soft: #43313a; --selected: #3d303e;
+  --warn: #f0cf8e; --warn-soft: #3a2f1f; --warn-line: #8a6d33;
+  --error: #f3a3ae; --error-soft: #40232b; --info: #a9c7e8; --info-soft: #24303d; --info-line: #4a627d;
+  --success: #a9d4ae; --success-soft: #25342a; --success-line: #4f7256;
+  --shadow: 0 1px 2px rgb(8 4 9 / .3), 0 2px 8px rgb(8 4 9 / .25);
+} }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1e1921; --surface: #262028; --raised: #2f2832; --sunken: #151117; --sidebar: #19151c;
+  --line: #382f3b; --line-strong: #8b7c8f; --text: #f3ebf0; --muted: #b6a7b2;
+  --primary: #f0b89f; --primary-hover: #f6c9b4; --primary-contrast: #2c1a1f; --primary-soft: #43313a; --selected: #3d303e;
+  --warn: #f0cf8e; --warn-soft: #3a2f1f; --warn-line: #8a6d33;
+  --error: #f3a3ae; --error-soft: #40232b; --info: #a9c7e8; --info-soft: #24303d; --info-line: #4a627d;
+  --success: #a9d4ae; --success-soft: #25342a; --success-line: #4f7256;
+  --shadow: 0 1px 2px rgb(8 4 9 / .3), 0 2px 8px rgb(8 4 9 / .25);
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--text); font: 400 15px/1.6 var(--font); }
+.wrap { max-width: 1240px; margin: 0 auto; padding-block: 28px 72px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 44px; }
+h1 { font-size: 28px; line-height: 1.2; font-weight: 600; margin: 0 0 8px; letter-spacing: -.01em; text-wrap: balance; }
+h2 { font-size: 19px; font-weight: 600; margin: 0; text-wrap: balance; }
+p { margin: 0; max-width: 860px; }
+section { display: grid; gap: 14px; min-width: 0; }
+.read { display: grid; gap: 12px; max-width: 860px; }
+.meta { font: 400 12px var(--mono); color: var(--muted); }
+a { color: var(--primary); }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+.tbl table { border-collapse: collapse; width: 100%; min-width: 760px; font-size: 13.5px; line-height: 1.45; }
+.tbl th, .tbl td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+.tbl th { font-size: 11px; font-weight: 500; color: var(--muted); background: var(--raised); letter-spacing: .03em; text-transform: uppercase; }
+.tbl tr:last-child td { border-bottom: 0; }
+.tbl td:first-child { font-variant-numeric: tabular-nums; color: var(--muted); }
+.tbl td b { font-weight: 600; }
+
+/* decision cards: question blue, recommendation green, reason amber */
+.cards { display: grid; gap: 14px; max-width: 860px; }
+.card { border: 1px solid var(--line); border-left: 4px solid var(--info); border-radius: var(--r-md); background: var(--surface); padding: 14px 16px; display: grid; gap: 10px; }
+.card h3 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.35; }
+.part { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 4px 12px; align-items: start; }
+.lab { font: 600 11px var(--font); letter-spacing: .04em; text-transform: uppercase; padding: 3px 8px; border-radius: 4px; justify-self: start; margin-top: 2px; border: 1px solid; }
+.lab.q { color: var(--info); background: var(--info-soft); border-color: var(--info-line); }
+.lab.rec { color: var(--success); background: var(--success-soft); border-color: var(--success-line); }
+.lab.why { color: var(--warn); background: var(--warn-soft); border-color: var(--warn-line); }
+@media (max-width: 620px) { .part { grid-template-columns: 1fr; } }
+ul.plain { margin: 0; padding-left: 20px; display: grid; gap: 8px; max-width: 860px; }
+
+/* ---- the mock ---- */
+.mock-note { font-size: 13px; color: var(--muted); max-width: 860px; }
+.pick { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pick button { all: unset; box-sizing: border-box; cursor: pointer; padding: 6px 14px; border: 1px solid var(--line-strong); border-radius: 999px; font: 500 13px var(--font); color: var(--muted); background: var(--surface); }
+.pick button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-contrast); }
+.pick button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.scroller { overflow-x: auto; border: 1px solid var(--line-strong); border-radius: var(--r-md); box-shadow: var(--shadow); }
+.mock { min-width: 1080px; height: 690px; background: var(--bg); font-size: var(--md); line-height: 1.35; display: grid; overflow: hidden; }
+.mock button { font-family: var(--font); }
+.ic { width: 15px; height: 15px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.btn { all: unset; box-sizing: border-box; height: var(--control); padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface); font: 500 var(--sm) var(--font); color: var(--text); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.btn:hover { background: var(--raised); }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-contrast); }
+.btn.primary:hover { background: var(--primary-hover); }
+.btn.ghost { border-color: transparent; background: none; color: var(--muted); }
+.btn.ghost:hover { color: var(--text); background: var(--raised); }
+.btn.lg { height: 34px; padding: 0 14px; border-radius: var(--r-md); font-size: var(--md); }
+.btn.icon { width: var(--control); padding: 0; justify-content: center; }
+.btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.grow { flex: 1 1 auto; min-width: 0; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); font-size: var(--sm); }
+.eye { font: 500 var(--xs) var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.st { display: inline-flex; align-items: center; gap: 6px; font-size: var(--sm); font-weight: 500; white-space: nowrap; }
+.st i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.st.on { color: var(--success); } .st.setup { color: var(--warn); } .st.off { color: var(--muted); }
+.kind { font: 500 var(--xs) var(--font); padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--muted); white-space: nowrap; }
+.tile { width: 30px; height: 30px; border-radius: 7px; background: var(--raised); border: 1px solid var(--line); display: grid; place-items: center; color: var(--muted); flex: none; }
+.input { height: var(--control); border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font: 400 var(--sm) var(--font); padding: 0 8px; min-width: 0; }
+.input.mono { font-family: var(--mono); }
+
+/* first run */
+.fr { grid-template-columns: 220px minmax(0, 1fr); }
+.fr-rail { background: var(--sidebar); border-right: 1px solid var(--line); padding: 18px 16px; display: flex; flex-direction: column; }
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 600; }
+.brand .lg-mark { width: 22px; height: 22px; border-radius: 6px; background: var(--primary); color: var(--primary-contrast); font: 600 9px var(--font); display: grid; place-items: center; }
+.steps { list-style: none; margin: 26px 0 0; padding: 0; display: grid; gap: 14px; }
+.steps li { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+.steps .mk { width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--line-strong); display: grid; place-items: center; font-size: var(--xs); font-variant-numeric: tabular-nums; }
+.steps li.done .mk { border-color: transparent; background: var(--success-soft); color: var(--success); }
+.steps li.now { color: var(--text); font-weight: 500; }
+.steps li.now .mk { border-color: var(--primary); color: var(--primary); }
+.fr-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.fr-body { flex: 1; overflow-y: auto; padding: 40px 56px 24px; }
+.fr-col { max-width: 560px; display: grid; gap: 0; }
+.fr-col h3 { font-size: 20px; font-weight: 600; margin: 2px 0 6px; }
+.fr-col > p { color: var(--muted); max-width: 46ch; }
+.fr-col .eye { margin: 22px 0 8px; }
+.rows { border-top: 1px solid var(--line); }
+.arow { display: flex; align-items: center; gap: 12px; padding: 9px 0; min-height: 52px; border-bottom: 1px solid var(--line); }
+.arow b { font-weight: 600; display: block; }
+.arow small { color: var(--muted); font-size: var(--sm); display: block; }
+.abody { padding: 10px 0 12px 42px; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
+.abody label { font-size: var(--sm); font-weight: 500; }
+.abody .line { display: flex; gap: 8px; }
+.abody small { color: var(--muted); font-size: var(--sm); }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.acard { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); min-width: 0; }
+.acard b { font-weight: 500; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acard small { color: var(--muted); font-size: var(--xs); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frbar { display: grid; gap: 8px; margin-bottom: 8px; }
+.frbar .seg { justify-self: start; }
+.frmore { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: var(--sm); }
+.rq tr.gr td { height: 24px; font: 600 var(--xs) var(--font); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); background: var(--sidebar); padding-left: 8px; }
+.abar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 8px; }
+.sort { all: unset; cursor: pointer; font: inherit; letter-spacing: inherit; color: inherit; }
+.sort:hover { color: var(--text); }
+.sort:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+th[aria-sort="ascending"] .sort, th[aria-sort="descending"] .sort { color: var(--text); }
+.form { padding: 14px 16px; max-width: 720px; display: grid; gap: 0; }
+.frow { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 12px; align-items: start; padding: 8px 0; border-top: 1px solid var(--line); }
+.fl { padding-top: 5px; font-weight: 500; }
+.fc { display: grid; gap: 5px; justify-items: start; min-width: 0; }
+.fc small { color: var(--muted); font-size: var(--sm); }
+.fc .line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fh { padding: 18px 0 6px; }
+.term { margin: 0; width: 100%; padding: 10px 12px; border-radius: var(--r-md); background: var(--sunken); border: 1px solid var(--line); line-height: 1.45; overflow-x: auto; color: var(--text); }
+.term b { color: var(--info); font-weight: 500; } .term i { color: var(--success); font-style: normal; }
+.fr-foot { border-top: 1px solid var(--line); padding: 12px 56px; }
+.fr-foot div { max-width: 560px; display: flex; align-items: center; gap: 8px; }
+
+/* app shell */
+.app { grid-template-columns: 208px minmax(0, 1fr); }
+.side { background: var(--sidebar); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 10px 8px; gap: 2px; min-height: 0; }
+.side .brand { padding: 4px 6px 10px; }
+.nav { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 9px; height: var(--row); padding: 0 8px; border-radius: var(--r-sm); cursor: pointer; color: var(--text); width: 100%; }
+.nav:hover { background: var(--raised); }
+.nav[aria-current="page"] { background: var(--selected); font-weight: 500; }
+.nav .cnt { margin-left: auto; font-size: var(--xs); color: var(--warn); font-variant-numeric: tabular-nums; }
+.nav.dim { color: var(--muted); cursor: default; }
+.nav.dim:hover { background: none; }
+.side .eye { padding: 14px 8px 4px; }
+.main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.top { height: 42px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px; border-bottom: 1px solid var(--line); font-weight: 500; }
+.top .crumb { color: var(--muted); font-weight: 400; }
+.live { margin-left: auto; }
+.content { flex: 1; min-height: 0; display: grid; }
+
+/* add-ons page */
+.pg { grid-template-columns: 176px minmax(0, 1fr); }
+.pg.open { grid-template-columns: 176px minmax(0, 1fr) 344px; }
+.snav { border-right: 1px solid var(--line); padding: 10px 8px; display: grid; gap: 2px; align-content: start; }
+.pg-main { min-width: 0; overflow-y: auto; }
+.pg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 14px 16px 2px; }
+.pop { position: relative; display: inline-flex; }
+.menu { position: absolute; z-index: 5; top: 32px; right: 0; width: 290px; padding: 4px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow); display: grid; }
+.menu button { all: unset; box-sizing: border-box; cursor: pointer; display: flex; gap: 10px; align-items: flex-start; padding: 7px 8px; border-radius: var(--r-sm); }
+.menu button:hover { background: var(--raised); }
+.menu button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.menu .ic { margin-top: 2px; color: var(--muted); }
+.kth { position: relative; }
+.fbtn { all: unset; cursor: pointer; display: inline-grid; place-items: center; width: 20px; height: 20px; margin-left: 4px; border-radius: 4px; vertical-align: middle; color: var(--muted); }
+.fbtn:hover, .fbtn[aria-expanded="true"] { background: var(--raised); color: var(--text); }
+.fbtn[data-on] { color: var(--primary); }
+.fbtn[data-on] .ic { fill: currentColor; }
+.fbtn:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.menu.left { left: 4px; right: auto; top: 26px; width: 200px; font: 400 var(--md) var(--font); letter-spacing: 0; color: var(--text); }
+.menu.left button { align-items: center; }
+.menu.left .ic { margin-top: 0; }
+.menu b { display: block; font-weight: 500; }
+.menu small { display: block; color: var(--muted); font-size: var(--sm); }
+.pg-head h3 { margin: 0; font-size: var(--lg); font-weight: 600; }
+.pg-sub { padding: 0 16px 10px; color: var(--muted); font-size: var(--sm); }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; border-block: 1px solid var(--line); }
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r-sm); overflow: hidden; background: var(--surface); }
+.seg button { all: unset; box-sizing: border-box; height: calc(var(--control) - 2px); padding: 0 10px; font: 500 var(--sm) var(--font); color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--selected); color: var(--text); }
+.seg button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.seg .n { font-weight: 400; font-variant-numeric: tabular-nums; }
+.seg button { white-space: nowrap; }
+.bar .seg button { padding: 0 8px; }
+.w.editing .w-h { flex-wrap: wrap; row-gap: 4px; }
+table.al, table.rq { font: inherit; color: inherit; }
+table.al { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.al th { height: 28px; padding: 0 var(--inset); text-align: left; font: 500 var(--xs) var(--font); letter-spacing: .03em; color: var(--muted); border-bottom: 1px solid var(--line); }
+.al th:first-child, .al td:first-child { padding-left: 16px; }
+.al td { height: 44px; padding: 0 var(--inset); border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.al tr.g td { height: 30px; background: var(--sidebar); font-weight: 600; font-size: var(--sm); }
+.al tr.r { cursor: pointer; }
+.al tr.r:hover td { background: var(--raised); }
+.al tr.r[aria-selected="true"] td { background: var(--selected); }
+.al .nm { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.al .nm div { min-width: 0; }
+.al .nm b { font-weight: 500; display: block; overflow: hidden; text-overflow: ellipsis; }
+.al .nm small { color: var(--muted); font-size: var(--sm); display: block; overflow: hidden; text-overflow: ellipsis; }
+.al td.act { text-align: right; padding-right: 16px; }
+.empty { padding: 28px 16px; color: var(--muted); }
+.insp { border-left: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.i-top { padding: 12px 14px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; }
+.i-top h4 { margin: 0; font-size: 16px; font-weight: 600; }
+.i-top p { grid-column: 1 / -1; color: var(--muted); font-size: var(--sm); margin-top: 6px; }
+.i-scroll { flex: 1; overflow-y: auto; }
+.i-sec { padding: 12px 14px; border-bottom: 1px solid var(--line); display: grid; gap: 7px; }
+.i-sec ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.i-sec li { display: flex; gap: 8px; align-items: flex-start; }
+.i-sec li .ic { margin-top: 1px; color: var(--muted); }
+.pairs { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 5px 8px; font-size: var(--sm); }
+.pairs span:nth-child(odd) { color: var(--muted); }
+.pairs span { overflow-wrap: anywhere; }
+.i-foot { padding: 10px 14px; border-top: 1px solid var(--line); display: flex; gap: 8px; align-items: center; }
+.sw { all: unset; box-sizing: border-box; cursor: pointer; width: 34px; height: 20px; border-radius: 999px; background: var(--line-strong); position: relative; flex: none; }
+.sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); transition: left .12s; }
+.sw[aria-checked="true"] { background: var(--primary); }
+.sw[aria-checked="true"]::after { left: 16px; }
+.sw:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .sw::after { transition: none; } }
+
+/* home */
+.hm { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.hm.open { grid-template-columns: minmax(0, 1fr) 344px; }
+.tabs { grid-column: 1 / -1; display: flex; align-items: center; gap: 2px; padding: 0 12px; height: 38px; border-bottom: 1px solid var(--line); }
+.tab { all: unset; box-sizing: border-box; cursor: pointer; height: 38px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-weight: 500; border-bottom: 2px solid transparent; }
+.tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--primary); }
+.tab:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.tab small { font: 400 var(--xs) var(--font); color: var(--muted); }
+.hm-body { overflow-y: auto; padding: 12px; min-width: 0; }
+.scope { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 2px 10px; font-size: var(--sm); color: var(--muted); }
+.chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--text); font-size: var(--xs); font-weight: 500; }
+.wgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.w.S { grid-column: span 1; } .w.M { grid-column: span 2; } .w.L { grid-column: 1 / -1; }
+.w { position: relative; }
+.w.editing { border-style: dashed; border-color: var(--line-strong); }
+.w.drag { opacity: .5; }
+.w.drop-b::before, .w.drop-a::after { content: ''; position: absolute; top: 0; bottom: 0; width: 2px; background: var(--primary); border-radius: 2px; }
+.w.drop-b::before { left: -7px; } .w.drop-a::after { right: -7px; }
+.grip { cursor: grab; color: var(--muted); display: grid; place-items: center; width: 18px; height: 20px; margin-left: -6px; border-radius: 4px; }
+.grip:hover { background: var(--raised); color: var(--text); }
+.w-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-tools { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.seg.sz { margin: 0 4px; }
+.seg.sz button { height: 20px; padding: 0 6px; font-size: var(--xs); }
+.seg.sz button[disabled] { opacity: .4; cursor: not-allowed; }
+.rz { position: absolute; right: 3px; bottom: 3px; width: 12px; height: 12px; cursor: nwse-resize; border-right: 2px solid var(--line-strong); border-bottom: 2px solid var(--line-strong); border-bottom-right-radius: 5px; touch-action: none; }
+.rz:hover { border-color: var(--primary); }
+.fig { display: grid; gap: 2px; }
+.fig b { font-size: 26px; font-weight: 600; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.fig span { color: var(--muted); font-size: var(--sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); min-width: 0; }
+.w-h { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-weight: 600; font-size: var(--sm); }
+.w-h .n { font-weight: 500; color: var(--warn); background: var(--warn-soft); border-radius: 999px; padding: 0 7px; font-variant-numeric: tabular-nums; }
+.w-h .src { margin-left: auto; flex: none; font-weight: 400; color: var(--muted); font-size: var(--xs); display: inline-flex; align-items: center; gap: 4px; }
+.w-h .x { all: unset; cursor: pointer; color: var(--muted); display: grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; }
+.w-h .x:hover { background: var(--raised); color: var(--text); }
+.w-h .x:focus-visible { outline: 2px solid var(--primary); }
+.w-b { padding: 0 12px 10px; }
+table.rq { border-collapse: collapse; width: 100%; table-layout: fixed; }
+.rq th { height: 26px; text-align: left; font: 500 var(--xs) var(--font); color: var(--muted); letter-spacing: .03em; border-bottom: 1px solid var(--line); padding: 0 8px 0 0; }
+.rq td { height: var(--row); border-bottom: 1px solid var(--line); padding: 0 8px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rq tr:last-child td { border-bottom: 0; }
+.rq .k { font-weight: 600; font-size: var(--sm); color: var(--warn); }
+.rq .k.err { color: var(--error); }
+.rq .num { text-align: right; padding-right: 0; font-variant-numeric: tabular-nums; }
+.rq .long { color: var(--warn); font-weight: 600; }
+.wl { list-style: none; margin: 0; padding: 0; }
+.wl li { display: flex; align-items: center; gap: 8px; height: var(--row); border-top: 1px solid var(--line); min-width: 0; }
+.wl li span.t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wl li span.e { color: var(--muted); font-size: var(--sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.dot.ok { background: var(--success); } .dot.bad { background: var(--error); } .dot.run { background: var(--warn); }
+.share { display: grid; grid-template-columns: 96px minmax(0, 1fr) 44px; gap: 8px; align-items: center; height: 26px; font-size: var(--sm); }
+.share i { height: 8px; border-radius: 4px; background: var(--primary); display: block; }
+.share span:last-child { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.gal { border-left: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; min-height: 0; }
+.gitem { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+.gitem b { font-weight: 500; display: block; }
+.gitem small { color: var(--muted); font-size: var(--xs); display: block; }
+.ghead { padding: 10px 14px 6px; }
+.recent { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 0 2px 10px; font-size: var(--sm); }
+</style>
+
+<div class="wrap">
+  <header class="read">
+    <p class="meta">LGTM Studio · design proposal · 14 December 2026 · sample data throughout</p>
+    <h1>Add-ons and a Home made of command centers</h1>
+    <p>You asked for an Add-ons page as step 4 of the first run, with a matching page in the app, and for Home to become a command center that people can build, with a default that shows everything. This page is the proposal for the interface only. How someone writes an add-on is the next spec.</p>
+    <p>The mock below is clickable. It holds four screens: the first-run step, the Add-ons page with its side panel, Home, and fonts in Appearance.</p>
+    <p><b>Changed in this version, after your review.</b> The first-run step can search and filter “Add more add-ons”, shows six at a time, and reads its list from one file. “Default” on Home is now a command center like “Release watch”. It answers one question: what needs me, and when. Its “Needs attention” is one plain table with search, type and repository filters, and it sorts by any column title.</p>
+    <p><b>Latest changes.</b> Nothing on “Default” is fixed any more. The first run opens on a recommended set. An add-on can need another one, shown on the Grok bot. Screen 4 is new: fonts in Appearance. The decisions are recorded near the foot of this page.</p>
+    <p><b>Changed before that.</b> Widgets come in three sizes, like the widgets on an iPhone: Small, Medium and Large. “Arrange” lets you drag a widget by its handle, drag its corner to resize it, or use the move and size buttons. The Add-ons page has “New from a template”, with one template for each kind, and a kind filter behind a funnel beside the “Kind” column title. Explanations on the screens are cut to one sentence or none.</p>
+  </header>
+
+  <section>
+    <h2>The clickable mock</h2>
+    <div class="pick" role="group" aria-label="Screen">
+      <button type="button" data-act="screen" data-v="setup" aria-pressed="true">1 · First run, step 4</button>
+      <button type="button" data-act="screen" data-v="page" aria-pressed="false">2 · Add-ons page</button>
+      <button type="button" data-act="screen" data-v="home" aria-pressed="false">3 · Home</button>
+      <button type="button" data-act="screen" data-v="look" aria-pressed="false">4 · Appearance, fonts</button>
+    </div>
+    <p class="mock-note" id="hint"></p>
+    <div class="scroller"><div class="mock" id="mock"></div></div>
+    <p class="mock-note">The mock is drawn at desk width and scrolls sideways on a narrow screen. Nothing you type is stored. The add-on names, authors and figures are samples.</p>
+  </section>
+
+  <section>
+    <h2>What each screen holds</h2>
+    <div class="tbl"><table>
+      <thead><tr><th>#</th><th>Screen and region</th><th>Container</th><th>What it shows</th><th>When it is empty</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><b>First run, “Add-ons”.</b> Comes with Studio</td><td>List</td><td>The add-ons that ship with Studio, each with its state and one button: “Turn on”, or a key field when it needs one.</td><td>The list is never empty.</td></tr>
+        <tr><td>2</td><td><b>First run.</b> Add more add-ons</td><td>Grid of small cards, as “Add more agents” has</td><td>A search field, then “Recommended”, “All” and the kinds with counts, and six add-ons at a time with “Show more”. It opens on “Recommended”. A card says what its add-on needs. An added one moves up into the list. The list is read from one file at a link.</td><td>“No add-on matches.” with “Clear”. When the file cannot be read: “The add-on list could not be read. Try again.”</td></tr>
+        <tr><td>3</td><td><b>First run.</b> Your own add-on</td><td>One link under the grid</td><td>“Add-on from a folder or Git link”. It mirrors “Custom ACP agent”.</td><td>Not applicable.</td></tr>
+        <tr><td>4</td><td><b>Add-ons page.</b> Toolbar</td><td>One row</td><td>Search, then “All”, “On”, “Needs setup” and “Made by me” with counts, then “Clear”. The kind filter is a funnel beside the “Kind” column title, which opens a menu of the kinds with counts.</td><td>Not applicable.</td></tr>
+        <tr><td>5</td><td><b>Add-ons page.</b> Added and Available</td><td>Table with two group rows</td><td>Name with one line, kind, what it adds, author, and the state or “Add”. Added add-ons stand above available ones.</td><td>“No add-on matches.” with “Clear”.</td></tr>
+        <tr><td>6</td><td><b>Add-ons page.</b> Side panel, 344 pixels</td><td>Panel</td><td>On and off switch, what it adds, what it may do, its key field, version and source, and “Remove”.</td><td>The panel is closed until a row is chosen.</td></tr>
+        <tr><td>7</td><td><b>Home.</b> Command center tabs</td><td>Tab row</td><td>“Default” first, then a tab for each command center that an add-on supplies or that you built, then “New”.</td><td>“Default” alone.</td></tr>
+        <tr><td>8</td><td><b>Home.</b> Default</td><td>Widget grid, two columns</td><td>“Needs attention” for every repository and type, as one table with search, the type and repository filters, and sorting by any column title. It opens with the longest wait first. Under it, “Agents waiting on you” and “Coming up”. “Recent repositories” stays above.</td><td>“Nothing waits for you.”</td></tr>
+        <tr><td>9</td><td><b>Home.</b> A built command center</td><td>Widget grid, two columns</td><td>Its scope as chips, then its widgets. Each widget names the add-on it comes from.</td><td>“This command center has no widgets yet.” with “Add widgets”.</td></tr>
+        <tr><td>10</td><td><b>Home.</b> “Arrange”</td><td>The same grid, four columns</td><td>Each widget gets a handle to drag, “Move earlier” and “Move later”, the sizes S, M and L, a corner to drag, and “Remove”. A line marks where a dragged widget lands. “Done” ends it.</td><td>“Arrange” is off while a command center has no widgets.</td></tr>
+        <tr><td>11</td><td><b>Add-ons page.</b> “New from a template”</td><td>Menu</td><td>One starting template for each kind: Control, Voice, Widget and Dashboard.</td><td>Not applicable.</td></tr>
+        <tr><td>13</td><td><b>Appearance.</b> “Fonts”</td><td>Form</td><td>Interface font, terminal and code font by name with “Add a font file”, terminal size, ligatures, and a terminal preview.</td><td>The fonts that come with Studio.</td></tr>
+        <tr><td>12</td><td><b>Home.</b> “Widgets” panel, 344 pixels</td><td>Panel</td><td>Widgets on this command center, then every other widget you have with “Add”, then a link to Add-ons for more.</td><td>“Every widget you have is on this command center.”</td></tr>
+      </tbody>
+    </table></div>
+    <div class="read">
+      <p>The first run gains one step, so the rail reads Agents, Models, Repositories, Add-ons, Done, and the line above the title reads “Personal · step 4 of 5”. “Skip for now” stays, as on Agents.</p>
+      <p>The Add-ons page reuses three things Studio already has: the Settings navigation, the table style of Home, and the side panel of the Models page. Home reuses the widget grid and the “Widgets” control of a project’s command center.</p>
+      <p>On a phone the first-run step is one column with the primary action across the foot. The Add-ons table keeps the name and state on the first line and the kind and author on the second, and the side panel becomes a sheet. A command center stacks its widgets in one column.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Where the patterns come from</h2>
+    <div class="tbl"><table>
+      <thead><tr><th>#</th><th>Mobbin screen</th><th>Used for</th><th>What was taken</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><a href="https://mobbin.com/screens/e4e07047-5579-43e7-87f4-b61a25df1e46">Apollo, integrations</a></td><td>Add-ons page</td><td>Connected rows above available rows, in one list with two headings.</td></tr>
+        <tr><td>2</td><td><a href="https://mobbin.com/flows/d7e174da-5154-4f88-ad29-c151a7a8284f?tab=screens">Langdock, integrations</a></td><td>Add-ons page</td><td>The filters “All”, “Connected”, “Built by me” and “Needs configuration”.</td></tr>
+        <tr><td>3</td><td><a href="https://mobbin.com/screens/c3ee2df7-4268-4daa-a45d-194770781ec6">LangChain, integrations</a></td><td>Add-ons page</td><td>A state word on each item, such as “Connected” and “Missing scopes”.</td></tr>
+        <tr><td>4</td><td><a href="https://mobbin.com/screens/d0aa487e-b715-4005-a509-9e07d1234bd4">TheyDo, integrations</a></td><td>Both add-on screens</td><td>One row per integration with a single action at its end.</td></tr>
+        <tr><td>5</td><td><a href="https://mobbin.com/screens/0f3265cb-7621-454f-b27c-48a247c6fc90">n8n, credential</a></td><td>Side panel and key field</td><td>One key field with the setup beside the item it belongs to.</td></tr>
+        <tr><td>6</td><td><a href="https://mobbin.com/screens/aef11bc1-72ae-4e56-8f20-84e89f46187b">Linear, API key</a></td><td>Side panel</td><td>Permissions as a short list in plain words.</td></tr>
+        <tr><td>7</td><td><a href="https://mobbin.com/screens/a28d698c-7c94-4911-b915-109f260f565b">Asana, customize home</a></td><td>Home, “Widgets” panel</td><td>A panel at the side that lists widgets with “Add”, while Home stays visible.</td></tr>
+        <tr><td>8</td><td><a href="https://mobbin.com/screens/5ed0e08b-7c06-48dd-8feb-177095066e63">Jira, add a gadget</a></td><td>Home, “Widgets” panel</td><td>The author under each widget’s name.</td></tr>
+        <tr><td>9</td><td><a href="https://mobbin.com/screens/a5dd163e-dbcd-4ca2-90be-f35f7a09dd72">Twenty, dashboard tabs</a></td><td>Home, tabs</td><td>Several dashboards as tabs, with a tab that adds one.</td></tr>
+      </tbody>
+    </table></div>
+    <p class="mock-note">Each screen is here for its structure only. The page keeps Studio’s Field and Dusk palettes, its tokens and its icons. No artwork or wording was copied.</p>
+  </section>
+
+  <section>
+    <h2>What you decided on 14 December</h2>
+    <div class="cards">
+      <div class="card" style="border-left-color:var(--success)">
+        <h3>Settled</h3>
+        <div class="part"><span class="lab rec">Home</span><p>Home holds several command centers. “Default” answers “What needs me and when” with three widgets. Nothing on it is fixed: a person may move, resize or remove any widget, “Needs attention” included.</p></div>
+        <div class="part"><span class="lab rec">First run</span><p>Nothing is on before the person chooses. The grid opens on a recommended set, and search or “All” reaches the whole list.</p></div>
+        <div class="part"><span class="lab rec">Needs</span><p>An add-on can need another one. The Grok bot needs the Studio MCP server, so adding it turns the server on too, and its row says what it needs.</p></div>
+        <div class="part"><span class="lab rec">Place and word</span><p>“Add-ons” is in Settings after Harnesses and in the sidebar’s foot. The word is “Add-ons”, and the kinds are Control, Voice, Widget and Dashboard.</p></div>
+        <div class="part"><span class="lab rec">Fonts</span><p>Appearance gets a “Fonts” group: the interface font, the terminal and code font by name, its size, ligatures and a preview. Screen 4 shows it.</p></div>
+      </div>
+      <div class="card">
+        <h3>Settled: a library for dragging</h3>
+        <div class="part"><span class="lab q">Question</span><p>The website has no code for dragging today. Building the widget dragging needs either a small open-source library called dnd kit, or dragging code written by hand.</p></div>
+        <div class="part"><span class="lab rec">Decision</span><p>You approved adding dnd kit on 14 December.</p></div>
+        <div class="part"><span class="lab why">Reason</span><p>It already handles the keyboard, touch screens and screen readers, which is where hand-written dragging usually breaks.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>What this proposal leaves out</h2>
+    <ul class="plain">
+      <li>How an add-on is written, packaged and trusted. That is the next spec, and the side panel’s “What it may do” list is where its permissions will show.</li>
+      <li>How add-ons are published and installed. You named HACS, the Home Assistant Community Store, as the model to study, and the plugin spec starts there.</li>
+      <li>Which add-ons are recommended, and what else may need what. The mock’s choices are samples.</li>
+      <li>Font files added to the server, and fonts as an add-on. The mock shows the button only.</li>
+      <li>The repository that will hold the add-on list, like the one planned for the model list. For now the list is one file at a link. Who publishes to it and how updates arrive are not decided.</li>
+      <li>What each template contains. The menu only shows that every kind has one. A widget’s template will have to say which of the three sizes it offers.</li>
+      <li>Who may add an add-on on a Team plan. That belongs to the admin area you deferred.</li>
+      <li>Phone pictures. The phone layout is described in words above and is not drawn.</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+const P = {
+  puzzle: 'M15.4 4.3a2 2 0 1 0-3.8 0H7v4.6a2 2 0 1 1 0 3.8V18h4.6a2 2 0 1 1 3.8 0H20v-5.3a2 2 0 1 0 0-3.8V4.3z',
+  plus: 'M12 5v14M5 12h14', check: 'M5 12.5l4.5 4.5L19 7.5', x: 'M6 6l12 12M18 6L6 18',
+  search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
+  mic: 'M12 4a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V7a3 3 0 0 0-3-3zM6 11a6 6 0 0 0 12 0M12 17v3',
+  plug: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4', bot: 'M12 4v3M6 7h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2zM9 13v1M15 13v1',
+  grid: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z', chart: 'M5 20V10M12 20V4M19 20v-7',
+  key: 'M14.5 9.5a4 4 0 1 1-3.2 6.4L4 20v-3l5.3-5.3A4 4 0 0 1 14.5 9.5zM16 10h.01', gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.5 1.5M16.2 16.2l1.5 1.5M17.7 6.3l-1.5 1.5M7.8 16.2l-1.5 1.5',
+  sliders: 'M4 7h10M18 7h2M4 17h4M12 17h8M14 5v4M8 15v4', back: 'M19 12H5M11 6l-6 6 6 6', folder: 'M4 6h6l2 2h8v10H4z',
+  funnel: 'M4 5h16l-6 8v6l-4-2v-4z',
+  grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01', left: 'M15 6l-6 6 6 6', right: 'M9 6l6 6-6 6', code: 'M8 8l-4 4 4 4M16 8l4 4-4 4M13 6l-2 12',
+  gauge: 'M5 17a8 8 0 1 1 14 0M12 13l4-4', flow: 'M6 4v8a4 4 0 0 0 4 4h4M6 4a2 2 0 1 0 0 .01M16 16a2 2 0 1 0 4 0 2 2 0 0 0-4 0', term: 'M4 5h16v14H4zM8 10l3 2-3 2M13 15h3',
+};
+const ic = (n) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
+const KIND_ICON = { Control: 'plug', Voice: 'mic', Widget: 'chart', Dashboard: 'grid' };
+
+const ADDONS = [
+  { id: 'mcp', name: 'Studio MCP server', by: 'LGTM Studio', kind: 'Control', ships: true, line: 'Lets other agents read and drive Studio.', adds: ['An MCP server with 14 tools', 'An address and a token for each agent you allow'], may: ['Read projects, sprints and requests', 'Answer requests on your behalf', 'Start and stop agents'], version: '0.4.0', source: 'Ships with Studio' },
+  { id: 'voice', name: 'ChatGPT Live voice', by: 'LGTM Studio', kind: 'Voice', ships: true, key: 'OpenAI API key', line: 'Talk to a lead and hear its answers.', adds: ['A microphone button in the composer', 'Spoken answers from a project lead'], may: ['Hear the microphone while you hold the button', 'Send your speech to OpenAI with your key', 'Read the conversation it speaks in'], version: '0.2.1', source: 'Ships with Studio' },
+  { id: 'release', rec: true, name: 'Release watch', by: 'tomas-lind', kind: 'Dashboard', line: 'A command center for release week.', adds: ['The command center “Release watch” on Home', 'The widgets “Failed runs” and “Pull requests”'], may: ['Read requests, runs and pull requests'], version: '1.3.0', source: 'github.com/tomas-lind/release-watch' },
+  { id: 'spend', rec: true, name: 'Spend by repository', by: 'LGTM Studio', kind: 'Widget', line: 'Tokens used this week, by repository.', adds: ['The widget “Spend by repository”'], may: ['Read usage figures'], version: '0.9.2', source: 'Add-on list' },
+  { id: 'queue', name: 'My queue', by: 'You', kind: 'Widget', mine: true, line: 'Requests older than an hour, oldest first.', adds: ['The widget “My queue”'], may: ['Read requests'], version: 'Local folder', source: '~/projects/studio-addons/my-queue' },
+  { id: 'grok', name: 'Grok bot', by: 'anneli-voss', needs: ['mcp'], rec: true, kind: 'Control', key: 'xAI API key', line: 'Lets a Grok bot automate Studio.', adds: ['A way for a Grok bot to drive Studio'], may: ['Read projects, sprints and requests', 'Answer requests on your behalf', 'Start and stop agents'], version: '0.6.0', source: 'Add-on list' },
+  { id: 'ci', rec: true, name: 'CI runs', by: 'mira-okafor', kind: 'Widget', line: 'The latest workflow runs across repositories.', adds: ['The widget “CI runs”'], may: ['Read workflow runs'], version: '2.0.1', source: 'Add-on list' },
+  { id: 'standup', rec: true, name: 'Standup digest', by: 'dev-harbor', kind: 'Dashboard', line: 'What every project did since yesterday.', adds: ['The command center “Standup” on Home', 'The widget “Since yesterday”'], may: ['Read projects, sprints and commits'], version: '0.3.4', source: 'Add-on list' },
+  { id: 'heat', name: 'Review heatmap', by: 'mira-okafor', kind: 'Widget', line: 'Where review rounds pile up, by team.', adds: ['The widget “Review heatmap”'], may: ['Read reviews'], version: '1.1.0', source: 'Add-on list' },
+  { id: 'api', name: 'HTTP control API', by: 'LGTM Studio', kind: 'Control', line: 'Drive Studio from scripts and schedulers.', adds: ['An HTTP API with a token for each caller'], may: ['Read projects and requests', 'Start and stop agents'], version: '0.1.3', source: 'Add-on list' },
+  { id: 'dictate', name: 'Local dictation', by: 'pavel-rin', kind: 'Voice', line: 'Dictate a message without sending audio away.', adds: ['A dictation button in the composer'], may: ['Hear the microphone while you hold the button'], version: '0.8.0', source: 'Add-on list' },
+  { id: 'tg', name: 'Telegram bot', by: 'dev-harbor', kind: 'Control', key: 'Telegram bot token', line: 'Answer requests from a Telegram chat.', adds: ['A bot that sends requests and takes answers'], may: ['Read open requests', 'Answer requests on your behalf'], version: '1.0.2', source: 'Add-on list' },
+  { id: 'burn', name: 'Sprint burndown', by: 'pavel-rin', kind: 'Widget', line: 'Tasks left in each sprint, day by day.', adds: ['The widget “Sprint burndown”'], may: ['Read sprints and tasks'], version: '0.5.1', source: 'Add-on list' },
+  { id: 'alarm', rec: true, name: 'Limit alarms', by: 'anneli-voss', kind: 'Widget', line: 'Accounts that reach a limit in the next hour.', adds: ['The widget “Limit alarms”'], may: ['Read usage figures'], version: '0.2.0', source: 'Add-on list' },
+  { id: 'night', name: 'Night shift', by: 'tomas-lind', kind: 'Dashboard', line: 'What ran while you were away.', adds: ['The command center “Night shift” on Home'], may: ['Read projects, runs and commits'], version: '0.7.0', source: 'Add-on list' },
+];
+const A = Object.fromEntries(ADDONS.map((a) => [a.id, a]));
+const WIDGETS = {
+  attn: { name: 'Needs attention', by: 'LGTM Studio' }, blocked: { name: 'Agents waiting on you', by: 'LGTM Studio' }, soon: { name: 'Coming up', by: 'LGTM Studio' }, working: { name: 'Working now', by: 'LGTM Studio' }, usage: { name: 'Usage', by: 'LGTM Studio' },
+  runs: { name: 'Failed runs', addon: 'release' }, prs: { name: 'Pull requests', addon: 'release' }, spend: { name: 'Spend by repository', addon: 'spend' },
+  queue: { name: 'My queue', addon: 'queue' }, ci: { name: 'CI runs', addon: 'ci' }, heat: { name: 'Review heatmap', addon: 'heat' }, since: { name: 'Since yesterday', addon: 'standup' },
+};
+const REQ = [
+  ['Merge docs/api-reference into main', 'Merge', 'atlas-docs', 'API reference', 'Project lead', '1 hr 25 min', 1],
+  ['How big is a large item?', 'Question', 'lgtm-studio', 'Agent console', 'Build lead', '1 hr 12 min', 1],
+  ['Not signed in to Codex on Buildbox', 'Errored start', 'billing-api', 'Invoice exports', 'Builder 2', '41 min', 0],
+  ['Statement 7 is stuck after round 3', 'Question', 'lgtm-studio', 'Standing permission rules', 'Planning lead', '34 min', 0],
+  ['Where should an agent’s thread open?', 'Question', 'lgtm-studio', 'Agent console', 'Build lead', '18 min', 0],
+  ['Run the web tests', 'Approval', 'lgtm-studio', 'Agent console', 'Builder 2', '6 min', 0],
+  ['Read the review trace', 'Approval', 'lgtm-studio', 'Agent console', 'Reviewer', '2 min', 0],
+];
+
+const st = {
+  screen: 'setup',
+  fr: { mcp: 'off', voice: 'off' }, frQ: '', frKind: 'rec', font: 'JetBrains Mono', fsize: 13, liga: false, frMore: false, aq: '', atype: 'all', arepo: 'all', asort: [7, -1],
+  s: { mcp: 'on', voice: 'setup', release: 'on', spend: 'on', queue: 'on' }, sel: null, filter: 'all', pkind: 'all', kmenu: false, q: '',
+  center: 'default', gallery: false, edit: false, sizes: {}, tpl: false,
+  centers: { default: ['attn', 'blocked', 'soon'], release: ['attn', 'runs', 'prs', 'spend'], mine: [] }, mineMade: false,
+};
+const HINTS = {
+  setup: 'Search or pick a kind to narrow “Add more add-ons”. Try “Turn on” for the voice add-on to see the key field.',
+  page: 'Choose a row to open its panel. “New from a template” lists one template for each kind. Turn “Release watch” off, then open Home: its tab is gone.',
+  look: 'Type a font name, such as MesloLGS NF, and press Enter. The preview uses it when this computer has it.',
+  home: 'Press “Arrange”, then drag a widget by its handle, drag its corner, or press S, M or L. Click a column title to sort the table. Open “Widgets” to change it, or “New” to build your own.',
+};
+const stateOf = (map, id) => map[id] || 'none';
+const effState = (map, a) => { const v = map[a.id] || 'none'; return v === 'on' && (a.needs || []).some((n) => map[n] !== 'on') ? 'dep' : v; };
+function turnOn(map, id) { map[id] = A[id].key ? 'setup' : 'on'; (A[id].needs || []).forEach((n) => { if (map[n] !== 'on' && map[n] !== 'setup') turnOn(map, n); }); }
+const needLine = (a) => a.needs ? 'Needs ' + a.needs.map((n) => A[n].name).join(', ') : '';
+const stWord = (v, a) => v === 'dep' ? `<span class="st setup"><i></i>${needLine(a)}</span>` : v === 'on' ? '<span class="st on"><i></i>On</span>' : v === 'setup' ? '<span class="st setup"><i></i>Needs a key</span>' : '<span class="st off"><i></i>Off</span>';
+const tile = (a) => `<span class="tile">${ic(KIND_ICON[a.kind])}</span>`;
+
+function setup() {
+  const added = ADDONS.filter((a) => st.fr[a.id]);
+  const pool = ADDONS.filter((a) => !st.fr[a.id] && !a.mine);
+  const q = st.frQ.toLowerCase();
+  const hit = (a) => !q || (a.name + ' ' + a.line + ' ' + a.by + ' ' + a.kind).toLowerCase().includes(q);
+  const inKind = (a, k) => k === 'all' || (k === 'rec' ? a.rec || !!q : a.kind === k);
+  const match = pool.filter((a) => hit(a) && inKind(a, st.frKind));
+  const rest = match.slice(0, st.frMore ? match.length : 6);
+  const kseg = [['rec', 'Recommended'], ['all', 'All'], ...Object.keys(KIND_ICON).map((k) => [k, k])].map(([id, l]) => `<button data-act="fr-kind" data-v="${id}" aria-pressed="${st.frKind === id}">${l} <span class="n">${pool.filter((a) => hit(a) && inKind(a, id)).length}</span></button>`).join('');
+  const on = added.filter((a) => effState(st.fr, a) === 'on').length, need = added.filter((a) => st.fr[a.id] === 'setup').length;
+  const row = (a) => {
+    const v = effState(st.fr, a);
+    const act = v === 'dep' ? `<button class="btn" data-act="fr-on" data-v="${a.needs[0]}">Turn on ${A[a.needs[0]].name}</button>` : v === 'on' ? `<button class="btn ghost" data-act="fr-off" data-v="${a.id}">Turn off</button>`
+      : v === 'setup' ? `<button class="btn ghost" data-act="fr-off" data-v="${a.id}">Cancel</button>`
+      : `<button class="btn" data-act="fr-on" data-v="${a.id}">Turn on</button>`;
+    return `<div class="arow">${tile(a)}<div class="grow"><b>${a.name}</b><small>${a.line}</small></div>${stWord(v, a)}${act}</div>` +
+      (v === 'setup' ? `<div class="abody"><label for="fr-key-${a.id}">${a.key}</label><div class="line"><input class="input mono grow" id="fr-key-${a.id}" type="password" placeholder="Paste the key" autocomplete="off"><button class="btn primary" data-act="fr-save" data-v="${a.id}">Save key</button></div><small>The key stays on this server.</small></div>` : '');
+  };
+  return `<div class="mock fr">
+    <div class="fr-rail"><div class="brand"><span class="lg-mark">LG</span>LGTM Studio</div>
+      <ol class="steps">${['Agents', 'Models', 'Repositories'].map((n) => `<li class="done"><span class="mk">${ic('check')}</span>${n}</li>`).join('')}
+        <li class="now" aria-current="step"><span class="mk">4</span>Add-ons</li><li><span class="mk">5</span>Done</li></ol>
+      <span class="grow"></span><button class="btn ghost">Skip setup</button></div>
+    <div class="fr-main"><div class="fr-body"><div class="fr-col">
+      <span class="muted" style="font-size:var(--sm)">Personal · step 4 of 5</span>
+      <h3>Choose your add-ons</h3>
+      <p>More ways into Studio, and more to show on Home.</p>
+      <div class="eye">On this server · ${on} on${need ? ` · ${need} needs a key` : ''}</div>
+      <div class="rows">${added.map(row).join('')}</div>
+      <div class="eye">Add more add-ons · ${pool.length} in the list</div>
+      <div class="frbar"><input class="input" id="fr-q" placeholder="Search by name, author or what it does" value="${st.frQ.replace(/"/g, '&quot;')}" aria-label="Search add-ons"><div class="seg" role="group" aria-label="Kind">${kseg}</div></div>
+      ${match.length ? '' : `<div class="empty" style="padding:14px 0">No add-on matches. <button class="btn" data-act="fr-clear">Clear</button></div>`}
+      <div class="grid2">${rest.map((a) => `<div class="acard">${tile(a)}<div class="grow"><b>${a.name}</b><small>${a.needs ? a.kind + ' · ' + needLine(a).toLowerCase().replace('needs', 'needs') : a.kind + ' · by ' + a.by}</small></div><button class="btn" data-act="fr-add" data-v="${a.id}" aria-label="Add ${a.name}">${ic('plus')}Add</button></div>`).join('')}</div>
+      <div class="frmore">${match.length > 6 ? `<button class="btn" data-act="fr-more">${st.frMore ? 'Show fewer' : `Show ${match.length - 6} more`}</button>` : ''}<span class="muted">Showing ${rest.length} of ${match.length}</span><span class="grow"></span><button class="btn ghost">${ic('folder')}Add-on from a folder or Git link</button></div>
+    </div></div>
+    <div class="fr-foot"><div><button class="btn ghost lg">${ic('back')}Back</button><span class="grow"></span><button class="btn ghost lg">Skip for now</button><button class="btn primary lg">Continue</button></div></div></div>
+  </div>`;
+}
+
+function side(cur) {
+  const n = (id, icon, label, extra = '') => `<button class="nav" data-act="screen" data-v="${id}" ${cur === id ? 'aria-current="page"' : ''}>${ic(icon)}${label}${extra}</button>`;
+  const d = (icon, label) => `<span class="nav dim">${ic(icon)}${label}</span>`;
+  return `<div class="side"><div class="brand"><span class="lg-mark">LG</span>LGTM Studio</div>
+    ${n('home', 'home', 'Home', '<span class="cnt">7</span>')}${d('search', 'Find project or agent')}${d('term', 'Terminal')}
+    <div class="eye">Repositories</div>${d('folder', 'lgtm-studio')}${d('folder', 'atlas-docs')}${d('folder', 'billing-api')}
+    <span class="grow"></span>${d('gauge', 'Usage')}${d('flow', 'Workflows')}${n('page', 'puzzle', 'Add-ons')}${n('look', 'gear', 'Settings')}</div>`;
+}
+
+function page() {
+  const mine = (a) => !!a.mine, v = (a) => effState(st.s, a), inFilter = (a, f) => f === 'all' || (f === 'mine' ? mine(a) : f === 'setup' ? ['setup', 'dep'].includes(v(a)) : v(a) === f);
+  const counts = { all: ADDONS.length, on: ADDONS.filter((a) => v(a) === 'on').length, setup: ADDONS.filter((a) => inFilter(a, 'setup')).length, mine: ADDONS.filter(mine).length };
+  const base = (a) => inFilter(a, st.filter) && (!st.q || (a.name + ' ' + a.line + ' ' + a.by + ' ' + a.kind).toLowerCase().includes(st.q.toLowerCase()));
+  const keep = (a) => base(a) && (st.pkind === 'all' || a.kind === st.pkind);
+  const kseg = [['all', 'All kinds'], ...Object.keys(KIND_ICON).map((k) => [k, k])].map(([id, l]) => `<button role="menuitemradio" aria-checked="${st.pkind === id}" data-act="pkind" data-v="${id}">${st.pkind === id ? ic('check') : '<span class="ic"></span>'}<span class="grow">${l}</span><span class="muted">${ADDONS.filter((a) => base(a) && (id === 'all' || a.kind === id)).length}</span></button>`).join('');
+  const list = ADDONS.filter(keep), added = list.filter((a) => v(a) !== 'none'), avail = list.filter((a) => v(a) === 'none');
+  const tr = (a) => `<tr class="r" data-act="sel" data-v="${a.id}" aria-selected="${st.sel === a.id}" tabindex="0">
+    <td><div class="nm">${tile(a)}<div><b>${a.name}</b><small>${a.line}${a.needs ? ' ' + needLine(a) + '.' : ''}</small></div></div></td>
+    <td><span class="kind">${a.kind}</span></td>${st.sel ? '' : `<td class="muted">${a.adds[0]}</td><td class="muted">${a.by}</td>`}
+    <td class="act">${v(a) === 'none' ? `<button class="btn" data-act="add" data-v="${a.id}" aria-label="Add ${a.name}">${ic('plus')}Add</button>` : stWord(v(a), a)}</td></tr>`;
+  const seg = [['all', 'All'], ['on', 'On'], ['setup', 'Needs setup'], ['mine', 'Made by me']].map(([id, l]) => `<button data-act="filter" data-v="${id}" aria-pressed="${st.filter === id}">${l} <span class="n">${counts[id]}</span></button>`).join('');
+  const a = st.sel && A[st.sel];
+  return `<div class="mock app">${side('page')}<div class="main">
+    <div class="top"><span class="crumb">Settings</span><span class="crumb">›</span>Add-ons<span class="st on live"><i></i>Live</span></div>
+    <div class="content pg ${a ? 'open' : ''}">
+      <div class="snav">${['Machines', 'Harnesses'].map((x) => `<span class="nav dim">${x}</span>`).join('')}<span class="nav" aria-current="page">${ic('puzzle')}Add-ons</span>${['Notifications', 'Workflows', 'Appearance', 'Models', 'Connections', 'About'].map((x) => `<span class="nav dim">${x}</span>`).join('')}</div>
+      <div class="pg-main">
+        <div class="pg-head"><h3>Add-ons</h3><span class="grow"></span><span class="pop"><button class="btn" data-act="tpl" aria-expanded="${st.tpl}">${ic('code')}New from a template</button>${st.tpl ? `<div class="menu" role="menu">${[['Control', 'A way for another program or bot to drive Studio'], ['Voice', 'Speech in and out of a conversation'], ['Widget', 'One tile on a command center, in three sizes'], ['Dashboard', 'A whole command center on Home']].map(([k, d]) => `<button role="menuitem" data-act="tpl">${ic(KIND_ICON[k])}<span><b>${k}</b><small>${d}</small></span></button>`).join('')}</div>` : ''}</span><button class="btn">${ic('folder')}Add from a folder or Git link</button><button class="btn">Check for updates</button></div>
+        <div class="pg-sub">${counts.on} on${counts.setup ? `, ${counts.setup} needs a key` : ''} · ${ADDONS.filter((x) => v(x) === 'none').length} more in the list</div>
+        <div class="bar"><input class="input" id="pg-q" style="width:190px" placeholder="Search add-ons" value="${st.q.replace(/"/g, '&quot;')}" aria-label="Search add-ons"><div class="seg" role="group" aria-label="Show">${seg}</div>${st.q || st.filter !== 'all' || st.pkind !== 'all' ? '<button class="btn ghost" data-act="clear">Clear</button>' : ''}</div>
+        ${list.length ? `<table class="al"><colgroup><col><col style="width:136px">${st.sel ? '' : '<col style="width:27%"><col style="width:112px">'}<col style="width:124px"></colgroup>
+          <thead><tr><th>Add-on</th><th class="kth">Kind${st.pkind !== 'all' ? ' · ' + st.pkind : ''}<button class="fbtn" data-act="kmenu" aria-haspopup="menu" aria-expanded="${st.kmenu}" ${st.pkind !== 'all' ? 'data-on' : ''} aria-label="Filter by kind" title="Filter by kind">${ic('funnel')}</button>${st.kmenu ? `<div class="menu left" role="menu">${kseg}</div>` : ''}</th>${st.sel ? '' : '<th>Adds</th><th>By</th>'}<th></th></tr></thead><tbody>
+          ${added.length ? `<tr class="g"><td colspan="${st.sel ? 3 : 5}">Added · ${added.length}</td></tr>${added.map(tr).join('')}` : ''}
+          ${avail.length ? `<tr class="g"><td colspan="${st.sel ? 3 : 5}">Available · ${avail.length}</td></tr>${avail.map(tr).join('')}` : ''}
+          </tbody></table>` : `<div class="empty">No add-on matches. <button class="btn" data-act="clear">Clear</button></div>`}
+      </div>
+      ${a ? panel(a) : ''}
+    </div></div></div>`;
+}
+function panel(a) {
+  const v = effState(st.s, a);
+  return `<aside class="insp" aria-label="${a.name}">
+    <div class="i-top"><div><span class="muted" style="font-size:var(--sm)">${a.kind} · by ${a.by}</span><h4>${a.name}</h4></div><button class="btn icon ghost" data-act="close" aria-label="Close">${ic('x')}</button><p>${a.line}</p></div>
+    <div class="i-scroll">
+      ${v !== 'none' ? `<div class="i-sec"><div style="display:flex;align-items:center;gap:10px">${stWord(v, a)}<span class="grow"></span><button class="sw" role="switch" aria-checked="${v !== 'off'}" aria-label="${a.name} on" data-act="toggle" data-v="${a.id}"></button></div>
+        ${a.key ? `<label class="eye" for="pk">${a.key}</label><div style="display:flex;gap:8px"><input class="input mono grow" id="pk" type="password" placeholder="${v === 'on' ? '••••••••••••3f9a' : 'Paste the key'}" autocomplete="off"><button class="btn ${v === 'setup' ? 'primary' : ''}" data-act="save" data-v="${a.id}">${v === 'on' ? 'Replace' : 'Save key'}</button></div>` : ''}</div>` : ''}
+      <div class="i-sec"><span class="eye">What it adds</span><ul>${a.adds.map((x) => `<li>${ic('plus')}<span>${x}</span></li>`).join('')}</ul></div>
+      ${a.needs ? `<div class="i-sec"><span class="eye">Needs</span><ul>${a.needs.map((n) => `<li>${ic(KIND_ICON[A[n].kind])}<span class="grow">${A[n].name}</span>${st.s[n] === 'on' ? stWord('on') : `<button class="btn" data-act="add" data-v="${n}">Turn on</button>`}</li>`).join('')}</ul></div>` : ''}
+      <div class="i-sec"><span class="eye">What it may do</span><ul>${a.may.map((x) => `<li>${ic('key')}<span>${x}</span></li>`).join('')}</ul></div>
+      <div class="i-sec"><span class="eye">Details</span><div class="pairs"><span>Version</span><span>${a.version}</span><span>Source</span><span class="mono">${a.source}</span><span>Runs on</span><span>This server</span></div></div>
+    </div>
+    <div class="i-foot">${v === 'none' ? `<button class="btn primary" data-act="add" data-v="${a.id}">${ic('plus')}${a.needs && a.needs.some((n) => st.s[n] !== 'on') ? 'Add with ' + a.needs.map((n) => A[n].name).join(', ') : 'Add'}</button>` : a.ships ? `<span class="muted" style="font-size:var(--sm)">Ships with Studio</span>` : `<button class="btn ghost" data-act="remove" data-v="${a.id}">Remove</button>`}</div>
+  </aside>`;
+}
+
+const has = (w) => !WIDGETS[w].addon || st.s[WIDGETS[w].addon] === 'on';
+function centers() {
+  const c = [['default', 'Default', '']];
+  if (st.s.release === 'on') c.push(['release', 'Release watch', 'by tomas-lind']);
+  if (st.s.standup === 'on') c.push(['standup', 'Standup', 'by dev-harbor']);
+  if (st.mineMade) c.push(['mine', 'My command center', 'by you']);
+  return c;
+}
+[85, 72, 41, 34, 18, 6, 2].forEach((m, i) => REQ[i].push(m));
+const ACOLS = [['Title', 0], ['Type', 1], ['Repository', 2], ['Project', 3], ['Agent', 4], ['Waiting', 7]];
+function attn(rows, wide, tools) {
+  let bar = '';
+  if (tools) {
+    const q = st.aq.toLowerCase();
+    const hit = (r) => (!q || r.slice(0, 5).join(' ').toLowerCase().includes(q)) && (st.arepo === 'all' || r[2] === st.arepo);
+    const seg = ['all', 'Question', 'Approval', 'Merge', 'Errored start'].map((t) => `<button data-act="a-type" data-v="${t}" aria-pressed="${st.atype === t}">${t === 'all' ? 'All' : t} <span class="n">${rows.filter((r) => hit(r) && (t === 'all' || r[1] === t)).length}</span></button>`).join('');
+    const repos = [...new Set(rows.map((r) => r[2]))].sort();
+    const active = st.aq || st.atype !== 'all' || st.arepo !== 'all';
+    bar = `<div class="abar"><input class="input" id="a-q" style="width:170px" placeholder="Search" value="${st.aq.replace(/"/g, '&quot;')}" aria-label="Search requests"><div class="seg" role="group" aria-label="Type">${seg}</div>
+      <select class="input" id="a-repo" aria-label="Repository"><option value="all">Repository: all</option>${repos.map((x) => `<option value="${x}" ${st.arepo === x ? 'selected' : ''}>${x}</option>`).join('')}</select>
+      ${active ? '<button class="btn ghost" data-act="a-clear">Clear</button>' : ''}</div>`;
+    const [c, d] = st.asort;
+    rows = rows.filter((r) => hit(r) && (st.atype === 'all' || r[1] === st.atype)).sort((x, y) => (x[c] > y[c] ? 1 : x[c] < y[c] ? -1 : 0) * d);
+  }
+  const cols = ACOLS.filter(([n]) => wide || n === 'Title' || n === 'Type' || n === 'Waiting');
+  const W = { Type: '104px', Repository: '104px', Project: '22%', Agent: '120px', Waiting: '96px' };
+  const th = ([n, c]) => { const on = tools && st.asort[0] === c, cls = n === 'Waiting' ? ' class="num"' : '';
+    return tools ? `<th${cls} aria-sort="${on ? (st.asort[1] > 0 ? 'ascending' : 'descending') : 'none'}"><button class="sort" data-act="a-sort" data-v="${c}">${on ? (st.asort[1] > 0 ? '↑ ' : '↓ ') : ''}${n}</button></th>` : `<th${cls}>${n}</th>`; };
+  const td = (r, [n, c]) => n === 'Type' ? `<td><span class="k ${r[1] === 'Errored start' ? 'err' : ''}">${r[1]}</span></td>` : n === 'Repository' ? `<td class="mono muted">${r[2]}</td>` : n === 'Waiting' ? `<td class="num ${r[6] ? 'long' : ''}">${r[5]}</td>` : `<td>${r[c]}</td>`;
+  return `${bar}<table class="rq"><colgroup>${cols.map(([n]) => `<col${W[n] ? ` style="width:${W[n]}"` : ''}>`).join('')}</colgroup>
+    <thead><tr>${cols.map(th).join('')}</tr></thead><tbody>
+    ${rows.map((r) => `<tr>${cols.map((col) => td(r, col)).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted">No request matches.</td></tr>`}</tbody></table>`;
+}
+const li = (rows) => `<ul class="wl">${rows.map(([d, t, e]) => `<li>${d ? `<span class="dot ${d}"></span>` : ''}<span class="t">${t}</span><span class="e">${e}</span></li>`).join('')}</ul>`;
+const ROWS = {
+  blocked: [['run', 'Build lead · Threads · idle until you answer', '1 hr 12 min'], ['run', 'Planning lead · stopped at statement 7', '34 min'], ['run', 'Builder 2 · Shell · waits to run the web tests', '6 min'], ['run', 'Reviewer · waits to read the trace', '2 min']],
+  soon: [['', 'Full run on dev finishes', 'in 12 min'], ['', 'Team account reaches its weekly limit', 'in about 50 min'], ['', 'LS-A01-3 goes to review and will ask for a merge', 'in about 1 hr'], ['', 'Pro account limit resets', 'Thursday']],
+  runs: [['bad', 'web tests · lgtm-studio · wt/sidebar', '12 min ago'], ['bad', 'contract check · billing-api · main', '1 hr ago'], ['run', 'full run · lgtm-studio · dev', 'running']],
+  prs: [['', '#107 Rebuild the sidebar rail', '2 reviews'], ['', '#106 Three-pass review fixes', 'merged'], ['', '#41 Invoice export columns', 'waiting']],
+  working: [['ok', 'Builder 1 · Shell · editing Sidebar.tsx', 'LS-A01-14'], ['ok', 'Test writer · Threads · writing a test', 'LS-A01-19'], ['ok', 'Review lead · scoring round 2', '']],
+  queue: [['', 'Merge docs/api-reference into main', '1 hr 25 min'], ['', 'How big is a large item?', '1 hr 12 min']],
+  ci: [['ok', 'full run · dev', '7,796 passed'], ['bad', 'web tests · wt/sidebar', '3 failed']],
+  since: [['', 'Agent console merged LS-A01-1', 'yesterday'], ['', 'Invoice exports opened 2 sprints', 'yesterday']],
+};
+const SIZE_NAME = { S: 'Small', M: 'Medium', L: 'Large' };
+const fixedAt = () => false;
+const sizesOf = (id, center) => fixedAt(id, center) ? ['L'] : id === 'attn' ? ['M', 'L'] : ['S', 'M', 'L'];
+const sizeOf = (id, center) => (st.sizes[center] && st.sizes[center][id]) || (id === 'attn' ? 'L' : 'M');
+function widget(id, center) {
+  const w = WIDGETS[id], size = sizeOf(id, center), fixed = fixedAt(id, center), rows = ROWS[id];
+  let body = '', n = '';
+  if (id === 'attn') { const rq = center === 'release' ? REQ.filter((r) => r[1] === 'Merge' || r[1] === 'Errored start') : REQ; body = attn(rq, size === 'L' && !st.gallery, center === 'default'); n = rq.length; }
+  else if (id === 'spend') body = [['lgtm-studio', 78, '31.2M'], ['billing-api', 41, '16.4M'], ['atlas-docs', 12, '4.8M']].map(([nm, p, t]) => `<div class="share"><span class="mono">${nm}</span><i style="width:${p}%"></i><span>${t}</span></div>`).join('');
+  else if (id === 'usage') body = `<div class="share"><span>5 hours</span><i style="width:34%"></i><span>34%</span></div><div class="share"><span>This week</span><i style="width:41%"></i><span>41%</span></div>`;
+  else if (!rows) body = li([['', 'Sample rows', '']]);
+  else body = size === 'S' ? `<div class="fig"><b>${rows.length}</b><span>${rows[0][1]}</span></div>` : li(rows);
+  const src = w.addon ? `<span class="src">${ic('puzzle')}${A[w.addon].name === w.name ? 'by ' + A[w.addon].by : A[w.addon].name}</span>` : '';
+  const sizes = sizesOf(id, center);
+  const tools = `<span class="w-tools">${fixed ? '<span class="muted" style="font-size:var(--xs);font-weight:400">Always first</span>' : `<button class="x" data-act="w-mv" data-v="${id}:-1" aria-label="Move ${w.name} earlier" title="Move earlier">${ic('left')}</button><button class="x" data-act="w-mv" data-v="${id}:1" aria-label="Move ${w.name} later" title="Move later">${ic('right')}</button>`}
+    <span class="seg sz" role="group" aria-label="Size of ${w.name}">${['S', 'M', 'L'].map((z) => `<button data-act="w-size" data-v="${id}:${z}" aria-pressed="${size === z}" ${sizes.includes(z) ? '' : 'disabled'} title="${SIZE_NAME[z]}" aria-label="${SIZE_NAME[z]}">${z}</button>`).join('')}</span>
+    ${fixed ? '' : `<button class="x" data-act="w-rm" data-v="${id}" aria-label="Remove ${w.name}" title="Remove">${ic('x')}</button>`}</span>`;
+  return `<div class="w ${size} ${st.edit ? 'editing' : ''}" data-w="${id}"><div class="w-h">${st.edit && !fixed ? `<span class="grip" draggable="true" data-grip="${id}" title="Drag to move" aria-hidden="true">${ic('grip')}</span>` : ''}<span class="w-n">${w.name}</span>${n ? `<span class="n">${n}</span>` : ''}${st.edit ? tools : src}</div><div class="w-b">${body}</div>${st.edit && sizes.length > 1 ? `<span class="rz" data-rz="${id}" title="Drag to resize" aria-hidden="true"></span>` : ''}</div>`;
+}
+function home() {
+  const cs = centers(); if (!cs.some((c) => c[0] === st.center)) st.center = 'default';
+  const ids = (st.centers[st.center] || []).filter(has);
+  const scope = st.center === 'default' ? `<span class="chip">All repositories</span><span class="chip">Every type</span>`
+    : st.center === 'release' ? `<span class="chip">lgtm-studio</span><span class="chip">billing-api</span><span class="chip">Merge and Errored start</span><button class="btn ghost">Change scope</button>`
+    : `<span class="chip">All repositories</span><button class="btn ghost">Change scope</button>`;
+  const others = Object.keys(WIDGETS).filter((w) => has(w) && !ids.includes(w));
+  const gal = st.gallery ? `<aside class="gal" aria-label="Widgets"><div class="i-top"><div><span class="muted" style="font-size:var(--sm)">${cs.find((c) => c[0] === st.center)[1]}</span><h4>Widgets</h4></div><button class="btn icon ghost" data-act="gal" aria-label="Close">${ic('x')}</button></div>
+    <div class="i-scroll"><div class="ghead eye">On this command center · ${ids.length}</div>
+      ${ids.map((w) => `<div class="gitem"><div class="grow"><b>${WIDGETS[w].name}</b><small>${WIDGETS[w].addon ? 'From ' + A[WIDGETS[w].addon].name + ' · by ' + A[WIDGETS[w].addon].by : 'By LGTM Studio'}</small></div><button class="btn ghost" data-act="w-rm" data-v="${w}">Remove</button></div>`).join('') || '<div class="gitem muted">None yet.</div>'}
+      <div class="ghead eye">More widgets you have · ${others.length}</div>
+      ${others.map((w) => `<div class="gitem"><div class="grow"><b>${WIDGETS[w].name}</b><small>${WIDGETS[w].addon ? 'From ' + A[WIDGETS[w].addon].name + ' · by ' + A[WIDGETS[w].addon].by : 'By LGTM Studio'}</small></div><button class="btn" data-act="w-add" data-v="${w}">${ic('plus')}Add</button></div>`).join('') || '<div class="gitem muted">Every widget you have is on this command center.</div>'}
+    </div><div class="i-foot"><button class="btn" data-act="screen" data-v="page">${ic('puzzle')}Get more in Add-ons</button></div></aside>` : '';
+  return `<div class="mock app">${side('home')}<div class="main">
+    <div class="top">Home<span class="st on live"><i></i>Live</span></div>
+    <div class="content hm ${st.gallery ? 'open' : ''}">
+      <div class="tabs" role="tablist" aria-label="Command centers">${cs.map(([id, l, by]) => `<button class="tab" role="tab" aria-selected="${st.center === id}" data-act="center" data-v="${id}">${id === 'default' ? ic('home') : ic('grid')}${l}${by ? `<small>${by}</small>` : ''}</button>`).join('')}
+        ${st.mineMade ? '' : `<button class="tab" data-act="new">${ic('plus')}New</button>`}<span class="grow"></span>${st.edit ? `<button class="btn primary" data-act="edit">${ic('check')}Done</button>` : `<button class="btn" data-act="edit" ${ids.length ? '' : 'disabled'}>${ic('grip')}Arrange</button>`}<button class="btn" data-act="gal" aria-expanded="${st.gallery}">${ic('sliders')}Widgets <span class="muted">${ids.length}</span></button></div>
+      <div class="hm-body">
+        ${st.center === 'default' ? `<div class="recent"><b>Recent repositories</b><span class="chip">billing-api · Resume chat</span><span class="chip">lgtm-studio · Resume chat</span><span class="chip">atlas-docs · Resume chat</span></div>` : ''}
+        <div class="scope">${scope}</div>
+        ${ids.length ? `<div class="wgrid">${ids.map((w) => widget(w, st.center)).join('')}</div>` : `<div class="empty">This command center has no widgets yet. <button class="btn" data-act="gal">${ic('plus')}Add widgets</button></div>`}
+      </div>${gal}
+    </div></div></div>`;
+}
+
+function look() {
+  const row = (label, control, hint = '') => `<div class="frow"><span class="fl">${label}</span><div class="fc">${control}${hint ? `<small>${hint}</small>` : ''}</div></div>`;
+  const seg = (opts, on) => `<div class="seg">${opts.map((o) => `<button aria-pressed="${o === on}">${o}</button>`).join('')}</div>`;
+  const stack = `'${st.font}', 'JetBrains Mono', ui-monospace, monospace`;
+  return `<div class="mock app">${side('look')}<div class="main">
+    <div class="top"><span class="crumb">Settings</span><span class="crumb">›</span>Appearance<span class="st on live"><i></i>Live</span></div>
+    <div class="content pg">
+      <div class="snav">${['Machines', 'Harnesses'].map((x) => `<span class="nav dim">${x}</span>`).join('')}<button class="nav" data-act="screen" data-v="page">${ic('puzzle')}Add-ons</button>${['Notifications', 'Workflows'].map((x) => `<span class="nav dim">${x}</span>`).join('')}<span class="nav" aria-current="page">Appearance</span>${['Models', 'Connections', 'About'].map((x) => `<span class="nav dim">${x}</span>`).join('')}</div>
+      <div class="pg-main"><div class="form">
+        <div class="pg-head" style="padding:0 0 6px"><h3>Appearance</h3></div>
+        ${row('Theme', seg(['Light', 'Dark', 'System'], 'System'))}
+        ${row('Density', seg(['Compact', 'Regular'], 'Compact'))}
+        <div class="eye fh">Fonts</div>
+        ${row('Interface', `<select class="input" id="f-ui" aria-label="Interface font"><option>Inter, comes with Studio</option><option>System font</option></select>`)}
+        ${row('Terminal and code', `<div class="line"><input class="input mono" id="f-term" list="f-list" value="${st.font.replace(/"/g, '&quot;')}" aria-label="Terminal and code font" style="width:230px"><datalist id="f-list"><option value="JetBrains Mono"></option><option value="MesloLGS NF"></option><option value="Fira Code"></option><option value="Menlo"></option></datalist><button class="btn">${ic('plus')}Add a font file</button></div>`, 'Any font on this computer works by name.')}
+        ${row('Terminal size', `<div class="line"><input class="input" id="f-size" type="number" min="9" max="24" value="${st.fsize}" aria-label="Terminal size in pixels" style="width:70px"><span class="muted">px</span></div>`)}
+        ${row('Ligatures', `<button class="sw" role="switch" aria-checked="${st.liga}" aria-label="Ligatures" data-act="liga"></button>`)}
+        ${row('Preview', `<pre class="term" style="font-family:${stack};font-size:${st.fsize}px;font-variant-ligatures:${st.liga ? 'normal' : 'none'}"><b>~/projects/lgtm-studio</b> on <i>dev</i> ❯ git status
+On branch dev, nothing to commit
+<b>~/projects/lgtm-studio</b> on <i>dev</i> ❯ pnpm test -- --run  =&gt; !== &lt;=
+ ✓ 7,796 passed  0O 1lI  {} [] ()</pre>`)}
+      </div></div>
+    </div></div></div>`;
+}
+
+function render(keep) {
+  const html = st.screen === 'setup' ? setup() : st.screen === 'page' ? page() : st.screen === 'look' ? look() : home();
+  const host = document.getElementById('mock');
+  host.outerHTML = html.replace('class="mock ', 'id="mock" class="mock ');
+  document.getElementById('hint').textContent = HINTS[st.screen];
+  document.querySelectorAll('.pick button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === st.screen)));
+  if (keep) { const el = document.getElementById(keep); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }
+}
+function act(a, v) {
+  const set = (id, val) => { if (val === null) delete st.s[id]; else st.s[id] = val; };
+  if (a === 'screen') { st.screen = v; st.gallery = false; st.edit = false; st.tpl = false; st.kmenu = false; }
+  else if (a === 'fr-on') turnOn(st.fr, v);
+  else if (a === 'fr-off') st.fr[v] = 'off';
+  else if (a === 'fr-save') st.fr[v] = 'on';
+  else if (a === 'fr-add') turnOn(st.fr, v);
+  else if (a === 'a-type') st.atype = v;
+  else if (a === 'a-clear') { st.aq = ''; st.atype = 'all'; st.arepo = 'all'; }
+  else if (a === 'a-sort') { const c = Number(v); st.asort = st.asort[0] === c ? [c, -st.asort[1]] : [c, c === 7 ? -1 : 1]; }
+  else if (a === 'fr-kind') { st.frKind = v; st.frMore = false; }
+  else if (a === 'fr-more') st.frMore = !st.frMore;
+  else if (a === 'fr-clear') { st.frQ = ''; st.frKind = 'rec'; }
+  else if (a === 'liga') st.liga = !st.liga;
+  else if (a === 'sel') st.sel = v;
+  else if (a === 'close') st.sel = null;
+  else if (a === 'filter') st.filter = v;
+  else if (a === 'clear') { st.filter = 'all'; st.q = ''; st.pkind = 'all'; }
+  else if (a === 'pkind') { st.pkind = v; st.kmenu = false; }
+  else if (a === 'kmenu') st.kmenu = !st.kmenu;
+  else if (a === 'add') { turnOn(st.s, v); st.sel = st.sel || v; }
+  else if (a === 'remove') { set(v, null); }
+  else if (a === 'save') set(v, 'on');
+  else if (a === 'toggle') { if (st.s[v] === 'off') turnOn(st.s, v); else st.s[v] = 'off'; }
+  else if (a === 'center') { st.center = v; st.edit = false; }
+  else if (a === 'edit') st.edit = !st.edit;
+  else if (a === 'tpl') st.tpl = !st.tpl;
+  else if (a === 'w-size') { const [id, z] = v.split(':'); (st.sizes[st.center] = st.sizes[st.center] || {})[id] = z; }
+  else if (a === 'w-mv') { const [id, by] = v.split(':'); const l = st.centers[st.center].filter(has), i = l.indexOf(id), j = i + Number(by); if (j >= 0 && j < l.length && !fixedAt(l[j], st.center)) { [l[i], l[j]] = [l[j], l[i]]; st.centers[st.center] = l; } }
+  else if (a === 'gal') st.gallery = !st.gallery;
+  else if (a === 'new') { st.mineMade = true; st.center = 'mine'; st.gallery = true; }
+  else if (a === 'w-add') st.centers[st.center].push(v);
+  else if (a === 'w-rm') st.centers[st.center] = st.centers[st.center].filter((x) => x !== v);
+  render();
+}
+st.centers.standup = ['since', 'working'];
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-act]'); if (!t) return;
+  act(t.dataset.act, t.dataset.v);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const t = e.target.closest('tr[data-act]'); if (t && e.target === t) { e.preventDefault(); act(t.dataset.act, t.dataset.v); }
+});
+document.addEventListener('input', (e) => { if (e.target.id === 'pg-q') { st.q = e.target.value; render('pg-q'); } if (e.target.id === 'a-q') { st.aq = e.target.value; render('a-q'); } if (e.target.id === 'fr-q') { st.frQ = e.target.value; st.frMore = false; render('fr-q'); } });
+// Drag a widget by its handle: the source stays, a line marks where it lands, and nothing moves until release.
+let dragId = null;
+const clearDrop = () => document.querySelectorAll('.drop-a, .drop-b, .drag').forEach((x) => x.classList.remove('drop-a', 'drop-b', 'drag'));
+document.addEventListener('dragstart', (e) => {
+  const g = e.target.closest && e.target.closest('[data-grip]'); if (!g) return;
+  dragId = g.dataset.grip; const w = g.closest('.w');
+  e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); e.dataTransfer.setDragImage(w, 16, 14);
+  requestAnimationFrame(() => w.classList.add('drag'));
+});
+document.addEventListener('dragover', (e) => {
+  if (!dragId) return; const w = e.target.closest && e.target.closest('.w[data-w]'); if (!w || w.dataset.w === dragId) return;
+  e.preventDefault(); const r = w.getBoundingClientRect();
+  const after = fixedAt(w.dataset.w, st.center) || e.clientX > r.left + r.width / 2;
+  document.querySelectorAll('.drop-a, .drop-b').forEach((x) => x.classList.remove('drop-a', 'drop-b'));
+  w.classList.add(after ? 'drop-a' : 'drop-b');
+});
+document.addEventListener('drop', (e) => {
+  if (!dragId) return; const w = document.querySelector('.drop-a, .drop-b'); if (!w) return; e.preventDefault();
+  const l = st.centers[st.center].filter((x) => x !== dragId);
+  l.splice(l.indexOf(w.dataset.w) + (w.classList.contains('drop-a') ? 1 : 0), 0, dragId);
+  st.centers[st.center] = l; dragId = null; render();
+});
+document.addEventListener('dragend', () => { dragId = null; clearDrop(); });
+// Drag a widget's corner: it snaps to the nearest size the widget offers.
+let rz = null;
+document.addEventListener('pointerdown', (e) => {
+  const h = e.target.closest && e.target.closest('[data-rz]'); if (!h) return; e.preventDefault();
+  const w = h.closest('.w'), g = w.closest('.wgrid'); rz = { id: h.dataset.rz, w, col: (g.clientWidth + 12) / 4, left: w.getBoundingClientRect().left, z: null };
+});
+document.addEventListener('pointermove', (e) => {
+  if (!rz) return; const span = Math.max(1, Math.min(4, Math.round((e.clientX - rz.left + 12) / rz.col)));
+  const want = span <= 1 ? 'S' : span <= 3 ? 'M' : 'L', ok = sizesOf(rz.id, st.center), order = ['S', 'M', 'L'];
+  rz.z = ok.includes(want) ? want : ok.reduce((b, z) => Math.abs(order.indexOf(z) - order.indexOf(want)) < Math.abs(order.indexOf(b) - order.indexOf(want)) ? z : b);
+  rz.w.classList.remove('S', 'M', 'L'); rz.w.classList.add(rz.z);
+});
+document.addEventListener('pointerup', () => { if (!rz) return; if (rz.z) (st.sizes[st.center] = st.sizes[st.center] || {})[rz.id] = rz.z; rz = null; render(); });
+document.addEventListener('change', (e) => { if (e.target.id === 'a-repo') { st.arepo = e.target.value; render(); } if (e.target.id === 'f-term') { st.font = e.target.value.trim() || 'JetBrains Mono'; render(); } if (e.target.id === 'f-size') { st.fsize = Math.max(9, Math.min(24, Number(e.target.value) || 13)); render(); } });
+render();
+</script>

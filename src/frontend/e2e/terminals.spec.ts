@@ -268,6 +268,42 @@ const sidebarTerminal = (page: Page) => page.locator('.side-top').getByRole('but
 const written = (server: Fixture, terminalId: string) => server.callsOf('writeTerminal').filter((c) => c.body.terminalId === terminalId);
 const turnOn = (server: Fixture) => { server.state.settings = { ...server.state.settings, terminalsEnabled: true }; };
 
+terminalTest('an open xterm applies font preferences and sends its new dimensions', async ({ page, site }) => {
+  turnOn(site.server);
+  await page.goto(`${site.origin}/#${root}/conversation`);
+  await sidebarTerminal(page).click();
+  await panel(page).getByRole('button', { name: 'New session' }).first().click();
+  await page.getByRole('menuitem', { name: /lgtm\/terminal-project-builder-1 · Terminal machine/ }).click();
+  await expect(shown(page)).toContainText('terminal-1 $');
+  await expect(shown(page)).toHaveCSS('font-size', '13px');
+  await expect(shown(page)).toHaveCSS('font-variant-ligatures', 'none');
+  const resized = () => site.server.callsOf('resizeTerminal').at(-1)?.body;
+  await expect.poll(resized).toBeDefined();
+  const before = resized();
+
+  await page.evaluate(() => {
+    const { act } = window.lgtm as unknown as { act: typeof import('../src/actions') };
+    act.setPref('terminalFontName', 'MesloLGS NF');
+    act.setPref('termFont', 15);
+    act.setPref('terminalLigatures', true);
+  });
+  await expect(shown(page)).toHaveCSS('font-family', /^["']?MesloLGS NF["']?, ["']?JetBrains Mono/);
+  await expect(shown(page)).toHaveCSS('font-size', '15px');
+  await expect(shown(page)).toHaveCSS('font-variant-ligatures', 'normal');
+  await expect(shown(page)).toHaveCSS('font-feature-settings', '"calt", "liga"');
+  await expect.poll(() => resized()?.cols).toBeLessThan(Number(before?.cols));
+  await expect(shown(page)).toContainText('terminal-1 $');
+  expect(site.server.callsOf('openTerminal')).toHaveLength(1);
+
+  await page.evaluate(() => {
+    const { act } = window.lgtm as unknown as { act: typeof import('../src/actions') };
+    act.setPref('terminalFontName', 'Font "quoted"; } </style>');
+  });
+  await expect(shown(page)).toHaveCSS('font-family', /Font.*quoted.*} <\/style>.*JetBrains Mono/);
+  await expect(shown(page)).toContainText('terminal-1 $');
+  await expect(page.getByRole('main')).toBeVisible();
+});
+
 terminalTest('Remote access turns terminals on, and the panel says when they are off', async ({ page, site }) => {
   await page.goto(`${site.origin}/#${root}/conversation`);
   await sidebarTerminal(page).click();

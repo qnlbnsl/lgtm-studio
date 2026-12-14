@@ -35,6 +35,11 @@ async function continueModels(page: Page) {
   await page.getByRole('button', { name: /^(Keep defaults and continue|Continue without changing models)$/ }).first().click();
 }
 
+/** Leaves the add-on step without choosing one, so that Done follows. */
+async function continueAddons(page: Page) {
+  await expect(page.getByRole('heading', { name: 'Choose your add-ons', ...exact })).toBeVisible();
+  await page.getByRole('button', { name: 'Continue', ...exact }).click();
+}
 
 const guidedTest = test.extend<{ web: string }>({
   web: async ({ website }, use) => {
@@ -83,10 +88,10 @@ guidedTest('the sample walks from the welcome to Done and a choice of repository
   await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
   if (info.project.name === 'desktop') {
     const steps = page.getByRole('list', { name: 'Setup steps', ...exact });
-    await expect(steps.getByRole('listitem')).toHaveText(['1Agents', '2Models', '3Repositories', '4Done']);
+    await expect(steps.getByRole('listitem')).toHaveText(['1Agents', '2Models', '3Repositories', '4Add-ons', '5Done']);
     await expect(steps.getByRole('listitem').first()).toHaveAttribute('aria-current', 'step');
   } else {
-    await expect(page.getByText('Step 1 of 4 · Agents', exact)).toBeVisible();
+    await expect(page.getByText('Step 1 of 5 · Agents', exact)).toBeVisible();
   }
   const claude = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem').first();
   await expect(claude).toContainText('Needs sign-in');
@@ -103,6 +108,7 @@ guidedTest('the sample walks from the welcome to Done and a choice of repository
   await page.getByRole('textbox', { name: 'Repository link', ...exact }).fill('https://github.com/acme/infra.git');
   await expect(primary(page)).toHaveText('Add 2 repositories');
   await primary(page).click();
+  await continueAddons(page);
 
   await expect(page.getByRole('heading', { name: '2 repositories added', ...exact })).toBeVisible({ timeout: 5000 });
   const done = page.getByRole('list', { name: 'Repositories', ...exact });
@@ -216,6 +222,7 @@ guidedTest('Folders filters a folder of many repositories and adds the two that 
   await expect(row(page, /^billing-service/)).toHaveAttribute('aria-checked', 'false');
   await expect(primary(page)).toHaveText('Add 2 repositories');
   await primary(page).click();
+  await continueAddons(page);
 
   await expect(page.getByRole('heading', { name: '2 repositories added', ...exact })).toBeVisible({ timeout: 5000 });
   const done = page.getByRole('list', { name: 'Repositories', ...exact });
@@ -258,6 +265,7 @@ guidedTest('GitHub signs in with a device code and lists the repositories of eac
   await page.getByRole('button', { name: 'Select none', ...exact }).click();
   await expect(primary(page)).toHaveText('Add 2 repositories');
   await primary(page).click();
+  await continueAddons(page);
   const done = page.getByRole('list', { name: 'Repositories', ...exact });
   await expect(done.getByRole('listitem').filter({ hasText: 'dotfiles' })).toContainText('~/studio-test/dotfiles');
   await expect(page.getByRole('heading', { name: '2 repositories added', ...exact })).toBeVisible({ timeout: 5000 });
@@ -326,6 +334,7 @@ guidedTest('Git link names the clone after the link until the name is edited, an
 guidedTest('Skip setup and Open Home leave the sample first run for Home', async ({ page, web }) => {
   await repositories(page, web);
   await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
+  await continueAddons(page);
   await expect(page.getByRole('heading', { name: 'No repositories added', ...exact })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Talk to a repository', ...exact })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Add repositories', ...exact })).toBeEnabled();
@@ -337,7 +346,7 @@ guidedTest('Agents lists the agents on the machine, then the rest of the ACP reg
   await page.goto(web + '/#/setup');
   await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
   await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
-  if (info.project.name === 'desktop') await expect(page.getByText('Sample · step 1 of 4', exact)).toBeVisible();
+  if (info.project.name === 'desktop') await expect(page.getByText('Sample · step 1 of 5', exact)).toBeVisible();
   await expect(page.getByText('On Workstation · 0 ready · 2 need a sign-in', exact)).toBeVisible();
   // The step shows the agents on the machine, then the agents to add, then a custom ACP agent, and no menu stands in
   // for the registry.
@@ -400,6 +409,7 @@ guidedTest('the sample clones a link without an agent, and Done says that its ag
   await page.getByRole('tab', { name: 'Git link', ...exact }).click();
   await page.getByRole('textbox', { name: 'Repository link', ...exact }).fill('https://github.com/acme/infra.git');
   await primary(page).click();
+  await continueAddons(page);
   await expect(page.getByRole('heading', { name: '2 repositories added', ...exact })).toBeVisible({ timeout: 5000 });
   const done = page.getByRole('list', { name: 'Repositories', ...exact });
   const infra = done.getByRole('listitem').filter({ hasText: 'infra' });
@@ -478,6 +488,7 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
       else await row(page, /^acme\/infra/).click();
       await expect(primary(page)).toHaveText(workspaceFolder ? 'Add 2 repositories' : 'Add 1 repository');
       await primary(page).click();
+      await continueAddons(page);
 
       const done = page.getByRole('list', { name: 'Repositories', ...exact });
       const infra = done.getByRole('listitem').filter({ hasText: 'infra' });
@@ -583,8 +594,8 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
     await expect.poll(() => clients.attempts.length).toBeGreaterThan(0);
     clients.attempts.at(-1)!.send({ change: { case: 'all', value: { clients: [pendingHost, laptop] } } });
     await startSetup(page);
-    if (info.project.name === 'desktop') await expect(page.getByText('Personal · step 1 of 4', exact)).toBeVisible();
-    else await expect(page.getByText('Step 1 of 4 · Agents', exact)).toBeVisible();
+    if (info.project.name === 'desktop') await expect(page.getByText('Personal · step 1 of 5', exact)).toBeVisible();
+    else await expect(page.getByText('Step 1 of 5 · Agents', exact)).toBeVisible();
 
     // The computer that hosts the server is approved without a card, under the name that the card offers. The laptop,
     // which joined with a token from the Machines page, still waits for the owner.

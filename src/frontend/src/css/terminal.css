@@ -42,8 +42,12 @@
 .term-screen {
   position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 10px 14px 12px; cursor: text;
   background: var(--color-term-bg); color: var(--color-term-text);
-  font-family: var(--font-mono); font-size: var(--term-fs, 13px); line-height: var(--term-lh, 19px); font-feature-settings: 'liga' 0, 'calt' 0; font-variant-ligatures: none;
+  font-family: var(--font-mono); font-size: var(--term-fs, 13px); line-height: var(--term-lh, 19px);
   scrollbar-color: color-mix(in srgb, var(--color-term-muted) 50%, transparent) transparent; tab-size: 8;
+}
+.term-screen, .svc-font-preview, .term-host .xterm-rows {
+  font-feature-settings: var(--term-font-features, 'liga' 0, 'calt' 0);
+  font-variant-ligatures: var(--term-ligatures, none);
 }
 .term-screen.alt { overflow: hidden; }
 .term-screen.stale .term-lines { opacity: .55; }

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lgtm.studio/schemas/addons.schema.json",
+  "title": "Studio add-on index",
+  "type": "object",
+  "properties": {
+    "schema": {"const": 1},
+    "generated": {"type": "string", "format": "date-time"},
+    "recommended": {"type": "array", "items": {"$ref": "addon.schema.json#/$defs/id"}, "maxItems": 12, "uniqueItems": true},
+    "addons": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "source": {"$ref": "addon.schema.json#/$defs/https"},
+          "tag": {
+            "type": "string",
+            "pattern": "^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+          },
+          "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "published": {"type": "string", "format": "date"},
+          "manifest": {
+            "$ref": "addon.schema.json",
+            "required": ["license"],
+            "not": {"properties": {"id": {"pattern": "^studio(?:-|$)"}}, "required": ["id"]}
+          }
+        },
+        "required": ["source", "tag", "commit", "sha256", "published", "manifest"],
+        "additionalProperties": false
+      }
+    },
+    "removed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {"$ref": "addon.schema.json#/$defs/id"},
+          "level": {"enum": ["removed", "critical"]},
+          "reason": {"type": "string", "minLength": 1},
+          "since": {"type": "string", "format": "date"}
+        },
+        "required": ["id", "level", "reason", "since"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["schema", "generated", "recommended", "addons"],
+  "additionalProperties": false
+}
