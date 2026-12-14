@@ -20,6 +20,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/display"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest/migrated"
 )
@@ -33,6 +34,7 @@ const (
 // fakeLink stands in for Link's commands, the machines' presence and the hub of service streams.
 type fakeLink struct {
 	mu       sync.Mutex
+	now      time.Time
 	online   map[string]bool
 	commands []sentCommand
 	answer   func(machinecalls.Request) (machinecalls.Result, error)
@@ -42,12 +44,13 @@ type fakeLink struct {
 type sentCommand struct {
 	machineID string
 	command   *linkv1.Command
+	expiresAt time.Time
 }
 
-func (f *fakeLink) EnqueueCommand(_ context.Context, _ *store.Tx, machineID string, action *linkv1.Command, _ time.Duration) (string, error) {
+func (f *fakeLink) EnqueueCommand(_ context.Context, _ *store.Tx, machineID string, action *linkv1.Command, ttl time.Duration) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.commands = append(f.commands, sentCommand{machineID, action})
+	f.commands = append(f.commands, sentCommand{machineID, action, f.now.Add(ttl)})
 	return "c" + strconv.Itoa(len(f.commands)), nil
 }
 
@@ -69,6 +72,13 @@ func (f *fakeLink) sent() []sentCommand {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]sentCommand(nil), f.commands...)
+}
+
+func (f *fakeLink) deliverable(index int) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	command := f.commands[index]
+	return f.online[command.machineID] && f.now.Before(command.expiresAt)
 }
 
 type fixture struct {
@@ -240,9 +250,27 @@ func TestPreviewsAreKept(t *testing.T) {
 	}
 }
 
-// Start stores RunPreview with the lead's worktree, and the machine's reports move the state. A
-// start that the machine did not take fails. A change of the command stops a running preview, and
-// Stop stores StopPreviewCommand and ends the preview's frames.
+func TestActivePreviewEdits(t *testing.T) {
+	for _, state := range []string{stateStarting, stateRunning} {
+		current := record{name: "Website", command: "pnpm dev", port: 5173, machineID: desk, state: state}
+		for _, change := range []record{
+			{name: "Website", command: "make serve", port: 5173},
+			{name: "Website", command: "pnpm dev", port: 5174},
+			{name: "Website", command: "pnpm dev", port: 5173, machineID: laptop},
+		} {
+			_, err := current.withDefinition(change)
+			wantCode(t, publicError(err), connect.CodeFailedPrecondition, "Stop the preview before changing its command, port or machine.")
+		}
+		renamed, err := current.withDefinition(record{name: "App", command: "pnpm dev", port: 5173})
+		current.name = "App"
+		if err != nil || renamed != current {
+			t.Fatalf("Renaming a %s preview returned %+v, %v.", state, renamed, err)
+		}
+	}
+}
+
+// Start stores RunPreview with the lead's worktree, and the machine's reports move the state.
+// Stop waits for the machine's report before a change of command is allowed.
 func TestStartStopAndReports(t *testing.T) {
 	f := newFixture(t)
 	site, err := f.save(&lgtmv1.SavePreviewRequest{ProjectId: "p1", Name: "Website", Command: "pnpm dev", Port: 5173})
@@ -302,25 +330,70 @@ func TestStartStopAndReports(t *testing.T) {
 	}
 	frameID := opened.Msg.GetFrame().GetId()
 
-	// A new command stops the running preview on its machine.
-	if _, err := f.save(&lgtmv1.SavePreviewRequest{Id: id, Name: "Website", Command: "pnpm dev --open", Port: 5173}); err != nil {
+	// Saving while disconnected must leave the process, definition and frame alone.
+	f.link.online[desk] = false
+	before := len(f.link.sent())
+	change := &lgtmv1.SavePreviewRequest{Id: id, Name: "App", Command: "pnpm dev --open", Port: 5173}
+	_, err = f.save(change)
+	wantCode(t, err, connect.CodeFailedPrecondition, "Stop the preview before changing its command, port or machine.")
+	list := f.list(place{projectID: "p1"})
+	if len(list) != 1 || list[0].GetName() != "Website" || list[0].GetCommand() != "pnpm dev" ||
+		list[0].GetState() != lgtmv1.PreviewState_PREVIEW_STATE_RUNNING {
+		t.Fatalf("The refused save left %v.", list)
+	}
+	renamed, err := f.save(&lgtmv1.SavePreviewRequest{Id: id, Name: "App", Command: "pnpm dev", Port: 5173})
+	if err != nil || renamed.GetName() != "App" || renamed.GetClientId() != desk || renamed.GetState() != lgtmv1.PreviewState_PREVIEW_STATE_RUNNING {
+		t.Fatalf("The rename returned %v, %v.", renamed, err)
+	}
+	if _, ok := f.display.Owner(frameID); !ok || len(f.link.sent()) != before {
+		t.Fatal("Saving closed the active frame or sent a command.")
+	}
+	f.link.online[desk] = true
+	if _, err := f.service.StopPreview(t.Context(), connect.NewRequest(&lgtmv1.StopPreviewRequest{Id: id})); err != nil {
 		t.Fatal(err)
 	}
 	sent = f.link.sent()
-	if stop := sent[len(sent)-1].command.GetStopPreview(); stop.GetPreviewId() != id {
-		t.Fatalf("The change sent %v, want a stop.", sent[len(sent)-1].command)
+	if len(sent) != before+1 || sent[before].machineID != desk || sent[before].command.GetStopPreview().GetPreviewId() != id {
+		t.Fatalf("Stop sent %v.", sent)
+	}
+	_, err = f.save(change)
+	wantCode(t, err, connect.CodeFailedPrecondition, "Stop the preview before changing its command, port or machine.")
+	f.observe(desk, id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")
+	changed, err := f.save(change)
+	if err != nil || changed.GetCommand() != change.GetCommand() || changed.GetState() != lgtmv1.PreviewState_PREVIEW_STATE_STOPPED {
+		t.Fatalf("The save after the stop report returned %v, %v.", changed, err)
+	}
+	// These reports belong to the old run, before the change on the same machine.
+	for _, state := range []linkv1.PreviewRunState{
+		linkv1.PreviewRunState_PREVIEW_RUN_STATE_STARTING, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING,
+	} {
+		f.apply(func(ctx context.Context, tx *store.Tx) error {
+			return f.service.applyObserved(ctx, tx, desk, &linkv1.Event{
+				HappenedAt: renamed.GetStartedAt(),
+				Report:     &linkv1.Event_PreviewObserved{PreviewObserved: &linkv1.PreviewObserved{PreviewId: id, State: state}},
+			})
+		})
 	}
 	if state, _ := f.state(id); state != lgtmv1.PreviewState_PREVIEW_STATE_STOPPED {
-		t.Fatalf("A changed command left the preview %v.", state)
+		t.Fatalf("Late reports moved the changed preview to %v.", state)
 	}
-	if _, ok := f.display.Owner(frameID); ok {
-		t.Fatal("The frame of the stopped preview is still open.")
+	// The stop report closes frames asynchronously.
+	deadline := time.Now().Add(2 * time.Second)
+	for _, ok := f.display.Owner(frameID); ok; _, ok = f.display.Owner(frameID) {
+		if time.Now().After(deadline) {
+			t.Fatal("The frame of the stopped preview is still open.")
+		}
+		time.Sleep(time.Millisecond)
 	}
 	_, err = f.service.OpenPreview(t.Context(), connect.NewRequest(&lgtmv1.OpenPreviewRequest{Id: id}))
 	wantCode(t, err, connect.CodeFailedPrecondition, "The preview is not running.")
 
 	if err := start(); err != nil {
 		t.Fatal(err)
+	}
+	sent = f.link.sent()
+	if len(sent) != before+2 || sent[before+1].command.GetRunPreview().GetCommand() != change.GetCommand() {
+		t.Fatalf("Restart sent %v.", sent)
 	}
 	f.observe(desk, id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, "")
 	if _, err := f.service.StopPreview(t.Context(), connect.NewRequest(&lgtmv1.StopPreviewRequest{Id: id})); err != nil {
@@ -330,6 +403,10 @@ func TestStartStopAndReports(t *testing.T) {
 	if stop := sent[len(sent)-1].command.GetStopPreview(); stop.GetPreviewId() != id || sent[len(sent)-1].machineID != desk {
 		t.Fatalf("Stop sent %v.", sent[len(sent)-1])
 	}
+	if state, _ := f.state(id); state != lgtmv1.PreviewState_PREVIEW_STATE_RUNNING {
+		t.Fatalf("Stop before the machine's report left %v, want running.", state)
+	}
+	f.observe(desk, id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")
 	if state, _ := f.state(id); state != lgtmv1.PreviewState_PREVIEW_STATE_STOPPED {
 		t.Fatalf("A stopped preview is %v.", state)
 	}
@@ -344,6 +421,79 @@ func TestStartStopAndReports(t *testing.T) {
 	f.apply(func(ctx context.Context, tx *store.Tx) error { return f.service.machineRemoved(ctx, tx, desk) })
 	if state, _ := f.state(id); state != lgtmv1.PreviewState_PREVIEW_STATE_STOPPED {
 		t.Fatalf("A preview of a removed machine is %v.", state)
+	}
+}
+
+func TestExpiredPreviewStopKeepsRepositoryBusy(t *testing.T) {
+	f := newFixture(t)
+	const repositoryID = "0190a000-0000-7000-8000-0000000000cc"
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+ALTER TABLE repositories ADD tracked boolean NOT NULL DEFAULT true, ADD removed boolean NOT NULL DEFAULT false;
+ALTER TABLE projects ADD repository_id text, ADD kind text, ADD archived boolean, ADD deleted boolean;
+CREATE TABLE repository_setups (repository_id text, state text);
+CREATE TABLE terminals (state text, agent_id text, place_kind text, place_id text);
+CREATE TABLE action_runs (repository_id text, state integer);
+CREATE TABLE test_runs (repository_id text, finished_at timestamptz)`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO repositories (id, main_branch) VALUES ($1, 'main')`, repositoryID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path)
+VALUES ('f2', $1, $2, '/work/store')`, repositoryID, laptop)
+		return err
+	})
+	preview, err := f.save(&lgtmv1.SavePreviewRequest{RepositoryId: repositoryID, Name: "Shop", Command: "make run", Port: 8080, ClientId: laptop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := preview.GetId()
+	if _, err := f.service.StartPreview(t.Context(), connect.NewRequest(&lgtmv1.StartPreviewRequest{Id: id})); err != nil {
+		t.Fatal(err)
+	}
+	if sent := f.link.sent(); len(sent) != 1 || sent[0].machineID != laptop || sent[0].command.GetRunPreview().GetPreviewId() != id {
+		t.Fatalf("Start sent %v.", sent)
+	}
+	f.observe(laptop, id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, "")
+	f.link.online[laptop] = false
+	stop := func(key string) {
+		t.Helper()
+		req := connect.NewRequest(&lgtmv1.StopPreviewRequest{Id: id})
+		req.Header().Set(store.RequestKeyHeader, key)
+		if _, err := f.service.StopPreview(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stop("offline-stop")
+	sent := f.link.sent()
+	if len(sent) != 2 || sent[1].machineID != laptop || sent[1].command.GetStopPreview().GetPreviewId() != id {
+		t.Fatalf("Stop while disconnected sent %v.", sent)
+	}
+	// The offline command expires without the client seeing it or sending a report.
+	f.link.now = sent[1].expiresAt.Add(time.Second)
+	projectService := projects.NewService(f.db, nil, nil, nil, nil, t.Context())
+	untrack := func() error {
+		req := connect.NewRequest(&lgtmv1.UntrackRepositoryRequest{RepositoryId: repositoryID})
+		req.Header().Set(store.RequestKeyHeader, "untrack-with-preview")
+		_, err := projectService.UntrackRepository(t.Context(), req)
+		return err
+	}
+	wantCode(t, untrack(), connect.CodeFailedPrecondition, "A preview of the repository has not stopped.")
+
+	f.link.online[laptop] = true
+	if f.link.deliverable(1) {
+		t.Fatal("The command should have expired while the machine was disconnected.")
+	}
+	stop("retry-stop")
+	sent = f.link.sent()
+	if len(sent) != 3 || sent[2].machineID != laptop || sent[2].command.GetStopPreview().GetPreviewId() != id || !f.link.deliverable(2) {
+		t.Fatalf("The retry sent %v.", sent)
+	}
+	wantCode(t, untrack(), connect.CodeFailedPrecondition, "A preview of the repository has not stopped.")
+	f.observe(laptop, id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "")
+	if err := untrack(); err != nil {
+		t.Fatalf("Repository removal after the preview stopped failed: %v.", err)
 	}
 }
 

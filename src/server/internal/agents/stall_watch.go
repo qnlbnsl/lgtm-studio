@@ -178,10 +178,10 @@ WHERE a.state = 'working' AND a.active_turn IS NOT NULL AND a.chat_id IS NULL
 SELECT a.machine_id FROM agents a WHERE a.state = 'idle' AND `+usageLimitedTurn+`
     AND NOT EXISTS (SELECT FROM agent_usage_waits w WHERE w.agent_id = a.id AND w.turn = a.last_turn)`)
 	}
-	if rules.crashRestarts > 0 {
-		arms = append(arms, `
-SELECT a.machine_id FROM agents a WHERE `+crashedAgent("COALESCE($1::timestamptz, statement_timestamp())"))
-	}
+	// A queued crash still needs a delivery decision if the watch was turned
+	// off or its restart window elapsed while the start gate was closed.
+	arms = append(arms, `
+SELECT a.machine_id FROM agents a WHERE `+crashCandidates("COALESCE($1::timestamptz, statement_timestamp())", rules.crashRestarts > 0))
 	if rules.assigned > 0 {
 		arms = append(arms, `
 SELECT a.machine_id FROM tasks t JOIN agents a ON a.id = t.holder_agent_id
@@ -210,15 +210,83 @@ WHERE NOT tm.deleted AND a.state = 'idle'
 const usageLimitedTurn = `EXISTS (SELECT FROM thread_items i WHERE i.agent_id = a.id AND i.turn = a.last_turn
     AND i.kind = 'note' AND i.note_kind = 3)`
 
-// crashedAgent holds when the agent, aliased a, failed because its harness process died, its
-// earlier start is cleaned up, the watch has not decided its failed start, and it was active within
-// the window of crash restarts before the time at, so that an old failure is not resumed.
-func crashedAgent(at string) string {
+const undecidedStart = `a.start_id IS NOT NULL AND NOT EXISTS (
+    SELECT FROM agent_crash_restarts c WHERE c.agent_id = a.id AND c.failed_start_id = a.start_id)`
+
+const restartedStart = `EXISTS (
+    SELECT FROM agent_crash_restarts c WHERE c.agent_id = a.id AND c.resumed_start_id = a.start_id)`
+
+func crashCutoff(at string) string {
+	return at + " - " + strconv.FormatInt(crashWindow.Microseconds(), 10) + " * interval '1 microsecond'"
+}
+
+func recentCrash(at string) string {
+	return "GREATEST(a.created_at, a.started_at, a.last_output_at) > " + crashCutoff(at)
+}
+
+func recentRestarts(at string) string {
+	return `(SELECT count(*) FROM agent_crash_restarts c WHERE c.agent_id = a.id
+        AND c.resumed_start_id IS NOT NULL AND c.at > ` + crashCutoff(at) + ")"
+}
+
+func crashCandidates(at string, enabled bool) string {
+	condition := `EXISTS (SELECT FROM agent_waiting_messages w WHERE w.agent_id = a.id)`
+	if enabled {
+		condition += " OR " + recentCrash(at)
+	}
 	return `a.state = 'failed' AND a.failure_reason = 'process_ended' AND NOT a.holds_folder
-    AND a.resume_mark IS NULL AND a.start_id IS NOT NULL
-    AND NOT EXISTS (SELECT FROM agent_crash_restarts c WHERE c.agent_id = a.id AND c.failed_start_id = a.start_id)
-    AND GREATEST(a.created_at, a.started_at, a.last_output_at) > ` + at + ` - ` +
-		strconv.FormatInt(crashWindow.Microseconds(), 10) + ` * interval '1 microsecond'`
+    AND a.resume_mark IS NULL AND ` + undecidedStart + " AND (" + condition + ")"
+}
+
+// keepCrashMessages runs before the report clears the active turn. Only a
+// governed restart on a saved session can rebind individually dispatched
+// messages. The watch rechecks the budget and the assignment before resuming.
+func (s *Service) keepCrashMessages(ctx context.Context, tx *store.Tx, agentID string, beforeStart bool) (bool, error) {
+	// A prompt sent directly to an idle agent has no queue row. Count its
+	// first send, excluding opening goals, terminal input and settled items.
+	if _, err := tx.Exec(ctx, `
+INSERT INTO agent_waiting_messages (agent_id, item, start_id, dispatched, sends)
+SELECT a.id, t.number, a.start_id, true, 1 FROM agents a
+JOIN thread_items t ON t.agent_id = a.id AND t.number = a.active_turn AND t.start_id = a.start_id
+WHERE a.id = $1 AND t.number <> a.start_turn AND t.turn = t.number AND t.terminal_turn_id IS NULL
+    AND t.kind = 'user' AND t.origin = 'owner' AND t.post_id IS NULL AND t.delivery = 'sent'
+ON CONFLICT (agent_id, item) DO NOTHING`, agentID); err != nil {
+		return false, err
+	}
+	if s.commands == nil {
+		return false, nil
+	}
+	rules, err := s.readStallRules(ctx, tx)
+	if err != nil || !rules.on || rules.crashRestarts == 0 {
+		return false, err
+	}
+	var start string
+	err = tx.QueryRow(ctx, `
+SELECT a.start_id FROM agents a WHERE a.id = $1 AND a.session_id IS NOT NULL AND NOT a.owner_harness_default
+    AND NOT a.chat_retired
+    AND `+undecidedStart+` AND `+recentCrash("statement_timestamp()")+`
+    AND NOT ($2 AND `+restartedStart+`) AND `+recentRestarts("statement_timestamp()")+` < $3
+    AND EXISTS (SELECT FROM agent_waiting_messages w WHERE w.agent_id = a.id)`,
+		agentID, beforeStart, rules.crashRestarts).Scan(&start)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	previous, err := s.resumeSelection(ctx, tx, agentID, start, true)
+	if errors.Is(err, errResumeSessionChanged) || previous.GetModelDiscrepancy() {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := s.retireWaitingMessages(ctx, tx, agentID, waitingRetirement{
+		answers: true, otherMessages: true, keepOwnerStart: start,
+	}); err != nil {
+		return false, err
+	}
+	return true, settleExhaustedMessages(ctx, tx, agentID)
 }
 
 // watchStalls applies every rule of the stall watch to the agents of one machine. The caller's
@@ -228,7 +296,7 @@ func (s *Service) watchStalls(ctx context.Context, tx *store.Tx, machine machine
 		return err
 	}
 	if !rules.on {
-		return nil
+		return s.watchCrashes(ctx, tx, machine.ID, checkedAt, stallRules{})
 	}
 	if err := s.watchSilence(ctx, tx, machine, checkedAt, rules); err != nil {
 		return err
@@ -630,17 +698,14 @@ ON CONFLICT (agent_id) DO UPDATE SET turn = EXCLUDED.turn, tries = EXCLUDED.trie
 // most the allowed restarts in one hour. A restart's start that fails before it starts ends the
 // restarts, and so does a refused resume.
 func (s *Service) watchCrashes(ctx context.Context, tx *store.Tx, machineID string, checkedAt time.Time, rules stallRules) error {
-	if rules.crashRestarts == 0 || s.commands == nil {
-		return nil
-	}
+	enabled := rules.crashRestarts > 0 && s.commands != nil
 	rows, err := tx.Query(ctx, `
-SELECT a.id, a.start_id, a.failure_before_start
-    AND EXISTS (SELECT FROM agent_crash_restarts c WHERE c.agent_id = a.id AND c.resumed_start_id = a.start_id),
-    (SELECT count(*) FROM agent_crash_restarts c WHERE c.agent_id = a.id AND c.resumed_start_id IS NOT NULL
-        AND c.at > $2::timestamptz - $3::bigint * interval '1 microsecond')
+SELECT a.id, a.start_id, a.failure_before_start AND `+restartedStart+`,
+    `+recentRestarts("$2::timestamptz")+`, `+recentCrash("$2::timestamptz")+`,
+    a.session_id IS NOT NULL AND NOT a.owner_harness_default
 FROM agents a
-WHERE a.machine_id = $1 AND `+crashedAgent("$2::timestamptz")+`
-ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt, crashWindow.Microseconds())
+WHERE a.machine_id = $1 AND `+crashCandidates("$2::timestamptz", enabled)+`
+ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt)
 	if err != nil {
 		return err
 	}
@@ -648,14 +713,32 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt, crashWindow.Microseconds
 		ID, StartID   string
 		RestartFailed bool
 		Recent        int64
+		InWindow      bool
+		SavedSession  bool
 	}
 	agents, err := pgx.CollectRows(rows, pgx.RowToStructByPos[crashed])
 	if err != nil {
 		return err
 	}
+	gateClosed := false
 	for _, agent := range agents {
+		// A saved session may have disappeared since the crash report.
+		// Only a governed restart can rebind dispatched items to a new start.
+		canRestart := enabled && agent.InWindow
+		canCarry := canRestart && agent.SavedSession && s.modelPolicy != nil
+		if !canCarry {
+			if err := withholdWaitingMessages(ctx, tx, agent.ID); err != nil {
+				return err
+			}
+		}
+		if !canRestart {
+			continue
+		}
 		var resumed *string
 		if !agent.RestartFailed && agent.Recent < int64(rules.crashRestarts) {
+			if gateClosed {
+				continue
+			}
 			// A savepoint keeps a refusal that comes after a write from leaving any part of it.
 			if _, err := tx.Exec(ctx, "SAVEPOINT crash_restart"); err != nil {
 				return err
@@ -672,14 +755,23 @@ ORDER BY a.role <> 'lead', a.id`, machineID, checkedAt, crashWindow.Microseconds
 				}
 				resumed = &start
 			case errors.Is(err, errResumeNotReady):
-				// The start gate is closed for the whole machine, so the restart waits for a later sweep.
-				_, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT crash_restart")
-				return err
+				// Defer further starts, but still settle expired and exhausted queues.
+				if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT crash_restart"); err != nil {
+					return err
+				}
+				gateClosed = true
+				continue
 			case automaticResumeRefused(err) || errors.Is(err, errActionNoAgent):
 				if _, err := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT crash_restart"); err != nil {
 					return err
 				}
 			default:
+				return err
+			}
+		}
+		if resumed == nil && canCarry {
+			// Settle after rolling back a refusal, so the receipts survive it.
+			if err := withholdWaitingMessages(ctx, tx, agent.ID); err != nil {
 				return err
 			}
 		}

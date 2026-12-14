@@ -314,6 +314,7 @@ func (f *sprintSevenFixture) where(t *testing.T, startID, name string) sprintSev
 // createLeadOn creates a project on a repository with a permission level, and returns its lead.
 func (f *sprintSevenFixture) createLeadOn(t *testing.T, repositoryID, goal string, level *webv1.PermissionLevel) string {
 	t.Helper()
+	f.waitChoice(t)
 	var lead string
 	waitFor(t, sprintSixWait, "the machine to accept the project", func() bool {
 		req := connect.NewRequest(&webv1.CreateProjectRequest{ClientId: f.id, RepositoryId: repositoryID, Goal: goal,
@@ -422,7 +423,7 @@ func sprintSevenNotices(items []*webv1.ThreadItem, worker string) []*webv1.Threa
 }
 
 func sprintSevenStartArguments(role, task string, extra map[string]any) map[string]any {
-	arguments := map[string]any{"role": role, "task": task, "harness": "claude"}
+	arguments := modelPolicyWorkerArguments(role, task)
 	for key, value := range extra {
 		arguments[key] = value
 	}

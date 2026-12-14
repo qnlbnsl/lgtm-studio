@@ -31,7 +31,7 @@ func TestPartThreeARosterNudge(t *testing.T) {
 		return config
 	}
 	lead, start, project := f.createLead(t, "Track the parser's progress.")
-	f.idle(t, lead)
+	binding := f.idle(t, lead).GetModelSelection().GetContinuationBinding()
 	channels := f.channels(t, project)
 	i := slices.IndexFunc(channels, func(c *webv1.Channel) bool {
 		return c.GetKind() == webv1.ChannelKind_CHANNEL_KIND_LEADS && slices.Contains(c.GetMemberAgentIds(), lead)
@@ -45,6 +45,7 @@ func TestPartThreeARosterNudge(t *testing.T) {
 		req := connect.NewRequest(&webv1.CreatePostRequest{
 			ProjectId: project, ChannelId: &channel, ToAgentIds: []string{lead},
 			Kind: webv1.PostKind_POST_KIND_QUESTION, Text: question, NeedsReply: true,
+			Continuations: []*webv1.ModelContinuationBinding{binding},
 		})
 		req.Header().Set("Lgtm-Request-Key", key)
 		return f.work.CreatePost(t.Context(), req)

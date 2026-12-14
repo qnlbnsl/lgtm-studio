@@ -251,9 +251,10 @@ for (const [inventory, clients] of [['worker without a host', [worker]], ['empty
       await noNotifications(page);
       await settings(page).getByRole('link', { name: 'Workflows', ...exact }).click();
       await expect(settings(page).getByRole('link', { name: 'Workflows', ...exact })).toHaveAttribute('aria-current', 'page');
-      await expectUnavailable(page);
+      await expectUnavailable(page, 'Workflows');
       await expect.soft(service.getByLabel('Repository', exact)).toHaveCount(0, tries);
-      await expect.soft(service.getByRole('button', { name: /run|load|clone|validate|save/i })).toHaveCount(0, tries);
+      await expect.soft(service.getByRole('button', { name: /run|load|clone|validate|save|new workflow|copy to/i })).toHaveCount(0, tries);
+      await expect.soft(service.getByRole('table', { name: 'Workflows', ...exact })).toHaveCount(0, tries);
       await shellLink(page, '/usage');
       await expectUnavailable(page);
       await expect.soft(page.locator('.main').getByRole('heading', { name: 'Findings', ...exact })).toHaveCount(0, tries);
@@ -262,6 +263,11 @@ for (const [inventory, clients] of [['worker without a host', [worker]], ['empty
       await expect(storedFacts(page)).resolves.toEqual(before);
       expect(await sameAfterAlias.evaluate((same) => same())).toBe(true);
       await sameAfterAlias.dispose();
+
+      await reloadAt(page, rig, '/workflows/default/diagram', [...clients]);
+      await expect(page).toHaveURL(/#\/workflows\/default\/diagram$/);
+      await expectUnavailable(page, 'Workflows');
+      await expect(storedFacts(page)).resolves.toEqual(before);
       await assertReadOnly(trace);
     });
   });

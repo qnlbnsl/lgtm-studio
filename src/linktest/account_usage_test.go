@@ -250,7 +250,8 @@ func testAccountUsageFallback(t *testing.T) {
 	claudeAccount := f.rows(accounts, "claude")[0].GetAccountId()
 	codexAccount := f.rows(accounts, "codex")[0].GetAccountId()
 	arguments := func(task string) map[string]any {
-		return sprintSevenStartArguments("builder", task, map[string]any{"fallback_harnesses": []string{"codex"}})
+		// The shipped medium debugging ladder tries Claude first and Codex second.
+		return sprintSevenStartArguments("builder", task, map[string]any{"work_area": "debugging"})
 	}
 	f.plan7 = func(n int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
 		config := f.config(id)
@@ -372,8 +373,11 @@ func testAccountUsageReviewer(t *testing.T) {
 	lead, leadStart, project := board.createLead(t, "account usage reviewer goal")
 	board.agree(t, project, leadStart)
 	sprintID := partThreeAText(board.succeeded(t, leadStart, "plan"), "sprint_id")
+	board.withoutTestRuns(t, sprintID)
+	build := partThreeATask("Lexer", "build", []string{"lexer.go"})
+	build["tests_task_id"] = "#1"
 	board.writeArguments(t, leadStart, "tasks", map[string]any{"sprint_id": sprintID, "tasks": []any{
-		partThreeATask("Lexer tests", "tests", []string{"lexer_test.go"})}})
+		partThreeATask("Lexer tests", "tests", []string{"lexer_test.go"}), build}})
 	tests := partThreeATaskIDs(t, board.succeeded(t, leadStart, "added"))["1.1"]
 	start := partThreeAStartOnTask(tests)
 	start["role"] = "test_writer"
@@ -516,6 +520,12 @@ func testAccountUsageLedger(t *testing.T) {
 		accountUsageLimit(claude, "overage") != nil {
 		t.Fatalf("The live reading shows %v, want seven_day warned at 93 percent, five_hour kept and no overage.", claude.GetLimits())
 	}
+
+	// Restore the normal reading before asking the lead to take another turn.
+	f.rescan(t)
+	f.account(t, "claude", "the seven-day reading below the warning threshold", func(account *webv1.AccountUsage) bool {
+		return accountUsageLimit(account, "seven_day").GetUsedBasisPoints() == 1000
+	})
 
 	// The owner agrees the Claude Code project's end result. The project moves from 1 Define to
 	// 2 Design, where its lead's next turn begins.

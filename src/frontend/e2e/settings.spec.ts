@@ -416,14 +416,15 @@ settingsTest('a project’s Workflow page sets review and merging over the workf
   await page.goto(`${site.origin}/#/p/st-project/settings/workflow`);
   const review = page.getByRole('switch', { name: 'Agent review', ...exact });
   await expect(review, 'The workflow’s value shows while the project sets none.').toHaveAttribute('aria-checked', 'true');
-  await expect(page.locator('.wf-step').first()).toContainText('3');
+  const rounds = page.getByRole('button', { name: 'One round more', ...exact }).locator('..');
+  await expect(rounds).toHaveText('3');
   // A lead has no cap of points since the owner's decision of 2026-12-06 (issue 1635).
   await expect(page.getByRole('spinbutton')).toHaveCount(0);
   await expect(page.locator('.page')).not.toContainText('cap of points');
   await review.click();
   await expect(review).toHaveAttribute('aria-checked', 'false');
   await page.getByRole('button', { name: 'One round more', ...exact }).click();
-  await expect(page.locator('.wf-step').first()).toContainText('4');
+  await expect(rounds).toHaveText('4');
   await page.getByRole('switch', { name: 'Fix sprints merge on their own', ...exact }).click();
   await expect.poll(() => site.server.callsOf('setProjectSettings').length).toBe(3);
   const sent = site.server.callsOf('setProjectSettings').map((c) => c.body.settings);

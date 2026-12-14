@@ -3917,3 +3917,238 @@ Typecheck, all seven frozen helper tests, and three browser-free probes pass.
 Those probes do not prove browser layout or accessibility visibility.
 The correction applies in all deployment modes.
 It does not block the move.
+
+## 2231. The model menu kept another account’s choices
+
+On 2026-12-14, Studio began matching the selected sign-in to its own verified model and effort report.
+A missing report leaves those choices unavailable.
+This applies to fresh conversations on a local or a connected client.
+
+## 2232. A harness found through search could land below the phone screen
+
+The selected heading stays in view while machine reports load.
+The first manual interaction ends this adjustment.
+
+## 2233. A late save reply reset the number of agents that needed a restart
+
+The live feed supplies the count of affected agents.
+A save receipt now preserves that count until the next update.
+
+## 2234. A shared login could sign a machine back in after the owner had signed it out
+
+Refreshing an account on another machine preserves each explicit sign-out.
+A failed account check keeps its own retry deadline while the other accounts and clients continue.
+
+## 2235. A fresh session could receive an answer to an earlier conversation
+
+Studio records an undelivered answer in the thread when a fresh session replaces the interrupted one.
+A return to the same session still permits delivery.
+On PostgreSQL, promotion checks for a competing recovery after locking the conversation.
+
+## 2236. A skill attachment could prevent the next agent from starting
+
+The server and the client reserve the name SKILL.md for the skill document.
+The client validates the incoming tree before removing its previous files.
+
+## 2237. A large merge could leave the checkout report running indefinitely
+
+The client stops shrinking a report once no further change fits.
+An oversized report produces a refusal when its required metadata alone exceeds the limit.
+Unstaging a rename also unstages the original path.
+
+## 2238. A repository action or architecture view could use a different checkout
+
+Actions and architecture reads follow the repository project’s attachment when it exists.
+The selection matters when the same repository has folders on several clients.
+The action reader also recognizes inline and unindented branch filters.
+
+## 2239. Retrying a workflow deletion could remove a newly restored workflow
+
+A retry of a completed deletion returns the saved result.
+A new deletion requires a new request.
+
+## 2240. Editing time budgets could change the score of a test already running
+
+Each dispatched part keeps its default budget and item exceptions.
+The score uses those values for every result page.
+
+## 2241. Stopping a preview could leave its process running
+
+The server waits for the stop report before treating the preview as stopped.
+A client refuses a new start while it is still stopping the old process.
+The next start uses a fresh request after a stop.
+
+## 2242. Design and browser controls could lose track of an action
+
+The design view permits another request after the first one returns.
+Mockup approval confirms the approval without assuming a phase change.
+Closing a background browser tab preserves the active address draft.
+
+## 2243. Debug capture lacked the native session values needed for screening
+
+The desktop registers private login values before forwarding log records.
+It registers them again when the user changes collectors.
+The desktop checks and reads each private file through the same open handle.
+
+## 2244. An inherited output pipe could keep the desktop running after Quit
+
+The desktop bounds its wait for the direct child and releases inherited pipes.
+A forced shutdown still reports an unconfirmed stop.
+
+## 2245. A restrictive build environment produced an invalid Debian package
+
+The Linux builder sets predictable permissions inside the private staging directory.
+It restores the original creation mask after the build.
+
+## 2246. The browser checks and workflow checks used obsolete sample data
+
+On 2026-12-14, the tests began using account-specific fixtures, current navigation and the same shipped workflow as the sample application.
+The browser checks cover both desktop and phone widths.
+The local and dedicated servers share the workflow definition.
+
+## 2247. Signing out could leave an earlier sign-in attempt active
+
+Both server modes cancel pending work for the selected machine and reject late results.
+Replacing a credential also clears the old model description.
+Other machines keep their synchronized sessions when one machine signs out.
+
+## 2248. The desktop used different privacy checks for its password and invitation files
+
+The desktop checks the open file before reading either value.
+On Windows, the bundled client checks the owner and access rules for the same handle.
+The desktop registers the website password for log filtering before use.
+
+## 2249. Automatic recovery could lose a queued message from the owner
+
+When the original session and its authority are unchanged, the server preserves direct messages from the owner.
+A deliberate change of mode still interrupts the original work.
+
+## 2250. A running preview could appear to use a new configuration
+
+The server permits renaming an active preview.
+It requires a confirmed stop before changing the command, port or machine.
+
+## 2251. A test runner could inherit time from a previous outage
+
+A reconnect clears the outage timer.
+A later disconnect starts a new wait before reassignment.
+
+## 2252. A long list of merge conflicts could exceed the client message limit
+
+The client reports the conflict and includes as many complete paths as fit, in order.
+
+## 2253. A chat could default to an account without a matching description
+
+Global chat checks the account and machine together before suggesting a sign-in.
+The project dialog honors a usable saved selection and then a preferred account.
+
+## 2254. A retried workflow deletion could forget the wrong revision
+
+The server records the checkout and revision for a deletion and checks them again on retry.
+The server removes the saved override only after the file operation succeeds.
+
+## 2255. Paired tests used outdated project setup and host probes
+
+The fixtures provide approved model and account descriptions for governed projects.
+Transport tests use a deterministic client fixture for unrelated host checks.
+Tests of the sandbox itself retain their real isolation checks.
+
+## 2256. New project failed when the account list was empty
+
+On 2026-12-14, browser checks caught the failure at phone and desktop widths.
+The dialog now keeps the goal while repositories, machines and accounts arrive.
+
+## 2257. An existing chat could offer another account’s model list
+
+The header and account controls use the machine and sign-in for the current agent.
+An account switch that needs a different model waits for the owner to choose it.
+An existing global chat shows its assigned account as read-only.
+
+## 2258. A refused lead model looked like an unavailable database
+
+The server reports an unavailable choice when the initial model fails policy checks.
+A worker that exhausts the eligible choices can now report an account limit.
+The worker start carries the selected account.
+
+## 2259. A renewed local session could launch with an obsolete revision
+
+The server resolves the current session revision for a credential held on one machine.
+Shared documents and shared tokens keep their own revision rules.
+
+## 2260. A board claim or review could leave a worker with no valid assignment
+
+The server reuses the assignment it resolved during an automatic claim.
+When a reviewer requests changes, the server checks the assignment before returning work.
+A reply for a disconnected worker waits for validation at delivery.
+
+## 2261. A client restart could cut off a message or drop an attachment
+
+Keeper adoption moves the unfinished transcript to the new client run for that start.
+A waiting attachment stays with its original message for delivery in a separate prompt.
+A confirmed transfer records undelivered answers on the original thread.
+
+## 2262. A transfer could record the same successful session twice
+
+For a confirmed transfer, the report follows the original session through its restore records.
+A fresh conversation on the same account remains independent.
+
+## 2263. A popup could navigate away from Studio
+
+The main desktop window and its popups check top-level navigation and redirects.
+External web links open in the system browser.
+The browser pane retains its own navigation controls.
+
+## 2264. A failed history scan could look like a complete list of commits
+
+The client now reports oversized records and other scan errors.
+It does not present a partial history as the last page.
+
+## 2265. A busy test runner could retain a previous outage
+
+A runner that reconnects while busy ends the previous outage for unassigned jobs.
+The upgrade preserves known budget exceptions for outstanding work.
+A change made before the upgrade cannot be reconstructed from a missing snapshot.
+
+## 2266. A late cancellation could misreport an already saved sign-in
+
+Cancel leaves the final result to the machine after the server stores the credential.
+Signing out remains a separate action.
+
+## 2267. A workflow retry could follow a repository to the wrong checkout
+
+The server binds a saved override to the checkout and checks that binding during deletion.
+A retry can finish cleaning up saved versions after the main file is gone.
+The server refuses an ambiguous write to an older record.
+
+## 2268. A recovering preview could report a stop before cleanup
+
+The client orders cleanup and stop reports before a replacement preview starts.
+The client preserves a replacement record when the earlier command finishes late.
+
+## 2269. An unattended crash could discard the owner’s last answer
+
+The server retains eligible input until it knows whether the same session can restart.
+A failed recovery, an expired retry or removal of the machine settles the pending delivery.
+
+## 2270. A second machine failure could leave a transferred chat without a checkpoint
+
+The server encrypts the last confirmed snapshot for the new writer when the transfer completes.
+The original writer remains retired.
+The next backup replaces this copy.
+
+## 2271. The workflow problems panel could miss an immediate Escape key
+
+The panel takes focus as soon as it is mounted, before the next paint.
+The browser check verifies that Escape closes the panel before opening it again.
+
+## 2272. The Models table credited the wrong source for an inherited lead
+
+A project can inherit a repository’s choice for a particular lead.
+The row now names the repository when its choice overrides the general setting for leads.
+The browser checks compare the displayed source with the server’s actual choice.
+
+## 2273. The chat button covered Save on a phone
+
+The Models footer reserves room for the floating Studio chat button when it is present.
+The actions can wrap when the panel is narrow.
+The phone check saves a project choice with a real click.

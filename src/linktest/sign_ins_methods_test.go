@@ -334,7 +334,7 @@ func newMethodMachine(t *testing.T, f *signInFixture, harness string, cases []me
 			t.Fatal("Could not install the scripted Codex and its version probe.")
 		}
 	}
-	session := itemSevenSmallSession()
+	session := modelPolicySession()
 	session.modes = append(slices.Clone(session.modes), sprintEightCodexModes...)
 	writeMethodScenario(t, filepath.Join(m.scripts, "describe.json"), map[string]any{
 		"version": session.version, "session_id": "describe-methods",
@@ -436,6 +436,7 @@ func runMethodLead(t *testing.T, m *signInMachine, signInID string, c methodCase
 	t.Helper()
 	m.f.check(t, signInID)
 	m.f.waitState(t, signInID, m.id, works)
+	m.f.modelsOnce.Do(func() { m.f.server.KeepModelDefaults(t, newPairedID()) })
 	repository := m.addRepository(t)
 	waitFor(t, signInWait, "the machine to accept the "+c.name+" project", func() bool {
 		reply, err := m.f.projects.CreateProject(t.Context(), keyed(&webv1.CreateProjectRequest{

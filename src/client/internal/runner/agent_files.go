@@ -78,11 +78,12 @@ func validSkillName(name string) bool {
 	return true
 }
 
-// validSkillFilePath accepts SKILL.md or a relative path of rule 6: at most 256 bytes, whose elements
-// are letters, digits, dots, dashes and underscores and do not begin with a dot.
+// validSkillFilePath reserves the first component SKILL.md for the generated file, even on
+// case-insensitive filesystems. Other paths follow rule 6.
 func validSkillFilePath(path string) bool {
-	if path == "SKILL.md" {
-		return true
+	first, _, _ := strings.Cut(path, "/")
+	if strings.EqualFold(first, "SKILL.md") {
+		return path == "SKILL.md"
 	}
 	if path == "" || len(path) > maxSkillPathBytes {
 		return false
@@ -278,10 +279,10 @@ func codexTopKey(text string) string {
 }
 
 // writeAgentFiles writes the agent files of a start into the agent's harness folder before the
-// harness starts (rules 24 and 25). Each owned path is removed first, also a link that an agent
-// planted, and a name under the folder of skills that begins with a dot is kept. Each file has mode
-// 0600, and a program 0700. Every write goes through a root of the folder, so no link leads it
-// outside. The client never writes the folder of a running agent (rule 36).
+// harness starts (rules 24 and 25). It validates every path before removing old files or planted
+// links. A name under the folder of skills that begins with a dot is kept. Each file has mode 0600,
+// and a program 0700. Every write goes through a root of the folder, so no link leads it outside.
+// The client never writes the folder of a running agent (rule 36).
 func writeAgentFiles(home, harness string, files []*linkv1.AgentFile) error {
 	owned := agentFileOwned[harness]
 	if owned == nil {

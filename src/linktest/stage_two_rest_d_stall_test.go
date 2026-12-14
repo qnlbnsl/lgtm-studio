@@ -273,7 +273,7 @@ func TestStageTwoRestDStallIdleTeam(t *testing.T) {
 	f.agree(t, project, leadStart)
 	sprint := partThreeAText(f.succeeded(t, leadStart, "plan"), "sprint_id")
 	f.writeArguments(t, leadStart, "team-arguments", map[string]any{
-		"role": "team_lead", "sprint_id": sprint, "harness": "claude", "task": "Lead the sprint.",
+		"role": "team_lead", "sprint_id": sprint, "work_area": "backend", "task": "Lead the sprint.",
 	})
 	team := partThreeAText(f.succeeded(t, leadStart, "team"), "worker_id")
 	teamStart, start := f.startAgentOf(t, team)

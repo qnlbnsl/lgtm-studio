@@ -36,7 +36,7 @@ const project = {
 };
 const choice = {
   id: 'desk-claude', clientId: desk.id, harness: 'claude',
-  result: { case: 'description', value: { signedIn: true, models: [{ id: 'opus', label: 'Opus 5.5', efforts: [{ id: 'high', label: 'High' }, { id: 'low', label: 'Low' }] }] } } as const,
+  result: { case: 'description' as const, value: { signedIn: true, models: [{ id: 'opus', label: 'Opus 5.5', efforts: [{ id: 'high', label: 'High' }, { id: 'low', label: 'Low' }] }] } },
 };
 
 const MAX = '11111111-1111-4111-8111-111111111111';
@@ -48,7 +48,8 @@ const max: SignInInit = {
   machines: [{ clientId: desk.id, state: SignInMachineState.WORKS, preferred: true }, { clientId: laptop.id, state: SignInMachineState.REFUSED }],
 };
 const team: SignInInit = { id: TEAM, harness: 'claude', name: 'Team', enabled: true, position: 1, machines: [{ clientId: desk.id, state: SignInMachineState.SIGNED_OUT }] };
-const spare: SignInInit = { id: SPARE, harness: 'claude', name: 'Spare', enabled: true, position: 2, machines: [{ clientId: desk.id, state: SignInMachineState.WORKS }] };
+const spare: SignInInit = { id: SPARE, harness: 'claude', name: 'Spare', enabled: true, position: 2,
+  machines: [{ clientId: desk.id, state: SignInMachineState.WORKS, description: choice.result.value }] };
 const off: SignInInit = { id: OFF, harness: 'claude', name: 'Old', enabled: false, position: 3, machines: [{ clientId: desk.id, state: SignInMachineState.WORKS }] };
 const codex: SignInInit = { id: '66666666-6666-4666-8666-666666666666', harness: 'codex', name: 'Codex work', enabled: true, position: 0 };
 
@@ -90,7 +91,7 @@ async function peer(pageOrigin: string) {
         await untilAborted(signal);
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { choices: [choice] } } };
+        yield { change: { case: 'all', value: { choices: [{ ...choice, signInId: MAX }] } } };
         await untilAborted(signal);
       });
       for (const endpoint of [agents, thread, choices]) endpoint.register(router);
@@ -186,6 +187,64 @@ composerTest('the Subscription menu lists the sign-ins of the harness and sends 
   const third = await call(rig.choices.calls, 2, 'SetAgentChoices with a new effort');
   expect(third.body).toMatchObject({ agentId: lead.id, modelId: 'opus', effortId: 'low' });
   expect(third.body.signInId).toBeUndefined();
+});
+
+const separate: SignInInit = { ...spare, registryId: 'claude-acp', machines: [{
+  clientId: desk.id, state: SignInMachineState.WORKS,
+  description: { signedIn: true, models: [{ id: 'sonnet', label: 'Sonnet', efforts: [{ id: 'medium', label: 'Medium' }] }] },
+}] };
+
+composerTest('a new account with different models waits for an explicit choice in the composer', async ({ page, rig }) => {
+  await openLead(page, rig, lead, [max, separate]);
+  await composer(page).getByRole('textbox', { name: 'Message', ...exact }).fill('Keep this draft.');
+  await subscription(page).click();
+  await option(page, 'Spare').click();
+  await expect(subscription(page)).toHaveText('Spare');
+  await expect(composer(page).getByRole('button', { name: 'Send', ...exact })).toBeDisabled();
+  await composer(page).getByRole('button', { name: 'Cancel', ...exact }).click();
+  await expect(subscription(page)).toHaveText('Max');
+  await subscription(page).click();
+  await option(page, 'Spare').click();
+  const model = composer(page).getByRole('button', { name: /\(Model\)$/ });
+  await model.click();
+  await expect(page.getByRole('menuitemradio')).toHaveText(['Sonnet']);
+  expect(rig.choices.calls).toHaveLength(0);
+  await page.getByRole('menuitemradio', { name: 'Sonnet', ...exact }).click();
+  const picked = await call(rig.choices.calls, 0, 'The selected account and its model');
+  expect(picked.body).toMatchObject({ agentId: lead.id, modelId: 'sonnet', signInId: SPARE });
+  expect(picked.body.effortId).toBeUndefined();
+  picked.reply({});
+  saveAgent(rig, { ...lead, signInId: SPARE, modelId: 'sonnet', effortId: 'medium', threadRevision: 2n });
+  await expect(model).toHaveText('Sonnet');
+  await expect(page.locator('.chat-head')).toContainText('Claude Code · Sonnet · Medium');
+  await expect(composer(page).getByRole('button', { name: 'Medium (Effort)', ...exact })).toBeVisible();
+});
+
+composerTest('the composer omits the old effort when the new account offers only another effort', async ({ page, rig }) => {
+  await openLead(page, rig, lead, [max, { ...spare, machines: [{ clientId: desk.id, state: SignInMachineState.WORKS,
+    description: { signedIn: true, models: [{ id: 'opus', efforts: [{ id: 'medium' }] }] } }] }]);
+  await subscription(page).click();
+  await option(page, 'Spare').click();
+  const picked = await call(rig.choices.calls, 0, 'The new account and its shared model');
+  expect(picked.body).toMatchObject({ agentId: lead.id, modelId: 'opus', signInId: SPARE });
+  expect(picked.body.effortId).toBeUndefined();
+  picked.reply({});
+});
+
+composerTest('project settings use the selected account’s models and discard an incompatible effort', async ({ page, rig }) => {
+  await openLead(page, rig, lead, [max, separate]);
+  await expect(subscription(page)).toHaveText('Max');
+  await page.evaluate((id) => { location.hash = '#/p/' + id + '/settings/agents'; }, project.id);
+  const account = page.getByRole('combobox', { name: 'Lead subscription', ...exact });
+  const model = page.getByRole('combobox', { name: 'Lead model', ...exact });
+  await account.selectOption(SPARE);
+  await expect(model.locator('option:enabled')).toHaveText(['Sonnet']);
+  expect(rig.choices.calls).toHaveLength(0);
+  await model.selectOption('sonnet');
+  const picked = await call(rig.choices.calls, 0, 'The selected account and its model');
+  expect(picked.body).toMatchObject({ agentId: lead.id, modelId: 'sonnet', signInId: SPARE });
+  expect(picked.body.effortId).toBeUndefined();
+  picked.reply({});
 });
 
 composerTest('a lead whose start was refused for its sign-in offers "Sign in on {machine}" in its composer', async ({ page, rig }) => {

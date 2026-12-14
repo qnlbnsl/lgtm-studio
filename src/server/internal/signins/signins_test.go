@@ -89,8 +89,13 @@ func newFixture(t *testing.T, schema string) *fixture {
 	if err != nil {
 		t.Fatalf("Opening the fixture store failed: %v", err)
 	}
+	return fixtureWithStore(t, s)
+}
+
+func fixtureWithStore(t *testing.T, s *store.Store) *fixture {
+	t.Helper()
 	t.Cleanup(s.Close)
-	if err := s.Migrate(ctx, auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
+	if err := s.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
 		agents.Migrations(), Migrations()); err != nil {
 		t.Fatalf("Applying the migrations failed: %v", err)
 	}

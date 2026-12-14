@@ -17,7 +17,7 @@ const offlineGrace = 60 * time.Second
 
 type heldTestJob struct {
 	ID, RunID, MachineID string
-	Eligible             bool
+	SkipIfConnected      bool
 }
 
 // moveOfflineJobs rechecks presence under the old machine's lock before moving any work.
@@ -25,7 +25,8 @@ func (p *Part) moveOfflineJobs(ctx context.Context) error {
 	var jobs []heldTestJob
 	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		rows, err := tx.Query(ctx, `
-SELECT j.id, j.run_id, j.machine_id, coalesce(m.runs_tests AND m.approval = 'approved', false)
+SELECT j.id, j.run_id, j.machine_id,
+       coalesce(m.runs_tests AND m.approval = 'approved', false) AND j.offline_since IS NULL
 FROM test_jobs j JOIN test_runs r ON r.id = j.run_id LEFT JOIN machines m ON m.id = j.machine_id
 WHERE j.machine_id IS NOT NULL AND j.state IN ('queued', 'sent') AND r.finished_at IS NULL
 ORDER BY j.machine_id, j.id`)
@@ -56,7 +57,7 @@ ORDER BY j.machine_id, j.id`)
 		return err
 	}
 	for _, held := range jobs {
-		if held.Eligible && presence[held.MachineID].Held {
+		if held.SkipIfConnected && presence[held.MachineID].Held {
 			continue
 		}
 		if err := p.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
@@ -75,20 +76,28 @@ func (p *Part) checkOfflineJob(ctx context.Context, tx *store.Tx, held heldTestJ
 	}
 	eligible := err == nil && machine.RunsTests && machine.Approval == machines.ApprovalApproved
 	presence, err := p.commands.Presence(ctx, tx, []string{held.MachineID})
-	if err != nil || (eligible && presence[held.MachineID].Held) {
+	if err != nil {
 		return err
 	}
 	open, err := lockRun(ctx, tx, held.RunID)
 	if err != nil || !open {
 		return err
 	}
+	if eligible && presence[held.MachineID].Held {
+		// A queued part can stay on a busy runner long after it reconnects.
+		_, err := tx.Exec(ctx, `
+UPDATE test_jobs SET offline_since = NULL
+WHERE id = $1 AND machine_id = $2 AND state IN ('queued', 'sent') AND offline_since IS NOT NULL`, held.ID, held.MachineID)
+		return err
+	}
 	job := sentJob{ID: held.ID, RunID: held.RunID, MachineID: held.MachineID}
 	var state string
 	var offlineSince *time.Time
+	// A concurrent release can start a new wait without locking the run.
 	err = tx.QueryRow(ctx, `
 SELECT j.suite_key, j.os, j.kind, j.state, r.repository_id, j.stop_requested, j.offline_since
 FROM test_jobs j JOIN test_runs r ON r.id = j.run_id
-WHERE j.id = $1 AND j.machine_id = $2 AND j.state IN ('queued', 'sent')`, held.ID, held.MachineID).
+WHERE j.id = $1 AND j.machine_id = $2 AND j.state IN ('queued', 'sent') FOR UPDATE OF j`, held.ID, held.MachineID).
 		Scan(&job.SuiteKey, &job.OS, &job.Kind, &state, &job.RepositoryID, &job.StopRequested, &offlineSince)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -96,6 +105,7 @@ WHERE j.id = $1 AND j.machine_id = $2 AND j.state IN ('queued', 'sent')`, held.I
 	if err != nil {
 		return err
 	}
+	var waitSince *time.Time
 	if eligible {
 		since := time.Now()
 		if seen := presence[held.MachineID].LastHeardAt; !seen.IsZero() {
@@ -113,7 +123,8 @@ WHERE j.id = $1 AND j.machine_id = $2 AND j.state IN ('queued', 'sent')`, held.I
 		if time.Since(since) < offlineGrace {
 			return nil
 		}
-		offlineSince = &since
+		// Only a move caused by a continuous outage inherits the grace period.
+		waitSince = &since
 	}
 	if job.StopRequested {
 		if _, err := tx.Exec(ctx, `UPDATE test_jobs SET state = 'stopped', ended_at = clock_timestamp() WHERE id = $1`, job.ID); err != nil {
@@ -126,7 +137,7 @@ WHERE j.id = $1 AND j.machine_id = $2 AND j.state IN ('queued', 'sent')`, held.I
 	}
 	// Removing the Tests role prevents new work, but a sent job can still
 	// be running on that machine. Stop the old identifier on every move.
-	return p.replaceJob(ctx, tx, job, state == "sent", offlineSince)
+	return p.replaceJob(ctx, tx, job, state == "sent", waitSince)
 }
 
 // replaceJob retires the old identifier under the run lock. A returning runner can report
@@ -143,7 +154,11 @@ UPDATE test_jobs SET state = 'moved', stop_requested = $2, ended_at = clock_time
 	}
 	if len(choices) == 0 {
 		// Leave a fresh job for the next fitting runner, including the old one if it
-		// returns. Count the grace period towards the existing wait for an online runner.
+		// returns. An uninterrupted outage already includes the grace period.
+		if offlineSince == nil {
+			now := time.Now()
+			offlineSince = &now
+		}
 		choices = []plannedPart{{slots: 1, prepare: coldPrepMilliseconds, offlineSince: offlineSince}}
 	}
 	if job.Kind == "part" {

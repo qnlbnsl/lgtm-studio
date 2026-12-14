@@ -353,13 +353,12 @@ function RealNewProject({ s, d }: DialogProps) {
     if (!scope || currentMachine(scope, f.clientId)?.state !== ClientState.ONLINE) return undefined;
     const pick = leadFor(f);
     const { modelId, effortId, permissionLevel } = pick;
-    const available = realLeadChoiceOptions(scope, f.clientId, leadSignIn.id);
-    const harness = leadHarness(pick, available);
+    const harness = leadHarness(pick, realLeadChoiceOptions(scope, f.clientId));
     const choice = resolveRealLeadChoice(scope, f.clientId, {
       harness, signInId: leadSignIn.id, ...(modelId !== undefined && { modelId }), ...(effortId !== undefined && { effortId }),
       permissionLevel: permissionLevel ?? defaultLeadLevel(scope), defaultLevel: defaultLeadLevel(scope),
     });
-    const support = available.find((option) => option.harness === harness)?.interactiveSupport;
+    const support = realLeadChoiceOptions(scope, f.clientId, leadSignIn.id).find((option) => option.harness === harness)?.interactiveSupport;
     return choice && { ...choice, runMode: runModeFor(harness, support, f.runMode) ?? (f.explicitHarness ? RunMode.ACP : undefined) };
   };
   const freshProject = (f: CreationForm): ProjectIntent['body'] | undefined => {

@@ -143,7 +143,7 @@ test('G2 and G3: the roster of a real project filters, nudges and changes an age
   await menu(teamLead, 'Read only');
   await expect(row).toContainText('Read only');
   await menu(teamLead, 'Sonnet');
-  await expect(page.getByRole('status')).toContainText('The selected agent choice is not available on this machine.');
+  await expect(page.getByRole('status').filter({ hasText: 'The selected agent choice' })).toContainText('The selected agent choice is not available on this machine.');
   await menu(teamLead, 'Nudge');
   await expect(roster.getByRole('link', { name: 'Question queued for ' + teamLead, ...exact })).toBeVisible();
   await expect(row.locator('td').nth(11)).toHaveText('Read only');

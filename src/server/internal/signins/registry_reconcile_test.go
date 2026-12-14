@@ -3,7 +3,9 @@ package signins
 import (
 	"bytes"
 	"context"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -30,12 +32,31 @@ type registryFixture struct {
 
 func newRegistryFixture(t *testing.T, schema string) *registryFixture {
 	t.Helper()
-	f := newAttemptFixture(t, schema)
+	return registryFixtureWithStore(t, newFixture(t, schema))
+}
+
+func registryFixtureWithStore(t *testing.T, base *fixture) *registryFixture {
+	t.Helper()
+	f := &attemptFixture{fixture: base}
 	queue := registryLink{link.NewState(f.store, f.service.registry, link.NewHub())}
 	f.service.commands = queue
 	a := agents.NewService(f.store, nil, f.service.registry, queue, nil, nil, t.Context())
 	a.SetSignIns(AgentHooks(nil))
 	return &registryFixture{f, f.addMachine(t, "writer"), f.addMachine(t, "peer"), a}
+}
+
+func registryBackends(t *testing.T, schema string, test func(*testing.T, *registryFixture)) {
+	t.Helper()
+	t.Run("SQLite", func(t *testing.T) {
+		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "signins.sqlite"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		test(t, registryFixtureWithStore(t, fixtureWithStore(t, db)))
+	})
+	t.Run("PostgreSQL", func(t *testing.T) {
+		test(t, newRegistryFixture(t, schema))
+	})
 }
 
 func registryDocument(value string) *linkv1.PutSignInRequest_SessionDocument {
@@ -196,6 +217,86 @@ func TestRegistryReconnectRetriesOnlyDueTransientChecks(t *testing.T) {
 	if f.machineState(t, transient, f.peer).GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS {
 		t.Fatal("the successful retry did not restore the account")
 	}
+}
+
+func TestRegistryReconciliationIsolatesFailedEnqueue(t *testing.T) {
+	registryBackends(t, "registry_isolated_enqueue", func(t *testing.T, f *registryFixture) {
+		add := func(name string) string {
+			t.Helper()
+			added, err := f.service.AddSignIn(t.Context(), request(f.fixture, &webv1.AddSignInRequest{
+				Harness: "gemini", RegistryId: "gemini", SyncSession: true, Name: name,
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return added.Msg.GetSignIn().GetId()
+		}
+		one, two := add("One"), add("Two")
+		bad, good := min(one, two), max(one, two)
+		first, second := min(f.writer, f.peer), max(f.writer, f.peer)
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE sign_ins SET document_revision=1, has_token=true WHERE id IN ($1,$2)", bad, good)
+			return err
+		})
+		queue := &failingRegistryQueue{Commands: f.service.commands, machine: first, account: bad}
+		f.service.commands = queue
+		if err := f.service.reconcileRegistryAccounts(t.Context()); err == nil {
+			t.Fatal("the sweep did not report the failed enqueue")
+		}
+		if f.checkID(t, first, bad) != "" || f.checkID(t, first, good) == "" ||
+			f.checkID(t, second, bad) == "" || f.checkID(t, second, good) == "" {
+			t.Fatal("the failed check was retained or another check was starved")
+		}
+		assertBackoff := func(want int) {
+			t.Helper()
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				var revision, count, commands int
+				var waiting bool
+				if err := tx.QueryRow(ctx, `SELECT retry_revision, retry_count, retry_after>now()
+FROM sign_in_machines WHERE sign_in_id=$1 AND machine_id=$2`, bad, first).Scan(&revision, &count, &waiting); err != nil {
+					return err
+				}
+				if err := tx.QueryRow(ctx, `SELECT count(*) FROM link_commands
+WHERE machine_id=$1 AND action='describe_harness'`, first).Scan(&commands); err != nil {
+					return err
+				}
+				if revision != 1 || count != want || !waiting || commands != 1 || queue.failures != want {
+					t.Fatalf("retry revision=%d count=%d waiting=%t commands=%d failures=%d, want count and failures %d", revision, count, waiting, commands, queue.failures, want)
+				}
+				return nil
+			})
+		}
+		assertBackoff(1)
+		if err := f.service.reconcileRegistryAccounts(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		assertBackoff(1)
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, "UPDATE sign_in_machines SET retry_after=now() WHERE sign_in_id=$1 AND machine_id=$2", bad, first)
+			return err
+		})
+		f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.AttemptsRunChanged(ctx, tx, link.RunChange{MachineID: first, RunID: "next"})
+		})
+		assertBackoff(2)
+	})
+}
+
+type failingRegistryQueue struct {
+	Commands
+	machine, account string
+	failures         int
+}
+
+func (q *failingRegistryQueue) EnqueueCommand(ctx context.Context, tx *store.Tx, machine string, command *linkv1.Command, ttl time.Duration) (string, error) {
+	id, err := q.Commands.EnqueueCommand(ctx, tx, machine, command, ttl)
+	if err != nil || machine != q.machine || command.GetDescribeHarness().GetSignInId() != q.account {
+		return id, err
+	}
+	q.failures++
+	// Fail after the outbox row and its feed wake have been written.
+	_, err = tx.Exec(ctx, "INSERT INTO link_commands (id) VALUES ($1)", id)
+	return "", err
 }
 
 func TestRegistryPreferenceRequiresCurrentCheckOnAgentMachine(t *testing.T) {
@@ -359,6 +460,72 @@ func TestRegistryReauthenticationRequiresSameRefusedRevision(t *testing.T) {
 	if m := f.machineState(t, id, f.peer); m.GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS {
 		t.Fatal("New sign-in was not verified")
 	}
+}
+
+func TestRegistrySharedSignInPreservesSignedOutMachine(t *testing.T) {
+	registryBackends(t, "registry_signed_out_peer", func(t *testing.T, f *registryFixture) {
+		id := f.login(t, "Personal")
+		oldCheck := f.checkID(t, f.peer, id)
+		f.result(t, f.peer, oldCheck, 1, 0)
+		if _, err := f.service.SignOut(t.Context(), request(f.fixture, &webv1.SignInServiceSignOutRequest{SignInId: id})); err != nil {
+			t.Fatal(err)
+		}
+		newPeer := f.addMachine(t, "new peer")
+		a, err := f.start(t, id, f.writer, webv1.SignInMethod_SIGN_IN_METHOD_REGISTRY, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc := registryDocument("dHdv")
+		saved, err := f.receive(t, f.writer, &linkv1.PutSignInRequest{SignInId: id, AttemptId: &a.Id, Document: doc})
+		if err != nil || !saved.GetStored() || saved.GetRevision() <= 1 {
+			t.Fatalf("saving the new revision: %v", err)
+		}
+		f.report(t, f.writer, finished(a.Id, linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN))
+		if err := f.service.reconcileRegistryAccounts(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		f.requestCheck(t, id)
+		assertSignedOut := func() {
+			t.Helper()
+			if state := f.machineState(t, id, f.peer).GetState(); state != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_SIGNED_OUT {
+				t.Fatalf("the peer's state is %s, want signed out", state)
+			}
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				if _, usable, err := Usable(ctx, tx, f.peer, "gemini", id); err != nil || usable {
+					t.Fatalf("signed-out sign-in is usable=%t, error=%v", usable, err)
+				}
+				return nil
+			})
+		}
+		assertSignedOut()
+		if f.checkID(t, f.peer, id) != oldCheck {
+			t.Fatal("the signed-out peer received another check")
+		}
+		if got, err := f.handOut(t, newPeer, id); err != nil || got.GetRevision() != saved.GetRevision() {
+			t.Fatalf("a new peer did not get the shared sign-in: %v", err)
+		}
+		// A command that is still pending must honor the sign-out too.
+		f.enqueue(t, f.peer, describe("gemini", id), "describe_harness")
+		_, err = f.handOut(t, f.peer, id)
+		requireCode(t, err, connect.CodePermissionDenied)
+		_, err = f.receive(t, f.peer, &linkv1.PutSignInRequest{SignInId: id, BaseRevision: saved.Revision, Document: doc})
+		requireCode(t, err, connect.CodeFailedPrecondition)
+
+		restore, err := f.start(t, id, f.peer, webv1.SignInMethod_SIGN_IN_METHOD_REGISTRY, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := f.handOut(t, f.peer, id)
+		if err != nil || got.GetRevision() != saved.GetRevision() || !bytes.Equal(got.GetSessionDocument(), doc.SessionDocument) {
+			t.Fatalf("the owner's sign-in could not restore the current revision: %v", err)
+		}
+		assertSignedOut()
+		verified, err := f.receive(t, f.peer, &linkv1.PutSignInRequest{SignInId: id, AttemptId: &restore.Id,
+			Document: &linkv1.PutSignInRequest_VerifiedRevision{VerifiedRevision: got.Revision}})
+		if err != nil || !verified.GetStored() || f.machineState(t, id, f.peer).GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS {
+			t.Fatalf("the owner's sign-in did not restore the peer: %v", err)
+		}
+	})
 }
 
 func TestRegistryReauthenticationCannotOverwriteRotation(t *testing.T) {

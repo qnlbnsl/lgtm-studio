@@ -212,8 +212,7 @@ func TestStageTwoRestBProjectWorkflow(t *testing.T) {
 	}
 
 	f.writeArguments(t, leadStart, "start-team", map[string]any{
-		"role": "team_lead", "sprint_id": fix, "harness": "claude", "task": "Lead the index fix.",
-		"model_id": partThreeAModel, "effort_id": partThreeAEffort,
+		"role": "team_lead", "sprint_id": fix, "work_area": "backend", "task": "Lead the index fix.",
 	})
 	team := restBWorkerID(t, f.sprintNineFixture, leadStart, "team")
 	teamAgent := f.worktreeOf(t, team)

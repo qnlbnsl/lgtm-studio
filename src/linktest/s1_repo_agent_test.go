@@ -29,7 +29,7 @@ func TestS1RepoAgentCoordinates(t *testing.T) {
 		case openingGoal(start) == agentGoal:
 			return [][]sprintNineAction{{
 				nineCall(sprintSevenCall{Tool: "start_project", Result: "start-project", Arguments: map[string]any{
-					"goal": projectGoal, "harness": "claude", "complexity": "medium", "merge_target": target}}),
+					"goal": projectGoal, "work_area": "backend", "merge_target": target}}),
 				nineCall(sprintSevenCall{Tool: "read_project", Result: "read-project", ArgumentsFile: "read-arguments"}),
 				nineCall(sprintSevenCall{Tool: "list_projects", Result: "list-projects"}),
 				nineCall(sprintSevenCall{Tool: "list_workers", Result: "list-workers"}),
@@ -41,7 +41,7 @@ func TestS1RepoAgentCoordinates(t *testing.T) {
 			return [][]sprintNineAction{{
 				nineCall(sprintSevenCall{Tool: "list_workers", Result: "lead-list-workers"}),
 				nineCall(sprintSevenCall{Tool: "start_project", Result: "lead-start-project", Arguments: map[string]any{
-					"goal": "A project that a project lead may not start", "harness": "claude", "complexity": "low"}}),
+					"goal": "A project that a project lead may not start", "work_area": "backend"}}),
 				nineText(answer),
 			}}
 		}
@@ -114,7 +114,18 @@ func TestS1RepoAgentCoordinates(t *testing.T) {
 	}
 
 	// message_project begins a turn of the lead, whose answer reaches the repository agent.
-	f.writeArguments(t, agentStart, "message-arguments", map[string]any{"project_id": projectID, "text": message})
+	bindings, _ := read["model_bindings"].([]any)
+	var continuation map[string]any
+	for _, entry := range bindings {
+		binding, _ := entry.(map[string]any)
+		if binding["recipient_agent_id"] == lead {
+			continuation = binding
+		}
+	}
+	if continuation == nil {
+		t.Fatal("read_project did not return the lead's continuation binding.")
+	}
+	f.writeArguments(t, agentStart, "message-arguments", map[string]any{"project_id": projectID, "text": message, "continuation": continuation})
 	f.fields(t, agentStart, "message-project")
 	f.notice(t, agent, lead, "the notice of the lead's answer to the message", projectID, sprintSixAnswer+message)
 

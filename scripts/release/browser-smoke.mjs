@@ -47,7 +47,9 @@ app.whenReady().then(async () => {
     throw Error('Timed out with state ' + JSON.stringify(await run('window.last')));
   }
   const match = path => until(() => run('last.url===' + JSON.stringify(site + path) + '&&!last.loading&&!last.error'));
-  await send('bounds', { x: 20, y: 30, width: 550, height: 400 });
+  await send('start');
+  await until(() => run('!!last.active'));
+  await send('bounds', { tab: await run('last.active'), x: 20, y: 30, width: 550, height: 400 });
   await send('open', site);
   await match('/');
   const guest = win.contentView.children.at(-1);

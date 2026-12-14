@@ -28,10 +28,11 @@ const (
 	lead = "0190a000-0000-7000-8000-000000000001"
 )
 
-// fakeMachine holds the files of the lead's worktree as the machine would answer them.
+// fakeMachine holds the files of one checkout as its machine would answer them.
 type fakeMachine struct {
-	mu     sync.Mutex
-	online bool
+	mu           sync.Mutex
+	checkoutPath string
+	online       bool
 	// kind is the entry kind of floorplan/index.html, or unspecified when it is missing.
 	kind     linkv1.EntryKind
 	page     []byte
@@ -40,9 +41,12 @@ type fakeMachine struct {
 	busy     bool
 }
 
-func (f *fakeMachine) Call(_ context.Context, _ string, req machinecalls.Request) (machinecalls.Result, error) {
+func (f *fakeMachine) Call(_ context.Context, machineID string, req machinecalls.Request) (machinecalls.Result, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if machineID != desk || req.Call.GetCheckoutPath() != f.checkoutPath {
+		return machinecalls.Result{}, errors.New("The fixture does not have this checkout.")
+	}
 	reply := func(r *linkv1.CallReply) (machinecalls.Result, error) { return machinecalls.Result{Reply: r}, nil }
 	switch kind := req.Call.GetKind().(type) {
 	case *linkv1.MachineCall_StatMap:
@@ -53,8 +57,8 @@ func (f *fakeMachine) Call(_ context.Context, _ string, req machinecalls.Request
 			Exists: true, Size: uint64(len(f.page)), ModifiedAt: timestamppb.New(time.Unix(1_800_000_000, 0)), Counts: f.counts,
 		}}})
 	case *linkv1.MachineCall_ListFolder:
-		if kind.ListFolder.GetPath() != "floorplan" || req.Call.GetCheckoutPath() != "/work/trees/lead" {
-			return machinecalls.Result{}, errors.New("The fixture lists only the lead's floorplan folder.")
+		if kind.ListFolder.GetPath() != "floorplan" {
+			return machinecalls.Result{}, errors.New("The fixture lists only the floorplan folder.")
 		}
 		entries := []*linkv1.FolderEntry{{Name: "graph.json", Kind: linkv1.EntryKind_ENTRY_KIND_FILE, Size: 10}}
 		if f.kind != linkv1.EntryKind_ENTRY_KIND_UNSPECIFIED {
@@ -77,6 +81,16 @@ func (f *fakeMachine) Call(_ context.Context, _ string, req machinecalls.Request
 	return machinecalls.Result{}, errors.New("The fixture has no answer for this call.")
 }
 
+type fakeCheckouts map[string]*fakeMachine
+
+func (f fakeCheckouts) Call(ctx context.Context, machineID string, req machinecalls.Request) (machinecalls.Result, error) {
+	checkout := f[req.Call.GetCheckoutPath()]
+	if checkout == nil {
+		return machinecalls.Result{}, errors.New("The fixture does not have this checkout.")
+	}
+	return checkout.Call(ctx, machineID, req)
+}
+
 type fixture struct {
 	t       *testing.T
 	db      *store.Store
@@ -94,18 +108,19 @@ func newFixture(t *testing.T) *fixture {
 CREATE TABLE repositories (id text PRIMARY KEY);
 CREATE TABLE repository_folders (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL,
     resolved_path text NOT NULL);
-CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, lead_agent_id text NOT NULL, kind text NOT NULL,
-    archived boolean NOT NULL DEFAULT false);
-CREATE TABLE agents (id text PRIMARY KEY, machine_id text NOT NULL, worktree_path text, active_turn bigint);
+CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, folder_id text NOT NULL,
+    lead_agent_id text NOT NULL, kind text, archived boolean NOT NULL DEFAULT false);
+CREATE TABLE agents (id text PRIMARY KEY, machine_id text NOT NULL, checkout_folder_id text,
+    branch text, worktree_path text, active_turn bigint);
 INSERT INTO repositories VALUES ('r1');
 INSERT INTO repository_folders VALUES ('f1', 'r1', '`+desk+`', '/work/shop');
-INSERT INTO projects VALUES ('p1', 'r1', '`+lead+`', 'work');
-INSERT INTO agents VALUES ('`+lead+`', '`+desk+`', '/work/trees/lead', NULL)`)
+INSERT INTO projects VALUES ('p1', 'r1', 'f1', '`+lead+`', 'work');
+INSERT INTO agents VALUES ('`+lead+`', '`+desk+`', NULL, 'work-branch', '/work/trees/lead', NULL)`)
 		return err
 	}); err != nil {
 		t.Fatalf("The stand-in tables could not be made: %v", err)
 	}
-	machine := &fakeMachine{online: true}
+	machine := &fakeMachine{checkoutPath: "/work/trees/lead", online: true}
 	listener := display.New(display.Options{Ports: []int{0}, BindHost: "127.0.0.1"})
 	t.Cleanup(listener.Close)
 	f := &fixture{t: t, db: db, machine: machine, display: listener}
@@ -216,6 +231,86 @@ func TestBuildShowsBuildingUntilTheTurnEnds(t *testing.T) {
 	wantCode(t, err, connect.CodeFailedPrecondition, "No agent can build this map.")
 	cancel()
 	<-done
+}
+
+func TestRepositoryMapUsesTheBuildersAttachment(t *testing.T) {
+	const repoAgent = "0190a000-0000-7000-8000-000000000002"
+	f := newFixture(t)
+	f.exec(`INSERT INTO repository_folders VALUES ('f2', 'r1', '` + desk + `', '/work/shop-agent');
+INSERT INTO projects VALUES ('p2', 'r1', 'f2', '` + repoAgent + `', 'repository');
+INSERT INTO agents VALUES ('` + repoAgent + `', '` + desk + `', NULL, NULL, NULL, NULL)`)
+	first := &fakeMachine{checkoutPath: "/work/shop", kind: linkv1.EntryKind_ENTRY_KIND_FILE, page: []byte("<html>first map</html>")}
+	builder := &fakeMachine{checkoutPath: "/work/shop-agent", kind: linkv1.EntryKind_ENTRY_KIND_FILE, page: []byte("<html>repository agent map</html>")}
+	f.service.SetMachines(fakeCheckouts{first.checkoutPath: first, builder.checkoutPath: builder})
+	ctx := t.Context()
+
+	if _, err := f.service.BuildMap(ctx, connect.NewRequest(&lgtmv1.BuildMapRequest{RepositoryId: "r1"})); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.machine.messages) != 1 || f.machine.messages[0] != repoAgent+": "+BuildMessage {
+		t.Fatalf("The repository agent received %v.", f.machine.messages)
+	}
+	stop := errors.New("The watch sent its first state.")
+	var watched *lgtmv1.CodebaseMap
+	err := f.service.follow(ctx, target{repositoryID: "r1"}, func(context.Context) error { return nil },
+		func(_ context.Context, m *lgtmv1.CodebaseMap) error {
+			watched = m
+			return stop
+		})
+	if !errors.Is(err, stop) {
+		t.Fatalf("The watch ended with %v.", err)
+	}
+	if watched.GetState() != lgtmv1.MapState_MAP_STATE_READY || !watched.GetBuilding() || watched.GetSizeBytes() != uint64(len(builder.page)) {
+		t.Errorf("The watch did not describe the repository agent's map: %v.", watched)
+	}
+
+	opened, err := f.service.OpenMap(ctx, connect.NewRequest(&lgtmv1.OpenMapRequest{RepositoryId: "r1"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, opened.Msg.GetFrame().GetUrl(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusOK || string(body) != string(builder.page) {
+		t.Fatalf("The frame answered %d with %q, want the repository agent's map.", res.StatusCode, body)
+	}
+}
+
+func TestProjectMapMatchesTheLeadsCheckout(t *testing.T) {
+	f := newFixture(t)
+	f.exec(`INSERT INTO repository_folders VALUES ('f2', 'r1', '` + desk + `', '/work/other-shop');
+INSERT INTO repository_folders VALUES ('f3', 'r1', 'other-machine', '/work/remote-shop');
+INSERT INTO repositories VALUES ('r2');
+INSERT INTO repository_folders VALUES ('f4', 'r2', '` + desk + `', '/work/unrelated-shop')`)
+	project := target{projectID: "p1"}
+	check := func(wantPath string, wantErr error) {
+		t.Helper()
+		resolved, err := f.service.readPlace(t.Context(), project)
+		if !errors.Is(err, wantErr) || err == nil && (resolved.path != wantPath || resolved.machineID != desk || resolved.agentID != lead) {
+			t.Fatalf("The project resolved to %+v with %v, want %q with %v.", resolved, err, wantPath, wantErr)
+		}
+	}
+	check("/work/trees/lead", nil)
+	f.exec(`UPDATE agents SET worktree_path = NULL`)
+	check("", errNoCheckout)
+	f.exec(`UPDATE projects SET kind = NULL; UPDATE agents SET branch = NULL`)
+	check("/work/shop", nil)
+	f.exec(`UPDATE agents SET checkout_folder_id = 'f2'`)
+	check("/work/other-shop", nil)
+	f.exec(`UPDATE agents SET checkout_folder_id = 'f3'`)
+	check("", errNoCheckout)
+	f.exec(`UPDATE agents SET checkout_folder_id = 'f4'`)
+	check("", errNoCheckout)
 }
 
 // The frame serves only floorplan/index.html, with a policy that blocks background requests. A

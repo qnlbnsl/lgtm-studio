@@ -5,14 +5,14 @@ import { attachBrowser, studioDestination } from './browser.mjs';
 import { createBrowserAccess } from './browser-access.mjs';
 import { chromeTabs, watchChrome, runChrome, runGuest } from './browser-agent.mjs';
 import { debugPanel } from './debug-panel.mjs';
-import { startNative } from './native.mjs';
+import { privateFile, startNative } from './native.mjs';
+import { guardStudioNavigation } from './navigation.mjs';
 import { limitLocalCookie } from './local-sessions.mjs';
 import { WorkerCancelled } from './windows-worker.mjs';
 import { readSettings } from './settings.mjs';
 import { startSingleNode } from './single-node.mjs';
 import { installTray } from './tray.mjs';
 import { describeWork, stopLocalWork } from './work.mjs';
-import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -26,14 +26,6 @@ let startup;
 const ownAddress = (address) => {
   try { return new URL(address).origin === settings.url.origin; } catch { return false; }
 };
-
-/** The address of a link that leaves the website opens in the owner's browser, when it is a web address. */
-function openOutside(address) {
-  try {
-    const target = new URL(address);
-    if (target.protocol === 'https:' || target.protocol === 'http:') void shell.openExternal(target.href);
-  } catch { /* An address that does not parse opens nowhere. */ }
-}
 
 /**
  * The window trusts the website's own certificate by its fingerprint, and only for the website's host.
@@ -69,8 +61,9 @@ async function signIn(contents) {
   if (!ownAddress(contents.getURL())) return 'waiting for the Studio website';
   if (!settings.passwordFile) return 'no password file is set, so the website asks for the password';
   let password;
-  try { password = readFileSync(settings.passwordFile, 'utf8').trim(); } catch { return 'the password file could not be read'; }
+  try { password = (await privateFile(settings.passwordFile, 4096, settings.resources)).toString('utf8').trim(); } catch { return 'the password file could not be read'; }
   if (!password) return 'the password file is empty';
+  debug.registerSecret(password);
   const code = `(async () => {
     const call = (method, body) => fetch('/lgtm.v1.SessionService/' + method, {
       method: 'POST', credentials: 'include',
@@ -97,29 +90,15 @@ function createWindow(show) {
   const blocked = studioDestination({ ...settings, editorURL: service?.editorURL });
   debug.attach(win);
   attachBrowser(win, { WebContentsView, session, clipboard, access }, ownAddress, blocked);
-  win.webContents.on('did-create-window', child => {
-    debug.attach(child);
-    attachBrowser(child, { WebContentsView, session, clipboard, access }, ownAddress, blocked);
-    child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  });
   primary = win;
   tray.track(win);
   const contents = win.webContents;
-  // A link to another site opens in the browser, and the window stays on the website.
-  contents.setWindowOpenHandler(({ url }) => {
-    if (ownAddress(url)) return { action: 'allow' };
-    openOutside(url);
-    return { action: 'deny' };
-  });
-  contents.on('will-navigate', (event, url) => {
-    if (url === 'about:blank#retry' && contents.getURL().startsWith('data:')) {
-      event.preventDefault();
-      loadStudio(win);
-      return;
-    }
-    if (ownAddress(url)) return;
-    event.preventDefault();
-    openOutside(url);
+  guardStudioNavigation(contents, {
+    ownAddress, shell, retry: () => loadStudio(win),
+    attachPopup(child) {
+      debug.attach(child);
+      attachBrowser(child, { WebContentsView, session, clipboard, access }, ownAddress, blocked);
+    },
   });
   // Every load checks the session, because a restart of the server ends it. A load that signs in reloads once, so
   // the website starts with its session; a second sign-in in a row is not attempted, so a refused password cannot loop.
@@ -231,7 +210,7 @@ async function start() {
     if (settings.profile === 'compose') {
       verifyLocal = await startSingleNode(here, settings.data, stopping.signal, onExit, process.env, progress);
     } else {
-      service = await startNative({ diagnostic: debug.service, settings, safeStorage, cookies: ses.cookies, progress, signal: stopping.signal,
+      service = await startNative({ diagnostic: debug.service, registerSecret: debug.registerSecret, settings, safeStorage, cookies: ses.cookies, progress, signal: stopping.signal,
         promptWorker: options => dialog.showMessageBox(options), onExit, setRole: tray.setRole });
     }
   }

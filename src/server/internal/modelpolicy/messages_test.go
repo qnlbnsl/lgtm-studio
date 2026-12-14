@@ -60,6 +60,20 @@ func TestPostWakeRetainsEachRecipientAndOriginalAuthor(t *testing.T) {
 		if stale.Refusal == 0 || valid.Refusal != 0 || valid.Validation == nil {
 			t.Fatalf("per-recipient outcomes: stale=%v valid=%v", stale, valid)
 		}
+		// Going offline defers validation only for the exact retained assignment.
+		s.options.Online = func(string) bool { return false }
+		stale, err = s.SaveWake(ctx, tx, "reply", "author", saved)
+		if err != nil {
+			return err
+		}
+		pending, err := s.SaveWake(ctx, tx, "reply", "other", other)
+		if err != nil {
+			return err
+		}
+		if stale.Refusal == 0 || pending.Refusal != 0 || pending.Validation != nil || !proto.Equal(pending.Binding, other) {
+			t.Fatalf("offline outcomes: stale=%v pending=%v", stale, pending)
+		}
+		s.options.Online = func(string) bool { return true }
 		if _, err = bind("other", "new-other-start", "new-other-assignment"); err != nil {
 			return err
 		}

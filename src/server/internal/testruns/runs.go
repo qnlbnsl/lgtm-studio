@@ -291,7 +291,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, runID, suite.Key, os, position, state,
 					return nil, err
 				}
 				if _, err := tx.Exec(ctx, `
-INSERT INTO test_jobs (id, run_id, suite_key, os, kind, state) VALUES ($1, $2, $3, $4, 'list', 'queued')`,
+INSERT INTO test_jobs (id, run_id, suite_key, os, kind, state, offline_since)
+VALUES ($1, $2, $3, $4, 'list', 'queued', clock_timestamp())`,
 					jobID, runID, suite.Key, os); err != nil {
 					return nil, err
 				}

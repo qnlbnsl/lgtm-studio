@@ -228,6 +228,7 @@ func (s *Service) follow(ctx context.Context, t target, check func(context.Conte
 	var recheck <-chan time.Time
 	var last *lgtmv1.CodebaseMap
 	var lastStat *linkv1.MapStat
+	var lastMachineID, lastPath string
 	for {
 		s.mu.Lock()
 		changed := s.entryOf(key).changed
@@ -238,6 +239,10 @@ func (s *Service) follow(ctx context.Context, t target, check func(context.Conte
 		p, err := s.readPlace(ctx, t)
 		if err != nil {
 			return publicError(err)
+		}
+		if p.machineID != lastMachineID || p.path != lastPath {
+			lastStat = nil
+			lastMachineID, lastPath = p.machineID, p.path
 		}
 		if stat := s.stat(ctx, p); stat != nil {
 			lastStat = stat
@@ -289,14 +294,14 @@ func (s *Service) BuildMap(ctx context.Context, req *connect.Request[lgtmv1.Buil
 			if p.agentID == "" {
 				return nil, errNoAgent
 			}
-			held, err := s.options.Held(ctx, tx, p.agentMachineID)
+			held, err := s.options.Held(ctx, tx, p.machineID)
 			if err != nil {
 				return nil, err
 			}
 			if !held {
 				return nil, errNotConnected
 			}
-			turn, err := s.options.Deliver(ctx, tx, p.agentMachineID, p.agentID, BuildMessage)
+			turn, err := s.options.Deliver(ctx, tx, p.machineID, p.agentID, BuildMessage)
 			if err != nil {
 				if s.options.CannotReceive != nil && s.options.CannotReceive(err) {
 					return nil, errAgentBusy

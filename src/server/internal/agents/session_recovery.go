@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/sessionrecovery"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -22,6 +23,30 @@ func pendingRestore(ctx context.Context, tx *store.Tx, agent string) (source, se
 		return "", "", nil
 	}
 	return source, session, err
+}
+
+// The destination has a different thread. Keep answers on their original
+// questions and settle them only when the transfer becomes permanent.
+func (s *Service) retireTransferredAnswers(ctx context.Context, tx *store.Tx, source string) error {
+	var machine, reason string
+	if err := tx.QueryRow(ctx, "SELECT machine_id,coalesce(failure_reason,'') FROM agents WHERE id=$1", source).Scan(&machine, &reason); err != nil {
+		return err
+	}
+	// AnswerRequest takes this lock too. The report already holds the
+	// destination lock, so avoid waiting in the opposite order.
+	if _, err := s.registry.TryLock(ctx, tx, machine); err != nil && !errors.Is(err, machines.ErrNoMachine) {
+		return err
+	}
+	// A released source may still have questions open across a restart.
+	if reason == "client_restarted" || resumesByItself(reason) {
+		if err := s.closeRestartQuestions(ctx, tx, source); err != nil {
+			return err
+		}
+	}
+	if err := s.retireWaitingMessages(ctx, tx, source, waitingRetirement{answers: true}); err != nil {
+		return err
+	}
+	return retireWaitingAnswerNotices(ctx, tx, source)
 }
 
 // A failed restore releases its source when the destination releases the folder.

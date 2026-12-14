@@ -133,8 +133,8 @@ type target struct {
 	fullRunAction *string
 }
 
-// resolvePlace finds the checkout of a place: the worktree of a project's lead, or the first main
-// checkout of a repository.
+// resolvePlace finds the worktree of a project's lead or the checkout of the repository's active
+// project. A repository without an active project uses its first attached folder.
 func resolvePlace(ctx context.Context, q querier, pl place) (target, error) {
 	if !pl.valid() {
 		return target{}, errInvalid
@@ -162,7 +162,11 @@ FROM projects p LEFT JOIN agents a ON a.id = p.lead_agent_id WHERE p.id = $1 AND
 	var machineID, folder *string
 	err := q.QueryRow(ctx, `
 SELECT r.id, r.main_branch, f.machine_id, f.resolved_path FROM repositories r
-LEFT JOIN LATERAL (SELECT machine_id, resolved_path FROM repository_folders WHERE repository_id = r.id ORDER BY id LIMIT 1) f ON true
+LEFT JOIN projects p ON p.repository_id = r.id AND p.kind = 'repository' AND NOT p.archived AND NOT p.deleted
+LEFT JOIN repository_folders f ON f.repository_id = r.id AND (
+    (f.id = p.folder_id AND f.machine_id = p.machine_id)
+    OR (p.id IS NULL AND f.id = (SELECT id FROM repository_folders WHERE repository_id = r.id ORDER BY id LIMIT 1))
+)
 WHERE r.id = $1`, pl.repositoryID).Scan(&t.repositoryID, &t.branch, &machineID, &folder)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return target{}, errNoPlace

@@ -4,7 +4,7 @@ import { AgentSchema, AgentService, AgentState, RunModeChangeState } from '@lgtm
 import { FileService } from '@lgtm/api/checkouts';
 import { ClientService } from '@lgtm/api/clients';
 import { HarnessSettingsService, InteractiveSupport, RunMode, type HarnessSettings } from '@lgtm/api/harness_settings';
-import { ProjectService } from '@lgtm/api/projects';
+import { ProjectKind, ProjectService, type CreateProjectRequest } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { TerminalService } from '@lgtm/api/terminals';
 import { expect, type Page } from '@playwright/test';
@@ -14,12 +14,17 @@ import { untilAborted } from './support/final-gaps-pages';
 import { serveWebsite, test } from './support/repository-server';
 
 const sample = interactiveSample();
-const { repository, project, machine, otherMachine, choices, terminal } = sample;
+const { repository, project, machine, otherMachine, terminal } = sample;
+// The lead and its machine report must describe the same Studio account.
+const claudeAccount = 'studio-claude';
+const choices = sample.choices.map((choice) => choice.harness === 'claude'
+  ? { ...choice, signInId: claudeAccount }
+  : choice);
 const change = AgentService.method.changeAgentRunMode;
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
 async function sampleServer(pageOrigin: string, initialMode: RunMode) {
-  let agent = create(AgentSchema, { ...sample.lead, runMode: initialMode });
+  let agent = create(AgentSchema, { ...sample.lead, signInId: claudeAccount, runMode: initialMode });
   let native = initialMode === RunMode.INTERACTIVE;
   let attachId = 0;
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
@@ -28,7 +33,7 @@ async function sampleServer(pageOrigin: string, initialMode: RunMode) {
   const input: string[] = [];
   const claims: string[] = [];
   const saves: HarnessSettings[] = [];
-  const leads: { harness: string; runMode?: RunMode }[] = [];
+  const leads: Pick<CreateProjectRequest, 'clientId' | 'repositoryId' | 'kind' | 'harness' | 'runMode'>[] = [];
   let inputClosed = false;
 
   const publish = (runModeChange: RunModeChangeState, runMode = agent.runMode, state = agent.state) => {
@@ -82,8 +87,8 @@ async function sampleServer(pageOrigin: string, initialMode: RunMode) {
         ...entry, interactiveSupport: sample.settings.harnesses.find((item) => item.harness === entry.harness)?.interactiveSupport ?? InteractiveSupport.UNSPECIFIED,
       })) } };
     });
-    router.rpc(ProjectService.method.createProject, ({ harness, runMode }) => {
-      leads.push({ harness, runMode });
+    router.rpc(ProjectService.method.createProject, ({ clientId, repositoryId, kind, harness, runMode }) => {
+      leads.push({ clientId, repositoryId, kind, harness, runMode });
       return { projectId: project.id, leadAgentId: agent.id };
     });
     router.rpc(change, (request, ctx) => {
@@ -270,6 +275,7 @@ test('New project follows the harness default until the run mode is chosen', asy
     };
     await expect(mode).toHaveValue(String(RunMode.INTERACTIVE));
     await dialog.getByLabel('Run on').selectOption(otherMachine.id);
+    await expect(mode).toHaveValue(String(RunMode.ACP));
     await expect(mode).toHaveAccessibleDescription('This machine does not support Interactive.');
     await expect(mode.locator('option', { hasText: 'Interactive' })).toHaveCount(0);
     await dialog.getByLabel('Run on').selectOption(machine.id);
@@ -285,7 +291,9 @@ test('New project follows the harness default until the run mode is chosen', asy
     await expect(mode).toHaveValue(String(RunMode.ACP));
     await dialog.getByLabel('Goal').fill('Review the sample repository.');
     await dialog.getByRole('button', { name: 'Create project' }).click();
-    await expect.poll(() => rig.leads).toEqual([{ harness: 'claude', runMode: RunMode.ACP }]);
+    await expect.poll(() => rig.leads).toEqual([{
+      clientId: machine.id, repositoryId: repository.id, kind: ProjectKind.UNSPECIFIED, harness: 'claude', runMode: RunMode.ACP,
+    }]);
   });
 });
 
@@ -301,8 +309,11 @@ test('Start repository agent sends the run mode that its form shows', async ({ p
     await expect(mode).toHaveValue(String(RunMode.ACP));
     await expect(mode).toHaveAccessibleDescription('Interactive has not been verified for this harness.');
     await column.getByLabel('Harness', { exact: true }).selectOption('claude');
+    await expect(mode).toHaveValue(String(RunMode.INTERACTIVE));
     await column.getByLabel('First message', { exact: true }).fill('Read the repository.');
     await column.getByRole('button', { name: 'Start repository agent', exact: true }).click();
-    await expect.poll(() => rig.leads).toEqual([{ harness: 'claude', runMode: RunMode.INTERACTIVE }]);
+    await expect.poll(() => rig.leads).toEqual([{
+      clientId: machine.id, repositoryId: repository.id, kind: ProjectKind.REPOSITORY, harness: 'claude', runMode: RunMode.INTERACTIVE,
+    }]);
   });
 });

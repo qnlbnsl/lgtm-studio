@@ -71,6 +71,7 @@ function fixture(display: Display) {
   const calls: Call[] = [];
   const state = { offered: true, frames: 0 };
   const previews = new Map<string, Preview[]>();
+  const startReceipts = new Set<string>();
   const maps = new Map<string, MapRecord>();
   const listeners = new Set<() => void>();
   const changed = () => { for (const l of listeners) l(); };
@@ -90,7 +91,9 @@ function fixture(display: Display) {
   maps.set('r:' + repository.id, { state: MapState.READY, building: false, modifiedAt: Date.now() - 3 * 3600_000, generatedAt: Date.now() - 3 * 3600_000 });
   const find = (id: string) => [...previews.values()].flat().find((p) => p.id === id);
   const record = (method: string, context: HandlerContext, body: Record<string, unknown>) => {
-    calls.push({ method, key: context.requestHeader.get('Lgtm-Request-Key'), body });
+    const key = context.requestHeader.get('Lgtm-Request-Key');
+    calls.push({ method, key, body });
+    return key;
   };
   const frame = (path: string) => {
     const key = `key${++state.frames}`;
@@ -184,7 +187,9 @@ function fixture(display: Display) {
         return {};
       },
       startPreview: (request, context) => {
-        record('startPreview', context, { id: request.id });
+        const key = record('startPreview', context, { id: request.id });
+        if (key && startReceipts.has(key)) return {};
+        if (key) startReceipts.add(key);
         Object.assign(find(request.id)!, { state: PreviewState.STARTING, error: '' });
         changed();
         return {};
@@ -385,6 +390,31 @@ designTest('Previews starts a preview, shows it in a frame with its scripts, rel
   await page.getByRole('button', { name: 'Stop', ...exact }).click();
   await expect(page.getByText('Website is not running', exact)).toBeVisible();
   keyed(site.server.callsOf('stopPreview')[0]);
+});
+
+designTest('the first Start after Stop uses a fresh key when the earlier Start reply was lost', async ({ page, site }) => {
+  await page.route(`**/${PreviewService.typeName}/StartPreview`, async (route) => {
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    await route.abort('connectionfailed');
+  }, { times: 1 });
+  await page.goto(`${site.origin}/#${root}/design/previews?show=pv-web`);
+  const run = page.getByRole('button', { name: 'Run pnpm dev', ...exact });
+  await run.click();
+  await expect(page.getByText('Starting Website', exact)).toBeVisible();
+  await expect(toast(page).locator('.toast.error')).toBeVisible();
+  const first = site.server.callsOf('startPreview')[0];
+  keyed(first);
+
+  site.server.setPreview('pv-web', { state: PreviewState.RUNNING });
+  await page.getByRole('button', { name: 'Stop', ...exact }).click();
+  await expect(run).toBeVisible();
+  await run.click();
+  await expect(page.getByText('Starting Website', exact)).toBeVisible();
+  const starts = site.server.callsOf('startPreview');
+  expect(starts).toHaveLength(2);
+  keyed(starts[1]);
+  expect(starts[1]!.key).not.toBe(first!.key);
 });
 
 designTest('Architecture asks for the map, shows it being built, and then shows it in a frame', async ({ page, site }) => {

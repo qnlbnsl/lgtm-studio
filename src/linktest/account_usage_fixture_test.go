@@ -87,6 +87,11 @@ type accountUsageFixture struct {
 // their first readings.
 func newAccountUsageFixture(t *testing.T) *accountUsageFixture {
 	t.Helper()
+	return accountUsageWithHarnesses(t, false)
+}
+
+func accountUsageWithHarnesses(t *testing.T, interactive bool) *accountUsageFixture {
+	t.Helper()
 	eight := newSprintEightFixture(t)
 	now := time.Now()
 	f := &accountUsageFixture{sprintEightFixture: eight, from: now.Add(-time.Hour), until: now.Add(2 * time.Hour),
@@ -96,6 +101,13 @@ func newAccountUsageFixture(t *testing.T) *accountUsageFixture {
 	life.scenario = f.scenario
 	life.mu.Unlock()
 
+	// Adding an account triggers its own probe. Finish that probe before
+	// installing the usage readers so the rescan reads each limit once.
+	if interactive {
+		configureGovernedLead(t, f.sprintSixFixture, false)
+	} else {
+		f.prepareProjectAccounts(t, false)
+	}
 	standIn, err := os.ReadFile(f.tools.AdapterPath)
 	if err != nil {
 		t.Fatal("Could not read the stand-in to copy it.")
@@ -245,11 +257,15 @@ func (f *accountUsageFixture) accounts(t *testing.T) []*webv1.AccountUsage {
 	return watch.Msg().GetAll().GetAccounts()
 }
 
-// rows returns the rows of the machine's harness in a snapshot.
+// rows matches the managed Claude sign-in by account and local Codex usage by machine.
 func (f *accountUsageFixture) rows(accounts []*webv1.AccountUsage, harness string) []*webv1.AccountUsage {
 	var rows []*webv1.AccountUsage
 	for _, account := range accounts {
-		if account.GetClientId() == f.id && account.GetHarness() == harness {
+		matches := account.GetClientId() == f.id
+		if harness == "claude" {
+			matches = account.GetSignInId() == f.claudeAccount
+		}
+		if matches && account.GetHarness() == harness {
 			rows = append(rows, account)
 		}
 	}

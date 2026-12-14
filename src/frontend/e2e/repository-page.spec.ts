@@ -6,14 +6,16 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { AgentRole, AgentService, AgentState, PermissionLevel, type AgentSchema, type HarnessChoiceSchema } from '@lgtm/api/agents';
+import { AgentRole, AgentService, AgentState, PermissionLevel, type AgentSchema } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import {
   CloneFailureReason, PlanGoalState, ProjectKind, ProjectMergeState, ProjectService, RepositorySetupState, type ProjectSchema, type RepositorySchema,
 } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
+import { SignInService } from '@lgtm/api/signins';
 import { WorkService } from '@lgtm/api/work';
 import { expect, type Page } from '@playwright/test';
+import { verifiedClaude } from './fixtures/verified-claude';
 import { controlledAgentUnary, controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
@@ -69,14 +71,12 @@ const builder: AgentRecord = {
 };
 const projects = [repoProject, searchProject, cartProject, docsProject];
 const agents = [repoAgent, searchLead, cartLead, docsLead, builder];
-const choice = (clientId: string): MessageInitShape<typeof HarnessChoiceSchema> => ({
-  id: clientId + '-claude', clientId, harness: 'claude',
-  result: {
-    case: 'description', value: {
-      signedIn: true, cut: true, defaultModelEfforts: [{ id: 'high', label: 'High' }],
-      models: [{ id: 'opus', label: 'Opus', efforts: [{ id: 'high', label: 'High' }, { id: 'low', label: 'Low' }] }],
-    },
-  },
+const pageClaude = verifiedClaude(machine.id, 'Page Claude', {
+  cut: true, models: [{ id: 'sonnet', label: 'Sonnet' }],
+});
+const otherClaude = verifiedClaude(other.id, 'Other Claude', {
+  cut: true, defaultModelEfforts: [{ id: 'high', label: 'High' }],
+  models: [{ id: 'opus', label: 'Opus', efforts: [{ id: 'high', label: 'High' }, { id: 'low', label: 'Low' }] }],
 });
 
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
@@ -93,10 +93,11 @@ async function servePeer(pageOrigin: string, repositories: RepositoryRecord[]) {
   const baseBranch = controlledAgentUnary(ProjectService.method.readBaseBranch);
   const sprints = controlledAgentWatch(WorkService.method.watchSprints);
   const server = await serveAgentServer({
-    pageOrigin,
+    pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName],
+        product: 'lgtm-studio', contract: 1, signedIn: true,
+        services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, SignInService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { clients: [machine, other] } } };
@@ -107,9 +108,14 @@ async function servePeer(pageOrigin: string, repositories: RepositoryRecord[]) {
         await untilAborted(signal);
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { choices: [choice(machine.id), choice(other.id)] } } };
+        yield { change: { case: 'all', value: { choices: [pageClaude.choice, otherClaude.choice] } } };
         await untilAborted(signal);
       });
+      router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { signIns: [pageClaude.signIn, otherClaude.signIn] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(ProjectService.method.listSessionBackups, () => ({ backups: [] }));
       for (const endpoint of [projectWatch, agentWatch, createProject, approve, decline, baseBranch, sprints]) endpoint.register(router);
     },
   });
@@ -136,6 +142,7 @@ const pageTest = test.extend<{ repositories: RepositoryRecord[]; peer: Peer & { 
     }
   },
 });
+pageTest.use({ ignoreHTTPSErrors: true });
 
 /** Opens a page of the website and sends the first snapshots of the projects and the agents. */
 async function open(page: Page, peer: Peer, path: string, projectList: ProjectRecord[] = projects, agentList: AgentRecord[] = agents) {
@@ -158,24 +165,32 @@ pageTest('the owner starts the repository agent on a folder, and its column and 
   const column = await agentColumn(page, phone);
   await expect(column.getByRole('heading', { name: 'Repository agent', ...exact })).toBeVisible();
   const start = column.getByRole('button', { name: 'Start repository agent', ...exact });
+  const subscription = column.getByLabel('Subscription', exact);
+  const model = column.getByLabel('Model', exact);
+  await expect(subscription).toHaveValue(pageClaude.signIn.id);
+  await expect(model.getByRole('option', { name: 'Sonnet', ...exact })).toHaveCount(1);
   await expect(start, 'The agent needs a first message.').toBeDisabled();
 
   await column.getByLabel('First message', exact).fill('Read the repository and tell me how it is tested.');
   await column.getByLabel('Run on', exact).selectOption(other.id);
-  await column.getByLabel('Model', exact).selectOption('opus');
+  await expect(subscription).toHaveValue(otherClaude.signIn.id);
+  await expect(model.getByRole('option', { name: 'Sonnet', ...exact })).toHaveCount(0);
+  await model.selectOption('opus');
   await column.getByLabel('Effort', exact).selectOption('low');
   await start.click();
   await expect.poll(() => peer.createProject.calls.length).toBe(1);
   const call = peer.createProject.calls[0]!;
   expect(call.body).toMatchObject({
-    kind: ProjectKind.REPOSITORY, repositoryId: repository.id, clientId: other.id, harness: 'claude',
+    kind: ProjectKind.REPOSITORY, repositoryId: repository.id, clientId: other.id, harness: 'claude', signInId: otherClaude.signIn.id,
     goal: 'Read the repository and tell me how it is tested.', modelId: 'opus', effortId: 'low', permissionLevel: PermissionLevel.AUTOMATIC_REVIEW,
   });
   expect(call.requestKey, 'The start carries a request key.').toMatch(/^[0-9a-f]{32}$/);
   call.reply({ projectId: repoProject.id!, leadAgentId: repoAgent.id! });
   const startedProject = { ...repoProject, clientId: other.id, folderId: otherFolder.id };
   peer.projects.attempts.at(-1)!.send({ change: { case: 'saved', value: startedProject } });
-  peer.agents.attempts.at(-1)!.send({ change: { case: 'saved', value: { ...repoAgent, clientId: other.id, state: AgentState.WORKING } } });
+  peer.agents.attempts.at(-1)!.send({ change: { case: 'saved', value: {
+    ...repoAgent, clientId: other.id, signInId: otherClaude.signIn.id, state: AgentState.WORKING,
+  } } });
 
   await expect(column.getByLabel('First message', exact), 'The start form leaves once the agent exists.').toHaveCount(0);
   await expect(column.locator('.panel-head').getByText('Repository agent', exact)).toBeVisible();
@@ -198,6 +213,7 @@ pageTest('a refused start keeps the form and shows the server sentence', async (
   await open(page, peer, `/r/${repository.id}`, [], []);
   const column = await agentColumn(page, info.project.name === 'phone');
   await column.getByLabel('First message', exact).fill('Read the repository.');
+  await expect(column.getByLabel('Subscription', exact)).toHaveValue(pageClaude.signIn.id);
   await column.getByRole('button', { name: 'Start repository agent', ...exact }).click();
   await expect.poll(() => peer.createProject.calls.length).toBe(1);
   peer.createProject.calls[0]!.refuse(new ConnectError('A lead already holds this folder.', Code.AlreadyExists));
@@ -324,9 +340,12 @@ pageTest.describe('with a plan', () => {
     await line.getByRole('button', { name: 'New project', ...exact }).click();
     const dialog = page.getByRole('dialog', { name: 'New project' });
     await expect(dialog.getByLabel('Goal', exact)).toHaveValue('Add a wishlist');
+    await expect(dialog.getByRole('button', { name: `${pageClaude.signIn.name} (Account)`, ...exact })).toBeVisible();
     await dialog.getByRole('button', { name: 'Create project', ...exact }).click();
     await expect.poll(() => peer.createProject.calls.length).toBe(1);
-    expect(peer.createProject.calls[0]!.body).toMatchObject({ goal: 'Add a wishlist', planGoalId: 'goal-open', repositoryId: repository.id });
+    expect(peer.createProject.calls[0]!.body).toMatchObject({
+      goal: 'Add a wishlist', planGoalId: 'goal-open', repositoryId: repository.id, signInId: pageClaude.signIn.id,
+    });
   });
 });
 

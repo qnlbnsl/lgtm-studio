@@ -226,7 +226,7 @@ func TestStageTwoRestA5MergesAndConflicts(t *testing.T) {
 	f.work.agree(t, project, leadStart)
 	sprint := partThreeAText(f.work.succeeded(t, leadStart, "plan"), "sprint_id")
 	f.writeArguments(t, leadStart, "start-team", map[string]any{
-		"role": "team_lead", "sprint_id": sprint, "harness": "claude", "task": "Prepare a team change.",
+		"role": "team_lead", "sprint_id": sprint, "work_area": "backend", "task": "Prepare a team change.",
 	})
 	teamLead := partThreeAText(f.work.succeeded(t, leadStart, "team-started"), "worker_id")
 	teamStart, _ := f.startAgentOf(t, teamLead)

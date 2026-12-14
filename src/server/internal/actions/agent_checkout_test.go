@@ -14,12 +14,11 @@ func TestAgentActionUsesItsEffectiveCheckout(t *testing.T) {
 	f := newFixture(t)
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
-ALTER TABLE projects ADD COLUMN kind text NOT NULL DEFAULT 'work', ADD COLUMN folder_id text;
 ALTER TABLE agents ADD COLUMN checkout_folder_id text, ADD COLUMN started_by_agent_id text;
 INSERT INTO repository_folders VALUES ('f2', 'r1', '`+desk+`', '/work/held');
 INSERT INTO agents (id, project_id, machine_id) VALUES ('repo-lead', 'repo-project', '`+desk+`');
-INSERT INTO projects (id, repository_id, lead_agent_id, kind, folder_id)
-VALUES ('repo-project', 'r1', 'repo-lead', 'repository', 'f2');
+INSERT INTO projects (id, repository_id, lead_agent_id, kind, folder_id, machine_id)
+VALUES ('repo-project', 'r1', 'repo-lead', 'repository', 'f2', '`+desk+`');
 UPDATE projects SET folder_id = 'f2' WHERE id = 'p1';
 UPDATE agents SET branch = NULL, worktree_path = NULL, started_by_agent_id = '`+lead+`' WHERE id = '`+worker+`';
 INSERT INTO agents (id, project_id, machine_id, checkout_folder_id, started_by_agent_id)

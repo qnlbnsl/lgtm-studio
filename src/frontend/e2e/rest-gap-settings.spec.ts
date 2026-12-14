@@ -21,9 +21,11 @@ const project = { id: 'settings-project', name: 'Settings project', goal: 'Build
 const lead = { id: project.leadAgentId, projectId: project.id, clientId: desk.id, name: 'Project lead',
   role: AgentRole.PROJECT_LEAD, state: AgentState.IDLE, harness: 'claude', modelId: 'opus', effortId: 'high', threadRevision: 1n, worktreePath: '/work/parser' };
 const works = SignInMachineState.WORKS;
+const description = { signedIn: true, models: [{ id: 'opus', label: 'Opus', efforts: [{ id: 'high', label: 'High' }] }] };
 const subscriptions = [
   { id: 'main', name: 'Main', harness: 'claude', enabled: true, machines: [{ clientId: desk.id, state: works }] },
-  { id: 'spare', name: 'Spare', harness: 'claude', enabled: true, machines: [{ clientId: desk.id, state: works }] },
+  { id: 'spare', name: 'Spare', harness: 'claude', enabled: true, machines: [{ clientId: desk.id, state: works, description }] },
+  { id: 'unknown', name: 'Unknown', harness: 'claude', enabled: true, machines: [{ clientId: desk.id, state: works }] },
   { id: 'expired', name: 'Expired', harness: 'claude', enabled: true, machines: [{ clientId: desk.id, state: SignInMachineState.SIGNED_OUT }] },
   { id: 'disabled', name: 'Disabled', harness: 'claude', enabled: false, machines: [{ clientId: desk.id, state: works }] },
   { id: 'codex', name: 'Other harness', harness: 'codex', enabled: true, machines: [{ clientId: desk.id, state: works }] },
@@ -70,8 +72,8 @@ async function peer(pageOrigin: string) {
         await open(signal);
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { choices: [{ id: 'desk-claude', clientId: desk.id, harness: 'claude', result: {
-          case: 'description', value: { signedIn: true, models: [{ id: 'opus', label: 'Opus', efforts: [{ id: 'high', label: 'High' }] }] },
+        yield { change: { case: 'all', value: { choices: [{ id: 'desk-claude', clientId: desk.id, harness: 'claude', signInId: 'main', result: {
+          case: 'description', value: description,
         } }] } } };
         await open(signal);
       });
@@ -174,6 +176,7 @@ settingsTest('project agent settings choose an eligible subscription with the di
   const subscription = page.getByRole('combobox', { name: 'Lead subscription', ...exact });
   await expect(subscription).toHaveValue('main');
   await expect(subscription.locator('option[value="expired"]')).toBeDisabled();
+  await expect(subscription.locator('option[value="unknown"]')).toBeDisabled();
   await expect(subscription.locator('option[value="disabled"]')).toBeDisabled();
   await expect(subscription.locator('option[value="codex"]')).toHaveCount(0);
   await subscription.selectOption('spare');

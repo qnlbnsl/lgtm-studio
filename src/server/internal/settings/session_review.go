@@ -26,8 +26,13 @@ func RecordAgentOutcome(ctx context.Context, tx *store.Tx, agentID string, outco
 		return err
 	}
 	r := &v1.AddSessionReportRequest{AgentId: agentID, Outcome: "Agent failed"}
-	var session string
-	if err := tx.QueryRow(ctx, "SELECT coalesce(project_id, ''), coalesce(session_id, start_id, '') FROM agents WHERE id = $1", agentID).Scan(&r.ProjectId, &session); err != nil {
+	var session, source string
+	if err := tx.QueryRow(ctx, `
+SELECT coalesce(a.project_id, ''), coalesce(a.session_id, a.start_id, ''), coalesce(b.agent_id, '')
+FROM agents a
+LEFT JOIN native_session_restores r ON r.agent_id = a.id
+LEFT JOIN native_session_backups b ON b.id = r.backup_id AND b.transferred AND b.session_id = a.session_id
+WHERE a.id = $1`, agentID).Scan(&r.ProjectId, &session, &source); err != nil {
 		return err
 	}
 	var fingerprint []byte
@@ -35,6 +40,22 @@ func RecordAgentOutcome(ctx context.Context, tx *store.Tx, agentID string, outco
 	case linkv1.TurnOutcome_TURN_OUTCOME_FINISHED:
 		r.Outcome = "Turn completed"
 		digest := sha256.Sum256([]byte(agentID + "\x00" + session))
+		// Follow confirmed transfers back to the original fingerprint. Older
+		// servers may already have recorded a success at an intermediate agent.
+		for source != "" {
+			var recorded bool
+			var parent string
+			if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT 1 FROM session_reports WHERE success_session = $1),
+       coalesce((SELECT b.agent_id FROM native_session_restores r
+                 JOIN native_session_backups b ON b.id = r.backup_id
+                 WHERE r.agent_id = $2 AND b.transferred AND b.session_id = $3), '')`,
+				digest[:], source, session).Scan(&recorded, &parent); err != nil || recorded {
+				return err
+			}
+			digest = sha256.Sum256([]byte(source + "\x00" + session))
+			source = parent
+		}
 		fingerprint = digest[:]
 	case linkv1.TurnOutcome_TURN_OUTCOME_SIGNED_OUT:
 		r.Outcome, reason = "Turn interrupted", "signed_out"

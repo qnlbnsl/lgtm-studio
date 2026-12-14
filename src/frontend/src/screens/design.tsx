@@ -691,9 +691,10 @@ export function ServerRepoDesign({ repositoryId, base, catSlug, itemSlug }: {
 }) {
   const { value: file, error, pending, frameVersion, refresh } = useDesignFile(repositoryId, true, true);
   const creation = useMockAction();
-  const [requested, setRequested] = useState<'create' | 'import'>();
-  const requestFile = async (kind: 'create' | 'import') => {
-    if (await creation.run(() => createDesignFile(repositoryId, kind === 'import'))) setRequested(kind);
+  const requestFile = async (importExisting: boolean) => {
+    if (await creation.run(() => createDesignFile(repositoryId, importExisting))) {
+      act.toast(tx(importExisting ? 'design.server.import_requested' : 'design.server.creation_requested'));
+    }
   };
   const waiting = file === undefined || creation.busy;
   const now = useNow();
@@ -722,12 +723,12 @@ export function ServerRepoDesign({ repositoryId, base, catSlug, itemSlug }: {
         <Icon name="pencil-ruler" size={13} />
         {tx('design.repo_design.open_in_openpencil')}
       </button> : <>
-        <button type="button" class="btn sm" disabled={waiting || requested === 'create'} onClick={() => requestFile('create')}>
+        <button type="button" class="btn sm" disabled={waiting} onClick={() => requestFile(false)}>
           <Icon name="plus" size={13} />
-          {requested === 'create' ? tx('design.server.creation_requested') : tx('design.repo_design.create_design_file')}
+          {tx('design.repo_design.create_design_file')}
         </button>
-        <button type="button" class="btn sm primary" disabled={waiting || requested === 'import'} onClick={() => requestFile('import')}>
-          {requested === 'import' ? tx('design.server.import_requested') : tx('design.server.import_existing')}
+        <button type="button" class="btn sm primary" disabled={waiting} onClick={() => requestFile(true)}>
+          {tx('design.server.import_existing')}
         </button>
       </>}
     </div>

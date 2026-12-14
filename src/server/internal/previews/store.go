@@ -45,6 +45,7 @@ var (
 	errNotConnected = store.NewDomainError("The machine is not connected.")
 	errNoCheckout   = store.NewDomainError("The machine has no checkout for this preview.")
 	errNotRunning   = store.NewDomainError("The preview is not running.")
+	errStopFirst    = store.NewDomainError("Stop the preview before changing its command, port or machine.")
 )
 
 // sentenceNotStarted is the error of a preview whose start the machine did not take.

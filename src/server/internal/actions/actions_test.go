@@ -128,6 +128,7 @@ CREATE TABLE repositories (id text PRIMARY KEY, main_branch text NOT NULL, name 
 CREATE TABLE repository_folders (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL,
     resolved_path text NOT NULL, first_commit text, root_commits text[] NOT NULL DEFAULT '{}');
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, lead_agent_id text NOT NULL,
+    kind text NOT NULL DEFAULT 'work', folder_id text, machine_id text,
     merge_target text, archived boolean NOT NULL DEFAULT false, deleted boolean NOT NULL DEFAULT false,
     check_action text, full_run_action text, nightly_full_run boolean NOT NULL DEFAULT true);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, branch text, worktree_path text);
@@ -429,6 +430,82 @@ func TestMergesStartTheActionsOfTheirTriggers(t *testing.T) {
 	if len(repo) != 1 || repo[0].GetPath() != buildYml || repo[0].GetCommit() != merged || repo[0].GetBranch() != "main" ||
 		repo[0].GetClientId() != laptop || repo[0].GetProjectId() != "" {
 		t.Fatalf("The merge started %v, want the build of the repository once.", repo)
+	}
+}
+
+func TestRepositoryRunUsesTheActiveProjectCheckout(t *testing.T) {
+	f := newFixture(t)
+	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO repository_folders (id, repository_id, machine_id, resolved_path)
+VALUES ('f2', 'r1', $1, '/work/pinned')`, desk); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO projects (id, repository_id, lead_agent_id, kind, folder_id, machine_id)
+VALUES ('repo-project', 'r1', 'repo-lead', 'repository', 'f2', $1)`, desk)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	req := connect.NewRequest(&lgtmv1.RunActionRequest{RepositoryId: "r1", Path: buildYml})
+	req.Header().Set(store.RequestKeyHeader, "run-repository-action")
+	res, err := f.part.RunAction(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := res.Msg.GetRun()
+	if run.GetClientId() != desk || run.GetBranch() != "main" || run.GetProjectId() != "" {
+		t.Fatalf("The repository run was %v, want a repository run on main at the desk.", run)
+	}
+	if len(f.link.listings) != 1 || f.link.listings[0] != "/work/pinned" {
+		t.Fatalf("The listings were %v, want the pinned checkout.", f.link.listings)
+	}
+	if err := f.db.Read(t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+		record, err := readRunRecord(ctx, tx, run.GetId(), false)
+		if err == nil && record.checkoutPath != "/work/pinned" {
+			t.Errorf("The queued checkout was %q, want /work/pinned.", record.checkoutPath)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	pl := place{repositoryID: "r1"}
+	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE projects SET machine_id = $1 WHERE id = 'repo-project'`, laptop)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.part.resolve(t.Context(), pl); !errors.Is(err, errNoCheckout) {
+		t.Fatalf("The project with an attachment on a different machine returned %v, want no checkout.", err)
+	}
+	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE projects SET archived = true WHERE id = 'repo-project'`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	where, err := f.part.resolve(t.Context(), pl)
+	if err != nil || where.machineID != laptop || where.checkoutPath != "/work/shop" {
+		t.Fatalf("The repository without an active project resolved to %+v, %v, want its first folder.", where, err)
+	}
+}
+
+func TestPushTriggersRespectInlineAndIndentlessBranchFilters(t *testing.T) {
+	f := newFixture(t)
+	f.link.files = []*linkv1.ActionFile{
+		{Path: buildYml, WorkflowSha256: fixtureDigest, TriggerLines: []string{"push: {branches: [main]}"}},
+		{Path: checkYml, WorkflowSha256: fixtureDigest, TriggerLines: []string{"push:", "  branches:", "  - main"}},
+	}
+	pl := place{repositoryID: "r1"}
+	f.step(f.part.fireOnce(t.Context(), "push-feature", pl, "push", "feature", headOne))
+	if runs := f.runs(pl); len(runs) != 0 {
+		t.Fatalf("The push to feature started %v, want no runs.", runs)
+	}
+	f.step(f.part.fireOnce(t.Context(), "push-main", pl, "push", "main", headTwo))
+	if runs := f.runs(pl); len(runs) != 2 || runs[0].GetBranch() != "main" || runs[1].GetBranch() != "main" {
+		t.Fatalf("The push to main started %v, want both workflows on main.", runs)
 	}
 }
 

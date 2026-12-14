@@ -56,7 +56,7 @@ func TestPartThreeBTeamLead(t *testing.T) {
 	f.agree(t, project, leadStart)
 	sprintID := partThreeAText(f.succeeded(t, leadStart, "plan"), "sprint_id")
 	f.writeArguments(t, leadStart, "start-team", map[string]any{"role": "team_lead", "sprint_id": sprintID,
-		"harness": "claude", "task": "Lead the parser's sprint."})
+		"work_area": "backend", "task": "Lead the parser's sprint."})
 
 	// LB4. The team lead starts with the tools of a lead, in a worktree of its own on the server's
 	// team branch, and its first message is the sprint's brief with the project lead's words.
@@ -93,7 +93,7 @@ func TestPartThreeBTeamLead(t *testing.T) {
 	}
 
 	// LB4. The team lead's start_worker with the role team lead is refused.
-	f.writeArguments(t, teamStart, "nested-arguments", map[string]any{"role": "team_lead", "sprint_id": sprintID, "harness": "claude"})
+	f.writeArguments(t, teamStart, "nested-arguments", map[string]any{"role": "team_lead", "sprint_id": sprintID, "work_area": "backend"})
 	f.refusedWith(t, teamStart, teamLead, "nested", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_PROJECT_LEAD,
 		func(request *linkv1.CallToolRequest) bool {
 			return request.GetStartWorker().GetRole() == linkv1.WorkerRole_WORKER_ROLE_TEAM_LEAD

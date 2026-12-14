@@ -96,7 +96,7 @@ func (s *Service) PromoteChat(ctx context.Context, tx *store.Tx, chat *webv1.Cha
 	msg := &webv1.CreateProjectRequest{ClientId: chat.ClientId, RepositoryId: chat.RepositoryId,
 		Goal: goal, Kind: webv1.ProjectKind_PROJECT_KIND_WORK}
 	var state string
-	var held, claimed bool
+	var held bool
 	var cutoff time.Time
 	var permission webv1.PermissionLevel
 	var mode webv1.RunMode
@@ -104,9 +104,7 @@ func (s *Service) PromoteChat(ctx context.Context, tx *store.Tx, chat *webv1.Cha
 SELECT a.state, a.holds_folder, a.harness, a.model_id, a.effort_id, a.sign_in_id,
        least(a.permission_level, a.requested_level, parent.permission_level, parent.requested_level),
        a.run_mode, a.owner_harness_default, coalesce(a.session_id, ''),
-       p.folder_id, transaction_timestamp(), coalesce(a.start_id,''), a.thread_revision,
-       EXISTS (SELECT FROM native_session_heads h JOIN native_session_backups b ON b.id=h.backup_id
-               WHERE h.agent_id=a.id AND b.session_id=a.session_id AND `+sessionrecovery.Claimed+`)
+       p.folder_id, transaction_timestamp(), coalesce(a.start_id,''), a.thread_revision
 FROM agents a JOIN projects p ON p.id=a.project_id
 JOIN agents parent ON parent.id=p.lead_agent_id AND parent.project_id=p.id AND parent.role='lead'
 WHERE a.id=$1 AND a.chat_id=$2 AND a.role='repository_chat' AND NOT a.chat_retired
@@ -117,12 +115,25 @@ WHERE a.id=$1 AND a.chat_id=$2 AND a.role='repository_chat' AND NOT a.chat_retir
   AND NOT EXISTS (SELECT FROM agent_stop_intents i WHERE i.agent_id=a.id AND i.start_id=a.start_id)
 FOR UPDATE OF a`, chat.AgentId, chat.Id, chat.ClientId, chat.RepositoryId).Scan(
 		&state, &held, &msg.Harness, &msg.ModelId, &msg.EffortId, &msg.SignInId, &permission, &mode,
-		&msg.OwnerHarnessDefault, &p.session, &p.folder, &cutoff, &p.startID, &p.revision, &claimed)
-	if errors.Is(err, pgx.ErrNoRows) || claimed {
+		&msg.OwnerHarnessDefault, &p.session, &p.folder, &cutoff, &p.startID, &p.revision)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", errChatUnavailable
 	}
 	if err != nil {
 		return "", "", err
+	}
+	// A destination may have reserved the session while promotion waited for the source row.
+	// Read the claim in a separate statement under the lock to see that transaction's commit.
+	if p.session != "" {
+		var claimed bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (
+SELECT FROM native_session_heads h JOIN native_session_backups b ON b.id=h.backup_id
+WHERE h.agent_id=$1 AND b.session_id=$2 AND `+sessionrecovery.Claimed+`)`, p.source, p.session).Scan(&claimed); err != nil {
+			return "", "", err
+		}
+		if claimed {
+			return "", "", errChatUnavailable
+		}
 	}
 	if !validProjectPermission(permission) || !projectHarness(msg.Harness) || msg.GetSignInId() != chat.SignInId {
 		return "", "", errChatUnavailable

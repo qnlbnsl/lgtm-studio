@@ -2,6 +2,8 @@ package signins
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 
@@ -22,29 +24,36 @@ func (s *Service) reconcileRegistryAccounts(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
+	var failures error
 	for _, machine := range machines {
+		var checkErr error
 		err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 			present, err := s.commands.Presence(ctx, tx, []string{machine})
 			if err != nil || !present[machine].Held {
 				return err
 			}
-			return s.reconcileRegistryMachine(ctx, tx, machine)
-		})
-		if err != nil {
+			checkErr, err = s.reconcileRegistryMachine(ctx, tx, machine)
 			return err
+		})
+		if err := errors.Join(err, checkErr); err != nil {
+			failures = errors.Join(failures, fmt.Errorf("reconcile registry accounts on machine %s: %w", machine, err))
+		}
+		if ctx.Err() != nil {
+			break
 		}
 	}
-	return nil
+	return failures
 }
 
 // Run changes and the periodic sweep share the same pending checks and retry
 // deadlines. A verified profile interrupted during setup can retry on the
 // next pass. Once the counter reaches its cap, even a restart loop must wait
 // for the normal deadline. A live command still owns the pair.
-func (s *Service) reconcileRegistryMachine(ctx context.Context, tx *store.Tx, machine string) error {
+// Account failures are reported separately so they do not roll back the caller's write.
+func (s *Service) reconcileRegistryMachine(ctx context.Context, tx *store.Tx, machine string) (checkErr, err error) {
 	locked, err := collectIDs(ctx, tx, `SELECT id FROM machines WHERE id=$1 AND approval='approved' AND runs_agents FOR NO KEY UPDATE`, machine)
 	if err != nil || len(locked) == 0 {
-		return err
+		return nil, err
 	}
 	accounts, err := collectIDs(ctx, tx, `SELECT s.id FROM sign_ins s
     LEFT JOIN sign_in_machines m ON m.sign_in_id=s.id AND m.machine_id=$1
@@ -60,34 +69,46 @@ func (s *Service) reconcileRegistryMachine(ctx context.Context, tx *store.Tx, ma
           AND s.harness IN ('claude','codex','cursor','antigravity') AND s.registry_id IN (s.harness,s.harness||'-acp')))
     ORDER BY m.retry_after NULLS FIRST, s.id LIMIT 16`, machine, int32(webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED))
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var failures error
 	for _, id := range accounts {
-		r, err := readRecord(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		m, _, err := readMachineRow(ctx, tx, id, machine)
-		if err != nil {
-			return err
-		}
-		if s.prepareProfile != nil && m.state == "works" && m.sessionRevision == r.documentRevision {
-			err = s.prepareProfile(ctx, tx, machine, r.harness, r.registryID, id, uint64(r.documentRevision))
-		} else {
-			err = s.queueSignInCheck(ctx, tx, machine, r)
-		}
-		if err != nil {
-			return err
-		}
-		// Keep failures local to this account and client. A new revision is eligible immediately.
-		_, err = tx.Exec(ctx, `UPDATE sign_in_machines SET retry_revision=$3,
-                  retry_after=now()+CASE WHEN retry_revision<>$3 OR retry_count=0 THEN interval '1 minute'
-                    WHEN retry_count=1 THEN interval '5 minutes' ELSE interval '30 minutes' END,
-                  retry_count=CASE WHEN retry_revision<>$3 THEN 1 ELSE least(retry_count+1,3) END
-                  WHERE sign_in_id=$1 AND machine_id=$2`, id, machine, r.documentRevision)
-		if err != nil {
-			return err
+		var attemptErr error
+		err := tx.Savepoint(ctx, func(account *store.Tx) error {
+			r, err := readRecord(ctx, account, id)
+			if err != nil {
+				return err
+			}
+			m, _, err := readMachineRow(ctx, account, id, machine)
+			if err != nil || m.state == "signed_out" {
+				return err
+			}
+			// Keep the deadline even if queuing fails, including on a machine with no prior row.
+			// Retire the previous check so one interruption cannot bypass the new deadline again.
+			_, err = account.Exec(ctx, `INSERT INTO sign_in_machines
+    (sign_in_id,harness,machine_id,retry_revision,retry_count,retry_after)
+VALUES ($1,$2,$3,$4,1,now()+interval '1 minute')
+ON CONFLICT (sign_in_id,machine_id) DO UPDATE SET
+    registry_check_id=NULL,
+    retry_revision=EXCLUDED.retry_revision,
+    retry_after=now()+CASE WHEN sign_in_machines.retry_revision<>EXCLUDED.retry_revision OR sign_in_machines.retry_count=0 THEN interval '1 minute'
+        WHEN sign_in_machines.retry_count=1 THEN interval '5 minutes' ELSE interval '30 minutes' END,
+    retry_count=CASE WHEN sign_in_machines.retry_revision<>EXCLUDED.retry_revision THEN 1 ELSE least(sign_in_machines.retry_count+1,3) END`,
+				r.id, r.harness, machine, r.documentRevision)
+			if err != nil {
+				return err
+			}
+			attemptErr = account.Savepoint(ctx, func(check *store.Tx) error {
+				if s.prepareProfile != nil && m.state == "works" && m.sessionRevision == r.documentRevision {
+					return s.prepareProfile(ctx, check, machine, r.harness, r.registryID, id, uint64(r.documentRevision))
+				}
+				return s.queueSignInCheck(ctx, check, machine, r)
+			})
+			return nil
+		})
+		if err := errors.Join(err, attemptErr); err != nil {
+			failures = errors.Join(failures, fmt.Errorf("reconcile registry account %s: %w", id, err))
 		}
 	}
-	return nil
+	return failures, nil
 }

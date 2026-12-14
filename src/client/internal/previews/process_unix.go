@@ -3,6 +3,7 @@
 package previews
 
 import (
+	"context"
 	"errors"
 	"os/exec"
 	"syscall"
@@ -27,23 +28,26 @@ func startTree(cmd *exec.Cmd) (func(time.Duration), error) {
 	return func(grace time.Duration) { stopGroup(group, grace) }, nil
 }
 
-func stopGroup(group int, grace time.Duration) {
+// stopGroup returns whether the group disappeared during the grace period.
+func stopGroup(group int, grace time.Duration) bool {
 	signalGroup(group, syscall.SIGTERM)
-	if !groupGone(group, grace) {
-		signalGroup(group, syscall.SIGKILL)
+	if groupGone(group, grace) {
+		return true
 	}
+	signalGroup(group, syscall.SIGKILL)
+	return false
 }
 
-func (r *Runner) recoverGroups(earlier []record) {
-	for _, line := range earlier {
-		// A client that ended without its stop left the group running. Only a group that is still
-		// the preview's is stopped.
-		if ownGroup(line) {
-			r.wait.Add(1)
-			go func() {
-				defer r.wait.Done()
-				stopGroup(line.Group, r.opts.StopGrace)
-			}()
+func recoverGroup(ctx context.Context, line record, grace time.Duration) {
+	// Only stop a group that still belongs to this preview.
+	if !ownGroup(line) || stopGroup(line.Group, grace) {
+		return
+	}
+	// Sending SIGKILL can return before the last process releases its
+	// port. The new client cannot use Wait on the old client's children.
+	for ctx.Err() == nil {
+		if groupGone(line.Group, readyPoll) {
+			return
 		}
 	}
 }

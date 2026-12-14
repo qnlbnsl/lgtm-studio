@@ -64,6 +64,32 @@ test('input loss counters remain cumulative while reports travel through the pip
  assert.equal(JSON.parse(writes[1]).inputDrops,0);
 });
 
+test('native secrets including rotations are registered ahead of early capture and after a helper restart', async () => {
+  const app = new EventEmitter();
+  app.whenReady = () => Promise.resolve();
+  const nativeSecrets = new Set(['fixture-password']);
+  for (let i = 0; i < 2; i++) {
+    const frames = [];
+    const helper = new EventEmitter();
+    helper.stdin = Object.assign(new EventEmitter(), {
+      write: line => { frames.push(JSON.parse(line)); return true; },
+      end: () => queueMicrotask(() => helper.emit('exit', 0)),
+    });
+    for (const name of ['stdout', 'stderr']) helper[name] = Object.assign(new EventEmitter(), { setEncoding() {} });
+    const shipping = installDebugShipping({ app, config: { destination: '' }, nativeSecrets, spawnHelper: () => helper });
+    try {
+      shipping.record('desktop', 'early');
+      await new Promise(setImmediate);
+      await new Promise(setImmediate);
+      assert.deepEqual(frames.filter(f => f.secrets).flatMap(f => f.secrets), [...nativeSecrets]);
+      assert.ok(frames.findIndex(f => f.messageBase64) >= nativeSecrets.size);
+      nativeSecrets.add('rotated-' + i);
+      shipping.register('rotated-' + i);
+      assert.deepEqual(frames.at(-1).secrets, ['rotated-' + i]);
+    } finally { await shipping.dispose(); }
+  }
+});
+
 test('startup input expires while cookie screening is stalled', async () => {
  const realInterval=globalThis.setInterval,realNow=performance.now;
  let watchdog,killed=false;

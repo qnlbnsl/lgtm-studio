@@ -159,7 +159,7 @@ func sprintFiveJSON(t *testing.T, value any) string {
 func sprintFiveOutputConfigOptions(mode, model, effort string) string {
 	return fmt.Sprintf(`[`+
 		`{"id":"mode","name":"Mode","category":"mode","type":"select","currentValue":%q,"options":[{"value":"auto","name":"Auto"},{"value":"plan","name":"Plan"}]},`+
-		`{"id":"model","name":"Model","category":"model","type":"select","currentValue":%q,"options":[{"value":"standard","name":"Standard"},{"value":"fixture-model","name":"Fixture model"}]},`+
+		`{"id":"model","name":"Model","category":"model","type":"select","currentValue":%q,"options":[{"value":"standard","name":"Standard"},{"value":"claude-opus-5-5","name":"Fixture model"}]},`+
 		`{"id":"effort","name":"Effort","category":"thought_level","type":"select","currentValue":%q,"options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}`+
 		`]`, mode, model, effort)
 }
@@ -179,8 +179,8 @@ func newSprintFiveScenario(t *testing.T, marks, checkout, goal string) *sprintFi
 		sprintFiveOutputSession, sprintFiveOutputConfigOptions("auto", "standard", "low"))
 	for _, option := range []struct{ id, value, marker, mode, model, effort string }{
 		{"mode", "plan", "mode-set", "plan", "standard", "low"},
-		{"model", "fixture-model", "model-set", "plan", "fixture-model", "low"},
-		{"effort", "high", "effort-set", "plan", "fixture-model", "high"},
+		{"model", "claude-opus-5-5", "model-set", "plan", "claude-opus-5-5", "low"},
+		{"effort", "high", "effort-set", "plan", "claude-opus-5-5", "high"},
 	} {
 		s.add(t, `{"expect_method":"session/set_config_option","expect_params":{"sessionId":%q,"configId":%q,"value":%q}}`,
 			sprintFiveOutputSession, option.id, option.value)
@@ -325,7 +325,7 @@ func sprintFiveOutputDescribe(t *testing.T, marks, label string) []byte {
 	s.mark(t, "described")
 	s.add(t, `{"write_frame":{"jsonrpc":"2.0","result":{"sessionId":"describe-session","configOptions":[`+
 		`{"id":"mode","name":"Mode","category":"mode","type":"select","currentValue":"auto","options":[{"value":"auto","name":"Auto"},{"value":"plan","name":"Plan"}]},`+
-		`{"id":"model","name":"Model","category":"model","type":"select","currentValue":"fixture-model","options":[{"value":"fixture-model","name":%s}]},`+
+		`{"id":"model","name":"Model","category":"model","type":"select","currentValue":"claude-opus-5-5","options":[{"value":"claude-opus-5-5","name":%s}]},`+
 		`{"id":"effort","name":"Effort","category":"thought_level","type":"select","currentValue":"low","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}`+
 		`]}},"reply_to_last_request":true}`, sprintFiveJSON(t, label))
 	return s.encode(t)
@@ -547,7 +547,7 @@ func (d *sprintFiveDirect) handshake(checkout, goal string) string {
 	d.reply(d.send("session/new", "session-open", sprintFiveSessionNew(checkout)))
 	d.checkout = checkout
 	for _, option := range []struct{ id, value, marker string }{
-		{"mode", "plan", "mode-set"}, {"model", "fixture-model", "model-set"}, {"effort", "high", "effort-set"},
+		{"mode", "plan", "mode-set"}, {"model", "claude-opus-5-5", "model-set"}, {"effort", "high", "effort-set"},
 	} {
 		d.reply(d.send("session/set_config_option", option.marker, map[string]string{
 			"sessionId": sprintFiveOutputSession, "configId": option.id, "value": option.value,
@@ -1375,6 +1375,7 @@ type sprintFiveOutputOptions struct {
 }
 
 type sprintFiveOutputFixture struct {
+	modelsOnce  sync.Once
 	server      *servertest.Server
 	page        lgtmv1connect.ClientServiceClient
 	projects    lgtmv1connect.ProjectServiceClient
@@ -1666,6 +1667,7 @@ func (f *sprintFiveOutputFixture) keep(msg proto.Message) {
 
 func (f *sprintFiveOutputFixture) waitChoice(t *testing.T) *webv1.HarnessChoice {
 	t.Helper()
+	f.modelsOnce.Do(func() { setupProjectAccounts(t, f.server, f.id, false) })
 	var choice *webv1.HarnessChoice
 	waitFor(t, 30*time.Second, "a usable description of the scripted harness", func() bool {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -1703,7 +1705,7 @@ func (f *sprintFiveOutputFixture) createLead(t *testing.T, repositoryID, goal st
 	f.mu.Lock()
 	f.scenario = scenario
 	f.mu.Unlock()
-	model, effort := "fixture-model", "high"
+	model, effort := accountUsageOpus, "high"
 	permission := webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 	req := connect.NewRequest(&webv1.CreateProjectRequest{
 		ClientId: f.id, RepositoryId: repositoryID, Goal: goal, Harness: "claude",

@@ -6,7 +6,7 @@ import { MapService } from '@lgtm/api/map';
 import { DesignGroup, FieldMatch, MockStatus, MockupService, ScreenKind } from '@lgtm/api/mockups';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
-import { WorkService } from '@lgtm/api/work';
+import { PhaseScope, WorkService } from '@lgtm/api/work';
 import { expect, type Page } from '@playwright/test';
 import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
@@ -20,6 +20,7 @@ const display = 'https://127.0.0.1:18443';
 const projectDesign = '/p/' + project.id + '/design';
 const repositoryDesign = '/r/' + repository.id + '/design';
 const exact = { exact: true };
+const designPhase = { id: 'design', name: 'Design review', scope: PhaseScope.PROJECT, first: true };
 
 function ended(signal: AbortSignal) {
   return new Promise<void>((resolve) => {
@@ -54,6 +55,7 @@ function fixture(services: string[]) {
     components: [{ name: 'Filter button', group: 'Controls', rows: ['Small'], columns: ['Pressed'], property: 'State', demoPath: 'design/filter.html' }],
     values: [{ group: DesignGroup.PALETTE, name: 'Accent', designValue: '#123456', websiteValue: '#654321' }, { group: DesignGroup.SPACE, name: 'Inset', designValue: '8px', websiteValue: '12px' }],
   };
+  let skipFileRecord = false;
   const calls: { method: string; key: string | null; body: Record<string, unknown> }[] = [];
   const record = (method: string, ctx: HandlerContext, body: Record<string, unknown>) =>
     calls.push({ method, key: ctx.requestHeader.get('Lgtm-Request-Key'), body });
@@ -103,6 +105,13 @@ function fixture(services: string[]) {
     controlledAgentWatch(WorkService.method.watchChannels).register(router);
     controlledAgentWatch(WorkService.method.watchPosts).register(router);
     controlledAgentWatch(AgentService.method.watchThread).register(router);
+    router.rpc(WorkService.method.getWorkflow, () => ({ workflow: {
+      version: 1, name: 'Drawing workflow', moves: [], phases: [designPhase, { id: 'plan', name: 'Plan', scope: PhaseScope.PROJECT }],
+    } }));
+    router.rpc(WorkService.method.watchProjectStages, async function* (_, { signal }) {
+      yield { change: { case: 'all', value: { stages: [{ id: project.id, phaseId: designPhase.id, phaseEnteredAt: at }] } } };
+      await ended(signal);
+    });
     router.service(MockupService, {
       watchMockups: (r, ctx) => {
         record('watchMockups', ctx, r);
@@ -139,13 +148,19 @@ function fixture(services: string[]) {
           ? { change: { case: 'all', value: { files: [file.exists ? file : { exists: false }] } } }
           : { change: { case: 'saved', value: file } });
       },
-      createDesignFile: (r, ctx) => { record('createDesignFile', ctx, r); file.exists = true; changed(); return {}; },
+      createDesignFile: (r, ctx) => {
+        record('createDesignFile', ctx, r);
+        if (!skipFileRecord) { file.exists = true; changed(); }
+        skipFileRecord = false;
+        return {};
+      },
       openDesignEditor: (r, ctx) => { record('openDesignEditor', ctx, r); return { frame: { id: 'editor', url: display + '/editor' } }; },
     });
   }
   return {
     routes, callsOf: (method: string) => calls.filter((c) => c.method === method),
     setDesign: (design: Partial<typeof work>) => { Object.assign(work, design); changed(); },
+    acknowledgeNextDesignFileWithoutRecording: () => { skipFileRecord = true; },
   };
 }
 
@@ -279,11 +294,70 @@ check('feedback and approval use the project and reflect server updates', async 
   expect(designFeedback?.body).toMatchObject({ projectId: project.id, text: 'Review the whole design.' });
   expect(designFeedback?.body.screenId).toBeUndefined();
   keyed(designFeedback);
+  const phase = page.getByRole('navigation', { name: 'Project views', ...exact }).getByRole('link', { name: /^Status/ }).locator('.tab-word');
+  await expect(phase).toHaveText(designPhase.name);
   await page.getByRole('button', { name: 'Approve design', ...exact }).click();
+  await expect(dialog.getByText('The project moves to Plan', { exact: false })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Approve design', ...exact }).click();
-  await expect(page.getByText('Design approved. The project moved to Plan.', exact)).toBeVisible();
+  const toast = page.locator('.toasts .toast');
+  await expect(toast).toHaveText('You approved the design.');
+  await expect(page.getByRole('button', { name: 'Approve design', ...exact })).toHaveCount(0);
+  await expect(phase).toHaveText(designPhase.name);
   keyed(site.peer.callsOf('approveDesign')[0]);
   expect(site.peer.callsOf('approveDesign')[0]?.body).toMatchObject({ projectId: project.id, revision: 2 });
+});
+
+for (const { button, notice, importExisting } of [
+  { button: 'Create design file', notice: 'Design file requested', importExisting: false },
+  { button: 'Import existing design file', notice: 'Design import requested', importExisting: true },
+]) {
+  check(`${button} can be retried after the agent request is acknowledged without a file`, async ({ page, site }) => {
+    site.peer.acknowledgeNextDesignFileWithoutRecording();
+    await page.goto(site.origin + '/#' + repositoryDesign + '/file');
+    const request = page.getByRole('button', { name: button, ...exact });
+    await request.click();
+    await expect(page.locator('.toasts .toast').getByText(notice, exact)).toBeVisible();
+    await expect(page.getByText('design/main.pen', exact)).toHaveCount(0);
+    await expect(request).toBeEnabled();
+
+    await request.click();
+    await expect(page.getByText('design/main.pen', exact)).toBeVisible();
+    const calls = site.peer.callsOf('createDesignFile');
+    expect(calls).toHaveLength(2);
+    for (const call of calls) {
+      expect(call.body).toMatchObject({ repositoryId: repository.id, importExisting });
+      keyed(call);
+    }
+    expect(calls[0]?.key).not.toBe(calls[1]?.key);
+  });
+}
+
+check('closing a background browser tab preserves the active address draft', async ({ page, site }) => {
+  await page.addInitScript(() => {
+    let receive = (_state: unknown) => {};
+    let active = 1;
+    let tabs = [{ id: 1, title: 'First site' }, { id: 2, title: 'Second site' }];
+    Object.defineProperty(window, 'studioBrowser', { value: {
+      listen(fn: typeof receive) { receive = fn; return () => {}; },
+      command(name: string, id?: number) {
+        if (name !== 'start' && name !== 'select' && name !== 'remove') return;
+        if (name === 'select' && id !== undefined) active = id;
+        if (name === 'remove') tabs = tabs.filter((tab) => tab.id !== id);
+        receive({ active, tabs, url: `https://example.test/${active}`, loading: false, back: false, forward: false, error: '' });
+      },
+    } });
+  });
+  await page.goto(site.origin + '/#' + projectDesign + '/browser');
+  const address = page.getByRole('textbox', { name: 'Website address' });
+  await expect(address).toHaveValue('https://example.test/1');
+  await address.fill('first draft');
+  await page.getByRole('button', { name: 'Second site', ...exact }).click();
+  await expect(address).toHaveValue('https://example.test/2');
+  await address.fill('https://example.test/draft');
+  const closeBackground = page.getByRole('button', { name: 'Close tab First site', ...exact });
+  await closeBackground.click();
+  await expect(closeBackground).toHaveCount(0);
+  await expect(address).toHaveValue('https://example.test/draft');
 });
 
 check.describe('on a server that offers mockups without previews or maps', () => {

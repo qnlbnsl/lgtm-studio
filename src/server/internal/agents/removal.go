@@ -13,7 +13,10 @@ import (
 // RemoveMachine clears the machine's live work while preserving its leads and threads.
 func (s *Service) RemoveMachine(ctx context.Context, tx *store.Tx, machineID string) error {
 	rows, err := tx.Query(ctx, `
-SELECT id, active_turn, terminal_id FROM agents WHERE machine_id = $1 AND (active_turn IS NOT NULL OR terminal_id IS NOT NULL OR handoff_mode IS NOT NULL) ORDER BY id`, machineID)
+SELECT id, active_turn, terminal_id FROM agents a WHERE machine_id = $1 AND (
+    active_turn IS NOT NULL OR terminal_id IS NOT NULL OR handoff_mode IS NOT NULL
+    OR EXISTS (SELECT FROM agent_waiting_messages w WHERE w.agent_id = a.id)
+) ORDER BY id`, machineID)
 	if err != nil {
 		return err
 	}

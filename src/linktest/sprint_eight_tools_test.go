@@ -29,7 +29,7 @@ func TestSprintEightCodexTools(t *testing.T) {
 			config.AskTools = true
 			config.Turns = [][]sprintSevenAction{{
 				sevenCall(sprintSevenCall{Tool: "start_worker", Result: "started", Arguments: sprintSevenStartArguments("builder", sprintSevenTask,
-					map[string]any{"model_id": "fixture-model", "effort_id": "high", "permission_level": "automatic_review"})}),
+					map[string]any{"work_area": "debugging", "permission_level": "automatic_review"})}),
 				sevenCall(sprintSevenCall{Tool: "run_shell", Result: "refused", Arguments: map[string]any{"command": "true"}}),
 				sevenText("the Codex lead started a builder"),
 			}}

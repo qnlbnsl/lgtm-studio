@@ -284,7 +284,7 @@ func testCurrentReceiptReplay(t *testing.T, loseAck bool) {
 	var ackTarget atomic.Uint64
 	var dropScan atomic.Pointer[string]
 	serverLogs := new(diagnostics)
-	pf := newProjectFixture(t, servertest.Options{Log: serverLogs}, relayControls{
+	f := newCommandFixtureWithOptions(t, servertest.Options{Log: serverLogs}, relayControls{
 		dropResult: func(result noticeResult) bool {
 			target := dropScan.Load()
 			return target != nil && result.id == *target && dropScan.CompareAndSwap(target, nil)
@@ -296,7 +296,6 @@ func testCurrentReceiptReplay(t *testing.T, loseAck bool) {
 				!ackTarget.CompareAndSwap(target, 0)
 		},
 	})
-	f := &pf.commandFixture
 	run, leg := f.startApproved(t, 0)
 	baseline := drainPairedInventory(t, f, leg, "1.0.0")
 	installAudit(t, f.db, f.id, 0)

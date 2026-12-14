@@ -415,9 +415,18 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			return StartedWorker{}, err
 		}
 		if resolution.GetSelection() == nil {
-			return StartedWorker{}, s.modelPolicy.RefusedStart(ctx, tx, resolution, errWorkerChoice)
+			cause := errWorkerChoice
+			if workerRejectedFor(resolution, webv1.ModelRejectionCode_MODEL_REJECTION_CODE_QUOTA_EXHAUSTED) {
+				cause = errWorkerUsageLimit
+			} else if request.Review != nil && workerRejectedFor(resolution, webv1.ModelRejectionCode_MODEL_REJECTION_CODE_REVIEW_CONSTRAINT) {
+				cause = errWorkerNoOtherVendor
+			}
+			return StartedWorker{}, s.modelPolicy.RefusedStart(ctx, tx, resolution, cause)
 		}
 		c := resolution.Selection
+		if request.Review != nil {
+			sameVendor = selection.SameVendor(c.Vendor, request.Review.SubjectVendor)
+		}
 		p := resolution.Placement
 		if request.Harness != "" && request.Harness != c.Harness || request.ModelID != nil && *request.ModelID != c.ModelId || request.EffortID != nil && *request.EffortID != c.EffortId || len(request.FallbackHarnesses) != 0 {
 			return StartedWorker{}, errWorkerChoice
@@ -570,6 +579,12 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		}
 	}
 	binding, binds := s.commands.(accountStartBinding)
+	if binds && resolution != nil {
+		// Bind the exact account chosen by policy before serializing the command.
+		if err := binding.PrepareAgentStart(ctx, tx, machineID, start); err != nil {
+			return StartedWorker{}, err
+		}
+	}
 
 	const firstTurn, firstRevision int64 = 1, 1
 	if _, err := tx.Exec(ctx, `
@@ -1383,4 +1398,20 @@ func (f resumedFolder) reserve(ctx context.Context, tx *store.Tx, agentID, start
 
 func savedKeyArea(a md.Area) webv1.ModelWorkArea {
 	return webv1.ModelWorkArea(webv1.ModelWorkArea_value["MODEL_WORK_AREA_"+strings.ToUpper(strings.ReplaceAll(string(a), "-", "_"))])
+}
+
+// Only examine the final ladder, including candidates removed during prefill.
+func workerRejectedFor(r *webv1.ModelResolution, code webv1.ModelRejectionCode) bool {
+	if r.GetSelection() != nil {
+		return false
+	}
+	if r.GetFailure() == code {
+		return true
+	}
+	for _, rejection := range slices.Concat(r.GetRejections(), r.GetUnavailableShippedSuggestions()) {
+		if rejection.GetCode() == code || slices.Contains(rejection.GetAdditionalCodes(), code) {
+			return true
+		}
+	}
+	return false
 }

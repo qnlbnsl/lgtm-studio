@@ -158,6 +158,7 @@ type carriedMessage struct {
 	Origin            string
 	OriginAgentID     *string
 	AnsweredRequestID *string
+	References        []string
 	// Sent is true when the message may have reached the agent: its Prompt or Steer was queued.
 	Sent bool
 }
@@ -245,14 +246,15 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 
 	// An unattended restart cannot accept a fresh conversation or switch the
 	// account of a saved session, even when a turn was in progress.
-	if req.automatic && lead.sessionID == nil {
+	unattended := req.automatic || req.crash
+	if unattended && lead.sessionID == nil {
 		if source, _, err := pendingRestore(ctx, tx, agentID); err != nil {
 			return 0, err
 		} else if source != "" {
 			return 0, errResumeSessionChanged
 		}
 	}
-	recovering := req.automatic && lead.sessionID != nil
+	recovering := unattended && lead.sessionID != nil
 	mode := savedMode
 	if handoff {
 		if lead.sessionID == nil {
@@ -263,17 +265,18 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	var resolution *webv1.ModelResolution
 	if s.modelPolicy != nil && !ownerDefault {
 		var err error
-		previous, err := s.resumeSelection(ctx, tx, agentID, savedStart, chatID != "")
+		exactStart := chatID != "" || req.crash && recovering
+		previous, err := s.resumeSelection(ctx, tx, agentID, savedStart, exactStart)
 		if err != nil {
 			return 0, err
 		}
 		// Local logins have no Studio sign-in on the agent row. The original
 		// placement still identifies the exact machine and harness to resolve.
-		localChat := chatID != "" && savedSignIn == "" &&
+		localStart := exactStart && savedSignIn == "" &&
 			previous.GetRequested().GetPlacement().GetSignInId() == "local:"+machineID+":"+lead.harness
 		resolution = req.modelRetry
 		if resolution == nil {
-			if localChat {
+			if localStart {
 				targetSignIn = previous.Requested.Placement.SignInId
 			} else if recovering {
 				targetSignIn = savedSignIn
@@ -309,11 +312,11 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		}
 		// Inventory revisions cover every machine and usage window. A local
 		// credential revision is a digest, so it must still match exactly.
-		if localChat {
+		if localStart {
 			priorPlacement.InventoryRevision = resolution.Placement.InventoryRevision
 		}
 		changedAuthority := previous != nil && (previous.ModelDiscrepancy || !proto.Equal(priorPlacement, resolution.Placement))
-		if chatID != "" && !proto.Equal(previous.GetRequested().GetSelection(), c) {
+		if exactStart && !proto.Equal(previous.GetRequested().GetSelection(), c) {
 			return 0, errResumeSessionChanged
 		}
 		if changedAuthority || c.Harness != lead.harness || c.ModelId != valueOrBlank(lead.modelID) || c.EffortId != valueOrBlank(lead.effortID) {
@@ -488,21 +491,34 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	if message == "" {
 		origin.Kind = webv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO
 	}
-	withoutTurn := handoff || req.automatic && req.withoutTurn && !lead.resumeOpensNewSession()
+	freshSession := !handoff && lead.resumeOpensNewSession()
+	withoutTurn := handoff || req.automatic && req.withoutTurn && !freshSession
 	var carried, resent []carriedMessage
 	// opening is the text of the opening item of a fresh session: the original goal, and the owner's
 	// message after it. The item keeps the steps of a lead's phase apart (issue 1967), and the
 	// session's first input holds the goal, the steps when there are any, and the message.
 	var opening string
 	var openingSteps *webv1.PhaseSteps
-	if resolution != nil {
-		if err := s.retireGovernedWaiting(ctx, tx, agentID, (req.automatic || handoff) && !lead.resumeOpensNewSession()); err != nil {
+	if resolution != nil || freshSession {
+		// A writer handoff keeps answers. Unattended recovery can also keep
+		// direct owner input, but only when both rows belong to the saved start.
+		retire := waitingRetirement{
+			answers:       !handoff,
+			otherMessages: resolution != nil,
+		}
+		if recovering && !handoff {
+			retire.keepOwnerStart = savedStart
+		}
+		if err := s.retireWaitingMessages(ctx, tx, agentID, retire); err != nil {
 			return 0, err
 		}
 	}
 	start.Goal = message
 	switch {
-	case !handoff && lead.resumeOpensNewSession():
+	case freshSession:
+		if err := retireWaitingAnswerNotices(ctx, tx, agentID); err != nil {
+			return 0, err
+		}
 		if req.automatic {
 			if err := s.closeRestartQuestions(ctx, tx, agentID); err != nil {
 				return 0, err
@@ -536,7 +552,13 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		start.ResumeSessionId = lead.sessionID
 		start.Goal = ""
 	case req.crash:
-		// The restart after a crash opens its turn with the fixed message of a crash.
+		// The crash opening stays fixed. Each surviving owner item needs
+		// its own receipt from the replacement writer.
+		if resolution != nil {
+			if _, err := prepareRestartQueue(ctx, tx, agentID, true); err != nil {
+				return 0, err
+			}
+		}
 		start.ResumeSessionId = lead.sessionID
 		message = crashRestartMessage
 		start.Goal = crashRestartMessage
@@ -548,10 +570,6 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		message = restartMessage
 		carried, resent, err = readCarriedMessages(ctx, tx, agentID)
 		if err != nil {
-			return 0, err
-		}
-		// A message that was sent as often as its budget allows is not carried (messageSendLimit).
-		if err := settleExhaustedMessages(ctx, tx, agentID); err != nil {
 			return 0, err
 		}
 		start.Goal = restartMessage
@@ -729,31 +747,9 @@ WHERE id = $1 RETURNING start_turn, thread_revision`, agentID, startID, start.Re
 // message that does not fit on, every message is resent as a message of its own, so that no
 // message passes an earlier one.
 func readCarriedMessages(ctx context.Context, tx *store.Tx, agentID string) (carried, resent []carriedMessage, err error) {
-	rows, err := tx.Query(ctx, `
-SELECT w.item, t.text, t.origin, t.origin_agent_id, t.answered_request_id,
-    w.dispatched OR w.sends > 0 OR NOT (w.usage_held OR $2 = ANY(t.message_references))
-FROM agent_waiting_messages w
-JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
-WHERE w.agent_id = $1 AND NOT (w.usage_held AND NOT w.dispatched) AND w.sends < $3 ORDER BY w.item`, agentID, sendNowReference, messageSendLimit)
+	waiting, err := prepareRestartQueue(ctx, tx, agentID, false)
 	if err != nil {
 		return nil, nil, err
-	}
-	waiting, err := pgx.CollectRows(rows, pgx.RowToStructByPos[carriedMessage])
-	if err != nil {
-		return nil, nil, err
-	}
-	// An answer needs a receipt on its own thread item. Keep it and the
-	// messages behind it in order for rebindWaitingMessages. The next prompt
-	// retains the send count and warns about any possible earlier delivery.
-	if i := slices.IndexFunc(waiting, func(m carriedMessage) bool { return m.AnsweredRequestID != nil }); i >= 0 {
-		for _, m := range waiting[i:] {
-			if _, err := tx.Exec(ctx, `
-UPDATE agent_waiting_messages SET dispatched = false, sends = CASE WHEN $3 THEN greatest(sends, 1) ELSE sends END
-WHERE agent_id = $1 AND item = $2`, agentID, m.Item, m.Sent); err != nil {
-				return nil, nil, err
-			}
-		}
-		waiting = waiting[:i]
 	}
 	waiting = markedRepeats(waiting)
 	size := len(restartMessage)
@@ -765,6 +761,45 @@ WHERE agent_id = $1 AND item = $2`, agentID, m.Item, m.Sent); err != nil {
 		carried = append(carried, message)
 	}
 	return carried, nil, nil
+}
+
+// prepareRestartQueue returns the prefix that can travel in the opening
+// turn. A crash keeps the entire queue for individual delivery. Otherwise,
+// answers and attachments need individual prompts. Keep later items in order.
+func prepareRestartQueue(ctx context.Context, tx *store.Tx, agentID string, crash bool) ([]carriedMessage, error) {
+	if err := settleExhaustedMessages(ctx, tx, agentID); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `
+SELECT w.item, t.text, t.origin, t.origin_agent_id, t.answered_request_id, t.message_references,
+    w.dispatched OR w.sends > 0 OR NOT (w.usage_held OR $2 = ANY(t.message_references))
+FROM agent_waiting_messages w
+JOIN thread_items t ON t.agent_id = w.agent_id AND t.number = w.item
+WHERE w.agent_id = $1 AND NOT (w.usage_held AND NOT w.dispatched) ORDER BY w.item`, agentID, sendNowReference)
+	if err != nil {
+		return nil, err
+	}
+	waiting, err := pgx.CollectRows(rows, pgx.RowToStructByPos[carriedMessage])
+	if err != nil {
+		return nil, err
+	}
+	// Rebind only after clearing the dead writer's dispatch. Retain the
+	// send count so the next prompt warns about possible earlier delivery.
+	if i := slices.IndexFunc(waiting, func(m carriedMessage) bool {
+		return crash || m.AnsweredRequestID != nil || slices.ContainsFunc(m.References, func(ref string) bool {
+			return strings.HasPrefix(ref, attachmentReferencePrefix)
+		})
+	}); i >= 0 {
+		for _, m := range waiting[i:] {
+			if _, err := tx.Exec(ctx, `
+UPDATE agent_waiting_messages SET dispatched = false, sends = CASE WHEN $3 THEN greatest(sends, 1) ELSE sends END
+WHERE agent_id = $1 AND item = $2`, agentID, m.Item, m.Sent); err != nil {
+				return nil, err
+			}
+		}
+		waiting = waiting[:i]
+	}
+	return waiting, nil
 }
 
 // settleExhaustedMessages settles every waiting message of an agent that the server sent as often as

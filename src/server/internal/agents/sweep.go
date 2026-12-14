@@ -248,7 +248,7 @@ INSERT INTO agent_waiting_notices (machine_id, lead_id, worker_id, text) VALUES 
 }
 
 // SendOwnerAnswer stores the answer in the write that closes the tool request.
-// The request card identifies the recipient even if the agent has since resumed.
+// The request card identifies the conversation across a resume of the same session.
 // The caller holds the machine lock, so a reconnect cannot race this delivery.
 func (s *Service) SendOwnerAnswer(ctx context.Context, tx *store.Tx, machineID, agentID, requestID, text string) error {
 	if !validMessageText(text) {
@@ -266,6 +266,43 @@ WHERE a.machine_id = $1 AND a.id = $2 AND t.request_id = $3`, machineID, agentID
 		return errActionNoAgent
 	}
 	return s.sendWaitingNotices(ctx, tx, machineID, agentID)
+}
+
+// retireWaitingAnswerNotices records the undelivered replies of a conversation
+// that a fresh session is replacing. Other notices can still reach the agent.
+func retireWaitingAnswerNotices(ctx context.Context, tx *store.Tx, agentID string) error {
+	rows, err := tx.Query(ctx, `
+SELECT n.answered_request_id, n.text, t.turn FROM agent_waiting_notices n
+JOIN thread_items t ON t.agent_id = n.lead_id AND t.request_id = n.answered_request_id
+WHERE n.lead_id = $1 ORDER BY n.id`, agentID)
+	if err != nil {
+		return err
+	}
+	type answer struct {
+		RequestID, Text string
+		Turn            int64
+	}
+	answers, err := pgx.CollectRows(rows, pgx.RowToStructByPos[answer])
+	if err != nil || len(answers) == 0 {
+		return err
+	}
+	for _, answer := range answers {
+		if _, err := tx.Exec(ctx, `
+WITH next AS (
+    UPDATE agents SET last_item_number = last_item_number + 1, thread_revision = thread_revision + 1
+    WHERE id = $1 RETURNING id, start_id, last_item_number, thread_revision
+)
+INSERT INTO thread_items (agent_id, number, turn, began_at, revision, kind, text, origin, delivery, start_id, answered_request_id)
+SELECT id, last_item_number, $2, transaction_timestamp(), thread_revision, 'user', $3, 'owner', 'not_delivered', start_id, $4 FROM next`,
+			agentID, answer.Turn, answer.Text, answer.RequestID); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM agent_waiting_notices WHERE lead_id = $1 AND answered_request_id IS NOT NULL", agentID); err != nil {
+		return err
+	}
+	// A machine can accumulate many offline answers. Keep the feed update within one reference.
+	return recordLeadReference(tx, true, threadTopic, "", "")
 }
 
 type waitingNotice struct {

@@ -128,6 +128,14 @@ function verify(executable, resources, version) {
 }
 
 function linux({ work, artifact, input, version }) {
+  // The work directory is private. The installed directories and control
+  // files inside it must be readable even on restrictive builders.
+  const previous = process.umask(0o022);
+  try { buildDebian({ work, artifact, input, version }); }
+  finally { process.umask(previous); }
+}
+
+function buildDebian({ work, artifact, input, version }) {
   const tree = join(work, 'deb');
   const dir = join(tree, 'opt/lgtm-studio');
   cpSync(electron, dir, { recursive: true });

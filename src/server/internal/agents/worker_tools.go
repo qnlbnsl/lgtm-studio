@@ -249,7 +249,7 @@ func (s *Service) WakeAgent(ctx context.Context, tx *store.Tx, machineID, agentI
 		return false, err
 	}
 	if s.modelPolicy != nil {
-		out, err := s.modelPolicy.ValidateWake(ctx, tx, postID, agentID)
+		out, err := s.modelPolicy.StoredWake(ctx, tx, postID, agentID)
 		if err != nil {
 			return false, err
 		}

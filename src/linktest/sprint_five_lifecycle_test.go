@@ -295,7 +295,7 @@ const sprintFiveKeeperToolsSocket = `/.+/lgtm-k[0-9]+/t\.sock`
 // of the client's repositories folder, the design of stage 1, part 5 (s1-repo-S1 and s1-repo-S2:
 // a work project's lead works in a new worktree on the project's branch). Any other start works
 // in checkout. The repositories folder is the one of the client's settings, and otherwise the
-// client's default: the folder projects in the client's home, or lgtm/repositories when that
+// client's default: the folder studio-test in the client's home, or lgtm/repositories when that
 // folder of an earlier install exists.
 func sprintFiveSessionFolder(checkout string, start *linkv1.StartAgent, opts clienttest.Options) string {
 	if start.WorktreeBranch == nil {
@@ -303,7 +303,7 @@ func sprintFiveSessionFolder(checkout string, start *linkv1.StartAgent, opts cli
 	}
 	var root string
 	if opts.Getenv != nil && filepath.IsAbs(opts.Getenv("HOME")) {
-		root = filepath.Join(opts.Getenv("HOME"), "projects")
+		root = filepath.Join(opts.Getenv("HOME"), "studio-test")
 		if legacy := filepath.Join(opts.Getenv("HOME"), "lgtm", "repositories"); isFolder(legacy) {
 			root = legacy
 		}
@@ -358,10 +358,17 @@ func requireSprintFiveRawStartReport(t *testing.T, method string, params json.Ra
 	requireSprintFiveStartReport(t, method, report.SessionID, report.Message, wantSession, checkout)
 }
 
+// The scripted probe reports efforts only for its default model.
+func lifecycleSession() itemSevenSession {
+	session := modelPolicySession()
+	session.models = session.models[:1]
+	return session
+}
+
 // lifecycleScript opens the session in the exact checkout with the requested
 // choices, as the scenario of item 7 does, and spawns the passive child first.
 func lifecycleScript(start *linkv1.StartAgent, marker func(string) string, failSession bool) *itemSevenScript {
-	session := itemSevenSmallSession()
+	session := lifecycleSession()
 	mode := itemSevenPermissionMode(start.GetPermissionLevel())
 	model, effort := session.models[0].id, session.efforts[0].id
 	script := new(itemSevenScript)
@@ -1614,6 +1621,9 @@ type lifecycleFixture struct {
 	log          *lifecycleAgentLog
 	projectsSeen *itemSevenWatch[*webv1.Project]
 
+	modelsOnce    sync.Once
+	claudeAccount string
+
 	mu           sync.Mutex
 	legs         []*relayLeg
 	arrivals     chan *relayLeg
@@ -1667,7 +1677,7 @@ func newLifecycleFixture(t *testing.T, options lifecycleOptions) *lifecycleFixtu
 	f.id = join(t, f.page, f.opts, f.relay.address)
 	f.db = openObserver(t, f.server)
 	writeItemSevenSettings(t, f.opts.StateDir, f.root, 4)
-	describe := itemSevenDescribeScenario(itemSevenSmallSession(), filepath.Join(f.markers, "describe-never"))
+	describe := itemSevenDescribeScenario(lifecycleSession(), filepath.Join(f.markers, "describe-never"))
 	if writeLifecycleFile(filepath.Join(f.scripts, "describe.json"), describe) != nil {
 		t.Fatal("Could not write the description scenario.")
 	}
@@ -1884,6 +1894,7 @@ func (f *lifecycleFixture) cleanupGroups(t *testing.T) {
 
 func (f *lifecycleFixture) waitChoice(t *testing.T) {
 	t.Helper()
+	f.prepareProjectAccounts(t, false)
 	waitFor(t, 45*time.Second, "a usable description of the scripted harness", func() bool {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
@@ -1902,7 +1913,7 @@ func (f *lifecycleFixture) waitChoice(t *testing.T) {
 }
 
 func (f *lifecycleFixture) createProject(ctx context.Context, key, goal string) (*webv1.CreateProjectResponse, error) {
-	req := connect.NewRequest(&webv1.CreateProjectRequest{ClientId: f.id, RepositoryId: f.repositoryID, Goal: goal, Harness: "claude"})
+	req := connect.NewRequest(&webv1.CreateProjectRequest{ClientId: f.id, RepositoryId: f.repositoryID, Goal: goal, Harness: "claude", SignInId: &f.claudeAccount})
 	req.Header().Set("Lgtm-Request-Key", key)
 	res, err := f.projects.CreateProject(ctx, req)
 	if err != nil {

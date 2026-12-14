@@ -158,7 +158,7 @@ async function replace(page: Page, name: string, action: string) {
   return page.getByRole('dialog', { name: `${action} · ${name}`, ...exact });
 }
 
-harnessTest('the harnesses appear in order on the page, in New project, on a machine and in search', async ({ page, rig }) => {
+harnessTest('the harnesses appear in order on the page and in New project', async ({ page, rig }) => {
   await expect(page.locator('.svc-harness h2')).toHaveText(names, { timeout: 20_000 });
   await page.evaluate((machine) => {
     (window as unknown as { lgtm: { act: { openDialog(d: object): void } } }).lgtm.act.openDialog({ type: 'new-project', machine });
@@ -178,8 +178,16 @@ harnessTest('the harnesses appear in order on the page, in New project, on a mac
   await page.getByRole('menuitemradio', { name: 'Platform work', ...exact }).click();
   await expect(dialog.getByRole('button', { name: /\(Model\)$/ })).toBeDisabled();
   await expect(dialog.getByRole('button', { name: /\(Effort\)$/ })).toBeDisabled();
+  await dialog.getByRole('button', { name: /\(Account\)$/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Google work', ...exact }).click();
+  await dialog.getByRole('button', { name: /\(Model\)$/ }).click();
+  await expect(page.getByRole('menuitemradio', { name: 'Gemini 4 Hydrogen', ...exact })).toBeVisible();
+  await page.keyboard.press('Escape');
   await dialog.getByRole('button', { name: 'Cancel', ...exact }).click();
+});
 
+harnessTest('machine details and search find the selected harness on narrow screens', async ({ page, rig }) => {
+  await expect(page.locator('.svc-harness h2')).toHaveText(names);
   await page.evaluate(() => { location.hash = '#/machines'; });
   await page.getByRole('button', { name: 'Show details for Laptop', ...exact }).click();
   const rows = page.locator('.svc-detail h3:text-is("Harnesses") + ul').getByRole('listitem');
