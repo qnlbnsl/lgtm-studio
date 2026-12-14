@@ -4183,3 +4183,19 @@ A new draft replaces it.
 The client grouped simultaneous usage requests by harness and machine.
 Two sign-ins for the same harness could share one reading.
 The grouping now includes the sign-in and the credential revision.
+
+## 2278. A laptop could keep an outdated sign-in after sleep
+
+The regular server sweep can skip an account whose last check succeeded.
+A desktop running its own server and client now checks saved accounts in the background on startup, wake and network recovery.
+A disabled account, an explicit sign-out or a pending sign-in stays untouched.
+One failed launch of a check cannot cancel the other checks.
+GitHub checks use the saved connections.
+A dedicated server and a desktop connected to another server keep their existing behavior.
+
+## 2279. A local checkout could go unchecked until the first Git action
+
+The single-computer desktop now asks for Git status in each attached local folder.
+It checks one folder at a time and can run while offline.
+The desktop records counts in the debug log.
+The check does not contact a Git remote or change the working tree.

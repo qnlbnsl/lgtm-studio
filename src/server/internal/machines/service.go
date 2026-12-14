@@ -25,6 +25,7 @@ type Service struct {
 	watchShutdown   context.Context
 	access          *ClientAccess
 	installerDigest string
+	localAccounts   func(context.Context, *store.Tx, Machine) error
 }
 
 // NewService creates a Machines service for one server.

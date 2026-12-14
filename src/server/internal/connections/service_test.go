@@ -627,3 +627,23 @@ SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() A
 		t.Errorf("The connected account's token in OpenBao is %q (found %v), want the second connection's token.", value, ok)
 	}
 }
+
+func TestDesktopChecksGitHubTokens(t *testing.T) {
+	f := newFixture(t, "desktop_github")
+	ctx := t.Context()
+	f.github.setToken(octoToken, "octo")
+	if _, err := f.service.ConnectGitHub(ctx, keyed(&lgtmv1.ConnectGitHubRequest{Token: octoToken}, "desktop-token")); err != nil {
+		t.Fatal(err)
+	}
+	for _, login := range []string{"", "octo"} {
+		f.github.setToken(octoToken, login)
+		requests := make(chan struct{}, 1)
+		requests <- struct{}{}
+		close(requests)
+		f.service.RunLocalChecks(ctx, requests)
+		reply, err := f.service.ListGitHubAccounts(ctx, connect.NewRequest(&lgtmv1.ListGitHubAccountsRequest{}))
+		if err != nil || len(reply.Msg.Accounts) != 1 || reply.Msg.Accounts[0].Refused != (login == "") {
+			t.Fatal("desktop did not refresh the GitHub account status")
+		}
+	}
+}

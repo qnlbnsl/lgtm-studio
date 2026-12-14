@@ -721,3 +721,88 @@ func TestRegistryReconnectResumesInterruptedProfile(t *testing.T) {
 		t.Fatal("The interrupted installation never resumed after the delay.")
 	}
 }
+
+func TestDesktopRechecksSavedAccountsOnOneClient(t *testing.T) {
+	registryBackends(t, "desktop_checks", func(t *testing.T, f *registryFixture) {
+		first, second := f.login(t, "First"), f.login(t, "Second")
+		disabled, removed := f.login(t, "Off"), f.login(t, "Signed out")
+		blank := f.add(t, HarnessClaude, "Empty", "")
+		native := f.add(t, HarnessClaude, "Native", firstToken)
+		data, err := proto.Marshal(&linkv1.HarnessesFound{Harnesses: []*linkv1.Harness{{Name: HarnessClaude, Version: proto.String("1.0")}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		peerChecks := map[string]string{first: f.checkID(t, f.peer, first), second: f.checkID(t, f.peer, second)}
+		machine := machines.Machine{ID: f.writer, HostsServer: true, RunsAgents: true, Harnesses: data}
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			if _, err := tx.Exec(ctx, "UPDATE sign_ins SET enabled=false WHERE id=$1", disabled); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "UPDATE sign_in_machines SET state='signed_out' WHERE sign_in_id=$1 AND machine_id=$2", removed, f.writer); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "UPDATE sign_in_machines SET state='refused',check_failure=8 WHERE sign_in_id=$1 AND machine_id=$2", second, f.writer); err != nil {
+				return err
+			}
+			return f.service.CheckLocalAccounts(ctx, tx, machine)
+		})
+		commands := map[string]string{}
+		for _, id := range []string{first, second} {
+			commands[id] = f.checkID(t, f.writer, id)
+			if commands[id] == "" || f.checkID(t, f.peer, id) != peerChecks[id] {
+				t.Fatal("wrong target or missing recheck")
+			}
+		}
+		for _, id := range []string{disabled, removed} {
+			if f.checkID(t, f.writer, id) != "" {
+				t.Fatal("retried disabled or signed-out subscription")
+			}
+		}
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			if err := f.service.CheckLocalAccounts(ctx, tx, machine); err != nil {
+				return err
+			}
+			rows, err := tx.Query(ctx, "SELECT payload FROM link_commands WHERE machine_id=$1 AND action='describe_harness' AND outcome IS NULL", f.writer)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			count := 0
+			for rows.Next() {
+				var data []byte
+				if err := rows.Scan(&data); err != nil {
+					return err
+				}
+				if commandNames(data, blank.Id) {
+					t.Fatal("checked an empty account")
+				}
+				if commandNames(data, native.Id) {
+					count++
+				}
+			}
+			if count != 1 {
+				t.Fatalf("native checks = %d", count)
+			}
+			return rows.Err()
+		})
+		for id, cmd := range commands {
+			if f.checkID(t, f.writer, id) != cmd {
+				t.Fatal("duplicate pass superseded a live account check")
+			}
+		}
+	})
+}
+
+func TestDesktopRecheckIsolatesOneFailedCommand(t *testing.T) {
+	registryBackends(t, "desktop_queue_failure", func(t *testing.T, f *registryFixture) {
+		failed, working := f.login(t, "Broken"), f.login(t, "Working")
+		queue := &failingRegistryQueue{Commands: f.service.commands, machine: f.writer, account: failed}
+		f.service.commands = queue
+		f.write(t, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.CheckLocalAccounts(ctx, tx, machines.Machine{ID: f.writer, HostsServer: true, RunsAgents: true})
+		})
+		if queue.failures != 1 || f.checkID(t, f.writer, failed) != "" || f.checkID(t, f.writer, working) == "" {
+			t.Fatal("failed check affected another account")
+		}
+	})
+}
