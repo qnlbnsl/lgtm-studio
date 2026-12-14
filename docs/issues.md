@@ -4140,3 +4140,15 @@ The next backup replaces this copy.
 
 The panel takes focus as soon as it is mounted, before the next paint.
 The browser check verifies that Escape closes the panel before opening it again.
+
+## 2272. The Models table credited the wrong source for an inherited lead
+
+A project can inherit a repository’s choice for a particular lead.
+The row now names the repository when its choice overrides the general setting for leads.
+The browser checks compare the displayed source with the server’s actual choice.
+
+## 2273. The chat button covered Save on a phone
+
+The Models footer reserves room for the floating Studio chat button when it is present.
+The actions can wrap when the panel is narrow.
+The phone check saves a project choice with a real click.

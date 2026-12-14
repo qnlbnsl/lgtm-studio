@@ -31,9 +31,8 @@ const group = (page: Page, name = 'Leads') => name === 'Leads'
   : cell(page, /^Builder · Server logic · Low:/);
 function selectedPanel(page: Page, title: string) {
   const heading = title === 'Builders' ? /kinds of work/ : title === 'Leads' ? /All leads|kinds of work/ : title;
-  return (page.viewportSize()?.width ?? 1440) < 1024
-    ? page.getByRole('dialog', { name: heading })
-    : page.getByRole('complementary', { name: 'Selected work', ...exact });
+  // Navigation changes the available space even on a wide screen.
+  return page.getByRole('complementary', { name: 'Selected work', ...exact }).or(page.getByRole('dialog', { name: heading }));
 }
 async function openModels(page: Page, path: string) {
   await page.goto('/#' + path);
@@ -56,10 +55,8 @@ async function edit(page: Page, control: string, title: string, model: string | 
   }
 }
 async function save(page: Page) {
-  if ((page.viewportSize()?.width ?? 1440) < 1024) {
-    const done = page.getByRole('dialog').getByRole('button', { name: 'Done', ...exact });
-    if (await done.count()) await done.click();
-  }
+  const done = page.getByRole('dialog').getByRole('button', { name: 'Done', ...exact });
+  if (await done.isVisible()) await done.click();
   await page.getByRole('button', { name: 'Save', ...exact }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible({ timeout: 45_000 });
 }
@@ -86,7 +83,7 @@ for (const width of [1440, 390]) {
     const claude = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem').filter({ hasText: 'Claude Code' });
     await expect(claude.getByText('Ready', exact)).toBeVisible();
     await page.getByRole('button', { name: 'Continue', ...exact }).click();
-    await expect(page.getByRole('heading', { name: 'Models', ...exact })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Models for your work', ...exact })).toBeVisible();
     await expect(group(page)).toHaveAccessibleName(/Opus 5\.5/);
     await page.getByRole('button', { name: 'Studio’s guide', ...exact }).click();
     const guideTable = page.getByRole('table', { name: 'Studio’s guide for each kind of work', ...exact });
@@ -125,10 +122,11 @@ for (const width of [1440, 390]) {
     expect(actual.modelDiscrepancy).toBeFalsy();
     const projectPath = `/p/${project}/settings/models`;
     await openModels(page, projectPath);
-    await expect(group(page)).toHaveAccessibleName(/repository/i);
-    await edit(page, 'Override group: Leads', 'Leads', 'claude-sonnet-5-5');
+    await expect(cell(page, /^Project lead:/)).toHaveAccessibleName(/Opus 5\.5.*inherited from repository/);
+    await expect(group(page)).toHaveAccessibleName(/Sonnet 5\.5.*service defaults/);
+    await edit(page, 'Override group: Leads', 'Leads', 'claude-opus-5-5');
     await save(page);
-    await expect(group(page)).toHaveAccessibleName(/Sonnet 5\.5/);
+    await expect(group(page)).toHaveAccessibleName(/Opus 5\.5.*Set for this project/);
     await openModels(page, repoPath);
     await page.getByLabel('Preview in project', exact).selectOption(project);
     await expect(group(page)).toHaveAccessibleName(/Sonnet 5\.5/);
@@ -156,7 +154,7 @@ for (const width of [1440, 390]) {
     };
     await openModels(page, projectPath);
     await inherited(page, 'Leads');
-    await expect(group(page)).toHaveAccessibleName(/Opus 5\.5/);
+    await expect(cell(page, /^Project lead:/)).toHaveAccessibleName(/Opus 5\.5/);
     await openModels(page, repoPath);
     await cell(page, /^Project lead:/).click();
     await selectedPanel(page, 'Project lead').getByRole('button', { name: 'Use group default: Project lead', ...exact }).click();
@@ -164,11 +162,15 @@ for (const width of [1440, 390]) {
     await openModels(page, projectPath);
     await expect(group(page)).toHaveAccessibleName(/Sonnet 5\.5/);
 
+    // A narrow matrix only applies group edits to the visible complexity.
+    const complexity = page.getByRole('group', { name: 'Complexity', ...exact });
+    if (await complexity.isVisible()) await complexity.getByRole('button', { name: 'Low', ...exact }).click();
+    await expect(group(page, 'Builders')).toBeVisible();
     // Builders also exercise durable fallback and coalescing through the actual tool transport.
-    await edit(page, 'Override group: Builders', 'Builders', 'claude-sonnet-5-5');
+    await edit(page, 'Override group: Builders', 'Builders', 'claude-opus-5-5');
     await save(page);
     const projectWorker = await worker(`project-${width}`);
-    expect(projectWorker.selection.modelId).toBe('claude-sonnet-5-5');
+    expect(projectWorker.selection.modelId).toBe('claude-opus-5-5');
     expect(projectWorker.winningSource?.scope?.projectId).toBe(project);
     await edit(page, 'Edit group: Builders', 'Builders', null);
     await save(page);
@@ -178,6 +180,8 @@ for (const width of [1440, 390]) {
     await expect.poll(async () => (await state(page)).openItems).toBe(before + 1);
     await expect.poll(async () => (await state(page)).fallbacks.filter((f) => f.replacement?.launchConfirmed).length).toBeGreaterThanOrEqual(2);
     await page.reload();
+    await expect(matrix(page)).toBeVisible();
+    if (await complexity.isVisible()) await complexity.getByRole('button', { name: 'Low', ...exact }).click();
     await expect(group(page, 'Builders')).toHaveAccessibleName(/Set for this project|Falling back/);
 
     await expect((await page.request.post(`/.harness/models-stage?project=${project}`)).status()).toBe(204);
@@ -189,7 +193,7 @@ for (const width of [1440, 390]) {
     expect(message.modelResolution.requiredCapabilities).toEqual(['MODEL_CAPABILITY_WRITES_MESSAGES']);
 
     await openModels(page, '/settings?section=models');
-    await edit(page, 'Override this work: Repository agent', 'Repository agent', 'claude-sonnet-5-5');
+    await edit(page, 'Override this work: Repository agent', 'Repository agent', 'claude-opus-5-5');
     await save(page);
     expect((await page.request.post('/.harness/models-prior-release')).status()).toBe(204);
     await page.reload();
@@ -205,7 +209,8 @@ for (const width of [1440, 390]) {
     await compare.getByRole('button', { name: 'Accept selected suggestions', ...exact }).click();
     await save(page);
     const overridden = cell(page, /^Repository agent:/);
-    await expect(overridden).toHaveAccessibleName(/Sonnet 5\.5/);
+    await expect(overridden).toHaveAccessibleName(/Opus 5\.5/);
+    await expect(overridden).not.toHaveAccessibleName(/inherited from Leads/);
     // Restore the shared first-run seed for the next viewport.
     await page.getByRole('button', { name: 'Use all of Studio’s picks', ...exact }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Reset', ...exact }).click();

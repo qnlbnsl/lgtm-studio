@@ -2,7 +2,7 @@ import type { JSX } from 'preact';
 import { ModelComplexity as C, ModelDefaultGroup as G, ModelGuideStatus, type ModelDefaultsEdit, type ModelDefaultsScope, type ResolvedModelDefaults } from '@lgtm/api/model_defaults';
 import { complexities, keyId, modelName } from '../../model-policy';
 import { HarnessTag } from './model-menu';
-import { changedCell, dirtyCell, effortName, fallingBack, localCell, orderOf, ownWork, previewFor, selectionId,
+import { changedCell, dirtyCell, effortName, fallingBack, localCell, orderOf, previewFor, selectionId,
   type Cell, type MatrixGroup } from './projection';
 
 function familyName(name: string) { return name.replace(/^GPT[- ]?[\d.]+\s+/i, '').replace(/\s+[\d.]+$/, ''); }
@@ -78,7 +78,8 @@ export function ModelsMatrix({ view, live, edits, matrix, filter, scoped, scopeK
     const next = order[1]?.selection;
     const dirty = dirtyCell(view, cell, edits);
     const changed = changedCell(view, cell, scoped);
-    const inherited = !localCell(view, cell) || (!cell.slot && groupOfLead(cell) && !ownWork(view, cell));
+    const fromLeads = !cell.slot && groupOfLead(cell) && !('work' in configured && configured.work);
+    const inherited = !localCell(view, cell) || fromLeads;
     const resolution = previewFor(live, cell)?.resolution;
     const fallback = fallingBack(live, cell);
     const cannot = !!resolution && !resolution.selection;
@@ -86,7 +87,7 @@ export function ModelsMatrix({ view, live, edits, matrix, filter, scoped, scopeK
       next && `then ${modelName(next.harness, next.modelId)}${order.length > 2 ? `, plus ${order.length - 2}` : ''}`,
       changed && (scoped ? `Own setting, Set for this ${scopeKind}` : 'Differs from Studio’s pick'),
       dirty && 'not saved yet', cannot ? 'Cannot run' : fallback && 'Falling back',
-      inherited && `inherited from ${!cell.slot && groupOfLead(cell) && !ownWork(view, cell) ? 'Leads' : sourceName(configured.scope)}`,
+      inherited && `inherited from ${fromLeads ? 'Leads' : sourceName(configured.scope)}`,
     ].filter(Boolean).join(', ');
     return <button type="button" class={`model-matrix-cell${inherited ? ' inherited' : ''}${!matches(cell) ? ' dimmed' : ''}`} aria-pressed={selection.includes(cell.id)} aria-label={`${cell.label}: ${name}`}
       data-model-cell={cell.id} data-complexity={cell.key.complexity} onClick={(e) => onCell(cell, e.ctrlKey || e.metaKey || e.shiftKey)}>

@@ -90,7 +90,7 @@ test('the picker follows machine choice, reports a cut and refusals, and retains
   clients.attempts.at(-1)!.send({ change: { case: 'all', value: { clients: [first, second] } } });
   await startSetup(page);
   await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
-  await expect(page.getByText('Sign in to an agent to see its evaluation.', exact)).toBeVisible();
+  await expect(page.getByText('Sign in to an agent to choose models.', exact)).toBeVisible();
   await page.getByRole('button', { name: 'Continue without changing models', ...exact }).click();
   await page.getByLabel('Machine', exact).selectOption('second');
   await page.getByRole('button', { name: 'Add folder', ...exact }).click();

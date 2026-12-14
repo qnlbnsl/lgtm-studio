@@ -170,7 +170,7 @@ test.describe('First-run setup', () => {
     await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Models for your work', exact: true })).toBeVisible();
     await expect(statement).toHaveCount(0);
-    await expect(page.getByText('Sign in to an agent to see its evaluation.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Sign in to an agent to choose models.', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Continue without changing models', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Add repositories', exact: true })).toBeVisible();
     await expect(statement).toHaveCount(0);
