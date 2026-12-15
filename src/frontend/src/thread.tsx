@@ -10,7 +10,7 @@ import { AnswerDelivery, questionFeedback } from './answer-feedback';
 import * as act from './actions';
 import * as chatLive from './live/chat';
 import { Attachments, Avatar, CodeBox, LargeItem, Menu, RequestBlock, Rich, ToolBody, briefOfServer, type RichProps } from './ui';
-import { ThreadItemKind, type MessageDelivery, type ThreadTool } from '@lgtm/api/agents';
+import { ThreadItemKind, ToolKind, type MessageDelivery, type ThreadTool } from '@lgtm/api/agents';
 import type { RuleMatch } from '@lgtm/api/requests';
 import { answeredBy, type ServerRequest } from './server/requests';
 import type { LeadThread, MessageReferenceView } from './server/agent-thread';
@@ -480,7 +480,7 @@ function toolRun(run: RowOf<'tool'>[], layout: Layout, openOutput?: OpenToolOutp
 }
 
 const hasBody = (call: RowOf<'tool'>) => !!call.raw || !!call.details?.length ||
-  !!(call.tool && (call.tool.details.preview || hasWholeToolOutput(call.tool.details)));
+  !!(call.tool && (call.tool.details.kind === ToolKind.EXECUTE || call.tool.details.preview || hasWholeToolOutput(call.tool.details)));
 
 function callBody(call: RowOf<'tool'>, openOutput?: OpenToolOutput): ComponentChildren {
   if (!call.tool) return <ToolBody raw={call.raw} details={call.details} />;
@@ -488,6 +488,7 @@ function callBody(call: RowOf<'tool'>, openOutput?: OpenToolOutput): ComponentCh
   const whole = hasWholeToolOutput(call.tool.details);
   const edit = toolEditPath(call.tool.details);
   return <>
+    {call.tool.details.kind === ToolKind.EXECUTE && <CodeBox text={call.title} label={tx('ui.brief_card.command_2')} />}
     {preview && <pre class="code" style="margin:0;white-space:pre-wrap;overflow-wrap:anywhere">{preview}</pre>}
     {outputCut && <div class="muted">{tx('thread.tool_output.cut')}</div>}
     {openOutput && (whole || edit) &&
@@ -502,10 +503,10 @@ function columnCall(call: RowOf<'tool'>, openOutput?: OpenToolOutput): VNode {
     <b>{call.tool ? toolKindLabel(call.tool.details.kind) : call.verb}</b>
     {hasBody(call)
       ? <details class="mc-call">
-        <summary><Icon name="chevron-right" size={12} class="chev" /><span>{what}</span></summary>
+        <summary><Icon name="chevron-right" size={12} class="chev" /><span class="truncate">{what}</span></summary>
         <div class="mc-act-old">{callBody(call, openOutput)}</div>
       </details>
-      : <span>{what}</span>}
+      : <span class="truncate">{what}</span>}
     <i>{call.status}</i>
   </li>;
 }
@@ -516,7 +517,7 @@ function columnSingle(call: RowOf<'tool'>, openOutput?: OpenToolOutput): VNode {
     return <div class="mc-act mc-lead-tool" data-tool-item={call.tool?.item.toString()} tabindex={-1} key={'one-' + call.key}>
       <Icon name="wrench" size={13} />
       {kind && <span class="muted">{kind}</span>}
-      <span>{call.title}</span>
+      <span class="truncate">{call.title}</span>
       <span class={call.errored ? 'error-text' : 'faint'}>{call.status}</span>
     </div>;
   }
