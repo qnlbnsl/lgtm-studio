@@ -3,7 +3,7 @@ import { ModelsPage } from './model-defaults';
 import { sampleModelHarnesses } from '../server/api';
 // The login page and the guided first run. LGTM Studio has one user and one password,
 // so there is no user name, no account and no pairing here.
-import { useState, useEffect, useRef } from 'preact/hooks';
+import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { Icon, cx, update, go, live, refuse, FRAMED } from '../lib';
 import { HARNESSES } from '../data';
 import * as act from '../actions';
@@ -302,11 +302,24 @@ export function serverFirstRunPending(): boolean | undefined {
 /** True when a server opens the first run: it has no repository, and its first run is not done. */
 export const serverFirstRunOpens = (s: State): boolean => s.server.repositoryMode && s.repos.length === 0 && serverFirstRunPending() === true;
 
+// Restore navigation only within this history entry and server. Device codes,
+// repository selections and in-flight operations never go into browser history.
+function setupPlace(server?: string) {
+  const place = history.state?.studioSetup;
+  if (!server || place?.server !== server) return;
+  const step: GuidedStep | undefined = ['agents', 'models', 'repositories', 'addons'].includes(place.step) ? place.step : undefined;
+  const tab: Picker['tab'] = place.tab === 'github' || place.tab === 'link' ? place.tab : 'folders';
+  const machine = typeof place.machine === 'string' ? place.machine : '';
+  const reach = Number.isInteger(place.reach) && place.reach >= 0 && place.reach <= 3 ? place.reach : 0;
+  return { step, tab, machine, reach };
+}
+
 function ServerFirstRun({ s }: ScreenProps) {
   const [scope] = useState(captureSession);
   // A fixed server already authenticated this tab. Asking it to connect again
   // discards that selection and leaves no editable address on the retry page.
-  const { step, reach, to } = useGuidedSteps(() => s.server.fixed ? 'agents' : firstStep());
+  const [place] = useState(() => setupPlace(scope?.url));
+  const { step, reach, to } = useGuidedSteps(() => place?.step ?? (s.server.fixed ? 'agents' : firstStep()), place?.reach);
   const [tried, setTried] = useState(false);
   const signIns = useSignIns(scope).rows;
   // A harness is ready when a server sign-in works, or its description names a login Studio can use.
@@ -315,13 +328,21 @@ function ServerFirstRun({ s }: ScreenProps) {
 
   // The machine of the repository step.
   const allowedMachines = s.machines.filter(runsAgents);
-  const [chosenMachine, setChosenMachine] = useState('');
+  const [chosenMachine, setChosenMachine] = useState(place?.machine ?? '');
   const clientId = allowedMachines.some((m) => m.id === chosenMachine) ? chosenMachine : defaultFolderMachine(allowedMachines);
   useEffect(() => { if (clientId !== chosenMachine) setChosenMachine(clientId); }, [clientId, chosenMachine]);
   const machine = s.machines.find((m) => m.id === clientId);
   // Match the server's default clone root when no parent folder is requested.
   const workspace = serviceSettings()?.settings.workspaceFolder || machine?.workspace || '~/studio-test';
-  const picker = usePicker({ s, scope, machine, workspace, active: step === 'repositories' });
+  const picker = usePicker({ s, scope, machine, workspace, active: step === 'repositories', initialTab: place?.tab });
+  useLayoutEffect(() => {
+    if (!scope?.isCurrent()) return;
+    // The final summary depends on the current batch of imports. After a
+    // reload, show the repository list instead of an empty summary.
+    const studioSetup = { server: scope.url, step: step === 'done' ? 'repositories' : step,
+      reach: Math.min(reach, 3), tab: picker.tab, machine: clientId };
+    try { history.replaceState({ ...history.state, studioSetup }, ''); } catch { /* Setup still works without history. */ }
+  }, [scope, step, reach, picker.tab, clientId]);
   const adding = useAdding({ s, scope, machine, workspace });
   const [working, setWorking] = useState(false);
   const finish = async (repositoryId?: string) => {

@@ -86,8 +86,11 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
     return () => { removeEventListener('beforeunload', before); document.removeEventListener('click', navigate, true); removeGuard(); };
   }, [dirty, model.saving, model.pending, target]);
   const stage = (edits: ModelDefaultsEdit[]) => { model.stage(edits); setSaved(false); };
+  const filled = !!serviceSettings()?.settings.modelDefaults?.initialSignInSnapshotId;
+  const continueSaved = !!onContinue && filled && !dirty && !model.pending;
   const save = async () => {
-    const initialFill = !!onContinue && scopeKind === 'service' && !serviceSettings()?.settings.modelDefaults?.initialSignInSnapshotId;
+    if (continueSaved) { onContinue?.(); return; }
+    const initialFill = !!onContinue && scopeKind === 'service' && !filled;
     if (await model.save(initialFill)) { setSaved(true); onContinue?.(); }
   };
   const setOrder = (ladder: ModelLadder, replace: boolean) => {
@@ -126,14 +129,14 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
   const machine = s.machines.filter((m) => m.status === 'online' || m.id === machineId);
   const changedCount = allCells.filter((c) => view && changedCell(view, c, scoped)).length;
   const fallbackCount = allCells.filter((c) => live && fallingBack(live, c)).length;
-  const draftStatus = dirty ? `${model.edits.length} unsaved ${model.edits.length === 1 ? 'change' : 'changes'}.` : saved ? 'Model choices saved.' : 'No unsaved changes.';
+  const draftStatus = dirty ? `${model.edits.length} unsaved ${model.edits.length === 1 ? 'change' : 'changes'}.` : saved || continueSaved ? 'Model choices saved.' : 'No unsaved changes.';
   const status = model.pending && !model.saving ? `${draftStatus} The save outcome is unknown. Try again to recover the original save before editing or discarding this draft.` : draftStatus;
   const footer = <div class="model-save-bar">
     <p role="status">{status}</p><div class="model-save-actions">
       {onBack && <button type="button" class="btn" onClick={onBack}>Back</button>}
       {!model.readOnly && <button type="button" class="btn ghost" disabled={!dirty || disabled} onClick={() => { if (confirm('Discard unsaved model choices?')) { model.discard(); setSaved(false); } }}>Discard</button>}
       {view && !model.readOnly && (!onContinue || !!live?.signedInHarnesses.length) && <button type="button" class="btn primary" disabled={model.saving || (model.changedElsewhere && !model.pending) || (!onContinue && !dirty && !model.pending)} onClick={() => void save()}>
-        {onContinue ? dirty ? 'Save and continue' : 'Keep defaults and continue' : 'Save'}
+        {onContinue ? dirty ? 'Save and continue' : continueSaved ? 'Continue with saved choices' : 'Keep defaults and continue' : 'Save'}
       </button>}
       {onContinue && (model.error || !live || !live.signedInHarnesses.length) && <button type="button" class="btn" onClick={onContinue}>Continue without changing models</button>}
     </div>

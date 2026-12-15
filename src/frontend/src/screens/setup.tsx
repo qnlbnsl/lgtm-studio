@@ -34,9 +34,9 @@ export type GuidedStep = 'welcome' | 'agents' | 'models' | 'repositories' | 'add
 const RAIL: Exclude<GuidedStep, 'welcome'>[] = ['agents', 'models', 'repositories', 'addons', 'done'];
 
 /** The current step, and the furthest step reached. A tab that passed the welcome starts at the agent step. */
-export function useGuidedSteps(firstStep: () => GuidedStep) {
+export function useGuidedSteps(firstStep: () => GuidedStep, initialReach = 0) {
   const [step, setStep] = useState<GuidedStep>(firstStep);
-  const [reach, setReach] = useState(0);
+  const [reach, setReach] = useState(() => Math.max(initialReach, RAIL.findIndex((name) => name === step)));
   const to = (next: GuidedStep) => {
     setStep(next);
     const i = RAIL.indexOf(next as Exclude<GuidedStep, 'welcome'>);
@@ -179,13 +179,13 @@ export interface Picker {
  * The state of the repository step, kept by the step's driver so that it survives a visit to another step.
  * `machine` is the machine that scans, lists and clones, and `workspace` is its Studio folder.
  */
-export function usePicker({ s, scope, machine, workspace, active }: {
-  s: State; scope: SessionScope | null; machine: Machine | undefined; workspace: string; active: boolean;
+export function usePicker({ s, scope, machine, workspace, active, initialTab }: {
+  s: State; scope: SessionScope | null; machine: Machine | undefined; workspace: string; active: boolean; initialTab?: Picker['tab'];
 }): Picker {
   const clientId = machine?.id ?? '';
   const machineName = machine?.name ?? t('repositories.tracking.the_machine');
   const sample = scope?.url === SAMPLE;
-  const [tab, setTab] = useState<Picker['tab']>('folders');
+  const [tab, setTab] = useState<Picker['tab']>(initialTab ?? 'folders');
   const [roots, setRoots] = useState<ScanRoot[]>([]);
   const [scanError, setScanError] = useState('');
   const [picked, setPicked] = useState(() => new Map<string, RepoPick>());

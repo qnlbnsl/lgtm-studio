@@ -4310,3 +4310,13 @@ It could also open the browser before a pending copy finished.
 On 2026-12-14, setup began using the shared clipboard fallback in both deployment modes.
 Studio waits for the copy to succeed before opening GitHub.
 If copying fails, Studio keeps the code visible and offers a separate link.
+
+## 2294. Reloading setup lost the repository tab and mislabeled saved models
+
+Reloading the GitHub tab returned the owner to the agent step.
+The Models page treated the absence of new edits as a choice to keep the defaults.
+On 2026-12-14, setup began remembering the step, the repository tab and the selected machine in the current browser history entry.
+Both local and connected servers use this behavior.
+The page does not store a device code or replay an import.
+The final summary needs the original batch results, so reloading it opens the repository list.
+Continuing with saved model choices no longer writes the settings again.
