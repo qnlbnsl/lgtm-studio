@@ -868,7 +868,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     <div class={cx('wt-view', fill && 'fill')}>{view}</div>
     <ServerTerminalPanel s={s} place={{ projectId: project.id }} />
   </div> : view;
-  const current = real ? (realPage && REAL_TABS.includes(tab) ? (tab === 'end-result' && realDefined ? 'status' : tab) : realPage && tab === 'sprint' ? 'board' : realPage && tab === 'team' ? 'status' : null) : actions ? 'actions' : viewed ? null : status ? 'status' : ['sprint', 'task'].includes(tab) ? 'board' : tab === 'team' ? (live.on ? null : 'status') : lost ? null : !live.on && tab === 'conversation' ? (defined ? 'center' : 'end-result') : tab;
+  const current = real ? (realPage && REAL_TABS.includes(tab) ? (tab === 'end-result' && realDefined && !project.importRequestId ? 'status' : tab) : realPage && tab === 'sprint' ? 'board' : realPage && tab === 'team' ? 'status' : null) : actions ? 'actions' : viewed ? null : status ? 'status' : ['sprint', 'task'].includes(tab) ? 'board' : tab === 'team' ? (live.on ? null : 'status') : lost ? null : !live.on && tab === 'conversation' ? (defined ? 'center' : 'end-result') : tab;
   // The panel docks the lead beside every view except Chat, which is the thread itself.
   // The Project view holds the lead's conversation itself.
   const docked = side || (tab === 'conversation' || tab === 'end-result' ? null : lead);
@@ -1075,7 +1075,12 @@ function App() {
     const scope = repositoryReady && server.captureSession();
     if (!scope) return;
     const id = takeImport(scope, s.projects, location.hash);
-    if (id) go('/p/' + encodeURIComponent(id) + '/end-result');
+    if (id) {
+      // Arrive with the requirements visible. On a wide screen the lead sits alongside them.
+      showView();
+      if (!matchMedia('(max-width: 1100px)').matches) act.setPref('panelOpen', true);
+      go('/p/' + encodeURIComponent(id) + '/end-result');
+    }
   });
   const onTerminal = () => toggleTerminal(store.state, parseRoute(), () => {
     setRepositoryTerminal((open) => !open);
