@@ -341,8 +341,8 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
     permissionLevel: pick.permissionLevel,
   }) : undefined;
   const scan = useInventory(r.folderRecords?.find(f => f.clientId === clientId)?.id ?? '');
-  const restore = !!scan.data?.inventory?.summary && !scan.data.inventory.invalid && (!scan.data.state || scan.data.state === 'importing');
-  const restored = restore || scan.data?.state === 'ready';
+  const restore = !!scan.data?.inventory?.summary && !scan.data.inventory.invalid && (!scan.data.state || scan.data.state === 'importing' || scan.data.state === 'ready' && !scan.data.commit);
+  const restored = restore || scan.data?.state === 'ready' && !!scan.data.commit;
   const importing = !!scan.data?.inventory && !restored;
   const goal = customGoal ?? (restored ? 'Read the saved setup in .lgtm/studio.json. Confirm what is available in this checkout and wait for my next request.' : t('repositories.page.first_message_template'));
   const needsFinish = scan.data?.state === 'committed';

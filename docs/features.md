@@ -3165,15 +3165,14 @@ The check only reports known file names.
 In local mode it runs on the desktop.
 In connected mode it runs on the machine that holds the checkout.
 
-The template asks the agent to explain the software and preserve existing setup.
-It asks the agent to save a summary for future repository chats before asking about missing designs and sample screens.
+The template asks the agent to save a summary and propose only the remaining deliverables.
+The owner decides whether to start a separate project for them.
 A mockups project lets the owner review screens and their states with sample data.
-The template asks the agent to register suitable committed assets and summarize the main dependencies.
-An import does not require a work project or a plan.
+The import lead refines requirements and works through the assignments without a planning phase.
 
-The import agent uses the repository conversation and the selected harness.
-While an import is active, Studio refuses new work projects for the repository.
-The owner reviews the summary, the design file and the sample screens in the command center.
+An owner can start unrelated projects during a survey.
+The survey agent cannot start an import project by itself.
+The owner can review the summary, design file and sample screens under Repository setup in Settings.
 The owner can commit this selection as `.lgtm/studio.json`.
 The commit includes a format version and the source revision.
 Review the summary for secrets before committing.
@@ -3184,7 +3183,9 @@ On another machine, pull the same branch and select “Use saved setup” to res
 Studio resolves the selected assets in the new checkout.
 This works in Personal mode and on a connected server.
 
-## Explore Architecture without a harness
+## The original built-in Architecture viewer
+
+The [dedicated Architecture agent](specs/2026-12-15-architecture-agent.md) supersedes this first design.
 
 On 2026-12-15, the owner chose a built-in Architecture view.
 Open Design and select Architecture.

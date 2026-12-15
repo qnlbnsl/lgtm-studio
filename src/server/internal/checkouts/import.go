@@ -47,13 +47,15 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		return connect.NewResponse(out), nil
 	}
 	var repo, source string
+	var proposalOpen bool
 	err = s.store.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
-		return q.QueryRow(ctx, `SELECT f.repository_id,coalesce(i.state,''),coalesce(i.commit_id,''),coalesce(i.folder_id,''),coalesce(u.body,''),coalesce(a.state,'')
+		return q.QueryRow(ctx, `SELECT f.repository_id,coalesce(i.state,''),coalesce(i.commit_id,''),coalesce(i.folder_id,''),coalesce(u.body,''),coalesce(a.state,''),
+ EXISTS(SELECT 1 FROM requests r WHERE r.id=i.proposal_id AND r.open)
  FROM repository_folders f LEFT JOIN repository_imports i ON i.repository_id=f.repository_id
  LEFT JOIN chat_read_ups u ON u.repository_id=f.repository_id
  LEFT JOIN projects p ON p.id=$2 AND p.repository_id=f.repository_id
  LEFT JOIN agents a ON a.id=p.lead_agent_id
- WHERE f.id=$1 AND f.machine_id=$3 AND f.resolved_path=$4`, folder, c.projectID, c.machineID, c.path).Scan(&repo, &out.State, &out.Commit, &source, &out.Summary, &out.AgentState)
+ WHERE f.id=$1 AND f.machine_id=$3 AND f.resolved_path=$4`, folder, c.projectID, c.machineID, c.path).Scan(&repo, &out.State, &out.Commit, &source, &out.Summary, &out.AgentState, &proposalOpen)
 	})
 	if err != nil {
 		return nil, publicerr.OrUnreachable(err)
@@ -64,10 +66,16 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	if inv.Head != m.Head || inv.Invalid || source != "" && source != folder || out.AgentState == "starting" || out.AgentState == "working" {
 		return nil, refuse(connect.CodeFailedPrecondition, "Wait for the import to stop, then refresh the original checkout.")
 	}
+	if proposalOpen {
+		return nil, refuse(connect.CodeFailedPrecondition, "Answer the import proposal before saving the setup.")
+	}
 	prior := out.State
+	// Finishing the survey releases the repository even when no portable
+	// configuration has been written. The owner may still save one later.
+	unsaved := prior == "importing" || prior == "ready" && out.Commit == ""
 	switch m.Action {
 	case "commit":
-		if prior != "importing" || inv.Summary != "" || c.projectID == "" {
+		if !unsaved || inv.Summary != "" || c.projectID == "" {
 			return nil, readOnly()
 		}
 		git, err := s.gitChoice(ctx, c.projectID)
@@ -86,7 +94,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		}
 		out.Summary, out.Design, out.Screens, out.State = m.Summary, m.Design, m.Screens, "committed"
 	case "restore":
-		if inv.Summary == "" || prior != "" && prior != "importing" {
+		if inv.Summary == "" || prior != "" && !unsaved {
 			return nil, readOnly()
 		}
 		out.Commit, out.Summary, out.State = inv.Head, inv.Summary, "ready"

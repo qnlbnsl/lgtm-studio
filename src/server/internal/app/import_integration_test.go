@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -12,6 +13,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/requests"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
 
 func TestSQLiteImportProject(t *testing.T) {
@@ -77,6 +79,56 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 			}
 			return nil
 		}))
+		// The survey has released the repository, but the owner can still
+		// save the setup later. Drive the real service against a test peer.
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		calls := f.link.Serve(ctx)
+		calls.RequestHeader().Set("Lgtm-Link-Token", peer.token)
+		defer calls.CloseResponse()
+		defer calls.CloseRequest()
+		sqliteCheck(t, calls.Send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Open{Open: &linkv1.ServeOpen{}}}))
+		if ready, err := calls.Receive(); err != nil || ready.GetReady() == nil {
+			t.Fatalf("open setup stream: %v", err)
+		}
+		head, commit := strings.Repeat("a", 40), strings.Repeat("b", 40)
+		files := lgtmv1connect.NewFileServiceClient(owner, f.cfg.PublicURL)
+		var setup *webv1.RepositorySetupResponse
+		save := storetest.Start(t, func() error {
+			reply, err := files.RepositorySetup(ctx, projectRequest(&webv1.RepositorySetupRequest{
+				Checkout: &webv1.CheckoutRef{Place: &webv1.CheckoutRef_FolderId{FolderId: repo.Folders[0].Id}},
+				Head:     head, Action: "commit", Summary: "Portable summary.",
+			}, "save-after-survey"))
+			if err == nil {
+				setup = reply.Msg
+			}
+			return err
+		})
+		for step := 0; step < 2; step++ {
+			incoming := storetest.Start(t, func() *linkv1.MachineCall { frame, _ := calls.Receive(); return frame.GetCall() })
+			select {
+			case <-save.Done():
+				t.Fatalf("save returned before machine step %d: %v", step, save.Result())
+			case <-incoming.Done():
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			call := incoming.Wait(t)
+			result := &linkv1.CallReply{CallId: call.GetCallId()}
+			if step == 0 && call.GetRepositoryScan() != nil {
+				result.Result = &linkv1.CallReply_RepositoryScan{RepositoryScan: &webv1.RepositoryInventory{Head: head}}
+			} else if step == 1 && call.GetCommitSetup().GetHead() == head && call.GetCommitSetup().GetSummary() == "Portable summary." {
+				result.Result = &linkv1.CallReply_CommitSetup{CommitSetup: &linkv1.GitCommitReply{Commit: commit}}
+			} else {
+				t.Fatalf("unexpected setup step %d", step)
+			}
+			sqliteCheck(t, calls.Send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Reply{Reply: result}}))
+		}
+		sqliteCheck(t, save.Wait(t))
+		if setup.GetState() != "committed" || setup.GetCommit() != commit {
+			t.Fatal("portable setup was not recorded")
+		}
+
 		return
 	}
 	id, err := ask()

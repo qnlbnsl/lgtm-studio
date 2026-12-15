@@ -3,6 +3,7 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState, ThreadItemKind } from '@lgtm/api/agents';
+import { FileService } from '@lgtm/api/checkouts';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { RequestAnswerer, RequestOutcome, RequestService, RequestState, type RequestSchema } from '@lgtm/api/requests';
@@ -67,7 +68,11 @@ for (const first of ['answer', 'project']) {
           for (const route of [projects, agents, requests, answer]) route.register(router);
           router.rpc(SessionService.method.getServer, () => ({
             product: 'lgtm-studio', contract: 1, signedIn: true,
-            services: [ProjectService.typeName, AgentService.typeName, RequestService.typeName, WorkService.typeName],
+            services: [FileService.typeName, ProjectService.typeName, AgentService.typeName, RequestService.typeName, WorkService.typeName],
+          }));
+          router.rpc(FileService.method.repositorySetup, () => ({
+            state: 'ready', summary: 'Survey of the repository', agentState: 'idle',
+            inventory: { head: 'b'.repeat(40) },
           }));
           router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
             yield { change: { case: 'all', value: { clients: [machine] } } };
@@ -160,6 +165,10 @@ for (const first of ['answer', 'project']) {
         await expect(doc.getByRole('heading', { name: 'Deliverables', exact: true })).toBeVisible();
         await expect(doc.getByRole('listitem')).toContainText(items);
         await expect(doc.getByRole('button', { name: 'Approve requirements and start import' })).toBeEnabled();
+        // The survey is complete. A portable setup is still optional until a commit exists.
+        await page.goto(web.origin + '/#/r/' + repo.id + '/settings/import');
+        await expect(page.getByLabel('Repository summary', { exact: true })).toHaveValue('Survey of the repository');
+        await expect(page.getByRole('button', { name: 'Commit setup', exact: true })).toBeEnabled();
         expect(answer.calls).toHaveLength(1);
       } finally { await server.stop(); }
     } finally { await web.stop(); }

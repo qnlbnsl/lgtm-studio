@@ -4401,3 +4401,14 @@ A page that calls a separate service on another port or uses WebSockets can stil
 State: Open for Connect.
 A later relay would need a separate verified destination for each service and a lifetime bound to the shared tab.
 Personal can open a reachable local application directly.
+
+## 2304. Finishing a survey could hide the portable setup action
+
+On 2026-12-15, the server marked a surveyed repository ready before it had a setup commit.
+The settings page treated that state as proof of a saved file.
+
+State: The development branch checks for a recorded commit separately.
+A completed survey can still save a portable setup.
+An open proposal must be answered first.
+The desktop and phone tests cover the settings control after approval.
+The local database test drives the save through the machine service after a survey with no deliverables.

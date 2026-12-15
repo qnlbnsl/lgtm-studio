@@ -56,7 +56,7 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }:
   const [design, choose] = useState(inv?.design || '');
   const [screens, select] = useState(inv?.screens || []);
   if (!inv || !data) return error ? <p role="alert">{error} <button class="btn" type="button" onClick={refresh}>Retry scan</button></p> : null;
-  const ready = data.state === 'ready';
+  const ready = data.state === 'ready' && !!data.commit;
   const committed = data.state === 'committed';
   const running = ['starting', 'working', 'waiting'].includes(data.agentState);
   const apply = async (action: string) => {
