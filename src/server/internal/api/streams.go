@@ -438,6 +438,8 @@ var followProcedures = map[string]bool{
 	lgtmv1connect.SignInServiceFollowSignInOutputProcedure:            true,
 	lgtmv1connect.HarnessSettingsServiceFollowHarnessInstallProcedure: true,
 	lgtmv1connect.TerminalServiceAttachTerminalProcedure:              true,
+	// The export of an Architecture graph arrives in parts.
+	lgtmv1connect.ArchitectureServiceExportArchitectureProcedure: true,
 }
 
 // streamableProcedure reports whether a procedure is a server stream of the website's contract:
