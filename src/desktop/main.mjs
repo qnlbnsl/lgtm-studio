@@ -86,7 +86,8 @@ async function signIn(contents) {
 function createWindow(show) {
   const win = new BrowserWindow({
     width: 1440, height: 900, title: 'LGTM Studio', show: false,
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, devTools: false, preload: join(here, 'browser-preload.cjs') },
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, devTools: false, preload: join(here, 'browser-preload.cjs'),
+      additionalArguments: settings.profile === 'local' ? ['--studio-personal'] : [] },
   });
   const blocked = studioDestination({ ...settings, editorURL: service?.editorURL });
   if (settings.profile === 'local') attachConnect(win, { BrowserWindow, session, shell,

@@ -1,5 +1,5 @@
 // The first screen of a website that has no server yet: it asks for the server's address.
-// A build that fixes the address with VITE_LGTM_SERVER never shows the field.
+// The native Personal window offers Connect even when it shares the server website bundle.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon, cx } from '../lib';
 import { passWelcome } from '../welcome';
@@ -15,18 +15,23 @@ export function Connect({ s }: { s: State }) {
   const [failure, setFailure] = useState('');
   const server = s.server;
   const busy = opening || server.status === 'connecting';
-  const [text, setText] = useState(server.address === SAMPLE ? '' : server.address);
+  const [text, setText] = useState(server.address === SAMPLE || (window.studioConnect && server.address === '/') ? '' : server.address);
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => { if (!busy) field.current?.focus(); }, [busy, server.error]);
   const fixed = fixedAddress();
   const submit = async (e: SubmitEvent) => {
     e.preventDefault();
     if (busy) return;
-    if (fixed || !window.studioConnect || text.trim() === '/') { void connect(fixed ?? text); return; }
+    // A paste and submit can arrive before the next render.
+    const address = field.current?.value ?? text;
+    if (fixed || !window.studioConnect) { void connect(fixed ?? address); return; }
     setFailure(''); setOpening(true);
     try {
-      const url = serverUrl(text);
-      if (url === location.origin) { void connect('/'); return; }
+      const url = serverUrl(address);
+      if (url === SAMPLE || new URL(url).origin === location.origin) {
+        setFailure('Enter another Studio server address, or choose Personal on this computer.');
+        return;
+      }
       if (!await window.studioConnect.open(url)) setFailure('Studio could not reach this server. Check the address, including http:// or https:// and the port.');
     } catch { setFailure('Enter the full server address, including the protocol and port.'); }
     finally { setOpening(false); }
@@ -40,14 +45,14 @@ export function Connect({ s }: { s: State }) {
           : <div class="field">
             <label for="server-address">{t('connect.connect.server_address')}</label>
             <input ref={field} id="server-address" class={cx('input lg mono', server.error && 'invalid')} value={text} placeholder={t('connect.connect.localhost_8787')} inputMode="url" autocomplete="url"
-              autocapitalize="off" spellcheck={false} aria-invalid={!!(server.error || failure)} aria-describedby="server-note" disabled={busy} onInput={(e) => setText(e.currentTarget.value)} />
+              autocapitalize="off" spellcheck={false} aria-invalid={!!(server.error || failure)} aria-describedby="server-note" disabled={busy} onInput={(e) => { setText(e.currentTarget.value); setFailure(''); }} />
             <span id="server-note" class="error" role={failure || server.error ? 'alert' : null!}>{failure || server.error}</span>
           </div>}
         {!fixed && window.studioConnect && <p class="muted">For a local network, include http:// and the port. Close the connected window to return to Personal.</p>}
         <button type="submit" class="btn primary lg block" disabled={busy}>
           {busy ? <><Icon name="loader-circle" size={14} class="auth-spin" /><span>{t('connect.connect.connecting')}</span></> : <span>{fixed ? t('connect.connect.try_again') : t('connect.connect.connect')}</span>}
         </button>
-        {!fixed && window.studioBrowser && isLoopbackHost(location.hostname) && <button class="btn lg block" type="button" disabled={busy}
+        {!fixed && (window.studioConnect || window.studioBrowser) && isLoopbackHost(location.hostname) && <button class="btn lg block" type="button" disabled={busy}
           onClick={() => { passWelcome('personal'); void connect('/'); }}>Personal on this computer</button>}
         {!fixed && <button type="button" class="btn lg block" disabled={busy} onClick={() => void connect(SAMPLE)}>{t('connect.connect.use_sample_data')}</button>}
       </form>
