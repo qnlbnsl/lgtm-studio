@@ -4412,3 +4412,67 @@ A completed survey can still save a portable setup.
 An open proposal must be answered first.
 The desktop and phone tests cover the settings control after approval.
 The local database test drives the save through the machine service after a survey with no deliverables.
+
+## 2305. The dedicated Architecture agent has no end-to-end test with a real harness
+
+On 2026-12-15, the server's tests drove the agent's steps with a stand-in conversation.
+The real-machine tests in `deploy/test/architecture` run the scan and the graph without the agent.
+The scripted test agent of the client lists no tool server, so it cannot call the Architecture tools.
+
+State: Open.
+A real Claude or Codex account has not run an analysis or answered a question on the page.
+The next step is a scripted agent that can call one tool server, or a supervised run with a test account.
+
+## 2306. Cancelling an analysis while the agent plans ends its conversation
+
+On 2026-12-15, a cancel stops the dedicated agent so that it spends no more tokens.
+The conversation ends with it, and the next question starts a new conversation without the earlier context.
+
+State: Open, accepted for now.
+A later version could pause the turn and keep the conversation.
+
+## 2307. The Architecture estimate of time and tokens is a heuristic
+
+On 2026-12-15, the estimate derived the scan time from the file count and size, and the agent's tokens from the size of the scan.
+A scan of this repository estimated 3 to 21 seconds and took about 6 seconds.
+The token range has not been compared with a real agent run.
+
+State: Open until issue 2305 gives real token counts.
+
+## 2308. The Architecture scan is unverified on macOS and Windows
+
+On 2026-12-15, the scan and the client's bounded source reads were tested on Linux only.
+The client's sandbox for the agent's source reads differs on macOS and Windows.
+
+State: Open.
+
+## 2309. The Architecture tables have not run on PostgreSQL
+
+On 2026-12-15, the server's Architecture tests and the real-machine tests ran on SQLite.
+The migrations are written for both stores, but no PostgreSQL run took place on this branch.
+
+State: Open.
+The PostgreSQL suite of `deploy/test/postgres.sh` needs Docker, which this work did not use.
+
+## 2310. The Architecture scan reads the working tree, not the Git index
+
+On 2026-12-15, the scan read tracked files from the working tree, so that uncommitted edits show on the page.
+A file with a Git clean filter is read before the filter runs, so the scan may see content that the repository never stores.
+
+State: Open.
+The scan never reads untracked, ignored or private files.
+
+## 2311. A Codex renewal test fails on the development branch
+
+On 2026-12-15, `TestCodexRenewalReachesTheServer` in `src/client/internal/runner` failed at `signin_codex_test.go`, line 227.
+It fails the same way on the development branch without the Architecture work.
+
+State: Open.
+The Architecture work does not touch Codex sign-in.
+
+## 2312. The client's runner tests do not compile for Windows
+
+On 2026-12-15, `GOOS=windows go vet ./src/client/internal/runner/` failed in `guard_budget_test.go`, line 101, because `ownedGuardGroup` is not defined on Windows.
+It fails the same way on the development branch without the Architecture work.
+
+State: Open.

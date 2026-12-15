@@ -3198,6 +3198,25 @@ Use “Ask in a new chat” to discuss a component in a separate conversation.
 The same controls apply on the desktop and when connected to a server.
 A remote checkout needs its client online for a fresh scan.
 
+## The Architecture page with its dedicated agent, built on 2026-12-15
+
+The page follows [the specification of the dedicated Architecture agent](specs/2026-12-15-architecture-agent.md).
+Nothing analyses a repository until the person presses Start on the Architecture page.
+An import, another page or an unopened tab starts no job.
+The start panel says what the analysis reads, how long the scan should take and how many tokens the agent may spend.
+The person chooses the client, the account and whether the agent reviews the boundaries.
+
+- **The scan.** The client that holds the checkout reads only tracked files that are not private, and it runs no code of the repository. It reads Go, Protocol Buffers, SQL, TypeScript, JavaScript and Python closely, and several other languages lightly. A scan of this repository, about 6,500 files, takes about six seconds from start to graph.
+- **The graph.** The server builds a versioned graph for each repository and revision. Connections that the scan observed stay apart from connections that the agent or the person stated. Each observed connection names its path and line. The coverage lists what the scan could not map.
+- **The agent.** The dedicated agent is a read-only conversation of its own with tools that only read the graph and bounded source lines. It submits the nested boundaries, a tour and flows. When it cannot start or submits nothing, the boundaries follow the folders, and the page says so.
+- **The board.** Cards, links, pan, zoom, fit, search, filters, keyboard movement, breadcrumbs, details and focus work on the desktop and on a phone. A question opens the dedicated conversation, and its answer is highlighted on the smallest board that holds it.
+- **Freshness and history.** A saved graph stays readable while its client is offline. When the checkout changes, the page names the changed files, and Refresh reads only those again. Corrections of the person survive a refresh.
+- **Exports.** A Markdown summary and a compact JSON document, version 2, which holds paths, names, lines and descriptions but no file content.
+
+Personal and Connect behave the same way.
+In Connect, the server holds the graphs and the conversation, and the client of the checkout must be online for a scan or a refresh.
+An older client is told to update instead of scanning, and it refuses the agent, so the job ends with boundaries that follow the folders.
+
 ## Personal setup and repository work on 2026-12-15
 
 - **One agent directory** (agreed). Search installed and available agents together. Sort by name, readiness, local usage, or the change in local usage over the last two weeks. The popularity figures describe this server's sessions.
