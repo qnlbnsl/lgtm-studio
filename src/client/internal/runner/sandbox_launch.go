@@ -619,7 +619,9 @@ func validGlobalChatTools(launch adapterLaunch) bool {
 	if !box.ArchitectureTools {
 		return tools == nil && box.ToolSocket == ""
 	}
-	return tools != nil && (launch.Harness == claudeHarness || launch.Harness == codexHarness) &&
+	// The empty harness name is Claude Code's, as everywhere in a launch.
+	profile := harnessProfileOf(launch.Harness)
+	return tools != nil && profile != nil && (profile.name == claudeHarness || profile.name == codexHarness) &&
 		validToolsSocket(box.ToolSocket) && cleanSandboxPath(box.ClientProgram) && tools.Command == box.ClientProgram &&
 		len(tools.Args) == 2 && tools.Args[0] == ToolsRole && tools.Args[1] == box.ToolSocket && validToolsSecret(tools.Ticket)
 }
@@ -672,7 +674,7 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 	spec := sandbox.Spec{
 		GlobalChat: box.GlobalChat, ReadOnlyCheckout: box.GlobalChat || box.ExternalCodex == "readOnly", ModelProxyPort: box.ModelProxyPort,
 		ArchitectureTools: box.ArchitectureTools,
-		StateFolder: box.StateFolder, Home: box.Home, StartID: box.StartID, AgentID: box.AgentID,
+		StateFolder:       box.StateFolder, Home: box.Home, StartID: box.StartID, AgentID: box.AgentID,
 		AgentFolder: box.AgentFolder, AgentFolderFile: dir, GitFolder: box.GitFolder,
 		SearchPath: environmentValue(env, "PATH"), Members: members, ToolFolders: box.Development.ReadOnly,
 		ClientProgram: box.ClientProgram, ToolSocket: box.ToolSocket, ReadOnlyFolders: box.ReadOnlyFolders,

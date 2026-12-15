@@ -39,8 +39,20 @@ var (
 // with another request gets already_exists. A rule that the agent broke is a refusal in the reply,
 // which is stored as the call's receipt like any other reply.
 func (p *Part) CallTool(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
+	// The dedicated Architecture agent reaches the Architecture tools and no other tool, and no
+	// other agent reaches them (decision of 2026-12-15). The rule is checked here, before a stored
+	// reply is returned and before any other tool reads its caller.
+	if refusal, err := p.architectureRule(ctx, tx, machineID, req); refusal != nil || err != nil {
+		return refusal, err
+	}
 	// Keep logs and conversation text out of receipts. Check the caller on each read.
 	if req.GetReadActionRun() != nil || req.GetReadPromotedChat() != nil {
+		return p.call(ctx, tx, machineID, req)
+	}
+	// A lookup and a source read of the Architecture agent change nothing, and their text may hold
+	// file names and source lines. They are answered on each call and leave no receipt. A plan
+	// and an answer are written once, so they keep the receipt below.
+	if tool := req.GetArchitecture(); tool != nil && tool.GetSubmitPlan() == nil && tool.GetAnswer() == nil {
 		return p.call(ctx, tx, machineID, req)
 	}
 	hash, err := requestHash(req)
@@ -146,7 +158,8 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 			Kind: testsRefusal.Kind, Sentence: testsRefusal.Sentence,
 		}}}, nil
 	}
-	if err == nil && reply != nil && req.GetReadPromotedChat() == nil && p.work() != nil {
+	// The Architecture agent starts and messages no agent, so its replies carry no assignment.
+	if err == nil && reply != nil && req.GetReadPromotedChat() == nil && req.GetArchitecture() == nil && p.work() != nil {
 		ids := []string{req.AgentId}
 		var parent *string
 		// A chat shares a checkout with its parent but has no authority to
@@ -204,6 +217,12 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_SubmitSessionReport{SubmitSessionReport: &linkv1.SubmitSessionReportResult{}}}, nil
 	case *linkv1.CallToolRequest_ProposePromotion, *linkv1.CallToolRequest_SetReadUp:
 		return p.runRepositoryChat(ctx, tx, machineID, req)
+	case *linkv1.CallToolRequest_Architecture:
+		// CallTool has already admitted the caller with architectureRule.
+		if answer := p.parts().architecture; answer != nil {
+			return answer(ctx, tx, machineID, req)
+		}
+		return nil, connect.NewError(connect.CodeUnimplemented, errArchitectureMissing)
 	case *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup, *linkv1.CallToolRequest_Openpencil:
 		if record := p.parts().mockups; record != nil {
 			return record(ctx, tx, machineID, req)
@@ -517,6 +536,8 @@ type withParts struct {
 	tests        *testruns.Part
 	actions      *actions.Part
 	mockups      mockupTool
+	// architecture answers the tools of the dedicated Architecture agent (decision of 2026-12-15).
+	architecture architectureTool
 	// asks and grants are the Requests part's ask_owner and the Projects part's grants of a lead.
 	// Stage 2, part 9, sprint I.
 	asks   Asker
@@ -534,6 +555,58 @@ func (p *Part) SetMockups(record mockupTool) {
 	parts := p.parts()
 	parts.mockups = record
 	p.workers = parts
+}
+
+// architectureTool answers one call of an Architecture tool in Link's write.
+type architectureTool func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error)
+
+// SetArchitecture installs the handler of the Architecture tools: the five lookups, the source
+// read, the plan and the answer of the dedicated Architecture agent. Call it once, before the
+// server serves. Without it, those tools answer that the Architecture service is not installed.
+func (p *Part) SetArchitecture(answer architectureTool) {
+	parts := p.parts()
+	parts.architecture = answer
+	p.workers = parts
+}
+
+// architectureCaller is the check of the Agents part for the dedicated Architecture agent. The
+// record of workers of the application has it. A record without it knows no such agent.
+type architectureCaller interface {
+	CheckArchitectureTool(ctx context.Context, tx *store.Tx, machineID, agentID string, architectureTool bool) (bool, error)
+}
+
+// CheckArchitectureTool gives the record of workers of the application the check of the Agents
+// part.
+func (a agentWorkers) CheckArchitectureTool(ctx context.Context, tx *store.Tx, machineID, agentID string, architectureTool bool) (bool, error) {
+	return agents.CheckArchitectureTool(ctx, tx, machineID, agentID, architectureTool)
+}
+
+var (
+	errArchitectureMissing = errors.New("The Architecture service is not installed.")
+	architectureUnknown    = "Only the Architecture agent of a repository has the Architecture tools."
+)
+
+// architectureRule applies the rule of the dedicated Architecture agent to one call. It returns a
+// refusal for an agent that calls an Architecture tool without being that agent, and for that
+// agent when it calls any other tool or calls outside its turn. The refusal is not stored.
+func (p *Part) architectureRule(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
+	refuse := func(kind linkv1.ToolRefusalKind, sentence string) (*linkv1.CallToolResponse, error) {
+		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{Kind: kind, Sentence: sentence}}}, nil
+	}
+	checker, ok := p.parts().Workers.(architectureCaller)
+	if !ok {
+		// No record can say who the Architecture agent is, so nobody reaches its tools.
+		if req.GetArchitecture() != nil {
+			return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, architectureUnknown)
+		}
+		return nil, nil
+	}
+	_, err := checker.CheckArchitectureTool(ctx, tx, machineID, req.GetAgentId(), req.GetArchitecture() != nil)
+	var refusal *agents.WorkerRefusal
+	if errors.As(err, &refusal) {
+		return refuse(refusal.Kind, refusal.Sentence)
+	}
+	return nil, err
 }
 
 // SetActions installs the part that answers run_action and read_action_run before the server serves.

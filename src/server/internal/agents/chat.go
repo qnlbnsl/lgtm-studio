@@ -52,6 +52,12 @@ func checkChatChange(ctx context.Context, tx *store.Tx, agentID, role string) er
 // transaction as the caller's chat record. Only the wire prompt includes the
 // introduction. A normal resume continues the session without repeating it.
 func (s *Service) StartChat(ctx context.Context, tx *store.Tx, chatID string, req *webv1.CreateChatRequest, opening string) (string, error) {
+	return s.startChat(ctx, tx, chatID, req, opening, false)
+}
+
+// startChat starts a chat. architecture is true for the dedicated Architecture agent, which is a
+// global chat with the Architecture tool set (architecture_chat.go).
+func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, req *webv1.CreateChatRequest, opening string, architecture bool) (string, error) {
 	if !leadReportID.MatchString(chatID) || !validMessageText(req.GetText()) {
 		return "", errMessageInvalid
 	}
@@ -67,6 +73,13 @@ func (s *Service) StartChat(ctx context.Context, tx *store.Tx, chatID string, re
 		return "", err
 	}
 	agent := &webv1.Agent{Id: id, Name: "Chat " + id, RunMode: modeACP}
+	if architecture {
+		if req.Scope != webv1.ChatScope_CHAT_SCOPE_GLOBAL {
+			return "", errGlobalChatAction
+		}
+		// The names of the agents without a project are unique, so the name carries the identifier.
+		agent.Name = architectureAgentName + " " + id
+	}
 	c := conversation{chatID: &chatID, opening: &goal}
 	switch req.Scope {
 	case webv1.ChatScope_CHAT_SCOPE_GLOBAL:
@@ -162,6 +175,12 @@ func (s *Service) StartChat(ctx context.Context, tx *store.Tx, chatID string, re
 	}
 	if err = s.createConversation(WithSelectedLeadChoice(ctx), tx, agent, req.Text, nil, c); err != nil {
 		return "", err
+	}
+	if architecture {
+		// chatFolder reads the mark, here and at every resume.
+		if err = markArchitectureChat(ctx, tx, id); err != nil {
+			return "", err
+		}
 	}
 	start := &linkv1.StartAgent{
 		AgentId: id, ChatId: chatID, GlobalChat: c.role == roleGlobalChat,
@@ -287,6 +306,15 @@ func (s *Service) chatModel(ctx context.Context, tx *store.Tx, a *webv1.Agent, c
 
 func (s *Service) chatFolder(ctx context.Context, tx *store.Tx, machine, project, role string, start *linkv1.StartAgent) (resumedFolder, error) {
 	if role == roleGlobalChat {
+		// A global chat has no folder and no tools. The dedicated Architecture agent is the one
+		// global chat with a tool set (decision of 2026-12-15).
+		architecture, err := architectureChat(ctx, tx, start.AgentId)
+		if err != nil {
+			return resumedFolder{}, err
+		}
+		if architecture {
+			start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE
+		}
 		return resumedFolder{}, nil
 	}
 	folder, err := s.resumeFolder(ctx, tx, start.AgentId, machine, start)

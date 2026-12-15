@@ -46,11 +46,33 @@ type fixture struct {
 	promotions               int
 	proposedGoal             string
 	failStart, failPromotion bool
+	// architecture records what the dedicated Architecture conversations asked of the runtime
+	// (architecture_test.go).
+	architecture architectureCalls
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	db := migrated.NewStore(t, "chats", agents.Migrations(), projects.Migrations(), board.Migrations(), teams.Migrations(), chats.Migrations())
+	return seedFixture(t, migrated.NewStore(t, "chats", agents.Migrations(), projects.Migrations(), board.Migrations(), teams.Migrations(), chats.Migrations()))
+}
+
+// newSQLiteFixture makes the same fixture on SQLite in the process, so its tests run without a
+// PostgreSQL server.
+func newSQLiteFixture(t *testing.T) *fixture {
+	t.Helper()
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "chats.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err := db.Migrate(t.Context(), agents.Migrations(), projects.Migrations(), board.Migrations(), teams.Migrations(), chats.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	return seedFixture(t, db)
+}
+
+func seedFixture(t *testing.T, db *store.Store) *fixture {
+	t.Helper()
 	f := &fixture{t: t, db: db, openings: make(map[string]string), stops: make(map[string]time.Time)}
 	f.service = chats.New(db, f, f)
 	f.exec(`
@@ -524,7 +546,9 @@ func TestPullReviewHistoryOnDesktop(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Migrate(ctx, agents.Migrations(), chats.Migrations()); err != nil {
+	// A chat of the Architecture page refers to its repository, so the Chats part needs the tables
+	// of the Projects part (decision of 2026-12-15).
+	if err := db.Migrate(ctx, agents.Migrations(), projects.Migrations(), chats.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	f := &fixture{t: t, db: db, openings: make(map[string]string)}

@@ -1150,6 +1150,19 @@ func (r *Runner) answerKeeperTool(l *lead, link *keeperLink, call *keeperv1.Tool
 		}
 		if response == nil && err == nil {
 			response, err = r.opts.Tools.CallTool(ctx, request)
+			// A keeper holds no checkout and no Git, so the client reads the source lines that the
+			// server granted the dedicated Architecture agent, before the answer reaches the keeper.
+			if err == nil && response.GetArchitecture().GetSource() != nil {
+				r.mu.Lock()
+				architecture := l.record.ArchitectureTools
+				r.mu.Unlock()
+				if !architecture {
+					// A record that was rebuilt may lack the mark. The saved start decides then.
+					started, startErr := r.readStartRequest(request.GetStartId())
+					architecture = startErr == nil && architectureStart(started)
+				}
+				response = r.architectureSourceResult(ctx, architecture, request, response)
+			}
 		}
 		cancel()
 	}
