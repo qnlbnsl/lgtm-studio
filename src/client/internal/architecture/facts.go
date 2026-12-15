@@ -335,3 +335,55 @@ func FirstSentence(text string) string {
 	}
 	return text
 }
+
+// RPCStemKey is the key of a remote call by the stem of its owner and its method. The owner is a
+// service such as "FileService" or the name that a caller gives its client, such as "files". Both
+// give the stem "file", so a caller that writes `clients.files.listCheckouts(...)` meets the
+// method ListCheckouts of FileService. A match by this key is a match by name.
+func RPCStemKey(owner, method string) string {
+	if i := strings.LastIndexByte(owner, '.'); i >= 0 {
+		owner = owner[i+1:]
+	}
+	clean := strings.NewReplacer("_", "", "-", "")
+	owner = strings.ToLower(clean.Replace(owner))
+	for _, suffix := range []string{"serviceclient", "service", "client", "api"} {
+		if len(owner) > len(suffix) {
+			owner = strings.TrimSuffix(owner, suffix)
+		}
+	}
+	if len(owner) > 2 && strings.HasSuffix(owner, "s") {
+		owner = owner[:len(owner)-1]
+	}
+	return "rpc-stem:" + owner + "." + strings.ToLower(clean.Replace(method))
+}
+
+// The language names. LanguageOf returns one of them, or the empty string for a file whose
+// language no analyzer could read. An analyzer registers for the names that it reads.
+const (
+	LangGo         = "go"
+	LangProto      = "proto"
+	LangSQL        = "sql"
+	LangTypeScript = "typescript"
+	LangTSX        = "tsx"
+	LangJavaScript = "javascript"
+	LangJSX        = "jsx"
+	LangVue        = "vue"
+	LangSvelte     = "svelte"
+	LangPython     = "python"
+	LangRust       = "rust"
+	LangJava       = "java"
+	LangKotlin     = "kotlin"
+	LangCSharp     = "csharp"
+	LangRuby       = "ruby"
+	LangPHP        = "php"
+	LangSwift      = "swift"
+	LangC          = "c"
+	LangCPP        = "cpp"
+	LangShell      = "shell"
+	LangCSS        = "css"
+	LangHTML       = "html"
+	LangMarkdown   = "markdown"
+	LangJSON       = "json"
+	LangYAML       = "yaml"
+	LangTOML       = "toml"
+)
