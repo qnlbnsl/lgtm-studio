@@ -3130,7 +3130,7 @@
   "repositories.page.decline_merge": "Decline merge",
   "repositories.page.decline_the_merge_of": "Decline the merge of {name}",
   "repositories.page.effort": "Effort",
-  "repositories.page.first_message_template": "Read this repository. Explain what it does, how to build it and how to run its tests. Flag any setup issues. Do not change any files.",
+  "repositories.page.first_message_template": "Read this repository and explain what it does, how to build it and how to run its tests. Propose a setup for LGTM Studio. Write a short summary for future chats and save it with set_read_up if available. Leave out secrets. Do not change any files.",
   "repositories.page.first_message": "First message",
   "repositories.page.harness": "Harness",
   "repositories.page.server_default": "Server default",

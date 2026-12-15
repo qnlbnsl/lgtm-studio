@@ -3098,7 +3098,7 @@ Issues 2286 and 2287 cover slow installations and the selection of test machines
 
 ## Choose the lead and a first message when a repository is added
 
-Asked by the owner on 2026-12-13, as an idea that is not designed.
+The owner requested this on 2026-12-13.
 After a repository is added, the screen asks which harness and model lead the repository.
 It then shows a first message for the repository agent that is filled from a template.
 The template tells the agent to read the repository, report what it found, propose the set-up for Studio and write the read-up.

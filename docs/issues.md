@@ -4202,11 +4202,10 @@ The check does not contact a Git remote or change the working tree.
 
 ## 2280. Resume fills the first message with a different text
 
-Reported by the owner on 2026-12-13 in the desktop app.
-A new repository agent waits for a first message that the owner types.
-After an interruption, Resume put a different message into the conversation than the one the owner meant to send.
-The exact text that appears is not recorded yet.
-State: open, not investigated.
+A fresh repository session could receive both the original setup request and a new owner message.
+On 2026-12-14, the server began sending the owner message alone in that case.
+A retry after a failed start keeps the undelivered message for the same account.
+A real project lead keeps the project goal and the current phase instructions.
 
 ## 2281. The desktop app does not say which program holds its port
 
@@ -4269,3 +4268,10 @@ The server chooses a test machine by the tool versions that the machine has repo
 The client installs a missing tool only after a job has reached it.
 A machine without Go is therefore never offered a suite that requires Go.
 State: open, for the second part of the toolsets work.
+
+## 2289. Setup submitted several clones to a client that takes one at a time
+
+The client immediately refused a second clone while the first was running.
+On 2026-12-14, the website began waiting for each checkout or failure before submitting the next clone.
+The remaining repositories show as queued.
+The same rule applies to both deployment modes.
