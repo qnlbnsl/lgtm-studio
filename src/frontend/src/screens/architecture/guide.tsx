@@ -1,15 +1,18 @@
 // What leads the board: the guided tour, the player of a flow, and the card of an answer.
 //
-// Each of the three is one strip above the board. The strip explains the current step in words, and the page moves
-// the board and marks the cards. The strips hold no data of the server. They are driven by props, and every step is a
-// change of the address, so a reload returns to the same step.
+// Each of the three is one strip above the board, and all three are the same player. The strip explains the current
+// step in words, and the page moves the board and marks the cards. The strips hold no data of the server. They are
+// driven by props, and every step is a change of the address, so a reload returns to the same step.
+//
+// The board keeps most of the height of the page. A strip is therefore a few short rows on a wide page and one line
+// on a phone, and the whole text of an answer opens beside the board.
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import type { ArchitectureAnswer, ArchitectureEvidence, ArchitectureFlow, ArchitectureTourStop } from '@lgtm/api/architecture';
 import { cx, Icon } from '../../lib';
 import { t } from '../../texts';
 import { Rich } from '../../ui';
-import { crossingText, originWord, stepIn, stepReach } from './logic';
+import { crossingText, firstWords, originWord, stepIn, stepReach } from './logic';
 
 interface Stepper {
   index: number;
@@ -19,33 +22,119 @@ interface Stepper {
   onClose: () => void;
   /** Ends the strip and returns the board to where the person was. Absent when the board never moved. */
   onBack?: (() => void) | undefined;
+  /** True on a phone. The strip is then one line, and the rest of it opens on demand. */
+  compact?: boolean | undefined;
 }
 
-/** Previous, the counter, next, back and close. The arrow keys step while the focus is inside the strip. */
-function Steps({ index, total, onStep, onClose, onBack, counter }: Stepper & { counter: string }) {
-  return <div class="arch-guide-steps">
-    {total > 1 && <>
-      <button type="button" class="btn sm icon" aria-label={t('architecture.guide.previous')} disabled={index <= 0} onClick={() => onStep(index - 1)}><Icon name="chevron-left" size={14} /></button>
-      <span class="arch-guide-count" aria-live="polite">{counter}</span>
-      <button type="button" class="btn sm icon" aria-label={t('architecture.guide.next')} disabled={index >= total - 1} onClick={() => onStep(index + 1)}><Icon name="chevron-right" size={14} /></button>
-    </>}
-    {onBack && <button type="button" class="btn sm" onClick={onBack}><Icon name="undo-2" size={12} />{t('architecture.guide.back_to_where_i_was')}</button>}
-    <button type="button" class="btn sm ghost icon" aria-label={t('architecture.guide.close')} onClick={onClose}><Icon name="x" size={14} /></button>
-  </div>;
+interface StripProps {
+  /** The name of the strip for a screen reader, and its icon. */
+  label: string;
+  icon: string;
+  stepper: Stepper;
+  counter: string;
+  /** What the strip is, in a few words: the title of a flow, or the choice between the answers. */
+  kind: ComponentChildren;
+  /** The name of the current step, and what stands beside the name. */
+  name?: ComponentChildren;
+  beside?: ComponentChildren;
+  /** The one line of a phone shows this when no step is current. */
+  title: string;
+  /** A small mark beside the name on the one line of a phone. */
+  flag?: ComponentChildren;
+  /** A link beside the kind, such as the one that shows the whole answer. */
+  action?: ComponentChildren;
+  /** What stands above the row of steps: the first words of an answer. */
+  lead?: ComponentChildren;
+  /** The steps in order, as one row that scrolls. */
+  row?: ComponentChildren;
+  /** The note of the current step. */
+  note?: ComponentChildren;
+  /** How the step was reached, and its evidence. */
+  more?: ComponentChildren;
 }
 
-function Strip({ label, icon, stepper, children }: { label: string; icon: string; stepper: Stepper; children: ComponentChildren }) {
-  const { index, total, onStep } = stepper;
-  return <section class="arch-guide" aria-label={label} onKeyDown={(e) => {
+/** Previous, the counter and next. */
+function Pager({ index, total, onStep, counter }: Stepper & { counter: string }) {
+  if (total <= 1) return null;
+  return <>
+    <button type="button" class="btn sm icon" aria-label={t('architecture.guide.previous')} disabled={index <= 0} onClick={() => onStep(index - 1)}><Icon name="chevron-left" size={14} /></button>
+    <span class="arch-guide-count" aria-live="polite">{counter}</span>
+    <button type="button" class="btn sm icon" aria-label={t('architecture.guide.next')} disabled={index >= total - 1} onClick={() => onStep(index + 1)}><Icon name="chevron-right" size={14} /></button>
+  </>;
+}
+
+/**
+ * The frame of a tour, a flow and an answer. All three are the same player, so a person learns it once.
+ * A wide page shows the player in a few short rows, so that the board keeps most of the height.
+ * A phone shows one line with the counter and the name of the step, and a button opens the rest.
+ * The arrow keys step while the focus is inside the strip, and Escape closes it.
+ */
+function Strip({ label, icon, stepper, counter, kind, name, beside, title, flag, action, lead, row, note, more }: StripProps) {
+  const { index, total, onStep, onClose, onBack, compact } = stepper;
+  const [open, setOpen] = useState(false);
+  const details = useId();
+  const back = onBack && <button type="button" class="btn sm" onClick={onBack}><Icon name="undo-2" size={12} />{t('architecture.guide.back_to_where_i_was')}</button>;
+  const close = <button type="button" class="btn sm ghost icon" aria-label={t('architecture.guide.close')} onClick={onClose}><Icon name="x" size={14} /></button>;
+  return <section class={cx('arch-guide', compact && 'compact')} aria-label={label} onKeyDown={(e) => {
     const target = e.target as HTMLElement;
     if (e.defaultPrevented || target.closest('input, textarea, select')) return;
     if (e.key === 'ArrowRight' && index < total - 1) { e.preventDefault(); onStep(index + 1); }
     else if (e.key === 'ArrowLeft' && index > 0) { e.preventDefault(); onStep(index - 1); }
-    else if (e.key === 'Escape') { e.preventDefault(); stepper.onClose(); }
+    else if (e.key === 'Escape') { e.preventDefault(); onClose(); }
   }}>
-    <Icon name={icon} size={15} class="faint" />
-    {children}
+    {compact ? <>
+      <div class="arch-guide-top">
+        <Pager {...stepper} counter={counter} />
+        <h3 class="arch-guide-name">{name ?? title}</h3>
+        {flag}
+        <button type="button" class="btn sm ghost icon" aria-expanded={open} aria-controls={details} aria-label={t('architecture.guide.details')} onClick={() => setOpen(!open)}>
+          <Icon name={open ? 'chevron-up' : 'chevron-down'} size={14} />
+        </button>
+        {close}
+      </div>
+      {open && <div class="arch-guide-details" id={details}>
+        <div class="arch-guide-kind">{kind}</div>
+        {lead}
+        {row}
+        {beside}
+        {note}
+        {more}
+        {(action || back) && <div class="arch-actions">{action}{back}</div>}
+      </div>}
+    </> : <>
+      <div class="arch-guide-top">
+        <Icon name={icon} size={15} class="faint" />
+        <div class="arch-guide-kind">{kind}</div>
+        {action}
+        <span class="arch-guide-gap" />
+        <div class="arch-guide-steps"><Pager {...stepper} counter={counter} />{back}{close}</div>
+      </div>
+      {lead}
+      {row}
+      {(name || note) && <div class="arch-guide-now">{name && <h3>{name}{beside}</h3>}{note}</div>}
+      {more && <div class="arch-guide-more">{more}</div>}
+    </>}
   </section>;
+}
+
+interface Chip { name: string; cross?: boolean }
+
+/** The steps in order as one row. The row scrolls when it is longer than the strip, and it keeps the current step in sight. */
+function StepRow({ label, chips, index, onPick }: { label: string; chips: readonly Chip[]; index: number; onPick: (index: number) => void }) {
+  const row = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    const el = row.current;
+    const on = el?.querySelector<HTMLElement>('[aria-current]');
+    // Only the row itself scrolls. The page and the board stay where they are.
+    if (el && on) el.scrollLeft = Math.max(0, on.offsetLeft - el.offsetLeft - (el.clientWidth - on.offsetWidth) / 2);
+  }, [index, chips.length]);
+  return <ol class="arch-flow-steps" ref={row} aria-label={label}>
+    {chips.map((chip, i) => <li key={i}>
+      <button type="button" class={cx('arch-flow-step', i === index && 'on', chip.cross && 'cross')} aria-current={i === index ? 'step' : undefined} title={chip.name} onClick={() => onPick(i)}>
+        <span class="n">{i + 1}</span><span class="name">{chip.name}</span>
+      </button>
+    </li>)}
+  </ol>;
 }
 
 /** The evidence of a step or of a finding: each row opens the file at its line. */
@@ -63,14 +152,11 @@ export function EvidenceList({ evidence, onOpenSource }: { evidence: readonly Ar
 export function TourStrip({ stops, onItem, ...stepper }: Stepper & { stops: readonly ArchitectureTourStop[]; onItem: (id: string) => void }) {
   const stop = stops[stepIn(stepper.index, stops.length)];
   if (!stop) return null;
-  return <Strip label={t('architecture.tour.title')} icon="milestone" stepper={stepper}>
-    <div class="arch-guide-body">
-      <p class="arch-guide-kind">{t('architecture.tour.title')}</p>
-      <h3><button type="button" class="link" onClick={() => onItem(stop.itemId)}>{stop.title}</button></h3>
-      <p>{stop.note}</p>
-    </div>
-    <Steps {...stepper} counter={t('architecture.tour.counter', { step: stepper.index + 1, total: stops.length })} />
-  </Strip>;
+  return <Strip label={t('architecture.tour.title')} icon="milestone" stepper={stepper} title={t('architecture.tour.title')}
+    counter={t('architecture.tour.counter', { step: stepper.index + 1, total: stops.length })}
+    kind={t('architecture.tour.title')}
+    name={<button type="button" class="link" onClick={() => onItem(stop.itemId)}>{stop.title}</button>}
+    note={stop.note && <p class="arch-guide-note">{stop.note}</p>} />;
 }
 
 interface FlowProps extends Stepper {
@@ -82,34 +168,25 @@ interface FlowProps extends Stepper {
 /** The player of one flow: the steps in order, and the current step in words with its evidence. */
 export function FlowStrip({ flow, onItem, onOpenSource, ...stepper }: FlowProps) {
   const index = stepIn(stepper.index, flow.steps.length);
-  // On a narrow page the steps are one row that scrolls, so the current step is brought into view.
-  const row = useRef<HTMLOListElement>(null);
-  useEffect(() => { row.current?.querySelector('[aria-current]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }, [flow.id, index]);
   const step = flow.steps[index];
   if (!step) return null;
   const reach = stepReach(step, index);
   const crossing = crossingText(flow.steps, index);
   const origin = originWord(flow.origin);
-  return <Strip label={t('architecture.flow.player', { title: flow.title })} icon="route" stepper={stepper}>
-    <div class="arch-guide-body">
-      <p class="arch-guide-kind">{flow.title}{origin && <span class="muted"> · {origin}</span>}</p>
-      <ol class="arch-flow-steps" ref={row} aria-label={t('architecture.flow.steps')}>
-        {flow.steps.map((s, i) => <li key={i}>
-          <button type="button" class={cx('arch-flow-step', i === index && 'on', i > 0 && s.crossesProcess && 'cross')} aria-current={i === index ? 'step' : undefined}
-            title={s.label || s.itemId} onClick={() => stepper.onStep(i)}>
-            <span class="n">{i + 1}</span><span class="name">{s.label || s.itemId}</span>
-          </button>
-        </li>)}
-      </ol>
-      <h3><button type="button" class="link" onClick={() => onItem(step.itemId)}>{step.label || step.itemId}</button>
-        {step.process && <span class="tag">{step.process}</span>}</h3>
-      {step.note && <p>{step.note}</p>}
+  return <Strip label={t('architecture.flow.player', { title: flow.title })} icon="route" stepper={stepper} title={flow.title}
+    counter={t('architecture.flow.counter', { step: index + 1, total: flow.steps.length })}
+    kind={<>{flow.title}{origin && <span class="muted"> · {origin}</span>}</>}
+    name={<button type="button" class="link" onClick={() => onItem(step.itemId)}>{step.label || step.itemId}</button>}
+    beside={step.process && <span class="tag">{step.process}</span>}
+    flag={crossing && <span class="arch-cross-mark" role="img" aria-label={crossing} title={crossing}><Icon name="arrow-right-from-line" size={13} /></span>}
+    row={<StepRow label={t('architecture.flow.steps')} index={index} onPick={stepper.onStep}
+      chips={flow.steps.map((s, i) => ({ name: s.label || s.itemId, cross: i > 0 && s.crossesProcess }))} />}
+    note={step.note && <p class="arch-guide-note">{step.note}</p>}
+    more={<>
       {crossing && <p class="arch-cross"><Icon name="arrow-right-from-line" size={12} />{crossing}</p>}
       <p class={cx('arch-reach', reach.tone)}>{reach.text}</p>
       <EvidenceList evidence={step.evidence} onOpenSource={onOpenSource} />
-    </div>
-    <Steps {...stepper} counter={t('architecture.flow.counter', { step: index + 1, total: flow.steps.length })} />
-  </Strip>;
+    </>} />;
 }
 
 interface AnswerProps extends Stepper {
@@ -118,50 +195,88 @@ interface AnswerProps extends Stepper {
   answers: readonly ArchitectureAnswer[];
   /** The names of the items of the answer, as far as the page knows them. */
   labels: ReadonlyMap<string, string>;
+  /** True while the panel beside the board shows the whole answer. */
+  whole: boolean;
+  onWhole: () => void;
   onAnswer: (id: string) => void;
   onItem: (id: string) => void;
-  onChat: () => void;
 }
 
-/** One answer of the agent: its text, the items that the board marks, and the earlier answers. */
-export function AnswerStrip({ answer, answers, labels, onAnswer, onItem, onChat, ...stepper }: AnswerProps) {
-  const [whole, setWhole] = useState(false);
-  const long = answer.text.length > 280;
+/**
+ * One answer of the agent, as the same player as a flow: the first words of the answer, its items in one row, and the
+ * current item with its note. The whole text and the whole list open in a panel beside the board, so that a long
+ * answer never takes the height of the board.
+ */
+export function AnswerStrip({ answer, answers, labels, whole, onWhole, onAnswer, onItem, ...stepper }: AnswerProps) {
   const index = stepIn(stepper.index, answer.items.length);
   const steps = answer.walkthrough ? stepper : { ...stepper, total: 1 };
-  return <Strip label={t('architecture.answer.title')} icon="sparkles" stepper={steps}>
-    <div class="arch-guide-body">
-      <p class="arch-guide-kind">
-        {answers.length > 1
-          ? <select class="select arch-answer-pick" aria-label={t('architecture.answer.pick')} value={answer.id} onChange={(e) => onAnswer(e.currentTarget.value)}>
-            {answers.map((a, i) => <option key={a.id} value={a.id}>{i === 0 ? t('architecture.answer.newest') : t('architecture.answer.earlier', { number: i + 1 })}{' · '}{a.text.slice(0, 48)}</option>)}
-          </select>
-          : t('architecture.answer.title')}
-      </p>
+  const item = answer.walkthrough ? answer.items[index] : undefined;
+  const nameOf = (id: string) => labels.get(id) ?? id;
+  return <Strip label={t('architecture.answer.title')} icon="sparkles" stepper={steps} title={t('architecture.answer.title')}
+    counter={t('architecture.answer.counter', { step: index + 1, total: answer.items.length })}
+    kind={answers.length > 1
+      ? <select class="select arch-answer-pick" aria-label={t('architecture.answer.pick')} value={answer.id} onChange={(e) => onAnswer(e.currentTarget.value)}>
+        {answers.map((a, i) => <option key={a.id} value={a.id}>{i === 0 ? t('architecture.answer.newest') : t('architecture.answer.earlier', { number: i + 1 })}{' · '}{a.text.slice(0, 48)}</option>)}
+      </select>
+      : t('architecture.answer.title')}
+    action={<button type="button" class="link arch-answer-whole" aria-expanded={whole} onClick={onWhole}>{t('architecture.answer.show_all')}</button>}
+    // The strip shows plain words. The panel of the whole answer formats the text of the agent.
+    lead={<p class="arch-answer-lead">{firstWords(answer.text)}</p>}
+    row={answer.items.length > 0 && <StepRow label={t('architecture.answer.items')} index={answer.walkthrough ? index : -1}
+      onPick={(i) => (answer.walkthrough ? stepper.onStep(i) : onItem(answer.items[i]!.itemId))}
+      chips={answer.items.map((one) => ({ name: nameOf(one.itemId) }))} />}
+    name={item && <button type="button" class="link" onClick={() => onItem(item.itemId)}>{nameOf(item.itemId)}</button>}
+    note={item?.note && <p class="arch-guide-note">{item.note}</p>} />;
+}
+
+interface WholeAnswerProps {
+  answer: ArchitectureAnswer;
+  labels: ReadonlyMap<string, string>;
+  /** The current item of a walkthrough, or minus one. */
+  index: number;
+  onStep: (index: number) => void;
+  onItem: (id: string) => void;
+  onChat: () => void;
+  onClose: () => void;
+}
+
+/** The whole answer beside the board: the text as the agent wrote it, and every item with its note. */
+export function WholeAnswer({ answer, labels, index, onStep, onItem, onChat, onClose }: WholeAnswerProps) {
+  return <aside class="arch-list arch-whole" aria-label={t('architecture.answer.whole')}>
+    <header class="arch-list-head">
+      <Icon name="sparkles" size={14} class="faint" />
+      <h3>{t('architecture.answer.whole')}</h3>
+      <button type="button" class="btn sm ghost icon" aria-label={t('architecture.answer.close_whole')} onClick={onClose}><Icon name="x" size={14} /></button>
+    </header>
+    <div class="arch-list-body">
       {/* The text is an agent's, so it is formatted in the mode that makes no link and offers no action. */}
-      <div class={cx('arch-answer-text', long && !whole && 'clamp')}><Rich mode="inert" text={answer.text} /></div>
-      {long && <button type="button" class="link" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? t('architecture.answer.show_less') : t('architecture.answer.show_all')}</button>}
-      {answer.items.length > 0 && <ol class="arch-answer-items" aria-label={t('architecture.answer.items')}>
+      <div class="arch-answer-text"><Rich mode="inert" text={answer.text} /></div>
+      {answer.items.length > 0 && <ol class="arch-answer-items" aria-label={t('architecture.answer.all_items')}>
         {answer.items.map((item, i) => <li key={item.itemId + i}>
-          <button type="button" class={cx('arch-flow-step', answer.walkthrough && i === index && 'on')} aria-current={answer.walkthrough && i === index ? 'step' : undefined}
-            onClick={() => (answer.walkthrough ? stepper.onStep(i) : onItem(item.itemId))}>
+          <button type="button" class={cx('arch-flow-step', i === index && 'on')} aria-current={i === index ? 'step' : undefined}
+            onClick={() => (answer.walkthrough ? onStep(i) : onItem(item.itemId))}>
             <span class="n">{i + 1}</span><span class="name">{labels.get(item.itemId) ?? item.itemId}</span>
           </button>
           {item.note && <span class="muted"> {item.note}</span>}
         </li>)}
       </ol>}
       {answer.unknownItems.length > 0 && <p class="arch-note warn">{t('architecture.answer.unknown_items', { count: answer.unknownItems.length, items: answer.unknownItems.join(', ') })}</p>}
-      <button type="button" class="link" onClick={onChat}>{t('architecture.answer.open_chat')}</button>
+      <button type="button" class="btn sm arch-more" onClick={onChat}><Icon name="message-square" size={13} />{t('architecture.answer.open_chat')}</button>
     </div>
-    <Steps {...steps} counter={t('architecture.answer.counter', { step: index + 1, total: answer.items.length })} />
-  </Strip>;
+  </aside>;
 }
 
 /** A strip that only says something, such as a path that is still traced or that does not exist. */
 export function NoteStrip({ text, busy, onClose, onBack }: { text: string; busy?: boolean; onClose: () => void; onBack?: (() => void) | undefined }) {
   return <section class="arch-guide" aria-label={t('architecture.flow.trace')} aria-busy={busy}>
-    <Icon name={busy ? 'loader-circle' : 'route'} size={15} class={cx('faint', busy && 'spin')} />
-    <div class="arch-guide-body"><p role="status">{text}</p></div>
-    <Steps index={0} total={1} onStep={() => {}} onClose={onClose} onBack={onBack} counter="" />
+    <div class="arch-guide-top">
+      <Icon name={busy ? 'loader-circle' : 'route'} size={15} class={cx('faint', busy && 'spin')} />
+      <p class="arch-guide-note" role="status">{text}</p>
+      <span class="arch-guide-gap" />
+      <div class="arch-guide-steps">
+        {onBack && <button type="button" class="btn sm" onClick={onBack}><Icon name="undo-2" size={12} />{t('architecture.guide.back_to_where_i_was')}</button>}
+        <button type="button" class="btn sm ghost icon" aria-label={t('architecture.guide.close')} onClick={onClose}><Icon name="x" size={14} /></button>
+      </div>
+    </div>
   </section>;
 }

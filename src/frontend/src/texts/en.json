@@ -1,4 +1,6 @@
 {
+  "architecture.board.beyond.right": "More of the map lies to the right",
+  "architecture.board.beyond.below": "More of the map lies below",
   "architecture.board.sheet.more": "Show more of the details",
   "architecture.board.sheet.less": "Show less of the details",
   "architecture.board.region": "Map of {label}",
@@ -6922,6 +6924,7 @@
   "architecture.refresh.start": "Start the refresh",
   "architecture.toolbar.focus": "Focus on the graph",
   "architecture.toolbar.leave_focus": "Leave focus",
+  "architecture.files.back": "Back to Architecture",
   "architecture.notice.item_gone": "{item} is no longer in this graph. The page shows {shown} instead.",
   "architecture.notice.selection_gone": "{item} is not in this graph.",
   "architecture.notice.link_gone": "That connection is not in this graph.",
@@ -6932,6 +6935,7 @@
   "architecture.guide.close": "Close and stay here",
   "architecture.guide.back_to_where_i_was": "Back to where I was",
   "architecture.guide.evidence": "Evidence in the source",
+  "architecture.guide.details": "Details of the step",
   "architecture.tour.title": "Start here",
   "architecture.tour.start_here": "Start here",
   "architecture.tour.none": "This graph has no guided tour.",
@@ -6984,7 +6988,9 @@
   "architecture.answer.items": "Items of the answer",
   "architecture.answer.counter": "Item {step} of {total}",
   "architecture.answer.show_all": "Show the whole answer",
-  "architecture.answer.show_less": "Show less",
+  "architecture.answer.whole": "The whole answer",
+  "architecture.answer.close_whole": "Close the whole answer",
+  "architecture.answer.all_items": "Every item of the answer",
   "architecture.answer.open_chat": "Open the conversation",
   "architecture.answer.unknown_items": {
     "one": "The agent named {count} item that this graph does not hold: {items}.",

@@ -16,11 +16,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Code, ConnectError } from '@connectrpc/connect';
 import {
-  ArchitectureCorrectionKind,
+  ArchitectureCorrectionKind, ArchitectureItemKind,
   type ArchitectureBoard, type ArchitectureCard, type ArchitectureFlow, type ArchitectureGraph, type ArchitectureGraphInfo, type ArchitectureHit, type ArchitectureItem,
   type ArchitectureState, type GetArchitectureConnectionResponse,
 } from '@lgtm/api/architecture';
-import { cx, go, Icon, parseRoute, store, swap, update, useKey, useRoute } from '../../lib';
+import { cx, go, Icon, parseRoute, store, swap, update, useKey, useMedia, useRoute } from '../../lib';
 import {
   ArchitectureExportFormat, askArchitecture, cancelAnalysis, exportArchitecture, graphReader, jobRunning, removeCorrection, saveCorrection,
   sourcePath, startAnalysis, watchArchitecture, type BoardQuery, type ExportedFile,
@@ -32,10 +32,10 @@ import { Menu, NotConnected } from '../../ui';
 import { useAccount, type AccountChoice } from './account';
 import { AskBar, ChatPanel, type About } from './ask';
 import { BoardShell, BoardView, ConnectionPanel, FilterMenu, ItemPanel, SearchBox, type BoardMark, type CorrectionDraft } from './board';
-import { AnswerStrip, FlowStrip, NoteStrip, TourStrip } from './guide';
+import { AnswerStrip, FlowStrip, NoteStrip, TourStrip, WholeAnswer } from './guide';
 import { LIST_ICONS, ListPanel, listCount, listTitle } from './lists';
-import { answerPointers, boardOf, cardsOn, chainOf, fallbacks, flowPointers, marksFor, phaseOf, plain, sharedBoard, stepIn, type Pointer } from './logic';
-import { goBack, guided, lead, LISTS, moveTo, placeAddress, readPlace, settle, TRACED, type ListName, type Place } from './place';
+import { answerPointers, boardOf, cardsOn, chainOf, fallbacks, flowPointers, marksFor, pathAncestors, pathIn, phaseOf, plain, sharedBoard, stepIn, type Pointer } from './logic';
+import { goBack, guided, lead, LISTS, moveTo, placeAddress, readPlace, settle, TRACED, WHOLE_ANSWER, type PanelName, type Place } from './place';
 import { EndedPanel, FreshnessStrip, JobStrip, RunningPanel, StartPanel, type StartAnalysis } from './start';
 import '../../css/architecture.css';
 
@@ -59,7 +59,12 @@ function memoryOf(repositoryId: string): Memory {
   return memory;
 }
 
-/** True when the page is narrower than the width at which a list fits beside the board. */
+/** The widest window that is laid out as a phone. The shell of the board turns its panel into a sheet at the same width. */
+const PHONE = '(max-width: 860px)';
+/** The width of the page below which a list and the board together leave too little room to follow a flow. */
+const TIGHT = 900;
+
+/** True when an element is narrower than a width. */
 function useNarrow(element: { current: HTMLElement | null }, width: number): boolean {
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
@@ -174,7 +179,9 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
   const place = useMemo(() => readPlace(route.query), [address]);
   const memory = memoryOf(repositoryId);
   const root = useRef<HTMLDivElement>(null);
-  const narrow = useNarrow(root, 900);
+  // A phone lays the page out in sheets. A page beside another pane can be tight in a wide window.
+  const narrow = useMedia(PHONE);
+  const tight = useNarrow(root, TIGHT) || narrow;
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
 
@@ -273,6 +280,37 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
   const [boardBusy, setBoardBusy] = useState(true);
   const [boardError, setBoardError] = useState('');
   const [boardTurn, setBoardTurn] = useState(0);
+  /** The first of some items whose board the graph can show. An item that the graph does not hold is passed over. */
+  const firstBoard = async (ids: readonly string[], signal: AbortSignal): Promise<{ id: string; label: string } | undefined> => {
+    for (const id of ids) {
+      if (signal.aborted) return undefined;
+      try {
+        const next = await reader.board({ ...query, itemId: id, page: 0 }, signal);
+        return { id, label: next.focus?.label ?? '' };
+      } catch (e) {
+        if (!missing(e)) throw e;
+      }
+    }
+    return undefined;
+  };
+  /**
+   * The board that shows the files beside a lost item, found by a search for the folders above it, nearest first.
+   * A graph draws a folder as a card only in a large area, so the folder of a file is often no item of the graph.
+   */
+  const boardNear = async (id: string, signal: AbortSignal): Promise<{ id: string; label: string } | undefined> => {
+    const folders = pathAncestors(id).filter((one) => one.startsWith('d:')).map((one) => one.slice(2)).slice(0, 3);
+    for (const folder of folders) {
+      if (signal.aborted) return undefined;
+      const { hits } = await reader.search(folder.slice(0, 160), [ArchitectureItemKind.FILE, ArchitectureItemKind.FOLDER], signal);
+      // A file or a folder that lies directly in the folder is a card of the board that stands for the folder.
+      const hit = hits.find((one) => one.card && one.card.id !== id && one.card.path.startsWith(folder + '/') && !one.card.path.slice(folder.length + 1).includes('/'));
+      if (!hit) continue;
+      const boardId = plain(hit.boardId, rootId);
+      const shown = await firstBoard([boardId], signal);
+      if (shown) return shown;
+    }
+    return undefined;
+  };
   useEffect(() => {
     const stop = new AbortController();
     const show = (next: ArchitectureBoard) => { setBoard(next); setBoardBusy(false); setBoardError(''); learnBoard(next); };
@@ -287,20 +325,25 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
         if (stop.signal.aborted) return;
         if (!missing(e) || !query.itemId) { setBoardBusy(false); setBoardError(reason(e)); return; }
         // The item of the address is not in this graph any more. The nearest board above it takes its place.
-        const gone = memory.names.get(query.itemId) ?? query.itemId;
-        for (const above of fallbacks(memory.trails.get(query.itemId))) {
-          try {
-            const next = await reader.board({ ...query, itemId: above, page: 0 }, stop.signal);
-            if (stop.signal.aborted) return;
-            setNotice(t('architecture.notice.item_gone', { item: gone, shown: above ? next.focus?.label || above : t('architecture.words.system_view') }));
-            setPlace((p) => moveTo(p, above));
-            return;
-          } catch (inner) {
-            if (stop.signal.aborted) return;
-            if (!missing(inner)) { setBoardBusy(false); setBoardError(reason(inner)); return; }
-          }
+        // The page knows the boards above an item that it has shown before. After a reload it knows nothing, and
+        // then the path inside the identifier names the file and the folders above the item.
+        const lost = query.itemId;
+        const gone = memory.names.get(lost) ?? (pathIn(lost) || lost);
+        const known = fallbacks(memory.trails.get(lost));
+        const above = [...new Set([...known.slice(0, -1), ...pathAncestors(lost)])];
+        try {
+          let shown = await firstBoard(above, stop.signal);
+          // No folder above the item is a card of this graph. A search for the folders finds the board that shows their files.
+          if (shown === undefined && !stop.signal.aborted) shown = await boardNear(lost, stop.signal);
+          if (shown === undefined && !stop.signal.aborted) shown = await firstBoard([''], stop.signal);
+          if (stop.signal.aborted) return;
+          if (shown === undefined) { setBoardBusy(false); setBoardError(reason(e)); return; }
+          const { id, label } = shown;
+          setNotice(t('architecture.notice.item_gone', { item: gone, shown: id ? label || id : t('architecture.words.system_view') }));
+          setPlace((p) => moveTo(p, id));
+        } catch (inner) {
+          if (!stop.signal.aborted) { setBoardBusy(false); setBoardError(reason(inner)); }
         }
-        setBoardBusy(false); setBoardError(reason(e));
       }
     })();
     return () => stop.abort();
@@ -528,18 +571,24 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
       .finally(() => { if (alive.current) setExporting(false); });
   };
 
-  const openSource = (path: string, line: number) => go(sourcePath(repositoryId, info.checkout, path, line));
-  const openList = (name: ListName | '') => setPlace((p) => ({ ...p, list: p.list === name ? '' : name }));
+  // A source link names the address of this place, so that the Files page can offer the way back to it.
+  const openSource = (path: string, line: number) => {
+    const here = parseRoute();
+    const query = here.query.toString();
+    go(sourcePath(repositoryId, info.checkout, path, line, query ? `${here.path}?${query}` : here.path));
+  };
+  const openList = (name: PanelName | '') => setPlace((p) => ({ ...p, list: p.list === name ? '' : name }));
+  // A list stays beside the board on a wide page. On a tight page it gives its room to what the person asked to see.
   const pick = (id: string) => {
-    if (narrow) setPlace((p) => ({ ...p, list: '' }));
+    if (tight) setPlace((p) => ({ ...p, list: '' }));
     void showItem(id, true);
   };
-  const play = (flowId: string) => setPlace((p) => ({ ...lead(p, { flow: flowId }), list: narrow ? '' : p.list }));
-  const trace = (from: string, to: string) => setPlace((p) => ({ ...lead(p, { flow: TRACED, traceFrom: from, traceTo: to }), list: narrow ? '' : p.list }));
+  const play = (flowId: string) => setPlace((p) => ({ ...lead(p, { flow: flowId }), list: tight ? '' : p.list }));
+  const trace = (from: string, to: string) => setPlace((p) => ({ ...lead(p, { flow: TRACED, traceFrom: from, traceTo: to }), list: tight ? '' : p.list }));
   const step = (index: number) => setPlace((p) => (kind === 'tour' ? { ...p, tour: index } : { ...p, step: index }));
   const close = () => setPlace(settle);
   const back = place.was ? () => setPlace(goBack) : undefined;
-  const stepper = { index: current, total: pointers.length, onStep: step, onClose: close, onBack: back };
+  const stepper = { index: current, total: pointers.length, onStep: step, onClose: close, onBack: back, compact: narrow };
   const up = () => {
     const above = board ? chainOf(plain(board.focus?.id ?? '', rootId), board.breadcrumbs, rootId) : memory.trails.get(place.focus) ?? [];
     if (place.focus) setPlace((p) => moveTo(p, boardOf(above)));
@@ -597,7 +646,7 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
             onClose={() => setPlace((p) => ({ ...p, item: '' }))} />
         : null;
 
-  return <div class="arch-graph" ref={root} data-narrow={narrow || undefined}>
+  return <div class="arch-graph" ref={root} data-narrow={narrow || undefined} data-guide={kind || undefined}>
     <header class="arch-head">
       <h2>{info.title || t('architecture.title')}</h2>
       {info.summary && <p class="muted" title={info.summary}>{info.summary}</p>}
@@ -611,17 +660,20 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
     </p>}
     {kind === 'tour' && <TourStrip stops={tour} onItem={(id) => void showItem(id, true)} {...stepper} />}
     {kind === 'flow' && <FlowStrip flow={flow!} onItem={(id) => void showItem(id, true)} onOpenSource={openSource} {...stepper} />}
-    {kind === 'answer' && <AnswerStrip answer={answer!} answers={state.answers} labels={labels} onAnswer={(id) => setPlace((p) => lead(p, { answer: id }))}
-      onItem={(id) => void showItem(id, true)} onChat={() => setPlace((p) => ({ ...p, chat: true }))} {...stepper} />}
+    {kind === 'answer' && <AnswerStrip answer={answer!} answers={state.answers} labels={labels} whole={place.list === WHOLE_ANSWER}
+      onWhole={() => openList(WHOLE_ANSWER)} onAnswer={(id) => setPlace((p) => lead(p, { answer: id }))} onItem={(id) => void showItem(id, true)} {...stepper} />}
     {!kind && place.flow === TRACED && <NoteStrip busy={traced.busy} onClose={close} onBack={back}
       text={traced.busy || traced.key !== traceKey ? t('architecture.trace.tracing') : traced.error || t('architecture.trace.no_path', {
         from: memory.names.get(place.traceFrom) ?? place.traceFrom, to: memory.names.get(place.traceTo) ?? place.traceTo })} />}
     {!kind && guided(place) && place.flow !== TRACED && graph && <NoteStrip onClose={close} onBack={back} text={t('architecture.notice.guide_gone')} />}
     <div class="arch-body">
       {chat && narrow && <div class="arch-cover">{chat}</div>}
-      {place.list && !(chat && narrow) && <ListPanel name={place.list} graph={graph} error={graphError} graphId={graphId} history={[newest, ...state.history.filter((g) => g.id !== newest.id)]}
+      {place.list === WHOLE_ANSWER && answer && !(chat && narrow) && <WholeAnswer answer={answer} labels={labels} index={answer.walkthrough ? current : -1}
+        onStep={(index) => { step(index); if (narrow) openList(''); }} onItem={pick}
+        onChat={() => setPlace((p) => ({ ...p, chat: true, list: narrow ? '' : p.list }))} onClose={() => openList('')} />}
+      {place.list && place.list !== WHOLE_ANSWER && !(chat && narrow) && <ListPanel name={place.list} graph={graph} error={graphError} graphId={graphId} history={[newest, ...state.history.filter((g) => g.id !== newest.id)]}
         playing={place.flow} search={searchItems} saving={saving} names={memory.names} onPick={pick} onFlow={play} onTrace={trace}
-        onGraph={(id) => setPlace((p) => ({ ...settle(p), graph: id, list: narrow ? '' : p.list }))} onOpenSource={openSource}
+        onGraph={(id) => setPlace((p) => ({ ...settle(p), graph: id, list: tight ? '' : p.list }))} onOpenSource={openSource}
         onRemoveCorrection={uncorrect} onRetry={() => setGraphTurn((n) => n + 1)} onClose={() => openList('')} />}
       <div class="arch-board"><BoardShell panel={side}>
         <BoardView board={board} selected={place.item || null} selectedLink={place.from && place.to ? { from: place.from, to: place.to } : null}

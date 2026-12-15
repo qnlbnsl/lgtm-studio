@@ -17,6 +17,7 @@ import { t } from '../texts';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import * as co from '../server/checkouts';
 import { captureSession } from '../server/sync';
+import { architectureReturn, keepReturn } from '../server/architecture';
 
 /** A file in the worktree's folder tree, as the sample lists it. */
 interface ListedFile { path: string; size: number; binary: boolean; image: boolean }
@@ -604,7 +605,9 @@ function ServerFiles({ s, place, base, name, route, scope }: ServerFilesProps & 
   };
   useEffect(() => { if (key && sel) void openFile(sel); else setFile(null); }, [key, sel]);
   useEffect(() => () => { if (file?.url) URL.revokeObjectURL(file.url); }, [file?.url]);
-  const address = (path: string) => linked ? co.filePath(base, linked, path) : `${base}/files?f=${encodeURIComponent(path)}`;
+  // A link from the Architecture page names the place to return to. The address of another file keeps that way back.
+  const architecture = architectureReturn(route.query);
+  const address = (path: string) => keepReturn(linked ? co.filePath(base, linked, path) : `${base}/files?f=${encodeURIComponent(path)}`, route.query);
   const pick = (p: string) => { setFolder(null); go(address(p)); };
   const toggle = (p: string) => { setFolder(p); setOpen((o) => { const n = new Set(o); n.has(p) ? n.delete(p) : n.add(p); return n; }); };
   const kd = (p: string | null) => draftKey(key, p);
@@ -776,8 +779,9 @@ function ServerFiles({ s, place, base, name, route, scope }: ServerFilesProps & 
   const details = shownFile?.details;
   const modified = details?.modifiedAt ? new Date(timestampMs(details.modifiedAt)).toLocaleString('en-GB') : undefined;
   const head = <div class="fx-head">
-    {phone && <a class="icon-btn" href={href(`${base}/files`)} aria-label={t('files.files_tab.back_to_the_files')}><Icon name="arrow-left" size={16} /></a>}
-    {!phone && <Back path={route.path} />}
+    {phone && <a class="icon-btn" href={href(keepReturn(`${base}/files`, route.query))} aria-label={t('files.files_tab.back_to_the_files')}><Icon name="arrow-left" size={16} /></a>}
+    {!phone && !architecture && <Back path={route.path} />}
+    {architecture && <a class="btn sm" href={href(architecture)}><Icon name="undo-2" size={13} />{t('architecture.files.back')}</a>}
     <div class="fx-crumbs mono" title={sel!}>
       {crumbs.length > 1 && <><span class="fx-dir muted">{ltr(crumbs.slice(0, -1).join(' / '))}</span><span class="faint">/</span></>}
       <b>{crumbs[crumbs.length - 1]}</b>

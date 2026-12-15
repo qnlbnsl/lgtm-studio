@@ -58,16 +58,25 @@
 .arch-refresh { display: grid; gap: var(--space-2); max-width: 720px; padding: var(--space-2) 0; color: var(--color-text); }
 .arch-refresh p { margin: 0; }
 
-.arch-guide { display: flex; flex: none; align-items: flex-start; gap: var(--space-2); max-height: 40%; padding: var(--space-2) var(--space-3); overflow: auto; border-bottom: 1px solid var(--color-line); background: var(--color-surface); }
-.arch-guide > svg { flex: none; margin-top: 2px; }
-.arch-guide-body { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); min-width: 0; justify-items: start; }
-.arch-guide-body p, .arch-guide-body h3 { margin: 0; max-width: var(--measure); }
-.arch-guide-body h3 { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); font-size: var(--text-md); font-weight: var(--weight-strong); }
-.arch-guide-kind { font-size: var(--text-xs); color: var(--color-muted); }
-.arch-guide-steps { display: flex; flex: none; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-1); }
-.arch-guide-count { min-width: 9ch; font-size: var(--text-sm); font-variant-numeric: tabular-nums; color: var(--color-muted); text-align: center; }
+/* What leads the board: a tour, a flow or an answer. The strip is a few short rows, so that the board keeps the height. */
+.arch-guide { display: grid; flex: none; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); max-height: max(22%, 132px); padding: 6px var(--space-3); overflow: auto; border-bottom: 1px solid var(--color-line); background: var(--color-surface); }
+.arch-guide p, .arch-guide h3 { margin: 0; }
+.arch-guide-top { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.arch-guide-top > svg { flex: none; }
+.arch-guide-kind { min-width: 0; overflow: hidden; font-size: var(--text-sm); color: var(--color-muted); text-overflow: ellipsis; white-space: nowrap; }
+.arch-guide-gap { flex: 1; }
+.arch-guide-steps { display: flex; flex: none; align-items: center; gap: var(--space-1); }
+.arch-guide-count { flex: none; min-width: 9ch; font-size: var(--text-sm); font-variant-numeric: tabular-nums; color: var(--color-muted); text-align: center; }
+.arch-guide-now { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-3); min-width: 0; }
+.arch-guide h3 { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-md); font-weight: var(--weight-strong); }
+.arch-guide h3 > .link { min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.arch-guide-note { min-width: 0; max-width: var(--measure); overflow-wrap: anywhere; }
+.arch-guide-more { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-4); min-width: 0; font-size: var(--text-sm); }
+.arch-guide-more .arch-evidence { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
 .arch-flow-steps, .arch-answer-items, .arch-evidence { margin: 0; padding: 0; list-style: none; }
-.arch-flow-steps { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+/* The steps are one row. A long row scrolls sideways, and the strip keeps its height. */
+.arch-flow-steps { display: flex; gap: var(--space-1); min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.arch-flow-steps > li { flex: none; }
 .arch-answer-items { display: grid; gap: var(--space-1); font-size: var(--text-sm); }
 .arch-flow-step { display: inline-flex; align-items: center; gap: 6px; max-width: 24ch; height: 24px; padding: 0 8px 0 3px; border: 1px solid var(--color-line); border-radius: var(--radius-pill); background: var(--color-surface); font-size: var(--text-sm); vertical-align: middle; }
 .arch-flow-step:hover { background: var(--color-raised); }
@@ -76,18 +85,29 @@
 .arch-flow-step.on { border-color: var(--color-primary); background: var(--color-primary-soft); }
 .arch-flow-step.on .n { background: var(--color-primary); color: var(--color-primary-contrast); }
 .arch-flow-step.cross { border-left: 3px solid var(--color-info); }
-.arch-reach { font-size: var(--text-sm); color: var(--color-muted); }
+.arch-reach { color: var(--color-muted); }
 .arch-reach.inferred { color: var(--color-warn); }
 .arch-reach.gap { color: var(--color-error); }
-.arch-cross { display: flex; align-items: center; gap: 6px; font-size: var(--text-sm); color: var(--color-info); font-weight: var(--weight-medium); }
+.arch-cross { display: flex; align-items: center; gap: 6px; color: var(--color-info); font-weight: var(--weight-medium); }
 .arch-cross > svg { flex: none; }
+.arch-cross-mark { display: grid; flex: none; place-items: center; color: var(--color-info); }
 .arch-evidence { display: grid; gap: 2px; font-size: var(--text-sm); overflow-wrap: anywhere; }
 .arch-evidence .link { text-align: left; }
+/* The strip of an answer shows two lines of plain words. The panel beside the board shows the whole formatted text. */
+.arch-answer-lead { display: -webkit-box; max-width: var(--measure-read); overflow: hidden; line-height: var(--leading-tight); -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+.arch-answer-whole { flex: none; font-size: var(--text-sm); }
 .arch-answer-text { max-width: var(--measure-read); line-height: var(--leading-body); overflow-wrap: anywhere; }
 .arch-answer-text > :first-child { margin-top: 0; }
 .arch-answer-text > :last-child { margin-bottom: 0; }
-.arch-answer-text.clamp { max-height: 4.6em; overflow: hidden; }
 .arch-answer-pick { width: auto; max-width: 100%; height: 24px; font-size: var(--text-sm); }
+/* A phone: one line with the counter and the name of the step. The rest opens under it on demand. */
+.arch-guide.compact { max-height: 50%; padding: var(--space-1) var(--space-2); }
+.arch-guide.compact .arch-guide-top { gap: var(--space-1); }
+.arch-guide.compact .arch-guide-count { min-width: 0; padding: 0 2px; }
+.arch-guide-name { flex: 1; }
+.arch-guide-details { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); justify-items: start; padding: var(--space-1) var(--space-1) var(--space-2); font-size: var(--text-sm); }
+.arch-guide-details .arch-flow-steps { justify-self: stretch; }
+.arch-guide-details .arch-answer-lead { -webkit-line-clamp: 4; line-clamp: 4; }
 
 .arch-body { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; }
 .arch-board { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
@@ -95,7 +115,9 @@
 .arch-tool { gap: 6px; }
 /* The page puts seven tools into the bar of the board, so the bar wraps at every width. */
 .arch .archb-tools { flex-wrap: wrap; }
-.arch-list { display: flex; flex: none; flex-direction: column; width: 320px; min-height: 0; border-right: 1px solid var(--color-line); background: var(--color-surface); }
+/* A list, or the whole answer, is a column beside the board. The board keeps the rest of the width. */
+.arch-list { display: flex; flex: none; flex-direction: column; width: clamp(240px, 30%, 340px); min-height: 0; border-right: 1px solid var(--color-line); background: var(--color-surface); }
+.arch-whole .arch-answer-items .arch-flow-step { max-width: 100%; }
 .arch-list-head { display: flex; flex: none; align-items: center; gap: var(--space-2); height: var(--tabrow); padding: 0 var(--space-2) 0 var(--space-3); border-bottom: 1px solid var(--color-line); }
 .arch-list-head h3 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: var(--text-md); font-weight: var(--weight-strong); text-overflow: ellipsis; white-space: nowrap; }
 .arch-list-body { display: grid; flex: 1; align-content: start; gap: var(--space-2); min-height: 0; padding: var(--space-2); overflow: auto; }
@@ -133,41 +155,44 @@ button.arch-row-main:hover:not([disabled]) { background: var(--color-raised); }
 .arch-gap summary { display: flex; align-items: flex-start; gap: var(--space-2); cursor: pointer; }
 .arch-gap summary .count { flex: none; }
 
-/* On a narrow page the conversation covers the board, as a list does. */
-.arch-cover { position: absolute; z-index: 6; inset: 0; display: flex; background: var(--color-surface); }
+/* On a phone the conversation covers the board, because a conversation needs more room than a sheet. */
+.arch-cover { position: absolute; z-index: 8; inset: 0; display: flex; background: var(--color-surface); }
 .arch-chat { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; }
 .arch-chat .chat-conversation { flex: 1; min-height: 0; }
 .arch-first { display: grid; align-content: start; gap: var(--space-2); padding: var(--space-3); overflow: auto; }
 .arch-first p { margin: 0; }
 
-/* The right padding and the height keep the floating chat button of the website off the field and off the board. */
-.arch-ask { display: grid; flex: none; align-content: center; gap: var(--space-1); min-height: 68px; padding: var(--space-2) 80px var(--space-2) var(--space-3); border-top: 1px solid var(--color-line); background: var(--color-surface); }
+/* The question field under the board. */
+.arch-ask { display: grid; flex: none; align-content: center; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--color-line); background: var(--color-surface); }
 .arch-ask-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .arch-ask-row > svg { flex: none; }
 .arch-ask-row .input { flex: 1; min-width: 0; }
 .arch-ask-about { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); font-size: var(--text-sm); }
 
-/* The question field keeps the corner free for the floating chat button of the website. The button therefore stays
-   in that corner when the conversation beside the board brings a second message field. */
+/* The floating chat button of the website stands in the corner under the board. While it is shown, the question
+   field ends before it and is at least as high as it, so the button covers neither a control nor the board.
+   The button stays in that corner when the conversation beside the board brings a second message field. */
+body:has(.studio-launch) .arch-ask {
+  min-height: calc(var(--space-12) + var(--space-4) + var(--space-2));
+  padding-right: calc(max(var(--space-4), env(safe-area-inset-right)) + var(--space-12) + var(--space-3));
+  padding-bottom: max(var(--space-2), env(safe-area-inset-bottom));
+}
 .main:has(.arch .arch-ask) ~ .studio-launch { bottom: max(var(--space-4), env(safe-area-inset-bottom)); }
 
 /* Focus mode gives the room of the head and of the freshness strip to the board. */
 .arch.focus .arch-head, .arch.focus .arch-fresh { display: none; }
 
-/* A narrow page, such as a phone: a list covers the board until a row is chosen, and the tools show their icons. */
+/* A page that is tight, such as one beside another pane: the tools show their icons. */
 @container arch (max-width: 900px) {
-  .arch-list { position: absolute; z-index: 5; inset: 0; width: auto; border-right: 0; }
   .arch-tool > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .arch-head p { display: none; }
-  /* The controls of a tour, a flow or an answer come first, and the steps of a flow are one row that scrolls. */
-  .arch-guide { flex-wrap: wrap; max-height: 42%; }
-  .arch-guide > svg { display: none; }
-  .arch-guide-steps { order: -1; flex-basis: 100%; justify-content: flex-start; }
-  .arch-guide-body { flex-basis: 100%; }
-  .arch-flow-steps { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; justify-self: stretch; padding-bottom: 2px; }
-  .arch-flow-steps > li { flex: none; }
-  .arch-start { padding: var(--space-4) var(--space-4) 88px; }
-  .arch-ask-row > svg { display: none; }
   .arch-strip .arch-progress { display: none; }
   .arch-strip-row { flex-wrap: wrap; }
+}
+
+/* A phone: a list is a sheet over the lower part of the board, and it closes when a row is chosen. */
+@media (max-width: 860px) {
+  .arch-list { position: absolute; z-index: 7; right: 0; bottom: 0; left: 0; width: auto; max-height: 82%; border-top: 1px solid var(--color-line-strong); border-right: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-2); }
+  .arch-start { padding: var(--space-4) var(--space-4) 88px; }
+  .arch-ask-row > svg { display: none; }
 }

@@ -9,15 +9,15 @@ import {
   SaveArchitectureCorrectionResponseSchema, StartArchitectureAnalysisResponseSchema, WatchArchitectureResponseSchema, type WatchArchitectureResponse,
 } from '@lgtm/api/architecture';
 import {
-  choiceOfJob, exportArchitecture, graphReader, saveCorrection, sourcePath, startAnalysis, startRequest, watchArchitecture,
+  architectureReturn, choiceOfJob, exportArchitecture, graphReader, keepReturn, saveCorrection, sourcePath, startAnalysis, startRequest, watchArchitecture,
 } from '../src/server/architecture';
 import type { SessionScope } from '../src/server/sync';
 import { linkKey } from '../src/screens/architecture/board/types';
 import {
-  answerPointers, boardOf, cardFor, chainOf, costText, crossingText, failureText, fallbacks, flowPointers, freshnessView, marksFor, phaseOf, plain,
-  sharedBoard, stepReach,
+  answerPointers, boardOf, cardFor, chainOf, costText, crossingText, failureText, fallbacks, firstWords, flowPointers, freshnessView, marksFor, pathAncestors, pathIn,
+  phaseOf, plain, sharedBoard, stepReach,
 } from '../src/screens/architecture/logic';
-import { goBack, guided, HOME, lead, moveTo, placeAddress, readPlace, settle, writePlace } from '../src/screens/architecture/place';
+import { goBack, guided, HOME, lead, moveTo, placeAddress, readPlace, settle, WHOLE_ANSWER, writePlace } from '../src/screens/architecture/place';
 
 const folder = (id: string) => ({ place: { case: 'folderId' as const, value: id } });
 const tick = () => new Promise((done) => setTimeout(done, 0));
@@ -180,6 +180,25 @@ describe('the address of a source location', () => {
   it('leaves the line out for a whole file', () => {
     expect(sourcePath('repo', folder('main') as never, 'README.md')).toBe('/r/repo/files?checkout=f%3Amain&f=README.md');
   });
+  it('carries the Architecture place to return to, and the Files page reads it back', () => {
+    const place = '/r/repo/design/architecture?flow=approve&step=3&at=e%3APOST+%2Fapi';
+    const address = sourcePath('repo', folder('main') as never, 'src/app/main.ts', 42, place);
+    expect(address.startsWith('/r/repo/files?checkout=f%3Amain&f=src%2Fapp%2Fmain.ts&line=42&back=')).toBe(true);
+    const query = new URLSearchParams(address.split('?')[1]);
+    expect(architectureReturn(query)).toBe(place);
+    // The address of another file keeps the way back.
+    expect(architectureReturn(new URLSearchParams(keepReturn('/r/repo/files?checkout=f%3Amain&f=README.md', query).split('?')[1]))).toBe(place);
+    expect(keepReturn('/r/repo/files', query)).toBe('/r/repo/files?' + new URLSearchParams({ back: place }));
+    expect(keepReturn('/r/repo/files?f=a', new URLSearchParams('f=b'))).toBe('/r/repo/files?f=a');
+  });
+  it('accepts only the address of an Architecture page as the way back', () => {
+    const back = (value: string) => architectureReturn(new URLSearchParams({ back: value }));
+    expect(back('/r/repo/design/architecture')).toBe('/r/repo/design/architecture');
+    expect(back('/p/project-1/design/architecture?item=f%3Aa')).toBe('/p/project-1/design/architecture?item=f%3Aa');
+    for (const other of ['', '/home', '/r/repo/files', '/r/repo/design/architecture/more', '//evil.example/r/x/design/architecture', 'https://evil.example/r/x/design/architecture',
+      'javascript:alert(1)', '/r/repo/design/architecture#x', '/r/a/b/design/architecture']) expect(back(other)).toBe('');
+    expect(architectureReturn(new URLSearchParams('f=a'))).toBe('');
+  });
 });
 
 describe('the place in the address', () => {
@@ -208,6 +227,17 @@ describe('the place in the address', () => {
     expect(back).toMatchObject({ focus: 'a:web', page: 1, item: 'f:x', flow: '', answer: '', was: '', list: 'flows' });
     expect(settle(moved)).toMatchObject({ focus: 'a:server', flow: '', was: '' });
     expect(goBack(lead({ ...HOME }, { tour: 0 })).focus).toBe('');
+  });
+
+  it('keeps the whole answer as the panel beside the board, and closes it with its answer', () => {
+    const shown = readPlace(new URLSearchParams('answer=answer-1&list=answer'));
+    expect(shown.list).toBe(WHOLE_ANSWER);
+    expect(readPlace(writePlace(new URLSearchParams(), shown)).list).toBe(WHOLE_ANSWER);
+    expect(settle(shown).list).toBe('');
+    expect(goBack({ ...shown, was: 'at=a%3Aweb' }).list).toBe('');
+    expect(lead(shown, { flow: 'approve' }).list).toBe('');
+    // A list is no part of an answer, so it stays.
+    expect(settle({ ...shown, list: 'flows' }).list).toBe('flows');
   });
 });
 
@@ -279,6 +309,33 @@ describe('where an item sits', () => {
   it('falls back to the nearest board above an item that is gone, and to the system view last', () => {
     expect(fallbacks(['', 'a:web', 'd:web/ui'])).toEqual(['d:web/ui', 'a:web', '']);
     expect(fallbacks(undefined)).toEqual(['']);
+  });
+});
+
+describe('what stands above an item that carries a path', () => {
+  it('names the file of a definition and every folder above it, nearest first', () => {
+    expect(pathAncestors('s:web/src/api/imports.ts#approveImport')).toEqual(['f:web/src/api/imports.ts', 'd:web/src/api', 'd:web/src', 'd:web']);
+    expect(pathAncestors('f:web/src/page.ts')).toEqual(['d:web/src', 'd:web']);
+    expect(pathAncestors('d:web/src')).toEqual(['d:web']);
+    expect(pathAncestors('f:README.md')).toEqual([]);
+  });
+  it('names nothing for an item without a path', () => {
+    for (const id of ['', 'sys', 'a:web.api', 'e:POST /api/imports/{id}/approve', 't:orders', 'x:mail', 's:broken']) expect(pathAncestors(id)).toEqual([]);
+  });
+  it('reads the path of an identifier', () => {
+    expect(pathIn('s:web/src/a.ts#run')).toBe('web/src/a.ts');
+    expect(pathIn('f:web/src/a.ts')).toBe('web/src/a.ts');
+    expect(pathIn('d:web')).toBe('web');
+    expect(pathIn('a:web')).toBe('');
+  });
+});
+
+describe('the first words of an answer', () => {
+  it('are the first paragraph without the marks of the formatting', () => {
+    expect(firstWords('**Approving** an import starts in `web`.\nIt ends in the worker.\n\n1. First\n2. Second')).toBe('Approving an import starts in web. It ends in the worker.');
+    expect(firstWords('# Title\n- one [link](https://example.org)\n- two')).toBe('Title one link two');
+    expect(firstWords('')).toBe('');
+    expect(firstWords('x'.repeat(900))).toHaveLength(600);
   });
 });
 

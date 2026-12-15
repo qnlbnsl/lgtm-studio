@@ -11,9 +11,8 @@ import * as act from '../actions';
 import * as mocks from '../live/mocks';
 import { Avatar, Back, OwnerAvatar, Dialog, registerDialog, Empty, NotConnected } from '../ui';
 import { useCanvas, Canvas, ZoomControls, RepoDesign, ServerRepoDesign, RecordedRepositoryFlows, RefreshDesignButton, ServerDesignFrame, showDesignEditor, type CanvasState } from './design';
-import { MapTab } from './map';
-import { BrowserPage, browserTabs, designPage } from './browser';
-import { designPages } from './architecture/design-pages';
+import { browserTabs, designPage } from './browser';
+import { designPages, designTool } from './architecture/design-pages';
 import type { ComponentType } from 'preact';
 import type { DisplaySelection } from '../live/mocks';
 import type { Id, Ms, Project, Route, State } from '../types';
@@ -898,9 +897,10 @@ export function DesignTab({ s, project: p, route }: { s: State; project: Project
     ])}
   </nav>;
   if (view === 'screen') return <div class="wf mk-full">{nav}<ScreenView key={route.parts[4]} s={s} p={p} m={m} id={route.parts[4]} /></div>;
-  if (!live.on && view === 'architecture') return <div class="wf mk-full">{!s.ui.focus && nav}<MapTab s={s} project={p} /></div>;
+  // Browser, Previews and Architecture are mounted from the one list of such pages, as the server's Design view does.
+  const tool = !live.on && (view === 'architecture' || browsers.some(([id]) => id === view)) ? designTool(view) : undefined;
+  if (tool) return <div class="wf mk-full">{!(tool.hidesRowInFocus && s.ui.focus) && nav}{tool.render({ s, place: p, route, base: `/p/${p.id}/design` })}</div>;
   if (!live.on && view === 'file') return <div class="wf mk-full">{nav}<RepoDesign s={s} repoId={p.repo} within={{ base: `/p/${p.id}/design/file`, cat: route.parts[4], item: route.parts[5] }} /></div>;
-  if (!live.on && browsers.some(([id]) => id === view)) return <div class="wf mk-full">{nav}<BrowserPage s={s} project={p} route={route} /></div>;
   const body = view === 'changes' ? <Changes s={s} p={p} m={m} /> : view === 'data' ? <Data m={m} /> : view === 'components' ? <Components m={m} /> : <Screens s={s} p={p} m={m} />;
   return <div class="wf" data-main aria-busy={live.on && mocks.busy('read-mocks:' + p.id)}>
     {nav}

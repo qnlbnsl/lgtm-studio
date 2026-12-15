@@ -150,7 +150,8 @@ function Finding({ finding, nameOf, onPick, onOpenSource }: { finding: Architect
 function correctionText(c: ArchitectureCorrection, nameOf: (id: string) => string): string {
   const values = { item: nameOf(c.itemId), to: nameOf(c.toItemId), text: c.text };
   switch (c.kind) {
-    case ArchitectureCorrectionKind.RENAME: return t('architecture.corrections.rename', values);
+    // The item carries its new name already, so the sentence names it by its path.
+    case ArchitectureCorrectionKind.RENAME: return t('architecture.corrections.rename', { ...values, item: pathOf(c.itemId) });
     case ArchitectureCorrectionKind.DESCRIBE: return t('architecture.corrections.describe', values);
     case ArchitectureCorrectionKind.MOVE: return t('architecture.corrections.move', values);
     case ArchitectureCorrectionKind.STATUS: return t('architecture.corrections.status', values);

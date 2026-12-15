@@ -3,6 +3,7 @@ import { create } from '@bufbuild/protobuf';
 import { ArchitectureAreaKind, ArchitectureBasis, ArchitectureBoardSchema, ArchitectureItemKind, ArchitectureLinkKind, ArchitectureStatus, type ArchitectureBoard } from '@lgtm/api/architecture';
 import { h, render } from 'preact';
 import { BoardView, linkKey, type BoardMark, type BoardViewProps } from '../src/screens/architecture/board';
+import { openingZoom, wholeZoom } from '../src/screens/architecture/board/canvas';
 
 /** A board of three areas in a row, one user outside and one store outside. */
 function sample(change: Partial<Parameters<typeof create<typeof ArchitectureBoardSchema>>[1] & object> = {}): ArchitectureBoard {
@@ -298,7 +299,7 @@ describe('the board view of the Architecture map', () => {
     expect(key(main('d:api'), '-').defaultPrevented).toBe(true);
     key(main('d:api'), '-');
     await settle();
-    expect(percent()).toBe('80%');
+    expect(percent()).toBe('85%');
     key(main('d:api'), '+');
     key(main('d:api'), '0');
     await settle();
@@ -307,6 +308,127 @@ describe('the board view of the Architecture map', () => {
     const browser = new KeyboardEvent('keydown', { key: '+', ctrlKey: true, bubbles: true, cancelable: true });
     main('d:api').dispatchEvent(browser);
     expect(browser.defaultPrevented).toBe(false);
+  });
+
+  /** Gives the window of the board a size, which the test document does not have by itself. */
+  function windowOf(width: number, height: number) {
+    const scroller = (el: Element) => el.classList.contains('archb-scroll');
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) { return scroller(this) ? width : 0; });
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) { return scroller(this) ? height : 0; });
+  }
+  const world = () => {
+    const el = root.querySelector<HTMLElement>('.archb-world')!;
+    return { zoom: Number(/scale\(([\d.]+)\)/.exec(el.style.transform)![1]), left: parseFloat(el.style.left), top: parseFloat(el.style.top), width: parseFloat(el.style.width), height: parseFloat(el.style.height), detail: el.dataset.detail, grow: Number(el.style.getPropertyValue('--archb-k')) };
+  };
+  /** A chain of cards that is far wider than any window. */
+  const wide = (count: number) => sample({
+    cards: Array.from({ length: count }, (_, i) => ({ id: 'c' + i, kind: ArchitectureItemKind.FILE, label: 'file-' + i + '.go', files: 1 })),
+    usedBy: [], uses: [],
+    links: Array.from({ length: count - 1 }, (_, i) => ({ from: 'c' + i, to: 'c' + (i + 1), basis: ArchitectureBasis.OBSERVED, connections: 1 })),
+  });
+
+  it('knows the zoom that shows a whole picture, and how a board opens', () => {
+    expect(wholeZoom(0, 0, 900, 500)).toBe(1);
+    expect(wholeZoom(1064, 564, 500, 250)).toBe(1);
+    expect(wholeZoom(1064, 564, 2000, 500)).toBe(0.5);
+    expect(wholeZoom(1064, 564, 1000, 1000)).toBe(0.5);
+    expect(openingZoom(1064, 564, 2000, 500)).toEqual({ zoom: 0.5, whole: true });
+    // Too wide for a readable zoom: the height decides, up to 70 percent.
+    expect(openingZoom(1064, 564, 4000, 500)).toEqual({ zoom: 0.7, whole: false });
+    expect(openingZoom(1064, 564, 4000, 1000)).toEqual({ zoom: 0.5, whole: false });
+    // Too large in both directions.
+    expect(openingZoom(1064, 564, 4000, 2000)).toEqual({ zoom: 0.5, whole: false });
+  });
+
+  it('opens a board with every card inside the window, in the middle of it, and Fit does the same', async () => {
+    windowOf(700, 520);
+    draw();
+    await settle();
+    const at = world();
+    expect(at.zoom).toBeLessThan(1);
+    expect(at.zoom).toBeGreaterThanOrEqual(0.4);
+    // The whole picture is inside the window with the space around it, and it is centred in both directions.
+    expect(at.width * at.zoom).toBeLessThanOrEqual(700 - 64);
+    expect(at.height * at.zoom).toBeLessThanOrEqual(520 - 64);
+    expect(Math.abs(at.left - (700 - at.width * at.zoom) / 2)).toBeLessThanOrEqual(1);
+    expect(Math.abs(at.top - (520 - at.height * at.zoom) / 2)).toBeLessThanOrEqual(1);
+    const surface = root.querySelector<HTMLElement>('.archb-surface')!;
+    expect([surface.style.width, surface.style.height]).toEqual(['700px', '520px']);
+    expect(root.querySelector('.archb-beyond')).toBeNull();
+    // After a zoom by hand, Fit returns to the same picture.
+    root.querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!.click();
+    await settle();
+    expect(world().zoom).toBeGreaterThan(at.zoom);
+    [...root.querySelectorAll<HTMLButtonElement>('.archb-zoom button')].find((b) => b.textContent === 'Fit')!.click();
+    await settle();
+    expect(world()).toEqual(at);
+  });
+
+  it('opens a board that is too large on its left side, and says that more lies to the right', async () => {
+    windowOf(700, 520);
+    draw({ board: wide(24) });
+    await settle();
+    const at = world();
+    expect(at.width * at.zoom).toBeGreaterThan(700);
+    expect(at.zoom).toBeGreaterThanOrEqual(0.4);
+    const scroll = root.querySelector<HTMLElement>('.archb-scroll')!;
+    expect(scroll.scrollLeft).toBe(0);
+    const hint = root.querySelector<HTMLButtonElement>('.archb-foot .archb-beyond')!;
+    expect(hint.textContent).toBe('More of the map lies to the right');
+    const scrollTo = vi.fn();
+    scroll.scrollTo = scrollTo as unknown as typeof scroll.scrollTo;
+    hint.click();
+    await settle();
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo.mock.calls[0]![0].left).toBe(560);
+    expect(root.querySelector('.archb-beyond')).toBeNull();
+    // Fit shows all of it, below the readable zoom when that is what it takes.
+    [...root.querySelectorAll<HTMLButtonElement>('.archb-zoom button')].find((b) => b.textContent === 'Fit')!.click();
+    await settle();
+    expect(world().width * world().zoom).toBeLessThanOrEqual(700 - 64);
+  });
+
+  it('keeps the texts of a card readable when the picture is small, and drops the summary when there is no room', async () => {
+    draw();
+    expect(world().detail).toBe('full');
+    expect(world().grow).toBe(1);
+    const name = main('d:jobs').getAttribute('aria-label');
+    const line = () => Number(root.querySelector('.archb-link[data-from="a:website"] .archb-link-line')!.getAttribute('stroke-width'));
+    const thick = line();
+    key(main('d:api'), '-');
+    key(main('d:api'), '-');
+    await settle();
+    // At 70 percent the texts are enlarged inside the picture by one divided by the zoom.
+    expect(root.querySelector('.archb-zoom .num')!.textContent).toBe('70%');
+    expect(world().detail).toBe('compact');
+    expect(world().grow).toBeCloseTo(1 / 0.7, 2);
+    expect(line()).toBeGreaterThan(thick);
+    key(main('d:api'), '-');
+    key(main('d:api'), '-');
+    key(main('d:api'), '-');
+    await settle();
+    expect(root.querySelector('.archb-zoom .num')!.textContent).toBe('40%');
+    expect(world().detail).toBe('label');
+    expect(world().grow).toBe(2.5);
+    key(main('d:api'), '-');
+    await settle();
+    // Below the readable zoom the texts shrink with the picture.
+    expect(world().grow).toBe(2.5);
+    // The card still holds its marks, and its accessible name says everything.
+    expect(card('d:jobs').querySelector('.archb-card-status')!.textContent).toBe('Legacy');
+    expect(card('d:jobs').querySelector('.archb-card-flag.findings')!.textContent).toBe('2');
+    expect(main('d:jobs').getAttribute('aria-label')).toBe(name);
+  });
+
+  it('explains the line styles under the canvas, where no card can be covered', () => {
+    draw();
+    const legend = root.querySelector('.archb-foot [role="group"][aria-label="Line styles"]')!;
+    expect(legend.textContent).toBe('ObservedInferredCrosses a process boundary');
+    expect(root.querySelector('.archb-stage .archb-legend')).toBeNull();
+    expect(root.querySelector('.archb-stage .archb-pager')).toBeNull();
+    expect(root.querySelector('.archb-foot')!.hasAttribute('data-more')).toBe(false);
+    draw({ board: sample({ page: 0, pages: 3, moreCards: 96 }) });
+    expect(root.querySelector('.archb-foot[data-more] .archb-pager')).not.toBeNull();
   });
 
   it('zooms around the pointer on a wheel with the Control key, and leaves a plain wheel to scroll', async () => {

@@ -63,6 +63,12 @@ export const DESIGN_PAGES: readonly DesignPage[] = [
   },
 ];
 
+/**
+ * A page of the list by its identifier. A Design view that draws its own row of pages, such as the sample of the
+ * website, mounts the page through this function, so that every Design view shows the same page.
+ */
+export const designTool = (id: string): DesignPage | undefined => DESIGN_PAGES.find((page) => page.id === id);
+
 /** The pages of the list that this place can show, in the order of the row. */
 export function designPages(place: Project): DesignPage[] {
   return DESIGN_PAGES.filter((page) => page.offered(place));

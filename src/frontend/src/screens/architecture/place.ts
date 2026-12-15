@@ -9,6 +9,10 @@
 export const LISTS = ['flows', 'screens', 'entries', 'changes', 'findings', 'coverage', 'history', 'corrections'] as const;
 export type ListName = typeof LISTS[number];
 
+/** The panel beside the board that shows the whole text of the drawn answer. It takes the place of a list. */
+export const WHOLE_ANSWER = 'answer';
+export type PanelName = ListName | typeof WHOLE_ANSWER;
+
 /** The flow identifier that stands for a path traced between two chosen items. */
 export const TRACED = 'trace';
 
@@ -24,8 +28,8 @@ export interface Place {
   /** The two ends of the open link. */
   from: string;
   to: string;
-  /** The open list panel. */
-  list: ListName | '';
+  /** The open panel beside the board: a list, or the whole answer. */
+  list: PanelName | '';
   /** The stop of the guided tour, from zero. Minus one when the tour is closed. */
   tour: number;
   /** The playing flow, and its step from zero. */
@@ -72,7 +76,7 @@ export function readPlace(query: URLSearchParams): Place {
     item: query.get('item') ?? '',
     from: query.get('from') ?? '',
     to: query.get('to') ?? '',
-    list: (LISTS as readonly string[]).includes(list) ? list as ListName : '',
+    list: list === WHOLE_ANSWER || (LISTS as readonly string[]).includes(list) ? list as PanelName : '',
     // The address counts stops and steps from one, as the page shows them.
     tour: query.has('tour') ? Math.max(0, count(query.get('tour')) - 1) : -1,
     flow,
@@ -126,17 +130,20 @@ export function remembered(place: Place): string {
   return writePlace(new URLSearchParams(), spot).toString() || 'at=';
 }
 
+/** The whole answer closes with its answer. A list stays open. */
+const withoutAnswer = (list: PanelName | ''): ListName | '' => (list === WHOLE_ANSWER ? '' : list);
+
 /** Starts a tour, a flow or an answer from a place. It keeps the place to return to, unless one is already kept. */
 export function lead(place: Place, change: Partial<Place>): Place {
   return {
-    ...place, tour: -1, flow: '', step: 0, answer: '', traceFrom: '', traceTo: '',
+    ...place, tour: -1, flow: '', step: 0, answer: '', traceFrom: '', traceTo: '', list: withoutAnswer(place.list),
     was: place.was || remembered(place), ...change,
   };
 }
 
 /** Ends the tour, the flow or the answer. The board stays where it is. */
 export function settle(place: Place): Place {
-  return { ...place, tour: -1, flow: '', step: 0, answer: '', traceFrom: '', traceTo: '', was: '' };
+  return { ...place, tour: -1, flow: '', step: 0, answer: '', traceFrom: '', traceTo: '', list: withoutAnswer(place.list), was: '' };
 }
 
 /** Ends the tour, the flow or the answer, and returns the board to the place that `was` keeps. */

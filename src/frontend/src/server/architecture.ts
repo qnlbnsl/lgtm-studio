@@ -311,14 +311,30 @@ export function forgetGraphs(scope: SessionScope): void {
 
 // ---- addresses ---------------------------------------------------------------------------------------
 
+/** The key of the Files address that holds the Architecture address to return to. */
+const RETURN_KEY = 'back';
+
 /**
  * The address of a source location on the Files page of the repository, at the checkout that the graph was drawn from.
- * Line 0 opens the whole file.
+ * Line 0 opens the whole file. `back` is the Architecture address that the link was followed from, and the Files page
+ * offers the way back to it.
  */
-export function sourcePath(repositoryId: string, checkout: CheckoutRef | undefined, path: string, line = 0): string {
-  const base = '/r/' + encodeURIComponent(repositoryId);
-  const key = refKey(checkout);
-  if (key) return filePath(base, key, path, line);
-  // A graph without a checkout still opens the file. The Files page then shows the main checkout.
-  return `${base}/files?${new URLSearchParams({ f: path, ...(line >= 1 && { line: String(Math.floor(line)) }) })}`;
+export function sourcePath(repositoryId: string, checkout: CheckoutRef | undefined, path: string, line = 0, back = ''): string {
+  const address = filePath('/r/' + encodeURIComponent(repositoryId), refKey(checkout), path, line);
+  return back ? `${address}&${new URLSearchParams({ [RETURN_KEY]: back })}` : address;
+}
+
+/**
+ * The Architecture address that a Files address names as the way back, or nothing.
+ * The address comes from the address bar, so only the address of an Architecture page inside this website is accepted.
+ */
+export function architectureReturn(query: URLSearchParams): string {
+  const back = query.get(RETURN_KEY) ?? '';
+  return /^\/[rp]\/[^/?#\s]+\/design\/architecture(\?[^#\s]*)?$/.test(back) ? back : '';
+}
+
+/** A Files address with the same way back to Architecture as the address that the person is on. */
+export function keepReturn(address: string, query: URLSearchParams): string {
+  const back = architectureReturn(query);
+  return back ? `${address}${address.includes('?') ? '&' : '?'}${new URLSearchParams({ [RETURN_KEY]: back })}` : address;
 }

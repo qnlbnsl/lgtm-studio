@@ -5,7 +5,7 @@
 // The website is the real build, and the server is the sample workspace of the mock server (see
 // support/architecture-site.ts). The repository `dockside` holds a saved graph from the start, so nothing here needs
 // an analysis, and every check ends by counting that none was started unless the person asked for a refresh.
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { architectureSample as sample, architectureTest as test, shot } from './support/architecture-site';
 
 const exact = { exact: true };
@@ -18,6 +18,39 @@ const toolbar = (page: Page) => page.locator('.archb-tools');
 const place = (page: Page) => new URL('http://page' + new URL(page.url()).hash.slice(1)).searchParams;
 const query = (values: Record<string, string>) => new URLSearchParams(values).toString();
 const symbol = (path: string, name: string) => `s:${path}#${name}`;
+
+/** The share of the height of the Architecture page that the board has, with its bar and its canvas. */
+async function boardShare(page: Page): Promise<number> {
+  const [board, whole] = await Promise.all([page.locator('.arch-board').boundingBox(), arch(page).boundingBox()]);
+  return board!.height / whole!.height;
+}
+/**
+ * On a phone a tour, a flow and an answer are one line, and a button opens the rest. This opens the rest, as a person
+ * would who wants to read the note and the evidence. A wide window shows everything, and has no such button.
+ */
+async function unfold(player: Locator): Promise<void> {
+  const more = player.getByRole('button', { name: 'Details of the step', ...exact });
+  if (await more.count() && await more.getAttribute('aria-expanded') === 'false') await more.click();
+}
+type Box = { x: number; y: number; width: number; height: number };
+const apart = (a: Box, b: Box) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+/** The floating chat button of the website covers no control of the question field, and it stays off the board. */
+async function expectChatButtonClear(page: Page): Promise<void> {
+  const button = await page.locator('.studio-launch').boundingBox();
+  expect(button, 'The floating chat button is shown.').not.toBeNull();
+  const form = page.getByRole('form', { name: 'Ask the Architecture agent', ...exact });
+  const controls = { field: form.getByRole('textbox', { name: 'Question', ...exact }), ask: form.getByRole('button', { name: 'Ask', ...exact }), conversation: form.locator('button[aria-pressed]') };
+  for (const [name, control] of Object.entries(controls)) {
+    const box = await control.boundingBox();
+    expect(box, name).not.toBeNull();
+    expect(apart(button!, box!), `The floating chat button does not cover the ${name} control.`).toBe(true);
+    // Every control keeps a size that a finger can press.
+    expect(box!.width, name).toBeGreaterThanOrEqual(24);
+  }
+  const band = await form.boundingBox();
+  expect(button!.y, 'The floating chat button stays below the board.').toBeGreaterThanOrEqual(band!.y);
+  expect(button!.x, 'The question field ends before the floating chat button.').toBeGreaterThanOrEqual((await controls.conversation.boundingBox())!.x + (await controls.conversation.boundingBox())!.width);
+}
 
 /** Opens the board inside a card with the small arrow of the card. */
 const open = (page: Page, id: string) => card(page, id).locator('.archb-card-open').click();
@@ -48,6 +81,7 @@ test('a saved graph opens on its system view from the cache, without any job', a
   // A wide window explains the line styles under the board. A phone has no room for the legend.
   if (info.project.name !== 'phone') await expect(page.getByRole('group', { name: 'Line styles', ...exact })).toContainText('Crosses a process boundary');
   await expect(arch(page)).toContainText('The agent reviewed the boundaries. The checkout has not changed since.');
+  await expectChatButtonClear(page);
   await shot(page, info, 'system-view');
 
   // The page read the saved state, the lists of the graph and one board. It started nothing.
@@ -182,9 +216,27 @@ test('a flow is played step by step across a process boundary, and its evidence 
   await expect(list.locator('.arch-row-title')).toContainText(['Approve an import', 'Apply an approved import', 'Upload a supplier file', 'Sign in']);
   await list.getByRole('button', { name: /^Approve an import/ }).click();
 
+  const phone = info.project.name === 'phone';
   const player = page.getByRole('region', { name: 'Flow: Approve an import', ...exact });
   await expect(player).toBeVisible();
   await expect(player).toContainText('Step 1 of 10');
+  if (phone) {
+    // A phone has no room for a list and the board, so the list closes, and the player is one line above the board.
+    await expect(list).toHaveCount(0);
+    await expect(player.getByRole('heading', { level: 3 })).toHaveText('Import review screen');
+    expect((await player.boundingBox())!.height).toBeLessThanOrEqual(56);
+    expect(await boardShare(page)).toBeGreaterThanOrEqual(0.6);
+    await shot(page, info, 'flow-one-line');
+  } else {
+    // A wide window keeps the list beside the board, so the person sees the steps being marked while the list is open.
+    await expect(list).toBeVisible();
+    const [listBox, boardBox] = await Promise.all([list.boundingBox(), page.locator('.archb-shell-board').boundingBox()]);
+    expect(listBox!.x + listBox!.width).toBeLessThanOrEqual(boardBox!.x + 1);
+    expect(boardBox!.width).toBeGreaterThanOrEqual(600);
+    // The player is a few short rows, and the board keeps most of the height of the page.
+    expect(await boardShare(page)).toBeGreaterThanOrEqual(0.6);
+  }
+  await unfold(player);
   await expect(player).toContainText('The flow starts here.');
   const steps = player.getByRole('list', { name: 'Steps of the flow', ...exact }).getByRole('button');
   await expect(steps).toHaveCount(10);
@@ -207,7 +259,8 @@ test('a flow is played step by step across a process boundary, and its evidence 
   await expect(steps.nth(2)).toHaveAttribute('aria-current', 'step');
   await expect(steps.nth(2)).toHaveClass(/cross/);
   await expect(player.getByRole('heading', { level: 3 })).toContainText('POST /api/imports/{id}/approve');
-  await expect(player.getByRole('heading', { level: 3 }).locator('.tag')).toHaveText('Server');
+  await expect(player.locator('.tag')).toHaveText('Server');
+  if (!phone) expect(await boardShare(page)).toBeGreaterThanOrEqual(0.6);
   await expect(card(page, 'e:POST /api/imports/{id}/approve')).toHaveAttribute('data-mark', 'current');
   expect(place(page).get('step')).toBe('3');
   // The board keeps the current step in sight.
@@ -221,20 +274,35 @@ test('a flow is played step by step across a process boundary, and its evidence 
   await expect(card(page, 'e:POST /api/imports/{id}/approve')).toHaveAttribute('data-mark', 'current');
 
   // The evidence of the step is the line of the website that sends the request.
+  await unfold(again);
+  const from = new URL(page.url()).hash.slice(1);
   const evidence = again.getByRole('list', { name: 'Evidence in the source', ...exact }).getByRole('button', { name: 'web/src/api/imports.ts:50', ...exact });
   await evidence.click();
   await expect(page).toHaveURL(/#\/r\/dockside\/files\?/);
-  expect(Object.fromEntries(place(page))).toEqual({ checkout: 'f:folder-dockside', f: 'web/src/api/imports.ts', line: '50' });
+  // The link names the file, the line and the place on the Architecture page to return to.
+  expect(Object.fromEntries(place(page))).toEqual({ checkout: 'f:folder-dockside', f: 'web/src/api/imports.ts', line: '50', back: from });
   const editor = page.locator('.cm-editor');
   await expect(editor).toHaveClass(/cm-linked-line/);
   await expect(editor.locator('.cm-activeLine')).toContainText("return request('POST', '/api/imports/{id}/approve');");
   await expect(editor.locator('.cm-activeLine')).toBeInViewport();
   await shot(page, info, 'files-at-line');
 
-  // Back returns to the flow at the same step.
+  // The Files page offers the way back.
+  const back = page.getByRole('link', { name: 'Back to Architecture', ...exact });
+  await expect(back).toBeVisible();
+  await shot(page, info, 'files-way-back');
+  await back.click();
+  // It returns to the same flow at the same step, on the same board.
+  expect(new URL(page.url()).hash.slice(1)).toBe(from);
+  await expect(page.getByRole('region', { name: 'Flow: Approve an import', ...exact })).toContainText('Step 3 of 10');
+  await expect(card(page, 'e:POST /api/imports/{id}/approve')).toHaveAttribute('data-mark', 'current');
+  // The Back of the browser still leads to the file.
   await page.goBack();
+  await expect(page).toHaveURL(/#\/r\/dockside\/files\?/);
+  await page.goForward();
   await expect(page.getByRole('region', { name: 'Flow: Approve an import', ...exact })).toContainText('Step 3 of 10');
   // The last step returns to the website, which is the second crossing of this flow.
+  await unfold(page.getByRole('region', { name: 'Flow: Approve an import', ...exact }));
   await page.getByRole('region', { name: 'Flow: Approve an import', ...exact }).getByRole('list', { name: 'Steps of the flow', ...exact }).getByRole('button').nth(9).click();
   await expect(page.getByRole('region', { name: 'Flow: Approve an import', ...exact }).locator('.arch-cross')).toHaveText(/crosses a process boundary into Website\./);
   // Closing the player leaves the board where the flow put it.
@@ -251,13 +319,23 @@ test('a definition in the details opens the Files page at its line', async ({ pa
   await expect(panel).toBeVisible();
   await panel.getByRole('button', { name: 'Open source', ...exact }).click();
   await expect(page).toHaveURL(/#\/r\/dockside\/files\?/);
-  expect(Object.fromEntries(place(page))).toEqual({ checkout: 'f:folder-dockside', f: 'server/imports/approve.go', line: '21' });
+  expect(Object.fromEntries(place(page))).toEqual({
+    checkout: 'f:folder-dockside', f: 'server/imports/approve.go', line: '21',
+    back: `/r/${repository}/design/architecture?` + query({ at: 'f:server/imports/approve.go', item: approve }),
+  });
+  await expect(page.getByRole('link', { name: 'Back to Architecture', ...exact })).toBeVisible();
   await expect(page.locator('.cm-editor')).toHaveClass(/cm-linked-line/);
   await expect(page.locator('.cm-editor .cm-activeLine')).toContainText('func Approve() {');
   // A link without a line still opens the file, and marks nothing.
   await page.goto(site.other(repository, 'files?' + query({ checkout: 'f:folder-dockside', f: 'server/imports/approve.go' })));
   await expect(page.locator('.cm-editor .cm-content')).toContainText('func Approve() {');
   await expect(page.locator('.cm-editor')).not.toHaveClass(/cm-linked-line/);
+  // A file that was not opened from the Architecture page offers no way back to it.
+  await expect(page.getByRole('link', { name: 'Back to Architecture', ...exact })).toHaveCount(0);
+  // An address that names another place as the way back offers none either.
+  await page.goto(site.other(repository, 'files?' + query({ checkout: 'f:folder-dockside', f: 'server/imports/approve.go', back: '/home' })));
+  await expect(page.locator('.cm-editor .cm-content')).toContainText('func Approve() {');
+  await expect(page.getByRole('link', { name: 'Back to Architecture', ...exact })).toHaveCount(0);
 });
 
 test('a question opens the dedicated conversation beside the graph, and the answer is marked on the board', async ({ page, site }, info) => {
@@ -277,9 +355,22 @@ test('a question opens the dedicated conversation beside the graph, and the answ
 
   // The agent answers. The page draws the answer at once: a walkthrough in order, with its first item current.
   site.control.advance();
+  const phone = info.project.name === 'phone';
   const answer = page.getByRole('region', { name: 'Answer of the agent', ...exact });
   await expect(answer).toBeVisible();
   await expect(answer).toContainText('Import review screen');
+  if (phone) {
+    // A phone shows the answer as one line, and the conversation covers the board until the person closes it.
+    expect((await answer.boundingBox())!.height).toBeLessThanOrEqual(56);
+  } else {
+    // The answer is a short player above the board, however many items it has. The board keeps most of the height.
+    expect((await answer.boundingBox())!.height).toBeLessThanOrEqual(160);
+    expect(await boardShare(page)).toBeGreaterThanOrEqual(0.6);
+    await expect(answer).toContainText('Approving an import starts in the website');
+  }
+  // The floating chat button stays clear of the question field while the conversation brings its own message field.
+  await expectChatButtonClear(page);
+  await unfold(answer);
   const items = answer.getByRole('list', { name: 'Items of the answer', ...exact }).getByRole('button');
   await expect(items.first()).toHaveAttribute('aria-current', 'step');
   expect(await items.count()).toBeGreaterThan(8);
@@ -295,6 +386,7 @@ test('a question opens the dedicated conversation beside the graph, and the answ
   await expect(answer).toContainText(/Item 3 of \d+/);
   await expect(card(page, 'e:POST /api/imports/{id}/approve')).toHaveAttribute('data-mark', 'current');
   await expect(card(page, 'e:POST /api/imports/{id}/approve').locator('.archb-card-process')).toHaveText('Server');
+  await expect(answer.getByRole('heading', { level: 3 })).toContainText('POST /api/imports/{id}/approve');
 
   // The conversation is the dedicated one of this repository, and the ordinary list of chats does not hold it.
   const listed = await page.evaluate(async ({ server, repositoryId }) => {
@@ -308,6 +400,32 @@ test('a question opens the dedicated conversation beside the graph, and the answ
   // Hiding the conversation keeps the answer on the board.
   await chat.getByRole('button', { name: 'Hide the Architecture conversation', ...exact }).click();
   await expect(chat).toHaveCount(0);
+  await expect(answer).toBeVisible();
+  await expectChatButtonClear(page);
+
+  // The whole answer opens beside the board with its text and every item. It takes no height from the board.
+  const before = (await page.locator('.arch-board').boundingBox())!.height;
+  await answer.getByRole('button', { name: 'Show the whole answer', ...exact }).click();
+  const whole = page.getByRole('complementary', { name: 'The whole answer', ...exact });
+  await expect(whole).toBeVisible();
+  await expect(whole).toContainText('Approving an import starts in the website');
+  const all = whole.getByRole('list', { name: 'Every item of the answer', ...exact }).getByRole('listitem');
+  expect(await all.count()).toBe(await items.count());
+  await expect(all.nth(2)).toContainText('The request arrives at this address of the server.');
+  expect(place(page).get('list')).toBe('answer');
+  expect((await page.locator('.arch-board').boundingBox())!.height).toBeGreaterThanOrEqual(before - 1);
+  if (!phone) {
+    const [wholeBox, boardBox] = await Promise.all([whole.boundingBox(), page.locator('.archb-shell-board').boundingBox()]);
+    expect(wholeBox!.x + wholeBox!.width).toBeLessThanOrEqual(boardBox!.x + 1);
+    expect(await boardShare(page)).toBeGreaterThanOrEqual(0.6);
+    // An item of the whole answer steps the walkthrough, and the board follows.
+    await all.nth(0).getByRole('button').click();
+    await expect(answer).toContainText(/Item 1 of \d+/);
+    await expect(card(page, 'f:web/src/screens/import-review.tsx')).toHaveAttribute('data-mark', 'current');
+  }
+  await shot(page, info, 'answer-whole');
+  await whole.getByRole('button', { name: 'Close the whole answer', ...exact }).click();
+  await expect(whole).toHaveCount(0);
   await expect(answer).toBeVisible();
   expect(site.calls().filter((method) => method === 'AskArchitecture')).toHaveLength(1);
   expect(site.control.jobs()).toEqual([]);
@@ -468,16 +586,113 @@ test('the page fits the window: nothing is wider than the window, and a list giv
   await shot(page, info, 'tour-' + (phone ? 'phone' : 'desktop'));
   await tour.getByRole('button', { name: 'Close and stay here', ...exact }).click();
 
-  // A list sits beside the board on a wide window. On a phone it covers the board, and it closes when an item is picked.
+  // A list sits beside the board on a wide window. On a phone it is a sheet over the board, and it closes when an item is picked.
   await toolbar(page).getByRole('button', { name: 'Lists', ...exact }).click();
   await page.getByRole('menuitemradio', { name: /^Health findings/ }).click();
   const list = page.getByRole('complementary', { name: 'Health findings', ...exact });
   await expect(list.locator('.arch-finding')).toHaveCount(7);
   expect(await overflow()).toBeLessThanOrEqual(0);
+  const [listBox, shellBox] = await Promise.all([list.boundingBox(), page.locator('.archb-shell-board').boundingBox()]);
+  if (phone) {
+    // The sheet leaves the top of the board in sight.
+    expect(listBox!.y).toBeGreaterThan(shellBox!.y + 40);
+  } else {
+    expect(listBox!.x + listBox!.width).toBeLessThanOrEqual(shellBox!.x + 1);
+    expect(shellBox!.width).toBeGreaterThanOrEqual(600);
+  }
+  await shot(page, info, 'list-' + (phone ? 'phone' : 'desktop'));
   await list.locator('.arch-finding .arch-row-main').first().click();
   await expect(page.locator('.archb-panel[data-item]')).toBeVisible();
   await expect(list).toHaveCount(phone ? 0 : 1);
   expect(await overflow()).toBeLessThanOrEqual(0);
   await shot(page, info, 'details-' + (phone ? 'phone' : 'desktop'));
+  expect(site.control.jobs()).toEqual([]);
+});
+
+test('a correction is saved from the details and removed from its list, and both change the graph at once', async ({ page, site }, info) => {
+  const phone = info.project.name === 'phone';
+  await page.goto(site.page(repository, query({ at: 'a:server.imports', item: 'f:server/imports/approve.go' })));
+  const panel = details(page, 'Approval');
+  await expect(panel).toBeVisible();
+  // On a phone the details are a low sheet. Its handle makes it tall enough for the form.
+  if (phone) await page.getByRole('button', { name: 'Show more of the details', ...exact }).click();
+  await panel.getByRole('button', { name: 'Correct this', ...exact }).click();
+  const form = page.getByRole('form', { name: 'Correct Approval', ...exact });
+  await form.getByLabel('Name', exact).fill('Approval rule');
+  await form.getByRole('button', { name: 'Save', ...exact }).click();
+
+  // The server keeps the correction, and the page reads the graph again: the card and the details show the new name.
+  const renamed = details(page, 'Approval rule');
+  await expect(renamed).toBeVisible();
+  await expect(card(page, 'f:server/imports/approve.go')).toContainText('Approval rule');
+  expect(site.calls().filter((method) => method === 'SaveArchitectureCorrection')).toHaveLength(1);
+  expect(site.control.state(repository).graph!.corrections).toBe(1);
+  await shot(page, info, 'correction-saved');
+
+  // The list of corrections names it in a sentence, and Remove takes it back.
+  await toolbar(page).getByRole('button', { name: 'Lists', ...exact }).click();
+  await page.getByRole('menuitemradio', { name: /^Corrections/ }).click();
+  const list = page.getByRole('complementary', { name: 'Corrections', ...exact });
+  await expect(list.locator('.arch-row-title')).toHaveText(['server/imports/approve.go is named “Approval rule”.']);
+  await list.getByRole('button', { name: 'Remove', ...exact }).click();
+  await expect(list).toContainText('No corrections.');
+  await expect(card(page, 'f:server/imports/approve.go')).not.toContainText('Approval rule');
+  await expect(details(page, 'Approval')).toBeVisible();
+  expect(site.calls().filter((method) => method === 'RemoveArchitectureCorrection')).toHaveLength(1);
+  expect(site.control.jobs()).toEqual([]);
+});
+
+test('a path is traced between two items chosen in the list of flows, and it plays as a flow', async ({ page, site }, info) => {
+  const phone = info.project.name === 'phone';
+  await page.goto(site.page(repository));
+  await expect(card(page, 'a:web')).toBeVisible();
+  await toolbar(page).getByRole('button', { name: 'Flows', ...exact }).click();
+  const list = page.getByRole('complementary', { name: 'Flows', ...exact });
+  const form = list.getByRole('form', { name: 'Trace a path', ...exact });
+  // Each end is found by a search of the graph. A chosen end becomes a chip, so the next field is the other end.
+  await form.locator('input[type="search"]').first().fill('Import review screen');
+  await form.locator('.arch-hits .arch-row-main').filter({ hasText: 'Import review screen' }).first().click();
+  await expect(form.getByRole('button', { name: 'Trace the path', ...exact })).toBeDisabled();
+  await form.locator('input[type="search"]').first().fill('handleApprove');
+  await form.locator('.arch-hits .arch-row-main').filter({ hasText: 'handleApprove' }).first().click();
+  await form.getByRole('button', { name: 'Trace the path', ...exact }).click();
+
+  // The server finds the path, and the page plays it as a flow that says where it came from.
+  const player = page.getByRole('region', { name: /^Flow: Import review screen to handleApprove$/ });
+  await expect(player).toBeVisible();
+  await expect(player).toContainText(/Step 1 of \d+/);
+  expect(place(page).get('flow')).toBe('trace');
+  expect(place(page).get('tf')).toBe('f:web/src/screens/import-review.tsx');
+  expect(site.calls().filter((method) => method === 'TraceArchitecturePath')).toHaveLength(1);
+  // The first step is a function of the screen's file, so the board opens on that file and marks the function.
+  await expect(card(page, 's:web/src/screens/import-review.tsx#onApprove')).toHaveAttribute('data-mark', 'current');
+  // The list keeps its place beside the board on a wide window, and it gives way to the board on a phone.
+  await expect(list).toHaveCount(phone ? 0 : 1);
+  await unfold(player);
+  await expect(player).toContainText('traced from the source');
+  const steps = player.getByRole('list', { name: 'Steps of the flow', ...exact }).getByRole('button');
+  expect(await steps.count()).toBeGreaterThanOrEqual(3);
+  // The path crosses from the website into the server on its way to the handler.
+  await steps.last().click();
+  await expect(player.getByRole('heading', { level: 3 })).toContainText('handleApprove');
+  await expect(steps.locator('xpath=self::*[contains(@class, "cross")]')).not.toHaveCount(0);
+  await shot(page, info, 'traced-path');
+  // A reload traces the same path again and returns to the same step.
+  await page.reload();
+  await expect(page.getByRole('region', { name: /^Flow: Import review screen to handleApprove$/ }).getByRole('heading', { level: 3 })).toContainText('handleApprove');
+  expect(site.control.jobs()).toEqual([]);
+});
+
+test('a reload onto a file that the graph no longer holds shows the nearest board that still exists, and says so', async ({ page, site }) => {
+  // The address names a file that is not in the graph. The page has shown nothing before, so it knows only the path.
+  await page.goto(site.page(repository, query({ at: 'f:web/src/ui/forms/removed-field.tsx' })));
+  await expect(crumbs(page).getByRole('listitem').last()).toHaveText('forms');
+  expect(place(page).get('at')).toBe('d:web/src/ui/forms');
+  await expect(arch(page).getByRole('status').filter({ hasText: 'is no longer in this graph' })).toHaveText(/web\/src\/ui\/forms\/removed-field\.tsx is no longer in this graph\. The page shows forms instead\./);
+  // A folder that is no card of the graph is found through the files beside the lost one.
+  await page.goto(site.page(repository, query({ at: symbol('server/imports/removed.go', 'Gone') })));
+  await expect(crumbs(page).getByRole('listitem')).toHaveText(['Dockside', 'Server', 'Import rules']);
+  expect(place(page).get('at')).toBe('a:server.imports');
+  await expect(arch(page).getByRole('status').filter({ hasText: 'is no longer in this graph' })).toContainText('The page shows Import rules instead.');
   expect(site.control.jobs()).toEqual([]);
 });

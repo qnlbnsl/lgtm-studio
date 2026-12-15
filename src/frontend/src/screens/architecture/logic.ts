@@ -198,6 +198,53 @@ export function fallbacks(chain: readonly string[] | undefined): string[] {
   return [...above, ''];
 }
 
+/**
+ * The items that an identifier names above itself when it carries a path, nearest first.
+ * A definition names its file, and a file or a folder names each folder above it.
+ * An identifier of another kind, such as an area or a store, carries no path and names nothing.
+ * The page uses this after a reload, when it has learned nothing yet about an item that the graph lost.
+ */
+export function pathAncestors(id: string): string[] {
+  const kind = id.slice(0, 2);
+  if (kind !== 's:' && kind !== 'f:' && kind !== 'd:') return [];
+  let path = id.slice(2);
+  const above: string[] = [];
+  if (kind === 's:') {
+    const cut = path.lastIndexOf('#');
+    if (cut <= 0) return [];
+    path = path.slice(0, cut);
+    above.push('f:' + path);
+  }
+  for (let cut = path.lastIndexOf('/'); cut > 0 && above.length < 12; cut = path.lastIndexOf('/')) {
+    path = path.slice(0, cut);
+    above.push('d:' + path);
+  }
+  return above;
+}
+
+/** The path that an identifier carries: the file of a definition, or the path of a file or a folder. Empty for another kind. */
+export function pathIn(id: string): string {
+  const kind = id.slice(0, 2);
+  if (kind === 's:') return id.slice(2, Math.max(2, id.lastIndexOf('#')));
+  return kind === 'f:' || kind === 'd:' ? id.slice(2) : '';
+}
+
+/**
+ * The first paragraph of an agent's text as plain words, for the two lines that the strip of an answer shows.
+ * The marks of the formatting are taken out. The panel of the whole answer shows the formatted text.
+ */
+export function firstWords(text: string): string {
+  const first = text.trim().split(/\n\s*\n/)[0] ?? '';
+  return first
+    .replace(/^\s*#{1,6}\s+/gm, '')
+    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\*\*|`/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 600);
+}
+
 // ---- marks -----------------------------------------------------------------------------------------------
 
 export interface Marked { marks: Map<string, BoardMark>; links: Set<string> | undefined }

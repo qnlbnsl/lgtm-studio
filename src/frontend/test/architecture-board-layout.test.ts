@@ -170,6 +170,64 @@ describe('the layout of an Architecture board', () => {
     expect(layoutBoard(board(chain.slice(0, 6), steps.slice(0, 5))).layers).toBe(6);
   });
 
+  // Nine areas whose longest chain has five steps, like the system view of a product with a website, a server and a worker.
+  const system = () => board(
+    ['web', 'deploy', 'tests', 'legacy', 'server', 'contract', 'worker', 'adapters', 'store'],
+    [['web', 'tests'], ['web', 'server'], ['web', 'contract'], ['deploy', 'tests'], ['deploy', 'legacy'], ['tests', 'server'], ['legacy', 'store'], ['legacy', 'adapters'],
+      ['server', 'contract'], ['server', 'worker'], ['server', 'store'], ['worker', 'adapters'], ['worker', 'store'], ['adapters', 'store'], ['store', 'db']],
+    [], ['db'],
+  );
+
+  it('arranges a small board in fewer layers when that makes it fit its window', () => {
+    const plain = layoutBoard(system());
+    expect(plain.layers).toBe(6);
+    const room = { width: 1112, height: 600 };
+    const fitted = layoutBoard(system(), { room });
+    expect(fitted.layers).toBeLessThan(plain.layers);
+    expect(fitted.layers).toBeGreaterThanOrEqual(2);
+    expect(fitted.width).toBeLessThan(plain.width);
+    // It fits at the comfortable zoom, where the plain picture needed a much smaller one.
+    const fit = (l: BoardLayout) => Math.min(1, room.width / l.width, room.height / l.height);
+    expect(fit(plain)).toBeLessThan(0.7);
+    expect(fit(fitted)).toBeGreaterThanOrEqual(LAYOUT_DEFAULTS.comfort);
+    expect(overlaps(fitted)).toEqual([]);
+    expect(fitted.links).toHaveLength(15);
+    // The direction stays readable: no arrow runs to the left, and an arrow inside one layer points down.
+    for (const l of fitted.links) {
+      const from = fitted.byId.get(l.from)!, to = fitted.byId.get(l.to)!;
+      expect(to.layer, `${l.from} to ${l.to}`).toBeGreaterThanOrEqual(from.layer);
+      if (to.layer === from.layer) expect(to.y, `${l.from} to ${l.to}`).toBeGreaterThan(from.y);
+    }
+    // The same board in the same room gets the same picture.
+    expect(layoutBoard(system(), { room })).toEqual(fitted);
+    // A room with space to spare, and a board that is not small, keep the plain arrangement.
+    expect(layoutBoard(system(), { room: { width: 4000, height: 2000 } })).toEqual(plain);
+    const large = largeBoard(4, 120);
+    expect(layoutBoard(large, { room })).toEqual(layoutBoard(large));
+  });
+
+  it('leads an arrow of the focus itself around the columns between its card and the frame', () => {
+    const users = Array.from({ length: 16 }, (_, i) => 'u' + i);
+    const input: LayoutInput = { ...board(['a', 'b'], [['a', 'b'], ...users.map((u) => [u, 'a'] as [string, string])], users, []), focus: { id: 'focus' },
+      links: [{ from: 'a', to: 'b' }, ...users.map((u) => ({ from: u, to: 'focus' }))] };
+    const layout = layoutBoard(input);
+    const columns = new Set(users.map((u) => layout.byId.get(u)!.x));
+    expect(columns.size).toBe(2);
+    expect(layout.links).toHaveLength(17);
+    for (const l of layout.links) {
+      if (l.to !== 'focus') continue;
+      const { start, end } = ends(l.path), from = layout.byId.get(l.from)!;
+      expect(start.x).toBeCloseTo(from.x + from.width, 0);
+      expect(end.x).toBeCloseTo(layout.frame!.x, 0);
+      for (const p of samples(l.path)) {
+        expect(p.y).toBeGreaterThanOrEqual(0);
+        expect(p.y).toBeLessThanOrEqual(layout.height);
+        const behind = layout.cards.find((c) => c.id !== l.from && p.x > c.x + 1 && p.x < c.x + c.width - 1 && p.y > c.y + 1 && p.y < c.y + c.height - 1);
+        expect(behind?.id, `the arrow from ${l.from}`).toBeUndefined();
+      }
+    }
+  });
+
   it('arranges cards without arrows as a grid below the layers', () => {
     const none = layoutBoard(board(Array.from({ length: 48 }, (_, i) => 'f' + i), []));
     expect(none.cards.every((c) => c.loose)).toBe(true);

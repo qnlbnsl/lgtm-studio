@@ -7,7 +7,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import {
   ArchitectureBasis, ArchitectureCorrectionKind, ArchitectureFailureKind, ArchitectureFlowSchema, ArchitectureJobStage, ArchitectureJobState, ArchitectureLinkKind, ArchitectureStateSchema,
   CancelArchitectureAnalysisResponseSchema, EstimateArchitectureAnalysisResponseSchema, GetArchitectureBoardResponseSchema, GetArchitectureGraphResponseSchema,
-  GetArchitectureItemResponseSchema, StartArchitectureAnalysisResponseSchema, WatchArchitectureResponseSchema,
+  GetArchitectureItemResponseSchema, SearchArchitectureResponseSchema, StartArchitectureAnalysisResponseSchema, WatchArchitectureResponseSchema,
   type WatchArchitectureResponse,
 } from '@lgtm/api/architecture';
 import { h, render } from 'preact';
@@ -17,6 +17,7 @@ import { useAccount } from '../src/screens/architecture/account';
 import type { BoardViewProps, ItemPanelProps } from '../src/screens/architecture/board/types';
 import { linkKey } from '../src/screens/architecture/board/types';
 import { MapTab } from '../src/screens/map';
+import { architectureReturn } from '../src/server/architecture';
 import * as sync from '../src/server/sync';
 import type { State } from '../src/types';
 
@@ -384,12 +385,28 @@ describe('the Architecture page', () => {
     });
     expect(view().marks?.size).toBe(2);
     expect(view().dimUnmarked).toBe(true);
-    expect(text()).toContain('The agent named 1 item that this graph does not hold: f:missing.ts.');
+    // The strip is short: the first words, the items in one row, and no list that grows with the answer.
+    const strip = root.querySelector('section[aria-label="Answer of the agent"]')!;
+    expect([...strip.querySelectorAll('ol[aria-label="Items of the answer"] button')].map((el) => el.textContent)).toEqual(['1page.ts', '2Orders table']);
+    expect(strip.textContent).not.toContain('starts here');
+    expect(root.querySelector('aside[aria-label="The whole answer"]')).toBeNull();
+    // The whole answer opens beside the board, with every item, its note and what the agent named in vain.
+    button('Show the whole answer').click();
+    await vi.waitFor(() => expect(place().get('list')).toBe('answer'));
+    await vi.waitFor(() => expect(root.querySelector('aside[aria-label="The whole answer"]')).not.toBeNull());
+    const whole = root.querySelector('aside[aria-label="The whole answer"]')!;
+    expect(whole.parentElement?.className).toBe('arch-body');
+    expect(whole.textContent).toContain('The approval starts on the page and ends in the orders table.');
+    expect(whole.textContent).toContain('starts here');
+    expect(whole.textContent).toContain('The agent named 1 item that this graph does not hold: f:missing.ts.');
     button('Back to where I was').click();
     await boardShown('a:server');
     expect(place().get('answer')).toBeNull();
     expect(place().get('at')).toBe('a:server');
     expect(root.querySelector('section[aria-label="Answer of the agent"]')).toBeNull();
+    // The whole answer closes with its answer.
+    expect(place().get('list')).toBeNull();
+    expect(root.querySelector('aside[aria-label="The whole answer"]')).toBeNull();
     expect(view().marks?.size).toBe(0);
   });
 
@@ -419,7 +436,74 @@ describe('the Architecture page', () => {
     button('Previous step').click();
     await shown('Step 2 of 3');
     button('src/server/api.go:42').click();
-    await vi.waitFor(() => expect(location.hash).toBe('#/r/repo/files?checkout=f%3Amain&f=src%2Fserver%2Fapi.go&line=42'));
+    // The link names the file, the line and the place to return to, which is the flow at its step.
+    await vi.waitFor(() => expect(location.hash).toContain('#/r/repo/files?checkout=f%3Amain&f=src%2Fserver%2Fapi.go&line=42&back='));
+    const back = architectureReturn(new URLSearchParams(location.hash.split('?')[1]));
+    expect(back.split('?')[0]).toBe('/r/repo/design/architecture');
+    expect(Object.fromEntries(new URLSearchParams(back.split('?')[1]))).toMatchObject({ flow: 'approve', step: '2', at: 'a:server' });
+  });
+
+  it('shows a flow on a phone as one line, opens the rest on demand, and closes the list when the flow starts', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 860px)', addEventListener() {}, removeEventListener() {} }));
+    await open(HOME + '?list=flows');
+    watch.all({ graph: info('g1'), freshness: fresh });
+    await boardShown('sys');
+    await shown('Approve an order');
+    [...root.querySelectorAll<HTMLButtonElement>('.arch-list .arch-row-main')].find((el) => el.textContent?.includes('Approve an order'))!.click();
+    await shown('Step 1 of 3');
+    // The list gave its room to the board, so that the person sees the steps being marked.
+    expect(place().get('list')).toBeNull();
+    expect(root.querySelector('.arch-list')).toBeNull();
+    const strip = root.querySelector('section[aria-label="Flow: Approve an order"]')!;
+    expect(strip.className).toContain('compact');
+    expect(strip.querySelector('h3')!.textContent).toBe('page.ts');
+    expect(strip.textContent).not.toContain('The screen sends the approval.');
+    expect(strip.querySelector('ol')).toBeNull();
+    const more = button('Details of the step');
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    more.click();
+    await shown('The screen sends the approval.');
+    expect(button('Details of the step').getAttribute('aria-expanded')).toBe('true');
+    expect(strip.querySelectorAll('ol[aria-label="Steps of the flow"] button')).toHaveLength(3);
+    // The details stay open from step to step, and they name the crossing and the evidence.
+    button('Next step').click();
+    await shown('Step 2 of 3');
+    expect(strip.querySelector('h3')!.textContent).toBe('api.go');
+    expect(strip.querySelector('.arch-cross-mark')?.getAttribute('aria-label')).toBe('This step crosses a process boundary, from website to server.');
+    expect(strip.textContent).toContain('src/server/api.go:42');
+  });
+
+  it('falls back to the nearest folder that still exists after a reload onto an item that the graph lost', async () => {
+    // Nothing was shown before, so the page knows the lost file only by the path in its identifier.
+    await open(HOME + '?at=f%3Aweb%2Fui%2Fold-form.ts');
+    watch.all({ graph: info('g1'), freshness: fresh });
+    await boardShown('d:web/ui');
+    expect(place().get('at')).toBe('d:web/ui');
+    expect(text()).toContain('web/ui/old-form.ts is no longer in this graph. The page shows Screens instead.');
+    expect(architecture.searchArchitecture).not.toHaveBeenCalled();
+  });
+
+  it('finds the board of the files beside a lost item by a search when no folder above it is a card', async () => {
+    architecture.searchArchitecture.mockImplementation(async (request: { query: string }) => create(SearchArchitectureResponseSchema, request.query === 'server'
+      ? { hits: [{ card: { id: 'f:server/api.go', label: 'api.go', path: 'server/api.go' }, boardId: 'a:server' }], total: 1 } : {}));
+    await open(HOME + '?at=s%3Aserver%2Fhandlers%2Fold.go%23Handle');
+    watch.all({ graph: info('g1'), freshness: fresh });
+    await boardShown('a:server');
+    expect(place().get('at')).toBe('a:server');
+    expect(text()).toContain('server/handlers/old.go is no longer in this graph. The page shows Server instead.');
+    // The file and both folders were tried first, nearest first, and then the folders were searched for.
+    const asked = architecture.getArchitectureBoard.mock.calls.map(([request]) => (request as { itemId: string }).itemId);
+    expect(asked.slice(0, 4)).toEqual(['s:server/handlers/old.go#Handle', 'f:server/handlers/old.go', 'd:server/handlers', 'd:server']);
+    expect(architecture.searchArchitecture.mock.calls.map(([request]) => (request as { query: string }).query)).toEqual(['server/handlers', 'server']);
+  });
+
+  it('shows the system view with a notice when nothing near a lost item is left', async () => {
+    architecture.searchArchitecture.mockResolvedValue(create(SearchArchitectureResponseSchema, {}));
+    await open(HOME + '?at=f%3Atools%2Fold%2Fgone.py');
+    watch.all({ graph: info('g1'), freshness: fresh });
+    await boardShown('sys');
+    expect(place().get('at')).toBeNull();
+    expect(text()).toContain('tools/old/gone.py is no longer in this graph. The page shows the system view instead.');
   });
 
   it('says when the checkout moved on, refreshes only when asked, and stays readable while the client is offline', async () => {
@@ -488,7 +572,8 @@ describe('the Architecture page', () => {
     await vi.waitFor(() => expect(place().get('ask')).toBe('1'));
     // The evidence of an item opens the Files page of the same repository at the checkout of the graph.
     (seen.item as ItemPanelProps).onOpenSource('src/web/page.ts', 7);
-    await vi.waitFor(() => expect(location.hash).toBe('#/r/repo/files?checkout=f%3Amain&f=src%2Fweb%2Fpage.ts&line=7'));
+    await vi.waitFor(() => expect(location.hash).toContain('#/r/repo/files?checkout=f%3Amain&f=src%2Fweb%2Fpage.ts&line=7&back='));
+    expect(architectureReturn(new URLSearchParams(location.hash.split('?')[1]))).toBe('/r/repo/design/architecture?' + new URLSearchParams({ at: 'a:web', item: 'f:web/page.ts', ask: '1' }));
   });
 
   it('saves a correction from the item panel, reads the graph again, and removes a correction from its list', async () => {
@@ -500,7 +585,7 @@ describe('the Architecture page', () => {
     await open(HOME + '?at=a%3Aweb&item=f%3Aweb%2Fpage.ts&list=corrections');
     watch.all({ graph: info('g1'), freshness: fresh });
     await boardShown('a:web');
-    await shown('Website is named “Shop front”.');
+    await shown('web is named “Shop front”.');
     await vi.waitFor(() => expect((seen.item as ItemPanelProps)?.item?.card?.id).toBe('f:web/page.ts'));
     const boards = architecture.getArchitectureBoard.mock.calls.length;
     (seen.item as ItemPanelProps).onCorrect({ kind: ArchitectureCorrectionKind.RENAME, itemId: 'f:web/page.ts', text: 'Order page' });

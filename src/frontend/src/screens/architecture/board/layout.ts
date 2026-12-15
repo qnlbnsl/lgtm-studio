@@ -13,6 +13,7 @@
 // 3. Route an arrow that spans several layers through lanes, and let arrows with a common end share a lane.
 // 4. Order each layer by the barycentre of its neighbours, and keep the order with the fewest crossings.
 // 5. Place each layer as close to its neighbours as the order and the gaps allow.
+// A small board that is wider than its window is arranged again with fewer layers, and the best fit is kept.
 
 export type CardGroup = 'inside' | 'usedBy' | 'uses';
 
@@ -41,11 +42,22 @@ export interface LayoutOptions {
   margin: number;
   /** The height of the line under an outside column that says how many cards were left out. */
   noteHeight: number;
+  /**
+   * The space that the picture should fit, in pixels of the screen, or null when it is not known.
+   * A board of at most `smallBoard` cards is arranged in fewer layers when that lets it fit the space at the zoom
+   * `comfort` or closer to it. The same board in the same space always gets the same picture.
+   */
+  room: { width: number; height: number } | null;
+  smallBoard: number;
+  comfort: number;
+  /** A picture that would not fit the room even at this zoom keeps its plain arrangement, because the window will scroll anyway. */
+  readable: number;
 }
 
 export const LAYOUT_DEFAULTS: LayoutOptions = {
-  cardWidth: 244, cardHeight: 96, outsideWidth: 188, outsideHeight: 48, laneHeight: 12, rowGap: 16, layerGap: 72,
+  cardWidth: 244, cardHeight: 96, outsideWidth: 188, outsideHeight: 60, laneHeight: 12, rowGap: 16, layerGap: 72,
   maxRows: 8, maxOutsideRows: 12, maxDepth: 10, framePad: 20, frameHead: 28, margin: 24, noteHeight: 24,
+  room: null, smallBoard: 12, comfort: 0.85, readable: 0.4,
 };
 
 export interface LayoutInput {
@@ -116,9 +128,23 @@ interface Node {
 
 interface Edge { index: number; a: number; b: number; left: number; right: number; backward: boolean; same: boolean; chain: number[]; bundle: 'left' | 'right' | 'none' }
 
-/** Arranges one board. */
+/** Arranges one board. A small board is arranged so that it fits the room, when the options name a room. */
 export function layoutBoard(input: LayoutInput, options: Partial<LayoutOptions> = {}): BoardLayout {
   const o: LayoutOptions = { ...LAYOUT_DEFAULTS, ...options };
+  const first = arrange(input, o), room = o.room;
+  if (!room || room.width <= 0 || room.height <= 0 || input.cards.length > o.smallBoard) return first;
+  // The zoom at which a picture fits the room. A picture never needs to be larger than life.
+  const fit = (l: BoardLayout) => Math.min(1, room.width / l.width, room.height / l.height);
+  let best = first, bestFit = fit(first);
+  // Fewer layers make the picture narrower and taller. The most layers that fit comfortably win, so the direction stays readable.
+  for (let depth = first.layers - 1; depth >= 2 && bestFit < o.comfort; depth--) {
+    const next = arrange(input, { ...o, maxDepth: depth }), nextFit = fit(next);
+    if (nextFit > bestFit + 0.02) { best = next; bestFit = nextFit; }
+  }
+  return bestFit >= o.readable ? best : first;
+}
+
+function arrange(input: LayoutInput, o: LayoutOptions): BoardLayout {
   const nodes: Node[] = [];
   const ids = new Map<string, number>();
   const add = (id: string, group: CardGroup) => {
@@ -136,7 +162,7 @@ export function layoutBoard(input: LayoutInput, options: Partial<LayoutOptions> 
   const edges: Edge[] = [];
   const linked = new Uint8Array(count);
   const focusId = input.focus?.id;
-  const ownArrows: { index: number; other: number; leaves: boolean }[] = [];
+  const ownArrows: { index: number; other: number; leaves: boolean; via?: { y: number; from: number; to: number } }[] = [];
   input.links.forEach((l, index) => {
     if (focusId !== undefined && (l.from === focusId) !== (l.to === focusId)) {
       const other = ids.get(l.from === focusId ? l.to : l.from);
@@ -203,6 +229,7 @@ export function layoutBoard(input: LayoutInput, options: Partial<LayoutOptions> 
   nodes.forEach((n, i) => { if (n.layer >= 0) layers[n.layer]!.push(i); });
   for (const layer of layers) layer.forEach((n, pos) => { nodes[n]!.pos = pos; });
   orderLayers(nodes, layers);
+  orderWithin(nodes, layers, edges);
 
   // ---- 4. the place of each node from the top ----------------------------------------
   placeLayers(nodes, layers, o);
@@ -274,6 +301,20 @@ export function layoutBoard(input: LayoutInput, options: Partial<LayoutOptions> 
   const grow = (r: Rect | null) => { if (!r) return; minX = Math.min(minX, r.x); minY = Math.min(minY, r.y); maxX = Math.max(maxX, r.x + r.width); maxY = Math.max(maxY, r.y + r.height); };
   for (const n of nodes) grow({ x: n.x, y: n.y - n.h / 2, width: n.w, height: n.h });
   grow(frame); grow(loose); grow(usedByNote); grow(usesNote);
+
+  // An arrow of the focus itself to a card in a far column runs above or below the columns between them.
+  for (const own of ownArrows) {
+    const card = nodes[own.other]!, onLeft = card.group === 'usedBy';
+    const between = (onLeft ? usedBy : uses).filter((n) => (onLeft ? n.layer > card.layer : n.layer < card.layer));
+    if (!between.length) continue;
+    let top = Infinity, bottom = -Infinity, from = Infinity, to = -Infinity;
+    for (const n of between) { top = Math.min(top, n.y - n.h / 2); bottom = Math.max(bottom, n.y + n.h / 2); from = Math.min(from, n.x); to = Math.max(to, n.x + n.w); }
+    const note = onLeft ? usedByNote : usesNote;
+    if (note) bottom = Math.max(bottom, note.y + note.height);
+    const above = top - o.rowGap, under = bottom + o.rowGap;
+    own.via = { y: card.y - above <= under - card.y ? above : under, from, to };
+    grow({ x: from, y: own.via.y - o.rowGap / 2, width: to - from, height: o.rowGap });
+  }
   if (minX === Infinity) return { width: 0, height: 0, cards: [], byId: new Map(), links: [], frame: null, loose: null, usedByNote: null, usesNote: null, layers: 0 };
   const dx = o.margin - minX, dy = o.margin - minY;
   for (const n of nodes) { n.x += dx; n.y += dy; }
@@ -289,7 +330,7 @@ export function layoutBoard(input: LayoutInput, options: Partial<LayoutOptions> 
   const links = routeLinks(nodes, edges);
   const box = moved(frame);
   if (box && focusId !== undefined) {
-    for (const own of ownArrows) links.push(routeOwn(own.index, focusId, nodes[own.other]!, box, own.leaves));
+    for (const own of ownArrows) links.push(routeOwn(own.index, focusId, nodes[own.other]!, box, own.leaves, own.via ? { y: own.via.y + dy, from: own.via.from + dx, to: own.via.to + dx } : null));
     links.sort((a, b) => a.index - b.index);
   }
   return {
@@ -357,7 +398,10 @@ function layerInside(nodes: Node[], edges: Edge[], count: number, linked: Uint8A
   }
 
   // A chain that is longer than maxDepth is pressed into maxDepth layers.
-  if (deepest > maxDepth) for (const n of order) layer[n] = Math.ceil(layer[n]! * maxDepth / deepest);
+  if (deepest > maxDepth) {
+    const group = pressLayers(order, layer, succ, deepest, maxDepth);
+    for (const n of order) layer[n] = group[layer[n]!]!;
+  }
 
   // No layer holds more than maxRows cards. A card that does not fit moves to the right.
   // It stays on the right of every card that it follows from an earlier layer.
@@ -375,6 +419,49 @@ function layerInside(nodes: Node[], edges: Edge[], count: number, linked: Uint8A
   const dense = new Map(used.map((value, i) => [value, i + 1]));
   for (const n of sorted) layer[n] = dense.get(layer[n]!)!;
   return { layer, layers: used.length };
+}
+
+/**
+ * Merges neighbouring layers until `depth` layers are left, and returns the new layer of every old one.
+ * An arrow between two merged layers no longer points to the right, so the merge with the fewest such arrows wins.
+ * Among equal merges, the one with the most even layers wins.
+ */
+function pressLayers(order: number[], layer: Uint16Array, succ: number[][], deepest: number, depth: number): Uint16Array {
+  const cards = new Uint16Array(deepest + 1);
+  const arrows: Uint16Array[] = Array.from({ length: deepest + 1 }, () => new Uint16Array(deepest + 1));
+  for (const u of order) {
+    cards[layer[u]!]!++;
+    for (const v of succ[u]!) if (layer[v]! > layer[u]!) arrows[layer[u]!]![layer[v]!]!++;
+  }
+  // The cost of one new layer made of the old layers from a to b.
+  const cost: Float64Array[] = Array.from({ length: deepest + 2 }, () => new Float64Array(deepest + 1));
+  for (let a = 1; a <= deepest; a++) {
+    let within = 0, held = 0;
+    for (let b = a; b <= deepest; b++) {
+      for (let i = a; i < b; i++) within += arrows[i]![b]!;
+      held += cards[b]!;
+      cost[a]![b] = within * 1000 + held * held;
+    }
+  }
+  // best[k][b] is the lowest cost of the old layers 1 to b in k new layers, and from[k][b] is where its last layer starts.
+  const best: Float64Array[] = Array.from({ length: depth + 1 }, () => new Float64Array(deepest + 1).fill(Infinity));
+  const from: Uint16Array[] = Array.from({ length: depth + 1 }, () => new Uint16Array(deepest + 1));
+  for (let b = 1; b <= deepest; b++) { best[1]![b] = cost[1]![b]!; from[1]![b] = 1; }
+  for (let k = 2; k <= depth; k++) {
+    for (let b = k; b <= deepest; b++) {
+      for (let a = k; a <= b; a++) {
+        const total = best[k - 1]![a - 1]! + cost[a]![b]!;
+        if (total < best[k]![b]!) { best[k]![b] = total; from[k]![b] = a; }
+      }
+    }
+  }
+  const group = new Uint16Array(deepest + 1);
+  for (let k = depth, b = deepest; k >= 1; k--) {
+    const a = from[k]![b]!;
+    for (let i = a; i <= b; i++) group[i] = k;
+    b = a - 1;
+  }
+  return group;
 }
 
 /** Counts the crossings between every two neighbouring layers. */
@@ -420,6 +507,38 @@ function orderLayers(nodes: Node[], layers: number[][]): void {
     if (now < best) { best = now; saved = layers.map((layer) => [...layer]); }
   }
   saved.forEach((layer, l) => { layers[l] = layer; layer.forEach((n, pos) => { nodes[n]!.pos = pos; }); });
+}
+
+/**
+ * Puts the start of an arrow inside one layer above its end, so that such an arrow points down.
+ * The other nodes keep their order. Arrows that run in a circle inside a layer keep the order that they had.
+ */
+function orderWithin(nodes: Node[], layers: number[][], edges: Edge[]): void {
+  const below = new Map<number, number[]>(), waits = new Map<number, number>();
+  for (const e of edges) {
+    if (!e.same) continue;
+    const list = below.get(e.a);
+    if (list) list.push(e.b); else below.set(e.a, [e.b]);
+    waits.set(e.b, (waits.get(e.b) ?? 0) + 1);
+  }
+  if (!below.size) return;
+  layers.forEach((layer, l) => {
+    if (!layer.some((n) => below.has(n))) return;
+    const left = new Set(layer), out: number[] = [];
+    while (left.size) {
+      let pick = -1, fallback = -1;
+      for (const n of layer) {
+        if (!left.has(n)) continue;
+        if (fallback < 0) fallback = n;
+        if (!waits.get(n)) { pick = n; break; }
+      }
+      if (pick < 0) pick = fallback;
+      left.delete(pick); out.push(pick);
+      for (const m of below.get(pick) ?? []) waits.set(m, waits.get(m)! - 1);
+    }
+    layers[l] = out;
+    out.forEach((n, pos) => { nodes[n]!.pos = pos; });
+  });
 }
 
 /**
@@ -533,16 +652,31 @@ function routeLinks(nodes: Node[], edges: Edge[]): LaidLink[] {
   return out;
 }
 
-/** Draws an arrow of the focus itself, between an outside card and the edge of the frame. */
-function routeOwn(index: number, focusId: string, card: Node, frame: Rect, leaves: boolean): LaidLink {
+/**
+ * Draws an arrow of the focus itself, between an outside card and the edge of the frame.
+ * `via` is a level stretch above or below the columns that stand between the card and the frame.
+ */
+function routeOwn(index: number, focusId: string, card: Node, frame: Rect, leaves: boolean, via: { y: number; from: number; to: number } | null): LaidLink {
   const onLeft = card.x < frame.x;
-  const y = Math.max(frame.y + 12, Math.min(frame.y + frame.height - 12, card.y));
-  const atCard = { x: onLeft ? card.x + card.w : card.x, y: card.y }, atFrame = { x: onLeft ? frame.x : frame.x + frame.width, y };
-  const start = leaves ? atFrame : atCard, end = leaves ? atCard : atFrame, c = (end.x - start.x) / 2;
+  const level = (y: number) => Math.max(frame.y + 12, Math.min(frame.y + frame.height - 12, y));
+  const atCard = { x: onLeft ? card.x + card.w : card.x, y: card.y }, atFrame = { x: onLeft ? frame.x : frame.x + frame.width, y: level(via ? via.y : card.y) };
+  // The points from the card to the frame.
+  const points: Point[] = [atCard];
+  if (via) points.push({ x: onLeft ? via.from : via.to, y: via.y }, { x: onLeft ? via.to : via.from, y: via.y });
+  points.push(atFrame);
+  // The mark of the arrow sits on its last stretch, next to the frame.
+  const p = points[points.length - 2]!, q = atFrame;
+  if (leaves) points.reverse();
+  const commands: (string | number)[] = ['M', points[0]!.x, points[0]!.y];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!, b = points[i]!, c = (b.x - a.x) / 2;
+    commands.push('C', a.x + c, a.y, b.x - c, b.y, b.x, b.y);
+  }
+  const start = points[0]!, end = points[points.length - 1]!;
+  const slope = Math.atan2((q.y - p.y) * 1.5, q.x - p.x) * 180 / Math.PI;
   return {
-    index, from: leaves ? focusId : card.id, to: leaves ? card.id : focusId, backward: end.x < start.x,
-    path: ['M', start.x, start.y, 'C', start.x + c, start.y, end.x - c, end.y, end.x, end.y].join(' '),
-    label: { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 }, angle: Math.round(Math.atan2((end.y - start.y) * 1.5, end.x - start.x) * 1800 / Math.PI) / 10,
+    index, from: leaves ? focusId : card.id, to: leaves ? card.id : focusId, backward: end.x < start.x, path: commands.join(' '),
+    label: { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, angle: Math.round((leaves ? slope + 180 : slope) * 10) / 10,
   };
 }
 
