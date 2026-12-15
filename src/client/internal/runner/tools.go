@@ -1087,7 +1087,9 @@ func askToolDefinitions(str func(string) map[string]any,
 			"your recommendation. The call returns the request's identifier at once, and the owner's answer reaches you "+
 			"in a message. When you cannot go on without the answer, end your turn.", map[string]any{
 			"question": text(2048, "The question."),
-			"header":   text(128, "A short header of the question. Absent for none."),
+			"import_deliverables": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 140},
+				"minItems": 1, "maxItems": 12, "description": "Only the initial repository import agent may use this. Propose a separate import project with one short line per deliverable, up to 140 bytes each. Omit options, grants and recommendations. Studio will ask whether to start the project and create it only on approval. End your turn."},
+			"header": text(128, "A short header of the question. Absent for none."),
 			"options": map[string]any{"type": "array", "items": option, "maxItems": 8,
 				"description": "The options to choose from. Absent for an answer in the owner's own words."},
 			"multiple": map[string]any{"type": "boolean", "description": "True when the owner may choose several options."},

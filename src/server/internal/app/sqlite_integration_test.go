@@ -129,7 +129,7 @@ func sqliteMigrate(t *testing.T, db *store.Store) {
 
 // Each boot owns its listener, lock, database and feed. The test supplies a fixed synthetic
 // signing key and uses the production website and machine services over loopback HTTP/2.
-func sqliteServices(t *testing.T, path string, owner *http.Client, password string) *projectApp {
+func sqliteServices(t *testing.T, path string, owner *http.Client, password string, hooks ...func(*store.Store, *requests.Service, *board.Board)) *projectApp {
 	t.Helper()
 	ctx := t.Context()
 	db, err := store.OpenSQLite(ctx, path)
@@ -172,7 +172,13 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	sqliteCheck(t, registerAgentHooks(state, leads, nil))
 	sqliteCheck(t, leads.ForgetUnconnectedDialogs(ctx))
 	sqliteCheck(t, registerProjectHooks(state, repos))
-	sqliteCheck(t, registerRequestHooks(state, requests.NewService(db, sessions, registry, state, follower, ctx), leads))
+	reqs := requests.NewService(db, sessions, registry, state, follower, ctx)
+	reqs.SetAgentMessages(leads.SendOwnerAnswer)
+	reqs.SetImportProjects(repos)
+	sqliteCheck(t, registerRequestHooks(state, reqs, leads))
+	for _, hook := range hooks {
+		hook(db, reqs, work)
+	}
 	sqliteCheck(t, state.SealSprintFiveParts())
 
 	server := httptest.NewUnstartedServer(nil)
@@ -194,7 +200,7 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	server.Config.Protocols.SetUnencryptedHTTP2(true)
 	server.Config.Handler = api.NewHandler(api.Options{
 		Sessions: sessions, Origins: origins, Session: api.NewSessionService(pw, sessions),
-		Clients: clients, Link: stream, Projects: repos, Agents: leads, Settings: site,
+		Clients: clients, Link: stream, Projects: repos, Agents: leads, Settings: site, Requests: reqs,
 	})
 	server.Start()
 	return &projectApp{

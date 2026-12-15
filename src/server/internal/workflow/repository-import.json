@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "name": "Repository import",
+  "phases": [
+    {
+      "id": "define", "name": "Define", "first": true, "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_PLANNED",
+      "steps": "The import project has been created. Begin Define now. Continue the repository conversation using read_promoted_chat when needed. The proposed deliverables are already in the draft. Use write_end_result to refine these numbered requirements with the owner. Explain how each will be verified. Wait for the owner to agree. No plan, product changes or architecture analysis belong in this import. Keep the main checkout clean. Work only in the new project worktree."
+    },
+    {
+      "id": "import", "name": "Import", "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_IN_PROGRESS",
+      "steps": "Work through the approved deliverables in order. Studio has prepared one assignment per requirement. Do not call plan_sprint. For each assignment call start_worker with role team_lead and its sprint_id, passing the scope and available design or mockup references. Let that lead do the work alone where practical. Use a team only for substantial work such as reconstructing screens. Respect permissions and ask before running the website. Check the result before moving to the next deliverable. When all are verified call move_project to handover."
+    },
+    {
+      "id": "handover", "name": "Hand over", "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_DONE",
+      "steps": "Report the verified import results and remaining limitations. Keep changes on the import branch for owner review. Do not push or merge automatically."
+    },
+    {
+      "id": "queued", "name": "Queued", "scope": "PHASE_SCOPE_SPRINT", "first": true, "lane": "SPRINT_LANE_PLANNED",
+      "steps": "Wait for the earlier deliverables to finish."
+    },
+    {
+      "id": "collect", "name": "Importing", "scope": "PHASE_SCOPE_SPRINT", "lane": "SPRINT_LANE_IN_PROGRESS",
+      "steps": "Import and verify this deliverable. Use move_sprint to done with an output describing the result and evidence."
+    },
+    {
+      "id": "done", "name": "Done", "scope": "PHASE_SCOPE_SPRINT", "lane": "SPRINT_LANE_DONE",
+      "steps": "Return the verified result to the import lead."
+    }
+  ],
+  "moves": [
+    {"from_phase_id":"define","to_phase_id":"import","by":"MOVE_ACTOR_OWNER","gate":"end_result_agreed","label":"Approve requirements"},
+    {"from_phase_id":"import","to_phase_id":"handover","by":"MOVE_ACTOR_LEAD","label":"Deliverables verified"},
+    {"from_phase_id":"queued","to_phase_id":"collect","by":"MOVE_ACTOR_LEAD","label":"Start import"},
+    {"from_phase_id":"collect","to_phase_id":"done","by":"MOVE_ACTOR_LEAD","label":"Verify deliverable"}
+  ],
+  "settings": {"tests": false, "review_vendor": "REVIEW_VENDOR_RULE_OTHER_PREFERRED", "stuck_points": 12, "stuck_share_percent": 30, "stuck_rounds": 3, "full_rounds": 3, "approval_from_round": 5}
+}

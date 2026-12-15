@@ -408,7 +408,8 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 			start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
 			// A failed first launch may still owe the source checkout its cleanup.
 			if lead.sessionID == nil && start.WorktreeBranch != nil {
-				if err := tx.QueryRow(ctx, "SELECT coalesce(promotion_source_agent_id, '') FROM agents WHERE id=$1", agentID).Scan(&start.PromotionSourceAgentId); err != nil {
+				if err := tx.QueryRow(ctx, `SELECT CASE WHEN p.import_request_id IS NULL THEN coalesce(a.promotion_source_agent_id, '') ELSE '' END
+FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan(&start.PromotionSourceAgentId); err != nil {
 					return 0, err
 				}
 				if start.PromotionSourceAgentId != "" {

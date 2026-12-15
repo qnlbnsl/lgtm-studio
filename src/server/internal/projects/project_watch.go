@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"connectrpc.com/connect"
@@ -18,6 +19,7 @@ SELECT id, repository_id, folder_id, machine_id, lead_agent_id, name, goal, bran
     CASE WHEN archived AND folder_id = '' THEN (
         SELECT r.name FROM repositories r WHERE r.id = projects.repository_id AND r.removed AND NOT r.tracked
     ) END,
+    coalesce(import_source_agent_id,''),coalesce(import_request_id,''),import_deliverables,
     new_agents_machine_id, lead_may_plan, lead_may_plan_granted, lead_may_start, lead_may_start_granted,
     ` + projectSettingsColumns + `
 FROM (SELECT * FROM projects WHERE NOT deleted) AS projects`
@@ -87,18 +89,25 @@ func loadProject(ctx context.Context, tx *store.ReadTx, id string) (*webv1.Proje
 func scanProject(row pgx.Row) (*webv1.Project, error) {
 	var project webv1.Project
 	var kind *string
+	var deliverables string
 	var lead leadSettingsRow
 	var settings settingsRow
 	if err := row.Scan(append([]any{&project.Id, &project.RepositoryId, &project.FolderId, &project.ClientId,
 		&project.LeadAgentId, &project.Name, &project.Goal, &project.Branch, &project.Code,
 		&kind, &project.MergeTarget, &project.Archived, &project.StartedByAgentId, &project.PlanGoalId,
 		&project.ReadOnlyFolders, &project.RemovedMachineName, &project.RemovedRepositoryName,
+		&project.ImportSourceAgentId, &project.ImportRequestId, &deliverables,
 		&lead.machine, &lead.plan, &lead.planGranted, &lead.start, &lead.startGranted},
 		settings.targets()...)...); err != nil {
 		return nil, err
 	}
 	// The settings of a project of sprint B, with the machine for new agents and the grants of the
 	// leads of sprint I. Stage 2, part 9. A deleted project is in no list.
+	if project.ImportRequestId != "" {
+		if err := json.Unmarshal([]byte(deliverables), &project.ImportDeliverables); err != nil {
+			return nil, err
+		}
+	}
 	project.Settings = projectSettings(settings, lead)
 	// A project without read-only folders carries none. Stage 2, part 12.
 	if len(project.ReadOnlyFolders) == 0 {
