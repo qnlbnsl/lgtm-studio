@@ -359,6 +359,16 @@ WHERE project_id = $1`, p.ID, current, len(req.AcceptNumbers) > 0); err != nil {
 		return err
 	}
 	agreed := "The owner agreed revision " + strconv.Itoa(current) + " of the end result" + decisionWords(req)
+	if p.Import {
+		assignments, err := prepareImportAssignments(ctx, tx, p, stage)
+		if err != nil {
+			return err
+		}
+		agreed += ". " + assignments
+		if stage.PhaseID == "import" {
+			return b.tellProjectLead(ctx, tx, p, agreed)
+		}
+	}
 	if stage.Agreed {
 		if len(req.AcceptNumbers) > 0 {
 			agreed += ". Record the screen decision again before planning"

@@ -56,6 +56,14 @@ var phaseID = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 //go:embed build-loop.json
 var shippedFile []byte
 
+//go:embed repository-import.json
+var importFile []byte
+
+func importWorkflow() (Effective, error) {
+	w, err := Parse(importFile)
+	return Effective{Workflow: w, Source: webv1.WorkflowSource_WORKFLOW_SOURCE_SHIPPED, Body: importFile, SHA256: sha256.Sum256(importFile)}, err
+}
+
 // Parse reads a workflow file and checks that it is valid. The error is one sentence for the
 // owner that names what is wrong; it never quotes the file beyond the name of a field.
 func Parse(data []byte) (*webv1.Workflow, error) {
