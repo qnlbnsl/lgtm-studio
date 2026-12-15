@@ -115,7 +115,7 @@ async function open(page: Page, website: string, mode: 'repository' | 'import' |
   try {
     await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server.origin);
     await page.goto(web.origin + '/#' + ({ repository: '/r/repo/center', import: '/home', setup: '/setup', design: '/r/repo/design/file' }[mode]));
-    await expect.poll(() => page.evaluate(() => window.lgtm.store.state.server.synced)).toBe(true);
+    await expect.poll(() => page.evaluate(() => window.lgtm?.store.state.server.synced)).toBe(true);
     return { approved, starts: () => starts, stop: () => Promise.all([server.stop(), web.stop()]) };
   } catch (error) {
     await Promise.all([server.stop(), web.stop()]);
@@ -147,7 +147,7 @@ test('adding a folder opens the repository directly after the editable first mes
     await add.getByRole('button', { name: 'Add repository', ...exact }).click();
     const start = page.getByRole('dialog', { name: 'Start repository agent', ...exact });
     const goal = start.getByRole('textbox', { name: 'First message', ...exact });
-    await expect(goal).toHaveValue(/^Read this repository/);
+    await expect(goal).toHaveValue(/^Survey this repository/);
     await goal.fill('Read the repository.');
     await start.getByRole('button', { name: 'Start repository agent', ...exact }).click();
     await expect(start).toHaveCount(0);
@@ -163,7 +163,7 @@ test('first run opens the repository agent pane without starting a project', asy
   const site = await open(page, website, 'setup');
   try {
     await startSetup(page);
-    await expect(page.getByRole('list', { name: 'Detected harnesses' })).toContainText('Ready');
+    await expect(page.getByRole('list', { name: 'Agents' })).toContainText('Ready');
     await page.getByRole('button', { name: 'Continue', ...exact }).click();
     await expect(page.getByRole('button', { name: 'Refresh', ...exact })).toBeVisible();
     await page.getByRole('button', { name: /^(Keep defaults and continue|Continue without changing models)$/ }).click();

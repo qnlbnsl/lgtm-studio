@@ -111,6 +111,94 @@ func (x *OpenBrowserResponse) GetToken() string {
 	return ""
 }
 
+type ListenBrowserRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AgentId       string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListenBrowserRequest) Reset() {
+	*x = ListenBrowserRequest{}
+	mi := &file_lgtm_v1_browser_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListenBrowserRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListenBrowserRequest) ProtoMessage() {}
+
+func (x *ListenBrowserRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_browser_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListenBrowserRequest.ProtoReflect.Descriptor instead.
+func (*ListenBrowserRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_browser_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ListenBrowserRequest) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+type ListenBrowserResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Token         string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListenBrowserResponse) Reset() {
+	*x = ListenBrowserResponse{}
+	mi := &file_lgtm_v1_browser_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListenBrowserResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListenBrowserResponse) ProtoMessage() {}
+
+func (x *ListenBrowserResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_browser_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListenBrowserResponse.ProtoReflect.Descriptor instead.
+func (*ListenBrowserResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_browser_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ListenBrowserResponse) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
 type PollBrowserRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Token         string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
@@ -120,7 +208,7 @@ type PollBrowserRequest struct {
 
 func (x *PollBrowserRequest) Reset() {
 	*x = PollBrowserRequest{}
-	mi := &file_lgtm_v1_browser_proto_msgTypes[2]
+	mi := &file_lgtm_v1_browser_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -132,7 +220,7 @@ func (x *PollBrowserRequest) String() string {
 func (*PollBrowserRequest) ProtoMessage() {}
 
 func (x *PollBrowserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_browser_proto_msgTypes[2]
+	mi := &file_lgtm_v1_browser_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -145,7 +233,7 @@ func (x *PollBrowserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PollBrowserRequest.ProtoReflect.Descriptor instead.
 func (*PollBrowserRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_browser_proto_rawDescGZIP(), []int{2}
+	return file_lgtm_v1_browser_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *PollBrowserRequest) GetToken() string {
@@ -166,7 +254,7 @@ type PollBrowserResponse struct {
 
 func (x *PollBrowserResponse) Reset() {
 	*x = PollBrowserResponse{}
-	mi := &file_lgtm_v1_browser_proto_msgTypes[3]
+	mi := &file_lgtm_v1_browser_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -178,7 +266,7 @@ func (x *PollBrowserResponse) String() string {
 func (*PollBrowserResponse) ProtoMessage() {}
 
 func (x *PollBrowserResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_browser_proto_msgTypes[3]
+	mi := &file_lgtm_v1_browser_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -191,7 +279,7 @@ func (x *PollBrowserResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PollBrowserResponse.ProtoReflect.Descriptor instead.
 func (*PollBrowserResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_browser_proto_rawDescGZIP(), []int{3}
+	return file_lgtm_v1_browser_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *PollBrowserResponse) GetRequestId() string {
@@ -222,7 +310,7 @@ type AnswerBrowserRequest struct {
 
 func (x *AnswerBrowserRequest) Reset() {
 	*x = AnswerBrowserRequest{}
-	mi := &file_lgtm_v1_browser_proto_msgTypes[4]
+	mi := &file_lgtm_v1_browser_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -234,7 +322,7 @@ func (x *AnswerBrowserRequest) String() string {
 func (*AnswerBrowserRequest) ProtoMessage() {}
 
 func (x *AnswerBrowserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_browser_proto_msgTypes[4]
+	mi := &file_lgtm_v1_browser_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -247,7 +335,7 @@ func (x *AnswerBrowserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerBrowserRequest.ProtoReflect.Descriptor instead.
 func (*AnswerBrowserRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_browser_proto_rawDescGZIP(), []int{4}
+	return file_lgtm_v1_browser_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *AnswerBrowserRequest) GetToken() string {
@@ -286,7 +374,7 @@ type AnswerBrowserResponse struct {
 
 func (x *AnswerBrowserResponse) Reset() {
 	*x = AnswerBrowserResponse{}
-	mi := &file_lgtm_v1_browser_proto_msgTypes[5]
+	mi := &file_lgtm_v1_browser_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -298,7 +386,7 @@ func (x *AnswerBrowserResponse) String() string {
 func (*AnswerBrowserResponse) ProtoMessage() {}
 
 func (x *AnswerBrowserResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_browser_proto_msgTypes[5]
+	mi := &file_lgtm_v1_browser_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -311,7 +399,7 @@ func (x *AnswerBrowserResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnswerBrowserResponse.ProtoReflect.Descriptor instead.
 func (*AnswerBrowserResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_browser_proto_rawDescGZIP(), []int{5}
+	return file_lgtm_v1_browser_proto_rawDescGZIP(), []int{7}
 }
 
 type CloseBrowserRequest struct {
@@ -323,7 +411,7 @@ type CloseBrowserRequest struct {
 
 func (x *CloseBrowserRequest) Reset() {
 	*x = CloseBrowserRequest{}
-	mi := &file_lgtm_v1_browser_proto_msgTypes[6]
+	mi := &file_lgtm_v1_browser_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -335,7 +423,7 @@ func (x *CloseBrowserRequest) String() string {
 func (*CloseBrowserRequest) ProtoMessage() {}
 
 func (x *CloseBrowserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_browser_proto_msgTypes[6]
+	mi := &file_lgtm_v1_browser_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -348,7 +436,7 @@ func (x *CloseBrowserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloseBrowserRequest.ProtoReflect.Descriptor instead.
 func (*CloseBrowserRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_browser_proto_rawDescGZIP(), []int{6}
+	return file_lgtm_v1_browser_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *CloseBrowserRequest) GetToken() string {
@@ -366,7 +454,7 @@ type CloseBrowserResponse struct {
 
 func (x *CloseBrowserResponse) Reset() {
 	*x = CloseBrowserResponse{}
-	mi := &file_lgtm_v1_browser_proto_msgTypes[7]
+	mi := &file_lgtm_v1_browser_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -378,7 +466,7 @@ func (x *CloseBrowserResponse) String() string {
 func (*CloseBrowserResponse) ProtoMessage() {}
 
 func (x *CloseBrowserResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_browser_proto_msgTypes[7]
+	mi := &file_lgtm_v1_browser_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -391,25 +479,27 @@ func (x *CloseBrowserResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloseBrowserResponse.ProtoReflect.Descriptor instead.
 func (*CloseBrowserResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_browser_proto_rawDescGZIP(), []int{7}
+	return file_lgtm_v1_browser_proto_rawDescGZIP(), []int{9}
 }
 
-// A command operates only on the shared tab. The agent cannot choose a tab.
+// A lead may request a fresh tab. All other actions require an approved share.
 type BrowserCommand struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// One of read, click, fill, scroll or navigate.
-	Action        string `protobuf:"bytes,1,opt,name=action,proto3" json:"action,omitempty"`
-	Selector      string `protobuf:"bytes,2,opt,name=selector,proto3" json:"selector,omitempty"`
-	Text          string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
-	Url           string `protobuf:"bytes,4,opt,name=url,proto3" json:"url,omitempty"`
-	Delta         int32  `protobuf:"varint,5,opt,name=delta,proto3" json:"delta,omitempty"`
+	// One of open, read, click, fill, scroll or navigate.
+	Action   string `protobuf:"bytes,1,opt,name=action,proto3" json:"action,omitempty"`
+	Selector string `protobuf:"bytes,2,opt,name=selector,proto3" json:"selector,omitempty"`
+	Text     string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	Url      string `protobuf:"bytes,4,opt,name=url,proto3" json:"url,omitempty"`
+	Delta    int32  `protobuf:"varint,5,opt,name=delta,proto3" json:"delta,omitempty"`
+	// Only for open. Show the Browser view by default.
+	Focus         *bool `protobuf:"varint,6,opt,name=focus,proto3,oneof" json:"focus,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *BrowserCommand) Reset() {
 	*x = BrowserCommand{}
-	mi := &file_lgtm_v1_browser_proto_msgTypes[8]
+	mi := &file_lgtm_v1_browser_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -421,7 +511,7 @@ func (x *BrowserCommand) String() string {
 func (*BrowserCommand) ProtoMessage() {}
 
 func (x *BrowserCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_browser_proto_msgTypes[8]
+	mi := &file_lgtm_v1_browser_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -434,7 +524,7 @@ func (x *BrowserCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BrowserCommand.ProtoReflect.Descriptor instead.
 func (*BrowserCommand) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_browser_proto_rawDescGZIP(), []int{8}
+	return file_lgtm_v1_browser_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *BrowserCommand) GetAction() string {
@@ -472,6 +562,13 @@ func (x *BrowserCommand) GetDelta() int32 {
 	return 0
 }
 
+func (x *BrowserCommand) GetFocus() bool {
+	if x != nil && x.Focus != nil {
+		return *x.Focus
+	}
+	return false
+}
+
 var File_lgtm_v1_browser_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_browser_proto_rawDesc = "" +
@@ -480,6 +577,10 @@ const file_lgtm_v1_browser_proto_rawDesc = "" +
 	"\x12OpenBrowserRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\"+\n" +
 	"\x13OpenBrowserResponse\x12\x14\n" +
+	"\x05token\x18\x01 \x01(\tR\x05token\"1\n" +
+	"\x14ListenBrowserRequest\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\"-\n" +
+	"\x15ListenBrowserResponse\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\"*\n" +
 	"\x12PollBrowserRequest\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\"g\n" +
@@ -496,15 +597,18 @@ const file_lgtm_v1_browser_proto_rawDesc = "" +
 	"\x15AnswerBrowserResponse\"+\n" +
 	"\x13CloseBrowserRequest\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\"\x16\n" +
-	"\x14CloseBrowserResponse\"\x80\x01\n" +
+	"\x14CloseBrowserResponse\"\xa5\x01\n" +
 	"\x0eBrowserCommand\x12\x16\n" +
 	"\x06action\x18\x01 \x01(\tR\x06action\x12\x1a\n" +
 	"\bselector\x18\x02 \x01(\tR\bselector\x12\x12\n" +
 	"\x04text\x18\x03 \x01(\tR\x04text\x12\x10\n" +
 	"\x03url\x18\x04 \x01(\tR\x03url\x12\x14\n" +
-	"\x05delta\x18\x05 \x01(\x05R\x05delta2\xc1\x02\n" +
+	"\x05delta\x18\x05 \x01(\x05R\x05delta\x12\x19\n" +
+	"\x05focus\x18\x06 \x01(\bH\x00R\x05focus\x88\x01\x01B\b\n" +
+	"\x06_focus2\x91\x03\n" +
 	"\x0eBrowserService\x12H\n" +
-	"\vOpenBrowser\x12\x1b.lgtm.v1.OpenBrowserRequest\x1a\x1c.lgtm.v1.OpenBrowserResponse\x12H\n" +
+	"\vOpenBrowser\x12\x1b.lgtm.v1.OpenBrowserRequest\x1a\x1c.lgtm.v1.OpenBrowserResponse\x12N\n" +
+	"\rListenBrowser\x12\x1d.lgtm.v1.ListenBrowserRequest\x1a\x1e.lgtm.v1.ListenBrowserResponse\x12H\n" +
 	"\vPollBrowser\x12\x1b.lgtm.v1.PollBrowserRequest\x1a\x1c.lgtm.v1.PollBrowserResponse\x12N\n" +
 	"\rAnswerBrowser\x12\x1d.lgtm.v1.AnswerBrowserRequest\x1a\x1e.lgtm.v1.AnswerBrowserResponse\x12K\n" +
 	"\fCloseBrowser\x12\x1c.lgtm.v1.CloseBrowserRequest\x1a\x1d.lgtm.v1.CloseBrowserResponseBDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
@@ -521,33 +625,37 @@ func file_lgtm_v1_browser_proto_rawDescGZIP() []byte {
 	return file_lgtm_v1_browser_proto_rawDescData
 }
 
-var file_lgtm_v1_browser_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_lgtm_v1_browser_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_lgtm_v1_browser_proto_goTypes = []any{
 	(*OpenBrowserRequest)(nil),    // 0: lgtm.v1.OpenBrowserRequest
 	(*OpenBrowserResponse)(nil),   // 1: lgtm.v1.OpenBrowserResponse
-	(*PollBrowserRequest)(nil),    // 2: lgtm.v1.PollBrowserRequest
-	(*PollBrowserResponse)(nil),   // 3: lgtm.v1.PollBrowserResponse
-	(*AnswerBrowserRequest)(nil),  // 4: lgtm.v1.AnswerBrowserRequest
-	(*AnswerBrowserResponse)(nil), // 5: lgtm.v1.AnswerBrowserResponse
-	(*CloseBrowserRequest)(nil),   // 6: lgtm.v1.CloseBrowserRequest
-	(*CloseBrowserResponse)(nil),  // 7: lgtm.v1.CloseBrowserResponse
-	(*BrowserCommand)(nil),        // 8: lgtm.v1.BrowserCommand
+	(*ListenBrowserRequest)(nil),  // 2: lgtm.v1.ListenBrowserRequest
+	(*ListenBrowserResponse)(nil), // 3: lgtm.v1.ListenBrowserResponse
+	(*PollBrowserRequest)(nil),    // 4: lgtm.v1.PollBrowserRequest
+	(*PollBrowserResponse)(nil),   // 5: lgtm.v1.PollBrowserResponse
+	(*AnswerBrowserRequest)(nil),  // 6: lgtm.v1.AnswerBrowserRequest
+	(*AnswerBrowserResponse)(nil), // 7: lgtm.v1.AnswerBrowserResponse
+	(*CloseBrowserRequest)(nil),   // 8: lgtm.v1.CloseBrowserRequest
+	(*CloseBrowserResponse)(nil),  // 9: lgtm.v1.CloseBrowserResponse
+	(*BrowserCommand)(nil),        // 10: lgtm.v1.BrowserCommand
 }
 var file_lgtm_v1_browser_proto_depIdxs = []int32{
-	8, // 0: lgtm.v1.PollBrowserResponse.command:type_name -> lgtm.v1.BrowserCommand
-	0, // 1: lgtm.v1.BrowserService.OpenBrowser:input_type -> lgtm.v1.OpenBrowserRequest
-	2, // 2: lgtm.v1.BrowserService.PollBrowser:input_type -> lgtm.v1.PollBrowserRequest
-	4, // 3: lgtm.v1.BrowserService.AnswerBrowser:input_type -> lgtm.v1.AnswerBrowserRequest
-	6, // 4: lgtm.v1.BrowserService.CloseBrowser:input_type -> lgtm.v1.CloseBrowserRequest
-	1, // 5: lgtm.v1.BrowserService.OpenBrowser:output_type -> lgtm.v1.OpenBrowserResponse
-	3, // 6: lgtm.v1.BrowserService.PollBrowser:output_type -> lgtm.v1.PollBrowserResponse
-	5, // 7: lgtm.v1.BrowserService.AnswerBrowser:output_type -> lgtm.v1.AnswerBrowserResponse
-	7, // 8: lgtm.v1.BrowserService.CloseBrowser:output_type -> lgtm.v1.CloseBrowserResponse
-	5, // [5:9] is the sub-list for method output_type
-	1, // [1:5] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	10, // 0: lgtm.v1.PollBrowserResponse.command:type_name -> lgtm.v1.BrowserCommand
+	0,  // 1: lgtm.v1.BrowserService.OpenBrowser:input_type -> lgtm.v1.OpenBrowserRequest
+	2,  // 2: lgtm.v1.BrowserService.ListenBrowser:input_type -> lgtm.v1.ListenBrowserRequest
+	4,  // 3: lgtm.v1.BrowserService.PollBrowser:input_type -> lgtm.v1.PollBrowserRequest
+	6,  // 4: lgtm.v1.BrowserService.AnswerBrowser:input_type -> lgtm.v1.AnswerBrowserRequest
+	8,  // 5: lgtm.v1.BrowserService.CloseBrowser:input_type -> lgtm.v1.CloseBrowserRequest
+	1,  // 6: lgtm.v1.BrowserService.OpenBrowser:output_type -> lgtm.v1.OpenBrowserResponse
+	3,  // 7: lgtm.v1.BrowserService.ListenBrowser:output_type -> lgtm.v1.ListenBrowserResponse
+	5,  // 8: lgtm.v1.BrowserService.PollBrowser:output_type -> lgtm.v1.PollBrowserResponse
+	7,  // 9: lgtm.v1.BrowserService.AnswerBrowser:output_type -> lgtm.v1.AnswerBrowserResponse
+	9,  // 10: lgtm.v1.BrowserService.CloseBrowser:output_type -> lgtm.v1.CloseBrowserResponse
+	6,  // [6:11] is the sub-list for method output_type
+	1,  // [1:6] is the sub-list for method input_type
+	1,  // [1:1] is the sub-list for extension type_name
+	1,  // [1:1] is the sub-list for extension extendee
+	0,  // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_browser_proto_init() }
@@ -555,13 +663,14 @@ func file_lgtm_v1_browser_proto_init() {
 	if File_lgtm_v1_browser_proto != nil {
 		return
 	}
+	file_lgtm_v1_browser_proto_msgTypes[10].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_browser_proto_rawDesc), len(file_lgtm_v1_browser_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   9,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

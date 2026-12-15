@@ -1,9 +1,10 @@
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { guardStudioNavigation } from './navigation.mjs';
 
 // A server's website and its session cookie must share an origin. Connected
 // windows get neither the Personal partition nor the Personal preload.
-export function attachConnect(win, { BrowserWindow, session, shell }, ownAddress, signal) {
+export function attachConnect(win, { BrowserWindow, session, shell, attachBrowser }, ownAddress, signal) {
   const host = win.webContents;
   let remote, opening = false;
   host.ipc.handle('studio:connect', async (event, address) => {
@@ -32,11 +33,12 @@ export function attachConnect(win, { BrowserWindow, session, shell }, ownAddress
       if (!response.ok || !(await response.json()).services?.includes('lgtm.v1.ProjectService') || !trusted()) return false;
       window = new BrowserWindow({
         title: 'LGTM Studio · ' + target.origin, width: 1440, height: 900, show: false,
-        webPreferences: { session: isolated, contextIsolation: true, sandbox: true, nodeIntegration: false, devTools: false },
+        webPreferences: { session: isolated, preload: join(import.meta.dirname, 'connected-browser.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, devTools: false },
       });
       const child = window.webContents;
       const guard = contents => contents.on('page-title-updated', event => event.preventDefault());
       guard(child);
+      attachBrowser(window, matches, target);
       guardStudioNavigation(child, { ownAddress: matches, shell, retry: () => {}, attachPopup: popup => guard(popup.webContents) });
       window.once('closed', () => {
         if (remote === window) {

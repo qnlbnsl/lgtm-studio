@@ -175,6 +175,14 @@ message ModelLadderRung {
   bool provisional = 5;
 }
 
+// A test writer preference promotes an existing rung when a verified builder
+// uses this model and effort. Every normal eligibility check still applies.
+message ModelTestCounterpart {
+  string builder_canonical_model = 1;
+  string builder_effort_id = 2;
+  string test_rung_id = 3;
+}
+
 // ModelLadder is a bounded model-policy record.
 message ModelLadder {
   // The stable ordered rungs, at most 32. Empty is an explicit override.
@@ -191,6 +199,8 @@ message ModelLadder {
   string author_user_id = 6;
   // The server-assigned save time.
   google.protobuf.Timestamp saved_at = 7;
+  // Only for test writers. At most 32 unique builder and effort pairs.
+  repeated ModelTestCounterpart test_counterparts = 8;
 }
 
 // ModelGroupSlot is a bounded model-policy record.

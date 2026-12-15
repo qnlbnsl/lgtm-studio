@@ -314,7 +314,7 @@ chatTest('Project lead, side thread, questions and team stay separate', async ({
   await expect(nav.getByRole('link', { name: /Build worker/ })).toHaveAttribute('href', '#/p/work/conversation/worker');
   await nav.getByRole('link', { name: /Side question/ }).click();
   await expect(page.locator('[data-thread-layout]')).toContainText('Notes from session-side');
-  await expect(page.locator('[data-thread-layout]')).toContainText('Which section needs an example?');
+  await expect(page.locator('[data-waiting-dock]')).toContainText('Which section needs an example?');
   await expect(page.locator('.sidebar')).not.toContainText('Side question');
   await message(page).fill('Hold this draft.');
   await (await list(page)).getByRole('link', { name: /Project lead/ }).click();

@@ -27,12 +27,14 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/attachments"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/chats"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/checkouts"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/config"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/connections"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/labels"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/mockups"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
@@ -99,7 +101,7 @@ func sqliteMigrate(t *testing.T, db *store.Store) {
 		requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(),
 		settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(),
 		actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(),
-		labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(),
+		labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations(),
 	}
 	sqliteCheck(t, db.Migrate(ctx, parts...))
 	sqliteCheck(t, db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
@@ -129,7 +131,7 @@ func sqliteMigrate(t *testing.T, db *store.Store) {
 
 // Each boot owns its listener, lock, database and feed. The test supplies a fixed synthetic
 // signing key and uses the production website and machine services over loopback HTTP/2.
-func sqliteServices(t *testing.T, path string, owner *http.Client, password string) *projectApp {
+func sqliteServices(t *testing.T, path string, owner *http.Client, password string, hooks ...func(*store.Store, *requests.Service, *board.Board)) *projectApp {
 	t.Helper()
 	ctx := t.Context()
 	db, err := store.OpenSQLite(ctx, path)
@@ -172,7 +174,13 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	sqliteCheck(t, registerAgentHooks(state, leads, nil))
 	sqliteCheck(t, leads.ForgetUnconnectedDialogs(ctx))
 	sqliteCheck(t, registerProjectHooks(state, repos))
-	sqliteCheck(t, registerRequestHooks(state, requests.NewService(db, sessions, registry, state, follower, ctx), leads))
+	reqs := requests.NewService(db, sessions, registry, state, follower, ctx)
+	reqs.SetAgentMessages(leads.SendOwnerAnswer)
+	reqs.SetImportProjects(repos)
+	sqliteCheck(t, registerRequestHooks(state, reqs, leads))
+	for _, hook := range hooks {
+		hook(db, reqs, work)
+	}
 	sqliteCheck(t, state.SealSprintFiveParts())
 
 	server := httptest.NewUnstartedServer(nil)
@@ -187,6 +195,11 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	clients := machines.NewService(db, sessions, registry, tokens).
 		WithFollower(follower).WithWatchShutdown(ctx).WithLink(state).WithCommands(state)
 	stream := link.NewStreamingService(ctx, db, tokens, registry, state, hub, key, link.Options{Commands: state})
+	calls := machinecalls.NewHub(machinecalls.Limits{})
+	stream.SetServe(func(ctx context.Context, machineID, streamID string, stream link.ServeStream) error {
+		return calls.ServeForLink(ctx, machineID, streamID, stream, hub.Wake)
+	})
+	files := checkouts.New(db, calls, machinecalls.NewReceipts(db), leads)
 	var workers sync.WaitGroup
 	workers.Go(func() { stream.Run(ctx, follower) })
 	t.Cleanup(workers.Wait)
@@ -194,7 +207,7 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	server.Config.Protocols.SetUnencryptedHTTP2(true)
 	server.Config.Handler = api.NewHandler(api.Options{
 		Sessions: sessions, Origins: origins, Session: api.NewSessionService(pw, sessions),
-		Clients: clients, Link: stream, Projects: repos, Agents: leads, Settings: site,
+		Clients: clients, Link: stream, Projects: repos, Agents: leads, Settings: site, Requests: reqs, Files: files.Files(),
 	})
 	server.Start()
 	return &projectApp{

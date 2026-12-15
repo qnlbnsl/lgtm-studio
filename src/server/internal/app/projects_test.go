@@ -158,6 +158,7 @@ func (f *projectApp) join(t *testing.T) *machinetest.Machine {
 type projectLinkStream = connect.BidiStreamForClient[linkv1.OpenRequest, linkv1.OpenResponse]
 
 type projectPeer struct {
+	token  string
 	stream *projectLinkStream
 	mark   uint64
 }
@@ -187,7 +188,7 @@ func (f *projectApp) openProjectPeer(t *testing.T, machine *machinetest.Machine)
 		_ = stream.CloseRequest()
 		_ = stream.CloseResponse()
 	})
-	return &projectPeer{stream: stream, mark: welcome.GetLastEventNumber()}
+	return &projectPeer{stream: stream, mark: welcome.GetLastEventNumber(), token: welcome.ConnectionToken}
 }
 
 func (p *projectPeer) qualify(t *testing.T, facts *linkv1.Facts) {

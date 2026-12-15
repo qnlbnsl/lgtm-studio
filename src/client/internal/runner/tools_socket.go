@@ -372,7 +372,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		request.Tool = tool
 	case *linkv1.CallToolRequest_BrowserTab:
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, browserToolBudget)
+		ctx, cancel = context.WithTimeout(ctx, browserBudget(call))
 		defer cancel()
 		request.Tool = tool
 	case *linkv1.CallToolRequest_ReadWorker, *linkv1.CallToolRequest_ReadPromotedChat:
@@ -713,4 +713,15 @@ func newToolCallID() string {
 	id[6] = 0x70 | id[6]&0x0f
 	id[8] = 0x80 | id[8]&0x3f
 	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:])
+}
+
+// A native access dialog may require the owner to read a site and decide.
+// Other actions retain their short, non-retrying timeout.
+func browserBudget(call *linkv1.CallToolRequest) time.Duration {
+	switch call.GetBrowserTab().GetAction() {
+	case "open", "click", "fill", "navigate":
+		return 90 * time.Second
+	default:
+		return browserToolBudget
+	}
 }

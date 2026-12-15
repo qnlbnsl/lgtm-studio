@@ -506,15 +506,24 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
   const tally: [number, string][] = !agreed ? [] : (['holds', 'building', 'review', 'open'] as const).map((k): [number, string] => [
     statements.filter((x) => !x.removed && work.statementDelivery(work.sprintsOfStatement(project.id, x.number)) === k).length, RESULT_WORD[k]![1].toLowerCase(),
   ]).filter(([n]) => n > 0);
-  return <aside class="mc-doc" aria-label={tx('mission.end_result.end_result')} aria-busy={!loaded}>
+  const importing = !!project.importRequestId;
+  const heading = importing ? (agreed ? 'Import deliverables' : 'Import requirements') : tx('mission.end_result.end_result');
+  return <aside class="mc-doc" aria-label={heading} aria-busy={!loaded}>
     <header class="mc-doc-head">
-      <h2>{tx('mission.end_result.end_result')}</h2>
+      <h2>{heading}</h2>
       {loaded && <span class={cx('badge', badge[0])}>{badge[1]}</span>}
       {tally.length > 0 && <span class="mc-tally">{tally.map(([n, word]) => <span key={word}><b class="num">{n}</b> {word}</span>)}</span>}
       <span class="grow" />
       {agreed && er?.agreedAt && <span class="faint">{tx('mission.end_result.agreed_at_clock', { clock: clock(timestampMs(er.agreedAt)) })}</span>}
     </header>
     <div class="mc-doc-body">
+      {importing && <section>
+        <p class="muted">{agreed
+          ? 'The import lead works through these deliverables in order. Open a deliverable to see its evidence.'
+          : 'Refine these requirements with the import lead. Approval starts the deliverables in order without a planning phase.'}</p>
+        {!written && !!project.importDeliverables?.length && <><h3 class="mc-label">Proposed deliverables</h3>
+          <ol>{project.importDeliverables.map((item, index) => <li key={index}>{item}</li>)}</ol></>}
+      </section>}
       {goal && <section><h3 class="mc-label">{tx('mission.end_result.goal')}</h3><p class="mc-goal">{goal}</p></section>}
       {proposals.length > 0 && <section>
         <h3 class="mc-label">{tx('board.end_result.pending', { count: proposals.length })}</h3>
@@ -532,7 +541,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
         </ol>
       </section>}
       <section>
-        <h3 class="mc-label">{tx('mission.end_result.statements', { statements: <span class="num">{statements.length || ''}</span> })}</h3>
+        <h3 class="mc-label">{importing ? 'Deliverables' : tx('mission.end_result.statements', { statements: <span class="num">{statements.length || ''}</span> })}</h3>
         <ol class="mc-sts">
           {loaded && statements.length === 0 && <li class="mc-st none" data-empty><span class="n" /><div class="t"><p class="muted">{tx('mission.end_result.no_statements')}</p></div></li>}
           {statements.map((x) => <ServerStatement key={x.number} s={s} project={project} x={x} agreed={agreed} lead={lead} questions={questionsFor(x.number)} />)}
@@ -565,7 +574,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
       {(!agreed || proposals.length > 0) &&
         <button type="button" class="btn primary" disabled={!loaded || busy || !!remaining} aria-busy={busy} onClick={() => void work.agreeEndResult(project.id, er!.revision, accept, drop)}>
           <Icon name="check" size={13} />
-          {agreed ? tx('board.end_result.save') : next ? tx('board.end_result.agree_and_enter', { phase: next }) : tx('board.end_result.agree')}
+          {agreed ? tx('board.end_result.save') : importing ? 'Approve requirements and start import' : next ? tx('board.end_result.agree_and_enter', { phase: next }) : tx('board.end_result.agree')}
         </button>}
     </footer>}
   </aside>;

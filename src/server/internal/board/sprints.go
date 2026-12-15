@@ -80,6 +80,9 @@ func (b *Board) PlanSprint(ctx context.Context, tx *store.Tx, callerID string, r
 	if err != nil {
 		return nil, err
 	}
+	if p.Import {
+		return nil, invalid("Import assignments come from approved requirements. Do not create an implementation plan.")
+	}
 	fields := sprintFields{
 		name: &req.Name, goal: &req.Goal, epic: req.Epic, plan: &req.Plan, planPath: req.PlanPath,
 		priority: req.Priority, setPriority: true,
@@ -463,6 +466,17 @@ func validOutputURL(link string) bool {
 func (b *Board) moveSprint(ctx context.Context, tx *store.Tx, p project, sprint sprintRow, w *webv1.Workflow,
 	phase *webv1.WorkflowPhase, out output, heading string,
 ) error {
+	if p.Import {
+		if phase.GetId() == "collect" {
+			return invalid("Start a team lead for the approved import deliverable.")
+		}
+		if err := checkImportOrder(ctx, tx, sprint); err != nil {
+			return err
+		}
+		if phase.GetId() == "done" && out.text == "" && out.url == nil {
+			return invalid("Provide the verified result of this import deliverable.")
+		}
+	}
 	_, err := tx.Exec(ctx, `
 UPDATE sprints SET phase_id = $2, lane = $3, phase_entered_at = transaction_timestamp(),
     rank = CASE WHEN lane = $3 THEN rank
@@ -483,6 +497,9 @@ SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs 
 		return err
 	}
 	// The lead of the sprint's team receives the steps: its team lead, or the project lead.
+	if p.Import && phase.GetId() == "done" {
+		return b.tellProjectLead(ctx, tx, p, "Import deliverable "+sprint.label()+" is complete. Verify the result before proceeding.\n"+out.text)
+	}
 	return b.tellSprintLead(ctx, tx, p, sprint.ID, workflow.StepsMessage(w, phase.GetId(), heading))
 }
 

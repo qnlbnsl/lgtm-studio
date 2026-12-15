@@ -84,3 +84,10 @@ test('a watch copy during a save does not end the draft, and a late answer does 
   expect(queue.draft).toBeUndefined();
   expect(queue.busy).toBe(false);
 });
+
+test('the save queue distinguishes custom dimensions even within a single preset', () => {
+  const custom = (columns: number, height: number) => ({ placements: [{ widget: 'a', size: 'M', columns, height }], scope });
+  expect(sameIntent(custom(0, 0), layout('a'))).toBe(true);
+  expect(sameIntent(custom(8, 270), custom(9, 270))).toBe(false);
+  expect(sameIntent(custom(9, 270), custom(9, 380))).toBe(false);
+});

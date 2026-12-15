@@ -8,7 +8,7 @@ import type { Repo, State } from '../types';
 
 const ref = (value: string) => ({ place: { case: 'folderId' as const, value } });
 
-export function useInventory(folder: string, state = '') {
+export function useInventory(folder: string) {
   const [scope] = useState(captureSession);
   const [version, bump] = useState(0);
   const [result, setResult] = useState<{ folder: string; data?: RepositorySetupResponse; error?: string }>();
@@ -21,23 +21,34 @@ export function useInventory(folder: string, state = '') {
       .then(data => { if (current()) setResult({ folder, data }); })
       .catch(e => { if (current()) setResult({ folder, error: e.message || 'Scan failed.' }); });
     return () => controller.abort();
-  }, [enabled, folder, scope, version, state]);
+  }, [enabled, folder, scope, version]);
   const response = result?.folder === folder ? result : undefined;
   return { scope, folder, data: response?.data, error: response?.error, loading: enabled && !response, refresh: () => bump(n => n + 1) };
 }
 
 type Scan = ReturnType<typeof useInventory>;
-export function ImportProgress({ s, repo }: { s: State; repo: Repo }) {
+export function RepositorySetupSettings({ s, repo }: { s: State; repo: Repo }) {
   const agent = repositoryAgentOf(s, repo.id);
   const client = agent && placeOf(agent).clientId;
-  const folder = repo.folderRecords?.find(f => f.clientId === client);
-  const scan = useInventory(folder?.id ?? '', agent?.state);
-  if (!agent || !folder || (!scan.data?.state && !scan.error)) return null;
-  return <ImportPanel key={folder.id + scan.data?.state + scan.data?.inventory?.head + scan.data?.summary}
-    scan={scan} machine={s.machines.find(m => m.id === client)?.name} />;
+  const folders = repo.folderRecords ?? [];
+  const [picked, choose] = useState('');
+  const folder = folders.find(f => f.id === picked) ?? folders.find(f => f.clientId === client) ?? folders[0];
+  const scan = useInventory(folder?.id ?? '');
+  const machine = (id: string) => s.machines.find(m => m.id === id)?.name ?? 'Unavailable client';
+  return <section class="page af-page" aria-label="Repository setup">
+    <h2>Repository setup</h2>
+    {folders.length > 1 && <label>Checkout
+      <select class="select" value={folder?.id} onChange={e => choose(e.currentTarget.value)}>
+        {folders.map(f => <option key={f.id} value={f.id}>{machine(f.clientId)}</option>)}
+      </select>
+    </label>}
+    {scan.loading ? <p role="status">Reading saved setup…</p> : folder &&
+      <ImportPanel key={JSON.stringify([folder.id, scan.data?.state, scan.data?.inventory?.head, scan.data?.summary])}
+        scan={scan} machine={machine(folder.clientId)} />}
+  </section>;
 }
 
-export function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }: { scan: Scan; machine?: string }) {
+function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }: { scan: Scan; machine?: string }) {
   const inv = data?.inventory;
   const [busy, pending] = useState('');
   const [message, report] = useState('');
@@ -45,7 +56,7 @@ export function ImportPanel({ scan: { scope, folder, data, error, refresh }, mac
   const [design, choose] = useState(inv?.design || '');
   const [screens, select] = useState(inv?.screens || []);
   if (!inv || !data) return error ? <p role="alert">{error} <button class="btn" type="button" onClick={refresh}>Retry scan</button></p> : null;
-  const ready = data.state === 'ready';
+  const ready = data.state === 'ready' && !!data.commit;
   const committed = data.state === 'committed';
   const running = ['starting', 'working', 'waiting'].includes(data.agentState);
   const apply = async (action: string) => {
@@ -73,16 +84,16 @@ export function ImportPanel({ scan: { scope, folder, data, error, refresh }, mac
   };
   const button = (label: string, action: string, disabled = false) => <button type="button" class="btn" disabled={disabled || !!busy}
     onClick={() => void apply(action)}>{busy === action ? 'Working…' : label}</button>;
-  return <details class="studio-import" open={!ready}>
-    <summary>{ready ? 'Repository setup saved' : committed ? 'Setup committed · Choose where to keep it' : inv.summary ? 'Review saved setup' : 'Repository import'}</summary>
-    <p>{inv.files} source files · {inv.components.length} components · {inv.designs.length} designs · {inv.mockups.length} possible screens</p>
+  return <div class="col" style="gap:var(--space-3);overflow-wrap:anywhere">
+    <h3>{ready ? 'Repository setup saved' : committed ? 'Setup committed · Choose where to keep it' : inv.summary ? 'Review saved setup' : 'Checkout scan'}</h3>
+    <p>{inv.files} source files · {inv.components.length} components · {inv.designs.length} {inv.designs.length === 1 ? 'design' : 'designs'} · {inv.mockups.length} possible screens</p>
     {!!inv.settings.length && <p>{inv.settings.join(' · ')}</p>}
-    {machine && !ready && <p>Keep {machine} online until the import finishes.</p>}
+    {machine && running && <p>Keep {machine} online until the import finishes.</p>}
     {inv.invalid ? <p role="alert">The committed .lgtm/studio.json is invalid. Repair it and refresh.</p>
       : ready ? <p style="white-space:pre-wrap">{data.summary}</p>
       : committed ? <>
         <p>Commit {data.commit.slice(0, 8)} contains the reviewed .lgtm/studio.json. Other machines can restore it once they pull the commit.</p>
-        <div class="import-actions">
+        <div class="row wrap">
           {inv.upstream && button('Push setup to ' + inv.upstream.remote + '/' + inv.branch, 'push', inv.head !== data.commit)}
           {button('Finish locally without pushing', 'finish')}
         </div>
@@ -90,7 +101,7 @@ export function ImportPanel({ scan: { scope, folder, data, error, refresh }, mac
         <p style="white-space:pre-wrap">{inv.summary}</p>
         <p>{[inv.design, ...inv.screens].filter(Boolean).join(' · ')}</p>
         {button('Use saved setup', 'restore', running)}
-      </> : !data.state ? <p>The import agent will inspect the repository and ask about missing designs and mockups.</p>
+      </> : !data.state ? <p>Start the repository agent to review this checkout.</p>
         : running ? <p role="status">The import agent is {data.agentState}. Check the conversation for questions.</p> : <>
           <label>Repository summary<textarea class="textarea" rows={6} value={summary} onInput={e => edit(e.currentTarget.value)} /></label>
           {!!inv.designs.length && <label>Design file<select class="select" value={design} onChange={e => choose(e.currentTarget.value)}>
@@ -101,7 +112,7 @@ export function ImportPanel({ scan: { scope, folder, data, error, refresh }, mac
           <p>Remove any secrets. Only this summary, selected paths and source revision go into .lgtm/studio.json.</p>
           {button('Commit setup', 'commit', !summary.trim() || !inv.head)}
         </>}
-    <button type="button" class="btn" disabled={!!busy} onClick={refresh}>Refresh scan</button>
+    <div><button type="button" class="btn" disabled={!!busy} onClick={refresh}>Refresh scan</button></div>
     {message && <p role="alert">{message}</p>}
-  </details>;
+  </div>;
 }

@@ -107,7 +107,7 @@ export function CommandCenters({ s, route, top }: { s: State; route: Route; top?
   const [, redraw] = useState(0);
 
   const centers: Center[] = home
-    ? centerTabs(home.centers).map((record) => ({ ...record, placements: record.placements.map(({ widget, size }) => ({ widget, size })), record }))
+    ? centerTabs(home.centers).map((record) => ({ ...record, placements: record.placements.map(({ widget, size, columns, height }) => ({ widget, size, columns, height })), record }))
     : [FALLBACK_CENTER];
   const registry = new Map<string, Entry>((home?.widgets ?? [FALLBACK_ENTRY]).map((entry) => [entry.key, entry]));
   const addons = new Map((catalog?.addons ?? []).map((addon) => [addon.id, addon]));
@@ -162,7 +162,7 @@ export function CommandCenters({ s, route, top }: { s: State; route: Route; top?
     const byKey = new Map(visible.map((p) => [p.widget, p]));
     save(mergeShown(placements, shown, keys.map((k) => byKey.get(k)!).filter(Boolean)));
   };
-  const resize = (widget: string, size: Size) => save(placements.map((p) => (p.widget === widget ? { ...p, size } : p)));
+  const resize = (widget: string, size: Size, columns = 0, height = 0) => save(placements.map((p) => (p.widget === widget ? { ...p, size, columns, height } : p)));
   const remove = (widget: string) => save(placements.filter((p) => p.widget !== widget));
   const add = (entry: Entry) => save([...placements, { widget: entry.key, size: sizeOf(entry.size, entry.sizes) }]);
   const removeCenter = async () => {
@@ -213,7 +213,7 @@ export function CommandCenters({ s, route, top }: { s: State; route: Route; top?
     const entry = registry.get(placement.widget)!;
     const size = sizeOf(placement.size, entry.sizes);
     return {
-      key: entry.key, name: entry.name, size, sizes: entry.sizes, source: sourceOf(entry),
+      key: entry.key, name: entry.name, size, columns: placement.columns || 0, height: placement.height || 0, sizes: entry.sizes, source: sourceOf(entry),
       count: entry.key === ATTENTION ? attention.all.length + attention.files.length : undefined,
       // Each command center keeps its own search and filters.
       body: entry.key === ATTENTION

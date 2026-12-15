@@ -89,6 +89,9 @@ message lgtm.v1.Project
   18 code string
   19 removed_repository_name string optional
   20 model_overrides_revision uint64
+  21 import_source_agent_id string
+  22 import_request_id string
+  23 import_deliverables string repeated
 message lgtm.v1.CreateRepositoryRequest
   1 client_id string
   2 name string
@@ -114,6 +117,7 @@ message lgtm.v1.CreateProjectRequest
   16 recover_agent_id string optional
   17 recover_backup_id string
   18 recover_disconnected_start_id string
+  19 import_repository bool
 message lgtm.v1.CreateProjectResponse
   1 project_id string
   2 lead_agent_id string

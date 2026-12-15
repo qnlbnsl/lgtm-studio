@@ -73,6 +73,7 @@ async function sampleServer(pageOrigin: string, initialMode: RunMode) {
       yield { change: { case: 'all', value: { threadRevision: 1n, items: [...sample.thread] } } };
       await untilAborted(signal);
     });
+    router.rpc(FileService.method.repositorySetup, () => ({ state: "ready" }));
     router.rpc(FileService.method.listCheckouts, () => ({ checkouts: [sample.checkout] }));
     router.rpc(HarnessSettingsService.method.watchHarnessSettings, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { settings: [{ ...sample.settings, harnesses: sample.settings.harnesses.map((entry) =>
@@ -187,7 +188,7 @@ test('Run mode changes both ways and an errored change can be retried', async ({
     await dialog.getByRole('button', { name: 'Cancel' }).click();
     expect(rig.modeChanges).toHaveLength(0);
     rig.publish(RunModeChangeState.NONE, RunMode.ACP, AgentState.IDLE);
-    await expect(page.locator('.chat-head')).toContainText('Idle');
+    await expect(page.locator('[data-agent-activity]')).toContainText('Idle');
     await openChange();
     await expect(dialog.getByText('The running turn stops before it finishes.')).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: 'Change to Interactive' })).not.toHaveClass(/danger/);

@@ -10,7 +10,7 @@ import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2
  * Describes the file lgtm/v1/browser.proto.
  */
 export const file_lgtm_v1_browser = /*@__PURE__*/
-  fileDesc("ChVsZ3RtL3YxL2Jyb3dzZXIucHJvdG8SB2xndG0udjEiJgoST3BlbkJyb3dzZXJSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJIiQKE09wZW5Ccm93c2VyUmVzcG9uc2USDQoFdG9rZW4YASABKAkiIwoSUG9sbEJyb3dzZXJSZXF1ZXN0Eg0KBXRva2VuGAEgASgJIlMKE1BvbGxCcm93c2VyUmVzcG9uc2USEgoKcmVxdWVzdF9pZBgBIAEoCRIoCgdjb21tYW5kGAIgASgLMhcubGd0bS52MS5Ccm93c2VyQ29tbWFuZCJYChRBbnN3ZXJCcm93c2VyUmVxdWVzdBINCgV0b2tlbhgBIAEoCRISCgpyZXF1ZXN0X2lkGAIgASgJEg4KBnJlc3VsdBgDIAEoCRINCgVlcnJvchgEIAEoCSIXChVBbnN3ZXJCcm93c2VyUmVzcG9uc2UiJAoTQ2xvc2VCcm93c2VyUmVxdWVzdBINCgV0b2tlbhgBIAEoCSIWChRDbG9zZUJyb3dzZXJSZXNwb25zZSJcCg5Ccm93c2VyQ29tbWFuZBIOCgZhY3Rpb24YASABKAkSEAoIc2VsZWN0b3IYAiABKAkSDAoEdGV4dBgDIAEoCRILCgN1cmwYBCABKAkSDQoFZGVsdGEYBSABKAUywQIKDkJyb3dzZXJTZXJ2aWNlEkgKC09wZW5Ccm93c2VyEhsubGd0bS52MS5PcGVuQnJvd3NlclJlcXVlc3QaHC5sZ3RtLnYxLk9wZW5Ccm93c2VyUmVzcG9uc2USSAoLUG9sbEJyb3dzZXISGy5sZ3RtLnYxLlBvbGxCcm93c2VyUmVxdWVzdBocLmxndG0udjEuUG9sbEJyb3dzZXJSZXNwb25zZRJOCg1BbnN3ZXJCcm93c2VyEh0ubGd0bS52MS5BbnN3ZXJCcm93c2VyUmVxdWVzdBoeLmxndG0udjEuQW5zd2VyQnJvd3NlclJlc3BvbnNlEksKDENsb3NlQnJvd3NlchIcLmxndG0udjEuQ2xvc2VCcm93c2VyUmVxdWVzdBodLmxndG0udjEuQ2xvc2VCcm93c2VyUmVzcG9uc2VCRFpCZ2l0aHViLmNvbS9xbmxibnNsL2xndG0tc3R1ZGlvL3NyYy9jb250cmFjdHMvZ2VuL2dvL2xndG0vdjE7bGd0bXYxYgZwcm90bzM");
+  fileDesc("ChVsZ3RtL3YxL2Jyb3dzZXIucHJvdG8SB2xndG0udjEiJgoST3BlbkJyb3dzZXJSZXF1ZXN0EhAKCGFnZW50X2lkGAEgASgJIiQKE09wZW5Ccm93c2VyUmVzcG9uc2USDQoFdG9rZW4YASABKAkiKAoUTGlzdGVuQnJvd3NlclJlcXVlc3QSEAoIYWdlbnRfaWQYASABKAkiJgoVTGlzdGVuQnJvd3NlclJlc3BvbnNlEg0KBXRva2VuGAEgASgJIiMKElBvbGxCcm93c2VyUmVxdWVzdBINCgV0b2tlbhgBIAEoCSJTChNQb2xsQnJvd3NlclJlc3BvbnNlEhIKCnJlcXVlc3RfaWQYASABKAkSKAoHY29tbWFuZBgCIAEoCzIXLmxndG0udjEuQnJvd3NlckNvbW1hbmQiWAoUQW5zd2VyQnJvd3NlclJlcXVlc3QSDQoFdG9rZW4YASABKAkSEgoKcmVxdWVzdF9pZBgCIAEoCRIOCgZyZXN1bHQYAyABKAkSDQoFZXJyb3IYBCABKAkiFwoVQW5zd2VyQnJvd3NlclJlc3BvbnNlIiQKE0Nsb3NlQnJvd3NlclJlcXVlc3QSDQoFdG9rZW4YASABKAkiFgoUQ2xvc2VCcm93c2VyUmVzcG9uc2UiegoOQnJvd3NlckNvbW1hbmQSDgoGYWN0aW9uGAEgASgJEhAKCHNlbGVjdG9yGAIgASgJEgwKBHRleHQYAyABKAkSCwoDdXJsGAQgASgJEg0KBWRlbHRhGAUgASgFEhIKBWZvY3VzGAYgASgISACIAQFCCAoGX2ZvY3VzMpEDCg5Ccm93c2VyU2VydmljZRJICgtPcGVuQnJvd3NlchIbLmxndG0udjEuT3BlbkJyb3dzZXJSZXF1ZXN0GhwubGd0bS52MS5PcGVuQnJvd3NlclJlc3BvbnNlEk4KDUxpc3RlbkJyb3dzZXISHS5sZ3RtLnYxLkxpc3RlbkJyb3dzZXJSZXF1ZXN0Gh4ubGd0bS52MS5MaXN0ZW5Ccm93c2VyUmVzcG9uc2USSAoLUG9sbEJyb3dzZXISGy5sZ3RtLnYxLlBvbGxCcm93c2VyUmVxdWVzdBocLmxndG0udjEuUG9sbEJyb3dzZXJSZXNwb25zZRJOCg1BbnN3ZXJCcm93c2VyEh0ubGd0bS52MS5BbnN3ZXJCcm93c2VyUmVxdWVzdBoeLmxndG0udjEuQW5zd2VyQnJvd3NlclJlc3BvbnNlEksKDENsb3NlQnJvd3NlchIcLmxndG0udjEuQ2xvc2VCcm93c2VyUmVxdWVzdBodLmxndG0udjEuQ2xvc2VCcm93c2VyUmVzcG9uc2VCRFpCZ2l0aHViLmNvbS9xbmxibnNsL2xndG0tc3R1ZGlvL3NyYy9jb250cmFjdHMvZ2VuL2dvL2xndG0vdjE7bGd0bXYxYgZwcm90bzM");
 
 /**
  * Describes the message lgtm.v1.OpenBrowserRequest.
@@ -27,53 +27,67 @@ export const OpenBrowserResponseSchema = /*@__PURE__*/
   messageDesc(file_lgtm_v1_browser, 1);
 
 /**
+ * Describes the message lgtm.v1.ListenBrowserRequest.
+ * Use `create(ListenBrowserRequestSchema)` to create a new message.
+ */
+export const ListenBrowserRequestSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_browser, 2);
+
+/**
+ * Describes the message lgtm.v1.ListenBrowserResponse.
+ * Use `create(ListenBrowserResponseSchema)` to create a new message.
+ */
+export const ListenBrowserResponseSchema = /*@__PURE__*/
+  messageDesc(file_lgtm_v1_browser, 3);
+
+/**
  * Describes the message lgtm.v1.PollBrowserRequest.
  * Use `create(PollBrowserRequestSchema)` to create a new message.
  */
 export const PollBrowserRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_browser, 2);
+  messageDesc(file_lgtm_v1_browser, 4);
 
 /**
  * Describes the message lgtm.v1.PollBrowserResponse.
  * Use `create(PollBrowserResponseSchema)` to create a new message.
  */
 export const PollBrowserResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_browser, 3);
+  messageDesc(file_lgtm_v1_browser, 5);
 
 /**
  * Describes the message lgtm.v1.AnswerBrowserRequest.
  * Use `create(AnswerBrowserRequestSchema)` to create a new message.
  */
 export const AnswerBrowserRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_browser, 4);
+  messageDesc(file_lgtm_v1_browser, 6);
 
 /**
  * Describes the message lgtm.v1.AnswerBrowserResponse.
  * Use `create(AnswerBrowserResponseSchema)` to create a new message.
  */
 export const AnswerBrowserResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_browser, 5);
+  messageDesc(file_lgtm_v1_browser, 7);
 
 /**
  * Describes the message lgtm.v1.CloseBrowserRequest.
  * Use `create(CloseBrowserRequestSchema)` to create a new message.
  */
 export const CloseBrowserRequestSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_browser, 6);
+  messageDesc(file_lgtm_v1_browser, 8);
 
 /**
  * Describes the message lgtm.v1.CloseBrowserResponse.
  * Use `create(CloseBrowserResponseSchema)` to create a new message.
  */
 export const CloseBrowserResponseSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_browser, 7);
+  messageDesc(file_lgtm_v1_browser, 9);
 
 /**
  * Describes the message lgtm.v1.BrowserCommand.
  * Use `create(BrowserCommandSchema)` to create a new message.
  */
 export const BrowserCommandSchema = /*@__PURE__*/
-  messageDesc(file_lgtm_v1_browser, 8);
+  messageDesc(file_lgtm_v1_browser, 10);
 
 /**
  * All calls require a website session. The relay keeps one lease per server in

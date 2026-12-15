@@ -16,6 +16,13 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // receives only account metadata and setup information in replies. GetServer lists lgtm.v1.ConnectionService when
 // the server has it.
 service ConnectionService {
+  // A pull review always names a stored repository. The server resolves its GitHub account.
+  rpc ListGitHubPulls(ListGitHubPullsRequest) returns (ListGitHubPullsResponse);
+  // PrepareGitHubReview returns a preview of the changes before a reviewer starts.
+  rpc PrepareGitHubReview(PrepareGitHubReviewRequest) returns (PrepareGitHubReviewResponse);
+  // Only an explicit owner submission with Lgtm-Request-Key can publish a review.
+  rpc SubmitGitHubReview(SubmitGitHubReviewRequest) returns (SubmitGitHubReviewResponse);
+
   // ListGitHubAccounts returns the connected accounts.
   rpc ListGitHubAccounts(ListGitHubAccountsRequest) returns (ListGitHubAccountsResponse);
 
@@ -259,3 +266,83 @@ message CancelGitHubSignInRequest {
 
 // CancelGitHubSignInResponse is the empty receipt of the cancellation.
 message CancelGitHubSignInResponse {}
+
+// ListGitHubPullsRequest selects a page of open pull requests.
+message ListGitHubPullsRequest {
+  // The stored Studio repository.
+  string repository_id = 1;
+  // The page number starts at one. Zero selects the first page.
+  uint32 page = 2;
+}
+
+// ListGitHubPullsResponse contains the most recently updated requests first.
+message ListGitHubPullsResponse {
+  // The open requests on this page.
+  repeated GitHubPull pulls = 1;
+  // A further page may be available.
+  bool more = 2;
+}
+
+// GitHubPullTarget identifies the exact changes that the owner saw.
+message GitHubPullTarget {
+  // The stored Studio repository.
+  string repository_id = 1;
+  // The GitHub owner and repository name.
+  string repository = 2;
+  // The pull request number.
+  uint32 number = 3;
+  // The full commit identifier of the proposed changes.
+  string head = 4;
+  // The full commit identifier of the target branch.
+  string base = 5;
+}
+
+// GitHubPull describes a row in the repository command center.
+message GitHubPull {
+  // The exact version of the pull request.
+  GitHubPullTarget target = 1;
+  // The pull request title.
+  string title = 2;
+  // The author's GitHub name.
+  string author = 3;
+  // The name of the target branch.
+  string base_branch = 4;
+  // Drafts can receive comments and cannot be approved.
+  bool draft = 5;
+}
+
+// PrepareGitHubReviewRequest asks for an isolated checkout of changed files.
+message PrepareGitHubReviewRequest {
+  // Both commits must still match.
+  GitHubPullTarget target = 1;
+}
+
+// PrepareGitHubReviewResponse counts the included files so partial coverage is visible.
+message PrepareGitHubReviewResponse {
+  // Bounded source material for the owner's preview and an isolated read-only chat.
+  string evidence = 1;
+  // The number of files changed by this pull request.
+  uint32 total_files = 2;
+  // The number of patches in the snapshot.
+  uint32 included_files = 3;
+  // The number of full text files in the snapshot.
+  uint32 checked_out_files = 4;
+}
+
+// SubmitGitHubReviewRequest publishes only the text that the owner confirmed.
+message SubmitGitHubReviewRequest {
+  // Both commits must still match.
+  GitHubPullTarget target = 1;
+  // The final review text.
+  string body = 2;
+  // Only COMMENT or APPROVE is valid. Nothing posts by default.
+  string event = 3;
+  // The owner confirmed this exact submission.
+  bool confirmed = 4;
+}
+
+// SubmitGitHubReviewResponse links to the posted review.
+message SubmitGitHubReviewResponse {
+  // The address on GitHub.
+  string review_url = 1;
+}

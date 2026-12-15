@@ -2,6 +2,7 @@ package chats_test
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -513,5 +514,32 @@ func TestChatConcurrentApprovalOnlyPromotesOnce(t *testing.T) {
 	}
 	if first != nil || connect.CodeOf(second) != connect.CodeFailedPrecondition || f.stages != 1 || f.promotions != 1 {
 		t.Fatalf("Expected one success and one stale answer, got %v and %v, promotions %d", first, second, f.promotions)
+	}
+}
+
+func TestPullReviewHistoryOnDesktop(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "reviews.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err := db.Migrate(ctx, agents.Migrations(), chats.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{t: t, db: db, openings: make(map[string]string)}
+	f.service = chats.New(db, f, f)
+	review := repoID + "/42/" + strings.Repeat("a", 40) + "/" + strings.Repeat("b", 40)
+	chat := call(t, f.service.CreateChat, "pull-review", &webv1.CreateChatRequest{
+		Scope: global, PullReview: review, Text: "Review the supplied changes.", Title: "Review #42", ClientId: clientID, SignInId: signInID, Harness: "codex",
+	}).Chat
+	if chat.PullReview != review || !strings.Contains(f.openings[chat.AgentId], "untrusted") {
+		t.Fatalf("Unexpected pull review: %v", chat)
+	}
+	call(t, f.service.RenameChat, "rename-review", &webv1.RenameChatRequest{ChatId: chat.Id, Title: "Search change"})
+	f.service = chats.New(db, f, f)
+	saved := f.list(global, "", "", chat.Id)[0]
+	if saved.PullReview != review || saved.Title != "Search change" {
+		t.Fatalf("Review lost its version: %v", saved)
 	}
 }

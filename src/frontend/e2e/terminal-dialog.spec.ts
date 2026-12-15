@@ -105,8 +105,8 @@ test('The chat page and the bell show the dialog at which an interactive agent w
     await expect(terminal).toBeVisible();
     const [above, button] = [await shown.boundingBox(), await terminal.boundingBox()];
     expect(above!.y + above!.height, 'The statement stands above the button to the terminal.').toBeLessThanOrEqual(button!.y + 1);
-    // The header names the state as the roster does (review round 1, finding 7).
-    await expect(head.locator('.warn-text', { hasText: /^Question$/ })).toBeVisible();
+    // The status bar names the state as the roster does (review round 1, finding 7).
+    await expect(page.locator('[data-agent-activity] .warn-text', { hasText: /^Question$/ })).toBeVisible();
 
     const bell = page.locator('.topbar button.bell');
     await expect(bell).toHaveAccessibleName('1 · 1 open request');
@@ -118,7 +118,7 @@ test('The chat page and the bell show the dialog at which an interactive agent w
     await expect(shown).toHaveCount(0);
     await expect(terminal).toBeVisible();
     await expect(bell).toHaveAccessibleName('No open requests');
-    await expect(head.locator('.warn-text', { hasText: /^Question$/ })).toHaveCount(0);
+    await expect(page.locator('[data-agent-activity] .warn-text', { hasText: /^Question$/ })).toHaveCount(0);
   });
 });
 
@@ -241,7 +241,7 @@ test('A worker that ended with an error shows as errored', async ({ page, websit
     await expect(page.locator('.tree-row.agent', { hasText: name }).locator('.state')).toHaveText('Errored');
     await expect(page.getByRole('table', { name: 'Agents of the team' }).getByRole('row', { name: new RegExp(name) }).getByRole('cell').nth(1)).toHaveText('Errored');
     await page.evaluate((path) => { location.hash = path; }, `#/p/${rig.sample.project.id}/conversation/${rig.sample.dialogWorker.id}`);
-    await expect(page.locator('.chat-head').getByText('Errored', exact)).toBeVisible();
+    await expect(page.locator('[data-agent-activity]').getByText('Errored', exact)).toBeVisible();
     await expect(page.getByText('Failed', exact)).toHaveCount(0);
   }, { workerFailed: true });
 });

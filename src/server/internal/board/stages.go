@@ -70,6 +70,11 @@ func (b *Board) EnterFirstPhase(ctx context.Context, tx *store.Tx, projectID str
 	if err != nil || first == nil {
 		return nil, err
 	}
+	if p.Import {
+		if err := seedImport(ctx, tx, p.ID); err != nil {
+			return nil, err
+		}
+	}
 	return &webv1.PhaseSteps{PhaseName: phaseName(first, first.GetId()), Text: steps}, nil
 }
 
@@ -286,6 +291,15 @@ func (b *Board) MoveProject(ctx context.Context, tx *store.Tx, callerID string, 
 func (b *Board) moveProject(ctx context.Context, tx *store.Tx, p project, stage stageRow, w *webv1.Workflow,
 	to *webv1.WorkflowPhase, out output, heading string,
 ) error {
+	if p.Import && to.GetId() == "handover" {
+		var pending bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sprints WHERE project_id=$1 AND phase_id<>'done')`, p.ID).Scan(&pending); err != nil {
+			return err
+		}
+		if !stage.Agreed || pending {
+			return invalid("Finish every approved import deliverable before handover.")
+		}
+	}
 	if _, err := tx.Exec(ctx, `
 UPDATE project_stages SET phase_id = $2, phase_entered_at = transaction_timestamp() WHERE project_id = $1`,
 		p.ID, to.GetId()); err != nil {

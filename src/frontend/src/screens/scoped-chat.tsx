@@ -68,6 +68,7 @@ export interface ChatOpening {
   context: string;
   title: string;
   skillsLevel: string;
+  pullReview?: string;
 }
 
 interface NewChatProps {
@@ -97,7 +98,7 @@ export function NewChat({ parent, choices, disabled, onPending, onCreated, openi
     onPending?.(true);
     setFailed(false);
     const chat = await createChat(parent, message, opening
-      ? { ...choices, title: opening.title, skillsLevel: opening.skillsLevel } : choices);
+      ? { ...choices, title: opening.title, skillsLevel: opening.skillsLevel, pullReview: opening.pullReview ?? '' } : choices);
     if (!mounted.current) return;
     setPending(false);
     onPending?.(false);

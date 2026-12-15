@@ -9,8 +9,8 @@ import { HOUR, Icon, ago, clock, cx, dayLabel, go, href, live as liveMode, updat
 import { AnswerDelivery, questionFeedback } from './answer-feedback';
 import * as act from './actions';
 import * as chatLive from './live/chat';
-import { Attachments, Avatar, CodeBox, LargeItem, Menu, RequestBlock, Rich, ToolBody, briefOfServer, type RichProps } from './ui';
-import { ThreadItemKind, type MessageDelivery, type ThreadTool } from '@lgtm/api/agents';
+import { Attachments, Avatar, QuestionForm, CodeBox, LargeItem, Menu, RequestBlock, Rich, ToolBody, briefOfServer, type RichProps } from './ui';
+import { ThreadItemKind, ToolKind, type MessageDelivery, type ThreadTool } from '@lgtm/api/agents';
 import type { RuleMatch } from '@lgtm/api/requests';
 import { answeredBy, type ServerRequest } from './server/requests';
 import type { LeadThread, MessageReferenceView } from './server/agent-thread';
@@ -116,6 +116,7 @@ type OpenToolOutput = (call: RowOf<'tool'>) => void;
 export interface ThreadViewProps {
   rows: ThreadRow[];
   viewport?: RefObject<HTMLDivElement | null>;
+  activity?: ComponentChildren;
   layout: Layout;
   /** The Chat screen centres its column. */
   center?: boolean | undefined;
@@ -147,8 +148,9 @@ interface ScrollAnchor {
 const FOLLOW = 60;
 const toEnd = (box: HTMLElement, behavior: ScrollBehavior = 'instant') => box.scrollTo({ top: box.scrollHeight, behavior });
 
-export function ThreadView({ rows, layout, center, label, empty, busy, focusId, below = 0, resetKey, real, history, viewport }: ThreadViewProps) {
+export function ThreadView({ rows, layout, center, label, empty, busy, focusId, below = 0, resetKey, real, history, viewport, activity }: ThreadViewProps) {
   const localBox = useRef<HTMLDivElement>(null);
+  const dockBox = useRef<HTMLDivElement>(null);
   const box = viewport ?? localBox; const atEnd = useRef(true); const [away, setAway] = useState(false);
   const olderRow = useRef<HTMLDivElement>(null);
   const anchor = useRef<ScrollAnchor | undefined>(undefined);
@@ -159,7 +161,10 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
   // A thread from the server places the card of each request at its item. The address names a request to reach.
   const asked = real && history ? route.query.get('req') : null;
   const wanted = focusId ?? (asked ? 'req-' + asked : null);
-  const shownRows = real && thread?.attempt ? withRequestRows(s, rows, resetKey, thread.items) : rows;
+  const own = real && history ? openRequests(s, { agent: resetKey }).filter(isServerRequest) : [];
+  const questions = own.filter(r => r.kind === 'question');
+  const pinned = new Set(questions.map(r => r.id));
+  const shownRows = real && thread?.attempt ? withRequestRows(s, rows, resetKey, thread.items, pinned) : rows;
   const before = thread?.hasOlderItems ? thread.items[0]?.number : undefined;
   const olderFailed = thread?.olderFailed;
   const openOutput = history ? (call: RowOf<'tool'>) => {
@@ -202,7 +207,8 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
   // It follows new rows while the reader is at the end, and stays where the reader is otherwise.
   useLayoutEffect(() => {
     const el = box.current; if (!el) return;
-    const target = pending.current ? el.querySelector<HTMLElement>('#' + CSS.escape(pending.current)) : null;
+    const selector = pending.current ? '#' + CSS.escape(pending.current) : '';
+    const target = selector ? el.querySelector<HTMLElement>(selector) ?? dockBox.current?.querySelector<HTMLElement>(selector) : null;
     const previous = anchor.current;
     anchor.current = undefined;
     if (target) {
@@ -241,7 +247,13 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
   const selected = output && thread?.items.find(item => item.number === output.item)?.content;
   const shown = shownRows.some((row) => row.kind !== 'working' && row.kind !== 'older');
   const drawn = draw(shownRows, layout);
-  const dock = column && real && history ? <WaitingDock s={s} agentId={resetKey} /> : null;
+  // A question belongs to its chat, even when its turn has finished or its history is still loading.
+  // The lead column also collects the rest of its project's decisions, as on the Command Center.
+  const lead = column && real && history && byId(s.agents, resetKey);
+  const project = lead && lead.role === 'project-lead' ? lead.project : null;
+  const list = project ? [...questions, ...openRequests(s, { project }).filter(isServerRequest).filter(r => !pinned.has(r.id))] : questions;
+  const dock = list.length > 0 && <WaitingDock key={resetKey} s={s} agentId={resetKey} list={list} dockBox={dockBox}
+    viewport={box} requested={wanted} />;
   return <><div style="position:relative;display:flex;flex-direction:column;flex:1;min-height:0">
     <div ref={box} class={column ? cx('mc-thread', real && 'mc-lead-thread') : cx('thread', center && 'center')} data-thread-layout={layout}
       onScroll={(e) => measure(e.currentTarget)} tabindex={0} aria-busy={busy || undefined} aria-label={label}>
@@ -253,7 +265,7 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
     </button>}
     {history && output && output.signal === history.historySignal && !output.signal.aborted &&
       <ToolOutput thread={history} item={output.item} tool={selected?.case === 'tool' ? selected.value : output.tool} agentId={resetKey} onClose={() => setOutput(undefined)} />}
-  </div>{dock}</>;
+  </div>{activity}{dock}</>;
 
   function draw(rows: ThreadRow[], layout: Layout) {
     return (shown: boolean): ComponentChildren => {
@@ -480,7 +492,7 @@ function toolRun(run: RowOf<'tool'>[], layout: Layout, openOutput?: OpenToolOutp
 }
 
 const hasBody = (call: RowOf<'tool'>) => !!call.raw || !!call.details?.length ||
-  !!(call.tool && (call.tool.details.preview || hasWholeToolOutput(call.tool.details)));
+  !!(call.tool && (call.tool.details.kind === ToolKind.EXECUTE || call.tool.details.preview || hasWholeToolOutput(call.tool.details)));
 
 function callBody(call: RowOf<'tool'>, openOutput?: OpenToolOutput): ComponentChildren {
   if (!call.tool) return <ToolBody raw={call.raw} details={call.details} />;
@@ -488,6 +500,7 @@ function callBody(call: RowOf<'tool'>, openOutput?: OpenToolOutput): ComponentCh
   const whole = hasWholeToolOutput(call.tool.details);
   const edit = toolEditPath(call.tool.details);
   return <>
+    {call.tool.details.kind === ToolKind.EXECUTE && <CodeBox text={call.title} label={tx('ui.brief_card.command_2')} />}
     {preview && <pre class="code" style="margin:0;white-space:pre-wrap;overflow-wrap:anywhere">{preview}</pre>}
     {outputCut && <div class="muted">{tx('thread.tool_output.cut')}</div>}
     {openOutput && (whole || edit) &&
@@ -502,10 +515,10 @@ function columnCall(call: RowOf<'tool'>, openOutput?: OpenToolOutput): VNode {
     <b>{call.tool ? toolKindLabel(call.tool.details.kind) : call.verb}</b>
     {hasBody(call)
       ? <details class="mc-call">
-        <summary><Icon name="chevron-right" size={12} class="chev" /><span>{what}</span></summary>
+        <summary><Icon name="chevron-right" size={12} class="chev" /><span class="truncate">{what}</span></summary>
         <div class="mc-act-old">{callBody(call, openOutput)}</div>
       </details>
-      : <span>{what}</span>}
+      : <span class="truncate">{what}</span>}
     <i>{call.status}</i>
   </li>;
 }
@@ -516,7 +529,7 @@ function columnSingle(call: RowOf<'tool'>, openOutput?: OpenToolOutput): VNode {
     return <div class="mc-act mc-lead-tool" data-tool-item={call.tool?.item.toString()} tabindex={-1} key={'one-' + call.key}>
       <Icon name="wrench" size={13} />
       {kind && <span class="muted">{kind}</span>}
-      <span>{call.title}</span>
+      <span class="truncate">{call.title}</span>
       <span class={call.errored ? 'error-text' : 'faint'}>{call.status}</span>
     </div>;
   }
@@ -812,49 +825,11 @@ export function PermissionAnswers({ r, rule, busy, onAnswer, describedBy }: {
   </>;
 }
 
-/** The form of a harness's question: each question with its choices, several choices, or the owner's own text. */
-export function QuestionForm({ r }: { r: ServerRequest }) {
-  const questions = r.record.body.case === 'question' ? r.record.body.value.questions : [];
-  const [picks, setPicks] = useState<number[][]>(() => questions.map(() => []));
-  const [texts, setTexts] = useState<string[]>(() => questions.map(() => ''));
-  const { locked, feedback, pending } = questionFeedback(r, briefOfServer(r));
-  const ready = questions.length > 0 && questions.every((_, i) => (picks[i]?.length ?? 0) > 0 || !!texts[i]?.trim());
-  const pick = (q: number, option: number, multiple: boolean) => setPicks(picks.map((list, i) => i !== q ? list
-    : multiple ? (list.includes(option) ? list.filter((x) => x !== option) : [...list, option]) : [option]));
-  const type = (q: number, text: string, multiple: boolean) => {
-    setTexts(texts.map((old, i) => (i === q ? text : old)));
-    // A question of one choice takes either a choice or the owner's own words.
-    if (!multiple && text) setPicks(picks.map((list, i) => (i === q ? [] : list)));
-  };
-  const send = (e: Event) => {
-    e.preventDefault();
-    if (!ready || locked) return;
-    void act.answerQuestions(r.id, questions.map((_, i) => ({ options: picks[i] ?? [], ...(texts[i]?.trim() && { text: texts[i]!.trim() }) })));
-  };
-  return <form class="srq-form col" style="gap:12px" onSubmit={send} aria-busy={pending || undefined}>
-    {questions.map((q, i) => {
-      const own = q.ownText || !q.options.length;
-      return <fieldset disabled={locked} key={i} class="srq-question col" style={{ ...FIELDSET, gap: '6px' }}>
-        <legend style="padding:0;margin-bottom:4px;font-weight:var(--weight-medium)">{q.header || q.text}</legend>
-        {q.header && q.text && <p class="flat">{q.text}</p>}
-        {q.options.map((o, j) => <label key={j} class="srq-option row" style="gap:6px;align-items:baseline">
-          <input type={q.multiple ? 'checkbox' : 'radio'} name={`srq-${r.id}-${i}`} checked={picks[i]?.includes(j) ?? false}
-            onChange={() => { pick(i, j, q.multiple); if (!q.multiple) setTexts(texts.map((old, k) => (k === i ? '' : old))); }} />
-          <span><b>{o.label}</b>{o.description && <span class="muted"> · {o.description}</span>}</span>
-        </label>)}
-        {own && <input class="input" value={texts[i] ?? ''} aria-label={tx('permissions.question.own_for', { question: q.header || q.text })}
-          placeholder={tx('permissions.question.own')} onInput={(e) => type(i, e.currentTarget.value, q.multiple)} />}
-      </fieldset>;
-    })}
-    <div><button type="submit" class="btn" disabled={!ready || locked}><Icon name="send" size={13} />{tx('permissions.question.send')}</button></div>
-    {feedback}
-  </form>;
-}
+export { QuestionForm } from './ui';
 
 /** One request of the server as a card: in a thread, in the Waiting dock and on Home. */
 export function ServerRequestCard({ s, r, who = true, openThread }: { s: State; r: ServerRequest; who?: boolean; openThread?: string | null | undefined }) {
-  // A question of ask_owner with a recommendation, evidence, blocked work or a grant is the mock's brief card, with
-  // "Accept". Stage 2, part 9, sprint I. A request keeps these fields for its life, so the card's hooks keep their order.
+  // A question with evidence or a recommendation keeps the same card throughout its lifetime.
   if (briefOfServer(r)) return <RequestBlock s={s} request={r} openThread={openThread} who={who} />;
   const now = useNow();
   const [rule, setRule] = useState<number>();
@@ -880,7 +855,7 @@ export function ServerRequestCard({ s, r, who = true, openThread }: { s: State; 
     {isQ && r.body && r.body !== r.title && <div class="qc-sum"><Rich mode="inert" text={r.body} /></div>}
     {!isQ && <RequestSubject r={r} />}
     {open && !isQ && r.action !== 'mode' && <RuleChoice r={r} value={rule} onChange={setRule} />}
-    {open && isQ && <QuestionForm key={r.id} r={r} />}
+    {open && isQ && <QuestionForm key={r.id} r={r} compact />}
     {!open && <p class={cx('qc-outcome', r.status === 'cancelled' ? 'off' : r.answerKind?.startsWith('reject') ? 'no' : 'yes')} role="status">
       <b>{outcome || r.answer}</b>
       {made && <span>{tx('permissions.rule.made', { rule: made })}</span>}
@@ -896,12 +871,12 @@ export function ServerRequestCard({ s, r, who = true, openThread }: { s: State; 
 }
 
 /** The request items of a thread from the server, each at its place among the rows. */
-function withRequestRows(s: State, rows: ThreadRow[], agentId: string, items: readonly { number: bigint; requestId?: string | undefined; kind: number }[]): ThreadRow[] {
+function withRequestRows(s: State, rows: ThreadRow[], agentId: string, items: readonly { number: bigint; requestId?: string | undefined; kind: number }[], pinned: Set<string>): ThreadRow[] {
   // The request feed includes open cards from outside the loaded window.
   // Key by request so the form survives when its item loads later.
   const cards = new Map<string, { n: bigint; row: ThreadRow }>();
   const add = (r: Request, n: bigint) => {
-    if (r.agent !== agentId || !isServerRequest(r)) return;
+    if (r.agent !== agentId || pinned.has(r.id) || !isServerRequest(r)) return;
     cards.set(r.id, { n, row: { kind: 'request', key: 'request-' + r.id, body: <ServerRequestCard s={s} r={r} who={false} /> } });
   };
   for (const r of openRequests(s, { agent: agentId })) if (isServerRequest(r)) add(r, r.record.threadItem);
@@ -923,23 +898,35 @@ function withRequestRows(s: State, rows: ThreadRow[], agentId: string, items: re
   return out;
 }
 
-/** The decisions that wait for the owner in a real lead's project, above its message box. */
-function WaitingDock({ s, agentId }: { s: State; agentId: Id }) {
-  const lead = byId(s.agents, agentId);
-  const [shown, setShown] = useState(false);
-  if (!lead || lead.role !== 'project-lead') return null;
-  const list = openRequests(s, { project: lead.project }).filter(isServerRequest);
-  if (!list.length) return null;
-  const approvals = list.filter((x) => x.kind === 'approval').length; const questions = list.length - approvals;
+/** Keep one answer form per request. An answered question returns to its original position. */
+function WaitingDock({ s, agentId, list, dockBox, viewport, requested }: {
+  s: State; agentId: Id; list: ServerRequest[]; dockBox: RefObject<HTMLDivElement | null>;
+  viewport: RefObject<HTMLDivElement | null>; requested: string | null;
+}) {
+  const [toggle, setToggle] = useState<{ key: string; shown: boolean }>();
+  const own = list.filter(r => r.agent === agentId && r.kind === 'question');
+  const key = JSON.stringify([requested, ...own.map(r => r.id)]);
+  const shown = toggle?.key === key ? toggle.shown : own.length > 0;
+  const approvals = list.filter(x => x.kind === 'approval').length;
+  const questions = list.length - approvals;
   const kinds = [questions && tx('mission.dock.count_questions', { count: questions }), approvals && tx('mission.dock.count_approvals', { count: approvals })].filter(Boolean).join(' · ');
-  return <div class={cx('mc-dock', shown && 'open')} data-waiting-dock>
-    <button type="button" class="mc-dock-head" aria-expanded={shown} onClick={() => setShown(!shown)}>
+  const jump = (r: ServerRequest) => {
+    const card = viewport.current?.querySelector<HTMLElement>('#' + CSS.escape('req-' + r.id));
+    card?.scrollIntoView({ block: 'center' });
+    card?.focus({ preventScroll: true });
+  };
+  return <div ref={dockBox} class={cx('mc-dock', shown && 'open')} data-waiting-dock>
+    <button type="button" class="mc-dock-head" aria-expanded={shown} onClick={() => setToggle({ key, shown: !shown })}>
       <b>{tx('mission.dock.waiting_on_count_answers', { count: list.length })}</b>
       <span class="faint">{kinds}</span>
       <span class="grow" />
       <Icon name="chevron-down" size={13} class="chev" />
     </button>
-    {shown && list.map((r) => <ServerRequestCard key={r.id} s={s} r={r} who={r.agent !== lead.id}
-      openThread={r.agent === lead.id ? null : threadRouteForRequest(s, r)} />)}
+    <div hidden={!shown}>
+      {list.map(r => r.agent === agentId && r.kind === 'approval'
+        ? <button type="button" key={r.id} class="btn ghost" onClick={() => jump(r)}>{tx('mission.lead_rows.show_approval')} · {r.title}</button>
+        : <ServerRequestCard key={r.id} s={s} r={r} who={r.agent !== agentId}
+            openThread={r.agent === agentId ? null : threadRouteForRequest(s, r)} />)}
+    </div>
   </div>;
 }

@@ -40,7 +40,12 @@ func validTitle(title string) bool {
 	return validText(title, 400) && strings.TrimSpace(title) != "" && utf8.RuneCountInString(title) <= 100 && strings.IndexFunc(title, unicode.IsControl) < 0
 }
 
+var reviewLabel = regexp.MustCompile(`^[0-9a-f-]{36}/[1-9][0-9]{0,9}/[0-9a-f]{40}([0-9a-f]{24})?/[0-9a-f]{40}([0-9a-f]{24})?$`)
+
 func validChoices(m *webv1.CreateChatRequest) bool {
+	if m.PullReview != "" && (m.Scope != webv1.ChatScope_CHAT_SCOPE_GLOBAL || m.SkillsLevel != "" || !reviewLabel.MatchString(m.PullReview)) {
+		return false
+	}
 	if m.Scope != webv1.ChatScope_CHAT_SCOPE_GLOBAL {
 		return m.SkillsLevel == "" && m.ClientId == "" && m.SignInId == "" && m.ModelId == "" && m.EffortId == "" && m.Harness == ""
 	}

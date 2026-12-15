@@ -2,7 +2,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
 import {
-  AgentFailureReason, AgentRole, AgentService, AgentState, ThreadItemKind, ThreadNoteKind, ToolStatus,
+  AgentFailureReason, AgentRole, AgentService, AgentState, ThreadItemKind, ThreadNoteKind, ToolKind, ToolStatus,
   type AgentSchema, type ThreadItemSchema,
 } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
@@ -1184,4 +1184,27 @@ transcriptTest('issue 1795: a change of lead opens the new transcript at its end
       && (candidate.textContent ?? '').includes(marker));
     return box ? box.scrollHeight - box.scrollTop - box.clientHeight : null;
   }, otherEnd), { message: 'The transcript of the new lead opens at its end.' }).toBeLessThanOrEqual(2);
+});
+
+transcriptTest('grouped commands stay one line and expand to the full command and output', async ({ page, rig }) => {
+  const peer = await rig.freshPeer();
+  const command = 'pnpm start ' + '--some-long-argument '.repeat(22) + '\necho done';
+  const execute = (number: bigint, title: string): Item => ({
+    number, turn: 1n, threadRevision: number, kind: ThreadItemKind.TOOLS,
+    content: { case: 'tool', value: { kind: ToolKind.EXECUTE, title, status: ToolStatus.COMPLETED, preview: 'sample output' } },
+  });
+  await openProject(page, peer, working(4n, 1n));
+  await threadSnapshot(peer, 0, 4n, [goal, execute(2n, 'pwd'), execute(3n, command), execute(4n, 'echo ready')]);
+  const group = region(page).locator('.mc-thread .mc-act').first();
+  await group.locator(':scope > summary').click();
+  const lines = group.locator('ol > li');
+  const row = lines.nth(1);
+  await expect(row.getByText('Completed', exact)).toBeVisible();
+  const heights = await lines.evaluateAll(els => els.map(el => el.getBoundingClientRect().height));
+  expect(heights[1]!).toBeLessThanOrEqual(heights[0]! + 1);
+  await row.locator('summary').click();
+  await expect(row.locator('pre').first()).toHaveText(command);
+  await expect(row.getByText('sample output', exact)).toBeVisible();
+  await row.locator('summary').click();
+  await expect(row.locator('pre').first()).toBeHidden();
 });
