@@ -1,6 +1,6 @@
 // Display helpers for the server's model projections. Launch eligibility belongs to the server.
 import { clone } from '@bufbuild/protobuf';
-import { ModelComplexity as C, ModelDefaultGroup as G, ModelWorkArea as A, ModelWorkKind as K,
+import { ModelComplexity as C, ModelDefaultGroup as G, ModelWorkArea as A, ModelWorkKind as K, ModelRejectionCode, type ModelLaunchPreview,
   ResolvedModelDefaultsSchema, type ModelDefaultsEdit, type ModelGroupSlot, type ModelLadder,
   type ModelWorkKey, type ResolvedModelDefaults, type ScopedModelOverrides, type ModelSelection,
 } from '@lgtm/api/model_defaults';
@@ -58,8 +58,12 @@ export function applyEdits(view: ResolvedModelDefaults, edits: readonly ModelDef
   return next;
 }
 const selectionIdentity = (s?: ModelSelection) => s && [s.harness, s.modelId, s.canonicalModel, s.effort, s.effortId, s.launchTier];
-export const sameLadder = (a?: ModelLadder, b?: ModelLadder) =>
-  JSON.stringify(a?.rungs.map((r) => selectionIdentity(r.selection))) === JSON.stringify(b?.rungs.map((r) => selectionIdentity(r.selection)));
+const ladderIdentity = (order?: ModelLadder) => order && JSON.stringify([
+  order.rungs.map((r) => selectionIdentity(r.selection)),
+  order.testCounterparts.map((rule) => [rule.builderCanonicalModel, rule.builderEffortId,
+    order.rungs.findIndex((r) => r.rungId === rule.testRungId)]).sort(),
+]);
+export const sameLadder = (a?: ModelLadder, b?: ModelLadder) => ladderIdentity(a) === ladderIdentity(b);
 
 // The mounted harness catalog supplies labels. Keeping the catalog here avoids
 // coupling pure projection helpers to the browser's workspace and routing state.
@@ -100,4 +104,15 @@ export function compactEdits(edits: readonly ModelDefaultsEdit[]) {
     else if (c.case === 'workOverride' || c.case === 'resetWork') result.set(`work/${keyId(c.case === 'workOverride' ? c.value.key : c.value)}`, edit);
   }
   return [...result.values()];
+}
+
+// A preview has no builder or reviewed author. Use the server's eligibility
+// data to distinguish that missing context from a genuinely unavailable order.
+export function awaitingAssignment(preview?: ModelLaunchPreview, order?: ModelLadder) {
+  const result = preview?.resolution;
+  if (!preview?.key || ![K.TEST_WRITER, K.REVIEWER].includes(preview.key.workKind) || !result || result.selection) return false;
+  const unknown = [...result.rejections, ...result.scopeFallbacks.flatMap((item) => item.rejections)]
+    .some((r) => r.code === ModelRejectionCode.UNKNOWN_IDENTITY);
+  return unknown && !!order?.rungs.some((r) => r.selection && preview.editorChoices.some((c) =>
+    c.allowed && JSON.stringify(selectionIdentity(c.selection)) === JSON.stringify(selectionIdentity(r.selection))));
 }
