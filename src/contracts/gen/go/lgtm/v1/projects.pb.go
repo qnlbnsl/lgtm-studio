@@ -1780,8 +1780,15 @@ type Project struct {
 	RemovedRepositoryName *string `protobuf:"bytes,19,opt,name=removed_repository_name,json=removedRepositoryName,proto3,oneof" json:"removed_repository_name,omitempty"`
 	// The local model-policy revision. Legacy writes that omit model overrides preserve them.
 	ModelOverridesRevision uint64 `protobuf:"varint,20,opt,name=model_overrides_revision,json=modelOverridesRevision,proto3" json:"model_overrides_revision,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// A work project created by approving the initial import proposal continues
+	// the named agent's transcript and uses the import workflow. Empty otherwise.
+	ImportSourceAgentId string `protobuf:"bytes,21,opt,name=import_source_agent_id,json=importSourceAgentId,proto3" json:"import_source_agent_id,omitempty"`
+	// The accepted request. Also identifies the workflow across restarts.
+	ImportRequestId string `protobuf:"bytes,22,opt,name=import_request_id,json=importRequestId,proto3" json:"import_request_id,omitempty"`
+	// The deliverables as first proposed. WorkService holds the editable draft.
+	ImportDeliverables []string `protobuf:"bytes,23,rep,name=import_deliverables,json=importDeliverables,proto3" json:"import_deliverables,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Project) Reset() {
@@ -1952,6 +1959,27 @@ func (x *Project) GetModelOverridesRevision() uint64 {
 		return x.ModelOverridesRevision
 	}
 	return 0
+}
+
+func (x *Project) GetImportSourceAgentId() string {
+	if x != nil {
+		return x.ImportSourceAgentId
+	}
+	return ""
+}
+
+func (x *Project) GetImportRequestId() string {
+	if x != nil {
+		return x.ImportRequestId
+	}
+	return ""
+}
+
+func (x *Project) GetImportDeliverables() []string {
+	if x != nil {
+		return x.ImportDeliverables
+	}
+	return nil
 }
 
 // ProjectMerge is the merge of a project's branch into its merge target.
@@ -5043,7 +5071,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\";\n" +
 	"\vProjectList\x12,\n" +
-	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\xee\x06\n" +
+	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\x80\b\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1b\n" +
@@ -5066,7 +5094,10 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x14removed_machine_name\x18\x11 \x01(\tH\x04R\x12removedMachineName\x88\x01\x01\x12\x12\n" +
 	"\x04code\x18\x12 \x01(\tR\x04code\x12;\n" +
 	"\x17removed_repository_name\x18\x13 \x01(\tH\x05R\x15removedRepositoryName\x88\x01\x01\x128\n" +
-	"\x18model_overrides_revision\x18\x14 \x01(\x04R\x16modelOverridesRevisionB\t\n" +
+	"\x18model_overrides_revision\x18\x14 \x01(\x04R\x16modelOverridesRevision\x123\n" +
+	"\x16import_source_agent_id\x18\x15 \x01(\tR\x13importSourceAgentId\x12*\n" +
+	"\x11import_request_id\x18\x16 \x01(\tR\x0fimportRequestId\x12/\n" +
+	"\x13import_deliverables\x18\x17 \x03(\tR\x12importDeliverablesB\t\n" +
 	"\a_branchB\b\n" +
 	"\x06_mergeB\x16\n" +
 	"\x14_started_by_agent_idB\x0f\n" +
