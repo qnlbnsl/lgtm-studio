@@ -3196,3 +3196,18 @@ It does not execute the application or load a generated page.
 Use “Ask in a new chat” to discuss a component in a separate conversation.
 The same controls apply on the desktop and when connected to a server.
 A remote checkout needs its client online for a fresh scan.
+
+## Personal setup and repository work on 2026-12-15
+
+- **One agent directory** (agreed). Search installed and available agents together. Sort by name, readiness, local usage, or the change in local usage over the last two weeks. The popularity figures describe this server's sessions.
+- **Lead and test writer choices** (agreed). Leads have one order, independent of complexity. The owner can pair a builder model and effort with an independent test writer from the saved order.
+- **Repository selection** (agreed). Show the GitHub identity and the installation's repository access separately. Keep the selection visible while a search runs or the owner switches tabs.
+- **Adjustable command centers** (agreed). The owner can resize each widget from the edges or with the keyboard. A tall widget can sit beside several smaller widgets. Save each layout on its server.
+- **Pull request reviews** (agreed). Show open GitHub pull requests in the repository command center. Start an isolated review of the selected changes. Let the owner read the coverage limits, edit a draft, and confirm a comment or approval before publishing.
+- **Import by agreement** (agreed). A background scan informs the first editable message. The owner decides whether to [start an import project](specs/2026-12-15-import-handoff.md). The import has requirements and a sequence of assignments.
+- **A separate Architecture agent** (agreed). [Architecture opens on demand](specs/2026-12-15-architecture-agent.md). The first version ships inside Studio. A future component plugin could contribute a tab at a designated location.
+- **Browser access for leads** (agreed). A lead can open a page in the desktop browser and bring its tab forward. The owner can remember read access for a site. Interaction needs separate approval. A verified development server can supply a read-only preview in Connect.
+
+Personal uses the local Studio session and server.
+Connect keeps settings, decisions, projects, and conversations on the selected server.
+The Electron app owns the browser tabs in either mode.

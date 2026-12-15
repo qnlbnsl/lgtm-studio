@@ -14,14 +14,10 @@ import {
 import { Sortable, SortableKeyboardPlugin } from '@dnd-kit/dom/sortable';
 import { Icon, cx } from '../../lib';
 import { t as tx } from '../../texts';
-import { durationMs, landingIndex, moveTo, offeredSizes, SPAN, SIZES, type Size } from './layout';
+import { durationMs, landingIndex, moveTo, offeredSizes, span, dimensions, SIZES, type Dimensions, type Size } from './layout';
 
-export interface Tile {
-  key: string;
+export interface Tile extends Dimensions {
   name: string;
-  size: Size;
-  columns: number;
-  height: number;
   sizes: readonly string[];
   /** A figure beside the name, such as the number of open requests. */
   count?: number | undefined;
@@ -42,18 +38,7 @@ const SIZE_WORD: Record<Size, string> = {
   S: tx('home.centers.small'), M: tx('home.centers.medium'), L: tx('home.centers.large'),
 };
 
-type Dimensions = Pick<Tile, 'key' | 'size' | 'columns' | 'height'>;
 const edges = ['n', 's', 'w', 'e', 'nw', 'ne', 'sw', 'se'];
-const span = (size: Size) => 3 * SPAN[size];
-
-function dimensions(tile: Tile, horizontal: number, vertical: number, actualHeight: number): Dimensions {
-  const offered = offeredSizes(tile.sizes);
-  const min = span(offered[0]!);
-  const columns = horizontal ? Math.max(min, Math.min(12, (tile.columns || span(tile.size)) + horizontal)) : tile.columns;
-  const size = columns ? offered.filter(s => span(s) <= columns).pop() ?? offered[0]! : tile.size;
-  const height = vertical ? Math.max(152, Math.min(1200, actualHeight + vertical)) : tile.height;
-  return { key: tile.key, size, columns, height };
-}
 
 interface Landing { target: string; after: boolean }
 

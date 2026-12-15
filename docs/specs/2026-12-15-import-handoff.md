@@ -13,3 +13,18 @@ Studio's ask_owner tool returns a request identifier as soon as the server recor
 The tool description and the initial survey ask for a report before the question. Studio preserves the order in the transcript. An unanswered decision stays by the composer even if another message follows. The durable question and the server-side approval check own the decision. A return from the tool does not imply consent.
 
 In Personal mode the local server owns the question and project. In Connect mode the remote server owns them. Closing a window must neither answer a question nor launch another project. Reopening an existing project must not force navigation away from the owner's current work.
+
+## What continues after approval
+
+The project gets its own worktree and a new harness session.
+The server preserves the source conversation and copies the visible history into the project.
+It passes a bounded excerpt to the lead and lets the lead request earlier messages.
+The original session can finish a late turn without competing for the project checkout.
+A custom answer can refine the proposal but cannot authorize a project.
+Choosing “Not now” leaves the repository available.
+
+Each approved requirement becomes an assignment.
+The lead can start one assignment at a time.
+An assignment lead can delegate work such as reconstructing a large set of design screens.
+The owner can inspect the evidence before accepting changes on the import branch.
+The workflow does not merge, publish, or build an architecture map.

@@ -500,6 +500,8 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
     const tracked = { id: 'infra', name: 'infra', mainBranch: '', tracked: true, cloneLink: 'https://github.com/acme/infra.git', folders: [], letters: 'IN' };
     const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
     const batch = tab === 'GitHub' && !!workspaceFolder;
+    let completeSearch!: () => void;
+    const reply = new Promise<void>(resolve => { completeSearch = resolve; });
     const choices = (batch ? ['infra', 'tools', 'site'] : ['infra']).map((name) =>
       ({ ...tracked, id: name, name, cloneLink: 'https://github.com/acme/' + name + '.git' }));
     const setUps: SetUpRepositoryRequest[] = [];
@@ -537,7 +539,10 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
       router.rpc(ProjectService.method.addRepository, () => ({}));
       router.rpc(ProjectService.method.listFolders, ({ path }) => ({ resolvedPath: path, folders: path === '~' ? [{ name: 'studio-test' }] : [] }));
       router.rpc(ConnectionService.method.listGitHubAccounts, () => ({ accounts: [{ login: 'acme', kind: GithubAccountKind.ORGANIZATION, connectedBy: GithubMode.SIGN_IN }] }));
-      router.rpc(ConnectionService.method.searchGitHubRepositories, () => ({ repositories: choices.map((r) => ({ fullName: 'acme/' + r.name, httpsLink: r.cloneLink })) }));
+      router.rpc(ConnectionService.method.searchGitHubRepositories, async ({ query }) => {
+        if (query) await reply;
+        return { repositories: choices.map((r) => ({ fullName: 'acme/' + r.name, httpsLink: r.cloneLink })) };
+      });
       router.rpc(ProjectService.method.trackRepository, ({ link }) => ({ repository: choices.find((r) => r.cloneLink === link)! }));
       router.rpc(ProjectService.method.setUpRepository, (body) => { setUps.push(body); return { operationId: 'clone-operation' }; });
     } });
@@ -561,7 +566,21 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
       await expect(page.getByRole('button', { name: 'Choose…', ...exact })).toBeVisible();
       await page.getByRole('tab', { name: tab, ...exact }).click();
       if (tab === 'Git link') await page.getByRole('textbox', { name: 'Repository link', ...exact }).fill(tracked.cloneLink);
-      else await row(page, /^acme\/infra/).click();
+      else {
+        await expect(row(page, /^acme\/infra/)).toBeVisible();
+        await expect(page.getByText('GitHub App access', exact)).toBeVisible();
+        const loading = page.getByRole('status', { name: 'Loading repositories…' });
+        await page.locator('.gs-query input').fill('acme');
+        try {
+          await expect(loading).toBeVisible();
+          await expect(row(page, /^acme\/infra/)).toBeVisible();
+        } finally {
+          completeSearch();
+        }
+        await expect(loading).toHaveCount(0);
+        await row(page, /^acme\/infra/).click();
+        await expect(page.getByRole('complementary', { name: 'Selected repositories' })).toContainText('acme/infra');
+      }
       if (batch) {
         await row(page, /^acme\/tools/).click();
         await row(page, /^acme\/site/).click();
