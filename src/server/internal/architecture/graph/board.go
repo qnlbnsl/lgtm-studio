@@ -101,7 +101,8 @@ type bundle struct {
 	observed [linkKinds]uint32
 	inferred [linkKinds]uint32
 	total    uint32
-	cross    bool
+	// crossing is the number of connections that leave the process.
+	crossing uint32
 	// first is the first single connection of the bundle, for the label of a bundle of one.
 	first int32
 }
@@ -112,7 +113,7 @@ type gathered struct {
 	index map[uint64]int32
 }
 
-func (s *gathered) add(a, b int32, kind, flags uint8, count uint32, first int32) {
+func (s *gathered) add(a, b int32, kind, flags uint8, count, crossing uint32, first int32) {
 	key := uint64(uint32(a))<<32 | uint64(uint32(b))
 	at, ok := s.index[key]
 	if !ok {
@@ -127,9 +128,21 @@ func (s *gathered) add(a, b int32, kind, flags uint8, count uint32, first int32)
 		bd.observed[kind] += count
 	}
 	bd.total += count
-	if flags&edgeCross != 0 {
-		bd.cross = true
+	bd.crossing += crossing
+}
+
+// crosses says whether an arrow between two cards gets the mark of a process boundary. One mark
+// stands for the whole arrow, so it must be true at a glance: the arrow gets it when the two
+// cards run in two known processes and a connection leaves the process, or when at least a fifth
+// of its connections do. A few messages among thousands of imports give no mark.
+func (g *Graph) crosses(a, b int32, crossing, total uint32) bool {
+	if crossing == 0 {
+		return false
 	}
+	if pa, pb := g.proc[a], g.proc[b]; pa >= 0 && pb >= 0 && pa != pb {
+		return true
+	}
+	return crossing*5 >= total
 }
 
 // statusBit is the bit of a status in a mask of hidden statuses.
@@ -178,7 +191,7 @@ func (g *Graph) gather(focus int32, hiddenKinds, hiddenStatuses uint32) *gathere
 				b = far(e.to)
 			}
 			if a != b && shown(a) && shown(b) {
-				out.add(a, b, e.kind, e.flags, e.count, e.first)
+				out.add(a, b, e.kind, e.flags, e.count, e.crossing, e.first)
 			}
 		}
 		if focus != 0 {
@@ -190,7 +203,7 @@ func (g *Graph) gather(focus int32, hiddenKinds, hiddenStatuses uint32) *gathere
 				}
 				a, b := far(e.from), g.childOf(focus, e.to)
 				if a != b && shown(a) && shown(b) {
-					out.add(a, b, e.kind, e.flags, e.count, e.first)
+					out.add(a, b, e.kind, e.flags, e.count, e.crossing, e.first)
 				}
 			}
 		}
@@ -210,7 +223,7 @@ func (g *Graph) gather(focus int32, hiddenKinds, hiddenStatuses uint32) *gathere
 			b = far(e.to)
 		}
 		if a != b && shown(a) && shown(b) {
-			out.add(a, b, e.kind, e.flags, 1, int32(i))
+			out.add(a, b, e.kind, e.flags, 1, uint32(e.flags&edgeCross)/edgeCross, int32(i))
 		}
 	}
 	lo, hi = g.edgeRangeIn(focus)
@@ -221,7 +234,7 @@ func (g *Graph) gather(focus int32, hiddenKinds, hiddenStatuses uint32) *gathere
 		}
 		a, b := far(e.from), g.childOf(focus, e.to)
 		if a != b && shown(a) && shown(b) {
-			out.add(a, b, e.kind, e.flags, 1, g.ein[i])
+			out.add(a, b, e.kind, e.flags, 1, uint32(e.flags&edgeCross)/edgeCross, g.ein[i])
 		}
 	}
 	return out
@@ -261,7 +274,7 @@ func (bd *bundle) merge(other *bundle) {
 		bd.inferred[k] += other.inferred[k]
 	}
 	bd.total += other.total
-	bd.cross = bd.cross || other.cross
+	bd.crossing += other.crossing
 }
 
 // kindWords names one and several connections of each kind.
@@ -301,8 +314,66 @@ func (g *Graph) bundleLabel(bd *bundle) string {
 func (g *Graph) linkOf(bd *bundle) *lgtmv1.ArchitectureLink {
 	return &lgtmv1.ArchitectureLink{
 		From: g.n[bd.a].id, To: g.n[bd.b].id, Parts: bd.parts(), Basis: bd.basis(), Label: g.bundleLabel(bd),
-		CrossesProcess: bd.cross, Connections: bd.total,
+		CrossesProcess: g.crosses(bd.a, bd.b, bd.crossing, bd.total), Connections: bd.total,
 	}
+}
+
+// side is one card outside a board, with its connections to and from the cards of the page.
+type side struct {
+	node    int32
+	out, in uint32
+}
+
+// outsideQuota is how many cards of each class the first and the second round of the choice take.
+var outsideQuota = [2][outClasses]int{
+	{outTree: 5, outStore: 3, outHost: 1, outProgram: 1, outPackage: 2},
+	{outTree: 5, outStore: 2, outHost: 1, outPackage: 2},
+}
+
+// pickOutside chooses the cards of one side of a board, and counts the cards that it leaves
+// out. What matters comes first: the items of the repository, then stores, hosts, programs and
+// packages, each with its strongest connections first. Two rounds give every class its share, so
+// that many tables do not push every host and package off the board. A standard library and an
+// external that only tests and tooling use say little: the system view and the board of a
+// top-level area never show them, and a deeper board shows them only when it has room left.
+func (g *Graph) pickOutside(focus int32, list []*side) (shown []*side, more int) {
+	top := g.depth[focus] <= 1
+	var classes [outClasses][]*side
+	total := 0
+	for _, s := range list {
+		c := g.outClass(s.node)
+		if top && c >= outDevelopment {
+			continue
+		}
+		classes[c] = append(classes[c], s)
+		total++
+	}
+	for c := range classes {
+		l := classes[c]
+		sort.Slice(l, func(x, y int) bool {
+			if tx, ty := l[x].out+l[x].in, l[y].out+l[y].in; tx != ty {
+				return tx > ty
+			}
+			return g.pre[l[x].node] < g.pre[l[y].node]
+		})
+	}
+	var taken [outClasses]int
+	left := MaxOutsideCards
+	for round := 0; round < 3 && left > 0; round++ {
+		for c := range classes {
+			n := left
+			if round < 2 {
+				n = outsideQuota[round][c]
+			}
+			n = min(n, len(classes[c])-taken[c], left)
+			taken[c] += n
+			left -= n
+		}
+	}
+	for c := range classes {
+		shown = append(shown, classes[c][:taken[c]]...)
+	}
+	return shown, total - len(shown)
 }
 
 // Board returns one board. An empty item is the system view.
@@ -350,10 +421,6 @@ func (g *Graph) Board(itemID string, page uint32, hiddenKinds []lgtmv1.Architect
 	got := g.gather(focus, hk, hs)
 
 	// The cards outside, counted by their connections with the cards of this page.
-	type side struct {
-		node    int32
-		out, in uint32
-	}
 	sides := map[int32]*side{}
 	sideOf := func(n int32) *side {
 		s := sides[n]
@@ -385,16 +452,8 @@ func (g *Graph) Board(itemID string, page uint32, hiddenKinds []lgtmv1.Architect
 			usedBy = append(usedBy, s)
 		}
 	}
-	strongest := func(list []*side) {
-		sort.Slice(list, func(x, y int) bool {
-			if tx, ty := list[x].out+list[x].in, list[y].out+list[y].in; tx != ty {
-				return tx > ty
-			}
-			return g.pre[list[x].node] < g.pre[list[y].node]
-		})
-	}
-	strongest(uses)
-	strongest(usedBy)
+	uses, moreUses := g.pickOutside(focus, uses)
+	usedBy, moreUsedBy := g.pickOutside(focus, usedBy)
 
 	board := &lgtmv1.ArchitectureBoard{
 		GraphId: g.id, Focus: g.card(focus), Breadcrumbs: g.crumbs(focus), Page: page, Pages: pages,
@@ -404,20 +463,13 @@ func (g *Graph) Board(itemID string, page uint32, hiddenKinds []lgtmv1.Architect
 		board.Cards = append(board.Cards, g.card(c))
 	}
 	next := len(shown) + 1
-	for i, s := range usedBy {
-		if i >= MaxOutsideCards {
-			board.MoreUsedBy = uint32(len(usedBy) - MaxOutsideCards)
-			break
-		}
+	board.MoreUsedBy, board.MoreUses = uint32(moreUsedBy), uint32(moreUses)
+	for _, s := range usedBy {
 		board.UsedBy = append(board.UsedBy, g.card(s.node))
 		place[s.node] = next
 		next++
 	}
-	for i, s := range uses {
-		if i >= MaxOutsideCards {
-			board.MoreUses = uint32(len(uses) - MaxOutsideCards)
-			break
-		}
+	for _, s := range uses {
 		board.Uses = append(board.Uses, g.card(s.node))
 		place[s.node] = next
 		next++

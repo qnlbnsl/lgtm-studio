@@ -15,64 +15,65 @@ import (
 // The export holds paths, names, lines and the first sentences of comments. It never holds the
 // content of a file or the value of a setting, because the graph never had them.
 
-// exportEvidence is one place in the source. The revision is written once, at the top of the document.
-type exportEvidence struct {
-	Path    string `json:"path"`
-	Line    uint32 `json:"line,omitempty"`
-	EndLine uint32 `json:"end_line,omitempty"`
-	Note    string `json:"note,omitempty"`
-}
-
-// exportSymbol is one definition of a file.
-type exportSymbol struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Kind     string `json:"kind,omitempty"`
-	Line     uint32 `json:"line,omitempty"`
-	EndLine  uint32 `json:"end_line,omitempty"`
-	Exported bool   `json:"exported,omitempty"`
-	Summary  string `json:"summary,omitempty"`
-}
+// The JSON export is compact, because a repository of several thousand files has tens of
+// thousands of definitions and connections. Version 2 of its shape works like this:
+//
+//   - Each item is one line of "items". Its position in that list is its number.
+//   - A link names its two items by their numbers, and it gives the line of the first connection
+//     in the file where the link starts. Every connection of one kind between two items is one link.
+//   - The definitions of a file are arrays inside the file: name, kind, first line, last line, and
+//     1 when other files can name the definition.
+//
+// The header of the document says the same in a sentence, for a person who opens the file.
 
 // exportItem is one item of the graph. The definitions of a file are written inside it.
 type exportItem struct {
-	ID          string         `json:"id"`
-	Kind        string         `json:"kind"`
-	Parent      string         `json:"parent,omitempty"`
-	Label       string         `json:"label"`
-	Summary     string         `json:"summary,omitempty"`
-	Details     string         `json:"details,omitempty"`
-	Path        string         `json:"path,omitempty"`
-	Line        uint32         `json:"line,omitempty"`
-	Status      string         `json:"status,omitempty"`
-	AreaKind    string         `json:"area_kind,omitempty"`
-	Process     string         `json:"process,omitempty"`
-	Language    string         `json:"language,omitempty"`
-	DetailKind  string         `json:"detail_kind,omitempty"`
-	Method      string         `json:"method,omitempty"`
-	Address     string         `json:"address,omitempty"`
-	Files       uint32         `json:"files,omitempty"`
-	Lines       uint32         `json:"lines,omitempty"`
-	EntryPoint  bool           `json:"entry_point,omitempty"`
-	Corrected   bool           `json:"corrected,omitempty"`
-	DescribedBy string         `json:"described_by,omitempty"`
-	Notes       []string       `json:"notes,omitempty"`
-	Symbols     []exportSymbol `json:"symbols,omitempty"`
+	ID          string   `json:"id"`
+	Kind        string   `json:"kind"`
+	Parent      string   `json:"parent,omitempty"`
+	Label       string   `json:"label"`
+	Summary     string   `json:"summary,omitempty"`
+	Details     string   `json:"details,omitempty"`
+	Path        string   `json:"path,omitempty"`
+	Line        uint32   `json:"line,omitempty"`
+	Status      string   `json:"status,omitempty"`
+	AreaKind    string   `json:"area_kind,omitempty"`
+	Process     string   `json:"process,omitempty"`
+	Language    string   `json:"language,omitempty"`
+	DetailKind  string   `json:"detail_kind,omitempty"`
+	Method      string   `json:"method,omitempty"`
+	Address     string   `json:"address,omitempty"`
+	Files       uint32   `json:"files,omitempty"`
+	Lines       uint32   `json:"lines,omitempty"`
+	EntryPoint  bool     `json:"entry_point,omitempty"`
+	Corrected   bool     `json:"corrected,omitempty"`
+	DescribedBy string   `json:"described_by,omitempty"`
+	Notes       []string `json:"notes,omitempty"`
+	Symbols     [][]any  `json:"symbols,omitempty"`
 }
 
 // exportLink gathers the connections of one kind and one basis between two items.
 type exportLink struct {
-	From           string           `json:"from"`
-	To             string           `json:"to"`
-	Kind           string           `json:"kind"`
-	Basis          string           `json:"basis"`
-	Connections    uint32           `json:"connections"`
-	CrossesProcess bool             `json:"crosses_process,omitempty"`
-	Label          string           `json:"label,omitempty"`
-	StatedBy       string           `json:"stated_by,omitempty"`
-	Reason         string           `json:"reason,omitempty"`
-	Evidence       []exportEvidence `json:"evidence,omitempty"`
+	From  int    `json:"from"`
+	To    int    `json:"to"`
+	Kind  string `json:"kind"`
+	Basis string `json:"basis,omitempty"`
+	// Connections is the number of single connections, when there are more than one.
+	Connections uint32 `json:"n,omitempty"`
+	// Line is the line of the first connection in the file where the link starts.
+	Line           uint32 `json:"line,omitempty"`
+	CrossesProcess bool   `json:"crosses_process,omitempty"`
+	Label          string `json:"label,omitempty"`
+	StatedBy       string `json:"stated_by,omitempty"`
+	Reason         string `json:"reason,omitempty"`
 }
+
+// exportShape is the sentence at the top of the JSON export.
+const exportShape = "Each item is one line of items, and its position in that list is its number. " +
+	"A link names its two items by their numbers. Its basis is observed unless it says otherwise. " +
+	"Its n counts the single connections when there are more than one, and its line is the first of them in the file where it starts. " +
+	"The definitions of a file are arrays of name, kind, first line, last line and 1 when other files can name them. " +
+	"The export holds paths, names, lines and short descriptions, never the content of a file."
 
 // Export writes the graph as one file.
 func (g *Graph) Export(format lgtmv1.ArchitectureExportFormat) (fileName, mediaType string, data []byte, err error) {
@@ -142,16 +143,33 @@ func (g *Graph) exportJSON() ([]byte, error) {
 		out.WriteByte(']')
 		return nil
 	}
+	shape, _ := json.Marshal(exportShape)
+	field("shape", shape)
 	if err := one("info", g.info); err != nil {
 		return nil, err
 	}
 
 	// Items in the order of the tree. A definition is written inside its file.
 	var items []int32
+	number := make([]int32, len(g.n))
+	for i := range number {
+		number[i] = -1
+	}
 	for _, at := range g.byPre {
 		if g.n[at].kind != kindSymbol {
+			number[at] = int32(len(items))
 			items = append(items, at)
 		}
+	}
+	// numberOf gives the number of an item, or of the file of a definition.
+	numberOf := func(at int32) int {
+		for at >= 0 && number[at] < 0 {
+			at = g.parent[at]
+		}
+		if at < 0 {
+			return 0
+		}
+		return int(number[at])
 	}
 	if err := list("items", len(items), func(i int) ([]byte, error) {
 		at := items[i]
@@ -160,8 +178,10 @@ func (g *Graph) exportJSON() ([]byte, error) {
 		item := exportItem{
 			ID: n.id, Kind: kindWord(n.kind), Label: n.label, Summary: n.summary, Details: g.details[at], Path: n.path, Line: n.line,
 			Process: c.GetProcess(), Language: c.GetLanguage(), DetailKind: c.GetDetailKind(), Method: c.GetMethod(), Address: c.GetAddress(),
-			Files: c.GetFiles(), Lines: c.GetLines(), EntryPoint: c.GetEntryPoint(), Corrected: c.GetCorrected(),
-			DescribedBy: [...]string{"scan", "agent", "person"}[n.by], Notes: g.notes[at],
+			Files: c.GetFiles(), Lines: c.GetLines(), EntryPoint: c.GetEntryPoint(), Corrected: c.GetCorrected(), Notes: g.notes[at],
+		}
+		if n.by > 0 {
+			item.DescribedBy = [...]string{"scan", "agent", "person"}[n.by]
 		}
 		if n.status != statusNone {
 			item.Status = statusWords[n.status]
@@ -175,10 +195,11 @@ func (g *Graph) exportJSON() ([]byte, error) {
 		if n.kind == kindFile {
 			for _, k := range g.kids[at] {
 				if s := &g.n[k]; s.kind == kindSymbol {
-					item.Symbols = append(item.Symbols, exportSymbol{
-						ID: s.id, Name: s.label, Kind: g.scan.GetFiles()[s.file].GetSymbols()[s.ref].GetKind(),
-						Line: s.line, EndLine: s.endLine, Exported: s.flags&flagExported != 0, Summary: s.summary,
-					})
+					exported := 0
+					if s.flags&flagExported != 0 {
+						exported = 1
+					}
+					item.Symbols = append(item.Symbols, []any{s.label, g.scan.GetFiles()[s.file].GetSymbols()[s.ref].GetKind(), s.line, s.endLine, exported})
 				}
 			}
 		}
@@ -190,8 +211,14 @@ func (g *Graph) exportJSON() ([]byte, error) {
 	if err := list("links", len(g.fedges), func(i int) ([]byte, error) {
 		fe := &g.fedges[i]
 		link := exportLink{
-			From: g.n[fe.from].id, To: g.n[fe.to].id, Kind: linkWord(lgtmv1.ArchitectureLinkKind(fe.kind)),
-			Basis: basisWord(basisOf(fe.flags)), Connections: fe.count, CrossesProcess: fe.flags&edgeCross != 0,
+			From: numberOf(fe.from), To: numberOf(fe.to), Kind: linkWord(lgtmv1.ArchitectureLinkKind(fe.kind)),
+			CrossesProcess: fe.flags&edgeCross != 0,
+		}
+		if fe.count > 1 {
+			link.Connections = fe.count
+		}
+		if basis := basisOf(fe.flags); basis != lgtmv1.ArchitectureBasis_ARCHITECTURE_BASIS_OBSERVED {
+			link.Basis = basisWord(basis)
 		}
 		first := &g.edges[fe.first]
 		if fe.flags&edgeInferred != 0 {
@@ -201,12 +228,7 @@ func (g *Graph) exportJSON() ([]byte, error) {
 				link.StatedBy = "person"
 			}
 		} else {
-			if fe.count == 1 {
-				link.Label = g.edgeLabel(first)
-			}
-			for _, ev := range g.edgeEvidence(first) {
-				link.Evidence = append(link.Evidence, exportEvidence{Path: ev.GetPath(), Line: ev.GetLine(), EndLine: ev.GetEndLine(), Note: ev.GetNote()})
-			}
+			link.Line = first.line
 		}
 		return json.Marshal(link)
 	}); err != nil {
@@ -332,7 +354,7 @@ func (g *Graph) exportMarkdown() []byte {
 		for i := range got.list {
 			bd := &got.list[i]
 			text := "- " + g.n[bd.a].label + " uses " + g.n[bd.b].label + ": " + partsText(bd) + " (" + basisWord(bd.basis())
-			if bd.cross {
+			if g.crosses(bd.a, bd.b, bd.crossing, bd.total) {
 				text += ", crosses a process boundary"
 			}
 			line(text, ").")

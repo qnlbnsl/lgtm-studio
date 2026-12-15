@@ -89,9 +89,11 @@ type Graph struct {
 	scan                    *linkv1.ArchitectureScan
 	plan                    *lgtmv1.ArchitecturePlan
 	derived                 bool
-	areas                   []area
-	areaByID                map[string]int32
-	revision                string
+	// extClass is the class of every external of the scan, for the choice of outside cards.
+	extClass []uint8
+	areas    []area
+	areaByID map[string]int32
+	revision string
 
 	// The items. Item 0 is the system.
 	n      []node

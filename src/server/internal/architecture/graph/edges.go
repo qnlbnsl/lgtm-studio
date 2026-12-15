@@ -64,8 +64,10 @@ type fedge struct {
 	// first is the first single connection that the fedge gathers.
 	first int32
 	count uint32
-	kind  uint8
-	flags uint8
+	// crossing is the number of them that leave the process.
+	crossing uint32
+	kind     uint8
+	flags    uint8
 }
 
 // stated is what the agent or the person said about an inferred connection.
@@ -316,12 +318,20 @@ func (b *builder) connect() {
 	}
 }
 
+// followed reports whether a connection of a kind is one that a person follows from one process
+// into another: a web request, a remote call, a message or a queue use.
+func followed(kind uint8) bool {
+	return kind == linkHTTP || kind == linkRPC || kind == linkMessage || kind == linkQueue
+}
+
 // sortEdges marks the connections between processes, sorts the connections by the tree, and
 // gathers them between levels.
 func (b *builder) sortEdges() {
 	g := b.g
 	pre := g.pre
 	calls := b.scan.GetRemoteCalls()
+	endpoints := b.scan.GetEndpoints()
+	b.classifyExternals()
 	for i := range g.edges {
 		e := &g.edges[i]
 		from, to := g.proc[e.from], g.proc[e.to]
@@ -331,16 +341,19 @@ func (b *builder) sortEdges() {
 					from = known
 				}
 			}
-			// A call of an address leaves its process, unless the scan knows that both ends are one.
-			if !(from >= 0 && to >= 0 && from == to) {
+			// A call of an address leaves its process, unless the scan knows that both ends are
+			// one. A call that only reaches the declaration of an address, such as a message
+			// type in a contract file, shows no receiver, so it marks no boundary.
+			declared := g.n[e.to].kind == kindEndpoint && endpoints[g.n[e.to].ref].GetPath() == ""
+			if !(from >= 0 && to >= 0 && from == to) && (!declared || (from >= 0 && to >= 0)) && followed(e.kind) {
 				e.flags |= edgeCross
 			}
 			continue
 		}
 		// An import or a use of a definition never leaves the process: the code that is used
-		// runs inside the process that uses it, wherever its folder is. A stated connection of
-		// another kind between two processes does leave it.
-		if from >= 0 && to >= 0 && from != to && e.kind != linkImport && e.kind != linkCall {
+		// runs inside the process that uses it, wherever its folder is. A stated web request,
+		// remote call, message or queue use between two processes does leave it.
+		if from >= 0 && to >= 0 && from != to && followed(e.kind) {
 			e.flags |= edgeCross
 		}
 	}
@@ -400,6 +413,9 @@ func (b *builder) sortEdges() {
 			last := &g.fedges[len(g.fedges)-1]
 			last.count++
 			last.flags |= e.flags & edgeCross
+			if e.flags&edgeCross != 0 {
+				last.crossing++
+			}
 			// A gathered link rests on names alone only when every connection in it does. Its
 			// first connection is one that the scan is sure of, when it has one.
 			if last.flags&edgeByName != 0 && e.flags&edgeByName == 0 {
@@ -410,7 +426,7 @@ func (b *builder) sortEdges() {
 		}
 		g.fedges = append(g.fedges, fedge{
 			from: g.byPre[k.from], to: g.byPre[k.to], first: k.index, count: 1, kind: e.kind,
-			flags: e.flags & (edgeInferred | edgeCross | edgeByName),
+			flags: e.flags & (edgeInferred | edgeCross | edgeByName), crossing: uint32(e.flags&edgeCross) / edgeCross,
 		})
 	}
 	g.fin = make([]int32, len(g.fedges))
@@ -553,4 +569,106 @@ func (g *Graph) edgeEvidence(e *edge) []*lgtmv1.ArchitectureEvidence {
 		}
 	}
 	return out
+}
+
+// The classes of what can stand outside a board, the most telling first.
+const (
+	outTree = iota
+	outStore
+	outHost
+	outProgram
+	outPackage
+	// outDevelopment is an external that only tests and tooling use.
+	outDevelopment
+	// outBuiltin is a standard library or a module that comes with the language.
+	outBuiltin
+	outClasses
+)
+
+// builtinExternal reports whether an external is part of a language or of its runtime, such as
+// `node:fs`, the standard library of Go or the well-known types of Protocol Buffers. Nobody
+// chose it, so it says nothing about the architecture.
+func builtinExternal(id string) bool {
+	scheme, name, ok := strings.Cut(id, ":")
+	if !ok {
+		return false
+	}
+	switch scheme {
+	case "node", "bun", "deno":
+		return true
+	case "go":
+		first, _, _ := strings.Cut(name, "/")
+		return !strings.Contains(first, ".")
+	case "python":
+		return name == "stdlib" || strings.HasPrefix(name, "stdlib/") || strings.HasPrefix(name, "stdlib.")
+	case "proto":
+		return strings.HasPrefix(name, "google/protobuf")
+	case "rust":
+		return name == "std" || name == "core" || name == "alloc"
+	case "jvm":
+		return strings.HasPrefix(name, "java.") || strings.HasPrefix(name, "javax.") || strings.HasPrefix(name, "kotlin.") || name == "kotlin"
+	case "dotnet":
+		return name == "System" || strings.HasPrefix(name, "System.")
+	case "npm":
+		return strings.HasPrefix(name, "node:")
+	}
+	return false
+}
+
+// classifyExternals gives every external its class. An external is for development only when
+// the scan says so, or when no file of code that ships uses it.
+func (b *builder) classifyExternals() {
+	g := b.g
+	files := b.scan.GetFiles()
+	externals := b.scan.GetExternals()
+	used := make([]bool, len(externals))
+	shipped := make([]bool, len(externals))
+	for i := range g.edges {
+		e := &g.edges[i]
+		if g.n[e.to].kind != kindExternal || e.flags&edgeInferred != 0 {
+			continue
+		}
+		x := g.n[e.to].ref
+		used[x] = true
+		if from := g.level[e.from]; g.n[from].kind == kindFile && g.n[from].status == statusShipped &&
+			files[g.n[from].ref].GetCategory() == linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE {
+			shipped[x] = true
+		}
+	}
+	g.extClass = make([]uint8, len(externals))
+	for i, x := range externals {
+		class := uint8(outPackage)
+		switch x.GetKind() {
+		case "host":
+			class = outHost
+		case "program":
+			class = outProgram
+		}
+		switch {
+		case builtinExternal(x.GetId()):
+			class = outBuiltin
+		case x.GetDevelopmentOnly() || (used[i] && !shipped[i]):
+			class = outDevelopment
+			if xn := g.extNode[i]; xn >= 0 && !x.GetDevelopmentOnly() {
+				if g.n[xn].status == statusShipped {
+					g.n[xn].status = statusTooling
+				}
+				if g.n[xn].summary == externalSummary(x) {
+					g.n[xn].summary += " Only tests and tooling use it."
+				}
+			}
+		}
+		g.extClass[i] = class
+	}
+}
+
+// outClass is the class of an item that stands outside a board.
+func (g *Graph) outClass(i int32) uint8 {
+	switch g.n[i].kind {
+	case kindStore:
+		return outStore
+	case kindExternal:
+		return g.extClass[g.n[i].ref]
+	}
+	return outTree
 }

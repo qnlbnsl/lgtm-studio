@@ -263,8 +263,10 @@ type folder struct {
 	status [statusCount]int
 	// category counts the files below the folder by their category.
 	category [categoryCount]int
-	sql      int
-	proto    int
+	// shippedCode counts the files of code below the folder that ship.
+	shippedCode int
+	sql         int
+	proto       int
 }
 
 const (
@@ -321,6 +323,9 @@ func folderTree(scan *linkv1.ArchitectureScan, keep func(*linkv1.ArchitectureSca
 			up.lines += int(f.GetLines())
 			up.status[status]++
 			up.category[category]++
+			if status == statusShipped && f.GetCategory() == linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE {
+				up.shippedCode++
+			}
 			switch f.GetLanguage() {
 			case "sql":
 				up.sql++

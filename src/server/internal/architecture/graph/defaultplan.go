@@ -140,18 +140,28 @@ func DefaultPlan(scan *linkv1.ArchitectureScan) *lgtmv1.ArchitecturePlan {
 	type candidate struct {
 		dir   *folder
 		loose bool
+		// depth is how many folders were opened to reach the candidate.
+		depth int
 	}
-	open := func(dir *folder) []candidate {
+	// inner follows a chain of folders that each hold one folder and no file, such as
+	// `src/main/java`, down to the first folder that holds a choice.
+	inner := func(dir *folder) *folder {
+		for dir.direct == 0 && len(dir.sub) == 1 && d.processAt[dir.path] == nil {
+			dir = dir.sub[0]
+		}
+		return dir
+	}
+	open := func(dir *folder, depth int) []candidate {
 		var out []candidate
 		for _, s := range dir.sub {
-			out = append(out, candidate{dir: s})
+			out = append(out, candidate{dir: s, depth: depth})
 		}
 		if dir.direct > 0 {
-			out = append(out, candidate{dir: dir, loose: true})
+			out = append(out, candidate{dir: dir, loose: true, depth: depth})
 		}
 		return out
 	}
-	cands := open(root)
+	cands := open(inner(root), 0)
 	for round := 0; round < 12; round++ {
 		folders := 0
 		for _, c := range cands {
@@ -161,13 +171,17 @@ func DefaultPlan(scan *linkv1.ArchitectureScan) *lgtmv1.ArchitecturePlan {
 		}
 		pick := -1
 		for i, c := range cands {
-			if c.loose || len(c.dir.sub) == 0 || strings.Count(c.dir.path, "/") >= 2 || d.processAt[c.dir.path] != nil {
+			if c.loose || c.depth >= 2 || d.processAt[c.dir.path] != nil {
 				continue
 			}
-			big := c.dir.files*100 > root.files*45 && len(c.dir.sub) >= 2
-			few := folders < minTopAreas && len(c.dir.sub) >= 2
+			in := inner(c.dir)
+			if len(in.sub) < 2 || d.processAt[in.path] != nil {
+				continue
+			}
+			big := c.dir.files*100 > root.files*45
+			few := folders < minTopAreas
 			several := 0
-			for _, s := range c.dir.sub {
+			for _, s := range in.sub {
 				if d.processBelow(s) != nil {
 					several++
 				}
@@ -176,11 +190,11 @@ func DefaultPlan(scan *linkv1.ArchitectureScan) *lgtmv1.ArchitecturePlan {
 				pick = i
 			}
 		}
-		if pick < 0 || len(cands)+len(cands[pick].dir.sub) > 40 {
+		if pick < 0 || len(cands)+len(inner(cands[pick].dir).sub) > 40 {
 			break
 		}
 		next := append([]candidate{}, cands[:pick]...)
-		next = append(next, open(cands[pick].dir)...)
+		next = append(next, open(inner(cands[pick].dir), cands[pick].depth+1)...)
 		cands = append(next, cands[pick+1:]...)
 	}
 
@@ -189,98 +203,103 @@ func DefaultPlan(scan *linkv1.ArchitectureScan) *lgtmv1.ArchitecturePlan {
 		top = append(top, d.area(c.dir, c.loose, nil))
 	}
 
-	// Too many areas for one view: gather the areas that do not ship by their status, then the
-	// smallest of the rest.
-	if len(top) > maxTopAreas {
-		for _, status := range []lgtmv1.ArchitectureStatus{statusTest, statusDocumentation, statusTooling, statusGenerated, statusVendored, statusLegacy, statusExperiment} {
-			var members, rest []*draft
-			for _, a := range top {
-				if a.status == status && a.process == nil {
-					members = append(members, a)
-				} else {
-					rest = append(rest, a)
-				}
-			}
-			if len(members) < 2 || len(top) <= maxTopAreas {
-				continue
-			}
-			group := groupOf[status]
-			top = append(rest, d.group(group.id, group.label, "Gathers "+plural(len(members), "folder")+" that hold "+group.what+".", group.kind, status, members))
+	// Too many areas for one view. First gather the folders that play the same part: written
+	// documents, tests, build and deployment, and what does not ship. A folder with a program
+	// stays on its own.
+	const (
+		documentation  = lgtmv1.ArchitectureAreaKind_ARCHITECTURE_AREA_KIND_DOCUMENTATION
+		tests          = lgtmv1.ArchitectureAreaKind_ARCHITECTURE_AREA_KIND_TEST
+		tooling        = lgtmv1.ArchitectureAreaKind_ARCHITECTURE_AREA_KIND_TOOLING
+		infrastructure = lgtmv1.ArchitectureAreaKind_ARCHITECTURE_AREA_KIND_INFRASTRUCTURE
+	)
+	gather := func(id, label, what string, kind lgtmv1.ArchitectureAreaKind, status lgtmv1.ArchitectureStatus, match func(a *draft) bool) {
+		if len(top) <= maxTopAreas {
+			return
 		}
-	}
-	if len(top) > maxTopAreas {
-		var small, rest []*draft
+		var members, rest []*draft
 		for _, a := range top {
-			if a.process == nil && len(a.children) == 0 {
-				small = append(small, a)
+			if a.process == nil && !a.loose && len(a.children) == 0 && match(a) {
+				members = append(members, a)
 			} else {
 				rest = append(rest, a)
 			}
 		}
-		sort.SliceStable(small, func(x, y int) bool { return small[x].files < small[y].files })
-		take := len(top) - maxTopAreas + 1
-		if take > len(small) {
-			take = len(small)
+		if len(members) < 2 {
+			return
 		}
-		if take >= 2 {
-			members := small[:take]
-			top = append(rest, small[take:]...)
-			top = append(top, d.group("other", "Other folders", "Gathers "+plural(len(members), "small folder")+" that the view has no room for.",
-				lgtmv1.ArchitectureAreaKind_ARCHITECTURE_AREA_KIND_UNSPECIFIED, statusNone, members))
+		sort.SliceStable(members, func(x, y int) bool { return members[x].files > members[y].files })
+		top = append(rest, d.group(id, label, "Gathers "+plural(len(members), "folder")+" that hold "+what+": "+memberNames(members)+".", kind, status, members))
+	}
+	gather("documents", "Written documents", "written documents", documentation, statusDocumentation, func(a *draft) bool { return a.kind == documentation })
+	gather("tests", "Tests", "tests", tests, statusTest, func(a *draft) bool { return a.kind == tests })
+	if len(top) > maxTopAreas {
+		build, deploy := 0, 0
+		for _, a := range top {
+			if a.process == nil && !a.loose {
+				switch a.kind {
+				case tooling:
+					build++
+				case infrastructure:
+					deploy++
+				}
+			}
+		}
+		both := func(a *draft) bool { return a.kind == tooling || a.kind == infrastructure }
+		switch {
+		case build > 0 && deploy > 0:
+			gather("build", "Build and deployment", "scripts, build tooling and deployment", infrastructure, statusNone, both)
+		case deploy > 0:
+			gather("deployment", "Deployment", "what deploys and runs the product", infrastructure, statusNone, both)
+		default:
+			gather("tooling", "Scripts and tooling", "scripts and build tooling", tooling, statusTooling, both)
 		}
 	}
-	// Still too many, because the programs and the gathered areas alone fill the view: move the
-	// smallest areas into the area of other folders, those without a program first.
-	for len(top) > maxTopAreas {
-		other := -1
-		for i, a := range top {
-			if a.id == "other" && a.dir == nil {
-				other = i
+	for _, status := range []lgtmv1.ArchitectureStatus{statusGenerated, statusVendored, statusLegacy, statusExperiment} {
+		group := groupOf[status]
+		gather(group.id, group.label, group.what, group.kind, status, func(a *draft) bool { return a.status == status })
+	}
+
+	// Still too many: the view keeps the eight heaviest areas, and one area holds the rest. The
+	// folder of a program weighs twice its files, because a newcomer looks for the programs first. The area of the rest must stay small, about a tenth of the files at most,
+	// or its card hides what the repository is made of: a large folder inside it changes places
+	// with the smallest area of the view until it is.
+	if len(top) > maxTopAreas {
+		weight := func(a *draft) int {
+			if a.process != nil && a.dir != nil && d.processAt[a.dir.path] == a.process {
+				return a.files * 2
 			}
+			return a.files
 		}
-		taken := map[int]bool{other: true}
-		smallest := func() int {
-			pick := -1
-			for i, a := range top {
-				if taken[i] {
-					continue
-				}
-				if pick < 0 || (a.process == nil) != (top[pick].process == nil) {
-					if pick < 0 || a.process == nil {
-						pick = i
-					}
-					continue
-				}
-				if a.files < top[pick].files {
-					pick = i
+		order := append([]*draft{}, top...)
+		sort.SliceStable(order, func(x, y int) bool {
+			if wx, wy := weight(order[x]), weight(order[y]); wx != wy {
+				return wx > wy
+			}
+			return order[x].files > order[y].files
+		})
+		keep := append([]*draft{}, order[:maxTopAreas-1]...)
+		rest := append([]*draft{}, order[maxTopAreas-1:]...)
+		for {
+			held, largest, smallest := 0, 0, 0
+			for i, a := range rest {
+				held += a.files
+				if a.files > rest[largest].files {
+					largest = i
 				}
 			}
-			return pick
-		}
-		var members []*draft
-		if other >= 0 {
-			members = append(members, top[other].children...)
-		}
-		// A new area of other folders needs two members to make the view smaller.
-		for need := 1 + len(top) - maxTopAreas - min(1, len(members)); need > 0; need-- {
-			pick := smallest()
-			if pick < 0 {
+			for i, a := range keep {
+				if a.files < keep[smallest].files {
+					smallest = i
+				}
+			}
+			if held*10 <= root.files || keep[smallest].files >= rest[largest].files {
 				break
 			}
-			taken[pick] = true
-			members = append(members, top[pick])
+			keep[smallest], rest[largest] = rest[largest], keep[smallest]
 		}
-		if len(taken) < 2 {
-			break
-		}
-		var rest []*draft
-		for i, a := range top {
-			if !taken[i] {
-				rest = append(rest, a)
-			}
-		}
-		top = append(rest, d.group("other", "Other folders", "Gathers "+plural(len(members), "part")+" of the repository that the view has no room for.",
-			lgtmv1.ArchitectureAreaKind_ARCHITECTURE_AREA_KIND_UNSPECIFIED, statusNone, members))
+		sort.SliceStable(rest, func(x, y int) bool { return rest[x].files > rest[y].files })
+		top = append(keep, d.group("other", "Other folders", "Gathers "+plural(len(rest), "smaller part")+" of the repository that the view has no room for: "+memberNames(rest)+".",
+			lgtmv1.ArchitectureAreaKind_ARCHITECTURE_AREA_KIND_UNSPECIFIED, statusNone, rest))
 	}
 	sort.SliceStable(top, func(x, y int) bool { return top[x].files > top[y].files })
 
@@ -388,8 +407,43 @@ func (d *deriver) processBelow(dir *folder) *linkv1.ArchitectureScanProcess {
 	return nil
 }
 
+// plainNames are the plain names of folders that many repositories have.
+var plainNames = map[string]string{
+	"docs": "Documents", "doc": "Documents", "documentation": "Documents", "deploy": "Deployment", "deployment": "Deployment",
+	"third_party": "Third-party code", "third-party": "Third-party code", "vendor": "Third-party code", "vendored": "Third-party code",
+	"e2e": "End-to-end tests", "testdata": "Test data", ".github": "GitHub settings", "infra": "Infrastructure",
+	"proto": "Protocol Buffers files", "protos": "Protocol Buffers files", "db": "Database", "k8s": "Kubernetes settings",
+	"gen": "Generated code", "generated": "Generated code", "scripts": "Scripts", "bin": "Programs to run",
+}
+
+// memberNames lists the folders of the members of a gathered area, at most five.
+func memberNames(members []*draft) string {
+	var names []string
+	for i, m := range members {
+		if i >= 5 {
+			names = append(names, itoa(len(members)-5)+" more")
+			break
+		}
+		switch {
+		case m.dir != nil && m.loose:
+			names = append(names, "the files of `"+firstOf(m.dir.path, "the root")+"`")
+		case m.dir != nil:
+			names = append(names, "`"+m.dir.path+"`")
+		default:
+			names = append(names, m.label)
+		}
+	}
+	if len(names) > 1 {
+		return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+	}
+	return strings.Join(names, "")
+}
+
 // label names a folder in plain words.
 func (d *deriver) label(dir *folder) string {
+	if plain, ok := plainNames[strings.ToLower(dir.name)]; ok {
+		return plain
+	}
 	if generic, ok := genericNames[strings.ToLower(dir.name)]; ok {
 		if name := d.packages[dir.path]; name != "" {
 			return humanize(name)
@@ -454,8 +508,21 @@ func (d *deriver) area(dir *folder, loose bool, parent *draft) *draft {
 	a.status = dir.dominant(0.7)
 	a.pure = a.status != statusNone && int(a.status) < statusCount && dir.status[a.status] == dir.files
 	name := strings.ToLower(dir.name)
+	// lean is true when almost nothing in the folder ships, so that its kind may follow the
+	// status of most of its files. The kind of an area becomes the status of its card, and hiding
+	// the tests must not hide code that ships, so a folder keeps no such kind when more than one
+	// file in fifty is code that ships.
+	lean := dir.shippedCode*50 <= dir.files && dir.status[statusShipped]*20 <= dir.files
+	// A program gives the folder its kind when the folder is the program's own, or when the
+	// program's folder is most of it. A folder of many packages with one website is no website.
+	own := a.process != nil && d.processAt[dir.path] == a.process
+	if a.process != nil && !own {
+		if at := d.root.find(strings.Trim(a.process.GetFolder(), "/")); at != nil && at.files*2 >= dir.files {
+			own = true
+		}
+	}
 	switch {
-	case a.process != nil:
+	case own:
 		switch a.process.GetKind() {
 		case "website", "desktop":
 			a.kind = lgtmv1.ArchitectureAreaKind_ARCHITECTURE_AREA_KIND_INTERFACE
@@ -479,15 +546,16 @@ func (d *deriver) area(dir *folder, loose bool, parent *draft) *draft {
 		if a.status != statusNone && dir.dominant(0.9) == statusNone {
 			a.status, a.pure = statusNone, false
 		}
-	case a.pure && a.status == statusTest:
+	case lean && a.status == statusTest:
 		a.kind = lgtmv1.ArchitectureAreaKind_ARCHITECTURE_AREA_KIND_TEST
-	case a.pure && a.status == statusDocumentation:
+	case lean && a.status == statusDocumentation:
 		a.kind = lgtmv1.ArchitectureAreaKind_ARCHITECTURE_AREA_KIND_DOCUMENTATION
-	case a.pure && a.status == statusTooling:
+	case lean && a.status == statusTooling:
 		a.kind = lgtmv1.ArchitectureAreaKind_ARCHITECTURE_AREA_KIND_TOOLING
 	case kindByName[name] != 0:
 		a.kind = kindByName[name]
-	case dir.proto*2 > dir.files:
+	case dir.proto > 0 && (dir.proto+dir.status[statusGenerated])*2 > dir.files:
+		// Contract files with the code that a tool wrote from them.
 		a.kind = lgtmv1.ArchitectureAreaKind_ARCHITECTURE_AREA_KIND_CONTRACT
 	case dir.sql*2 > dir.files:
 		a.kind = lgtmv1.ArchitectureAreaKind_ARCHITECTURE_AREA_KIND_DATA

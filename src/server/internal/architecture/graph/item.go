@@ -75,13 +75,13 @@ func (g *Graph) Item(itemID string) (*lgtmv1.ArchitectureItem, error) {
 		if i >= maxNeighbors {
 			break
 		}
-		item.UsedBy = append(item.UsedBy, &lgtmv1.ArchitectureNeighbor{Card: g.card(bd.a), Parts: bd.parts(), Basis: bd.basis(), CrossesProcess: bd.cross})
+		item.UsedBy = append(item.UsedBy, &lgtmv1.ArchitectureNeighbor{Card: g.card(bd.a), Parts: bd.parts(), Basis: bd.basis(), CrossesProcess: g.crosses(at, bd.a, bd.crossing, bd.total)})
 	}
 	for i, bd := range uses {
 		if i >= maxNeighbors {
 			break
 		}
-		item.Uses = append(item.Uses, &lgtmv1.ArchitectureNeighbor{Card: g.card(bd.a), Parts: bd.parts(), Basis: bd.basis(), CrossesProcess: bd.cross})
+		item.Uses = append(item.Uses, &lgtmv1.ArchitectureNeighbor{Card: g.card(bd.a), Parts: bd.parts(), Basis: bd.basis(), CrossesProcess: g.crosses(at, bd.a, bd.crossing, bd.total)})
 	}
 	switch n.kind {
 	case kindSystem, kindArea, kindFolder, kindFile:

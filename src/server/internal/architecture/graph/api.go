@@ -18,8 +18,9 @@ import (
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
-// SchemaVersion is the version of the exported JSON document.
-const SchemaVersion = 1
+// SchemaVersion is the version of the exported JSON document. Version 2 names items by their
+// position and writes definitions as arrays, so that the export of a large repository stays small.
+const SchemaVersion = 2
 
 // The limits of a board, so that a large repository stays readable and a reply stays small.
 const (

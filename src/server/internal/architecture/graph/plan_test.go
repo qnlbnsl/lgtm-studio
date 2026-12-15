@@ -547,15 +547,13 @@ func TestExportsAreCompleteAndHoldNoFileContent(t *testing.T) {
 				Line int    `json:"line"`
 			} `json:"evidence"`
 		} `json:"items"`
+		Shape string `json:"shape"`
 		Links []struct {
-			From     string `json:"from"`
-			To       string `json:"to"`
-			Kind     string `json:"kind"`
-			Basis    string `json:"basis"`
-			Evidence []struct {
-				Path string `json:"path"`
-				Line int    `json:"line"`
-			} `json:"evidence"`
+			From   int    `json:"from"`
+			To     int    `json:"to"`
+			Kind   string `json:"kind"`
+			Basis  string `json:"basis"`
+			Line   int    `json:"line"`
 			Reason string `json:"reason"`
 		} `json:"links"`
 		Processes   []json.RawMessage `json:"processes"`
@@ -594,16 +592,20 @@ func TestExportsAreCompleteAndHoldNoFileContent(t *testing.T) {
 	if int(g.Info().GetCounts().GetFiles()) > len(doc.Items) {
 		t.Errorf("the export holds %d items for %d files", len(doc.Items), g.Info().GetCounts().GetFiles())
 	}
+	if doc.Shape == "" {
+		t.Errorf("the export does not explain its shape")
+	}
 	var remote, stated bool
 	for _, l := range doc.Links {
-		if items[l.From] == "" || items[l.To] == "" {
-			t.Errorf("the link %s -> %s names an item that the export does not hold", l.From, l.To)
+		if l.From < 0 || l.From >= len(doc.Items) || l.To < 0 || l.To >= len(doc.Items) {
+			t.Fatalf("the link %d -> %d names an item that the export does not hold", l.From, l.To)
 		}
-		// The links join files, and the evidence names the lines of the single connections.
-		if l.Kind == "http" && l.From == "f:web/src/api/client.ts" && l.To == "f:server/orders/handler.go" && l.Basis == "observed" && len(l.Evidence) > 0 && l.Evidence[0].Line == 5 {
+		from, to := doc.Items[l.From].ID, doc.Items[l.To].ID
+		// The links join files, and the line is the line of the first single connection.
+		if l.Kind == "http" && from == "f:web/src/api/client.ts" && to == "f:server/orders/handler.go" && l.Basis == "" && l.Line == 5 {
 			remote = true
 		}
-		if l.Basis == "inferred" && l.From == "a:worker" && l.Reason != "" && len(l.Evidence) == 0 {
+		if l.Basis == "inferred" && from == "a:worker" && l.Reason != "" && l.Line == 0 {
 			stated = true
 		}
 	}

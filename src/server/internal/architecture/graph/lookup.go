@@ -390,7 +390,7 @@ func (g *Graph) overviewConnections(p *pager, brief bool) {
 		}
 		bd.observed[fe.kind] += fe.count
 		bd.total += fe.count
-		bd.cross = bd.cross || fe.flags&edgeCross != 0
+		bd.crossing += fe.crossing
 	}
 	keys := make([]pair, 0, len(sums))
 	for k := range sums {
@@ -411,7 +411,7 @@ func (g *Graph) overviewConnections(p *pager, brief bool) {
 	}
 	for _, k := range keys[:limit] {
 		text := k.a + " -> " + k.b + "  " + itoa(int(sums[k].total)) + "  (" + partsText(sums[k]) + ")"
-		if sums[k].cross {
+		if bd := sums[k]; bd.crossing > 0 && bd.crossing*5 >= bd.total {
 			text += "  crosses process"
 		}
 		p.line(text)
@@ -542,22 +542,63 @@ func (g *Graph) overviewStores(p *pager, brief bool) {
 }
 
 func (g *Graph) overviewExternals(p *pager, brief bool) {
-	list := append([]*linkv1.ArchitectureScanExternal{}, g.scan.GetExternals()...)
-	p.line("== externals: services and packages outside the repository (", itoa(len(list)), ") ==")
-	sort.SliceStable(list, func(x, y int) bool { return list[x].GetUseCount() > list[y].GetUseCount() })
-	limit := len(list)
-	if brief && limit > 50 {
-		limit = 50
+	externals := g.scan.GetExternals()
+	list := make([]int, 0, len(externals))
+	for i := range externals {
+		list = append(list, i)
 	}
-	for _, x := range list[:limit] {
-		text := "x:" + x.GetId() + "  " + x.GetKind() + "  uses " + itoa(max(int(x.GetUseCount()), len(x.GetUses())))
-		if x.GetDevelopmentOnly() {
+	p.line("== externals: services and packages outside the repository (", itoa(len(list)), ") ==")
+	p.line("Hosts come first, then programs, then packages that shipped code uses. What only tests and tooling use, and what comes with a language, is last.")
+	uses := func(i int) int { return max(int(externals[i].GetUseCount()), len(externals[i].GetUses())) }
+	sort.SliceStable(list, func(x, y int) bool {
+		if cx, cy := g.extClass[list[x]], g.extClass[list[y]]; cx != cy {
+			return cx < cy
+		}
+		return uses(list[x]) > uses(list[y])
+	})
+	shown, development, builtin := 0, 0, 0
+	var builtins []string
+	for _, i := range list {
+		x := externals[i]
+		class := g.extClass[i]
+		if brief {
+			// The whole overview names what the product depends on, and only counts the rest.
+			switch class {
+			case outDevelopment:
+				development++
+				continue
+			case outBuiltin:
+				builtin++
+				if len(builtins) < 6 {
+					builtins = append(builtins, x.GetId())
+				}
+				continue
+			}
+			if shown >= 50 {
+				continue
+			}
+		}
+		shown++
+		text := "x:" + x.GetId() + "  " + x.GetKind() + "  uses " + itoa(uses(i))
+		switch class {
+		case outDevelopment:
 			text += "  only tests and tooling"
+		case outBuiltin:
+			text += "  comes with the language"
 		}
 		p.line(text)
 	}
-	if limit < len(list) {
-		p.line("(", itoa(len(list)-limit), " more. Ask for the section externals.)")
+	if !brief {
+		return
+	}
+	if development > 0 {
+		p.line("(", plural(development, "external"), " that only tests and tooling use.)")
+	}
+	if builtin > 0 {
+		p.line("(", plural(builtin, "module"), " that ", verb(builtin, "come"), " with a language, such as ", strings.Join(builtins, ", "), ".)")
+	}
+	if rest := len(list) - shown - development - builtin; rest > 0 {
+		p.line("(", itoa(rest), " more. Ask for the section externals.)")
 	}
 }
 
@@ -752,7 +793,7 @@ func (g *Graph) lookupShow(p *pager, reference string) {
 				break
 			}
 			line := "  " + g.n[bd.a].id + "  " + g.n[bd.a].label + "  " + partsText(bd) + "  " + basisWord(bd.basis())
-			if bd.cross {
+			if g.crosses(at, bd.a, bd.crossing, bd.total) {
 				line += "  crosses process"
 			}
 			p.line(line)
