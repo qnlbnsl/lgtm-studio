@@ -74,7 +74,11 @@ func homeSnapshot(catalog *webv1.AddonCatalog, saved []*webv1.CommandCenter) *we
 				continue
 			}
 			placed[p.Widget] = true
-			reconciled = append(reconciled, &webv1.WidgetPlacement{Widget: p.Widget, Size: nearestHomeSize(p.Size, w)})
+			placement := &webv1.WidgetPlacement{Widget: p.Widget, Size: nearestHomeSize(p.Size, w)}
+			if validDimensions(p, w) {
+				placement.Columns, placement.Height = p.Columns, p.Height
+			}
+			reconciled = append(reconciled, placement)
 		}
 		c.Placements = reconciled
 		out.Centers = append(out.Centers, c)
@@ -173,10 +177,10 @@ func saveCenter(catalog *webv1.AddonCatalog, saved []*webv1.CommandCenter, c *we
 		var placements []*webv1.WidgetPlacement
 		for _, p := range c.Placements {
 			w := registry[p.GetWidget()]
-			if w == nil || !slices.Contains(w.Sizes, p.Size) {
+			if w == nil || !slices.Contains(w.Sizes, p.Size) || !validDimensions(p, w) {
 				return nil, bad("The widget or size is unavailable.")
 			}
-			if !w.Available && !slices.ContainsFunc(old.Placements, func(prev *webv1.WidgetPlacement) bool { return prev.Widget == p.Widget && prev.Size == p.Size }) {
+			if !w.Available && !slices.ContainsFunc(old.Placements, func(prev *webv1.WidgetPlacement) bool { return proto.Equal(prev, p) }) {
 				return nil, bad("Turn on the widget’s add-on before placing it.")
 			}
 			delete(registry, p.Widget)
@@ -217,4 +221,27 @@ func deleteCenter(saved []*webv1.CommandCenter, key string) ([]*webv1.CommandCen
 		}
 	}
 	return nil, connect.NewError(connect.CodeNotFound, errors.New("This command center was not found."))
+}
+
+// Widths between presets use the largest layout that fits. A disabled or
+// removed preset cannot make its widget smaller than its published minimum.
+func validDimensions(p *webv1.WidgetPlacement, w *webv1.WidgetEntry) bool {
+	if p.Height != 0 && (p.Height < 152 || p.Height > 1200) {
+		return false
+	}
+	if p.Columns == 0 {
+		return true
+	}
+	if p.Columns > 12 {
+		return false
+	}
+	for _, preset := range []struct {
+		size  string
+		width uint32
+	}{{"L", 12}, {"M", 6}, {"S", 3}} {
+		if p.Columns >= preset.width && slices.Contains(w.Sizes, preset.size) {
+			return p.Size == preset.size
+		}
+	}
+	return false
 }

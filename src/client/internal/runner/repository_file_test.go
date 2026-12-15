@@ -231,3 +231,38 @@ func TestRepositoryFileClaudeLink(t *testing.T) {
 		})
 	}
 }
+
+func TestRepositorySetupEvidence(t *testing.T) {
+	dir := plantRepository(t, map[string]string{
+		".lgtm/tests.json": "private contents", ".lgtm/build-loop.json": "private contents",
+		".lgtm/studio.json": "private contents",
+	})
+	request := &linkv1.StartAgent{ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY}
+	text := repositorySetupEvidence(dir, request)
+	for _, path := range []string{".lgtm/tests.json", ".lgtm/build-loop.json", ".lgtm/studio.json"} {
+		if !strings.Contains(text, path) {
+			t.Fatalf("Missing %s in %q", path, text)
+		}
+	}
+	if strings.Contains(text, "private contents") {
+		t.Fatal("The scan copied file contents.")
+	}
+	if got := repositorySetupEvidence(plantRepository(t, nil), request); got != "" {
+		t.Fatal(got)
+	}
+	request.ChatId = "side-chat"
+	if repositorySetupEvidence(dir, request) != "" {
+		t.Fatal("Repository chat received setup instructions.")
+	}
+	request.ChatId = ""
+	session := "resumed"
+	request.ResumeSessionId = &session
+	if repositorySetupEvidence(dir, request) != "" {
+		t.Fatal("Resume repeated the setup scan.")
+	}
+	request.ResumeSessionId = nil
+	request.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
+	if repositorySetupEvidence(dir, request) != "" {
+		t.Fatal("A project received repository setup evidence.")
+	}
+}

@@ -32,7 +32,7 @@ func changing(machineCall *linkv1.MachineCall) bool {
 		return true
 	}
 	switch machineCall.GetKind().(type) {
-	case *linkv1.MachineCall_StageChatPromotion, *linkv1.MachineCall_WriteFile, *linkv1.MachineCall_GitStage, *linkv1.MachineCall_GitDiscard,
+	case *linkv1.MachineCall_CommitSetup, *linkv1.MachineCall_StageChatPromotion, *linkv1.MachineCall_WriteFile, *linkv1.MachineCall_GitStage, *linkv1.MachineCall_GitDiscard,
 		*linkv1.MachineCall_GitCommit, *linkv1.MachineCall_GitMergeRef, *linkv1.MachineCall_GitResolve,
 		*linkv1.MachineCall_GitFinishMerge, *linkv1.MachineCall_CreateEntry, *linkv1.MachineCall_MoveEntry,
 		*linkv1.MachineCall_DeleteEntry, *linkv1.MachineCall_RestoreArchived:
@@ -44,7 +44,7 @@ func changing(machineCall *linkv1.MachineCall) bool {
 // sprintA says whether the client of sprint A answers a call's kind.
 func sprintA(machineCall *linkv1.MachineCall) bool {
 	switch machineCall.GetKind().(type) {
-	case *linkv1.MachineCall_StageChatPromotion, *linkv1.MachineCall_ListFolder, *linkv1.MachineCall_SearchFiles, *linkv1.MachineCall_ReadFile,
+	case *linkv1.MachineCall_CommitSetup, *linkv1.MachineCall_StageChatPromotion, *linkv1.MachineCall_RepositoryScan, *linkv1.MachineCall_ListFolder, *linkv1.MachineCall_SearchFiles, *linkv1.MachineCall_ReadFile,
 		*linkv1.MachineCall_WriteFile, *linkv1.MachineCall_GitStatus, *linkv1.MachineCall_GitDiff,
 		*linkv1.MachineCall_GitLog, *linkv1.MachineCall_GitShowCommit, *linkv1.MachineCall_GitStage,
 		*linkv1.MachineCall_GitDiscard, *linkv1.MachineCall_GitCommit, *linkv1.MachineCall_GitMergeRef,
@@ -365,6 +365,12 @@ func (s *Server) change(ctx context.Context, machineCall *linkv1.MachineCall, te
 	done := &linkv1.GitDone{}
 	entryDone := &linkv1.EntryDone{}
 	switch kind := machineCall.GetKind().(type) {
+	case *linkv1.MachineCall_CommitSetup:
+		x, err := opened.CommitSetup(ctx, kind.CommitSetup)
+		if err != nil {
+			return failed(err)
+		}
+		return &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_CommitSetup{CommitSetup: x}}
 	case *linkv1.MachineCall_StageChatPromotion:
 		if !opened.ReadOnly {
 			return &linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_Error{Error: &linkv1.CallError{
@@ -450,6 +456,13 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 	defer opened.Close()
 	ctx := c.ctx
 	switch kind := machineCall.GetKind().(type) {
+	case *linkv1.MachineCall_RepositoryScan:
+		x, err := opened.RepositoryScan(ctx)
+		if err != nil {
+			failed(err)
+			return
+		}
+		send(&linkv1.CallReply{Result: &linkv1.CallReply_RepositoryScan{RepositoryScan: x}})
 	case *linkv1.MachineCall_ListFolder:
 		listed, err := opened.ListFolder(ctx, kind.ListFolder.GetPath())
 		if err != nil {
@@ -659,7 +672,13 @@ const (
 // CallEnd. A response body is passed as it is: the owner decided on 2026-12-02 that what a product
 // serves is not screened.
 func (s *Server) exchange(c *call, id string, request *linkv1.HttpExchange) {
-	if s.opts.Previews == nil {
+	backend := s.opts.Previews
+	limit, detail := uint64(maxResponseBody), detailResponseTooLarge
+	if request.GetDevelopmentSite() != nil {
+		backend = s.opts.BrowserPages
+		limit, detail = 8<<20, "The development page is larger than 8 MiB."
+	}
+	if backend == nil {
 		_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, detailUnsupported))
 		return
 	}
@@ -668,7 +687,7 @@ func (s *Server) exchange(c *call, id string, request *linkv1.HttpExchange) {
 		s.inputFailed(c, err)
 		return
 	}
-	head, response, refusal := s.opts.Previews.Exchange(c.ctx, request, body)
+	head, response, refusal := backend.Exchange(c.ctx, request, body)
 	if refusal != nil {
 		_ = c.session.send(reply(&linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_Error{Error: refusal}}))
 		return
@@ -683,8 +702,8 @@ func (s *Server) exchange(c *call, id string, request *linkv1.HttpExchange) {
 	for {
 		n, readErr := response.Read(block)
 		if n > 0 {
-			if offset+uint64(n) > maxResponseBody {
-				end.Error = &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, Detail: detailResponseTooLarge}
+			if offset+uint64(n) > limit {
+				end.Error = &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, Detail: detail}
 				break
 			}
 			if err := c.sendBytes(offset, block[:n]); err != nil {

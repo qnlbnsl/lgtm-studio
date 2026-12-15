@@ -252,3 +252,75 @@ func TestExplicitRegistryChatChecksNamedAccountOnTarget(t *testing.T) {
 		})
 	}
 }
+
+func TestRepositoryAgentExplicitAdvertisedModel(t *testing.T) {
+	t.Run("governed", func(t *testing.T) { testAdvertisedModel(t, false) })
+	t.Run("new adapter and model", func(t *testing.T) { testAdvertisedModel(t, true) })
+}
+
+func testAdvertisedModel(t *testing.T, dynamic bool) {
+	f := startProjectApp(t)
+	machine, peer, req := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_REPOSITORY)
+	id, err := store.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Goal = "Read the repository."
+	req.Harness, req.SignInId, req.RunMode = "claude", &id, webv1.RunMode_RUN_MODE_ACP.Enum()
+	req.ModelId, req.EffortId = proto.String("opus"), proto.String("high")
+	desc := &webv1.HarnessDescription{
+		SignedIn: true, AdapterVersion: "0.113.0",
+		Modes:  []*webv1.HarnessOption{{Id: "auto", Label: "Automatic review"}},
+		Models: []*webv1.HarnessModel{{Id: "opus", Label: "Opus 5.5", Efforts: []*webv1.HarnessOption{{Id: "medium"}, {Id: "high"}}}},
+	}
+	if dynamic {
+		desc.AdapterVersion = "future"
+		desc.Models[0].Id = "provider/preview-v9"
+		desc.Models[0].Label = "Human readable name"
+		req.ModelId = proto.String(desc.Models[0].Id)
+	}
+	marshal := func(m proto.Message) []byte {
+		t.Helper()
+		b, err := proto.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	choice := &webv1.HarnessChoice{Id: id, ClientId: machine.ID, Harness: "claude", SignInId: &id, Result: &webv1.HarnessChoice_Description{Description: desc}}
+	storetest.Exec(t, f.obs, "INSERT INTO harness_choices(id,machine_id,harness,present,describe_command_id,result) VALUES($1,$2,'claude',true,$1,$3)", id, machine.ID, marshal(choice))
+	storetest.Exec(t, f.obs, `INSERT INTO sign_ins(id,harness,name,position,registry_id,kind,has_token,sync_session,document_revision,added_at,secret_changed_at) VALUES ($1,'claude','Selected',1,'claude','subscription',true,true,1,now(),now())`, id)
+	// The machine-wide picker cannot supply an alias missing from the selected account.
+	unknown := proto.CloneOf(desc)
+	unknown.AdapterVersion = "unverified"
+	storetest.Exec(t, f.obs, `INSERT INTO sign_in_machines(sign_in_id,harness,machine_id,state,session_revision,description_revision,harness_description) VALUES($1,'claude',$2,'works',1,1,$3)`, id, machine.ID, marshal(unknown))
+	if _, err = f.web.CreateProject(t.Context(), projectRequest(req, "unknown-alias")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("unverified adapter: %v", err)
+	}
+	storetest.Exec(t, f.obs, "UPDATE link_connections SET start_agent_policy_version=3 WHERE machine_id=$1", machine.ID)
+	storetest.Exec(t, f.obs, "UPDATE sign_in_machines SET harness_description=$2 WHERE sign_in_id=$1", id, marshal(desc))
+	renamed := proto.CloneOf(req)
+	renamed.ModelId = proto.String(desc.Models[0].Label)
+	if _, err = f.web.CreateProject(t.Context(), projectRequest(renamed, "display-name")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("display name accepted as identifier: %v", err)
+	}
+	unsupported := proto.CloneOf(req)
+	unsupported.EffortId = proto.String("max")
+	if _, err = f.web.CreateProject(t.Context(), projectRequest(unsupported, "unsupported-effort")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("unadvertised effort: %v", err)
+	}
+	if _, err = f.web.CreateProject(t.Context(), projectRequest(req, "verified-alias")); err != nil {
+		t.Fatal(err)
+	}
+	start := peer.receive(t).GetCommand().GetStartAgent()
+	want := "claude-opus-5-5"
+	if dynamic {
+		want = req.GetModelId()
+		if start.GetOwnerAccountRevision() != 1 || storetest.Scalar[int](t, f.obs, "SELECT count(*) FROM model_default_scopes") != 0 {
+			t.Fatal("manual option lost its revision or changed role defaults")
+		}
+	}
+	if start.GetModelId() != want || start.GetEffortId() != "high" || start.GetSignInId() != id || (start.GetLaunchPolicy() == nil) != dynamic {
+		t.Fatalf("worker received model %q effort %q, selected account %t, policy %t", start.GetModelId(), start.GetEffortId(), start.GetSignInId() == id, start.GetLaunchPolicy() != nil)
+	}
+}

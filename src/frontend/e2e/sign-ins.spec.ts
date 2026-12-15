@@ -10,6 +10,7 @@ import {
 } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectService, type CreateProjectRequest } from '@lgtm/api/projects';
+import { SettingsService } from '@lgtm/api/settings';
 import { SessionService } from '@lgtm/api/session';
 import {
   RegistryCheckFailure, SignInAttemptState, SignInMachineState, SignInMethod, SignInService,
@@ -103,7 +104,7 @@ async function peer(pageOrigin: string) {
   };
   const output = controlledWatch<{ offset: bigint; data: Uint8Array; authorizationUrl?: string; authMethods?: string[] }>();
   const replies = {
-    agents: [] as Agent[], update: Promise.resolve(), studioSignIn: false, registry: false,
+    agents: [] as Agent[], update: Promise.resolve(), studioSignIn: false, registry: false, setup: false,
     backups: Promise.resolve(),
     checkpoint: { agentId: 'source', backupId: 'checkpoint', disconnectedStartId: 'offline-start', projectName: 'Earlier work', machineName: 'Travel laptop', savedAt: ts(NOW) },
   };
@@ -117,8 +118,13 @@ async function peer(pageOrigin: string) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName],
+        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName,
+          ...(replies.setup ? [SettingsService.typeName] : [])],
       }));
+      router.rpc(SettingsService.method.watchServiceSettings, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { views: [{ settings: { revision: 1n, firstRunDone: false } }] } } };
+        await untilAborted(signal);
+      });
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { clients: [desk, laptop] } } };
         await untilAborted(signal);
@@ -288,6 +294,20 @@ signInTest('a late account list updates the suggested name and preserves an edit
   await expect(name).toHaveValue('My account');
 });
 
+signInTest('agent setup waits for a verified chat profile without offering a second login', async ({ page, rig }) => {
+  rig.replies.setup = true;
+  rig.replies.registry = true;
+  const saved = { ...max, registryId: 'claude-acp' };
+  const machine = { clientId: desk.id, state: SignInMachineState.WORKS };
+  await page.addInitScript(() => sessionStorage.setItem('lgtm:welcome-passed', '1'));
+  await enter(page, rig, '/setup', [], [{ ...saved, machines: [{ ...machine, profilePending: true }] }]);
+  const agent = page.getByRole('listitem').filter({ hasText: 'Claude Code' });
+  await expect(agent).toContainText('Signed in · Preparing chat on this machine');
+  await expect(agent.getByRole('button', { name: 'Sign in', ...exact })).toHaveCount(0);
+  await answerSignIns(rig, [{ ...saved, machines: [{ ...machine, description: { signedIn: true } }] }]);
+  await expect(agent).toContainText('Ready');
+});
+
 signInTest('a saved registry session must verify its chat profile and a refused machine can sign in separately', async ({ page, rig }) => {
   rig.replies.studioSignIn = true;
   const saved: SignInInit = { ...max, registryId: 'claude-acp',
@@ -298,6 +318,13 @@ signInTest('a saved registry session must verify its chat profile and a refused 
   const account = row(page, 'Max');
   const badge = card.locator('.badge').first();
   const machine = card.getByRole('group', { name: desk.name, ...exact });
+  await answerSignIns(rig, [{ ...saved, machines: [
+    { clientId: desk.id, state: SignInMachineState.WORKS, profilePending: true }] }]);
+  await expect(account).toContainText('Signed in · Preparing chat on this machine');
+  await expect(machine).toContainText('Preparing chat');
+  await expect(account.getByRole('button', { name: 'Check sign-in again', ...exact })).toHaveCount(0);
+  await expect(account.getByRole('button', { name: 'Sign in', ...exact })).toHaveCount(0);
+  await answerSignIns(rig, [saved]);
   await expect(machine).toContainText('Chat profile unverified');
   await expect(badge).toHaveText('Signed in on 0 machines');
   await expect(account).toContainText('Chat profile unverified');
@@ -328,6 +355,12 @@ signInTest('a saved registry session must verify its chat profile and a refused 
   await expect(dialog.getByRole('alert')).toHaveCount(0);
   await picker.selectOption(desk.id);
   await expect(dialog.getByRole('alert')).toContainText('Sign in again to use this account on this machine.');
+  await answerSignIns(rig, [{ ...saved, machines: [{ clientId: laptop.id, ...ready },
+    { clientId: desk.id, state: SignInMachineState.WORKS, profilePending: true }] }]);
+  await expect(dialog.getByRole('status')).toContainText('Signed in · Preparing chat on this machine');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Sign in', ...exact })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Done', ...exact })).toBeVisible();
   await answerSignIns(rig, [{ ...saved, machines: [{ clientId: laptop.id, ...ready }, { clientId: desk.id, ...ready }] }]);
   await expect(dialog.getByRole('button', { name: 'Done', ...exact })).toBeVisible();
   await expect(badge).toHaveText('Signed in on 2 machines');

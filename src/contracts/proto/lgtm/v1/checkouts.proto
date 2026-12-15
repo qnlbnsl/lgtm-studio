@@ -21,6 +21,8 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 // FOLDER_CHANGED is `aborted` with "The folder changed since you opened it.", and the others are
 // `internal` with the call's detail.
 service FileService {
+  // RepositorySetup inspects a checkout or confirms one owner-selected import step.
+  rpc RepositorySetup(RepositorySetupRequest) returns (RepositorySetupResponse);
   // ListCheckouts lists the checkouts of a project or a repository. It only reads.
   rpc ListCheckouts(ListCheckoutsRequest) returns (ListCheckoutsResponse);
   // ListFolder lists one folder of a checkout. It only reads.
@@ -502,6 +504,8 @@ message OperateGitRemoteRequest {
   // The full object name of the checkout's head.
   string expected_head = 4;
   GitUpstream upstream = 5;
+  // Only publish a verified, owner-confirmed Studio setup commit.
+  bool studio_setup = 6;
 }
 
 // OperateGitRemoteResponse holds the durable operation identifier and its latest outcome.
@@ -829,4 +833,54 @@ message GenerateCommitMessageResponse {
   string message = 1;
   ModelResolution model_resolution = 2;
   ModelObservedSelection observed_selection = 3;
+}
+
+// A component contains tracked source files and their observed import edges.
+message ArchitectureComponent {
+  string name = 1;
+  uint32 files = 2;
+  uint32 lines = 3;
+  repeated string examples = 4;
+  repeated string dependencies = 5;
+}
+
+// A bounded, data-only view of the selected checkout.
+message RepositoryInventory {
+  string head = 1;
+  string branch = 2;
+  GitUpstream upstream = 3;
+  repeated string settings = 4;
+  repeated string designs = 5;
+  repeated string mockups = 6;
+  repeated ArchitectureComponent components = 7;
+  bool partial = 8;
+  uint32 files = 9;
+  string summary = 10;
+  bool invalid = 11;
+  string source = 12;
+  bool changed = 13;
+  string design = 14;
+  repeated string screens = 15;
+}
+
+// Empty action scans. Commit, restore and finish require an owner request key.
+message RepositorySetupRequest {
+  CheckoutRef checkout = 1;
+  string action = 2;
+  string head = 3;
+  string summary = 4;
+  string design = 5;
+  repeated string screens = 6;
+}
+
+// The state follows a repository across reconnects.
+message RepositorySetupResponse {
+  RepositoryInventory inventory = 1;
+  string state = 2;
+  string summary = 3;
+  string commit = 4;
+  string agent_state = 5;
+  string machine_id = 6;
+  string design = 7;
+  repeated string screens = 8;
 }

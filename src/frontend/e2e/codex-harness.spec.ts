@@ -172,7 +172,8 @@ codexTest('an agent names the harness, model, effort and level it runs, and a ma
   rig.thread.attempts[0]!.send({ change: { case: 'all', value: { threadRevision: 1n, items: [
     { number: 1n, turn: 1n, threadRevision: 1n, kind: ThreadItemKind.USER, content: { case: 'text', value: 'Build the list.' } },
   ] } } });
-  await expect(leadPage.locator('.chat-head')).toContainText('Idle · Codex · GPT-6.1 Sol · High · Automatic review');
+  await expect(leadPage.locator('.chat-head')).toContainText('Codex · GPT-6.1 Sol · High · Automatic review');
+  await expect(leadPage.locator('[data-agent-activity]')).toContainText('Idle');
 
   await page.goto(`${rig.websiteOrigin}/#/p/${project.id}/conversation/${worker.id}`);
   const workerPage = page.getByRole('region', { name: worker.name, ...exact });

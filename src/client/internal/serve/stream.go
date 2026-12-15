@@ -79,7 +79,8 @@ type Options struct {
 	Terminals *terminal.Manager
 	// Previews passes HttpExchange to the machine's previews (stage 2, part 9, sprint G). Nil answers
 	// the call unsupported.
-	Previews Previews
+	Previews     Previews
+	BrowserPages Previews
 	// ActionLogs is the folder of the logs of the action runs, for ReadActionLog (stage 2, part 9,
 	// sprint F). Empty answers the call unsupported.
 	ActionLogs string

@@ -1,3 +1,6 @@
+import { actionOptions, requestKey } from '../server/agent-actions';
+import { RepositorySetupSettings, useInventory } from './repository-import';
+import { modelOptions } from '../model-options';
 import { ChatScope } from '@lgtm/api/chats';
 import { chatsOffered } from '../server/chats';
 import { ChatsPage } from './scoped-chat';
@@ -79,7 +82,7 @@ function isWatchedRepositoryPage(parts: Route['parts'], child: string): boolean 
     case 'tests':
       return parts.length <= 3 && testsOffered();
     case 'settings':
-      return parts.length <= 3 || (parts.length === 4 && ((parts[3] === 'agent-files' && agentFilesOffered()) || (parts[3] === 'models' && settingsOffered())));
+      return parts.length <= 3 || (parts.length === 4 && ((parts[3] === 'import' && filesOffered()) || (parts[3] === 'agent-files' && agentFilesOffered()) || (parts[3] === 'models' && settingsOffered())));
     case 'design':
       switch (parts[3]) {
         case undefined:
@@ -146,9 +149,10 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
     const settingsBody = tab === 'settings' ? <div class="wf" data-main>
       <nav class="wf-nav" aria-label={t('agent_files.settings_pages')}>
         {settingsOffered() && <a class="wf-tab" aria-current={p3 === 'models' ? 'page' : undefined} href={href(`/r/${r.id}/settings/models`)}>Models</a>}
-        {agentFiles && folders.length > 0 && <a class="wf-tab" aria-current={p3 !== 'models' ? 'page' : undefined} href={href(`/r/${r.id}/settings/agent-files`)}>{t('agent_files.nav')}</a>}
+        {agentFiles && folders.length > 0 && <a class="wf-tab" aria-current={p3 !== 'models' && p3 !== 'import' ? 'page' : undefined} href={href(`/r/${r.id}/settings/agent-files`)}>{t('agent_files.nav')}</a>}
+        {filesOffered() && folders.length > 0 && <a class="wf-tab" aria-current={p3 === 'import' ? 'page' : undefined} href={href(`/r/${r.id}/settings/import`)}>Repository setup</a>}
       </nav>
-      {p3 === 'models' && settingsOffered() ? <ModelsPage key={r.id} s={s} repositoryId={r.id} />
+      {p3 === 'import' ? <RepositorySetupSettings s={s} repo={r} /> : p3 === 'models' && settingsOffered() ? <ModelsPage key={r.id} s={s} repositoryId={r.id} />
         : agentFiles && folders.length > 0 && <AgentFilesPage s={s} levelKey={{ repositoryId: r.id }} repositoryId={r.id} />}
       <div class="page af-page">
         <div class="row">
@@ -311,7 +315,7 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
   const settings = useHarnessSettings(scope);
   const prefix = useId();
   const machines = s.machines.filter((m) => r.folderRecords?.some((f) => f.clientId === m.id));
-  const [goal, setGoal] = useState(() => t('repositories.page.first_message_template'));
+  const [customGoal, setGoal] = useState<string>();
   const [clientId, setClientId] = useState(() => defaultFolderMachine(machines, preferredMachine) || machines[0]?.id || '');
   const [pick, setPick] = useState<StartPick>({ permissionLevel: PermissionLevel.AUTOMATIC_REVIEW });
   const [pickedMode, setPickedMode] = useState<RunMode>();
@@ -327,7 +331,7 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
   const offered = report?.result;
   const runMode = leadRunMode(report?.interactiveSupport, settings?.harnesses.find((item) => item.harness === harness)?.runMode, pickedMode) ?? (pick.harness ? RunMode.ACP : undefined);
   const description = offered?.case === 'description' ? offered.value : undefined;
-  const models = description?.models ?? [];
+  const models = modelOptions(description?.models ?? []);
   const efforts = !description ? [] : pick.modelId === undefined ? description.defaultModelEfforts : models.find((m) => m.id === pick.modelId)?.efforts ?? [];
   const machine = byId(s.machines, clientId);
   // A level that the harness does not offer gives way to Automatic review, or the next lower offered level (second review m1).
@@ -336,7 +340,14 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
     harness, signInId: account.id, ...(pick.modelId !== undefined && { modelId: pick.modelId }), ...(pick.effortId !== undefined && { effortId: pick.effortId }),
     permissionLevel: pick.permissionLevel,
   }) : undefined;
-  const ready = !!goal.trim() && (!!intent.current || !!choice);
+  const scan = useInventory(r.folderRecords?.find(f => f.clientId === clientId)?.id ?? '');
+  const restore = !!scan.data?.inventory?.summary && !scan.data.inventory.invalid && (!scan.data.state || scan.data.state === 'importing' || scan.data.state === 'ready' && !scan.data.commit);
+  const restored = restore || scan.data?.state === 'ready' && !!scan.data.commit;
+  const importing = !!scan.data?.inventory && !restored;
+  const goal = customGoal ?? (restored ? 'Read the saved setup in .lgtm/studio.json. Confirm what is available in this checkout and wait for my next request.' : t('repositories.page.first_message_template'));
+  const needsFinish = scan.data?.state === 'committed';
+  const ready = !scan.loading && !scan.error && !needsFinish && !scan.data?.inventory?.invalid;
+  const canStart = ready && !!goal.trim() && (!!intent.current || !!choice);
   const why = feedback || (machine && machine.status !== 'online' ? t('repositories.page.machine_offline', { name: machine.name })
     : machine && !description ? t('repositories.page.no_signed_in_harness') : '');
   // A set-up whose clone was stored and whose agent was refused keeps its reason until an agent starts on the folder.
@@ -345,15 +356,22 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
     ? cloneFailure(setup.failure, r.name, byId(s.machines, setup.clientId)?.name ?? t('repositories.tracking.the_machine')) : '';
 
   const start = async () => {
-    if (!scope || phase !== 'idle' || !goal.trim()) return;
+    if (!scope || phase !== 'idle' || !canStart) return;
     if (!intent.current) {
       if (!choice) return;
-      intent.current = repositoryAgentIntent({ repositoryId: r.id, clientId, goal, ...choice, runMode, signInId: account.id,
+      intent.current = repositoryAgentIntent({ importRepository: importing, repositoryId: r.id, clientId, goal, ...choice, runMode, signInId: account.id,
         ownerHarnessDefault: !!pick.harness && account.rows.some((a) => a.id === account.id && !!a.registryId) && !pick.modelId && !pick.effortId && runMode === RunMode.ACP });
     }
     const sent = intent.current;
     setPhase('sending'); setFeedback('');
     try {
+      if (restore && scan.data?.inventory) {
+        await scope.clients.files.repositorySetup({
+          checkout: { place: { case: 'folderId', value: scan.folder } },
+          action: 'restore', head: scan.data.inventory.head,
+        }, actionOptions(scope, requestKey(), scope.signal));
+        scan.refresh();
+      }
       const reply = await startRepositoryAgent(sent, { scope, signal: scope.signal, isCurrent: () => scope.isCurrent() });
       if (!reply) return setPhase('idle');
       // The agent joins through the watches, and its conversation then takes this column's place.
@@ -376,7 +394,11 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
     onSubmit={(e) => { e.preventDefault(); void start(); }}>
     {!onStarted && <h2 class="page-title">{t('repositories.page.repository_agent')}</h2>}
     {setupFailure && <p class="error-text" data-setup-failure style="margin:0;overflow-wrap:anywhere">{setupFailure}</p>}
-    {field(prefix + '-goal', t('repositories.page.first_message'), <textarea id={prefix + '-goal'} class="textarea" rows={4} value={goal}
+    {scan.error && <p class="error-text" role="alert">{scan.error} <button class="btn sm" type="button" onClick={scan.refresh}>Retry</button></p>}
+    {(needsFinish || scan.data?.inventory?.invalid) && <p role="alert">
+      {needsFinish ? 'Finish the saved setup first.' : 'The committed Studio setup is invalid.'} <a class="link" href={href(`/r/${r.id}/settings/import`)}>Review repository setup</a>
+    </p>}
+    {field(prefix + '-goal', t('repositories.page.first_message'), <textarea id={prefix + '-goal'} class="textarea" rows={9} style="max-height:36dvh;overflow-y:auto;resize:vertical" value={goal}
       onInput={(e) => { const value = e.currentTarget.value; edit(() => setGoal(value)); }} />)}
     {field(prefix + '-machine', t('repositories.page.run_on'), <select id={prefix + '-machine'} class="select" value={clientId}
       onChange={(e) => { const value = e.currentTarget.value; edit(() => { setClientId(value); setPick({ permissionLevel: pick.permissionLevel }); }); }}>
@@ -407,8 +429,8 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
       {permissionModesOf(description?.levels).map((mode) => <option key={mode} value={String(PERMISSION_MODES.indexOf(mode) + 1)}>{mode}</option>)}
     </select>)}
     {why && <p class={feedback ? 'error-text' : 'muted'} role={feedback ? 'alert' : undefined} style="margin:0;overflow-wrap:anywhere">{why}</p>}
-    <span class="row"><button type="submit" class="btn primary" disabled={!ready || phase !== 'idle'} aria-busy={phase !== 'idle'}>
-      {phase === 'idle' ? t('repositories.page.start_repository_agent') : t('repositories.page.starting')}
+    <span class="row"><button type="submit" class="btn primary" disabled={!canStart || phase !== 'idle'} aria-busy={phase !== 'idle'}>
+      {phase === 'idle' ? scan.loading ? 'Checking checkout…' : restore ? 'Restore and start' : importing ? 'Start import' : t('repositories.page.start_repository_agent') : t('repositories.page.starting')}
     </button></span>
   </form>;
 }

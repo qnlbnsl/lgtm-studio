@@ -92,11 +92,9 @@ LGTM Studio is also inspired by Herdr Synapse
 Simonovich, Apache License 2.0. No Synapse code has been copied into LGTM Studio.
 If any is, it will be listed here with its licence.
 
-LGTM Studio displays codebase maps produced by Floorplan
-(https://github.com/haydenschmitty/floorplan), released under the MIT License.
-No Floorplan code is copied into LGTM Studio.
-The engine adds or keeps a "Made with Floorplan" credit link.
-The page could hide that link.
+Thanks to Floorplan (https://github.com/haydenschmitty/floorplan) for
+inspiring the built-in Architecture module. LGTM Studio implements its own
+source scanner and diagram. No Floorplan code is copied into LGTM Studio.
 
 The production shell in packages/web/src/shell/Icon.tsx reuses Lucide
 Contributors' lucide-static 0.460.0 icons/*.svg paths, taken from the older

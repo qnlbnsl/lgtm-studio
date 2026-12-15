@@ -4,8 +4,8 @@
 /** The three widget sizes, in the manifest's codes. */
 export type Size = 'S' | 'M' | 'L';
 export const SIZES: readonly Size[] = ['S', 'M', 'L'];
-/** The columns of four that each size takes on a desk. */
-export const SPAN: Readonly<Record<Size, number>> = { S: 1, M: 2, L: 4 };
+/** The columns of twelve that each size takes on a desk. */
+export const SPAN: Readonly<Record<Size, number>> = { S: 3, M: 6, L: 12 };
 
 export const isSize = (value: string): value is Size => (SIZES as readonly string[]).includes(value);
 
@@ -24,33 +24,17 @@ export function nearestSize(want: Size, offered: readonly Size[]): Size {
   return best;
 }
 
-/** How far down or up a corner must move on a phone to choose between Medium and Large, which are both full width. */
-export const PHONE_STEP = 48;
+export interface Dimensions { key: string; size: Size; columns: number; height: number }
+export const span = (size: Size) => SPAN[size];
 
-/**
- * The size a corner drag asks for, from the number of grid columns it covers. On a desk the grid has four columns.
- * On a phone it has two: a Small widget takes one, and Medium and Large take both. There the corner chooses between
- * them by height: dragging it down by `PHONE_STEP` asks for Large, and up by as much asks for Medium.
- */
-export function sizeForSpan(span: number, columns: number, current: Size, down = 0): Size {
-  const cover = Math.max(1, Math.min(columns, Math.round(span)));
-  if (columns <= 2) {
-    if (cover <= 1) return 'S';
-    if (down >= PHONE_STEP) return 'L';
-    if (down <= -PHONE_STEP) return 'M';
-    return current === 'S' ? 'M' : current;
-  }
-  return cover <= 1 ? 'S' : cover <= 3 ? 'M' : 'L';
+export function dimensions(tile: Dimensions & { sizes: readonly string[] }, horizontal: number, vertical: number, actualHeight: number): Dimensions {
+  const offered = offeredSizes(tile.sizes);
+  const min = span(offered[0]!);
+  const columns = horizontal ? Math.max(min, Math.min(12, (tile.columns || span(tile.size)) + horizontal)) : tile.columns;
+  const size = columns ? offered.filter(s => span(s) <= columns).pop() ?? offered[0]! : tile.size;
+  const height = vertical ? Math.max(152, Math.min(1200, actualHeight + vertical)) : tile.height;
+  return { key: tile.key, size, columns, height };
 }
-
-/** The columns a corner drag covers, from the widget's left edge to the pointer. */
-export function spanAt(pointerX: number, left: number, gridWidth: number, columns: number, gap: number): number {
-  const column = (gridWidth + gap) / columns;
-  return (pointerX - left + gap) / column;
-}
-
-export const snapSize = (span: number, columns: number, current: Size, offered: readonly Size[], down = 0): Size =>
-  nearestSize(sizeForSpan(span, columns, current, down), offered);
 
 /** A CSS duration such as "120ms" or ".12s", in milliseconds. */
 export function durationMs(text: string, fallback = 120): number {

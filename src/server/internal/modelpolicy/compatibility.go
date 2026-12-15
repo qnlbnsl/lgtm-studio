@@ -104,7 +104,7 @@ func (s *Service) SaveModelRow(ctx context.Context, r *connect.Request[v1.SaveMo
 			l.Rungs = nil
 			for i, c := range row.Choices {
 				canonical := ""
-				for _, hm := range s.list.HarnessModels {
+				for _, hm := range s.catalog().HarnessModels {
 					if hm.Harness == row.Harness && hm.ModelID == c.GetModelId() {
 						canonical = hm.Canonical
 					}

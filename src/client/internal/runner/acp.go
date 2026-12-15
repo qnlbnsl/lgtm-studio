@@ -718,7 +718,8 @@ func (s *acpSession) configure(ctx context.Context, start *linkv1.StartAgent) (s
 			return sessionChoices{}, err
 		}
 	}
-	if start.EffortId != nil {
+	fixed := fixedProfile(start)
+	if start.EffortId != nil && !fixed {
 		if err := s.setConfig(ctx, "thought_level", start.GetEffortId()); err != nil {
 			return sessionChoices{}, err
 		}
@@ -733,7 +734,8 @@ func (s *acpSession) configure(ctx context.Context, start *linkv1.StartAgent) (s
 	if !actualMode.offers(mode) || !HarnessModelAllowed(s.harness, model.Current) ||
 		s.harness == antigravityHarness && (!model.offers(model.Current) || len(effort.Options) != 0 && !effort.offers(effort.Current)) ||
 		start.ModelId != nil && (model.Current != requestedModel || !model.offers(model.Current)) ||
-		start.EffortId != nil && (effort.Current != start.GetEffortId() || !effort.offers(effort.Current)) {
+		fixed && (len(effort.Options) != 0 || effort.Current != "") ||
+		!fixed && start.EffortId != nil && (effort.Current != start.GetEffortId() || !effort.offers(effort.Current)) {
 		return sessionChoices{}, acpDiagnostic{acpChoiceRefused, "The final session settings did not match the requested permission level, model and effort."}
 	}
 	choices := sessionChoices{ModeID: mode, AdapterVersion: s.version}

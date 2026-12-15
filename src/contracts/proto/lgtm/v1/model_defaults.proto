@@ -175,6 +175,14 @@ message ModelLadderRung {
   bool provisional = 5;
 }
 
+// A test writer preference promotes an existing rung when a verified builder
+// uses this model and effort. Every normal eligibility check still applies.
+message ModelTestCounterpart {
+  string builder_canonical_model = 1;
+  string builder_effort_id = 2;
+  string test_rung_id = 3;
+}
+
 // ModelLadder is a bounded model-policy record.
 message ModelLadder {
   // The stable ordered rungs, at most 32. Empty is an explicit override.
@@ -191,6 +199,8 @@ message ModelLadder {
   string author_user_id = 6;
   // The server-assigned save time.
   google.protobuf.Timestamp saved_at = 7;
+  // Only for test writers. At most 32 unique builder and effort pairs.
+  repeated ModelTestCounterpart test_counterparts = 8;
 }
 
 // ModelGroupSlot is a bounded model-policy record.
@@ -665,6 +675,32 @@ message ResolvedModelDefaults {
   repeated ModelGroupSlot suggested_updates = 8;
   // A labelled project preview within repository settings.
   string preview_project_id = 9;
+  // Display only. These names grant no capabilities and are never used as identifiers.
+  repeated AdvertisedModelName model_names = 10;
+  // Service owners can review new options here before making any team assignment.
+  repeated TeamModelProfile team_models = 11;
+}
+
+// TeamModelProfile authorizes capabilities for one exact model option.
+// The server obtains identity and effort choices from the current inventory.
+message TeamModelProfile {
+  string harness = 1;
+  string model_id = 2;
+  string label = 3;
+  string vendor = 4;
+  repeated string efforts = 5;
+  repeated ModelCapability capabilities = 6;
+  uint64 revision = 7;
+  string canonical_model = 8;
+  bool available = 9;
+  string adapter_version = 10;
+}
+
+// AdvertisedModelName labels a policy ID using a matching verified account.
+message AdvertisedModelName {
+  string harness = 1;
+  string model_id = 2;
+  string label = 3;
 }
 
 // WatchModelDefaultsRequest is a bounded model-policy record.
@@ -720,6 +756,8 @@ message SetModelDefaultsRequest {
   bool initial_fill = 5;
   // Acknowledgement changes no ladder.
   optional string acknowledged_list_version = 6;
+  // A standalone service-owner approval. Empty capabilities revoke a previous approval.
+  TeamModelProfile team_model = 7;
 }
 
 // SetModelDefaultsResponse is a bounded model-policy record.

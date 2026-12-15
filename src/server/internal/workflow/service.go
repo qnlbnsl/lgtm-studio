@@ -56,7 +56,11 @@ func (s *Service) ForProject(ctx context.Context, q Querier, projectID string) (
 		return Effective{}, connect.NewError(connect.CodeInvalidArgument, errors.New("The project identifier is not valid."))
 	}
 	var repositoryID string
-	err := q.QueryRow(ctx, "SELECT repository_id FROM projects WHERE id = $1", projectID).Scan(&repositoryID)
+	var importing bool
+	err := q.QueryRow(ctx, "SELECT repository_id, import_request_id IS NOT NULL FROM projects WHERE id = $1", projectID).Scan(&repositoryID, &importing)
+	if err == nil && importing {
+		return importWorkflow()
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Effective{}, connect.NewError(connect.CodeNotFound, errors.New("The project was not found."))
 	}

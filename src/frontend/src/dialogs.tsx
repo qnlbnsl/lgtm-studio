@@ -1,3 +1,4 @@
+import { modelOptions } from './model-options';
 import * as liveGit from './live/git';
 import { live, refuse } from './lib';
 // Dialogs that belong to no single screen: the quick switcher, New project,
@@ -575,7 +576,7 @@ function RealNewProject({ s, d }: DialogProps) {
     : !description ? tx('dialogs.real_new_project.no_signed_in_subscription_is_available') : null);
   const harnessLabel = (id: string) => HARNESSES[id]?.name ?? id;
   const harnessName = harnessLabel(harness);
-  const models = accountDescription?.models ?? [];
+  const models = modelOptions(accountDescription?.models ?? []);
   const efforts = !accountDescription ? [] : lead.modelId === undefined ? accountDescription.defaultModelEfforts
     : models.find((o) => o.id === lead.modelId)?.efforts ?? [];
   // A model and an effort belong to their harness, so a new harness clears them, and a new model keeps the harness.

@@ -14,7 +14,9 @@ import (
 // The server supplies approved permissions; adapter output only establishes availability.
 func validateModelPolicy(s *linkv1.StartAgent) error {
 	p := s.GetLaunchPolicy()
-	if s.GetOwnerAccountRevision() != 0 && (p != nil || !validSignInID(s.GetSignInId()) || s.ModelId != nil || s.EffortId != nil || s.GetRunMode() == linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE) {
+	if s.GetOwnerAccountRevision() != 0 && (p != nil || !validSignInID(s.GetSignInId()) ||
+		s.ModelId != nil && (!acpIdentifier(s.GetModelId(), 128) || !HarnessModelAllowed(s.Harness, s.GetModelId())) ||
+		s.EffortId != nil && !acpIdentifier(s.GetEffortId(), 128) || s.GetRunMode() == linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE) {
 		return acpChoiceRefused
 	}
 	if p == nil {
@@ -89,6 +91,9 @@ func observeModelPolicy(s *linkv1.StartAgent, c sessionChoices) (*v1.ModelObserv
 	}
 	if err := validateModelPolicy(s); err != nil {
 		return nil, err
+	}
+	if fixedProfile(s) && c.EffortID == "" {
+		c.EffortID = "fixed"
 	}
 	canonical := ""
 	if c.ModelID == p.CanonicalModel || slices.Contains(p.ApprovedModel.VerifiedAliases, c.ModelID) || c.ModelID == p.ApprovedModel.GetModel().GetModelId() {
@@ -180,4 +185,10 @@ func (s *acpSession) modelObservation() *v1.ModelObservedSelection {
 	s.choices.mu.Lock()
 	defer s.choices.mu.Unlock()
 	return proto.CloneOf(s.choices.observation)
+}
+
+// A profile with no effort menu records "fixed" in policy, but there is no
+// adapter option to send. A new selectable effort still requires observation.
+func fixedProfile(s *linkv1.StartAgent) bool {
+	return s.GetLaunchPolicy().GetApprovedModel().GetProfileId() != "" && s.GetLaunchPolicy().GetNormalizedEffort() == v1.ModelEffort_MODEL_EFFORT_FIXED
 }

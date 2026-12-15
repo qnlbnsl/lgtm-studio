@@ -120,3 +120,41 @@ func testCheckoutPushReconciliation(t *testing.T, signed bool) {
 		t.Fatalf("The worktree publisher must refuse to create the missing upstream. Got %v and %d writes.", got, writes.Load())
 	}
 }
+
+func TestPortableSetupOnlyPush(t *testing.T) {
+	for _, extra := range []bool{false, true} {
+		main, seed := pushFixture(t)
+		workspace := t.TempDir()
+		repo := filepath.Join(workspace, "repo")
+		if err := os.Rename(main, repo); err != nil {
+			t.Fatal(err)
+		}
+		fixtureGit(t, repo, "push", "-u", "origin", "main")
+		if extra {
+			fixtureGit(t, repo, "commit", "--allow-empty", "-m", "unpublished")
+		}
+		locator := checkout.Locator{Workspace: workspace, StateDir: t.TempDir()}
+		c, err := locator.Open(t.Context(), repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reply, err := c.CommitSetup(t.Context(), &linkv1.CommitSetup{Head: fixtureGit(t, repo, "rev-parse", "HEAD"), Summary: "Portable"})
+		c.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := &linkv1.PushCheckout{ResolvedPath: repo, OperationId: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5e",
+			Spec: &linkv1.GitRemoteSpec{ExpectedBranch: "main", ExpectedHead: reply.Commit, StudioSetup: true,
+				Upstream: &linkv1.GitUpstream{Remote: "origin", Ref: "refs/heads/main"}}}
+		get := func(context.Context) (*linkv1.GetPushTokenResponse, error) {
+			return &linkv1.GetPushTokenResponse{MachineCredentials: true}, nil
+		}
+		got := PushCheckout(t.Context(), locator, req, "test machine", get)
+		if extra && got.GetGitRemote().GetState() != checkout.RemoteProtected || !extra && got.GetGitRemote().GetState() != checkout.RemoteSucceeded {
+			t.Fatalf("extra=%t: %v", extra, got)
+		}
+		if (fixtureGit(t, seed, "rev-parse", "refs/heads/main") == reply.Commit) == extra {
+			t.Fatal("wrong remote head")
+		}
+	}
+}

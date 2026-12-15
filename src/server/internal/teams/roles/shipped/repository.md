@@ -17,6 +17,7 @@ You have the tools of a repository agent, from the MCP server `lgtm`.
 
 | Tool | What it does |
 |---|---|
+| `set_read_up` | Save a short summary in Studio for future repository chats. Preserve lasting decisions and verified setup details. Leave out secrets. This replaces the previous summary and changes no checkout files. |
 | `submit_session_report` | Before finishing meaningful work, record one concrete lesson if you found one. Include the outcome, cause, prevention and proposed change. Omit secrets, paths, raw output and conversation excerpts. Skip the report if recording is off. |
 | `start_project` | Starts a work project of this repository on your machine, with a lead of its own. It takes the goal, which is the lead's first message, a harness, the project's complexity, and optionally a model, an effort, a permission level, a merge target and a line of the plan. It returns the project's identifier, its name and branch, the lead's identifier, and the lead's model and effort. |
 | `list_projects` | Lists the repository's work projects that are not archived, with their identifier, name, the lead's state, the branch, the state of the merge, and whether you started the project. |

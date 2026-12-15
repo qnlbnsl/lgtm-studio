@@ -69,12 +69,13 @@ export function stateOn(signIn: SignIn, clientId: string): SignInMachineState {
   return machineEntry(signIn, clientId)?.state ?? SignInMachineState.NOT_CHECKED;
 }
 /** Session delivery and a verified chat profile are separate for registry accounts with a Studio chat adapter. */
-export function registryIssue(signIn: SignIn, clientId: string): 'auth' | 'profile' | 'check' | undefined {
+export function registryIssue(signIn: SignIn, clientId: string): 'auth' | 'profile' | 'check' | 'preparing' | undefined {
   if (!signIn.registryId) return;
   const entry = machineEntry(signIn, clientId);
   if (entry?.state === SignInMachineState.REFUSED) {
     return entry.checkFailure === RegistryCheckFailure.AUTH_REQUIRED ? 'auth' : 'check';
   }
+  if (entry?.state === SignInMachineState.WORKS && entry.profilePending && !entry.description?.signedIn) return 'preparing';
   if (entry?.state === SignInMachineState.WORKS && SIGN_IN_HARNESSES.includes(signIn.harness) && !entry.description?.signedIn) return 'profile';
 }
 
@@ -90,7 +91,8 @@ export function verifiedOn(signIn: SignIn, clientId: string): boolean {
 /** Use the current account check in preference to an older machine scan for the same registry sign-in. */
 export function registryProblemOn(rows: readonly SignIn[], harness: string, clientId: string, choiceId?: string): SignIn | undefined {
   const accounts = rows.filter((x) => x.enabled && x.harness === harness && x.registryId);
-  return accounts.find((x) => registryIssue(x, clientId) === 'auth')
+  return accounts.find((x) => registryIssue(x, clientId) === 'preparing')
+    ?? accounts.find((x) => registryIssue(x, clientId) === 'auth')
     ?? accounts.find((x) => needsRecheck(x, clientId))
     ?? rows.find((x) => x.id === choiceId && x.harness === harness && x.registryId && (!x.enabled || !verifiedOn(x, clientId)));
 }

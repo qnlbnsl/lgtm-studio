@@ -1,3 +1,4 @@
+import { modelOptions } from './model-options';
 import { settingsOffered } from './server/settings';
 // The harnesses of a real workspace: what each machine found, and what each harness described about itself.
 // Every harness is shown the same way. The server sends one choice record for each machine and harness pair.
@@ -7,6 +8,7 @@ import { LevelMode } from '@lgtm/api/agent_files';
 import { HarnessInstallState, type ReadOwnSettingsResponse } from '@lgtm/api/harness_settings';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon, cx, parseRoute, store } from './lib';
+import { modelName } from './model-policy';
 import { HARNESSES, HARNESS_ORDER, byId } from './data';
 import * as act from './actions';
 import { agentHarnessDescription, currentChoices, currentMachine, harnessMissing } from './server/agent-records';
@@ -98,7 +100,11 @@ function ordered(ids: Iterable<string>): string[] {
   return unique.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 }
 
-const labelOf = (list: readonly HarnessOption[], id: string | null | undefined) => (id ? list.find((o) => o.id === id)?.label || id : undefined);
+const labelOf = (list: readonly HarnessOption[], id: string | null | undefined) => {
+  if (!id) return undefined;
+  const label = list.find(o => o.id === id)?.label || id;
+  return label[0]!.toUpperCase() + label.slice(1);
+};
 
 /**
  * What an agent runs: its harness, the model and effort it uses, and its permission level. A model or an effort
@@ -111,7 +117,7 @@ export function agentRunsLine(_s: State, agent: Agent): string {
   const efforts = model?.efforts ?? (agent.model ? [] : description?.defaultModelEfforts ?? []);
   return [
     harnessName(agent.harness),
-    agent.model ? model?.label || agent.model : undefined,
+    agent.model ? model?.label && model.label !== agent.model ? model.label : modelName(agent.harness, agent.model) : undefined,
     labelOf(efforts, agent.effort),
     agent.permission || undefined,
   ].filter(Boolean).join(' · ');
@@ -234,7 +240,7 @@ function MachineHarness({ machine, harness, choice, install, accounts }: { machi
               <b>{t('dialogs.real_new_project.harness_default')}</b>
               <span class="muted" title={joined(description.defaultModelEfforts)}>{joined(description.defaultModelEfforts)}</span>
             </li>
-            {description.models.map((model) => <li key={model.id}>
+            {modelOptions(description.models).map((model) => <li key={model.id}>
               <b>{model.label || model.id}</b>
               <span class="muted" title={joined(model.efforts)}>{joined(model.efforts)}</span>
             </li>)}

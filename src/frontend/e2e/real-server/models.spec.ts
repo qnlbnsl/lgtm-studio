@@ -1,6 +1,5 @@
 import { expect, test, type Page, type Locator } from '@playwright/test';
 import { exact, signIn, plan, text, readings, wait, release } from './support';
-import { startSetup } from '../support/welcome';
 import { agentStart } from './agent-files';
 
 type Selection = { modelId: string; effortId: string };
@@ -27,7 +26,7 @@ async function rpc(page: Page, service: string, method: string, data: unknown) {
 const matrix = (page: Page) => page.getByRole('table', { name: 'What runs for each kind of work', ...exact });
 const cell = (page: Page, name: RegExp) => matrix(page).getByRole('button', { name });
 const group = (page: Page, name = 'Leads') => name === 'Leads'
-  ? cell(page, /^All leads/)
+  ? cell(page, /^Repository agent:/)
   : cell(page, /^Builder · Server logic · Low:/);
 function selectedPanel(page: Page, title: string) {
   const heading = title === 'Builders' ? /kinds of work/ : title === 'Leads' ? /All leads|kinds of work/ : title;
@@ -42,7 +41,7 @@ async function openModels(page: Page, path: string) {
 }
 async function edit(page: Page, control: string, title: string, model: string | null) {
   if (title === 'Builders') await page.getByRole('button', { name: 'Select all of Builders', ...exact }).click();
-  else if (title === 'Leads') await group(page, title).click();
+  else if (title === 'Leads') await page.getByRole('button', { name: 'Select all of Leads', ...exact }).click();
   else if (control.includes('this work') || title === 'Repository agent') await cell(page, new RegExp(`^${title}:`)).click();
   else await page.getByRole('button', { name: `Select row: ${title}`, ...exact }).click();
   const editor = selectedPanel(page, title);
@@ -62,7 +61,7 @@ async function save(page: Page) {
 }
 async function inherited(page: Page, title: string) {
   if (title === 'Builders') await page.getByRole('button', { name: 'Select all of Builders', ...exact }).click();
-  else if (title === 'Leads') await group(page, title).click();
+  else if (title === 'Leads') await page.getByRole('button', { name: 'Select all of Leads', ...exact }).click();
   else await cell(page, new RegExp(`^${title}:`)).click();
   await selectedPanel(page, title).getByRole('button', { name: /^Inherit from / }).click();
   await save(page);
@@ -79,8 +78,8 @@ for (const width of [1440, 390]) {
     const telemetry: string[] = [];
     page.on('request', (request) => { if (/telemetry/i.test(request.url())) telemetry.push(request.url()); });
     await signIn(page, '/setup');
-    await startSetup(page);
-    const claude = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem').filter({ hasText: 'Claude Code' });
+    await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
+    const claude = page.getByRole('list', { name: 'Agents', ...exact }).getByRole('listitem').filter({ hasText: 'Claude Code' });
     await expect(claude.getByText('Ready', exact)).toBeVisible();
     await page.getByRole('button', { name: 'Continue', ...exact }).click();
     await expect(page.getByRole('heading', { name: 'Models for your work', ...exact })).toBeVisible();
@@ -91,9 +90,36 @@ for (const width of [1440, 390]) {
     await expect(guideTable.getByRole('cell', { name: /Provisional/ })).not.toHaveCount(0);
     await page.getByRole('button', { name: 'What runs', ...exact }).click();
     await noOverflow(page);
-    await page.getByRole('button', { name: 'Keep defaults and continue', ...exact }).click();
+    const alreadySaved = !!(await state(page)).settings[0]!.modelDefaults?.initialSignInSnapshotId;
+    await page.getByRole('button', { name: alreadySaved ? 'Continue with saved choices' : 'Keep defaults and continue', ...exact }).click();
     await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
     expect((await state(page)).settings[0]!.modelDefaults.initialSignInSnapshotId).toBeTruthy();
+    const github = page.getByRole('tab', { name: 'GitHub', ...exact });
+    await github.click();
+    await page.reload();
+    await expect(github).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('button', { name: 'Back', ...exact }).click();
+    await expect(group(page)).toHaveAccessibleName(/Opus 5\.5/);
+    await page.getByRole('button', { name: 'Select all of Leads', ...exact }).click();
+    const effort = selectedPanel(page, 'Leads').getByRole('group', { name: 'Effort, choice 1', ...exact });
+    const high = effort.getByRole('button', { name: 'High', ...exact });
+    await high.click();
+    const close = page.getByRole('dialog').getByRole('button', { name: 'Done', ...exact });
+    if (await close.isVisible()) await close.click();
+    await page.getByRole('button', { name: 'Save and continue', ...exact }).click();
+    await expect(github).toHaveAttribute('aria-selected', 'true');
+    await page.reload();
+    await expect(github).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('button', { name: 'Back', ...exact }).click();
+    await expect(group(page)).toHaveAccessibleName(/Opus 5\.5/);
+    await page.getByRole('button', { name: 'Select all of Leads', ...exact }).click();
+    await expect(high).toHaveAttribute('aria-pressed', 'true');
+    if (await close.isVisible()) await close.click();
+    const writes: string[] = [];
+    page.on('request', (request) => { if (request.url().endsWith('/SetModelDefaults')) writes.push(request.url()); });
+    await page.getByRole('button', { name: 'Continue with saved choices', ...exact }).click();
+    await expect(github).toHaveAttribute('aria-selected', 'true');
+    expect(writes).toEqual([]);
     await openModels(page, '/settings?section=models');
     await expect(group(page)).toHaveAccessibleName(/Opus 5\.5/);
     await page.reload();
@@ -232,16 +258,45 @@ test('a repository lead can choose an exact model only with the owner’s record
   await signIn(page);
   const context = await state(page);
   const goal = 'A project authorized by the owner’s model grant.';
-  await plan(page.request, { turns: [[text('The repository lead is ready.')],
+  const summary = 'The repository has a test suite and a sample screen.';
+  await plan(page.request, { turns: [[
+    { call: { tool: 'set_read_up', result: 'import-summary', arguments: { text: summary } } },
+    text('The repository lead is ready.'),
+  ],
     [{ call: { tool: 'start_project', result: 'ungranted-project', arguments: { goal, harness: 'claude', model_id: 'claude-sonnet-5-5', effort_id: 'medium', work_area: 'backend' } } }],
     [{ call: { tool: 'start_project', result: 'granted-project', arguments_file: 'granted-project-arguments' } }],
   ] });
   const repositoryProject = await rpc(page, 'ProjectService', 'CreateProject', {
-    clientId: context.machine, repositoryId: context.repository, goal: 'Coordinate the repository.',
+    clientId: context.machine, repositoryId: context.repository, goal: 'Coordinate the repository.', importRepository: true,
     kind: 'PROJECT_KIND_REPOSITORY', permissionLevel: 'PERMISSION_LEVEL_EDIT_WITHOUT_ASKING',
   });
   const lead = repositoryProject.leadAgentId as string;
   await agentStart(page.request, { agent: lead });
+  await expect.poll(async () => (await rpc(page, 'ChatService', 'GetReadUp', { repositoryId: context.repository })).text).toBe(summary);
+  const checkout = { folderId: context.folder };
+  const scan = () => rpc(page, 'FileService', 'RepositorySetup', { checkout });
+  const original = await scan();
+  expect(original.inventory.head).toMatch(/^[0-9a-f]{40}$/);
+  const request = { clientId: context.machine, repositoryId: context.repository, goal: 'Import this repository.',
+    permissionLevel: 'PERMISSION_LEVEL_EDIT_WITHOUT_ASKING' };
+  await expect.poll(async () => (await scan()).agentState).toBe('idle');
+  expect(await scan()).toMatchObject({ state: 'ready', summary });
+  await page.goto('/#/r/' + context.repository + '/center');
+  await expect(page.getByLabel('Repository summary', exact)).toHaveCount(0);
+  await page.goto('/#/r/' + context.repository + '/settings/import');
+  await expect(page.getByLabel('Repository summary', exact)).toHaveValue(summary);
+  await page.getByRole('button', { name: 'Commit setup', ...exact }).click();
+  await expect.poll(async () => (await scan()).state).toBe('committed');
+  expect((await scan()).inventory.summary).toBe(summary);
+  const blocked = await page.request.post('/lgtm.v1.ProjectService/CreateProject', {
+    headers: { 'Lgtm-Request-Key': crypto.randomUUID(), 'Connect-Protocol-Version': '1' }, data: request,
+  });
+  expect(await blocked.text()).toContain('Finish the repository import');
+  await page.getByRole('button', { name: 'Finish locally without pushing' }).click();
+  await expect.poll(async () => (await scan()).state).toBe('ready');
+  await page.goto('/#/r/' + context.repository + '/design/architecture');
+  await expect(page.getByRole('searchbox', { name: 'Find a component' })).toBeVisible();
+  await expect(page.locator('.arch iframe')).toHaveCount(0);
   const note = await rpc(page, 'AgentService', 'SendMessage', { agentId: lead, text: 'Use Sonnet at medium effort for the next backend project.' });
   let refused: { result?: { isError?: boolean } } | undefined;
   await expect.poll(async () => {
@@ -272,4 +327,44 @@ test('a repository lead can choose an exact model only with the owner’s record
   await expect(page.getByText('The granted project is running.', exact)).toBeVisible();
   await rpc(page, 'AgentService', 'StopAgent', { agentId: resolution.assignmentId });
   await rpc(page, 'AgentService', 'StopAgent', { agentId: lead });
+});
+
+test('the owner can review an unlisted model and revoke team access', async ({ page }) => {
+  await signIn(page);
+  const open = page.getByRole('button', { name: 'Team models', ...exact });
+  const modal = page.getByRole('dialog', { name: 'Team capabilities' });
+  await page.getByRole('button', { name: 'Review 1 new model', ...exact }).click();
+  await expect(modal).toBeVisible();
+  await expect(modal.getByRole('combobox', { name: 'Model', ...exact })).toHaveValue('0');
+  await expect(modal).toContainText('provider/preview-v9');
+  await modal.getByLabel('Model provider').fill('example');
+  await modal.getByRole('button', { name: 'Discuss in chat' }).click();
+  const chat = page.getByRole('dialog', { name: 'Discuss capabilities' });
+  await chat.locator('textarea').fill('Can this one just write tests?');
+  await chat.locator('button.send').click({ timeout: 15000 });
+  // The stand-in intentionally refuses global chats without verified isolation.
+  // Even when the advisor cannot start, the checklist stays usable.
+  await expect(chat).toContainText('Can this one just write tests?');
+  await expect(chat).toContainText('provider/preview-v9');
+  await expect(chat).toContainText('Isolation unavailable');
+  await chat.getByRole('button', { name: 'Use suggestion' }).click();
+  await expect(chat.getByRole('status').filter({ hasText: 'Ask for a final line' })).toBeVisible();
+  await chat.getByRole('button', { name: 'Back to checklist' }).click();
+  await expect(modal.getByLabel('Write tests')).not.toBeChecked();
+  await modal.getByLabel('Write tests').check();
+  await expect(modal.getByLabel('Write tests')).toBeChecked();
+  await expect(modal.getByLabel('Write code')).not.toBeChecked();
+  await modal.getByRole('button', { name: 'Save capabilities' }).click();
+  await expect(modal).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Review 1 new model' })).toHaveCount(0);
+  await openModels(page, '/settings?section=models');
+  await page.reload();
+  await open.click();
+  await expect(modal.getByLabel('Write tests')).toBeChecked();
+  await expect(modal.getByLabel('Write code')).not.toBeChecked();
+  await modal.getByRole('button', { name: 'Remove team access' }).click();
+  await expect(modal).toBeHidden();
+  await page.reload();
+  await open.click();
+  await expect(modal.getByLabel('Write tests')).not.toBeChecked();
 });

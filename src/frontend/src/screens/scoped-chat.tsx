@@ -68,6 +68,7 @@ export interface ChatOpening {
   context: string;
   title: string;
   skillsLevel: string;
+  pullReview?: string;
 }
 
 interface NewChatProps {
@@ -97,7 +98,7 @@ export function NewChat({ parent, choices, disabled, onPending, onCreated, openi
     onPending?.(true);
     setFailed(false);
     const chat = await createChat(parent, message, opening
-      ? { ...choices, title: opening.title, skillsLevel: opening.skillsLevel } : choices);
+      ? { ...choices, title: opening.title, skillsLevel: opening.skillsLevel, pullReview: opening.pullReview ?? '' } : choices);
     if (!mounted.current) return;
     setPending(false);
     onPending?.(false);
@@ -110,7 +111,7 @@ export function NewChat({ parent, choices, disabled, onPending, onCreated, openi
     }
   }
   return <form class="composer-wrap chat-opening" aria-busy={pending} onSubmit={(event) => { event.preventDefault(); void send(); }}>
-    {tooLong && <p role="alert">{t(opening ? 'chats.skills.too_long' : 'chats.too_long')}</p>}
+    {tooLong && <p role="alert">{t(opening?.skillsLevel ? 'chats.skills.too_long' : 'chats.too_long')}</p>}
     {failed && <p role="alert">{t('chats.failed')}</p>}
     <div class="composer">
       <textarea ref={input} rows={3} readOnly={pending} aria-label={t('ui.composer.message')} placeholder={t('ui.composer.message')}

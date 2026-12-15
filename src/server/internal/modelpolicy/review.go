@@ -154,7 +154,7 @@ func (s *Service) observedVendor(ctx context.Context, q Querier, agent, start st
 		return "", err
 	}
 	canonical := observed.Observations[len(observed.Observations)-1].GetSelection().GetCanonicalModel()
-	for _, m := range s.list.Models {
+	for _, m := range s.catalog().Models {
 		if m.Canonical == canonical || slices.Contains(m.Aliases, canonical) {
 			return m.Vendor, nil
 		}

@@ -95,6 +95,8 @@ test('adding an existing folder offers the repository agent on the selected mach
 
     const offer = page.getByRole('dialog', { name: 'Start repository agent', exact: true });
     await expect(offer.getByLabel('Run on', { exact: true })).toHaveValue(selected.id);
+    await expect(offer.getByLabel('First message', { exact: true })).toHaveValue(/import_deliverables/);
+    await expect(offer.getByText('Repository import', { exact: true })).toHaveCount(0);
     expect(starts).toHaveLength(0);
     await offer.getByLabel('Harness', { exact: true }).selectOption('cursor');
     await offer.getByLabel('First message', { exact: true }).fill('Read the repository.');

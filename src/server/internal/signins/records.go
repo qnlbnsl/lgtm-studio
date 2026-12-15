@@ -36,6 +36,7 @@ type machineRow struct {
 	signInID, machineID, state string
 	description                []byte
 	descriptionRevision        int64
+	checkPending               bool
 	checkedAt                  *time.Time
 	account                    *string
 	preferred, hasSession      bool
@@ -46,7 +47,10 @@ type machineRow struct {
 const recordColumns = `id, harness, name, position, enabled, default_model_id, has_token, revision, added_at, secret_changed_at,
     kind, platform, sync_session, document_revision, registry_id`
 
-const machineColumns = `sign_in_id, machine_id, state, checked_at, account, preferred, has_session, session_revision, check_failure, harness_description, description_revision`
+const machineColumns = `sign_in_id, machine_id, state, checked_at, account, preferred, has_session, session_revision, check_failure, harness_description, description_revision,
+    EXISTS (SELECT 1 FROM link_commands cmd
+            WHERE cmd.id=sign_in_machines.registry_check_id AND cmd.machine_id=sign_in_machines.machine_id
+            AND cmd.outcome IS NULL AND cmd.expires_at>now())`
 
 func scanRecord(row interface{ Scan(...any) error }) (record, error) {
 	var r record
@@ -58,7 +62,7 @@ func scanRecord(row interface{ Scan(...any) error }) (record, error) {
 func scanMachineRow(row interface{ Scan(...any) error }) (machineRow, error) {
 	var m machineRow
 	err := row.Scan(&m.signInID, &m.machineID, &m.state, &m.checkedAt, &m.account, &m.preferred, &m.hasSession,
-		&m.sessionRevision, &m.checkFailure, &m.description, &m.descriptionRevision)
+		&m.sessionRevision, &m.checkFailure, &m.description, &m.descriptionRevision, &m.checkPending)
 	return m, err
 }
 
@@ -275,6 +279,8 @@ func publicSignIn(r record, installed []string, rows map[string]machineRow) *lgt
 					machine.Description = &d
 				}
 			}
+			machine.ProfilePending = row.checkPending && !currentDescription &&
+				machine.State == lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS
 			if machine.State == lgtmv1.SignInMachineState_SIGN_IN_MACHINE_STATE_REFUSED {
 				machine.CheckFailure = row.checkFailure
 			}

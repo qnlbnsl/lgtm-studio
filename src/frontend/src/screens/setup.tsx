@@ -13,6 +13,7 @@ import { FolderPickerDialog } from '../folder-picker';
 import { sampleIdentifiers } from '../data';
 import { GITHUB_MARK } from '../brands';
 import { SAMPLE } from '../server/address';
+import { copyText } from '../secure-context';
 import { changeServer, connect, expireSession, type SessionScope } from '../server/sync';
 import {
   addRepository, folderFailure, folderIntent, folderRejected, folderScanRefusal, listFolders, scanFolders,
@@ -33,9 +34,9 @@ export type GuidedStep = 'welcome' | 'agents' | 'models' | 'repositories' | 'add
 const RAIL: Exclude<GuidedStep, 'welcome'>[] = ['agents', 'models', 'repositories', 'addons', 'done'];
 
 /** The current step, and the furthest step reached. A tab that passed the welcome starts at the agent step. */
-export function useGuidedSteps(firstStep: () => GuidedStep) {
+export function useGuidedSteps(firstStep: () => GuidedStep, initialReach = 0) {
   const [step, setStep] = useState<GuidedStep>(firstStep);
-  const [reach, setReach] = useState(0);
+  const [reach, setReach] = useState(() => Math.max(initialReach, RAIL.findIndex((name) => name === step)));
   const to = (next: GuidedStep) => {
     setStep(next);
     const i = RAIL.indexOf(next as Exclude<GuidedStep, 'welcome'>);
@@ -166,7 +167,7 @@ export interface Picker {
   gh: { phase: GhPhase; start?: GitHubSignInStart; login?: string; error?: string };
   ghSignIn(): void; ghCancel(): void; ghRefresh(): void;
   accounts: GitHubAccountRow[]; account: string; setAccount(login: string): void;
-  query: string; setQuery(text: string): void; repos: GitHubRepositoryRow[]; reposLoading: boolean;
+  searchFailed: boolean; query: string; setQuery(text: string): void; repos: GitHubRepositoryRow[]; reposLoading: boolean;
   link: string; setLink(text: string): void; name: string; setName(text: string): void; dest: string; setDest(path: string): void;
   choose(path: string): Promise<string>;
   nameError: string; picks(): RepoPick[];
@@ -178,13 +179,13 @@ export interface Picker {
  * The state of the repository step, kept by the step's driver so that it survives a visit to another step.
  * `machine` is the machine that scans, lists and clones, and `workspace` is its Studio folder.
  */
-export function usePicker({ s, scope, machine, workspace, active }: {
-  s: State; scope: SessionScope | null; machine: Machine | undefined; workspace: string; active: boolean;
+export function usePicker({ s, scope, machine, workspace, active, initialTab }: {
+  s: State; scope: SessionScope | null; machine: Machine | undefined; workspace: string; active: boolean; initialTab?: Picker['tab'];
 }): Picker {
   const clientId = machine?.id ?? '';
   const machineName = machine?.name ?? t('repositories.tracking.the_machine');
   const sample = scope?.url === SAMPLE;
-  const [tab, setTab] = useState<Picker['tab']>('folders');
+  const [tab, setTab] = useState<Picker['tab']>(initialTab ?? 'folders');
   const [roots, setRoots] = useState<ScanRoot[]>([]);
   const [scanError, setScanError] = useState('');
   const [picked, setPicked] = useState(() => new Map<string, RepoPick>());
@@ -317,14 +318,15 @@ export function usePicker({ s, scope, machine, workspace, active }: {
   };
   // The repositories of the chosen account, a moment after the search text stops changing.
   const [refreshes, setRefreshes] = useState(0);
+  const [searchFailed, setSearchFailed] = useState(false);
   useEffect(() => {
     if (!scope || gh.phase !== 'signed' || !account) return;
     const controller = new AbortController();
-    setReposLoading(true);
+    setReposLoading(true); setSearchFailed(false);
     const timer = setTimeout(() => {
       searchSignInRepositories(scope, account, query.trim(), AbortSignal.any([controller.signal, signal()])).then(
         (list) => { if (!controller.signal.aborted) { setRepos(list); setReposLoading(false); } },
-        (error) => { if (!controller.signal.aborted) { expireSession(scope, error); setRepos([]); setReposLoading(false); } },
+        (error) => { if (!controller.signal.aborted) { expireSession(scope, error); setRepos([]); setSearchFailed(true); setReposLoading(false); } },
       );
     }, query ? 250 : 0);
     return () => { controller.abort(); clearTimeout(timer); };
@@ -370,8 +372,8 @@ export function usePicker({ s, scope, machine, workspace, active }: {
   ];
   return {
     tab, setTab, roots, scanError, picked, toggle, addFolder,
-    gh, ghSignIn, ghCancel, ghRefresh, accounts, account, setAccount: (login) => { setAccount(login); setQuery(''); },
-    query, setQuery, repos, reposLoading,
+    gh, ghSignIn, ghCancel, ghRefresh, accounts, account, setAccount: (login) => { if (login !== account) { setRepos([]); setReposLoading(true); setAccount(login); } setQuery(''); },
+    query, setQuery, repos, reposLoading, searchFailed,
     link, setLink, name, setName, dest, setDest: (path) => { setDest(path); open(path); }, choose,
     nameError, picks,
     clear: () => { setPicked(new Map()); setLinkText(''); setNameText(''); setNameEdited(false); },
@@ -394,6 +396,7 @@ export function RepositoriesStep({ s, p, machine, workspace, machines }: {
     ['github', <GitHubMark />, t('setup.tabs.github')],
     ['link', <Icon name="link" size={14} />, t('setup.tabs.link')],
   ];
+  const selection = p.picks();
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const keys = (e: KeyboardEvent, i: number) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
@@ -404,6 +407,8 @@ export function RepositoriesStep({ s, p, machine, workspace, machines }: {
   return <>
     <h1 class="gs-title">{t('setup.repositories.title')}</h1>
     {machines}
+    <div class="gs-repo-grid">
+    <div class="gs-picker">
     <div class="gs-seg" role="tablist" aria-label={t('setup.tabs.source')}>
       {tabs.map(([id, icon, label], i) => <button key={id} ref={(el) => { tabRefs.current[i] = el; }} type="button" role="tab" id={'gs-tab-' + id}
         aria-selected={p.tab === id} aria-controls={'gs-panel-' + id} tabIndex={p.tab === id ? 0 : -1} onKeyDown={(e) => keys(e, i)} onClick={() => p.setTab(id)}>
@@ -414,6 +419,25 @@ export function RepositoriesStep({ s, p, machine, workspace, machines }: {
       {p.tab === 'folders' ? <FoldersTab s={s} p={p} machine={machine} />
         : p.tab === 'github' ? <GitHubTab s={s} p={p} machine={machine} workspace={workspace} />
         : <LinkTab p={p} machine={machine} workspace={workspace} />}
+    </div>
+    </div>
+    <aside class="gs-review" aria-label="Selected repositories">
+      <h2 class="gs-sect" aria-live="polite">Selected · {selection.length}</h2>
+      {machine && <p class="gs-hint">On {machine.name}</p>}
+      {selection.length === 0 ? <p class="gs-hint">Choose repositories from any tab to review them here.</p> :
+        <ul>{selection.map(pick => {
+          const label = pick.kind === 'github' ? pick.fullName : pick.name;
+          const parent = pick.kind === 'link' ? pick.parent : workspace;
+          return <li key={pick.key}>
+            <span><b>{label}</b><small>{pick.kind === 'folder' ? 'Use ' + pick.shown : 'Clone to ' + parent.replace(/\/$/, '') + '/' + pick.name}</small></span>
+            <button type="button" class="btn ghost icon sm" aria-label={'Remove ' + label}
+              onClick={() => { if (pick.kind === 'link') { p.setName(''); p.setLink(''); } else p.toggle(pick, false); }}>
+              <Icon name="x" size={14} />
+            </button>
+          </li>;
+        })}</ul>}
+      {selection.length > 0 && <p class="gs-hint">Studio adds these checkouts. You can review the first message before starting each import.</p>}
+    </aside>
     </div>
   </>;
 }
@@ -487,17 +511,31 @@ function GitHubTab({ s, p, machine, workspace }: { s: State; p: Picker; machine:
   const scannedRemotes = useMemo(() => new Set(p.roots.flatMap((r) => r.result?.repositories ?? []).flatMap((r) => r.remote ? [remoteKey(r.remote)] : [])), [p.roots]);
   const onMachine = (r: GitHubRepositoryRow) => (r.repositoryId && s.repos.some((x) => x.id === r.repositoryId && !!x.folders[clientId]))
     || scannedRemotes.has(remoteKey(r.httpsLink)) || scannedRemotes.has(remoteKey(r.sshLink));
-  const copyAndOpen = () => {
-    if (!gh.start) return;
-    void navigator.clipboard?.writeText(gh.start.userCode).catch(() => {});
-    const address = githubWebAddress(gh.start.verificationUri);
+  const [failedCopy, setFailedCopy] = useState<string>();
+  const [copying, setCopying] = useState(false);
+  const copyAndOpen = async (event: MouseEvent) => {
+    const start = gh.start;
+    const button = event.currentTarget as HTMLButtonElement;
+    if (!start || copying) return;
+    const address = githubWebAddress(start.verificationUri);
+    setCopying(true);
+    try {
+      // The browser can take focus as soon as GitHub opens. Finish copying first.
+      await copyText(start.userCode);
+    } catch {
+      setFailedCopy(start.id);
+      return;
+    } finally {
+      setCopying(false);
+    }
+    if (!button.isConnected) return;
+    setFailedCopy(undefined);
+    act.toast(t('setup.github.copied'));
     if (address) window.open(address, '_blank', 'noopener');
-    act.toast(t('setup.github.copied', { code: gh.start.userCode }));
   };
-  const install = () => {
-    const address = gh.start?.installLink ? githubWebAddress(gh.start.installLink) : p.accounts.find((a) => a.installationLink)?.installationLink;
-    if (address) window.open(address, '_blank', 'noopener');
-  };
+  const selected = p.accounts.find(a => a.login === p.account) ?? p.accounts[0];
+  const address = githubWebAddress(selected?.installationLink || gh.start?.installLink || '');
+  const install = () => { if (address) window.open(address, '_blank', 'noopener'); };
   if (gh.phase === 'unavailable') return <p class="gs-hint">{t('setup.github.unavailable')}</p>;
   if (gh.phase === 'idle' || gh.phase === 'checking') return <p class="gs-hint" role="status"><Spinner size={13} />{t('setup.github.checking')}</p>;
   if (gh.phase === 'off' || gh.phase === 'starting') return <div class="gs-rows">
@@ -507,6 +545,8 @@ function GitHubTab({ s, p, machine, workspace }: { s: State; p: Picker; machine:
     </div>
   </div>;
   if (gh.phase === 'code' && gh.start) {
+    const manual = failedCopy === gh.start.id;
+    const address = githubWebAddress(gh.start.verificationUri);
     const minutes = Math.max(1, Math.round((gh.start.expiresAt - Date.now()) / 60_000));
     return <>
       <div class="gs-rows">
@@ -515,11 +555,14 @@ function GitHubTab({ s, p, machine, workspace }: { s: State; p: Picker; machine:
             <span class="gs-code" aria-label={t('setup.github.code')}>{gh.start.userCode}</span></span>
         </div>
       </div>
+      {manual && <p class="gs-hint err" role="alert">{t('setup.github.copy_failed')}{' '}
+        {address && <a href={address} target="_blank" rel="noopener noreferrer">{t('setup.github.open')}</a>}
+      </p>}
       <div class="gs-pick-foot">
         <span class="gs-state off" role="status"><Spinner />{t('setup.github.waiting')}</span>
         <span class="gs-acts">
           <button type="button" class="btn sm ghost" onClick={p.ghCancel}>{t('setup.cancel')}</button>
-          <button type="button" class="btn sm" onClick={copyAndOpen}><Icon name="external-link" size={14} /><span>{t('setup.github.copy_open')}</span></button>
+          <button type="button" class="btn sm" disabled={copying} onClick={copyAndOpen}><Icon name="external-link" size={14} /><span>{t('setup.github.copy_open')}</span></button>
         </span>
       </div>
     </>;
@@ -530,14 +573,22 @@ function GitHubTab({ s, p, machine, workspace }: { s: State; p: Picker; machine:
       <button type="button" class="btn sm" onClick={p.ghSignIn}>{t('setup.github.try_again')}</button>
     </div>
   </div>;
-  const login = gh.login ?? p.accounts.find((a) => a.kind === GithubAccountKind.PERSONAL)?.login ?? p.accounts[0]?.login ?? '';
+  const login = gh.login || p.accounts.find(a => a.kind === GithubAccountKind.PERSONAL)?.login;
   return <>
-    <div class="gs-rows">
-      <div class="gs-row"><span class="gs-mark done"><Icon name="check" size={12} /></span>
-        <span><b>{t('setup.github.signed_in_as', { login })}</b><small>{t('setup.github.signed_in_sub')}</small></span></div>
-      <div class="gs-row"><span class="gs-tile"><Icon name="shield-check" size={15} /></span>
-        <span><b>{t('setup.github.install_title')}</b><small>{t('setup.github.install_text')}</small></span>
-        <button type="button" class="btn sm" onClick={install}><Icon name="external-link" size={14} /><span>{t('setup.github.install')}</span></button></div>
+    <div class="gs-access">
+      <section>
+        <b><Icon name="circle-check" size={15} /> {login ? t('setup.github.signed_in_as', { login }) : 'Signed in to GitHub'}</b>
+        <p class="gs-hint">Device sign-in lets Studio act on your behalf within your GitHub permissions.</p>
+      </section>
+      <section>
+        <b><Icon name="shield-check" size={15} /> GitHub App access</b>
+        <p class="gs-hint">{selected ? selected.allRepositories
+          ? `All repositories on ${selected.login} (${selected.repositoryCount})`
+          : `${selected.repositoryCount} selected repositories on ${selected.login}`
+          : 'Install the app to choose which repositories Studio can access.'}</p>
+        <button type="button" class="btn sm" disabled={!address} onClick={install}><Icon name="external-link" size={14} />
+          <span>{selected ? 'Manage repository access' : t('setup.github.install')}</span></button>
+      </section>
     </div>
     {p.accounts.length === 0 ? <p class="gs-hint">{t('setup.github.no_accounts')} <button type="button" class="link sm" onClick={p.ghRefresh}>{t('setup.github.refresh')}</button></p> : <>
       <div class="gs-pick-h gs-gap">
@@ -547,9 +598,12 @@ function GitHubTab({ s, p, machine, workspace }: { s: State; p: Picker; machine:
         <button type="button" class="link sm" onClick={p.ghRefresh}>{t('setup.github.refresh')}</button>
       </div>
       <p class="gs-hint">{t('setup.repositories.clone_destination', { folder: <span class="mono">{workspace}</span>, machine: machine?.name ?? '' })}</p>
-      <input class="input gs-search" type="search" value={p.query} placeholder={t('setup.github.search', { login: p.account })} aria-label={t('setup.github.search_label')}
+      <div class="gs-query"><input class="input gs-search" type="search" value={p.query} placeholder={t('setup.github.search', { login: p.account })} aria-label={t('setup.github.search_label')}
         onInput={(e) => p.setQuery(e.currentTarget.value)} />
-      {p.reposLoading && !p.repos.length ? <p class="gs-hint" role="status"><Spinner size={13} />{t('setup.github.loading')}</p>
+        {p.reposLoading && <span role="status" aria-label={t('setup.github.loading')}><Spinner size={15} /></span>}
+      </div>
+      {p.searchFailed ? <p role="alert">GitHub search failed. <button class="link" type="button" onClick={p.ghRefresh}>Retry search</button></p>
+        : p.reposLoading && !p.repos.length ? null
         : !p.repos.length ? <p class="gs-hint">{t('setup.github.no_repositories')}</p>
         : <div class="gs-pick" role="group" aria-label={t('setup.github.repositories_of', { login: p.account })} aria-busy={p.reposLoading}>
           {p.repos.map((r) => {

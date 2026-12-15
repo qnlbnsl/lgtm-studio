@@ -1,13 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { exact, signIn } from './support';
-import { startSetup } from '../support/welcome';
 
 // The normal real-server project has one desktop viewport. This spec also runs the complete walk on a phone.
 for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]] as const) {
  test(`the Go client folder picker navigates, adds and distinguishes missing paths on ${name}`, async ({ page, request }) => {
   await page.setViewportSize({ width, height });
   await signIn(page, '/setup');
-  await startSetup(page);
+  await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
   // A fixture has a repository already, but setup can still be visited until it is completed.
   const ready = page.getByRole('button', { name: /^(Skip for now|Continue)$/ }).first();
   await expect(ready).toBeVisible();
@@ -56,7 +55,7 @@ for (const [name, width, height] of [['desktop', 1440, 900], ['phone', 390, 844]
 test('the Go client picker shows a disconnected client plainly', async ({ page, request }) => {
  await page.setViewportSize({ width: 1440, height: 900 });
  await signIn(page, '/setup');
-  await startSetup(page);
+  await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
  await page.getByRole('button', { name: /^(Skip for now|Continue)$/ }).first().click();
  await page.getByRole('button', { name: /^(Keep defaults and continue|Continue without changing models)$/ }).first().click();
  await page.getByRole('button', { name: 'Add folder', ...exact }).click();

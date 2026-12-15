@@ -140,6 +140,8 @@ message SignInMachine {
   RegistryCheckFailure check_failure = 6;
   // Runtime choices checked with this account at its current revision.
   HarnessDescription description = 7;
+  // The account is verified and the machine is still preparing its chat profile.
+  bool profile_pending = 8;
 }
 
 // RegistryCheckFailure identifies a verification step without sending provider output.

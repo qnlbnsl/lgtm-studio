@@ -56,11 +56,15 @@ func (s *Service) View(ctx context.Context, q Querier, r *v1.WatchModelDefaultsR
 	if req.TargetSignIn == "" {
 		req.Inventory = preferredPlacements(req.Inventory)
 	}
+	out.ModelNames = advertisedNames(req)
+	if kind, _ := scopeKind(r.Scope); kind == "service" {
+		out.TeamModels = s.teamOptions(inv)
+	}
 	seen := map[string]bool{}
 	for _, k := range md.Keys() {
 		req.Key = k
 		for _, h := range inv.SignedInHarnesses {
-			c := s.list.GuideCell(h, k)
+			c := s.catalog().GuideCell(h, k)
 			cell := &v1.ModelGuideCell{Harness: h, Key: keyPB(k), Status: v1.ModelGuideStatus_MODEL_GUIDE_STATUS_NOT_EVALUATED}
 			if c != nil {
 				cell.Status = v1.ModelGuideStatus(v1.ModelGuideStatus_value["MODEL_GUIDE_STATUS_"+upper(c.Status)])
@@ -75,18 +79,18 @@ func (s *Service) View(ctx context.Context, q Querier, r *v1.WatchModelDefaultsR
 		if k.Kind == md.Reviewer {
 			req.ReviewedSubjectID = "preview"
 		}
-		result, err := s.list.Resolve(req)
+		result, err := s.catalog().Resolve(req)
 		if err != nil {
 			return nil, invalid
 		}
 		resolution := resolutionPB(result, req, previewSources)
 		resolution.RequiredCapabilities = capabilitiesPB(req)
 		out.Previews = append(out.Previews, &v1.ModelLaunchPreview{Key: keyPB(k), Resolution: resolution, EditorChoices: s.editorChoices(req, inv.SignedInHarnesses)})
-		for _, g := range s.list.GroupDefaults {
+		for _, g := range s.catalog().GroupDefaults {
 			if slotMatchesKey(g, k) {
 				id := slotID(g)
 				if !seen[id] {
-					seed, _, err := s.list.Prefill(req)
+					seed, _, err := s.catalog().Prefill(req)
 					if err != nil {
 						return nil, err
 					}
@@ -121,4 +125,38 @@ func slotMatchesKey(s md.Slot, k md.Key) bool {
 		a = md.Any
 	}
 	return s.Group == k.Group() && s.Area == a && s.Complexity == k.Complexity
+}
+
+// A service view can cover several machines. If the labels disagree, use
+// the stable policy name until the user narrows the view to a machine.
+func advertisedNames(req md.Request) []*v1.AdvertisedModelName {
+	type key struct{ harness, model string }
+	labels := make(map[key]string)
+	var order []key
+	for _, p := range req.Inventory {
+		if !p.SignedIn || !p.Authorized || p.Blocked ||
+			req.TargetMachine != "" && p.MachineID != req.TargetMachine ||
+			req.TargetSignIn != "" && p.SignInID != req.TargetSignIn {
+			continue
+		}
+		for _, m := range p.Models {
+			if m.Label == "" {
+				continue
+			}
+			k := key{p.Harness, m.ModelID}
+			if old, ok := labels[k]; !ok {
+				order = append(order, k)
+				labels[k] = m.Label
+			} else if old != m.Label {
+				labels[k] = ""
+			}
+		}
+	}
+	var out []*v1.AdvertisedModelName
+	for _, k := range order {
+		if label := labels[k]; label != "" {
+			out = append(out, &v1.AdvertisedModelName{Harness: k.harness, ModelId: k.model, Label: label})
+		}
+	}
+	return out
 }

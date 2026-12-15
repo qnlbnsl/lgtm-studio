@@ -229,3 +229,24 @@ The folder belongs to the client, even when the website and server run elsewhere
 Only the screened `addon.json` travels back, in chunks up to a total of 512 kibibytes.
 The server checks the manifest again.
 A client without this call needs an update to use folder add-ons.
+
+On 2026-12-15, the development amendment to link revision 4 added an optional development site to `HttpExchange`.
+Personal mode continues opening local pages directly on the desktop.
+In Connect mode, a lead can open a development page on a Linux client through the current browser session.
+The server resolves the machine from the live project and start.
+The client verifies that the listener and accepted connection belong to that start before sending a request.
+The desktop gives the guest a separate origin and keeps the Studio session and relay credentials out of the page.
+Stopping the browser session revokes access.
+
+The development server must bind to the IPv4 loopback address on a port of at least 1024.
+The client permits a self-signed certificate only on the connection it verified.
+The relay reads pages and same-origin resources up to eight mebibytes each.
+It does not forward cookies, form submissions, WebSockets, or calls to a second port.
+A detached server outside the agent's process tree cannot be verified.
+An older client or a client without process verification must be updated or use a reachable web address instead.
+A standalone website cannot host the desktop relay.
+
+On 2026-12-15, the revision 4 development amendment added ordered import deliverables to the owner question and tool call.
+Only the server can bind an accepted question to a new project.
+The stage descriptions also record the existing repository scan and setup commit operations.
+Personal and Connect use the same messages.

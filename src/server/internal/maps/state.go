@@ -35,6 +35,7 @@ var (
 	errNoPlace      = store.NewDomainError("The project or repository was not found.")
 	errNoCheckout   = store.NewDomainError("The checkout of the map was not found.")
 	errNoAgent      = store.NewDomainError("No agent can build this map.")
+	errActiveTurn   = store.NewDomainError("Wait for the current turn to finish before drawing the architecture.")
 	errAgentBusy    = store.NewDomainError("The agent cannot receive a message now.")
 	errNotConnected = store.NewDomainError("The machine is not connected.")
 	errNoMap        = store.NewDomainError("The map has not been built.")
@@ -59,7 +60,7 @@ func publicError(err error) error {
 	case errors.Is(err, errTooLarge):
 		return connect.NewError(connect.CodeResourceExhausted, err)
 	case errors.Is(err, errNoCheckout), errors.Is(err, errNoAgent), errors.Is(err, errAgentBusy),
-		errors.Is(err, errNoMap), errors.Is(err, errNotRegular):
+		errors.Is(err, errNoMap), errors.Is(err, errNotRegular), errors.Is(err, errActiveTurn):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	}
 	return publicerr.OrUnreachable(err)

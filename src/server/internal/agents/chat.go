@@ -77,7 +77,7 @@ func (s *Service) StartChat(ctx context.Context, tx *store.Tx, chatID string, re
 		agent.ClientId, agent.Harness, agent.SignInId = req.ClientId, req.Harness, &req.SignInId
 		agent.PermissionLevel = webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 		agent.ModelId, agent.EffortId = optionalChoice(req.ModelId), optionalChoice(req.EffortId)
-		if s.modelPolicy != nil && agent.ModelId == nil && agent.EffortId == nil {
+		if s.modelPolicy != nil {
 			// Only portable sessions carry an account-specific description. A
 			// managed token still needs a governed launch for this exact account.
 			if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM sign_ins WHERE id=$1 AND harness=$2 AND sync_session)",
@@ -121,7 +121,9 @@ func (s *Service) StartChat(ctx context.Context, tx *store.Tx, chatID string, re
 		return "", errActionOffline
 	}
 	if c.role != roleGlobalChat {
-		err = tx.QueryRow(ctx, `SELECT a.id,a.harness,a.sign_in_id,a.model_id,a.effort_id,a.run_mode,a.owner_harness_default
+		err = tx.QueryRow(ctx, `SELECT a.id,a.harness,a.sign_in_id,
+ CASE WHEN a.owner_harness_default THEN a.owner_model_id ELSE a.model_id END,
+ CASE WHEN a.owner_harness_default THEN a.owner_effort_id ELSE a.effort_id END,a.run_mode,a.owner_harness_default
  FROM projects p JOIN agents a ON a.id=p.lead_agent_id AND a.project_id=p.id AND a.machine_id=p.machine_id
  JOIN repositories r ON r.id=p.repository_id
  WHERE p.id=$1 AND p.machine_id=$2 AND NOT p.archived AND NOT p.deleted AND NOT r.removed AND a.role='lead'
@@ -141,10 +143,9 @@ func (s *Service) StartChat(ctx context.Context, tx *store.Tx, chatID string, re
 		return "", err
 	}
 	if c.ownerDefault {
-		if err = modelpolicy.CheckOwnerChatClient(ctx, tx, agent.ClientId); err != nil {
+		if err = modelpolicy.CheckOwnerOptions(ctx, tx, agent.ClientId, agent.ModelId != nil || agent.EffortId != nil); err != nil {
 			return "", errChoiceUnavailable
 		}
-		agent.ModelId, agent.EffortId = nil, nil
 	} else {
 		if s.modelPolicy != nil {
 			if err = s.chatModel(ctx, tx, agent, c); err != nil {

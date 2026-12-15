@@ -1,7 +1,7 @@
 import { ModelDefaultGroup as G, ModelWorkKind as K, ModelWorkArea as A, ModelComplexity as C, ModelEffort,
   type ModelDefaultsEdit, type ModelEditorChoice, type ModelGroupSlot, type ModelLadder, type ModelSelection,
   type ModelWorkKey, type ResolvedModelDefaults } from '@lgtm/api/model_defaults';
-import { areas, atScope, configuredGroup, configuredLadder, groupOf, groups, keyId, modelName, sameLadder, slotFor, slotId, workLabel } from '../../model-policy';
+import { areas, atScope, awaitingAssignment, configuredGroup, configuredLadder, groupOf, groups, keyId, modelName, sameLadder, slotFor, slotId, workLabel } from '../../model-policy';
 import { HARNESSES } from '../../data';
 
 export const harnessName = (id: string) => HARNESSES[id]?.name ?? id;
@@ -49,9 +49,12 @@ export function dirtyCell(view: ResolvedModelDefaults, cell: Cell, edits: ModelD
   });
 }
 export const previewFor = (view: ResolvedModelDefaults, cell: Cell) => view.previews.find((p) => keyId(p.key) === keyId(cell.key));
+export const awaitsAssignment = (view: ResolvedModelDefaults, cell: Cell) =>
+  awaitingAssignment(previewFor(view, cell), orderOf(view, cell).ladder);
+
 export const fallingBack = (view: ResolvedModelDefaults, cell: Cell) => {
   const resolution = previewFor(view, cell)?.resolution;
-  return !!resolution && (!resolution.selection || resolution.rungRank > 1 || resolution.scopeFallbacks.length > 0);
+  return !!resolution && !awaitsAssignment(view, cell) && (!resolution.selection || resolution.rungRank > 1 || resolution.scopeFallbacks.length > 0);
 };
 /** Intersect server permissions for all work affected by this selection. Never infer eligibility here. */
 export function choicesFor(view: ResolvedModelDefaults, cells: Cell[]): ModelEditorChoice[] {

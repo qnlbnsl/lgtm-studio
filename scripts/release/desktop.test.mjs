@@ -72,7 +72,7 @@ test('staging packages desktop modules and notices without settings, test files 
   assert.ok(!existsSync(join(output, 'default_app.asar')));
   assert.ok(!existsSync(join(output, 'local.json')));
   const files = readdirSync(join(output, 'app'));
-  assert.ok(files.includes('browser-preload.cjs') && files.includes('browser.mjs') && files.includes('main.mjs') && files.includes('NOTICE') && files.includes('LICENSE'));
+  assert.ok(files.includes('browser-preload.cjs') && files.includes('connected-browser.cjs') && files.includes('browser.mjs') && files.includes('main.mjs') && files.includes('NOTICE') && files.includes('LICENSE'));
   assert.ok(!files.some(file => file.endsWith('.test.mjs') || file === 'local.json'));
   assert.equal(JSON.parse(readFileSync(join(output, 'app/package.json'))).version, '1.2.3');
   assert.equal(readFileSync(join(output, 'web/index.html'), 'utf8'), 'fixture');

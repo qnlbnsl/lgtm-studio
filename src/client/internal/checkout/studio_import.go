@@ -1,0 +1,304 @@
+package checkout
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"google.golang.org/protobuf/proto"
+)
+
+const setupPath = ".lgtm/studio.json"
+
+// Portable data, never a command, an account, a server address or a machine ID.
+type setupDocument struct {
+	Version int      `json:"version"`
+	Summary string   `json:"summary"`
+	Source  string   `json:"source"`
+	Design  string   `json:"design,omitempty"`
+	Screens []string `json:"screens,omitempty"`
+}
+
+func validSetup(d setupDocument) bool {
+	if d.Version != 1 || strings.TrimSpace(d.Summary) == "" || len(d.Summary) > 16384 || !utf8.ValidString(d.Summary) || strings.ContainsRune(d.Summary, 0) || !validObjectName(d.Source) || len(d.Screens) > 32 {
+		return false
+	}
+	if d.Design != "" && (!designName(d.Design) || !assetName(d.Design)) {
+		return false
+	}
+	for _, file := range d.Screens {
+		if !screenName(file) || !assetName(file) {
+			return false
+		}
+	}
+	return true
+}
+func assetName(name string) bool {
+	return len(name) <= 240 && ValidPath(name) == nil && !strings.ContainsAny(name, "\\\n\r\t") && utf8.ValidString(name)
+}
+func designName(name string) bool {
+	ext := strings.ToLower(path.Ext(name))
+	return ext == ".fig" || ext == ".pen"
+}
+func screenName(name string) bool {
+	ext := strings.ToLower(path.Ext(name))
+	return ext == ".html" || ext == ".htm"
+}
+
+// Do not read local credentials, arbitrary JSON, or an untracked replacement.
+// View only a bounded document from the selected commit.
+func (c *Checkout) readSetup(ctx context.Context, inv *web.RepositoryInventory) {
+	if inv.Head == "" {
+		return
+	}
+	spec := inv.Head + ":" + setupPath
+	b, code, err := gitRun(ctx, c.git, c.Path, nil, 32769, "cat-file", "blob", spec)
+	if err != nil || code != 0 {
+		return
+	}
+	var d setupDocument
+	decoder := json.NewDecoder(bytes.NewReader(b))
+	decoder.DisallowUnknownFields()
+	if len(b) > 32768 || !utf8.Valid(b) || decoder.Decode(&d) != nil || decoder.Decode(new(any)) != io.EOF || !validSetup(d) {
+		inv.Invalid = true
+		return
+	}
+	inv.Summary, inv.Source, inv.Design, inv.Screens = d.Summary, d.Source, d.Design, d.Screens
+}
+
+func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*link.GitCommitReply, error) {
+	d := setupDocument{Version: 1, Summary: req.Summary, Source: req.Head, Design: req.Design, Screens: req.Screens}
+	if !c.ReadOnly || !validSetup(d) || c.writableAt(setupPath) != nil {
+		return nil, readOnly()
+	}
+	release, ok := c.BeginGitRemote()
+	if !ok {
+		return nil, gitFailed()
+	}
+	defer release()
+	if head, ok := c.resolveCommit(ctx, "HEAD"); !ok || head != req.Head {
+		return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_CHANGED, "The checkout changed. Scan again.")
+	}
+	for _, file := range append(slices.Clone(d.Screens), d.Design) {
+		if file == "" {
+			continue
+		}
+		mode, err := c.gitRead(ctx, "--literal-pathspecs", "ls-tree", "-z", req.Head, "--", file)
+		if err != nil || !bytes.HasPrefix(mode, []byte("100")) || !bytes.HasSuffix(mode, []byte("\t"+file+"\x00")) {
+			return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_OTHER, "Choose a tracked design or screen and a shorter summary.")
+		}
+	}
+	data, err := json.MarshalIndent(d, "", "  ")
+	if err != nil || len(data) >= 32768 {
+		return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_OTHER, "Choose a tracked design or screen and a shorter summary.")
+	}
+	data = append(data, '\n')
+	if info, err := c.root.Lstat(".lgtm"); err == nil && !info.IsDir() {
+		return nil, readOnly()
+	} else if os.IsNotExist(err) {
+		if err = c.root.Mkdir(".lgtm", 0755); err != nil {
+			return nil, gitFailed()
+		}
+	}
+	// Create exclusively. A retry after a failed commit may use the exact same file.
+	prior, err := c.root.Lstat(setupPath)
+	if err == nil {
+		if !prior.Mode().IsRegular() || prior.Size() != int64(len(data)) {
+			return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_EXISTS, "The Studio setup already exists.")
+		}
+		got, err := c.root.ReadFile(setupPath)
+		if err != nil || !bytes.Equal(got, data) {
+			return nil, readOnly()
+		}
+	} else if os.IsNotExist(err) {
+		f, err := c.root.OpenFile(setupPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+		if err != nil {
+			return nil, gitFailed()
+		}
+		_, err = f.Write(data)
+		closed := f.Close()
+		if err != nil || closed != nil {
+			return nil, gitFailed()
+		}
+	} else {
+		return nil, readOnly()
+	}
+	// Keep ordinary changes to the main checkout prohibited. This private
+	// handle can commit only the document just reviewed by the owner.
+	writer := *c
+	writer.ReadOnly = false
+	return writer.Commit(ctx, &link.GitCommit{Message: "Import repository setup into LGTM Studio", OnlyPaths: []string{setupPath}, Identity: req.Identity})
+}
+
+// The import exception may only publish one new regular file on top of the
+// existing branch tip. Never include other local commits or a merge.
+func (c *Checkout) SetupCommit(ctx context.Context, head, parent string) bool {
+	if !validObjectName(head) || !validObjectName(parent) {
+		return false
+	}
+	line, err := c.gitRead(ctx, "rev-list", "--parents", "-1", head)
+	if err != nil || strings.TrimSpace(string(line)) != head+" "+parent {
+		return false
+	}
+	delta, err := c.gitRead(ctx, "diff-tree", "--no-commit-id", "--raw", "-r", "--no-renames", "-z", parent, head)
+	if err != nil || bytes.Count(delta, []byte{0}) != 2 || !bytes.HasPrefix(delta, []byte(":000000 100644 ")) || !bytes.HasSuffix(delta, []byte(" A\x00"+setupPath+"\x00")) {
+		return false
+	}
+	inv := &web.RepositoryInventory{Head: head}
+	c.readSetup(ctx, inv)
+	return inv.Source == parent && inv.Summary != ""
+}
+
+var sourceExtensions = map[string]bool{".go": true, ".ts": true, ".tsx": true, ".jsx": true, ".js": true, ".mjs": true, ".rs": true, ".java": true, ".py": true, ".c": true, ".h": true, ".cpp": true, ".cs": true, ".rb": true, ".swift": true, ".php": true, ".vue": true, ".svelte": true, ".kt": true, ".dart": true, ".css": true, ".html": true, ".proto": true, ".ex": true}
+var importLine = regexp.MustCompile(`(?m)^\s*(?:import\s+(?:[^'"\n]*?\s+from\s+)?|export\s+[^\n]*?\s+from\s+|from\s+|(?:const|let|var)\s+\w+\s*=\s*require\(|#include\s*|(?:\w+\s+)?)["']([A-Za-z0-9_./@-]+)["']|^\s*(?:from|import)\s+([A-Za-z_][A-Za-z0-9_.]*)`)
+
+func groupName(file string) string {
+	parts := strings.Split(file, "/")
+	if len(parts) == 1 {
+		return "Root"
+	}
+	if len(parts) >= 3 && slices.Contains([]string{"src", "packages", "apps", "libs", "services", "crates", "cmd", "internal"}, parts[0]) {
+		return parts[0] + "/" + parts[1]
+	}
+	return parts[0]
+}
+
+func (c *Checkout) RepositoryScan(ctx context.Context) (*web.RepositoryInventory, error) {
+	status, err := c.Status(ctx, &link.GitStatus{})
+	if err != nil {
+		return nil, err
+	}
+	inv := &web.RepositoryInventory{Head: status.Head, Branch: status.GetBranch(), Changed: len(status.Changes) > 0 || status.Truncated}
+	if u := status.Upstream; u != nil {
+		inv.Upstream = &web.GitUpstream{Remote: u.Remote, Ref: u.Ref}
+	}
+	c.readSetup(ctx, inv)
+	// Index tracked paths only. Never execute a build, parse a user script, or read ignored files.
+	const limit = 8 << 20
+	paths, code, err := gitRun(ctx, c.git, c.Path, nil, limit, "ls-files", "-z", "--cached")
+	if err != nil || code != 0 {
+		return nil, gitFailed()
+	}
+	if len(paths) >= limit {
+		inv.Partial = true
+		paths = paths[:max(0, bytes.LastIndexByte(paths, 0))]
+	}
+	groups := map[string]*web.ArchitectureComponent{}
+	sources := map[string]string{}
+	var files []string
+	for _, file := range strings.Split(string(paths), "\x00") {
+		if file == "" || !assetName(file) {
+			continue
+		}
+		if file == setupPath || file == ".lgtm/build-loop.json" || file == ".lgtm/tests.json" || file == "AGENTS.md" {
+			inv.Settings = append(inv.Settings, file)
+		}
+		if designName(file) && len(inv.Designs) < 24 {
+			inv.Designs = append(inv.Designs, file)
+		}
+		if screenName(file) && len(inv.Mockups) < 32 {
+			inv.Mockups = append(inv.Mockups, file)
+		}
+		if !sourceExtensions[strings.ToLower(path.Ext(file))] || strings.HasPrefix(file, "third_party/") || strings.Contains("/"+file, "/vendor/") || strings.Contains("/"+file, "/node_modules/") || strings.Contains(file, "/gen/") || strings.Contains(file, ".min.") {
+			continue
+		}
+		group := groupName(file)
+		g := groups[group]
+		if g == nil {
+			if len(groups) >= 80 || len(group) > 100 {
+				inv.Partial = true
+				continue
+			}
+			g = &web.ArchitectureComponent{Name: group}
+			groups[group] = g
+			inv.Components = append(inv.Components, g)
+		}
+		if len(g.Examples) < 4 {
+			g.Examples = append(g.Examples, file)
+		}
+		inv.Files++
+		g.Files++
+		files = append(files, file)
+		sources[file] = group
+		sources[strings.TrimSuffix(file, path.Ext(file))] = group
+		sources[path.Dir(file)] = group
+	}
+	var module string
+	if b := c.sampleSource("go.mod", 16384); b != nil {
+		fields := strings.Fields(string(b))
+		if len(fields) > 1 && fields[0] == "module" {
+			module = fields[1] + "/"
+		}
+	}
+	budget := 32 << 20
+	for i, file := range files {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if i >= 6000 || budget <= 0 {
+			inv.Partial = true
+			break
+		}
+		b := c.sampleSource(file, 256<<10)
+		if b == nil {
+			inv.Partial = true
+			continue
+		}
+		budget -= len(b)
+		g := groups[sources[file]]
+		if len(b) > 0 {
+			g.Lines += uint32(bytes.Count(b, []byte("\n")))
+			if b[len(b)-1] != '\n' {
+				g.Lines++
+			}
+		}
+		for _, match := range importLine.FindAllSubmatch(b, 256) {
+			target := string(match[1])
+			if target == "" {
+				target = strings.ReplaceAll(string(match[2]), ".", "/")
+			}
+			if strings.HasPrefix(target, ".") {
+				target = path.Join(path.Dir(file), target)
+			} else if module != "" && strings.HasPrefix(target, module) {
+				target = strings.TrimPrefix(target, module)
+			}
+			dep := sources[target]
+			if dep == "" {
+				dep = sources[strings.TrimSuffix(target, path.Ext(target))]
+			}
+			if dep != "" && dep != g.Name && !slices.Contains(g.Dependencies, dep) {
+				g.Dependencies = append(g.Dependencies, dep)
+			}
+		}
+	}
+	for proto.Size(inv) > 58<<10 && len(inv.Components) > 0 {
+		inv.Partial = true
+		inv.Components = inv.Components[:len(inv.Components)-1]
+	}
+	return inv, nil
+}
+func (c *Checkout) sampleSource(name string, limit int64) []byte {
+	info, err := c.root.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
+		return nil
+	}
+	f, err := c.root.Open(name)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil || int64(len(b)) > limit || bytes.IndexByte(b, 0) >= 0 {
+		return nil
+	}
+	return b
+}

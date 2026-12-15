@@ -3138,3 +3138,77 @@ A standalone `CLAUDE.md` still needs approval in the repository settings.
 Setup queues repository clones on the selected machine.
 The repository page offers one editable first message after cloning.
 An owner follow-up replaces the initial request when a repository conversation needs a new session.
+
+## Review a new model from Home
+
+On 2026-12-15, the owner chose to review new models before giving them work on a team.
+The same review applies to local and connected installations.
+A manual chat can use a model that a signed-in harness offers through the Agent Client Protocol.
+The picker sends the identifier that the harness supplied.
+
+Open “Needs attention” on Home to review a new model.
+Use “Discuss in chat” to describe the work to a signed-in Claude or Codex assistant.
+The read-only conversation stays in the global chat history.
+“Use suggestion” fills out a checklist that you can edit.
+You can also choose the jobs yourself.
+Enter the provider if the harness did not report it.
+“Save capabilities” approves those jobs across repositories on this server.
+Assign the model to a role in “Models”.
+Use “Team models” there to change or remove access.
+
+## Import a repository before planning work
+
+On 2026-12-15, the owner chose a repository import as the editable first message.
+The same first message applies to a clone and a folder already on disk.
+On a new repository agent start, the client checks the selected checkout for the workflow, test definition and portable setup.
+The check only reports known file names.
+In local mode it runs on the desktop.
+In connected mode it runs on the machine that holds the checkout.
+
+The template asks the agent to save a summary and propose only the remaining deliverables.
+The owner decides whether to start a separate project for them.
+A mockups project lets the owner review screens and their states with sample data.
+The import lead refines requirements and works through the assignments without a planning phase.
+
+An owner can start unrelated projects during a survey.
+The survey agent cannot start an import project by itself.
+The owner can review the summary, design file and sample screens under Repository setup in Settings.
+The owner can commit this selection as `.lgtm/studio.json`.
+The commit includes a format version and the source revision.
+Review the summary for secrets before committing.
+The file does not transfer sign-ins, conversations, task history or the database.
+A push can publish only that single new file on top of the current upstream tip.
+An owner who wants to keep the commit local can finish without pushing.
+On another machine, pull the same branch and select “Use saved setup” to restore it.
+Studio resolves the selected assets in the new checkout.
+This works in Personal mode and on a connected server.
+
+## The original built-in Architecture viewer
+
+The [dedicated Architecture agent](specs/2026-12-15-architecture-agent.md) supersedes this first design.
+
+On 2026-12-15, the owner chose a built-in Architecture view.
+Open Design and select Architecture.
+The client that holds the checkout groups tracked source files and estimates dependencies from imports.
+Select a component to see example files, dependencies and the components that use it.
+Refresh to see local changes.
+The scan is bounded and indicates partial results.
+It does not execute the application or load a generated page.
+Use “Ask in a new chat” to discuss a component in a separate conversation.
+The same controls apply on the desktop and when connected to a server.
+A remote checkout needs its client online for a fresh scan.
+
+## Personal setup and repository work on 2026-12-15
+
+- **One agent directory** (agreed). Search installed and available agents together. Sort by name, readiness, local usage, or the change in local usage over the last two weeks. The popularity figures describe this server's sessions.
+- **Lead and test writer choices** (agreed). Leads have one order, independent of complexity. The owner can pair a builder model and effort with an independent test writer from the saved order.
+- **Repository selection** (agreed). Show the GitHub identity and the installation's repository access separately. Keep the selection visible while a search runs or the owner switches tabs.
+- **Adjustable command centers** (agreed). The owner can resize each widget from the edges or with the keyboard. A tall widget can sit beside several smaller widgets. Save each layout on its server.
+- **Pull request reviews** (agreed). Show open GitHub pull requests in the repository command center. Start an isolated review of the selected changes. Let the owner read the coverage limits, edit a draft, and confirm a comment or approval before publishing.
+- **Import by agreement** (agreed). A background scan informs the first editable message. The owner decides whether to [start an import project](specs/2026-12-15-import-handoff.md). The import has requirements and a sequence of assignments.
+- **A separate Architecture agent** (agreed). [Architecture opens on demand](specs/2026-12-15-architecture-agent.md). The first version ships inside Studio. A future component plugin could contribute a tab at a designated location.
+- **Browser access for leads** (agreed). A lead can open a page in the desktop browser and bring its tab forward. The owner can remember read access for a site. Interaction needs separate approval. A verified development server can supply a read-only preview in Connect.
+
+Personal uses the local Studio session and server.
+Connect keeps settings, decisions, projects, and conversations on the selected server.
+The Electron app owns the browser tabs in either mode.
