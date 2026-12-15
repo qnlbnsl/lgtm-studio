@@ -56,6 +56,36 @@ func (j *joiner) eligibleEntry(at int) bool {
 	return true
 }
 
+// scriptFolders are the folders whose programs are tools of the people who build the product.
+var scriptFolders = map[string]bool{"scripts": true, "script": true, "tools": true, "bin": true, "hack": true, "deploy": true}
+
+// underScripts reports whether a folder is a folder of scripts and tools, or lies below one.
+func underScripts(folder string) bool {
+	for _, part := range strings.Split(strings.ToLower(folder), "/") {
+		if scriptFolders[part] {
+			return true
+		}
+	}
+	return false
+}
+
+// packageManifests are the files that declare a package of a language other than Go.
+var packageManifests = map[string]bool{
+	"package.json": true, "pyproject.toml": true, "requirements.txt": true, "setup.py": true, "setup.cfg": true, "pipfile": true,
+	"cargo.toml": true, "gemfile": true, "composer.json": true, "pom.xml": true, "build.gradle": true, "build.gradle.kts": true,
+	"deno.json": true, "mix.exs": true,
+}
+
+// manifestBeside reports whether a folder directly holds the manifest of a package.
+func (j *joiner) manifestBeside(folder string) bool {
+	for _, name := range j.folders[folder] {
+		if packageManifests[strings.ToLower(path.Base(name))] {
+			return true
+		}
+	}
+	return false
+}
+
 // pageScript returns the first tracked script that a page loads. A source that starts with a
 // slash is read from the folder of the website, and any other from the folder of the page.
 func (j *joiner) pageScript(at int, site string) string {
@@ -84,6 +114,15 @@ func (j *joiner) buildProcesses(found []PackageFact) {
 	add := func(candidate processCandidate) {
 		at, tracked := j.index[candidate.entry]
 		if !tracked || taken[candidate.entry] || !j.eligibleEntry(at) {
+			return
+		}
+		// A program of the product is a program that a newcomer would name: no library, and
+		// nothing below a folder of scripts and tools. Such a file stays an entry point.
+		where := folderOf(candidate.entry)
+		if candidate.held {
+			where = candidate.folder
+		}
+		if candidate.kind == "library" || underScripts(where) {
 			return
 		}
 		// A page starts in the script that it loads, so the script is the entry of its program.
@@ -168,7 +207,9 @@ func (j *joiner) buildProcesses(found []PackageFact) {
 		if file.facts == nil || file.category != catCode && file.category != catTooling {
 			continue
 		}
-		if imported[at] && file.language != LangGo {
+		// A loose script is no program of the product. A file of another language than Go starts a
+		// process only as the start file of a package, with the manifest of the package beside it.
+		if file.language != LangGo && (imported[at] || !j.manifestBeside(folderOf(file.rec.Path))) {
 			continue
 		}
 		for _, entry := range file.facts.Entries {
@@ -187,16 +228,6 @@ func (j *joiner) buildProcesses(found []PackageFact) {
 			break
 		}
 	}
-	// A folder with a program is no library, whatever its manifest exports.
-	programs := map[string]bool{}
-	for _, candidate := range candidates {
-		if candidate.held && candidate.kind != "library" {
-			programs[candidate.folder] = true
-		}
-	}
-	candidates = slices.DeleteFunc(candidates, func(candidate processCandidate) bool {
-		return candidate.held && candidate.kind == "library" && programs[candidate.folder]
-	})
 	sort.SliceStable(candidates, func(a, b int) bool { return candidates[a].entry < candidates[b].entry })
 
 	// The folder of a program below cmd is the folder above cmd, when no other program claims it.

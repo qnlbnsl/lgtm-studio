@@ -134,3 +134,88 @@ func TestLooksBinaryFindsTheZeroByte(t *testing.T) {
 		t.Errorf("countLines of nothing = %d", got)
 	}
 }
+
+// The paths of this table are real paths of the Studio repository that a rule by substring got
+// wrong: a product package whose name holds "mock", a product file whose name holds "tests", and
+// product files whose names hold "legacy" or end in "test".
+func TestClassifyMatchesWholeWordsOnly(t *testing.T) {
+	cases := []struct {
+		name     string
+		category linkv1.ArchitectureFileCategory
+		hint     string
+		without  []string
+	}{
+		{"src/server/internal/mockups/service.go", catCode, "", []string{hintMock}},
+		{"src/server/internal/mockups/migrations/0001_mockups.sql", catCode, hintMigration, []string{hintMock}},
+		// Studio has a feature that is called mocks, so these product files are no mocks.
+		{"src/frontend/src/screens/mocks.tsx", catCode, "", []string{hintMock}},
+		{"src/frontend/src/live/mock-controls.tsx", catCode, "", []string{hintMock}},
+		{"packages/engine/src/project/mocks.ts", catCode, "", []string{hintMock}},
+		{"web/src/api.mock.ts", catCode, hintMock, nil},
+		{"internal/store/mock_store.go", catCode, hintMock, nil},
+		{"internal/store/fake_clock.go", catCode, hintMock, nil},
+		{"design/mock/js/main.js", catCode, hintMock, nil},
+		// The sample server stands in for the real server, and "mock" is a whole word of its folder.
+		// It is code with the hint mock, so that the real server is preferred as the handler.
+		{"src/mock-server/src/engine.ts", catCode, hintMock, nil},
+		{"internal/board/frozen_tests.go", catCode, "", []string{hintMock, hintDeprecated}},
+		{"internal/board/frozen_test.go", catTest, "", nil},
+		{"internal/checkout/legacy_import.go", catCode, "", []string{hintDeprecated}},
+		{"internal/checkout/studio_import_legacy.go", catCode, "", []string{hintDeprecated}},
+		{"internal/legacy/import.go", catCode, hintDeprecated, nil},
+		{"src/server/internal/modelpolicy/legacy.go", catCode, "", []string{hintDeprecated}},
+		{"src/linktest/server.go", catCode, "", nil},
+		{"src/server/internal/vault/vaulttest/openbao.go", catCode, "", nil},
+		{"src/internal/testgit/env.go", catCode, "", nil},
+		{"src/linktest/testdata/product/main.go", catTest, hintFixture, nil},
+		{"internal/latest/latest.go", catCode, "", nil},
+		{"internal/contest/protest.go", catCode, "", nil},
+		{"internal/store/MockStore.java", catCode, hintMock, nil},
+		{"internal/store/store_mock.go", catCode, hintMock, nil},
+		{"internal/hammock/smock.go", catCode, "", []string{hintMock}},
+		{"internal/faker/unfaked.go", catCode, "", []string{hintMock}},
+		{"web/src/orders.test.ts", catTest, "", nil},
+		{"web/src/orders.spec.tsx", catTest, "", nil},
+		{"web/src/__tests__/orders.ts", catTest, "", nil},
+		{"web/tests/orders.ts", catTest, "", nil},
+		{"web/src/contests.ts", catCode, "", nil},
+		{"web/src/attest.ts", catCode, "", nil},
+		{"worker/test_tasks.py", catTest, "", nil},
+		{"worker/tasks_test.py", catTest, "", nil},
+		{"worker/latest.py", catCode, "", nil},
+		{"worker/protests.py", catCode, "", nil},
+		{"scripts/test-remote.py", catTooling, hintScript, nil},
+		{"tools/seed/main.go", catTooling, hintScript, nil},
+	}
+	for _, c := range cases {
+		category, hints := Classify(c.name, nil)
+		if category != c.category {
+			t.Errorf("Classify(%q) = %v, want %v", c.name, category, c.category)
+		}
+		if c.hint != "" && !slices.Contains(hints, c.hint) {
+			t.Errorf("Classify(%q) gives the hints %v, want %q among them", c.name, hints, c.hint)
+		}
+		for _, absent := range c.without {
+			if slices.Contains(hints, absent) {
+				t.Errorf("Classify(%q) gives the hint %q", c.name, absent)
+			}
+		}
+	}
+}
+
+func TestNameWordsSplitsAtSeparatorsAndCapitals(t *testing.T) {
+	for name, want := range map[string][]string{
+		"mock-server": {"mock", "server"},
+		"mockups":     {"mockups"},
+		"__mocks__":   {"mocks"},
+		"MockStore":   {"mock", "store"},
+		"store_mock":  {"store", "mock"},
+		"api.mock":    {"api", "mock"},
+		"HTTPServer":  {"httpserver"},
+		"":            nil,
+	} {
+		if got := nameWords(name); !slices.Equal(got, want) {
+			t.Errorf("nameWords(%q) = %v, want %v", name, got, want)
+		}
+	}
+}

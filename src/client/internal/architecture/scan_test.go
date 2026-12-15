@@ -679,3 +679,92 @@ func TestScanRunsNoProgramOfTheRepository(t *testing.T) {
 		}
 	}
 }
+
+// smallCheckout commits a few files into a new repository.
+func smallCheckout(t *testing.T, files map[string]string) string {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range files {
+		writeFile(t, root, name, content)
+	}
+	gitIn(t, root, "init", "-q", "-b", "main")
+	gitIn(t, root, "add", "-A")
+	gitIn(t, root, "commit", "-q", "-m", "A small program")
+	return root
+}
+
+func TestAProductFileNeverUsesADefinitionOfATestFile(t *testing.T) {
+	root := smallCheckout(t, map[string]string{
+		"go.mod":       "module example.com/small\n\ngo 1.24\n",
+		"a/run.go":     "package a\n\ntype sink interface {\n\tShutdown()\n\tFlushAll()\n}\n\n// Run uses a sink.\nfunc Run(s sink) {\n\ts.Shutdown()\n\ts.FlushAll()\n\tprepare()\n\tonlyInTests()\n}\n",
+		"a/real.go":    "package a\n\ntype real struct{}\n\nfunc (real) FlushAll() {}\n\nfunc prepare() {}\n",
+		"a/a_test.go":  "package a\n\nimport \"testing\"\n\ntype fake struct{}\n\nfunc (fake) Shutdown() {}\n\nfunc (fake) FlushAll() {}\n\nfunc onlyInTests() {}\n\nfunc prepare2() {}\n\nfunc TestRun(t *testing.T) {\n\tRun(fake{})\n\tprepare()\n}\n",
+		"a/b_test.go":  "package a\n\nfunc helper() { onlyInTests() }\n",
+		"cmd/tool.go":  "package main\n\nfunc main() {}\n",
+		"README.md":    "# Small\n",
+		"a/zz_test.go": "package a\n",
+	})
+	scan := scanFixture(t, root, Options{})
+	targets := map[string]string{}
+	for _, reference := range fileOf(scan, "a/run.go").GetReferences() {
+		targets[reference.GetName()] = reference.GetFile()
+		if strings.HasSuffix(reference.GetFile(), "_test.go") {
+			t.Errorf("run.go uses %s of the test file %s", reference.GetName(), reference.GetFile())
+		}
+	}
+	// The method that a product file and a test file both define leads to the product file.
+	if targets["FlushAll"] != "a/real.go" || targets["prepare"] != "a/real.go" {
+		t.Errorf("the references of run.go are %v", targets)
+	}
+	// The names that only test files define lead nowhere.
+	if _, found := targets["Shutdown"]; found {
+		t.Errorf("Shutdown is defined only in a test file, and run.go leads to %s", targets["Shutdown"])
+	}
+	if _, found := targets["onlyInTests"]; found {
+		t.Errorf("onlyInTests is defined only in a test file, and run.go leads to %s", targets["onlyInTests"])
+	}
+	// A test file may use both.
+	fromTest := map[string]string{}
+	for _, reference := range fileOf(scan, "a/b_test.go").GetReferences() {
+		fromTest[reference.GetName()] = reference.GetFile()
+	}
+	if fromTest["onlyInTests"] != "a/a_test.go" {
+		t.Errorf("the references of the test file are %v", fromTest)
+	}
+}
+
+func TestOnlyProgramsOfTheProductAreProcesses(t *testing.T) {
+	root := smallCheckout(t, map[string]string{
+		"go.mod":                    "module example.com/small\n\ngo 1.24\n",
+		"cmd/smalld/main.go":        "package main\n\nfunc main() {}\n",
+		"scripts/release/main.go":   "package main\n\nfunc main() {}\n",
+		"tools/gen/main.go":         "package main\n\nfunc main() {}\n",
+		"deploy/test/relay/main.go": "package main\n\nfunc main() {}\n",
+		"hack/fix.go":               "package main\n\nfunc main() {}\n",
+		"internal/mockups/serve.go": "package mockups\n\n// Serve answers.\nfunc Serve() {}\n",
+	})
+	scan := scanFixture(t, root, Options{})
+	if len(scan.GetProcesses()) != 1 || scan.GetProcesses()[0].GetId() != "smalld" {
+		t.Errorf("the processes are %v, want the one program of the product", scan.GetProcesses())
+	}
+	// A tool stays an entry point, with the hint script on its file.
+	entries := map[string]bool{}
+	for _, entry := range scan.GetEntryPoints() {
+		entries[entry.GetPath()] = true
+	}
+	for _, name := range []string{"scripts/release/main.go", "tools/gen/main.go", "deploy/test/relay/main.go", "hack/fix.go"} {
+		if !entries[name] {
+			t.Errorf("%s is no entry point: %v", name, scan.GetEntryPoints())
+		}
+		file := fileOf(scan, name)
+		if !slices.Contains(file.GetHints(), hintScript) || file.GetProcess() != "" {
+			t.Errorf("%s: hints %v, process %q", name, file.GetHints(), file.GetProcess())
+		}
+	}
+	if file := fileOf(scan, "internal/mockups/serve.go"); file.GetCategory() != catCode || len(file.GetHints()) != 0 {
+		t.Errorf("the product package mockups: category %v, hints %v", file.GetCategory(), file.GetHints())
+	}
+}

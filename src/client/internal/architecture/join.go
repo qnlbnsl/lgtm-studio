@@ -513,6 +513,10 @@ func (j *joiner) references(at int) []*linkv1.ArchitectureScanReference {
 	}
 	seen := map[key]bool{}
 	var out []*linkv1.ArchitectureScanReference
+	// A file that is no test can never use a definition of a test file, so a name that only test
+	// files define leads nowhere for it.
+	callerIsTest := file.category == catTest
+	usable := func(candidate int) bool { return callerIsTest || j.files[candidate].category != catTest }
 	for _, use := range facts.Uses {
 		if len(out) >= maxReferences {
 			break
@@ -529,28 +533,33 @@ func (j *joiner) references(at int) []*linkv1.ArchitectureScanReference {
 				if j.names[index] == nil {
 					continue
 				}
-				if _, defined := j.names[index][name]; defined && name != "" {
+				if _, defined := j.names[index][name]; defined && name != "" && usable(index) {
 					target = index
 					break
 				}
 			}
-			if target < 0 && len(targets) == 1 {
+			if target < 0 && len(targets) == 1 && usable(j.index[targets[0]]) {
 				target = j.index[targets[0]]
 			}
 		case use.Import == UseSamePackage && name != "":
 			for _, sibling := range j.siblings[j.siblingKey(at)] {
-				if sibling == at {
+				if sibling == at || !usable(sibling) {
 					continue
 				}
 				if _, defined := j.names[sibling][name]; defined {
-					target = sibling
-					break
+					// A definition outside the tests comes before one in a test file.
+					if target < 0 || j.files[target].category == catTest && j.files[sibling].category != catTest {
+						target = sibling
+					}
+					if j.files[sibling].category != catTest {
+						break
+					}
 				}
 			}
 			if target < 0 && len(j.definedIn[name]) > 0 && len(j.imports[at]) > 0 {
 				imported := j.importedFiles(at)
 				for _, candidate := range j.definedIn[name] {
-					if imported[candidate] {
+					if imported[candidate] && usable(candidate) {
 						target = candidate
 						break
 					}
@@ -562,7 +571,7 @@ func (j *joiner) references(at int) []*linkv1.ArchitectureScanReference {
 			}
 			found := 0
 			for _, sibling := range j.siblings[j.siblingKey(at)] {
-				if sibling != at && j.methods[sibling][name] {
+				if sibling != at && j.methods[sibling][name] && usable(sibling) {
 					found++
 					target = sibling
 				}
@@ -570,7 +579,7 @@ func (j *joiner) references(at int) []*linkv1.ArchitectureScanReference {
 			if found == 0 && len(j.methodIn[name]) > 0 && len(j.imports[at]) > 0 {
 				imported := j.importedFiles(at)
 				for _, candidate := range j.methodIn[name] {
-					if imported[candidate] {
+					if imported[candidate] && usable(candidate) {
 						found++
 						target = candidate
 					}
