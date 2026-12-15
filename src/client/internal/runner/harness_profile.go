@@ -156,7 +156,10 @@ func codexLaunchConfig(tools *acpToolServer, globalChat bool) string {
 		config["features"] = map[string]bool{"shell_tool": false, "unified_exec": false, "multi_agent": false}
 		config["web_search"] = "disabled"
 		config["shell_environment_policy"] = map[string]string{"inherit": "none"}
-	} else if tools != nil {
+	}
+	// A global chat has no tool server, except the dedicated Architecture agent's (2026-12-15).
+	// Its shell, its search and its other agents stay off.
+	if tools != nil {
 		config["mcp_servers"] = map[string]any{toolsServerName: map[string]any{
 			"command":          tools.Command,
 			"args":             append([]string{}, tools.Args...),

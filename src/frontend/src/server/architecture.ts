@@ -1,0 +1,326 @@
+// The Architecture of a repository on the server.
+//
+// The owner decided on 2026-12-15 that Architecture opens on demand. This module therefore starts nothing by itself.
+// `watchArchitecture` only follows the saved state of one repository. An analysis starts in `startAnalysis`, and the
+// page calls that function only when a person presses Start, Retry or Refresh.
+//
+// A saved graph is too large to send whole, so the page reads it in parts: the graph's lists once, one board for each
+// place, one item for the details panel and one connection for a link. `graphReader` keeps every answer for as long
+// as the session lasts, under the identifier of its graph. A new graph has a new identifier and so a new reader.
+//
+// A call that changes something carries a request key. A call that got no answer keeps its key, so a second click
+// sends the same request again and the server answers it from its receipt.
+import { create } from '@bufbuild/protobuf';
+import type { CallOptions } from '@connectrpc/connect';
+import {
+  ArchitectureExportFormat, ArchitectureJobState, ArchitectureService, ArchitectureStateSchema,
+  type ArchitectureBoard, type ArchitectureConnection, type ArchitectureCard, type ArchitectureCorrection, type ArchitectureEstimate,
+  type ArchitectureFlow, type ArchitectureGraph, type ArchitectureHit, type ArchitectureItem, type ArchitectureItemKind,
+  type ArchitectureJob, type ArchitectureLinkKind, type ArchitectureState, type ArchitectureStatus, type AskArchitectureResponse,
+  type ArchitectureCorrectionSchema, type StartArchitectureAnalysisResponse,
+} from '@lgtm/api/architecture';
+import type { MessageInitShape } from '@bufbuild/protobuf';
+import { ChatScope, type Chat } from '@lgtm/api/chats';
+import type { Checkout, CheckoutRef } from '@lgtm/api/checkouts';
+import { actionOptions, requestKey } from './agent-actions';
+import { agentActionUnresolved } from './agent-copy';
+import { offers } from './api';
+import { filePath, refKey } from './checkouts';
+import { expireSession, reason, waitForRetry, type SessionScope } from './sync';
+
+export { ArchitectureExportFormat, ArchitectureJobState };
+
+/** True when the server answers Architecture. */
+export const architectureOffered = (): boolean => offers(ArchitectureService.typeName);
+
+/** True while the job runs. */
+export const jobRunning = (job: ArchitectureJob | undefined): boolean => job?.state === ArchitectureJobState.RUNNING;
+
+// ---- the watch -------------------------------------------------------------------------------------
+
+/**
+ * Follows the Architecture state of one repository until the returned function is called.
+ * It is the only call that opening the page makes, and it starts no analysis.
+ */
+export function watchArchitecture(
+  scope: SessionScope, repositoryId: string, onState: (state: ArchitectureState) => void, onError: (text: string) => void,
+): () => void {
+  const stop = new AbortController();
+  const signal = AbortSignal.any([scope.signal, stop.signal]);
+  void (async () => {
+    for (let wait = 500; !signal.aborted && scope.isCurrent(); wait = Math.min(wait * 2, 8000)) {
+      // A reconnect waits for its first message, so a change never lands on a state of an older connection.
+      let listed = false;
+      try {
+        for await (const { change } of scope.clients.architecture.watchArchitecture({ repositoryId }, { signal })) {
+          if (signal.aborted) return;
+          if (change.case === 'all') {
+            listed = true;
+            const states = change.value.states;
+            onState(states.find((state) => state.repositoryId === repositoryId) ?? states[0] ?? create(ArchitectureStateSchema, { repositoryId }));
+          } else if (change.case === 'saved' && listed) onState(change.value);
+          else continue;
+          wait = 500;
+        }
+      } catch (error) {
+        if (signal.aborted || expireSession(scope, error)) return;
+        onError(reason(error));
+      }
+      await waitForRetry(signal, wait);
+    }
+  })();
+  return () => stop.abort();
+}
+
+// ---- calls that change something -------------------------------------------------------------------
+
+const sessionKeys = new WeakMap<SessionScope, Map<string, string>>();
+
+/** Sends one changing call under the request key of its intent, and returns the answer. */
+async function keyed<T>(scope: SessionScope, intent: string, call: (options: CallOptions) => Promise<T>): Promise<T> {
+  let keys = sessionKeys.get(scope);
+  if (!keys) sessionKeys.set(scope, keys = new Map());
+  const key = keys.get(intent) ?? requestKey();
+  keys.set(intent, key);
+  try {
+    const reply = await call({ ...actionOptions(scope, key, scope.signal), timeoutMs: 30_000 });
+    if (keys.get(intent) === key) keys.delete(intent);
+    return reply;
+  } catch (error) {
+    if (keys.get(intent) === key && !agentActionUnresolved(error)) keys.delete(intent);
+    expireSession(scope, error);
+    throw error;
+  }
+}
+
+/** What a person chose for one analysis. The account fields are empty for a scan without the agent. */
+export interface AnalysisChoice {
+  checkout: CheckoutRef | undefined;
+  useAgent: boolean;
+  refresh: boolean;
+  harness: string;
+  signInId: string;
+  modelId: string;
+  effortId: string;
+}
+
+/** The choices of a job that ended, so that Retry asks for the same analysis. */
+export function choiceOfJob(job: ArchitectureJob): AnalysisChoice {
+  return {
+    checkout: job.checkout, useAgent: job.useAgent, refresh: job.refresh,
+    harness: job.harness, signInId: job.signInId, modelId: job.modelId, effortId: job.effortId,
+  };
+}
+
+/** The request that a choice sends. A scan alone never names an account. */
+export function startRequest(repositoryId: string, choice: AnalysisChoice) {
+  const { checkout, useAgent, refresh } = choice;
+  return {
+    repositoryId, checkout, useAgent, refresh,
+    harness: useAgent ? choice.harness : '', signInId: useAgent ? choice.signInId : '',
+    modelId: useAgent ? choice.modelId : '', effortId: useAgent ? choice.effortId : '',
+  };
+}
+
+/**
+ * Starts the one job of a repository. The page calls it only after a person pressed Start, Retry or Refresh.
+ * When a job already runs, the server starts nothing and the answer holds that job.
+ */
+export function startAnalysis(scope: SessionScope, repositoryId: string, choice: AnalysisChoice): Promise<StartArchitectureAnalysisResponse> {
+  const request = startRequest(repositoryId, choice);
+  const intent = 'start:' + JSON.stringify([repositoryId, refKey(choice.checkout), request.useAgent, request.refresh, request.harness, request.signInId, request.modelId, request.effortId]);
+  return keyed(scope, intent, (options) => scope.clients.architecture.startArchitectureAnalysis(request, options));
+}
+
+/** Stops a running job. The saved graph stays as it was. */
+export async function cancelAnalysis(scope: SessionScope, jobId: string): Promise<ArchitectureJob | undefined> {
+  return (await keyed(scope, 'cancel:' + jobId, (options) => scope.clients.architecture.cancelArchitectureAnalysis({ jobId }, options))).job;
+}
+
+/** Saves a correction of the person. An empty identifier makes a new one. */
+export async function saveCorrection(
+  scope: SessionScope, repositoryId: string, correction: MessageInitShape<typeof ArchitectureCorrectionSchema>,
+): Promise<ArchitectureCorrection | undefined> {
+  const intent = 'correct:' + JSON.stringify([repositoryId, correction.id, correction.kind, correction.itemId, correction.toItemId, correction.text, correction.status, correction.linkKind]);
+  const reply = await keyed(scope, intent, (options) => scope.clients.architecture.saveArchitectureCorrection({ repositoryId, correction }, options));
+  forgetGraphs(scope);
+  return reply.correction;
+}
+
+/** Removes a correction. */
+export async function removeCorrection(scope: SessionScope, repositoryId: string, correctionId: string): Promise<void> {
+  await keyed(scope, 'uncorrect:' + correctionId, (options) => scope.clients.architecture.removeArchitectureCorrection({ repositoryId, correctionId }, options));
+  forgetGraphs(scope);
+}
+
+/** A question for the dedicated conversation. The account is needed only before the conversation exists. */
+export interface Question {
+  repositoryId: string;
+  text: string;
+  itemIds: string[];
+  graphId: string;
+  harness?: string;
+  signInId?: string;
+  modelId?: string;
+  effortId?: string;
+}
+
+/** The largest question, in bytes, and the most items a question can name. */
+export const QUESTION_BYTES = 8000;
+export const QUESTION_ITEMS = 12;
+
+/** Sends a question to the dedicated conversation, and returns the conversation. The answer arrives on the watch. */
+export function askArchitecture(scope: SessionScope, question: Question): Promise<AskArchitectureResponse> {
+  const request = { ...question, itemIds: question.itemIds.slice(0, QUESTION_ITEMS) };
+  return keyed(scope, 'ask:' + JSON.stringify([request.repositoryId, request.graphId, request.text, request.itemIds]),
+    (options) => scope.clients.architecture.askArchitecture(request, options));
+}
+
+// ---- calls that only read --------------------------------------------------------------------------
+
+const reading = (scope: SessionScope, signal?: AbortSignal): CallOptions =>
+  ({ signal: signal ? AbortSignal.any([scope.signal, signal]) : scope.signal, timeoutMs: 30_000 });
+
+/** Measures one checkout before an analysis. It reads no file content and starts nothing. */
+export async function estimateAnalysis(scope: SessionScope, repositoryId: string, checkout: CheckoutRef, signal?: AbortSignal): Promise<ArchitectureEstimate | undefined> {
+  return (await scope.clients.architecture.estimateArchitectureAnalysis({ repositoryId, checkout }, reading(scope, signal))).estimate;
+}
+
+/**
+ * The checkouts that an analysis can scan: the saved folders of the repository.
+ * A worktree of an agent is left out, because the contract accepts a saved folder only.
+ */
+export async function scanCheckouts(scope: SessionScope, repositoryId: string, signal?: AbortSignal): Promise<Checkout[]> {
+  const { checkouts } = await scope.clients.files.listCheckouts({ projectId: '', repositoryId }, reading(scope, signal));
+  return checkouts.filter((checkout) => checkout.ref?.place.case === 'folderId');
+}
+
+/** The dedicated conversation of a repository, or nothing before the first agent step or question. */
+export async function architectureChat(scope: SessionScope, repositoryId: string, chatId: string, signal?: AbortSignal): Promise<Chat | undefined> {
+  const { chats } = await scope.clients.chats.listChats({ scope: ChatScope.GLOBAL, architectureRepositoryId: repositoryId }, reading(scope, signal));
+  return chats.find((chat) => chat.id === chatId) ?? chats[0];
+}
+
+/** One exported graph as a file. */
+export interface ExportedFile { fileName: string; mediaType: string; parts: Uint8Array[] }
+
+/** Reads the whole export stream. The first part names the file. */
+export async function exportArchitecture(scope: SessionScope, graphId: string, format: ArchitectureExportFormat, signal?: AbortSignal): Promise<ExportedFile> {
+  const file: ExportedFile = { fileName: '', mediaType: '', parts: [] };
+  const options: CallOptions = { signal: signal ? AbortSignal.any([scope.signal, signal]) : scope.signal };
+  for await (const part of scope.clients.architecture.exportArchitecture({ graphId, format }, options)) {
+    if (!file.fileName && part.fileName) file.fileName = part.fileName;
+    if (!file.mediaType && part.mediaType) file.mediaType = part.mediaType;
+    if (part.data.length) file.parts.push(part.data);
+  }
+  return file;
+}
+
+/** What one board request names. */
+export interface BoardQuery {
+  itemId: string;
+  page: number;
+  hiddenKinds: ArchitectureLinkKind[];
+  hiddenStatuses: ArchitectureStatus[];
+}
+const boardKey = (query: BoardQuery) => JSON.stringify([query.itemId, query.page, [...query.hiddenKinds].sort(), [...query.hiddenStatuses].sort()]);
+
+/** The connections behind one link of a board. */
+export interface ConnectionPage { connections: ArchitectureConnection[]; total: number; from: ArchitectureCard | undefined; to: ArchitectureCard | undefined }
+/** The results of one search. */
+export interface SearchResult { hits: ArchitectureHit[]; total: number }
+
+/** Reads one saved graph in parts, and keeps each answer. */
+export interface GraphReader {
+  readonly graphId: string;
+  /** The lists of the graph. The server is asked once for each graph. */
+  graph(repositoryId: string): Promise<ArchitectureGraph>;
+  /** A board that was already read, without a call. */
+  boardNow(query: BoardQuery): ArchitectureBoard | undefined;
+  board(query: BoardQuery, signal?: AbortSignal): Promise<ArchitectureBoard>;
+  item(itemId: string, signal?: AbortSignal): Promise<ArchitectureItem>;
+  connection(from: string, to: string, page: number, signal?: AbortSignal): Promise<ConnectionPage>;
+  search(query: string, kinds: ArchitectureItemKind[], signal?: AbortSignal): Promise<SearchResult>;
+  /** A path between two items, or nothing when no connections join them. */
+  trace(from: string, to: string, signal?: AbortSignal): Promise<ArchitectureFlow | undefined>;
+}
+
+function openReader(scope: SessionScope, graphId: string): GraphReader {
+  const client = scope.clients.architecture;
+  let graph: Promise<ArchitectureGraph> | undefined;
+  const boards = new Map<string, ArchitectureBoard>();
+  const items = new Map<string, ArchitectureItem>();
+  const connections = new Map<string, ConnectionPage>();
+  const traces = new Map<string, ArchitectureFlow | undefined>();
+  // An answer is kept only when it arrived. A failed or cancelled call is asked again.
+  async function kept<T>(cache: Map<string, T>, key: string, read: () => Promise<T>): Promise<T> {
+    if (cache.has(key)) return cache.get(key)!;
+    const value = await read();
+    cache.set(key, value);
+    return value;
+  }
+  return {
+    graphId,
+    graph(repositoryId) {
+      if (!graph) {
+        const call = client.getArchitectureGraph({ repositoryId, graphId }, reading(scope)).then((reply) => {
+          if (!reply.graph) throw new Error(reason(undefined));
+          return reply.graph;
+        });
+        graph = call;
+        call.catch(() => { if (graph === call) graph = undefined; });
+      }
+      return graph;
+    },
+    boardNow: (query) => boards.get(boardKey(query)),
+    board: (query, signal) => kept(boards, boardKey(query), async () => {
+      const { board } = await client.getArchitectureBoard({ graphId, ...query }, reading(scope, signal));
+      if (!board) throw new Error(reason(undefined));
+      return board;
+    }),
+    item: (itemId, signal) => kept(items, itemId, async () => {
+      const { item } = await client.getArchitectureItem({ graphId, itemId }, reading(scope, signal));
+      if (!item) throw new Error(reason(undefined));
+      return item;
+    }),
+    connection: (from, to, page, signal) => kept(connections, JSON.stringify([from, to, page]), async () => {
+      const reply = await client.getArchitectureConnection({ graphId, from, to, page }, reading(scope, signal));
+      return { connections: reply.connections, total: reply.total, from: reply.from, to: reply.to };
+    }),
+    async search(query, kinds, signal) {
+      const reply = await client.searchArchitecture({ graphId, query, kinds }, reading(scope, signal));
+      return { hits: reply.hits, total: reply.total };
+    },
+    trace: (from, to, signal) => kept(traces, JSON.stringify([from, to]), async () =>
+      (await client.traceArchitecturePath({ graphId, from, to }, reading(scope, signal))).flow),
+  };
+}
+
+const readers = new WeakMap<SessionScope, Map<string, GraphReader>>();
+
+/** The reader of one graph. Every caller of a session shares it. */
+export function graphReader(scope: SessionScope, graphId: string): GraphReader {
+  let open = readers.get(scope);
+  if (!open) readers.set(scope, open = new Map());
+  let reader = open.get(graphId);
+  if (!reader) open.set(graphId, reader = openReader(scope, graphId));
+  return reader;
+}
+
+/** Drops what the readers keep. A correction changes cards, links and lists of a graph that keeps its identifier. */
+export function forgetGraphs(scope: SessionScope): void {
+  readers.delete(scope);
+}
+
+// ---- addresses ---------------------------------------------------------------------------------------
+
+/**
+ * The address of a source location on the Files page of the repository, at the checkout that the graph was drawn from.
+ * Line 0 opens the whole file.
+ */
+export function sourcePath(repositoryId: string, checkout: CheckoutRef | undefined, path: string, line = 0): string {
+  const base = '/r/' + encodeURIComponent(repositoryId);
+  const key = refKey(checkout);
+  const address = key ? filePath(base, key, path) : `${base}/files?${new URLSearchParams({ f: path })}`;
+  return line > 0 ? `${address}&line=${line}` : address;
+}

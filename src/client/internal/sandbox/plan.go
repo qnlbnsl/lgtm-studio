@@ -18,6 +18,10 @@ import (
 type Spec struct {
 	// GlobalChat confines the runtime to an empty directory and its own sign-in.
 	GlobalChat bool
+	// ArchitectureTools is true for the global chat of the dedicated Architecture agent (decision of
+	// 2026-12-15). It is the only global chat whose sandbox shows a tool socket and the client
+	// program that serves it. A start that is not a global chat never sets it.
+	ArchitectureTools bool
 	// ReadOnlyCheckout includes the common Git folder of a linked worktree.
 	ReadOnlyCheckout bool
 	// ModelProxyPort confines outbound IP to the model service relay on macOS.
@@ -168,6 +172,8 @@ func NewPlan(spec Spec) (*Plan, error) {
 		if err := checkGlobalChat(spec); err != nil {
 			return nil, err
 		}
+	} else if spec.ArchitectureTools {
+		return nil, errors.New("sandbox: the Architecture tools belong to a global chat")
 	}
 	realHome, realState := resolvePath(spec.Home), resolvePath(spec.StateFolder)
 	checkouts := linkedMainCheckoutPaths(spec)

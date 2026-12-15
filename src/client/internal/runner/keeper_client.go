@@ -1673,8 +1673,8 @@ func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
 	pending := guardJournal{
 		AgentID: record.AgentID, StartID: record.StartID, RunID: l.run, Phase: guardPendingLaunch,
 		CheckoutPath: record.CheckoutPath, Device: record.Device, Inode: record.Inode, Unborn: record.Unborn,
-		GlobalChatID: record.GlobalChatID,
-		GitIdentity:  record.GitIdentity, CheckoutBoot: record.CheckoutBoot,
+		GlobalChatID: record.GlobalChatID, ArchitectureTools: record.ArchitectureTools,
+		GitIdentity: record.GitIdentity, CheckoutBoot: record.CheckoutBoot,
 		FirstCommit: record.FirstCommit, Worktree: record.Worktree, SharedClaimAgent: record.SharedClaimAgent,
 		Requests: written.Requests, Handover: true,
 	}

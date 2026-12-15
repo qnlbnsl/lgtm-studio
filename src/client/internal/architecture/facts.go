@@ -83,7 +83,20 @@ type Use struct {
 	Name string `json:"n,omitempty"`
 }
 
-// Endpoint is one address that the file declares or answers.
+// Values of Use.Import below zero. Only an analyzer of a language without an import for every
+// name writes them.
+const (
+	// UseSamePackage says that the name is visible without an import. The join step looks for it in
+	// the other files of the same package, and then in the files of the file's imports.
+	UseSamePackage = -1
+	// UseMethodByName says that the name is a method that is called on a value of an unknown type.
+	// The join step matches it by its spelling among the methods that the file can reach.
+	UseMethodByName = -2
+)
+
+// Endpoint is one address that the file declares or answers. An Endpoint with an empty Address
+// that is not Declared is a weak handler: the join step keeps it only when one of its keys joins
+// it with a declaration.
 type Endpoint struct {
 	// Kind is one of the Kind constants.
 	Kind   string `json:"k"`
@@ -104,6 +117,9 @@ type Endpoint struct {
 	// Mount is the name of a router or a group that the address is registered on, when the file
 	// cannot know the prefix. The join step adds the prefix of the place that mounts the router.
 	Mount string `json:"o,omitempty"`
+	// Weight ranks the handlers of one address when several places hold one. The join step keeps
+	// the heaviest. Zero is the ordinary weight.
+	Weight int `json:"w,omitempty"`
 }
 
 // RemoteCall is one place where the file calls an address.
