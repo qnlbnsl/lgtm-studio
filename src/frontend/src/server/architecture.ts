@@ -14,7 +14,7 @@ import { create } from '@bufbuild/protobuf';
 import type { CallOptions } from '@connectrpc/connect';
 import {
   ArchitectureExportFormat, ArchitectureJobState, ArchitectureService, ArchitectureStateSchema,
-  type ArchitectureBoard, type ArchitectureConnection, type ArchitectureCard, type ArchitectureCorrection, type ArchitectureEstimate,
+  type ArchitectureBoard, type ArchitectureCorrection, type ArchitectureEstimate, type GetArchitectureConnectionResponse,
   type ArchitectureFlow, type ArchitectureGraph, type ArchitectureHit, type ArchitectureItem, type ArchitectureItemKind,
   type ArchitectureJob, type ArchitectureLinkKind, type ArchitectureState, type ArchitectureStatus, type AskArchitectureResponse,
   type ArchitectureCorrectionSchema, type StartArchitectureAnalysisResponse,
@@ -225,8 +225,6 @@ export interface BoardQuery {
 }
 const boardKey = (query: BoardQuery) => JSON.stringify([query.itemId, query.page, [...query.hiddenKinds].sort(), [...query.hiddenStatuses].sort()]);
 
-/** The connections behind one link of a board. */
-export interface ConnectionPage { connections: ArchitectureConnection[]; total: number; from: ArchitectureCard | undefined; to: ArchitectureCard | undefined }
 /** The results of one search. */
 export interface SearchResult { hits: ArchitectureHit[]; total: number }
 
@@ -239,7 +237,8 @@ export interface GraphReader {
   boardNow(query: BoardQuery): ArchitectureBoard | undefined;
   board(query: BoardQuery, signal?: AbortSignal): Promise<ArchitectureBoard>;
   item(itemId: string, signal?: AbortSignal): Promise<ArchitectureItem>;
-  connection(from: string, to: string, page: number, signal?: AbortSignal): Promise<ConnectionPage>;
+  /** One page of the single connections behind a link. A page holds at most 50. */
+  connection(from: string, to: string, page: number, signal?: AbortSignal): Promise<GetArchitectureConnectionResponse>;
   search(query: string, kinds: ArchitectureItemKind[], signal?: AbortSignal): Promise<SearchResult>;
   /** A path between two items, or nothing when no connections join them. */
   trace(from: string, to: string, signal?: AbortSignal): Promise<ArchitectureFlow | undefined>;
@@ -250,7 +249,7 @@ function openReader(scope: SessionScope, graphId: string): GraphReader {
   let graph: Promise<ArchitectureGraph> | undefined;
   const boards = new Map<string, ArchitectureBoard>();
   const items = new Map<string, ArchitectureItem>();
-  const connections = new Map<string, ConnectionPage>();
+  const connections = new Map<string, GetArchitectureConnectionResponse>();
   const traces = new Map<string, ArchitectureFlow | undefined>();
   // An answer is kept only when it arrived. A failed or cancelled call is asked again.
   async function kept<T>(cache: Map<string, T>, key: string, read: () => Promise<T>): Promise<T> {
@@ -283,10 +282,8 @@ function openReader(scope: SessionScope, graphId: string): GraphReader {
       if (!item) throw new Error(reason(undefined));
       return item;
     }),
-    connection: (from, to, page, signal) => kept(connections, JSON.stringify([from, to, page]), async () => {
-      const reply = await client.getArchitectureConnection({ graphId, from, to, page }, reading(scope, signal));
-      return { connections: reply.connections, total: reply.total, from: reply.from, to: reply.to };
-    }),
+    connection: (from, to, page, signal) => kept(connections, JSON.stringify([from, to, page]),
+      () => client.getArchitectureConnection({ graphId, from, to, page }, reading(scope, signal))),
     async search(query, kinds, signal) {
       const reply = await client.searchArchitecture({ graphId, query, kinds }, reading(scope, signal));
       return { hits: reply.hits, total: reply.total };
@@ -321,6 +318,7 @@ export function forgetGraphs(scope: SessionScope): void {
 export function sourcePath(repositoryId: string, checkout: CheckoutRef | undefined, path: string, line = 0): string {
   const base = '/r/' + encodeURIComponent(repositoryId);
   const key = refKey(checkout);
-  const address = key ? filePath(base, key, path) : `${base}/files?${new URLSearchParams({ f: path })}`;
-  return line > 0 ? `${address}&line=${line}` : address;
+  if (key) return filePath(base, key, path, line);
+  // A graph without a checkout still opens the file. The Files page then shows the main checkout.
+  return `${base}/files?${new URLSearchParams({ f: path, ...(line >= 1 && { line: String(Math.floor(line)) }) })}`;
 }

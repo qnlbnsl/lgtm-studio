@@ -1,0 +1,644 @@
+// The Architecture page of a repository.
+//
+// The owner decided on 2026-12-15 that Architecture opens on demand. Opening this page follows the saved state of the
+// repository and calls nothing else until that state arrives. An analysis starts only from the Start, Retry and
+// Refresh buttons. The server owns the job, so a reload returns to the same job and never starts another.
+//
+// The page has five views, chosen by `phaseOf`: it waits for the state, it offers a first analysis, it shows a first
+// analysis at work, it shows one that ended badly, or it shows a saved graph. A saved graph stays readable while a
+// job refreshes it and while its client is offline.
+//
+// The person's place is in the address (see ./place). The drawing components are in ./board and take props only.
+//
+// The page behaves the same in every deployment mode. The client that holds the chosen checkout scans it, and the
+// server keeps the job and the graph. With one client the person has one checkout to choose, and with several
+// clients the start panel names the client of each checkout.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { Code, ConnectError } from '@connectrpc/connect';
+import {
+  ArchitectureCorrectionKind,
+  type ArchitectureBoard, type ArchitectureCard, type ArchitectureFlow, type ArchitectureGraph, type ArchitectureGraphInfo, type ArchitectureHit, type ArchitectureItem,
+  type ArchitectureState, type GetArchitectureConnectionResponse,
+} from '@lgtm/api/architecture';
+import { cx, go, Icon, parseRoute, store, swap, update, useKey, useRoute } from '../../lib';
+import {
+  ArchitectureExportFormat, askArchitecture, cancelAnalysis, exportArchitecture, graphReader, jobRunning, removeCorrection, saveCorrection,
+  sourcePath, startAnalysis, watchArchitecture, type BoardQuery, type ExportedFile,
+} from '../../server/architecture';
+import { captureSession, reason, type SessionScope } from '../../server/sync';
+import { t } from '../../texts';
+import type { Project, State } from '../../types';
+import { Menu, NotConnected } from '../../ui';
+import { useAccount, type AccountChoice } from './account';
+import { AskBar, ChatPanel, type About } from './ask';
+import { BoardShell, BoardView, ConnectionPanel, FilterMenu, ItemPanel, SearchBox, type BoardMark, type CorrectionDraft } from './board';
+import { AnswerStrip, FlowStrip, NoteStrip, TourStrip } from './guide';
+import { LIST_ICONS, ListPanel, listCount, listTitle } from './lists';
+import { answerPointers, boardOf, cardsOn, chainOf, fallbacks, flowPointers, marksFor, phaseOf, plain, sharedBoard, stepIn, type Pointer } from './logic';
+import { goBack, guided, lead, LISTS, moveTo, placeAddress, readPlace, settle, TRACED, type ListName, type Place } from './place';
+import { EndedPanel, FreshnessStrip, JobStrip, RunningPanel, StartPanel, type StartAnalysis } from './start';
+import '../../css/architecture.css';
+
+const missing = (error: unknown): boolean => ConnectError.from(error).code === Code.NotFound;
+
+/** Changes the place in the address. The change reads the address as it is now, so two changes in a row both count. */
+function setPlace(change: (place: Place) => Place): void {
+  const now = parseRoute();
+  swap(placeAddress(now.path, now.query, change(readPlace(now.query))));
+}
+
+/**
+ * What the page learned about the items of one repository: the boards above each item, and its name.
+ * It outlives a graph, so an item that a refresh removed can fall back to the board that held it.
+ */
+interface Memory { trails: Map<string, string[]>; names: Map<string, string> }
+const memories = new Map<string, Memory>();
+function memoryOf(repositoryId: string): Memory {
+  let memory = memories.get(repositoryId);
+  if (!memory) memories.set(repositoryId, memory = { trails: new Map(), names: new Map() });
+  return memory;
+}
+
+/** True when the page is narrower than the width at which a list fits beside the board. */
+function useNarrow(element: { current: HTMLElement | null }, width: number): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const el = element.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const read = () => setNarrow(el.clientWidth > 0 && el.clientWidth < width);
+    read();
+    const observer = new ResizeObserver(read);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [width]);
+  return narrow;
+}
+
+/** Hands an exported file to the browser as a download, under the name that the server gave. */
+function download(file: ExportedFile, fallback: string): void {
+  const url = URL.createObjectURL(new Blob(file.parts as BlobPart[], { type: file.mediaType || 'application/octet-stream' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = file.fileName || fallback;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function ArchitecturePage({ s, project }: { s: State; project: Project }) {
+  const repositoryId = project.repo;
+  const [scope] = useState(captureSession);
+  const [state, setState] = useState<ArchitectureState>();
+  const [watchError, setWatchError] = useState('');
+  const [starting, setStarting] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [jobError, setJobError] = useState('');
+  const [jobNotice, setJobNotice] = useState('');
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+
+  // Opening the page only follows the saved state. This is the one call that the page makes by itself.
+  useEffect(() => {
+    if (!scope) return undefined;
+    return watchArchitecture(scope, repositoryId, (next) => { setState(next); setWatchError(''); }, setWatchError);
+  }, [scope, repositoryId]);
+
+  useKey((e) => {
+    if (e.key === 'Escape' && !e.defaultPrevented && store.state.ui.focus && !store.state.dialog) update((st) => { st.ui.focus = false; });
+  }, []);
+
+  const running = jobRunning(state?.job);
+  const start: StartAnalysis = (choice) => {
+    // One job runs for a repository. A second Start is refused here, and the server refuses it as well.
+    if (!scope || starting || running) return;
+    setStarting(true); setJobError(''); setJobNotice('');
+    startAnalysis(scope, repositoryId, choice).then((reply) => {
+      if (!alive.current) return;
+      const { job } = reply;
+      if (job) setState((held) => held && { ...held, job });
+      if (reply.alreadyRunning) setJobNotice(t('architecture.job.already_running'));
+    }, (e) => { if (alive.current) setJobError(reason(e)); }).finally(() => { if (alive.current) setStarting(false); });
+  };
+  const cancel = () => {
+    const job = state?.job;
+    if (!scope || !job || cancelling) return;
+    setCancelling(true); setJobError('');
+    cancelAnalysis(scope, job.id).then((ended) => {
+      if (alive.current && ended) setState((held) => held && { ...held, job: ended });
+    }, (e) => { if (alive.current) setJobError(reason(e)); }).finally(() => { if (alive.current) setCancelling(false); });
+  };
+
+  const phase = phaseOf(state);
+  const focus = !!s.ui.focus;
+  const busy = starting || running;
+  return <section class={cx('arch', focus && 'focus')} aria-label={t('architecture.title')} data-phase={phase}>
+    {focus && phase !== 'graph' && <button type="button" class="btn sm arch-unfocus" onClick={() => update((st) => { st.ui.focus = false; })}>
+      <Icon name="minimize-2" size={13} />{t('architecture.toolbar.leave_focus')}
+    </button>}
+    {watchError && state && <p class="arch-strip quiet" role="status"><Icon name="wifi-off" size={14} />{t('architecture.watch.lost', { reason: watchError })}</p>}
+    {!scope ? <NotConnected what={t('architecture.title')} />
+      : !state ? (watchError
+        ? <p class="arch-wait error-text" role="alert">{t('architecture.watch.failed', { reason: watchError })}</p>
+        : <p class="arch-wait muted" role="status">{t('architecture.watch.loading')}</p>)
+      : phase === 'start' ? <StartPanel s={s} scope={scope} repositoryId={repositoryId} busy={busy} error={jobError} onStart={start} />
+      : phase === 'running' ? <RunningPanel job={state.job!} cancelling={cancelling} onCancel={cancel} notice={jobNotice} />
+      : phase === 'ended' ? <EndedPanel s={s} scope={scope} repositoryId={repositoryId} busy={busy} error={jobError} onStart={start} job={state.job!} />
+      : <GraphView s={s} scope={scope} repositoryId={repositoryId} state={state} newest={state.graph!} focus={focus}
+          starting={starting} cancelling={cancelling} jobError={jobError} jobNotice={jobNotice} onStart={start} onCancel={cancel} />}
+  </section>;
+}
+
+interface GraphViewProps {
+  s: State;
+  scope: SessionScope;
+  repositoryId: string;
+  state: ArchitectureState;
+  newest: ArchitectureGraphInfo;
+  focus: boolean;
+  starting: boolean;
+  cancelling: boolean;
+  jobError: string;
+  jobNotice: string;
+  onStart: StartAnalysis;
+  onCancel: () => void;
+}
+
+/** Where the items of one graph sit: the boards above each item, and the items that the graph does not hold. */
+interface Located { graphId: string; chains: Map<string, string[]>; lost: Set<string> }
+const NO_HITS: { hits: ArchitectureHit[]; total: number; text: string } = { hits: [], total: 0, text: '' };
+
+function GraphView({ s, scope, repositoryId, state, newest, focus, starting, cancelling, jobError, jobNotice, onStart, onCancel }: GraphViewProps) {
+  const route = useRoute();
+  const address = route.query.toString();
+  const place = useMemo(() => readPlace(route.query), [address]);
+  const memory = memoryOf(repositoryId);
+  const root = useRef<HTMLDivElement>(null);
+  const narrow = useNarrow(root, 900);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+
+  // ---- the graph that the board shows: the newest, or an earlier one from the history ----
+  const earlier = place.graph && place.graph !== newest.id ? state.history.find((g) => g.id === place.graph) : undefined;
+  const info = earlier ?? newest;
+  const graphId = info.id;
+  const rootId = info.rootId;
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!place.graph || earlier) return;
+    if (place.graph !== newest.id) setNotice(t('architecture.notice.graph_gone'));
+    setPlace((p) => ({ ...p, graph: '' }));
+  }, [place.graph, !!earlier, newest.id]);
+
+  // A correction changes a graph that keeps its identifier, so the page counts its own changes and reads again.
+  const [revision, setRevision] = useState(0);
+  const reader = useMemo(() => graphReader(scope, graphId), [scope, graphId, revision]);
+
+  // ---- the lists of the graph, read once for each graph ----
+  const [held, setHeld] = useState<ArchitectureGraph>();
+  const [graphError, setGraphError] = useState('');
+  const [graphTurn, setGraphTurn] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setGraphError('');
+    reader.graph(repositoryId).then((g) => { if (current) setHeld(g); }, (e) => { if (current) setGraphError(reason(e)); });
+    return () => { current = false; };
+  }, [reader, graphTurn]);
+  const graph = held?.info?.id === graphId ? held : undefined;
+
+  // ---- where items sit, learned from boards and items of this graph ----
+  const locatedRef = useRef<Located>({ graphId, chains: new Map(), lost: new Set() });
+  const [, redraw] = useState(0);
+  // Another graph can place the same item elsewhere, so what one graph taught is not carried to the next.
+  if (locatedRef.current.graphId !== graphId) locatedRef.current = { graphId, chains: new Map(), lost: new Set() };
+  const located = locatedRef.current;
+  const relocate = useCallback((change: (now: Located) => Located | undefined) => {
+    const now = locatedRef.current;
+    // An answer for a graph that the person has left changes nothing.
+    if (now.graphId !== graphId) return;
+    const next = change(now);
+    if (next && alive.current) { locatedRef.current = next; redraw((n) => n + 1); }
+  }, [graphId]);
+  const learn = useCallback((entries: [string, string[], string][]) => {
+    relocate((now) => {
+      let chains: Map<string, string[]> | undefined;
+      for (const [id, chain, name] of entries) {
+        if (!id) continue;
+        memory.trails.set(id, chain);
+        if (name) memory.names.set(id, name);
+        if (now.chains.get(id)?.join('\n') !== chain.join('\n')) (chains ??= new Map(now.chains)).set(id, chain);
+      }
+      return chains && { ...now, chains };
+    });
+  }, [memory, relocate]);
+  const learnBoard = useCallback((board: ArchitectureBoard) => {
+    const focusId = plain(board.focus?.id ?? '', rootId);
+    const above = chainOf(focusId, board.breadcrumbs, rootId);
+    const inside = focusId ? [...above, focusId] : [''];
+    learn([[focusId, above, board.focus?.label ?? ''], ...board.cards.map((card): [string, string[], string] => [card.id, inside, card.label])]);
+    for (const card of [...board.usedBy, ...board.uses]) if (card.label) memory.names.set(card.id, card.label);
+  }, [learn, rootId, memory]);
+  const learnItem = useCallback((item: ArchitectureItem) => {
+    const id = plain(item.card?.id ?? '', rootId);
+    learn([[id, chainOf(id, item.breadcrumbs, rootId), item.card?.label ?? '']]);
+  }, [learn, rootId]);
+  /** The boards above an item. It asks the server for the item when no board showed it yet, and only once. */
+  const asked = useRef<{ reader: unknown; calls: Map<string, Promise<string[] | undefined>> }>({ reader, calls: new Map() });
+  if (asked.current.reader !== reader) asked.current = { reader, calls: new Map() };
+  const locate = useCallback((id: string): Promise<string[] | undefined> => {
+    const known = locatedRef.current.graphId === graphId ? locatedRef.current.chains.get(id) : undefined;
+    if (known) return Promise.resolve(known);
+    if (!id) return Promise.resolve([]);
+    const { calls } = asked.current;
+    let call = calls.get(id);
+    if (!call) {
+      call = reader.item(id).then((item) => {
+        learnItem(item);
+        return chainOf(id, item.breadcrumbs, rootId);
+      }, (e) => {
+        if (missing(e)) relocate((now) => now.lost.has(id) ? undefined : { ...now, lost: new Set([...now.lost, id]) });
+        else calls.delete(id);
+        return undefined;
+      });
+      calls.set(id, call);
+    }
+    return call;
+  }, [reader, learnItem, relocate, rootId, graphId]);
+
+  // ---- the board of the place ----
+  const hidden = place.hiddenKinds.join('.') + '/' + place.hiddenStatuses.join('.');
+  const query: BoardQuery = useMemo(() => ({ itemId: place.focus, page: place.page, hiddenKinds: place.hiddenKinds, hiddenStatuses: place.hiddenStatuses }),
+    [place.focus, place.page, hidden]);
+  const [board, setBoard] = useState<ArchitectureBoard | null>(null);
+  const [boardBusy, setBoardBusy] = useState(true);
+  const [boardError, setBoardError] = useState('');
+  const [boardTurn, setBoardTurn] = useState(0);
+  useEffect(() => {
+    const stop = new AbortController();
+    const show = (next: ArchitectureBoard) => { setBoard(next); setBoardBusy(false); setBoardError(''); learnBoard(next); };
+    const ready = reader.boardNow(query);
+    if (ready) { show(ready); return undefined; }
+    setBoardBusy(true); setBoardError('');
+    void (async () => {
+      try {
+        const next = await reader.board(query, stop.signal);
+        if (!stop.signal.aborted) show(next);
+      } catch (e) {
+        if (stop.signal.aborted) return;
+        if (!missing(e) || !query.itemId) { setBoardBusy(false); setBoardError(reason(e)); return; }
+        // The item of the address is not in this graph any more. The nearest board above it takes its place.
+        const gone = memory.names.get(query.itemId) ?? query.itemId;
+        for (const above of fallbacks(memory.trails.get(query.itemId))) {
+          try {
+            const next = await reader.board({ ...query, itemId: above, page: 0 }, stop.signal);
+            if (stop.signal.aborted) return;
+            setNotice(t('architecture.notice.item_gone', { item: gone, shown: above ? next.focus?.label || above : t('architecture.words.system_view') }));
+            setPlace((p) => moveTo(p, above));
+            return;
+          } catch (inner) {
+            if (stop.signal.aborted) return;
+            if (!missing(inner)) { setBoardBusy(false); setBoardError(reason(inner)); return; }
+          }
+        }
+        setBoardBusy(false); setBoardError(reason(e));
+      }
+    })();
+    return () => stop.abort();
+  }, [reader, query, boardTurn]);
+
+  // ---- the details of the selected item ----
+  const [item, setItem] = useState<ArchitectureItem | null>(null);
+  const [itemBusy, setItemBusy] = useState(false);
+  useEffect(() => {
+    if (!place.item) { setItem(null); setItemBusy(false); return undefined; }
+    const stop = new AbortController();
+    setItemBusy(true);
+    reader.item(place.item, stop.signal).then((next) => {
+      if (stop.signal.aborted) return;
+      setItem(next); setItemBusy(false); learnItem(next);
+    }, (e) => {
+      if (stop.signal.aborted) return;
+      setItemBusy(false);
+      setNotice(missing(e) ? t('architecture.notice.selection_gone', { item: memory.names.get(place.item) ?? place.item }) : reason(e));
+      setPlace((p) => ({ ...p, item: '' }));
+    });
+    return () => stop.abort();
+  }, [reader, place.item]);
+
+  // ---- the connections behind the open link ----
+  const [connection, setConnection] = useState<GetArchitectureConnectionResponse | null>(null);
+  const [connectionBusy, setConnectionBusy] = useState(false);
+  const [connectionPage, setConnectionPage] = useState(0);
+  useEffect(() => { setConnectionPage(0); }, [place.from, place.to]);
+  useEffect(() => {
+    if (!place.from || !place.to) { setConnection(null); return undefined; }
+    const stop = new AbortController();
+    setConnectionBusy(true);
+    reader.connection(place.from, place.to, connectionPage, stop.signal).then((next) => {
+      if (!stop.signal.aborted) { setConnection(next); setConnectionBusy(false); }
+    }, (e) => {
+      if (stop.signal.aborted) return;
+      setConnectionBusy(false);
+      setNotice(missing(e) ? t('architecture.notice.link_gone') : reason(e));
+      setPlace((p) => ({ ...p, from: '', to: '' }));
+    });
+    return () => stop.abort();
+  }, [reader, place.from, place.to, connectionPage]);
+
+  // ---- search ----
+  const [found, setFound] = useState(NO_HITS);
+  const [searching, setSearching] = useState(false);
+  const searchCall = useRef<AbortController | undefined>(undefined);
+  const searchItems = useCallback(async (text: string, signal: AbortSignal) => (await reader.search(text.slice(0, 160), [], signal)).hits, [reader]);
+  const onQuery = (text: string) => {
+    searchCall.current?.abort();
+    const wanted = text.trim();
+    if (!wanted) { setFound(NO_HITS); setSearching(false); return; }
+    const stop = searchCall.current = new AbortController();
+    setSearching(true);
+    reader.search(wanted.slice(0, 160), [], stop.signal).then((result) => {
+      if (!stop.signal.aborted) { setFound({ ...result, text: wanted }); setSearching(false); }
+    }, (e) => {
+      if (stop.signal.aborted) return;
+      setFound(NO_HITS); setSearching(false); setNotice(reason(e));
+    });
+  };
+  useEffect(() => () => searchCall.current?.abort(), []);
+  // The item panel searches for the other end of a path, a move or a link. Its results stay apart from the search box.
+  const [targets, setTargets] = useState<ArchitectureCard[]>([]);
+  const targetCall = useRef<AbortController | undefined>(undefined);
+  const onTargetQuery = (text: string) => {
+    targetCall.current?.abort();
+    if (!text.trim()) { setTargets([]); return; }
+    const stop = targetCall.current = new AbortController();
+    searchItems(text.trim(), stop.signal).then((hits) => { if (!stop.signal.aborted) setTargets(hits.flatMap((hit) => hit.card ? [hit.card] : [])); }, () => {});
+  };
+  useEffect(() => () => targetCall.current?.abort(), []);
+
+  // ---- moving the board ----
+  /** The page of a board that draws a card. A board with many cards has several pages. */
+  const pageOf = useCallback(async (boardId: string, cardId: string): Promise<number> => {
+    if (!cardId) return 0;
+    const base = { itemId: boardId, hiddenKinds: place.hiddenKinds, hiddenStatuses: place.hiddenStatuses };
+    try {
+      for (let page = 0, pages = 1; page < Math.min(pages, 12); page++) {
+        const next = await reader.board({ ...base, page });
+        if (cardsOn(next).has(cardId)) return page;
+        pages = next.pages;
+      }
+    } catch { /* The board effect reports a board that cannot be read. */ }
+    return 0;
+  }, [reader, hidden]);
+  /** Moves the board to the board that shows an item, and selects the item when asked. */
+  const showItem = useCallback(async (id: string, select: boolean) => {
+    const target = plain(id, rootId);
+    const chain = await locate(target);
+    if (!alive.current) return;
+    if (!chain) { setNotice(t('architecture.notice.selection_gone', { item: memory.names.get(target) ?? target })); return; }
+    const boardId = boardOf(chain);
+    const page = await pageOf(boardId, target);
+    if (alive.current) setPlace((p) => ({ ...moveTo(p, boardId, select ? target : ''), page, chat: select ? false : p.chat }));
+  }, [locate, pageOf, rootId, memory]);
+
+  // ---- what leads the board: the tour, a flow or an answer ----
+  const [traced, setTraced] = useState<{ key: string; flow?: ArchitectureFlow | undefined; busy: boolean; error: string }>({ key: '', busy: false, error: '' });
+  const traceKey = place.flow === TRACED && place.traceFrom && place.traceTo ? JSON.stringify([graphId, place.traceFrom, place.traceTo]) : '';
+  useEffect(() => {
+    if (!traceKey) return undefined;
+    const stop = new AbortController();
+    setTraced({ key: traceKey, busy: true, error: '' });
+    reader.trace(place.traceFrom, place.traceTo, stop.signal).then(
+      (flow) => { if (!stop.signal.aborted) setTraced({ key: traceKey, flow, busy: false, error: '' }); },
+      (e) => { if (!stop.signal.aborted) setTraced({ key: traceKey, busy: false, error: reason(e) }); },
+    );
+    return () => stop.abort();
+  }, [reader, traceKey]);
+  const tour = graph?.tour ?? [];
+  const flow = place.flow === TRACED ? (traced.key === traceKey ? traced.flow : undefined) : graph?.flows.find((f) => f.id === place.flow);
+  const answer = place.answer ? state.answers.find((a) => a.id === place.answer) : undefined;
+  const kind = place.tour >= 0 && tour.length ? 'tour' : flow ? 'flow' : answer ? 'answer' : '';
+  const ordered = kind === 'tour' || kind === 'flow' || !!answer?.walkthrough;
+  const pointers: Pointer[] = useMemo(() => kind === 'tour' ? tour.map((stop) => ({ itemId: stop.itemId, note: stop.note, joined: false }))
+    : kind === 'flow' ? flowPointers(flow!) : kind === 'answer' ? answerPointers(answer!) : [], [kind, tour, flow, answer]);
+  const current = stepIn(kind === 'tour' ? place.tour : place.step, pointers.length);
+  const pointerIds = pointers.map((p) => plain(p.itemId, rootId)).join('\n');
+  // Every step needs its place in the graph, so that the board can mark it. Each item is asked for once.
+  useEffect(() => {
+    for (const id of new Set(pointerIds.split('\n'))) if (id && !located.chains.has(id) && !located.lost.has(id)) void locate(id);
+  }, [pointerIds, locate, located]);
+
+  const driven = useRef('');
+  const driveKey = !kind ? '' : [graphId, kind, place.flow || place.answer, traceKey, ordered ? current : 'all'].join('|');
+  useEffect(() => {
+    if (!driveKey) { driven.current = ''; return; }
+    if (driven.current === driveKey) return;
+    const idOf = (pointer: Pointer) => plain(pointer.itemId, rootId);
+    const settled = (id: string) => !id || located.chains.has(id) || located.lost.has(id);
+    if (ordered) {
+      const pointer = pointers[current];
+      if (!pointer || !settled(idOf(pointer))) return;
+      driven.current = driveKey;
+      const id = idOf(pointer);
+      const chain = id ? located.chains.get(id) : [];
+      if (!chain) return;
+      const boardId = boardOf(chain);
+      void pageOf(boardId, id).then((page) => { if (alive.current) setPlace((p) => p.focus === boardId && p.page === page ? p : { ...moveTo(p, boardId), page }); });
+    } else {
+      // An answer that is a set shows the smallest board that holds all of its items.
+      if (!pointers.every((pointer) => settled(idOf(pointer)))) return;
+      driven.current = driveKey;
+      const chains = pointers.map(idOf).filter((id) => located.chains.has(id)).map((id) => [...located.chains.get(id)!]);
+      if (!chains.length) return;
+      const boardId = sharedBoard(chains);
+      setPlace((p) => p.focus === boardId ? p : moveTo(p, boardId));
+    }
+  }, [driveKey, located, pointers, current, ordered]);
+
+  // An answer that arrives while the page is open is drawn at once. The answers of earlier visits wait to be chosen.
+  const seen = useRef<Set<string> | null>(null);
+  const answerIds = state.answers.map((a) => a.id).join('\n');
+  useEffect(() => {
+    if (!seen.current) { seen.current = new Set(state.answers.map((a) => a.id)); return; }
+    const fresh = state.answers.find((a) => !seen.current!.has(a.id));
+    for (const a of state.answers) seen.current.add(a.id);
+    if (fresh) setPlace((p) => lead(p, { answer: fresh.id }));
+  }, [answerIds]);
+
+  const marked = useMemo(() => {
+    if (kind) return marksFor(pointers.map((p) => ({ ...p, itemId: plain(p.itemId, rootId) })), ordered ? current : -1, located.chains, board, kind === 'answer' ? 'answer' : 'step', ordered);
+    const marks = new Map<string, BoardMark>();
+    if (board && found.text) {
+      const cards = cardsOn(board);
+      for (const hit of found.hits) if (hit.card && cards.has(hit.card.id)) marks.set(hit.card.id, { tone: 'hit' });
+    }
+    return { marks, links: undefined };
+  }, [kind, pointers, current, ordered, located, board, found, rootId]);
+  const labels = useMemo(() => new Map(pointers.map((p) => [p.itemId, memory.names.get(plain(p.itemId, rootId)) ?? p.itemId])), [pointers, located, board]);
+
+  // ---- asking ----
+  const [asking, setAsking] = useState(false);
+  const [askError, setAskError] = useState('');
+  const [draft, setDraft] = useState('');
+  const [opened, setOpened] = useState('');
+  const [named, setNamed] = useState<string[]>([]);
+  const [silent, setSilent] = useState('');
+  const chatId = state.chatId || opened;
+  const account = useAccount(s, scope, info.clientId, info.clientName, place.chat && !chatId);
+  // Without a named item, a question is about what the person looks at: the selected item, or the open board.
+  const looking = place.item || place.focus;
+  const aboutIds = named.length ? named : looking && silent !== looking ? [looking] : [];
+  const about: About[] = aboutIds.map((id) => ({ id, label: memory.names.get(id) ?? id }));
+  const send = async (text: string, choice?: AccountChoice): Promise<boolean> => {
+    setAsking(true); setAskError('');
+    try {
+      const reply = await askArchitecture(scope, { repositoryId, text, itemIds: aboutIds, graphId, ...choice });
+      if (!alive.current) return true;
+      setOpened(reply.chatId); setDraft(''); setNamed([]);
+      setPlace((p) => ({ ...p, chat: true }));
+      return true;
+    } catch (e) {
+      if (alive.current) setAskError(reason(e));
+      return false;
+    } finally {
+      if (alive.current) setAsking(false);
+    }
+  };
+  const ask = (text: string): Promise<boolean> | boolean => {
+    if (chatId) return send(text);
+    // The first question needs an account. The panel beside the board asks for it and keeps the question.
+    setDraft(text); setAskError('');
+    setPlace((p) => ({ ...p, chat: true }));
+    return true;
+  };
+
+  // ---- corrections and export ----
+  const [saving, setSaving] = useState(false);
+  const [correctError, setCorrectError] = useState<string | null>(null);
+  const changed = (call: Promise<unknown>) => {
+    setSaving(true); setCorrectError(null);
+    call.then(() => { if (alive.current) setRevision((n) => n + 1); }, (e) => { if (alive.current) setCorrectError(reason(e)); })
+      .finally(() => { if (alive.current) setSaving(false); });
+  };
+  const correct = (correction: CorrectionDraft) => changed(saveCorrection(scope, repositoryId, correction));
+  const uncorrect = (id: string) => changed(removeCorrection(scope, repositoryId, id));
+  const [exporting, setExporting] = useState(false);
+  const exportAs = (format: ArchitectureExportFormat, fallback: string) => {
+    setExporting(true);
+    exportArchitecture(scope, graphId, format).then((file) => download(file, fallback), (e) => { if (alive.current) setNotice(reason(e)); })
+      .finally(() => { if (alive.current) setExporting(false); });
+  };
+
+  const openSource = (path: string, line: number) => go(sourcePath(repositoryId, info.checkout, path, line));
+  const openList = (name: ListName | '') => setPlace((p) => ({ ...p, list: p.list === name ? '' : name }));
+  const pick = (id: string) => {
+    if (narrow) setPlace((p) => ({ ...p, list: '' }));
+    void showItem(id, true);
+  };
+  const play = (flowId: string) => setPlace((p) => ({ ...lead(p, { flow: flowId }), list: narrow ? '' : p.list }));
+  const trace = (from: string, to: string) => setPlace((p) => ({ ...lead(p, { flow: TRACED, traceFrom: from, traceTo: to }), list: narrow ? '' : p.list }));
+  const step = (index: number) => setPlace((p) => (kind === 'tour' ? { ...p, tour: index } : { ...p, step: index }));
+  const close = () => setPlace(settle);
+  const back = place.was ? () => setPlace(goBack) : undefined;
+  const stepper = { index: current, total: pointers.length, onStep: step, onClose: close, onBack: back };
+  const up = () => {
+    const above = board ? chainOf(plain(board.focus?.id ?? '', rootId), board.breadcrumbs, rootId) : memory.trails.get(place.focus) ?? [];
+    if (place.focus) setPlace((p) => moveTo(p, boardOf(above)));
+  };
+
+  const running = jobRunning(state.job);
+  const flows = useMemo(() => (graph?.flows ?? []).map((f) => ({ id: f.id, title: f.title })), [graph]);
+  const toolbar = <>
+    <SearchBox hits={found.hits} total={found.total} busy={searching} onQuery={onQuery}
+      onPick={(hit) => { if (hit.card) setPlace((p) => ({ ...moveTo(p, plain(hit.boardId, rootId), hit.card!.id), chat: false })); }} />
+    <FilterMenu hiddenKinds={place.hiddenKinds} hiddenStatuses={place.hiddenStatuses}
+      onHiddenKinds={(next) => setPlace((p) => ({ ...p, page: 0, hiddenKinds: [...next].sort((a, b) => a - b) }))}
+      onHiddenStatuses={(next) => setPlace((p) => ({ ...p, page: 0, hiddenStatuses: [...next].sort((a, b) => a - b) }))} />
+    <button type="button" class="btn arch-tool" aria-pressed={kind === 'tour'} disabled={!tour.length}
+      title={tour.length ? undefined : t('architecture.tour.none')} onClick={() => setPlace((p) => (p.tour >= 0 ? settle(p) : lead(p, { tour: 0 })))}>
+      <Icon name="milestone" size={14} /><span>{t('architecture.tour.start_here')}</span>
+    </button>
+    <button type="button" class="btn arch-tool" aria-pressed={place.list === 'flows'} onClick={() => openList('flows')}>
+      <Icon name="route" size={14} /><span>{t('architecture.lists.flows')}</span>
+    </button>
+    <Menu class="btn arch-tool" label={t('architecture.lists.menu')} trigger={<><Icon name="list-tree" size={14} /><span>{t('architecture.lists.menu')}</span></>}
+      items={LISTS.filter((name) => name !== 'flows').map((name) => ({
+        id: name, icon: LIST_ICONS[name], label: listTitle(name), checked: place.list === name,
+        sub: listCount(name, graph, state.history) || undefined, onSelect: () => openList(name),
+      }))} />
+    <Menu class="btn arch-tool" label={t('architecture.export.menu')} disabled={exporting} trigger={<><Icon name="download" size={14} /><span>{t('architecture.export.menu')}</span></>}
+      items={[
+        { id: 'json', icon: 'file-code', label: t('architecture.export.json'), hint: t('architecture.export.json_hint'), onSelect: () => exportAs(ArchitectureExportFormat.JSON, 'architecture.json') },
+        { id: 'markdown', icon: 'file-text', label: t('architecture.export.markdown'), hint: t('architecture.export.markdown_hint'), onSelect: () => exportAs(ArchitectureExportFormat.MARKDOWN, 'architecture.md') },
+      ]} />
+    <button type="button" class="btn icon" aria-pressed={focus} aria-label={focus ? t('architecture.toolbar.leave_focus') : t('architecture.toolbar.focus')}
+      onClick={() => update((st) => { st.ui.focus = !st.ui.focus; })}>
+      <Icon name={focus ? 'minimize-2' : 'maximize-2'} size={14} />
+    </button>
+  </>;
+
+  // The newest action wins the place beside the board: the conversation, then a link, then an item.
+  // On a narrow page the conversation covers the board instead, because a conversation needs more room than a sheet.
+  const chat = place.chat
+    ? <ChatPanel s={s} scope={scope} repositoryId={repositoryId} chatId={chatId} clientName={info.clientName} account={account} draft={draft}
+        busy={asking} error={askError} onFirst={(text) => void send(text, account.choice)} onClose={() => setPlace((p) => ({ ...p, chat: false }))} />
+    : null;
+  const side = chat && !narrow ? chat
+    : place.from && place.to
+      ? <ConnectionPanel connection={connection} loading={connectionBusy} page={connectionPage} pageSize={50} saving={saving}
+          onOpenSource={openSource} onNavigate={(id) => void showItem(id, true)} onPage={setConnectionPage}
+          onHide={(from, to) => correct({ kind: ArchitectureCorrectionKind.HIDE_LINK, itemId: from, toItemId: to })}
+          onClose={() => setPlace((p) => ({ ...p, from: '', to: '' }))} />
+      : place.item
+        ? <ItemPanel item={item && plain(item.card?.id ?? '', rootId) === place.item ? item : null} loading={itemBusy} flows={flows}
+            targets={targets} onTargetQuery={onTargetQuery} saving={saving} error={correctError}
+            onNavigate={(id) => void showItem(id, true)} onOpenSource={openSource}
+            onAsk={(id) => { setNamed((list) => list.includes(id) ? list : [...list, id].slice(-12)); document.getElementById('arch-ask-field')?.focus(); }}
+            onTrace={trace} onCorrect={correct} onRemoveCorrection={uncorrect} onFlow={play}
+            onClose={() => setPlace((p) => ({ ...p, item: '' }))} />
+        : null;
+
+  return <div class="arch-graph" ref={root} data-narrow={narrow || undefined}>
+    <header class="arch-head">
+      <h2>{info.title || t('architecture.title')}</h2>
+      {info.summary && <p class="muted" title={info.summary}>{info.summary}</p>}
+    </header>
+    <FreshnessStrip s={s} scope={scope} repositoryId={repositoryId} graph={info} freshness={state.freshness} earlier={!!earlier}
+      busy={starting} running={running} onStart={onStart} onNewest={() => setPlace((p) => ({ ...p, graph: '' }))} />
+    <JobStrip job={state.job} busy={starting || running} cancelling={cancelling} error={jobError} notice={jobNotice} onCancel={onCancel} onStart={onStart} />
+    {notice && <p class="arch-strip info" role="status">
+      <Icon name="info" size={14} /><span class="arch-strip-text">{notice}</span>
+      <button type="button" class="btn sm ghost icon" aria-label={t('architecture.words.dismiss')} onClick={() => setNotice('')}><Icon name="x" size={13} /></button>
+    </p>}
+    {kind === 'tour' && <TourStrip stops={tour} onItem={(id) => void showItem(id, true)} {...stepper} />}
+    {kind === 'flow' && <FlowStrip flow={flow!} onItem={(id) => void showItem(id, true)} onOpenSource={openSource} {...stepper} />}
+    {kind === 'answer' && <AnswerStrip answer={answer!} answers={state.answers} labels={labels} onAnswer={(id) => setPlace((p) => lead(p, { answer: id }))}
+      onItem={(id) => void showItem(id, true)} onChat={() => setPlace((p) => ({ ...p, chat: true }))} {...stepper} />}
+    {!kind && place.flow === TRACED && <NoteStrip busy={traced.busy} onClose={close} onBack={back}
+      text={traced.busy || traced.key !== traceKey ? t('architecture.trace.tracing') : traced.error || t('architecture.trace.no_path', {
+        from: memory.names.get(place.traceFrom) ?? place.traceFrom, to: memory.names.get(place.traceTo) ?? place.traceTo })} />}
+    {!kind && guided(place) && place.flow !== TRACED && graph && <NoteStrip onClose={close} onBack={back} text={t('architecture.notice.guide_gone')} />}
+    <div class="arch-body">
+      {chat && narrow && <div class="arch-cover">{chat}</div>}
+      {place.list && !(chat && narrow) && <ListPanel name={place.list} graph={graph} error={graphError} graphId={graphId} history={[newest, ...state.history.filter((g) => g.id !== newest.id)]}
+        playing={place.flow} search={searchItems} saving={saving} names={memory.names} onPick={pick} onFlow={play} onTrace={trace}
+        onGraph={(id) => setPlace((p) => ({ ...settle(p), graph: id, list: narrow ? '' : p.list }))} onOpenSource={openSource}
+        onRemoveCorrection={uncorrect} onRetry={() => setGraphTurn((n) => n + 1)} onClose={() => openList('')} />}
+      <div class="arch-board"><BoardShell panel={side}>
+        <BoardView board={board} selected={place.item || null} selectedLink={place.from && place.to ? { from: place.from, to: place.to } : null}
+          marks={marked.marks} {...(marked.links && { markedLinks: marked.links })} dimUnmarked={!!kind} busy={boardBusy} toolbar={toolbar}
+          empty={boardError ? <span role="alert">{boardError} <button type="button" class="link" onClick={() => setBoardTurn((n) => n + 1)}>{t('action_runs.retry')}</button></span> : undefined}
+          onSelect={(id) => setPlace((p) => ({ ...p, item: id ? plain(id, rootId) : '', from: '', to: '', chat: id ? false : p.chat }))}
+          onOpen={(id) => setPlace((p) => moveTo(p, plain(id, rootId)))}
+          onUp={up}
+          onLink={(from, to) => setPlace((p) => ({ ...p, from, to, item: '', chat: false }))}
+          onPage={(page) => setPlace((p) => ({ ...p, page }))}
+          onCrumb={(id) => setPlace((p) => moveTo(p, plain(id, rootId)))} />
+      </BoardShell></div>
+    </div>
+    {boardError && board && <p class="arch-strip error" role="alert">{boardError}{' '}
+      <button type="button" class="link" onClick={() => setBoardTurn((n) => n + 1)}>{t('action_runs.retry')}</button></p>}
+    <AskBar about={about} busy={asking} error={chatId ? askError : ''} chatOpen={place.chat} onAsk={ask}
+      onForget={(id) => { if (named.includes(id)) setNamed(named.filter((x) => x !== id)); else setSilent(id); }}
+      onChat={() => setPlace((p) => ({ ...p, chat: !p.chat }))} />
+  </div>;
+}
