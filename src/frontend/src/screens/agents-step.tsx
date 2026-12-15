@@ -19,7 +19,7 @@ import { canInstall } from '../harnesses';
 import { accountStateWord, useSignIns, workingAnywhere } from '../signins';
 import { harnessId, useRegistry } from '../server/registry';
 import { SignInAttemptState, SignInMachineState, type RegistryAgent } from '@lgtm/api/signins';
-import { attemptOpen, registryProblemOn, type SignIn } from '../server/signins';
+import { attemptOpen, registryIssue, registryProblemOn, type SignIn } from '../server/signins';
 import { BOTH_ROLES } from './tests';
 import { WaitingMachines, offeredName } from './service';
 import { SUPPORTED, type Supported } from './harness-catalog';
@@ -30,7 +30,7 @@ import { welcomePath } from '../welcome';
 /** One agent on the machine. `line` says how it runs, and the state decides the end of the row. */
 export interface AgentRowView {
   id: string; name: string; line?: ComponentChildren; mono?: boolean;
-  state: 'ready' | 'signin' | 'waiting' | 'installing' | 'checking' | 'error';
+  state: 'ready' | 'signin' | 'waiting' | 'installing' | 'checking' | 'preparing' | 'error';
   /** The word of an error, such as "Adapter missing". */
   stateText?: string;
   onSignIn?: () => void; onCancel?: () => void;
@@ -78,6 +78,7 @@ function RowEnd({ r }: { r: AgentRowView }) {
       </button>}</>;
     case 'installing': return <span class="gs-state off"><Spinner />{t('auth.first_run.installing')}</span>;
     case 'waiting': return <button type="button" class="btn sm ghost" onClick={r.onCancel}>{t('auth.first_run.cancel')}</button>;
+    case 'preparing': return <span class="gs-state off" role="status"><Spinner />{t('signins.state.preparing_profile')}</span>;
     case 'checking': return <><span class="gs-state off"><Spinner />{t('setup.agents.checking')}</span>{signIn}</>;
     case 'error': return <><span class="gs-state err"><Icon name="circle-alert" size={14} />{r.stateText}</span>{signIn}</>;
     default: return <><span class="gs-state warn"><Icon name="circle-alert" size={14} />{t('setup.agents.needs_sign_in')}</span>{signIn}</>;
@@ -159,6 +160,10 @@ function harnessState(harness: string, machines: Machine[], choices: readonly Ha
   Pick<AgentRowView, 'state' | 'stateText'> & { signIn: boolean } {
   const results = machines.map((m) => choiceOf(choices, m.id, harness)?.result);
   if (works) return { state: 'ready', signIn: false };
+  if (signIns.some((account) => account.enabled && account.harness === harness &&
+    machines.some((m) => registryIssue(account, m.id) === 'preparing'))) {
+    return { state: 'preparing', signIn: false };
+  }
   let problem = '';
   for (const machine of machines) {
     const choice = choiceOf(choices, machine.id, harness);
@@ -242,7 +247,7 @@ export function serverAgents(s: State, scope: SessionScope | null, signIns: read
       if (card) card.onAdd = open;
       else if (!row) registry.push({ id, name: entry.name, line: entry.version, onAdd: open });
       if (row?.state === 'ready') row.onAddAccount = open;
-      else if (row) {
+      else if (row && row.state !== 'preparing') {
         row.onSignIn = open;
         const client = machines.find((m) => m.id === retry?.attempt?.clientId);
         if (retry?.attempt?.state === SignInAttemptState.FAILED && client && !sandboxMissing(scope, client)) {

@@ -91,7 +91,8 @@ export function verifiedOn(signIn: SignIn, clientId: string): boolean {
 /** Use the current account check in preference to an older machine scan for the same registry sign-in. */
 export function registryProblemOn(rows: readonly SignIn[], harness: string, clientId: string, choiceId?: string): SignIn | undefined {
   const accounts = rows.filter((x) => x.enabled && x.harness === harness && x.registryId);
-  return accounts.find((x) => registryIssue(x, clientId) === 'auth')
+  return accounts.find((x) => registryIssue(x, clientId) === 'preparing')
+    ?? accounts.find((x) => registryIssue(x, clientId) === 'auth')
     ?? accounts.find((x) => needsRecheck(x, clientId))
     ?? rows.find((x) => x.id === choiceId && x.harness === harness && x.registryId && (!x.enabled || !verifiedOn(x, clientId)));
 }

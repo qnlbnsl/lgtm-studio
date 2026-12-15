@@ -10,6 +10,7 @@ import {
 } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectService, type CreateProjectRequest } from '@lgtm/api/projects';
+import { SettingsService } from '@lgtm/api/settings';
 import { SessionService } from '@lgtm/api/session';
 import {
   RegistryCheckFailure, SignInAttemptState, SignInMachineState, SignInMethod, SignInService,
@@ -103,7 +104,7 @@ async function peer(pageOrigin: string) {
   };
   const output = controlledWatch<{ offset: bigint; data: Uint8Array; authorizationUrl?: string; authMethods?: string[] }>();
   const replies = {
-    agents: [] as Agent[], update: Promise.resolve(), studioSignIn: false, registry: false,
+    agents: [] as Agent[], update: Promise.resolve(), studioSignIn: false, registry: false, setup: false,
     backups: Promise.resolve(),
     checkpoint: { agentId: 'source', backupId: 'checkpoint', disconnectedStartId: 'offline-start', projectName: 'Earlier work', machineName: 'Travel laptop', savedAt: ts(NOW) },
   };
@@ -117,8 +118,13 @@ async function peer(pageOrigin: string) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName],
+        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, SignInService.typeName,
+          ...(replies.setup ? [SettingsService.typeName] : [])],
       }));
+      router.rpc(SettingsService.method.watchServiceSettings, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { views: [{ settings: { revision: 1n, firstRunDone: false } }] } } };
+        await untilAborted(signal);
+      });
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { clients: [desk, laptop] } } };
         await untilAborted(signal);
@@ -286,6 +292,20 @@ signInTest('a late account list updates the suggested name and preserves an edit
   await answerSignIns(rig, [{ ...max, name: 'Personal' }, { ...team, name: 'Personal 2' }]);
   await expect(page.locator('#sign-in-' + TEAM)).toHaveAttribute('aria-label', 'Personal 2');
   await expect(name).toHaveValue('My account');
+});
+
+signInTest('agent setup waits for a verified chat profile without offering a second login', async ({ page, rig }) => {
+  rig.replies.setup = true;
+  rig.replies.registry = true;
+  const saved = { ...max, registryId: 'claude-acp' };
+  const machine = { clientId: desk.id, state: SignInMachineState.WORKS };
+  await page.addInitScript(() => sessionStorage.setItem('lgtm:welcome-passed', '1'));
+  await enter(page, rig, '/setup', [], [{ ...saved, machines: [{ ...machine, profilePending: true }] }]);
+  const agent = page.getByRole('listitem').filter({ hasText: 'Claude Code' });
+  await expect(agent).toContainText('Signed in · Preparing chat on this machine');
+  await expect(agent.getByRole('button', { name: 'Sign in', ...exact })).toHaveCount(0);
+  await answerSignIns(rig, [{ ...saved, machines: [{ ...machine, description: { signedIn: true } }] }]);
+  await expect(agent).toContainText('Ready');
 });
 
 signInTest('a saved registry session must verify its chat profile and a refused machine can sign in separately', async ({ page, rig }) => {
