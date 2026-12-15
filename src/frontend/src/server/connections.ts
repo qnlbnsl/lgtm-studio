@@ -4,7 +4,7 @@ import { sha256Hex } from '../secure-context';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { createClient, type CallOptions, type Client } from '@connectrpc/connect';
 import { createConnectTransport } from '@connectrpc/connect-web';
-import { ConnectionService, GithubMode, GithubSignInState, type GitHubAccount, type GitHubRepository } from '@lgtm/api/connections';
+import { ConnectionService, GithubMode, GithubSignInState, type GitHubAccount, type GitHubPullTarget, type GitHubRepository } from '@lgtm/api/connections';
 import { SAMPLE } from './address';
 import { offers } from './api';
 import { actionOptions, requestKey } from './agent-actions';
@@ -196,4 +196,19 @@ export async function searchSignInRepositories(
 ): Promise<GitHubRepositoryRow[]> {
   const reply = await call(scope, () => connections(scope, true).searchGitHubRepositories({ query, login }, { signal: AbortSignal.any([scope.signal, signal]) }));
   return reply.repositories.map(toRepository);
+}
+
+// Never send an account, token or provider URL from the page. The server looks
+// up the stored GitHub repository and checks both commits again before posting.
+export function listPulls(scope: SessionScope, repositoryId: string, page: number) {
+  return call(scope, () => connections(scope).listGitHubPulls({ repositoryId, page }, { signal: scope.signal }));
+}
+
+export function prepareReview(scope: SessionScope, target: GitHubPullTarget) {
+  return call(scope, () => connections(scope).prepareGitHubReview({ target }, { signal: scope.signal }));
+}
+
+export async function submitReview(scope: SessionScope, target: GitHubPullTarget, event: 'APPROVE' | 'COMMENT', body: string) {
+  const retained = 'review:' + await sha256Hex(JSON.stringify([scope.url, target, event, body]));
+  return keyedCall(scope, retained, (options) => connections(scope).submitGitHubReview({ target, event, body, confirmed: true }, options));
 }
