@@ -122,3 +122,23 @@ func TestRevisionReplayAndAuthority(t *testing.T) {
 		t.Fatalf("Unauthorized replay/write: %v", err)
 	}
 }
+
+func TestPickerAliasBoundToPlacement(t *testing.T) {
+	placement := func(machine, account, model string) md.Placement {
+		return md.Placement{MachineID: machine, SignInID: account, Harness: "agent", EligibleMachine: true, SignedIn: true, Authorized: true,
+			Models: []md.AdvertisedModel{{AdvertisedAlias: "latest", ModelID: model}}}
+	}
+	inventory := []md.Placement{placement("one", "a", "first"), placement("two", "a", "second"), placement("two", "b", "third")}
+	for _, tc := range []struct{ machine, account, id, want string }{
+		{"one", "", "latest", "first"},
+		{"two", "a", "latest", "second"},
+		{"two", "b", "latest", "third"},
+		{"two", "", "latest", ""},
+		{"one", "b", "latest", "latest"},
+		{"two", "b", "third", "third"},
+	} {
+		if got := pickerModelID(inventory, tc.machine, tc.account, "agent", tc.id); got != tc.want {
+			t.Errorf("machine %q account %q ID %q: got %q, want %q", tc.machine, tc.account, tc.id, got, tc.want)
+		}
+	}
+}

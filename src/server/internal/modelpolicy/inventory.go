@@ -186,6 +186,9 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 				}
 				// An alias supplies availability only through the approved, versioned identity bridge.
 				if approved, ok := s.list.AdvertisedIdentity(d.harness, desc.AdapterVersion, m.Id); ok {
+					if m.Id != approved.ModelID {
+						am.AdvertisedAlias = m.Id
+					}
 					am.ModelID = approved.ModelID
 					if am.Canonical == "" {
 						am.Canonical = approved.Canonical

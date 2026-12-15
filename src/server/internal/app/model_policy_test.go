@@ -252,3 +252,51 @@ func TestExplicitRegistryChatChecksNamedAccountOnTarget(t *testing.T) {
 		})
 	}
 }
+
+func TestRepositoryAgentExplicitAdvertisedModel(t *testing.T) {
+	f := startProjectApp(t)
+	machine, peer, req := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_REPOSITORY)
+	id, err := store.NewID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Goal = "Read the repository."
+	req.Harness, req.SignInId, req.RunMode = "claude", &id, webv1.RunMode_RUN_MODE_ACP.Enum()
+	req.ModelId, req.EffortId = proto.String("opus"), proto.String("high")
+	desc := &webv1.HarnessDescription{
+		SignedIn: true, AdapterVersion: "0.113.0",
+		Modes:  []*webv1.HarnessOption{{Id: "auto", Label: "Automatic review"}},
+		Models: []*webv1.HarnessModel{{Id: "opus", Label: "Opus 5.5", Efforts: []*webv1.HarnessOption{{Id: "medium"}, {Id: "high"}}}},
+	}
+	marshal := func(m proto.Message) []byte {
+		t.Helper()
+		b, err := proto.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	choice := &webv1.HarnessChoice{Id: id, ClientId: machine.ID, Harness: "claude", SignInId: &id, Result: &webv1.HarnessChoice_Description{Description: desc}}
+	storetest.Exec(t, f.obs, "INSERT INTO harness_choices(id,machine_id,harness,present,describe_command_id,result) VALUES($1,$2,'claude',true,$1,$3)", id, machine.ID, marshal(choice))
+	storetest.Exec(t, f.obs, `INSERT INTO sign_ins(id,harness,name,position,registry_id,kind,has_token,sync_session,document_revision,added_at,secret_changed_at) VALUES ($1,'claude','Selected',1,'claude','subscription',true,true,1,now(),now())`, id)
+	// The machine-wide picker cannot supply an alias missing from the selected account.
+	unknown := proto.CloneOf(desc)
+	unknown.AdapterVersion = "unverified"
+	storetest.Exec(t, f.obs, `INSERT INTO sign_in_machines(sign_in_id,harness,machine_id,state,session_revision,description_revision,harness_description) VALUES($1,'claude',$2,'works',1,1,$3)`, id, machine.ID, marshal(unknown))
+	if _, err = f.web.CreateProject(t.Context(), projectRequest(req, "unknown-alias")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("unverified adapter: %v", err)
+	}
+	storetest.Exec(t, f.obs, "UPDATE sign_in_machines SET harness_description=$2 WHERE sign_in_id=$1", id, marshal(desc))
+	unsupported := proto.CloneOf(req)
+	unsupported.EffortId = proto.String("max")
+	if _, err = f.web.CreateProject(t.Context(), projectRequest(unsupported, "unsupported-effort")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("unadvertised effort: %v", err)
+	}
+	if _, err = f.web.CreateProject(t.Context(), projectRequest(req, "verified-alias")); err != nil {
+		t.Fatal(err)
+	}
+	start := peer.receive(t).GetCommand().GetStartAgent()
+	if start.GetModelId() != "claude-opus-5-5" || start.GetEffortId() != "high" || start.GetSignInId() != id || start.GetLaunchPolicy() == nil {
+		t.Fatalf("worker received model %q effort %q, selected account %t, policy %t", start.GetModelId(), start.GetEffortId(), start.GetSignInId() == id, start.GetLaunchPolicy() != nil)
+	}
+}

@@ -4320,3 +4320,11 @@ Both local and connected servers use this behavior.
 The page does not store a device code or replay an import.
 The final summary needs the original batch results, so reloading it opens the repository list.
 Continuing with saved model choices no longer writes the settings again.
+
+## 2295. The repository agent refused a verified model from the picker
+
+Choosing Opus 5.5 with High effort sent the short model name from the adapter.
+The server checked that name against its list of full identifiers before reading the selected account's models.
+On 2026-12-14, the server began resolving short names through the approved adapter version on the selected machine and account.
+The server still checks the requested effort and the launch policy.
+The same checks apply to repository agents and project leads in local and connected installations.

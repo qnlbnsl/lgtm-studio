@@ -10,6 +10,8 @@ import (
 // AdvertisedModel is availability evidence for exactly one account, machine and run mode.
 // It deliberately has no capability tags. Runtime output cannot widen approved permissions.
 type AdvertisedModel struct {
+	// AdvertisedAlias records the short picker ID only after versioned identity verification.
+	AdvertisedAlias  string `json:",omitempty"`
 	ModelID          string
 	Canonical        string
 	Efforts          []string

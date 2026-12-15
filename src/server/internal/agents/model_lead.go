@@ -29,7 +29,7 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 		if (msg.ModelOverrides != nil || msg.Harness != "" || msg.ModelId != nil || msg.EffortId != nil) && agentStart.UserModelGrantID == "" {
 			return modelpolicy.ErrAssignment
 		}
-	} else if err := s.modelPolicy.InitializeProject(ctx, tx, lead.ProjectId, msg.ModelOverrides, msg.Harness, msg.ModelId, msg.EffortId); err != nil {
+	} else if err := s.modelPolicy.InitializeProject(ctx, tx, lead.ProjectId, lead.ClientId, msg); err != nil {
 		if modelpolicy.Refusal(err) {
 			return projects.ErrLeadChoiceUnavailable
 		}
