@@ -35,6 +35,15 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// ConnectionServiceListGitHubPullsProcedure is the fully-qualified name of the ConnectionService's
+	// ListGitHubPulls RPC.
+	ConnectionServiceListGitHubPullsProcedure = "/lgtm.v1.ConnectionService/ListGitHubPulls"
+	// ConnectionServicePrepareGitHubReviewProcedure is the fully-qualified name of the
+	// ConnectionService's PrepareGitHubReview RPC.
+	ConnectionServicePrepareGitHubReviewProcedure = "/lgtm.v1.ConnectionService/PrepareGitHubReview"
+	// ConnectionServiceSubmitGitHubReviewProcedure is the fully-qualified name of the
+	// ConnectionService's SubmitGitHubReview RPC.
+	ConnectionServiceSubmitGitHubReviewProcedure = "/lgtm.v1.ConnectionService/SubmitGitHubReview"
 	// ConnectionServiceListGitHubAccountsProcedure is the fully-qualified name of the
 	// ConnectionService's ListGitHubAccounts RPC.
 	ConnectionServiceListGitHubAccountsProcedure = "/lgtm.v1.ConnectionService/ListGitHubAccounts"
@@ -66,6 +75,12 @@ const (
 
 // ConnectionServiceClient is a client for the lgtm.v1.ConnectionService service.
 type ConnectionServiceClient interface {
+	// A pull review always names a stored repository. The server resolves its GitHub account.
+	ListGitHubPulls(context.Context, *connect.Request[v1.ListGitHubPullsRequest]) (*connect.Response[v1.ListGitHubPullsResponse], error)
+	// PrepareGitHubReview returns a preview of the changes before a reviewer starts.
+	PrepareGitHubReview(context.Context, *connect.Request[v1.PrepareGitHubReviewRequest]) (*connect.Response[v1.PrepareGitHubReviewResponse], error)
+	// Only an explicit owner submission with Lgtm-Request-Key can publish a review.
+	SubmitGitHubReview(context.Context, *connect.Request[v1.SubmitGitHubReviewRequest]) (*connect.Response[v1.SubmitGitHubReviewResponse], error)
 	// ListGitHubAccounts returns the connected accounts.
 	ListGitHubAccounts(context.Context, *connect.Request[v1.ListGitHubAccountsRequest]) (*connect.Response[v1.ListGitHubAccountsResponse], error)
 	// ConnectGitHub checks a personal access token and connects its account. A token that GitHub
@@ -106,6 +121,24 @@ func NewConnectionServiceClient(httpClient connect.HTTPClient, baseURL string, o
 	baseURL = strings.TrimRight(baseURL, "/")
 	connectionServiceMethods := v1.File_lgtm_v1_connections_proto.Services().ByName("ConnectionService").Methods()
 	return &connectionServiceClient{
+		listGitHubPulls: connect.NewClient[v1.ListGitHubPullsRequest, v1.ListGitHubPullsResponse](
+			httpClient,
+			baseURL+ConnectionServiceListGitHubPullsProcedure,
+			connect.WithSchema(connectionServiceMethods.ByName("ListGitHubPulls")),
+			connect.WithClientOptions(opts...),
+		),
+		prepareGitHubReview: connect.NewClient[v1.PrepareGitHubReviewRequest, v1.PrepareGitHubReviewResponse](
+			httpClient,
+			baseURL+ConnectionServicePrepareGitHubReviewProcedure,
+			connect.WithSchema(connectionServiceMethods.ByName("PrepareGitHubReview")),
+			connect.WithClientOptions(opts...),
+		),
+		submitGitHubReview: connect.NewClient[v1.SubmitGitHubReviewRequest, v1.SubmitGitHubReviewResponse](
+			httpClient,
+			baseURL+ConnectionServiceSubmitGitHubReviewProcedure,
+			connect.WithSchema(connectionServiceMethods.ByName("SubmitGitHubReview")),
+			connect.WithClientOptions(opts...),
+		),
 		listGitHubAccounts: connect.NewClient[v1.ListGitHubAccountsRequest, v1.ListGitHubAccountsResponse](
 			httpClient,
 			baseURL+ConnectionServiceListGitHubAccountsProcedure,
@@ -165,6 +198,9 @@ func NewConnectionServiceClient(httpClient connect.HTTPClient, baseURL string, o
 
 // connectionServiceClient implements ConnectionServiceClient.
 type connectionServiceClient struct {
+	listGitHubPulls          *connect.Client[v1.ListGitHubPullsRequest, v1.ListGitHubPullsResponse]
+	prepareGitHubReview      *connect.Client[v1.PrepareGitHubReviewRequest, v1.PrepareGitHubReviewResponse]
+	submitGitHubReview       *connect.Client[v1.SubmitGitHubReviewRequest, v1.SubmitGitHubReviewResponse]
 	listGitHubAccounts       *connect.Client[v1.ListGitHubAccountsRequest, v1.ListGitHubAccountsResponse]
 	connectGitHub            *connect.Client[v1.ConnectGitHubRequest, v1.ConnectGitHubResponse]
 	startGitHubApp           *connect.Client[v1.StartGitHubAppRequest, v1.StartGitHubAppResponse]
@@ -174,6 +210,21 @@ type connectionServiceClient struct {
 	startGitHubSignIn        *connect.Client[v1.StartGitHubSignInRequest, v1.StartGitHubSignInResponse]
 	getGitHubSignIn          *connect.Client[v1.GetGitHubSignInRequest, v1.GetGitHubSignInResponse]
 	cancelGitHubSignIn       *connect.Client[v1.CancelGitHubSignInRequest, v1.CancelGitHubSignInResponse]
+}
+
+// ListGitHubPulls calls lgtm.v1.ConnectionService.ListGitHubPulls.
+func (c *connectionServiceClient) ListGitHubPulls(ctx context.Context, req *connect.Request[v1.ListGitHubPullsRequest]) (*connect.Response[v1.ListGitHubPullsResponse], error) {
+	return c.listGitHubPulls.CallUnary(ctx, req)
+}
+
+// PrepareGitHubReview calls lgtm.v1.ConnectionService.PrepareGitHubReview.
+func (c *connectionServiceClient) PrepareGitHubReview(ctx context.Context, req *connect.Request[v1.PrepareGitHubReviewRequest]) (*connect.Response[v1.PrepareGitHubReviewResponse], error) {
+	return c.prepareGitHubReview.CallUnary(ctx, req)
+}
+
+// SubmitGitHubReview calls lgtm.v1.ConnectionService.SubmitGitHubReview.
+func (c *connectionServiceClient) SubmitGitHubReview(ctx context.Context, req *connect.Request[v1.SubmitGitHubReviewRequest]) (*connect.Response[v1.SubmitGitHubReviewResponse], error) {
+	return c.submitGitHubReview.CallUnary(ctx, req)
 }
 
 // ListGitHubAccounts calls lgtm.v1.ConnectionService.ListGitHubAccounts.
@@ -223,6 +274,12 @@ func (c *connectionServiceClient) CancelGitHubSignIn(ctx context.Context, req *c
 
 // ConnectionServiceHandler is an implementation of the lgtm.v1.ConnectionService service.
 type ConnectionServiceHandler interface {
+	// A pull review always names a stored repository. The server resolves its GitHub account.
+	ListGitHubPulls(context.Context, *connect.Request[v1.ListGitHubPullsRequest]) (*connect.Response[v1.ListGitHubPullsResponse], error)
+	// PrepareGitHubReview returns a preview of the changes before a reviewer starts.
+	PrepareGitHubReview(context.Context, *connect.Request[v1.PrepareGitHubReviewRequest]) (*connect.Response[v1.PrepareGitHubReviewResponse], error)
+	// Only an explicit owner submission with Lgtm-Request-Key can publish a review.
+	SubmitGitHubReview(context.Context, *connect.Request[v1.SubmitGitHubReviewRequest]) (*connect.Response[v1.SubmitGitHubReviewResponse], error)
 	// ListGitHubAccounts returns the connected accounts.
 	ListGitHubAccounts(context.Context, *connect.Request[v1.ListGitHubAccountsRequest]) (*connect.Response[v1.ListGitHubAccountsResponse], error)
 	// ConnectGitHub checks a personal access token and connects its account. A token that GitHub
@@ -259,6 +316,24 @@ type ConnectionServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewConnectionServiceHandler(svc ConnectionServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	connectionServiceMethods := v1.File_lgtm_v1_connections_proto.Services().ByName("ConnectionService").Methods()
+	connectionServiceListGitHubPullsHandler := connect.NewUnaryHandler(
+		ConnectionServiceListGitHubPullsProcedure,
+		svc.ListGitHubPulls,
+		connect.WithSchema(connectionServiceMethods.ByName("ListGitHubPulls")),
+		connect.WithHandlerOptions(opts...),
+	)
+	connectionServicePrepareGitHubReviewHandler := connect.NewUnaryHandler(
+		ConnectionServicePrepareGitHubReviewProcedure,
+		svc.PrepareGitHubReview,
+		connect.WithSchema(connectionServiceMethods.ByName("PrepareGitHubReview")),
+		connect.WithHandlerOptions(opts...),
+	)
+	connectionServiceSubmitGitHubReviewHandler := connect.NewUnaryHandler(
+		ConnectionServiceSubmitGitHubReviewProcedure,
+		svc.SubmitGitHubReview,
+		connect.WithSchema(connectionServiceMethods.ByName("SubmitGitHubReview")),
+		connect.WithHandlerOptions(opts...),
+	)
 	connectionServiceListGitHubAccountsHandler := connect.NewUnaryHandler(
 		ConnectionServiceListGitHubAccountsProcedure,
 		svc.ListGitHubAccounts,
@@ -315,6 +390,12 @@ func NewConnectionServiceHandler(svc ConnectionServiceHandler, opts ...connect.H
 	)
 	return "/lgtm.v1.ConnectionService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case ConnectionServiceListGitHubPullsProcedure:
+			connectionServiceListGitHubPullsHandler.ServeHTTP(w, r)
+		case ConnectionServicePrepareGitHubReviewProcedure:
+			connectionServicePrepareGitHubReviewHandler.ServeHTTP(w, r)
+		case ConnectionServiceSubmitGitHubReviewProcedure:
+			connectionServiceSubmitGitHubReviewHandler.ServeHTTP(w, r)
 		case ConnectionServiceListGitHubAccountsProcedure:
 			connectionServiceListGitHubAccountsHandler.ServeHTTP(w, r)
 		case ConnectionServiceConnectGitHubProcedure:
@@ -341,6 +422,18 @@ func NewConnectionServiceHandler(svc ConnectionServiceHandler, opts ...connect.H
 
 // UnimplementedConnectionServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedConnectionServiceHandler struct{}
+
+func (UnimplementedConnectionServiceHandler) ListGitHubPulls(context.Context, *connect.Request[v1.ListGitHubPullsRequest]) (*connect.Response[v1.ListGitHubPullsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ConnectionService.ListGitHubPulls is not implemented"))
+}
+
+func (UnimplementedConnectionServiceHandler) PrepareGitHubReview(context.Context, *connect.Request[v1.PrepareGitHubReviewRequest]) (*connect.Response[v1.PrepareGitHubReviewResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ConnectionService.PrepareGitHubReview is not implemented"))
+}
+
+func (UnimplementedConnectionServiceHandler) SubmitGitHubReview(context.Context, *connect.Request[v1.SubmitGitHubReviewRequest]) (*connect.Response[v1.SubmitGitHubReviewResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ConnectionService.SubmitGitHubReview is not implemented"))
+}
 
 func (UnimplementedConnectionServiceHandler) ListGitHubAccounts(context.Context, *connect.Request[v1.ListGitHubAccountsRequest]) (*connect.Response[v1.ListGitHubAccountsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ConnectionService.ListGitHubAccounts is not implemented"))

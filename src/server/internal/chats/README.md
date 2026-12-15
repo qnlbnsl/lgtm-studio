@@ -54,3 +54,31 @@ A failed operation rolls back the answer.
 Denial clears the proposal and keeps the chat.
 Success hides the source chat and returns the new project and lead identifiers.
 A retry with the same request key returns the saved reply.
+
+## Reviewing a GitHub pull request
+
+On 2026-12-15 the owner chose an isolated review from the repository command center.
+Personal and Connect use the same flow.
+The server lists open pull requests using the account for the stored GitHub remote.
+The owner opens Review to preview the changes before sending them to a reviewer.
+
+The server makes a temporary sparse checkout in memory.
+It checks both commits before and after fetching changes.
+It takes complete patches from the first 100 files and verifies the Git object hash of each included source file.
+It requests up to 12 changed blobs and limits the combined evidence to 28 kibibytes.
+The preview reports how many files it includes.
+It skips known sensitive paths and likely secrets.
+The owner should check the preview for private material before sending.
+
+The reviewer uses an isolated, read-only overall chat on a selected client.
+It receives the snapshot as text.
+It has no GitHub connection or repository tools.
+Studio saves the conversation with a label for the repository, pull number and exact pair of commits.
+The widget shows reviews of that version.
+Older reviews remain in the overall chat history.
+
+The owner can edit a draft or use the latest reply.
+A separate confirmation names the repository, pull number and commit.
+The server reserves the request key and rechecks both commits before posting to GitHub.
+A repeated key cannot send a second review.
+After an uncertain network failure, check GitHub before trying again.

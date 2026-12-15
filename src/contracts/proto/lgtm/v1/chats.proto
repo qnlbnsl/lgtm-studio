@@ -57,6 +57,8 @@ message Chat {
   ChatPromotion promotion = 12;
   // Only for read-only Skills chats. The level identifies their history and grants no access.
   string skills_level = 13;
+  // A read-only pull review label. It grants no repository access.
+  string pull_review = 14;
 }
 
 message ChatPromotion {
@@ -92,6 +94,8 @@ message CreateChatRequest {
   // A global chat may organize skills at "global", "r:<repository ID>" or "p:<project ID>".
   // The owner sends the selected skill excerpts in text. No workspace is opened.
   string skills_level = 11;
+  // A read-only pull review label. It grants no repository access.
+  string pull_review = 12;
 }
 
 message CreateChatResponse {
