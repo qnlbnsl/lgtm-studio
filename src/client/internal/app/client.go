@@ -272,6 +272,7 @@ func Run(ctx context.Context, opts Options) (status int) {
 		GenerationStateDir:  filepath.Join(paths.Dir, "generation-receipts"),
 		ReconcileGeneration: generator.ReconcileGeneration,
 		Previews:            previewRunner,
+		BrowserPages:        generator,
 		ActionLogs:          actions.LogsRoot(paths.Dir),
 		Terminals:           terminals,
 		Archive:             fileLabels,

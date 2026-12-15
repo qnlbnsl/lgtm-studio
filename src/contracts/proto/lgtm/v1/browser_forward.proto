@@ -1,0 +1,31 @@
+// The desktop browser reads a development page through its agent's client.
+syntax = "proto3";
+
+package lgtm.v1;
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+service BrowserForwardService {
+  // The first read must match a pending open command in the owner's lease.
+  // A grant expires with that lease. The desktop keeps it outside the guest.
+  rpc ReadBrowserPage(ReadBrowserPageRequest) returns (ReadBrowserPageResponse);
+}
+
+message ReadBrowserPageRequest {
+  string agent_id = 1;
+  // The exact loopback address named by the agent in its open command.
+  string url = 2;
+  // Both fields are empty for the first page. Later targets are paths
+  // with an optional query at that same address.
+  string grant = 3;
+  string target = 4;
+}
+
+message ReadBrowserPageResponse {
+  string grant = 1;
+  uint32 status = 2;
+  string content_type = 3;
+  bytes body = 4;
+  // Only same-origin redirects are returned, as paths.
+  string location = 5;
+}
