@@ -143,8 +143,8 @@ modelTest('one cell selects, toggles off, adds with Control, and Escape clears t
 });
 
 modelTest('row and group names select their cells and filters keep rows intact', async ({ page, rig }) => {
+  test.skip((page.viewportSize()?.width ?? 1440) < 1024, 'Selecting more cells requires the matrix to remain exposed beside the sheet.');
   await page.goto(rig.origin + '/#/settings?section=models');
-  test.skip(await page.evaluate(() => innerWidth < 1024), 'Selecting more cells requires the matrix to remain exposed beside the sheet.');
   await page.getByRole('button', { name: 'Select row: Server logic', ...exact }).click();
   await expect((await panel(page, '3 kinds of work')).getByRole('heading', { name: '3 kinds of work' })).toBeVisible();
   await page.getByRole('button', { name: 'Select all of Test writers', ...exact }).click();
@@ -173,8 +173,8 @@ modelTest('the side panel reports each scope state and exposes the order control
 });
 
 modelTest('the model menu groups roles, explains disabled choices, supports keyboard and returns focus', async ({ page, rig }) => {
+  test.skip((page.viewportSize()?.width ?? 1440) < 1024, 'The menu keyboard walk is desktop only while the matrix is behind the sheet.');
   await page.goto(rig.origin + '/#/settings?section=models');
-  test.skip(await page.evaluate(() => innerWidth < 1024), 'The menu keyboard walk is desktop only while the matrix is behind the sheet.');
   await pick(page, complexityCell(page, 'Medium'), 'Medium');
   const aside = panel(page);
   const trigger = aside.getByRole('button', { name: 'Choice 1: GPT-6.1 Sol on Codex. Change model', ...exact });
