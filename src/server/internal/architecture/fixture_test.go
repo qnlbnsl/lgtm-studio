@@ -275,12 +275,14 @@ type sent struct {
 
 // fakeChats records what the part asks of the conversations and hands out agents.
 type fakeChats struct {
-	mu       sync.Mutex
-	starts   []sent
-	sends    []sent
-	startErr error
-	sendErr  error
-	seq      int
+	mu     sync.Mutex
+	starts []sent
+	sends  []sent
+	// interrupts holds the chats whose agent was stopped.
+	interrupts []string
+	startErr   error
+	sendErr    error
+	seq        int
 }
 
 func (c *fakeChats) Start(_ context.Context, _ *store.Tx, repositoryID string, choice AgentChoice, title, opening string) (Conversation, error) {
@@ -293,6 +295,19 @@ func (c *fakeChats) Start(_ context.Context, _ *store.Tx, repositoryID string, c
 	conversation := Conversation{ChatID: fmt.Sprintf("chat-%d", c.seq), AgentID: fmt.Sprintf("agent-%d", c.seq)}
 	c.starts = append(c.starts, sent{repositoryID: repositoryID, chatID: conversation.ChatID, text: title + "\n" + opening, choice: choice})
 	return conversation, nil
+}
+
+func (c *fakeChats) Interrupt(_ context.Context, _ *store.Tx, chatID string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.interrupts = append(c.interrupts, chatID)
+	return nil
+}
+
+func (c *fakeChats) interrupted() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.interrupts...)
 }
 
 func (c *fakeChats) Send(_ context.Context, _ *store.Tx, chatID, text string) error {

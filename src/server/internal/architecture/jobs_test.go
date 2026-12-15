@@ -345,7 +345,11 @@ func TestCancelWorksInEveryStep(t *testing.T) {
 		started := f.startJob(true, false)
 		f.planning(started.GetId())
 		f.cancel(started.GetId())
-		// The agent's turn runs on. Its late plan must not draw a graph.
+		// The cancel stops the agent, so that it spends no more tokens.
+		if stopped := f.chats.interrupted(); len(stopped) != 1 || stopped[0] != "chat-1" {
+			t.Fatalf("The cancel interrupted %v, want the conversation of the job.", stopped)
+		}
+		// A turn that was already answering may still submit. Its late plan must not draw a graph.
 		if result := f.submit("agent-1", goodPlan()); result.GetAccepted() || result.GetText() != toolCancelled {
 			t.Fatalf("A plan after the cancel was not refused: %v", result)
 		}

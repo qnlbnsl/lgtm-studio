@@ -276,6 +276,13 @@ func (s *Service) CancelArchitectureAnalysis(ctx context.Context, req *connect.R
 				if err := setDiscardPlans(ctx, tx, job.repositoryID, true); err != nil {
 					return nil, err
 				}
+				// The agent would otherwise finish its turn and spend the person's tokens on a
+				// plan that nobody will see.
+				if chats := s.chats(); chats != nil && repo.chatID != "" {
+					if err := chats.Interrupt(ctx, tx, repo.chatID); err != nil && !errors.Is(err, ErrNoConversation) {
+						return nil, err
+					}
+				}
 			}
 			now := s.now()
 			job.state = lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_CANCELLED
