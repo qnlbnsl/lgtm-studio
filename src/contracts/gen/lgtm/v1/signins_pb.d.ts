@@ -266,6 +266,13 @@ export declare type SignInMachine = Message<"lgtm.v1.SignInMachine"> & {
    * @generated from field: lgtm.v1.HarnessDescription description = 7;
    */
   description?: HarnessDescription | undefined;
+
+  /**
+   * The account is verified and the machine is still preparing its chat profile.
+   *
+   * @generated from field: bool profile_pending = 8;
+   */
+  profilePending: boolean;
 };
 
 /**

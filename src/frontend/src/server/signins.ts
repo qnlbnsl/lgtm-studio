@@ -69,12 +69,13 @@ export function stateOn(signIn: SignIn, clientId: string): SignInMachineState {
   return machineEntry(signIn, clientId)?.state ?? SignInMachineState.NOT_CHECKED;
 }
 /** Session delivery and a verified chat profile are separate for registry accounts with a Studio chat adapter. */
-export function registryIssue(signIn: SignIn, clientId: string): 'auth' | 'profile' | 'check' | undefined {
+export function registryIssue(signIn: SignIn, clientId: string): 'auth' | 'profile' | 'check' | 'preparing' | undefined {
   if (!signIn.registryId) return;
   const entry = machineEntry(signIn, clientId);
   if (entry?.state === SignInMachineState.REFUSED) {
     return entry.checkFailure === RegistryCheckFailure.AUTH_REQUIRED ? 'auth' : 'check';
   }
+  if (entry?.state === SignInMachineState.WORKS && entry.profilePending && !entry.description?.signedIn) return 'preparing';
   if (entry?.state === SignInMachineState.WORKS && SIGN_IN_HARNESSES.includes(signIn.harness) && !entry.description?.signedIn) return 'profile';
 }
 

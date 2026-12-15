@@ -74,6 +74,23 @@ func (s *Service) requestHarnessDescription(ctx context.Context, tx *store.Tx, m
 	if err != nil {
 		return err
 	}
+	// A scan may be triggered by the very profile installation in progress.
+	// Do not replace its command ID, or duplicate work for the same account.
+	var current string
+	err = tx.QueryRow(ctx, `SELECT hc.describe_command_id FROM harness_choices hc
+ JOIN link_commands c ON c.id=hc.describe_command_id AND c.machine_id=hc.machine_id
+ WHERE hc.machine_id=$1 AND hc.harness=$2 AND hc.present AND c.outcome IS NULL AND c.expires_at>now()`, machineID, choiceHarness).Scan(&current)
+	if err == nil {
+		pending, e := link.PendingHarnessDescription(ctx, tx, machineID, choiceHarness, current)
+		if e != nil {
+			return e
+		}
+		if pending != nil && pending.RegistryId == "" && ((signIn == nil && pending.SignInId == nil) || (signIn != nil && pending.GetSignInId() == signIn.ID)) {
+			return nil
+		}
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
 	_, err = s.queueHarnessDescription(ctx, tx, machineID, choiceHarness, startSignInID(signIn), false)
 	return err
 }
@@ -136,8 +153,16 @@ func (s *Service) PrepareRegistryProfile(ctx context.Context, tx *store.Tx, mach
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, "UPDATE sign_in_machines SET registry_check_id=$3 WHERE sign_in_id=$1 AND machine_id=$2", account, machineID, commandID)
-	return err
+	// A result can arrive before the command receipt. For a missing profile,
+	// mark this attempt pending until the result records its revision, even
+	// when that result is a failure. Preserve an existing verified profile.
+	_, err = tx.Exec(ctx, `UPDATE sign_in_machines SET registry_check_id=$3,
+		description_revision=CASE WHEN harness_description IS NULL THEN 0 ELSE description_revision END
+		WHERE sign_in_id=$1 AND machine_id=$2`, account, machineID, commandID)
+	if err != nil {
+		return err
+	}
+	return tx.RecordOnce(store.ChangeRef{Topic: "sign_ins", Key: account, Change: store.Saved})
 }
 
 func (s *Service) queueHarnessDescription(ctx context.Context, tx *store.Tx, machineID, choiceHarness string, signInID *string, install bool) (string, error) {

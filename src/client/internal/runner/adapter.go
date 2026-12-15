@@ -590,15 +590,7 @@ func adapterFetch(ctx context.Context, address string) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, errGuardAdapter
 	}
-	response, err := client.Do(request)
-	if err != nil {
-		return nil, errGuardAdapter
-	}
-	if response.StatusCode != http.StatusOK {
-		_ = response.Body.Close()
-		return nil, errGuardAdapter
-	}
-	return response.Body, nil
+	return openHarnessDownload(client, request, harnessDownloadIdle)
 }
 
 type adapterCacheHooksKey struct{}

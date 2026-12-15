@@ -298,6 +298,13 @@ signInTest('a saved registry session must verify its chat profile and a refused 
   const account = row(page, 'Max');
   const badge = card.locator('.badge').first();
   const machine = card.getByRole('group', { name: desk.name, ...exact });
+  await answerSignIns(rig, [{ ...saved, machines: [
+    { clientId: desk.id, state: SignInMachineState.WORKS, profilePending: true }] }]);
+  await expect(account).toContainText('Signed in · Preparing chat on this machine');
+  await expect(machine).toContainText('Preparing chat');
+  await expect(account.getByRole('button', { name: 'Check sign-in again', ...exact })).toHaveCount(0);
+  await expect(account.getByRole('button', { name: 'Sign in', ...exact })).toHaveCount(0);
+  await answerSignIns(rig, [saved]);
   await expect(machine).toContainText('Chat profile unverified');
   await expect(badge).toHaveText('Signed in on 0 machines');
   await expect(account).toContainText('Chat profile unverified');
@@ -328,6 +335,12 @@ signInTest('a saved registry session must verify its chat profile and a refused 
   await expect(dialog.getByRole('alert')).toHaveCount(0);
   await picker.selectOption(desk.id);
   await expect(dialog.getByRole('alert')).toContainText('Sign in again to use this account on this machine.');
+  await answerSignIns(rig, [{ ...saved, machines: [{ clientId: laptop.id, ...ready },
+    { clientId: desk.id, state: SignInMachineState.WORKS, profilePending: true }] }]);
+  await expect(dialog.getByRole('status')).toContainText('Signed in · Preparing chat on this machine');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Sign in', ...exact })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Done', ...exact })).toBeVisible();
   await answerSignIns(rig, [{ ...saved, machines: [{ clientId: laptop.id, ...ready }, { clientId: desk.id, ...ready }] }]);
   await expect(dialog.getByRole('button', { name: 'Done', ...exact })).toBeVisible();
   await expect(badge).toHaveText('Signed in on 2 machines');

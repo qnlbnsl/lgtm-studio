@@ -304,7 +304,9 @@ export const serverFirstRunOpens = (s: State): boolean => s.server.repositoryMod
 
 function ServerFirstRun({ s }: ScreenProps) {
   const [scope] = useState(captureSession);
-  const { step, reach, to } = useGuidedSteps(firstStep);
+  // A fixed server already authenticated this tab. Asking it to connect again
+  // discards that selection and leaves no editable address on the retry page.
+  const { step, reach, to } = useGuidedSteps(() => s.server.fixed ? 'agents' : firstStep());
   const [tried, setTried] = useState(false);
   const signIns = useSignIns(scope).rows;
   // A harness is ready when a server sign-in works, or its description names a login Studio can use.

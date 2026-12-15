@@ -1,6 +1,5 @@
 import { expect, test, type Page, type Locator } from '@playwright/test';
 import { exact, signIn, plan, text, readings, wait, release } from './support';
-import { startSetup } from '../support/welcome';
 import { agentStart } from './agent-files';
 
 type Selection = { modelId: string; effortId: string };
@@ -79,7 +78,7 @@ for (const width of [1440, 390]) {
     const telemetry: string[] = [];
     page.on('request', (request) => { if (/telemetry/i.test(request.url())) telemetry.push(request.url()); });
     await signIn(page, '/setup');
-    await startSetup(page);
+    await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
     const claude = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem').filter({ hasText: 'Claude Code' });
     await expect(claude.getByText('Ready', exact)).toBeVisible();
     await page.getByRole('button', { name: 'Continue', ...exact }).click();

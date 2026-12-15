@@ -4404,6 +4404,7 @@
   "signins.check_auth_required": "Sign in again to use this account on this machine.",
   "signins.state.auth_required": "Sign-in required",
   "signins.state.check_failed": "Sign-in check failed",
+  "signins.state.preparing_profile": "Signed in · Preparing chat on this machine…",
   "signins.state.missing_chat_profile": "Chat profile unverified",
   "signins.check_session": "The harness could not open a session with this account on this machine.",
   "signins.check_revision": "The client could not verify or save the refreshed account revision.",

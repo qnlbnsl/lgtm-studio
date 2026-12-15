@@ -4275,3 +4275,29 @@ The client immediately refused a second clone while the first was running.
 On 2026-12-14, the website began waiting for each checkout or failure before submitting the next clone.
 The remaining repositories show as queued.
 The same rule applies to both deployment modes.
+
+## 2290. A stalled harness download delayed sign-in and other checks
+
+A download with no progress could use the full five minutes before the package installer ran.
+Other harnesses waited in the same queue.
+A scan could also repeat a pending profile check.
+On 2026-12-14, the client began limiting each network wait to 12 seconds.
+An archive that keeps moving retains its overall time limit.
+The client can check up to four different harnesses at once.
+The server reuses a pending check for the same machine, harness and account.
+Both deployment modes use these limits.
+
+## 2291. A successful login looked like a failed chat profile
+
+The website offered another check while the client was still preparing chat.
+On 2026-12-14, the website began showing the preparation step for a verified account.
+The account becomes ready for chat when the client reports its verified profile.
+A failed profile check still offers a retry.
+Both deployment modes use the same account status.
+
+## 2292. Setup asked a signed-in user to connect to the same server again
+
+A website with a fixed server address offered the server choice after authentication.
+Choosing Connect discarded the connection and left only a retry button.
+On 2026-12-14, setup began opening the agent step directly on a fixed server.
+A website without a selected server still offers the initial choices.

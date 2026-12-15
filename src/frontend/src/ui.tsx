@@ -1410,6 +1410,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
       if (!x.enabled) return tx('service.sub_state.turned_off');
       switch (registryIssue(x, machineId)) {
         case 'auth': return tx('signins.state.auth_required');
+        case 'preparing': return tx('signins.state.preparing_profile');
         case 'profile': return tx('signins.state.missing_chat_profile');
         case 'check': return tx('signins.state.check_failed');
       }
