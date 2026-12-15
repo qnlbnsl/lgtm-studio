@@ -326,7 +326,7 @@ WHERE a.id = $1 AND a.machine_id = $2 AND EXISTS (
 	if err != nil {
 		return err
 	}
-	return s.requestHarnessDescription(ctx, tx, machineID, harness)
+	return s.requestHarnessDescription(ctx, tx, machineID, harness, false)
 }
 
 // ApplyTurnEnded closes only the active turn of the bound producer. When a message still waits,

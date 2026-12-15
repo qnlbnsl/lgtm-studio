@@ -32,7 +32,7 @@ func (s *Service) ApplyHarnessesFound(ctx context.Context, tx *store.Tx, machine
 func (s *Service) applyHarnessFound(ctx context.Context, tx *store.Tx, machineID, choiceHarness string, report *linkv1.HarnessesFound) error {
 	for _, harness := range report.GetHarnesses() {
 		if harness.GetName() == choiceHarness && harness.GetVersion() != "" {
-			if err := s.requestHarnessDescription(ctx, tx, machineID, choiceHarness); err != nil {
+			if err := s.requestHarnessDescription(ctx, tx, machineID, choiceHarness, true); err != nil {
 				return err
 			}
 			if choiceHarness != "claude" {
@@ -66,7 +66,7 @@ RETURNING id`, machineID, choiceHarness).Scan(&id)
 	return recordHarnessChoice(ctx, tx, id, store.Removed)
 }
 
-func (s *Service) requestHarnessDescription(ctx context.Context, tx *store.Tx, machineID, choiceHarness string) error {
+func (s *Service) requestHarnessDescription(ctx context.Context, tx *store.Tx, machineID, choiceHarness string, inventory bool) error {
 	// The machine describes the harness with the preferred sign-in there (rule 37 of stage 2, part
 	// 6). A harness without a usable sign-in is described without one, and the harness then reports
 	// itself signed out.
@@ -74,25 +74,39 @@ func (s *Service) requestHarnessDescription(ctx context.Context, tx *store.Tx, m
 	if err != nil {
 		return err
 	}
-	// A scan may be triggered by the very profile installation in progress.
-	// Do not replace its command ID, or duplicate work for the same account.
-	var current string
-	err = tx.QueryRow(ctx, `SELECT hc.describe_command_id FROM harness_choices hc
- JOIN link_commands c ON c.id=hc.describe_command_id AND c.machine_id=hc.machine_id
- WHERE hc.machine_id=$1 AND hc.harness=$2 AND hc.present AND c.outcome IS NULL AND c.expires_at>now()`, machineID, choiceHarness).Scan(&current)
-	if err == nil {
-		pending, e := link.PendingHarnessDescription(ctx, tx, machineID, choiceHarness, current)
-		if e != nil {
-			return e
+	// Only a passive scan can reuse an in-flight check. A failed launch
+	// explicitly asks for new evidence, even when a scan is in progress.
+	if inventory && s.signIns.Outcome != nil {
+		pending, err := pendingInventoryCheck(ctx, tx, machineID, choiceHarness, signIn)
+		if err != nil || pending {
+			return err
 		}
-		if pending != nil && pending.RegistryId == "" && ((signIn == nil && pending.SignInId == nil) || (signIn != nil && pending.GetSignInId() == signIn.ID)) {
-			return nil
-		}
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return err
 	}
 	_, err = s.queueHarnessDescription(ctx, tx, machineID, choiceHarness, startSignInID(signIn), false)
 	return err
+}
+
+// A scan triggered by a profile installation must not replace the command
+// for that same account. PendingHarnessDescription excludes superseded secrets.
+func pendingInventoryCheck(ctx context.Context, tx *store.Tx, machineID, harness string, signIn *SignInChoice) (bool, error) {
+	var current string
+	err := tx.QueryRow(ctx, `SELECT hc.describe_command_id FROM harness_choices hc
+ JOIN link_commands c ON c.id=hc.describe_command_id AND c.machine_id=hc.machine_id
+ WHERE hc.machine_id=$1 AND hc.harness=$2 AND hc.present AND c.outcome IS NULL AND c.expires_at>now()`, machineID, harness).Scan(&current)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	pending, err := link.PendingHarnessDescription(ctx, tx, machineID, harness, current)
+	if err != nil || pending == nil || pending.RegistryId != "" {
+		return false, err
+	}
+	if signIn == nil {
+		return pending.SignInId == nil, nil
+	}
+	return pending.GetSignInId() == signIn.ID, nil
 }
 
 // RefreshHarnessSignIn describes an installed harness when its preferred sign-in differs from
