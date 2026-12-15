@@ -4341,3 +4341,21 @@ It checks the account and options again before dispatch and on resume.
 Local and connected installations use the same rules.
 A connected worker needs launch policy version 3 to receive a new manual model choice.
 Automated assignments still require approved capabilities.
+
+## 2297. The repository agent could not save the import summary
+
+The main repository agent offered `set_read_up`.
+The server looked for a separate conversation record that the main agent does not have.
+On 2026-12-15, the server began accepting the working lead of the active repository itself on its assigned machine.
+The server still requires an unpromoted repository chat to propose a promotion.
+Work projects and workers cannot save the repository summary.
+The same checks apply to local and connected installations.
+
+## 2298. Drawing the architecture could interrupt repository setup
+
+The Architecture tab sent a message into the agent's current turn.
+On 2026-12-15, the server began checking the target again under the machine lock.
+A request to draw the map during a turn now asks the owner to wait.
+An idle repository agent or project lead still receives the build message.
+The local and connected installations display an existing Floorplan page from the selected checkout.
+Neither installation bundles the generator.

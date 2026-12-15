@@ -204,7 +204,7 @@ ON CONFLICT (repository_id) DO UPDATE SET body = excluded.body`, repositoryID, t
 	return err
 }
 
-// SetAgentReadUp runs under the authenticated repository chat's tool receipt.
+// SetAgentReadUp runs under the tool receipt of the repository agent or a repository chat.
 func (s *Service) SetAgentReadUp(ctx context.Context, tx *store.Tx, repositoryID, text string) error {
 	return publicError(saveReadUp(ctx, tx, repositoryID, text))
 }

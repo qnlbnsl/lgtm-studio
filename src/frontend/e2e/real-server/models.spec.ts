@@ -258,7 +258,11 @@ test('a repository lead can choose an exact model only with the owner’s record
   await signIn(page);
   const context = await state(page);
   const goal = 'A project authorized by the owner’s model grant.';
-  await plan(page.request, { turns: [[text('The repository lead is ready.')],
+  const summary = 'The repository has a test suite and a sample screen.';
+  await plan(page.request, { turns: [[
+    { call: { tool: 'set_read_up', result: 'import-summary', arguments: { text: summary } } },
+    text('The repository lead is ready.'),
+  ],
     [{ call: { tool: 'start_project', result: 'ungranted-project', arguments: { goal, harness: 'claude', model_id: 'claude-sonnet-5-5', effort_id: 'medium', work_area: 'backend' } } }],
     [{ call: { tool: 'start_project', result: 'granted-project', arguments_file: 'granted-project-arguments' } }],
   ] });
@@ -268,6 +272,7 @@ test('a repository lead can choose an exact model only with the owner’s record
   });
   const lead = repositoryProject.leadAgentId as string;
   await agentStart(page.request, { agent: lead });
+  await expect.poll(async () => (await rpc(page, 'ChatService', 'GetReadUp', { repositoryId: context.repository })).text).toBe(summary);
   const note = await rpc(page, 'AgentService', 'SendMessage', { agentId: lead, text: 'Use Sonnet at medium effort for the next backend project.' });
   let refused: { result?: { isError?: boolean } } | undefined;
   await expect.poll(async () => {

@@ -545,6 +545,7 @@ func (r *Runner) openNative(ctx context.Context, l *lead, request *linkv1.StartA
 		return nil, nil, err
 	}
 	repositoryFile, given := readRepositoryFile(l.checkout.Dir, request.GetHarness(), request.GetApprovedRepositoryFiles())
+	instructions = withRepositoryFile(instructions, repositorySetupEvidence(l.checkout.Dir, request))
 	launch, err := r.resolveLaunch(ctx, l, request, development)
 	if err != nil {
 		return nil, nil, err

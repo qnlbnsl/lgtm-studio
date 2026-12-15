@@ -169,7 +169,11 @@ pageTest('the owner starts the repository agent on a folder, and its column and 
   const model = column.getByLabel('Model', exact);
   await expect(subscription).toHaveValue(pageClaude.signIn.id);
   await expect(model.getByRole('option', { name: 'Sonnet', ...exact })).toHaveCount(1);
-  await expect(column.getByLabel('First message', exact)).toHaveValue(/^Read this repository/);
+  const first = column.getByLabel('First message', exact);
+  await expect(first).toHaveValue(/^Read this repository/);
+  for (const term of ['.lgtm/', 'set_read_up', 'Figma', 'OpenPencil', 'sample data', 'floorplan/index.html', 'ask_owner']) {
+    expect(await first.inputValue()).toContain(term);
+  }
   await expect(start).toBeEnabled();
   await column.getByLabel('First message', exact).fill('   ');
   await expect(start, 'The agent needs a first message.').toBeDisabled();

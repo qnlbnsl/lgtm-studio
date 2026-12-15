@@ -244,6 +244,13 @@ INSERT INTO agents VALUES ('` + repoAgent + `', '` + desk + `', NULL, NULL, NULL
 	f.service.SetMachines(fakeCheckouts{first.checkoutPath: first, builder.checkoutPath: builder})
 	ctx := t.Context()
 
+	f.exec(`UPDATE agents SET active_turn = 3 WHERE id = '` + repoAgent + `'`)
+	_, busyErr := f.service.BuildMap(ctx, connect.NewRequest(&lgtmv1.BuildMapRequest{RepositoryId: "r1"}))
+	wantCode(t, busyErr, connect.CodeFailedPrecondition, "Wait for the current turn to finish before drawing the architecture.")
+	if len(f.machine.messages) != 0 {
+		t.Fatal("Drawing the architecture interrupted repository setup.")
+	}
+	f.exec(`UPDATE agents SET active_turn = NULL WHERE id = '` + repoAgent + `'`)
 	if _, err := f.service.BuildMap(ctx, connect.NewRequest(&lgtmv1.BuildMapRequest{RepositoryId: "r1"})); err != nil {
 		t.Fatal(err)
 	}

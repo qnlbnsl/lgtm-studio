@@ -377,7 +377,7 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
     onSubmit={(e) => { e.preventDefault(); void start(); }}>
     {!onStarted && <h2 class="page-title">{t('repositories.page.repository_agent')}</h2>}
     {setupFailure && <p class="error-text" data-setup-failure style="margin:0;overflow-wrap:anywhere">{setupFailure}</p>}
-    {field(prefix + '-goal', t('repositories.page.first_message'), <textarea id={prefix + '-goal'} class="textarea" rows={4} value={goal}
+    {field(prefix + '-goal', t('repositories.page.first_message'), <textarea id={prefix + '-goal'} class="textarea" rows={9} style="max-height:36dvh;overflow-y:auto;resize:vertical" value={goal}
       onInput={(e) => { const value = e.currentTarget.value; edit(() => setGoal(value)); }} />)}
     {field(prefix + '-machine', t('repositories.page.run_on'), <select id={prefix + '-machine'} class="select" value={clientId}
       onChange={(e) => { const value = e.currentTarget.value; edit(() => { setClientId(value); setPick({ permissionLevel: pick.permissionLevel }); }); }}>

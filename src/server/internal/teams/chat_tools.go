@@ -26,8 +26,8 @@ func (p *Part) SetRepositoryChats(chats RepositoryChats) {
 	p.workers = parts
 }
 
-// Link authenticates the agent's current start and holds its machine's lock. The chat
-// record supplies both identifiers, even when other chats share the same checkout.
+// Link authenticates the current start and holds the machine lock. The chat or
+// repository project supplies the repository identifier. Promotion requires a chat.
 func (p *Part) runRepositoryChat(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	chats := p.parts().chats
 	if chats == nil {
@@ -41,6 +41,21 @@ JOIN repositories r ON r.id = c.repository_id AND NOT r.removed
 WHERE a.id = $1 AND a.machine_id = $2
   AND c.scope = 'repository' AND c.promoted_project_id IS NULL`, req.GetAgentId(), machineID).
 		Scan(&chatID, &repositoryID, &state)
+	if errors.Is(err, pgx.ErrNoRows) && req.GetSetReadUp() != nil {
+		// The primary repository agent has no chat row. Only its own active
+		// repository project can grant it permission to save a summary.
+		err = tx.QueryRow(ctx, `
+SELECT p.repository_id, a.state
+FROM agents a JOIN projects p ON p.id = a.project_id AND p.lead_agent_id = a.id
+JOIN repositories r ON r.id = p.repository_id AND NOT r.removed
+WHERE a.id = $1 AND a.machine_id = $2 AND a.role = 'lead'
+  AND p.kind = 'repository' AND NOT p.archived AND NOT p.deleted
+  AND NOT EXISTS (SELECT 1 FROM chats c WHERE c.agent_id = a.id)`, req.GetAgentId(), machineID).
+			Scan(&repositoryID, &state)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, errNotARepositoryAgent
+		}
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT,
 			Sentence: "Only a repository chat can use this tool."}

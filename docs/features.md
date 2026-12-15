@@ -3155,3 +3155,20 @@ Enter the provider if the harness did not report it.
 “Save capabilities” approves those jobs across repositories on this server.
 Assign the model to a role in “Models”.
 Use “Team models” there to change or remove access.
+
+## Import a repository before planning work
+
+On 2026-12-15, the owner chose a repository import as the editable first message.
+The same first message applies to a clone and a folder already on disk.
+On a new repository agent start, the client checks the selected checkout for the workflow, test definition and architecture output.
+The check only reports known file names.
+In local mode it runs on the desktop.
+In connected mode it runs on the machine that holds the checkout.
+
+The template asks the agent to explain the software and preserve existing setup.
+It asks the agent to save a summary for future repository chats before asking about missing designs and sample screens.
+A mockups project lets the owner review screens and their states with sample data.
+The template asks the agent to register suitable committed assets and point out gaps in the architecture diagram.
+An import does not require a work project or a plan.
+
+A dedicated import agent, a bundled map generator and a required configuration push remain proposals.

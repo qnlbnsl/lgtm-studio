@@ -1591,7 +1591,7 @@ func projectToolDefinitions(str func(string) map[string]any,
 			"The owner can edit the goal, accept it or decline it. The project starts only after approval.", map[string]any{
 			"goal": text(32768, "The complete proposed goal from this conversation, in at most 32,768 bytes."),
 		}, "goal")},
-		{"set_read_up", object("Only in a repository chat, replace the summary that future chats of this repository receive. "+
+		{"set_read_up", object("As the repository agent or a repository chat, replace the summary that future chats of this repository receive. "+
 			"Keep the existing facts that still apply.", map[string]any{
 			"text": text(16384, "The complete summary of the repository, its setup and lasting decisions, in at most 16,384 bytes."),
 		}, "text")},

@@ -14,7 +14,8 @@ The isolation check belongs to the runtime.
 
 A repository chat takes only a repository identifier.
 The first opening saves a seed from up to eight recent owner and agent messages in the repository agent's thread.
-The agent can replace those excerpts with a lasting summary through `set_read_up`.
+The primary repository agent and its repository chats can save a lasting summary through `set_read_up`.
+The server derives the repository from the caller and only accepts a running turn.
 An owner can replace or clear the summary.
 A cleared summary stays empty until another edit.
 Each new repository chat receives the current summary.
