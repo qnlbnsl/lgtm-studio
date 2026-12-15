@@ -6,6 +6,7 @@ import { createBrowserAccess } from './browser-access.mjs';
 import { chromeTabs, watchChrome, runChrome, runGuest } from './browser-agent.mjs';
 import { debugPanel } from './debug-panel.mjs';
 import { privateFile, startNative } from './native.mjs';
+import { attachConnect } from './connect.mjs';
 import { guardStudioNavigation } from './navigation.mjs';
 import { limitLocalCookie } from './local-sessions.mjs';
 import { WorkerCancelled } from './windows-worker.mjs';
@@ -88,6 +89,7 @@ function createWindow(show) {
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, devTools: false, preload: join(here, 'browser-preload.cjs') },
   });
   const blocked = studioDestination({ ...settings, editorURL: service?.editorURL });
+  if (settings.profile === 'local') attachConnect(win, { BrowserWindow, session, shell }, ownAddress, stopping.signal);
   debug.attach(win);
   attachBrowser(win, { WebContentsView, session, clipboard, access }, ownAddress, blocked);
   primary = win;

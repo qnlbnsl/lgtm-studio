@@ -4367,3 +4367,11 @@ On 2026-12-15, the owner reported that the embedded diagram asked for a specific
 Studio now reads the checkout through the client and draws Architecture directly.
 The question opens a new conversation in the selected repository or project.
 The original import conversation stays in place.
+
+## 2300. Desktop discovery failed across website origins
+
+On 2026-12-15, a browser check against a running server found that Chromium rejected discovery from the local desktop website.
+Connect now checks for a Studio server and opens its website in an isolated window.
+Personal retains its local session and credentials.
+Sign out on the connected server and close that window to return to the desktop chooser.
+The regular hosted website continues to use its configured server.

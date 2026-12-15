@@ -126,6 +126,18 @@ A configured website still bypasses local startup.
 Run `bash deploy/test/desktop-prebuilt.sh` for the offline test with simulated Docker commands.
 Set `COMPOSE_BIN` to the absolute path of a standalone Docker Compose executable to also check the merged configuration offline.
 
+## Switch between Personal and a running Studio server
+
+In the packaged local app, choose Connect and enter the full server website address, including its protocol and port.
+The desktop opens a separate window for that server.
+Use the server password in that window.
+The window uses the server website and has no local desktop integrations or Personal cookies.
+Sign out and close that window to return to the chooser.
+Choose Personal on this computer to open the local installation.
+If you signed out of Personal, use “Sign in to local Studio” in the desktop menu.
+Connecting the website does not enroll the laptop as a worker.
+Use Machines to add a worker.
+
 ## Connect the desktop to a configured website
 
 The app installs on its own with npm, outside the pnpm workspace.
