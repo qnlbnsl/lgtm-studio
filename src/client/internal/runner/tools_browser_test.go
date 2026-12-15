@@ -9,6 +9,7 @@ import (
 
 func TestBrowserTool(t *testing.T) {
 	for _, raw := range []string{
+		`{"action":"open","url":"https://example.org/a","focus":false}`,
 		`{"action":"read"}`, `{"action":"scroll","delta":-20}`,
 		`{"action":"click","selector":"ref:0123456789abcdef0123456789abcdef"}`,
 		`{"action":"fill","selector":"ref:0123456789abcdef0123456789abcdef","text":"hello"}`,
@@ -20,6 +21,7 @@ func TestBrowserTool(t *testing.T) {
 		}
 	}
 	for _, raw := range []string{
+		`{"action":"open"}`, `{"action":"open","url":"javascript:alert(1)"}`, `{"action":"read","focus":false}`,
 		`{"action":"click","selector":"body > :nth-child(1)"}`, `{"action":"fill","selector":"ref:1234","text":"hello"}`,
 		`{"action":"read","token":"secret"}`, `{"action":"read","agent_id":"other"}`,
 		`{"action":"read","selector":"body"}`, `{"action":"click","selector":"input[value]"}`,

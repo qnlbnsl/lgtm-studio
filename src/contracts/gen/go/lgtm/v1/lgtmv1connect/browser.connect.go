@@ -38,6 +38,9 @@ const (
 	// BrowserServiceOpenBrowserProcedure is the fully-qualified name of the BrowserService's
 	// OpenBrowser RPC.
 	BrowserServiceOpenBrowserProcedure = "/lgtm.v1.BrowserService/OpenBrowser"
+	// BrowserServiceListenBrowserProcedure is the fully-qualified name of the BrowserService's
+	// ListenBrowser RPC.
+	BrowserServiceListenBrowserProcedure = "/lgtm.v1.BrowserService/ListenBrowser"
 	// BrowserServicePollBrowserProcedure is the fully-qualified name of the BrowserService's
 	// PollBrowser RPC.
 	BrowserServicePollBrowserProcedure = "/lgtm.v1.BrowserService/PollBrowser"
@@ -53,6 +56,8 @@ const (
 type BrowserServiceClient interface {
 	// Opening a lease revokes the previous lease and any unanswered command.
 	OpenBrowser(context.Context, *connect.Request[v1.OpenBrowserRequest]) (*connect.Response[v1.OpenBrowserResponse], error)
+	// Subscribe a visible lead conversation to open requests without replacing a share.
+	ListenBrowser(context.Context, *connect.Request[v1.ListenBrowserRequest]) (*connect.Response[v1.ListenBrowserResponse], error)
 	// Poll for up to three seconds. Poll again immediately to renew the lease.
 	PollBrowser(context.Context, *connect.Request[v1.PollBrowserRequest]) (*connect.Response[v1.PollBrowserResponse], error)
 	// Answer only a command from this lease.
@@ -76,6 +81,12 @@ func NewBrowserServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			httpClient,
 			baseURL+BrowserServiceOpenBrowserProcedure,
 			connect.WithSchema(browserServiceMethods.ByName("OpenBrowser")),
+			connect.WithClientOptions(opts...),
+		),
+		listenBrowser: connect.NewClient[v1.ListenBrowserRequest, v1.ListenBrowserResponse](
+			httpClient,
+			baseURL+BrowserServiceListenBrowserProcedure,
+			connect.WithSchema(browserServiceMethods.ByName("ListenBrowser")),
 			connect.WithClientOptions(opts...),
 		),
 		pollBrowser: connect.NewClient[v1.PollBrowserRequest, v1.PollBrowserResponse](
@@ -102,6 +113,7 @@ func NewBrowserServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 // browserServiceClient implements BrowserServiceClient.
 type browserServiceClient struct {
 	openBrowser   *connect.Client[v1.OpenBrowserRequest, v1.OpenBrowserResponse]
+	listenBrowser *connect.Client[v1.ListenBrowserRequest, v1.ListenBrowserResponse]
 	pollBrowser   *connect.Client[v1.PollBrowserRequest, v1.PollBrowserResponse]
 	answerBrowser *connect.Client[v1.AnswerBrowserRequest, v1.AnswerBrowserResponse]
 	closeBrowser  *connect.Client[v1.CloseBrowserRequest, v1.CloseBrowserResponse]
@@ -110,6 +122,11 @@ type browserServiceClient struct {
 // OpenBrowser calls lgtm.v1.BrowserService.OpenBrowser.
 func (c *browserServiceClient) OpenBrowser(ctx context.Context, req *connect.Request[v1.OpenBrowserRequest]) (*connect.Response[v1.OpenBrowserResponse], error) {
 	return c.openBrowser.CallUnary(ctx, req)
+}
+
+// ListenBrowser calls lgtm.v1.BrowserService.ListenBrowser.
+func (c *browserServiceClient) ListenBrowser(ctx context.Context, req *connect.Request[v1.ListenBrowserRequest]) (*connect.Response[v1.ListenBrowserResponse], error) {
+	return c.listenBrowser.CallUnary(ctx, req)
 }
 
 // PollBrowser calls lgtm.v1.BrowserService.PollBrowser.
@@ -131,6 +148,8 @@ func (c *browserServiceClient) CloseBrowser(ctx context.Context, req *connect.Re
 type BrowserServiceHandler interface {
 	// Opening a lease revokes the previous lease and any unanswered command.
 	OpenBrowser(context.Context, *connect.Request[v1.OpenBrowserRequest]) (*connect.Response[v1.OpenBrowserResponse], error)
+	// Subscribe a visible lead conversation to open requests without replacing a share.
+	ListenBrowser(context.Context, *connect.Request[v1.ListenBrowserRequest]) (*connect.Response[v1.ListenBrowserResponse], error)
 	// Poll for up to three seconds. Poll again immediately to renew the lease.
 	PollBrowser(context.Context, *connect.Request[v1.PollBrowserRequest]) (*connect.Response[v1.PollBrowserResponse], error)
 	// Answer only a command from this lease.
@@ -150,6 +169,12 @@ func NewBrowserServiceHandler(svc BrowserServiceHandler, opts ...connect.Handler
 		BrowserServiceOpenBrowserProcedure,
 		svc.OpenBrowser,
 		connect.WithSchema(browserServiceMethods.ByName("OpenBrowser")),
+		connect.WithHandlerOptions(opts...),
+	)
+	browserServiceListenBrowserHandler := connect.NewUnaryHandler(
+		BrowserServiceListenBrowserProcedure,
+		svc.ListenBrowser,
+		connect.WithSchema(browserServiceMethods.ByName("ListenBrowser")),
 		connect.WithHandlerOptions(opts...),
 	)
 	browserServicePollBrowserHandler := connect.NewUnaryHandler(
@@ -174,6 +199,8 @@ func NewBrowserServiceHandler(svc BrowserServiceHandler, opts ...connect.Handler
 		switch r.URL.Path {
 		case BrowserServiceOpenBrowserProcedure:
 			browserServiceOpenBrowserHandler.ServeHTTP(w, r)
+		case BrowserServiceListenBrowserProcedure:
+			browserServiceListenBrowserHandler.ServeHTTP(w, r)
 		case BrowserServicePollBrowserProcedure:
 			browserServicePollBrowserHandler.ServeHTTP(w, r)
 		case BrowserServiceAnswerBrowserProcedure:
@@ -191,6 +218,10 @@ type UnimplementedBrowserServiceHandler struct{}
 
 func (UnimplementedBrowserServiceHandler) OpenBrowser(context.Context, *connect.Request[v1.OpenBrowserRequest]) (*connect.Response[v1.OpenBrowserResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.BrowserService.OpenBrowser is not implemented"))
+}
+
+func (UnimplementedBrowserServiceHandler) ListenBrowser(context.Context, *connect.Request[v1.ListenBrowserRequest]) (*connect.Response[v1.ListenBrowserResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.BrowserService.ListenBrowser is not implemented"))
 }
 
 func (UnimplementedBrowserServiceHandler) PollBrowser(context.Context, *connect.Request[v1.PollBrowserRequest]) (*connect.Response[v1.PollBrowserResponse], error) {

@@ -34,7 +34,12 @@ function fixture(available = true) {
     show() {}
     destroy() { this.emit('closed'); }
   }
-  attachConnect(primary, { BrowserWindow, session: { fromPartition: () => isolated } }, url => url === local, new AbortController().signal);
+  attachConnect(primary, { BrowserWindow, attachBrowser(child, matches) {
+    assert.equal(child, window);
+    assert.equal(matches(local), false);
+    assert.equal(matches('https://studio.example.org/design'), true);
+    child.browser = true;
+  }, session: { fromPartition: () => isolated } }, url => url === local, new AbortController().signal);
   return { connect: (url, senderFrame = frame) => open({ senderFrame }, url), primary, isolated,
     child: () => window, calls: () => fetches };
 }
@@ -50,7 +55,8 @@ test('only Personal can open an isolated Studio origin without forwarding its cr
   assert.equal(await f.connect(url), true);
   const child = f.child();
   assert.equal(child.preferences.session, f.isolated);
-  assert.equal(child.preferences.preload, undefined);
+  assert.match(child.preferences.preload, /connected-browser\.cjs$/);
+  assert.equal(child.browser, true);
   assert.equal(child.preferences.nodeIntegration, false);
   assert.equal(child.preferences.sandbox, true);
   assert.equal(f.primary.visible, false);

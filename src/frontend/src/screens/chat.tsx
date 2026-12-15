@@ -415,7 +415,9 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId }:
     machineOf(s, record.clientId)?.status === 'online' &&
     [AgentState.STARTING, AgentState.IDLE, AgentState.WORKING].includes(record.state) &&
     !(agent.role === 'chat' && !agent.project) &&
-    <BrowserTool key={agent.startedAt} scope={scope} agentId={agent.id} name={agent.name} />;
+    <BrowserTool key={agent.startedAt} scope={scope} agentId={agent.id} name={agent.name}
+      leadPath={['repository-agent', 'project-lead', 'team-lead'].includes(agent.role)
+        ? ('repositoryId' in place ? '/r/' + place.repositoryId : '/p/' + place.projectId) + '/design/browser' : undefined} />;
   const terminalButton = interactive && terminalsOffered() &&
     <button type="button" class="btn sm" onClick={() => openServerAgentTerminal(place, agent.id)}>
       <Icon name="square-terminal" size={14} /><span>{tx('interactive.open_terminal')}</span>
