@@ -2,12 +2,14 @@ package modelpolicy
 
 import (
 	"context"
+	"slices"
+	"time"
+
 	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
-	"time"
 )
 
 // InitializeProject validates authenticated initial policy in the project-creation transaction.
@@ -46,10 +48,10 @@ func (s *Service) InitializeProject(ctx context.Context, tx *store.Tx, project, 
 		}
 		modelID := pickerModelID(request.Inventory, machine, msg.GetSignInId(), harness, *model)
 		canonical, vendor := "", ""
-		for _, h := range s.list.HarnessModels {
+		for _, h := range s.catalog().HarnessModels {
 			if h.Harness == harness && h.ModelID == modelID {
 				canonical = h.Canonical
-				for _, m := range s.list.Models {
+				for _, m := range s.catalog().Models {
 					if m.Canonical == canonical {
 						vendor = m.Vendor
 					}
@@ -130,4 +132,11 @@ func pickerModelID(inventory []md.Placement, machine, account, harness, id strin
 		return id
 	}
 	return resolved
+}
+
+// GovernedOption reports whether this exact pair can serve as a catalog lead.
+// Failed checks on a catalog pair must never retry as a manual choice.
+func (s *Service) GovernedOption(harness, version, model, effort string) bool {
+	approved, ok := s.list.AdvertisedIdentity(harness, version, model)
+	return ok && !approved.RequiresInteractive && slices.Contains(approved.Tags, md.Coordinates) && slices.Contains(approved.Efforts, effort)
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -69,6 +70,7 @@ type Service struct {
 	appliedNote func(context.Context, *store.Tx, *v1.ModelOverrideGrant, *v1.ModelResolution) error
 	options     Options
 	list        *md.List
+	active      atomic.Pointer[teamCatalog]
 }
 
 func New(options Options) *Service {

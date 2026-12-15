@@ -1,3 +1,4 @@
+import { modelOptions } from '../model-options';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { ChatScope, type Chat } from '@lgtm/api/chats';
@@ -59,7 +60,7 @@ export function StudioSetup({ s, active, pending, onPending, onCreated, close, o
   const signInId = pick.signInId ?? harnesses.find((c) => c.harness === harness)?.signInId;
   const report = scope && signInId ? realLeadChoiceOptions(scope, clientId, signInId).find((c) => c.harness === harness) : undefined;
   const description = report?.result.case === 'description' ? report.result.value : undefined;
-  const models = description?.models ?? [];
+  const models = modelOptions(description?.models ?? []);
   const efforts = pick.modelId ? models.find((m) => m.id === pick.modelId)?.efforts ?? [] : description?.defaultModelEfforts ?? [];
   const choices = { ...pick, clientId, harness, signInId };
   const machine = machines.find((m) => m.id === clientId);

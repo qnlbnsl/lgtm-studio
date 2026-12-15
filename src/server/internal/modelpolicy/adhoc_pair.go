@@ -53,7 +53,7 @@ func (s *Service) resolveAdHocPair(ctx context.Context, tx *store.Tx, r ResolveR
 	build.RunMode = b.Placement.RunMode
 	build.TargetMachine = b.Placement.MachineId
 	build.TargetSignIn = b.Placement.SignInId
-	pair, err := s.list.ResolvePair(build, test)
+	pair, err := s.catalog().ResolvePair(build, test)
 	if err != nil || pair.Builder.Selection == nil || pair.Tests.Selection == nil {
 		return md.Result{}, "", ErrAssignment
 	}

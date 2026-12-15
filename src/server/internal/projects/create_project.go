@@ -582,11 +582,20 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		HoldsFolder: true, Harness: msg.Harness, ModelId: msg.ModelId, EffortId: msg.EffortId,
 		PermissionLevel: permission, Branch: branch, SignInId: msg.SignInId, RunMode: msg.GetRunMode(),
 	}
+	ownerChat := msg.OwnerHarnessDefault
 	if governed, ok := s.agents.(interface {
+		OwnerModelChoice(context.Context, *store.Tx, *webv1.CreateProjectRequest) (bool, error)
 		ResolveLeadModels(context.Context, *store.Tx, *webv1.Agent, *webv1.CreateProjectRequest) error
 		LeadLaunchPolicy(*webv1.Agent) (*webv1.ModelLaunchPolicy, error)
 	}); ok {
-		if msg.OwnerHarnessDefault {
+		if !ownerChat {
+			var err error
+			ownerChat, err = governed.OwnerModelChoice(ctx, tx, msg)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if ownerChat {
 			ctx = context.WithValue(ctx, ownerHarnessDefaultKey{}, true)
 		}
 		if err := governed.ResolveLeadModels(ctx, tx, lead, msg); err != nil {
@@ -647,7 +656,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	if governed, ok := s.agents.(interface {
 		LeadLaunchPolicy(*webv1.Agent) (*webv1.ModelLaunchPolicy, error)
 	}); ok {
-		if msg.OwnerHarnessDefault {
+		if ownerChat {
 			if err = tx.QueryRow(ctx, "SELECT sign_in_revision FROM agents WHERE id=$1 AND owner_harness_default", lead.Id).Scan(&start.OwnerAccountRevision); err != nil {
 				return nil, err
 			}
@@ -658,7 +667,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 			return nil, err
 		}
 	}
-	if !msg.OwnerHarnessDefault {
+	if !ownerChat {
 		if offered, err := s.agents.OfferedLevels(ctx, tx, msg.ClientId, lead.Harness); err != nil {
 			return nil, err
 		} else if !offered.Offers(permission) {

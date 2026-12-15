@@ -64,9 +64,14 @@ export const sameLadder = (a?: ModelLadder, b?: ModelLadder) =>
 // The mounted harness catalog supplies labels. Keeping the catalog here avoids
 // coupling pure projection helpers to the browser's workspace and routing state.
 let modelCatalog: Record<string, { modelLabels?: Record<string, string>; models: string[] }> = {};
-export function setModelCatalog(catalog: typeof modelCatalog) { modelCatalog = catalog; }
+const advertisedNames = new Map<string, string>();
+export function setModelCatalog(catalog: typeof modelCatalog, names: ResolvedModelDefaults['modelNames'] = []) {
+  modelCatalog = catalog;
+  advertisedNames.clear();
+  for (const { harness, modelId, label } of names) advertisedNames.set(`${harness}/${modelId}`, label);
+}
 export function modelName(harness: string, modelId: string): string {
-  const label = modelCatalog[harness]?.modelLabels?.[modelId];
+  const label = advertisedNames.get(`${harness}/${modelId}`) ?? modelCatalog[harness]?.modelLabels?.[modelId];
   if (label) return label;
   if (modelCatalog[harness]?.models.includes(modelId) && /\s/.test(modelId)) return modelId;
   if (!/^[a-zA-Z]+[a-zA-Z0-9]*(?:[-.][a-zA-Z0-9]+)*$/.test(modelId)) return modelId;

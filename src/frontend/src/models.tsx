@@ -1,3 +1,4 @@
+import { modelOptions } from './model-options';
 import { settingsOffered } from './server/settings';
 import { href } from './lib';
 import { clone, create } from '@bufbuild/protobuf';
@@ -23,7 +24,7 @@ function descriptions(choices: readonly HarnessChoice[], harness: string) {
 }
 
 function availableModels(choices: readonly HarnessChoice[], harness: string) {
-  return [...new Map(descriptions(choices, harness).flatMap((d) => d.models).map((model) => [model.id, model])).values()];
+  return modelOptions([...new Map(descriptions(choices, harness).flatMap((d) => d.models).map((model) => [model.id, model])).values()]);
 }
 
 function availableEfforts(choices: readonly HarnessChoice[], harness: string, modelId?: string) {

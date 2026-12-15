@@ -1,3 +1,4 @@
+import { modelOptions } from '../model-options';
 import { ChatScope } from '@lgtm/api/chats';
 import { chatsOffered } from '../server/chats';
 import { ChatsPage } from './scoped-chat';
@@ -327,7 +328,7 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
   const offered = report?.result;
   const runMode = leadRunMode(report?.interactiveSupport, settings?.harnesses.find((item) => item.harness === harness)?.runMode, pickedMode) ?? (pick.harness ? RunMode.ACP : undefined);
   const description = offered?.case === 'description' ? offered.value : undefined;
-  const models = description?.models ?? [];
+  const models = modelOptions(description?.models ?? []);
   const efforts = !description ? [] : pick.modelId === undefined ? description.defaultModelEfforts : models.find((m) => m.id === pick.modelId)?.efforts ?? [];
   const machine = byId(s.machines, clientId);
   // A level that the harness does not offer gives way to Automatic review, or the next lower offered level (second review m1).

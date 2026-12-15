@@ -299,3 +299,43 @@ test('a repository lead can choose an exact model only with the owner’s record
   await rpc(page, 'AgentService', 'StopAgent', { agentId: resolution.assignmentId });
   await rpc(page, 'AgentService', 'StopAgent', { agentId: lead });
 });
+
+test('the owner can review an unlisted model and revoke team access', async ({ page }) => {
+  await signIn(page);
+  const open = page.getByRole('button', { name: 'Team models', ...exact });
+  const modal = page.getByRole('dialog', { name: 'Team capabilities' });
+  await page.getByRole('button', { name: 'Review 1 new model', ...exact }).click();
+  await expect(modal).toBeVisible();
+  await expect(modal.getByRole('combobox', { name: 'Model', ...exact })).toHaveValue('0');
+  await expect(modal).toContainText('provider/preview-v9');
+  await modal.getByLabel('Model provider').fill('example');
+  await modal.getByRole('button', { name: 'Discuss in chat' }).click();
+  const chat = page.getByRole('dialog', { name: 'Discuss capabilities' });
+  await chat.locator('textarea').fill('Can this one just write tests?');
+  await chat.locator('button.send').click({ timeout: 15000 });
+  // The stand-in intentionally refuses global chats without verified isolation.
+  // Even when the advisor cannot start, the checklist stays usable.
+  await expect(chat).toContainText('Can this one just write tests?');
+  await expect(chat).toContainText('provider/preview-v9');
+  await expect(chat).toContainText('Isolation unavailable');
+  await chat.getByRole('button', { name: 'Use suggestion' }).click();
+  await expect(chat.getByRole('status').filter({ hasText: 'Ask for a final line' })).toBeVisible();
+  await chat.getByRole('button', { name: 'Back to checklist' }).click();
+  await expect(modal.getByLabel('Write tests')).not.toBeChecked();
+  await modal.getByLabel('Write tests').check();
+  await expect(modal.getByLabel('Write tests')).toBeChecked();
+  await expect(modal.getByLabel('Write code')).not.toBeChecked();
+  await modal.getByRole('button', { name: 'Save capabilities' }).click();
+  await expect(modal).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Review 1 new model' })).toHaveCount(0);
+  await openModels(page, '/settings?section=models');
+  await page.reload();
+  await open.click();
+  await expect(modal.getByLabel('Write tests')).toBeChecked();
+  await expect(modal.getByLabel('Write code')).not.toBeChecked();
+  await modal.getByRole('button', { name: 'Remove team access' }).click();
+  await expect(modal).toBeHidden();
+  await page.reload();
+  await open.click();
+  await expect(modal.getByLabel('Write tests')).not.toBeChecked();
+});

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // AdvertisedModel is availability evidence for exactly one account, machine and run mode.
@@ -12,6 +13,9 @@ import (
 type AdvertisedModel struct {
 	// AdvertisedAlias records the short picker ID only after versioned identity verification.
 	AdvertisedAlias  string `json:",omitempty"`
+	Provider         string `json:",omitempty"`
+	AdapterVersion   string `json:",omitempty"`
+	Label            string `json:",omitempty"` // Display only, never identity evidence.
 	ModelID          string
 	Canonical        string
 	Efforts          []string
@@ -347,7 +351,15 @@ func (l *List) placementCheck(req Request, r Rung, p Placement) string {
 			if l.canonical(m.Canonical) != r.Canonical {
 				return "unknown_identity"
 			}
-			h, _ := l.metadata(r)
+			h, model := l.metadata(r)
+			if strings.HasPrefix(h.ProfileID, "owner-") {
+				if p.RunMode != "acp" {
+					return "unsupported_run_mode"
+				}
+				if m.Provider != "" && !strings.EqualFold(m.Provider, model.Vendor) {
+					return "unknown_identity"
+				}
+			}
 			if h.EncodedEffort != "" && m.NormalizedEffort != r.Effort {
 				return "invalid_effort"
 			}

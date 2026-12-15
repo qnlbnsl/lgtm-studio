@@ -1,3 +1,4 @@
+import { modelOptions } from './model-options';
 import { settingsOffered } from './server/settings';
 // The harnesses of a real workspace: what each machine found, and what each harness described about itself.
 // Every harness is shown the same way. The server sends one choice record for each machine and harness pair.
@@ -234,7 +235,7 @@ function MachineHarness({ machine, harness, choice, install, accounts }: { machi
               <b>{t('dialogs.real_new_project.harness_default')}</b>
               <span class="muted" title={joined(description.defaultModelEfforts)}>{joined(description.defaultModelEfforts)}</span>
             </li>
-            {description.models.map((model) => <li key={model.id}>
+            {modelOptions(description.models).map((model) => <li key={model.id}>
               <b>{model.label || model.id}</b>
               <span class="muted" title={joined(model.efforts)}>{joined(model.efforts)}</span>
             </li>)}

@@ -433,6 +433,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Dialog: seams.Limits.TerminalDialog,
 	})
 	modelPolicy := modelpolicy.New(modelpolicy.Options{Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Online: hub.Online, RequireClientPolicy: true, ReadUsage: modelPolicyUsage})
+	if err := modelPolicy.LoadTeamModels(st.life); err != nil {
+		return nil, st.unreconciled("Studio could not load the approved team models.")
+	}
 	agentService.SetModelPolicy(modelPolicy)
 	agentService.RecordSessionReport = settings.RecordAgentOutcome
 	state.SetCommandPolicy(func(ctx context.Context, tx *store.Tx, machineID string, command *linkv1.Command) (bool, error) {

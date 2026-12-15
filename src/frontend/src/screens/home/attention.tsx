@@ -1,3 +1,4 @@
+import { HomeModelReview } from '../models/team-review';
 // "Needs attention": the table of open requests that Home kept from its first version, as a widget of a command center.
 // It keeps every column, the age rule, search, the type segments, the Repository and Project filters, "Show answered",
 // rows that open in place and the phone layout. A command center's scope narrows it, and its size and the "Widgets"
@@ -188,6 +189,7 @@ export function NeedsAttention({ s, route, center, scope, size, panelOpen, atten
   const clear = () => { setF({ repo: null, project: null }); setQ(''); setKind(null); };
 
   return <div class="hc-attention">
+    {!scope?.repositoryIds.length && <HomeModelReview s={s} />}
     <div class="toolbar home-filters">
       <div class="search">
         <Icon name="search" size={14} />

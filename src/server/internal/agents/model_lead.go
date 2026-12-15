@@ -16,7 +16,7 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 		return nil
 	}
 	if projects.OwnerHarnessDefault(ctx) {
-		if err := modelpolicy.CheckOwnerChatClient(ctx, tx, lead.ClientId); err != nil {
+		if err := modelpolicy.CheckOwnerOptions(ctx, tx, lead.ClientId, lead.ModelId != nil || lead.EffortId != nil); err != nil {
 			return projects.ErrLeadChoiceUnavailable
 		}
 		return nil
@@ -122,4 +122,21 @@ func (s *Service) syncModelSelection(ctx context.Context, tx *store.Tx, agent, s
 		return err
 	}
 	return s.stopForSignIn(ctx, tx, machine, a, "model_discrepancy")
+}
+
+// OwnerModelChoice keeps previously unknown adapter options local to an
+// owner-started conversation. No role or project defaults are inferred.
+func (s *Service) OwnerModelChoice(ctx context.Context, tx *store.Tx, msg *v1.CreateProjectRequest) (bool, error) {
+	if _, automated := projects.AgentStart(ctx); automated || s.modelPolicy == nil || msg.ModelOverrides != nil || msg.GetRunMode() != modeACP ||
+		msg.GetSignInId() == "" || msg.Harness == "" || (msg.ModelId == nil && msg.EffortId == nil) {
+		return false, nil
+	}
+	desc, err := readOwnerHarnessDescription(ctx, tx, msg.ClientId, msg.Harness, msg.GetSignInId())
+	if err != nil || desc == nil {
+		return false, err
+	}
+	if s.modelPolicy.GovernedOption(msg.Harness, desc.AdapterVersion, msg.GetModelId(), msg.GetEffortId()) {
+		return false, nil
+	}
+	return supportsLeadSelection(msg.Harness, desc, msg.GetModelId(), msg.GetEffortId()), nil
 }

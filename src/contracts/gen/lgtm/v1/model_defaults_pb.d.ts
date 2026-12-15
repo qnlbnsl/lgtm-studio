@@ -1842,6 +1842,20 @@ export declare type ResolvedModelDefaults = Message<"lgtm.v1.ResolvedModelDefaul
    * @generated from field: string preview_project_id = 9;
    */
   previewProjectId: string;
+
+  /**
+   * Display only. These names grant no capabilities and are never used as identifiers.
+   *
+   * @generated from field: repeated lgtm.v1.AdvertisedModelName model_names = 10;
+   */
+  modelNames: AdvertisedModelName[];
+
+  /**
+   * Service owners can review new options here before making any team assignment.
+   *
+   * @generated from field: repeated lgtm.v1.TeamModelProfile team_models = 11;
+   */
+  teamModels: TeamModelProfile[];
 };
 
 /**
@@ -1849,6 +1863,98 @@ export declare type ResolvedModelDefaults = Message<"lgtm.v1.ResolvedModelDefaul
  * Use `create(ResolvedModelDefaultsSchema)` to create a new message.
  */
 export declare const ResolvedModelDefaultsSchema: GenMessage<ResolvedModelDefaults>;
+
+/**
+ * TeamModelProfile authorizes capabilities for one exact model option.
+ * The server obtains identity and effort choices from the current inventory.
+ *
+ * @generated from message lgtm.v1.TeamModelProfile
+ */
+export declare type TeamModelProfile = Message<"lgtm.v1.TeamModelProfile"> & {
+  /**
+   * @generated from field: string harness = 1;
+   */
+  harness: string;
+
+  /**
+   * @generated from field: string model_id = 2;
+   */
+  modelId: string;
+
+  /**
+   * @generated from field: string label = 3;
+   */
+  label: string;
+
+  /**
+   * @generated from field: string vendor = 4;
+   */
+  vendor: string;
+
+  /**
+   * @generated from field: repeated string efforts = 5;
+   */
+  efforts: string[];
+
+  /**
+   * @generated from field: repeated lgtm.v1.ModelCapability capabilities = 6;
+   */
+  capabilities: ModelCapability[];
+
+  /**
+   * @generated from field: uint64 revision = 7;
+   */
+  revision: bigint;
+
+  /**
+   * @generated from field: string canonical_model = 8;
+   */
+  canonicalModel: string;
+
+  /**
+   * @generated from field: bool available = 9;
+   */
+  available: boolean;
+
+  /**
+   * @generated from field: string adapter_version = 10;
+   */
+  adapterVersion: string;
+};
+
+/**
+ * Describes the message lgtm.v1.TeamModelProfile.
+ * Use `create(TeamModelProfileSchema)` to create a new message.
+ */
+export declare const TeamModelProfileSchema: GenMessage<TeamModelProfile>;
+
+/**
+ * AdvertisedModelName labels a policy ID using a matching verified account.
+ *
+ * @generated from message lgtm.v1.AdvertisedModelName
+ */
+export declare type AdvertisedModelName = Message<"lgtm.v1.AdvertisedModelName"> & {
+  /**
+   * @generated from field: string harness = 1;
+   */
+  harness: string;
+
+  /**
+   * @generated from field: string model_id = 2;
+   */
+  modelId: string;
+
+  /**
+   * @generated from field: string label = 3;
+   */
+  label: string;
+};
+
+/**
+ * Describes the message lgtm.v1.AdvertisedModelName.
+ * Use `create(AdvertisedModelNameSchema)` to create a new message.
+ */
+export declare const AdvertisedModelNameSchema: GenMessage<AdvertisedModelName>;
 
 /**
  * WatchModelDefaultsRequest is a bounded model-policy record.
@@ -2047,6 +2153,13 @@ export declare type SetModelDefaultsRequest = Message<"lgtm.v1.SetModelDefaultsR
    * @generated from field: optional string acknowledged_list_version = 6;
    */
   acknowledgedListVersion?: string | undefined;
+
+  /**
+   * A standalone service-owner approval. Empty capabilities revoke a previous approval.
+   *
+   * @generated from field: lgtm.v1.TeamModelProfile team_model = 7;
+   */
+  teamModel?: TeamModelProfile | undefined;
 };
 
 /**

@@ -23,7 +23,7 @@ func (s *Service) LaunchPolicy(r *v1.ModelResolution) (*v1.ModelLaunchPolicy, er
 		return nil, ErrAssignment
 	}
 	p := &v1.ModelLaunchPolicy{Version: 1, ResolutionId: r.Id, AttemptId: r.AttemptId, CanonicalModel: r.Selection.CanonicalModel, NormalizedEffort: r.Selection.Effort, RequiredTier: v1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD, RequiredCapabilities: slices.Clone(r.RequiredCapabilities), ApprovedPolicyRevision: r.ApprovedPolicyRevision, Placement: proto.CloneOf(r.Placement)}
-	for _, h := range s.list.HarnessModels {
+	for _, h := range s.catalog().HarnessModels {
 		if h.Harness != r.Selection.Harness || h.ModelID != r.Selection.ModelId {
 			continue
 		}
@@ -40,14 +40,14 @@ func (s *Service) LaunchPolicy(r *v1.ModelResolution) (*v1.ModelLaunchPolicy, er
 		for _, t := range h.Tiers {
 			m.LaunchTiers = append(m.LaunchTiers, v1.ModelLaunchTier(v1.ModelLaunchTier_value["MODEL_LAUNCH_TIER_"+upper(t)]))
 		}
-		for _, model := range s.list.Models {
+		for _, model := range s.catalog().Models {
 			if model.Canonical == h.Canonical {
 				m.VerifiedAliases = slices.Clone(model.Aliases)
 			}
 		}
 		p.ApprovedModel = m
 	}
-	if p.ApprovedModel == nil || proto.Size(p) > 2048 {
+	if p.ApprovedModel == nil || p.ApprovedModel.PolicyRevision != p.ApprovedPolicyRevision || proto.Size(p) > 2048 {
 		return nil, ErrAssignment
 	}
 	return p, nil
@@ -175,7 +175,7 @@ func (s *Service) validateContinuation(ctx context.Context, tx *store.Tx, b *v1.
 	req.TargetSignIn = r.Placement.SignInId
 	req.UseConfiguredRunModes = false
 	req.RunMode = r.Placement.RunMode
-	result, err := s.list.Resolve(req)
+	result, err := s.catalog().Resolve(req)
 	if err != nil || result.Selection == nil || !samePlacement(r.Placement, placementPB(result.Selection.Placement)) {
 		return nil, ErrAssignment
 	}
@@ -293,17 +293,17 @@ func (s *Service) MatchesObservation(r *v1.ModelResolution, o *v1.ModelObservedS
 	a, b := r.Selection, o.Selection
 	canonical := ""
 	verifiedIdentifier := false
-	for _, m := range s.list.Models {
+	for _, m := range s.catalog().Models {
 		if m.Canonical == b.CanonicalModel || slices.Contains(m.Aliases, b.CanonicalModel) {
 			canonical = m.Canonical
 			verifiedIdentifier = b.ModelId == m.Canonical || slices.Contains(m.Aliases, b.ModelId)
 		}
 	}
-	if mapped, ok := s.list.AdvertisedIdentity(b.Harness, o.AdapterVersion, b.ModelId); ok && mapped.Canonical == canonical {
+	if mapped, ok := s.catalog().AdvertisedIdentity(b.Harness, o.AdapterVersion, b.ModelId); ok && mapped.Canonical == canonical {
 		verifiedIdentifier = true
 	}
 	approved := false
-	for _, m := range s.list.HarnessModels {
+	for _, m := range s.catalog().HarnessModels {
 		if m.Harness == b.Harness && m.Canonical == canonical && (m.ModelID == b.ModelId || m.ModelID == a.GetModelId() && verifiedIdentifier) {
 			approved = true
 		}

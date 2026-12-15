@@ -254,6 +254,11 @@ func TestExplicitRegistryChatChecksNamedAccountOnTarget(t *testing.T) {
 }
 
 func TestRepositoryAgentExplicitAdvertisedModel(t *testing.T) {
+	t.Run("governed", func(t *testing.T) { testAdvertisedModel(t, false) })
+	t.Run("new adapter and model", func(t *testing.T) { testAdvertisedModel(t, true) })
+}
+
+func testAdvertisedModel(t *testing.T, dynamic bool) {
 	f := startProjectApp(t)
 	machine, peer, req := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_REPOSITORY)
 	id, err := store.NewID()
@@ -267,6 +272,12 @@ func TestRepositoryAgentExplicitAdvertisedModel(t *testing.T) {
 		SignedIn: true, AdapterVersion: "0.113.0",
 		Modes:  []*webv1.HarnessOption{{Id: "auto", Label: "Automatic review"}},
 		Models: []*webv1.HarnessModel{{Id: "opus", Label: "Opus 5.5", Efforts: []*webv1.HarnessOption{{Id: "medium"}, {Id: "high"}}}},
+	}
+	if dynamic {
+		desc.AdapterVersion = "future"
+		desc.Models[0].Id = "provider/preview-v9"
+		desc.Models[0].Label = "Human readable name"
+		req.ModelId = proto.String(desc.Models[0].Id)
 	}
 	marshal := func(m proto.Message) []byte {
 		t.Helper()
@@ -286,7 +297,13 @@ func TestRepositoryAgentExplicitAdvertisedModel(t *testing.T) {
 	if _, err = f.web.CreateProject(t.Context(), projectRequest(req, "unknown-alias")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("unverified adapter: %v", err)
 	}
+	storetest.Exec(t, f.obs, "UPDATE link_connections SET start_agent_policy_version=3 WHERE machine_id=$1", machine.ID)
 	storetest.Exec(t, f.obs, "UPDATE sign_in_machines SET harness_description=$2 WHERE sign_in_id=$1", id, marshal(desc))
+	renamed := proto.CloneOf(req)
+	renamed.ModelId = proto.String(desc.Models[0].Label)
+	if _, err = f.web.CreateProject(t.Context(), projectRequest(renamed, "display-name")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("display name accepted as identifier: %v", err)
+	}
 	unsupported := proto.CloneOf(req)
 	unsupported.EffortId = proto.String("max")
 	if _, err = f.web.CreateProject(t.Context(), projectRequest(unsupported, "unsupported-effort")); connect.CodeOf(err) != connect.CodeFailedPrecondition {
@@ -296,7 +313,14 @@ func TestRepositoryAgentExplicitAdvertisedModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := peer.receive(t).GetCommand().GetStartAgent()
-	if start.GetModelId() != "claude-opus-5-5" || start.GetEffortId() != "high" || start.GetSignInId() != id || start.GetLaunchPolicy() == nil {
+	want := "claude-opus-5-5"
+	if dynamic {
+		want = req.GetModelId()
+		if start.GetOwnerAccountRevision() != 1 || storetest.Scalar[int](t, f.obs, "SELECT count(*) FROM model_default_scopes") != 0 {
+			t.Fatal("manual option lost its revision or changed role defaults")
+		}
+	}
+	if start.GetModelId() != want || start.GetEffortId() != "high" || start.GetSignInId() != id || (start.GetLaunchPolicy() == nil) != dynamic {
 		t.Fatalf("worker received model %q effort %q, selected account %t, policy %t", start.GetModelId(), start.GetEffortId(), start.GetSignInId() == id, start.GetLaunchPolicy() != nil)
 	}
 }

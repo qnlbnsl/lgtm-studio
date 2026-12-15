@@ -4328,3 +4328,16 @@ The server checked that name against its list of full identifiers before reading
 On 2026-12-14, the server began resolving short names through the approved adapter version on the selected machine and account.
 The server still checks the requested effort and the launch policy.
 The same checks apply to repository agents and project leads in local and connected installations.
+
+## 2296. A new harness model appeared in the picker before Studio could launch it
+
+The picker offered models that the server had never seen.
+The server required a published team assignment for each choice.
+On 2026-12-15, Studio began using the selected account's reported names and identifiers for manual chats through the Agent Client Protocol.
+An unnamed model shows its identifier.
+Models with the same name show their identifiers beside the name.
+The server remembers the selected options separately from the model reported during a turn.
+It checks the account and options again before dispatch and on resume.
+Local and connected installations use the same rules.
+A connected worker needs launch policy version 3 to receive a new manual model choice.
+Automated assignments still require approved capabilities.

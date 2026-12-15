@@ -63,6 +63,12 @@ func (s *Service) SetModelDefaults(ctx context.Context, r *connect.Request[v1.Se
 			return nil, invalid
 		}
 		kind, _ := scopeKind(r.Msg.Scope)
+		if choice := r.Msg.TeamModel; choice != nil {
+			if kind != "service" || len(r.Msg.Edits) != 0 || r.Msg.InitialFill || r.Msg.AcknowledgedListVersion != nil {
+				return nil, invalid
+			}
+			return s.saveTeamModel(ctx, tx, current, choice, actor)
+		}
 		next := proto.CloneOf(current.Local)
 		var snapshot string
 		if r.Msg.InitialFill {
@@ -114,7 +120,7 @@ func (s *Service) SetModelDefaults(ctx context.Context, r *connect.Request[v1.Se
 			l.SavedAt = timestamppb.New(now)
 			for _, r := range l.Rungs {
 				r.Selection.Vendor = ""
-				for _, m := range s.list.Models {
+				for _, m := range s.catalog().Models {
 					if m.Canonical == r.Selection.CanonicalModel {
 						r.Selection.Vendor = m.Vendor
 					}
@@ -191,6 +197,8 @@ func (s *Service) SetModelDefaults(ctx context.Context, r *connect.Request[v1.Se
 		}
 		// Editor permissions are refreshed by the watch. Keep the immutable save receipt
 		// within its 64 KiB budget even when many model and work combinations are offered.
+		saved.ModelNames = nil
+		saved.TeamModels = nil
 		for _, preview := range saved.Previews {
 			preview.EditorChoices = nil
 		}
@@ -280,7 +288,7 @@ func (s *Service) validateEditedLadderDetail(req md.Request, l *v1.ModelLadder, 
 			}
 		}
 		if !retained {
-			if err := s.list.ValidateNewLadder(req, md.Ladder{Rungs: []md.Rung{r}}); err != nil {
+			if err := s.catalog().ValidateNewLadder(req, md.Ladder{Rungs: []md.Rung{r}}); err != nil {
 				if _, missing := s.choiceCapabilities(req, r); len(missing) > 0 {
 					return fmt.Errorf("%w Rung %q: Missing: %s.", invalid, r.ID, missingCapabilityLabels(missing))
 				}

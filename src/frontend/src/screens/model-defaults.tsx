@@ -1,3 +1,4 @@
+import { TeamReview } from './models/team-review';
 import { create } from '@bufbuild/protobuf';
 import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
 import { ModelDefaultsEditSchema, ModelGroupSlotSchema, ModelWorkOverrideSchema, ModelDefaultGroup as G, ModelComplexity as C,
@@ -17,7 +18,6 @@ import '../css/models.css';
 
 export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: { s: State; projectId?: string; repositoryId?: string;
   onBack?: () => void; onContinue?: () => void }) {
-  setModelCatalog(s.harnessCatalog);
   const id = useId();
   const [machineId, setMachineId] = useState('');
   const [previewProject, setPreviewProject] = useState('');
@@ -38,6 +38,7 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
   const { root, layout, sheet, oneColumn } = useModelsLayout();
   const base = model.base;
   const live = model.latest ?? base;
+  setModelCatalog(s.harnessCatalog, live?.modelNames);
   // A preview describes saved settings. Only the configured orders receive draft edits.
   const view = base && applyEdits({ ...base, suggestedUpdates: live?.suggestedUpdates ?? base.suggestedUpdates, previews: live?.previews ?? base.previews }, model.edits);
   const dirty = model.edits.length > 0;
@@ -153,6 +154,7 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
         {(machine.length > 1 || machineId) && <div class="field"><label for={id + '-machine'}>On machine</label><select id={id + '-machine'} class="select" value={machineId} onChange={(e) => setMachineId(e.currentTarget.value)}><option value="">Any eligible machine</option>{machineId && !machine.some((m) => m.id === machineId) && <option value={machineId}>Disconnected machine</option>}{machine.map((m) => <option key={m.id} value={m.id} disabled={m.status !== 'online'}>{m.name}{m.status !== 'online' ? ' · Disconnected' : ''}</option>)}</select></div>}
         {repositoryId && <div class="field"><label for={id + '-project'}>Preview in project</label><select id={id + '-project'} class="select" value={previewProject} onChange={(e) => setPreviewProject(e.currentTarget.value)}><option value="">Repository only</option>{s.projects.filter((p) => p.repo === repositoryId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>}
       </div>}
+      {!scoped && !onContinue && live && <TeamReview s={s} model={model} />}
       <div class="seg model-view-switch" role="group" aria-label="Models view">{['What runs', 'Studio’s guide'].map((label, i) => <button type="button" key={label} aria-pressed={guide === !!i} onClick={() => { setGuide(!!i); clearSelection(); }}>{label}</button>)}</div>
     </header>
     {(model.error || model.changedElsewhere) && <div class="model-notice error" role="alert"><p>{model.changedElsewhere ? 'Model settings changed elsewhere. Your draft remains. Review the latest choices before saving.' : model.error}</p>

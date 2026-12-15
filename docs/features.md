@@ -3138,3 +3138,20 @@ A standalone `CLAUDE.md` still needs approval in the repository settings.
 Setup queues repository clones on the selected machine.
 The repository page offers one editable first message after cloning.
 An owner follow-up replaces the initial request when a repository conversation needs a new session.
+
+## Review a new model from Home
+
+On 2026-12-15, the owner chose to review new models before giving them work on a team.
+The same review applies to local and connected installations.
+A manual chat can use a model that a signed-in harness offers through the Agent Client Protocol.
+The picker sends the identifier that the harness supplied.
+
+Open “Needs attention” on Home to review a new model.
+Use “Discuss in chat” to describe the work to a signed-in Claude or Codex assistant.
+The read-only conversation stays in the global chat history.
+“Use suggestion” fills out a checklist that you can edit.
+You can also choose the jobs yourself.
+Enter the provider if the harness did not report it.
+“Save capabilities” approves those jobs across repositories on this server.
+Assign the model to a role in “Models”.
+Use “Team models” there to change or remove access.
