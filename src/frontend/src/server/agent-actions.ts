@@ -95,6 +95,8 @@ export function createProject(intent: ProjectIntent, attempt: ActionAttempt): Pr
 
 /** The state and actions of one mounted project lead, for both its head menu and its composer. */
 export interface LeadActions {
+  sending: boolean;
+  resuming: boolean;
   draft: string;
   setDraft(text: string): void;
   canSend: boolean;
@@ -531,6 +533,8 @@ export function bindRealLeadActions(
     const retry = shown ? sendReplay() : undefined;
     return {
       ...ready,
+      sending: !!state.send?.pending || state.acceptedTurn !== undefined,
+      resuming: !!state.resume?.pending || state.resumeAcknowledged !== undefined,
       signInId: record?.signInId,
       refusedSignIn: refusedAgentSignIn(record),
       signedOut: record?.state === AgentState.FAILED && record.failure?.reason === AgentFailureReason.SIGNED_OUT,

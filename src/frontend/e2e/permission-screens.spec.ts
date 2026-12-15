@@ -409,8 +409,11 @@ cardTest('an owner answer follows its request identifier through sending and del
     body: { case: 'question', value: { questions: [{ text: 'Which colour?', options: [{ label: 'Blue' }] }] } },
   });
   await open(page, rig, `/p/${project.id}/conversation/${lead.id}`, [question]);
-  const card = page.locator('[data-thread-layout] #req-' + question.id);
-  const accept = card.getByRole('button', { name: 'Accept', ...exact });
+  const card = page.locator('#req-' + question.id);
+  await expect(card.getByRole('button', { name: /^(Accept|Deny)$/ })).toHaveCount(0);
+  const accept = card.getByRole('button', { name: 'Send answer', ...exact });
+  await expect(accept).toBeDisabled();
+  await card.getByRole('radio', { name: /Blue/ }).check();
   await accept.click();
   await expect(card.getByRole('status')).toHaveText('Submitting your answer…');
   await expect(accept).toBeDisabled();
@@ -497,9 +500,10 @@ cardTest('a repository question outside the loaded thread stays answerable and f
   });
   await open(page, rig, `/r/${repository.id}`, [question]);
   if (info.project.name === 'phone') await page.getByRole('button', { name: 'Show the conversation with the repository agent' }).click();
-  await page.getByRole('button', { name: 'Go to question', exact: true }).click();
-  const card = page.locator('[data-thread-layout] #req-' + question.id);
-  await expect(card).toBeFocused();
+  const card = page.locator('[data-waiting-dock] #req-' + question.id);
+  await expect(card).toBeInViewport();
+  await expect(page.locator('.panel-head').getByText('Question', exact)).toHaveCount(0);
+  await expect(page.locator('[data-agent-activity]')).toContainText('Waiting for you');
   await card.getByLabel('Parser').check();
   const activePages = () => rig.history.filter(call => !call.signal.aborted);
   const cursor = { agentId: repoAgent.id, before: 3n };
@@ -560,3 +564,66 @@ cardTest('the idle repository agent waits only for its own unfinished tests', as
   await expect(waiting).toHaveCount(0);
   await expect(page.getByText('Idle', exact).first()).toBeVisible();
 });
+
+cardTest('a new question is pinned below later output and a recommendation never becomes a yes or no', async ({ page, rig }) => {
+  const figma = request({
+    id: command.id, threadItem: 3n, recommendation: 'Recreate screens from the running app',
+    body: { case: 'question', value: { questions: [{
+      header: 'Figma source', text: 'Do you have a Figma file?', ownText: true,
+      options: [{ label: 'I have a Figma link' }, { label: 'Keep the existing file' }],
+    }] } },
+  });
+  const second = request({
+    id: 'second', threadItem: 5n,
+    body: { case: 'question', value: { questions: [{ text: 'Which mockups should I use?', ownText: true }] } },
+  });
+  await open(page, rig, `/p/${project.id}/conversation/${lead.id}?req=${figma.id}`, [figma, second]);
+  const dock = page.locator('[data-waiting-dock]');
+  const card = dock.locator('#req-' + figma.id);
+  await expect(card).toBeFocused();
+  await expect(page.locator('#req-' + figma.id)).toHaveCount(1);
+  await expect(dock.getByRole('button', { name: /Waiting on 2 answers/ })).toBeVisible();
+  const current = rig.thread.attempts[rig.thread.calls.findLastIndex(({ body }) => body.agentId === lead.id)]!;
+  current.send({ change: { case: 'saved', value: text(5n, ThreadItemKind.AGENT, 'The import report. '.repeat(800)) } });
+  await expect(page.locator('[data-thread-layout]')).toContainText('The import report.');
+  await expect(card).toBeInViewport();
+  await expect(card.getByText('Recommended', exact)).toBeVisible();
+  await expect(card.getByRole('radio')).toHaveCount(3);
+  await expect(card.getByRole('button', { name: 'Send answer' })).toBeDisabled();
+  await card.getByRole('radio', { name: 'I have a Figma link' }).check();
+  const toggle = dock.getByRole('button', { name: /Waiting on 2 answers/ });
+  await toggle.click();
+  await expect(card).toBeHidden();
+  await toggle.click();
+  await expect(card.getByRole('radio', { name: 'I have a Figma link' })).toBeChecked();
+  await card.getByRole('button', { name: 'Send answer' }).click();
+  await expect.poll(() => rig.answer.calls.length).toBe(1);
+  const sent = rig.answer.calls[0]!.body.answer;
+  expect(sent.case === 'answers' && sent.value.answers[0]?.options).toEqual([0]);
+});
+
+for (const choice of ['Start import project', 'Not now', 'Only import mockups.']) {
+  cardTest('a project question sends only the explicit answer ' + choice, async ({ page, rig }, info) => {
+    const options = [{ label: 'Start import project' }, { label: 'Not now' }];
+    const proposal = request({
+      id: pull.id, agentId: repoAgent.id, projectId: own.id, threadItem: 2n,
+      body: { case: 'question', value: { questions: [{
+        header: 'Import project', text: 'Would you like to start the project?', ownText: true, options,
+      }] } },
+    });
+    await open(page, rig, `/r/${repository.id}`, [proposal]);
+    if (info.project.name === 'phone') await page.getByRole('button', { name: 'Show the conversation with the repository agent' }).click();
+    const card = page.locator('[data-waiting-dock] #req-' + proposal.id);
+    const send = card.getByRole('button', { name: 'Send answer' });
+    await expect(send).toBeDisabled();
+    await expect(card.locator('input:checked')).toHaveCount(0);
+    const index = options.findIndex(o => o.label === choice);
+    if (index < 0) await card.getByRole('textbox').fill(choice);
+    else await card.getByRole('radio', { name: choice }).check();
+    await send.click();
+    await expect.poll(() => rig.answer.calls.length).toBe(1);
+    const sent = rig.answer.calls[0]!.body.answer;
+    expect(sent.case === 'answers' && sent.value.answers.map(({ options, text }) => [options, text])).toEqual(
+      index < 0 ? [[[], choice]] : [[[index], undefined]]);
+  });
+}
