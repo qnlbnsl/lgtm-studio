@@ -9,7 +9,7 @@ import (
 // The helpers of this file read facts out of text that a source file holds in a string. Every
 // analyzer uses them, so that a database table or a host is named the same way in each language.
 
-var sqlStatement = regexp.MustCompile(`(?i)\b(insert\s+(?:or\s+\w+\s+)?into|update|delete\s+from|from|join|create\s+table(?:\s+if\s+not\s+exists)?|alter\s+table(?:\s+if\s+exists)?|drop\s+table(?:\s+if\s+exists)?|truncate(?:\s+table)?)\s+(?:only\s+)?["` + "`" + `]?([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)["` + "`" + `]?`)
+var sqlStatement = regexp.MustCompile(`(?i)\b(insert\s+(?:or\s+\w+\s+)?into|update|delete\s+from|from|join|create\s+(?:temp(?:orary)?\s+|unlogged\s+)?table(?:\s+if\s+not\s+exists)?|alter\s+table(?:\s+if\s+exists)?|drop\s+table(?:\s+if\s+exists)?|truncate(?:\s+table)?)\s+(?:only\s+)?["` + "`" + `]?([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)["` + "`" + `]?`)
 
 // sqlWords are words that follow FROM, JOIN or UPDATE in ordinary prose and in SQL that names no table.
 var sqlWords = map[string]bool{
@@ -19,12 +19,16 @@ var sqlWords = map[string]bool{
 	"values": true, "only": true, "each": true, "all": true, "any": true, "one": true, "your": true, "our": true,
 	"their": true, "here": true, "there": true, "which": true, "what": true, "when": true, "then": true,
 	"excluded": true, "information_schema": true, "pg_catalog": true, "sqlite_master": true, "dual": true,
+	"skip": true, "nowait": true,
 }
+
+// sqlSet finds the word SET, which every UPDATE statement holds and prose with "update" rarely does.
+var sqlSet = regexp.MustCompile(`(?i)\bset\b`)
 
 // looksLikeSQL reports whether a text is a statement of SQL and not prose that holds the word "from".
 func looksLikeSQL(text string) bool {
 	upper := strings.ToUpper(text)
-	for _, word := range []string{"SELECT ", "INSERT ", "UPDATE ", "DELETE ", "CREATE TABLE", "ALTER TABLE", "DROP TABLE", "TRUNCATE "} {
+	for _, word := range []string{"SELECT ", "INSERT ", "UPDATE ", "DELETE ", "CREATE TABLE", "CREATE TEMP", "CREATE UNLOGGED", "ALTER TABLE", "DROP TABLE", "TRUNCATE "} {
 		if strings.Contains(upper, word) {
 			return true
 		}
@@ -49,9 +53,12 @@ func SQLStoreUses(text string, line int, symbol string) []StoreUse {
 		if sqlWords[name] || len(name) < 2 || len(name) > 63 {
 			continue
 		}
+		if verb == "update" && !sqlSet.MatchString(text[match[1]:]) {
+			continue
+		}
 		use := StoreUse{Kind: "table", Name: name, Line: line + strings.Count(text[:match[0]], "\n"), Symbol: symbol}
 		switch {
-		case strings.HasPrefix(verb, "create table"):
+		case strings.HasPrefix(verb, "create "):
 			use.Defines, use.Write = true, true
 		case verb == "from" || verb == "join":
 		default:

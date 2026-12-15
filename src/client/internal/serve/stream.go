@@ -95,6 +95,8 @@ type Server struct {
 	opts        Options
 	receipts    *receipts
 	gitReceipts *receipts
+	// architecture holds the scans for the Architecture page. Nothing is made before the first call.
+	architecture architectureJobs
 }
 
 // ErrNotReady says that the server did not answer ServeOpen with ServeReady.

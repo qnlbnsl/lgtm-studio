@@ -333,6 +333,13 @@ func MessageKey(name string) string {
 	return "message:" + strings.ToLower(strings.NewReplacer("_", "", "-", "", ".", "").Replace(name))
 }
 
+// PackageKey is the key of the package that declares a typed message, such as "shop.v1". It joins
+// nothing alone. It only decides between two declarations that share another key, such as two
+// messages of one name in two packages of a contract.
+func PackageKey(name string) string {
+	return "package:" + strings.ToLower(name)
+}
+
 // FirstSentence cuts a comment to its first sentence and to MaxDocBytes.
 func FirstSentence(text string) string {
 	text = strings.Join(strings.Fields(text), " ")
