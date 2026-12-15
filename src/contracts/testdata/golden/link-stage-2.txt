@@ -360,6 +360,8 @@ message lgtm.link.v1.MachineCall
   44 generation_outcome lgtm.link.v1.GenerationOutcome oneof=kind
   45 stage_chat_promotion lgtm.link.v1.StageChatPromotion oneof=kind
   46 addon_folder lgtm.link.v1.AddonFolder oneof=kind
+  47 repository_scan lgtm.link.v1.RepositoryScan oneof=kind
+  48 commit_setup lgtm.link.v1.CommitSetup oneof=kind
 message lgtm.link.v1.CallReply
   1 call_id string
   2 error lgtm.link.v1.CallError oneof=result
@@ -399,6 +401,8 @@ message lgtm.link.v1.CallReply
   43 git_remote lgtm.link.v1.GitRemoteResult oneof=result
   45 stage_chat_promotion lgtm.link.v1.StageChatPromotionReply oneof=result
   46 addon_folder lgtm.link.v1.AddonFolderReply oneof=result
+  47 repository_scan lgtm.v1.RepositoryInventory oneof=result
+  48 commit_setup lgtm.link.v1.GitCommitReply oneof=result
 message lgtm.link.v1.CallError
   1 kind lgtm.link.v1.CallErrorKind
   2 detail string
@@ -466,6 +470,7 @@ message lgtm.link.v1.GitRemoteSpec
   1 expected_branch string
   2 expected_head string
   3 upstream lgtm.link.v1.GitUpstream
+  4 studio_setup bool
 message lgtm.link.v1.GitRemote
   1 operation lgtm.link.v1.GitRemoteOperation
   2 spec lgtm.link.v1.GitRemoteSpec
@@ -1058,6 +1063,7 @@ message lgtm.link.v1.AskOwnerRequest
   8 task_id string optional
   9 statement uint32 optional
   10 grant lgtm.link.v1.LeadGrantKind
+  11 import_deliverables string repeated
 message lgtm.link.v1.AskOwnerResult
   1 request_id string
 enum lgtm.link.v1.LeadGrantKind
@@ -1111,3 +1117,10 @@ message lgtm.link.v1.AddonFolder
   3 name string
 message lgtm.link.v1.AddonFolderReply
   1 size uint64
+message lgtm.link.v1.RepositoryScan
+message lgtm.link.v1.CommitSetup
+  1 head string
+  2 summary string
+  3 identity lgtm.link.v1.GitIdentity
+  4 design string
+  5 screens string repeated

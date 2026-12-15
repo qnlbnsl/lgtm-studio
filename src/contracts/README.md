@@ -245,3 +245,8 @@ It does not forward cookies, form submissions, WebSockets, or calls to a second 
 A detached server outside the agent's process tree cannot be verified.
 An older client or a client without process verification must be updated or use a reachable web address instead.
 A standalone website cannot host the desktop relay.
+
+On 2026-12-15, the revision 4 development amendment added ordered import deliverables to the owner question and tool call.
+Only the server can bind an accepted question to a new project.
+The stage descriptions also record the existing repository scan and setup commit operations.
+Personal and Connect use the same messages.
