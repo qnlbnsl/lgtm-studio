@@ -1057,6 +1057,17 @@ message HttpExchange {
   string target = 3;
   // The request headers, at most 100 of at most 8 KiB each.
   repeated HttpHeader headers = 4;
+  // Only for a browser read from a live agent, mutually exclusive with preview_id.
+  BrowserDevelopmentSite development_site = 5;
+}
+
+// The client checks that the listening process and accepted connection both
+// belong to this exact running start. No arbitrary address can be specified.
+message BrowserDevelopmentSite {
+  string agent_id = 1;
+  string start_id = 2;
+  uint32 port = 3;
+  bool tls = 4;
 }
 
 // HttpResponseHead is the head of a preview's response. The body follows as CallBytes. Sprint G.

@@ -693,6 +693,12 @@ message lgtm.link.v1.HttpExchange
   2 method string
   3 target string
   4 headers lgtm.link.v1.HttpHeader repeated
+  5 development_site lgtm.link.v1.BrowserDevelopmentSite
+message lgtm.link.v1.BrowserDevelopmentSite
+  1 agent_id string
+  2 start_id string
+  3 port uint32
+  4 tls bool
 message lgtm.link.v1.HttpResponseHead
   1 status uint32
   2 headers lgtm.link.v1.HttpHeader repeated

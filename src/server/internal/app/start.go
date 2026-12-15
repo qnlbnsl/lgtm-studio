@@ -1054,6 +1054,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Agents:      agentService,
 		Chats:       chatService,
 		Browser:     browserService,
+
+		BrowserPages: api.NewBrowserPages(browserService, machineCalls),
+
 		Usage:       usageService,
 		Work:        workService,
 		Reviews:     reviewService,
