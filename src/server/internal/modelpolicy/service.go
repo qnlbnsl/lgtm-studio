@@ -275,6 +275,18 @@ func (s *Service) validateEditedLadderDetail(req md.Request, l *v1.ModelLadder, 
 	if md.ValidateKey(req.Key) != nil {
 		return invalid
 	}
+	if len(proposed.TestCounterparts) > md.MaxRungs {
+		return invalid
+	}
+	previous := ladder(old)
+	for _, rule := range proposed.TestCounterparts {
+		if req.Key.Kind != md.TestWriter {
+			return invalid
+		}
+		if !slices.Contains(previous.TestCounterparts, rule) && !s.catalog().CanPairBuilder(req, rule) {
+			return invalid
+		}
+	}
 	for i, r := range l.GetRungs() {
 		if r == nil || r.Selection == nil || r.Selection.Effort != effort(proposed.Rungs[i].Effort) {
 			return invalid
@@ -282,7 +294,7 @@ func (s *Service) validateEditedLadderDetail(req md.Request, l *v1.ModelLadder, 
 	}
 	for _, r := range proposed.Rungs {
 		retained := false
-		for _, v := range ladder(old).Rungs {
+		for _, v := range previous.Rungs {
 			if r.Harness == v.Harness && r.ModelID == v.ModelID && r.Canonical == v.Canonical && r.Effort == v.Effort && r.Tier == v.Tier {
 				retained = true
 			}

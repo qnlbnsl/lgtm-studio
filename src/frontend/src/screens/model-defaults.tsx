@@ -55,8 +55,9 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
       t?.case === 'serviceId' ? 'service defaults' : 'Studio’s shipped choices';
   };
   const matrix = view ? matrixGroups(view, leadAreas) : [];
-  const allCells = matrix.flatMap((g) => [...g.allLeads ? [g.allLeads] : [], ...g.rows.flatMap((r) => r.cells)]);
-  const cells = selection.flatMap((id) => { const cell = allCells.find((c) => c.id === id); return cell ? [cell] : []; });
+  const allCells = matrix.flatMap((g) => g.rows.flatMap((r) => r.cells));
+  const bulkSlot = matrix.find((g) => g.group === G.LEADS)?.allLeads;
+  const cells = selection.flatMap((id) => { const cell = bulkSlot?.id === id ? bulkSlot : allCells.find((c) => c.id === id); return cell ? [cell] : []; });
   const clearSelection = () => { setSelection([]); setSelectedGroup(undefined); };
   const unsavedChanges = useRef(false);
   unsavedChanges.current = dirty || !!model.pending;
@@ -103,15 +104,17 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
       // A Leads group edit changes its one slot and preserves role/area overrides.
       const writeWork = !cell.slot && (own || groupOf(cell.key) === G.LEADS && selectedGroup !== G.LEADS);
       if (selectedGroup === G.LEADS && !cell.slot && !own) continue;
+      const scopedOrder = groupOf(cell.key) === G.TEST_WRITERS ? ladder : { ...ladder, testCounterparts: [] };
       edits.push(create(ModelDefaultsEditSchema, { change: writeWork
-        ? { case: 'workOverride', value: create(ModelWorkOverrideSchema, { key: cell.key, ladder }) }
-        : { case: 'groupSlot', value: create(ModelGroupSlotSchema, { ...cell.slot ?? slotFor(cell.key), ladder }) } }));
+        ? { case: 'workOverride', value: create(ModelWorkOverrideSchema, { key: cell.key, ladder: scopedOrder }) }
+        : { case: 'groupSlot', value: create(ModelGroupSlotSchema, { ...cell.slot ?? slotFor(cell.key), ladder: scopedOrder }) } }));
     }
     stage(edits);
   };
   const resetSelected = () => {
     if (!view) return;
     const edits = cells.flatMap((cell): ModelDefaultsEdit[] => {
+      if (selectedGroup === G.LEADS && !cell.slot) return [];
       if (ownWork(view, cell)) return [create(ModelDefaultsEditSchema, { change: { case: 'resetWork', value: cell.key } })];
       if (scoped) return [create(ModelDefaultsEditSchema, { change: { case: 'resetGroup', value: cell.slot ?? slotFor(cell.key) } })];
       const suggestion = suggestionFor(view, cell);
@@ -119,10 +122,14 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
     });
     stage(edits);
   };
-  const select = (next: Cell[], group?: G) => { setSelection(next.map((c) => c.id)); setSelectedGroup(group); };
+  const select = (next: Cell[], group?: G) => { setSelection((group === G.LEADS && bulkSlot ? [bulkSlot, ...next] : next).map((c) => c.id)); setSelectedGroup(group); };
   const selectCell = (cell: Cell, additive: boolean) => {
     setSelectedGroup(undefined);
-    setSelection((old) => additive ? old.includes(cell.id) ? old.filter((id) => id !== cell.id) : [...old, cell.id] : old.length === 1 && old[0] === cell.id ? [] : [cell.id]);
+    setSelection((old) => {
+      const visible = old.filter((id) => id !== bulkSlot?.id);
+      if (additive) return visible.includes(cell.id) ? visible.filter((id) => id !== cell.id) : [...visible, cell.id];
+      return visible.length === 1 && visible[0] === cell.id ? [] : [cell.id];
+    });
   };
   const slots = view?.suggestedUpdates ?? [];
   const changedSlots = slots.filter((slot) => !sameLadder(view && configuredGroup(view, slot).ladder, slot.ladder));

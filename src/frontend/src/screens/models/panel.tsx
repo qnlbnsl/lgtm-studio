@@ -5,7 +5,8 @@ import { ModelDefaultGroup as G, ModelEffort, ModelGuideStatus, ModelLadderSchem
 import { areas, complexities, configuredGroup, groupOf, groups, modelName, sameLadder, slotFor, workLabel } from '../../model-policy';
 import { Icon } from '../../lib';
 import type { State } from '../../types';
-import { changedCell, choicesFor, dirtyCell, effortName, harnessName, nextFallback, orderOf, ownWork, previewFor,
+import { Counterparts } from './counterparts';
+import { awaitsAssignment, changedCell, choicesFor, dirtyCell, effortName, harnessName, nextFallback, orderOf, ownWork, previewFor,
   sameModel, selectionId, type Cell } from './projection';
 import { HarnessTag, ModelMenu } from './model-menu';
 
@@ -20,7 +21,7 @@ export function ReadOnlyOrder({ ladder }: { ladder?: ModelLadder }) {
 export function panelTitle(cells: Cell[]) {
   const cell = cells[0];
   if (!cell) return 'Nothing selected';
-  if (cells.length > 1) return `${cells.length} kinds of work`;
+  if (cells.length > 1) return `${cells.filter((c) => !c.slot).length} kinds of work`;
   if (cell.slot) return 'All leads';
   if (groupOf(cell.key) === G.LEADS || groupOf(cell.key) === G.SMALL_JOBS) return cell.label;
   return areas[cell.key.workArea] || (groupOf(cell.key) === G.TEST_WRITERS ? 'Test writer' : 'Reviewer');
@@ -50,7 +51,8 @@ export function SelectedWork({ s, view, live, base, edits, cells, readOnly, disa
   const choices = choicesFor(live, affected);
   const dirty = cells.some((c) => dirtyCell(view, c, edits));
   const many = cells.length > 1;
-  const preview = previewFor(live, first)?.resolution;
+  const pending = awaitsAssignment(live, first);
+  const preview = pending ? undefined : previewFor(live, first)?.resolution;
   const source = orderOf(view, first);
   const scopeId = (scope: typeof source.scope) => `${scope?.target.case}/${scope?.target.value}`;
   const skippedScope = preview?.scopeFallbacks.find((fallback) => scopeId(fallback.source?.scope) === scopeId(source.scope));
@@ -89,7 +91,16 @@ export function SelectedWork({ s, view, live, base, edits, cells, readOnly, disa
     list.current?.querySelectorAll<HTMLButtonElement>('.model-choice-model')[index]?.focus();
     focusRung.current = undefined;
   }, [order]);
-  const change = (fn: (next: ModelLadder) => void) => { const next = clone(ModelLadderSchema, order); fn(next); next.origin = ModelOrigin.USER_EDIT; onOrder(next, replace); };
+  const change = (fn: (next: ModelLadder) => void) => {
+    const next = clone(ModelLadderSchema, order);
+    fn(next);
+    // Moving a choice keeps its pairings. Removing it or replacing it with
+    // the builder itself drops the preference and keeps the normal order.
+    next.testCounterparts = next.testCounterparts.filter((rule) =>
+      next.rungs.some((r) => r.rungId === rule.testRungId && r.selection?.canonicalModel !== rule.builderCanonicalModel));
+    next.origin = ModelOrigin.USER_EDIT;
+    onOrder(next, replace);
+  };
   const add = nextFallback(choices, order);
   const modelEfforts = (selection?: ModelSelection) => {
     const efforts = choices.filter((c) => sameModel(c.selection, selection));
@@ -112,6 +123,7 @@ export function SelectedWork({ s, view, live, base, edits, cells, readOnly, disa
     <section class="model-panel-section">
       <div class="model-section-label"><h3>Order</h3><span>Studio starts the first one that can run</span></div>
       {dirty && <p class="model-meta">Save to check what runs.</p>}
+      {!dirty && !many && pending && <p class="model-meta">Determined when assigned. Studio checks {groupOf(first.key) === G.TEST_WRITERS ? 'the actual builder’s model' : 'the author’s vendor'} before choosing.</p>}
       {!many && !dirty && preview?.scopeFallbacks.map((fallback, i) => <div class="model-notice warning" key={i}>
         <p>Skipped {sourceName(fallback.source?.scope)}.</p>{fallback.rejections.map((r, j) => <p key={j}>{r.detail}</p>)}
         <p>Using {sourceName(preview.winningSource?.scope)}.</p>
@@ -156,6 +168,7 @@ export function SelectedWork({ s, view, live, base, edits, cells, readOnly, disa
       {groupOf(first.key) === G.TEST_WRITERS && <p class="model-meta">Never the same model as the builder. Studio checks this when it pairs the tasks.</p>}
       {groupOf(first.key) === G.REVIEWERS && <p class="model-meta">Another vendor than the builder. Studio checks this when it pairs the tasks.</p>}
     </section>
+    {!many && groupOf(first.key) === G.TEST_WRITERS && <Counterparts key={first.id} live={live} order={order} disabled={disabled || readOnly} change={change} />}
     <section class="model-panel-section"><div class="model-section-label"><h3>Studio’s pick</h3><span>Best rated model and effort per harness</span></div>
       {differentGuide ? <p>Studio’s pick differs across this selection.</p> : live.signedInHarnesses.map((h) => {
         const cell = guide.find((g) => g.harness === h);
