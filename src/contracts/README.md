@@ -222,3 +222,10 @@ On 2026-12-14, the development amendment to link revision 4 added the `submit_se
 In all deployment modes, agents with Studio tools can submit a structured lesson when the owner enables session reports.
 The server derives the agent and repository from the authenticated start.
 An agent cannot decide a recommendation or select the review machine.
+
+On 2026-12-14, the development amendment to link revision 4 added the `AddonFolder` machine call.
+In every deployment mode, the selected approved client reads a folder or creates a Widget or Dashboard template.
+The folder belongs to the client, even when the website and server run elsewhere.
+Only the screened `addon.json` travels back, in chunks up to a total of 512 kibibytes.
+The server checks the manifest again.
+A client without this call needs an update to use folder add-ons.

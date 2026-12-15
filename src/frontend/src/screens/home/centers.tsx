@@ -10,7 +10,7 @@ import * as act from '../../actions';
 import { KIND_LABEL } from '../../data';
 import { Dialog, Tabs } from '../../ui';
 import {
-  addonFailure, addonsOffered, commandCentersOffered, createCommandCenter, saveCommandCenter, watchAddons, watchCommandCenters,
+  addonFailure, addonsOffered, commandCentersOffered, createCommandCenter, deleteCommandCenter, saveCommandCenter, watchAddons, watchCommandCenters,
   type CommandCenter,
 } from '../../server/addons';
 import type { Route, State } from '../../types';
@@ -101,6 +101,8 @@ export function CommandCenters({ s, route, top }: { s: State; route: Route; top?
   const [editing, setEditing] = useState(false);
   const [panel, setPanel] = useState(false);
   const [scoping, setScoping] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [creating, setCreating] = useState(false);
   const [, redraw] = useState(0);
 
@@ -153,7 +155,7 @@ export function CommandCenters({ s, route, top }: { s: State; route: Route; top?
   const busy = !!center && !!queues.current.get(key)?.busy;
 
   // Arranging and the scope dialog end with a change of tab.
-  useEffect(() => { setEditing(false); setScoping(false); }, [key]);
+  useEffect(() => { setEditing(false); setScoping(false); setDeleting(false); }, [key]);
 
   const save = (next: Placement[], nextScope = scope) => { if (center?.record) queueOf(key).edit({ placements: next, scope: nextScope }); };
   const order = (keys: string[]) => {
@@ -163,6 +165,21 @@ export function CommandCenters({ s, route, top }: { s: State; route: Route; top?
   const resize = (widget: string, size: Size) => save(placements.map((p) => (p.widget === widget ? { ...p, size } : p)));
   const remove = (widget: string) => save(placements.filter((p) => p.widget !== widget));
   const add = (entry: Entry) => save([...placements, { widget: entry.key, size: sizeOf(entry.size, entry.sizes) }]);
+  const removeCenter = async () => {
+    if (center?.origin !== 'person' || removing || busy) return;
+    setRemoving(true);
+    try {
+      await deleteCommandCenter({ key });
+      queues.current.delete(key);
+      setDeleting(false);
+      setPanel(false);
+      go('/home');
+    } catch (error) {
+      act.toast(addonFailure(error), 'error');
+    } finally {
+      setRemoving(false);
+    }
+  };
   const makeNew = async () => {
     if (!home || creating) return;
     setCreating(true);
@@ -201,7 +218,7 @@ export function CommandCenters({ s, route, top }: { s: State; route: Route; top?
       // Each command center keeps its own search and filters.
       body: entry.key === ATTENTION
         ? <NeedsAttention key={key} s={s} route={route} center={key} scope={scope} attention={attention} size={size} panelOpen={panel} />
-        : <WidgetBody entry={entry} size={size} />,
+        : <WidgetBody s={s} scope={scope} entry={entry} size={size} />,
     };
   });
   // A placed widget whose add-on is off is not drawn, but the panel lists it so it can be removed.
@@ -231,6 +248,8 @@ export function CommandCenters({ s, route, top }: { s: State; route: Route; top?
         </button>}
       </nav>
       {offered && center && <div class="hc-actions">
+        {center.origin === 'person' && <button type="button" class="btn sm" disabled={busy || removing} onClick={() => setDeleting(true)}
+          aria-label={tx('home.centers.delete')} title={tx('home.centers.delete')}><Icon name="trash-2" size={14} /></button>}
         {editing
           ? <button type="button" class="btn sm primary" onClick={() => setEditing(false)}><Icon name="check" size={14} /><span class="hc-label">{tx('home.centers.done')}</span></button>
           : <button type="button" class="btn sm" disabled={!home || !tiles.length} onClick={() => setEditing(true)}>
@@ -261,6 +280,13 @@ export function CommandCenters({ s, route, top }: { s: State; route: Route; top?
       {panel && home && <WidgetsPanel center={center.name} busy={busy} placed={placed} more={available}
         onAdd={add} onRemove={remove} onClose={() => setPanel(false)} />}
     </div>}
+    {deleting && center && <Dialog title={tx('home.centers.delete')} onClose={() => setDeleting(false)} size="sm"
+      onSubmit={() => void removeCenter()} foot={<>
+        <button type="button" class="btn" disabled={removing} onClick={() => setDeleting(false)}>{tx('home.centers.cancel')}</button>
+        <button type="submit" class="btn danger" disabled={busy || removing}>{tx('home.centers.delete')}</button>
+      </>}>
+      <p>{tx('home.centers.delete_body', { name: center.name })}</p>
+    </Dialog>}
     {scoping && center && <ScopeDialog s={s} center={center.name} scope={scope} onClose={() => setScoping(false)}
       onSave={(next) => save(placements, next)} />}
   </div>;

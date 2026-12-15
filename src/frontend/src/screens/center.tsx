@@ -29,6 +29,7 @@ import { formatTokens, periodBounds, readUsage, usageOffered } from '../server/u
 import { agentRunsLine, harnessName } from '../harnesses';
 import * as work from '../server/work-records';
 import { PhaseScope, SprintLane } from '../server/work-records';
+import { addonsOffered, watchAddons } from '../server/addons';
 import { Recommendations } from './recommendations';
 import { MainBranch } from './main-branch';
 import * as actions from '../server/actions';
@@ -286,17 +287,28 @@ const REPO_KEYS: Keys = { hidden: 'repoCenterHidden', order: 'repoCenterOrder', 
 /** The owner's order, with any widget the owner has never placed at its usual place after it. */
 const orderOf = (s: State, k: Keys, all: Named[]): string[] => { const saved = (s.prefs[k.order] || []).filter((id) => all.some((x) => x.id === id)); return [...saved, ...all.map((x) => x.id).filter((id) => !saved.includes(id))]; };
 const setEdit = (on: boolean) => update((s) => { s.ui.ccEdit = on; });
+// Keep disabled widgets in the saved order, even while arranging the others.
+function offeredWidgets(all: Named[]): Named[] {
+  if (all !== REAL_REPO_WIDGETS || !addonsOffered()) return all;
+  const catalog = watchAddons();
+  const plugin = catalog?.addons.find(a => a.id === 'studio-recommendations');
+  if (catalog && (!plugin || plugin.installed?.effective === 'on')) return all;
+  return all.filter(w => w.id !== 'recommendations');
+}
+
 /**
  * The menu of a command center: which widgets show, and the way into arranging them.
  * While the owner arranges, the menu gives way to one button that ends it.
  */
-function WidgetMenu({ s, k, all }: { s: State; k: Keys; all: Named[] }) {
+function WidgetMenu({ s, k, all: registered }: { s: State; k: Keys; all: Named[] }) {
+  const all = offeredWidgets(registered);
   const hidden = s.prefs[k.hidden] || []; const changed = hidden.length > 0 || (s.prefs[k.order] || []).length > 0 || Object.keys(s.prefs[k.wide] || {}).length > 0;
+  const visible = all.filter(w => !hidden.includes(w.id)).length;
   if (s.ui.ccEdit) return <button type="button" class="btn sm primary cc-menu" onClick={() => setEdit(false)}><Icon name="check" size={14} />{t('center.widget_menu.done')}</button>;
-  return <Menu class="btn sm cc-menu" align="end" width={230} trigger={<><Icon name="sliders-horizontal" size={14} /><span class="cc-menu-k" data-space-waive="clipped-value">{t('center.widget_menu.widgets')}</span><span class="count">{all.length - hidden.length}</span></>} items={[
+  return <Menu class="btn sm cc-menu" align="end" width={230} trigger={<><Icon name="sliders-horizontal" size={14} /><span class="cc-menu-k" data-space-waive="clipped-value">{t('center.widget_menu.widgets')}</span><span class="count">{visible}</span></>} items={[
     ...all.map((x) => ({ label: x.name, checked: !hidden.includes(x.id), onSelect: () => act.setPref(k.hidden, hidden.includes(x.id) ? hidden.filter((h) => h !== x.id) : [...hidden, x.id]) })),
     { sep: true },
-    { label: t('center.widget_menu.arrange_widgets'), icon: 'chevrons-up-down', disabled: hidden.length === all.length, onSelect: () => setEdit(true) },
+    { label: t('center.widget_menu.arrange_widgets'), icon: 'chevrons-up-down', disabled: !visible, onSelect: () => setEdit(true) },
     { label: t('center.widget_menu.reset_layout'), icon: 'rotate-ccw', disabled: !changed, onSelect: () => { act.setPref(k.hidden, []); act.setPref(k.order, []); act.setPref(k.wide, {}); } },
   ]} />;
 }
@@ -309,7 +321,9 @@ export const RepoWidgets = ({ s }: { s: State }) => <WidgetMenu s={s} k={REPO_KE
  */
 function Grid({ s, k, all, parts }: { s: State; k: Keys; all: Named[]; parts: Record<string, ComponentChildren> }) {
   useEffect(() => () => setEdit(false), []);
-  const hidden = s.prefs[k.hidden] || []; const order = orderOf(s, k, all); const shown = order.filter((id) => !hidden.includes(id)); const wide = s.prefs[k.wide] || {};
+  const hidden = s.prefs[k.hidden] || []; const order = orderOf(s, k, all); const wide = s.prefs[k.wide] || {};
+  const available = offeredWidgets(all);
+  const shown = order.filter((id) => !hidden.includes(id) && available.some(w => w.id === id));
   const move = (id: string, by: number) => { const at = shown.indexOf(id); const other = shown[at + by]; if (!other) return; const next = [...order]; const a = next.indexOf(id), b = next.indexOf(other); next[a] = other; next[b] = id; act.setPref(k.order, next); };
   return <div class={cx('cc', s.ui.ccEdit && 'arranging')} data-main>
     <div class="cc-grid">

@@ -19,6 +19,29 @@ An earlier, much longer list of message-board features was written for the
 Synapse fork. It is at `docs/message-board/features.md` in the
 `herdr-synapse` checkout, and it is the main input for section 2 below.
 
+## Add-ons and Home
+
+- **Built-in add-ons start enabled** (agreed, 2026-12-14).
+  The Default tab on Home has Needs attention, Agents waiting on you, Coming up and Recommendations.
+  The Activity dashboard groups Working now, Workflow runs and Usage.
+  Each widget can be turned off separately.
+  Studio keeps the person's choices and layout across restarts.
+- **Install a dashboard or widget** (agreed, 2026-12-14).
+  The server reads the catalog and verifies the published package before installation.
+  People can also choose a public Git repository or a folder on an approved client.
+  The client can create a template for either kind of add-on.
+  These add-ons describe a view of Studio data.
+  They cannot run a program or contact another service.
+- **Read project and agent status** (agreed, 2026-12-14).
+  The Studio Model Context Protocol service starts with no callers.
+  Each caller needs its own token and explicit read permissions.
+  The owner chooses which projects the caller can see.
+
+In desktop mode the local server saves the catalog and layouts in SQLite.
+In a shared installation the server saves them in PostgreSQL for the connected clients.
+Only the selected client reads a local source folder.
+The server keeps the approved view so the folder does not have to remain online.
+
 ## Desktop diagnostics
 
 - **Debug settings and a live log window** (agreed, 2026-12-13).

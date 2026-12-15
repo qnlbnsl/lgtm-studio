@@ -83,6 +83,10 @@ func (s *Server) dispatch(c *call, machineCall *linkv1.MachineCall) {
 	if s.actionCall(c, machineCall) {
 		return
 	}
+	if machineCall.GetAddonFolder() != nil {
+		s.addonFolder(c, machineCall)
+		return
+	}
 	if own := machineCall.GetReadOwnSettings(); own != nil {
 		_ = c.session.send(reply(s.readOwnSettings(id, own)))
 		return
@@ -313,7 +317,12 @@ func (s *Server) repeat(c *call, entry *receipt) {
 		return
 	}
 	for _, frame := range entry.frames {
-		_ = c.session.send(frame)
+		if err := c.session.send(frame); err != nil {
+			return
+		}
+	}
+	if entry.download != nil {
+		c.finishBytes(0, entry.download)
 	}
 }
 

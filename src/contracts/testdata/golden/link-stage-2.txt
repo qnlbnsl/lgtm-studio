@@ -359,6 +359,7 @@ message lgtm.link.v1.MachineCall
   43 git_remote lgtm.link.v1.GitRemote oneof=kind
   44 generation_outcome lgtm.link.v1.GenerationOutcome oneof=kind
   45 stage_chat_promotion lgtm.link.v1.StageChatPromotion oneof=kind
+  46 addon_folder lgtm.link.v1.AddonFolder oneof=kind
 message lgtm.link.v1.CallReply
   1 call_id string
   2 error lgtm.link.v1.CallError oneof=result
@@ -397,6 +398,7 @@ message lgtm.link.v1.CallReply
   42 read_own_settings lgtm.link.v1.OwnSettings oneof=result
   43 git_remote lgtm.link.v1.GitRemoteResult oneof=result
   45 stage_chat_promotion lgtm.link.v1.StageChatPromotionReply oneof=result
+  46 addon_folder lgtm.link.v1.AddonFolderReply oneof=result
 message lgtm.link.v1.CallError
   1 kind lgtm.link.v1.CallErrorKind
   2 detail string
@@ -1097,3 +1099,9 @@ message lgtm.link.v1.StageChatPromotion
   7 session_id string
 message lgtm.link.v1.StageChatPromotionReply
   1 session_ready bool
+message lgtm.link.v1.AddonFolder
+  1 folder string
+  2 template_kind string
+  3 name string
+message lgtm.link.v1.AddonFolderReply
+  1 size uint64

@@ -20,6 +20,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/actions"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/addons"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agentfiles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
@@ -308,7 +309,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	go st.watchLock()
 
 	migration, cancelMigration := context.WithTimeout(st.life, st.budgets.migration)
-	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations())
+	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations(), addons.Migrations())
 	if err == nil {
 		err = modelpolicy.New(modelpolicy.Options{Store: s}).MigrateLegacy(migration)
 	}
@@ -1046,7 +1047,10 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 			return agentService.QueueHarnessInstall(ctx, tx, machineID, harness)
 		},
 	})
+	addonService := addons.New(s, sessions, follower, st.life, machineCalls, st.vault, os.Getenv("LGTM_ADDONS_URL"))
+	st.workers.Go(func() { addonService.Run(st.life) })
 	handler := api.NewHandler(api.Options{
+		Addons: addonService, Home: addonService, MCP: addonService,
 		Sessions:    sessions,
 		Origins:     origins,
 		CheckOrigin: func(r *http.Request) (auth.CookieMode, error) { return settingsService.CheckWebsiteOrigin(origins, r) },

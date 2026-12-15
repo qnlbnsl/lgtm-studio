@@ -108,11 +108,12 @@ export function pickCenter<C extends { key: string }>(tabs: readonly C[], wanted
 
 /** A name for a new command center that no other one has. The server takes 1 to 24 characters. */
 export function newCenterName(base: string, taken: readonly string[]): string {
-  if (!taken.includes(base)) return base;
+  const used = new Set(taken.map(name => name.toLowerCase()));
+  if (!used.has(base.toLowerCase())) return base;
   for (let n = 2; ; n++) {
     const suffix = ' ' + n;
     const name = base.slice(0, 24 - suffix.length) + suffix;
-    if (!taken.includes(name)) return name;
+    if (!used.has(name.toLowerCase())) return name;
   }
 }
 

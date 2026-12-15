@@ -72,12 +72,15 @@
 .hc-list { margin: 0; padding: 0; list-style: none; }
 .hc-list li { display: flex; align-items: center; gap: var(--space-2); height: var(--row); border-top: 1px solid var(--color-line); min-width: 0; }
 .hc-list-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hc-list-end { flex: none; color: var(--color-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hc-list-end { max-width: 45%; overflow: hidden; text-overflow: ellipsis; flex: none; color: var(--color-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hc-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; margin-right: 6px; vertical-align: middle; }
 .hc-list .hc-dot { margin-right: 0; }
 .hc-dot.working { background: var(--color-info); }
 .hc-dot.failed { background: var(--color-error); }
 .hc-dot.idle { background: var(--color-success); }
+.hc-dot.waiting, .hc-dot.paused { background: var(--color-warn); }
+.hc-dot.stopped { background: var(--color-muted); }
+.hc-dot.starting { background: var(--color-info); }
 .hc-meters { display: grid; gap: 2px; }
 .hc-meter { display: grid; grid-template-columns: minmax(0, 96px) minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; height: 26px; font-size: var(--text-sm); }
 .hc-meter-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
@@ -85,6 +88,7 @@
 .hc-meter-track i { display: block; height: 100%; border-radius: 4px; background: var(--color-primary); }
 .hc-meter-value { color: var(--color-muted); font-variant-numeric: tabular-nums; text-align: right; }
 .hc-table { table-layout: fixed; }
+.hc-table th button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hc-table td { overflow: hidden; text-overflow: ellipsis; }
 .hc-nothing { color: var(--color-muted); font-size: var(--text-sm); padding: 4px 0; }
 .hc-empty { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-6) var(--space-2); color: var(--color-muted); }

@@ -143,6 +143,8 @@ message MachineCall {
     GenerationOutcome generation_outcome = 44;
     // Copy verified repository chat edits into the new lead's worktree.
     StageChatPromotion stage_chat_promotion = 45;
+    // Read a local add-on or create a starter package on this machine.
+    AddonFolder addon_folder = 46;
   }
 }
 
@@ -224,6 +226,8 @@ message CallReply {
     GitRemoteResult git_remote = 43;
     // The source checkout is unchanged until the committed lead start arrives.
     StageChatPromotionReply stage_chat_promotion = 45;
+    // The checked add-on manifest.
+    AddonFolderReply addon_folder = 46;
   }
 }
 
@@ -1244,4 +1248,21 @@ message StageChatPromotion {
 message StageChatPromotionReply {
   // True only after the named session is available in the lead's private home.
   bool session_ready = 1;
+}
+
+// AddonFolder never runs package code or writes arbitrary user-supplied content.
+// Only a template request sets MachineCall.changes.
+message AddonFolder {
+  // An absolute path on the selected machine, or a path starting with ~/.
+  string folder = 1;
+  // Empty to read or refresh. Otherwise widget or dashboard.
+  string template_kind = 2;
+  // The display name for a new template. Empty when reading.
+  string name = 3;
+}
+
+// Only the checked, screened addon.json follows as CallBytes and CallEnd.
+message AddonFolderReply {
+  // The size in bytes, at most 512 KiB.
+  uint64 size = 1;
 }

@@ -502,6 +502,14 @@ export declare type MachineCall = Message<"lgtm.link.v1.MachineCall"> & {
      */
     value: StageChatPromotion;
     case: "stageChatPromotion";
+  } | {
+    /**
+     * Read a local add-on or create a starter package on this machine.
+     *
+     * @generated from field: lgtm.link.v1.AddonFolder addon_folder = 46;
+     */
+    value: AddonFolder;
+    case: "addonFolder";
   } | { case: undefined; value?: undefined };
 };
 
@@ -817,6 +825,14 @@ export declare type CallReply = Message<"lgtm.link.v1.CallReply"> & {
      */
     value: StageChatPromotionReply;
     case: "stageChatPromotion";
+  } | {
+    /**
+     * The checked add-on manifest.
+     *
+     * @generated from field: lgtm.link.v1.AddonFolderReply addon_folder = 46;
+     */
+    value: AddonFolderReply;
+    case: "addonFolder";
   } | { case: undefined; value?: undefined };
 };
 
@@ -3643,6 +3659,61 @@ export declare type StageChatPromotionReply = Message<"lgtm.link.v1.StageChatPro
  * Use `create(StageChatPromotionReplySchema)` to create a new message.
  */
 export declare const StageChatPromotionReplySchema: GenMessage<StageChatPromotionReply>;
+
+/**
+ * AddonFolder never runs package code or writes arbitrary user-supplied content.
+ * Only a template request sets MachineCall.changes.
+ *
+ * @generated from message lgtm.link.v1.AddonFolder
+ */
+export declare type AddonFolder = Message<"lgtm.link.v1.AddonFolder"> & {
+  /**
+   * An absolute path on the selected machine, or a path starting with ~/.
+   *
+   * @generated from field: string folder = 1;
+   */
+  folder: string;
+
+  /**
+   * Empty to read or refresh. Otherwise widget or dashboard.
+   *
+   * @generated from field: string template_kind = 2;
+   */
+  templateKind: string;
+
+  /**
+   * The display name for a new template. Empty when reading.
+   *
+   * @generated from field: string name = 3;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.AddonFolder.
+ * Use `create(AddonFolderSchema)` to create a new message.
+ */
+export declare const AddonFolderSchema: GenMessage<AddonFolder>;
+
+/**
+ * Only the checked, screened addon.json follows as CallBytes and CallEnd.
+ *
+ * @generated from message lgtm.link.v1.AddonFolderReply
+ */
+export declare type AddonFolderReply = Message<"lgtm.link.v1.AddonFolderReply"> & {
+  /**
+   * The size in bytes, at most 512 KiB.
+   *
+   * @generated from field: uint64 size = 1;
+   */
+  size: bigint;
+};
+
+/**
+ * Describes the message lgtm.link.v1.AddonFolderReply.
+ * Use `create(AddonFolderReplySchema)` to create a new message.
+ */
+export declare const AddonFolderReplySchema: GenMessage<AddonFolderReply>;
 
 /**
  * CallErrorKind is the fixed kind of a failed call.

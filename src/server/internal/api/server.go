@@ -59,6 +59,9 @@ type Options struct {
 	Clients     lgtmv1connect.ClientServiceHandler
 	Projects    lgtmv1connect.ProjectServiceHandler
 	Agents      lgtmv1connect.AgentServiceHandler
+	MCP         http.Handler
+	Addons      lgtmv1connect.AddonServiceHandler
+	Home        lgtmv1connect.HomeServiceHandler
 	Chats       lgtmv1connect.ChatServiceHandler
 	Browser     lgtmv1connect.BrowserServiceHandler
 	Link        linkv1connect.LinkServiceHandler
@@ -211,6 +214,26 @@ var linkProcedures = map[string]bool{
 
 // webProcedures holds every generated procedure of the web services.
 var webProcedures = map[string]bool{
+	lgtmv1connect.HomeServiceWatchCommandCentersProcedure: true,
+	lgtmv1connect.HomeServiceSaveCommandCenterProcedure:   true,
+	lgtmv1connect.HomeServiceCreateCommandCenterProcedure: true,
+	lgtmv1connect.HomeServiceDeleteCommandCenterProcedure: true,
+
+	lgtmv1connect.AddonServiceWatchAddonsProcedure:          true,
+	lgtmv1connect.AddonServiceAddAddonProcedure:             true,
+	lgtmv1connect.AddonServiceAddAddonFromSourceProcedure:   true,
+	lgtmv1connect.AddonServiceCreateFromTemplateProcedure:   true,
+	lgtmv1connect.AddonServiceSetAddonOnProcedure:           true,
+	lgtmv1connect.AddonServiceSaveAddonKeyProcedure:         true,
+	lgtmv1connect.AddonServiceRemoveAddonKeyProcedure:       true,
+	lgtmv1connect.AddonServiceCheckForAddonUpdatesProcedure: true,
+	lgtmv1connect.AddonServiceUpdateAddonProcedure:          true,
+	lgtmv1connect.AddonServiceRefreshFolderAddonProcedure:   true,
+	lgtmv1connect.AddonServiceRemoveAddonProcedure:          true,
+	lgtmv1connect.AddonServiceListMcpCallersProcedure:       true,
+	lgtmv1connect.AddonServiceCreateMcpCallerProcedure:      true,
+	lgtmv1connect.AddonServiceRevokeMcpCallerProcedure:      true,
+
 	lgtmv1connect.SessionServiceGetServerProcedure: true,
 	lgtmv1connect.SessionServiceSignInProcedure:    true,
 	lgtmv1connect.SessionServiceSignOutProcedure:   true,
@@ -568,6 +591,7 @@ type router struct {
 	link        http.Handler
 	unsupported http.Handler
 
+	mcp               http.Handler
 	githubAppCallback http.Handler
 }
 
@@ -585,6 +609,7 @@ func NewHandler(options Options) http.Handler {
 		errors:      connect.NewErrorWriter(protocol),
 		web:         make(map[string]http.Handler),
 
+		mcp:               options.MCP,
 		githubAppCallback: options.GitHubAppCallback,
 	}
 	r.unsupported = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -671,6 +696,32 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.BrowserServicePollBrowserProcedure,
 			lgtmv1connect.BrowserServiceAnswerBrowserProcedure,
 			lgtmv1connect.BrowserServiceCloseBrowserProcedure)
+	}
+	if options.Addons != nil {
+		_, handler := lgtmv1connect.NewAddonServiceHandler(options.Addons, protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.AddonServiceWatchAddonsProcedure,
+			lgtmv1connect.AddonServiceAddAddonProcedure,
+			lgtmv1connect.AddonServiceAddAddonFromSourceProcedure,
+			lgtmv1connect.AddonServiceCreateFromTemplateProcedure,
+			lgtmv1connect.AddonServiceSetAddonOnProcedure,
+			lgtmv1connect.AddonServiceSaveAddonKeyProcedure,
+			lgtmv1connect.AddonServiceRemoveAddonKeyProcedure,
+			lgtmv1connect.AddonServiceCheckForAddonUpdatesProcedure,
+			lgtmv1connect.AddonServiceUpdateAddonProcedure,
+			lgtmv1connect.AddonServiceRefreshFolderAddonProcedure,
+			lgtmv1connect.AddonServiceRemoveAddonProcedure,
+			lgtmv1connect.AddonServiceListMcpCallersProcedure,
+			lgtmv1connect.AddonServiceCreateMcpCallerProcedure,
+			lgtmv1connect.AddonServiceRevokeMcpCallerProcedure)
+	}
+	if options.Home != nil {
+		_, handler := lgtmv1connect.NewHomeServiceHandler(options.Home, protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.HomeServiceWatchCommandCentersProcedure,
+			lgtmv1connect.HomeServiceSaveCommandCenterProcedure,
+			lgtmv1connect.HomeServiceCreateCommandCenterProcedure,
+			lgtmv1connect.HomeServiceDeleteCommandCenterProcedure)
 	}
 	if options.Chats != nil {
 		_, handler := lgtmv1connect.NewChatServiceHandler(options.Chats, protocol, guard, readLimit, webDecoding)
@@ -997,6 +1048,10 @@ func (r *router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	if p == "/mcp" && r.mcp != nil {
+		r.mcp.ServeHTTP(w, req)
+		return
+	}
 	if p == healthPath {
 		serveHealth(w, req)
 		return
@@ -1206,6 +1261,12 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		}
 		if r.web[lgtmv1connect.BrowserServiceOpenBrowserProcedure] != nil {
 			services = append(services, lgtmv1connect.BrowserServiceName)
+		}
+		if r.web[lgtmv1connect.AddonServiceWatchAddonsProcedure] != nil {
+			services = append(services, lgtmv1connect.AddonServiceName)
+		}
+		if r.web[lgtmv1connect.HomeServiceWatchCommandCentersProcedure] != nil {
+			services = append(services, lgtmv1connect.HomeServiceName)
 		}
 		if r.web[lgtmv1connect.ChatServiceListChatsProcedure] != nil {
 			services = append(services, lgtmv1connect.ChatServiceName)

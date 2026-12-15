@@ -53,7 +53,7 @@
 				uri /internal/website-access
 			}
 
-			@server path /lgtm.v1.* /github/app/created /github/app/installed /github/app/authorized
+			@server path /mcp /lgtm.v1.* /github/app/created /github/app/installed /github/app/authorized
 			handle @server {
 				reverse_proxy h2c://server:8080 {
 					flush_interval -1

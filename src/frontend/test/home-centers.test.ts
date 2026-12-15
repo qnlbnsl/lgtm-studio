@@ -65,6 +65,7 @@ test('a new command center gets a name no other one has, within 24 characters', 
   expect(newCenterName('My command center', [])).toBe('My command center');
   expect(newCenterName('My command center', ['My command center'])).toBe('My command center 2');
   expect(newCenterName('My command center', ['My command center', 'My command center 2'])).toBe('My command center 3');
+  expect(newCenterName('My command center', ['My Command Center'])).toBe('My command center 2');
   const long = 'A name of exactly 24 chr';
   expect(newCenterName(long, [long])).toBe('A name of exactly 24 c 2');
   expect(newCenterName(long, [long]).length).toBe(24);

@@ -164,3 +164,6 @@ limitations under the License.
 
 The Agent Client Protocol registry snapshot in third_party/acp_registry/registry.json
 is distributed under the Apache License 2.0. Source: https://github.com/agentclientprotocol/registry
+
+The starter templates in third_party/lgtm-studio-plugins/templates are distributed
+under the MIT License. Source: https://github.com/qnlbnsl/lgtm-studio-plugins

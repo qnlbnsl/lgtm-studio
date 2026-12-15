@@ -2,6 +2,7 @@ import { AddonService, HomeService } from '@lgtm/api/addons';
 import { ClientService } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
+import { UsageService, UsageDimension } from '@lgtm/api/usage';
 import { SettingsService } from '@lgtm/api/settings';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
@@ -124,16 +125,21 @@ test('Home shows command center tabs over widgets, sorts Needs attention and ope
     await expect(page.getByRole('link', { name: 'My command center by you', ...exact })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByText('This command center has no widgets yet.', exact)).toBeVisible();
     await expect(panelOf(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Delete command center', ...exact }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete command center', ...exact }).click();
+    await expect(page.getByRole('link', { name: 'My command center by you', ...exact })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /^Default/ })).toHaveAttribute('aria-current', 'page');
   } finally {
     await web.stop();
   }
 });
 
-test('a command center from a shipped Dashboard shows Built in', async ({ browser, viewport, website }) => {
+test('a shipped Dashboard shows Built in and renders its live usage table without sample rows', async ({ browser, viewport, website }) => {
   const web = await serveWebsite(website);
   const server = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes(router) {
     router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true,
-      services: [AddonService.typeName, HomeService.typeName, ProjectService.typeName, SettingsService.typeName] }));
+      services: [AddonService.typeName, HomeService.typeName, ProjectService.typeName, SettingsService.typeName, UsageService.typeName] }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { clients: [] } } };
       await untilAborted(signal);
@@ -151,9 +157,20 @@ test('a command center from a shipped Dashboard shows Built in', async ({ browse
         manifest: { name: 'Studio board', kind: 'dashboard', by: 'LGTM Studio' }, installed: { effective: 'on' } }] } } };
       await untilAborted(signal);
     });
+    router.rpc(UsageService.method.getUsage, ({ groupBy }) => ({
+      groups: groupBy === UsageDimension.PROJECT ? [
+        { key: 'a', label: 'First app', amount: { tokens: 42n } },
+        { key: 'b', label: 'Second app', amount: { tokens: 203n } },
+      ] : [],
+    }));
     router.rpc(HomeService.method.watchCommandCenters, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { centers: [{ key: 'studio-board/main', name: 'Studio board',
-        by: 'LGTM Studio', shown: true, origin: 'addon' }] } } };
+        by: 'LGTM Studio', shown: true, origin: 'addon', placements: [{ widget: 'studio-board/usage', size: 'L' }] }],
+        widgets: [{ key: 'studio-board/usage', name: 'Live usage', addonId: 'studio-board', available: true, size: 'L', sizes: ['L'],
+          view: { from: 'usage', groupBy: 'project', sort: [{ field: 'tokens', direction: 'desc' }],
+            large: { drawing: { case: 'table', value: { columns: [
+              { title: 'Project', value: '{group}' }, { title: 'Tokens', value: '{tokens}' },
+            ] } } } } }] } } };
       await untilAborted(signal);
     });
   } });
@@ -163,6 +180,10 @@ test('a command center from a shipped Dashboard shows Built in', async ({ browse
     await page.goto(web.origin + '/#/home');
     const tabs = page.getByRole('navigation', { name: 'Command centers', ...exact });
     await expect(tabs.getByRole('link', { name: 'Studio board Built in', ...exact })).toBeVisible();
+    const table = widget(page, 'Live usage').getByRole('table');
+    await expect(table.locator('tbody td')).toHaveText(['Second app', '203', 'First app', '42']);
+    await table.getByRole('button', { name: 'Tokens' }).click();
+    await expect(table.locator('tbody td')).toHaveText(['First app', '42', 'Second app', '203']);
   } finally {
     await page.close();
     await server.stop();
