@@ -124,6 +124,9 @@ type Options struct {
 	Actions lgtmv1connect.ActionServiceHandler
 	// Mockups presents recorded designs and carries the owner's approvals and feedback.
 	Mockups lgtmv1connect.MockupServiceHandler
+	// Architecture reads the Architecture graph of a repository and runs its analysis. GetServer
+	// lists it when it is mounted. Decided on 2026-12-15.
+	Architecture lgtmv1connect.ArchitectureServiceHandler
 	// Streams mounts StreamService, which carries the website's watches over one shared stream.
 	// GetServer lists it when it is mounted.
 	Streams bool
@@ -357,6 +360,21 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.MockupServiceCreateDesignFileProcedure:    true,
 	lgtmv1connect.MockupServiceOpenDesignEditorProcedure:    true,
 	lgtmv1connect.MockupServiceOpenDesignFlowFrameProcedure: true,
+
+	lgtmv1connect.ArchitectureServiceWatchArchitectureProcedure:            true,
+	lgtmv1connect.ArchitectureServiceEstimateArchitectureAnalysisProcedure: true,
+	lgtmv1connect.ArchitectureServiceStartArchitectureAnalysisProcedure:    true,
+	lgtmv1connect.ArchitectureServiceCancelArchitectureAnalysisProcedure:   true,
+	lgtmv1connect.ArchitectureServiceGetArchitectureGraphProcedure:         true,
+	lgtmv1connect.ArchitectureServiceGetArchitectureBoardProcedure:         true,
+	lgtmv1connect.ArchitectureServiceGetArchitectureItemProcedure:          true,
+	lgtmv1connect.ArchitectureServiceGetArchitectureConnectionProcedure:    true,
+	lgtmv1connect.ArchitectureServiceSearchArchitectureProcedure:           true,
+	lgtmv1connect.ArchitectureServiceTraceArchitecturePathProcedure:        true,
+	lgtmv1connect.ArchitectureServiceSaveArchitectureCorrectionProcedure:   true,
+	lgtmv1connect.ArchitectureServiceRemoveArchitectureCorrectionProcedure: true,
+	lgtmv1connect.ArchitectureServiceAskArchitectureProcedure:              true,
+	lgtmv1connect.ArchitectureServiceExportArchitectureProcedure:           true,
 
 	lgtmv1connect.PreviewServiceWatchPreviewsProcedure:  true,
 	lgtmv1connect.PreviewServiceStartPreviewProcedure:   true,
@@ -963,6 +981,26 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.MockupServiceOpenDesignEditorProcedure,
 			lgtmv1connect.MockupServiceOpenDesignFlowFrameProcedure)
 	}
+	// The Architecture graph of a repository and its analysis, decided on 2026-12-15.
+	if options.Architecture != nil {
+		_, handler := lgtmv1connect.NewArchitectureServiceHandler(options.Architecture,
+			protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.ArchitectureServiceWatchArchitectureProcedure,
+			lgtmv1connect.ArchitectureServiceEstimateArchitectureAnalysisProcedure,
+			lgtmv1connect.ArchitectureServiceStartArchitectureAnalysisProcedure,
+			lgtmv1connect.ArchitectureServiceCancelArchitectureAnalysisProcedure,
+			lgtmv1connect.ArchitectureServiceGetArchitectureGraphProcedure,
+			lgtmv1connect.ArchitectureServiceGetArchitectureBoardProcedure,
+			lgtmv1connect.ArchitectureServiceGetArchitectureItemProcedure,
+			lgtmv1connect.ArchitectureServiceGetArchitectureConnectionProcedure,
+			lgtmv1connect.ArchitectureServiceSearchArchitectureProcedure,
+			lgtmv1connect.ArchitectureServiceTraceArchitecturePathProcedure,
+			lgtmv1connect.ArchitectureServiceSaveArchitectureCorrectionProcedure,
+			lgtmv1connect.ArchitectureServiceRemoveArchitectureCorrectionProcedure,
+			lgtmv1connect.ArchitectureServiceAskArchitectureProcedure,
+			lgtmv1connect.ArchitectureServiceExportArchitectureProcedure)
+	}
 	if options.Workflows != nil {
 		_, handler := lgtmv1connect.NewWorkflowServiceHandler(options.Workflows,
 			protocol, guard, readLimit, redactMalformedWebBody())
@@ -1355,6 +1393,9 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		}
 		if r.web[lgtmv1connect.MockupServiceWatchMockupsProcedure] != nil {
 			services = append(services, lgtmv1connect.MockupServiceName)
+		}
+		if r.web[lgtmv1connect.ArchitectureServiceWatchArchitectureProcedure] != nil {
+			services = append(services, lgtmv1connect.ArchitectureServiceName)
 		}
 		ctx = context.WithValue(ctx, serviceDiscoveryKey{}, services)
 	}

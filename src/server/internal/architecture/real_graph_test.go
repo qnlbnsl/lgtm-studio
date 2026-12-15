@@ -1,0 +1,246 @@
+package architecture
+
+import (
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+)
+
+// The tests of this file run the service with the graph package itself. They check the seam
+// between the two, and leave the content of a graph to the tests of the graph package.
+
+// realScan is a small product of two programs: a website that calls a server.
+func realScan(revision string, extra ...*linkv1.ArchitectureScanFile) *linkv1.ArchitectureScan {
+	const (
+		code    = linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE
+		private = linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_PRIVATE
+		asset   = linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_ASSET
+	)
+	file := func(path string, category linkv1.ArchitectureFileCategory, language, process string) *linkv1.ArchitectureScanFile {
+		return &linkv1.ArchitectureScanFile{Path: path, Category: category, Language: language, Process: process, Lines: 40, Bytes: 1200, Hash: revision + path}
+	}
+	scan := &linkv1.ArchitectureScan{
+		Version: 1, Revision: revision, Branch: "main", Fingerprint: "fp-" + revision,
+		Processes: []*linkv1.ArchitectureScanProcess{
+			{Id: "web", Name: "Website", Kind: "website", EntryPath: "web/src/main.tsx", Folder: "web"},
+			{Id: "server", Name: "Server", Kind: "server", EntryPath: "server/main.go", Folder: "server"},
+		},
+	}
+	main := file("web/src/main.tsx", code, "tsx", "web")
+	main.Hints = []string{"entry"}
+	main.Imports = []*linkv1.ArchitectureScanImport{{Spec: "./api/client", Line: 1, Files: []string{"web/src/api/client.ts"}}}
+	client := file("web/src/api/client.ts", code, "ts", "web")
+	client.Doc = "Calls the server."
+	client.Symbols = []*linkv1.ArchitectureScanSymbol{{Name: "placeOrder", Kind: "function", Line: 3, EndLine: 12, Exported: true}}
+	server := file("server/main.go", code, "go", "server")
+	server.Hints = []string{"entry"}
+	server.Imports = []*linkv1.ArchitectureScanImport{{Spec: "shop/server/orders", Line: 4, Files: []string{"server/orders/store.go"}}}
+	store := file("server/orders/store.go", code, "go", "server")
+	store.Symbols = []*linkv1.ArchitectureScanSymbol{{Name: "Save", Kind: "function", Line: 10, EndLine: 30, Exported: true}}
+	scan.Files = append(scan.Files, main, client, server, store, file(".env", private, "", ""), file("web/logo.png", asset, "", "web"))
+	scan.Files = append(scan.Files, extra...)
+	return scan
+}
+
+func realPlan() *lgtmv1.ArchitecturePlan {
+	return &lgtmv1.ArchitecturePlan{
+		Name: "Shop", Summary: "A shop that takes orders.",
+		Areas: []*lgtmv1.ArchitecturePlanArea{
+			{Id: "storefront", Label: "Storefront", Kind: lgtmv1.ArchitectureAreaKind_ARCHITECTURE_AREA_KIND_INTERFACE, Summary: "Shows the shop to a customer.", Paths: []string{"web/**"}},
+			{Id: "orders", Label: "Order service", Kind: lgtmv1.ArchitectureAreaKind_ARCHITECTURE_AREA_KIND_SERVICE, Summary: "Takes and stores orders.", Paths: []string{"server/**"}},
+		},
+		Tour:  []*lgtmv1.ArchitecturePlanStep{{Item: "storefront", Title: "Start here", Note: "The customer starts here."}},
+		Flows: []*lgtmv1.ArchitecturePlanFlow{{Id: "order", Title: "Placing an order", Steps: []*lgtmv1.ArchitecturePlanStep{{Item: "web/src/api/client.ts", Note: "The website sends the order."}, {Item: "server/orders/store.go", Note: "The server stores it."}}}},
+	}
+}
+
+func newRealFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := newFixture(t)
+	f.stop()
+	f.real = true
+	f.restart()
+	f.hub.set(func(h *fakeHub) { h.next = realScan("1111111111111111111111111111111111111111") })
+	return f
+}
+
+func labels(cards []*lgtmv1.ArchitectureCard) string {
+	var out []string
+	for _, card := range cards {
+		out = append(out, card.GetLabel())
+	}
+	return strings.Join(out, " | ")
+}
+
+func TestRealGraphIsDrawnFromTheScanAlone(t *testing.T) {
+	f := newRealFixture(t)
+	job := f.succeed(false)
+	info := f.state(f.repo).GetGraph()
+	if info.GetId() != job.graphID || info.GetRepositoryId() != f.repo || info.GetJobId() != job.id || info.GetAgentReviewed() ||
+		info.GetCounts().GetFiles() == 0 || info.GetRootId() == "" || info.GetClientName() != "desk" || !strings.HasPrefix(info.GetRevision(), "1111") {
+		t.Fatalf("The description of the real graph is incomplete: %v", info)
+	}
+	board, err := f.board(job.graphID)
+	if err != nil || len(board.GetCards()) == 0 || board.GetGraphId() != job.graphID || board.GetFocus().GetId() != info.GetRootId() {
+		t.Fatalf("The system view of the real graph is empty: %v %v", board, err)
+	}
+	// Every card of the system view opens as a board and as an item.
+	for _, card := range board.GetCards() {
+		inner, err := f.svc.GetArchitectureBoard(t.Context(), connect.NewRequest(&lgtmv1.GetArchitectureBoardRequest{GraphId: job.graphID, ItemId: card.GetId()}))
+		if err != nil || inner.Msg.GetBoard().GetFocus().GetId() != card.GetId() {
+			t.Fatalf("The card %q does not open: %v", card.GetId(), err)
+		}
+		item, err := f.svc.GetArchitectureItem(t.Context(), connect.NewRequest(&lgtmv1.GetArchitectureItemRequest{GraphId: job.graphID, ItemId: card.GetId()}))
+		if err != nil || item.Msg.GetItem().GetCard().GetId() != card.GetId() {
+			t.Fatalf("The item %q does not open: %v", card.GetId(), err)
+		}
+	}
+	search, err := f.svc.SearchArchitecture(t.Context(), connect.NewRequest(&lgtmv1.SearchArchitectureRequest{GraphId: job.graphID, Query: "store"}))
+	if err != nil || len(search.Msg.GetHits()) == 0 {
+		t.Fatalf("The search of the real graph found nothing: %v", err)
+	}
+	item, err := f.svc.GetArchitectureItem(t.Context(), connect.NewRequest(&lgtmv1.GetArchitectureItemRequest{GraphId: job.graphID, ItemId: "server/orders/store.go"}))
+	if err != nil || item.Msg.GetItem().GetCard().GetPath() != "server/orders/store.go" {
+		t.Fatalf("A path does not open its file: %v %v", item, err)
+	}
+	if _, err := f.svc.GetArchitectureItem(t.Context(), connect.NewRequest(&lgtmv1.GetArchitectureItemRequest{GraphId: job.graphID, ItemId: "nowhere/at/all.go"})); code(err) != connect.CodeNotFound {
+		t.Fatalf("An unknown item of the real graph was not reported as not found: %v", err)
+	}
+	trace, err := f.svc.TraceArchitecturePath(t.Context(), connect.NewRequest(&lgtmv1.TraceArchitecturePathRequest{GraphId: job.graphID, From: "web/src/main.tsx", To: "web/src/api/client.ts"}))
+	if err != nil || len(trace.Msg.GetFlow().GetSteps()) < 2 {
+		t.Fatalf("The import from the entry to the client is not a path: %v %v", trace, err)
+	}
+	summary, err := f.summary(f.repo, "")
+	if err != nil || summary.GetInfo().GetId() != job.graphID || len(summary.GetProcesses()) != 2 {
+		t.Fatalf("The summary of the real graph is incomplete: %v %v", summary, err)
+	}
+
+	// A correction is applied by the real build, and it outlives a refresh.
+	saved, err := f.svc.SaveArchitectureCorrection(t.Context(), connect.NewRequest(&lgtmv1.SaveArchitectureCorrectionRequest{RepositoryId: f.repo,
+		Correction: &lgtmv1.ArchitectureCorrection{Kind: lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_RENAME, ItemId: "server/orders/store.go", Text: "Order book"}}))
+	if err != nil || !saved.Msg.GetCorrection().GetApplied() {
+		t.Fatalf("The real graph did not apply the correction: %v %v", saved, err)
+	}
+	renamed := func(graphID string) string {
+		item, err := f.svc.GetArchitectureItem(t.Context(), connect.NewRequest(&lgtmv1.GetArchitectureItemRequest{GraphId: graphID, ItemId: "server/orders/store.go"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return item.Msg.GetItem().GetCard().GetLabel()
+	}
+	if label := renamed(job.graphID); label != "Order book" {
+		t.Fatalf("The corrected file is labelled %q.", label)
+	}
+	added := &linkv1.ArchitectureScanFile{Path: "server/orders/refund.go", Category: linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE, Language: "go", Process: "server", Lines: 10, Bytes: 200, Hash: "new"}
+	f.hub.set(func(h *fakeHub) { h.next = realScan("2222222222222222222222222222222222222222", added) })
+	refreshed := f.succeed(true)
+	if label := renamed(refreshed.graphID); label != "Order book" {
+		t.Fatalf("The correction did not outlive the refresh: %q", label)
+	}
+	summary, err = f.summary(f.repo, "")
+	if err != nil || len(summary.GetRecentChanges()) == 0 || summary.GetInfo().GetCorrections() != 1 {
+		t.Fatalf("The refreshed real graph does not report its changes: %v %v", summary.GetRecentChanges(), err)
+	}
+	found := false
+	for _, change := range summary.GetRecentChanges() {
+		found = found || change.GetPath() == "server/orders/refund.go"
+	}
+	if !found {
+		t.Fatalf("The recent changes do not hold the added file: %v", summary.GetRecentChanges())
+	}
+}
+
+func TestRealGraphTakesTheAgentsPlanAndAnswersItsTools(t *testing.T) {
+	f := newRealFixture(t)
+	started := f.startJob(true, false)
+	f.planning(started.GetId())
+	overview := f.lookup("agent-1").GetArchitecture().GetText()
+	if !strings.Contains(overview, "server/main.go") && !strings.Contains(overview, "server") {
+		t.Fatalf("The overview of the real scan does not name the server: %q", overview)
+	}
+	if len(overview) > maxToolText {
+		t.Fatalf("The overview holds %d bytes.", len(overview))
+	}
+	files := f.tool("agent-1", f.machine, &linkv1.ArchitectureToolRequest{Action: &linkv1.ArchitectureToolRequest_Lookup{
+		Lookup: &linkv1.ArchitectureLookup{Kind: linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_FILES, Item: "server"},
+	}}).GetArchitecture().GetText()
+	if !strings.Contains(files, "store.go") {
+		t.Fatalf("The files of the server folder are not listed: %q", files)
+	}
+	// The scan lists the private file and the asset, and neither can be read.
+	for path, want := range map[string]bool{"server/main.go": true, ".env": false, "web/logo.png": false, "server/unknown.go": false} {
+		result := f.tool("agent-1", f.machine, readSource(path, 1, 50)).GetArchitecture()
+		if (result.GetSource() != nil) != want {
+			t.Fatalf("The read of %q was granted=%v: %q", path, result.GetSource() != nil, result.GetText())
+		}
+	}
+	bad := realPlan()
+	bad.Areas[1].Paths = []string{"backend/**"}
+	result := f.submit("agent-1", bad)
+	if result.GetAccepted() || !strings.Contains(result.GetText(), "areas[1].paths[0]") {
+		t.Fatalf("The real check did not refuse a pattern without files by its field: %v", result)
+	}
+	if result := f.submit("agent-1", realPlan()); !result.GetAccepted() {
+		t.Fatalf("The real check refused a good plan: %v", result.GetText())
+	}
+	job := f.ended(started.GetId())
+	if job.state != jobSucceeded {
+		t.Fatalf("The job with the real graph ended as %v: %s", job.state, job.failureSentence)
+	}
+	info := f.state(f.repo).GetGraph()
+	if !info.GetAgentReviewed() || info.GetTitle() != "Shop" || info.GetCounts().GetAreas() < 2 || info.GetCounts().GetFlows() != 1 {
+		t.Fatalf("The saved real graph is not the agent's: %v", info)
+	}
+	board, err := f.board(job.graphID)
+	if err != nil || !strings.Contains(labels(board.GetCards()), "Storefront") || !strings.Contains(labels(board.GetCards()), "Order service") {
+		t.Fatalf("The system view does not show the agent's areas: %q %v", labels(board.GetCards()), err)
+	}
+	summary, err := f.summary(f.repo, "")
+	if err != nil || len(summary.GetTour()) != 1 || len(summary.GetFlows()) == 0 {
+		t.Fatalf("The summary does not hold the agent's tour and flow: %v %v", summary, err)
+	}
+	// An answer names an area, a path and something unknown.
+	reply := f.tool("agent-1", f.machine, answer("The storefront calls the order service.", true, "storefront", "server/orders/store.go", "nowhere.go")).GetArchitecture()
+	if !reply.GetAccepted() || !strings.Contains(reply.GetText(), "nowhere.go") {
+		t.Fatalf("The real graph did not check the answer: %v", reply)
+	}
+	answers := f.state(f.repo).GetAnswers()
+	if len(answers) != 1 || len(answers[0].GetItems()) != 2 || len(answers[0].GetUnknownItems()) != 1 {
+		t.Fatalf("The stored answer is wrong: %v", answers)
+	}
+	for _, item := range answers[0].GetItems() {
+		if _, err := f.svc.GetArchitectureItem(t.Context(), connect.NewRequest(&lgtmv1.GetArchitectureItemRequest{GraphId: job.graphID, ItemId: item.GetItemId()})); err != nil {
+			t.Fatalf("An item of the answer does not open: %q %v", item.GetItemId(), err)
+		}
+	}
+	// The export of the real graph arrives whole.
+	site := f.serve()
+	request := connect.NewRequest(&lgtmv1.ExportArchitectureRequest{GraphId: job.graphID, Format: lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_JSON})
+	request.Header().Set("Cookie", site.cookie)
+	stream, err := site.client.ExportArchitecture(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	var data []byte
+	name := ""
+	for stream.Receive() {
+		if name == "" {
+			name = stream.Msg().GetFileName()
+		}
+		data = append(data, stream.Msg().GetData()...)
+	}
+	if stream.Err() != nil || !strings.HasSuffix(name, ".json") || !strings.HasPrefix(strings.TrimSpace(string(data)), "{") || !strings.Contains(string(data), "Storefront") {
+		t.Fatalf("The JSON export of the real graph is wrong: %q %d bytes %v", name, len(data), stream.Err())
+	}
+	// A refresh without the agent keeps the agent's plan with the real check.
+	f.hub.set(func(h *fakeHub) { h.next = realScan("3333333333333333333333333333333333333333") })
+	refreshed := f.succeed(true)
+	if info := f.state(f.repo).GetGraph(); info.GetId() != refreshed.graphID || !info.GetAgentReviewed() || info.GetTitle() != "Shop" {
+		t.Fatalf("The refresh did not keep the agent's plan: %v", info)
+	}
+}

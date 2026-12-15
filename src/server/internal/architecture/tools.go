@@ -1,0 +1,465 @@
+package architecture
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/architecture/graph"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// The bounds of what a tool call may carry and return.
+const (
+	maxToolText     = 48 << 10
+	maxLookupQuery  = 400
+	maxSourceLines  = 400
+	sourceLines     = 200
+	maxPlanBytes    = 512 << 10
+	maxAnswerBytes  = 6000
+	maxAnswerItems  = 24
+	maxAnswerNote   = 600
+	maxPlanProblems = 40
+)
+
+// The sentences that a tool answers when it cannot do what the agent asked.
+const (
+	toolNotYours     = "Only the Architecture agent of a repository may use the Architecture tools, from the client that holds the checkout."
+	toolNoGraph      = "The repository has no Architecture graph yet. The tools work once an analysis has scanned the checkout."
+	toolNoTool       = "The call names no Architecture tool."
+	toolBadLookup    = "The lookup is not valid. Give a kind, a query of at most 400 bytes, and item references of at most 1,024 bytes."
+	toolBadPath      = "The path is not valid. Give a path relative to the root of the checkout, with forward slashes."
+	toolNotAllowed   = "This file cannot be read. It is not a tracked file of the scan, or the scan marked it as private or as an asset. Use architecture_files to see the files that can be read."
+	toolOtherClient  = "The checkout of this graph is on another client, so its source cannot be read from here."
+	toolNoCheckout   = "The checkout of this graph is no longer a saved folder of the repository, so its source cannot be read."
+	toolBadPlan      = "The plan is empty or larger than 512 KiB. Submit the areas, the tour, the flows and the descriptions in one plan."
+	toolCancelled    = "The person cancelled the analysis, so the plan was not used. Wait for the person's next message."
+	toolJobBusy      = "An analysis is running and does not wait for a plan now. Submit the plan after it ends."
+	toolPlanTaken    = "The plan of this analysis was already accepted. The graph is being saved."
+	toolSummaryOnly  = "The newest graph no longer holds its scan, so it cannot be drawn again. Ask the person to refresh the graph."
+	toolBadAnswer    = "The answer is not valid. Give a text of at most 6,000 bytes and at most 24 items, each with a reference and a note of at most 600 bytes."
+	toolAnswerNoSave = "The graph is not saved yet, so an answer cannot be shown on it. Answer after the analysis ends."
+)
+
+// toolRefusal refuses a tool call that the caller may not make.
+func toolRefusal(sentence string) (*linkv1.CallToolResponse, error) {
+	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
+		Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: sentence,
+	}}}, nil
+}
+
+// toolText answers a tool call with text for the agent.
+func toolText(text string, accepted bool) (*linkv1.CallToolResponse, error) {
+	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Architecture{Architecture: &linkv1.ArchitectureToolResult{
+		Text: clip(strings.ToValidUTF8(text, ""), maxToolText), Accepted: accepted,
+	}}}, nil
+}
+
+// CallTool answers one Architecture tool of the dedicated agent inside the link's write. The
+// caller must be the agent of a repository's Architecture conversation, and the call must come
+// from the client on which that agent runs. Every other caller is refused. A tool reads the scan
+// and the graph that the server stores, and it never starts an analysis.
+func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
+	request := req.GetArchitecture()
+	if request == nil {
+		return toolRefusal(toolNoTool)
+	}
+	agentID := req.GetAgentId()
+	if !validIdentifier(agentID) || !validIdentifier(machineID) {
+		return toolRefusal(toolNotYours)
+	}
+	repo, known, err := repoOfAgent(ctx, tx, agentID)
+	if err != nil {
+		return nil, err
+	}
+	if !known || repo.clientID != machineID {
+		return toolRefusal(toolNotYours)
+	}
+	switch action := request.GetAction().(type) {
+	case *linkv1.ArchitectureToolRequest_Lookup:
+		return s.toolLookup(ctx, tx, repo, action.Lookup)
+	case *linkv1.ArchitectureToolRequest_ReadSource:
+		return s.toolReadSource(ctx, tx, repo, machineID, action.ReadSource)
+	case *linkv1.ArchitectureToolRequest_SubmitPlan:
+		return s.toolSubmitPlan(ctx, tx, repo, action.SubmitPlan)
+	case *linkv1.ArchitectureToolRequest_Answer:
+		return s.toolAnswer(ctx, tx, repo, action.Answer)
+	}
+	return toolRefusal(toolNoTool)
+}
+
+// toolGraph returns the graph that the agent's tools read: the provisional graph of the running
+// job once its scan arrived, and the newest saved graph otherwise. It returns nil without a graph.
+func (s *Service) toolGraph(ctx context.Context, tx *store.Tx, repositoryID string) (*built, error) {
+	job, running, err := runningJob(ctx, tx, repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	if running && job.useAgent && job.hasScan && job.planningStartedAt != nil {
+		entry, err := s.provisional(ctx, tx, job)
+		if err == nil || !isDomain(err) {
+			return entry, err
+		}
+	}
+	return s.savedGraph(ctx, tx, repositoryID)
+}
+
+// savedGraph returns the built newest saved graph of a repository, or nil without one.
+func (s *Service) savedGraph(ctx context.Context, tx *store.Tx, repositoryID string) (*built, error) {
+	row, has, err := newestGraph(ctx, tx, repositoryID)
+	if err != nil || !has {
+		return nil, err
+	}
+	entry, err := s.graphFor(ctx, tx, row)
+	if isDomain(err) {
+		return nil, nil
+	}
+	return entry, err
+}
+
+// isDomain reports whether an error is a refusal of this part and not a failure of the database.
+func isDomain(err error) bool {
+	return errors.Is(err, errBuild) || errors.Is(err, errRead) || errors.Is(err, errSummaryOnly) || errors.Is(err, errNoGraph)
+}
+
+func (s *Service) toolLookup(ctx context.Context, tx *store.Tx, repo repoRow, lookup *linkv1.ArchitectureLookup) (*linkv1.CallToolResponse, error) {
+	if _, known := linkv1.ArchitectureLookupKind_name[int32(lookup.GetKind())]; !known || lookup.GetKind() == 0 ||
+		len(lookup.GetQuery()) > maxLookupQuery || len(lookup.GetItem()) > maxItemBytes || len(lookup.GetTo()) > maxItemBytes ||
+		!validText(lookup.GetQuery()) || !validText(lookup.GetItem()) || !validText(lookup.GetTo()) || lookup.GetPage() > maxPage {
+		return toolText(toolBadLookup, false)
+	}
+	entry, err := s.toolGraph(ctx, tx, repo.repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	if entry == nil {
+		return toolText(toolNoGraph, false)
+	}
+	text := entry.reader.Lookup(lookup)
+	if strings.TrimSpace(text) == "" {
+		text = "Nothing was found."
+	}
+	return toolText(text, false)
+}
+
+func (s *Service) toolReadSource(ctx context.Context, tx *store.Tx, repo repoRow, machineID string, read *linkv1.ArchitectureSourceRead) (*linkv1.CallToolResponse, error) {
+	path := strings.TrimPrefix(read.GetPath(), "./")
+	if !validSourcePath(path) {
+		return toolText(toolBadPath, false)
+	}
+	entry, err := s.toolGraph(ctx, tx, repo.repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	if entry == nil {
+		return toolText(toolNoGraph, false)
+	}
+	if !entry.reader.SourceAllowed(path) {
+		return toolText(toolNotAllowed, false)
+	}
+	// The client reads the lines from its own disk, so the checkout must be on the caller.
+	if entry.row.machineID != machineID {
+		return toolText(toolOtherClient, false)
+	}
+	place, err := readFolder(ctx, tx, repo.repositoryID, entry.row.folderID)
+	if errors.Is(err, errNoCheckout) {
+		return toolText(toolNoCheckout, false)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if place.machineID != machineID || place.path == "" {
+		return toolText(toolOtherClient, false)
+	}
+	start, count := max(read.GetStartLine(), 1), read.GetLineCount()
+	if count == 0 {
+		count = sourceLines
+	}
+	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Architecture{Architecture: &linkv1.ArchitectureToolResult{
+		Source: &linkv1.ArchitectureSourceGrant{
+			CheckoutPath: place.path, Path: path, StartLine: start, LineCount: min(count, maxSourceLines),
+		},
+	}}}, nil
+}
+
+// planProblems writes the problems of a refused plan for the agent, each with its field.
+func planProblems(problems []graph.Problem) string {
+	var out strings.Builder
+	fmt.Fprintf(&out, "The plan was not accepted. It has %d problems. Repair these fields and submit the whole plan again.\n", len(problems))
+	for index, problem := range problems {
+		if index == maxPlanProblems {
+			fmt.Fprintf(&out, "- and %d more.\n", len(problems)-index)
+			break
+		}
+		out.WriteString("- " + cleanSentence(problem.Field, 200) + ": " + cleanSentence(problem.Message, 600) + "\n")
+	}
+	return out.String()
+}
+
+// planAccepted writes the answer to an accepted plan, with the advice of the check.
+func planAccepted(first string, advice []string) string {
+	var out strings.Builder
+	out.WriteString(first)
+	for index, sentence := range advice {
+		if index == 0 {
+			out.WriteString("\nAdvice for a later plan:")
+		}
+		if index == 12 {
+			break
+		}
+		out.WriteString("\n- " + cleanSentence(sentence, 600))
+	}
+	return out.String()
+}
+
+func (s *Service) toolSubmitPlan(ctx context.Context, tx *store.Tx, repo repoRow, plan *lgtmv1.ArchitecturePlan) (*linkv1.CallToolResponse, error) {
+	if plan == nil || proto.Size(plan) == 0 || proto.Size(plan) > maxPlanBytes {
+		return toolText(toolBadPlan, false)
+	}
+	repo, err := lockRepo(ctx, tx, repo.repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	if repo.discardPlans {
+		return toolText(toolCancelled, false)
+	}
+	job, running, err := runningJob(ctx, tx, repo.repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	if running {
+		if job, err = readJob(ctx, tx, job.id, true); err != nil {
+			return nil, err
+		}
+		switch {
+		case job.planAccepted:
+			return toolText(toolPlanTaken, false)
+		case !job.planning() || !job.hasScan:
+			return toolText(toolJobBusy, false)
+		}
+		entry, err := s.provisional(ctx, tx, job)
+		if isDomain(err) {
+			return toolText(toolJobBusy, false)
+		}
+		if err != nil {
+			return nil, err
+		}
+		problems, advice := s.engine.CheckPlan(entry.scan, plan)
+		if len(problems) > 0 {
+			return toolText(planProblems(problems), false)
+		}
+		encoded, err := proto.Marshal(plan)
+		if err != nil {
+			return toolText(toolBadPlan, false)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE architecture_jobs SET plan = $2 WHERE id = $1`, job.id, encoded); err != nil {
+			return nil, err
+		}
+		job.planAccepted, job.activity, job.updatedAt = true, "The agent submitted its boundaries.", s.now()
+		if err := saveJob(ctx, tx, job); err != nil {
+			return nil, err
+		}
+		if err := changed(tx, repo.repositoryID); err != nil {
+			return nil, err
+		}
+		jobID := job.id
+		tx.AfterCommit(func() { s.wake(jobID) })
+		return toolText(planAccepted("The plan was accepted. The server is saving the graph with your boundaries.", advice), true)
+	}
+	return s.redrawWithPlan(ctx, tx, repo, plan)
+}
+
+// redrawWithPlan draws the newest scan again with a plan that the agent submitted outside a job,
+// for example after the person asked it to change the boundaries. The new graph takes the scan of
+// the graph before it, so that one scan is stored once.
+func (s *Service) redrawWithPlan(ctx context.Context, tx *store.Tx, repo repoRow, plan *lgtmv1.ArchitecturePlan) (*linkv1.CallToolResponse, error) {
+	old, has, err := newestGraph(ctx, tx, repo.repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	if !has {
+		return toolText(toolNoGraph, false)
+	}
+	entry, err := s.graphFor(ctx, tx, old)
+	if isDomain(err) {
+		return toolText(toolSummaryOnly, false)
+	}
+	if err != nil {
+		return nil, err
+	}
+	problems, advice := s.engine.CheckPlan(entry.scan, plan)
+	if len(problems) > 0 {
+		return toolText(planProblems(problems), false)
+	}
+	encoded, err := proto.Marshal(plan)
+	if err != nil {
+		return toolText(toolBadPlan, false)
+	}
+	id, err := store.NewID()
+	if err != nil {
+		return nil, err
+	}
+	row := old
+	row.id, row.createdAt, row.agentReviewed, row.hasPlan, row.hasScan = id, s.now(), true, true, true
+	if row.seq, err = nextGraphSeq(ctx, tx, repo.repositoryID); err != nil {
+		return nil, err
+	}
+	corrections, err := listCorrections(ctx, tx, repo.repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	reader, err := s.engine.Build(s.input(row, entry.scan, entry.previous, plan, corrections))
+	if err != nil || reader == nil {
+		return toolText("The plan was checked, but the graph could not be built from it. The earlier graph stays.", false)
+	}
+	if row.info, err = proto.Marshal(infoOf(reader, row, entry.scan)); err != nil {
+		return nil, errBuild
+	}
+	if err := insertGraph(ctx, tx, row, encoded, nil); err != nil {
+		return nil, err
+	}
+	if err := moveScan(ctx, tx, old.id, row.id); err != nil {
+		return nil, err
+	}
+	if err := pruneGraphs(ctx, tx, repo.repositoryID); err != nil {
+		return nil, err
+	}
+	// The new graph describes the same scan, so what is known about its checkout stays true.
+	if _, err := tx.Exec(ctx, `
+UPDATE architecture_repositories SET freshness_graph_id = $3 WHERE repository_id = $1 AND freshness_graph_id = $2`,
+		repo.repositoryID, old.id, row.id); err != nil {
+		return nil, err
+	}
+	if err := changed(tx, repo.repositoryID); err != nil {
+		return nil, err
+	}
+	fresh := &built{key: row.id, version: repo.correctionsVersion, reader: reader, scan: entry.scan, previous: entry.previous, row: row}
+	tx.AfterCommit(func() {
+		s.cache.drop(old.id)
+		s.cache.put(fresh)
+	})
+	return toolText(planAccepted("The plan was accepted. The graph is drawn again with your boundaries.", advice), true)
+}
+
+func (s *Service) toolAnswer(ctx context.Context, tx *store.Tx, repo repoRow, draft *linkv1.ArchitectureAnswerDraft) (*linkv1.CallToolResponse, error) {
+	text := strings.TrimSpace(draft.GetText())
+	if text == "" || len(text) > maxAnswerBytes || !validText(text) || len(draft.GetItems()) > maxAnswerItems {
+		return toolText(toolBadAnswer, false)
+	}
+	for _, item := range draft.GetItems() {
+		if !validItem(item.GetItemId()) || len(item.GetNote()) > maxAnswerNote || !validText(item.GetNote()) {
+			return toolText(toolBadAnswer, false)
+		}
+	}
+	repo, err := lockRepo(ctx, tx, repo.repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	// An answer is shown on a saved graph, because that is the graph that the person sees.
+	entry, err := s.savedGraph(ctx, tx, repo.repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	if entry == nil {
+		return toolText(toolAnswerNoSave, false)
+	}
+	items, unknown := entry.reader.Answer(draft)
+	id, err := store.NewID()
+	if err != nil {
+		return nil, err
+	}
+	answer := &lgtmv1.ArchitectureAnswer{
+		Id: id, ChatId: repo.chatID, GraphId: entry.row.id, Text: text,
+		Walkthrough: draft.GetWalkthrough() && len(items) > 1, CreatedAt: timestamppb.New(s.now()),
+	}
+	for _, item := range items {
+		if len(answer.Items) == maxAnswerItems {
+			break
+		}
+		if item.GetItemId() != "" {
+			answer.Items = append(answer.Items, &lgtmv1.ArchitectureAnswerItem{
+				ItemId: clip(item.GetItemId(), maxItemBytes), Note: clip(strings.TrimSpace(item.GetNote()), maxAnswerNote),
+			})
+		}
+	}
+	for _, reference := range unknown {
+		if len(answer.UnknownItems) == maxAnswerItems {
+			break
+		}
+		if reference = cleanSentence(reference, 200); reference != "" {
+			answer.UnknownItems = append(answer.UnknownItems, reference)
+		}
+	}
+	if err := insertAnswer(ctx, tx, repo.repositoryID, answer); err != nil {
+		return nil, err
+	}
+	if err := changed(tx, repo.repositoryID); err != nil {
+		return nil, err
+	}
+	reply := fmt.Sprintf("The answer is shown on the graph with %d items.", len(answer.Items))
+	if len(answer.UnknownItems) > 0 {
+		reply += " These references matched nothing on the graph and are not drawn: " + strings.Join(answer.UnknownItems, ", ") +
+			". Use architecture_find to get the identifiers, and answer again when the items matter."
+	}
+	return toolText(reply, true)
+}
+
+// TurnEnded hears the end of each turn of every agent, inside the link's write. For the dedicated
+// agent of a repository it does three things. It tells a job that waits for a plan that the agent
+// stopped. It copies the cost of the agent since the job started to the job. It lets the agent
+// submit plans again after a cancelled job. For every other agent it reads one row and does
+// nothing.
+func (s *Service) TurnEnded(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+	agentID := event.GetTurnEnded().GetAgentId()
+	if !validIdentifier(agentID) {
+		return nil
+	}
+	repo, known, err := repoOfAgent(ctx, tx, agentID)
+	if err != nil || !known || repo.clientID != machineID {
+		return err
+	}
+	var jobID string
+	err = tx.QueryRow(ctx, `
+SELECT id FROM architecture_jobs WHERE repository_id = $1 AND cost_open ORDER BY started_at DESC, id DESC LIMIT 1`,
+		repo.repositoryID).Scan(&jobID)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if err == nil {
+		job, err := readJob(ctx, tx, jobID, true)
+		if err != nil {
+			return err
+		}
+		before := jobView(job)
+		if err := s.readCost(ctx, tx, &job, repo); err != nil {
+			return err
+		}
+		switch {
+		case job.planning():
+			job.turnsEnded++
+			tx.AfterCommit(func() { s.wake(jobID) })
+		case !job.running():
+			// The turn that was open when the job ended is counted now, and the books close.
+			job.costOpen = false
+		}
+		if err := saveJob(ctx, tx, job); err != nil {
+			return err
+		}
+		if !proto.Equal(before, jobView(job)) {
+			if err := changed(tx, repo.repositoryID); err != nil {
+				return err
+			}
+		}
+	}
+	if repo.discardPlans {
+		return setDiscardPlans(ctx, tx, repo.repositoryID, false)
+	}
+	return nil
+}

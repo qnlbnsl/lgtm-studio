@@ -1,0 +1,177 @@
+package architecture
+
+import (
+	"fmt"
+	"strings"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+// This file holds the texts that the server sends to the dedicated Architecture agent. They are
+// plain text, so that a person can read and change them in one place. The owner decided on
+// 2026-12-15 that the agent explains a repository from a scan that the client made, and that it
+// reads and writes through the Architecture tools only.
+
+// roleText says who the agent is and what it may use.
+const roleText = `You are the Architecture agent of this repository in LGTM Studio.
+Your reader is a person who has never seen this code and wants to know what the program is made of and how its parts work together.
+
+A client has already scanned the checkout. The scan lists every tracked file with its definitions, imports, calls, network addresses, data stores and outside services. You do not need to list or search the checkout yourself.
+
+Use only these tools:
+- architecture_overview: the summary of the scan. Start here. It names its sections, and you may ask for one section.
+- architecture_find: items whose name, path, address or description holds your words.
+- architecture_show: one item with its definitions, its endpoints and its connections.
+- architecture_path: a path of connections from one item to another.
+- architecture_files: the files under a folder or inside an area, with their definitions.
+- architecture_read_source: up to 400 lines of one tracked file. Use it when names and connections do not tell you what a part does.
+- architecture_submit_plan: hand in the boundaries of the repository and their explanation.
+- architecture_answer: show an answer on the person's graph.
+
+Do not run shell commands, do not edit files, and do not use any other tool. Do not ask the person questions while you plan. Private files and assets cannot be read, and you never need them.`
+
+// planText says how the agent draws the boundaries.
+const planText = `Your task now is to draw the boundaries of this repository and to explain them.
+
+Explore within a budget. About 40 tool calls are enough for most repositories, and 80 are the most you should spend. Read the overview first, then look into the parts whose purpose is not clear from their names. Read source only where it settles a question. Stop exploring when more reading would not change the boundaries.
+
+Then call architecture_submit_plan once with all of this:
+
+1. The name of the product and one or two sentences on what it does for its user.
+2. Areas. An area is a part of the system that a newcomer can hold in mind, such as "Website", "Job runner" or "Billing". Folders are a hint and not the answer: group by responsibility.
+   - Give the system view 3 to 9 areas.
+   - Give an area 3 to 12 children when it is too large to understand in one piece, and none otherwise.
+   - Use at most three levels.
+   - Name each area in two to five plain words. Avoid the names of folders, frameworks and internal code names unless the person would use them.
+   - Write one sentence on what the area is responsible for today.
+   - Claim files with path patterns. Every shipped source file should belong to an area.
+   - Mark an area as legacy, experiment, test, generated, vendored, documentation or tooling only when you saw evidence, such as a notice in the code, a build that leaves it out, or nothing that uses it. Leave the status empty otherwise.
+3. Links, only for connections that the scan cannot see, such as a queue that two programs agree on by name or a file that one program writes and another reads. Give each link the reason why you believe it exists. Do not repeat what the scan already found.
+4. A tour of up to 10 stops that introduces the repository in the order in which a newcomer should meet it.
+5. A few flows, each of 2 to 16 steps, that follow one thing a user or a caller does from where it starts to where it ends. Prefer flows that cross from one program to another, such as from the website to the server to a worker.
+6. Descriptions in plain language for the files, endpoints, stores and outside services that matter most.
+
+Keep what was observed apart from what you conclude. The scan observed the files, definitions and connections that it lists. A purpose, a status and a stated link are your conclusions, so word them as such and base them on something that you read.
+
+The server checks every reference of your plan against the scan. When it refuses the plan, it names each problem by its field. Repair those fields and submit the whole plan again. Your turn is done when the plan is accepted. After that, answer in one short paragraph what you found.`
+
+// answerText says how the agent answers questions.
+const answerText = `When the person asks a question about the repository:
+- Look up what you need with the tools above. The graph that the person sees is what the tools read.
+- Answer in plain language first, in a few short paragraphs. Say what you looked at. Keep what the scan observed apart from what you conclude.
+- Then call architecture_answer with the items that your answer is about, so that the page can highlight them. Add a short note to each item. When your answer is a sequence, such as what happens when a request arrives, list the items as ordered steps and mark the answer as a walkthrough.
+- Name items by their identifier from the tools, by an area identifier or by a path. The server tells you which references matched nothing. Correct them when it matters.
+- When the graph cannot answer the question, say so, and say what a new analysis or a correction of the person would add.`
+
+// nudgeText reminds an agent that ended its turn without a plan.
+const nudgeText = `Your turn ended and the server has no accepted plan from you.
+Call architecture_submit_plan now with the boundaries that you have, even when they are rough: the areas with their names, summaries and path patterns, a tour and at least one flow.
+When the server refuses the plan, repair the fields that it names and submit again.
+The graph will follow the folders when no plan arrives in this turn.`
+
+// maxMessage is the most bytes of one message to the agent. The conversations accept 32,768.
+const maxMessage = 32_000
+
+// fit cuts a message to the size that the conversations accept.
+func fit(message string) string { return clip(message, maxMessage) }
+
+// scanLine describes the scan in one line of an instruction.
+func scanLine(scan *linkv1.ArchitectureScan) string {
+	revision := clip(scan.GetRevision(), 12)
+	if revision == "" {
+		revision = "an unknown commit"
+	}
+	line := fmt.Sprintf("The scan describes %d tracked files at commit %s", len(scan.GetFiles()), revision)
+	if branch := cleanSentence(scan.GetBranch(), 120); branch != "" {
+		line += " on the branch " + branch
+	}
+	if scan.GetDirty() {
+		line += ", with uncommitted changes"
+	}
+	if scan.GetPartial() {
+		line += ". The scan is partial, and the overview says what it left out"
+	}
+	return line + "."
+}
+
+// changeLines lists the files that changed between two scans, within a bound.
+func changeLines(changes scanChanges) string {
+	if changes.count() == 0 {
+		return "No tracked file changed since the last graph."
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "Since the last graph, %d files were added, %d changed and %d were deleted.\n",
+		len(changes.added), len(changes.changed), len(changes.deleted))
+	const shown = 40
+	left := shown
+	list := func(title string, paths []string) {
+		if len(paths) == 0 || left == 0 {
+			return
+		}
+		out.WriteString(title + ":\n")
+		for _, path := range paths {
+			if left == 0 {
+				break
+			}
+			out.WriteString("- " + cleanSentence(path, 300) + "\n")
+			left--
+		}
+	}
+	list("Added", changes.added)
+	list("Changed", changes.changed)
+	list("Deleted", changes.deleted)
+	if changes.count() > shown {
+		fmt.Fprintf(&out, "The list shows the first %d. Use architecture_find and architecture_files for the rest.\n", shown)
+	}
+	return strings.TrimRight(out.String(), "\n")
+}
+
+// planningOpening is the first message of a conversation that a job starts.
+func planningOpening(scan *linkv1.ArchitectureScan, refresh bool, changes scanChanges) string {
+	parts := []string{roleText, scanLine(scan)}
+	if refresh {
+		parts = append(parts, `This is a refresh. The graph before it had boundaries, and the tools show them as the areas of now. Keep the areas that still fit, so that the person finds the graph they know, and change what the new code calls for.`,
+			changeLines(changes))
+	}
+	parts = append(parts, planText, answerText)
+	return fit(strings.Join(parts, "\n\n"))
+}
+
+// refreshMessage tells a living conversation that the checkout was scanned again.
+func refreshMessage(scan *linkv1.ArchitectureScan, changes scanChanges) string {
+	return fit(strings.Join([]string{
+		"The person asked for a refresh of the Architecture graph, and the client scanned the checkout again.",
+		scanLine(scan),
+		changeLines(changes),
+		`The tools now read the new scan with your earlier boundaries. Look at what changed, within a budget of about 25 tool calls. Then call architecture_submit_plan once with the whole plan: keep the areas that still fit, and add, split, rename or remove areas where the new code calls for it. Update the tour, the flows and the descriptions that the changes touch.
+The graph keeps the earlier boundaries when no plan arrives in this turn.`,
+	}, "\n\n"))
+}
+
+// nudgeMessage reminds the agent once to submit its plan.
+func nudgeMessage() string { return nudgeText }
+
+// questionOpening is the first message of a conversation that a question starts.
+func questionOpening(question string) string {
+	return fit(strings.Join([]string{
+		roleText,
+		`The repository already has a graph, and its boundaries are drawn. Your task in this conversation is to answer the person's questions about the repository. Do not submit a plan unless the person asks you to redraw the boundaries.`,
+		answerText,
+		question,
+	}, "\n\n"))
+}
+
+// questionMessage is one question of the person, with the items that the person selected.
+func questionMessage(text string, references []string) string {
+	text = strings.TrimSpace(text)
+	if len(references) == 0 {
+		return fit("The person asks:\n" + text)
+	}
+	var out strings.Builder
+	out.WriteString("The person asks:\n" + text + "\n\nThe person selected these items on the graph:\n")
+	for _, reference := range references {
+		out.WriteString("- " + reference + "\n")
+	}
+	out.WriteString("Look them up with architecture_show before you answer.")
+	return fit(out.String())
+}

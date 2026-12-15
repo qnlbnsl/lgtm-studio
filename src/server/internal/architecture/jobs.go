@@ -1,0 +1,349 @@
+package architecture
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// The sentences that a job shows while it runs.
+const (
+	activityAsking    = "Asking the client to scan the checkout."
+	activityWaiting   = "Waiting for the client to answer."
+	activityReceiving = "Receiving the scan from the client."
+	activityPreparing = "Preparing the scan for the agent."
+	activityPlanning  = "The agent reads the scan and chooses the boundaries."
+	activityNudged    = "The agent was reminded to submit its boundaries."
+	activityBuilding  = "Checking the boundaries and saving the graph."
+	activityCancelled = "The person cancelled the analysis."
+)
+
+// folderOf reads the saved folder that a request names. Architecture scans a saved folder of the
+// repository and never the worktree of an agent.
+func folderOf(ref *lgtmv1.CheckoutRef) (string, error) {
+	place, ok := ref.GetPlace().(*lgtmv1.CheckoutRef_FolderId)
+	if !ok {
+		return "", refuse(connect.CodeInvalidArgument, "Architecture analyses a saved folder of the repository. Choose one.")
+	}
+	if !validIdentifier(place.FolderId) {
+		return "", errInvalid
+	}
+	return place.FolderId, nil
+}
+
+// validChoice checks the four fields of an account choice.
+func validChoice(fields ...string) bool {
+	for _, field := range fields {
+		if len(field) > maxChoiceBytes || !validText(field) {
+			return false
+		}
+	}
+	return true
+}
+
+// estimate turns the measure of a checkout into the ranges that the page shows before a start.
+//
+// The numbers are a documented rule of thumb, decided on 2026-12-15, and not a measurement. A
+// scan reads between about 400 and 3,000 files in a second, and a cached file costs nothing. The
+// agent reads an overview of the scan and then explores within a budget, so its tokens grow with
+// the number of files and far less with their size: between 40 and 200 tokens for each file on top
+// of a fixed part, with an upper bound, because the agent stops exploring at its budget.
+func estimate(reply *linkv1.ArchitectureProbeReply) *lgtmv1.ArchitectureEstimate {
+	files, cached := uint64(reply.GetFiles()), uint64(reply.GetFilesCached())
+	toRead := files - min(cached, files)
+	low := 1 + toRead/3000
+	high := 3 + toRead/400 + reply.GetBytes()/(40<<20)
+	const longestScan = 900
+	return &lgtmv1.ArchitectureEstimate{
+		Files: reply.GetFiles(), Bytes: reply.GetBytes(), Revision: reply.GetRevision(), Dirty: reply.GetDirty(),
+		ScanSecondsLow: uint32(min(low, longestScan)), ScanSecondsHigh: uint32(min(max(high, low), longestScan)),
+		AgentTokensLow:  min(40_000+40*files, 400_000),
+		AgentTokensHigh: min(120_000+200*files+reply.GetBytes()/200, 3_000_000),
+		FilesCached:     reply.GetFilesCached(),
+	}
+}
+
+// callRefusal is the public error of a call that a client refused or did not answer.
+func callRefusal(err error) error {
+	var failure *callFailure
+	switch {
+	case errors.Is(err, errNoAnswer):
+		return errClientOffline
+	case errors.As(err, &failure):
+		switch failure.kind {
+		case linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED:
+			return refuse(connect.CodeFailedPrecondition, "The client is too old to analyse a checkout for Architecture. Update the client.")
+		case linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND:
+			return refuse(connect.CodeNotFound, "The client no longer holds the checkout.")
+		case linkv1.CallErrorKind_CALL_ERROR_KIND_BUSY:
+			return refuse(connect.CodeUnavailable, "The client is busy. Try again in a moment.")
+		}
+		return refuse(connect.CodeUnavailable, "The client could not measure the checkout.")
+	}
+	return refuse(connect.CodeUnavailable, "The client answered with something that this server does not know.")
+}
+
+// EstimateArchitectureAnalysis measures one checkout with one probe, which reads no file content.
+func (s *Service) EstimateArchitectureAnalysis(ctx context.Context, req *connect.Request[lgtmv1.EstimateArchitectureAnalysisRequest]) (*connect.Response[lgtmv1.EstimateArchitectureAnalysisResponse], error) {
+	repositoryID := req.Msg.GetRepositoryId()
+	if !validIdentifier(repositoryID) {
+		return nil, publicError(errInvalid)
+	}
+	folderID, err := folderOf(req.Msg.GetCheckout())
+	if err != nil {
+		return nil, publicError(err)
+	}
+	var place folder
+	var newest graphRow
+	err = s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		exists, err := repositoryExists(ctx, tx, repositoryID)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return errNoRepository
+		}
+		if place, err = readFolder(ctx, tx, repositoryID, folderID); err != nil {
+			return err
+		}
+		newest, _, err = newestGraph(ctx, tx, repositoryID)
+		return err
+	})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	if !s.online(place.machineID) {
+		return nil, publicError(errClientOffline)
+	}
+	fingerprint, revision := "", ""
+	if newest.machineID == place.machineID && newest.folderID == place.id {
+		fingerprint, revision = newest.fingerprint, newest.revision
+	}
+	reply, err := s.probe(ctx, place.machineID, place.path, fingerprint, revision)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, publicError(ctx.Err())
+		}
+		return nil, publicError(callRefusal(err))
+	}
+	return connect.NewResponse(&lgtmv1.EstimateArchitectureAnalysisResponse{Estimate: estimate(reply)}), nil
+}
+
+// StartArchitectureAnalysis starts the one job of a repository. While a job runs, it returns that
+// job and starts nothing. The database allows one running job for each repository.
+func (s *Service) StartArchitectureAnalysis(ctx context.Context, req *connect.Request[lgtmv1.StartArchitectureAnalysisRequest]) (*connect.Response[lgtmv1.StartArchitectureAnalysisResponse], error) {
+	msg := req.Msg
+	repositoryID := msg.GetRepositoryId()
+	if !validIdentifier(repositoryID) || !validChoice(msg.GetHarness(), msg.GetSignInId(), msg.GetModelId(), msg.GetEffortId()) {
+		return nil, publicError(errInvalid)
+	}
+	folderID, err := folderOf(msg.GetCheckout())
+	if err != nil {
+		return nil, publicError(err)
+	}
+	if msg.GetUseAgent() && (msg.GetHarness() == "" || msg.GetSignInId() == "") {
+		return nil, publicError(errChoice)
+	}
+	reply, err := s.writeOnce(ctx, req.Header(), lgtmv1connect.ArchitectureServiceStartArchitectureAnalysisProcedure, msg,
+		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+			exists, err := repositoryExists(ctx, tx, repositoryID)
+			if err != nil {
+				return nil, err
+			}
+			if !exists {
+				return nil, errNoRepository
+			}
+			if _, err := lockRepo(ctx, tx, repositoryID); err != nil {
+				return nil, err
+			}
+			if running, ok, err := runningJob(ctx, tx, repositoryID); err != nil {
+				return nil, err
+			} else if ok {
+				return proto.Marshal(&lgtmv1.StartArchitectureAnalysisResponse{
+					Job: &lgtmv1.ArchitectureJob{Id: running.id}, AlreadyRunning: true,
+				})
+			}
+			place, err := readFolder(ctx, tx, repositoryID, folderID)
+			if err != nil {
+				return nil, err
+			}
+			if !s.online(place.machineID) {
+				return nil, errClientOffline
+			}
+			newest, hasGraph, err := newestGraph(ctx, tx, repositoryID)
+			if err != nil {
+				return nil, err
+			}
+			id, err := store.NewID()
+			if err != nil {
+				return nil, err
+			}
+			now := s.now()
+			lease := now.Add(s.limits.Lease)
+			job := jobRow{
+				id: id, repositoryID: repositoryID,
+				state:    lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_RUNNING,
+				stage:    lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_SCANNING,
+				folderID: place.id, machineID: place.machineID, machineName: place.machineName, checkoutPath: place.path,
+				useAgent: msg.GetUseAgent(), activity: activityAsking, startedAt: now, updatedAt: now,
+				owner: s.instance, leaseUntil: &lease,
+			}
+			if job.useAgent {
+				job.harness, job.signInID, job.modelID, job.effortID = msg.GetHarness(), msg.GetSignInId(), msg.GetModelId(), msg.GetEffortId()
+			}
+			// A refresh keeps the boundaries of the newest graph. Without a graph there is nothing
+			// to keep, and the job is a first analysis.
+			if msg.GetRefresh() && hasGraph {
+				job.refresh, job.baseGraphID = true, newest.id
+			}
+			// A later end of a turn belongs to the new job, so the books of earlier jobs close.
+			if _, err := tx.Exec(ctx, `UPDATE architecture_jobs SET cost_open = false WHERE repository_id = $1 AND cost_open`, repositoryID); err != nil {
+				return nil, err
+			}
+			if err := insertJob(ctx, tx, job); err != nil {
+				return nil, err
+			}
+			if err := pruneJobs(ctx, tx, repositoryID); err != nil {
+				return nil, err
+			}
+			if err := changed(tx, repositoryID); err != nil {
+				return nil, err
+			}
+			tx.AfterCommit(func() { s.drive(id) })
+			return proto.Marshal(&lgtmv1.StartArchitectureAnalysisResponse{Job: &lgtmv1.ArchitectureJob{Id: id}})
+		})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	var response lgtmv1.StartArchitectureAnalysisResponse
+	if err := proto.Unmarshal(reply, &response); err != nil {
+		return nil, publicError(errInvalid)
+	}
+	job, err := s.loadJob(ctx, response.GetJob().GetId())
+	if err != nil {
+		return nil, publicError(err)
+	}
+	response.Job = jobView(job)
+	return connect.NewResponse(&response), nil
+}
+
+// loadJob reads one job in a read of its own.
+func (s *Service) loadJob(ctx context.Context, id string) (jobRow, error) {
+	var job jobRow
+	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var err error
+		job, err = readJob(ctx, tx, id, false)
+		return err
+	})
+	return job, err
+}
+
+// CancelArchitectureAnalysis stops a running job in whatever step it is. The saved graph stays as
+// it was. A job that already ended is returned as it is.
+func (s *Service) CancelArchitectureAnalysis(ctx context.Context, req *connect.Request[lgtmv1.CancelArchitectureAnalysisRequest]) (*connect.Response[lgtmv1.CancelArchitectureAnalysisResponse], error) {
+	id := req.Msg.GetJobId()
+	if !validOwnID(id) {
+		return nil, publicError(errInvalid)
+	}
+	_, err := s.writeOnce(ctx, req.Header(), lgtmv1connect.ArchitectureServiceCancelArchitectureAnalysisProcedure, req.Msg,
+		func(ctx context.Context, tx *store.Tx) ([]byte, error) {
+			peek, err := readJob(ctx, tx, id, false)
+			if err != nil {
+				return nil, err
+			}
+			repo, err := lockRepo(ctx, tx, peek.repositoryID)
+			if err != nil {
+				return nil, err
+			}
+			job, err := readJob(ctx, tx, id, true)
+			if err != nil {
+				return nil, err
+			}
+			if !job.running() {
+				return []byte{}, nil
+			}
+			if job.planningStartedAt != nil {
+				// The agent may still submit a plan in the turn that the job started. It must not
+				// redraw the saved graph after the person cancelled.
+				if err := setDiscardPlans(ctx, tx, job.repositoryID, true); err != nil {
+					return nil, err
+				}
+			}
+			now := s.now()
+			job.state = lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_CANCELLED
+			job.activity, job.finishedAt, job.updatedAt = activityCancelled, &now, now
+			if err := s.closeJob(ctx, tx, &job, repo); err != nil {
+				return nil, err
+			}
+			if err := saveJob(ctx, tx, job); err != nil {
+				return nil, err
+			}
+			if err := changed(tx, job.repositoryID); err != nil {
+				return nil, err
+			}
+			tx.AfterCommit(func() {
+				s.stopDriver(id)
+				s.release(job)
+			})
+			return []byte{}, nil
+		})
+	if err != nil {
+		return nil, publicError(err)
+	}
+	job, err := s.loadJob(ctx, id)
+	if err != nil {
+		return nil, publicError(err)
+	}
+	return connect.NewResponse(&lgtmv1.CancelArchitectureAnalysisResponse{Job: jobView(job)}), nil
+}
+
+// closeJob prepares a job that ends in this write: it drops the scan and the plan that the job
+// held, ends the claim of its driver and reads the cost of its agent so far. The caller holds the
+// repository's lock and saves the job.
+func (s *Service) closeJob(ctx context.Context, tx *store.Tx, job *jobRow, repo repoRow) error {
+	if _, err := tx.Exec(ctx, `UPDATE architecture_jobs SET scan = NULL, plan = NULL WHERE id = $1`, job.id); err != nil {
+		return err
+	}
+	job.leaseUntil = nil
+	return s.readCost(ctx, tx, job, repo)
+}
+
+// readCost copies the tokens and the estimated price of the dedicated agent since the job started
+// from the usage tables to the job. A job whose agent never started has no cost.
+func (s *Service) readCost(ctx context.Context, q querier, job *jobRow, repo repoRow) error {
+	if !job.costOpen || repo.agentID == "" {
+		return nil
+	}
+	tokens, micros, priced, err := usageSince(ctx, q, repo.agentID, job.startedAt)
+	if err != nil {
+		return err
+	}
+	job.tokens, job.costMicros, job.priced = tokens, micros, priced
+	return nil
+}
+
+// release asks the client to stop the scan of a job that ended early and to drop its result. It
+// runs beside the caller, because the client may take long to answer or be gone.
+func (s *Service) release(job jobRow) {
+	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return
+	}
+	s.working.Add(1)
+	s.mu.Unlock()
+	go func() {
+		defer s.working.Done()
+		ctx, cancel := context.WithTimeout(s.shutdown, 10*time.Second)
+		defer cancel()
+		s.scanCancel(ctx, job)
+	}()
+}
