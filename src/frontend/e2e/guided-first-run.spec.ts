@@ -48,7 +48,8 @@ const guidedTest = test.extend<{ web: string }>({
   },
 });
 // The server of the clone without an agent answers over TLS with a certificate of its own.
-guidedTest.use({ ignoreHTTPSErrors: true });
+const networkHost = 'studio.example.test';
+guidedTest.use({ ignoreHTTPSErrors: true, launchOptions: { args: [`--host-resolver-rules=MAP ${networkHost} 127.0.0.1`] } });
 
 /** Opens setup on the sample, past the welcome, at the repository step. */
 async function repositories(page: Page, web: string) {
@@ -231,13 +232,71 @@ guidedTest('Folders filters a folder of many repositories and adds the two that 
   await expect(done.getByRole('listitem').filter({ hasText: 'marketing-site' })).toContainText('Added');
 });
 
+guidedTest('copies the one-time code before opening GitHub without the Clipboard API', async ({ page, website }) => {
+  const site = await serveWebsite(website, networkHost);
+  try {
+    await repositories(page, site.origin);
+    await page.getByRole('tab', { name: 'GitHub', ...exact }).click();
+    await page.getByRole('button', { name: 'Sign in', ...exact }).click();
+    await expect(page.getByLabel('One-time code', exact)).toHaveText('WDJB-MJHT');
+    expect(await page.evaluate(() => typeof navigator.clipboard)).toBe('undefined');
+    await page.evaluate(() => {
+      document.addEventListener('copy', (event) => {
+        const field = event.target as HTMLTextAreaElement;
+        document.body.dataset.copied = field.value.slice(field.selectionStart, field.selectionEnd);
+      });
+      window.open = (url) => {
+        document.body.dataset.opened = [document.body.dataset.copied, url].join(' ');
+        return null;
+      };
+    });
+    await page.getByRole('button', { name: 'Copy code and open GitHub', ...exact }).click();
+    await expect(page.locator('body')).toHaveAttribute('data-opened', 'WDJB-MJHT https://github.com/login/device');
+    await expect(page.getByText('GitHub code copied.', exact)).toBeVisible();
+    await page.evaluate(() => {
+      const target = document.createElement('input');
+      target.id = 'paste-test';
+      document.body.append(target);
+      target.focus();
+    });
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+v' : 'Control+v');
+    expect(await page.locator('#paste-test').evaluate((field) => (field as HTMLInputElement).value === 'WDJB-MJHT')).toBe(true);
+  } finally { await site.stop(); }
+});
+
+guidedTest('a refused copy keeps the GitHub code and a manual link in Studio', async ({ page, web }) => {
+  await repositories(page, web);
+  await page.getByRole('tab', { name: 'GitHub', ...exact }).click();
+  await page.getByRole('button', { name: 'Sign in', ...exact }).click();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => { throw new Error('denied'); } } });
+    window.open = () => { document.body.dataset.opened = 'yes'; return null; };
+  });
+  await page.getByRole('button', { name: 'Copy code and open GitHub', ...exact }).click();
+  await expect(page.getByRole('alert')).toContainText('Studio couldn’t copy the code');
+  await expect(page.getByLabel('One-time code', exact)).toHaveText('WDJB-MJHT');
+  await expect(page.getByRole('link', { name: 'Open GitHub', ...exact })).toHaveAttribute('href', 'https://github.com/login/device');
+  await expect(page.locator('body')).not.toHaveAttribute('data-opened', 'yes');
+  await expect(page.getByText('GitHub code copied.', exact)).toHaveCount(0);
+});
+
 guidedTest('GitHub signs in with a device code and lists the repositories of each account', async ({ page, web }) => {
   await repositories(page, web);
   await page.getByRole('tab', { name: 'GitHub', ...exact }).click();
   await expect(page.getByText('Sign in to GitHub', exact)).toBeVisible();
   await page.getByRole('button', { name: 'Sign in', ...exact }).click();
   await expect(page.getByLabel('One-time code', exact)).toHaveText('WDJB-MJHT');
-  await expect(page.getByRole('button', { name: 'Copy code and open GitHub', ...exact })).toBeVisible();
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: {
+      writeText: async (text: string) => {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        document.body.dataset.copied = text;
+      },
+    } });
+    window.open = () => { document.body.dataset.opened = document.body.dataset.copied ?? ''; return null; };
+  });
+  await page.getByRole('button', { name: 'Copy code and open GitHub', ...exact }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-opened', 'WDJB-MJHT');
   await expect(page.getByText('Waiting for you to approve…', exact)).toBeVisible();
 
   await expect(page.getByText('Signed in as mayaokafor', exact)).toBeVisible({ timeout: 10_000 });

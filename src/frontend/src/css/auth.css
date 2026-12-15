@@ -197,7 +197,7 @@
 .gs-agc small { display: block; font-size: var(--text-xs); color: var(--color-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gs-agc small.soon { color: var(--color-muted); font-weight: var(--weight-medium); }
 .gs-agents-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.gs-code { display: block; margin-top: 10px; font: 600 22px/1.2 var(--font-mono); letter-spacing: .12em; color: var(--color-text); }
+.gs-code { display: block; user-select: all; margin-top: 10px; font: 600 22px/1.2 var(--font-mono); letter-spacing: .12em; color: var(--color-text); }
 
 /* The source tabs and the pick lists of the repository step. */
 .gs-seg { display: inline-flex; max-width: 100%; padding: 2px; gap: 2px; margin-bottom: 16px; border-radius: var(--radius-md); background: var(--color-sunken); }

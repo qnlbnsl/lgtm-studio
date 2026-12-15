@@ -13,6 +13,7 @@ import { FolderPickerDialog } from '../folder-picker';
 import { sampleIdentifiers } from '../data';
 import { GITHUB_MARK } from '../brands';
 import { SAMPLE } from '../server/address';
+import { copyText } from '../secure-context';
 import { changeServer, connect, expireSession, type SessionScope } from '../server/sync';
 import {
   addRepository, folderFailure, folderIntent, folderRejected, folderScanRefusal, listFolders, scanFolders,
@@ -487,12 +488,27 @@ function GitHubTab({ s, p, machine, workspace }: { s: State; p: Picker; machine:
   const scannedRemotes = useMemo(() => new Set(p.roots.flatMap((r) => r.result?.repositories ?? []).flatMap((r) => r.remote ? [remoteKey(r.remote)] : [])), [p.roots]);
   const onMachine = (r: GitHubRepositoryRow) => (r.repositoryId && s.repos.some((x) => x.id === r.repositoryId && !!x.folders[clientId]))
     || scannedRemotes.has(remoteKey(r.httpsLink)) || scannedRemotes.has(remoteKey(r.sshLink));
-  const copyAndOpen = () => {
-    if (!gh.start) return;
-    void navigator.clipboard?.writeText(gh.start.userCode).catch(() => {});
-    const address = githubWebAddress(gh.start.verificationUri);
+  const [failedCopy, setFailedCopy] = useState<string>();
+  const [copying, setCopying] = useState(false);
+  const copyAndOpen = async (event: MouseEvent) => {
+    const start = gh.start;
+    const button = event.currentTarget as HTMLButtonElement;
+    if (!start || copying) return;
+    const address = githubWebAddress(start.verificationUri);
+    setCopying(true);
+    try {
+      // The browser can take focus as soon as GitHub opens. Finish copying first.
+      await copyText(start.userCode);
+    } catch {
+      setFailedCopy(start.id);
+      return;
+    } finally {
+      setCopying(false);
+    }
+    if (!button.isConnected) return;
+    setFailedCopy(undefined);
+    act.toast(t('setup.github.copied'));
     if (address) window.open(address, '_blank', 'noopener');
-    act.toast(t('setup.github.copied', { code: gh.start.userCode }));
   };
   const install = () => {
     const address = gh.start?.installLink ? githubWebAddress(gh.start.installLink) : p.accounts.find((a) => a.installationLink)?.installationLink;
@@ -507,6 +523,8 @@ function GitHubTab({ s, p, machine, workspace }: { s: State; p: Picker; machine:
     </div>
   </div>;
   if (gh.phase === 'code' && gh.start) {
+    const manual = failedCopy === gh.start.id;
+    const address = githubWebAddress(gh.start.verificationUri);
     const minutes = Math.max(1, Math.round((gh.start.expiresAt - Date.now()) / 60_000));
     return <>
       <div class="gs-rows">
@@ -515,11 +533,14 @@ function GitHubTab({ s, p, machine, workspace }: { s: State; p: Picker; machine:
             <span class="gs-code" aria-label={t('setup.github.code')}>{gh.start.userCode}</span></span>
         </div>
       </div>
+      {manual && <p class="gs-hint err" role="alert">{t('setup.github.copy_failed')}{' '}
+        {address && <a href={address} target="_blank" rel="noopener noreferrer">{t('setup.github.open')}</a>}
+      </p>}
       <div class="gs-pick-foot">
         <span class="gs-state off" role="status"><Spinner />{t('setup.github.waiting')}</span>
         <span class="gs-acts">
           <button type="button" class="btn sm ghost" onClick={p.ghCancel}>{t('setup.cancel')}</button>
-          <button type="button" class="btn sm" onClick={copyAndOpen}><Icon name="external-link" size={14} /><span>{t('setup.github.copy_open')}</span></button>
+          <button type="button" class="btn sm" disabled={copying} onClick={copyAndOpen}><Icon name="external-link" size={14} /><span>{t('setup.github.copy_open')}</span></button>
         </span>
       </div>
     </>;

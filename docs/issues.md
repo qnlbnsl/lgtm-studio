@@ -4301,3 +4301,12 @@ A website with a fixed server address offered the server choice after authentica
 Choosing Connect discarded the connection and left only a retry button.
 On 2026-12-14, setup began opening the agent step directly on a fixed server.
 A website without a selected server still offers the initial choices.
+
+## 2293. Setup opened GitHub without copying the device code
+
+On a plain local network connection, a browser can omit the clipboard interface.
+The GitHub button skipped the copy and showed a success message.
+It could also open the browser before a pending copy finished.
+On 2026-12-14, setup began using the shared clipboard fallback in both deployment modes.
+Studio waits for the copy to succeed before opening GitHub.
+If copying fails, Studio keeps the code visible and offers a separate link.
