@@ -182,7 +182,7 @@ func repositorySetupEvidence(dir *os.File, start *linkv1.StartAgent) string {
 		return ""
 	}
 	var found []string
-	for _, name := range []string{".lgtm/build-loop.json", ".lgtm/tests.json", "floorplan/index.html", "floorplan/graph.json"} {
+	for _, name := range []string{".lgtm/build-loop.json", ".lgtm/tests.json", ".lgtm/studio.json"} {
 		parent, err := root.Lstat(filepath.Dir(name))
 		if err != nil || !parent.IsDir() {
 			continue

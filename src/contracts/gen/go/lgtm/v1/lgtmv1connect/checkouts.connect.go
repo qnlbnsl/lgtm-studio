@@ -37,6 +37,9 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// FileServiceRepositorySetupProcedure is the fully-qualified name of the FileService's
+	// RepositorySetup RPC.
+	FileServiceRepositorySetupProcedure = "/lgtm.v1.FileService/RepositorySetup"
 	// FileServiceListCheckoutsProcedure is the fully-qualified name of the FileService's ListCheckouts
 	// RPC.
 	FileServiceListCheckoutsProcedure = "/lgtm.v1.FileService/ListCheckouts"
@@ -107,6 +110,8 @@ const (
 
 // FileServiceClient is a client for the lgtm.v1.FileService service.
 type FileServiceClient interface {
+	// RepositorySetup inspects a checkout or confirms one owner-selected import step.
+	RepositorySetup(context.Context, *connect.Request[v1.RepositorySetupRequest]) (*connect.Response[v1.RepositorySetupResponse], error)
 	// ListCheckouts lists the checkouts of a project or a repository. It only reads.
 	ListCheckouts(context.Context, *connect.Request[v1.ListCheckoutsRequest]) (*connect.Response[v1.ListCheckoutsResponse], error)
 	// ListFolder lists one folder of a checkout. It only reads.
@@ -146,6 +151,12 @@ func NewFileServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 	baseURL = strings.TrimRight(baseURL, "/")
 	fileServiceMethods := v1.File_lgtm_v1_checkouts_proto.Services().ByName("FileService").Methods()
 	return &fileServiceClient{
+		repositorySetup: connect.NewClient[v1.RepositorySetupRequest, v1.RepositorySetupResponse](
+			httpClient,
+			baseURL+FileServiceRepositorySetupProcedure,
+			connect.WithSchema(fileServiceMethods.ByName("RepositorySetup")),
+			connect.WithClientOptions(opts...),
+		),
 		listCheckouts: connect.NewClient[v1.ListCheckoutsRequest, v1.ListCheckoutsResponse](
 			httpClient,
 			baseURL+FileServiceListCheckoutsProcedure,
@@ -223,6 +234,7 @@ func NewFileServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 
 // fileServiceClient implements FileServiceClient.
 type fileServiceClient struct {
+	repositorySetup *connect.Client[v1.RepositorySetupRequest, v1.RepositorySetupResponse]
 	listCheckouts   *connect.Client[v1.ListCheckoutsRequest, v1.ListCheckoutsResponse]
 	listFolder      *connect.Client[v1.ListFolderRequest, v1.ListFolderResponse]
 	searchFiles     *connect.Client[v1.SearchFilesRequest, v1.SearchFilesResponse]
@@ -235,6 +247,11 @@ type fileServiceClient struct {
 	watchFileLabels *connect.Client[v1.WatchFileLabelsRequest, v1.WatchFileLabelsResponse]
 	listArchive     *connect.Client[v1.ListArchiveRequest, v1.ListArchiveResponse]
 	restoreArchived *connect.Client[v1.RestoreArchivedRequest, v1.RestoreArchivedResponse]
+}
+
+// RepositorySetup calls lgtm.v1.FileService.RepositorySetup.
+func (c *fileServiceClient) RepositorySetup(ctx context.Context, req *connect.Request[v1.RepositorySetupRequest]) (*connect.Response[v1.RepositorySetupResponse], error) {
+	return c.repositorySetup.CallUnary(ctx, req)
 }
 
 // ListCheckouts calls lgtm.v1.FileService.ListCheckouts.
@@ -299,6 +316,8 @@ func (c *fileServiceClient) RestoreArchived(ctx context.Context, req *connect.Re
 
 // FileServiceHandler is an implementation of the lgtm.v1.FileService service.
 type FileServiceHandler interface {
+	// RepositorySetup inspects a checkout or confirms one owner-selected import step.
+	RepositorySetup(context.Context, *connect.Request[v1.RepositorySetupRequest]) (*connect.Response[v1.RepositorySetupResponse], error)
 	// ListCheckouts lists the checkouts of a project or a repository. It only reads.
 	ListCheckouts(context.Context, *connect.Request[v1.ListCheckoutsRequest]) (*connect.Response[v1.ListCheckoutsResponse], error)
 	// ListFolder lists one folder of a checkout. It only reads.
@@ -334,6 +353,12 @@ type FileServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewFileServiceHandler(svc FileServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	fileServiceMethods := v1.File_lgtm_v1_checkouts_proto.Services().ByName("FileService").Methods()
+	fileServiceRepositorySetupHandler := connect.NewUnaryHandler(
+		FileServiceRepositorySetupProcedure,
+		svc.RepositorySetup,
+		connect.WithSchema(fileServiceMethods.ByName("RepositorySetup")),
+		connect.WithHandlerOptions(opts...),
+	)
 	fileServiceListCheckoutsHandler := connect.NewUnaryHandler(
 		FileServiceListCheckoutsProcedure,
 		svc.ListCheckouts,
@@ -408,6 +433,8 @@ func NewFileServiceHandler(svc FileServiceHandler, opts ...connect.HandlerOption
 	)
 	return "/lgtm.v1.FileService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case FileServiceRepositorySetupProcedure:
+			fileServiceRepositorySetupHandler.ServeHTTP(w, r)
 		case FileServiceListCheckoutsProcedure:
 			fileServiceListCheckoutsHandler.ServeHTTP(w, r)
 		case FileServiceListFolderProcedure:
@@ -440,6 +467,10 @@ func NewFileServiceHandler(svc FileServiceHandler, opts ...connect.HandlerOption
 
 // UnimplementedFileServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedFileServiceHandler struct{}
+
+func (UnimplementedFileServiceHandler) RepositorySetup(context.Context, *connect.Request[v1.RepositorySetupRequest]) (*connect.Response[v1.RepositorySetupResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.FileService.RepositorySetup is not implemented"))
+}
 
 func (UnimplementedFileServiceHandler) ListCheckouts(context.Context, *connect.Request[v1.ListCheckoutsRequest]) (*connect.Response[v1.ListCheckoutsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.FileService.ListCheckouts is not implemented"))

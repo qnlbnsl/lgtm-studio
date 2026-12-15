@@ -38,6 +38,7 @@ type Notices interface {
 
 // Service is the shared part of FileService and GitService.
 type Service struct {
+	importAssets   importAssets
 	modelPolicy    *modelpolicy.Service
 	store          *store.Store
 	machines       Machines

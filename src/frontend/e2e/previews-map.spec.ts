@@ -1,7 +1,7 @@
 // Previews and the architecture map on a server (item s2-rest-G-W of docs/specs/2026-12-02-rest-of-the-website-design.md).
 //
 // The website is the real build. A fixture server answers the watches that a project and a repository need, and
-// PreviewService and MapService from records in memory. A second loopback server stands in for a display port: it
+// PreviewService and FileService from records in memory. A second loopback server stands in for a display port: it
 // serves a frame's page when the request carries the frame's key, sets a cookie, and serves the page's script only
 // with that cookie. The paired checks G1 to G4 run the real server and client; these checks cover the website's half.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -11,7 +11,7 @@ import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
-import { MapService, MapState } from '@lgtm/api/map';
+import { FileService } from '@lgtm/api/checkouts';
 import { PreviewSchema, PreviewService, PreviewState, type Preview } from '@lgtm/api/preview';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
@@ -35,7 +35,6 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
 });
 
 interface Call { method: string; key: string | null; body: Record<string, unknown> }
-interface MapRecord { state: MapState; building: boolean; modifiedAt: number; generatedAt: number }
 
 // The stand-in of a display port. The key passes once and sets a cookie; the script needs the cookie.
 async function displayPort() {
@@ -51,8 +50,6 @@ async function displayPort() {
     if (key) response.setHeader('Set-Cookie', `lgtm_pass=${key}; Path=/; HttpOnly; SameSite=Lax`);
     if (url.pathname === '/app.js') {
       response.writeHead(200, { 'Content-Type': 'text/javascript' }).end("document.getElementById('said').textContent = 'The script ran.';");
-    } else if (url.pathname === '/map') {
-      response.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><title>Map</title><h1>Codebase map page</h1>');
     } else {
       response.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><title>Product</title><h1>Product page</h1><p id="said"></p><script src="/app.js"></script>');
     }
@@ -72,7 +69,6 @@ function fixture(display: Display) {
   const state = { offered: true, frames: 0 };
   const previews = new Map<string, Preview[]>();
   const startReceipts = new Set<string>();
-  const maps = new Map<string, MapRecord>();
   const listeners = new Set<() => void>();
   const changed = () => { for (const l of listeners) l(); };
   const openWatches = new Set<AbortController>();
@@ -87,8 +83,6 @@ function fixture(display: Display) {
     preview('p:' + project.id, { id: 'pv-docs', name: 'Docs', command: 'pnpm docs', port: 4000, state: PreviewState.FAILED, error: 'Error: listen EADDRINUSE 4000' }),
   ]);
   previews.set('r:' + repository.id, [preview('r:' + repository.id, { id: 'pv-main', name: 'Main site', command: 'make serve', port: 8000 })]);
-  maps.set('p:' + project.id, { state: MapState.NONE, building: false, modifiedAt: 0, generatedAt: 0 });
-  maps.set('r:' + repository.id, { state: MapState.READY, building: false, modifiedAt: Date.now() - 3 * 3600_000, generatedAt: Date.now() - 3 * 3600_000 });
   const find = (id: string) => [...previews.values()].flat().find((p) => p.id === id);
   const record = (method: string, context: HandlerContext, body: Record<string, unknown>) => {
     const key = context.requestHeader.get('Lgtm-Request-Key');
@@ -116,7 +110,7 @@ function fixture(display: Display) {
   function routes(router: ConnectRouter) {
     router.rpc(SessionService.method.getServer, () => ({
       product: 'lgtm-studio', contract: 1, signedIn: true,
-      services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, ...(state.offered ? [PreviewService.typeName, MapService.typeName] : [])],
+      services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, ...(state.offered ? [PreviewService.typeName, FileService.typeName] : [])],
     }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { clients: [machine, other] } } };
@@ -207,34 +201,19 @@ function fixture(display: Display) {
       releasePreview: (request, context) => { record('releasePreview', context, { id: request.id }); return {}; },
     });
 
-    router.service(MapService, {
-      watchMap: (request, { signal }) => {
-        record('watchMap', { requestHeader: new Headers() } as HandlerContext, { projectId: request.projectId, repositoryId: request.repositoryId });
-        return watch(signal, () => {
-          const m = maps.get(placeOf(request))!;
-          return {
-            map: {
-              projectId: request.projectId, repositoryId: request.repositoryId, state: m.state, building: m.building, sizeBytes: 2048n,
-              ...(m.modifiedAt && { modifiedAt: timestampFromMs(m.modifiedAt), facts: { generatedAt: timestampFromMs(m.generatedAt), files: 120, lines: 8400, parts: 9, links: 210 } }),
-            },
-          };
-        });
-      },
-      buildMap: (request, context) => {
-        record('buildMap', context, { projectId: request.projectId, repositoryId: request.repositoryId });
-        maps.get(placeOf(request))!.building = true;
-        changed();
-        return {};
-      },
-      openMap: (request, context) => {
-        record('openMap', context, { projectId: request.projectId, repositoryId: request.repositoryId });
-        return { frame: frame('/map') };
-      },
-      releaseMap: (request, context) => { record('releaseMap', context, { id: request.id }); return {}; },
+    router.rpc(FileService.method.listCheckouts, request => ({
+      checkouts: [{ ref: { place: { case: 'folderId', value: request.repositoryId || request.projectId } }, label: 'Checkout' }],
+    }));
+    router.rpc(FileService.method.repositorySetup, (request, context) => {
+      record('scan', context, { id: request.checkout?.place.value });
+      return { inventory: { files: 2, components: [
+        { name: 'Website', examples: ['client.ts'], files: 1, dependencies: ['Core'] },
+        { name: 'Core', examples: ['core.ts'], files: 1 },
+      ] } };
     });
   }
   return {
-    routes, calls, state, previews, maps,
+    routes, calls, state, previews,
     callsOf: (method: string) => calls.filter((c) => c.method === method),
     setPreview(id: string, change: Partial<Preview>) { Object.assign(find(id)!, change); changed(); },
     /** Ends every open previews watch, and changes the previews of a place while no watch is open. */
@@ -243,7 +222,6 @@ function fixture(display: Display) {
       openWatches.clear();
       previews.set(place, next(previews.get(place) ?? [], preview));
     },
-    setMap(place: string, change: Partial<MapRecord>) { Object.assign(maps.get(place)!, change); changed(); },
   };
 }
 
@@ -285,7 +263,7 @@ designTest('the website Design view shows Previews and Architecture when the ser
   await expect(designRow(page).getByRole('link', { name: 'Previews', ...exact })).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.bw-pick')).toContainText('Website');
   await designRow(page).getByRole('link', { name: 'Architecture', ...exact }).click();
-  await expect(page.getByRole('button', { name: 'Draw the architecture', ...exact })).toBeVisible();
+  await expect(page.getByRole('searchbox', { name: 'Find a component' })).toBeVisible();
   // Settings has a Previews page.
   await page.goto(`${site.origin}/#${root}/settings`);
   await expect(page.getByRole('navigation', { name: 'Settings pages', ...exact }).getByRole('link', { name: 'Previews', ...exact })).toBeVisible();
@@ -417,38 +395,21 @@ designTest('the first Start after Stop uses a fresh key when the earlier Start r
   expect(starts[1]!.key).not.toBe(first!.key);
 });
 
-designTest('Architecture asks for the map, shows it being built, and then shows it in a frame', async ({ page, site }) => {
-  await page.goto(`${site.origin}/#${root}/design/architecture`);
-  await page.getByRole('button', { name: 'Draw the architecture', ...exact }).click();
-  await expect(page.getByText('An agent is reading the code', exact)).toBeVisible();
-  const build = site.server.callsOf('buildMap')[0];
-  keyed(build);
-  expect(build!.body).toEqual({ projectId: project.id, repositoryId: '' });
-  // The turn ends with a map.
-  const built = Date.now() - 5 * 60_000;
-  site.server.setMap('p:' + project.id, { state: MapState.READY, building: false, modifiedAt: built, generatedAt: built });
-  const frame = page.locator('iframe.map-frame');
-  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts allow-popups');
-  await expect(page.frameLocator('iframe.map-frame').getByRole('heading', { name: 'Codebase map page', ...exact })).toBeVisible();
-  // The bar says when the map was built, and its counts are on the line's tip.
-  await expect(page.locator('.map-facts')).toHaveText(/^Built [45] min ago$/);
-  await expect(page.locator('.map-facts')).toHaveAttribute('data-tip', '120 files, 8,400 lines');
-  // Update asks again, and the button shows the map being built.
-  await page.getByRole('button', { name: 'Update', ...exact }).click();
-  await expect(page.getByRole('button', { name: 'Updating', ...exact })).toBeDisabled();
-  keyed(site.server.callsOf('buildMap')[1]);
-});
-
-designTest('a repository\'s Design view shows the previews and the map of its main checkout', async ({ page, site }) => {
-  await page.goto(`${site.origin}/#/r/${repository.id}/design`);
-  await expect(designRow(page).getByRole('link')).toHaveText(['Previews', 'Architecture']);
-  await expect(page.locator('.bw-pick')).toContainText('Main site');
-  expect(site.server.callsOf('watchPreviews').at(-1)!.body).toEqual({ projectId: '', repositoryId: repository.id });
-  await expect(page.locator('.bw-where')).toHaveAttribute('title', `make serve on ${machine.name}, in main`);
-  await designRow(page).getByRole('link', { name: 'Architecture', ...exact }).click();
-  await expect(page.frameLocator('iframe.map-frame').getByRole('heading', { name: 'Codebase map page', ...exact })).toBeVisible();
-  expect(site.server.callsOf('openMap').at(-1)!.body).toEqual({ projectId: '', repositoryId: repository.id });
-  await expect(page.locator('.map-facts')).toHaveText(/^Built (2 hr 59 min|3 hr) ago$/);
+designTest('Architecture traces source dependencies without opening a frame or starting a turn', async ({ page, site }) => {
+  for (const [base, id] of [[root, project.id], ['/r/' + repository.id, repository.id]] as const) {
+    await page.goto(site.origin + '/#' + base + '/design/architecture');
+    const diagram = page.locator('.arch-flow');
+    await expect(diagram).toContainText('client.ts');
+    await diagram.getByRole('button', { name: 'Core' }).click();
+    await expect(diagram).toContainText('core.ts');
+    await expect(page.locator('.arch iframe')).toHaveCount(0);
+    expect(site.server.callsOf('scan').at(-1)?.body).toEqual({ id });
+    await page.getByRole('searchbox', { name: 'Find a component' }).fill('client.ts');
+    await expect(diagram).toContainText('client.ts');
+    const before = site.server.callsOf('scan').length;
+    await page.locator('.arch').getByRole('button', { name: 'Refresh' }).click();
+    await expect.poll(() => site.server.callsOf('scan').length).toBeGreaterThan(before);
+  }
 });
 
 designTest('desktop projects and repositories put Previews beside Browser and retain older preview links', async ({ page, site }) => {

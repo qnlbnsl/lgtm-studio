@@ -13,6 +13,7 @@ import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
 import "lgtm/v1/model_defaults.proto";
+import "lgtm/v1/checkouts.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
 
@@ -145,6 +146,8 @@ message MachineCall {
     StageChatPromotion stage_chat_promotion = 45;
     // Read a local add-on or create a starter package on this machine.
     AddonFolder addon_folder = 46;
+    RepositoryScan repository_scan = 47;
+    CommitSetup commit_setup = 48;
   }
 }
 
@@ -228,6 +231,8 @@ message CallReply {
     StageChatPromotionReply stage_chat_promotion = 45;
     // The checked add-on manifest.
     AddonFolderReply addon_folder = 46;
+    lgtm.v1.RepositoryInventory repository_scan = 47;
+    GitCommitReply commit_setup = 48;
   }
 }
 
@@ -494,6 +499,7 @@ message GitRemoteSpec {
   string expected_head = 2;
   // The branch's configured remote upstream.
   GitUpstream upstream = 3;
+  bool studio_setup = 4;
 }
 
 // GitRemote uses MachineCall.checkout_path and the stable operation identifier.
@@ -1265,4 +1271,16 @@ message AddonFolder {
 message AddonFolderReply {
   // The size in bytes, at most 512 KiB.
   uint64 size = 1;
+}
+
+// RepositoryScan reads the current checkout without running repository scripts.
+message RepositoryScan {}
+
+// CommitSetup is limited to the versioned Studio document.
+message CommitSetup {
+  string head = 1;
+  string summary = 2;
+  GitIdentity identity = 3;
+  string design = 4;
+  repeated string screens = 5;
 }

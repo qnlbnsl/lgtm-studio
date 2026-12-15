@@ -1,3 +1,4 @@
+import { ImportProgress } from './repository-import';
 // The command center: the first view of a project, and the first view of a repository.
 // It is made of widgets. A widget is one status the owner skims: what waits, who works, how far
 // the work is, how much it costs. Files, Git and the terminal are views, not widgets.
@@ -1093,7 +1094,7 @@ function RealRepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
 
 export function RepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
   if (!s.server.repositoryMode) return <SampleRepoCenter s={s} repo={r} />;
-  if (s.server.agentMode) return <RealRepoCenter s={s} repo={r} />;
+  if (s.server.agentMode) return <><ImportProgress s={s} repo={r} /><RealRepoCenter s={s} repo={r} /></>;
   return <Grid s={s} k={REPO_KEYS} all={REPO_WIDGETS} parts={{
     projects: <Projects r={r} real={s.projects.filter((p) => p.repo === r.id && !p.archived)} />,
     needs: <Widget title={t('center.repo_center.open_requests')} wide><NoRepoRequests name={r.name} /></Widget>,

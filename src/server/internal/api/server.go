@@ -438,14 +438,15 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.StreamServiceStopStreamProcedure:  true,
 
 	// The checkouts, stage 2, part 9.
-	lgtmv1connect.FileServiceListCheckoutsProcedure: true,
-	lgtmv1connect.FileServiceListFolderProcedure:    true,
-	lgtmv1connect.FileServiceSearchFilesProcedure:   true,
-	lgtmv1connect.FileServiceReadFileProcedure:      true,
-	lgtmv1connect.FileServiceWriteFileProcedure:     true,
-	lgtmv1connect.FileServiceCreateEntryProcedure:   true,
-	lgtmv1connect.FileServiceRenameEntryProcedure:   true,
-	lgtmv1connect.FileServiceDeleteEntryProcedure:   true,
+	lgtmv1connect.FileServiceListCheckoutsProcedure:   true,
+	lgtmv1connect.FileServiceRepositorySetupProcedure: true,
+	lgtmv1connect.FileServiceListFolderProcedure:      true,
+	lgtmv1connect.FileServiceSearchFilesProcedure:     true,
+	lgtmv1connect.FileServiceReadFileProcedure:        true,
+	lgtmv1connect.FileServiceWriteFileProcedure:       true,
+	lgtmv1connect.FileServiceCreateEntryProcedure:     true,
+	lgtmv1connect.FileServiceRenameEntryProcedure:     true,
+	lgtmv1connect.FileServiceDeleteEntryProcedure:     true,
 	// The labels on files and the archive of scratch files, stage 2, part 9, sprint J.
 	lgtmv1connect.FileServiceSetFileLabelProcedure:    true,
 	lgtmv1connect.FileServiceWatchFileLabelsProcedure: true,
@@ -845,6 +846,7 @@ func NewHandler(options Options) http.Handler {
 			protocol, guard, readLimit, redactMalformedWebBody())
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.FileServiceListCheckoutsProcedure,
+			lgtmv1connect.FileServiceRepositorySetupProcedure,
 			lgtmv1connect.FileServiceListFolderProcedure,
 			lgtmv1connect.FileServiceSearchFilesProcedure,
 			lgtmv1connect.FileServiceReadFileProcedure,
@@ -1376,7 +1378,7 @@ func webReadMaxBytes(procedure string) int {
 		lgtmv1connect.WorkServiceAddTaskProcedure,
 		lgtmv1connect.WorkServiceCreatePostProcedure:
 		return textReadMaxBytes
-	case lgtmv1connect.FileServiceWriteFileProcedure:
+	case lgtmv1connect.FileServiceRepositorySetupProcedure, lgtmv1connect.FileServiceWriteFileProcedure:
 		return fileWriteReadMaxBytes
 	case lgtmv1connect.SignInServiceAddSignInProcedure, lgtmv1connect.SignInServiceReplaceSignInSecretProcedure:
 		return signInSecretReadMaxBytes

@@ -3160,7 +3160,7 @@ Use “Team models” there to change or remove access.
 
 On 2026-12-15, the owner chose a repository import as the editable first message.
 The same first message applies to a clone and a folder already on disk.
-On a new repository agent start, the client checks the selected checkout for the workflow, test definition and architecture output.
+On a new repository agent start, the client checks the selected checkout for the workflow, test definition and portable setup.
 The check only reports known file names.
 In local mode it runs on the desktop.
 In connected mode it runs on the machine that holds the checkout.
@@ -3168,7 +3168,31 @@ In connected mode it runs on the machine that holds the checkout.
 The template asks the agent to explain the software and preserve existing setup.
 It asks the agent to save a summary for future repository chats before asking about missing designs and sample screens.
 A mockups project lets the owner review screens and their states with sample data.
-The template asks the agent to register suitable committed assets and point out gaps in the architecture diagram.
+The template asks the agent to register suitable committed assets and summarize the main dependencies.
 An import does not require a work project or a plan.
 
-A dedicated import agent, a bundled map generator and a required configuration push remain proposals.
+The import agent uses the repository conversation and the selected harness.
+While an import is active, Studio refuses new work projects for the repository.
+The owner reviews the summary, the design file and the sample screens in the command center.
+The owner can commit this selection as `.lgtm/studio.json`.
+The commit includes a format version and the source revision.
+Review the summary for secrets before committing.
+The file does not transfer sign-ins, conversations, task history or the database.
+A push can publish only that single new file on top of the current upstream tip.
+An owner who wants to keep the commit local can finish without pushing.
+On another machine, pull the same branch and select “Use saved setup” to restore it.
+Studio resolves the selected assets in the new checkout.
+This works in Personal mode and on a connected server.
+
+## Explore Architecture without a harness
+
+On 2026-12-15, the owner chose a built-in Architecture view.
+Open Design and select Architecture.
+The client that holds the checkout groups tracked source files and estimates dependencies from imports.
+Select a component to see example files, dependencies and the components that use it.
+Refresh to see local changes.
+The scan is bounded and indicates partial results.
+It does not execute the application or load a generated page.
+Use “Ask in a new chat” to discuss a component in a separate conversation.
+The same controls apply on the desktop and when connected to a server.
+A remote checkout needs its client online for a fresh scan.

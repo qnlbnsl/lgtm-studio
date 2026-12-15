@@ -171,7 +171,7 @@ pageTest('the owner starts the repository agent on a folder, and its column and 
   await expect(model.getByRole('option', { name: 'Sonnet', ...exact })).toHaveCount(1);
   const first = column.getByLabel('First message', exact);
   await expect(first).toHaveValue(/^Read this repository/);
-  for (const term of ['.lgtm/', 'set_read_up', 'Figma', 'OpenPencil', 'sample data', 'floorplan/index.html', 'ask_owner']) {
+  for (const term of ['.lgtm/', 'set_read_up', 'Figma', 'OpenPencil', 'sample data', 'Architecture', 'ask_owner']) {
     expect(await first.inputValue()).toContain(term);
   }
   await expect(start).toBeEnabled();

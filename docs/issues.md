@@ -4359,3 +4359,11 @@ A request to draw the map during a turn now asks the owner to wait.
 An idle repository agent or project lead still receives the build message.
 The local and connected installations display an existing Floorplan page from the selected checkout.
 Neither installation bundles the generator.
+
+
+## 2299. The Architecture viewer required an external command to ask questions
+
+On 2026-12-15, the owner reported that the embedded diagram asked for a specific harness.
+Studio now reads the checkout through the client and draws Architecture directly.
+The question opens a new conversation in the selected repository or project.
+The original import conversation stays in place.

@@ -1163,6 +1163,13 @@ export declare type CreateProjectRequest = Message<"lgtm.v1.CreateProjectRequest
    * @generated from field: string recover_disconnected_start_id = 18;
    */
   recoverDisconnectedStartId: string;
+
+  /**
+   * Start a repository import before allowing work projects.
+   *
+   * @generated from field: bool import_repository = 19;
+   */
+  importRepository: boolean;
 };
 
 /**

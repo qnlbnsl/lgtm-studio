@@ -40,6 +40,7 @@ const (
 
 var (
 	errProjectRepositoryMissing  = store.NewDomainError("The repository was not found.")
+	errImportPending             = store.NewDomainError("Finish the repository import before starting a project.")
 	errProjectStartNotReady      = store.NewDomainError("The machine is checking its running agents.")
 	errProjectFolderUnusable     = store.NewDomainError("The repository has no usable folder on this machine.")
 	errProjectFolderHeld         = store.NewDomainError("A lead already holds this folder.")
@@ -285,7 +286,7 @@ func createProjectReceipt(msg *webv1.CreateProjectRequest, key string) (store.Re
 	digest := sha256.Sum256(data)
 	// Keep the shared receipt version so another procedure still detects a reused key.
 	// A new policy input has its own framed marker; omitted metadata preserves legacy replay.
-	if msg.WorkArea != 0 || msg.ModelOverrides != nil || msg.OwnerHarnessDefault || msg.RecoverAgentId != nil {
+	if msg.ImportRepository || msg.WorkArea != 0 || msg.ModelOverrides != nil || msg.OwnerHarnessDefault || msg.RecoverAgentId != nil {
 		marker := append([]byte("model_policy="), digest[:]...)
 		fingerprint = binary.BigEndian.AppendUint64(fingerprint, uint64(len(marker)))
 		fingerprint = append(fingerprint, marker...)
@@ -362,6 +363,13 @@ func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1
 		if err := lockRepositoryAgent(ctx, tx, msg.RepositoryId); err != nil {
 			return nil, err
 		}
+	}
+	var importing bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM repository_imports WHERE repository_id=$1 AND state <> 'ready')", msg.RepositoryId).Scan(&importing); err != nil {
+		return nil, err
+	}
+	if importing || msg.ImportRepository && kind != projectKindRepository {
+		return nil, errImportPending
 	}
 	folder, err := selectProjectFolder(ctx, tx, machine.ID, msg.RepositoryId, kind)
 	if err != nil {
@@ -560,6 +568,12 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	// inspection of the new checkout. Nothing is cut: a goal that leaves no room for the steps is
 	// refused. The lead's first thread item keeps the goal and the steps apart (issue 1967).
 	prompt := msg.Goal
+	if msg.ImportRepository {
+		leadName = "Import agent"
+		if _, err := tx.Exec(ctx, "INSERT INTO repository_imports (repository_id, folder_id, state) VALUES ($1,$2,'importing') ON CONFLICT (repository_id) DO UPDATE SET folder_id=excluded.folder_id,state='importing',commit_id=''", msg.RepositoryId, folder.id); err != nil {
+			return nil, err
+		}
+	}
 	var leadSteps *webv1.PhaseSteps
 	if s.stages != nil {
 		steps, err := s.stages.EnterFirstPhase(ctx, tx, id)
@@ -806,7 +820,7 @@ func createProjectError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errProjectStartNotReady:
 		return connect.NewError(connect.CodeUnavailable, err)
-	case sessionrecovery.ErrUnavailable, errProjectFolderUnusable, errProjectHarnessUnsupported, ErrLeadChoiceUnavailable, ErrUnknownPlanGoal,
+	case errImportPending, sessionrecovery.ErrUnavailable, errProjectFolderUnusable, errProjectHarnessUnsupported, ErrLeadChoiceUnavailable, ErrUnknownPlanGoal,
 		errProjectMainBranchUnusable, ErrLeadSignInUnavailable, ErrLeadInteractiveUnavailable, selection.ErrLevelNotOffered:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errProjectFolderHeld, errProjectRepositoryHasAgent:

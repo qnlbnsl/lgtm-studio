@@ -2,7 +2,8 @@
 // A build that fixes the address with VITE_LGTM_SERVER never shows the field.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon, cx } from '../lib';
-import { SAMPLE, fixedAddress } from '../server/address';
+import { passWelcome } from '../welcome';
+import { SAMPLE, fixedAddress, isLoopbackHost } from '../server/address';
 import { connect } from '../server/sync';
 import type { State } from '../types';
 import { t } from '../texts';
@@ -29,6 +30,8 @@ export function Connect({ s }: { s: State }) {
         <button type="submit" class="btn primary lg block" disabled={busy}>
           {busy ? <><Icon name="loader-circle" size={14} class="auth-spin" /><span>{t('connect.connect.connecting')}</span></> : <span>{fixed ? t('connect.connect.try_again') : t('connect.connect.connect')}</span>}
         </button>
+        {!fixed && window.studioBrowser && isLoopbackHost(location.hostname) && <button class="btn lg block" type="button" disabled={busy}
+          onClick={() => { passWelcome('personal'); void connect('/'); }}>Personal on this computer</button>}
         {!fixed && <button type="button" class="btn lg block" disabled={busy} onClick={() => void connect(SAMPLE)}>{t('connect.connect.use_sample_data')}</button>}
       </form>
     </div>

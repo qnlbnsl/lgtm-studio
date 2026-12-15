@@ -11,6 +11,7 @@ import { SUPPORTED, addable } from './harness-catalog';
 import { AddonsStep } from './addons-step';
 import { AgentsStep, ServerAgents, agentsWhere, installLine, serverAgents, type AgentRowView } from './agents-step';
 import { runsAgents } from '../server/tests';
+import { isLoopbackHost } from '../server/address';
 import { captureSession, changeServer } from '../server/sync';
 import { useSignIns } from '../signins';
 import { emptyHarnessesText } from '../auth-copy';
@@ -121,6 +122,10 @@ export function Login({ s }: ScreenProps) {
             {busy ? <><Spinner /><span>{t('auth.login.signing_in')}</span></> : <span>{t('auth.login.sign_in')}</span>}
           </button>}
       </form>
+      {!live.on && !s.server.fixed && window.studioBrowser && isLoopbackHost(location.hostname) && <>
+        <button type="button" class="btn block" onClick={changeServer}>Switch between Personal and Connect</button>
+        {s.server.address === '/' && <p class="muted">To reopen Personal, choose “Sign in to local Studio” from the Studio menu.</p>}
+      </>}
       <div class="auth-foot">
         <span class="auth-conn">
           <i class={cx('dot', down ? 'failed' : 'working')} />

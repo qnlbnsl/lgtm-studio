@@ -12,6 +12,7 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
+import type { RepositoryInventory } from "../../v1/checkouts_pb.js";
 import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
 import type { ModelLaunchPolicy, ModelObservedSelection } from "../../v1/model_defaults_pb.js";
 
@@ -510,6 +511,18 @@ export declare type MachineCall = Message<"lgtm.link.v1.MachineCall"> & {
      */
     value: AddonFolder;
     case: "addonFolder";
+  } | {
+    /**
+     * @generated from field: lgtm.link.v1.RepositoryScan repository_scan = 47;
+     */
+    value: RepositoryScan;
+    case: "repositoryScan";
+  } | {
+    /**
+     * @generated from field: lgtm.link.v1.CommitSetup commit_setup = 48;
+     */
+    value: CommitSetup;
+    case: "commitSetup";
   } | { case: undefined; value?: undefined };
 };
 
@@ -833,6 +846,18 @@ export declare type CallReply = Message<"lgtm.link.v1.CallReply"> & {
      */
     value: AddonFolderReply;
     case: "addonFolder";
+  } | {
+    /**
+     * @generated from field: lgtm.v1.RepositoryInventory repository_scan = 47;
+     */
+    value: RepositoryInventory;
+    case: "repositoryScan";
+  } | {
+    /**
+     * @generated from field: lgtm.link.v1.GitCommitReply commit_setup = 48;
+     */
+    value: GitCommitReply;
+    case: "commitSetup";
   } | { case: undefined; value?: undefined };
 };
 
@@ -1408,6 +1433,11 @@ export declare type GitRemoteSpec = Message<"lgtm.link.v1.GitRemoteSpec"> & {
    * @generated from field: lgtm.link.v1.GitUpstream upstream = 3;
    */
   upstream?: GitUpstream | undefined;
+
+  /**
+   * @generated from field: bool studio_setup = 4;
+   */
+  studioSetup: boolean;
 };
 
 /**
@@ -3714,6 +3744,58 @@ export declare type AddonFolderReply = Message<"lgtm.link.v1.AddonFolderReply"> 
  * Use `create(AddonFolderReplySchema)` to create a new message.
  */
 export declare const AddonFolderReplySchema: GenMessage<AddonFolderReply>;
+
+/**
+ * RepositoryScan reads the current checkout without running repository scripts.
+ *
+ * @generated from message lgtm.link.v1.RepositoryScan
+ */
+export declare type RepositoryScan = Message<"lgtm.link.v1.RepositoryScan"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.RepositoryScan.
+ * Use `create(RepositoryScanSchema)` to create a new message.
+ */
+export declare const RepositoryScanSchema: GenMessage<RepositoryScan>;
+
+/**
+ * CommitSetup is limited to the versioned Studio document.
+ *
+ * @generated from message lgtm.link.v1.CommitSetup
+ */
+export declare type CommitSetup = Message<"lgtm.link.v1.CommitSetup"> & {
+  /**
+   * @generated from field: string head = 1;
+   */
+  head: string;
+
+  /**
+   * @generated from field: string summary = 2;
+   */
+  summary: string;
+
+  /**
+   * @generated from field: lgtm.link.v1.GitIdentity identity = 3;
+   */
+  identity?: GitIdentity | undefined;
+
+  /**
+   * @generated from field: string design = 4;
+   */
+  design: string;
+
+  /**
+   * @generated from field: repeated string screens = 5;
+   */
+  screens: string[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.CommitSetup.
+ * Use `create(CommitSetupSchema)` to create a new message.
+ */
+export declare const CommitSetupSchema: GenMessage<CommitSetup>;
 
 /**
  * CallErrorKind is the fixed kind of a failed call.

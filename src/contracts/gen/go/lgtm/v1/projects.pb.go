@@ -2294,8 +2294,10 @@ type CreateProjectRequest struct {
 	RecoverBackupId string `protobuf:"bytes,17,opt,name=recover_backup_id,json=recoverBackupId,proto3" json:"recover_backup_id,omitempty"`
 	// The owner selected an offline source and accepted stopping it on reconnect.
 	RecoverDisconnectedStartId string `protobuf:"bytes,18,opt,name=recover_disconnected_start_id,json=recoverDisconnectedStartId,proto3" json:"recover_disconnected_start_id,omitempty"`
-	unknownFields              protoimpl.UnknownFields
-	sizeCache                  protoimpl.SizeCache
+	// Start a repository import before allowing work projects.
+	ImportRepository bool `protobuf:"varint,19,opt,name=import_repository,json=importRepository,proto3" json:"import_repository,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *CreateProjectRequest) Reset() {
@@ -2452,6 +2454,13 @@ func (x *CreateProjectRequest) GetRecoverDisconnectedStartId() string {
 		return x.RecoverDisconnectedStartId
 	}
 	return ""
+}
+
+func (x *CreateProjectRequest) GetImportRepository() bool {
+	if x != nil {
+		return x.ImportRepository
+	}
+	return false
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.
@@ -5106,7 +5115,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\n" +
 	"repository\x18\x01 \x01(\v2\x13.lgtm.v1.RepositoryR\n" +
 	"repository\x121\n" +
-	"\x06folder\x18\x02 \x01(\v2\x19.lgtm.v1.RepositoryFolderR\x06folder\"\xb2\a\n" +
+	"\x06folder\x18\x02 \x01(\v2\x19.lgtm.v1.RepositoryFolderR\x06folder\"\xdf\a\n" +
 	"\x14CreateProjectRequest\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x12\n" +
@@ -5128,7 +5137,8 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x15owner_harness_default\x18\x0f \x01(\bR\x13ownerHarnessDefault\x12-\n" +
 	"\x10recover_agent_id\x18\x10 \x01(\tH\aR\x0erecoverAgentId\x88\x01\x01\x12*\n" +
 	"\x11recover_backup_id\x18\x11 \x01(\tR\x0frecoverBackupId\x12A\n" +
-	"\x1drecover_disconnected_start_id\x18\x12 \x01(\tR\x1arecoverDisconnectedStartIdB\v\n" +
+	"\x1drecover_disconnected_start_id\x18\x12 \x01(\tR\x1arecoverDisconnectedStartId\x12+\n" +
+	"\x11import_repository\x18\x13 \x01(\bR\x10importRepositoryB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x13\n" +

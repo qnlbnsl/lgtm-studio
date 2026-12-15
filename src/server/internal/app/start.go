@@ -38,7 +38,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/maps"
+
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/mockups"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/notify"
@@ -749,18 +749,6 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	actionService.SetNotice(func(ctx context.Context, tx *store.Tx, machineID, agentID, text string) error {
 		return agentService.SendNotice(ctx, tx, machineID, agentID, agentID, text)
 	})
-	mapService := maps.New(maps.Options{
-		Store: s, Sessions: sessions, Shutdown: st.life, Held: machineHeld, Display: displays,
-		Deliver: func(ctx context.Context, tx *store.Tx, machineID, agentID, text string) (uint64, error) {
-			delivered, err := agentService.DeliverMessage(ctx, tx, machineID, agentID,
-				agents.MessageOrigin{Kind: lgtmv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO}, text)
-			return delivered.Turn, err
-		},
-		CannotReceive: agents.CannotReceive,
-	})
-	if err := mapService.Register(state); err != nil {
-		return nil, []string{err.Error()}
-	}
 	// The labels on files of each repository reach its machines in FileLabels after each change and
 	// after each Welcome, and request_personal_file asks the owner for a copy of a personal file.
 	// Stage 2, part 9, sprint J.
@@ -898,6 +886,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	checkoutService := checkouts.New(s, machineCalls, machinecalls.NewReceipts(s), agentService)
 	checkoutService.SetRemoteCommands(state)
+	checkoutService.SetImportAssets(mockupService.ImportAssets)
 	labelService.SetMachines(machineCalls, machinecalls.NewReceipts(s))
 	// The service's settings: the account that pushes and the removal of credits reach the starts,
 	// the merges and the owner's Git calls; the model for Git messages writes commit messages; a
@@ -995,7 +984,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	actionService.SetPrepareMerge(projectService.PrepareWaitingMerge)
 	projectService.SetMergeDelivery(connectionService, actionService.ProjectBranchHead, notify.RecordGitHubPushFailure)
 	st.workers.Go(func() { projectService.RunMergeDelivery(st.life, report) })
-	mapService.SetMachines(machineCalls)
+
 	// The notifier sends links that start at the public address in effect.
 	notificationService := notify.New(notify.Options{
 		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Secrets: st.vault,
@@ -1080,9 +1069,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Terminals:   terminalService,
 		Previews:    previewService,
 		Actions:     actionService,
-		Maps:        mapService,
-		Mockups:     mockupService,
-		Streams:     true,
+
+		Mockups: mockupService,
+		Streams: true,
 		// A stop ends each shared stream as promptly as a direct watch.
 		StreamShutdown: st.life,
 		// The panic of a watch on a shared stream goes where net/http logs a direct call's panic.
