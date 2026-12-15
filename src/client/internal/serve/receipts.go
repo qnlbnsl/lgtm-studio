@@ -23,7 +23,9 @@ type receipts struct {
 type receipt struct {
 	done   chan struct{}
 	frames []*linkv1.ServeRequest
-	at     time.Time
+	// A template creation also returns its manifest under the stream credit window.
+	download []byte
+	at       time.Time
 }
 
 func newReceipts(now func() time.Time) *receipts {

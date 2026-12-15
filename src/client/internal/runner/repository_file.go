@@ -165,3 +165,34 @@ func withRepositoryFile(instructions, text string) string {
 	}
 	return instructions + "\n\n" + text
 }
+
+// repositorySetupEvidence checks known locations on the selected checkout. No
+// file content, arbitrary file name or repository command enters the prompt.
+func repositorySetupEvidence(dir *os.File, start *linkv1.StartAgent) string {
+	if dir == nil || start.GetToolSet() != linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY ||
+		start.GetChatId() != "" || start.GetResumeSessionId() != "" {
+		return ""
+	}
+	root, err := os.OpenRoot(dir.Name())
+	if err != nil {
+		return ""
+	}
+	defer root.Close()
+	if !sameFolder(root, dir) {
+		return ""
+	}
+	var found []string
+	for _, name := range []string{".lgtm/build-loop.json", ".lgtm/tests.json", ".lgtm/studio.json"} {
+		parent, err := root.Lstat(filepath.Dir(name))
+		if err != nil || !parent.IsDir() {
+			continue
+		}
+		if info, err := root.Lstat(name); err == nil && info.Mode().IsRegular() {
+			found = append(found, name)
+		}
+	}
+	if len(found) == 0 {
+		return ""
+	}
+	return "Studio found these files in the checkout. Their contents have not been validated.\n" + strings.Join(found, ", ")
+}

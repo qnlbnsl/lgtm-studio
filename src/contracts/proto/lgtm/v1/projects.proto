@@ -594,6 +594,13 @@ message Project {
   optional string removed_repository_name = 19;
   // The local model-policy revision. Legacy writes that omit model overrides preserve them.
   uint64 model_overrides_revision = 20;
+  // A work project created by approving the initial import proposal continues
+  // the named agent's transcript and uses the import workflow. Empty otherwise.
+  string import_source_agent_id = 21;
+  // The accepted request. Also identifies the workflow across restarts.
+  string import_request_id = 22;
+  // The deliverables as first proposed. WorkService holds the editable draft.
+  repeated string import_deliverables = 23;
 }
 
 // ProjectKind is whether a project is ordinary work or the repository's own project.
@@ -770,6 +777,8 @@ message CreateProjectRequest {
   string recover_backup_id = 17;
   // The owner selected an offline source and accepted stopping it on reconnect.
   string recover_disconnected_start_id = 18;
+  // Start a repository import before allowing work projects.
+  bool import_repository = 19;
 }
 
 // CreateProjectResponse returns the saved identifiers used by the project and agent watches.

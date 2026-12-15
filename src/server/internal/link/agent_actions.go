@@ -316,7 +316,7 @@ func validPermissionLevel(level linkv1.PermissionLevel) bool {
 
 func validStartAgent(start *linkv1.StartAgent) bool {
 	return start != nil && runUUID.MatchString(start.AgentId) && agentHarness(start.Harness) &&
-		(start.OwnerAccountRevision == 0 || start.SignInId != nil && start.LaunchPolicy == nil && start.ModelId == nil && start.EffortId == nil && start.RunMode != linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE) &&
+		(start.OwnerAccountRevision == 0 || start.SignInId != nil && start.LaunchPolicy == nil && start.RunMode != linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE) &&
 		validStartScope(start) && validOptionalReportText(start.FirstCommit, 128) &&
 		validOptionalReportText(start.ModelId, 128) && validOptionalReportText(start.EffortId, 128) &&
 		validOptionalReportText(start.ResumeSessionId, 256) &&

@@ -141,3 +141,51 @@ func TestEditorChoicesDoNotOverflowSaveReceipts(t *testing.T) {
 		t.Fatalf("The bounded save receipt did not replay: %v", err)
 	}
 }
+
+func TestSaveTestCounterpart(t *testing.T) {
+	s, _ := fixture(t)
+	editorInventory(t, s)
+	v := view(t, s, serviceScope())
+	var target *v1.ModelGroupSlot
+	for _, g := range v.SuggestedUpdates {
+		if slot(g).Group == md.TestWriters && slot(g).Complexity == md.Medium {
+			target = proto.CloneOf(g)
+		}
+	}
+	if target == nil || len(target.GetLadder().GetRungs()) == 0 {
+		t.Fatal("missing test writer order")
+	}
+	writer := target.Ladder.Rungs[0]
+	var builder *v1.ModelSelection
+	for _, preview := range v.Previews {
+		if workKey(preview.Key).Kind != md.Builder {
+			continue
+		}
+		for _, choice := range preview.EditorChoices {
+			if choice.Allowed && choice.Selection.CanonicalModel != writer.Selection.CanonicalModel {
+				builder = choice.Selection
+				break
+			}
+		}
+		if builder != nil {
+			break
+		}
+	}
+	if builder == nil {
+		t.Fatal("missing independent builder")
+	}
+	rule := &v1.ModelTestCounterpart{BuilderCanonicalModel: builder.CanonicalModel, BuilderEffortId: builder.EffortId, TestRungId: writer.RungId}
+	target.Ladder.TestCounterparts = []*v1.ModelTestCounterpart{rule}
+	edit := &v1.ModelDefaultsEdit{Change: &v1.ModelDefaultsEdit_GroupSlot{GroupSlot: target}}
+	save(t, s, "save-counterpart", serviceScope(), edit)
+	current := view(t, s, serviceScope())
+	if len(current.Local.GroupSlots) != 1 || !proto.Equal(current.Local.GroupSlots[0].Ladder.TestCounterparts[0], rule) {
+		t.Fatal("saved model preference did not survive")
+	}
+	rule.BuilderCanonicalModel = writer.Selection.CanonicalModel
+	req := connect.NewRequest(&v1.SetModelDefaultsRequest{Scope: serviceScope(), BaseRevision: current.Local.Revision, PreviewSources: current.Sources, Edits: []*v1.ModelDefaultsEdit{edit}})
+	req.Header().Set(store.RequestKeyHeader, "self-test-counterpart")
+	if _, err := s.SetModelDefaults(t.Context(), req); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("accepted a builder testing itself: %v", err)
+	}
+}

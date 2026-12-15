@@ -443,7 +443,7 @@ func (s *stack) config(id string) map[string]any {
 		config["options"] = []map[string]any{
 			selectOption("mode", "Mode", "mode", "default", claudeModes),
 			selectOption("model", "Model", "model", "claude-opus-5-5", [][2]string{
-				{"claude-opus-5-5", "Opus"}, {"claude-sonnet-5-5", "Sonnet"}, {"claude-haiku-5-5", "Haiku"}}),
+				{"claude-opus-5-5", "Opus 5.5"}, {"claude-sonnet-5-5", "Sonnet 5.5"}, {"claude-haiku-5-5", "Haiku 5.5"}, {"provider/preview-v9", "Preview 9"}}),
 			selectOption("effort", "Effort", "thought_level", "medium", [][2]string{{"low", "Low"}, {"medium", "Medium"}, {"high", "High"}}),
 		}
 		config["turns"] = [][]map[string]any{{{"text": "The governed stand-in answered."}}}

@@ -22,7 +22,7 @@ import { failure as filesFailure, filesOffered } from './server/checkouts';
 import { SIGN_IN_HARNESSES, SignInMachineState, ofHarness, registryIssue, signInsOffered, stateOn, usableOn, useSignIns } from './server/signins';
 import { captureSession, expireSession, type SessionScope } from './server/sync';
 import * as work from './server/work-records';
-// The recommendation and "Accept" of a request from the server, for BriefCard. Stage 2, part 9, sprint I.
+import type { ServerRequest } from './server/requests';
 import { questionFeedback } from './answer-feedback';
 import { answerRequestOnServer } from './server/agent-actions';
 import { LeadGrantKind, type Request as RequestRecord } from '@lgtm/api/requests';
@@ -643,10 +643,71 @@ export function briefOfServer(r: Request): boolean {
 /** The answer that "Accept" gives: the option that the recommendation names, or the recommendation or the grant itself. */
 function askedRecommendation(b: AskedBrief, options: RequestOption[]): RequestOption | null {
   const grant = b.grant === LeadGrantKind.PLAN ? tx('ui.brief_card.grant_plan') : b.grant === LeadGrantKind.START_WORK ? tx('ui.brief_card.grant_start') : undefined;
-  const label = b.recommendation ?? grant;
+  const label = grant ?? b.recommendation;
   if (label === undefined) return null;
   return options.find((o) => o.label === label) ?? { id: 'accept', label, primary: true };
 }
+/** Show every answer at once. A recommendation is an explicit choice, never a default.
+ * For a grant the label must name the privilege, regardless of the agent's recommendation.
+ * Wire option indices always refer to the original list. */
+export function QuestionForm({ r, compact = false }: { r: ServerRequest; compact?: boolean }) {
+  const questions = r.record.body.case === 'question' ? r.record.body.value.questions : [];
+  const brief = askedBrief(r);
+  const recommended = brief && questions.length === 1 ? askedRecommendation(brief, r.options ?? []) : null;
+  const grant = brief && brief.grant !== LeadGrantKind.UNSPECIFIED;
+  const [picks, setPicks] = useState<number[][]>(() => questions.map(() => []));
+  const [texts, setTexts] = useState<string[]>(() => questions.map(() => ''));
+  const { locked, feedback, pending } = questionFeedback(r, briefOfServer(r));
+  const ready = questions.length > 0 && questions.every((_, i) => (picks[i]?.length ?? 0) > 0 || !!texts[i]?.trim());
+  const accept = !!recommended && picks[0]?.length === 1 && !texts[0]?.trim() &&
+    (picks[0][0] === -1 || recommended.id === 'option:' + picks[0][0]);
+  const pick = (i: number, option: number, multiple: boolean) => {
+    setPicks(picks.map((list, k) => k !== i ? list
+      : multiple && option !== -1 ? (list.includes(option) ? list.filter(x => x !== option) : [...list.filter(x => x !== -1), option])
+      : [option]));
+    if (!multiple || option === -1) setTexts(texts.map((old, k) => i === k ? '' : old));
+  };
+  const type = (i: number, text: string, multiple: boolean) => {
+    setTexts(texts.map((old, k) => i === k ? text : old));
+    if (text) setPicks(picks.map((list, k) => k !== i ? list : multiple ? list.filter(x => x !== -1) : []));
+  };
+  const send = (e: Event) => {
+    e.preventDefault();
+    if (!ready || locked) return;
+    if (accept) {
+      const scope = captureSession();
+      if (scope) void answerRequestOnServer(scope, r.id, { answer: { case: 'accept', value: true } });
+    } else {
+      void act.answerQuestions(r.id, questions.map((_, i) => ({ options: picks[i] ?? [], ...(texts[i]?.trim() && { text: texts[i]!.trim() }) })));
+    }
+  };
+  return <form class="srq-form col" onSubmit={send} aria-busy={pending || undefined}>
+    {questions.map((q, i) => {
+      const own = q.ownText || !q.options.length;
+      const named = compact && questions.length === 1;
+      const option = (label: string, j: number, note?: string) => {
+        const suggested = j === -1 || recommended?.id === 'option:' + j;
+        return <label key={j} class="srq-option">
+          <input type={q.multiple ? 'checkbox' : 'radio'} name={`srq-${r.id}-${i}`} checked={picks[i]?.includes(j) ?? false}
+            onChange={() => pick(i, j, q.multiple)} />
+          <span><b>{label}</b>{suggested && !grant && <span class="qc-tag">{tx('mission.ask.recommended')}</span>}
+            {note && <span class="muted"> · {note}</span>}</span>
+        </label>;
+      };
+      return <fieldset disabled={locked} key={i} class="srq-question col" aria-label={named ? q.header || q.text : undefined}>
+        {!named && <legend>{q.header || q.text}</legend>}
+        {!named && q.header && q.text && <p class="flat">{q.text}</p>}
+        {recommended?.id === 'accept' && option(recommended.label, -1)}
+        {q.options.map((o, j) => option(o.label, j, o.description))}
+        {own && <input class="input" value={texts[i] ?? ''} aria-label={tx('permissions.question.own_for', { question: q.header || q.text })}
+          placeholder={tx('permissions.question.own')} onInput={(e) => type(i, e.currentTarget.value, q.multiple)} />}
+      </fieldset>;
+    })}
+    <div><button type="submit" class="btn" disabled={!ready || locked}><Icon name="send" size={13} />{tx('permissions.question.send')}</button></div>
+    {feedback}
+  </form>;
+}
+
 function BriefCard({ s, r: shown, openThread, who }: CardProps) {
   const asked = askedBrief(shown);
   // The board of the project names the task and the sprint that a question blocks.
@@ -654,8 +715,7 @@ function BriefCard({ s, r: shown, openThread, who }: CardProps) {
   const askedRec = asked ? askedRecommendation(asked, shown.options || []) : null;
   // An accepted question reads as answered with the recommendation.
   const r = asked?.accepted && askedRec ? { ...shown, answer: askedRec.label } : shown;
-  const scope = asked ? captureSession() : null;
-  const { locked, feedback, pending } = asked ? questionFeedback(r, true) : { locked: false, feedback: null, pending: false };
+  const feedback = asked && r.status !== 'open' ? questionFeedback(r, true).feedback : null;
   const now = useNow(); const a = agentOf(s, r.agent); const isQ = r.kind === 'question';
   const toView = (isQ || r.kind === 'approval') && questionsView.on && !liveMode.on;
   const [open, setOpen] = useState(() => !toView && s.ui.panelReq === r.id);
@@ -670,8 +730,7 @@ function BriefCard({ s, r: shown, openThread, who }: CardProps) {
   const brief = isQ && r.body && (heading === r.body || r.body.startsWith(heading + '\n')) ? tx('ui.request_actions.question') : heading;
   const summary = r.summary && r.summary !== r.body ? r.summary : null;
   const recShort = isQ ? (asked ? rec?.label : r.recShort || r.recommendation) : null; const id = 'qc-' + r.id;
-  // "Accept" on a question of ask_owner answers with the recommendation, or records the grant.
-  const accept = () => asked && scope ? answerRequestOnServer(scope, r.id, { answer: { case: 'accept', value: true } }) : act.answerRequest(r.id, rec!.id);
+  const accept = () => act.answerRequest(r.id, rec!.id);
   const askedTask = asked?.taskId !== undefined ? s.tasks.find((t) => t.id === asked.taskId) ?? work.wireTask(asked.taskId) : undefined;
   const askedSprint = asked?.sprintId !== undefined ? work.wireSprint(asked.sprintId) : undefined;
   const blocks = asked ? askedTask && <a class="link" href={href(taskPathById(r.project, askedTask.id))}>{askedTask.label} {askedTask.title}</a> : r.blocks;
@@ -704,7 +763,7 @@ function BriefCard({ s, r: shown, openThread, who }: CardProps) {
   if (liveMode.on && r.status === 'open' && r.heldBy && !live) return <section class="req qc" id={'req-' + r.id} tabindex={-1} aria-label={tx('ui.brief_card.held_brief', { brief })}>
     <b>{brief}</b>
     <Rich mode="active" text={r.body} pid={r.project} />
-    {recShort && <p class="qc-rec"><Rich mode="active" text={recShort} pid={r.project} /></p>}
+    {!asked && recShort && <p class="qc-rec"><Rich mode="active" text={recShort} pid={r.project} /></p>}
     <p class="muted">{tx('ui.brief_card.waiting_on_name', { name: agentOf(s, r.heldBy).name })}</p>
   </section>;
   // An answered card keeps everything it showed. The answer buttons leave, and one line says
@@ -742,20 +801,20 @@ function BriefCard({ s, r: shown, openThread, who }: CardProps) {
     {r.what && <section class="qc-part"><h5>{tx('ui.brief_card.background')}</h5><Paras list={r.what} /></section>}
     {(r.whyText || r.why) && <section class="qc-part why"><h5>{tx('ui.brief_card.impact')}</h5><Paras list={r.whyText || r.why} /></section>}
     {(asked ? asked.rationale : r.recWhy) && <section class="qc-part reco"><h5><Icon name="sparkles" size={13} />{tx('ui.brief_card.rationale')}</h5><Paras list={asked ? asked.rationale : r.recWhy} /></section>}
-    {(others.length > 0 || (isQ && !done)) && <section class="qc-part">
+    {!asked && (others.length > 0 || (isQ && !done)) && <section class="qc-part">
         <h5>{tx('ui.brief_card.other_answers')}</h5>
         <ul class="qc-opts">
           {others.map((o) => <li key={o.id}>
             <div><b>{o.label}</b>{o.note && <p>{o.note}</p>}</div>
-            {!done && <button disabled={locked || liveMode.on && chatLive.requestBusy(r)} type="button" class="btn sm" onClick={() => act.answerRequest(r.id, o.id)}>
+            {!done && <button disabled={liveMode.on && chatLive.requestBusy(r)} type="button" class="btn sm" onClick={() => act.answerRequest(r.id, o.id)}>
               {tx('ui.brief_card.choose')}
             </button>}
           </li>)}
           {isQ && !done && <li class="own">
             {r.projectApproval && text.trim() && text.trim() !== 'Accepted' && <p role="status">{tx('ui.brief_card.this_answer_does_not_approve_use')}</p>}
-            <form onSubmit={(e) => { e.preventDefault(); if (!locked && text.trim()) act.answerRequest(r.id, null, text.trim()); }}>
-              <input disabled={locked} ref={own} class="input" placeholder={tx('ui.brief_card.your_own_answer')} aria-label={tx('ui.brief_card.your_own_answer')} value={text} onInput={(e) => setText((e.target as HTMLInputElement).value)} />
-              <button type="submit" class="btn sm" disabled={locked || !text.trim() || (liveMode.on && chatLive.requestBusy(r))}>{tx('ui.brief_card.send')}</button>
+            <form onSubmit={(e) => { e.preventDefault(); if (text.trim()) act.answerRequest(r.id, null, text.trim()); }}>
+              <input ref={own} class="input" placeholder={tx('ui.brief_card.your_own_answer')} aria-label={tx('ui.brief_card.your_own_answer')} value={text} onInput={(e) => setText((e.target as HTMLInputElement).value)} />
+              <button type="submit" class="btn sm" disabled={!text.trim() || (liveMode.on && chatLive.requestBusy(r))}>{tx('ui.brief_card.send')}</button>
             </form>
           </li>}
         </ul>
@@ -774,17 +833,19 @@ function BriefCard({ s, r: shown, openThread, who }: CardProps) {
     </div>
     {summary && <div class="qc-sum"><Rich mode="active" text={summary} pid={r.project} /></div>}
     {isQ && r.body && !summary && r.body !== brief && <div class="qc-sum"><Rich mode="active" text={r.body} pid={r.project} /></div>}
-    {recShort && <p class={cx('qc-rec', declined && 'declined')}>
+    {!asked && recShort && <p class={cx('qc-rec', declined && 'declined')}>
       <Icon name="sparkles" size={14} class="qc-star" />
       <span>{recShort}</span>
       {declined && <span class="qc-tag">{tx('ui.brief_card.declined')}</span>}
     </p>}
+    {asked && !done && <QuestionForm key={shown.id} r={shown as ServerRequest} compact />}
     {open && report}
     {feedback}
     {done && isQ && r.answeredAt != null && <p class="qc-meta"><span>{tx('ui.brief_card.answered_at_clock', { clock: <time>{clock(r.answeredAt)}</time> })}</span></p>}
     {done && r.projectApproval && <p role="status">{approvalOutcome}</p>}
     <div class="req-actions qc-actions">
-      {done && <>
+      {asked && done && <span class="qc-outcome"><b>{outcome.label}</b>{outcome.text && <span>{outcome.text}</span>}</span>}
+      {!asked && done && <>
         {(!isQ || rec) && <button type="button" disabled class={cx('btn', outcome.tone === 'yes' && !outcome.typed && 'chosen yes')}>
         <Icon name={isQ ? 'sparkles' : 'check'} size={14} />
         {outcome.tone === 'yes' && !outcome.typed ? outcome.label : isQ ? tx('ui.brief_card.accept') : tx('ui.brief_card.allow')}
@@ -798,17 +859,17 @@ function BriefCard({ s, r: shown, openThread, who }: CardProps) {
         {outcome.text && <span>{outcome.text}</span>}
       </span>}
       </>}
-      {!done && <>
+      {!asked && !done && <>
         {!isQ && liveMode.on && liveSplit(tx('ui.request_actions.allow'), 'check', 'Always allow', 'allow_once', 'allow_always')}
         {!isQ && liveMode.on && liveSplit(tx('ui.request_actions.deny'), 'x', 'Always deny', 'reject_once', 'reject_always')}
         {!isQ && liveMode.on && opts.filter((o) => !['allow_once', 'allow_always', 'reject_once', 'reject_always'].includes(o.kind!)
         || (o.kind === 'allow_always' && !opts.some((x) => x.kind === 'allow_once')) || (o.kind === 'reject_always' && !opts.some((x) => x.kind === 'reject_once')))
         .map((o) => <button key={o.id} disabled={chatLive.requestBusy(r)} type="button" class="btn" onClick={() => answer(o.id)}>{o.label}</button>)}
-        {rec && !declined && <button disabled={liveMode.on && chatLive.requestBusy(r) || locked} aria-busy={pending || undefined} type="button" class="btn" aria-describedby={about} onClick={accept}>
+        {rec && !declined && <button disabled={liveMode.on && chatLive.requestBusy(r)} type="button" class="btn" aria-describedby={about} onClick={accept}>
         <Icon name="sparkles" size={14} class="qc-star" />
         {tx('ui.brief_card.accept')}
       </button>}
-        {rec && !declined && <button disabled={locked} type="button" class="btn" aria-describedby={about} onClick={deny}><Icon name="x" size={14} />{tx('ui.brief_card.deny')}</button>}
+        {rec && !declined && <button type="button" class="btn" aria-describedby={about} onClick={deny}><Icon name="x" size={14} />{tx('ui.brief_card.deny')}</button>}
         {!isQ && !liveMode.on && split(tx('ui.request_actions.allow'), 'check', 'Always allow', 'allow')}
         {!isQ && !liveMode.on && split(tx('ui.request_actions.deny'), 'x', 'Always deny', 'deny')}
       </>}
@@ -1410,6 +1471,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
       if (!x.enabled) return tx('service.sub_state.turned_off');
       switch (registryIssue(x, machineId)) {
         case 'auth': return tx('signins.state.auth_required');
+        case 'preparing': return tx('signins.state.preparing_profile');
         case 'profile': return tx('signins.state.missing_chat_profile');
         case 'check': return tx('signins.state.check_failed');
       }

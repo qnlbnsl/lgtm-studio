@@ -117,6 +117,9 @@ message QuestionAsked {
   string message = 1;
   // The questions, from 1 to 4.
   repeated Question questions = 2;
+  // Server-stored proposal data for an import question created by ask_owner.
+  // Ignored for questions reported directly by a harness.
+  repeated string import_deliverables = 3;
 }
 
 // Question is one question of a form.

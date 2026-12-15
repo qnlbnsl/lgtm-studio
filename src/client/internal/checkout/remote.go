@@ -88,7 +88,11 @@ func (c *Checkout) CheckRemote(ctx context.Context, spec *linkv1.GitRemoteSpec, 
 	if openErr != nil || statErr != nil || !os.SameFile(opened, current) {
 		return target, RemoteResult(RemoteChanged, "")
 	}
-	if c.ReadOnly || isMainWorktree(ctx, c.git, c.Path) {
+	if spec.GetStudioSetup() {
+		if !c.ReadOnly || spec.GetUpstream().GetRef() != "refs/heads/"+spec.GetExpectedBranch() {
+			return target, RemoteResult(RemoteProtected, "")
+		}
+	} else if c.ReadOnly || isMainWorktree(ctx, c.git, c.Path) {
 		return target, RemoteResult(RemoteProtected, "")
 	}
 	branch, expected := spec.GetExpectedBranch(), spec.GetExpectedHead()
@@ -159,7 +163,7 @@ func remoteOutcome(state linkv1.GitRemoteState, head string) RemoteOutcome {
 func (c *Checkout) RunRemote(ctx context.Context, req *linkv1.GitRemote,
 	transfer func(context.Context, RemoteTarget, bool) (string, linkv1.GitRemoteState)) RemoteOutcome {
 	pull := req.GetOperation() == linkv1.GitRemoteOperation_GIT_REMOTE_OPERATION_PULL
-	if !pull && req.GetOperation() != linkv1.GitRemoteOperation_GIT_REMOTE_OPERATION_FETCH {
+	if req.GetSpec().GetStudioSetup() || !pull && req.GetOperation() != linkv1.GitRemoteOperation_GIT_REMOTE_OPERATION_FETCH {
 		return remoteOutcome(RemoteUnsupported, "")
 	}
 	release, acquired := c.BeginGitRemote()

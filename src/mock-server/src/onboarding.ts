@@ -205,7 +205,8 @@ export function registerGitHubSignIn(router: ConnectRouter, needSession: (ctx: H
     },
     startGitHubSignIn(_req, ctx) {
       needSession(ctx);
-      const id = crypto.randomUUID();
+      // The sample runs in the page, including on plain HTTP without randomUUID.
+      const id = crypto.randomUUID?.() ?? 'sample-github-' + signIns.size;
       const expiresAt = Date.now() + 15 * 60_000;
       signIns.set(id, { polls: 0, state: GithubSignInState.WAITING, expiresAt });
       return {

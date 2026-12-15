@@ -19,6 +19,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -43,6 +44,12 @@ type choicesAgent struct {
 	activeTurn *int64
 	lastTurn   int64
 }
+
+// Retain a successful manual change for resume, separately from the
+// effective identifiers reported by a running harness.
+const updateAgentChoice = `UPDATE agents SET model_id = $2, effort_id = $3,
+    owner_model_id = CASE WHEN owner_harness_default THEN $2 END,
+    owner_effort_id = CASE WHEN owner_harness_default THEN $3 END`
 
 const choicesAgentColumns = `id, machine_id, harness, state, start_id, model_id, effort_id, requested_model_id,
     requested_effort_id, choices_command_id, active_turn, last_turn`
@@ -164,8 +171,8 @@ func (s *Service) setAgentChoicesAndSignIn(ctx context.Context, tx *store.Tx, ag
 		}
 	}
 	var machineID string
-	var chat bool
-	err := tx.QueryRow(ctx, "SELECT machine_id,chat_id IS NOT NULL FROM agents WHERE id = $1", agentID).Scan(&machineID, &chat)
+	var chat, owner bool
+	err := tx.QueryRow(ctx, "SELECT machine_id,chat_id IS NOT NULL,owner_harness_default FROM agents WHERE id = $1", agentID).Scan(&machineID, &chat, &owner)
 	if chat {
 		return errChoiceUnavailable
 	}
@@ -184,13 +191,18 @@ func (s *Service) setAgentChoicesAndSignIn(ctx context.Context, tx *store.Tx, ag
 		return err
 	}
 	chosenSignIn := signInID
-	if chosenSignIn == nil && (agent.harness == "antigravity" || agent.harness == "claude") {
+	if chosenSignIn == nil && (owner || agent.harness == "antigravity" || agent.harness == "claude") {
 		if err := tx.QueryRow(ctx, "SELECT sign_in_id FROM agents WHERE id = $1", agentID).Scan(&chosenSignIn); err != nil {
 			return err
 		}
 	}
 	var description *webv1.HarnessDescription
-	if agent.harness == "claude" && chosenSignIn == nil {
+	if owner {
+		if err := modelpolicy.CheckOwnerOptions(ctx, tx, machineID, true); err != nil {
+			return errChoiceUnavailable
+		}
+		description, err = readOwnerHarnessDescription(ctx, tx, machineID, agent.harness, deref(chosenSignIn))
+	} else if agent.harness == "claude" && chosenSignIn == nil {
 		// Editing retained legacy choices does not launch a process. CreateLead, worker starts,
 		// and Resume independently require a Studio credential before a Claude launch.
 		description, err = readLeadHarnessDescription(ctx, tx, machineID, agent.harness)
@@ -210,8 +222,7 @@ func (s *Service) setAgentChoicesAndSignIn(ctx context.Context, tx *store.Tx, ag
 	}
 	if !agent.living() {
 		// A final agent, which may have outlived its machine, stores the choice for its next start.
-		if _, err := tx.Exec(ctx, `
-UPDATE agents SET model_id = $2, effort_id = $3, requested_model_id = NULL, requested_effort_id = NULL,
+		if _, err := tx.Exec(ctx, updateAgentChoice+`, requested_model_id = NULL, requested_effort_id = NULL,
     choices_command_id = NULL WHERE id = $1`, agent.id, model, effort); err != nil {
 			return err
 		}
@@ -322,7 +333,7 @@ WHERE id = $1 AND machine_id = $2 AND start_id = $3 AND requested_model_id IS NO
 		if settlement.Outcome != link.OutcomeDone {
 			return nil
 		}
-		if _, err := tx.Exec(ctx, "UPDATE agents SET model_id = $2, effort_id = $3 WHERE id = $1",
+		if _, err := tx.Exec(ctx, updateAgentChoice+" WHERE id = $1",
 			agent.id, command.GetModelId(), command.EffortId); err != nil {
 			return err
 		}
@@ -330,8 +341,7 @@ WHERE id = $1 AND machine_id = $2 AND start_id = $3 AND requested_model_id IS NO
 	}
 	switch settlement.Outcome {
 	case link.OutcomeDone:
-		if _, err := tx.Exec(ctx, `
-UPDATE agents SET model_id = $2, effort_id = $3, requested_model_id = NULL, requested_effort_id = NULL,
+		if _, err := tx.Exec(ctx, updateAgentChoice+`, requested_model_id = NULL, requested_effort_id = NULL,
     choices_command_id = NULL WHERE id = $1`, agent.id, command.GetModelId(), command.EffortId); err != nil {
 			return err
 		}

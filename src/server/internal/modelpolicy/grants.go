@@ -122,7 +122,7 @@ func (s *Service) validateGrantSurface(ctx context.Context, q Querier, r *v1.Gra
 			return invalid
 		}
 		approved := false
-		for _, h := range s.list.HarnessModels {
+		for _, h := range s.catalog().HarnessModels {
 			if h.Harness == c.Harness && h.ModelID == c.ModelId && h.Canonical == c.CanonicalModel {
 				approved = slices.Contains(h.Efforts, c.EffortId) && slices.Contains(h.Tiers, "standard")
 			}

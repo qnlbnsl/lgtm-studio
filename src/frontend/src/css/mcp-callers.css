@@ -1,0 +1,15 @@
+.mcp-callers, .mcp-caller, .mcp-caller-form, .mcp-token {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+.mcp-callers > .btn, .mcp-caller > .btn { justify-self: start; }
+.mcp-caller { border-top: 1px solid var(--color-line); padding-top: var(--space-3); gap: var(--space-1); }
+.mcp-caller-form fieldset { border: none; padding: 0; margin: 0; min-width: 0; }
+.mcp-caller-form legend { padding: 0; font-weight: var(--weight-medium); }
+.mcp-caller-form fieldset label { display: flex; align-items: baseline; gap: var(--space-2); padding-block: var(--space-1); }
+.mcp-caller-form input[type=checkbox], .mcp-caller-form input[type=radio] { flex: none; margin: 0; }
+.mcp-caller-form .input, .mcp-token .input { width: 100%; min-width: 0; }
+.mcp-token textarea.input { height: auto; min-height: 5em; resize: vertical; }
+.mcp-projects { max-height: 12rem; overflow: auto; padding-inline: var(--space-3); }
+.mcp-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }

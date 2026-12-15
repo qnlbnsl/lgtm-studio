@@ -44,6 +44,7 @@ type browserLease struct {
 	closed              chan struct{}
 	ready               chan struct{}
 	polling             bool
+	listening, granted  bool
 	call                *browserCall
 }
 
@@ -57,39 +58,61 @@ type browserCall struct {
 func NewBrowserService(db *store.Store) *BrowserService { return &BrowserService{db: db} }
 
 func (s *BrowserService) OpenBrowser(ctx context.Context, req *connect.Request[webv1.OpenBrowserRequest]) (*connect.Response[webv1.OpenBrowserResponse], error) {
-	session, ok := SessionVerifier(ctx)
-	if !ok {
-		return nil, connect.NewError(connect.CodeUnauthenticated, auth.ErrNoSession)
+	token, err := s.begin(ctx, req.Msg.AgentId, false)
+	if err != nil {
+		return nil, err
 	}
-	agent := req.Msg.AgentId
-	if agent == "" || len(agent) > 128 || strings.ContainsRune(agent, 0) {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("Choose an active agent."))
-	}
-	var start string
-	err := s.db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		return tx.QueryRow(ctx, `
-SELECT start_id FROM agents
-WHERE id = $1 AND start_id IS NOT NULL AND role <> 'global_chat' AND NOT chat_retired
-    AND state IN ('starting', 'working', 'idle')`, agent).Scan(&start)
-	})
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, connect.NewError(connect.CodeUnavailable, errors.New("The agent could not be checked."))
-	}
-	if start == "" {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("Choose an active agent with Studio tools."))
-	}
-	token := s.open(session, agent, start)
 	return connect.NewResponse(&webv1.OpenBrowserResponse{Token: token}), nil
 }
 
-func (s *BrowserService) open(session auth.Verifier, agent, start string) string {
+func (s *BrowserService) ListenBrowser(ctx context.Context, req *connect.Request[webv1.ListenBrowserRequest]) (*connect.Response[webv1.ListenBrowserResponse], error) {
+	token, err := s.begin(ctx, req.Msg.AgentId, true)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&webv1.ListenBrowserResponse{Token: token}), nil
+}
+
+func (s *BrowserService) begin(ctx context.Context, agent string, listen bool) (string, error) {
+	session, ok := SessionVerifier(ctx)
+	if !ok {
+		return "", connect.NewError(connect.CodeUnauthenticated, auth.ErrNoSession)
+	}
+
+	if agent == "" || len(agent) > 128 || strings.ContainsRune(agent, 0) {
+		return "", connect.NewError(connect.CodeInvalidArgument, errors.New("Choose an active agent."))
+	}
+	var start, role string
+	err := s.db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		return tx.QueryRow(ctx, `
+SELECT start_id,role FROM agents
+WHERE id = $1 AND start_id IS NOT NULL AND role <> 'global_chat' AND NOT chat_retired
+    AND state IN ('starting', 'working', 'idle')`, agent).Scan(&start, &role)
+	})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", connect.NewError(connect.CodeUnavailable, errors.New("The agent could not be checked."))
+	}
+	if start == "" {
+		return "", connect.NewError(connect.CodeFailedPrecondition, errors.New("Choose an active agent with Studio tools."))
+	}
+	if listen && role != "lead" && role != "team_lead" {
+		return "", connect.NewError(connect.CodePermissionDenied, errors.New("Only a lead can open a browser tab."))
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if listen && s.lease != nil && time.Now().Before(s.lease.expires) {
+		return "", connect.NewError(connect.CodeAlreadyExists, errors.New("Another chat is using the browser."))
+	}
+	return s.openLocked(session, agent, start, listen), nil
+}
+
+func (s *BrowserService) openLocked(session auth.Verifier, agent, start string, listen bool) string {
 	if s.lease != nil {
 		close(s.lease.closed)
 	}
 	s.lease = &browserLease{
 		session: session, token: rand.Text(), agent: agent, start: start,
+		listening: listen, granted: !listen,
 		expires: time.Now().Add(browserLeaseTime), closed: make(chan struct{}), ready: make(chan struct{}, 1),
 	}
 	return s.lease.token
@@ -169,6 +192,11 @@ func (s *BrowserService) AnswerBrowser(ctx context.Context, req *connect.Request
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("The browser reply is invalid or too large."))
 	}
 	s.lease.call = nil
+	// A lead listener is not a grant. Its desktop must acknowledge an
+	// approved, visible tab before any content command can be relayed.
+	if c.command.Action == "open" {
+		s.lease.granted = m.Error == "" && m.Result != "" && (c.command.Focus == nil || c.command.GetFocus())
+	}
 	if m.Error != "" {
 		c.reply <- browserRefusal(m.Error)
 	} else {
@@ -192,7 +220,7 @@ func (s *BrowserService) CallTool(ctx context.Context, req *linkv1.CallToolReque
 		return browserRefusal("The browser action was cancelled.")
 	}
 	if !browsercommand.Valid(command) {
-		return browserRefusal("Use read, click, fill, scroll or navigate with the arguments for that action.")
+		return browserRefusal("Use open, read, click, fill, scroll or navigate with the arguments for that action.")
 	}
 	s.mu.Lock()
 	l := s.lease
@@ -200,12 +228,23 @@ func (s *BrowserService) CallTool(ctx context.Context, req *linkv1.CallToolReque
 		s.mu.Unlock()
 		return browserRefusal("The owner is not sharing a browser tab with this session.")
 	}
+	if command.Action == "open" && !l.listening {
+		s.mu.Unlock()
+		return browserRefusal("Stop the current manual tab share before asking a lead to open a new tab.")
+	}
+	if command.Action != "open" && !l.granted {
+		s.mu.Unlock()
+		return browserRefusal("Open a tab with focus or ask the owner to share one before reading it.")
+	}
 	if l.call != nil || slices.Contains(s.recent[:], req.CallId) {
 		s.mu.Unlock()
 		return browserRefusal("This browser action is a duplicate or another action is still waiting.")
 	}
 	s.recent[s.next] = req.CallId
 	s.next = (s.next + 1) % len(s.recent)
+	if command.Action == "open" {
+		l.granted = false
+	}
 	c := &browserCall{id: req.CallId, command: command, reply: make(chan *linkv1.CallToolResponse, 1)}
 	l.call = c
 	select {
@@ -213,12 +252,17 @@ func (s *BrowserService) CallTool(ctx context.Context, req *linkv1.CallToolReque
 	default:
 	}
 	s.mu.Unlock()
+	timeout := browserActionTime
+	switch command.Action {
+	case "open", "click", "fill", "navigate":
+		timeout = 75 * time.Second
+	}
 	select {
 	case reply := <-c.reply:
 		return reply
 	case <-ctx.Done():
 	case <-l.closed:
-	case <-time.After(browserActionTime):
+	case <-time.After(timeout):
 	}
 	s.mu.Lock()
 	if l.call == c {

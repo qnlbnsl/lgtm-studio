@@ -214,6 +214,11 @@ func TestNativeObservationAcceptsOnlyVerifiedHarnessAliases(t *testing.T) {
 func TestVersionedAliasObservation(t *testing.T) {
 	s, _ := fixture(t)
 	r := &v1.ModelResolution{Id: "resolution", AttemptId: "attempt", Selection: &v1.ModelSelection{Harness: "claude", ModelId: "claude-opus-5-5", CanonicalModel: "claude-opus-5-5", Effort: v1.ModelEffort_MODEL_EFFORT_MEDIUM, EffortId: "medium", LaunchTier: v1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD}, Placement: &v1.ModelPlacement{MachineId: "machine", SignInId: "account", CredentialRevision: 1, RunMode: "acp"}}
+	approved, ok := s.catalog().AdvertisedIdentity(r.Selection.Harness, "", r.Selection.ModelId)
+	if !ok {
+		t.Fatal("The fixture needs a published model.")
+	}
+	r.ApprovedPolicyRevision = approved.PolicyRevision
 	policy, err := s.LaunchPolicy(r)
 	if err != nil || len(policy.GetApprovedModel().GetAdapterAliases()) != 1 {
 		t.Fatalf("The launch contract lost the verified adapter mapping: %v", err)

@@ -6,7 +6,7 @@ import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
 import { expect, type Page } from '@playwright/test';
-import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
+import { serveAgentServer } from './support/agent-server';
 import { untilAborted } from './support/final-gaps-pages';
 import { serveWebsite, test } from './support/repository-server';
 import { startSetup } from './support/welcome';
@@ -25,17 +25,30 @@ const waiting = 'This repository has an instructions file, CLAUDE.md.';
 
 async function open(page: Page, website: string, mode: 'repository' | 'import' | 'setup' | 'design') {
   const web = await serveWebsite(website);
-  const folders = controlledAgentWatch(ProjectService.method.watchRepositories);
   const fresh = mode === 'import' || mode === 'setup';
   let decision = RepositoryFileDecision.WAITING;
   let report = !fresh;
+  let added = !fresh;
+  let publish!: () => void;
+  const saved = new Promise<void>((resolve) => { publish = resolve; });
   let starts = 0;
   const approved: string[] = [];
   const server = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes(router) {
     router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, AgentFilesService.typeName, MockupService.typeName, SettingsService.typeName],
     }));
-    folders.register(router);
+    // Every connection starts with the current snapshot, including a reconnect
+    // between saving the folder and displaying the first message.
+    router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
+      const present = added;
+      yield { change: { case: 'all', value: { repositories: present ? [repository] : [] } }, position: { value: present ? 2n : 1n } };
+      if (!present) {
+        await Promise.race([saved, untilAborted(signal)]);
+        if (signal.aborted) return;
+        yield { change: { case: 'saved', value: repository }, position: { value: 2n } };
+      }
+      await untilAborted(signal);
+    });
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { clients: [machine] } } };
       await untilAborted(signal);
@@ -70,7 +83,8 @@ async function open(page: Page, website: string, mode: 'repository' | 'import' |
       folders: folders.map((path) => ({ path, resolvedPath: '/fixture', repositories: [{ path: folder.resolvedPath, name: 'repository', branch: 'main', clean: true }] })),
     }));
     router.rpc(ProjectService.method.addRepository, () => {
-      folders.attempts.at(-1)!.send({ change: { case: 'saved', value: repository }, position: { value: 2n } });
+      added = true;
+      publish();
       return { repository, folder };
     });
     router.rpc(ProjectService.method.createProject, (body) => {
@@ -101,8 +115,7 @@ async function open(page: Page, website: string, mode: 'repository' | 'import' |
   try {
     await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server.origin);
     await page.goto(web.origin + '/#' + ({ repository: '/r/repo/center', import: '/home', setup: '/setup', design: '/r/repo/design/file' }[mode]));
-    await expect.poll(() => folders.attempts.length).toBeGreaterThan(0);
-    folders.attempts.at(-1)!.send({ change: { case: 'all', value: { repositories: fresh ? [] : [repository] } }, position: { value: 1n } });
+    await expect.poll(() => page.evaluate(() => window.lgtm?.store.state.server.synced)).toBe(true);
     return { approved, starts: () => starts, stop: () => Promise.all([server.stop(), web.stop()]) };
   } catch (error) {
     await Promise.all([server.stop(), web.stop()]);
@@ -128,14 +141,13 @@ test('the repository conversation never contains a file approval panel', async (
 test('adding a folder opens the repository directly after the editable first message', async ({ page, website }) => {
   const site = await open(page, website, 'import');
   try {
-    await expect.poll(() => page.evaluate(() => window.lgtm.store.state.server.synced)).toBe(true);
     await page.evaluate(() => window.lgtm.act.openDialog({ type: 'add-repository' }));
     const add = page.getByRole('dialog', { name: 'Add repository', ...exact });
     await add.getByRole('textbox', { name: /^Folder/ }).fill(folder.resolvedPath);
     await add.getByRole('button', { name: 'Add repository', ...exact }).click();
     const start = page.getByRole('dialog', { name: 'Start repository agent', ...exact });
     const goal = start.getByRole('textbox', { name: 'First message', ...exact });
-    await expect(goal).toHaveValue(/^Read this repository/);
+    await expect(goal).toHaveValue(/^Survey this repository/);
     await goal.fill('Read the repository.');
     await start.getByRole('button', { name: 'Start repository agent', ...exact }).click();
     await expect(start).toHaveCount(0);
@@ -151,7 +163,7 @@ test('first run opens the repository agent pane without starting a project', asy
   const site = await open(page, website, 'setup');
   try {
     await startSetup(page);
-    await expect(page.getByRole('list', { name: 'Detected harnesses' })).toContainText('Ready');
+    await expect(page.getByRole('list', { name: 'Agents' })).toContainText('Ready');
     await page.getByRole('button', { name: 'Continue', ...exact }).click();
     await expect(page.getByRole('button', { name: 'Refresh', ...exact })).toBeVisible();
     await page.getByRole('button', { name: /^(Keep defaults and continue|Continue without changing models)$/ }).click();

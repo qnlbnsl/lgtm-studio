@@ -114,6 +114,14 @@ func TestModelPolicyFixedEffortRequiresVerifiedCeiling(t *testing.T) {
 	if err := validateModelPolicy(s); err != nil {
 		t.Fatalf("Verified fixed effort was refused: %v", err)
 	}
+	s.LaunchPolicy.ApprovedModel.ProfileId = "owner-1"
+	observed, err := observeModelPolicy(s, sessionChoices{ModelID: s.GetModelId()})
+	if err != nil || observed.GetSelection().GetEffortId() != "fixed" {
+		t.Fatalf("missing fixed effort: %v", err)
+	}
+	if _, err = observeModelPolicy(s, sessionChoices{ModelID: s.GetModelId(), EffortID: "low"}); err == nil {
+		t.Fatal("silently accepted effort drift")
+	}
 }
 
 func TestGovernedACPConfigurationDriftStopsFutureInput(t *testing.T) {
@@ -212,4 +220,36 @@ func TestGovernedClaudeAliasConfiguration(t *testing.T) {
 			requireACPPrompt(t, f, session, acpFixtureGoal, OutputOptions{})
 		})
 	}
+}
+
+func TestOwnerChatUsesAdvertisedOptionVerbatim(t *testing.T) {
+	const id = "provider/preview-v9"
+	start := &linkv1.StartAgent{Harness: "claude", ModelId: proto.String(id), EffortId: proto.String("medium"), OwnerAccountRevision: 1,
+		SignInId: proto.String("019b0000-0000-7000-8000-000000000002"), PermissionLevel: linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW}
+	if err := validateModelPolicy(start); err != nil {
+		t.Fatal(err)
+	}
+	mixed := proto.CloneOf(start)
+	mixed.LaunchPolicy = policyStart().LaunchPolicy
+	if validateModelPolicy(mixed) == nil {
+		t.Fatal("manual choice also authorized a team policy")
+	}
+	config := func(mode, model string) []acpFields {
+		c := acpFixtureConfig(mode, model, "medium")
+		c[1] = acpSelect("model", "model", model, acpChoice("default", "Default"), acpChoice(id, "New preview"))
+		return c
+	}
+	script := acpScript{}.initializeVersion("0.999.0").expect("session/new", nil).
+		reply(acpFields{"sessionId": acpFixtureSession, "configOptions": config("default", "default")}).
+		config("mode", "auto", config("auto", "default")).
+		config("model", id, config("auto", id)).config("effort", "medium", config("auto", id)).
+		turn(acpFixtureGoal).reply(acpFields{"stopReason": "end_turn"})
+	f := buildACPFixture(t).start(t, script)
+	session, err := openSession(f.ctx, f.guard, f.dir)
+	requireACPSession(t, session, err)
+	choices, err := session.configure(f.ctx, start)
+	if err != nil || choices.ModelID != id || choices.EffortID != "medium" {
+		t.Fatalf("choices %v: %v", choices, err)
+	}
+	requireACPPrompt(t, f, session, acpFixtureGoal, OutputOptions{})
 }

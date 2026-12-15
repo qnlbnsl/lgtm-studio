@@ -233,7 +233,7 @@ func (s *Service) Recover(ctx context.Context, tx *store.Tx, id string) (bool, e
 			}
 		}
 		req.Scopes = exact
-		result, err := s.list.Resolve(req)
+		result, err := s.catalog().Resolve(req)
 		if err != nil {
 			return false, err
 		}

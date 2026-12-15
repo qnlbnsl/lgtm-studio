@@ -5,6 +5,9 @@
 !go.sum
 !src/server/**
 !src/internal/platform/**
+!src/internal/addonpkg/**
+!src/contracts/schemas/**
+!third_party/lgtm-studio-plugins/**
 !src/contracts/gen/go/**
 !src/contracts/registryhome/**
 !src/contracts/sessionbackup/**

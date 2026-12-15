@@ -207,7 +207,7 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 		return string(CommandPushBranch), &linkv1.Command{Action: &linkv1.Command_PushCheckout{
 			PushCheckout: &linkv1.PushCheckout{
 				FolderId: push.GetFolderId(), ResolvedPath: push.GetResolvedPath(), OperationId: push.GetOperationId(),
-				Spec: &linkv1.GitRemoteSpec{ExpectedBranch: spec.GetExpectedBranch(), ExpectedHead: spec.GetExpectedHead(),
+				Spec: &linkv1.GitRemoteSpec{StudioSetup: spec.GetStudioSetup(), ExpectedBranch: spec.GetExpectedBranch(), ExpectedHead: spec.GetExpectedHead(),
 					Upstream: &linkv1.GitUpstream{Remote: upstream.GetRemote(), Ref: upstream.GetRef()}},
 			},
 		}}, nil

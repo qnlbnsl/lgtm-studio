@@ -28,8 +28,8 @@ func TestValidCallToolAdmitsEveryTool(t *testing.T) {
 	arms := admissionCall().ProtoReflect().Descriptor().Oneofs().ByName("tool").Fields()
 	// The five tools of sprint 7, the 26 tools of stage 1, the nine tools of stage 2, the tools for
 	// reading Actions runs and editing OpenPencil designs, answer_worker and the promoted history tool and the two repository
-	// chat tools, plus the shared browser tab.
-	const wantTools = 47
+	// chat tools, plus the shared browser tab and session reports.
+	const wantTools = 48
 	if arms.Len() != wantTools {
 		t.Fatalf("The contract offers %d tools, want %d. Check that Link admits any new tool on purpose.", arms.Len(), wantTools)
 	}

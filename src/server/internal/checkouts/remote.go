@@ -117,9 +117,9 @@ func validRemoteRequest(msg *webv1.OperateGitRemoteRequest) bool {
 
 func remoteSpec(msg *webv1.OperateGitRemoteRequest) *linkv1.GitRemoteSpec {
 	return &linkv1.GitRemoteSpec{
-		ExpectedBranch: msg.GetExpectedBranch(),
-		ExpectedHead:   msg.GetExpectedHead(),
-		Upstream:       &linkv1.GitUpstream{Remote: msg.GetUpstream().GetRemote(), Ref: msg.GetUpstream().GetRef()},
+		StudioSetup: msg.GetStudioSetup(), ExpectedBranch: msg.GetExpectedBranch(),
+		ExpectedHead: msg.GetExpectedHead(),
+		Upstream:     &linkv1.GitUpstream{Remote: msg.GetUpstream().GetRemote(), Ref: msg.GetUpstream().GetRef()},
 	}
 }
 
@@ -191,7 +191,7 @@ func (s *Service) startRemote(ctx context.Context, tx *store.Tx, msg *webv1.Oper
 	if err != nil {
 		return nil, err
 	}
-	if c.readOnly() {
+	if c.readOnly() != msg.StudioSetup || msg.StudioSetup && msg.Operation != remotePush {
 		return nil, readOnly()
 	}
 
@@ -225,7 +225,15 @@ WHERE p.id = $1 AND NOT p.deleted`, c.projectID, c.machineID, c.path).Scan(&fold
 	if err != nil {
 		return nil, err
 	}
-	if mainPath {
+	if msg.StudioSetup {
+		var reviewed bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM repository_imports WHERE folder_id=$1 AND commit_id=$2 AND state='committed')`, folderID, msg.GetExpectedHead()).Scan(&reviewed); err != nil {
+			return nil, err
+		}
+		if !mainPath || !reviewed || folderID != msg.GetCheckout().GetFolderId() || msg.GetUpstream().GetRef() != "refs/heads/"+msg.GetExpectedBranch() {
+			return nil, readOnly()
+		}
+	} else if mainPath {
 		return nil, readOnly()
 	}
 	state, err := s.admitRemote(ctx, tx, c, msg, main, target)
@@ -268,7 +276,7 @@ func (s *Service) admitRemote(ctx context.Context, tx *store.Tx, c checkout, msg
 	}
 	if msg.GetOperation() == remotePush {
 		branch := strings.TrimPrefix(msg.GetUpstream().GetRef(), "refs/heads/")
-		if branch == main || branch == target {
+		if !msg.StudioSetup && (branch == main || branch == target) {
 			return remoteProtected, nil
 		}
 	}
@@ -433,6 +441,11 @@ WHERE id = $1 AND machine_id = $2 AND command_id = $3 AND state = 12 FOR UPDATE`
 	if !valid || (state == remoteSucceeded || state == remoteUpToDate) && result.PushBranch.GetLocalCommit() != acceptedHead {
 		// A decline may also be a replay after the original attempt reached the remote.
 		state, head = remoteUnknown, nil
+	}
+	if push.GetSpec().GetStudioSetup() && (state == remoteSucceeded || state == remoteUpToDate) {
+		if _, err := tx.Exec(ctx, "UPDATE repository_imports SET state='ready' WHERE folder_id=$1 AND state='committed' AND commit_id=$2", push.GetFolderId(), acceptedHead); err != nil {
+			return err
+		}
 	}
 	return saveRemoteOutcome(ctx, tx, id, state, head, remoteFailure(state, result.PushBranch.GetFailure()))
 }

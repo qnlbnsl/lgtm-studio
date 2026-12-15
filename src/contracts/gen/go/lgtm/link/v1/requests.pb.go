@@ -701,9 +701,12 @@ type QuestionAsked struct {
 	// The masked message above the questions, at most 4,096 bytes.
 	Message string `protobuf:"bytes,1,opt,name=message,proto3" json:"message,omitempty"`
 	// The questions, from 1 to 4.
-	Questions     []*Question `protobuf:"bytes,2,rep,name=questions,proto3" json:"questions,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Questions []*Question `protobuf:"bytes,2,rep,name=questions,proto3" json:"questions,omitempty"`
+	// Server-stored proposal data for an import question created by ask_owner.
+	// Ignored for questions reported directly by a harness.
+	ImportDeliverables []string `protobuf:"bytes,3,rep,name=import_deliverables,json=importDeliverables,proto3" json:"import_deliverables,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *QuestionAsked) Reset() {
@@ -746,6 +749,13 @@ func (x *QuestionAsked) GetMessage() string {
 func (x *QuestionAsked) GetQuestions() []*Question {
 	if x != nil {
 		return x.Questions
+	}
+	return nil
+}
+
+func (x *QuestionAsked) GetImportDeliverables() []string {
+	if x != nil {
+		return x.ImportDeliverables
 	}
 	return nil
 }
@@ -1322,10 +1332,11 @@ const file_lgtm_link_v1_requests_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\rR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x16\n" +
 	"\x06allows\x18\x03 \x01(\bR\x06allows\x123\n" +
-	"\x05level\x18\x04 \x01(\x0e2\x1d.lgtm.link.v1.PermissionLevelR\x05level\"_\n" +
+	"\x05level\x18\x04 \x01(\x0e2\x1d.lgtm.link.v1.PermissionLevelR\x05level\"\x90\x01\n" +
 	"\rQuestionAsked\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x124\n" +
-	"\tquestions\x18\x02 \x03(\v2\x16.lgtm.link.v1.QuestionR\tquestions\"\xa5\x01\n" +
+	"\tquestions\x18\x02 \x03(\v2\x16.lgtm.link.v1.QuestionR\tquestions\x12/\n" +
+	"\x13import_deliverables\x18\x03 \x03(\tR\x12importDeliverables\"\xa5\x01\n" +
 	"\bQuestion\x12\x16\n" +
 	"\x06header\x18\x01 \x01(\tR\x06header\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x126\n" +

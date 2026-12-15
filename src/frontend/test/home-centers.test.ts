@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import {
   centerTabs, pickCenter, countRows, inScope, joinWords, landingIndex, mergeShown, moveTo, nearestSize, newCenterName, nextSort,
-  offeredSizes, shownColumns, sizeForSpan, snapSize, spanAt, compareBy, durationMs, PHONE_STEP,
+  offeredSizes, shownColumns, dimensions, compareBy, durationMs,
 } from '../src/screens/home/layout.ts';
 
 test('a widget offers its listed sizes in the order S, M, L, and Medium when it lists none', () => {
@@ -18,20 +18,14 @@ test('a wanted size snaps to the nearest size the widget offers', () => {
   expect(nearestSize('L', ['S', 'M', 'L'])).toBe('L');
 });
 
-test('a corner drag covers columns of four on a desk and two on a phone', () => {
-  expect(sizeForSpan(0.4, 4, 'M')).toBe('S');
-  expect(sizeForSpan(1, 4, 'M')).toBe('S');
-  expect(sizeForSpan(2, 4, 'S')).toBe('M');
-  expect(sizeForSpan(3, 4, 'S')).toBe('M');
-  expect(sizeForSpan(3.6, 4, 'S')).toBe('L');
-  expect(sizeForSpan(9, 4, 'S')).toBe('L');
-  expect(sizeForSpan(1, 2, 'L')).toBe('S');
-  expect(sizeForSpan(2, 2, 'S')).toBe('M');
-  expect(sizeForSpan(2, 2, 'L')).toBe('L');
-  // A grid 1000 pixels wide with a 12-pixel gap has columns of 253 pixels. Dragging to 500 pixels covers two.
-  expect(Math.round(spanAt(500, 0, 1000, 4, 12))).toBe(2);
-  expect(snapSize(spanAt(240, 0, 1000, 4, 12), 4, 'L', ['M', 'L'])).toBe('M');
-  expect(snapSize(spanAt(990, 0, 1000, 4, 12), 4, 'M', ['M', 'L'])).toBe('L');
+test('a custom width uses the largest offered layout that fits and respects the minimum', () => {
+  const tile = { key: 'attention', size: 'L' as const, sizes: ['M', 'L'], columns: 0, height: 0 };
+  const resized = dimensions(tile, -3, 0, 220);
+  expect(resized).toEqual({ key: tile.key, columns: 9, height: 0, size: 'M' });
+  expect(dimensions(tile, -12, 0, 220).columns).toBe(6);
+  expect(dimensions({ ...tile, ...resized }, 1, 0, 220).columns).toBe(10);
+  expect(dimensions({ ...tile, sizes: ['S', 'L'] }, -3, 0, 220).size).toBe('S');
+  expect(dimensions(tile, 9, 0, 220).columns).toBe(12);
 });
 
 test('moving and dropping keep every item once', () => {
@@ -65,6 +59,7 @@ test('a new command center gets a name no other one has, within 24 characters', 
   expect(newCenterName('My command center', [])).toBe('My command center');
   expect(newCenterName('My command center', ['My command center'])).toBe('My command center 2');
   expect(newCenterName('My command center', ['My command center', 'My command center 2'])).toBe('My command center 3');
+  expect(newCenterName('My command center', ['My Command Center'])).toBe('My command center 2');
   const long = 'A name of exactly 24 chr';
   expect(newCenterName(long, [long])).toBe('A name of exactly 24 c 2');
   expect(newCenterName(long, [long]).length).toBe(24);
@@ -117,14 +112,11 @@ test('a figure counts sample rows through the tone map', () => {
   expect(countRows(rows, [failed])).toBe(3);
 });
 
-test('on a phone the corner chooses Medium or Large by height, since both fill the row', () => {
-  expect(sizeForSpan(2, 2, 'M', PHONE_STEP)).toBe('L');
-  expect(sizeForSpan(2, 2, 'L', -PHONE_STEP)).toBe('M');
-  expect(sizeForSpan(2, 2, 'L', PHONE_STEP - 1)).toBe('L');
-  expect(sizeForSpan(2, 2, 'S', 0)).toBe('M');
-  expect(sizeForSpan(1, 2, 'L', PHONE_STEP)).toBe('S');
-  // A desk ignores the height.
-  expect(sizeForSpan(2, 4, 'M', 500)).toBe('M');
+test('vertical drags change height independently from the responsive width', () => {
+  const tile = { key: 'next', size: 'M' as const, sizes: ['S', 'M', 'L'], columns: 9, height: 0 };
+  expect(dimensions(tile, 0, 35, 210)).toMatchObject({ columns: 9, height: 245, size: 'M' });
+  expect(dimensions(tile, 0, -130, 210).height).toBe(152);
+  expect(dimensions(tile, 0, 2000, 210).height).toBe(1200);
 });
 
 test('a CSS duration in seconds or milliseconds becomes milliseconds', () => {

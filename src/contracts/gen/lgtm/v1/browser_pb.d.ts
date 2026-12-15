@@ -45,6 +45,38 @@ export declare type OpenBrowserResponse = Message<"lgtm.v1.OpenBrowserResponse">
 export declare const OpenBrowserResponseSchema: GenMessage<OpenBrowserResponse>;
 
 /**
+ * @generated from message lgtm.v1.ListenBrowserRequest
+ */
+export declare type ListenBrowserRequest = Message<"lgtm.v1.ListenBrowserRequest"> & {
+  /**
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ListenBrowserRequest.
+ * Use `create(ListenBrowserRequestSchema)` to create a new message.
+ */
+export declare const ListenBrowserRequestSchema: GenMessage<ListenBrowserRequest>;
+
+/**
+ * @generated from message lgtm.v1.ListenBrowserResponse
+ */
+export declare type ListenBrowserResponse = Message<"lgtm.v1.ListenBrowserResponse"> & {
+  /**
+   * @generated from field: string token = 1;
+   */
+  token: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ListenBrowserResponse.
+ * Use `create(ListenBrowserResponseSchema)` to create a new message.
+ */
+export declare const ListenBrowserResponseSchema: GenMessage<ListenBrowserResponse>;
+
+/**
  * @generated from message lgtm.v1.PollBrowserRequest
  */
 export declare type PollBrowserRequest = Message<"lgtm.v1.PollBrowserRequest"> & {
@@ -159,13 +191,13 @@ export declare type CloseBrowserResponse = Message<"lgtm.v1.CloseBrowserResponse
 export declare const CloseBrowserResponseSchema: GenMessage<CloseBrowserResponse>;
 
 /**
- * A command operates only on the shared tab. The agent cannot choose a tab.
+ * A lead may request a fresh tab. All other actions require an approved share.
  *
  * @generated from message lgtm.v1.BrowserCommand
  */
 export declare type BrowserCommand = Message<"lgtm.v1.BrowserCommand"> & {
   /**
-   * One of read, click, fill, scroll or navigate.
+   * One of open, read, click, fill, scroll or navigate.
    *
    * @generated from field: string action = 1;
    */
@@ -190,6 +222,13 @@ export declare type BrowserCommand = Message<"lgtm.v1.BrowserCommand"> & {
    * @generated from field: int32 delta = 5;
    */
   delta: number;
+
+  /**
+   * Only for open. Show the Browser view by default.
+   *
+   * @generated from field: optional bool focus = 6;
+   */
+  focus?: boolean | undefined;
 };
 
 /**
@@ -214,6 +253,16 @@ export declare const BrowserService: GenService<{
     methodKind: "unary";
     input: typeof OpenBrowserRequestSchema;
     output: typeof OpenBrowserResponseSchema;
+  },
+  /**
+   * Subscribe a visible lead conversation to open requests without replacing a share.
+   *
+   * @generated from rpc lgtm.v1.BrowserService.ListenBrowser
+   */
+  listenBrowser: {
+    methodKind: "unary";
+    input: typeof ListenBrowserRequestSchema;
+    output: typeof ListenBrowserResponseSchema;
   },
   /**
    * Poll for up to three seconds. Poll again immediately to renew the lease.

@@ -1,3 +1,4 @@
+import { modelOptions } from '../model-options';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentState, type Agent, type ContextUse, type HarnessChoice } from '@lgtm/api/agents';
 import type { Client, WatchClientsResponse } from '@lgtm/api/clients';
@@ -194,6 +195,8 @@ export function projectAgentRecords(s: State): void {
     const folder = repo?.folderRecords?.find((f) => f.id === project.folderId && f.clientId === project.clientId);
     projects.push({
       id: project.id, repo: project.repositoryId, lead: lead.id, machine: project.clientId, name: project.name,
+      ...(project.importRequestId && { importRequestId: project.importRequestId, importSourceAgentId: project.importSourceAgentId,
+        importDeliverables: project.importDeliverables }),
       goal: project.goal, branch: project.branch ?? '', stage: 'Define', assignment: { state: '', rows: {} },
       folder: folder?.resolvedPath ?? '', prefix: project.code, phase: '', createdAt: 0,
       ...(project.archived && { archived: true }),
@@ -444,7 +447,7 @@ export function agentChoiceMenus(scope: SessionScope, agentId: string, account?:
   if (!agent) return undefined;
   const switching = account !== undefined && account !== agent.signInId;
   const description = agentHarnessDescription(scope, agentId, account);
-  const models = (description?.models ?? []).map((model) => ({
+  const models = modelOptions(description?.models ?? []).map((model) => ({
     id: model.id, label: model.label || model.id,
     efforts: model.efforts.map((effort) => ({ id: effort.id, label: effort.label || effort.id })),
   }));

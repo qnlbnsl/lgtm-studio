@@ -301,6 +301,18 @@ func (s *Service) BuildMap(ctx context.Context, req *connect.Request[lgtmv1.Buil
 			if !held {
 				return nil, errNotConnected
 			}
+			// Deliver can steer a live turn. Check again after taking the machine
+			// lock so a map request cannot interrupt an import or other work.
+			current, err := resolve(ctx, tx, t)
+			if err != nil {
+				return nil, err
+			}
+			if current.machineID != p.machineID || current.agentID != p.agentID || current.path != p.path {
+				return nil, errAgentBusy
+			}
+			if current.activeTurn != nil {
+				return nil, errActiveTurn
+			}
 			turn, err := s.options.Deliver(ctx, tx, p.machineID, p.agentID, BuildMessage)
 			if err != nil {
 				if s.options.CannotReceive != nil && s.options.CannotReceive(err) {

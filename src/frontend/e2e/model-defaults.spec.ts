@@ -117,9 +117,9 @@ modelTest('the matrix exposes its name, headers, five groups, row and cell count
   if ((page.viewportSize()?.width ?? 1440) >= 760) for (const header of headers) await expect(table.getByRole('columnheader', { name: header, ...exact })).toBeVisible();
   else await expect(table.getByRole('columnheader', { name: /complexity/ })).toHaveCount(1);
   for (const group of ['Leads', 'Builders', 'Test writers', 'Reviewers', 'Small jobs']) await expect(table.getByRole('button', { name: `Select all of ${group}`, ...exact })).toBeVisible();
-  await expect(table.getByRole('row')).toHaveCount(21); // One header row, five group rows and fifteen work rows.
-  await expect(table.getByRole('rowgroup').nth(0).getByRole('row')).toHaveCount(1);
-  await expect(table.getByRole('rowgroup').nth(1).getByRole('row')).toHaveCount(20);
+  await expect(table.getByRole('row')).toHaveCount(22); // Two headers, five group rows and fifteen work rows.
+  await expect(table.getByRole('rowgroup', { name: 'Roles and small jobs' }).getByRole('row')).toHaveCount(7);
+  await expect(table.getByRole('rowgroup', { name: 'Work by complexity' }).getByRole('row')).toHaveCount(15);
   await expect(complexityCell(page, 'Medium')).toHaveCount(1);
   await expect(complexityCell(page, 'Medium')).toHaveAccessibleName(/^Builder · Server logic · Medium: /);
   await expect(complexityCell(page, 'Medium')).toHaveAttribute('aria-pressed', 'false');
@@ -143,8 +143,8 @@ modelTest('one cell selects, toggles off, adds with Control, and Escape clears t
 });
 
 modelTest('row and group names select their cells and filters keep rows intact', async ({ page, rig }) => {
+  test.skip((page.viewportSize()?.width ?? 1440) < 1024, 'Selecting more cells requires the matrix to remain exposed beside the sheet.');
   await page.goto(rig.origin + '/#/settings?section=models');
-  test.skip(await page.evaluate(() => innerWidth < 1024), 'Selecting more cells requires the matrix to remain exposed beside the sheet.');
   await page.getByRole('button', { name: 'Select row: Server logic', ...exact }).click();
   await expect((await panel(page, '3 kinds of work')).getByRole('heading', { name: '3 kinds of work' })).toBeVisible();
   await page.getByRole('button', { name: 'Select all of Test writers', ...exact }).click();
@@ -173,8 +173,8 @@ modelTest('the side panel reports each scope state and exposes the order control
 });
 
 modelTest('the model menu groups roles, explains disabled choices, supports keyboard and returns focus', async ({ page, rig }) => {
+  test.skip((page.viewportSize()?.width ?? 1440) < 1024, 'The menu keyboard walk is desktop only while the matrix is behind the sheet.');
   await page.goto(rig.origin + '/#/settings?section=models');
-  test.skip(await page.evaluate(() => innerWidth < 1024), 'The menu keyboard walk is desktop only while the matrix is behind the sheet.');
   await pick(page, complexityCell(page, 'Medium'), 'Medium');
   const aside = panel(page);
   const trigger = aside.getByRole('button', { name: 'Choice 1: GPT-6.1 Sol on Codex. Change model', ...exact });
@@ -348,7 +348,7 @@ modelTest('the guided first run keeps defaults, saves a draft, and offers its em
     await expect(page.getByRole('button', { name: 'Keep defaults and continue', ...exact })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Continue without changing models', ...exact })).toBeVisible();
     await page.getByRole('button', { name: 'Back', ...exact }).click();
-    const claude = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem').filter({ hasText: 'Claude Code' });
+    const claude = page.getByRole('list', { name: 'Agents', ...exact }).getByRole('listitem').filter({ hasText: 'Claude Code' });
     await claude.getByRole('button', { name: 'Sign in', ...exact }).click();
     await expect(claude).toContainText('Ready');
     await page.getByRole('button', { name: 'Continue', ...exact }).click();
@@ -399,7 +399,7 @@ for (const width of [1023, 759, 390]) modelTest(`the matrix and panel fit the ${
       await expect(switchButton).toBeVisible();
       await switchButton.click();
       await expect(matrix(page).getByRole('columnheader', { name: /complexity/i })).toHaveCount(1);
-      await expect(cell(page, /^All leads/)).toBeVisible();
+      await expect(cell(page, /^Project lead:/)).toBeVisible();
       await expect(cell(page, /^Commit and pull request messages/)).toBeVisible();
     }
   }
@@ -468,10 +468,11 @@ modelTest('the Guide table contains evaluated, provisional and unevaluated cells
   await expect(guide.getByRole('button')).toHaveCount(0);
 });
 
-modelTest('All leads is a spanning choice, lead rows inherit it, and expanded leads add nine areas each', async ({ page, rig }) => {
+modelTest('Leads has a bulk action without an extra model row, and expanded leads add nine areas each', async ({ page, rig }) => {
   test.skip((page.viewportSize()?.width ?? 1440) < 1024, 'The expanded Leads rows are checked with the desktop matrix exposed.');
   await page.goto(rig.origin + '/#/settings?section=models');
-  await expect(cell(page, /^All leads/)).toHaveAccessibleName(/All leads/);
+  await expect(cell(page, /^All leads/)).toHaveCount(0);
+  await expect(matrix(page).getByRole('rowgroup', { name: 'Roles and small jobs' }).getByText(/complexity/)).toHaveCount(0);
   await expect(cell(page, /^Project lead:/)).toHaveAccessibleName(/Project lead.*inherited/i);
   await page.getByRole('checkbox', { name: 'Show lead work areas', ...exact }).check();
   for (const role of ['Repository agent', 'Project lead', 'Team lead']) {
@@ -698,7 +699,8 @@ modelTest('the status line shows the service match, difference action, scoped lo
   await expect(panel(page).getByText('Set for this project', exact)).toBeVisible();
   await expect(panel(page).getByRole('button', { name: /^Inherit from / })).toHaveCount(1);
 
-  await pick(page, cell(page, /^All leads/));
+  await closeSheetForSave(page);
+  await page.getByRole('button', { name: 'Select all of Leads', ...exact }).click();
   await panel(page, /All leads|kinds of work/).getByRole('button', { name: 'Add a fallback', ...exact }).click();
   await save(page);
   await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
@@ -734,4 +736,21 @@ modelTest('Use all of Studio’s picks and Inherit everything require confirmati
   await expect(page.getByRole('dialog')).toContainText('Server logic');
   await page.getByRole('dialog').getByRole('button', { name: 'Inherit', ...exact }).click();
   await expect(page.getByRole('status').filter({ hasText: 'unsaved' })).toBeVisible();
+});
+
+modelTest('a test writer can prefer an independent counterpart and keep it after reload', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/settings?section=models');
+  const writer = cell(page, /^Test writer · Medium:/);
+  await pick(page, writer, 'Medium');
+  const part = panel(page, 'Test writer');
+  await part.getByLabel('Builder and effort').selectOption({ index: 1 });
+  await part.getByLabel('Preferred test writer').selectOption({ index: 1 });
+  await part.getByRole('button', { name: 'Add pairing', ...exact }).click();
+  await expect(part.getByRole('button', { name: 'Remove pairing', ...exact })).toBeVisible();
+  await save(page);
+  await page.reload();
+  await pick(page, writer, 'Medium');
+  await expect(part.getByRole('button', { name: 'Remove pairing', ...exact })).toBeVisible();
+  await part.getByRole('button', { name: 'Remove pairing', ...exact }).click();
+  await expect(part.getByRole('button', { name: 'Remove pairing', ...exact })).toHaveCount(0);
 });

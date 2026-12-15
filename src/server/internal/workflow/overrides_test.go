@@ -191,7 +191,7 @@ func newUpgradedOverridesFixture(t *testing.T, schema, from string, old func(con
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, archived boolean NOT NULL DEFAULT false,
-    deleted boolean NOT NULL DEFAULT false, kind text, folder_id text, machine_id text);
+    deleted boolean NOT NULL DEFAULT false, kind text, folder_id text, machine_id text, import_request_id text);
 CREATE TABLE repository_folders (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, resolved_path text NOT NULL);
 INSERT INTO projects (id, repository_id, archived) VALUES ('p1', '`+repoOne+`', false), ('p2', '`+repoOne+`', false), ('p3', '`+repoTwo+`', false), ('p4', '`+repoTwo+`', true);
 INSERT INTO repository_folders VALUES ('f1', '`+repoOne+`', 'machine-1', '`+checkoutPath+`'), ('f2', '`+repoTwo+`', 'machine-1', '/work/repo-two')`)

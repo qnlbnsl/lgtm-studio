@@ -278,3 +278,32 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		return nil, connect.NewError(connect.CodeUnimplemented, errInvalid)
 	}
 }
+
+// ImportAssets attaches reviewed references to the current clone. A portable
+// file cannot supply a machine, an absolute checkout or an approval.
+func (s *Service) ImportAssets(ctx context.Context, tx *store.Tx, repo, machine, checkout, head, design string, paths []string) error {
+	c := caller{target: target{repositoryID: repo}, place: place{machine: machine, checkout: checkout}, kind: "repository", mainCheckout: true}
+	if design != "" {
+		if _, err := s.recordDesign(ctx, tx, c, &linkv1.RecordDesignRequest{File: design, Commit: head}); err != nil {
+			return publicError(err)
+		}
+	}
+	if len(paths) == 0 {
+		return nil
+	}
+	req := &linkv1.RecordMocksRequest{Commit: head}
+	for _, name := range paths {
+		sum := sha256.Sum256([]byte(name))
+		req.Screens = append(req.Screens, &linkv1.MockScreenRecord{Id: "screen-" + hex.EncodeToString(sum[:8]), Name: name, Path: name, Kind: linkv1.ScreenKind_SCREEN_KIND_DESKTOP})
+	}
+	checked, err := mockPaths(req)
+	if err != nil {
+		return publicError(err)
+	}
+	objects, err := s.resolveObjects(ctx, c.place, head, checked)
+	if err != nil {
+		return publicError(err)
+	}
+	_, err = saveMocks(ctx, tx, c, req, objects)
+	return err
+}

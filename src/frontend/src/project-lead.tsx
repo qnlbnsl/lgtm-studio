@@ -1,3 +1,4 @@
+import { modelOptions } from './model-options';
 // The same four controls run on sample data and on the authenticated website.
 import { useState, useEffect } from 'preact/hooks';
 import { live, Icon } from './lib';
@@ -148,7 +149,7 @@ export function useProjectLead(s: State, machine: Id): ProjectLeadPick {
     const allowed = harness?.[axis === 'models' ? 'configuredModels' : 'configuredEfforts'];
     return allowed?.length ? rows.filter((o) => allowed.includes(o.id)) : rows;
   };
-  const models = options('models');
+  const models = modelOptions(options('models'));
   const efforts = !live.on && harness?.noEffort?.includes(selected.model) ? [] : options('efforts');
   // A different subscription or model can report a different set of efforts.
   // Never submit an old option while its replacement report is pending.

@@ -1354,6 +1354,518 @@ func (*CancelGitHubSignInResponse) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_connections_proto_rawDescGZIP(), []int{19}
 }
 
+// ListGitHubPullsRequest selects a page of open pull requests.
+type ListGitHubPullsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The stored Studio repository.
+	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// The page number starts at one. Zero selects the first page.
+	Page          uint32 `protobuf:"varint,2,opt,name=page,proto3" json:"page,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListGitHubPullsRequest) Reset() {
+	*x = ListGitHubPullsRequest{}
+	mi := &file_lgtm_v1_connections_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListGitHubPullsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListGitHubPullsRequest) ProtoMessage() {}
+
+func (x *ListGitHubPullsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_connections_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListGitHubPullsRequest.ProtoReflect.Descriptor instead.
+func (*ListGitHubPullsRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_connections_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *ListGitHubPullsRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *ListGitHubPullsRequest) GetPage() uint32 {
+	if x != nil {
+		return x.Page
+	}
+	return 0
+}
+
+// ListGitHubPullsResponse contains the most recently updated requests first.
+type ListGitHubPullsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The open requests on this page.
+	Pulls []*GitHubPull `protobuf:"bytes,1,rep,name=pulls,proto3" json:"pulls,omitempty"`
+	// A further page may be available.
+	More          bool `protobuf:"varint,2,opt,name=more,proto3" json:"more,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListGitHubPullsResponse) Reset() {
+	*x = ListGitHubPullsResponse{}
+	mi := &file_lgtm_v1_connections_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListGitHubPullsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListGitHubPullsResponse) ProtoMessage() {}
+
+func (x *ListGitHubPullsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_connections_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListGitHubPullsResponse.ProtoReflect.Descriptor instead.
+func (*ListGitHubPullsResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_connections_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *ListGitHubPullsResponse) GetPulls() []*GitHubPull {
+	if x != nil {
+		return x.Pulls
+	}
+	return nil
+}
+
+func (x *ListGitHubPullsResponse) GetMore() bool {
+	if x != nil {
+		return x.More
+	}
+	return false
+}
+
+// GitHubPullTarget identifies the exact changes that the owner saw.
+type GitHubPullTarget struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The stored Studio repository.
+	RepositoryId string `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// The GitHub owner and repository name.
+	Repository string `protobuf:"bytes,2,opt,name=repository,proto3" json:"repository,omitempty"`
+	// The pull request number.
+	Number uint32 `protobuf:"varint,3,opt,name=number,proto3" json:"number,omitempty"`
+	// The full commit identifier of the proposed changes.
+	Head string `protobuf:"bytes,4,opt,name=head,proto3" json:"head,omitempty"`
+	// The full commit identifier of the target branch.
+	Base          string `protobuf:"bytes,5,opt,name=base,proto3" json:"base,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GitHubPullTarget) Reset() {
+	*x = GitHubPullTarget{}
+	mi := &file_lgtm_v1_connections_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GitHubPullTarget) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GitHubPullTarget) ProtoMessage() {}
+
+func (x *GitHubPullTarget) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_connections_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GitHubPullTarget.ProtoReflect.Descriptor instead.
+func (*GitHubPullTarget) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_connections_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *GitHubPullTarget) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *GitHubPullTarget) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *GitHubPullTarget) GetNumber() uint32 {
+	if x != nil {
+		return x.Number
+	}
+	return 0
+}
+
+func (x *GitHubPullTarget) GetHead() string {
+	if x != nil {
+		return x.Head
+	}
+	return ""
+}
+
+func (x *GitHubPullTarget) GetBase() string {
+	if x != nil {
+		return x.Base
+	}
+	return ""
+}
+
+// GitHubPull describes a row in the repository command center.
+type GitHubPull struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The exact version of the pull request.
+	Target *GitHubPullTarget `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	// The pull request title.
+	Title string `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	// The author's GitHub name.
+	Author string `protobuf:"bytes,3,opt,name=author,proto3" json:"author,omitempty"`
+	// The name of the target branch.
+	BaseBranch string `protobuf:"bytes,4,opt,name=base_branch,json=baseBranch,proto3" json:"base_branch,omitempty"`
+	// Drafts can receive comments and cannot be approved.
+	Draft         bool `protobuf:"varint,5,opt,name=draft,proto3" json:"draft,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GitHubPull) Reset() {
+	*x = GitHubPull{}
+	mi := &file_lgtm_v1_connections_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GitHubPull) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GitHubPull) ProtoMessage() {}
+
+func (x *GitHubPull) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_connections_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GitHubPull.ProtoReflect.Descriptor instead.
+func (*GitHubPull) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_connections_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *GitHubPull) GetTarget() *GitHubPullTarget {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+func (x *GitHubPull) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *GitHubPull) GetAuthor() string {
+	if x != nil {
+		return x.Author
+	}
+	return ""
+}
+
+func (x *GitHubPull) GetBaseBranch() string {
+	if x != nil {
+		return x.BaseBranch
+	}
+	return ""
+}
+
+func (x *GitHubPull) GetDraft() bool {
+	if x != nil {
+		return x.Draft
+	}
+	return false
+}
+
+// PrepareGitHubReviewRequest asks for an isolated checkout of changed files.
+type PrepareGitHubReviewRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Both commits must still match.
+	Target        *GitHubPullTarget `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PrepareGitHubReviewRequest) Reset() {
+	*x = PrepareGitHubReviewRequest{}
+	mi := &file_lgtm_v1_connections_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrepareGitHubReviewRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrepareGitHubReviewRequest) ProtoMessage() {}
+
+func (x *PrepareGitHubReviewRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_connections_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrepareGitHubReviewRequest.ProtoReflect.Descriptor instead.
+func (*PrepareGitHubReviewRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_connections_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *PrepareGitHubReviewRequest) GetTarget() *GitHubPullTarget {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+// PrepareGitHubReviewResponse counts the included files so partial coverage is visible.
+type PrepareGitHubReviewResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Bounded source material for the owner's preview and an isolated read-only chat.
+	Evidence string `protobuf:"bytes,1,opt,name=evidence,proto3" json:"evidence,omitempty"`
+	// The number of files changed by this pull request.
+	TotalFiles uint32 `protobuf:"varint,2,opt,name=total_files,json=totalFiles,proto3" json:"total_files,omitempty"`
+	// The number of patches in the snapshot.
+	IncludedFiles uint32 `protobuf:"varint,3,opt,name=included_files,json=includedFiles,proto3" json:"included_files,omitempty"`
+	// The number of full text files in the snapshot.
+	CheckedOutFiles uint32 `protobuf:"varint,4,opt,name=checked_out_files,json=checkedOutFiles,proto3" json:"checked_out_files,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *PrepareGitHubReviewResponse) Reset() {
+	*x = PrepareGitHubReviewResponse{}
+	mi := &file_lgtm_v1_connections_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrepareGitHubReviewResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrepareGitHubReviewResponse) ProtoMessage() {}
+
+func (x *PrepareGitHubReviewResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_connections_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrepareGitHubReviewResponse.ProtoReflect.Descriptor instead.
+func (*PrepareGitHubReviewResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_connections_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *PrepareGitHubReviewResponse) GetEvidence() string {
+	if x != nil {
+		return x.Evidence
+	}
+	return ""
+}
+
+func (x *PrepareGitHubReviewResponse) GetTotalFiles() uint32 {
+	if x != nil {
+		return x.TotalFiles
+	}
+	return 0
+}
+
+func (x *PrepareGitHubReviewResponse) GetIncludedFiles() uint32 {
+	if x != nil {
+		return x.IncludedFiles
+	}
+	return 0
+}
+
+func (x *PrepareGitHubReviewResponse) GetCheckedOutFiles() uint32 {
+	if x != nil {
+		return x.CheckedOutFiles
+	}
+	return 0
+}
+
+// SubmitGitHubReviewRequest publishes only the text that the owner confirmed.
+type SubmitGitHubReviewRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Both commits must still match.
+	Target *GitHubPullTarget `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
+	// The final review text.
+	Body string `protobuf:"bytes,2,opt,name=body,proto3" json:"body,omitempty"`
+	// Only COMMENT or APPROVE is valid. Nothing posts by default.
+	Event string `protobuf:"bytes,3,opt,name=event,proto3" json:"event,omitempty"`
+	// The owner confirmed this exact submission.
+	Confirmed     bool `protobuf:"varint,4,opt,name=confirmed,proto3" json:"confirmed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SubmitGitHubReviewRequest) Reset() {
+	*x = SubmitGitHubReviewRequest{}
+	mi := &file_lgtm_v1_connections_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SubmitGitHubReviewRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SubmitGitHubReviewRequest) ProtoMessage() {}
+
+func (x *SubmitGitHubReviewRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_connections_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SubmitGitHubReviewRequest.ProtoReflect.Descriptor instead.
+func (*SubmitGitHubReviewRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_connections_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *SubmitGitHubReviewRequest) GetTarget() *GitHubPullTarget {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+func (x *SubmitGitHubReviewRequest) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+func (x *SubmitGitHubReviewRequest) GetEvent() string {
+	if x != nil {
+		return x.Event
+	}
+	return ""
+}
+
+func (x *SubmitGitHubReviewRequest) GetConfirmed() bool {
+	if x != nil {
+		return x.Confirmed
+	}
+	return false
+}
+
+// SubmitGitHubReviewResponse links to the posted review.
+type SubmitGitHubReviewResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The address on GitHub.
+	ReviewUrl     string `protobuf:"bytes,1,opt,name=review_url,json=reviewUrl,proto3" json:"review_url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SubmitGitHubReviewResponse) Reset() {
+	*x = SubmitGitHubReviewResponse{}
+	mi := &file_lgtm_v1_connections_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SubmitGitHubReviewResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SubmitGitHubReviewResponse) ProtoMessage() {}
+
+func (x *SubmitGitHubReviewResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_connections_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SubmitGitHubReviewResponse.ProtoReflect.Descriptor instead.
+func (*SubmitGitHubReviewResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_connections_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *SubmitGitHubReviewResponse) GetReviewUrl() string {
+	if x != nil {
+		return x.ReviewUrl
+	}
+	return ""
+}
+
 var File_lgtm_v1_connections_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_connections_proto_rawDesc = "" +
@@ -1437,7 +1949,45 @@ const file_lgtm_v1_connections_proto_rawDesc = "" +
 	"\x19CancelGitHubSignInRequest\x12\x1c\n" +
 	"\n" +
 	"sign_in_id\x18\x01 \x01(\tR\bsignInId\"\x1c\n" +
-	"\x1aCancelGitHubSignInResponse*n\n" +
+	"\x1aCancelGitHubSignInResponse\"Q\n" +
+	"\x16ListGitHubPullsRequest\x12#\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12\x12\n" +
+	"\x04page\x18\x02 \x01(\rR\x04page\"X\n" +
+	"\x17ListGitHubPullsResponse\x12)\n" +
+	"\x05pulls\x18\x01 \x03(\v2\x13.lgtm.v1.GitHubPullR\x05pulls\x12\x12\n" +
+	"\x04more\x18\x02 \x01(\bR\x04more\"\x97\x01\n" +
+	"\x10GitHubPullTarget\x12#\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x02 \x01(\tR\n" +
+	"repository\x12\x16\n" +
+	"\x06number\x18\x03 \x01(\rR\x06number\x12\x12\n" +
+	"\x04head\x18\x04 \x01(\tR\x04head\x12\x12\n" +
+	"\x04base\x18\x05 \x01(\tR\x04base\"\xa4\x01\n" +
+	"\n" +
+	"GitHubPull\x121\n" +
+	"\x06target\x18\x01 \x01(\v2\x19.lgtm.v1.GitHubPullTargetR\x06target\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x16\n" +
+	"\x06author\x18\x03 \x01(\tR\x06author\x12\x1f\n" +
+	"\vbase_branch\x18\x04 \x01(\tR\n" +
+	"baseBranch\x12\x14\n" +
+	"\x05draft\x18\x05 \x01(\bR\x05draft\"O\n" +
+	"\x1aPrepareGitHubReviewRequest\x121\n" +
+	"\x06target\x18\x01 \x01(\v2\x19.lgtm.v1.GitHubPullTargetR\x06target\"\xad\x01\n" +
+	"\x1bPrepareGitHubReviewResponse\x12\x1a\n" +
+	"\bevidence\x18\x01 \x01(\tR\bevidence\x12\x1f\n" +
+	"\vtotal_files\x18\x02 \x01(\rR\n" +
+	"totalFiles\x12%\n" +
+	"\x0eincluded_files\x18\x03 \x01(\rR\rincludedFiles\x12*\n" +
+	"\x11checked_out_files\x18\x04 \x01(\rR\x0fcheckedOutFiles\"\x96\x01\n" +
+	"\x19SubmitGitHubReviewRequest\x121\n" +
+	"\x06target\x18\x01 \x01(\v2\x19.lgtm.v1.GitHubPullTargetR\x06target\x12\x12\n" +
+	"\x04body\x18\x02 \x01(\tR\x04body\x12\x14\n" +
+	"\x05event\x18\x03 \x01(\tR\x05event\x12\x1c\n" +
+	"\tconfirmed\x18\x04 \x01(\bR\tconfirmed\";\n" +
+	"\x1aSubmitGitHubReviewResponse\x12\x1d\n" +
+	"\n" +
+	"review_url\x18\x01 \x01(\tR\treviewUrl*n\n" +
 	"\n" +
 	"GithubMode\x12\x1b\n" +
 	"\x17GITHUB_MODE_UNSPECIFIED\x10\x00\x12\x13\n" +
@@ -1454,8 +2004,11 @@ const file_lgtm_v1_connections_proto_rawDesc = "" +
 	"\x1eGITHUB_SIGN_IN_STATE_SIGNED_IN\x10\x02\x12 \n" +
 	"\x1cGITHUB_SIGN_IN_STATE_EXPIRED\x10\x03\x12\x1f\n" +
 	"\x1bGITHUB_SIGN_IN_STATE_DENIED\x10\x04\x12\x1f\n" +
-	"\x1bGITHUB_SIGN_IN_STATE_FAILED\x10\x052\xcf\x06\n" +
-	"\x11ConnectionService\x12]\n" +
+	"\x1bGITHUB_SIGN_IN_STATE_FAILED\x10\x052\xe6\b\n" +
+	"\x11ConnectionService\x12T\n" +
+	"\x0fListGitHubPulls\x12\x1f.lgtm.v1.ListGitHubPullsRequest\x1a .lgtm.v1.ListGitHubPullsResponse\x12`\n" +
+	"\x13PrepareGitHubReview\x12#.lgtm.v1.PrepareGitHubReviewRequest\x1a$.lgtm.v1.PrepareGitHubReviewResponse\x12]\n" +
+	"\x12SubmitGitHubReview\x12\".lgtm.v1.SubmitGitHubReviewRequest\x1a#.lgtm.v1.SubmitGitHubReviewResponse\x12]\n" +
 	"\x12ListGitHubAccounts\x12\".lgtm.v1.ListGitHubAccountsRequest\x1a#.lgtm.v1.ListGitHubAccountsResponse\x12N\n" +
 	"\rConnectGitHub\x12\x1d.lgtm.v1.ConnectGitHubRequest\x1a\x1e.lgtm.v1.ConnectGitHubResponse\x12Q\n" +
 	"\x0eStartGitHubApp\x12\x1e.lgtm.v1.StartGitHubAppRequest\x1a\x1f.lgtm.v1.StartGitHubAppResponse\x12]\n" +
@@ -1479,7 +2032,7 @@ func file_lgtm_v1_connections_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_connections_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_lgtm_v1_connections_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_lgtm_v1_connections_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_lgtm_v1_connections_proto_goTypes = []any{
 	(GithubMode)(0),                          // 0: lgtm.v1.GithubMode
 	(GithubAccountKind)(0),                   // 1: lgtm.v1.GithubAccountKind
@@ -1504,43 +2057,61 @@ var file_lgtm_v1_connections_proto_goTypes = []any{
 	(*GetGitHubSignInResponse)(nil),          // 20: lgtm.v1.GetGitHubSignInResponse
 	(*CancelGitHubSignInRequest)(nil),        // 21: lgtm.v1.CancelGitHubSignInRequest
 	(*CancelGitHubSignInResponse)(nil),       // 22: lgtm.v1.CancelGitHubSignInResponse
-	(*timestamppb.Timestamp)(nil),            // 23: google.protobuf.Timestamp
+	(*ListGitHubPullsRequest)(nil),           // 23: lgtm.v1.ListGitHubPullsRequest
+	(*ListGitHubPullsResponse)(nil),          // 24: lgtm.v1.ListGitHubPullsResponse
+	(*GitHubPullTarget)(nil),                 // 25: lgtm.v1.GitHubPullTarget
+	(*GitHubPull)(nil),                       // 26: lgtm.v1.GitHubPull
+	(*PrepareGitHubReviewRequest)(nil),       // 27: lgtm.v1.PrepareGitHubReviewRequest
+	(*PrepareGitHubReviewResponse)(nil),      // 28: lgtm.v1.PrepareGitHubReviewResponse
+	(*SubmitGitHubReviewRequest)(nil),        // 29: lgtm.v1.SubmitGitHubReviewRequest
+	(*SubmitGitHubReviewResponse)(nil),       // 30: lgtm.v1.SubmitGitHubReviewResponse
+	(*timestamppb.Timestamp)(nil),            // 31: google.protobuf.Timestamp
 }
 var file_lgtm_v1_connections_proto_depIdxs = []int32{
 	5,  // 0: lgtm.v1.ListGitHubAccountsResponse.accounts:type_name -> lgtm.v1.GitHubAccount
 	0,  // 1: lgtm.v1.ListGitHubAccountsResponse.mode_in_use:type_name -> lgtm.v1.GithubMode
-	23, // 2: lgtm.v1.GitHubAccount.connected_at:type_name -> google.protobuf.Timestamp
+	31, // 2: lgtm.v1.GitHubAccount.connected_at:type_name -> google.protobuf.Timestamp
 	0,  // 3: lgtm.v1.GitHubAccount.connected_by:type_name -> lgtm.v1.GithubMode
 	1,  // 4: lgtm.v1.GitHubAccount.kind:type_name -> lgtm.v1.GithubAccountKind
 	5,  // 5: lgtm.v1.ConnectGitHubResponse.account:type_name -> lgtm.v1.GitHubAccount
 	0,  // 6: lgtm.v1.DisconnectGitHubRequest.connected_by:type_name -> lgtm.v1.GithubMode
 	16, // 7: lgtm.v1.SearchGitHubRepositoriesResponse.repositories:type_name -> lgtm.v1.GitHubRepository
-	23, // 8: lgtm.v1.GitHubRepository.pushed_at:type_name -> google.protobuf.Timestamp
-	23, // 9: lgtm.v1.StartGitHubSignInResponse.expires_at:type_name -> google.protobuf.Timestamp
+	31, // 8: lgtm.v1.GitHubRepository.pushed_at:type_name -> google.protobuf.Timestamp
+	31, // 9: lgtm.v1.StartGitHubSignInResponse.expires_at:type_name -> google.protobuf.Timestamp
 	2,  // 10: lgtm.v1.GetGitHubSignInResponse.state:type_name -> lgtm.v1.GithubSignInState
-	3,  // 11: lgtm.v1.ConnectionService.ListGitHubAccounts:input_type -> lgtm.v1.ListGitHubAccountsRequest
-	6,  // 12: lgtm.v1.ConnectionService.ConnectGitHub:input_type -> lgtm.v1.ConnectGitHubRequest
-	8,  // 13: lgtm.v1.ConnectionService.StartGitHubApp:input_type -> lgtm.v1.StartGitHubAppRequest
-	10, // 14: lgtm.v1.ConnectionService.AuthorizeGitHubApp:input_type -> lgtm.v1.AuthorizeGitHubAppRequest
-	12, // 15: lgtm.v1.ConnectionService.DisconnectGitHub:input_type -> lgtm.v1.DisconnectGitHubRequest
-	14, // 16: lgtm.v1.ConnectionService.SearchGitHubRepositories:input_type -> lgtm.v1.SearchGitHubRepositoriesRequest
-	17, // 17: lgtm.v1.ConnectionService.StartGitHubSignIn:input_type -> lgtm.v1.StartGitHubSignInRequest
-	19, // 18: lgtm.v1.ConnectionService.GetGitHubSignIn:input_type -> lgtm.v1.GetGitHubSignInRequest
-	21, // 19: lgtm.v1.ConnectionService.CancelGitHubSignIn:input_type -> lgtm.v1.CancelGitHubSignInRequest
-	4,  // 20: lgtm.v1.ConnectionService.ListGitHubAccounts:output_type -> lgtm.v1.ListGitHubAccountsResponse
-	7,  // 21: lgtm.v1.ConnectionService.ConnectGitHub:output_type -> lgtm.v1.ConnectGitHubResponse
-	9,  // 22: lgtm.v1.ConnectionService.StartGitHubApp:output_type -> lgtm.v1.StartGitHubAppResponse
-	11, // 23: lgtm.v1.ConnectionService.AuthorizeGitHubApp:output_type -> lgtm.v1.AuthorizeGitHubAppResponse
-	13, // 24: lgtm.v1.ConnectionService.DisconnectGitHub:output_type -> lgtm.v1.DisconnectGitHubResponse
-	15, // 25: lgtm.v1.ConnectionService.SearchGitHubRepositories:output_type -> lgtm.v1.SearchGitHubRepositoriesResponse
-	18, // 26: lgtm.v1.ConnectionService.StartGitHubSignIn:output_type -> lgtm.v1.StartGitHubSignInResponse
-	20, // 27: lgtm.v1.ConnectionService.GetGitHubSignIn:output_type -> lgtm.v1.GetGitHubSignInResponse
-	22, // 28: lgtm.v1.ConnectionService.CancelGitHubSignIn:output_type -> lgtm.v1.CancelGitHubSignInResponse
-	20, // [20:29] is the sub-list for method output_type
-	11, // [11:20] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	26, // 11: lgtm.v1.ListGitHubPullsResponse.pulls:type_name -> lgtm.v1.GitHubPull
+	25, // 12: lgtm.v1.GitHubPull.target:type_name -> lgtm.v1.GitHubPullTarget
+	25, // 13: lgtm.v1.PrepareGitHubReviewRequest.target:type_name -> lgtm.v1.GitHubPullTarget
+	25, // 14: lgtm.v1.SubmitGitHubReviewRequest.target:type_name -> lgtm.v1.GitHubPullTarget
+	23, // 15: lgtm.v1.ConnectionService.ListGitHubPulls:input_type -> lgtm.v1.ListGitHubPullsRequest
+	27, // 16: lgtm.v1.ConnectionService.PrepareGitHubReview:input_type -> lgtm.v1.PrepareGitHubReviewRequest
+	29, // 17: lgtm.v1.ConnectionService.SubmitGitHubReview:input_type -> lgtm.v1.SubmitGitHubReviewRequest
+	3,  // 18: lgtm.v1.ConnectionService.ListGitHubAccounts:input_type -> lgtm.v1.ListGitHubAccountsRequest
+	6,  // 19: lgtm.v1.ConnectionService.ConnectGitHub:input_type -> lgtm.v1.ConnectGitHubRequest
+	8,  // 20: lgtm.v1.ConnectionService.StartGitHubApp:input_type -> lgtm.v1.StartGitHubAppRequest
+	10, // 21: lgtm.v1.ConnectionService.AuthorizeGitHubApp:input_type -> lgtm.v1.AuthorizeGitHubAppRequest
+	12, // 22: lgtm.v1.ConnectionService.DisconnectGitHub:input_type -> lgtm.v1.DisconnectGitHubRequest
+	14, // 23: lgtm.v1.ConnectionService.SearchGitHubRepositories:input_type -> lgtm.v1.SearchGitHubRepositoriesRequest
+	17, // 24: lgtm.v1.ConnectionService.StartGitHubSignIn:input_type -> lgtm.v1.StartGitHubSignInRequest
+	19, // 25: lgtm.v1.ConnectionService.GetGitHubSignIn:input_type -> lgtm.v1.GetGitHubSignInRequest
+	21, // 26: lgtm.v1.ConnectionService.CancelGitHubSignIn:input_type -> lgtm.v1.CancelGitHubSignInRequest
+	24, // 27: lgtm.v1.ConnectionService.ListGitHubPulls:output_type -> lgtm.v1.ListGitHubPullsResponse
+	28, // 28: lgtm.v1.ConnectionService.PrepareGitHubReview:output_type -> lgtm.v1.PrepareGitHubReviewResponse
+	30, // 29: lgtm.v1.ConnectionService.SubmitGitHubReview:output_type -> lgtm.v1.SubmitGitHubReviewResponse
+	4,  // 30: lgtm.v1.ConnectionService.ListGitHubAccounts:output_type -> lgtm.v1.ListGitHubAccountsResponse
+	7,  // 31: lgtm.v1.ConnectionService.ConnectGitHub:output_type -> lgtm.v1.ConnectGitHubResponse
+	9,  // 32: lgtm.v1.ConnectionService.StartGitHubApp:output_type -> lgtm.v1.StartGitHubAppResponse
+	11, // 33: lgtm.v1.ConnectionService.AuthorizeGitHubApp:output_type -> lgtm.v1.AuthorizeGitHubAppResponse
+	13, // 34: lgtm.v1.ConnectionService.DisconnectGitHub:output_type -> lgtm.v1.DisconnectGitHubResponse
+	15, // 35: lgtm.v1.ConnectionService.SearchGitHubRepositories:output_type -> lgtm.v1.SearchGitHubRepositoriesResponse
+	18, // 36: lgtm.v1.ConnectionService.StartGitHubSignIn:output_type -> lgtm.v1.StartGitHubSignInResponse
+	20, // 37: lgtm.v1.ConnectionService.GetGitHubSignIn:output_type -> lgtm.v1.GetGitHubSignInResponse
+	22, // 38: lgtm.v1.ConnectionService.CancelGitHubSignIn:output_type -> lgtm.v1.CancelGitHubSignInResponse
+	27, // [27:39] is the sub-list for method output_type
+	15, // [15:27] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_connections_proto_init() }
@@ -1559,7 +2130,7 @@ func file_lgtm_v1_connections_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_connections_proto_rawDesc), len(file_lgtm_v1_connections_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   20,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

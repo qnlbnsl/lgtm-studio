@@ -142,6 +142,7 @@ resumeTest('a message sent while the lead works joins its running turn', async (
   await expect(cancelButton(page), 'Stop this reply stays beside Send.').toBeVisible();
   await box(page).press('Enter');
   const sent = await call(peer.send.calls, 0, 'SendMessage during the turn');
+  await expect(region(page).locator('[data-agent-activity]')).toContainText('Sending…');
   expect(sent.body).toMatchObject({ agentId: lead.id, text: 'Also read the tests.' });
   expect(sent.requestKey).toMatch(/\S/);
   expect(sent.reply({ turn: 1n, item: 2n })).toBe(true);
@@ -169,6 +170,7 @@ resumeTest('Resume continues a stopped lead with the text of the box, and withou
   await box(page).fill('Carry on with the tests.');
   await resumeButton(page).click();
   const first = await call(peer.resume.calls, 0, 'ResumeAgent with the text of the box');
+  await expect(region(page).locator('[data-agent-activity]')).toContainText('Starting');
   expect(first.body).toMatchObject({ agentId: lead.id, text: 'Carry on with the tests.' });
   expect(first.requestKey).toMatch(/\S/);
   expect(first.reply({ turn: 5n })).toBe(true);

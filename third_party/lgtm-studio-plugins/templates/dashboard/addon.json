@@ -1,0 +1,53 @@
+{
+  "schema": 1,
+  "id": "my-dashboard",
+  "name": "My dashboard",
+  "kind": "dashboard",
+  "version": "0.1.0",
+  "line": "A command center of my own.",
+  "by": "your-name",
+  "studio": ">=0.1.0",
+  "license": "MIT",
+  "may": ["requests.read", "runs.read"],
+  "provides": {
+    "centers": [
+      {
+        "id": "main",
+        "name": "My dashboard",
+        "widgets": [
+          {"widget": "studio/needs-attention", "size": "L"},
+          {"widget": "failed-runs", "size": "M"},
+          {"widget": "open", "size": "M"}
+        ]
+      }
+    ],
+    "widgets": [
+      {
+        "id": "failed-runs",
+        "name": "Failed runs",
+        "sizes": ["S", "M"],
+        "size": "M",
+        "view": {
+          "from": "runs",
+          "where": [["state", "=", "failed"]],
+          "sort": [["started", "desc"]],
+          "S": {"figure": {"count": [], "line": "failed runs"}},
+          "M": {"list": {"text": "{name} · {branch}", "end": "{started}"}}
+        }
+      },
+      {
+        "id": "open",
+        "name": "Open requests",
+        "sizes": ["S", "M"],
+        "size": "M",
+        "view": {
+          "from": "requests",
+          "where": [["answered", "=", false]],
+          "sort": [["asked", "asc"]],
+          "S": {"figure": {"count": [], "line": "open requests"}},
+          "M": {"list": {"text": "{title}", "end": "{asked}"}}
+        }
+      }
+    ]
+  }
+}

@@ -716,9 +716,11 @@ type SignInMachine struct {
 	// The failed stage of the most recent registry check on this client.
 	CheckFailure RegistryCheckFailure `protobuf:"varint,6,opt,name=check_failure,json=checkFailure,proto3,enum=lgtm.v1.RegistryCheckFailure" json:"check_failure,omitempty"`
 	// Runtime choices checked with this account at its current revision.
-	Description   *HarnessDescription `protobuf:"bytes,7,opt,name=description,proto3" json:"description,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Description *HarnessDescription `protobuf:"bytes,7,opt,name=description,proto3" json:"description,omitempty"`
+	// The account is verified and the machine is still preparing its chat profile.
+	ProfilePending bool `protobuf:"varint,8,opt,name=profile_pending,json=profilePending,proto3" json:"profile_pending,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *SignInMachine) Reset() {
@@ -798,6 +800,13 @@ func (x *SignInMachine) GetDescription() *HarnessDescription {
 		return x.Description
 	}
 	return nil
+}
+
+func (x *SignInMachine) GetProfilePending() bool {
+	if x != nil {
+		return x.ProfilePending
+	}
+	return false
 }
 
 // SignInAttempt is one attempt to sign a machine in.
@@ -2830,7 +2839,7 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\x11_default_model_idB\n" +
 	"\n" +
 	"\b_attemptB\v\n" +
-	"\t_platform\"\xe6\x02\n" +
+	"\t_platform\"\x8f\x03\n" +
 	"\rSignInMachine\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x121\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x1b.lgtm.v1.SignInMachineStateR\x05state\x129\n" +
@@ -2839,7 +2848,8 @@ const file_lgtm_v1_signins_proto_rawDesc = "" +
 	"\aaccount\x18\x04 \x01(\tH\x00R\aaccount\x88\x01\x01\x12\x1c\n" +
 	"\tpreferred\x18\x05 \x01(\bR\tpreferred\x12B\n" +
 	"\rcheck_failure\x18\x06 \x01(\x0e2\x1d.lgtm.v1.RegistryCheckFailureR\fcheckFailure\x12=\n" +
-	"\vdescription\x18\a \x01(\v2\x1b.lgtm.v1.HarnessDescriptionR\vdescriptionB\n" +
+	"\vdescription\x18\a \x01(\v2\x1b.lgtm.v1.HarnessDescriptionR\vdescription\x12'\n" +
+	"\x0fprofile_pending\x18\b \x01(\bR\x0eprofilePendingB\n" +
 	"\n" +
 	"\b_account\"\xc4\x02\n" +
 	"\rSignInAttempt\x12\x0e\n" +

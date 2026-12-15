@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "id": "my-widget",
+  "name": "My widget",
+  "kind": "widget",
+  "version": "0.1.0",
+  "line": "Open requests, oldest first.",
+  "by": "your-name",
+  "studio": ">=0.1.0",
+  "license": "MIT",
+  "may": ["requests.read"],
+  "provides": {
+    "widgets": [
+      {
+        "id": "open",
+        "name": "Open requests",
+        "sizes": ["S", "M"],
+        "size": "M",
+        "view": {
+          "from": "requests",
+          "where": [["answered", "=", false]],
+          "sort": [["asked", "asc"]],
+          "S": {"figure": {"count": [], "line": "open requests"}},
+          "M": {"list": {"text": "{title}", "end": "{asked}"}}
+        }
+      }
+    ]
+  }
+}

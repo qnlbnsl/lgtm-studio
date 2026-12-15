@@ -183,18 +183,19 @@ func (s *Service) resumeGoverned(ctx context.Context, tx *store.Tx, machineID, a
 	var savedSignIn, savedStart, role, chatID, chatOpening, name string
 	var retired bool
 	var ownerDefault bool
+	var ownerModel, ownerEffort *string
 	if err := tx.QueryRow(ctx, `
 SELECT state, holds_folder, session_id, coalesce(failure_reason, ''), failure_before_start,
        harness, model_id, effort_id, permission_level, last_turn, project_id,
        coalesce((SELECT p.archived FROM projects p WHERE p.id = agents.project_id FOR SHARE), false),
        (SELECT m.isolation FROM machines m WHERE m.id = agents.machine_id),
        (SELECT m.harnesses FROM machines m WHERE m.id = agents.machine_id),
-       run_mode, writer_fence, coalesce(sign_in_id, ''), owner_harness_default, role,
+       run_mode, writer_fence, coalesce(sign_in_id, ''), owner_harness_default, owner_model_id, owner_effort_id, role,
        coalesce(chat_id, ''), coalesce(chat_opening, ''), chat_retired, name, coalesce(start_id, '')
 FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).Scan(
 		&lead.state, &lead.holdsFolder, &lead.sessionID, &lead.failureReason, &lead.beforeStart,
 		&lead.harness, &lead.modelID, &lead.effortID, &lead.permission, &lead.lastTurn, &lead.projectID,
-		&lead.archived, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn, &ownerDefault, &role,
+		&lead.archived, &machine.Isolation, &machine.Harnesses, &savedMode, &writerRevision, &savedSignIn, &ownerDefault, &ownerModel, &ownerEffort, &role,
 		&chatID, &chatOpening, &retired, &name, &savedStart); err != nil {
 		return 0, err
 	}
@@ -407,7 +408,8 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 			start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
 			// A failed first launch may still owe the source checkout its cleanup.
 			if lead.sessionID == nil && start.WorktreeBranch != nil {
-				if err := tx.QueryRow(ctx, "SELECT coalesce(promotion_source_agent_id, '') FROM agents WHERE id=$1", agentID).Scan(&start.PromotionSourceAgentId); err != nil {
+				if err := tx.QueryRow(ctx, `SELECT CASE WHEN p.import_request_id IS NULL THEN coalesce(a.promotion_source_agent_id, '') ELSE '' END
+FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan(&start.PromotionSourceAgentId); err != nil {
 					return 0, err
 				}
 				if start.PromotionSourceAgentId != "" {
@@ -422,7 +424,7 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	if resolution != nil {
 		signIn = resolvedSignIn(resolution)
 	} else if ownerDefault {
-		if err := modelpolicy.CheckOwnerChatClient(ctx, tx, machineID); err != nil {
+		if err := modelpolicy.CheckOwnerOptions(ctx, tx, machineID, ownerModel != nil || ownerEffort != nil); err != nil {
 			return 0, projects.ErrLeadChoiceUnavailable
 		}
 		if handoff || req.modelRetry != nil || savedSignIn == "" {
@@ -436,9 +438,9 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 			return 0, errResumeSignedOut
 		}
 		start.OwnerAccountRevision = uint64(signIn.Revision)
-		// A previous turn may report the actual model chosen by the harness.
-		// The owner selected the harness default for this chat, including on resume.
-		start.ModelId, start.EffortId = nil, nil
+		// A previous turn may report a different effective model. Only repeat
+		// the options the owner selected, leaving implicit defaults unset.
+		start.ModelId, start.EffortId = ownerModel, ownerEffort
 	} else {
 		signIn, err = s.chooseResumeSignIn(ctx, tx, machineID, agentID, lead.harness)
 		if err != nil {
@@ -467,6 +469,9 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 	// signed-in description, so the client can report the isolation failure to the thread.
 	if lead.harness == "claude" && signIn == nil || !reportedIsolationUnavailable(machine) && !description.GetSignedIn() {
 		return 0, errResumeSignedOut
+	}
+	if ownerDefault && (ownerModel != nil || ownerEffort != nil) && !supportsLeadSelection(lead.harness, description, start.GetModelId(), start.GetEffortId()) {
+		return 0, projects.ErrLeadChoiceUnavailable
 	}
 	if ownerDefault && !selection.LevelsOf(description).Offers(lead.permission) {
 		return 0, selection.ErrLevelNotOffered

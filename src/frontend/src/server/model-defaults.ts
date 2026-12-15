@@ -3,7 +3,7 @@ import { create, fromJsonString, toJsonString } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { useEffect, useReducer } from 'preact/hooks';
 import { ModelDefaultsScopeSchema, SetModelDefaultsRequestSchema, type ModelDefaultsScope,
-  type ModelDefaultsEdit, type ResolvedModelDefaults, type SetModelDefaultsRequest } from '@lgtm/api/model_defaults';
+  type ModelDefaultsEdit, type ResolvedModelDefaults, type SetModelDefaultsRequest, type TeamModelProfile } from '@lgtm/api/model_defaults';
 import { actionOptions, requestKey } from './agent-actions';
 import { captureSession, expireSession, followWatch, reason, type SessionScope } from './sync';
 
@@ -73,13 +73,14 @@ export function useModelDefaults(target: ModelDefaultsScope, machineId = '', pro
   };
   const discard = () => { if (draft.pending) return; draft.edits = []; draft.base = draft.latest; draft.error = ''; render(0); };
   const rebase = () => { if (draft.pending) return; draft.base = draft.latest; draft.error = ''; render(0); };
-  const save = async (initialFill = false, acknowledge = false) => {
+  const save = async (initialFill = false, acknowledge = false, teamModel?: TeamModelProfile) => {
     if (!session?.isCurrent() || !draft.base || draft.saving) return false;
+    if (teamModel && (draft.edits.length || draft.pending)) return false;
     const base = draft.base;
     // An unresolved operation owns its immutable body and key until a definitive reply.
     // Watch updates and conflict review must never turn a retry into a second write.
     const body: SetModelDefaultsRequest = draft.pending ? fromJsonString(SetModelDefaultsRequestSchema, draft.pending.json) : create(SetModelDefaultsRequestSchema, { scope: base.scope, baseRevision: base.local?.revision,
-      previewSources: base.sources, edits: draft.edits, initialFill,
+      previewSources: base.sources, edits: draft.edits, initialFill, teamModel,
       acknowledgedListVersion: acknowledge ? base.sources?.listVersion : undefined });
     const json = toJsonString(SetModelDefaultsRequestSchema, body);
     draft.pending ??= { json, key: requestKey() };
@@ -92,6 +93,7 @@ export function useModelDefaults(target: ModelDefaultsScope, machineId = '', pro
       const prior = draft.latest ?? base;
       const saved = reply.view;
       draft.base = saved?.local ? { ...saved,
+        teamModels: prior.teamModels, modelNames: prior.modelNames,
         guide: saved.guide.length ? saved.guide : prior.guide,
         previews: saved.previews.length ? saved.previews : prior.previews,
         inherited: saved.inherited.length ? saved.inherited : prior.inherited,

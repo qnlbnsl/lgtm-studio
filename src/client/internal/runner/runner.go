@@ -693,6 +693,7 @@ func (r *Runner) runStart(ctx context.Context, l *lead, request *linkv1.StartAge
 	var given string
 	if !request.GetGlobalChat() {
 		repositoryFile, given = readRepositoryFile(l.checkout.Dir, request.GetHarness(), request.GetApprovedRepositoryFiles())
+		instructions = withRepositoryFile(instructions, repositorySetupEvidence(l.checkout.Dir, request))
 	}
 	r.mu.Lock()
 	l.instructions = withRepositoryFile(instructions, given)

@@ -138,3 +138,37 @@ Antigravity 1.5.23 advertises the exact `gemini-4-hydrogen` identifier in its [r
 The shipped policy has no approved Antigravity model.
 That model remains unavailable under this policy until approved metadata exists.
 No identity or capability is inferred from its label.
+
+## A model chosen for one chat
+
+On 2026-12-15, Studio separated the display name from the launch identifier in local and connected installations.
+The Models page uses the name in a verified account profile when it can match the option to an approved model.
+If machines disagree about that name, the shared view keeps the policy name.
+
+For a manual Agent Client Protocol chat, the owner can choose an option outside the lead catalog.
+The server checks the exact model and effort against the selected machine's current account profile.
+It binds the launch to that account revision.
+The worker advertises support for explicit owner options through launch policy version 3.
+Version 2 supports the account's default choice.
+Studio refuses an unsupported launch instead of substituting a different option.
+
+A manual choice applies to that conversation and its continuation.
+It creates no assignment permissions for automated workers.
+A failed policy check for a catalog lead remains a refusal.
+Interactive terminal launches continue to use the approved model list.
+
+## The owner can approve team capabilities
+
+On 2026-12-15, Studio added a server-wide review for newly advertised models.
+Both local and connected installations store the approvals in the server database.
+The review accepts a named, standard-tier option from a signed-in account.
+It excludes floating defaults and reserved aliases.
+The provider is part of the identity check when the harness reports it.
+The owner supplies a missing provider so reviewer independence can be checked.
+
+A read-only discussion can suggest jobs for the checklist.
+Only an explicit settings save can change the approved list.
+A saved profile adds permissions for one harness and model without replacing the shipped entries.
+The owner can then assign it to eligible roles in Models.
+A model without an effort control cannot satisfy a high-effort requirement.
+Changing or revoking the approval invalidates launches that still carry the previous revision.

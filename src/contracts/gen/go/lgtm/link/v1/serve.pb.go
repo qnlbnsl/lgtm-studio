@@ -1120,6 +1120,9 @@ type MachineCall struct {
 	//	*MachineCall_GitRemote
 	//	*MachineCall_GenerationOutcome
 	//	*MachineCall_StageChatPromotion
+	//	*MachineCall_AddonFolder
+	//	*MachineCall_RepositoryScan
+	//	*MachineCall_CommitSetup
 	Kind          isMachineCall_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1507,6 +1510,33 @@ func (x *MachineCall) GetStageChatPromotion() *StageChatPromotion {
 	return nil
 }
 
+func (x *MachineCall) GetAddonFolder() *AddonFolder {
+	if x != nil {
+		if x, ok := x.Kind.(*MachineCall_AddonFolder); ok {
+			return x.AddonFolder
+		}
+	}
+	return nil
+}
+
+func (x *MachineCall) GetRepositoryScan() *RepositoryScan {
+	if x != nil {
+		if x, ok := x.Kind.(*MachineCall_RepositoryScan); ok {
+			return x.RepositoryScan
+		}
+	}
+	return nil
+}
+
+func (x *MachineCall) GetCommitSetup() *CommitSetup {
+	if x != nil {
+		if x, ok := x.Kind.(*MachineCall_CommitSetup); ok {
+			return x.CommitSetup
+		}
+	}
+	return nil
+}
+
 type isMachineCall_Kind interface {
 	isMachineCall_Kind()
 }
@@ -1691,6 +1721,19 @@ type MachineCall_StageChatPromotion struct {
 	StageChatPromotion *StageChatPromotion `protobuf:"bytes,45,opt,name=stage_chat_promotion,json=stageChatPromotion,proto3,oneof"`
 }
 
+type MachineCall_AddonFolder struct {
+	// Read a local add-on or create a starter package on this machine.
+	AddonFolder *AddonFolder `protobuf:"bytes,46,opt,name=addon_folder,json=addonFolder,proto3,oneof"`
+}
+
+type MachineCall_RepositoryScan struct {
+	RepositoryScan *RepositoryScan `protobuf:"bytes,47,opt,name=repository_scan,json=repositoryScan,proto3,oneof"`
+}
+
+type MachineCall_CommitSetup struct {
+	CommitSetup *CommitSetup `protobuf:"bytes,48,opt,name=commit_setup,json=commitSetup,proto3,oneof"`
+}
+
 func (*MachineCall_ListFolder) isMachineCall_Kind() {}
 
 func (*MachineCall_SearchFiles) isMachineCall_Kind() {}
@@ -1763,6 +1806,12 @@ func (*MachineCall_GenerationOutcome) isMachineCall_Kind() {}
 
 func (*MachineCall_StageChatPromotion) isMachineCall_Kind() {}
 
+func (*MachineCall_AddonFolder) isMachineCall_Kind() {}
+
+func (*MachineCall_RepositoryScan) isMachineCall_Kind() {}
+
+func (*MachineCall_CommitSetup) isMachineCall_Kind() {}
+
 // CallReply heads the result of a call. A reply arm has the number of its call's arm.
 type CallReply struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1808,6 +1857,9 @@ type CallReply struct {
 	//	*CallReply_ReadOwnSettings
 	//	*CallReply_GitRemote
 	//	*CallReply_StageChatPromotion
+	//	*CallReply_AddonFolder
+	//	*CallReply_RepositoryScan
+	//	*CallReply_CommitSetup
 	Result        isCallReply_Result `protobuf_oneof:"result"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2181,6 +2233,33 @@ func (x *CallReply) GetStageChatPromotion() *StageChatPromotionReply {
 	return nil
 }
 
+func (x *CallReply) GetAddonFolder() *AddonFolderReply {
+	if x != nil {
+		if x, ok := x.Result.(*CallReply_AddonFolder); ok {
+			return x.AddonFolder
+		}
+	}
+	return nil
+}
+
+func (x *CallReply) GetRepositoryScan() *v1.RepositoryInventory {
+	if x != nil {
+		if x, ok := x.Result.(*CallReply_RepositoryScan); ok {
+			return x.RepositoryScan
+		}
+	}
+	return nil
+}
+
+func (x *CallReply) GetCommitSetup() *GitCommitReply {
+	if x != nil {
+		if x, ok := x.Result.(*CallReply_CommitSetup); ok {
+			return x.CommitSetup
+		}
+	}
+	return nil
+}
+
 type isCallReply_Result interface {
 	isCallReply_Result()
 }
@@ -2365,6 +2444,19 @@ type CallReply_StageChatPromotion struct {
 	StageChatPromotion *StageChatPromotionReply `protobuf:"bytes,45,opt,name=stage_chat_promotion,json=stageChatPromotion,proto3,oneof"`
 }
 
+type CallReply_AddonFolder struct {
+	// The checked add-on manifest.
+	AddonFolder *AddonFolderReply `protobuf:"bytes,46,opt,name=addon_folder,json=addonFolder,proto3,oneof"`
+}
+
+type CallReply_RepositoryScan struct {
+	RepositoryScan *v1.RepositoryInventory `protobuf:"bytes,47,opt,name=repository_scan,json=repositoryScan,proto3,oneof"`
+}
+
+type CallReply_CommitSetup struct {
+	CommitSetup *GitCommitReply `protobuf:"bytes,48,opt,name=commit_setup,json=commitSetup,proto3,oneof"`
+}
+
 func (*CallReply_Error) isCallReply_Result() {}
 
 func (*CallReply_ListFolder) isCallReply_Result() {}
@@ -2436,6 +2528,12 @@ func (*CallReply_ReadOwnSettings) isCallReply_Result() {}
 func (*CallReply_GitRemote) isCallReply_Result() {}
 
 func (*CallReply_StageChatPromotion) isCallReply_Result() {}
+
+func (*CallReply_AddonFolder) isCallReply_Result() {}
+
+func (*CallReply_RepositoryScan) isCallReply_Result() {}
+
+func (*CallReply_CommitSetup) isCallReply_Result() {}
 
 // CallError says why a call failed.
 type CallError struct {
@@ -3464,6 +3562,7 @@ type GitRemoteSpec struct {
 	ExpectedHead string `protobuf:"bytes,2,opt,name=expected_head,json=expectedHead,proto3" json:"expected_head,omitempty"`
 	// The branch's configured remote upstream.
 	Upstream      *GitUpstream `protobuf:"bytes,3,opt,name=upstream,proto3" json:"upstream,omitempty"`
+	StudioSetup   bool         `protobuf:"varint,4,opt,name=studio_setup,json=studioSetup,proto3" json:"studio_setup,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3517,6 +3616,13 @@ func (x *GitRemoteSpec) GetUpstream() *GitUpstream {
 		return x.Upstream
 	}
 	return nil
+}
+
+func (x *GitRemoteSpec) GetStudioSetup() bool {
+	if x != nil {
+		return x.StudioSetup
+	}
+	return false
 }
 
 // GitRemote uses MachineCall.checkout_path and the stable operation identifier.
@@ -6645,9 +6751,11 @@ type HttpExchange struct {
 	// The request target, at most 8 KiB.
 	Target string `protobuf:"bytes,3,opt,name=target,proto3" json:"target,omitempty"`
 	// The request headers, at most 100 of at most 8 KiB each.
-	Headers       []*HttpHeader `protobuf:"bytes,4,rep,name=headers,proto3" json:"headers,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Headers []*HttpHeader `protobuf:"bytes,4,rep,name=headers,proto3" json:"headers,omitempty"`
+	// Only for a browser read from a live agent, mutually exclusive with preview_id.
+	DevelopmentSite *BrowserDevelopmentSite `protobuf:"bytes,5,opt,name=development_site,json=developmentSite,proto3" json:"development_site,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *HttpExchange) Reset() {
@@ -6708,6 +6816,83 @@ func (x *HttpExchange) GetHeaders() []*HttpHeader {
 	return nil
 }
 
+func (x *HttpExchange) GetDevelopmentSite() *BrowserDevelopmentSite {
+	if x != nil {
+		return x.DevelopmentSite
+	}
+	return nil
+}
+
+// The client checks that the listening process and accepted connection both
+// belong to this exact running start. No arbitrary address can be specified.
+type BrowserDevelopmentSite struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AgentId       string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	StartId       string                 `protobuf:"bytes,2,opt,name=start_id,json=startId,proto3" json:"start_id,omitempty"`
+	Port          uint32                 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
+	Tls           bool                   `protobuf:"varint,4,opt,name=tls,proto3" json:"tls,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BrowserDevelopmentSite) Reset() {
+	*x = BrowserDevelopmentSite{}
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[71]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BrowserDevelopmentSite) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BrowserDevelopmentSite) ProtoMessage() {}
+
+func (x *BrowserDevelopmentSite) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[71]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BrowserDevelopmentSite.ProtoReflect.Descriptor instead.
+func (*BrowserDevelopmentSite) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{71}
+}
+
+func (x *BrowserDevelopmentSite) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
+	}
+	return ""
+}
+
+func (x *BrowserDevelopmentSite) GetStartId() string {
+	if x != nil {
+		return x.StartId
+	}
+	return ""
+}
+
+func (x *BrowserDevelopmentSite) GetPort() uint32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *BrowserDevelopmentSite) GetTls() bool {
+	if x != nil {
+		return x.Tls
+	}
+	return false
+}
+
 // HttpResponseHead is the head of a preview's response. The body follows as CallBytes. Sprint G.
 type HttpResponseHead struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -6721,7 +6906,7 @@ type HttpResponseHead struct {
 
 func (x *HttpResponseHead) Reset() {
 	*x = HttpResponseHead{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[71]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6733,7 +6918,7 @@ func (x *HttpResponseHead) String() string {
 func (*HttpResponseHead) ProtoMessage() {}
 
 func (x *HttpResponseHead) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[71]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6746,7 +6931,7 @@ func (x *HttpResponseHead) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HttpResponseHead.ProtoReflect.Descriptor instead.
 func (*HttpResponseHead) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{71}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *HttpResponseHead) GetStatus() uint32 {
@@ -6776,7 +6961,7 @@ type HttpHeader struct {
 
 func (x *HttpHeader) Reset() {
 	*x = HttpHeader{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[72]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6788,7 +6973,7 @@ func (x *HttpHeader) String() string {
 func (*HttpHeader) ProtoMessage() {}
 
 func (x *HttpHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[72]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6801,7 +6986,7 @@ func (x *HttpHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HttpHeader.ProtoReflect.Descriptor instead.
 func (*HttpHeader) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{72}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *HttpHeader) GetName() string {
@@ -6827,7 +7012,7 @@ type StatMap struct {
 
 func (x *StatMap) Reset() {
 	*x = StatMap{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[73]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6839,7 +7024,7 @@ func (x *StatMap) String() string {
 func (*StatMap) ProtoMessage() {}
 
 func (x *StatMap) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[73]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6852,7 +7037,7 @@ func (x *StatMap) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatMap.ProtoReflect.Descriptor instead.
 func (*StatMap) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{73}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{74}
 }
 
 // MapStat holds the facts of the codebase map. Sprint G.
@@ -6872,7 +7057,7 @@ type MapStat struct {
 
 func (x *MapStat) Reset() {
 	*x = MapStat{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[74]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6884,7 +7069,7 @@ func (x *MapStat) String() string {
 func (*MapStat) ProtoMessage() {}
 
 func (x *MapStat) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[74]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6897,7 +7082,7 @@ func (x *MapStat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MapStat.ProtoReflect.Descriptor instead.
 func (*MapStat) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{74}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *MapStat) GetExists() bool {
@@ -6947,7 +7132,7 @@ type MapCounts struct {
 
 func (x *MapCounts) Reset() {
 	*x = MapCounts{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[75]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6959,7 +7144,7 @@ func (x *MapCounts) String() string {
 func (*MapCounts) ProtoMessage() {}
 
 func (x *MapCounts) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[75]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6972,7 +7157,7 @@ func (x *MapCounts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MapCounts.ProtoReflect.Descriptor instead.
 func (*MapCounts) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{75}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *MapCounts) GetGeneratedAt() *timestamppb.Timestamp {
@@ -7023,7 +7208,7 @@ type ResolveObjects struct {
 
 func (x *ResolveObjects) Reset() {
 	*x = ResolveObjects{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[76]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7035,7 +7220,7 @@ func (x *ResolveObjects) String() string {
 func (*ResolveObjects) ProtoMessage() {}
 
 func (x *ResolveObjects) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[76]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7048,7 +7233,7 @@ func (x *ResolveObjects) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveObjects.ProtoReflect.Descriptor instead.
 func (*ResolveObjects) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{76}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *ResolveObjects) GetCommit() string {
@@ -7077,7 +7262,7 @@ type ResolvedObjects struct {
 
 func (x *ResolvedObjects) Reset() {
 	*x = ResolvedObjects{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[77]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7089,7 +7274,7 @@ func (x *ResolvedObjects) String() string {
 func (*ResolvedObjects) ProtoMessage() {}
 
 func (x *ResolvedObjects) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[77]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7102,7 +7287,7 @@ func (x *ResolvedObjects) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolvedObjects.ProtoReflect.Descriptor instead.
 func (*ResolvedObjects) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{77}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *ResolvedObjects) GetObjects() []string {
@@ -7125,7 +7310,7 @@ type StatFile struct {
 
 func (x *StatFile) Reset() {
 	*x = StatFile{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[78]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7137,7 +7322,7 @@ func (x *StatFile) String() string {
 func (*StatFile) ProtoMessage() {}
 
 func (x *StatFile) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[78]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7150,7 +7335,7 @@ func (x *StatFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatFile.ProtoReflect.Descriptor instead.
 func (*StatFile) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{78}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *StatFile) GetPath() string {
@@ -7181,7 +7366,7 @@ type ListArchive struct {
 
 func (x *ListArchive) Reset() {
 	*x = ListArchive{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[79]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7193,7 +7378,7 @@ func (x *ListArchive) String() string {
 func (*ListArchive) ProtoMessage() {}
 
 func (x *ListArchive) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[79]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7206,7 +7391,7 @@ func (x *ListArchive) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListArchive.ProtoReflect.Descriptor instead.
 func (*ListArchive) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{79}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *ListArchive) GetFolderTarget() *FolderTarget {
@@ -7227,7 +7412,7 @@ type ListArchiveReply struct {
 
 func (x *ListArchiveReply) Reset() {
 	*x = ListArchiveReply{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[80]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7239,7 +7424,7 @@ func (x *ListArchiveReply) String() string {
 func (*ListArchiveReply) ProtoMessage() {}
 
 func (x *ListArchiveReply) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[80]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7252,7 +7437,7 @@ func (x *ListArchiveReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListArchiveReply.ProtoReflect.Descriptor instead.
 func (*ListArchiveReply) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{80}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *ListArchiveReply) GetFiles() []*ArchivedFile {
@@ -7277,7 +7462,7 @@ type ArchivedFile struct {
 
 func (x *ArchivedFile) Reset() {
 	*x = ArchivedFile{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[81]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7289,7 +7474,7 @@ func (x *ArchivedFile) String() string {
 func (*ArchivedFile) ProtoMessage() {}
 
 func (x *ArchivedFile) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[81]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7302,7 +7487,7 @@ func (x *ArchivedFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchivedFile.ProtoReflect.Descriptor instead.
 func (*ArchivedFile) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{81}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *ArchivedFile) GetPath() string {
@@ -7341,7 +7526,7 @@ type RestoreArchived struct {
 
 func (x *RestoreArchived) Reset() {
 	*x = RestoreArchived{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[82]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7353,7 +7538,7 @@ func (x *RestoreArchived) String() string {
 func (*RestoreArchived) ProtoMessage() {}
 
 func (x *RestoreArchived) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[82]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7366,7 +7551,7 @@ func (x *RestoreArchived) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreArchived.ProtoReflect.Descriptor instead.
 func (*RestoreArchived) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{82}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *RestoreArchived) GetPath() string {
@@ -7394,7 +7579,7 @@ type ReadOwnSettings struct {
 
 func (x *ReadOwnSettings) Reset() {
 	*x = ReadOwnSettings{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[83]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7406,7 +7591,7 @@ func (x *ReadOwnSettings) String() string {
 func (*ReadOwnSettings) ProtoMessage() {}
 
 func (x *ReadOwnSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[83]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7419,7 +7604,7 @@ func (x *ReadOwnSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReadOwnSettings.ProtoReflect.Descriptor instead.
 func (*ReadOwnSettings) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{83}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *ReadOwnSettings) GetHarness() string {
@@ -7444,7 +7629,7 @@ type OwnSettings struct {
 
 func (x *OwnSettings) Reset() {
 	*x = OwnSettings{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[84]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7456,7 +7641,7 @@ func (x *OwnSettings) String() string {
 func (*OwnSettings) ProtoMessage() {}
 
 func (x *OwnSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[84]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7469,7 +7654,7 @@ func (x *OwnSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OwnSettings.ProtoReflect.Descriptor instead.
 func (*OwnSettings) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{84}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *OwnSettings) GetFound() bool {
@@ -7520,7 +7705,7 @@ type FolderTarget struct {
 
 func (x *FolderTarget) Reset() {
 	*x = FolderTarget{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[85]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7532,7 +7717,7 @@ func (x *FolderTarget) String() string {
 func (*FolderTarget) ProtoMessage() {}
 
 func (x *FolderTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[85]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7545,7 +7730,7 @@ func (x *FolderTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FolderTarget.ProtoReflect.Descriptor instead.
 func (*FolderTarget) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{85}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *FolderTarget) GetKind() FolderTargetKind {
@@ -7584,7 +7769,7 @@ type GenerationOutcome struct {
 
 func (x *GenerationOutcome) Reset() {
 	*x = GenerationOutcome{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[86]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7596,7 +7781,7 @@ func (x *GenerationOutcome) String() string {
 func (*GenerationOutcome) ProtoMessage() {}
 
 func (x *GenerationOutcome) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[86]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7609,7 +7794,7 @@ func (x *GenerationOutcome) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GenerationOutcome.ProtoReflect.Descriptor instead.
 func (*GenerationOutcome) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{86}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *GenerationOutcome) GetOriginalCallId() string {
@@ -7649,7 +7834,7 @@ type StageChatPromotion struct {
 
 func (x *StageChatPromotion) Reset() {
 	*x = StageChatPromotion{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[87]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7661,7 +7846,7 @@ func (x *StageChatPromotion) String() string {
 func (*StageChatPromotion) ProtoMessage() {}
 
 func (x *StageChatPromotion) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[87]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7674,7 +7859,7 @@ func (x *StageChatPromotion) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StageChatPromotion.ProtoReflect.Descriptor instead.
 func (*StageChatPromotion) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{87}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{88}
 }
 
 func (x *StageChatPromotion) GetSourceAgentId() string {
@@ -7737,7 +7922,7 @@ type StageChatPromotionReply struct {
 
 func (x *StageChatPromotionReply) Reset() {
 	*x = StageChatPromotionReply{}
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[88]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7749,7 +7934,7 @@ func (x *StageChatPromotionReply) String() string {
 func (*StageChatPromotionReply) ProtoMessage() {}
 
 func (x *StageChatPromotionReply) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_serve_proto_msgTypes[88]
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7762,7 +7947,7 @@ func (x *StageChatPromotionReply) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StageChatPromotionReply.ProtoReflect.Descriptor instead.
 func (*StageChatPromotionReply) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{88}
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *StageChatPromotionReply) GetSessionReady() bool {
@@ -7772,11 +7957,236 @@ func (x *StageChatPromotionReply) GetSessionReady() bool {
 	return false
 }
 
+// AddonFolder never runs package code or writes arbitrary user-supplied content.
+// Only a template request sets MachineCall.changes.
+type AddonFolder struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// An absolute path on the selected machine, or a path starting with ~/.
+	Folder string `protobuf:"bytes,1,opt,name=folder,proto3" json:"folder,omitempty"`
+	// Empty to read or refresh. Otherwise widget or dashboard.
+	TemplateKind string `protobuf:"bytes,2,opt,name=template_kind,json=templateKind,proto3" json:"template_kind,omitempty"`
+	// The display name for a new template. Empty when reading.
+	Name          string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AddonFolder) Reset() {
+	*x = AddonFolder{}
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[90]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AddonFolder) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AddonFolder) ProtoMessage() {}
+
+func (x *AddonFolder) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[90]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AddonFolder.ProtoReflect.Descriptor instead.
+func (*AddonFolder) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{90}
+}
+
+func (x *AddonFolder) GetFolder() string {
+	if x != nil {
+		return x.Folder
+	}
+	return ""
+}
+
+func (x *AddonFolder) GetTemplateKind() string {
+	if x != nil {
+		return x.TemplateKind
+	}
+	return ""
+}
+
+func (x *AddonFolder) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+// Only the checked, screened addon.json follows as CallBytes and CallEnd.
+type AddonFolderReply struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The size in bytes, at most 512 KiB.
+	Size          uint64 `protobuf:"varint,1,opt,name=size,proto3" json:"size,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AddonFolderReply) Reset() {
+	*x = AddonFolderReply{}
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[91]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AddonFolderReply) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AddonFolderReply) ProtoMessage() {}
+
+func (x *AddonFolderReply) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[91]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AddonFolderReply.ProtoReflect.Descriptor instead.
+func (*AddonFolderReply) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{91}
+}
+
+func (x *AddonFolderReply) GetSize() uint64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+// RepositoryScan reads the current checkout without running repository scripts.
+type RepositoryScan struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepositoryScan) Reset() {
+	*x = RepositoryScan{}
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[92]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepositoryScan) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepositoryScan) ProtoMessage() {}
+
+func (x *RepositoryScan) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[92]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepositoryScan.ProtoReflect.Descriptor instead.
+func (*RepositoryScan) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{92}
+}
+
+// CommitSetup is limited to the versioned Studio document.
+type CommitSetup struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Head          string                 `protobuf:"bytes,1,opt,name=head,proto3" json:"head,omitempty"`
+	Summary       string                 `protobuf:"bytes,2,opt,name=summary,proto3" json:"summary,omitempty"`
+	Identity      *GitIdentity           `protobuf:"bytes,3,opt,name=identity,proto3" json:"identity,omitempty"`
+	Design        string                 `protobuf:"bytes,4,opt,name=design,proto3" json:"design,omitempty"`
+	Screens       []string               `protobuf:"bytes,5,rep,name=screens,proto3" json:"screens,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CommitSetup) Reset() {
+	*x = CommitSetup{}
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[93]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CommitSetup) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CommitSetup) ProtoMessage() {}
+
+func (x *CommitSetup) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_serve_proto_msgTypes[93]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CommitSetup.ProtoReflect.Descriptor instead.
+func (*CommitSetup) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{93}
+}
+
+func (x *CommitSetup) GetHead() string {
+	if x != nil {
+		return x.Head
+	}
+	return ""
+}
+
+func (x *CommitSetup) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *CommitSetup) GetIdentity() *GitIdentity {
+	if x != nil {
+		return x.Identity
+	}
+	return nil
+}
+
+func (x *CommitSetup) GetDesign() string {
+	if x != nil {
+		return x.Design
+	}
+	return ""
+}
+
+func (x *CommitSetup) GetScreens() []string {
+	if x != nil {
+		return x.Screens
+	}
+	return nil
+}
+
 var File_lgtm_link_v1_serve_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\n" +
-	"\x18lgtm/link/v1/serve.proto\x12\flgtm.link.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1clgtm/v1/model_defaults.proto\"\xd6\x02\n" +
+	"\x18lgtm/link/v1/serve.proto\x12\flgtm.link.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1clgtm/v1/model_defaults.proto\x1a\x17lgtm/v1/checkouts.proto\"\xd6\x02\n" +
 	"\fServeRequest\x12-\n" +
 	"\x04open\x18\x01 \x01(\v2\x17.lgtm.link.v1.ServeOpenH\x00R\x04open\x12/\n" +
 	"\x05reply\x18\x02 \x01(\v2\x17.lgtm.link.v1.CallReplyH\x00R\x05reply\x12/\n" +
@@ -7796,7 +8206,7 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x06credit\x18\x05 \x01(\v2\x18.lgtm.link.v1.CallCreditH\x00R\x06creditB\x06\n" +
 	"\x04down\"\f\n" +
 	"\n" +
-	"ServeReady\"\x89\x13\n" +
+	"ServeReady\"\xd2\x14\n" +
 	"\vMachineCall\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\tR\x06callId\x12\x18\n" +
 	"\achanges\x18\x02 \x01(\bR\achanges\x12#\n" +
@@ -7845,8 +8255,11 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\n" +
 	"git_remote\x18+ \x01(\v2\x17.lgtm.link.v1.GitRemoteH\x00R\tgitRemote\x12P\n" +
 	"\x12generation_outcome\x18, \x01(\v2\x1f.lgtm.link.v1.GenerationOutcomeH\x00R\x11generationOutcome\x12T\n" +
-	"\x14stage_chat_promotion\x18- \x01(\v2 .lgtm.link.v1.StageChatPromotionH\x00R\x12stageChatPromotionB\x06\n" +
-	"\x04kind\"\xd7\x12\n" +
+	"\x14stage_chat_promotion\x18- \x01(\v2 .lgtm.link.v1.StageChatPromotionH\x00R\x12stageChatPromotion\x12>\n" +
+	"\faddon_folder\x18. \x01(\v2\x19.lgtm.link.v1.AddonFolderH\x00R\vaddonFolder\x12G\n" +
+	"\x0frepository_scan\x18/ \x01(\v2\x1c.lgtm.link.v1.RepositoryScanH\x00R\x0erepositoryScan\x12>\n" +
+	"\fcommit_setup\x180 \x01(\v2\x19.lgtm.link.v1.CommitSetupH\x00R\vcommitSetupB\x06\n" +
+	"\x04kind\"\xa8\x14\n" +
 	"\tCallReply\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\tR\x06callId\x12/\n" +
 	"\x05error\x18\x02 \x01(\v2\x17.lgtm.link.v1.CallErrorH\x00R\x05error\x12@\n" +
@@ -7893,7 +8306,10 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x11read_own_settings\x18* \x01(\v2\x19.lgtm.link.v1.OwnSettingsH\x00R\x0freadOwnSettings\x12>\n" +
 	"\n" +
 	"git_remote\x18+ \x01(\v2\x1d.lgtm.link.v1.GitRemoteResultH\x00R\tgitRemote\x12Y\n" +
-	"\x14stage_chat_promotion\x18- \x01(\v2%.lgtm.link.v1.StageChatPromotionReplyH\x00R\x12stageChatPromotionB\b\n" +
+	"\x14stage_chat_promotion\x18- \x01(\v2%.lgtm.link.v1.StageChatPromotionReplyH\x00R\x12stageChatPromotion\x12C\n" +
+	"\faddon_folder\x18. \x01(\v2\x1e.lgtm.link.v1.AddonFolderReplyH\x00R\vaddonFolder\x12G\n" +
+	"\x0frepository_scan\x18/ \x01(\v2\x1c.lgtm.v1.RepositoryInventoryH\x00R\x0erepositoryScan\x12A\n" +
+	"\fcommit_setup\x180 \x01(\v2\x1c.lgtm.link.v1.GitCommitReplyH\x00R\vcommitSetupB\b\n" +
 	"\x06result\"T\n" +
 	"\tCallError\x12/\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1b.lgtm.link.v1.CallErrorKindR\x04kind\x12\x16\n" +
@@ -7972,11 +8388,12 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x06_merge\"7\n" +
 	"\vGitUpstream\x12\x16\n" +
 	"\x06remote\x18\x01 \x01(\tR\x06remote\x12\x10\n" +
-	"\x03ref\x18\x02 \x01(\tR\x03ref\"\x94\x01\n" +
+	"\x03ref\x18\x02 \x01(\tR\x03ref\"\xb7\x01\n" +
 	"\rGitRemoteSpec\x12'\n" +
 	"\x0fexpected_branch\x18\x01 \x01(\tR\x0eexpectedBranch\x12#\n" +
 	"\rexpected_head\x18\x02 \x01(\tR\fexpectedHead\x125\n" +
-	"\bupstream\x18\x03 \x01(\v2\x19.lgtm.link.v1.GitUpstreamR\bupstream\"\xe3\x01\n" +
+	"\bupstream\x18\x03 \x01(\v2\x19.lgtm.link.v1.GitUpstreamR\bupstream\x12!\n" +
+	"\fstudio_setup\x18\x04 \x01(\bR\vstudioSetup\"\xe3\x01\n" +
 	"\tGitRemote\x12>\n" +
 	"\toperation\x18\x01 \x01(\x0e2 .lgtm.link.v1.GitRemoteOperationR\toperation\x12/\n" +
 	"\x04spec\x18\x02 \x01(\v2\x1b.lgtm.link.v1.GitRemoteSpecR\x04spec\x12\x1b\n" +
@@ -8201,13 +8618,19 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x10GitDiffStatReply\x12\x14\n" +
 	"\x05files\x18\x01 \x01(\rR\x05files\x12\x14\n" +
 	"\x05added\x18\x02 \x01(\x04R\x05added\x12\x18\n" +
-	"\adeleted\x18\x03 \x01(\x04R\adeleted\"\x91\x01\n" +
+	"\adeleted\x18\x03 \x01(\x04R\adeleted\"\xe2\x01\n" +
 	"\fHttpExchange\x12\x1d\n" +
 	"\n" +
 	"preview_id\x18\x01 \x01(\tR\tpreviewId\x12\x16\n" +
 	"\x06method\x18\x02 \x01(\tR\x06method\x12\x16\n" +
 	"\x06target\x18\x03 \x01(\tR\x06target\x122\n" +
-	"\aheaders\x18\x04 \x03(\v2\x18.lgtm.link.v1.HttpHeaderR\aheaders\"^\n" +
+	"\aheaders\x18\x04 \x03(\v2\x18.lgtm.link.v1.HttpHeaderR\aheaders\x12O\n" +
+	"\x10development_site\x18\x05 \x01(\v2$.lgtm.link.v1.BrowserDevelopmentSiteR\x0fdevelopmentSite\"t\n" +
+	"\x16BrowserDevelopmentSite\x12\x19\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
+	"\bstart_id\x18\x02 \x01(\tR\astartId\x12\x12\n" +
+	"\x04port\x18\x03 \x01(\rR\x04port\x12\x10\n" +
+	"\x03tls\x18\x04 \x01(\bR\x03tls\"^\n" +
 	"\x10HttpResponseHead\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\rR\x06status\x122\n" +
 	"\aheaders\x18\x02 \x03(\v2\x18.lgtm.link.v1.HttpHeaderR\aheaders\"6\n" +
@@ -8278,7 +8701,20 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\a \x01(\tR\tsessionId\">\n" +
 	"\x17StageChatPromotionReply\x12#\n" +
-	"\rsession_ready\x18\x01 \x01(\bR\fsessionReady*\xb9\x04\n" +
+	"\rsession_ready\x18\x01 \x01(\bR\fsessionReady\"^\n" +
+	"\vAddonFolder\x12\x16\n" +
+	"\x06folder\x18\x01 \x01(\tR\x06folder\x12#\n" +
+	"\rtemplate_kind\x18\x02 \x01(\tR\ftemplateKind\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\"&\n" +
+	"\x10AddonFolderReply\x12\x12\n" +
+	"\x04size\x18\x01 \x01(\x04R\x04size\"\x10\n" +
+	"\x0eRepositoryScan\"\xa4\x01\n" +
+	"\vCommitSetup\x12\x12\n" +
+	"\x04head\x18\x01 \x01(\tR\x04head\x12\x18\n" +
+	"\asummary\x18\x02 \x01(\tR\asummary\x125\n" +
+	"\bidentity\x18\x03 \x01(\v2\x19.lgtm.link.v1.GitIdentityR\bidentity\x12\x16\n" +
+	"\x06design\x18\x04 \x01(\tR\x06design\x12\x18\n" +
+	"\ascreens\x18\x05 \x03(\tR\ascreens*\xb9\x04\n" +
 	"\rCallErrorKind\x12\x1f\n" +
 	"\x1bCALL_ERROR_KIND_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CALL_ERROR_KIND_NOT_FOUND\x10\x01\x12\x1b\n" +
@@ -8372,7 +8808,7 @@ func file_lgtm_link_v1_serve_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_link_v1_serve_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
-var file_lgtm_link_v1_serve_proto_msgTypes = make([]protoimpl.MessageInfo, 89)
+var file_lgtm_link_v1_serve_proto_msgTypes = make([]protoimpl.MessageInfo, 94)
 var file_lgtm_link_v1_serve_proto_goTypes = []any{
 	(CallErrorKind)(0),                // 0: lgtm.link.v1.CallErrorKind
 	(EntryKind)(0),                    // 1: lgtm.link.v1.EntryKind
@@ -8455,28 +8891,34 @@ var file_lgtm_link_v1_serve_proto_goTypes = []any{
 	(*GitDiffStat)(nil),               // 78: lgtm.link.v1.GitDiffStat
 	(*GitDiffStatReply)(nil),          // 79: lgtm.link.v1.GitDiffStatReply
 	(*HttpExchange)(nil),              // 80: lgtm.link.v1.HttpExchange
-	(*HttpResponseHead)(nil),          // 81: lgtm.link.v1.HttpResponseHead
-	(*HttpHeader)(nil),                // 82: lgtm.link.v1.HttpHeader
-	(*StatMap)(nil),                   // 83: lgtm.link.v1.StatMap
-	(*MapStat)(nil),                   // 84: lgtm.link.v1.MapStat
-	(*MapCounts)(nil),                 // 85: lgtm.link.v1.MapCounts
-	(*ResolveObjects)(nil),            // 86: lgtm.link.v1.ResolveObjects
-	(*ResolvedObjects)(nil),           // 87: lgtm.link.v1.ResolvedObjects
-	(*StatFile)(nil),                  // 88: lgtm.link.v1.StatFile
-	(*ListArchive)(nil),               // 89: lgtm.link.v1.ListArchive
-	(*ListArchiveReply)(nil),          // 90: lgtm.link.v1.ListArchiveReply
-	(*ArchivedFile)(nil),              // 91: lgtm.link.v1.ArchivedFile
-	(*RestoreArchived)(nil),           // 92: lgtm.link.v1.RestoreArchived
-	(*ReadOwnSettings)(nil),           // 93: lgtm.link.v1.ReadOwnSettings
-	(*OwnSettings)(nil),               // 94: lgtm.link.v1.OwnSettings
-	(*FolderTarget)(nil),              // 95: lgtm.link.v1.FolderTarget
-	(*GenerationOutcome)(nil),         // 96: lgtm.link.v1.GenerationOutcome
-	(*StageChatPromotion)(nil),        // 97: lgtm.link.v1.StageChatPromotion
-	(*StageChatPromotionReply)(nil),   // 98: lgtm.link.v1.StageChatPromotionReply
-	(*timestamppb.Timestamp)(nil),     // 99: google.protobuf.Timestamp
-	(*v1.ModelLaunchPolicy)(nil),      // 100: lgtm.v1.ModelLaunchPolicy
-	(*v1.ModelObservedSelection)(nil), // 101: lgtm.v1.ModelObservedSelection
-	(*structpb.Value)(nil),            // 102: google.protobuf.Value
+	(*BrowserDevelopmentSite)(nil),    // 81: lgtm.link.v1.BrowserDevelopmentSite
+	(*HttpResponseHead)(nil),          // 82: lgtm.link.v1.HttpResponseHead
+	(*HttpHeader)(nil),                // 83: lgtm.link.v1.HttpHeader
+	(*StatMap)(nil),                   // 84: lgtm.link.v1.StatMap
+	(*MapStat)(nil),                   // 85: lgtm.link.v1.MapStat
+	(*MapCounts)(nil),                 // 86: lgtm.link.v1.MapCounts
+	(*ResolveObjects)(nil),            // 87: lgtm.link.v1.ResolveObjects
+	(*ResolvedObjects)(nil),           // 88: lgtm.link.v1.ResolvedObjects
+	(*StatFile)(nil),                  // 89: lgtm.link.v1.StatFile
+	(*ListArchive)(nil),               // 90: lgtm.link.v1.ListArchive
+	(*ListArchiveReply)(nil),          // 91: lgtm.link.v1.ListArchiveReply
+	(*ArchivedFile)(nil),              // 92: lgtm.link.v1.ArchivedFile
+	(*RestoreArchived)(nil),           // 93: lgtm.link.v1.RestoreArchived
+	(*ReadOwnSettings)(nil),           // 94: lgtm.link.v1.ReadOwnSettings
+	(*OwnSettings)(nil),               // 95: lgtm.link.v1.OwnSettings
+	(*FolderTarget)(nil),              // 96: lgtm.link.v1.FolderTarget
+	(*GenerationOutcome)(nil),         // 97: lgtm.link.v1.GenerationOutcome
+	(*StageChatPromotion)(nil),        // 98: lgtm.link.v1.StageChatPromotion
+	(*StageChatPromotionReply)(nil),   // 99: lgtm.link.v1.StageChatPromotionReply
+	(*AddonFolder)(nil),               // 100: lgtm.link.v1.AddonFolder
+	(*AddonFolderReply)(nil),          // 101: lgtm.link.v1.AddonFolderReply
+	(*RepositoryScan)(nil),            // 102: lgtm.link.v1.RepositoryScan
+	(*CommitSetup)(nil),               // 103: lgtm.link.v1.CommitSetup
+	(*v1.RepositoryInventory)(nil),    // 104: lgtm.v1.RepositoryInventory
+	(*timestamppb.Timestamp)(nil),     // 105: google.protobuf.Timestamp
+	(*v1.ModelLaunchPolicy)(nil),      // 106: lgtm.v1.ModelLaunchPolicy
+	(*v1.ModelObservedSelection)(nil), // 107: lgtm.v1.ModelObservedSelection
+	(*structpb.Value)(nil),            // 108: google.protobuf.Value
 }
 var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	11,  // 0: lgtm.link.v1.ServeRequest.open:type_name -> lgtm.link.v1.ServeOpen
@@ -8514,106 +8956,114 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	77,  // 32: lgtm.link.v1.MachineCall.read_action_log:type_name -> lgtm.link.v1.ReadActionLog
 	78,  // 33: lgtm.link.v1.MachineCall.git_diff_stat:type_name -> lgtm.link.v1.GitDiffStat
 	80,  // 34: lgtm.link.v1.MachineCall.http_exchange:type_name -> lgtm.link.v1.HttpExchange
-	83,  // 35: lgtm.link.v1.MachineCall.stat_map:type_name -> lgtm.link.v1.StatMap
-	86,  // 36: lgtm.link.v1.MachineCall.resolve_objects:type_name -> lgtm.link.v1.ResolveObjects
-	88,  // 37: lgtm.link.v1.MachineCall.stat_file:type_name -> lgtm.link.v1.StatFile
+	84,  // 35: lgtm.link.v1.MachineCall.stat_map:type_name -> lgtm.link.v1.StatMap
+	87,  // 36: lgtm.link.v1.MachineCall.resolve_objects:type_name -> lgtm.link.v1.ResolveObjects
+	89,  // 37: lgtm.link.v1.MachineCall.stat_file:type_name -> lgtm.link.v1.StatFile
 	59,  // 38: lgtm.link.v1.MachineCall.create_entry:type_name -> lgtm.link.v1.CreateEntry
 	60,  // 39: lgtm.link.v1.MachineCall.move_entry:type_name -> lgtm.link.v1.MoveEntry
 	61,  // 40: lgtm.link.v1.MachineCall.delete_entry:type_name -> lgtm.link.v1.DeleteEntry
-	89,  // 41: lgtm.link.v1.MachineCall.list_archive:type_name -> lgtm.link.v1.ListArchive
-	92,  // 42: lgtm.link.v1.MachineCall.restore_archived:type_name -> lgtm.link.v1.RestoreArchived
-	93,  // 43: lgtm.link.v1.MachineCall.read_own_settings:type_name -> lgtm.link.v1.ReadOwnSettings
+	90,  // 41: lgtm.link.v1.MachineCall.list_archive:type_name -> lgtm.link.v1.ListArchive
+	93,  // 42: lgtm.link.v1.MachineCall.restore_archived:type_name -> lgtm.link.v1.RestoreArchived
+	94,  // 43: lgtm.link.v1.MachineCall.read_own_settings:type_name -> lgtm.link.v1.ReadOwnSettings
 	33,  // 44: lgtm.link.v1.MachineCall.git_remote:type_name -> lgtm.link.v1.GitRemote
-	96,  // 45: lgtm.link.v1.MachineCall.generation_outcome:type_name -> lgtm.link.v1.GenerationOutcome
-	97,  // 46: lgtm.link.v1.MachineCall.stage_chat_promotion:type_name -> lgtm.link.v1.StageChatPromotion
-	16,  // 47: lgtm.link.v1.CallReply.error:type_name -> lgtm.link.v1.CallError
-	21,  // 48: lgtm.link.v1.CallReply.list_folder:type_name -> lgtm.link.v1.ListFolderReply
-	24,  // 49: lgtm.link.v1.CallReply.search_files:type_name -> lgtm.link.v1.SearchFilesReply
-	26,  // 50: lgtm.link.v1.CallReply.read_file:type_name -> lgtm.link.v1.FileInfo
-	28,  // 51: lgtm.link.v1.CallReply.write_file:type_name -> lgtm.link.v1.WriteFileReply
-	30,  // 52: lgtm.link.v1.CallReply.git_status:type_name -> lgtm.link.v1.GitStatusReply
-	38,  // 53: lgtm.link.v1.CallReply.git_diff:type_name -> lgtm.link.v1.GitDiffReply
-	40,  // 54: lgtm.link.v1.CallReply.git_log:type_name -> lgtm.link.v1.GitLogReply
-	43,  // 55: lgtm.link.v1.CallReply.git_show_commit:type_name -> lgtm.link.v1.GitShowCommitReply
-	46,  // 56: lgtm.link.v1.CallReply.git_stage:type_name -> lgtm.link.v1.GitDone
-	46,  // 57: lgtm.link.v1.CallReply.git_discard:type_name -> lgtm.link.v1.GitDone
-	49,  // 58: lgtm.link.v1.CallReply.git_commit:type_name -> lgtm.link.v1.GitCommitReply
-	51,  // 59: lgtm.link.v1.CallReply.git_merge_ref:type_name -> lgtm.link.v1.GitMergeReply
-	53,  // 60: lgtm.link.v1.CallReply.git_conflict:type_name -> lgtm.link.v1.GitConflictReply
-	46,  // 61: lgtm.link.v1.CallReply.git_resolve:type_name -> lgtm.link.v1.GitDone
-	49,  // 62: lgtm.link.v1.CallReply.git_finish_merge:type_name -> lgtm.link.v1.GitCommitReply
-	64,  // 63: lgtm.link.v1.CallReply.generate_text:type_name -> lgtm.link.v1.GenerateTextReply
-	67,  // 64: lgtm.link.v1.CallReply.open_terminal:type_name -> lgtm.link.v1.TerminalOpened
-	67,  // 65: lgtm.link.v1.CallReply.attach_terminal:type_name -> lgtm.link.v1.TerminalOpened
-	46,  // 66: lgtm.link.v1.CallReply.resize_terminal:type_name -> lgtm.link.v1.GitDone
-	46,  // 67: lgtm.link.v1.CallReply.close_terminal:type_name -> lgtm.link.v1.GitDone
-	72,  // 68: lgtm.link.v1.CallReply.list_actions:type_name -> lgtm.link.v1.ListActionsReply
-	26,  // 69: lgtm.link.v1.CallReply.read_action_log:type_name -> lgtm.link.v1.FileInfo
-	79,  // 70: lgtm.link.v1.CallReply.git_diff_stat:type_name -> lgtm.link.v1.GitDiffStatReply
-	81,  // 71: lgtm.link.v1.CallReply.http_exchange:type_name -> lgtm.link.v1.HttpResponseHead
-	84,  // 72: lgtm.link.v1.CallReply.stat_map:type_name -> lgtm.link.v1.MapStat
-	87,  // 73: lgtm.link.v1.CallReply.resolve_objects:type_name -> lgtm.link.v1.ResolvedObjects
-	26,  // 74: lgtm.link.v1.CallReply.stat_file:type_name -> lgtm.link.v1.FileInfo
-	62,  // 75: lgtm.link.v1.CallReply.create_entry:type_name -> lgtm.link.v1.EntryDone
-	62,  // 76: lgtm.link.v1.CallReply.move_entry:type_name -> lgtm.link.v1.EntryDone
-	62,  // 77: lgtm.link.v1.CallReply.delete_entry:type_name -> lgtm.link.v1.EntryDone
-	90,  // 78: lgtm.link.v1.CallReply.list_archive:type_name -> lgtm.link.v1.ListArchiveReply
-	62,  // 79: lgtm.link.v1.CallReply.restore_archived:type_name -> lgtm.link.v1.EntryDone
-	94,  // 80: lgtm.link.v1.CallReply.read_own_settings:type_name -> lgtm.link.v1.OwnSettings
-	34,  // 81: lgtm.link.v1.CallReply.git_remote:type_name -> lgtm.link.v1.GitRemoteResult
-	98,  // 82: lgtm.link.v1.CallReply.stage_chat_promotion:type_name -> lgtm.link.v1.StageChatPromotionReply
-	0,   // 83: lgtm.link.v1.CallError.kind:type_name -> lgtm.link.v1.CallErrorKind
-	16,  // 84: lgtm.link.v1.CallEnd.error:type_name -> lgtm.link.v1.CallError
-	22,  // 85: lgtm.link.v1.ListFolderReply.entries:type_name -> lgtm.link.v1.FolderEntry
-	1,   // 86: lgtm.link.v1.FolderEntry.kind:type_name -> lgtm.link.v1.EntryKind
-	2,   // 87: lgtm.link.v1.FolderEntry.mark:type_name -> lgtm.link.v1.GitMark
-	3,   // 88: lgtm.link.v1.FileInfo.kind:type_name -> lgtm.link.v1.FileKind
-	99,  // 89: lgtm.link.v1.FileInfo.modified_at:type_name -> google.protobuf.Timestamp
-	35,  // 90: lgtm.link.v1.GitStatusReply.changes:type_name -> lgtm.link.v1.GitChange
-	36,  // 91: lgtm.link.v1.GitStatusReply.merge:type_name -> lgtm.link.v1.GitMergeState
-	31,  // 92: lgtm.link.v1.GitStatusReply.upstream:type_name -> lgtm.link.v1.GitUpstream
-	31,  // 93: lgtm.link.v1.GitRemoteSpec.upstream:type_name -> lgtm.link.v1.GitUpstream
-	4,   // 94: lgtm.link.v1.GitRemote.operation:type_name -> lgtm.link.v1.GitRemoteOperation
-	32,  // 95: lgtm.link.v1.GitRemote.spec:type_name -> lgtm.link.v1.GitRemoteSpec
-	5,   // 96: lgtm.link.v1.GitRemoteResult.state:type_name -> lgtm.link.v1.GitRemoteState
-	6,   // 97: lgtm.link.v1.GitDiff.side:type_name -> lgtm.link.v1.DiffSide
-	41,  // 98: lgtm.link.v1.GitLogReply.commits:type_name -> lgtm.link.v1.GitCommitInfo
-	99,  // 99: lgtm.link.v1.GitCommitInfo.author_time:type_name -> google.protobuf.Timestamp
-	41,  // 100: lgtm.link.v1.GitShowCommitReply.commit:type_name -> lgtm.link.v1.GitCommitInfo
-	35,  // 101: lgtm.link.v1.GitShowCommitReply.files:type_name -> lgtm.link.v1.GitChange
-	47,  // 102: lgtm.link.v1.GitCommit.identity:type_name -> lgtm.link.v1.GitIdentity
-	47,  // 103: lgtm.link.v1.GitMergeRef.identity:type_name -> lgtm.link.v1.GitIdentity
-	7,   // 104: lgtm.link.v1.GitMergeReply.outcome:type_name -> lgtm.link.v1.GitMergeOutcome
-	54,  // 105: lgtm.link.v1.GitConflictReply.parts:type_name -> lgtm.link.v1.ConflictPart
-	55,  // 106: lgtm.link.v1.ConflictPart.agreed:type_name -> lgtm.link.v1.ConflictLines
-	56,  // 107: lgtm.link.v1.ConflictPart.block:type_name -> lgtm.link.v1.ConflictBlock
-	8,   // 108: lgtm.link.v1.GitResolve.choices:type_name -> lgtm.link.v1.ConflictChoice
-	1,   // 109: lgtm.link.v1.CreateEntry.kind:type_name -> lgtm.link.v1.EntryKind
-	100, // 110: lgtm.link.v1.GenerateText.launch_policy:type_name -> lgtm.v1.ModelLaunchPolicy
-	101, // 111: lgtm.link.v1.GenerateTextReply.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	95,  // 112: lgtm.link.v1.OpenTerminal.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	73,  // 113: lgtm.link.v1.ListActionsReply.actions:type_name -> lgtm.link.v1.ActionFile
-	75,  // 114: lgtm.link.v1.ActionFile.jobs:type_name -> lgtm.link.v1.ActionJob
-	74,  // 115: lgtm.link.v1.ActionFile.dispatch_inputs:type_name -> lgtm.link.v1.DispatchInput
-	102, // 116: lgtm.link.v1.DispatchInput.default_value:type_name -> google.protobuf.Value
-	76,  // 117: lgtm.link.v1.ActionJob.steps:type_name -> lgtm.link.v1.ActionStep
-	82,  // 118: lgtm.link.v1.HttpExchange.headers:type_name -> lgtm.link.v1.HttpHeader
-	82,  // 119: lgtm.link.v1.HttpResponseHead.headers:type_name -> lgtm.link.v1.HttpHeader
-	99,  // 120: lgtm.link.v1.MapStat.modified_at:type_name -> google.protobuf.Timestamp
-	85,  // 121: lgtm.link.v1.MapStat.counts:type_name -> lgtm.link.v1.MapCounts
-	99,  // 122: lgtm.link.v1.MapCounts.generated_at:type_name -> google.protobuf.Timestamp
-	95,  // 123: lgtm.link.v1.ListArchive.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	91,  // 124: lgtm.link.v1.ListArchiveReply.files:type_name -> lgtm.link.v1.ArchivedFile
-	99,  // 125: lgtm.link.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
-	95,  // 126: lgtm.link.v1.RestoreArchived.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	9,   // 127: lgtm.link.v1.FolderTarget.kind:type_name -> lgtm.link.v1.FolderTargetKind
-	63,  // 128: lgtm.link.v1.GenerationOutcome.original_request:type_name -> lgtm.link.v1.GenerateText
-	95,  // 129: lgtm.link.v1.StageChatPromotion.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	130, // [130:130] is the sub-list for method output_type
-	130, // [130:130] is the sub-list for method input_type
-	130, // [130:130] is the sub-list for extension type_name
-	130, // [130:130] is the sub-list for extension extendee
-	0,   // [0:130] is the sub-list for field type_name
+	97,  // 45: lgtm.link.v1.MachineCall.generation_outcome:type_name -> lgtm.link.v1.GenerationOutcome
+	98,  // 46: lgtm.link.v1.MachineCall.stage_chat_promotion:type_name -> lgtm.link.v1.StageChatPromotion
+	100, // 47: lgtm.link.v1.MachineCall.addon_folder:type_name -> lgtm.link.v1.AddonFolder
+	102, // 48: lgtm.link.v1.MachineCall.repository_scan:type_name -> lgtm.link.v1.RepositoryScan
+	103, // 49: lgtm.link.v1.MachineCall.commit_setup:type_name -> lgtm.link.v1.CommitSetup
+	16,  // 50: lgtm.link.v1.CallReply.error:type_name -> lgtm.link.v1.CallError
+	21,  // 51: lgtm.link.v1.CallReply.list_folder:type_name -> lgtm.link.v1.ListFolderReply
+	24,  // 52: lgtm.link.v1.CallReply.search_files:type_name -> lgtm.link.v1.SearchFilesReply
+	26,  // 53: lgtm.link.v1.CallReply.read_file:type_name -> lgtm.link.v1.FileInfo
+	28,  // 54: lgtm.link.v1.CallReply.write_file:type_name -> lgtm.link.v1.WriteFileReply
+	30,  // 55: lgtm.link.v1.CallReply.git_status:type_name -> lgtm.link.v1.GitStatusReply
+	38,  // 56: lgtm.link.v1.CallReply.git_diff:type_name -> lgtm.link.v1.GitDiffReply
+	40,  // 57: lgtm.link.v1.CallReply.git_log:type_name -> lgtm.link.v1.GitLogReply
+	43,  // 58: lgtm.link.v1.CallReply.git_show_commit:type_name -> lgtm.link.v1.GitShowCommitReply
+	46,  // 59: lgtm.link.v1.CallReply.git_stage:type_name -> lgtm.link.v1.GitDone
+	46,  // 60: lgtm.link.v1.CallReply.git_discard:type_name -> lgtm.link.v1.GitDone
+	49,  // 61: lgtm.link.v1.CallReply.git_commit:type_name -> lgtm.link.v1.GitCommitReply
+	51,  // 62: lgtm.link.v1.CallReply.git_merge_ref:type_name -> lgtm.link.v1.GitMergeReply
+	53,  // 63: lgtm.link.v1.CallReply.git_conflict:type_name -> lgtm.link.v1.GitConflictReply
+	46,  // 64: lgtm.link.v1.CallReply.git_resolve:type_name -> lgtm.link.v1.GitDone
+	49,  // 65: lgtm.link.v1.CallReply.git_finish_merge:type_name -> lgtm.link.v1.GitCommitReply
+	64,  // 66: lgtm.link.v1.CallReply.generate_text:type_name -> lgtm.link.v1.GenerateTextReply
+	67,  // 67: lgtm.link.v1.CallReply.open_terminal:type_name -> lgtm.link.v1.TerminalOpened
+	67,  // 68: lgtm.link.v1.CallReply.attach_terminal:type_name -> lgtm.link.v1.TerminalOpened
+	46,  // 69: lgtm.link.v1.CallReply.resize_terminal:type_name -> lgtm.link.v1.GitDone
+	46,  // 70: lgtm.link.v1.CallReply.close_terminal:type_name -> lgtm.link.v1.GitDone
+	72,  // 71: lgtm.link.v1.CallReply.list_actions:type_name -> lgtm.link.v1.ListActionsReply
+	26,  // 72: lgtm.link.v1.CallReply.read_action_log:type_name -> lgtm.link.v1.FileInfo
+	79,  // 73: lgtm.link.v1.CallReply.git_diff_stat:type_name -> lgtm.link.v1.GitDiffStatReply
+	82,  // 74: lgtm.link.v1.CallReply.http_exchange:type_name -> lgtm.link.v1.HttpResponseHead
+	85,  // 75: lgtm.link.v1.CallReply.stat_map:type_name -> lgtm.link.v1.MapStat
+	88,  // 76: lgtm.link.v1.CallReply.resolve_objects:type_name -> lgtm.link.v1.ResolvedObjects
+	26,  // 77: lgtm.link.v1.CallReply.stat_file:type_name -> lgtm.link.v1.FileInfo
+	62,  // 78: lgtm.link.v1.CallReply.create_entry:type_name -> lgtm.link.v1.EntryDone
+	62,  // 79: lgtm.link.v1.CallReply.move_entry:type_name -> lgtm.link.v1.EntryDone
+	62,  // 80: lgtm.link.v1.CallReply.delete_entry:type_name -> lgtm.link.v1.EntryDone
+	91,  // 81: lgtm.link.v1.CallReply.list_archive:type_name -> lgtm.link.v1.ListArchiveReply
+	62,  // 82: lgtm.link.v1.CallReply.restore_archived:type_name -> lgtm.link.v1.EntryDone
+	95,  // 83: lgtm.link.v1.CallReply.read_own_settings:type_name -> lgtm.link.v1.OwnSettings
+	34,  // 84: lgtm.link.v1.CallReply.git_remote:type_name -> lgtm.link.v1.GitRemoteResult
+	99,  // 85: lgtm.link.v1.CallReply.stage_chat_promotion:type_name -> lgtm.link.v1.StageChatPromotionReply
+	101, // 86: lgtm.link.v1.CallReply.addon_folder:type_name -> lgtm.link.v1.AddonFolderReply
+	104, // 87: lgtm.link.v1.CallReply.repository_scan:type_name -> lgtm.v1.RepositoryInventory
+	49,  // 88: lgtm.link.v1.CallReply.commit_setup:type_name -> lgtm.link.v1.GitCommitReply
+	0,   // 89: lgtm.link.v1.CallError.kind:type_name -> lgtm.link.v1.CallErrorKind
+	16,  // 90: lgtm.link.v1.CallEnd.error:type_name -> lgtm.link.v1.CallError
+	22,  // 91: lgtm.link.v1.ListFolderReply.entries:type_name -> lgtm.link.v1.FolderEntry
+	1,   // 92: lgtm.link.v1.FolderEntry.kind:type_name -> lgtm.link.v1.EntryKind
+	2,   // 93: lgtm.link.v1.FolderEntry.mark:type_name -> lgtm.link.v1.GitMark
+	3,   // 94: lgtm.link.v1.FileInfo.kind:type_name -> lgtm.link.v1.FileKind
+	105, // 95: lgtm.link.v1.FileInfo.modified_at:type_name -> google.protobuf.Timestamp
+	35,  // 96: lgtm.link.v1.GitStatusReply.changes:type_name -> lgtm.link.v1.GitChange
+	36,  // 97: lgtm.link.v1.GitStatusReply.merge:type_name -> lgtm.link.v1.GitMergeState
+	31,  // 98: lgtm.link.v1.GitStatusReply.upstream:type_name -> lgtm.link.v1.GitUpstream
+	31,  // 99: lgtm.link.v1.GitRemoteSpec.upstream:type_name -> lgtm.link.v1.GitUpstream
+	4,   // 100: lgtm.link.v1.GitRemote.operation:type_name -> lgtm.link.v1.GitRemoteOperation
+	32,  // 101: lgtm.link.v1.GitRemote.spec:type_name -> lgtm.link.v1.GitRemoteSpec
+	5,   // 102: lgtm.link.v1.GitRemoteResult.state:type_name -> lgtm.link.v1.GitRemoteState
+	6,   // 103: lgtm.link.v1.GitDiff.side:type_name -> lgtm.link.v1.DiffSide
+	41,  // 104: lgtm.link.v1.GitLogReply.commits:type_name -> lgtm.link.v1.GitCommitInfo
+	105, // 105: lgtm.link.v1.GitCommitInfo.author_time:type_name -> google.protobuf.Timestamp
+	41,  // 106: lgtm.link.v1.GitShowCommitReply.commit:type_name -> lgtm.link.v1.GitCommitInfo
+	35,  // 107: lgtm.link.v1.GitShowCommitReply.files:type_name -> lgtm.link.v1.GitChange
+	47,  // 108: lgtm.link.v1.GitCommit.identity:type_name -> lgtm.link.v1.GitIdentity
+	47,  // 109: lgtm.link.v1.GitMergeRef.identity:type_name -> lgtm.link.v1.GitIdentity
+	7,   // 110: lgtm.link.v1.GitMergeReply.outcome:type_name -> lgtm.link.v1.GitMergeOutcome
+	54,  // 111: lgtm.link.v1.GitConflictReply.parts:type_name -> lgtm.link.v1.ConflictPart
+	55,  // 112: lgtm.link.v1.ConflictPart.agreed:type_name -> lgtm.link.v1.ConflictLines
+	56,  // 113: lgtm.link.v1.ConflictPart.block:type_name -> lgtm.link.v1.ConflictBlock
+	8,   // 114: lgtm.link.v1.GitResolve.choices:type_name -> lgtm.link.v1.ConflictChoice
+	1,   // 115: lgtm.link.v1.CreateEntry.kind:type_name -> lgtm.link.v1.EntryKind
+	106, // 116: lgtm.link.v1.GenerateText.launch_policy:type_name -> lgtm.v1.ModelLaunchPolicy
+	107, // 117: lgtm.link.v1.GenerateTextReply.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	96,  // 118: lgtm.link.v1.OpenTerminal.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	73,  // 119: lgtm.link.v1.ListActionsReply.actions:type_name -> lgtm.link.v1.ActionFile
+	75,  // 120: lgtm.link.v1.ActionFile.jobs:type_name -> lgtm.link.v1.ActionJob
+	74,  // 121: lgtm.link.v1.ActionFile.dispatch_inputs:type_name -> lgtm.link.v1.DispatchInput
+	108, // 122: lgtm.link.v1.DispatchInput.default_value:type_name -> google.protobuf.Value
+	76,  // 123: lgtm.link.v1.ActionJob.steps:type_name -> lgtm.link.v1.ActionStep
+	83,  // 124: lgtm.link.v1.HttpExchange.headers:type_name -> lgtm.link.v1.HttpHeader
+	81,  // 125: lgtm.link.v1.HttpExchange.development_site:type_name -> lgtm.link.v1.BrowserDevelopmentSite
+	83,  // 126: lgtm.link.v1.HttpResponseHead.headers:type_name -> lgtm.link.v1.HttpHeader
+	105, // 127: lgtm.link.v1.MapStat.modified_at:type_name -> google.protobuf.Timestamp
+	86,  // 128: lgtm.link.v1.MapStat.counts:type_name -> lgtm.link.v1.MapCounts
+	105, // 129: lgtm.link.v1.MapCounts.generated_at:type_name -> google.protobuf.Timestamp
+	96,  // 130: lgtm.link.v1.ListArchive.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	92,  // 131: lgtm.link.v1.ListArchiveReply.files:type_name -> lgtm.link.v1.ArchivedFile
+	105, // 132: lgtm.link.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
+	96,  // 133: lgtm.link.v1.RestoreArchived.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	9,   // 134: lgtm.link.v1.FolderTarget.kind:type_name -> lgtm.link.v1.FolderTargetKind
+	63,  // 135: lgtm.link.v1.GenerationOutcome.original_request:type_name -> lgtm.link.v1.GenerateText
+	96,  // 136: lgtm.link.v1.StageChatPromotion.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	47,  // 137: lgtm.link.v1.CommitSetup.identity:type_name -> lgtm.link.v1.GitIdentity
+	138, // [138:138] is the sub-list for method output_type
+	138, // [138:138] is the sub-list for method input_type
+	138, // [138:138] is the sub-list for extension type_name
+	138, // [138:138] is the sub-list for extension extendee
+	0,   // [0:138] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_serve_proto_init() }
@@ -8673,6 +9123,9 @@ func file_lgtm_link_v1_serve_proto_init() {
 		(*MachineCall_GitRemote)(nil),
 		(*MachineCall_GenerationOutcome)(nil),
 		(*MachineCall_StageChatPromotion)(nil),
+		(*MachineCall_AddonFolder)(nil),
+		(*MachineCall_RepositoryScan)(nil),
+		(*MachineCall_CommitSetup)(nil),
 	}
 	file_lgtm_link_v1_serve_proto_msgTypes[5].OneofWrappers = []any{
 		(*CallReply_Error)(nil),
@@ -8711,6 +9164,9 @@ func file_lgtm_link_v1_serve_proto_init() {
 		(*CallReply_ReadOwnSettings)(nil),
 		(*CallReply_GitRemote)(nil),
 		(*CallReply_StageChatPromotion)(nil),
+		(*CallReply_AddonFolder)(nil),
+		(*CallReply_RepositoryScan)(nil),
+		(*CallReply_CommitSetup)(nil),
 	}
 	file_lgtm_link_v1_serve_proto_msgTypes[8].OneofWrappers = []any{}
 	file_lgtm_link_v1_serve_proto_msgTypes[15].OneofWrappers = []any{}
@@ -8732,16 +9188,16 @@ func file_lgtm_link_v1_serve_proto_init() {
 		(*TerminalContextReport_DetachedHead)(nil),
 	}
 	file_lgtm_link_v1_serve_proto_msgTypes[66].OneofWrappers = []any{}
-	file_lgtm_link_v1_serve_proto_msgTypes[74].OneofWrappers = []any{}
 	file_lgtm_link_v1_serve_proto_msgTypes[75].OneofWrappers = []any{}
-	file_lgtm_link_v1_serve_proto_msgTypes[78].OneofWrappers = []any{}
+	file_lgtm_link_v1_serve_proto_msgTypes[76].OneofWrappers = []any{}
+	file_lgtm_link_v1_serve_proto_msgTypes[79].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_serve_proto_rawDesc), len(file_lgtm_link_v1_serve_proto_rawDesc)),
 			NumEnums:      10,
-			NumMessages:   89,
+			NumMessages:   94,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

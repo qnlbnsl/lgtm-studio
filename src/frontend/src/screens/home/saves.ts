@@ -3,7 +3,7 @@
 // draft until the server's copy arrives. Once a save is answered, the next copy the watch brings wins, so a draft
 // never hides or overwrites a layout saved later by someone else.
 
-export interface Placement { widget: string; size: string }
+export interface Placement { widget: string; size: string; columns?: number; height?: number }
 export interface Scope { repositoryIds: string[]; kinds: string[] }
 export interface Intent { placements: Placement[]; scope: Scope }
 
@@ -11,7 +11,8 @@ export function sameIntent(a: Intent | undefined, b: Intent | undefined): boolea
   if (!a || !b) return a === b;
   const list = (x: readonly string[], y: readonly string[]) => x.length === y.length && x.every((v, i) => v === y[i]);
   return a.placements.length === b.placements.length
-    && a.placements.every((p, i) => p.widget === b.placements[i]!.widget && p.size === b.placements[i]!.size)
+    && a.placements.every((p, i) => p.widget === b.placements[i]!.widget && p.size === b.placements[i]!.size
+      && (p.columns || 0) === (b.placements[i]!.columns || 0) && (p.height || 0) === (b.placements[i]!.height || 0))
     && list(a.scope.repositoryIds, b.scope.repositoryIds) && list(a.scope.kinds, b.scope.kinds);
 }
 

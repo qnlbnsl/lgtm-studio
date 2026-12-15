@@ -308,6 +308,9 @@ message WidgetPlacement {
   string widget = 1;
   // S, M, or L.
   string size = 2;
+  // Zero follows the preset. Width is measured in twelfths and height in pixels.
+  uint32 columns = 3;
+  uint32 height = 4;
 }
 
 message WidgetEntry {

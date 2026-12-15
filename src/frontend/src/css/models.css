@@ -35,8 +35,8 @@
 .model-matrix caption { text-align: left; padding: var(--space-2) var(--inset); color: var(--color-muted); font-size: var(--text-sm); }
 .model-work-column { width: 200px; }
 .model-matrix th, .model-matrix td { height: var(--row); padding: 0; text-align: left; border-bottom: 1px solid var(--color-line); font-weight: var(--weight-body); vertical-align: middle; }
-.model-matrix thead th { height: var(--control); padding: var(--space-1) var(--inset); background: var(--color-raised); color: var(--color-muted); font-size: var(--text-xs); font-weight: var(--weight-medium); line-height: var(--leading-tight); }
-.model-matrix td + td, .model-matrix thead th + th { border-left: 1px solid var(--color-line); }
+.model-matrix .model-section-head th { height: var(--control); padding: var(--space-1) var(--inset); background: var(--color-raised); color: var(--color-muted); font-size: var(--text-xs); font-weight: var(--weight-medium); line-height: var(--leading-tight); }
+.model-matrix td + td, .model-matrix .model-section-head th + th { border-left: 1px solid var(--color-line); }
 .model-matrix-group th, .model-matrix-group td { background: var(--color-sidebar); }
 .model-group-line { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .model-group-name, .model-row-name, .model-matrix-cell { display: flex; align-items: center; min-height: var(--row); width: 100%; min-width: 0; padding: 0 var(--inset); text-align: left; }
@@ -226,3 +226,11 @@ body:has(.studio-launch) .models-page:not(.model-guided) .model-save-actions { f
   .guided:has(.models-page) .gs-mstep { display: flex; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-3); }
   .guided:has(.models-page) .gs-eye { display: none; }
 }
+
+.model-bulk-link { margin-left: var(--space-2); color: var(--color-primary); font-size: var(--text-sm); }
+.model-assignment-note { color: var(--color-muted); font-size: var(--text-xs); }
+.model-matrix:not([data-density="full"]) .model-assignment-note { display: none; }
+.model-pairings { display: grid; min-width: 0; gap: var(--space-3); }
+.model-pairings label { display: grid; gap: var(--space-1); min-width: 0; }
+.model-pairings select { width: 100%; min-width: 0; }
+.model-pairing { display: grid; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--color-line); border-radius: var(--radius-sm); }
