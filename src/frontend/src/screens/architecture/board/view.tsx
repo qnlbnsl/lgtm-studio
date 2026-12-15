@@ -1,6 +1,328 @@
-import type { BoardViewProps } from './types';
+// The arranged canvas of one Architecture board: cards joined by arrows, which a person reads, pans, zooms and drills into.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { ArchitectureBasis as Basis, ArchitectureItemKind as Kind, type ArchitectureBoard, type ArchitectureCard, type ArchitectureLink } from '@lgtm/api/architecture';
+import { Icon, cx, uid } from '../../../lib';
+import { t } from '../../../texts';
+import { useBoardCanvas } from './canvas';
+import { layoutBoard, nearestCard, type BoardLayout, type Direction, type LaidCard, type LaidLink } from './layout';
+import { linkKey, type BoardMark, type BoardViewProps } from './types';
+import { badged, basisName, cardIcon, cardKind, cardTitle, partsText, sentence, statusName } from './words';
+import '../../../css/architecture-board.css';
 
-/** The arranged canvas of one board. This is a stub that compiles while the view is built. */
-export function BoardView(props: BoardViewProps) {
-  return <section class="archb" data-archb-stub aria-busy={props.busy ? 'true' : undefined}>{props.toolbar}</section>;
+const ARROWS: Record<string, Direction> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+const MARK_ICON: Record<BoardMark['tone'], string> = { answer: 'sparkles', step: 'milestone', current: 'target', hit: 'search' };
+
+/** The thickness of an arrow: one pixel for one connection, and slowly more for many. */
+/** Half of the widest box of the words of a link, in pixels of the screen. */
+const TIP_HALF = 170;
+const thickness = (connections: number): number => Math.round(Math.min(3.6, 1 + Math.log2(Math.max(1, connections)) * 0.4) * 10) / 10;
+const editable = (target: EventTarget | null): boolean => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+
+interface Counts { uses: number; usedBy: number }
+
+/** The name that a screen reader says for a card. */
+function cardName(card: ArchitectureCard, counts: Counts, mark: BoardMark | undefined): string {
+  return sentence([
+    t('architecture.board.card.name', { kind: cardKind(card), label: cardTitle(card) }),
+    card.files > 0 && t('architecture.board.card.files', { count: card.files }),
+    t('architecture.board.card.uses', { count: counts.uses }),
+    t('architecture.board.card.used_by', { count: counts.usedBy }),
+    card.children > 0 && t('architecture.board.card.children', { count: card.children }),
+    card.entryPoint && t('architecture.board.card.entry_point'),
+    badged(card.status) && statusName(card.status),
+    card.changed > 0 && t('architecture.board.card.changed', { count: card.changed }),
+    card.findings > 0 && t('architecture.board.card.findings', { count: card.findings }),
+    card.corrected && t('architecture.board.card.corrected'),
+    card.process && t('architecture.board.card.process', { process: card.process }),
+    mark && markName(mark),
+    mark?.note,
+  ]);
+}
+
+function markName(mark: BoardMark): string {
+  if (mark.tone === 'current') return mark.order ? t('architecture.board.mark.current_step', { order: mark.order }) : t('architecture.board.mark.current');
+  if (mark.tone === 'step') return mark.order ? t('architecture.board.mark.step', { order: mark.order }) : t('architecture.board.mark.on_path');
+  return mark.tone === 'answer' ? t('architecture.board.mark.answer') : t('architecture.board.mark.hit');
+}
+
+/** The name that a screen reader says for an arrow, and that the label of the arrow shows in two lines. */
+function linkWords(link: ArchitectureLink, from: string, to: string): { title: string; detail: string; name: string } {
+  const title = t('architecture.board.link.title', { from, to });
+  const detail = sentence([
+    link.label,
+    t('architecture.board.link.connections', { count: Math.max(1, link.connections) }),
+    partsText(link.parts),
+    basisName(link.basis),
+    link.crossesProcess && t('architecture.board.link.crosses'),
+  ]);
+  return { title, detail, name: sentence([t('architecture.board.link.name', { from, to }), detail]) };
+}
+
+export function BoardView({ board, selected, selectedLink = null, marks, markedLinks, dimUnmarked = false, busy = false, toolbar, empty, onSelect, onOpen, onUp, onLink, onPage, onCrumb }: BoardViewProps) {
+  const layout = useMemo<BoardLayout>(() => layoutBoard(board ?? { cards: [], usedBy: [], uses: [], links: [] }), [board]);
+  const cards = useMemo(() => {
+    const map = new Map<string, ArchitectureCard>();
+    // An arrow may start or end at the focus itself, so the focus has a name here too.
+    if (board?.focus) map.set(board.focus.id, board.focus);
+    if (board) for (const c of [...board.cards, ...board.usedBy, ...board.uses]) if (!map.has(c.id)) map.set(c.id, c);
+    return map;
+  }, [board]);
+  // The neighbours of every card, and the number of arrows that leave and reach it.
+  const near = useMemo(() => {
+    const map = new Map<string, { ids: Set<string>; counts: Counts }>();
+    const of = (id: string) => { let n = map.get(id); if (!n) { n = { ids: new Set(), counts: { uses: 0, usedBy: 0 } }; map.set(id, n); } return n; };
+    for (const l of layout.links) { const a = of(l.from), b = of(l.to); a.ids.add(l.to); b.ids.add(l.from); a.counts.uses++; b.counts.usedBy++; }
+    return map;
+  }, [layout]);
+
+  const key = board ? board.graphId + '|' + (board.focus?.id ?? '') + '|' + board.page : '';
+  const canvas = useBoardCanvas(layout.width, layout.height, key, layout.cards[0] ?? null);
+  const marker = useMemo(() => uid('archb-arrow'), []);
+  const stage = useRef<HTMLDivElement>(null);
+  const [hovered, hover] = useState<string | null>(null);
+  const [focused, focus] = useState<string | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [linkHover, hoverLink] = useState<number | null>(null);
+  const [linkFocus, focusLink] = useState<number | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean; id: number } | null>(null);
+
+  // The card that the Tab key reaches: the selected card, or the last card that had the focus, or the first card.
+  const tabStop = (cursor && layout.byId.has(cursor) ? cursor : null) ?? (selected && layout.byId.has(selected) ? selected : null) ?? layout.cards[0]?.id ?? null;
+  useEffect(() => { if (selected && layout.byId.has(selected)) setCursor(selected); }, [selected, key]);
+  useLayoutEffect(() => { hover(null); hoverLink(null); focusLink(null); }, [key]);
+
+  // Keep the selected card and the current step of a flow in sight.
+  const current = useMemo(() => { if (marks) for (const [id, m] of marks) if (m.tone === 'current') return id; return null; }, [marks]);
+  useLayoutEffect(() => { const card = selected ? layout.byId.get(selected) : null; if (card) canvas.reveal(card); }, [selected, key]);
+  useLayoutEffect(() => { const card = current ? layout.byId.get(current) : null; if (card) canvas.reveal(card); }, [current, key]);
+
+  // A wheel with the Control key and a pinch of two fingers zoom around the pointer. Both must be able to stop the page from zooming.
+  const zoomRef = useRef(canvas); zoomRef.current = canvas;
+  useLayoutEffect(() => {
+    const el = canvas.view.current;
+    if (!el) return;
+    const point = (x: number, y: number) => { const r = el.getBoundingClientRect(); return [x - r.left, y - r.top] as const; };
+    const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const [x, y] = point(e.clientX, e.clientY);
+      zoomRef.current.zoomAt(zoomRef.current.now() * Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)), x, y);
+    };
+    let pinch: { distance: number; zoom: number } | null = null;
+    const spread = (e: TouchEvent) => Math.hypot(e.touches[0]!.clientX - e.touches[1]!.clientX, e.touches[0]!.clientY - e.touches[1]!.clientY);
+    const start = (e: TouchEvent) => { pinch = e.touches.length === 2 ? { distance: spread(e) || 1, zoom: zoomRef.current.now() } : null; };
+    const move = (e: TouchEvent) => {
+      if (!pinch || e.touches.length !== 2) return;
+      e.preventDefault();
+      const [x, y] = point((e.touches[0]!.clientX + e.touches[1]!.clientX) / 2, (e.touches[0]!.clientY + e.touches[1]!.clientY) / 2);
+      zoomRef.current.zoomAt(pinch.zoom * spread(e) / pinch.distance, x, y);
+    };
+    const end = () => { pinch = null; };
+    el.addEventListener('wheel', wheel, { passive: false });
+    el.addEventListener('touchstart', start, { passive: true });
+    el.addEventListener('touchmove', move, { passive: false });
+    el.addEventListener('touchend', end); el.addEventListener('touchcancel', end);
+    return () => { el.removeEventListener('wheel', wheel); el.removeEventListener('touchstart', start); el.removeEventListener('touchmove', move); el.removeEventListener('touchend', end); el.removeEventListener('touchcancel', end); };
+  }, []);
+
+  const cardButton = (id: string) => [...(stage.current?.querySelectorAll<HTMLButtonElement>('.archb-card-main') ?? [])].find((el) => el.dataset.card === id) ?? null;
+  const moveTo = (id: string | null) => {
+    if (!id) return;
+    setCursor(id);
+    cardButton(id)?.focus({ preventScroll: true });
+    const card = layout.byId.get(id);
+    if (card) canvas.reveal(card);
+  };
+  const parent = board && board.breadcrumbs.length > 1 ? board.breadcrumbs[board.breadcrumbs.length - 2]! : null;
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || editable(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+    const done = () => e.preventDefault();
+    const direction = ARROWS[e.key];
+    if (direction) {
+      const from = focused ?? null;
+      moveTo(from ? nearestCard(layout, from, direction) : tabStop);
+      return done();
+    }
+    if (e.key === 'Home' || e.key === 'End') { moveTo(layout.cards[e.key === 'Home' ? 0 : layout.cards.length - 1]?.id ?? null); return done(); }
+    if (e.key === '+' || e.key === '=') { canvas.step(1); return done(); }
+    if (e.key === '-' || e.key === '_') { canvas.step(-1); return done(); }
+    if (e.key === '0') { canvas.fit(); return done(); }
+    if (e.key === 'Escape' || e.key === 'Backspace') {
+      // A focused arrow gives the focus back to its card. Then the details close. Then the board goes up.
+      if (linkFocus !== null) { moveTo(tabStop); return done(); }
+      if (selected !== null || selectedLink) { onSelect(null); return done(); }
+      if (parent) { onUp(); return done(); }
+    }
+  };
+
+  // A drag of the mouse on the background pans. A touch pans by scrolling, which the browser does itself.
+  const onPointerDown = (e: PointerEvent) => {
+    const el = canvas.view.current;
+    if (!el || e.button !== 0 || e.pointerType === 'touch' || (e.target as Element).closest('button, a, .archb-link-hit')) return;
+    drag.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop, moved: false, id: e.pointerId };
+  };
+  const onPointerMove = (e: PointerEvent) => {
+    const d = drag.current, el = canvas.view.current;
+    if (!d || !el || d.id !== e.pointerId) return;
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return;
+    if (!d.moved) { d.moved = true; setDragging(true); try { el.setPointerCapture(e.pointerId); } catch { /* The pointer is gone. */ } }
+    el.scrollLeft = d.left - (e.clientX - d.x); el.scrollTop = d.top - (e.clientY - d.y);
+  };
+  const onPointerUp = (e: PointerEvent) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    drag.current = null; setDragging(false);
+    // A click on the background that did not pan closes the details.
+    if (!d.moved && e.type === 'pointerup' && (selected !== null || selectedLink)) onSelect(null);
+  };
+
+  // What is emphasised: the card under the pointer, else the card with the focus, else the selected card.
+  const active = [hovered, focused, selected].find((id) => id && layout.byId.has(id)) ?? null;
+  const around = active ? near.get(active)?.ids : undefined;
+  const marked = marks && marks.size > 0 ? marks : null;
+  const dim = dimUnmarked && !!marked;
+  const linkMarked = (l: LaidLink) => (markedLinks ? markedLinks.has(linkKey(l.from, l.to)) : !!marked && marked.has(l.from) && marked.has(l.to));
+  const chosenLink = selectedLink ? layout.links.find((l) => l.from === selectedLink.from && l.to === selectedLink.to)?.index ?? null : null;
+  const shownLink = linkHover ?? linkFocus ?? chosenLink;
+  const quietCard = (id: string) => (active ? id !== active && !around?.has(id) && !(dim && marked!.has(id)) : dim && !marked!.has(id));
+  const processes = useMemo(() => new Set([...cards.values()].map((c) => c.process).filter(Boolean)).size, [cards]);
+
+  const total = layout.cards.length;
+  const focusCard = board?.focus ?? null;
+  const focusLabel = focusCard ? cardTitle(focusCard) : '';
+  const label = (id: string) => { const c = cards.get(id); return c ? cardTitle(c) : id; };
+
+  const drawCard = (place: LaidCard) => {
+    const card = cards.get(place.id)!;
+    const inside = place.group === 'inside', mark = marks?.get(card.id), isSelected = selected === card.id;
+    const counts = near.get(card.id)?.counts ?? { uses: 0, usedBy: 0 };
+    const title = cardTitle(card);
+    return <div key={card.id} class={cx('archb-card', inside ? 'inside' : 'outside', isSelected && 'selected', quietCard(card.id) && 'quiet', mark && 'marked')} data-id={card.id} data-group={place.group}
+      data-mark={mark?.tone} data-openable={card.children > 0} style={{ left: place.x + 'px', top: place.y + 'px', width: place.width + 'px', height: place.height + 'px' }}
+      onMouseEnter={() => hover(card.id)} onMouseLeave={() => hover((id) => (id === card.id ? null : id))}>
+      <button type="button" class="archb-card-main" data-card={card.id} tabindex={tabStop === card.id ? 0 : -1} aria-pressed={isSelected} aria-label={cardName(card, counts, mark)} title={mark?.note || card.summary || undefined}
+        onClick={() => { setCursor(card.id); onSelect(card.id); }}
+        onDblClick={() => { if (card.children > 0) onOpen(card.id); }}
+        onKeyDown={(e) => {
+          // Enter drills into a card that holds other cards, and shows the details of any other card. Space always shows the details.
+          if (e.key !== 'Enter' || e.ctrlKey || e.metaKey || e.altKey) return;
+          e.preventDefault();
+          if (card.children > 0) onOpen(card.id); else onSelect(card.id);
+        }}
+        onFocus={() => { focus(card.id); setCursor(card.id); }} onBlur={() => focus((id) => (id === card.id ? null : id))}>
+        <span class="archb-card-head">
+          <Icon name={cardIcon(card)} size={14} />
+          <span class={cx('archb-card-label', card.kind === Kind.ENDPOINT && 'mono')}>{title}</span>
+          {card.entryPoint && <span class="archb-card-entry"><Icon name="log-in" size={12} />{inside && <span>{t('architecture.board.card.entry')}</span>}</span>}
+        </span>
+        {inside && <span class="archb-card-summary">{card.summary || card.path}</span>}
+        <span class="archb-card-meta">
+          <span class="archb-card-kind">{sentence([cardKind(card), inside && card.files > 0 && t('architecture.board.card.files', { count: card.files })])}</span>
+          {processes > 1 && card.process && <span class="tag archb-card-process">{card.process}</span>}
+          {badged(card.status) && <span class="archb-card-status">{statusName(card.status)}</span>}
+          {card.changed > 0 && <span class="archb-card-flag changed"><Icon name="file-diff" size={11} />{card.changed}</span>}
+          {card.findings > 0 && <span class="archb-card-flag findings"><Icon name="triangle-alert" size={11} />{card.findings}</span>}
+          {card.corrected && <span class="archb-card-flag corrected"><Icon name="pencil" size={11} /></span>}
+        </span>
+      </button>
+      {card.children > 0 && <button type="button" class="archb-card-open" tabindex={-1} aria-label={t('architecture.board.card.open', { label: title })} title={t('architecture.board.card.open', { label: title })} onClick={() => onOpen(card.id)}><Icon name="chevron-right" size={14} /></button>}
+      {mark && <span class="archb-mark" data-tone={mark.tone} aria-hidden="true">{mark.order ?? <Icon name={MARK_ICON[mark.tone]} size={11} />}</span>}
+    </div>;
+  };
+  const group = (name: LaidCard['group'], title: string) => {
+    const list = layout.cards.filter((c) => c.group === name);
+    return list.length > 0 && <div class="archb-group" role="group" aria-label={title}>{list.map(drawCard)}</div>;
+  };
+
+  const state = !board
+    ? (busy ? <div class="archb-state" role="status"><Icon name="loader-circle" size={16} class="spin" /><span>{t('architecture.board.loading')}</span></div>
+      : <div class="archb-state"><strong>{t('architecture.board.none')}</strong></div>)
+    : total === 0 ? <div class="archb-state" data-empty><strong>{t('architecture.board.empty')}</strong><span>{empty ?? t('architecture.board.empty_hint')}</span></div> : null;
+
+  const linkData = (l: LaidLink) => board!.links[l.index]!;
+  const tipLink = shownLink !== null ? layout.links.find((l) => l.index === shownLink) ?? null : null;
+  const tip = tipLink ? linkWords(linkData(tipLink), label(tipLink.from), label(tipLink.to)) : null;
+  // The words of a link stand above its mark, and above an end of the link that they would otherwise cover.
+  let tipTop = tipLink ? tipLink.label.y : 0;
+  if (tipLink) for (const id of [tipLink.from, tipLink.to]) {
+    const end = layout.byId.get(id), reach = TIP_HALF / canvas.zoom;
+    if (end && tipLink.label.x > end.x - reach && tipLink.label.x < end.x + end.width + reach) tipTop = Math.min(tipTop, end.y);
+  }
+  const zoomPercent = Math.round(canvas.zoom * 100);
+
+  return <section class="archb" aria-label={focusLabel ? t('architecture.board.region', { label: focusLabel }) : t('architecture.board.region_none')}>
+    <header class="archb-bar">
+      <button type="button" class="btn sm archb-up" disabled={!parent} aria-label={parent ? t('architecture.board.up_to', { label: parent.label }) : t('architecture.board.up')} onClick={() => onUp()}>
+        <Icon name="arrow-up" size={14} /><span>{t('architecture.board.up')}</span>
+      </button>
+      <nav class="archb-crumbs" aria-label={t('architecture.board.crumbs')}>
+        <ol>{(board?.breadcrumbs ?? []).map((c, i, all) => <li key={c.id}>
+          {i > 0 && <Icon name="chevron-right" size={12} class="archb-crumb-sep" />}
+          {i === all.length - 1 ? <span class="archb-crumb here" aria-current="location">{c.label}</span>
+            : <button type="button" class="archb-crumb" onClick={() => onCrumb(c.id)}>{c.label}</button>}
+        </li>)}</ol>
+      </nav>
+      {toolbar != null && <div class="archb-tools">{toolbar}</div>}
+      <div class="archb-zoom" role="group" aria-label={t('architecture.board.zoom')}>
+        <button type="button" class="icon-btn sm" aria-label={t('architecture.board.zoom_out')} title={t('architecture.board.zoom_out')} onClick={() => canvas.step(-1)}><Icon name="minus" size={14} /></button>
+        <span class="num" aria-live="polite">{t('architecture.board.zoom_percent', { percent: zoomPercent })}</span>
+        <button type="button" class="icon-btn sm" aria-label={t('architecture.board.zoom_in')} title={t('architecture.board.zoom_in')} onClick={() => canvas.step(1)}><Icon name="plus" size={14} /></button>
+        <button type="button" class="btn sm ghost" onClick={() => canvas.fit()}>{t('architecture.board.fit')}</button>
+      </div>
+    </header>
+    <div class="archb-stage" ref={stage} aria-busy={busy ? 'true' : undefined} onKeyDown={onKeyDown}>
+      <div class={cx('archb-scroll', dragging && 'dragging')} ref={canvas.view} data-main
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
+        {state ?? <div class="archb-surface" style={{ width: canvas.surfaceWidth + 'px', height: canvas.surfaceHeight + 'px' }}>
+          <div class={cx('archb-world', (active || dim) && 'emphasis')} style={{ left: canvas.ox + 'px', top: canvas.oy + 'px', width: layout.width + 'px', height: layout.height + 'px', transform: `scale(${canvas.zoom})` }}>
+            <p class="archb-sr">{t('architecture.board.keys')}</p>
+            {layout.frame && <div class="archb-frame" style={{ left: layout.frame.x + 'px', top: layout.frame.y + 'px', width: layout.frame.width + 'px', height: layout.frame.height + 'px' }}>
+              <span class="archb-frame-title">{focusCard && <Icon name={cardIcon(focusCard)} size={12} />}{focusLabel}</span>
+            </div>}
+            {layout.loose && layout.layers > 0 && <span class="archb-caption" style={{ left: layout.loose.x + 'px', top: layout.loose.y - 24 + 'px' }}>{t('architecture.board.loose')}</span>}
+            <svg class="archb-links" width={layout.width} height={layout.height} viewBox={`0 0 ${layout.width} ${layout.height}`} aria-hidden="true">
+              <defs><marker id={marker} markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" refX="8.5" refY="4" orient="auto"><path d="M 0 0 L 9 4 L 0 8 z" fill="context-stroke" /></marker></defs>
+              {layout.links.map((l) => {
+                const data = linkData(l), basis = data.basis === Basis.INFERRED ? 'inferred' : data.basis === Basis.MIXED ? 'mixed' : 'observed';
+                const strong = (!!active && (l.from === active || l.to === active)) || l.index === shownLink || linkMarked(l);
+                return <g key={l.index} class={cx('archb-link', basis, strong && 'strong', !strong && (active || dim || shownLink !== null) && 'quiet', l.index === chosenLink && 'selected', l.index === linkFocus && 'focused')} data-from={l.from} data-to={l.to} data-basis={basis} data-crosses={data.crossesProcess}>
+                  <path class="archb-link-line" d={l.path} stroke-width={thickness(data.connections)} marker-end={`url(#${marker})`} />
+                  {data.crossesProcess && <g class="archb-link-cross" transform={`translate(${l.label.x} ${l.label.y}) rotate(${l.angle})`}><rect x="-6" y="-7" width="12" height="14" /><path d="M -2.5 -6 V 6 M 2.5 -6 V 6" /></g>}
+                  <path class="archb-link-hit" d={l.path} onMouseEnter={() => hoverLink(l.index)} onMouseLeave={() => hoverLink((i) => (i === l.index ? null : i))} onClick={() => onLink(l.from, l.to)} />
+                </g>;
+              })}
+            </svg>
+            {group('inside', t('architecture.board.group.inside', { label: focusLabel }))}
+            {group('usedBy', t('architecture.board.group.used_by', { label: focusLabel }))}
+            {group('uses', t('architecture.board.group.uses', { label: focusLabel }))}
+            {layout.usedByNote && <span class="archb-more" style={{ left: layout.usedByNote.x + 'px', top: layout.usedByNote.y + 'px', width: layout.usedByNote.width + 'px' }}>{t('architecture.board.more_used_by', { count: board!.moreUsedBy })}</span>}
+            {layout.usesNote && <span class="archb-more" style={{ left: layout.usesNote.x + 'px', top: layout.usesNote.y + 'px', width: layout.usesNote.width + 'px' }}>{t('architecture.board.more_uses', { count: board!.moreUses })}</span>}
+            {layout.links.length > 0 && <ul class="archb-sr archb-linklist" aria-label={t('architecture.board.links')}>
+              {layout.links.map((l) => {
+                const words = linkWords(linkData(l), label(l.from), label(l.to));
+                return <li key={l.index}><button type="button" data-link={l.index} tabindex={tabStop !== null && (l.from === tabStop || l.to === tabStop) ? 0 : -1} aria-label={words.name}
+                  onFocus={() => focusLink(l.index)} onBlur={() => focusLink((i) => (i === l.index ? null : i))} onClick={() => onLink(l.from, l.to)} /></li>;
+              })}
+            </ul>}
+          </div>
+          {tip && tipLink && <div class="archb-tip" role="presentation" style={{ left: canvas.ox + tipLink.label.x * canvas.zoom + 'px', top: canvas.oy + tipTop * canvas.zoom + 'px' }}>
+            <b>{tip.title}</b><span>{tip.detail}</span>
+          </div>}
+        </div>}
+      </div>
+      {board && total > 0 && <div class="archb-legend" aria-label={t('architecture.board.legend')} role="group">
+        <span><svg width="26" height="8" aria-hidden="true"><path d="M 1 4 H 25" class="archb-key-line" /></svg>{t('architecture.board.basis.observed')}</span>
+        <span><svg width="26" height="8" aria-hidden="true"><path d="M 1 4 H 25" class="archb-key-line inferred" /></svg>{t('architecture.board.basis.inferred')}</span>
+        <span><svg width="26" height="14" aria-hidden="true"><path d="M 1 7 H 25" class="archb-key-line" /><path d="M 10.5 1 V 13 M 15.5 1 V 13" class="archb-key-cross" /></svg>{t('architecture.board.legend_crosses')}</span>
+      </div>}
+      {board && (board.pages > 1 || board.moreCards > 0) && <div class="archb-pager" role="group" aria-label={t('architecture.board.pager')}>
+        {board.pages > 1 && <button type="button" class="icon-btn sm" aria-label={t('architecture.board.page_previous')} title={t('architecture.board.page_previous')} disabled={board.page <= 0} onClick={() => onPage(board.page - 1)}><Icon name="chevron-left" size={14} /></button>}
+        <span class="num">{sentence([board.pages > 1 && t('architecture.board.page_of', { page: board.page + 1, pages: board.pages }), board.moreCards > 0 && t('architecture.board.more_cards', { count: board.moreCards })])}</span>
+        {board.pages > 1 && <button type="button" class="btn sm archb-pager-more" disabled={board.page >= board.pages - 1} onClick={() => onPage(board.page + 1)}>{t('architecture.board.page_more')}<Icon name="chevron-right" size={14} /></button>}
+      </div>}
+      {busy && board && <div class="archb-busy" role="status"><Icon name="loader-circle" size={14} class="spin" /><span>{t('architecture.board.loading')}</span></div>}
+    </div>
+  </section>;
 }
