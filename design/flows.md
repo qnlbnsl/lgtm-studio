@@ -10,6 +10,8 @@ It describes the website in `src/frontend/` as it was at the end of 2026-11-23.
 It was made by reading every link in the code.
 The flows marked "walked" were also tried in a browser.
 The Models routes below were added on 2026-12-08.
+The Architecture page, its place in the address and the line of a file were
+added on 2026-12-15.
 
 ## The four kinds of move
 
@@ -72,8 +74,16 @@ Inside a project, `/p/<project>/` and then:
 - `design/file/<category>/<item>`: the design file on its canvas.
 - `design/browser`: the running product. `?show=<preview>&size=<size>` is its
   choice.
-- `design/architecture`: the codebase map. The old address `map` opens it.
+- `design/architecture`: the Architecture page. The old address `map` opens it.
+  Its query keeps the place of the reader, and the section "The Architecture
+  page" below lists its parts.
 - `files?f=<path>`: the Files view with one file open.
+  On a server the address also names the checkout, as
+  `files?checkout=<checkout>&f=<path>`.
+  `&line=<number>` opens the file at that line, counted from 1. The page
+  scrolls to the line and marks it until the cursor moves.
+  A number below 1, or text that is not a number, is ignored.
+  A line after the end of the file opens the file and marks nothing.
 - `git`: the Git view.
 - `settings`, `settings/agents`, `settings/models`, `settings/workflow` and `settings/previews`:
   the General, Agents, Models, Workflow and Previews pages of Settings.
@@ -165,6 +175,113 @@ Back: built.
 - Link: a file name in the references of a question.
 - Choice: a file in the tree of the Files view.
 - Switch: "Files" in the row of views.
+
+### A file at a line, from Architecture
+
+Back: not built. The Back of the browser returns to Architecture at the same
+place, because the place is in the address.
+
+The owner decided on 2026-12-15 that every statement of the graph names its
+evidence, and that the evidence opens the source.
+The link is `files?checkout=<checkout>&f=<path>&line=<number>` under the
+repository, and the checkout is the one that the graph was drawn from.
+
+- Link: a line of evidence in the details of an item, on Architecture.
+- Link: "Open source" in the details of a file or of a definition.
+- Link: a line of evidence in the details of a link between two cards.
+- Link: a line of evidence under a step of a flow.
+
+The four deployment modes use the same link.
+The file is read from the client that holds the checkout.
+When that client is offline, the Files view says so, and the graph stays
+readable on Architecture.
+
+### The Architecture page
+
+Back: none. It is reached by a switch, and every move inside it is a choice.
+
+The owner decided on 2026-12-15 that Architecture opens on demand.
+Opening the page reads the saved state of the repository and nothing else.
+An analysis starts only when a person presses Start, Retry or
+"Start the refresh" on this page.
+No other page asks the server about Architecture.
+
+- Switch: "Architecture" in the sub-tabs of Design, of a project and of a
+  repository. A project shows the Architecture of its repository.
+- Switch: the old address `map`.
+
+The page has four states, and the server decides which one shows.
+The address is the same for all four.
+
+- No graph and no job: the start panel. It names the checkout, the files and
+  the cost before anything starts.
+- A job is running and no graph is saved: the progress of the job, with Cancel.
+  A reload returns to the same job.
+- A job was cancelled or failed and no graph is saved: the reason, with Retry.
+- A graph is saved: the board. A refresh runs in one line above the board,
+  and the saved graph stays readable until the new graph takes its place.
+
+On the board every move is a choice, and the query of the address keeps it.
+A reload, a copied address and the Back of the browser return to the same
+place.
+
+- `at=<item>`: the card whose inside the board shows. Without it the board
+  shows the system. The breadcrumbs, "Up", the arrow of a card, the Enter key
+  on a card and a search result change it.
+- `pg=<number>`: the page of cards, counted from 0, for a board with more
+  cards than one page holds. "More" and "Previous cards" change it.
+- `item=<item>`: the card whose details are open beside the board.
+- `from=<item>&to=<item>`: the link whose details are open beside the board.
+- `list=<name>`: the list beside the board. The names are the flows, the
+  screens, the entry points, the recent changes, the health findings, the
+  coverage, the history and the corrections.
+- `flow=<flow>&step=<number>`: the flow that is played, and its step.
+- `tour=<number>`: the stop of the tour "Start here".
+- `tf=<item>&tt=<item>`: the two ends of a traced path.
+- `answer=<answer>&step=<number>`: the answer of the agent that is marked on
+  the board, and its item.
+- `ask=1`: the Architecture conversation is open beside the board.
+- `hk=<kinds>` and `hs=<statuses>`: the kinds of link and the statuses that
+  the filters hide.
+- `graph=<graph>`: an older graph from the history. Without it the page shows
+  the newest graph.
+- `was=<place>`: the place from before a flow, the tour or an answer moved the
+  board. "Back to where I was" returns to it.
+
+The moves inside the page:
+
+- Choice: a card. It opens the details. The arrow of the card, or a double
+  click, opens the board inside it.
+- Choice: a link between two cards. It opens the connections that it stands
+  for, each with its evidence.
+- Choice: a row of a list. The board goes to the item of the row. On a phone
+  the list covers the board, and it closes when a row is picked.
+- Choice: a step of a flow, of the tour or of an answer. The board goes to the
+  board of that step and marks its card. "Back to where I was" returns to the
+  place from before the flow. "Close and stay here" keeps the new place.
+- Choice: "Ask". The question goes to the dedicated Architecture conversation
+  of the repository, which opens beside the board. The answer is marked on
+  the board when it arrives. This conversation is not in the list of chats.
+- Choice: "Refresh" in the strip under the title. It opens a small form that
+  names what the refresh reads and costs. "Start the refresh" starts the job.
+
+The keyboard makes the same moves.
+The Tab key reaches one card of the board.
+The arrow keys move between cards, and Home and End go to the first and the
+last card.
+Enter opens the board inside a card, and Space opens its details.
+Escape or Backspace closes the details, and then goes up one board.
+The slash key goes to the search.
+The plus, minus and zero keys zoom and fit.
+
+The four deployment modes use these same moves.
+The analysis runs on the client that holds the chosen checkout, and the server
+keeps the job and the graph.
+In a mode with several clients the start panel names the client of each
+checkout, and it does not start on a client that is offline.
+When the client of the graph is offline, the board, the details, the flows and
+the conversation's history still open, and the refresh says why it cannot
+start.
 
 ### The Git view
 
@@ -422,6 +539,67 @@ Each flow has a start, the moves, and the place Back returns to.
   "Design". The six screens of the main checkout are listed. "Request" names
   "Phone companion" under "Changing in". Open "Request", and follow "Phone
   companion" to that project's drawing of it. Walked.
+- **F-40. Architecture starts nothing by itself.** Open Home, then a
+  repository's command center, Files, Board and Settings. Open Design while
+  another sub-tab shows. No call goes to the Architecture service and no job
+  exists. Open Architecture: the page makes one call, which follows the saved
+  state, and the start panel shows. Walked on 2026-12-15, against the sample
+  server, on desktop and phone.
+- **F-41. An analysis is started, reloaded, and cannot start twice.** On the
+  start panel choose the checkout, read the estimate and press Start. The
+  progress shows. Reload: the same job shows. A second Start is answered with
+  the running job. When the job ends, the system view takes the panel's place.
+  Walked on 2026-12-15, against the sample server, on desktop and phone.
+- **F-42. An analysis is cancelled, and a failed one is tried again.** Press
+  Cancel while the job runs: the page says that it was cancelled, and no graph
+  is saved. Start a job that fails: the page says why. Retry starts one new
+  job. Walked on 2026-12-15, against the sample server, on desktop and phone.
+- **F-43. From the system to a definition, and back.** On the system view open
+  "Website", then "Calls to the server", then the file "Import requests".
+  Its definitions are the cards. Open the details of one: its evidence names
+  the file and the line. The breadcrumbs and "Up" return to the system.
+  Walked on 2026-12-15, against the sample server, on desktop and phone.
+- **F-44. A flow across a process boundary, to the source and back.** Open
+  "Flows" and choose "Approve an import". Step to the third step: the strip
+  says that the step crosses from Website to Server, and the board marks the
+  address of the server. Reload: the same step shows. Follow the evidence: the
+  Files view opens the file at line 50 and marks it. The Back of the browser
+  returns to the same step. Walked on 2026-12-15, against the sample server,
+  on desktop and phone.
+- **F-45. A question to the Architecture agent.** Type a question and press
+  "Ask". The Architecture conversation opens beside the board with the
+  question in it. When the agent answers, the answer shows above the board as
+  a walkthrough, and its first item is marked. Hiding the conversation keeps
+  the answer. Walked on 2026-12-15, against the sample server, on desktop and
+  phone.
+- **F-46. The graph opens again without a new job.** Open Architecture of a
+  repository that has a graph. The system view shows. Go to the board and
+  back, and reload. No job starts, and the page only reads. Walked on
+  2026-12-15, against the sample server, on desktop and phone.
+- **F-47. A refresh after a change.** Change files in the checkout. The strip
+  says that the checkout moved, and "Which files" lists them. Press "Refresh",
+  then "Start the refresh". The job runs in one line while the old graph stays
+  readable. The new graph takes its place, and "Recent changes" in "Lists"
+  names the files. Walked on 2026-12-15, against the sample server, on desktop
+  and phone.
+- **F-48. The client of the graph is offline.** Take the client offline. The
+  strip says so. Boards and details still open, also after a reload. The
+  refresh form says why it cannot start, and its button is disabled. Walked
+  on 2026-12-15, against the sample server, on desktop and phone.
+- **F-49. A large area stays in pages.** Open a folder with 130 files. The
+  board shows 48 cards and "Page 1 of 3". "More" shows the next page, and a
+  reload stays on it. A definition that 130 files use shows twelve of them
+  and counts the rest. Walked on 2026-12-15, against the sample server, on
+  desktop and phone.
+- **F-50. Architecture by the keyboard alone.** Reach a card with the Tab key.
+  Move with the arrow keys. Enter opens a card, Space opens its details, and
+  Escape closes them and goes up. The slash key reaches the search, and Enter
+  on a result goes to its board. Walked on 2026-12-15, against the sample
+  server, on desktop and phone.
+- **F-51. Two repositories keep their own graphs.** Draw one repository. Open
+  Architecture of another: its start panel shows. A read of the first graph
+  under the second repository is refused. Walked on 2026-12-15, against the
+  sample server, on desktop and phone.
 - **F-31. A goal becomes a project.** On a repository's command center, press
   "New project" on a goal that has none. The new project dialog opens with
   the goal filled in. Walked as far as the dialog.
@@ -436,5 +614,9 @@ Each flow has a start, the moves, and the place Back returns to.
   the owner to another address.
 - The older layout in the same code, used when the live engine is on, is not
   listed.
-- A phone is not covered. On a phone a list and its item are two pages, so a
-  choice there is an "open inside".
+- A phone is not covered, except for the Architecture page, whose flows F-40
+  to F-51 were also walked at the width of a phone. On a phone a list and its
+  item are two pages, so a choice there is an "open inside".
+- The corrections, the export, the history and the traced path of the
+  Architecture page are listed by their part of the address only. Their flows
+  were not walked in a browser.

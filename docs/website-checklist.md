@@ -34,6 +34,7 @@ On 2026-12-03, twelve lines of part 9 were ticked for the bot identity, the GitH
 On 2026-12-05 three lines were added and ticked: the installer command of "Add a machine", the removal of a repository with a folder, and the purge of a post. The table below was not taken again (issue 1952).
 On 2026-12-05 a fourth line was added and ticked: the dialog of an interactive agent’s program (issue 1931). The table below was not taken again (issue 1952).
 On 2026-12-06, two lines were added and ticked for website updates over plain Hypertext Transfer Protocol (HTTP) on the local network and guided harness sign-in. The counts below are the historical snapshot.
+On 2026-12-15 the section of the architecture map was replaced by the section Architecture. Two ticked lines of the older map were removed, seventeen open lines were added for the page that opens on demand, and one ticked line was added under Files for a link to a line. The table below was not taken again (issue 1952).
 No line is marked "Not assigned yet".
 A line is counted under the last part after the move that it names.
 On 2026-12-01 the owner sorted the 82 lines that no design named: 80 are kept and 2 wait for later. A kept line goes to the part after the move that it builds on, and otherwise to the rest of the website.
@@ -509,6 +510,8 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
       Where: Files. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
 - [x] Open text or images and see file metadata or the binary-file notice.
       Where: Files → Open file. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
+- [x] Open a file at a line from a link, with the line scrolled into view and marked.
+      Where: Files, by the address `files?checkout=<checkout>&f=<path>&line=<number>`. When: Architecture, 2026-12-15. Works in the browser on top of the line above, and needs no new call. The unit test `src/frontend/test/files-line.test.ts` and the specification `src/frontend/e2e/architecture-graph.spec.ts` check it.
 - [x] Edit and save a text file in a writable checkout.
       Where: Files → Open file. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint A.
 - [x] Commit a saved changed file with a commit message.
@@ -607,13 +610,49 @@ Stage 1 has no unticked lines of its own. Stage 2 holds 17 unticked lines. The o
 - [x] Purge a post's text after a confirmation, and see the purge on every open page.
       Where: Message board → Post → Purge post. When: issue 326, real since 2026-12-05. The paired check `TestPartThreeAPurgePost` proves the purge through the real server and client. The text that an agent itself read stays in that agent's transcript (issue 326).
 
-## The architecture map
+## Architecture
 
-- [x] See the current codebase diagram, build time, and any loading or failure state.
-      Where: Project or repository → Design → Architecture. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint G.
-- [x] Draw the initial diagram or update the existing one.
-      Where: Design → Architecture. When: Stage 2, part 9, [The rest of the website](specs/2026-12-02-rest-of-the-website-design.md), sprint G.
-- [x] Focus on the diagram and leave focus mode with Escape.
+The owner decided on 2026-12-15 that Architecture is built into Studio and opens on demand.
+The lines of this section replace the three lines of the older map, which drew a list of components from one scan.
+The design is [Architecture opens on demand](specs/2026-12-15-architecture-agent.md).
+The browser specifications `src/frontend/e2e/architecture-start.spec.ts` and `src/frontend/e2e/architecture-graph.spec.ts` walk each line that names them against the sample server, on desktop and at the width of a phone.
+A line is ticked when the same walk passes against the Go server and a client.
+
+- [ ] Open Architecture and see, before anything starts, which checkout the analysis reads, how many files it holds and what it costs with and without the agent.
+      Where: Project or repository → Design → Architecture. When: Architecture, 2026-12-15. No other page asks the server about Architecture, and opening the page only follows the saved state.
+- [ ] Start an analysis with the agent or as a scan only, and follow its stages and the files read.
+      Where: Design → Architecture → Start. When: Architecture, 2026-12-15. A reload returns to the same job, and a second Start is answered with the running job.
+- [ ] Cancel a running analysis, read why an analysis failed, and try again.
+      Where: Design → Architecture → Cancel or Retry. When: Architecture, 2026-12-15.
+- [ ] Read the system view: the areas, the processes they run in, the stores and the outside services, and which links were observed, stated by the agent, or cross a process boundary.
+      Where: Design → Architecture. When: Architecture, 2026-12-15. A saved graph opens again without a new job.
+- [ ] Go from the system into an area, a folder, a file and its definitions, and back by the breadcrumbs and Up.
+      Where: Design → Architecture → Card. When: Architecture, 2026-12-15. The address keeps the place through a reload.
+- [ ] Use the board with the keyboard alone: move between cards, open one, read its details, go up, search and ask.
+      Where: Design → Architecture. When: Architecture, 2026-12-15.
+- [ ] Read the details of a card or of a link, with the evidence in the source for each statement.
+      Where: Design → Architecture → Card or link. When: Architecture, 2026-12-15.
+- [ ] Open a line of evidence in the Files view, at its line.
+      Where: Design → Architecture → Details → Evidence. When: Architecture, 2026-12-15.
+- [ ] Take the guided tour, and play a flow step by step, with the steps that cross a process boundary named.
+      Where: Design → Architecture → Start here or Flows. When: Architecture, 2026-12-15.
+- [ ] Search the map, filter the kinds of link and the statuses, and trace a path between two items.
+      Where: Design → Architecture → Search, Filters or Flows. When: Architecture, 2026-12-15. The specifications walk the search. The filters and the traced path are checked in the tests of the sample server only.
+- [ ] Open the lists of screens, entry points, recent changes, health findings, coverage, history and corrections.
+      Where: Design → Architecture → Lists. When: Architecture, 2026-12-15. The specifications walk the recent changes and the health findings.
+- [ ] Ask the Architecture agent a question in the dedicated conversation beside the board, and see its answer marked on the board.
+      Where: Design → Architecture → Ask. When: Architecture, 2026-12-15. The conversation is not in the ordinary list of chats.
+- [ ] See that the checkout changed since the graph was drawn, list the changed files, and refresh while the saved graph stays readable.
+      Where: Design → Architecture → Refresh. When: Architecture, 2026-12-15.
+- [ ] Keep reading the graph while the client that holds the checkout is offline.
+      Where: Design → Architecture. When: Architecture, 2026-12-15. The refresh says why it cannot start.
+- [ ] Read a large area in pages of cards, with the users of a much-used item counted and not all drawn.
+      Where: Design → Architecture → Card. When: Architecture, 2026-12-15.
+- [ ] Rename, describe, move or annotate an item, and keep the correction through a refresh.
+      Where: Design → Architecture → Details → Correct. When: Architecture, 2026-12-15. Not walked in a browser specification yet.
+- [ ] Export the graph as a file.
+      Where: Design → Architecture → Export. When: Architecture, 2026-12-15. Not walked in a browser specification yet.
+- [x] Focus on the board and leave focus mode with Escape.
       Where: Design → Architecture. When: works in the browser, needs no server.
 
 ## Memories

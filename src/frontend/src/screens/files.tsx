@@ -555,6 +555,8 @@ function ServerFiles({ s, place, base, name, route, scope }: ServerFilesProps & 
   const offline = !!c && (!watchOnline || !!view?.offline);
   const readOnly = !c || c.readOnly || offline;
   const sel = route.query.get('f');
+  // A link to a source location names its line. A file that the person picks in the tree opens without one.
+  const line = co.fileLine(route.query);
   const repositoryId = 'repositoryId' in place ? place.repositoryId : byId(s.projects, place.projectId)?.repo ?? '';
   const labels = co.labelsView(repositoryId);
   const mainCheckout = list.find((x) => x.kind === co.CheckoutKind.MAIN);
@@ -838,14 +840,14 @@ function ServerFiles({ s, place, base, name, route, scope }: ServerFilesProps & 
     {shownFile.theirs !== undefined && isDirty ? <div class="row" style="flex:1;min-height:0;align-items:stretch">
       <section class="col" style="flex:1;min-width:0" aria-label={t('checkouts.files.your_version')}>
         <p class="muted" style="padding:4px var(--inset)">{t('checkouts.files.your_version')}</p>
-        <CodeEditor key={key + ':' + sel + ':mine'} doc={shown} path={sel} wrap={wrap} readOnly={readOnly} onChange={edit} onSave={() => void save()} />
+        <CodeEditor key={key + ':' + sel + ':mine'} doc={shown} path={sel} line={line} wrap={wrap} readOnly={readOnly} onChange={edit} onSave={() => void save()} />
       </section>
       <section class="col" style="flex:1;min-width:0;border-left:1px solid var(--color-line)" aria-label={t('checkouts.files.on_disk')}>
         <p class="muted" style="padding:4px var(--inset)">{t('checkouts.files.on_disk')}</p>
         <CodeEditor key={key + ':' + sel + ':theirs:' + co.hex(details!.sha256)} doc={shownFile.theirs} path={sel} wrap={wrap} readOnly />
       </section>
     </div>
-      : <CodeEditor key={key + ':' + sel} doc={shown} path={sel} wrap={wrap} readOnly={readOnly} onChange={edit} onSave={() => void save()} />}
+      : <CodeEditor key={key + ':' + sel} doc={shown} path={sel} line={line} wrap={wrap} readOnly={readOnly} onChange={edit} onSave={() => void save()} />}
   </>;
 
   const main = <section class="fx-main" aria-label={t('files.files_tab.open_file')}>{sel && head}{body}</section>;

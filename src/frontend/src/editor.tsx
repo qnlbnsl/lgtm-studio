@@ -34,6 +34,9 @@ const look = EditorView.theme({
   '.cm-lineNumbers .cm-gutterElement': { minWidth: '40px', padding: '0 12px 0 8px' },
   '.cm-activeLine': { backgroundColor: 'var(--color-raised)' },
   '.cm-activeLineGutter': { backgroundColor: 'var(--color-raised)', color: 'var(--color-muted)' },
+  // The line that the address of the page names, until the cursor leaves it.
+  '&.cm-linked-line .cm-activeLine': { backgroundColor: 'var(--color-info-soft)' },
+  '&.cm-linked-line .cm-activeLineGutter': { backgroundColor: 'var(--color-info-soft)', color: 'var(--color-text)' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--color-text)' },
   '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'var(--color-selected)' },
   '.cm-selectionMatch': { backgroundColor: 'var(--color-info-soft)' },
@@ -48,9 +51,24 @@ const look = EditorView.theme({
 });
 
 // The bundle's declarations are untyped, so these name the few members this file uses.
-interface View { dispatch(spec: { effects: unknown }): void; destroy(): void }
+interface View { dom: HTMLElement; dispatch(spec: { effects?: unknown; selection?: { anchor: number } }): void; destroy(): void }
 interface Slot { of(extension: unknown): unknown; reconfigure(extension: unknown): unknown }
-interface ViewUpdate { docChanged: boolean; state: { doc: { toString(): string } } }
+interface ViewUpdate { docChanged: boolean; selectionSet: boolean; view: { dom: HTMLElement }; state: { doc: { toString(): string }; selection: { main: { head: number } } } }
+
+/**
+ * Where a line starts in a text, as the number of characters before it. Lines count from 1.
+ * A line beyond the end gives the start of the last line, and no line gives -1.
+ */
+export function linePosition(doc: string, line: number): number {
+  if (!Number.isInteger(line) || line < 1) return -1;
+  let at = 0;
+  for (let n = 1; n < line; n++) {
+    const next = doc.indexOf('\n', at);
+    if (next < 0) break;
+    at = next + 1;
+  }
+  return at;
+}
 
 // The language, chosen by the file's extension. Other files are plain text.
 function languageFor(path: string) {
@@ -68,12 +86,16 @@ function languageFor(path: string) {
 // file starts a fresh editor with its own undo history.
 export interface CodeEditorProps {
   doc: string; path: string; readOnly?: boolean; wrap?: boolean; scrollLabel?: string; onChange?: ((text: string) => void) | undefined; onSave?: (() => void) | undefined;
+  /** A line from 1 to scroll to and mark when the file opens, and again when it changes. */
+  line?: number | undefined;
 }
-export function CodeEditor({ doc, path, readOnly = false, wrap = false, scrollLabel, onChange, onSave }: CodeEditorProps) {
+export function CodeEditor({ doc, path, readOnly = false, wrap = false, scrollLabel, onChange, onSave, line = 0 }: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null); const view = useRef<View | null>(null);
   const calls = useRef<Pick<CodeEditorProps, 'onChange' | 'onSave'>>({}); calls.current = { onChange, onSave };
   const parts = useRef<{ lock: Slot; wrap: Slot } | null>(null); if (!parts.current) parts.current = { lock: new Compartment(), wrap: new Compartment() };
   const lockOf = (ro: boolean) => [EditorState.readOnly.of(ro), EditorView.editable.of(!ro)];
+  // The place of the line that the address names, so that a move of the cursor ends its mark.
+  const linked = useRef(-1);
   useEffect(() => {
     const p = parts.current!;
     const v = new EditorView({
@@ -88,7 +110,10 @@ export function CodeEditor({ doc, path, readOnly = false, wrap = false, scrollLa
             ...defaultKeymap, ...historyKeymap, ...searchKeymap]),
           p.lock.of(lockOf(readOnly)), p.wrap.of(wrap ? EditorView.lineWrapping : []),
           EditorView.contentAttributes.of({ 'aria-label': tx('editor.code_editor.contents_of_path', { path }) }),
-          EditorView.updateListener.of((u: ViewUpdate) => { if (u.docChanged) calls.current.onChange?.(u.state.doc.toString()); }),
+          EditorView.updateListener.of((u: ViewUpdate) => {
+            if (u.docChanged) calls.current.onChange?.(u.state.doc.toString());
+            if (u.selectionSet && u.state.selection.main.head !== linked.current) u.view.dom.classList.remove('cm-linked-line');
+          }),
         ],
       }),
     });
@@ -101,6 +126,15 @@ export function CodeEditor({ doc, path, readOnly = false, wrap = false, scrollLa
     }
     return () => { v.destroy(); view.current = null; };
   }, []);
+  useEffect(() => {
+    const v = view.current, at = linePosition(doc, line);
+    if (!v) return;
+    // An address that names no line any more marks nothing.
+    if (at < 0) { linked.current = -1; v.dom.classList.remove('cm-linked-line'); return; }
+    linked.current = at;
+    v.dom.classList.add('cm-linked-line');
+    v.dispatch({ selection: { anchor: at }, effects: EditorView.scrollIntoView(at, { y: 'center' }) });
+  }, [line]);
   useEffect(() => { view.current?.dispatch({ effects: parts.current!.lock.reconfigure(lockOf(readOnly)) }); }, [readOnly]);
   useEffect(() => { view.current?.dispatch({ effects: parts.current!.wrap.reconfigure(wrap ? EditorView.lineWrapping : []) }); }, [wrap]);
   return <div class="fx-editor" ref={host} />;

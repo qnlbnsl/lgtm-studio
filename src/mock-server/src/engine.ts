@@ -49,6 +49,8 @@ export interface EngineOptions {
   interactive?: boolean;
   /** Loads the workflow layout stress data. In-page engines also read the page's data query. */
   worst?: boolean;
+  /** The Architecture service of architecture.ts, made by the caller so that a page without it does not carry its sample. */
+  architecture?: { service: string; register(router: ConnectRouter, needSession: (ctx: HandlerContext) => void): void } | undefined;
 }
 
 /** What the engine needs to know about the sample map's page. The engine itself reads no file. */
@@ -225,11 +227,13 @@ export function createEngine(options: EngineOptions = {}) {
     models.register(router, needSession);
     workflows.register(router, needSession);
     addons.register(router, needSession);
+    options.architecture?.register(router, needSession);
     router.service(SessionService, {
       getServer(_req, ctx) {
         // The interactive sample answers the project and work services itself, so it names its own services.
         const services = [...(interactive ? interactiveServices
-          : options.repositoryMode ? [ProjectService.typeName, PreviewService.typeName] : [WorkService.typeName, SettingsService.typeName]), WorkflowService.typeName, AddonService.typeName, HomeService.typeName];
+          : options.repositoryMode ? [ProjectService.typeName, PreviewService.typeName] : [WorkService.typeName, SettingsService.typeName]), WorkflowService.typeName, AddonService.typeName, HomeService.typeName,
+          ...(options.architecture ? [options.architecture.service] : [])];
         return { product: 'lgtm-studio', version: '0.9.0-sample', contract: CONTRACT, sample: !options.repositoryMode, signedIn: signedIn(ctx), services };
       },
       signIn(req, ctx) {
