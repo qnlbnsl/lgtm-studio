@@ -601,6 +601,278 @@ export declare type CancelGitHubSignInResponse = Message<"lgtm.v1.CancelGitHubSi
 export declare const CancelGitHubSignInResponseSchema: GenMessage<CancelGitHubSignInResponse>;
 
 /**
+ * ListGitHubPullsRequest selects a page of open pull requests.
+ *
+ * @generated from message lgtm.v1.ListGitHubPullsRequest
+ */
+export declare type ListGitHubPullsRequest = Message<"lgtm.v1.ListGitHubPullsRequest"> & {
+  /**
+   * The stored Studio repository.
+   *
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+
+  /**
+   * The page number starts at one. Zero selects the first page.
+   *
+   * @generated from field: uint32 page = 2;
+   */
+  page: number;
+};
+
+/**
+ * Describes the message lgtm.v1.ListGitHubPullsRequest.
+ * Use `create(ListGitHubPullsRequestSchema)` to create a new message.
+ */
+export declare const ListGitHubPullsRequestSchema: GenMessage<ListGitHubPullsRequest>;
+
+/**
+ * ListGitHubPullsResponse contains the most recently updated requests first.
+ *
+ * @generated from message lgtm.v1.ListGitHubPullsResponse
+ */
+export declare type ListGitHubPullsResponse = Message<"lgtm.v1.ListGitHubPullsResponse"> & {
+  /**
+   * The open requests on this page.
+   *
+   * @generated from field: repeated lgtm.v1.GitHubPull pulls = 1;
+   */
+  pulls: GitHubPull[];
+
+  /**
+   * A further page may be available.
+   *
+   * @generated from field: bool more = 2;
+   */
+  more: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ListGitHubPullsResponse.
+ * Use `create(ListGitHubPullsResponseSchema)` to create a new message.
+ */
+export declare const ListGitHubPullsResponseSchema: GenMessage<ListGitHubPullsResponse>;
+
+/**
+ * GitHubPullTarget identifies the exact changes that the owner saw.
+ *
+ * @generated from message lgtm.v1.GitHubPullTarget
+ */
+export declare type GitHubPullTarget = Message<"lgtm.v1.GitHubPullTarget"> & {
+  /**
+   * The stored Studio repository.
+   *
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+
+  /**
+   * The GitHub owner and repository name.
+   *
+   * @generated from field: string repository = 2;
+   */
+  repository: string;
+
+  /**
+   * The pull request number.
+   *
+   * @generated from field: uint32 number = 3;
+   */
+  number: number;
+
+  /**
+   * The full commit identifier of the proposed changes.
+   *
+   * @generated from field: string head = 4;
+   */
+  head: string;
+
+  /**
+   * The full commit identifier of the target branch.
+   *
+   * @generated from field: string base = 5;
+   */
+  base: string;
+};
+
+/**
+ * Describes the message lgtm.v1.GitHubPullTarget.
+ * Use `create(GitHubPullTargetSchema)` to create a new message.
+ */
+export declare const GitHubPullTargetSchema: GenMessage<GitHubPullTarget>;
+
+/**
+ * GitHubPull describes a row in the repository command center.
+ *
+ * @generated from message lgtm.v1.GitHubPull
+ */
+export declare type GitHubPull = Message<"lgtm.v1.GitHubPull"> & {
+  /**
+   * The exact version of the pull request.
+   *
+   * @generated from field: lgtm.v1.GitHubPullTarget target = 1;
+   */
+  target?: GitHubPullTarget | undefined;
+
+  /**
+   * The pull request title.
+   *
+   * @generated from field: string title = 2;
+   */
+  title: string;
+
+  /**
+   * The author's GitHub name.
+   *
+   * @generated from field: string author = 3;
+   */
+  author: string;
+
+  /**
+   * The name of the target branch.
+   *
+   * @generated from field: string base_branch = 4;
+   */
+  baseBranch: string;
+
+  /**
+   * Drafts can receive comments and cannot be approved.
+   *
+   * @generated from field: bool draft = 5;
+   */
+  draft: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.GitHubPull.
+ * Use `create(GitHubPullSchema)` to create a new message.
+ */
+export declare const GitHubPullSchema: GenMessage<GitHubPull>;
+
+/**
+ * PrepareGitHubReviewRequest asks for an isolated checkout of changed files.
+ *
+ * @generated from message lgtm.v1.PrepareGitHubReviewRequest
+ */
+export declare type PrepareGitHubReviewRequest = Message<"lgtm.v1.PrepareGitHubReviewRequest"> & {
+  /**
+   * Both commits must still match.
+   *
+   * @generated from field: lgtm.v1.GitHubPullTarget target = 1;
+   */
+  target?: GitHubPullTarget | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.PrepareGitHubReviewRequest.
+ * Use `create(PrepareGitHubReviewRequestSchema)` to create a new message.
+ */
+export declare const PrepareGitHubReviewRequestSchema: GenMessage<PrepareGitHubReviewRequest>;
+
+/**
+ * PrepareGitHubReviewResponse counts the included files so partial coverage is visible.
+ *
+ * @generated from message lgtm.v1.PrepareGitHubReviewResponse
+ */
+export declare type PrepareGitHubReviewResponse = Message<"lgtm.v1.PrepareGitHubReviewResponse"> & {
+  /**
+   * Bounded source material for the owner's preview and an isolated read-only chat.
+   *
+   * @generated from field: string evidence = 1;
+   */
+  evidence: string;
+
+  /**
+   * The number of files changed by this pull request.
+   *
+   * @generated from field: uint32 total_files = 2;
+   */
+  totalFiles: number;
+
+  /**
+   * The number of patches in the snapshot.
+   *
+   * @generated from field: uint32 included_files = 3;
+   */
+  includedFiles: number;
+
+  /**
+   * The number of full text files in the snapshot.
+   *
+   * @generated from field: uint32 checked_out_files = 4;
+   */
+  checkedOutFiles: number;
+};
+
+/**
+ * Describes the message lgtm.v1.PrepareGitHubReviewResponse.
+ * Use `create(PrepareGitHubReviewResponseSchema)` to create a new message.
+ */
+export declare const PrepareGitHubReviewResponseSchema: GenMessage<PrepareGitHubReviewResponse>;
+
+/**
+ * SubmitGitHubReviewRequest publishes only the text that the owner confirmed.
+ *
+ * @generated from message lgtm.v1.SubmitGitHubReviewRequest
+ */
+export declare type SubmitGitHubReviewRequest = Message<"lgtm.v1.SubmitGitHubReviewRequest"> & {
+  /**
+   * Both commits must still match.
+   *
+   * @generated from field: lgtm.v1.GitHubPullTarget target = 1;
+   */
+  target?: GitHubPullTarget | undefined;
+
+  /**
+   * The final review text.
+   *
+   * @generated from field: string body = 2;
+   */
+  body: string;
+
+  /**
+   * Only COMMENT or APPROVE is valid. Nothing posts by default.
+   *
+   * @generated from field: string event = 3;
+   */
+  event: string;
+
+  /**
+   * The owner confirmed this exact submission.
+   *
+   * @generated from field: bool confirmed = 4;
+   */
+  confirmed: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.SubmitGitHubReviewRequest.
+ * Use `create(SubmitGitHubReviewRequestSchema)` to create a new message.
+ */
+export declare const SubmitGitHubReviewRequestSchema: GenMessage<SubmitGitHubReviewRequest>;
+
+/**
+ * SubmitGitHubReviewResponse links to the posted review.
+ *
+ * @generated from message lgtm.v1.SubmitGitHubReviewResponse
+ */
+export declare type SubmitGitHubReviewResponse = Message<"lgtm.v1.SubmitGitHubReviewResponse"> & {
+  /**
+   * The address on GitHub.
+   *
+   * @generated from field: string review_url = 1;
+   */
+  reviewUrl: string;
+};
+
+/**
+ * Describes the message lgtm.v1.SubmitGitHubReviewResponse.
+ * Use `create(SubmitGitHubReviewResponseSchema)` to create a new message.
+ */
+export declare const SubmitGitHubReviewResponseSchema: GenMessage<SubmitGitHubReviewResponse>;
+
+/**
  * GithubMode identifies a way to connect to GitHub.
  *
  * @generated from enum lgtm.v1.GithubMode
@@ -737,6 +1009,36 @@ export declare const GithubSignInStateSchema: GenEnum<GithubSignInState>;
  * @generated from service lgtm.v1.ConnectionService
  */
 export declare const ConnectionService: GenService<{
+  /**
+   * A pull review always names a stored repository. The server resolves its GitHub account.
+   *
+   * @generated from rpc lgtm.v1.ConnectionService.ListGitHubPulls
+   */
+  listGitHubPulls: {
+    methodKind: "unary";
+    input: typeof ListGitHubPullsRequestSchema;
+    output: typeof ListGitHubPullsResponseSchema;
+  },
+  /**
+   * PrepareGitHubReview returns a preview of the changes before a reviewer starts.
+   *
+   * @generated from rpc lgtm.v1.ConnectionService.PrepareGitHubReview
+   */
+  prepareGitHubReview: {
+    methodKind: "unary";
+    input: typeof PrepareGitHubReviewRequestSchema;
+    output: typeof PrepareGitHubReviewResponseSchema;
+  },
+  /**
+   * Only an explicit owner submission with Lgtm-Request-Key can publish a review.
+   *
+   * @generated from rpc lgtm.v1.ConnectionService.SubmitGitHubReview
+   */
+  submitGitHubReview: {
+    methodKind: "unary";
+    input: typeof SubmitGitHubReviewRequestSchema;
+    output: typeof SubmitGitHubReviewResponseSchema;
+  },
   /**
    * ListGitHubAccounts returns the connected accounts.
    *

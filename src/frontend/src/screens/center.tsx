@@ -1,4 +1,3 @@
-import { ImportProgress } from './repository-import';
 // The command center: the first view of a project, and the first view of a repository.
 // It is made of widgets. A widget is one status the owner skims: what waits, who works, how far
 // the work is, how much it costs. Files, Git and the terminal are views, not widgets.
@@ -33,6 +32,7 @@ import { PhaseScope, SprintLane } from '../server/work-records';
 import { addonsOffered, watchAddons } from '../server/addons';
 import { Recommendations } from './recommendations';
 import { MainBranch } from './main-branch';
+import { PullRequests } from './pull-requests';
 import * as actions from '../server/actions';
 import * as co from '../server/checkouts';
 import type { FullRunWeek } from '@lgtm/api/actions';
@@ -1069,7 +1069,7 @@ function UsageByProject({ s, r }: { s: State; r: Repo }) {
 
 // The real command center adds the projects merged to the sample's widgets, after the sprints merged.
 const REAL_REPO_WIDGETS: { id: string; name: string }[] = [
-  ...REPO_WIDGETS.slice(0, 2), { id: 'recommendations', name: t('recommend.title') },
+  ...REPO_WIDGETS.slice(0, 2), { id: 'pulls', name: t('pulls.title') }, { id: 'recommendations', name: t('recommend.title') },
   ...REPO_WIDGETS.slice(2, 4), { id: 'projects-merged', name: t('repositories.trends.projects_merged') }, ...REPO_WIDGETS.slice(4),
 ];
 
@@ -1077,6 +1077,7 @@ function RealRepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
   const now = useNow();
   return <Grid s={s} k={REPO_KEYS} all={REAL_REPO_WIDGETS} parts={{
     projects: <RealProjects s={s} r={r} />,
+    pulls: <Widget title={t('pulls.title')}><PullRequests s={s} repo={r} key={r.id} /></Widget>,
     recommendations: <Widget title={t('recommend.title')} to="/home?view=recommendations" wide>
       <Recommendations key={r.id} s={s} repositoryId={r.id} />
     </Widget>,
@@ -1094,7 +1095,7 @@ function RealRepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
 
 export function RepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
   if (!s.server.repositoryMode) return <SampleRepoCenter s={s} repo={r} />;
-  if (s.server.agentMode) return <><ImportProgress s={s} repo={r} /><RealRepoCenter s={s} repo={r} /></>;
+  if (s.server.agentMode) return <RealRepoCenter s={s} repo={r} />;
   return <Grid s={s} k={REPO_KEYS} all={REPO_WIDGETS} parts={{
     projects: <Projects r={r} real={s.projects.filter((p) => p.repo === r.id && !p.archived)} />,
     needs: <Widget title={t('center.repo_center.open_requests')} wide><NoRepoRequests name={r.name} /></Widget>,

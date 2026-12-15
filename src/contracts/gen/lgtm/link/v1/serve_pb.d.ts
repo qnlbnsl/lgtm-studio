@@ -3152,6 +3152,13 @@ export declare type HttpExchange = Message<"lgtm.link.v1.HttpExchange"> & {
    * @generated from field: repeated lgtm.link.v1.HttpHeader headers = 4;
    */
   headers: HttpHeader[];
+
+  /**
+   * Only for a browser read from a live agent, mutually exclusive with preview_id.
+   *
+   * @generated from field: lgtm.link.v1.BrowserDevelopmentSite development_site = 5;
+   */
+  developmentSite?: BrowserDevelopmentSite | undefined;
 };
 
 /**
@@ -3159,6 +3166,40 @@ export declare type HttpExchange = Message<"lgtm.link.v1.HttpExchange"> & {
  * Use `create(HttpExchangeSchema)` to create a new message.
  */
 export declare const HttpExchangeSchema: GenMessage<HttpExchange>;
+
+/**
+ * The client checks that the listening process and accepted connection both
+ * belong to this exact running start. No arbitrary address can be specified.
+ *
+ * @generated from message lgtm.link.v1.BrowserDevelopmentSite
+ */
+export declare type BrowserDevelopmentSite = Message<"lgtm.link.v1.BrowserDevelopmentSite"> & {
+  /**
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: string start_id = 2;
+   */
+  startId: string;
+
+  /**
+   * @generated from field: uint32 port = 3;
+   */
+  port: number;
+
+  /**
+   * @generated from field: bool tls = 4;
+   */
+  tls: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.BrowserDevelopmentSite.
+ * Use `create(BrowserDevelopmentSiteSchema)` to create a new message.
+ */
+export declare const BrowserDevelopmentSiteSchema: GenMessage<BrowserDevelopmentSite>;
 
 /**
  * HttpResponseHead is the head of a preview's response. The body follows as CallBytes. Sprint G.

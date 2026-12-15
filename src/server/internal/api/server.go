@@ -65,6 +65,9 @@ type Options struct {
 	Chats       lgtmv1connect.ChatServiceHandler
 	Browser     lgtmv1connect.BrowserServiceHandler
 	Link        linkv1connect.LinkServiceHandler
+
+	BrowserPages lgtmv1connect.BrowserForwardServiceHandler
+
 	// Work is the board of each project: sprints, tasks, posts and the workflow. GetServer lists it
 	// when it is mounted.
 	Work lgtmv1connect.WorkServiceHandler
@@ -303,7 +306,10 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.NotificationServiceRetryNotificationProcedure:         true,
 	lgtmv1connect.NotificationServiceMarkNotificationsReadProcedure:     true,
 
+	lgtmv1connect.BrowserForwardServiceReadBrowserPageProcedure: true,
+
 	lgtmv1connect.BrowserServiceOpenBrowserProcedure:   true,
+	lgtmv1connect.BrowserServiceListenBrowserProcedure: true,
 	lgtmv1connect.BrowserServicePollBrowserProcedure:   true,
 	lgtmv1connect.BrowserServiceAnswerBrowserProcedure: true,
 	lgtmv1connect.BrowserServiceCloseBrowserProcedure:  true,
@@ -397,6 +403,9 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.ConnectionServiceListGitHubAccountsProcedure:       true,
 	lgtmv1connect.ConnectionServiceConnectGitHubProcedure:            true,
 	lgtmv1connect.ConnectionServiceDisconnectGitHubProcedure:         true,
+	lgtmv1connect.ConnectionServiceListGitHubPullsProcedure:          true,
+	lgtmv1connect.ConnectionServicePrepareGitHubReviewProcedure:      true,
+	lgtmv1connect.ConnectionServiceSubmitGitHubReviewProcedure:       true,
 	lgtmv1connect.ConnectionServiceSearchGitHubRepositoriesProcedure: true,
 	lgtmv1connect.ConnectionServiceStartGitHubAppProcedure:           true,
 	lgtmv1connect.ConnectionServiceAuthorizeGitHubAppProcedure:       true,
@@ -690,10 +699,15 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ProjectServiceScanFoldersProcedure,
 			lgtmv1connect.ProjectServiceListFoldersProcedure)
 	}
+	if options.BrowserPages != nil {
+		_, handler := lgtmv1connect.NewBrowserForwardServiceHandler(options.BrowserPages, protocol, guard, readLimit, webDecoding)
+		r.register(transport.WithWriteDeadline(handler), lgtmv1connect.BrowserForwardServiceReadBrowserPageProcedure)
+	}
 	if options.Browser != nil {
 		_, handler := lgtmv1connect.NewBrowserServiceHandler(options.Browser, protocol, guard, readLimit, webDecoding)
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.BrowserServiceOpenBrowserProcedure,
+			lgtmv1connect.BrowserServiceListenBrowserProcedure,
 			lgtmv1connect.BrowserServicePollBrowserProcedure,
 			lgtmv1connect.BrowserServiceAnswerBrowserProcedure,
 			lgtmv1connect.BrowserServiceCloseBrowserProcedure)
@@ -764,6 +778,9 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ConnectionServiceListGitHubAccountsProcedure,
 			lgtmv1connect.ConnectionServiceConnectGitHubProcedure,
 			lgtmv1connect.ConnectionServiceDisconnectGitHubProcedure,
+			lgtmv1connect.ConnectionServiceListGitHubPullsProcedure,
+			lgtmv1connect.ConnectionServicePrepareGitHubReviewProcedure,
+			lgtmv1connect.ConnectionServiceSubmitGitHubReviewProcedure,
 			lgtmv1connect.ConnectionServiceSearchGitHubRepositoriesProcedure,
 			lgtmv1connect.ConnectionServiceStartGitHubAppProcedure,
 			lgtmv1connect.ConnectionServiceAuthorizeGitHubAppProcedure,
@@ -1069,7 +1086,7 @@ func (r *router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		http.NotFound(w, req)
 		return
 	}
-	if sessionProcedures[p] || strings.HasPrefix(p, "/"+lgtmv1connect.BrowserServiceName+"/") {
+	if sessionProcedures[p] || p == lgtmv1connect.BrowserForwardServiceReadBrowserPageProcedure || strings.HasPrefix(p, "/"+lgtmv1connect.BrowserServiceName+"/") {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 
@@ -1260,6 +1277,9 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		var services []string
 		if r.web[lgtmv1connect.ProjectServiceWatchRepositoriesProcedure] != nil {
 			services = append(services, lgtmv1connect.ProjectServiceName)
+		}
+		if r.web[lgtmv1connect.BrowserForwardServiceReadBrowserPageProcedure] != nil {
+			services = append(services, lgtmv1connect.BrowserForwardServiceName)
 		}
 		if r.web[lgtmv1connect.BrowserServiceOpenBrowserProcedure] != nil {
 			services = append(services, lgtmv1connect.BrowserServiceName)

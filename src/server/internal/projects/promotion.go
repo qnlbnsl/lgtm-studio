@@ -165,7 +165,7 @@ JOIN agents a ON a.id=i.agent_id AND a.start_id=i.start_id WHERE a.id=$1 AND i.c
 	if _, err = tx.Exec(ctx, "UPDATE agents SET chat_retired=true WHERE id=$1", p.source); err != nil {
 		return "", "", err
 	}
-	reply, err := s.startProjectFrom(ctx, tx, msg, permission, p)
+	reply, err := s.startProjectFrom(ctx, tx, msg, permission, p, nil)
 	if err != nil {
 		return "", "", err
 	}

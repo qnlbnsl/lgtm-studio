@@ -8,6 +8,7 @@ import { LevelMode } from '@lgtm/api/agent_files';
 import { HarnessInstallState, type ReadOwnSettingsResponse } from '@lgtm/api/harness_settings';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon, cx, parseRoute, store } from './lib';
+import { modelName } from './model-policy';
 import { HARNESSES, HARNESS_ORDER, byId } from './data';
 import * as act from './actions';
 import { agentHarnessDescription, currentChoices, currentMachine, harnessMissing } from './server/agent-records';
@@ -99,7 +100,11 @@ function ordered(ids: Iterable<string>): string[] {
   return unique.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 }
 
-const labelOf = (list: readonly HarnessOption[], id: string | null | undefined) => (id ? list.find((o) => o.id === id)?.label || id : undefined);
+const labelOf = (list: readonly HarnessOption[], id: string | null | undefined) => {
+  if (!id) return undefined;
+  const label = list.find(o => o.id === id)?.label || id;
+  return label[0]!.toUpperCase() + label.slice(1);
+};
 
 /**
  * What an agent runs: its harness, the model and effort it uses, and its permission level. A model or an effort
@@ -112,7 +117,7 @@ export function agentRunsLine(_s: State, agent: Agent): string {
   const efforts = model?.efforts ?? (agent.model ? [] : description?.defaultModelEfforts ?? []);
   return [
     harnessName(agent.harness),
-    agent.model ? model?.label || agent.model : undefined,
+    agent.model ? model?.label && model.label !== agent.model ? model.label : modelName(agent.harness, agent.model) : undefined,
     labelOf(efforts, agent.effort),
     agent.permission || undefined,
   ].filter(Boolean).join(' · ');

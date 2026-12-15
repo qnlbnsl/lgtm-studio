@@ -1,13 +1,11 @@
-// The agent step of the guided first run, drawn the same way for the sample and for a server, as the "Guided" variant of
-// the onboarding mock shows it: the agents on the machine with their state, then a grid that adds more agents of the
-// Agent Client Protocol (ACP) registry, then a custom ACP agent.
+// One searchable directory combines installed agents and the Agent Client Protocol (ACP) registry.
 //
 // The connected server supplies the published registry and the accounts verified on each client.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { HarnessDescriptionFailure, type HarnessChoice } from '@lgtm/api/agents';
 import { ClientIsolationState } from '@lgtm/api/clients';
-import { Icon, cx } from '../lib';
+import { Icon, cx, useStore } from '../lib';
 import { HARNESS_ORDER, HARNESSES } from '../data';
 import * as act from '../actions';
 import { GITHUB_MARK } from '../brands';
@@ -94,34 +92,64 @@ export function AgentsStep({ where, rows, registry, onCustom, customSoon, busy, 
   where: string; rows: AgentRowView[]; registry: RegistryCardView[]; onCustom?: () => void; customSoon?: boolean;
   busy?: boolean; empty?: ComponentChildren; above?: ComponentChildren;
 }) {
+  const [search, filter] = useState('');
+  const [sort, order] = useState('name');
+  const { agents } = useStore();
+  const week = 7 * 86400000;
+  const now = Date.now();
+  const usage = new Map<string, { total: number; trend: number }>();
+  for (const a of agents) {
+    const entry = usage.get(a.harness) ?? { total: 0, trend: 0 };
+    entry.total++;
+    const age = now - a.startedAt;
+    if (age >= 0 && age < 2 * week) entry.trend += age < week ? 1 : -1;
+    usage.set(a.harness, entry);
+  }
+  const needle = search.trim().toLowerCase();
+  type Entry = AgentRowView | RegistryCardView;
+  const rank = (x: Entry) => {
+    if (sort === 'popular') return usage.get(x.id)?.total ?? 0;
+    if (sort === 'trending') return usage.get(x.id)?.trend ?? 0;
+    if (sort === 'recommended') return 'state' in x ? (x.state === 'ready' ? 3 : x.state === 'error' ? 0 : 2) : x.onAdd && !x.soon ? 1 : 0;
+    return 0;
+  };
+  const results = [...rows, ...registry].filter(x => (x.name + ' ' + x.id).toLowerCase().includes(needle))
+    .sort((a, b) => rank(b) - rank(a) || a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
   const ready = rows.filter((r) => r.state === 'ready').length;
   const need = rows.filter((r) => r.state === 'signin').length;
   const summary = [where, rows.length > 0 && t('setup.agents.ready_count', { count: ready }), need > 0 && t('setup.agents.need_count', { count: need })];
   return <>
     {above}
     <p class="gs-sect">{summary.filter(Boolean).join(' · ')}</p>
-    <ul class="gs-rows" aria-label={t('auth.first_run.detected_harnesses')}>
-      {rows.map((r) => <li key={r.id} class="gs-row">
+    <div class="agent-filters">
+      <input type="search" class="input" placeholder="Search agents" aria-label="Search agents" value={search} onInput={e => filter(e.currentTarget.value)} />
+      <select class="select" aria-label="Sort agents" value={sort} onChange={e => order(e.currentTarget.value)}>
+        <option value="name">Name</option>
+        <option value="recommended">Recommended</option>
+        <option value="popular">Popular here</option>
+        <option value="trending">Trending here</option>
+      </select>
+    </div>
+    {sort !== 'name' && <p class="gs-hint">{sort === 'recommended' ? 'Ready agents first, then agents available for sign-in or installation.'
+      : sort === 'popular' ? 'Ranked by agent sessions in this Studio workspace. Ties sort by name.'
+      : 'Change in session starts over the last seven days compared with the previous seven. Ties sort by name.'}</p>}
+    {!rows.length && empty && <div class="gs-hint">{empty}</div>}
+    <ul class="gs-rows" aria-label="Agents">
+      {results.map(r => 'state' in r ? <li key={r.id} class="gs-row" data-installed>
         <span class="gs-tile"><AgentMark id={r.id} /></span>
         <span><b>{r.name}</b>{r.line && <small class={cx(r.mono && 'mono')}>{r.line}</small>}</span>
         <span class="gs-end"><RowEnd r={r} /></span>
         {r.body && <div class="gs-row-body">{r.body}</div>}
+      </li> : <li key={r.id} class="gs-row" data-available>
+        <span class="gs-tile"><AgentMark id={r.id} /></span>
+        <span title={r.detail ?? r.line}><b>{r.name}</b>{r.soon ? <small>{t('setup.welcome.coming_soon')}</small> : r.line && <small>{r.line}</small>}</span>
+        <button type="button" class="btn sm" disabled={!r.onAdd || busy || r.soon} onClick={r.onAdd}
+          aria-label={t(r.soon ? 'setup.agents.add_name_soon' : 'harness_catalog.registry.add_name', { name: r.name })}>
+          <Icon name="plus" size={14} /><span>{t('harness_catalog.registry.add')}</span>
+        </button>
       </li>)}
-      {!rows.length && empty && <li class="gs-row gs-empty" data-empty>{empty}</li>}
     </ul>
-    {registry.length > 0 && <>
-      <p class="gs-sect">{t('setup.agents.add_more')}</p>
-      <ul class="gs-agrid" aria-label={t('setup.agents.add_more')}>
-        {registry.map((c) => <li key={c.id} class="gs-agc">
-          <span class="gs-tile"><AgentMark id={c.id} size={14} /></span>
-          <span title={c.detail ?? c.line}><b>{c.name}</b>{c.soon ? <small class="soon">{t('setup.welcome.coming_soon')}</small> : c.line && <small>{c.line}</small>}</span>
-          <button type="button" class="btn sm" disabled={!c.onAdd || busy || c.soon} onClick={c.onAdd}
-            aria-label={t(c.soon ? 'setup.agents.add_name_soon' : 'harness_catalog.registry.add_name', { name: c.name })}>
-            <Icon name="plus" size={14} /><span>{t('harness_catalog.registry.add')}</span>
-          </button>
-        </li>)}
-      </ul>
-    </>}
+    {!results.length && needle && <p role="status">No matching agents. <button type="button" class="link" onClick={() => filter('')}>Clear search</button></p>}
     <div class="gs-agents-foot">
       <button type="button" class="btn ghost sm" disabled={!onCustom || busy || customSoon} onClick={onCustom}>
         <Icon name="plus" size={14} /><span>{t('harness_catalog.custom.title')}</span>

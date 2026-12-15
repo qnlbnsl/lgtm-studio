@@ -162,6 +162,35 @@ export declare type ModelLadderRung = Message<"lgtm.v1.ModelLadderRung"> & {
 export declare const ModelLadderRungSchema: GenMessage<ModelLadderRung>;
 
 /**
+ * A test writer preference promotes an existing rung when a verified builder
+ * uses this model and effort. Every normal eligibility check still applies.
+ *
+ * @generated from message lgtm.v1.ModelTestCounterpart
+ */
+export declare type ModelTestCounterpart = Message<"lgtm.v1.ModelTestCounterpart"> & {
+  /**
+   * @generated from field: string builder_canonical_model = 1;
+   */
+  builderCanonicalModel: string;
+
+  /**
+   * @generated from field: string builder_effort_id = 2;
+   */
+  builderEffortId: string;
+
+  /**
+   * @generated from field: string test_rung_id = 3;
+   */
+  testRungId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ModelTestCounterpart.
+ * Use `create(ModelTestCounterpartSchema)` to create a new message.
+ */
+export declare const ModelTestCounterpartSchema: GenMessage<ModelTestCounterpart>;
+
+/**
  * ModelLadder is a bounded model-policy record.
  *
  * @generated from message lgtm.v1.ModelLadder
@@ -215,6 +244,13 @@ export declare type ModelLadder = Message<"lgtm.v1.ModelLadder"> & {
    * @generated from field: google.protobuf.Timestamp saved_at = 7;
    */
   savedAt?: Timestamp | undefined;
+
+  /**
+   * Only for test writers. At most 32 unique builder and effort pairs.
+   *
+   * @generated from field: repeated lgtm.v1.ModelTestCounterpart test_counterparts = 8;
+   */
+  testCounterparts: ModelTestCounterpart[];
 };
 
 /**

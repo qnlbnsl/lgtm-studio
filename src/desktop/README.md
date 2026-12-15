@@ -347,3 +347,25 @@ Agent records retain the agent and start identifiers.
 Existing database, vault, editor, and keeper streams have explicit capture commands in the deployment instructions.
 These processes do not attach merely because the desktop has a debug flag.
 This development attachment behavior is the same in all deployment modes.
+
+## Browser permissions for a lead
+
+On 2026-12-15, Studio added a desktop listener for the active repository,
+project or team lead. The import agent uses the repository lead's role.
+The lead can request a new tab with the browser tool's `open` action and a web address.
+By default, the desktop switches to the Browser view.
+An explicit `focus: false` leaves the new tab in the background and does not grant access.
+
+In Personal mode, the desktop can remember read permission for a site.
+A rule belongs to one Studio server, protocol, hostname and port.
+The owner can include subdomains or trust local development sites in Settings.
+Each new share needs separate permission to interact, except for verified managed previews.
+Switching tabs, closing the share or leaving the site revokes the active grant.
+A site permission never grants access to Chrome.
+External Chrome requires the owner's connection in Settings and explicit tab sharing.
+
+Connect uses a dedicated browser bridge.
+It cannot expose Personal settings, logging or external Chrome.
+An agent's remote loopback address needs a verified preview route.
+The desktop must never substitute the laptop's loopback for a remote client's service.
+A website opened outside the desktop has no native browser bridge.

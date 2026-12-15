@@ -248,12 +248,13 @@ type project struct {
 	RepositoryID string
 	MachineID    string
 	LeadID       string
+	Import       bool
 }
 
 func readProject(ctx context.Context, q querier, projectID string) (project, bool, error) {
 	p := project{ID: projectID}
-	err := q.QueryRow(ctx, "SELECT repository_id, machine_id, lead_agent_id FROM projects WHERE id = $1", projectID).
-		Scan(&p.RepositoryID, &p.MachineID, &p.LeadID)
+	err := q.QueryRow(ctx, "SELECT repository_id, machine_id, lead_agent_id, import_request_id IS NOT NULL FROM projects WHERE id = $1", projectID).
+		Scan(&p.RepositoryID, &p.MachineID, &p.LeadID, &p.Import)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, false, nil
 	}

@@ -38,6 +38,9 @@ func TestConnectionServiceRoutes(t *testing.T) {
 		webrpc.ConnectionServiceConnectGitHubProcedure,
 		webrpc.ConnectionServiceDisconnectGitHubProcedure,
 		webrpc.ConnectionServiceSearchGitHubRepositoriesProcedure,
+		webrpc.ConnectionServiceListGitHubPullsProcedure,
+		webrpc.ConnectionServicePrepareGitHubReviewProcedure,
+		webrpc.ConnectionServiceSubmitGitHubReviewProcedure,
 	} {
 		res := serveRequest(handler, jsonProcedure(t, procedure, "{}"))
 		requireConnectJSONError(t, res, http.StatusUnauthorized, connect.CodeUnauthenticated, "Sign in to continue.")

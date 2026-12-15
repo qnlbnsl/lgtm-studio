@@ -672,7 +672,13 @@ const (
 // CallEnd. A response body is passed as it is: the owner decided on 2026-12-02 that what a product
 // serves is not screened.
 func (s *Server) exchange(c *call, id string, request *linkv1.HttpExchange) {
-	if s.opts.Previews == nil {
+	backend := s.opts.Previews
+	limit, detail := uint64(maxResponseBody), detailResponseTooLarge
+	if request.GetDevelopmentSite() != nil {
+		backend = s.opts.BrowserPages
+		limit, detail = 8<<20, "The development page is larger than 8 MiB."
+	}
+	if backend == nil {
 		_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, detailUnsupported))
 		return
 	}
@@ -681,7 +687,7 @@ func (s *Server) exchange(c *call, id string, request *linkv1.HttpExchange) {
 		s.inputFailed(c, err)
 		return
 	}
-	head, response, refusal := s.opts.Previews.Exchange(c.ctx, request, body)
+	head, response, refusal := backend.Exchange(c.ctx, request, body)
 	if refusal != nil {
 		_ = c.session.send(reply(&linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_Error{Error: refusal}}))
 		return
@@ -696,8 +702,8 @@ func (s *Server) exchange(c *call, id string, request *linkv1.HttpExchange) {
 	for {
 		n, readErr := response.Read(block)
 		if n > 0 {
-			if offset+uint64(n) > maxResponseBody {
-				end.Error = &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, Detail: detailResponseTooLarge}
+			if offset+uint64(n) > limit {
+				end.Error = &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, Detail: detail}
 				break
 			}
 			if err := c.sendBytes(offset, block[:n]); err != nil {

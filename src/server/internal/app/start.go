@@ -653,6 +653,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return nil, []string{err.Error()}
 	}
 	requestService.SetAgentMessages(agentService.SendOwnerAnswer)
+	requestService.SetImportProjects(projectService)
 	tools.SetRequests(requestService)
 	tools.SetWorkerAnswers(requestService)
 	tools.SetLeadGrants(projects.ReadLeadGrant)
@@ -1053,6 +1054,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Agents:      agentService,
 		Chats:       chatService,
 		Browser:     browserService,
+
+		BrowserPages: api.NewBrowserPages(browserService, machineCalls),
+
 		Usage:       usageService,
 		Work:        workService,
 		Reviews:     reviewService,

@@ -148,7 +148,7 @@ export function sampleAddonServices(fresh: boolean) {
   const release = centers.get(releaseId + '/release');
   if (release) {
     release.scope!.repositoryIds = ['lgtm', 'billing-api'];
-    release.placements.push({ $typeName: 'lgtm.v1.WidgetPlacement', widget: 'spend-by-repository/spend', size: 'M' });
+    release.placements.push({ $typeName: 'lgtm.v1.WidgetPlacement', widget: 'spend-by-repository/spend', size: 'M', columns: 0, height: 0 });
   }
 
   // All sample request ages share one clock so the order is stable for the session.
@@ -329,7 +329,13 @@ export function sampleAddonServices(fresh: boolean) {
     for (const placement of center.placements) {
       const widget = widgets.get(placement.widget);
       if (!widget?.sizes.includes(placement.size) || seen.has(placement.widget)) throw invalid('The widget or size is unavailable.');
-      if (!widget.available && !old.placements.some((item) => item.widget === placement.widget)) {
+      const { columns, height } = placement;
+      const preset = ['L', 'M', 'S'].find((s, i) => columns >= [12, 6, 3][i]! && widget.sizes.includes(s));
+      if (columns > 12 || (columns && preset !== placement.size) || (height && (height < 152 || height > 1200))) {
+        throw invalid('The widget dimensions are unavailable.');
+      }
+      if (!widget.available && !old.placements.some((item) => item.widget === placement.widget && item.size === placement.size
+        && item.columns === columns && item.height === height)) {
         throw invalid('Turn on the widget’s add-on before placing it.');
       }
       seen.add(placement.widget);

@@ -769,6 +769,28 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
    * @generated from field: uint64 model_overrides_revision = 20;
    */
   modelOverridesRevision: bigint;
+
+  /**
+   * A work project created by approving the initial import proposal continues
+   * the named agent's transcript and uses the import workflow. Empty otherwise.
+   *
+   * @generated from field: string import_source_agent_id = 21;
+   */
+  importSourceAgentId: string;
+
+  /**
+   * The accepted request. Also identifies the workflow across restarts.
+   *
+   * @generated from field: string import_request_id = 22;
+   */
+  importRequestId: string;
+
+  /**
+   * The deliverables as first proposed. WorkService holds the editable draft.
+   *
+   * @generated from field: repeated string import_deliverables = 23;
+   */
+  importDeliverables: string[];
 };
 
 /**

@@ -146,9 +146,12 @@ type Chat struct {
 	Promotion *ChatPromotion `protobuf:"bytes,12,opt,name=promotion,proto3" json:"promotion,omitempty"`
 	// Only for read-only Skills chats. The level identifies their history and grants no access.
 	SkillsLevel string `protobuf:"bytes,13,opt,name=skills_level,json=skillsLevel,proto3" json:"skills_level,omitempty"`
+	// A read-only pull review label. It grants no repository access.
+	PullReview string `protobuf:"bytes,14,opt,name=pull_review,json=pullReview,proto3" json:"pull_review,omitempty"`
 	// Only for the dedicated Architecture conversation of a repository. It has the scope of a global
 	// chat, it is read-only, and it is listed on the repository's Architecture page and nowhere else.
-	ArchitectureRepositoryId string `protobuf:"bytes,14,opt,name=architecture_repository_id,json=architectureRepositoryId,proto3" json:"architecture_repository_id,omitempty"`
+	// The numbers 15 to 19 stay free for other work.
+	ArchitectureRepositoryId string `protobuf:"bytes,20,opt,name=architecture_repository_id,json=architectureRepositoryId,proto3" json:"architecture_repository_id,omitempty"`
 	unknownFields            protoimpl.UnknownFields
 	sizeCache                protoimpl.SizeCache
 }
@@ -270,6 +273,13 @@ func (x *Chat) GetPromotion() *ChatPromotion {
 func (x *Chat) GetSkillsLevel() string {
 	if x != nil {
 		return x.SkillsLevel
+	}
+	return ""
+}
+
+func (x *Chat) GetPullReview() string {
+	if x != nil {
+		return x.PullReview
 	}
 	return ""
 }
@@ -472,7 +482,9 @@ type CreateChatRequest struct {
 	EffortId string `protobuf:"bytes,10,opt,name=effort_id,json=effortId,proto3" json:"effort_id,omitempty"`
 	// A global chat may organize skills at "global", "r:<repository ID>" or "p:<project ID>".
 	// The owner sends the selected skill excerpts in text. No workspace is opened.
-	SkillsLevel   string `protobuf:"bytes,11,opt,name=skills_level,json=skillsLevel,proto3" json:"skills_level,omitempty"`
+	SkillsLevel string `protobuf:"bytes,11,opt,name=skills_level,json=skillsLevel,proto3" json:"skills_level,omitempty"`
+	// A read-only pull review label. It grants no repository access.
+	PullReview    string `protobuf:"bytes,12,opt,name=pull_review,json=pullReview,proto3" json:"pull_review,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -580,6 +592,13 @@ func (x *CreateChatRequest) GetEffortId() string {
 func (x *CreateChatRequest) GetSkillsLevel() string {
 	if x != nil {
 		return x.SkillsLevel
+	}
+	return ""
+}
+
+func (x *CreateChatRequest) GetPullReview() string {
+	if x != nil {
+		return x.PullReview
 	}
 	return ""
 }
@@ -1122,7 +1141,7 @@ var File_lgtm_v1_chats_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_chats_proto_rawDesc = "" +
 	"\n" +
-	"\x13lgtm/v1/chats.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa7\x04\n" +
+	"\x13lgtm/v1/chats.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc8\x04\n" +
 	"\x04Chat\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12(\n" +
 	"\x05scope\x18\x02 \x01(\x0e2\x12.lgtm.v1.ChatScopeR\x05scope\x12#\n" +
@@ -1141,8 +1160,10 @@ const file_lgtm_v1_chats_proto_rawDesc = "" +
 	" \x01(\tR\bsignInId\x12\x1b\n" +
 	"\tclient_id\x18\v \x01(\tR\bclientId\x124\n" +
 	"\tpromotion\x18\f \x01(\v2\x16.lgtm.v1.ChatPromotionR\tpromotion\x12!\n" +
-	"\fskills_level\x18\r \x01(\tR\vskillsLevel\x12<\n" +
-	"\x1aarchitecture_repository_id\x18\x0e \x01(\tR\x18architectureRepositoryId\"3\n" +
+	"\fskills_level\x18\r \x01(\tR\vskillsLevel\x12\x1f\n" +
+	"\vpull_review\x18\x0e \x01(\tR\n" +
+	"pullReview\x12<\n" +
+	"\x1aarchitecture_repository_id\x18\x14 \x01(\tR\x18architectureRepositoryId\"3\n" +
 	"\rChatPromotion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04goal\x18\x02 \x01(\tR\x04goal\"\xbe\x01\n" +
@@ -1154,7 +1175,7 @@ const file_lgtm_v1_chats_proto_rawDesc = "" +
 	"\x1aarchitecture_repository_id\x18\x04 \x01(\tR\x18architectureRepositoryId\"a\n" +
 	"\x11ListChatsResponse\x12#\n" +
 	"\x05chats\x18\x01 \x03(\v2\r.lgtm.v1.ChatR\x05chats\x12'\n" +
-	"\x0fsupports_skills\x18\x02 \x01(\bR\x0esupportsSkills\"\xdb\x02\n" +
+	"\x0fsupports_skills\x18\x02 \x01(\bR\x0esupportsSkills\"\xfc\x02\n" +
 	"\x11CreateChatRequest\x12(\n" +
 	"\x05scope\x18\x01 \x01(\x0e2\x12.lgtm.v1.ChatScopeR\x05scope\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1d\n" +
@@ -1169,7 +1190,9 @@ const file_lgtm_v1_chats_proto_rawDesc = "" +
 	"\bmodel_id\x18\t \x01(\tR\amodelId\x12\x1b\n" +
 	"\teffort_id\x18\n" +
 	" \x01(\tR\beffortId\x12!\n" +
-	"\fskills_level\x18\v \x01(\tR\vskillsLevel\"7\n" +
+	"\fskills_level\x18\v \x01(\tR\vskillsLevel\x12\x1f\n" +
+	"\vpull_review\x18\f \x01(\tR\n" +
+	"pullReview\"7\n" +
 	"\x12CreateChatResponse\x12!\n" +
 	"\x04chat\x18\x01 \x01(\v2\r.lgtm.v1.ChatR\x04chat\"B\n" +
 	"\x11RenameChatRequest\x12\x17\n" +

@@ -1,0 +1,219 @@
+package app
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/requests"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+)
+
+func TestSQLiteImportProject(t *testing.T) {
+	for _, choice := range []uint32{0, 1, 2} {
+		t.Run([]string{"approve", "defer", "no deliverables"}[choice], func(t *testing.T) { testSQLiteImportProject(t, choice) })
+	}
+}
+func testSQLiteImportProject(t *testing.T, choice uint32) {
+	ctx := t.Context()
+	owner := appClient(t)
+	var db *store.Store
+	var reqs *requests.Service
+	var work *board.Board
+	f := sqliteServices(t, filepath.Join(t.TempDir(), "import.sqlite"), owner, fixturePassword, func(d *store.Store, r *requests.Service, b *board.Board) { db, reqs, work = d, r, b })
+	signIn(t, owner, f.cfg)
+	machine := f.join(t)
+	peer := f.onlineWithFacts(t, machine, &linkv1.Facts{Os: "Fixture", Cores: 4, AgentLimit: 4, Isolation: &linkv1.Isolation{
+		Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP, State: linkv1.IsolationState_ISOLATION_STATE_WORKS, NestedHarnesses: []string{"codex"}}})
+	sqliteDescribeHarness(t, peer)
+	const folder = "/work/fixture"
+	facts := projectFacts(folder, "fixture", "https://git.example.test/team/fixture")
+	repo := requireProjectAdd(t, f.add(t, peer, machine.ID, folder, "add-import", nil, facts), machine.ID, folder).GetRepository()
+	created, err := f.web.CreateProject(ctx, projectRequest(&webv1.CreateProjectRequest{
+		ClientId: machine.ID, RepositoryId: repo.GetId(), Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
+		Goal: "Survey the design file.", Harness: "codex", ImportRepository: true}, "start-survey"))
+	sqliteCheck(t, err)
+	source := created.Msg.GetLeadAgentId()
+	start := peer.receive(t).GetCommand()
+	resolution := created.Msg.GetModelResolution()
+	observed := &webv1.ModelObservedSelection{ResolutionId: resolution.Id, Selection: resolution.Selection, Placement: resolution.Placement}
+	peer.event(t, &linkv1.Event{Report: &linkv1.Event_AgentStarted{AgentStarted: &linkv1.AgentStarted{
+		AgentId: source, StartId: start.Id, RunId: machine.RunID, SessionId: "survey", ObservedSelection: observed,
+	}}})
+	peer.result(t, start, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.mark)
+	peer.event(t, &linkv1.Event{Report: &linkv1.Event_ThreadOutput{ThreadOutput: &linkv1.ThreadOutput{
+		AgentId: source, StartId: start.Id, RunId: machine.RunID, Turn: 1, ItemId: projectTestID(t),
+		Kind: linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_AGENT,
+		Part: &linkv1.ThreadOutput_Text{Text: &linkv1.OutputText{Text: "I found three existing screens."}},
+	}}})
+	ask := func() (id string, err error) {
+		err = db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			result, err := reqs.AskOwner(ctx, tx, machine.ID, source, &linkv1.AskOwnerRequest{
+				Question: "Start?", ImportDeliverables: []string{"Capture the screens.", "Check the example data."}})
+			id = result.GetRequestId()
+			return err
+		})
+		return
+	}
+	finish := func() {
+		peer.event(t, &linkv1.Event{Report: &linkv1.Event_TurnEnded{TurnEnded: &linkv1.TurnEnded{
+			AgentId: source, StartId: start.Id, RunId: machine.RunID, Turn: 1, Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, ObservedSelection: observed,
+		}}})
+	}
+	if choice == 2 {
+		finish()
+		sqliteCheck(t, db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+			var state string
+			if err := tx.QueryRow(ctx, "SELECT state FROM repository_imports").Scan(&state); err != nil {
+				return err
+			}
+			if state != "ready" {
+				t.Fatal("An empty survey still holds the repository.")
+			}
+			return nil
+		}))
+		// The survey has released the repository, but the owner can still
+		// save the setup later. Drive the real service against a test peer.
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		calls := f.link.Serve(ctx)
+		calls.RequestHeader().Set("Lgtm-Link-Token", peer.token)
+		defer calls.CloseResponse()
+		defer calls.CloseRequest()
+		sqliteCheck(t, calls.Send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Open{Open: &linkv1.ServeOpen{}}}))
+		if ready, err := calls.Receive(); err != nil || ready.GetReady() == nil {
+			t.Fatalf("open setup stream: %v", err)
+		}
+		head, commit := strings.Repeat("a", 40), strings.Repeat("b", 40)
+		files := lgtmv1connect.NewFileServiceClient(owner, f.cfg.PublicURL)
+		var setup *webv1.RepositorySetupResponse
+		save := storetest.Start(t, func() error {
+			reply, err := files.RepositorySetup(ctx, projectRequest(&webv1.RepositorySetupRequest{
+				Checkout: &webv1.CheckoutRef{Place: &webv1.CheckoutRef_FolderId{FolderId: repo.Folders[0].Id}},
+				Head:     head, Action: "commit", Summary: "Portable summary.",
+			}, "save-after-survey"))
+			if err == nil {
+				setup = reply.Msg
+			}
+			return err
+		})
+		for step := 0; step < 2; step++ {
+			incoming := storetest.Start(t, func() *linkv1.MachineCall { frame, _ := calls.Receive(); return frame.GetCall() })
+			select {
+			case <-save.Done():
+				t.Fatalf("save returned before machine step %d: %v", step, save.Result())
+			case <-incoming.Done():
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			call := incoming.Wait(t)
+			result := &linkv1.CallReply{CallId: call.GetCallId()}
+			if step == 0 && call.GetRepositoryScan() != nil {
+				result.Result = &linkv1.CallReply_RepositoryScan{RepositoryScan: &webv1.RepositoryInventory{Head: head}}
+			} else if step == 1 && call.GetCommitSetup().GetHead() == head && call.GetCommitSetup().GetSummary() == "Portable summary." {
+				result.Result = &linkv1.CallReply_CommitSetup{CommitSetup: &linkv1.GitCommitReply{Commit: commit}}
+			} else {
+				t.Fatalf("unexpected setup step %d", step)
+			}
+			sqliteCheck(t, calls.Send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Reply{Reply: result}}))
+		}
+		sqliteCheck(t, save.Wait(t))
+		if setup.GetState() != "committed" || setup.GetCommit() != commit {
+			t.Fatal("portable setup was not recorded")
+		}
+
+		return
+	}
+	id, err := ask()
+	sqliteCheck(t, err)
+	if _, err := ask(); err == nil {
+		t.Fatal("Two overlapping proposals were allowed.")
+	}
+	if choice == 1 {
+		finish()
+	}
+	client := lgtmv1connect.NewRequestServiceClient(owner, f.cfg.PublicURL)
+	approve := func(key string) error {
+		_, err := client.AnswerRequest(ctx, projectRequest(&webv1.AnswerRequestRequest{
+			RequestId: id, Answer: &webv1.AnswerRequestRequest_Answers{Answers: &webv1.QuestionAnswers{Answers: []*webv1.QuestionAnswer{{Options: []uint32{choice}}}}},
+		}, key))
+		return err
+	}
+	sqliteCheck(t, approve("approve-import"))
+	sqliteCheck(t, approve("approve-import"))
+	if choice == 1 {
+		sqliteCheck(t, db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+			var ready bool
+			if err := tx.QueryRow(ctx, `SELECT state='ready' AND proposal_id IS NULL AND NOT EXISTS (SELECT 1 FROM projects WHERE kind='work') FROM repository_imports`).Scan(&ready); err != nil {
+				return err
+			}
+			if !ready {
+				t.Fatal("Deferring did not release the repository cleanly.")
+			}
+			return nil
+		}))
+		return
+	}
+	lead := peer.receive(t).GetCommand().GetStartAgent()
+	const kickoff = "The owner approved the import project. Continue the import conversation here as the import lead. Begin Define with these proposed deliverables:\n\n- Capture the screens.\n- Check the example data."
+	if lead.GetAgentId() == source || lead.GetOpeningTurn() < 2 || lead.GetWorktreeStartPoint() == "" || !strings.Contains(lead.GetGoal(), kickoff) || !strings.Contains(lead.GetGoal(), "I found three existing screens.") {
+		t.Fatal("The new worktree did not receive the survey context and exact Define goal.")
+	}
+	sqliteCheck(t, db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		var project, phase, state string
+		var count int
+		if err := tx.QueryRow(ctx, `SELECT p.id,s.phase_id,i.state,(SELECT count(*) FROM end_result_statements WHERE project_id=p.id)
+ FROM projects p JOIN project_stages s ON p.id=s.project_id JOIN repository_imports i ON p.repository_id=i.repository_id WHERE p.import_request_id=$1 AND p.import_source_agent_id=$2 AND p.lead_agent_id=$3`, id, source, lead.AgentId).Scan(&project, &phase, &state, &count); err != nil {
+			return err
+		}
+		if state != "ready" || phase != "define" || count != 2 {
+			t.Fatalf("unexpected initial stage %v %v %v", state, phase, count)
+		}
+		if err := work.AgreeEndResult(ctx, tx, project, 1); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT phase_id,(SELECT count(*) FROM sprints WHERE project_id=$1 AND phase_id='queued' AND plan='') FROM project_stages WHERE project_id=$1`, project).Scan(&phase, &count); err != nil {
+			return err
+		}
+		if phase != "import" || count != 2 {
+			t.Fatalf("expected two ordered deliverables, got %v %v", phase, count)
+		}
+		var first, second string
+		if err := tx.QueryRow(ctx, `SELECT a.id,b.id FROM sprints a JOIN sprints b ON a.project_id=b.project_id WHERE a.project_id=$1 AND a.number=1 AND b.number=2`, project).Scan(&first, &second); err != nil {
+			return err
+		}
+		if err := work.CheckTeamStart(ctx, tx, lead.AgentId, first); err != nil {
+			return err
+		}
+		if err := work.CheckTeamStart(ctx, tx, lead.AgentId, second); err == nil {
+			t.Fatal("A later assignment could start early.")
+		}
+		brief, err := board.TeamBrief(ctx, tx, first, "")
+		if err != nil {
+			return err
+		}
+		if !strings.Contains(brief, "move_sprint") || !strings.Contains(brief, first) {
+			t.Fatal("The deliverable lead did not get its assignment.")
+		}
+		if _, err := work.MoveProject(ctx, tx, lead.AgentId, &linkv1.MoveProjectRequest{ToPhaseId: "handover"}); err == nil {
+			t.Fatal("The import lead could bypass its assignments.")
+		}
+		if _, err := work.PlanSprint(ctx, tx, lead.AgentId, &linkv1.PlanSprintRequest{}); err == nil {
+			t.Fatal("An implementation sprint was accepted.")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE sprints SET phase_id='collect' WHERE id=$1`, first); err != nil {
+			return err
+		}
+		if _, err := work.MoveSprint(ctx, tx, lead.AgentId, &linkv1.MoveSprintRequest{SprintId: first, ToPhaseId: "done", Output: "Verified the screens."}); err != nil {
+			return err
+		}
+		return work.CheckTeamStart(ctx, tx, lead.AgentId, second)
+	}))
+}

@@ -26,7 +26,7 @@ async function rpc(page: Page, service: string, method: string, data: unknown) {
 const matrix = (page: Page) => page.getByRole('table', { name: 'What runs for each kind of work', ...exact });
 const cell = (page: Page, name: RegExp) => matrix(page).getByRole('button', { name });
 const group = (page: Page, name = 'Leads') => name === 'Leads'
-  ? cell(page, /^All leads/)
+  ? cell(page, /^Repository agent:/)
   : cell(page, /^Builder · Server logic · Low:/);
 function selectedPanel(page: Page, title: string) {
   const heading = title === 'Builders' ? /kinds of work/ : title === 'Leads' ? /All leads|kinds of work/ : title;
@@ -41,7 +41,7 @@ async function openModels(page: Page, path: string) {
 }
 async function edit(page: Page, control: string, title: string, model: string | null) {
   if (title === 'Builders') await page.getByRole('button', { name: 'Select all of Builders', ...exact }).click();
-  else if (title === 'Leads') await group(page, title).click();
+  else if (title === 'Leads') await page.getByRole('button', { name: 'Select all of Leads', ...exact }).click();
   else if (control.includes('this work') || title === 'Repository agent') await cell(page, new RegExp(`^${title}:`)).click();
   else await page.getByRole('button', { name: `Select row: ${title}`, ...exact }).click();
   const editor = selectedPanel(page, title);
@@ -61,7 +61,7 @@ async function save(page: Page) {
 }
 async function inherited(page: Page, title: string) {
   if (title === 'Builders') await page.getByRole('button', { name: 'Select all of Builders', ...exact }).click();
-  else if (title === 'Leads') await group(page, title).click();
+  else if (title === 'Leads') await page.getByRole('button', { name: 'Select all of Leads', ...exact }).click();
   else await cell(page, new RegExp(`^${title}:`)).click();
   await selectedPanel(page, title).getByRole('button', { name: /^Inherit from / }).click();
   await save(page);
@@ -79,7 +79,7 @@ for (const width of [1440, 390]) {
     page.on('request', (request) => { if (/telemetry/i.test(request.url())) telemetry.push(request.url()); });
     await signIn(page, '/setup');
     await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
-    const claude = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem').filter({ hasText: 'Claude Code' });
+    const claude = page.getByRole('list', { name: 'Agents', ...exact }).getByRole('listitem').filter({ hasText: 'Claude Code' });
     await expect(claude.getByText('Ready', exact)).toBeVisible();
     await page.getByRole('button', { name: 'Continue', ...exact }).click();
     await expect(page.getByRole('heading', { name: 'Models for your work', ...exact })).toBeVisible();
@@ -100,7 +100,7 @@ for (const width of [1440, 390]) {
     await expect(github).toHaveAttribute('aria-selected', 'true');
     await page.getByRole('button', { name: 'Back', ...exact }).click();
     await expect(group(page)).toHaveAccessibleName(/Opus 5\.5/);
-    await group(page, 'Leads').click();
+    await page.getByRole('button', { name: 'Select all of Leads', ...exact }).click();
     const effort = selectedPanel(page, 'Leads').getByRole('group', { name: 'Effort, choice 1', ...exact });
     const high = effort.getByRole('button', { name: 'High', ...exact });
     await high.click();
@@ -112,7 +112,7 @@ for (const width of [1440, 390]) {
     await expect(github).toHaveAttribute('aria-selected', 'true');
     await page.getByRole('button', { name: 'Back', ...exact }).click();
     await expect(group(page)).toHaveAccessibleName(/Opus 5\.5/);
-    await group(page, 'Leads').click();
+    await page.getByRole('button', { name: 'Select all of Leads', ...exact }).click();
     await expect(high).toHaveAttribute('aria-pressed', 'true');
     if (await close.isVisible()) await close.click();
     const writes: string[] = [];
@@ -280,16 +280,18 @@ test('a repository lead can choose an exact model only with the owner’s record
   const request = { clientId: context.machine, repositoryId: context.repository, goal: 'Import this repository.',
     permissionLevel: 'PERMISSION_LEVEL_EDIT_WITHOUT_ASKING' };
   await expect.poll(async () => (await scan()).agentState).toBe('idle');
-  expect(await scan()).toMatchObject({ state: 'importing', summary });
-  const blocked = await page.request.post('/lgtm.v1.ProjectService/CreateProject', {
-    headers: { 'Lgtm-Request-Key': crypto.randomUUID(), 'Connect-Protocol-Version': '1' }, data: request,
-  });
-  expect(await blocked.text()).toContain('Finish the repository import');
+  expect(await scan()).toMatchObject({ state: 'ready', summary });
   await page.goto('/#/r/' + context.repository + '/center');
+  await expect(page.getByLabel('Repository summary', exact)).toHaveCount(0);
+  await page.goto('/#/r/' + context.repository + '/settings/import');
   await expect(page.getByLabel('Repository summary', exact)).toHaveValue(summary);
   await page.getByRole('button', { name: 'Commit setup', ...exact }).click();
   await expect.poll(async () => (await scan()).state).toBe('committed');
   expect((await scan()).inventory.summary).toBe(summary);
+  const blocked = await page.request.post('/lgtm.v1.ProjectService/CreateProject', {
+    headers: { 'Lgtm-Request-Key': crypto.randomUUID(), 'Connect-Protocol-Version': '1' }, data: request,
+  });
+  expect(await blocked.text()).toContain('Finish the repository import');
   await page.getByRole('button', { name: 'Finish locally without pushing' }).click();
   await expect.poll(async () => (await scan()).state).toBe('ready');
   await page.goto('/#/r/' + context.repository + '/design/architecture');

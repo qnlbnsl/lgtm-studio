@@ -167,6 +167,11 @@ func (b *Board) CheckTeamStart(ctx context.Context, tx *store.Tx, leadID, sprint
 	if sprint.Lane == webv1.SprintLane_SPRINT_LANE_DONE {
 		return invalid("Sprint " + sprint.label() + " is done, so it gets no team lead.")
 	}
+	if p.Import {
+		if err := checkImportOrder(ctx, tx, sprint); err != nil {
+			return err
+		}
+	}
 	var leading string
 	err = tx.QueryRow(ctx, `
 SELECT tm.name FROM teams tm JOIN agents a ON a.id = tm.id
@@ -192,8 +197,9 @@ func TeamBrief(ctx context.Context, q querier, sprintID, words string) (string, 
 		return "", errSprintUnkown
 	}
 	var goal, plan string
+	var importing bool
 	var planPath *string
-	if err := q.QueryRow(ctx, "SELECT goal, plan, plan_path FROM sprints WHERE id = $1", sprint.ID).Scan(&goal, &plan, &planPath); err != nil {
+	if err := q.QueryRow(ctx, "SELECT s.goal,s.plan,s.plan_path,p.import_request_id IS NOT NULL FROM sprints s JOIN projects p ON p.id=s.project_id WHERE s.id=$1", sprint.ID).Scan(&goal, &plan, &planPath, &importing); err != nil {
 		return "", err
 	}
 	w, err := workflow.Kept(ctx, q, sprint.Workflow)
@@ -201,7 +207,13 @@ func TeamBrief(ctx context.Context, q querier, sprintID, words string) (string, 
 		return "", err
 	}
 	var head strings.Builder
-	head.WriteString("You lead a team for one sprint of the project.\n")
+	if importing {
+		head.WriteString("You are the import lead for one approved deliverable. Work on this deliverable alone unless substantial work requires helpers. Do not create a plan, change product code or build architecture. Ask before running the website. Verify the result and use move_sprint with to_phase_id done and output describing the evidence.\n")
+		head.WriteString("sprint_id: " + sprint.ID + "\n")
+		sprint.PhaseID = "collect"
+	} else {
+		head.WriteString("You lead a team for one sprint of the project.\n")
+	}
 	head.WriteString("Sprint " + sprint.label() + ": " + sprint.Name + "\n")
 	head.WriteString("Goal: " + goal + "\n")
 	head.WriteString("Phase: " + phaseName(workflow.Phase(w, sprint.PhaseID), sprint.PhaseID) + "\n")
@@ -246,6 +258,14 @@ func (b *Board) StartTeam(ctx context.Context, tx *store.Tx, leadID, teamLeadID,
 	}
 	if !found {
 		return errSprintUnkown
+	}
+	if p.Import && sprint.PhaseID == "queued" {
+		if _, err := tx.Exec(ctx, "UPDATE sprints SET phase_id='collect', lane=$2, phase_entered_at=transaction_timestamp() WHERE id=$1", sprint.ID, int32(webv1.SprintLane_SPRINT_LANE_IN_PROGRESS)); err != nil {
+			return err
+		}
+		if err := recordSprint(tx, p, sprint.ID); err != nil {
+			return err
+		}
 	}
 	var number int
 	if err := tx.QueryRow(ctx, "SELECT count(*) FROM agents WHERE project_id = $1 AND role = $2",

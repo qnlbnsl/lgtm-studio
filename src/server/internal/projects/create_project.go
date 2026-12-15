@@ -295,10 +295,10 @@ func createProjectReceipt(msg *webv1.CreateProjectRequest, key string) (store.Re
 }
 
 func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest, permission webv1.PermissionLevel) ([]byte, error) {
-	return s.startProjectFrom(ctx, tx, msg, permission, nil)
+	return s.startProjectFrom(ctx, tx, msg, permission, nil, nil)
 }
 
-func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest, permission webv1.PermissionLevel, promotion *chatPromotion) ([]byte, error) {
+func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest, permission webv1.PermissionLevel, promotion *chatPromotion, handoff *importHandoff) ([]byte, error) {
 	// Lock both machines in identifier order, before any repository locks.
 	// The source cannot reconnect between the offline check and the transfer.
 	var sourceMachine string
@@ -364,8 +364,12 @@ func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1
 			return nil, err
 		}
 	}
+	// A survey cannot block an unrelated owner-initiated project if its
+	// session crashes or the owner leaves a proposal unanswered.
+	_, agentRequest := AgentStart(ctx)
+	allowSurvey := kind == projectKindWork && !agentRequest
 	var importing bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM repository_imports WHERE repository_id=$1 AND state <> 'ready')", msg.RepositoryId).Scan(&importing); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM repository_imports WHERE repository_id=$1 AND (state='committed' OR (state='importing' AND NOT $2)))", msg.RepositoryId, allowSurvey).Scan(&importing); err != nil {
 		return nil, err
 	}
 	if importing || msg.ImportRepository && kind != projectKindRepository {
@@ -416,7 +420,7 @@ func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1
 	if !machine.IsolationWorks() {
 		return nil, isolationUnavailable(machine.Name)
 	}
-	return s.saveProjectAndStart(ctx, tx, msg, repository, kind, folder, permission, machine, promotion)
+	return s.saveProjectAndStart(ctx, tx, msg, repository, kind, folder, permission, machine, promotion, handoff)
 }
 
 func projectHarness(harness string) bool {
@@ -505,7 +509,7 @@ LIMIT 1`, machineID, repositoryID).Scan(&folder.id, &folder.resolvedPath, &folde
 // branch, made from the merge target's head. A repository project carries the repository's name,
 // and its lead, the repository agent, reserves the folder and works in it.
 func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest,
-	repository projectRepository, kind string, folder projectFolder, permission webv1.PermissionLevel, machine machines.Machine, promotion *chatPromotion) ([]byte, error) {
+	repository projectRepository, kind string, folder projectFolder, permission webv1.PermissionLevel, machine machines.Machine, promotion *chatPromotion, handoff *importHandoff) ([]byte, error) {
 	var id, leadID string
 	var err error
 	if promotion != nil {
@@ -527,6 +531,12 @@ func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *we
 		name, leadName, toolSet = projectNameText(repository.name), repositoryLeadName, linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY
 	} else {
 		name = nameFromProjectGoal(msg.Goal)
+		if handoff != nil {
+			if folder.id != handoff.folder {
+				return nil, errProjectFolderUnusable
+			}
+			name, leadName = projectNameText("Import "+repository.name), "Import lead"
+		}
 		branchName := name
 		if promotion != nil {
 			if strings.TrimSpace(promotion.title) != "" {
@@ -567,10 +577,15 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	// project keeps its stage, and the agent hears its own goal alone, which for a set-up is the
 	// inspection of the new checkout. Nothing is cut: a goal that leaves no room for the steps is
 	// refused. The lead's first thread item keeps the goal and the steps apart (issue 1967).
+	if handoff != nil {
+		if err := handoff.save(ctx, tx, id); err != nil {
+			return nil, err
+		}
+	}
 	prompt := msg.Goal
 	if msg.ImportRepository {
 		leadName = "Import agent"
-		if _, err := tx.Exec(ctx, "INSERT INTO repository_imports (repository_id, folder_id, state) VALUES ($1,$2,'importing') ON CONFLICT (repository_id) DO UPDATE SET folder_id=excluded.folder_id,state='importing',commit_id=''", msg.RepositoryId, folder.id); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO repository_imports (repository_id, folder_id, state) VALUES ($1,$2,'importing') ON CONFLICT (repository_id) DO UPDATE SET folder_id=excluded.folder_id,state='importing',commit_id='',proposal_id=NULL", msg.RepositoryId, folder.id); err != nil {
 			return nil, err
 		}
 	}
@@ -724,6 +739,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	}
 	if promotion != nil {
 		if err := bindChatPromotion(ctx, tx, msg, promotion, start); err != nil {
+			return nil, err
+		}
+	}
+	if handoff != nil {
+		if err := s.bindImport(ctx, tx, handoff, start); err != nil {
 			return nil, err
 		}
 	}

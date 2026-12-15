@@ -1,11 +1,11 @@
 import { suggestedCapabilities } from '../src/screens/models/team-capabilities';
-import { ModelCapability } from '@lgtm/api/model_defaults';
+import { ModelCapability, ModelRejectionCode } from '@lgtm/api/model_defaults';
 import { modelOptions } from '../src/model-options';
 import { expect, test } from '@playwright/test';
 import { create } from '@bufbuild/protobuf';
 import { ModelComplexity as C, ModelDefaultGroup as G, ModelWorkArea as A, ModelWorkKind as K,
   ResolvedModelDefaultsSchema, ModelDefaultsEditSchema, WatchModelDefaultsRequestSchema } from '@lgtm/api/model_defaults';
-import { applyEdits, configuredLadder, keyId, sameLadder, workLabel, setModelCatalog } from '../src/model-policy';
+import { awaitingAssignment, applyEdits, configuredLadder, keyId, sameLadder, workLabel, setModelCatalog } from '../src/model-policy';
 
 async function modelName(harness: string, modelId: string) {
   const policy = await import('../src/model-policy') as unknown as { modelName?: (harness: string, modelId: string) => string };
@@ -107,4 +107,19 @@ test('only a final list of recognized team jobs can fill the draft', () => {
   expect(suggestedCapabilities('Suggestion: code, admin')).toBeUndefined();
   expect(suggestedCapabilities('Suggestion: code\nDo not apply yet')).toBeUndefined();
   expect(suggestedCapabilities('Suggestion: code, code')).toBeUndefined();
+});
+
+test('a test or review awaits assignment only with a confirmed available choice', () => {
+  for (const [workKind, group] of [[K.TEST_WRITER, G.TEST_WRITERS], [K.REVIEWER, G.REVIEWERS]] as const) {
+    const key = { workKind, workArea: A.ANY, complexity: C.MEDIUM };
+    const view = create(ResolvedModelDefaultsSchema, {
+      suggestedUpdates: [{ group, workArea: A.ANY, complexity: C.MEDIUM, ladder: ladder('a') }],
+      previews: [{ key, editorChoices: [{ selection: { harness: 'codex', modelId: 'a' }, allowed: true }],
+        resolution: { rejections: [{ code: ModelRejectionCode.UNKNOWN_IDENTITY }] } }],
+    });
+    const order = view.suggestedUpdates[0]!.ladder;
+    expect(awaitingAssignment(view.previews[0], order)).toBe(true);
+    view.previews[0]!.editorChoices[0]!.allowed = false;
+    expect(awaitingAssignment(view.previews[0], order)).toBe(false);
+  }
 });

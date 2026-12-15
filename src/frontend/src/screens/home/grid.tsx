@@ -1,10 +1,10 @@
 // The grid of widgets on a command center, and its "Arrange" state.
 //
 // At rest a widget carries no controls. While arranging, each widget has a handle to drag, "Move earlier" and
-// "Move later", the S, M and L buttons, a corner to drag and "Remove". Dragging comes from dnd kit's framework-free
+// "Move later", the S, M and L buttons, draggable edges and "Remove". Dragging comes from dnd kit's framework-free
 // package: it starts only from the handle, the widget stays in place at half opacity, a 2-pixel line marks where it
 // will land, and nothing moves until release. The keyboard sensor of dnd kit gives the same result from the handle.
-// Resizing by the corner uses pointer events and snaps to the nearest size the widget offers.
+// Resizing keeps a twelfth-column width and a pixel height. Presets also restore automatic height.
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
@@ -14,12 +14,10 @@ import {
 import { Sortable, SortableKeyboardPlugin } from '@dnd-kit/dom/sortable';
 import { Icon, cx } from '../../lib';
 import { t as tx } from '../../texts';
-import { durationMs, landingIndex, moveTo, offeredSizes, snapSize, spanAt, SIZES, type Size } from './layout';
+import { durationMs, landingIndex, moveTo, offeredSizes, span, dimensions, SIZES, type Dimensions, type Size } from './layout';
 
-export interface Tile {
-  key: string;
+export interface Tile extends Dimensions {
   name: string;
-  size: Size;
   sizes: readonly string[];
   /** A figure beside the name, such as the number of open requests. */
   count?: number | undefined;
@@ -32,13 +30,15 @@ export interface GridProps {
   tiles: Tile[];
   editing: boolean;
   onOrder: (keys: string[]) => void;
-  onSize: (key: string, size: Size) => void;
+  onSize: (key: string, size: Size, columns?: number, height?: number) => void;
   onRemove: (key: string) => void;
 }
 
 const SIZE_WORD: Record<Size, string> = {
   S: tx('home.centers.small'), M: tx('home.centers.medium'), L: tx('home.centers.large'),
 };
+
+const edges = ['n', 's', 'w', 'e', 'nw', 'ne', 'sw', 'se'];
 
 interface Landing { target: string; after: boolean }
 
@@ -56,14 +56,15 @@ export function WidgetGrid({ tiles, editing, onOrder, onSize, onRemove }: GridPr
   const elements = useRef(new Map<string, HTMLElement>());
   const handles = useRef(new Map<string, HTMLElement>());
   const before = useRef<Map<string, DOMRect> | null>(null);
-  const [preview, setPreview] = useState<{ key: string; size: Size } | null>(null);
-  const resize = useRef<{ key: string; left: number; top: number; width: number; columns: number; gap: number; size: Size; offered: Size[]; preview: Size } | null>(null);
+  const [preview, setPreview] = useState<Dimensions | null>(null);
+  const resize = useRef<{ tile: Tile; edge: string; pointer: number; x: number; y: number;
+    height: number; step: number; next: Dimensions } | null>(null);
   /** After a removal, focus goes to the widget that took its place, or to "Done". */
   const focusNext = useRef<string | null>(null);
   const latest = useRef({ tiles, onOrder });
   latest.current = { tiles, onOrder };
   const order = tiles.map((tile) => tile.key).join('\n');
-  const sizes = tiles.map((tile) => tile.size).join('');
+  const sizes = tiles.map((tile) => [tile.size, tile.columns, tile.height].join('/')).join(',');
 
   /** Remembers where each widget stands, so it can settle from there after the change. */
   const remember = () => {
@@ -166,33 +167,51 @@ export function WidgetGrid({ tiles, editing, onOrder, onSize, onRemove }: GridPr
     };
   }, [editing, order]);
 
-  const startResize = (event: PointerEvent, tile: Tile) => {
+  // Short grid rows let another column fill the space alongside a tall widget.
+  // Observe the border box, including the controls appearing in Arrange.
+  useLayoutEffect(() => {
+    const measure = (el: HTMLElement) => { el.style.gridRowEnd = 'span ' + Math.ceil((el.offsetHeight + 12) / 4); };
+    const observer = new ResizeObserver(entries => entries.forEach(entry => measure(entry.target as HTMLElement)));
+    for (const el of elements.current.values()) {
+      measure(el);
+      observer.observe(el, { box: 'border-box' });
+    }
+    return () => observer.disconnect();
+  }, [order]);
+  const startResize = (event: PointerEvent, tile: Tile, edge: string) => {
     const el = elements.current.get(tile.key);
-    if (!el || !grid.current || event.button !== 0) return;
+    if (!el || !grid.current || event.button !== 0 || resize.current) return;
     event.preventDefault();
     (event.currentTarget as Element).setPointerCapture(event.pointerId);
-    // A widget still settling from the last change jumps to its place first, so the drag measures where it stands.
     for (const tileEl of elements.current.values()) for (const animation of tileEl.getAnimations()) animation.finish();
-    const style = getComputedStyle(grid.current);
-    resize.current = {
-      key: tile.key, left: el.getBoundingClientRect().left, top: event.clientY, width: grid.current.clientWidth,
-      columns: style.gridTemplateColumns.split(' ').filter(Boolean).length || 4, gap: parseFloat(style.columnGap) || 12,
-      size: tile.size, offered: offeredSizes(tile.sizes), preview: tile.size,
-    };
-    setPreview({ key: tile.key, size: tile.size });
+    const gap = parseFloat(getComputedStyle(grid.current).columnGap) || 12;
+    resize.current = { tile, edge, pointer: event.pointerId, x: event.clientX, y: event.clientY, height: el.offsetHeight,
+      step: (grid.current.clientWidth + gap) / 12, next: tile };
+    setPreview(tile);
   };
   const moveResize = (event: PointerEvent) => {
     const r = resize.current;
-    if (!r) return;
-    const size = snapSize(spanAt(event.clientX, r.left, r.width, r.columns, r.gap), r.columns, r.size, r.offered, event.clientY - r.top);
-    if (size !== r.preview) { r.preview = size; setPreview({ key: r.key, size }); }
+    if (!r || r.pointer !== event.pointerId) return;
+    const dx = (event.clientX - r.x) * (r.edge.includes('w') ? -1 : Number(r.edge.includes('e')));
+    const dy = (event.clientY - r.y) * (r.edge.includes('n') ? -1 : Number(r.edge.includes('s')));
+    r.next = dimensions(r.tile, Math.round(dx / r.step), Math.abs(dy) > 4 ? Math.round(dy) : 0, r.height);
+    setPreview(r.next);
   };
-  // Release commits the size shown last. An interrupted drag puts the widget back as it was.
-  const endResize = (commit: boolean) => {
+  const endResize = (event: PointerEvent, commit: boolean) => {
     const r = resize.current;
+    if (!r || r.pointer !== event.pointerId) return;
     resize.current = null;
     setPreview(null);
-    if (commit && r && r.preview !== r.size) { remember(); onSize(r.key, r.preview); }
+    if (commit && (r.next.columns !== r.tile.columns || r.next.height !== r.tile.height)) {
+      onSize(r.next.key, r.next.size, r.next.columns, r.next.height);
+    }
+  };
+  const keyResize = (e: KeyboardEvent, tile: Tile) => {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    const next = dimensions(tile, Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft'),
+      24 * (Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp')), elements.current.get(tile.key)!.offsetHeight);
+    onSize(next.key, next.size, next.columns, next.height);
   };
   const removeTile = (index: number) => {
     const key = tiles[index]!.key;
@@ -209,10 +228,11 @@ export function WidgetGrid({ tiles, editing, onOrder, onSize, onRemove }: GridPr
 
   return <div class={cx('hc-grid', editing && 'editing')} ref={grid}>
     {tiles.map((tile, index) => {
-      const size = preview?.key === tile.key ? preview.size : tile.size;
+      const { size, columns, height } = preview?.key === tile.key ? preview : tile;
       const offered = offeredSizes(tile.sizes);
       const keep = (map: Map<string, HTMLElement>) => (el: HTMLElement | null) => { if (el) map.set(tile.key, el); else map.delete(tile.key); };
       return <section key={tile.key} class={cx('hc-w', size, editing && 'editing', preview?.key === tile.key && 'resizing')}
+        style={{ '--hc-columns': String(columns || span(size)), height: height ? height + 'px' : '' }}
         data-widget={tile.key} aria-label={tile.name} ref={keep(elements.current)}>
         <div class="hc-w-head">
           {editing && <button type="button" class="hc-handle" ref={keep(handles.current)} aria-label={tx('home.centers.move', { name: tile.name })}
@@ -233,7 +253,7 @@ export function WidgetGrid({ tiles, editing, onOrder, onSize, onRemove }: GridPr
             </button>
             <span class="seg hc-sizes" role="group" aria-label={tx('home.centers.size_of', { name: tile.name })}>
               {SIZES.map((option) => <button type="button" key={option} aria-pressed={size === option} disabled={!offered.includes(option)}
-                aria-label={SIZE_WORD[option]} title={SIZE_WORD[option]} onClick={() => { if (option !== tile.size) { remember(); onSize(tile.key, option); } }}>
+                aria-label={SIZE_WORD[option]} title={SIZE_WORD[option]} onClick={() => { if (option !== tile.size || tile.columns || tile.height) { remember(); onSize(tile.key, option); } }}>
                 {option}
               </button>)}
             </span>
@@ -244,9 +264,12 @@ export function WidgetGrid({ tiles, editing, onOrder, onSize, onRemove }: GridPr
           </span>}
         </div>
         <div class="hc-w-body">{tile.body}</div>
-        {editing && offered.length > 1 && <span class="hc-corner" aria-hidden="true" title={tx('home.centers.drag_to_resize')}
-          onPointerDown={(e) => startResize(e, tile)} onPointerMove={moveResize} onPointerUp={() => endResize(true)}
-          onPointerCancel={() => endResize(false)} onLostPointerCapture={() => resize.current && endResize(false)} />}
+        {editing && edges.map(edge => <span key={edge} class={cx('hc-edge', edge === 'se' && 'hc-corner')} data-edge={edge}
+          role={edge === 'se' ? 'button' : undefined} tabIndex={edge === 'se' ? 0 : undefined}
+          aria-label={edge === 'se' ? tx('home.centers.resize_keys', { name: tile.name }) : undefined}
+          title={tx('home.centers.drag_to_resize')} onKeyDown={e => keyResize(e, tile)}
+          onPointerDown={e => startResize(e, tile, edge)} onPointerMove={moveResize} onPointerUp={e => endResize(e, true)}
+          onPointerCancel={e => endResize(e, false)} onLostPointerCapture={e => endResize(e, false)} />)}
       </section>;
     })}
     <div class="hc-drop" ref={line} hidden aria-hidden="true" />

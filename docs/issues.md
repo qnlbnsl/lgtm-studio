@@ -4375,3 +4375,40 @@ Connect now checks for a Studio server and opens its website in an isolated wind
 Personal retains its local session and credentials.
 Sign out on the connected server and close that window to return to the desktop chooser.
 The regular hosted website continues to use its configured server.
+
+## 2301. A pending question could disappear behind a later agent reply
+
+On 2026-12-15, a harness returned a report after asking its question.
+The tool returns immediately, so the harness can still produce text.
+The composer must keep unanswered questions visible independently of the transcript.
+
+State: The development branch pins the controls and shows the choices explicitly.
+The import service checks the selected answer before creating a project.
+
+## 2302. Import approval could leave a phone showing only the lead conversation
+
+On 2026-12-15, an approval opened the right project address but retained the previous conversation pane.
+The requirements document was hidden.
+
+State: The answering window opens the requirements pane.
+The browser tests cover the project arriving before and after the answer on both screen sizes.
+
+## 2303. A remote development preview can depend on a separate service
+
+On 2026-12-15, the first relay supported reads from one verified development server.
+A page that calls a separate service on another port or uses WebSockets can still fail.
+
+State: Open for Connect.
+A later relay would need a separate verified destination for each service and a lifetime bound to the shared tab.
+Personal can open a reachable local application directly.
+
+## 2304. Finishing a survey could hide the portable setup action
+
+On 2026-12-15, the server marked a surveyed repository ready before it had a setup commit.
+The settings page treated that state as proof of a saved file.
+
+State: The development branch checks for a recorded commit separately.
+A completed survey can still save a portable setup.
+An open proposal must be answered first.
+The desktop and phone tests cover the settings control after approval.
+The local database test drives the save through the machine service after a survey with no deliverables.

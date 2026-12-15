@@ -89,10 +89,18 @@ export declare type Chat = Message<"lgtm.v1.Chat"> & {
   skillsLevel: string;
 
   /**
+   * A read-only pull review label. It grants no repository access.
+   *
+   * @generated from field: string pull_review = 14;
+   */
+  pullReview: string;
+
+  /**
    * Only for the dedicated Architecture conversation of a repository. It has the scope of a global
    * chat, it is read-only, and it is listed on the repository's Architecture page and nowhere else.
+   * The numbers 15 to 19 stay free for other work.
    *
-   * @generated from field: string architecture_repository_id = 14;
+   * @generated from field: string architecture_repository_id = 20;
    */
   architectureRepositoryId: string;
 };
@@ -246,6 +254,13 @@ export declare type CreateChatRequest = Message<"lgtm.v1.CreateChatRequest"> & {
    * @generated from field: string skills_level = 11;
    */
   skillsLevel: string;
+
+  /**
+   * A read-only pull review label. It grants no repository access.
+   *
+   * @generated from field: string pull_review = 12;
+   */
+  pullReview: string;
 };
 
 /**

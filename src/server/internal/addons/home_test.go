@@ -128,3 +128,21 @@ func TestHomePersonalCenters(t *testing.T) {
 		t.Fatal(left, err)
 	}
 }
+
+func TestHomeCustomDimensions(t *testing.T) {
+	catalog := &webv1.AddonCatalog{Addons: builtins()}
+	saved := homeSnapshot(catalog, nil).Centers
+	c := proto.CloneOf(saved[0])
+	p := c.Placements[0]
+	p.Size, p.Columns, p.Height = "M", 9, 412
+	next, err := saveCenter(catalog, saved, c)
+	if err != nil || !proto.Equal(homeSnapshot(catalog, next).Centers[0], c) {
+		t.Fatal("lost three-quarter layout", err)
+	}
+	for _, size := range [][2]uint32{{5, 412}, {9, 151}, {13, 152}, {9, 1201}, {12, 152}} {
+		p.Columns, p.Height = size[0], size[1]
+		if _, err = saveCenter(catalog, next, c); connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Fatal("accepted", size)
+		}
+	}
+}

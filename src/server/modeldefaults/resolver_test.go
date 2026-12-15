@@ -673,3 +673,60 @@ func TestConfiguredNativeModeCannotSilentlyBecomeACP(t *testing.T) {
 		t.Fatal("a configured native start silently launched through ACP")
 	}
 }
+
+func TestBuilderEffortCounterpart(t *testing.T) {
+	l := shipped(t)
+	build := request(l, Key{Builder, "backend", Medium})
+	tests := request(l, Key{TestWriter, "backend", Medium})
+	initial, err := l.ResolvePair(build, tests)
+	if err != nil || initial.Builder.Selection == nil || initial.Tests.Selection == nil {
+		t.Fatal("missing fixture pair")
+	}
+	builder, writer := initial.Builder.Selection.Rung, initial.Tests.Selection.Rung
+	var preferred Rung
+	for _, r := range l.Seed(tests.Key).Rungs {
+		if r.Canonical == builder.Canonical || r.Canonical == writer.Canonical {
+			continue
+		}
+		if l.ValidateNewLadder(tests, Ladder{Rungs: []Rung{r}}) == nil {
+			preferred = r
+			break
+		}
+	}
+	if preferred.ID == "" {
+		t.Fatal("the fixture needs three independent identities")
+	}
+	original := []Rung{writer, preferred}
+	rule := TestCounterpart{Builder: builder.Canonical, Effort: builder.Effort, TestRungID: preferred.ID}
+	assert := func(match TestCounterpart, want string) {
+		t.Helper()
+		tests.Scopes = []Scope{groupScope("project", tests.Key, Ladder{Rungs: original, TestCounterparts: []TestCounterpart{match}})}
+		pair, err := l.ResolvePair(build, tests)
+		if err != nil || pair.Tests.Selection == nil || pair.Tests.Selection.Canonical != want {
+			t.Fatalf("wrong test counterpart: want %s, got %v, error %v", want, pair.Tests.Selection, err)
+		}
+		if original[0].ID != writer.ID {
+			t.Fatal("mutated the saved order")
+		}
+	}
+	assert(rule, preferred.Canonical)
+	other := rule
+	other.Effort = "low"
+	if builder.Effort == "low" {
+		other.Effort = "high"
+	}
+	assert(other, writer.Canonical)
+	for i := range tests.Inventory {
+		tests.Inventory[i].Models = slices.DeleteFunc(tests.Inventory[i].Models, func(m AdvertisedModel) bool { return m.Canonical == preferred.Canonical })
+	}
+	assert(rule, writer.Canonical)
+	for _, bad := range []TestCounterpart{
+		{Builder: writer.Canonical, Effort: rule.Effort, TestRungID: writer.ID},
+		{Builder: rule.Builder, Effort: "invalid", TestRungID: writer.ID},
+		{Builder: rule.Builder, Effort: rule.Effort, TestRungID: "unknown"},
+	} {
+		if ValidateScope(groupScope("service", tests.Key, Ladder{Rungs: original, TestCounterparts: []TestCounterpart{bad}})) == nil {
+			t.Fatalf("accepted %v", bad)
+		}
+	}
+}

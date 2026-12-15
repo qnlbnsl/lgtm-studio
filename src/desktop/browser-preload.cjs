@@ -12,8 +12,9 @@ if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
     },
   });
   contextBridge.exposeInMainWorld('studioBrowserAgent', {
+    canOpen: true,
     command(action, value) {
-      if (['connect', 'disconnect', 'status', 'grant', 'revoke', 'run'].includes(action)) {
+      if (['connect', 'disconnect', 'status', 'open', 'trust-local', 'forget', 'grant', 'revoke', 'run'].includes(action)) {
         return ipcRenderer.invoke('studio:browser-agent', action, value);
       }
     },

@@ -1254,6 +1254,18 @@ export declare type WidgetPlacement = Message<"lgtm.v1.WidgetPlacement"> & {
    * @generated from field: string size = 2;
    */
   size: string;
+
+  /**
+   * Zero follows the preset. Width is measured in twelfths and height in pixels.
+   *
+   * @generated from field: uint32 columns = 3;
+   */
+  columns: number;
+
+  /**
+   * @generated from field: uint32 height = 4;
+   */
+  height: number;
 };
 
 /**

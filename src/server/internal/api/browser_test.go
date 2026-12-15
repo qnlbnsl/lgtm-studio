@@ -34,7 +34,7 @@ func TestBrowserRequiresOwnerAndLiveAgent(t *testing.T) {
 		_, err := tx.Exec(ctx, `
 CREATE TABLE agents (id text, start_id text, role text, state text, chat_retired boolean);
 INSERT INTO agents VALUES ('chat', 'current', 'project_chat', 'idle', false), ('retired', 'old', 'repository_chat', 'idle', true),
- ('global', 'other', 'global_chat', 'working', false), ('stopped', 'past', 'lead', 'stopped', false)`)
+ ('global', 'other', 'global_chat', 'working', false), ('lead','start','lead','working',false), ('team','start','team_lead','working',false), ('stopped', 'past', 'lead', 'stopped', false)`)
 		return err
 	})
 	if err != nil {
@@ -52,6 +52,24 @@ INSERT INTO agents VALUES ('chat', 'current', 'project_chat', 'idle', false), ('
 	for _, id := range []string{"global", "retired", "stopped", "missing"} {
 		if err := open(ctx, id); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 			t.Errorf("open %s returned %v", id, err)
+		}
+	}
+	listen := func(agent string) error {
+		_, err := s.ListenBrowser(ctx, connect.NewRequest(&webv1.ListenBrowserRequest{AgentId: agent}))
+		return err
+	}
+	if err := listen("chat"); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Fatalf("non-lead subscribed: %v", err)
+	}
+	for _, id := range []string{"lead", "team"} {
+		if err := listen(id); err != nil || !s.lease.listening || s.lease.granted {
+			t.Fatalf("listen %s: %v", id, err)
+		}
+		if err := listen(id); connect.CodeOf(err) != connect.CodeAlreadyExists {
+			t.Fatalf("replaced an active listener: %v", err)
+		}
+		if _, err := s.CloseBrowser(ctx, connect.NewRequest(&webv1.CloseBrowserRequest{Token: s.lease.token})); err != nil {
+			t.Fatal(err)
 		}
 	}
 	if err := open(ctx, "chat"); err != nil || s.lease.start != "current" {
@@ -77,7 +95,7 @@ func TestBrowserServiceRoutes(t *testing.T) {
 	if server.Code != http.StatusOK || !strings.Contains(server.Body.String(), rpc.BrowserServiceName) {
 		t.Fatalf("discovery returned %d %s", server.Code, server.Body)
 	}
-	for _, path := range []string{rpc.BrowserServiceOpenBrowserProcedure, rpc.BrowserServicePollBrowserProcedure,
+	for _, path := range []string{rpc.BrowserServiceOpenBrowserProcedure, rpc.BrowserServiceListenBrowserProcedure, rpc.BrowserServicePollBrowserProcedure,
 		rpc.BrowserServiceAnswerBrowserProcedure, rpc.BrowserServiceCloseBrowserProcedure} {
 		res := post(path)
 		if res.Code != http.StatusUnauthorized || res.Header().Get("Cache-Control") != "no-store" {
@@ -173,4 +191,75 @@ func TestBrowserTimeoutAndExpiry(t *testing.T) {
 			t.Fatal("revived an expired lease")
 		}
 	})
+}
+
+func TestBrowserLeadWaitsForApproval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := NewBrowserService(nil)
+		session := auth.Verifier{3}
+		ctx := withVerifier(t.Context(), session)
+		token := s.openLocked(session, "lead", "start", true)
+		done := make(chan *linkv1.CallToolResponse, 1)
+		refused := func(id string) {
+			if s.CallTool(ctx, browserRequest("lead", "start", id)).GetRefusal() == nil {
+				t.Fatal("read before permission")
+			}
+		}
+		refused("before")
+		for _, id := range []string{"denied", "background", "allowed"} {
+			req := browserRequest("lead", "start", id)
+			c := req.GetBrowserTab()
+			c.Action = "open"
+			c.Url = "https://example.org/demo"
+			if id == "background" {
+				off := false
+				c.Focus = &off
+			}
+			go func() { done <- s.CallTool(ctx, req) }()
+			poll := connect.NewRequest(&webv1.PollBrowserRequest{Token: token})
+			r, err := s.PollBrowser(ctx, poll)
+			if err != nil || r.Msg.GetRequestId() != id {
+				t.Fatalf("open not delivered: %v", err)
+			}
+			a := &webv1.AnswerBrowserRequest{Token: token, RequestId: id, Result: "ready"}
+			if id == "denied" {
+				a.Error = "permission refused"
+				a.Result = ""
+			}
+			if id == "allowed" {
+				// The owner takes longer to decide than a normal tool command.
+				for range 6 {
+					if p, err := s.PollBrowser(ctx, poll); err != nil || p.Msg.Command != nil {
+						t.Fatal("permission renewal failed")
+					}
+				}
+			}
+			if _, err = s.AnswerBrowser(ctx, connect.NewRequest(a)); err != nil {
+				t.Fatal(err)
+			}
+			if response := <-done; (response.GetRefusal() != nil) != (id == "denied") {
+				t.Fatal(response)
+			}
+			if id != "allowed" {
+				refused("after-" + id)
+			}
+		}
+		if !s.lease.granted {
+			t.Fatal("foreground grant was lost")
+		}
+		manual := s.open(session, "lead", "start")
+		req := browserRequest("lead", "start", "manual")
+		c := req.GetBrowserTab()
+		c.Action = "open"
+		c.Url = "https://example.org/"
+		if s.CallTool(ctx, req).GetRefusal() == nil || s.lease.token != manual {
+			t.Fatal("agent silently replaced an owner's share")
+		}
+	})
+}
+
+func (s *BrowserService) open(session auth.Verifier, agent, start string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.openLocked(session, agent, start, false)
 }

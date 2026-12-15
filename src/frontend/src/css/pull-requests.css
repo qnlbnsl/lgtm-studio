@@ -1,0 +1,14 @@
+.pull-rows { max-height: 22rem; overflow: auto; }
+.pull-rows .what { overflow-wrap: anywhere; font-size: var(--text-sm); }
+.pull-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.pull-review, .pull-post { display: grid; grid-template-columns: minmax(0,1fr); gap: var(--space-3); overflow-wrap: anywhere; }
+.pull-review .field { grid-template-columns: minmax(0,1fr); min-width: 0; }
+.pull-review .select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.pull-review pre { max-height: 30dvh; overflow: auto; padding: var(--space-2); background: var(--color-sunken); white-space: pre-wrap; }
+.pull-review .studio-setup { padding: 0; overflow: visible; }
+.pull-review .studio-setup fieldset { border: 0; margin: 0; padding: 0; min-width: 0; grid-template-columns: repeat(auto-fit, minmax(min(145px,100%),1fr)); }
+.pull-review .studio-setup .field:first-child { grid-column: auto; }
+.pull-review .chat-conversation { height: clamp(340px,65dvh,700px); }
+.pull-review .tools-row { flex-wrap: wrap; }
+.pull-post { padding-top: var(--space-3); border-top: 1px solid var(--color-line); }
+.pull-post textarea { width: 100%; resize: vertical; min-height: 6rem; }
