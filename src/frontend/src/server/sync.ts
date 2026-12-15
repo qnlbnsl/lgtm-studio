@@ -493,8 +493,12 @@ export async function connect(text: string, onReady?: () => void): Promise<void>
 /** Starts the website: connects to the fixed or the remembered address, or asks for one. */
 export function start(select: (repositoryMode: boolean) => void): void {
   selectWorkspace = select;
-  const address = fixedAddress() ?? rememberedAddress();
-  if (address) void connect(address);
+  const fixed = fixedAddress();
+  const address = fixed ?? rememberedAddress();
+  // A remote server belongs in its isolated window, even after an upgrade
+  // from a desktop version that remembered it in the Personal profile.
+  const external = !fixed && window.studioConnect && address !== '/' && address !== SAMPLE;
+  if (address && !external) void connect(address);
   else update((s) => { s.server.status = 'ask'; });
 }
 

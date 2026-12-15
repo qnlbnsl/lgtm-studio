@@ -4412,3 +4412,15 @@ A completed survey can still save a portable setup.
 An open proposal must be answered first.
 The desktop and phone tests cover the settings control after approval.
 The local database test drives the save through the machine service after a survey with no deliverables.
+
+## 2305. Connect could reopen Personal on the packaged desktop
+
+On 2026-12-15, the packaged desktop shared the website build that fixes the server address to the current origin.
+Retrying that address opened the local setup.
+The browser tests had cleared the fixed address before building the website.
+
+State: The Personal window can choose a server with the packaged website.
+A failed attempt keeps the entered address.
+Only the Personal button selects the bundled server from the chooser.
+A connected window and an ordinary browser still use the server that served the website.
+The regression test exercises both paths with a fixed address.
