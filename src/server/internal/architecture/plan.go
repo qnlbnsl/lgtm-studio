@@ -406,6 +406,8 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 		switch {
 		case current.planAccepted:
 			return s.advance(ctx, current, "")
+		case current.turnsEnded == 0 && s.agentEnded(ctx, chats, current):
+			return s.advance(ctx, current, kept(current, warnNoStart, warnKeptPlanStart))
 		case current.turnsEnded > 0 && current.nudged:
 			return s.advance(ctx, current, kept(current, warnNoPlan, warnKeptPlan))
 		case current.turnsEnded > 0:
@@ -453,6 +455,22 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 		case <-timer.C:
 		}
 	}
+}
+
+// agentEnded reports whether the agent of a planning job failed or stopped before it ended a turn,
+// such as when an older client refused to start it. A read that fails says no, and the planning
+// limit still bounds the wait.
+func (s *Service) agentEnded(ctx context.Context, chats Conversations, job jobRow) bool {
+	ended := false
+	_ = s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		repo, err := readRepo(ctx, tx, job.repositoryID)
+		if err != nil || repo.chatID == "" {
+			return err
+		}
+		ended, err = chats.Ended(ctx, tx, repo.chatID)
+		return err
+	})
+	return ended
 }
 
 // reachAgent gives the agent its task inside the job's write. A refresh tells the living

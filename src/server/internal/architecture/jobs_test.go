@@ -191,6 +191,17 @@ func TestAgentStepIsBoundedAndNeverFailsTheJob(t *testing.T) {
 			t.Fatalf("A refused start of the agent did not end in a graph by folder: %+v", job)
 		}
 	})
+	t.Run("older client refuses the agent", func(t *testing.T) {
+		// The start is accepted, and the client then refuses the Architecture tool set, so the
+		// agent fails without a turn. The job must not wait for the planning limit.
+		f := newFixture(t, func(l *Limits) { l.PlanningLimit = 10 * time.Minute })
+		f.chats.refuseAgent = true
+		began := time.Now()
+		job := f.ended(f.startJob(true, false).GetId())
+		if job.state != jobSucceeded || !slices.Contains(job.warnings, warnNoStart) || time.Since(began) > time.Minute {
+			t.Fatalf("A refused agent did not end promptly in a graph by folder after %s: %+v", time.Since(began), job)
+		}
+	})
 	t.Run("agent refused with a public error", func(t *testing.T) {
 		f := newFixture(t)
 		f.chats.startErr = connect.NewError(connect.CodeFailedPrecondition, store.NewDomainError("The harness is not installed."))

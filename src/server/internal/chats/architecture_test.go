@@ -113,6 +113,20 @@ func (f *fixture) listArchitecture(repositoryID string) []*webv1.Chat {
 	return call(f.t, f.service.ListChats, "", &webv1.ListChatsRequest{Scope: global, ArchitectureRepositoryId: repositoryID}).Chats
 }
 
+// ended asks whether the agent of an Architecture conversation failed or stopped.
+func (f *fixture) ended(c *chats.ArchitectureConversations, chatID string) bool {
+	f.t.Helper()
+	var ended bool
+	if err := f.db.Read(f.t.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+		var err error
+		ended, err = c.Ended(ctx, tx, chatID)
+		return err
+	}); err != nil {
+		f.t.Fatal(err)
+	}
+	return ended
+}
+
 func (f *fixture) agentState(agentID string) string {
 	f.t.Helper()
 	var state string
@@ -300,6 +314,9 @@ func testArchitectureConversationReplacesAndSends(t *testing.T, f *fixture) {
 	second, err := f.startArchitecture(c, repoID, "Architecture", "Read the new scan.")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if f.ended(c, second.ChatID) || !f.ended(c, first.ChatID) || !f.ended(c, "no-such-chat") {
+		t.Fatal("Ended does not tell a live conversation from a stopped or missing one.")
 	}
 	if second.ChatID == first.ChatID || second.AgentID == first.AgentID || !slices.Equal(f.architecture.stopped, []string{first.AgentID}) {
 		t.Fatalf("The second start returned %+v and stopped %q.", second, f.architecture.stopped)

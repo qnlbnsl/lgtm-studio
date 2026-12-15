@@ -4,6 +4,7 @@ enum lgtm.link.v1.AgentToolSet
   2 AGENT_TOOL_SET_WORKER
   3 AGENT_TOOL_SET_REPOSITORY
   4 AGENT_TOOL_SET_PROJECT_CHAT
+  8 AGENT_TOOL_SET_ARCHITECTURE
 message lgtm.link.v1.CloneRepository
   1 operation_id string
   2 clone_link string

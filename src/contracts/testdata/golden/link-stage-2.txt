@@ -362,6 +362,7 @@ message lgtm.link.v1.MachineCall
   46 addon_folder lgtm.link.v1.AddonFolder oneof=kind
   47 repository_scan lgtm.link.v1.RepositoryScan oneof=kind
   48 commit_setup lgtm.link.v1.CommitSetup oneof=kind
+  60 architecture lgtm.link.v1.ArchitectureCall oneof=kind
 message lgtm.link.v1.CallReply
   1 call_id string
   2 error lgtm.link.v1.CallError oneof=result
@@ -403,6 +404,7 @@ message lgtm.link.v1.CallReply
   46 addon_folder lgtm.link.v1.AddonFolderReply oneof=result
   47 repository_scan lgtm.v1.RepositoryInventory oneof=result
   48 commit_setup lgtm.link.v1.GitCommitReply oneof=result
+  60 architecture lgtm.link.v1.ArchitectureCallReply oneof=result
 message lgtm.link.v1.CallError
   1 kind lgtm.link.v1.CallErrorKind
   2 detail string

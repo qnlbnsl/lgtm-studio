@@ -63,6 +63,14 @@ func TestEstimateMakesOneProbeAndStartsNothing(t *testing.T) {
 	if _, err := estimate("", f.folder); code(err) != connect.CodeInvalidArgument {
 		t.Fatalf("An empty repository was not refused: %v", err)
 	}
+	// An older client knows no Architecture call. The estimate asks for an update.
+	f.hub.set(func(h *fakeHub) {
+		h.refuseProbe = &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED}
+	})
+	if _, err := estimate(f.repo, f.folder); code(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "Update the client") {
+		t.Fatalf("An older client was not reported as too old: %v", err)
+	}
+	f.hub.set(func(h *fakeHub) { h.refuseProbe = nil })
 	f.hub.set(func(h *fakeHub) { h.offline[f.machine] = true })
 	if _, err := estimate(f.repo, f.folder); code(err) != connect.CodeUnavailable {
 		t.Fatalf("An offline client was not reported: %v", err)

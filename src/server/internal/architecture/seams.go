@@ -50,6 +50,9 @@ type Conversations interface {
 	// tokens. The conversation ends with it, and the next question starts a new one. A
 	// conversation that is already gone needs nothing and gives no error.
 	Interrupt(ctx context.Context, tx *store.Tx, chatID string) error
+	// Ended reports whether the agent of a conversation failed or stopped, for example because an
+	// older client refused to start it. A conversation that is gone has ended.
+	Ended(ctx context.Context, tx *store.ReadTx, chatID string) (bool, error)
 }
 
 // ErrNoConversation says that a dedicated conversation is gone or cannot take a message.

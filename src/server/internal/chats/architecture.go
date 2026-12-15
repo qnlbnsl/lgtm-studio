@@ -163,6 +163,26 @@ func (c *ArchitectureConversations) Interrupt(ctx context.Context, tx *store.Tx,
 	return c.runtime.StopArchitectureChat(ctx, tx, agentID)
 }
 
+// Ended reports whether the agent of a conversation failed or stopped. A client that cannot run
+// the Architecture tools, such as an older one, refuses the start, and its agent fails without a
+// turn. The job then stops waiting for the agent's plan.
+func (c *ArchitectureConversations) Ended(ctx context.Context, tx *store.ReadTx, chatID string) (bool, error) {
+	if !identifier.MatchString(chatID) {
+		return true, nil
+	}
+	var state string
+	err := tx.QueryRow(ctx, `
+SELECT a.state FROM chats c JOIN agents a ON a.id = c.agent_id
+WHERE c.id = $1 AND c.architecture_repository_id IS NOT NULL`, chatID).Scan(&state)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return state == "failed" || state == "stopped", nil
+}
+
 type agentQuerier interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }

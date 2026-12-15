@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -111,8 +112,8 @@ type fakeHub struct {
 	claimBytes uint64
 	// scanError fails the scan with this sentence.
 	scanError string
-	// refuse answers every start with this error.
-	refuse *linkv1.CallError
+	// refuse answers every start with this error, and refuseProbe every probe.
+	refuse, refuseProbe *linkv1.CallError
 	// readGate, when set, blocks every read until it is closed.
 	readGate chan struct{}
 	// probeReply answers a probe, and probes holds every probe that arrived.
@@ -193,8 +194,11 @@ func (h *fakeHub) Call(ctx context.Context, machineID string, req machinecalls.R
 	case *linkv1.ArchitectureCall_Probe:
 		h.calls = append(h.calls, "probe")
 		h.probes = append(h.probes, action.Probe)
-		answer := h.probeReply
+		answer, refused := h.probeReply, h.refuseProbe
 		h.mu.Unlock()
+		if refused != nil {
+			return machinecalls.Result{Reply: &linkv1.CallReply{Result: &linkv1.CallReply_Error{Error: refused}}}, nil
+		}
 		if answer == nil {
 			answer = &linkv1.ArchitectureProbeReply{Revision: "rev1", Files: 4, Bytes: 400, Fingerprint: "fp-rev1"}
 		}
@@ -280,9 +284,13 @@ type fakeChats struct {
 	sends  []sent
 	// interrupts holds the chats whose agent was stopped.
 	interrupts []string
-	startErr   error
-	sendErr    error
-	seq        int
+	// ended holds the chats whose agent failed without a turn.
+	ended map[string]bool
+	// refuseAgent makes every started agent fail without a turn, as an older client does.
+	refuseAgent bool
+	startErr    error
+	sendErr     error
+	seq         int
 }
 
 func (c *fakeChats) Start(_ context.Context, _ *store.Tx, repositoryID string, choice AgentChoice, title, opening string) (Conversation, error) {
@@ -294,6 +302,12 @@ func (c *fakeChats) Start(_ context.Context, _ *store.Tx, repositoryID string, c
 	c.seq++
 	conversation := Conversation{ChatID: fmt.Sprintf("chat-%d", c.seq), AgentID: fmt.Sprintf("agent-%d", c.seq)}
 	c.starts = append(c.starts, sent{repositoryID: repositoryID, chatID: conversation.ChatID, text: title + "\n" + opening, choice: choice})
+	if c.refuseAgent {
+		if c.ended == nil {
+			c.ended = map[string]bool{}
+		}
+		c.ended[conversation.ChatID] = true
+	}
 	return conversation, nil
 }
 
@@ -302,6 +316,12 @@ func (c *fakeChats) Interrupt(_ context.Context, _ *store.Tx, chatID string) err
 	defer c.mu.Unlock()
 	c.interrupts = append(c.interrupts, chatID)
 	return nil
+}
+
+func (c *fakeChats) Ended(_ context.Context, _ *store.ReadTx, chatID string) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ended[chatID] || slices.Contains(c.interrupts, chatID), nil
 }
 
 func (c *fakeChats) interrupted() []string {
