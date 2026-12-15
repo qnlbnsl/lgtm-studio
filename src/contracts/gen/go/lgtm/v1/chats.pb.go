@@ -145,9 +145,12 @@ type Chat struct {
 	// Present while the owner has a promotion request to answer.
 	Promotion *ChatPromotion `protobuf:"bytes,12,opt,name=promotion,proto3" json:"promotion,omitempty"`
 	// Only for read-only Skills chats. The level identifies their history and grants no access.
-	SkillsLevel   string `protobuf:"bytes,13,opt,name=skills_level,json=skillsLevel,proto3" json:"skills_level,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	SkillsLevel string `protobuf:"bytes,13,opt,name=skills_level,json=skillsLevel,proto3" json:"skills_level,omitempty"`
+	// Only for the dedicated Architecture conversation of a repository. It has the scope of a global
+	// chat, it is read-only, and it is listed on the repository's Architecture page and nowhere else.
+	ArchitectureRepositoryId string `protobuf:"bytes,14,opt,name=architecture_repository_id,json=architectureRepositoryId,proto3" json:"architecture_repository_id,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *Chat) Reset() {
@@ -267,6 +270,13 @@ func (x *Chat) GetPromotion() *ChatPromotion {
 func (x *Chat) GetSkillsLevel() string {
 	if x != nil {
 		return x.SkillsLevel
+	}
+	return ""
+}
+
+func (x *Chat) GetArchitectureRepositoryId() string {
+	if x != nil {
+		return x.ArchitectureRepositoryId
 	}
 	return ""
 }
@@ -1102,7 +1112,7 @@ var File_lgtm_v1_chats_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_chats_proto_rawDesc = "" +
 	"\n" +
-	"\x13lgtm/v1/chats.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xe9\x03\n" +
+	"\x13lgtm/v1/chats.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa7\x04\n" +
 	"\x04Chat\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12(\n" +
 	"\x05scope\x18\x02 \x01(\x0e2\x12.lgtm.v1.ChatScopeR\x05scope\x12#\n" +
@@ -1121,7 +1131,8 @@ const file_lgtm_v1_chats_proto_rawDesc = "" +
 	" \x01(\tR\bsignInId\x12\x1b\n" +
 	"\tclient_id\x18\v \x01(\tR\bclientId\x124\n" +
 	"\tpromotion\x18\f \x01(\v2\x16.lgtm.v1.ChatPromotionR\tpromotion\x12!\n" +
-	"\fskills_level\x18\r \x01(\tR\vskillsLevel\"3\n" +
+	"\fskills_level\x18\r \x01(\tR\vskillsLevel\x12<\n" +
+	"\x1aarchitecture_repository_id\x18\x0e \x01(\tR\x18architectureRepositoryId\"3\n" +
 	"\rChatPromotion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04goal\x18\x02 \x01(\tR\x04goal\"\x80\x01\n" +

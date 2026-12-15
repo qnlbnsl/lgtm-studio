@@ -57,6 +57,9 @@ message Chat {
   ChatPromotion promotion = 12;
   // Only for read-only Skills chats. The level identifies their history and grants no access.
   string skills_level = 13;
+  // Only for the dedicated Architecture conversation of a repository. It has the scope of a global
+  // chat, it is read-only, and it is listed on the repository's Architecture page and nowhere else.
+  string architecture_repository_id = 14;
 }
 
 message ChatPromotion {

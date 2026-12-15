@@ -1,0 +1,337 @@
+// Package architecture scans a checkout for the Architecture page.
+//
+// The owner decided on 2026-12-15 that the client that holds a checkout scans it on demand. The
+// scan reads tracked files of the working tree. It runs no repository script, no build and no
+// package manager. It never reads a file that Git ignores or a file that looks private. It writes
+// nothing into the checkout, and it keeps its cache in the client's state folder.
+//
+// A scan has two steps. The first step reads each file alone and turns it into FileFacts. That
+// step is a pure function of the file's path and content, so its result is kept by content hash
+// and reused by the next scan. The second step joins the facts of all files: it resolves imports
+// to files, uses to definitions, and calls to the addresses that answer them.
+//
+// Each language has one Analyzer. An Analyzer may also be a Resolver when the imports of its
+// language need the repository's layout to be resolved.
+package architecture
+
+import (
+	"sort"
+	"strings"
+)
+
+// FactsVersion is the version of FileFacts. A cache entry of another version is ignored. Raise it
+// whenever an analyzer reports different facts for the same content.
+const FactsVersion = 1
+
+// Limits of one file's facts. An analyzer keeps the first entries and drops the rest.
+const (
+	MaxSymbols     = 300
+	MaxImports     = 300
+	MaxUses        = 600
+	MaxEndpoints   = 400
+	MaxRemoteCalls = 400
+	MaxStoreUses   = 400
+	MaxDocBytes    = 240
+)
+
+// The kinds of an Endpoint and a RemoteCall.
+const (
+	KindHTTP     = "http"
+	KindRPC      = "rpc"
+	KindMessage  = "message"
+	KindCommand  = "command"
+	KindSchedule = "schedule"
+	KindConsumer = "consumer"
+)
+
+// Symbol is one named definition of a file.
+type Symbol struct {
+	Name string `json:"n"`
+	// Kind is one of: function, method, type, interface, class, component, constant, variable,
+	// message, service, table, rule.
+	Kind     string `json:"k"`
+	Line     int    `json:"l"`
+	EndLine  int    `json:"e,omitempty"`
+	Exported bool   `json:"x,omitempty"`
+	// Doc is the first sentence of the definition's comment.
+	Doc string `json:"d,omitempty"`
+	// Receiver is the type that a method belongs to.
+	Receiver string `json:"r,omitempty"`
+}
+
+// Import is one import as the source writes it.
+type Import struct {
+	Spec string `json:"s"`
+	Line int    `json:"l"`
+	// Alias is the local name that the file gives the whole import, such as the package name in Go
+	// or a namespace import in TypeScript. Empty when the import binds names only.
+	Alias string `json:"a,omitempty"`
+	// Names are the single names that the import binds, as the file uses them. A renamed name is
+	// written as "local=original".
+	Names []string `json:"n,omitempty"`
+}
+
+// Use is one use of an imported name inside a file.
+type Use struct {
+	// Symbol is the index of the enclosing definition in FileFacts.Symbols, or -1 at file level.
+	Symbol int `json:"y"`
+	Line   int `json:"l"`
+	// Import is the index, in FileFacts.Imports, of the import that brought the name in.
+	Import int `json:"i"`
+	// Name is the definition that is used, as the other file names it. Empty when the file uses
+	// the import as a whole and no single name is known.
+	Name string `json:"n,omitempty"`
+}
+
+// Endpoint is one address that the file declares or answers.
+type Endpoint struct {
+	// Kind is one of the Kind constants.
+	Kind   string `json:"k"`
+	Method string `json:"m,omitempty"`
+	// Address is the path of a web request, the full name of a remote call such as
+	// "/shop.v1.OrderService/PlaceOrder", the type of a message, or the name of a command.
+	Address string `json:"a"`
+	Line    int    `json:"l"`
+	// Symbol is the name of the definition that answers. Empty for a declaration without code.
+	Symbol string `json:"y,omitempty"`
+	// Declared is true when the file declares the address in a contract and holds no handler, as a
+	// Protocol Buffers file does for a remote call.
+	Declared bool `json:"c,omitempty"`
+	// Keys are further names under which a handler, a declaration and a call of the same address
+	// meet when their addresses are written differently. See the key helpers below.
+	Keys []string `json:"q,omitempty"`
+	Doc  string   `json:"d,omitempty"`
+	// Mount is the name of a router or a group that the address is registered on, when the file
+	// cannot know the prefix. The join step adds the prefix of the place that mounts the router.
+	Mount string `json:"o,omitempty"`
+}
+
+// RemoteCall is one place where the file calls an address.
+type RemoteCall struct {
+	Kind    string `json:"k"`
+	Method  string `json:"m,omitempty"`
+	Address string `json:"a,omitempty"`
+	Line    int    `json:"l"`
+	// Symbol is the name of the enclosing definition.
+	Symbol string   `json:"y,omitempty"`
+	Keys   []string `json:"q,omitempty"`
+	// Host is the host of an address outside the repository.
+	Host string `json:"h,omitempty"`
+}
+
+// StoreUse is one use or definition of a place that keeps state.
+type StoreUse struct {
+	// Kind is one of: table, bucket, key, file, browser, queue, topic.
+	Kind string `json:"k"`
+	Name string `json:"n"`
+	Line int    `json:"l"`
+	// Symbol is the name of the enclosing definition.
+	Symbol string `json:"y,omitempty"`
+	Write  bool   `json:"w,omitempty"`
+	// Defines is true where the store is created, such as a CREATE TABLE statement.
+	Defines bool `json:"f,omitempty"`
+}
+
+// ExternalUse is one use of something outside the repository that is not an import: a host that
+// the code names, or a program that it starts.
+type ExternalUse struct {
+	// Kind is host or program.
+	Kind   string `json:"k"`
+	Name   string `json:"n"`
+	Line   int    `json:"l"`
+	Symbol string `json:"y,omitempty"`
+}
+
+// Entry is one place where a process starts or work enters.
+type Entry struct {
+	// Kind is one of: program, server, screen, command, schedule, handler.
+	Kind   string `json:"k"`
+	Line   int    `json:"l"`
+	Symbol string `json:"y,omitempty"`
+	Label  string `json:"b,omitempty"`
+}
+
+// Screen is one screen of the product that the file draws.
+type Screen struct {
+	Line   int    `json:"l"`
+	Symbol string `json:"y,omitempty"`
+	Route  string `json:"r,omitempty"`
+	Label  string `json:"b,omitempty"`
+}
+
+// FileFacts is everything that one analyzer learns from one file alone.
+type FileFacts struct {
+	// Doc is the first sentence of the file's leading comment.
+	Doc string `json:"doc,omitempty"`
+	// Package is the name that the file declares for its package or module, when the language has one.
+	Package     string        `json:"pkg,omitempty"`
+	Symbols     []Symbol      `json:"sym,omitempty"`
+	Imports     []Import      `json:"imp,omitempty"`
+	Uses        []Use         `json:"use,omitempty"`
+	Endpoints   []Endpoint    `json:"end,omitempty"`
+	RemoteCalls []RemoteCall  `json:"call,omitempty"`
+	StoreUses   []StoreUse    `json:"store,omitempty"`
+	Externals   []ExternalUse `json:"ext,omitempty"`
+	Entries     []Entry       `json:"entry,omitempty"`
+	Screens     []Screen      `json:"screen,omitempty"`
+	// Hints are words about the file's standing: deprecated, experiment, example, fixture, mock,
+	// migration, entry, script, generated.
+	Hints []string `json:"hint,omitempty"`
+	// Mounts say that this file registers a router or a group of another name under a prefix.
+	Mounts []Mount `json:"mount,omitempty"`
+}
+
+// Mount says that a file registers the router named Name under Prefix.
+type Mount struct {
+	Name   string `json:"n"`
+	Prefix string `json:"p"`
+	Line   int    `json:"l"`
+	// Import is the index of the import that brought the router in, or -1 when it is local.
+	Import int `json:"i"`
+}
+
+// Analyzer reads the files of one language.
+type Analyzer interface {
+	// Languages returns the language names that the analyzer reads, as LanguageOf returns them.
+	Languages() []string
+	// Analyze turns one file into facts. It must depend only on the path, the language and the
+	// content, because its result is cached by content hash. It must not read any other file, and
+	// it must return within a time that is linear in the size of the content. A file that it
+	// cannot read gives empty facts and no panic.
+	Analyze(path, language string, content []byte) *FileFacts
+}
+
+// Repository is what a Resolver may know about the whole checkout.
+type Repository interface {
+	// Has reports whether the path is a tracked file.
+	Has(path string) bool
+	// Files returns every tracked path in order. The caller must not change the slice.
+	Files() []string
+	// InFolder returns the tracked files directly inside a folder, in order.
+	InFolder(folder string) []string
+	// ReadSmall reads a tracked configuration file of at most 256 KiB, such as a manifest. It
+	// returns nil for a file that is missing, larger, private or not regular.
+	ReadSmall(path string) []byte
+	// Facts returns the facts of a tracked file that was parsed, or nil.
+	Facts(path string) *FileFacts
+	// Language returns the language of a tracked file.
+	Language(path string) string
+}
+
+// Resolution is where one import leads.
+type Resolution struct {
+	// Files are the tracked files that the import names. A package of several files lists each.
+	Files []string
+	// External is the package outside the repository, with its ecosystem in front, such as
+	// "npm:preact" or "go:github.com/jackc/pgx/v5".
+	External string
+	// Unresolved is true when the import names something of the repository that was not found.
+	Unresolved bool
+}
+
+// Resolver resolves the imports of the languages of an Analyzer. The join step calls Prepare once
+// for each scan and then Resolve for each import.
+type Resolver interface {
+	// Prepare reads what the resolver needs, such as manifests. It returns the packages that it found.
+	Prepare(repo Repository) []PackageFact
+	// Resolve says where one import of one file leads.
+	Resolve(repo Repository, path string, imp Import) Resolution
+}
+
+// PackageFact is one package or module that a manifest declares.
+type PackageFact struct {
+	// Folder is the folder of the manifest. It identifies the package.
+	Folder string
+	Name   string
+	// Ecosystem is one of: go, npm, python, rust, jvm, dotnet, ruby, php.
+	Ecosystem       string
+	Manifest        string
+	WorkspaceMember bool
+	// Entries are the files that the manifest names as the starts of programs, with the name of each.
+	Entries []PackageEntry
+}
+
+// PackageEntry is one program that a manifest declares.
+type PackageEntry struct {
+	Path string
+	Name string
+	// Kind is one of: website, server, client, command, worker, desktop, library.
+	Kind string
+}
+
+var analyzers = map[string]Analyzer{}
+
+// Register makes an analyzer answer for its languages. It is called from init.
+func Register(a Analyzer) {
+	for _, language := range a.Languages() {
+		analyzers[language] = a
+	}
+}
+
+// AnalyzerFor returns the analyzer of a language, or nil.
+func AnalyzerFor(language string) Analyzer { return analyzers[language] }
+
+// Languages returns the languages that have an analyzer, in order.
+func Languages() []string {
+	out := make([]string, 0, len(analyzers))
+	for language := range analyzers {
+		out = append(out, language)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// The key helpers. A key joins a declaration, a handler and a call that name one address in
+// different ways. Two facts meet when they share a kind and either an address or a key.
+
+// RPCInputKey is the key of a remote call by the short name of its request message, such as
+// "PlaceOrderRequest". A handler in Go names its request type and not its service.
+func RPCInputKey(message string) string {
+	if i := strings.LastIndexByte(message, '.'); i >= 0 {
+		message = message[i+1:]
+	}
+	return "rpc-input:" + message
+}
+
+// RPCMethodKey is the key of a remote call by its method name alone, in lower case without
+// separators, such as "placeorder". A caller in TypeScript names the method and not the service.
+// A match by this key alone is a match by name.
+func RPCMethodKey(method string) string {
+	return "rpc-method:" + strings.ToLower(strings.NewReplacer("_", "", "-", "").Replace(method))
+}
+
+// RPCServiceKey is the key of a remote call by its service and method, in lower case without
+// separators, such as "orderservice.placeorder".
+func RPCServiceKey(service, method string) string {
+	if i := strings.LastIndexByte(service, '.'); i >= 0 {
+		service = service[i+1:]
+	}
+	clean := strings.NewReplacer("_", "", "-", "")
+	return "rpc:" + strings.ToLower(clean.Replace(service)) + "." + strings.ToLower(clean.Replace(method))
+}
+
+// MessageKey is the key of a typed message by the name of its type in lower case without
+// separators, such as "machinecallcommitsetup" for the Go type MachineCall_CommitSetup and for the
+// field commit_setup of the message MachineCall.
+func MessageKey(name string) string {
+	return "message:" + strings.ToLower(strings.NewReplacer("_", "", "-", "", ".", "").Replace(name))
+}
+
+// FirstSentence cuts a comment to its first sentence and to MaxDocBytes.
+func FirstSentence(text string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	for i := 0; i < len(text)-1; i++ {
+		if (text[i] == '.' || text[i] == '!' || text[i] == '?') && text[i+1] == ' ' {
+			text = text[:i+1]
+			break
+		}
+	}
+	if len(text) > MaxDocBytes {
+		cut := MaxDocBytes
+		for cut > 0 && text[cut]&0xC0 == 0x80 {
+			cut--
+		}
+		text = strings.TrimSpace(text[:cut]) + "…"
+	}
+	return text
+}

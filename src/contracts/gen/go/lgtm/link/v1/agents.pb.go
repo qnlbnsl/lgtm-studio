@@ -197,6 +197,10 @@ const (
 	AgentToolSet_AGENT_TOOL_SET_REPOSITORY AgentToolSet = 3
 	// A side conversation may read project records without directing the team.
 	AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT AgentToolSet = 4
+	// The dedicated Architecture agent of a repository: lookups in the scan, bounded source reads,
+	// the plan and answers. The start is a read-only chat without a folder. The numbers 5 to 7 stay
+	// free for other work.
+	AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE AgentToolSet = 8
 )
 
 // Enum value maps for AgentToolSet.
@@ -207,6 +211,7 @@ var (
 		2: "AGENT_TOOL_SET_WORKER",
 		3: "AGENT_TOOL_SET_REPOSITORY",
 		4: "AGENT_TOOL_SET_PROJECT_CHAT",
+		8: "AGENT_TOOL_SET_ARCHITECTURE",
 	}
 	AgentToolSet_value = map[string]int32{
 		"AGENT_TOOL_SET_UNSPECIFIED":  0,
@@ -214,6 +219,7 @@ var (
 		"AGENT_TOOL_SET_WORKER":       2,
 		"AGENT_TOOL_SET_REPOSITORY":   3,
 		"AGENT_TOOL_SET_PROJECT_CHAT": 4,
+		"AGENT_TOOL_SET_ARCHITECTURE": 8,
 	}
 )
 
@@ -4759,13 +4765,14 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x1cAGENT_TERMINAL_STATE_WORKING\x10\x02\x12\x1d\n" +
 	"\x19AGENT_TERMINAL_STATE_IDLE\x10\x03\x12\x1f\n" +
 	"\x1bAGENT_TERMINAL_STATE_EXITED\x10\x04\x12 \n" +
-	"\x1cAGENT_TERMINAL_STATE_WAITING\x10\x05*\xa2\x01\n" +
+	"\x1cAGENT_TERMINAL_STATE_WAITING\x10\x05*\xc3\x01\n" +
 	"\fAgentToolSet\x12\x1e\n" +
 	"\x1aAGENT_TOOL_SET_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13AGENT_TOOL_SET_LEAD\x10\x01\x12\x19\n" +
 	"\x15AGENT_TOOL_SET_WORKER\x10\x02\x12\x1d\n" +
 	"\x19AGENT_TOOL_SET_REPOSITORY\x10\x03\x12\x1f\n" +
-	"\x1bAGENT_TOOL_SET_PROJECT_CHAT\x10\x04*f\n" +
+	"\x1bAGENT_TOOL_SET_PROJECT_CHAT\x10\x04\x12\x1f\n" +
+	"\x1bAGENT_TOOL_SET_ARCHITECTURE\x10\b*f\n" +
 	"\x0eAttachmentKind\x12\x1f\n" +
 	"\x1bATTACHMENT_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15ATTACHMENT_KIND_IMAGE\x10\x01\x12\x18\n" +

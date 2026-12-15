@@ -1123,6 +1123,7 @@ type MachineCall struct {
 	//	*MachineCall_AddonFolder
 	//	*MachineCall_RepositoryScan
 	//	*MachineCall_CommitSetup
+	//	*MachineCall_Architecture
 	Kind          isMachineCall_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1537,6 +1538,15 @@ func (x *MachineCall) GetCommitSetup() *CommitSetup {
 	return nil
 }
 
+func (x *MachineCall) GetArchitecture() *ArchitectureCall {
+	if x != nil {
+		if x, ok := x.Kind.(*MachineCall_Architecture); ok {
+			return x.Architecture
+		}
+	}
+	return nil
+}
+
 type isMachineCall_Kind interface {
 	isMachineCall_Kind()
 }
@@ -1734,6 +1744,12 @@ type MachineCall_CommitSetup struct {
 	CommitSetup *CommitSetup `protobuf:"bytes,48,opt,name=commit_setup,json=commitSetup,proto3,oneof"`
 }
 
+type MachineCall_Architecture struct {
+	// Measure or scan the checkout for Architecture. It never changes the checkout. The numbers 49
+	// to 59 stay free for other work.
+	Architecture *ArchitectureCall `protobuf:"bytes,60,opt,name=architecture,proto3,oneof"`
+}
+
 func (*MachineCall_ListFolder) isMachineCall_Kind() {}
 
 func (*MachineCall_SearchFiles) isMachineCall_Kind() {}
@@ -1812,6 +1828,8 @@ func (*MachineCall_RepositoryScan) isMachineCall_Kind() {}
 
 func (*MachineCall_CommitSetup) isMachineCall_Kind() {}
 
+func (*MachineCall_Architecture) isMachineCall_Kind() {}
+
 // CallReply heads the result of a call. A reply arm has the number of its call's arm.
 type CallReply struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1860,6 +1878,7 @@ type CallReply struct {
 	//	*CallReply_AddonFolder
 	//	*CallReply_RepositoryScan
 	//	*CallReply_CommitSetup
+	//	*CallReply_Architecture
 	Result        isCallReply_Result `protobuf_oneof:"result"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2260,6 +2279,15 @@ func (x *CallReply) GetCommitSetup() *GitCommitReply {
 	return nil
 }
 
+func (x *CallReply) GetArchitecture() *ArchitectureCallReply {
+	if x != nil {
+		if x, ok := x.Result.(*CallReply_Architecture); ok {
+			return x.Architecture
+		}
+	}
+	return nil
+}
+
 type isCallReply_Result interface {
 	isCallReply_Result()
 }
@@ -2457,6 +2485,11 @@ type CallReply_CommitSetup struct {
 	CommitSetup *GitCommitReply `protobuf:"bytes,48,opt,name=commit_setup,json=commitSetup,proto3,oneof"`
 }
 
+type CallReply_Architecture struct {
+	// The result of the Architecture call.
+	Architecture *ArchitectureCallReply `protobuf:"bytes,60,opt,name=architecture,proto3,oneof"`
+}
+
 func (*CallReply_Error) isCallReply_Result() {}
 
 func (*CallReply_ListFolder) isCallReply_Result() {}
@@ -2534,6 +2567,8 @@ func (*CallReply_AddonFolder) isCallReply_Result() {}
 func (*CallReply_RepositoryScan) isCallReply_Result() {}
 
 func (*CallReply_CommitSetup) isCallReply_Result() {}
+
+func (*CallReply_Architecture) isCallReply_Result() {}
 
 // CallError says why a call failed.
 type CallError struct {
@@ -8107,7 +8142,7 @@ var File_lgtm_link_v1_serve_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\n" +
-	"\x18lgtm/link/v1/serve.proto\x12\flgtm.link.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1clgtm/v1/model_defaults.proto\x1a\x17lgtm/v1/checkouts.proto\"\xd6\x02\n" +
+	"\x18lgtm/link/v1/serve.proto\x12\flgtm.link.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1flgtm/link/v1/architecture.proto\x1a\x1clgtm/v1/model_defaults.proto\x1a\x17lgtm/v1/checkouts.proto\"\xd6\x02\n" +
 	"\fServeRequest\x12-\n" +
 	"\x04open\x18\x01 \x01(\v2\x17.lgtm.link.v1.ServeOpenH\x00R\x04open\x12/\n" +
 	"\x05reply\x18\x02 \x01(\v2\x17.lgtm.link.v1.CallReplyH\x00R\x05reply\x12/\n" +
@@ -8127,7 +8162,7 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x06credit\x18\x05 \x01(\v2\x18.lgtm.link.v1.CallCreditH\x00R\x06creditB\x06\n" +
 	"\x04down\"\f\n" +
 	"\n" +
-	"ServeReady\"\xd2\x14\n" +
+	"ServeReady\"\x98\x15\n" +
 	"\vMachineCall\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\tR\x06callId\x12\x18\n" +
 	"\achanges\x18\x02 \x01(\bR\achanges\x12#\n" +
@@ -8179,8 +8214,9 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x14stage_chat_promotion\x18- \x01(\v2 .lgtm.link.v1.StageChatPromotionH\x00R\x12stageChatPromotion\x12>\n" +
 	"\faddon_folder\x18. \x01(\v2\x19.lgtm.link.v1.AddonFolderH\x00R\vaddonFolder\x12G\n" +
 	"\x0frepository_scan\x18/ \x01(\v2\x1c.lgtm.link.v1.RepositoryScanH\x00R\x0erepositoryScan\x12>\n" +
-	"\fcommit_setup\x180 \x01(\v2\x19.lgtm.link.v1.CommitSetupH\x00R\vcommitSetupB\x06\n" +
-	"\x04kind\"\xa8\x14\n" +
+	"\fcommit_setup\x180 \x01(\v2\x19.lgtm.link.v1.CommitSetupH\x00R\vcommitSetup\x12D\n" +
+	"\farchitecture\x18< \x01(\v2\x1e.lgtm.link.v1.ArchitectureCallH\x00R\farchitectureB\x06\n" +
+	"\x04kind\"\xf3\x14\n" +
 	"\tCallReply\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\tR\x06callId\x12/\n" +
 	"\x05error\x18\x02 \x01(\v2\x17.lgtm.link.v1.CallErrorH\x00R\x05error\x12@\n" +
@@ -8230,7 +8266,8 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x14stage_chat_promotion\x18- \x01(\v2%.lgtm.link.v1.StageChatPromotionReplyH\x00R\x12stageChatPromotion\x12C\n" +
 	"\faddon_folder\x18. \x01(\v2\x1e.lgtm.link.v1.AddonFolderReplyH\x00R\vaddonFolder\x12G\n" +
 	"\x0frepository_scan\x18/ \x01(\v2\x1c.lgtm.v1.RepositoryInventoryH\x00R\x0erepositoryScan\x12A\n" +
-	"\fcommit_setup\x180 \x01(\v2\x1c.lgtm.link.v1.GitCommitReplyH\x00R\vcommitSetupB\b\n" +
+	"\fcommit_setup\x180 \x01(\v2\x1c.lgtm.link.v1.GitCommitReplyH\x00R\vcommitSetup\x12I\n" +
+	"\farchitecture\x18< \x01(\v2#.lgtm.link.v1.ArchitectureCallReplyH\x00R\farchitectureB\b\n" +
 	"\x06result\"T\n" +
 	"\tCallError\x12/\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1b.lgtm.link.v1.CallErrorKindR\x04kind\x12\x16\n" +
@@ -8828,11 +8865,13 @@ var file_lgtm_link_v1_serve_proto_goTypes = []any{
 	(*AddonFolderReply)(nil),          // 100: lgtm.link.v1.AddonFolderReply
 	(*RepositoryScan)(nil),            // 101: lgtm.link.v1.RepositoryScan
 	(*CommitSetup)(nil),               // 102: lgtm.link.v1.CommitSetup
-	(*v1.RepositoryInventory)(nil),    // 103: lgtm.v1.RepositoryInventory
-	(*timestamppb.Timestamp)(nil),     // 104: google.protobuf.Timestamp
-	(*v1.ModelLaunchPolicy)(nil),      // 105: lgtm.v1.ModelLaunchPolicy
-	(*v1.ModelObservedSelection)(nil), // 106: lgtm.v1.ModelObservedSelection
-	(*structpb.Value)(nil),            // 107: google.protobuf.Value
+	(*ArchitectureCall)(nil),          // 103: lgtm.link.v1.ArchitectureCall
+	(*v1.RepositoryInventory)(nil),    // 104: lgtm.v1.RepositoryInventory
+	(*ArchitectureCallReply)(nil),     // 105: lgtm.link.v1.ArchitectureCallReply
+	(*timestamppb.Timestamp)(nil),     // 106: google.protobuf.Timestamp
+	(*v1.ModelLaunchPolicy)(nil),      // 107: lgtm.v1.ModelLaunchPolicy
+	(*v1.ModelObservedSelection)(nil), // 108: lgtm.v1.ModelObservedSelection
+	(*structpb.Value)(nil),            // 109: google.protobuf.Value
 }
 var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	11,  // 0: lgtm.link.v1.ServeRequest.open:type_name -> lgtm.link.v1.ServeOpen
@@ -8885,98 +8924,100 @@ var file_lgtm_link_v1_serve_proto_depIdxs = []int32{
 	99,  // 47: lgtm.link.v1.MachineCall.addon_folder:type_name -> lgtm.link.v1.AddonFolder
 	101, // 48: lgtm.link.v1.MachineCall.repository_scan:type_name -> lgtm.link.v1.RepositoryScan
 	102, // 49: lgtm.link.v1.MachineCall.commit_setup:type_name -> lgtm.link.v1.CommitSetup
-	16,  // 50: lgtm.link.v1.CallReply.error:type_name -> lgtm.link.v1.CallError
-	21,  // 51: lgtm.link.v1.CallReply.list_folder:type_name -> lgtm.link.v1.ListFolderReply
-	24,  // 52: lgtm.link.v1.CallReply.search_files:type_name -> lgtm.link.v1.SearchFilesReply
-	26,  // 53: lgtm.link.v1.CallReply.read_file:type_name -> lgtm.link.v1.FileInfo
-	28,  // 54: lgtm.link.v1.CallReply.write_file:type_name -> lgtm.link.v1.WriteFileReply
-	30,  // 55: lgtm.link.v1.CallReply.git_status:type_name -> lgtm.link.v1.GitStatusReply
-	38,  // 56: lgtm.link.v1.CallReply.git_diff:type_name -> lgtm.link.v1.GitDiffReply
-	40,  // 57: lgtm.link.v1.CallReply.git_log:type_name -> lgtm.link.v1.GitLogReply
-	43,  // 58: lgtm.link.v1.CallReply.git_show_commit:type_name -> lgtm.link.v1.GitShowCommitReply
-	46,  // 59: lgtm.link.v1.CallReply.git_stage:type_name -> lgtm.link.v1.GitDone
-	46,  // 60: lgtm.link.v1.CallReply.git_discard:type_name -> lgtm.link.v1.GitDone
-	49,  // 61: lgtm.link.v1.CallReply.git_commit:type_name -> lgtm.link.v1.GitCommitReply
-	51,  // 62: lgtm.link.v1.CallReply.git_merge_ref:type_name -> lgtm.link.v1.GitMergeReply
-	53,  // 63: lgtm.link.v1.CallReply.git_conflict:type_name -> lgtm.link.v1.GitConflictReply
-	46,  // 64: lgtm.link.v1.CallReply.git_resolve:type_name -> lgtm.link.v1.GitDone
-	49,  // 65: lgtm.link.v1.CallReply.git_finish_merge:type_name -> lgtm.link.v1.GitCommitReply
-	64,  // 66: lgtm.link.v1.CallReply.generate_text:type_name -> lgtm.link.v1.GenerateTextReply
-	67,  // 67: lgtm.link.v1.CallReply.open_terminal:type_name -> lgtm.link.v1.TerminalOpened
-	67,  // 68: lgtm.link.v1.CallReply.attach_terminal:type_name -> lgtm.link.v1.TerminalOpened
-	46,  // 69: lgtm.link.v1.CallReply.resize_terminal:type_name -> lgtm.link.v1.GitDone
-	46,  // 70: lgtm.link.v1.CallReply.close_terminal:type_name -> lgtm.link.v1.GitDone
-	72,  // 71: lgtm.link.v1.CallReply.list_actions:type_name -> lgtm.link.v1.ListActionsReply
-	26,  // 72: lgtm.link.v1.CallReply.read_action_log:type_name -> lgtm.link.v1.FileInfo
-	79,  // 73: lgtm.link.v1.CallReply.git_diff_stat:type_name -> lgtm.link.v1.GitDiffStatReply
-	81,  // 74: lgtm.link.v1.CallReply.http_exchange:type_name -> lgtm.link.v1.HttpResponseHead
-	84,  // 75: lgtm.link.v1.CallReply.stat_map:type_name -> lgtm.link.v1.MapStat
-	87,  // 76: lgtm.link.v1.CallReply.resolve_objects:type_name -> lgtm.link.v1.ResolvedObjects
-	26,  // 77: lgtm.link.v1.CallReply.stat_file:type_name -> lgtm.link.v1.FileInfo
-	62,  // 78: lgtm.link.v1.CallReply.create_entry:type_name -> lgtm.link.v1.EntryDone
-	62,  // 79: lgtm.link.v1.CallReply.move_entry:type_name -> lgtm.link.v1.EntryDone
-	62,  // 80: lgtm.link.v1.CallReply.delete_entry:type_name -> lgtm.link.v1.EntryDone
-	90,  // 81: lgtm.link.v1.CallReply.list_archive:type_name -> lgtm.link.v1.ListArchiveReply
-	62,  // 82: lgtm.link.v1.CallReply.restore_archived:type_name -> lgtm.link.v1.EntryDone
-	94,  // 83: lgtm.link.v1.CallReply.read_own_settings:type_name -> lgtm.link.v1.OwnSettings
-	34,  // 84: lgtm.link.v1.CallReply.git_remote:type_name -> lgtm.link.v1.GitRemoteResult
-	98,  // 85: lgtm.link.v1.CallReply.stage_chat_promotion:type_name -> lgtm.link.v1.StageChatPromotionReply
-	100, // 86: lgtm.link.v1.CallReply.addon_folder:type_name -> lgtm.link.v1.AddonFolderReply
-	103, // 87: lgtm.link.v1.CallReply.repository_scan:type_name -> lgtm.v1.RepositoryInventory
-	49,  // 88: lgtm.link.v1.CallReply.commit_setup:type_name -> lgtm.link.v1.GitCommitReply
-	0,   // 89: lgtm.link.v1.CallError.kind:type_name -> lgtm.link.v1.CallErrorKind
-	16,  // 90: lgtm.link.v1.CallEnd.error:type_name -> lgtm.link.v1.CallError
-	22,  // 91: lgtm.link.v1.ListFolderReply.entries:type_name -> lgtm.link.v1.FolderEntry
-	1,   // 92: lgtm.link.v1.FolderEntry.kind:type_name -> lgtm.link.v1.EntryKind
-	2,   // 93: lgtm.link.v1.FolderEntry.mark:type_name -> lgtm.link.v1.GitMark
-	3,   // 94: lgtm.link.v1.FileInfo.kind:type_name -> lgtm.link.v1.FileKind
-	104, // 95: lgtm.link.v1.FileInfo.modified_at:type_name -> google.protobuf.Timestamp
-	35,  // 96: lgtm.link.v1.GitStatusReply.changes:type_name -> lgtm.link.v1.GitChange
-	36,  // 97: lgtm.link.v1.GitStatusReply.merge:type_name -> lgtm.link.v1.GitMergeState
-	31,  // 98: lgtm.link.v1.GitStatusReply.upstream:type_name -> lgtm.link.v1.GitUpstream
-	31,  // 99: lgtm.link.v1.GitRemoteSpec.upstream:type_name -> lgtm.link.v1.GitUpstream
-	4,   // 100: lgtm.link.v1.GitRemote.operation:type_name -> lgtm.link.v1.GitRemoteOperation
-	32,  // 101: lgtm.link.v1.GitRemote.spec:type_name -> lgtm.link.v1.GitRemoteSpec
-	5,   // 102: lgtm.link.v1.GitRemoteResult.state:type_name -> lgtm.link.v1.GitRemoteState
-	6,   // 103: lgtm.link.v1.GitDiff.side:type_name -> lgtm.link.v1.DiffSide
-	41,  // 104: lgtm.link.v1.GitLogReply.commits:type_name -> lgtm.link.v1.GitCommitInfo
-	104, // 105: lgtm.link.v1.GitCommitInfo.author_time:type_name -> google.protobuf.Timestamp
-	41,  // 106: lgtm.link.v1.GitShowCommitReply.commit:type_name -> lgtm.link.v1.GitCommitInfo
-	35,  // 107: lgtm.link.v1.GitShowCommitReply.files:type_name -> lgtm.link.v1.GitChange
-	47,  // 108: lgtm.link.v1.GitCommit.identity:type_name -> lgtm.link.v1.GitIdentity
-	47,  // 109: lgtm.link.v1.GitMergeRef.identity:type_name -> lgtm.link.v1.GitIdentity
-	7,   // 110: lgtm.link.v1.GitMergeReply.outcome:type_name -> lgtm.link.v1.GitMergeOutcome
-	54,  // 111: lgtm.link.v1.GitConflictReply.parts:type_name -> lgtm.link.v1.ConflictPart
-	55,  // 112: lgtm.link.v1.ConflictPart.agreed:type_name -> lgtm.link.v1.ConflictLines
-	56,  // 113: lgtm.link.v1.ConflictPart.block:type_name -> lgtm.link.v1.ConflictBlock
-	8,   // 114: lgtm.link.v1.GitResolve.choices:type_name -> lgtm.link.v1.ConflictChoice
-	1,   // 115: lgtm.link.v1.CreateEntry.kind:type_name -> lgtm.link.v1.EntryKind
-	105, // 116: lgtm.link.v1.GenerateText.launch_policy:type_name -> lgtm.v1.ModelLaunchPolicy
-	106, // 117: lgtm.link.v1.GenerateTextReply.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	95,  // 118: lgtm.link.v1.OpenTerminal.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	73,  // 119: lgtm.link.v1.ListActionsReply.actions:type_name -> lgtm.link.v1.ActionFile
-	75,  // 120: lgtm.link.v1.ActionFile.jobs:type_name -> lgtm.link.v1.ActionJob
-	74,  // 121: lgtm.link.v1.ActionFile.dispatch_inputs:type_name -> lgtm.link.v1.DispatchInput
-	107, // 122: lgtm.link.v1.DispatchInput.default_value:type_name -> google.protobuf.Value
-	76,  // 123: lgtm.link.v1.ActionJob.steps:type_name -> lgtm.link.v1.ActionStep
-	82,  // 124: lgtm.link.v1.HttpExchange.headers:type_name -> lgtm.link.v1.HttpHeader
-	82,  // 125: lgtm.link.v1.HttpResponseHead.headers:type_name -> lgtm.link.v1.HttpHeader
-	104, // 126: lgtm.link.v1.MapStat.modified_at:type_name -> google.protobuf.Timestamp
-	85,  // 127: lgtm.link.v1.MapStat.counts:type_name -> lgtm.link.v1.MapCounts
-	104, // 128: lgtm.link.v1.MapCounts.generated_at:type_name -> google.protobuf.Timestamp
-	95,  // 129: lgtm.link.v1.ListArchive.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	91,  // 130: lgtm.link.v1.ListArchiveReply.files:type_name -> lgtm.link.v1.ArchivedFile
-	104, // 131: lgtm.link.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
-	95,  // 132: lgtm.link.v1.RestoreArchived.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	9,   // 133: lgtm.link.v1.FolderTarget.kind:type_name -> lgtm.link.v1.FolderTargetKind
-	63,  // 134: lgtm.link.v1.GenerationOutcome.original_request:type_name -> lgtm.link.v1.GenerateText
-	95,  // 135: lgtm.link.v1.StageChatPromotion.folder_target:type_name -> lgtm.link.v1.FolderTarget
-	47,  // 136: lgtm.link.v1.CommitSetup.identity:type_name -> lgtm.link.v1.GitIdentity
-	137, // [137:137] is the sub-list for method output_type
-	137, // [137:137] is the sub-list for method input_type
-	137, // [137:137] is the sub-list for extension type_name
-	137, // [137:137] is the sub-list for extension extendee
-	0,   // [0:137] is the sub-list for field type_name
+	103, // 50: lgtm.link.v1.MachineCall.architecture:type_name -> lgtm.link.v1.ArchitectureCall
+	16,  // 51: lgtm.link.v1.CallReply.error:type_name -> lgtm.link.v1.CallError
+	21,  // 52: lgtm.link.v1.CallReply.list_folder:type_name -> lgtm.link.v1.ListFolderReply
+	24,  // 53: lgtm.link.v1.CallReply.search_files:type_name -> lgtm.link.v1.SearchFilesReply
+	26,  // 54: lgtm.link.v1.CallReply.read_file:type_name -> lgtm.link.v1.FileInfo
+	28,  // 55: lgtm.link.v1.CallReply.write_file:type_name -> lgtm.link.v1.WriteFileReply
+	30,  // 56: lgtm.link.v1.CallReply.git_status:type_name -> lgtm.link.v1.GitStatusReply
+	38,  // 57: lgtm.link.v1.CallReply.git_diff:type_name -> lgtm.link.v1.GitDiffReply
+	40,  // 58: lgtm.link.v1.CallReply.git_log:type_name -> lgtm.link.v1.GitLogReply
+	43,  // 59: lgtm.link.v1.CallReply.git_show_commit:type_name -> lgtm.link.v1.GitShowCommitReply
+	46,  // 60: lgtm.link.v1.CallReply.git_stage:type_name -> lgtm.link.v1.GitDone
+	46,  // 61: lgtm.link.v1.CallReply.git_discard:type_name -> lgtm.link.v1.GitDone
+	49,  // 62: lgtm.link.v1.CallReply.git_commit:type_name -> lgtm.link.v1.GitCommitReply
+	51,  // 63: lgtm.link.v1.CallReply.git_merge_ref:type_name -> lgtm.link.v1.GitMergeReply
+	53,  // 64: lgtm.link.v1.CallReply.git_conflict:type_name -> lgtm.link.v1.GitConflictReply
+	46,  // 65: lgtm.link.v1.CallReply.git_resolve:type_name -> lgtm.link.v1.GitDone
+	49,  // 66: lgtm.link.v1.CallReply.git_finish_merge:type_name -> lgtm.link.v1.GitCommitReply
+	64,  // 67: lgtm.link.v1.CallReply.generate_text:type_name -> lgtm.link.v1.GenerateTextReply
+	67,  // 68: lgtm.link.v1.CallReply.open_terminal:type_name -> lgtm.link.v1.TerminalOpened
+	67,  // 69: lgtm.link.v1.CallReply.attach_terminal:type_name -> lgtm.link.v1.TerminalOpened
+	46,  // 70: lgtm.link.v1.CallReply.resize_terminal:type_name -> lgtm.link.v1.GitDone
+	46,  // 71: lgtm.link.v1.CallReply.close_terminal:type_name -> lgtm.link.v1.GitDone
+	72,  // 72: lgtm.link.v1.CallReply.list_actions:type_name -> lgtm.link.v1.ListActionsReply
+	26,  // 73: lgtm.link.v1.CallReply.read_action_log:type_name -> lgtm.link.v1.FileInfo
+	79,  // 74: lgtm.link.v1.CallReply.git_diff_stat:type_name -> lgtm.link.v1.GitDiffStatReply
+	81,  // 75: lgtm.link.v1.CallReply.http_exchange:type_name -> lgtm.link.v1.HttpResponseHead
+	84,  // 76: lgtm.link.v1.CallReply.stat_map:type_name -> lgtm.link.v1.MapStat
+	87,  // 77: lgtm.link.v1.CallReply.resolve_objects:type_name -> lgtm.link.v1.ResolvedObjects
+	26,  // 78: lgtm.link.v1.CallReply.stat_file:type_name -> lgtm.link.v1.FileInfo
+	62,  // 79: lgtm.link.v1.CallReply.create_entry:type_name -> lgtm.link.v1.EntryDone
+	62,  // 80: lgtm.link.v1.CallReply.move_entry:type_name -> lgtm.link.v1.EntryDone
+	62,  // 81: lgtm.link.v1.CallReply.delete_entry:type_name -> lgtm.link.v1.EntryDone
+	90,  // 82: lgtm.link.v1.CallReply.list_archive:type_name -> lgtm.link.v1.ListArchiveReply
+	62,  // 83: lgtm.link.v1.CallReply.restore_archived:type_name -> lgtm.link.v1.EntryDone
+	94,  // 84: lgtm.link.v1.CallReply.read_own_settings:type_name -> lgtm.link.v1.OwnSettings
+	34,  // 85: lgtm.link.v1.CallReply.git_remote:type_name -> lgtm.link.v1.GitRemoteResult
+	98,  // 86: lgtm.link.v1.CallReply.stage_chat_promotion:type_name -> lgtm.link.v1.StageChatPromotionReply
+	100, // 87: lgtm.link.v1.CallReply.addon_folder:type_name -> lgtm.link.v1.AddonFolderReply
+	104, // 88: lgtm.link.v1.CallReply.repository_scan:type_name -> lgtm.v1.RepositoryInventory
+	49,  // 89: lgtm.link.v1.CallReply.commit_setup:type_name -> lgtm.link.v1.GitCommitReply
+	105, // 90: lgtm.link.v1.CallReply.architecture:type_name -> lgtm.link.v1.ArchitectureCallReply
+	0,   // 91: lgtm.link.v1.CallError.kind:type_name -> lgtm.link.v1.CallErrorKind
+	16,  // 92: lgtm.link.v1.CallEnd.error:type_name -> lgtm.link.v1.CallError
+	22,  // 93: lgtm.link.v1.ListFolderReply.entries:type_name -> lgtm.link.v1.FolderEntry
+	1,   // 94: lgtm.link.v1.FolderEntry.kind:type_name -> lgtm.link.v1.EntryKind
+	2,   // 95: lgtm.link.v1.FolderEntry.mark:type_name -> lgtm.link.v1.GitMark
+	3,   // 96: lgtm.link.v1.FileInfo.kind:type_name -> lgtm.link.v1.FileKind
+	106, // 97: lgtm.link.v1.FileInfo.modified_at:type_name -> google.protobuf.Timestamp
+	35,  // 98: lgtm.link.v1.GitStatusReply.changes:type_name -> lgtm.link.v1.GitChange
+	36,  // 99: lgtm.link.v1.GitStatusReply.merge:type_name -> lgtm.link.v1.GitMergeState
+	31,  // 100: lgtm.link.v1.GitStatusReply.upstream:type_name -> lgtm.link.v1.GitUpstream
+	31,  // 101: lgtm.link.v1.GitRemoteSpec.upstream:type_name -> lgtm.link.v1.GitUpstream
+	4,   // 102: lgtm.link.v1.GitRemote.operation:type_name -> lgtm.link.v1.GitRemoteOperation
+	32,  // 103: lgtm.link.v1.GitRemote.spec:type_name -> lgtm.link.v1.GitRemoteSpec
+	5,   // 104: lgtm.link.v1.GitRemoteResult.state:type_name -> lgtm.link.v1.GitRemoteState
+	6,   // 105: lgtm.link.v1.GitDiff.side:type_name -> lgtm.link.v1.DiffSide
+	41,  // 106: lgtm.link.v1.GitLogReply.commits:type_name -> lgtm.link.v1.GitCommitInfo
+	106, // 107: lgtm.link.v1.GitCommitInfo.author_time:type_name -> google.protobuf.Timestamp
+	41,  // 108: lgtm.link.v1.GitShowCommitReply.commit:type_name -> lgtm.link.v1.GitCommitInfo
+	35,  // 109: lgtm.link.v1.GitShowCommitReply.files:type_name -> lgtm.link.v1.GitChange
+	47,  // 110: lgtm.link.v1.GitCommit.identity:type_name -> lgtm.link.v1.GitIdentity
+	47,  // 111: lgtm.link.v1.GitMergeRef.identity:type_name -> lgtm.link.v1.GitIdentity
+	7,   // 112: lgtm.link.v1.GitMergeReply.outcome:type_name -> lgtm.link.v1.GitMergeOutcome
+	54,  // 113: lgtm.link.v1.GitConflictReply.parts:type_name -> lgtm.link.v1.ConflictPart
+	55,  // 114: lgtm.link.v1.ConflictPart.agreed:type_name -> lgtm.link.v1.ConflictLines
+	56,  // 115: lgtm.link.v1.ConflictPart.block:type_name -> lgtm.link.v1.ConflictBlock
+	8,   // 116: lgtm.link.v1.GitResolve.choices:type_name -> lgtm.link.v1.ConflictChoice
+	1,   // 117: lgtm.link.v1.CreateEntry.kind:type_name -> lgtm.link.v1.EntryKind
+	107, // 118: lgtm.link.v1.GenerateText.launch_policy:type_name -> lgtm.v1.ModelLaunchPolicy
+	108, // 119: lgtm.link.v1.GenerateTextReply.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	95,  // 120: lgtm.link.v1.OpenTerminal.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	73,  // 121: lgtm.link.v1.ListActionsReply.actions:type_name -> lgtm.link.v1.ActionFile
+	75,  // 122: lgtm.link.v1.ActionFile.jobs:type_name -> lgtm.link.v1.ActionJob
+	74,  // 123: lgtm.link.v1.ActionFile.dispatch_inputs:type_name -> lgtm.link.v1.DispatchInput
+	109, // 124: lgtm.link.v1.DispatchInput.default_value:type_name -> google.protobuf.Value
+	76,  // 125: lgtm.link.v1.ActionJob.steps:type_name -> lgtm.link.v1.ActionStep
+	82,  // 126: lgtm.link.v1.HttpExchange.headers:type_name -> lgtm.link.v1.HttpHeader
+	82,  // 127: lgtm.link.v1.HttpResponseHead.headers:type_name -> lgtm.link.v1.HttpHeader
+	106, // 128: lgtm.link.v1.MapStat.modified_at:type_name -> google.protobuf.Timestamp
+	85,  // 129: lgtm.link.v1.MapStat.counts:type_name -> lgtm.link.v1.MapCounts
+	106, // 130: lgtm.link.v1.MapCounts.generated_at:type_name -> google.protobuf.Timestamp
+	95,  // 131: lgtm.link.v1.ListArchive.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	91,  // 132: lgtm.link.v1.ListArchiveReply.files:type_name -> lgtm.link.v1.ArchivedFile
+	106, // 133: lgtm.link.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
+	95,  // 134: lgtm.link.v1.RestoreArchived.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	9,   // 135: lgtm.link.v1.FolderTarget.kind:type_name -> lgtm.link.v1.FolderTargetKind
+	63,  // 136: lgtm.link.v1.GenerationOutcome.original_request:type_name -> lgtm.link.v1.GenerateText
+	95,  // 137: lgtm.link.v1.StageChatPromotion.folder_target:type_name -> lgtm.link.v1.FolderTarget
+	47,  // 138: lgtm.link.v1.CommitSetup.identity:type_name -> lgtm.link.v1.GitIdentity
+	139, // [139:139] is the sub-list for method output_type
+	139, // [139:139] is the sub-list for method input_type
+	139, // [139:139] is the sub-list for extension type_name
+	139, // [139:139] is the sub-list for extension extendee
+	0,   // [0:139] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_serve_proto_init() }
@@ -8984,6 +9025,7 @@ func file_lgtm_link_v1_serve_proto_init() {
 	if File_lgtm_link_v1_serve_proto != nil {
 		return
 	}
+	file_lgtm_link_v1_architecture_proto_init()
 	file_lgtm_link_v1_serve_proto_msgTypes[0].OneofWrappers = []any{
 		(*ServeRequest_Open)(nil),
 		(*ServeRequest_Reply)(nil),
@@ -9039,6 +9081,7 @@ func file_lgtm_link_v1_serve_proto_init() {
 		(*MachineCall_AddonFolder)(nil),
 		(*MachineCall_RepositoryScan)(nil),
 		(*MachineCall_CommitSetup)(nil),
+		(*MachineCall_Architecture)(nil),
 	}
 	file_lgtm_link_v1_serve_proto_msgTypes[5].OneofWrappers = []any{
 		(*CallReply_Error)(nil),
@@ -9080,6 +9123,7 @@ func file_lgtm_link_v1_serve_proto_init() {
 		(*CallReply_AddonFolder)(nil),
 		(*CallReply_RepositoryScan)(nil),
 		(*CallReply_CommitSetup)(nil),
+		(*CallReply_Architecture)(nil),
 	}
 	file_lgtm_link_v1_serve_proto_msgTypes[8].OneofWrappers = []any{}
 	file_lgtm_link_v1_serve_proto_msgTypes[15].OneofWrappers = []any{}

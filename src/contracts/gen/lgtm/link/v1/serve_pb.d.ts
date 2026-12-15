@@ -12,6 +12,7 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
+import type { ArchitectureCall, ArchitectureCallReply } from "./architecture_pb.js";
 import type { RepositoryInventory } from "../../v1/checkouts_pb.js";
 import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
 import type { ModelLaunchPolicy, ModelObservedSelection } from "../../v1/model_defaults_pb.js";
@@ -523,6 +524,15 @@ export declare type MachineCall = Message<"lgtm.link.v1.MachineCall"> & {
      */
     value: CommitSetup;
     case: "commitSetup";
+  } | {
+    /**
+     * Measure or scan the checkout for Architecture. It never changes the checkout. The numbers 49
+     * to 59 stay free for other work.
+     *
+     * @generated from field: lgtm.link.v1.ArchitectureCall architecture = 60;
+     */
+    value: ArchitectureCall;
+    case: "architecture";
   } | { case: undefined; value?: undefined };
 };
 
@@ -858,6 +868,14 @@ export declare type CallReply = Message<"lgtm.link.v1.CallReply"> & {
      */
     value: GitCommitReply;
     case: "commitSetup";
+  } | {
+    /**
+     * The result of the Architecture call.
+     *
+     * @generated from field: lgtm.link.v1.ArchitectureCallReply architecture = 60;
+     */
+    value: ArchitectureCallReply;
+    case: "architecture";
   } | { case: undefined; value?: undefined };
 };
 

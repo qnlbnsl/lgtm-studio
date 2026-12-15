@@ -40,6 +40,7 @@ package lgtm.link.v1;
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 import "lgtm/link/v1/agents.proto";
+import "lgtm/link/v1/architecture.proto";
 import "lgtm/link/v1/actions.proto";
 import "lgtm/link/v1/requests.proto";
 import "lgtm/link/v1/tests.proto";
@@ -160,6 +161,9 @@ message CallToolRequest {
     lgtm.v1.BrowserCommand browser_tab = 57;
     // Record a lesson for owner review, scoped to this agent.
     SubmitSessionReportRequest submit_session_report = 58;
+    // Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
+    // dedicated Architecture agent of a repository. The numbers 59 to 69 stay free for other work.
+    ArchitectureToolRequest architecture = 70;
 
     // Leave 20 unassigned, because the result's refusal uses it.
   }
@@ -268,6 +272,8 @@ message CallToolResponse {
     BrowserTabResult browser_tab = 57;
     // Record a lesson for owner review, scoped to this agent.
     SubmitSessionReportResult submit_session_report = 58;
+    // What the Architecture tool answered.
+    ArchitectureToolResult architecture = 70;
     // The server refused the call.
     ToolRefusal refusal = 20;
   }

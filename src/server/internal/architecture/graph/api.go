@@ -1,0 +1,100 @@
+// Package graph turns one scan of a checkout into the graph that the Architecture page reads.
+//
+// The owner decided on 2026-12-15 that the server owns the Architecture graph. A graph is built
+// from three things: the scan that a client made, the plan of boundaries that the dedicated agent
+// submitted or that the server derived from the folders, and the corrections of the person. The
+// build is deterministic and reads nothing else, so the server stores the scan, the plan and the
+// corrections and builds the graph again whenever it needs it.
+//
+// The package has no database and no network. It keeps connections that the scan observed apart
+// from connections that the agent or the person stated, and it reports what it could not map.
+package graph
+
+import (
+	"errors"
+	"time"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+)
+
+// SchemaVersion is the version of the exported JSON document.
+const SchemaVersion = 1
+
+// The limits of a board, so that a large repository stays readable and a reply stays small.
+const (
+	// MaxBoardCards is the most cards inside the focus on one page of a board.
+	MaxBoardCards = 48
+	// MaxOutsideCards is the most cards on each side of the focus.
+	MaxOutsideCards = 12
+	// FolderThreshold is the number of own files above which an area groups them into folders.
+	FolderThreshold = 24
+	// MaxHits is the most results of a search.
+	MaxHits = 40
+	// MaxLookupBytes is the most text that one lookup of the agent returns.
+	MaxLookupBytes = 44 << 10
+)
+
+// ErrNoItem says that a graph holds no item of the identifier.
+var ErrNoItem = errors.New("The graph holds no such item.")
+
+// Input is everything a graph is built from.
+type Input struct {
+	// ID is the identifier of the graph, and RepositoryID and JobID say where it belongs.
+	ID, RepositoryID, JobID string
+	CreatedAt               time.Time
+	// Scan is the scan to draw. It is required.
+	Scan *linkv1.ArchitectureScan
+	// Plan holds the boundaries. Nil derives them from the scan with DefaultPlan.
+	Plan *lgtmv1.ArchitecturePlan
+	// AgentReviewed is true when the dedicated agent submitted the plan.
+	AgentReviewed bool
+	// Previous is the scan of the graph before this one, for the recent changes. It may be nil.
+	Previous *linkv1.ArchitectureScan
+	// Corrections are the corrections of the person. One whose item is gone is kept and not applied.
+	Corrections []*lgtmv1.ArchitectureCorrection
+	// Checkout, ClientID and ClientName say what was scanned.
+	Checkout             *lgtmv1.CheckoutRef
+	ClientID, ClientName string
+}
+
+// Problem is one fault of a plan, named by its field so that the agent can repair it.
+type Problem struct {
+	// Field is the place in the plan, such as `areas[3].paths[0]`.
+	Field string
+	// Message says what is wrong and, where one exists, the nearest valid value.
+	Message string
+}
+
+// Reader is what the Architecture service reads from a built graph. *Graph implements it.
+type Reader interface {
+	// Info describes the graph without its content.
+	Info() *lgtmv1.ArchitectureGraphInfo
+	// Summary holds the tour, flows, entry points, screens, findings, recent changes and corrections.
+	Summary() *lgtmv1.ArchitectureGraph
+	// Board returns one board. An empty item is the system view.
+	Board(itemID string, page uint32, hiddenKinds []lgtmv1.ArchitectureLinkKind, hiddenStatuses []lgtmv1.ArchitectureStatus) (*lgtmv1.ArchitectureBoard, error)
+	// Item returns the details of one item.
+	Item(itemID string) (*lgtmv1.ArchitectureItem, error)
+	// Connection returns the single connections behind one link of a board.
+	Connection(from, to string, page uint32) (*lgtmv1.GetArchitectureConnectionResponse, error)
+	// Search finds items by name, path, address or description.
+	Search(query string, kinds []lgtmv1.ArchitectureItemKind) *lgtmv1.SearchArchitectureResponse
+	// Path returns a path of connections between two items as a flow, or nil.
+	Path(from, to string) *lgtmv1.ArchitectureFlow
+	// Resolve turns what an agent or a person wrote, which is an item identifier, an area
+	// identifier or a path, into the identifier of an item of the graph.
+	Resolve(reference string) (string, bool)
+	// Lookup answers one lookup of the agent as text of at most MaxLookupBytes.
+	Lookup(lookup *linkv1.ArchitectureLookup) string
+	// SourceAllowed reports whether the agent may read the file: the scan lists it, and it is
+	// neither private nor an asset.
+	SourceAllowed(path string) bool
+	// Answer checks the items of an agent's answer against the graph. It returns the items that
+	// the graph holds, with their identifiers resolved, and the references that it does not hold.
+	Answer(draft *linkv1.ArchitectureAnswerDraft) ([]*lgtmv1.ArchitectureAnswerItem, []string)
+	// Export writes the graph as one file.
+	Export(format lgtmv1.ArchitectureExportFormat) (fileName, mediaType string, data []byte, err error)
+}
+
+var _ Reader = (*Graph)(nil)

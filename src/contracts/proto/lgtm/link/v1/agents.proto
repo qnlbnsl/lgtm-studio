@@ -334,6 +334,10 @@ enum AgentToolSet {
   AGENT_TOOL_SET_REPOSITORY = 3;
   // A side conversation may read project records without directing the team.
   AGENT_TOOL_SET_PROJECT_CHAT = 4;
+  // The dedicated Architecture agent of a repository: lookups in the scan, bounded source reads,
+  // the plan and answers. The start is a read-only chat without a folder. The numbers 5 to 7 stay
+  // free for other work.
+  AGENT_TOOL_SET_ARCHITECTURE = 8;
 }
 
 // Prompt sends a message to an idle agent. The command expires after 2 minutes.

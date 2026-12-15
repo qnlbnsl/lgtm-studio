@@ -87,6 +87,14 @@ export declare type Chat = Message<"lgtm.v1.Chat"> & {
    * @generated from field: string skills_level = 13;
    */
   skillsLevel: string;
+
+  /**
+   * Only for the dedicated Architecture conversation of a repository. It has the scope of a global
+   * chat, it is read-only, and it is listed on the repository's Architecture page and nowhere else.
+   *
+   * @generated from field: string architecture_repository_id = 14;
+   */
+  architectureRepositoryId: string;
 };
 
 /**
