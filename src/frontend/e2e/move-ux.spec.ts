@@ -73,7 +73,8 @@ async function open(page: Page, website: string, mode: 'repository' | 'import' |
       folders.attempts.at(-1)!.send({ change: { case: 'saved', value: repository }, position: { value: 2n } });
       return { repository, folder };
     });
-    router.rpc(ProjectService.method.createProject, () => {
+    router.rpc(ProjectService.method.createProject, (body) => {
+      expect(body.goal).toBe('Read the repository.');
       starts++;
       report = true;
       return { projectId: project.id, leadAgentId: agent.id };
@@ -109,25 +110,22 @@ async function open(page: Page, website: string, mode: 'repository' | 'import' |
   }
 }
 
-test('the repository agent column reviews and approves the waiting file', async ({ page, website }) => {
+test('the repository conversation never contains a file approval panel', async ({ page, website }) => {
   const site = await open(page, website, 'repository');
   try {
     const toggle = page.getByRole('button', { name: 'Show the conversation with the repository agent', ...exact });
     if (await toggle.isVisible()) await toggle.click();
     const column = page.getByRole('region', { name: 'Repository agent', ...exact });
-    await expect(column.getByText(waiting, exact)).toBeVisible();
-    await expect(column.getByText('This repository has an instructions file, AGENTS.md.', exact)).toHaveCount(0);
-    await column.getByRole('button', { name: 'Open file', ...exact }).click();
-    await expect(column.getByText('Run the unit tests.', exact)).toBeVisible();
-    await column.getByRole('button', { name: 'Approve', ...exact }).click();
+    await expect(column).toBeVisible();
     await expect(column.getByText(waiting, exact)).toHaveCount(0);
-    expect(site.approved).toEqual(['repo:7']);
+    await expect(column.getByRole('button', { name: 'Open file', ...exact })).toHaveCount(0);
+    expect(site.approved).toEqual([]);
   } finally {
     await site.stop();
   }
 });
 
-test('the last step of adding a folder shows a newly reported approval', async ({ page, website }) => {
+test('adding a folder opens the repository directly after the editable first message', async ({ page, website }) => {
   const site = await open(page, website, 'import');
   try {
     await expect.poll(() => page.evaluate(() => window.lgtm.store.state.server.synced)).toBe(true);
@@ -136,16 +134,14 @@ test('the last step of adding a folder shows a newly reported approval', async (
     await add.getByRole('textbox', { name: /^Folder/ }).fill(folder.resolvedPath);
     await add.getByRole('button', { name: 'Add repository', ...exact }).click();
     const start = page.getByRole('dialog', { name: 'Start repository agent', ...exact });
-    await start.getByRole('textbox', { name: 'First message', ...exact }).fill('Read the repository.');
+    const goal = start.getByRole('textbox', { name: 'First message', ...exact });
+    await expect(goal).toHaveValue(/^Read this repository/);
+    await goal.fill('Read the repository.');
     await start.getByRole('button', { name: 'Start repository agent', ...exact }).click();
-    await expect(start.getByText(waiting, exact)).toBeVisible({ timeout: 10_000 });
-    await start.getByRole('button', { name: 'Open file', ...exact }).click();
-    await start.getByRole('button', { name: 'Approve', ...exact }).click();
-    await expect(start.getByText(waiting, exact)).toHaveCount(0);
-    await start.getByRole('button', { name: 'Open repository', ...exact }).click();
+    await expect(start).toHaveCount(0);
     await expect(page).toHaveURL(/#\/r\/repo/);
     expect(site.starts()).toBe(1);
-    expect(site.approved).toEqual(['repo:7']);
+    expect(site.approved).toEqual([]);
   } finally {
     await site.stop();
   }
@@ -174,12 +170,10 @@ test('first run opens the repository agent pane without starting a project', asy
     await column.getByRole('textbox', { name: 'First message', ...exact }).fill('Read the repository.');
     expect(site.starts()).toBe(0);
     await column.getByRole('button', { name: 'Start repository agent', ...exact }).click();
-    await expect(column.getByText(waiting, exact)).toBeVisible({ timeout: 10_000 });
-    await column.getByRole('button', { name: 'Open file', ...exact }).click();
-    await column.getByRole('button', { name: 'Approve', ...exact }).click();
+    await expect.poll(site.starts).toBe(1);
     await expect(column.getByText(waiting, exact)).toHaveCount(0);
     expect(site.starts()).toBe(1);
-    expect(site.approved).toEqual(['repo:7']);
+    expect(site.approved).toEqual([]);
   } finally {
     await site.stop();
   }

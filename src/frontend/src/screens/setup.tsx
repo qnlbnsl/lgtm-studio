@@ -21,7 +21,7 @@ import {
   cancelGitHubSignIn, connectionsOffered, getGitHubSignIn, githubWebAddress, listSignInAccounts, searchSignInRepositories,
   startGitHubSignIn, type GitHubAccountRow, type GitHubRepositoryRow, type GitHubSignInStart,
 } from '../server/connections';
-import { repoTracking, setUpRepository, trackRepository } from '../server/repositories';
+import { repoTracking, setUpRepository, trackRepository, waitForClone } from '../server/repositories';
 import { agentActionFailure as actionText } from '../server/agent-copy';
 import { cloneFailure } from './service';
 import { passWelcome, welcomePath } from '../welcome';
@@ -600,7 +600,7 @@ function LinkTab({ p, machine, workspace }: { p: Picker; machine: Machine | unde
 // ---- adding the picks -----------------------------------------------------------------------------------------
 /** One repository of the done step: what was picked, and how its addition or clone goes. */
 export interface AddRow {
-  pick: RepoPick; phase: 'adding' | 'cloning' | 'added' | 'cloned' | 'failed'; text?: string;
+  pick: RepoPick; phase: 'adding' | 'queued' | 'cloning' | 'added' | 'cloned' | 'failed'; text?: string;
   repositoryId?: string; path: string;
 }
 
@@ -661,16 +661,29 @@ export function useAdding({ s, scope, machine, workspace }: {
         ...(pick.kind === 'link' && pick.parent !== workspace && { parentFolder: pick.parent }),
       });
       patch(pick.key, { phase: 'cloning', repositoryId: repository.id });
+      await waitForClone(scope, repository, clientId);
     } catch (error) {
       if (expireSession(scope, error)) return;
       patch(pick.key, { phase: 'failed', text: pick.kind === 'folder' ? folderFailure(error).text : actionText(error) });
     }
   };
 
+  const cloneInOrder = async (picks: RepoPick[]) => {
+    for (const pick of picks) {
+      if (!scope?.isCurrent()) return;
+      if (pick.kind === 'folder') continue;
+      patch(pick.key, { phase: 'cloning' });
+      await addOne(pick);
+    }
+  };
+
   const add = (picks: RepoPick[]) => {
-    setRows(picks.map((pick) => ({ pick, phase: pick.kind === 'folder' ? 'adding' : 'cloning', path: pick.kind === 'folder' ? pick.shown : clonePath(pick) })));
+    setRows(picks.map((pick) => ({ pick, phase: pick.kind === 'folder' ? 'adding' : sample ? 'cloning' : 'queued', path: pick.kind === 'folder' ? pick.shown : clonePath(pick) })));
     if (sample) addSample(picks);
-    else for (const pick of picks) void addOne(pick);
+    else {
+      for (const pick of picks) if (pick.kind === 'folder') void addOne(pick);
+      void cloneInOrder(picks);
+    }
   };
 
   // A clone on a server finishes when the repositories watch shows its folder on the machine, or fails with its reason.
@@ -683,7 +696,7 @@ export function useAdding({ s, scope, machine, workspace }: {
     const folder = repo.folders[clientId];
     return folder ? { ...row, phase: 'cloned', path: folder } : row;
   });
-  const running = shown.some((r) => r.phase === 'adding' || r.phase === 'cloning');
+  const running = shown.some((r) => r.phase === 'adding' || r.phase === 'queued' || r.phase === 'cloning');
   return { rows: shown, add, running, reset: () => setRows([]) };
 }
 
@@ -704,8 +717,8 @@ export function DoneList({ rows, machine, onTalk, working }: {
         <span><b>{r.pick.name}</b><small class="mono">{r.path}</small>{r.phase === 'failed' && <small class="error-text" role="alert">{r.text}</small>}
           {r.phase === 'cloned' && <small>{t('setup.done.no_agent')}</small>}</span>
         <span class="gs-end">
-          <span role="status" class={cx('gs-state', readyRepository(r) && 'ok', r.phase === 'failed' && 'err', (r.phase === 'adding' || r.phase === 'cloning') && 'off')}>
-            {r.phase === 'adding' || r.phase === 'cloning' ? <Spinner /> : <Icon name={r.phase === 'failed' ? 'circle-alert' : 'circle-check'} size={14} />}
+          <span role="status" class={cx('gs-state', readyRepository(r) && 'ok', r.phase === 'failed' && 'err', (r.phase === 'adding' || r.phase === 'queued' || r.phase === 'cloning') && 'off')}>
+            {r.phase === 'adding' || r.phase === 'queued' || r.phase === 'cloning' ? <Spinner /> : <Icon name={r.phase === 'failed' ? 'circle-alert' : 'circle-check'} size={14} />}
             {t(`setup.done.${r.phase}` as 'setup.done.added')}
           </span>
           {onTalk && readyRepository(r) &&

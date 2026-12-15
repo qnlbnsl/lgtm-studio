@@ -16,7 +16,7 @@ import { AgentService, HarnessDescriptionFailure } from '@lgtm/api/agents';
 import { ClientService, ClientState, type ApproveClientRequest, type ClientSchema } from '@lgtm/api/clients';
 import { ConnectionService, GithubAccountKind, GithubMode } from '@lgtm/api/connections';
 import { HarnessSettingsService } from '@lgtm/api/harness_settings';
-import { ProjectService, type SetUpRepositoryRequest } from '@lgtm/api/projects';
+import { ProjectService, RepositorySetupState, CloneFailureReason, type SetUpRepositoryRequest } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
 import { SignInAttemptState, SignInKind, SignInMachineState, SignInService } from '@lgtm/api/signins';
@@ -426,6 +426,9 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
     const resolvedRoot = workspaceFolder || '/work/studio-test';
     const tracked = { id: 'infra', name: 'infra', mainBranch: '', tracked: true, cloneLink: 'https://github.com/acme/infra.git', folders: [], letters: 'IN' };
     const repositories = controlledAgentWatch(ProjectService.method.watchRepositories);
+    const batch = tab === 'GitHub' && !!workspaceFolder;
+    const choices = (batch ? ['infra', 'tools', 'site'] : ['infra']).map((name) =>
+      ({ ...tracked, id: name, name, cloneLink: 'https://github.com/acme/' + name + '.git' }));
     const setUps: SetUpRepositoryRequest[] = [];
     const server = await serveAgentServer({ pageOrigin: web, tls: true, routes(router) {
       router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true,
@@ -461,8 +464,8 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
       router.rpc(ProjectService.method.addRepository, () => ({}));
       router.rpc(ProjectService.method.listFolders, ({ path }) => ({ resolvedPath: path, folders: path === '~' ? [{ name: 'studio-test' }] : [] }));
       router.rpc(ConnectionService.method.listGitHubAccounts, () => ({ accounts: [{ login: 'acme', kind: GithubAccountKind.ORGANIZATION, connectedBy: GithubMode.SIGN_IN }] }));
-      router.rpc(ConnectionService.method.searchGitHubRepositories, () => ({ repositories: [{ fullName: 'acme/infra', httpsLink: tracked.cloneLink }] }));
-      router.rpc(ProjectService.method.trackRepository, () => ({ repository: tracked }));
+      router.rpc(ConnectionService.method.searchGitHubRepositories, () => ({ repositories: choices.map((r) => ({ fullName: 'acme/' + r.name, httpsLink: r.cloneLink })) }));
+      router.rpc(ProjectService.method.trackRepository, ({ link }) => ({ repository: choices.find((r) => r.cloneLink === link)! }));
       router.rpc(ProjectService.method.setUpRepository, (body) => { setUps.push(body); return { operationId: 'clone-operation' }; });
     } });
     try {
@@ -486,7 +489,11 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
       await page.getByRole('tab', { name: tab, ...exact }).click();
       if (tab === 'Git link') await page.getByRole('textbox', { name: 'Repository link', ...exact }).fill(tracked.cloneLink);
       else await row(page, /^acme\/infra/).click();
-      await expect(primary(page)).toHaveText(workspaceFolder ? 'Add 2 repositories' : 'Add 1 repository');
+      if (batch) {
+        await row(page, /^acme\/tools/).click();
+        await row(page, /^acme\/site/).click();
+      }
+      await expect(primary(page)).toHaveText(batch ? 'Add 4 repositories' : workspaceFolder ? 'Add 2 repositories' : 'Add 1 repository');
       await primary(page).click();
       await continueAddons(page);
 
@@ -511,6 +518,18 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
       repositories.attempts.at(-1)!.send({ change: { case: 'saved', value: { ...tracked, mainBranch: 'main',
         folders: [{ id: 'infra-folder', clientId: machine.id, resolvedPath: `${resolvedRoot}/infra` }] } }, position: { value: 2n } });
       await expect(infra).toContainText('Cloned');
+      if (batch) {
+        await expect.poll(() => setUps.map((r) => r.repositoryId)).toEqual(['infra', 'tools']);
+        await expect(done.getByRole('listitem').filter({ hasText: 'site' })).toContainText('Queued');
+        for (const [index, repo] of choices.entries()) {
+          if (!index) continue;
+          await expect.poll(() => setUps[index]?.repositoryId).toBe(repo.id);
+          repositories.attempts.at(-1)!.send({ change: { case: 'saved', value: { ...repo,
+            setup: { clientId: machine.id, state: RepositorySetupState.FAILED, failure: CloneFailureReason.CLONE_FAILED },
+          } }, position: { value: BigInt(index + 2) } });
+        }
+        await expect(done.getByRole('alert')).toHaveCount(3);
+      }
       await expect(infra).toContainText('No agent yet. Choose one on the repository page to start it.');
       await expect(page.getByRole('heading', { name: 'infra is ready', ...exact })).toBeVisible();
       await page.getByRole('button', { name: 'Talk to a repository', ...exact }).click();

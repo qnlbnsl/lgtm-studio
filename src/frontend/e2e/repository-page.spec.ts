@@ -169,6 +169,9 @@ pageTest('the owner starts the repository agent on a folder, and its column and 
   const model = column.getByLabel('Model', exact);
   await expect(subscription).toHaveValue(pageClaude.signIn.id);
   await expect(model.getByRole('option', { name: 'Sonnet', ...exact })).toHaveCount(1);
+  await expect(column.getByLabel('First message', exact)).toHaveValue(/^Read this repository/);
+  await expect(start).toBeEnabled();
+  await column.getByLabel('First message', exact).fill('   ');
   await expect(start, 'The agent needs a first message.').toBeDisabled();
 
   await column.getByLabel('First message', exact).fill('Read the repository and tell me how it is tested.');

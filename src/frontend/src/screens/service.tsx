@@ -19,7 +19,7 @@ import {
   Icon, cx, update, store, go, swap, href, ago, clock, dayLabel, useNow, useQuery, uid, MIN, HOUR, DAY, live, refuse,
 } from '../lib';
 import {
-  usableSubscription, HARNESSES, PERMISSION_MODES, permissionModesOf, offeredLevel, KIND_LABEL, byId, projectOf, repoOf, agentOf, teamsOf, teamName, agentsOfTeam, agentsOfProject,
+  usableSubscription, HARNESSES, PERMISSION_MODES, permissionModesOf, KIND_LABEL, byId, projectOf, repoOf, agentOf, teamsOf, teamName, agentsOfTeam, agentsOfProject,
   machineOf, subOf, subLabel, agentStatus, routeForAgent, routeForRequest, openRequests, hasEffort, harnessOfModel, WORK_KINDS, proposeAssignment,
   sampleIdentifiers, USAGE_WARN_PERCENT,
 } from '../data';
@@ -37,7 +37,7 @@ import { RunMode } from '@lgtm/api/harness_settings';
 import { ClientIsolationKind, ClientIsolationState, type ClientIsolation } from '@lgtm/api/clients';
 import { GithubAccountKind, GithubMode } from '@lgtm/api/connections';
 import { agentChoicesPending, agentLevelPending, permissionSettingsPending, setAgentChoicesOnServer, setPermissionSettingsOnServer } from '../server/agent-actions';
-import { agentChoiceMenus, currentChoices, currentMachine, repositoryAgentOf, retainedAgent } from '../server/agent-records';
+import { agentChoiceMenus, currentMachine, repositoryAgentOf, retainedAgent } from '../server/agent-records';
 import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy';
 import { choiceSignedIn, suggestSignInName } from '../server/harness-signin';
 import {
@@ -46,7 +46,6 @@ import {
   type GitHubAccountRow, type GitHubConnections, type GitHubRepositoryRow,
 } from '../server/connections';
 import { LINK_BYTES, repoTracking, setUpRepository, trackRepository, untrackRepository } from '../server/repositories';
-import { realLeadChoiceOptions, resolveRealLeadChoice } from '../project-lead';
 import { MainBranch } from './main-branch';
 import { currentPermissionSettings, permissionLevel, permissionMode, requestsOffered } from '../server/requests';
 import { ruleText } from '../thread';
@@ -1260,8 +1259,6 @@ export function cloneFailure(reason: CloneFailureReason, name: string, machine: 
   }
 }
 
-const SETUP_HARNESS = 'claude';
-interface SetUpPick { harness?: string; modelId?: string; effortId?: string; permissionLevel: PermissionLevel }
 /** "Repository setup" on a server: the set-up of a tracked repository on a machine, and the end of its tracking. */
 function RealRepoSetup({ s, repo: r }: { s: State; repo: Repo }) {
   const [scope] = useState(server.captureSession);
@@ -1270,28 +1267,14 @@ function RealRepoSetup({ s, repo: r }: { s: State; repo: Repo }) {
   // A machine without the role "Agents" takes no repository (stage 2, part 11, rule 5).
   const agentMachines = s.machines.filter(runsAgents);
   const [clientId, setClientId] = useState(() => (agentMachines.find((m) => m.status === 'online') ?? agentMachines[0])?.id ?? '');
-  const [pick, setPick] = useState<SetUpPick>({ permissionLevel: PermissionLevel.AUTOMATIC_REVIEW });
   const [phase, setPhase] = useState<'idle' | 'sending' | 'sent' | 'stopping'>('idle');
   const [feedback, setFeedback] = useState('');
   const sentFrom = useRef<typeof setup>(undefined);
   useEffect(() => { document.title = tx('service.repository.document_title', { repo: r.name }); return () => { document.title = tx('service.document_title'); }; }, [r.name]);
   // A sent set-up waits until the repositories watch shows its clone.
   useEffect(() => { if (phase === 'sent' && setup !== sentFrom.current) setPhase('idle'); }, [phase, setup]);
-  const edit = (apply: () => void) => { setFeedback(''); apply(); };
-
-  const m = byId(s.machines, clientId);
-  const options = scope && currentChoices(scope) ? realLeadChoiceOptions(scope, clientId) : [];
-  const harness = pick.harness ?? (options.some((c) => c.harness === SETUP_HARNESS) ? SETUP_HARNESS : options[0]?.harness);
-  const offered = options.find((c) => c.harness === harness)?.result;
-  const description = offered?.case === 'description' ? offered.value : undefined;
-  const models = description?.models ?? [];
-  const efforts = !description ? [] : pick.modelId === undefined ? description.defaultModelEfforts : models.find((x) => x.id === pick.modelId)?.efforts ?? [];
-  // A level that the harness does not offer gives way to Automatic review, or the next lower offered level (second review m1).
-  const level = offeredLevel(description?.levels, pick.permissionLevel, PermissionLevel.AUTOMATIC_REVIEW);
-  const choice = scope && harness && m?.status === 'online' ? resolveRealLeadChoice(scope, clientId, {
-    harness, ...(pick.modelId !== undefined && { modelId: pick.modelId }), ...(pick.effortId !== undefined && { effortId: pick.effortId }),
-    permissionLevel: pick.permissionLevel,
-  }) : undefined;
+  // Clone first. Every import opens the same editable start form in the repository.
+  const m = byId(agentMachines, clientId);
   const busy = cloning || phase !== 'idle';
   const on = setup ? byId(s.machines, setup.clientId) : undefined;
   const onName = on?.name ?? tx('repositories.tracking.the_machine');
@@ -1301,15 +1284,14 @@ function RealRepoSetup({ s, repo: r }: { s: State; repo: Repo }) {
   // An archived project does not keep a repository (issue 1537). The server names what else refuses the removal.
   const held = s.projects.some((p) => p.repo === r.id && !p.archived);
   const why = feedback || (!agentMachines.some((x) => x.status === 'online') ? tx('repositories.tracking.no_online_machine')
-    : m && m.status !== 'online' ? tx('repositories.page.machine_offline', { name: m.name })
-    : m && scope && currentChoices(scope) && !description ? tx('repositories.page.no_signed_in_harness') : '');
+    : m && m.status !== 'online' ? tx('repositories.page.machine_offline', { name: m.name }) : '');
 
   const start = async () => {
-    if (!scope || busy || !choice) return;
+    if (!scope || busy || m?.status !== 'online') return;
     sentFrom.current = setup;
     setPhase('sending'); setFeedback('');
     try {
-      await setUpRepository(scope, { repositoryId: r.id, clientId, ...choice });
+      await setUpRepository(scope, { repositoryId: r.id, clientId });
       if (scope.isCurrent()) setPhase('sent');
     } catch (e) {
       if (!scope.isCurrent() || server.expireSession(scope, e)) return;
@@ -1335,10 +1317,6 @@ function RealRepoSetup({ s, repo: r }: { s: State; repo: Repo }) {
     title: tx('service.repo_setup.stop_tracking_name', { name: r.name }), action: tx('service.repo_setup.stop_tracking'),
     body: tx('service.repo_setup.the_repository_leaves_the_list_nothing'), lost: [], onConfirm: () => { void stop(); },
   });
-  const field = (id: string, label: string, control: ComponentChildren) => <div class="field">
-    <label for={id}>{label}</label>
-    {control}
-  </div>;
   return <div class="view-body">
     <form class="page rs" data-main aria-busy={busy} onSubmit={(e) => { e.preventDefault(); void start(); }}>
       <h1 class="mono">{r.name}</h1>
@@ -1348,33 +1326,13 @@ function RealRepoSetup({ s, repo: r }: { s: State; repo: Repo }) {
         <dt>{tx('service.repo_setup.folder')}</dt><dd class="mono">{folderOn?.workspace ? `${folderOn.workspace}/${r.name}` : '—'}</dd>
         <dt>{tx('repositories.page.main_branch')}</dt><dd><MainBranch r={r} disabled={busy} /></dd>
       </dl>
-      <div class="col" style="gap:var(--space-3);max-width:480px">
-        {field('rs-harness', tx('repositories.page.harness'), <select id="rs-harness" class="select" value={harness ?? ''} disabled={busy || !options.length}
-          onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ harness: value, permissionLevel: pick.permissionLevel })); }}>
-          {options.map((c) => <option key={c.harness} value={c.harness}>{HARNESSES[c.harness]?.name ?? c.harness}</option>)}
-        </select>)}
-        {field('rs-model', tx('repositories.page.model'), <select id="rs-model" class="select" value={pick.modelId ?? ''} disabled={busy || !description}
-          onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ ...pick, harness, modelId: value || undefined, effortId: undefined })); }}>
-          <option value="">{tx('repositories.page.harness_default')}</option>
-          {models.map((x) => <option key={x.id} value={x.id}>{x.label || x.id}</option>)}
-        </select>)}
-        {field('rs-effort', tx('repositories.page.effort'), <select id="rs-effort" class="select" value={pick.effortId ?? ''} disabled={busy || !efforts.length}
-          onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ ...pick, harness, effortId: value || undefined })); }}>
-          <option value="">{tx('repositories.page.harness_default')}</option>
-          {efforts.map((o) => <option key={o.id} value={o.id}>{o.label || o.id}</option>)}
-        </select>)}
-        {field('rs-level', tx('repositories.page.permission'), <select id="rs-level" class="select" value={String(level)} disabled={busy}
-          onChange={(e) => { const value = Number(e.currentTarget.value) as PermissionLevel; edit(() => setPick({ ...pick, permissionLevel: value })); }}>
-          {permissionModesOf(description?.levels).map((mode) => <option key={mode} value={String(PERMISSION_MODES.indexOf(mode) + 1)}>{mode}</option>)}
-        </select>)}
-      </div>
       {why && <p class={feedback ? 'error-text' : 'muted'} role={feedback ? 'alert' : undefined} style="margin:0;overflow-wrap:anywhere">{why}</p>}
       <div class="rs-act">
         <select class="select" aria-label={tx('service.repo_setup.machine')} value={cloning ? setup!.clientId : clientId} disabled={busy}
-          onChange={(e) => { const value = e.currentTarget.value; edit(() => { setClientId(value); setPick({ permissionLevel: pick.permissionLevel }); }); }}>
+          onChange={(e) => { const value = e.currentTarget.value; setFeedback(''); setClientId(value); }}>
           {agentMachines.map((x) => <option key={x.id} value={x.id} disabled={x.status !== 'online'}>{x.name}{x.status !== 'online' ? (" " + tx('service.repo_setup.offline')) : ''}</option>)}
         </select>
-        <button type="submit" class="btn primary" disabled={busy || !choice} aria-busy={busy && phase !== 'stopping'}>
+        <button type="submit" class="btn primary" disabled={busy || m?.status !== 'online'} aria-busy={busy && phase !== 'stopping'}>
           {busy && phase !== 'stopping' ? tx('service.repo_setup.setting_up') : m ? tx('service.repo_setup.set_up_on_name', { name: m.name }) : tx('service.repo_setup.set_up_on_a_machine')}
         </button>
         <span class="grow" />

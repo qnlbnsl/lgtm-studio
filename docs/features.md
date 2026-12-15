@@ -3103,3 +3103,15 @@ After a repository is added, the screen asks which harness and model lead the re
 It then shows a first message for the repository agent that is filled from a template.
 The template tells the agent to read the repository, report what it found, propose the set-up for Studio and write the read-up.
 The owner can change the text before sending it.
+
+## Repository imports and chat starts
+
+On 2026-12-14, the owner chose automatic import of the root `AGENTS.md` in every deployment mode.
+Each start reads the current instructions and expands local imports once.
+File size, encoding and checkout boundaries still apply.
+Repository hooks and settings keep their own permissions.
+A standalone `CLAUDE.md` still needs approval in the repository settings.
+
+Setup queues repository clones on the selected machine.
+The repository page offers one editable first message after cloning.
+An owner follow-up replaces the initial request when a repository conversation needs a new session.

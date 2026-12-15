@@ -6,7 +6,7 @@ import {
   CloneFailureReason, PlanGoalState, ProjectKind, RepositorySetupState, type CreateProjectResponse, type Project as ProjectRecord, type Repository,
   type WatchRepositoriesResponse,
 } from '@lgtm/api/projects';
-import { update } from '../lib';
+import { store, update } from '../lib';
 import type { Repo, RepoGoal, State } from '../types';
 import { actionOptions, createProject, projectIntent, requestKey, type ProjectIntent } from './agent-actions';
 import { agentActionUnresolved } from './agent-copy';
@@ -65,6 +65,30 @@ function toRepo(repository: Repository, previous?: Repo): Repo {
 // repository nor a snapshot after the call was sent.
 let deliveries = 0;
 const deliveredAt = new Map<string, number>();
+const cloneWaiters = new Set<(state: State) => void>();
+
+/** The client accepts one clone at a time. Wait for the actual result before
+ * submitting the next command, even if the owner has already opened Home. */
+export function waitForClone(scope: SessionScope, repository: Repository, clientId: string): Promise<void> {
+  const previous = trackingOf(repository).setup;
+  return new Promise((resolve) => {
+    const finish = () => {
+      cloneWaiters.delete(check);
+      scope.signal.removeEventListener('abort', finish);
+      resolve();
+    };
+    const check = (state: State) => {
+      const current = state.repos.find((r) => r.id === repository.id);
+      if (!scope.isCurrent() || !current || current.folders[clientId]) return finish();
+      const setup = repoTracking(current).setup;
+      if (setup?.clientId === clientId && setup.state === 'failed' &&
+          (previous?.state !== 'failed' || previous.startedAt !== setup.startedAt)) finish();
+    };
+    scope.signal.addEventListener('abort', finish, { once: true });
+    cloneWaiters.add(check);
+    check(store.state);
+  });
+}
 
 export function applyRepositoryChange(s: State, { change }: WatchRepositoriesResponse): void {
   const previous = (id: string) => s.repos.find((r) => r.id === id);
@@ -78,6 +102,7 @@ export function applyRepositoryChange(s: State, { change }: WatchRepositoriesRes
   } else if (change.case === 'removedId') {
     s.repos = s.repos.filter((r) => r.id !== change.value);
   }
+  for (const check of cloneWaiters) check(s);
 }
 
 // ---- the calls of the repository page ------------------------------------------------

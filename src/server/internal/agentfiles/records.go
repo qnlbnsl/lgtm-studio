@@ -70,7 +70,7 @@ ORDER BY decided_at DESC, sha256 LIMIT $2`, repositoryID, maxApprovals)
 func listApprovals(ctx context.Context, q machines.Querier, repositoryID string) ([]*lgtmv1.RepositoryFileApproval, error) {
 	rows, err := q.Query(ctx, `
 SELECT sha256, name, decision, text, seen_at, decided_at FROM repository_file_approvals
-WHERE repository_id = $1 ORDER BY seen_at DESC, sha256`, repositoryID)
+WHERE repository_id = $1 AND name = 'CLAUDE.md' ORDER BY seen_at DESC, sha256`, repositoryID)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +110,7 @@ func decide(ctx context.Context, tx *store.Tx, repositoryID string, hash []byte,
 	}
 	tag, err := tx.Exec(ctx, `
 UPDATE repository_file_approvals SET decision = $3, decided_at = clock_timestamp()
-WHERE repository_id = $1 AND sha256 = $2`, repositoryID, hash, decision)
+WHERE repository_id = $1 AND sha256 = $2 AND name = 'CLAUDE.md'`, repositoryID, hash, decision)
 	if err != nil {
 		return err
 	}
@@ -136,9 +136,8 @@ func validRepositoryFile(file *linkv1.RepositoryFile) bool {
 	return len(text) <= MaxRepositoryFileBytes && utf8.ValidString(text) && string(sum[:]) == string(file.GetSha256())
 }
 
-// ObserveAgentStarted records the managed file receipt and the repository file, and opens one request for
-// a content that the owner has neither approved nor refused (rules 34 and 34b). It runs in the
-// link's write, before the Agents part applies the report.
+// ObserveAgentStarted saves the start receipt before Agents applies the report.
+// Only a CLAUDE.md fallback may request approval, even from an older client.
 func (s *Service) ObserveAgentStarted(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 	report := event.GetAgentStarted()
 	digest := report.GetAppliedFilesSha256()
@@ -167,7 +166,7 @@ WHERE agent_id = $1 AND start_id = $2 AND machine_id = $3
   AND EXISTS (SELECT 1 FROM agents WHERE id = $1 AND start_id = $2 AND machine_id = $3
               AND state IN ('starting', 'working', 'idle') AND (run_id IS NULL OR run_id = $7))`,
 		report.GetAgentId(), report.GetStartId(), machineID, data, len(digest) != 0, digest, report.GetRunId())
-	if err != nil || tag.RowsAffected() == 0 || file == nil || file.Text == nil {
+	if err != nil || tag.RowsAffected() == 0 || file == nil || file.Text == nil || file.GetName() == "AGENTS.md" {
 		return err
 	}
 	var projectID string
@@ -185,7 +184,8 @@ WHERE agent_id = $1 AND start_id = $2 AND machine_id = $3
 	tag, err = tx.Exec(ctx, `
 INSERT INTO repository_file_approvals (repository_id, sha256, name, decision, text, seen_at)
 VALUES ($1, $2, $3, 'waiting', $4, clock_timestamp())
-ON CONFLICT (repository_id, sha256) DO NOTHING`, repositoryID, file.GetSha256(), file.GetName(), file.GetText())
+ON CONFLICT (repository_id, sha256) DO UPDATE SET name = excluded.name
+WHERE repository_file_approvals.name = 'AGENTS.md'`, repositoryID, file.GetSha256(), file.GetName(), file.GetText())
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}

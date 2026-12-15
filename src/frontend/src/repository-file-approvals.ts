@@ -3,7 +3,7 @@ import { RepositoryFileDecision, type RepositoryFileApproval } from '@lgtm/api/a
 
 /** The repository file versions that still need the owner's decision. */
 export function waitingRepositoryFiles(rows: readonly RepositoryFileApproval[]): RepositoryFileApproval[] {
-  return rows.filter((row) => row.decision === RepositoryFileDecision.WAITING);
+  return rows.filter((row) => row.name !== 'AGENTS.md' && row.decision === RepositoryFileDecision.WAITING);
 }
 
 /** Approval belongs to the repository content, so a filename change keeps the previous text. */

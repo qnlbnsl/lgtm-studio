@@ -262,12 +262,16 @@ func TestResumeStoppedBeforeStartKeepsSession(t *testing.T) {
 func TestResumeRetriesOnlyTheUnstartedOwnerOpening(t *testing.T) {
 	for _, tc := range []struct{ name, state, prefix string }{
 		{"fresh", "starting", initialRecordsGoal + "\n\n"},
+		{"repository", "starting", ""},
 		{"saved", "stopped", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newActionsFixture(t)
 			f.service.commands = resumeCommandFixture{f.commands}
 			lead := f.lead(t, f.connected, tc.state, tc.state == "starting")
+			if tc.name == "repository" {
+				storetest.Exec(t, f.observer, "UPDATE projects SET kind='repository' WHERE id=$1", lead.project)
+			}
 			f.signedInChoice(t, lead)
 			fail := func() {
 				t.Helper()
@@ -306,7 +310,7 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id=$1 AND number=$2 AND turn
 			const followUp = "  Investigate the failed check.  "
 			first := resume(followUp, followUp, "owner")
 			fail()
-			if tc.state == "starting" {
+			if tc.name == "fresh" {
 				// An earlier server stored the goal in the owner's row too.
 				f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
 					_, err := tx.Exec(ctx, "UPDATE thread_items SET text=$3 WHERE agent_id=$1 AND number=$2", lead.agent, first, tc.prefix+followUp)

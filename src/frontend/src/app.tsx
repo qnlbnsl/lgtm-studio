@@ -671,8 +671,8 @@ const realView = (tab: string, rest: string[]) => {
 const REAL_TABS = ['end-result', 'center', 'board', 'questions', 'status', 'message-board', 'agents', 'actions', 'design', 'files', 'git', 'settings'];
 
 // `column` takes the place of the agent's conversation, such as the start of a repository agent that does not exist yet.
-function RealProjectShell({ s, lead, column, columnHeader, label, route, home, tabrow, flush, list = false, children }: {
-  s: State; lead?: Agent | undefined; column?: ComponentChildren; columnHeader?: ComponentChildren; label?: string; route: Route; home: boolean; tabrow: ComponentChildren; flush: boolean;
+function RealProjectShell({ s, lead, column, label, route, home, tabrow, flush, list = false, children }: {
+  s: State; lead?: Agent | undefined; column?: ComponentChildren; label?: string; route: Route; home: boolean; tabrow: ComponentChildren; flush: boolean;
   list?: boolean; children: ComponentChildren;
 }) {
   const scope = server.captureSession();
@@ -722,7 +722,6 @@ function RealProjectShell({ s, lead, column, columnHeader, label, route, home, t
     {tabrow}
     <div ref={cols} class={cx('mc-cols', !both && 'solo')} style={resizable && s.prefs.talkWidth ? { '--talk-w': s.prefs.talkWidth + 'px' } : undefined}>
       {talk && <section ref={talkEl} class="mc-talk" aria-label={label ?? lead?.name}>
-        {columnHeader}
         {column ?? (scope && lead && <RealAgentThread key={lead.id} s={s} agent={lead} scope={scope} />)}
         {resizable && <Resizer side="right" label={tx('mission.project_shell.resize_the_conversation')} tip={false}
           value={widths.talk} min={320} max={Math.max(320, widths.all - 360)} reset={null} onChange={(v) => act.setPref('talkWidth', v)} />}

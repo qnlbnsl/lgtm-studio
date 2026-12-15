@@ -12,11 +12,8 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
-// The repository file, stage 2, part 10, rules 30 to 34e. A repository may hold its own instruction
-// file, CLAUDE.md or AGENTS.md at the root of the agent's working folder. The runner reads it after
-// the folder is ready and before session/new. It gives the file to the agent only when the owner
-// approved its content, by its SHA-256, and otherwise reports its text so that the server asks the
-// owner. The repository's harness settings are never read (rule 35).
+// Every harness uses the checked AGENTS.md automatically. A CLAUDE.md fallback
+// still needs approval of its expanded content. Harness settings remain separate.
 
 // repositoryFileLimit is the largest repository file that reaches an agent, after the replacement of
 // its import lines (rule 32), and the largest text that AgentStarted carries (rule 34b).
@@ -31,11 +28,8 @@ func repositoryFileNames(_ string) []string {
 	return []string{"AGENTS.md", "CLAUDE.md"}
 }
 
-// readRepositoryFile reads the repository file of a start from its working folder. It returns the
-// report of AgentStarted, or nil when the folder holds no file, and the text that the agent gets,
-// which is empty unless the file's SHA-256 is one of the approved values (rule 34a). The report
-// carries the text of a file that is not given only when the file is within its bound and valid
-// UTF-8 (rule 34b). Every read goes through a root of the folder, so a link never leads outside it.
+// readRepositoryFile returns a receipt and the instructions to append locally.
+// Only text awaiting a decision goes back to the server. All reads stay inside the root.
 func readRepositoryFile(dir *os.File, harness string, approved [][]byte) (*linkv1.RepositoryFile, string) {
 	if dir == nil {
 		return nil, ""
@@ -63,6 +57,10 @@ func readRepositoryFile(dir *os.File, harness string, approved [][]byte) (*linkv
 		report.Size, report.Sha256 = uint64(len(text))+extra, textSum[:]
 		if report.Size > repositoryFileLimit || !utf8.Valid(text) {
 			return report, ""
+		}
+		if name == "AGENTS.md" {
+			report.Given = true
+			return report, string(text)
 		}
 		for _, value := range approved {
 			if bytes.Equal(value, report.Sha256) {

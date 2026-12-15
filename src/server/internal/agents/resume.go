@@ -561,7 +561,13 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 					message = suffix
 				}
 			}
-			start.Goal += "\n\n" + message
+			if folder.repository && chatID == "" {
+				// A repository conversation has no project phase to reconstruct.
+				// A new owner message replaces the initial setup request.
+				start.Goal = message
+			} else {
+				start.Goal += "\n\n" + message
+			}
 			opening = message
 		}
 	case withoutTurn:

@@ -27,8 +27,9 @@ func TestCursorLaunchReceivesTheApprovedRepositoryInstructions(t *testing.T) {
 		{"CLAUDE fallback", map[string]string{"CLAUDE.md": rules}, "CLAUDE.md", rules, rules},
 		{"AGENTS imports", map[string]string{"AGENTS.md": "@rules.md\n", "rules.md": rules}, "AGENTS.md", rules, rules},
 		{"CLAUDE imports", map[string]string{"CLAUDE.md": "@rules.md\n", "rules.md": rules}, "CLAUDE.md", rules, rules},
-		{"unapproved", map[string]string{"AGENTS.md": rules}, "AGENTS.md", "", ""},
-		{"changed import", map[string]string{"AGENTS.md": "@rules.md\n", "rules.md": "Changed rule.\n"}, "AGENTS.md", rules, ""},
+		{"automatic", map[string]string{"AGENTS.md": rules}, "AGENTS.md", "", rules},
+		{"unapproved fallback", map[string]string{"CLAUDE.md": rules}, "CLAUDE.md", "", ""},
+		{"changed import", map[string]string{"AGENTS.md": "@rules.md\n", "rules.md": "Changed rule.\n"}, "AGENTS.md", rules, "Changed rule.\n"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			caller := &fakeInstructions{replies: []fakeInstructionsReply{{text: instructions}}}
