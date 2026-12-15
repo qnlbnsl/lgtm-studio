@@ -11,6 +11,7 @@ import {
   openRequests, permissionModesOf, roleLabel,
   taskPath, CONTEXT_WARN_PERCENT, agentWaitWord, agentTerminalPlace,
 } from '../data';
+import { toolKindLabel } from '../tool-output';
 import { pendingTool, turnActivity } from '../turn-activity';
 import { useTestRuns } from '../server/tests';
 import { ownerAnswerId } from '../answer-feedback';
@@ -27,7 +28,7 @@ import { followLeadThread, messageReferences, type LeadThreadView } from '../ser
 import { refusedAgentSignIn, survivalFailureText, threadNote, threadToolStatus } from '../server/agent-copy';
 import { captureSession, type SessionScope } from '../server/sync';
 import { useBoard, useTeams, workOffered } from '../server/work-records';
-import { agentRunsLine } from '../harnesses';
+import { agentRunsLine, harnessName } from '../harnesses';
 import { RefusedStartNote } from '../signins';
 import { agentFilesOffered, openSetup } from '../agent-files';
 import { openServerAgentTerminal } from './terminal';
@@ -341,6 +342,12 @@ function noticeRow(key: string, text: string): ThreadRow {
   </details> };
 }
 
+// Keep elapsed time live without rerendering the transcript every second.
+function Elapsed({ from }: { from: number }) {
+  const seconds = Math.max(0, Math.floor((useNow(1000) - from) / 1000));
+  return <span class="num">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>;
+}
+
 export function RealAgentThread({ s, agent, scope, project, readOnly, focusId }: { s: State; agent: Agent; scope: SessionScope; project?: Project; readOnly?: boolean; focusId?: string }) {
   const projectId = project?.id;
   const hasWork = !!projectId && workOffered();
@@ -360,29 +367,43 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId }:
   const stopping = record?.stopping && !isFinal(record);
   const wait = record && !stopping ? agentWaitWord(s, shown) : null;
   const request = wait && openRequests(s, { agent: agent.id })[0];
+  const starting = actions.resuming || record?.state === AgentState.STARTING;
+  const working = record?.state === AgentState.WORKING;
+  const machine = record && machineOf(s, record.clientId);
+  const disconnected = record && !isFinal(record) && (s.conn.status !== 'live' || machine?.status === 'offline');
   const lastAnswerAt = s.requests.reduce((last, r) => r.agent === agent.id ? Math.max(last, r.answeredAt ?? 0) : last, 0);
   const activity = wait ? {} : turnActivity(view, now, lastAnswerAt);
+  const running = working && !wait && view.items.find(item => item.turn === record.activeTurn && pendingTool(item));
+  const command = running && running.content.case === 'tool' ? running.content.value : undefined;
+  const opener = working && view.items.find(item => item.number === record.activeTurn);
+  const began = starting ? record?.startedAt : running ? running.beganAt : opener ? opener.turnOpenedAt ?? opener.beganAt : undefined;
   const progress = stopping ? tx('mission.state_word.stopping') : wait ?? activity.progress ??
     (record?.state === AgentState.IDLE && record.hasUsageHeldMessages ? tx('mission.lead_rows.usage_hold') : null);
   const viewport = useRef<HTMLDivElement>(null);
-  const jumpLabel = request ? tx(request.kind === 'question' ? 'mission.lead_rows.show_question' : 'mission.lead_rows.show_approval')
-    : activity.tool !== undefined ? tx(record?.state === AgentState.IDLE ? 'mission.lead_rows.show_unconfirmed' : 'mission.lead_rows.show_tool')
+  const tool = activity.tool ?? (running ? running.number : undefined);
+  const jumpLabel = request && request.kind !== 'question' ? tx('mission.lead_rows.show_approval')
+    : tool !== undefined ? tx(record?.state === AgentState.IDLE ? 'mission.lead_rows.show_unconfirmed' : 'mission.lead_rows.show_tool')
       : activity.opener !== undefined ? tx('mission.lead_rows.show_turn') : null;
   const jump = () => {
     const target = viewport.current?.querySelector<HTMLElement>(request
       ? '#' + CSS.escape('req-' + request.id)
-      : activity.opener !== undefined ? `[data-message-item="${activity.opener}"]` : `[data-tool-item="${activity.tool}"]`);
+      : activity.opener !== undefined ? `[data-message-item="${activity.opener}"]` : `[data-tool-item="${tool}"]`);
     if (!target) return;
     for (let el: HTMLElement | null = target; el && el !== viewport.current; el = el.parentElement) {
       if (el instanceof HTMLDetailsElement) el.open = true;
     }
-    const details = activity.tool !== undefined && target.querySelector('details');
+    const details = tool !== undefined && target.querySelector('details');
     if (details) details.open = true;
     target.scrollIntoView({ block: 'center' });
     target.focus({ preventScroll: true });
   };
-  const word = progress ?? stateWord(record, agent);
-  const unconfirmed = activity.tool !== undefined && record?.state === AgentState.IDLE;
+  const word = disconnected ? tx('terminal.terminal_tab.disconnected')
+    : stopping ? progress
+    : starting ? tx('mission.state_word.starting')
+    : actions.sending ? tx('messages.roster.sending')
+    : request && request.kind === 'question' ? tx('chats.waiting')
+    : progress ?? stateWord(record, agent);
+  const unconfirmed = tool !== undefined && record?.state === AgentState.IDLE;
   const composerState = { ...s, agents: s.agents.map((a) => a.id === agent.id ? shown : a) };
   const retained = retainedAgent(scope, agent.id)?.agent;
   useSignIns(retained?.signInId ? scope : null);
@@ -409,11 +430,18 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId }:
       {terminalButton}
     </div>
     : terminalButton;
-  const status = <span class="truncate" style="display:block;min-width:0" title={runs}>{jumpLabel
-    ? <button type="button" class="link" aria-label={jumpLabel} aria-description={word ?? undefined} title={jumpLabel} onClick={jump}>
-      {word}{unconfirmed && <> · {tx('mission.lead_tool_status.unconfirmed')}</>} <Icon name="arrow-down" size={12} />
-    </button>
-    : word && <span class={wait || activity.quiet ? 'warn-text' : 'muted'}>{word}</span>}<span class="faint">{word ? ' · ' + runs : runs}</span></span>;
+  const status = <span class="truncate muted" title={runs}>{runs}</span>;
+  const spinning = !disconnected && !stopping && !wait && (working || starting || actions.sending);
+  const detail = starting ? [harnessName(shown.harness), machine?.name].filter(Boolean).join(' · ') : command && toolKindLabel(command.kind);
+  const activityBar = word && <div class="chat-activity" data-agent-activity>
+    {spinning && <Icon name="loader-circle" size={13} class="auth-spin" />}
+    <span role="status" class={cx('truncate', (wait || activity.quiet || disconnected) && 'warn-text')} title={word}>{word}</span>
+    {!!detail && <span class="truncate muted grow" title={command?.title ?? detail}>{detail}</span>}
+    {spinning && began && <Elapsed from={timestampMs(began)} />}
+    {jumpLabel && <button type="button" class="link truncate" onClick={jump} aria-label={jumpLabel} title={command?.title ?? jumpLabel}>
+      {jumpLabel}{unconfirmed && <> · {tx('mission.lead_tool_status.unconfirmed')}</>}
+    </button>}
+  </div>;
   // "Setup" shows what the agent's start received, when the server keeps agent files (stage 2, part 10).
   const setup = agentFilesOffered();
   const menu = !readOnly && (actions.showStop || setup) && <Menu class="icon-btn" align="end" label={tx('mission.real_lead_column.agent_actions')} trigger={<Icon name="ellipsis" size={16} />} items={[
@@ -445,7 +473,7 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId }:
       {terminal}
       {menu}
     </div>}
-    <ThreadView viewport={viewport} layout={project ? 'page' : 'column'} center={!!project} real rows={realRows(s, scope, view, shown, now, progress)} resetKey={agent.id} history={thread} focusId={focusId}
+    <ThreadView viewport={viewport} activity={activityBar} layout={project ? 'page' : 'column'} center={!!project} real rows={realRows(s, scope, view, shown, now, progress)} resetKey={agent.id} history={thread} focusId={focusId}
       label={tx('mission.lead_rows.conversation_with_the_name', { name: agent.name.toLowerCase() })}
       empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
     {!interactive && !readOnly && (project ? <Composer s={composerState} agentId={agent.id} center leadActions={actions} /> : <div class="mc-box">
