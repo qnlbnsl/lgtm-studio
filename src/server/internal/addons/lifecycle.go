@@ -10,6 +10,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/Masterminds/semver/v3"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -31,7 +32,7 @@ func blocked(a *web.Addon) bool {
 func (d *state) derive() {
 	for _, a := range d.catalog.Addons {
 		a.NeedsStudio = nil
-		if !compatible("0.1.0", a.Manifest.Studio) {
+		if !compatible(api.Version, a.Manifest.Studio) {
 			a.NeedsStudio = proto.String(a.Manifest.Studio)
 		}
 		if a.Shipped {
@@ -157,7 +158,7 @@ func (d *state) prepare(id, action string) (*activation, error) {
 			return nil
 		}
 		visited[b.Id] = false
-		if b.GetRemoval().GetLevel() == "critical" || !compatible("0.1.0", candidate.Studio) {
+		if b.GetRemoval().GetLevel() == "critical" || !compatible(api.Version, candidate.Studio) {
 			return refused("This version cannot run in this Studio.")
 		}
 		if err := d.validateWidgets(candidate); err != nil {
