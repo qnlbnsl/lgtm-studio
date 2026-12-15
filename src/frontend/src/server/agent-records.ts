@@ -195,6 +195,8 @@ export function projectAgentRecords(s: State): void {
     const folder = repo?.folderRecords?.find((f) => f.id === project.folderId && f.clientId === project.clientId);
     projects.push({
       id: project.id, repo: project.repositoryId, lead: lead.id, machine: project.clientId, name: project.name,
+      ...(project.importRequestId && { importRequestId: project.importRequestId, importSourceAgentId: project.importSourceAgentId,
+        importDeliverables: project.importDeliverables }),
       goal: project.goal, branch: project.branch ?? '', stage: 'Define', assignment: { state: '', rows: {} },
       folder: folder?.resolvedPath ?? '', prefix: project.code, phase: '', createdAt: 0,
       ...(project.archived && { archived: true }),

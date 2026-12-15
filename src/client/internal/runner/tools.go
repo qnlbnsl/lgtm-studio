@@ -1085,7 +1085,10 @@ func askToolDefinitions(str func(string) map[string]any,
 		{"ask_owner", object("Ask the owner a question or a decision. The owner sees it as a request with your "+
 			"recommendation, its rationale, its references, and the task or statement that it is about, and may accept "+
 			"your recommendation. The call returns the request's identifier at once, and the owner's answer reaches you "+
-			"in a message. When you cannot go on without the answer, end your turn.", map[string]any{
+			"in a message. For a decision or permission, give your brief report BEFORE asking. Make this the final "+
+			"action of the turn. End immediately without another report or waiting message. The request ID is "+
+			"not approval. Never do work requiring consent until the owner explicitly approves it. For an optional "+
+			"question you may continue independent work.", map[string]any{
 			"question": text(2048, "The question."),
 			"header":   text(128, "A short header of the question. Absent for none."),
 			"options": map[string]any{"type": "array", "items": option, "maxItems": 8,

@@ -286,6 +286,8 @@ test('a repository lead can choose an exact model only with the owner’s record
   });
   expect(await blocked.text()).toContain('Finish the repository import');
   await page.goto('/#/r/' + context.repository + '/center');
+  await expect(page.getByLabel('Repository summary', exact)).toHaveCount(0);
+  await page.goto('/#/r/' + context.repository + '/settings/import');
   await expect(page.getByLabel('Repository summary', exact)).toHaveValue(summary);
   await page.getByRole('button', { name: 'Commit setup', ...exact }).click();
   await expect.poll(async () => (await scan()).state).toBe('committed');

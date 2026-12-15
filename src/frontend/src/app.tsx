@@ -1,3 +1,4 @@
+import { takeImport } from './server/import-navigation';
 import { ChatScope, ChatState } from '@lgtm/api/chats';
 import { chatsOffered, promotionAwaitingJoin, useChats } from './server/chats';
 import { ChatsPage, chatStatus } from './screens/scoped-chat';
@@ -827,7 +828,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     !live.on && (real || homeTab(s, project) === 'center') && { id: 'center', label: tx('app.project_view.page_name.center'), icon: 'layout-dashboard', short: true },
     real && chatsOffered() && { id: 'chats', label: tx('chats.tab') },
     (live.on || real || homeTab(s, project) !== 'end-result') && { id: 'board', label: tx('app.project_navigation.board') },
-    !live.on && homeTab(s, project) === 'end-result' && { id: 'end-result', label: tx('app.project_navigation.end_result') },
+    !live.on && (project.importRequestId || homeTab(s, project) === 'end-result') && { id: 'end-result', label: project.importRequestId ? (realDefined ? 'Deliverables' : 'Requirements') : tx('app.project_navigation.end_result') },
     // The mock has a view for the questions of a project. The live website does not have it yet.
     !live.on && { id: 'questions', label: tx('app.project_navigation.questions'), count: waitingQuestions(s, project.id).length, tone: 'warn' },
     // The view says where the project is, so its tab carries the stage. The address keeps its old name.
@@ -892,6 +893,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
       <ServerStatusNav project={project} current="finished" />
       <ServerFinished key={project.id} s={s} p={project} />
     </div>
+    : realPage && project.importRequestId && tab === 'end-result' ? <EndResultView s={s} project={project} />
     : realPage && (tab === 'end-result' && realDefined || tab === 'status' && p3 === 'result') ? <div class="ag-view">
       <ServerStatusNav project={project} current="result" />
       <EndResultView s={s} project={project} />
@@ -1069,6 +1071,12 @@ function App() {
   const [repositoryTerminal, setRepositoryTerminal] = useState(false);
   const repositoryReady = s.server.repositoryMode && s.server.status === 'ready' && s.session.status === 'in' && s.server.synced;
   useEffect(() => { if (!repositoryReady) setRepositoryTerminal(false); }, [repositoryReady]);
+  useEffect(() => {
+    const scope = repositoryReady && server.captureSession();
+    if (!scope) return;
+    const id = takeImport(scope, s.projects, location.hash);
+    if (id) go('/p/' + encodeURIComponent(id) + '/end-result');
+  });
   const onTerminal = () => toggleTerminal(store.state, parseRoute(), () => {
     setRepositoryTerminal((open) => !open);
     setDrawer(false);
