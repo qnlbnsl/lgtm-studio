@@ -348,7 +348,7 @@ modelTest('the guided first run keeps defaults, saves a draft, and offers its em
     await expect(page.getByRole('button', { name: 'Keep defaults and continue', ...exact })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Continue without changing models', ...exact })).toBeVisible();
     await page.getByRole('button', { name: 'Back', ...exact }).click();
-    const claude = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem').filter({ hasText: 'Claude Code' });
+    const claude = page.getByRole('list', { name: 'Agents', ...exact }).getByRole('listitem').filter({ hasText: 'Claude Code' });
     await claude.getByRole('button', { name: 'Sign in', ...exact }).click();
     await expect(claude).toContainText('Ready');
     await page.getByRole('button', { name: 'Continue', ...exact }).click();

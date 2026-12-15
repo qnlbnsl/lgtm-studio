@@ -79,7 +79,7 @@ for (const width of [1440, 390]) {
     page.on('request', (request) => { if (/telemetry/i.test(request.url())) telemetry.push(request.url()); });
     await signIn(page, '/setup');
     await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
-    const claude = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem').filter({ hasText: 'Claude Code' });
+    const claude = page.getByRole('list', { name: 'Agents', ...exact }).getByRole('listitem').filter({ hasText: 'Claude Code' });
     await expect(claude.getByText('Ready', exact)).toBeVisible();
     await page.getByRole('button', { name: 'Continue', ...exact }).click();
     await expect(page.getByRole('heading', { name: 'Models for your work', ...exact })).toBeVisible();

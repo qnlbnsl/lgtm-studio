@@ -94,7 +94,7 @@ guidedTest('the sample walks from the welcome to Done and a choice of repository
   } else {
     await expect(page.getByText('Step 1 of 5 · Agents', exact)).toBeVisible();
   }
-  const claude = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem').first();
+  const claude = page.getByRole('list', { name: 'Agents', ...exact }).locator('[data-installed]').first();
   await expect(claude).toContainText('Needs sign-in');
   await claude.getByRole('button', { name: 'Sign in', ...exact }).click();
   await expect(claude).toContainText('Ready', { timeout: 5000 });
@@ -303,7 +303,8 @@ guidedTest('GitHub signs in with a device code and lists the repositories of eac
   const destination = page.getByText('Clones go to ~/studio-test on Workstation.', exact);
   await expect(destination).toBeVisible();
   await expect(destination.locator('.mono')).toHaveText('~/studio-test');
-  await expect(page.getByRole('button', { name: 'Install on GitHub', ...exact })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Manage repository access', ...exact })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Install on GitHub', ...exact })).toHaveCount(0);
   const here = row(page, /^mayaokafor\/lgtm-studio/);
   await expect(here).toHaveAttribute('aria-disabled', 'true');
   await expect(here).toContainText('In ~/studio-test');
@@ -314,7 +315,14 @@ guidedTest('GitHub signs in with a device code and lists the repositories of eac
 
   await page.getByRole('radio', { name: 'acme', ...exact }).click();
   await page.getByRole('searchbox', { name: 'Search repositories', ...exact }).fill('infra');
+  await expect(page.locator('.gs-query [role="status"]')).toHaveCount(0);
   await expect(page.getByRole('checkbox')).toHaveCount(1);
+  await row(page, /^acme\/infra/).click();
+  const review = page.getByRole('complementary', { name: 'Selected repositories' });
+  await expect(review).toContainText('acme/infra');
+  await expect(review).toContainText('mayaokafor/dotfiles');
+  await review.getByRole('button', { name: 'Remove acme/infra' }).click();
+  await expect(row(page, /^acme\/infra/)).toHaveAttribute('aria-checked', 'false');
   await row(page, /^acme\/infra/).click();
   await expect(row(page, /^acme\/infra/)).toContainText('Private');
   // The two GitHub picks join the one repository picked in Folders, and the count follows Select none there.
@@ -401,21 +409,27 @@ guidedTest('Skip setup and Open Home leave the sample first run for Home', async
   await expect(page).toHaveURL(/#\/home/);
 });
 
-guidedTest('Agents lists the agents on the machine, then the rest of the ACP registry, then a custom ACP agent', async ({ page, web }, info) => {
+guidedTest('Agents combines installed and available agents in a searchable directory', async ({ page, web }, info) => {
   await page.goto(web + '/#/setup');
   await page.getByRole('button', { name: 'Use sample data', ...exact }).click();
   await expect(page.getByRole('heading', { name: 'Choose your agents', ...exact })).toBeVisible();
   if (info.project.name === 'desktop') await expect(page.getByText('Sample · step 1 of 5', exact)).toBeVisible();
   await expect(page.getByText('On Workstation · 0 ready · 2 need a sign-in', exact)).toBeVisible();
-  // The step shows the agents on the machine, then the agents to add, then a custom ACP agent, and no menu stands in
-  // for the registry.
   const step = page.locator('.gs-step');
-  await expect(step.getByRole('list')).toHaveCount(2);
-  expect(await step.getByRole('list').evaluateAll((lists) => lists.map((l) => l.getAttribute('aria-label'))))
-    .toEqual(['Detected harnesses', 'Add more agents']);
+  const directory = step.getByRole('list', { name: 'Agents', exact: true });
+  await expect(directory).toHaveCount(1);
+  await expect(directory.locator('li > span > b').first()).toHaveText('Amp');
+  const search = step.getByRole('searchbox', { name: 'Search agents' });
+  await search.fill('coDe');
+  await expect(directory.locator('li > span > b')).toHaveText(['Claude Code', 'Codex', 'OpenCode']);
+  await search.fill('missing-name');
+  await step.getByRole('button', { name: 'Clear search' }).click();
+  await step.getByLabel('Sort agents').selectOption('recommended');
+  await expect(directory.locator('li').first()).toHaveAttribute('data-installed', 'true');
+  await step.getByLabel('Sort agents').selectOption('name');
   await expect(page.getByRole('button', { name: 'Add harness', ...exact })).toHaveCount(0);
 
-  const found = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem');
+  const found = page.getByRole('list', { name: 'Agents', ...exact }).locator('[data-installed]');
   await expect(found).toHaveCount(2);
   await expect(found.nth(0)).toContainText('Claude Code');
   await expect(found.nth(0)).toContainText('Version 2.4.1');
@@ -423,9 +437,9 @@ guidedTest('Agents lists the agents on the machine, then the rest of the ACP reg
   await expect(found.nth(1)).toContainText('Codex');
   // Every agent of the registry that is not on the machine is listed, with how it installs and its licence, and the
   // sample can add each of them.
-  const registry = page.getByRole('list', { name: 'Add more agents', ...exact }).getByRole('listitem');
+  const registry = page.getByRole('list', { name: 'Agents', ...exact }).locator('[data-available]');
   // The names are those of SUPPORTED in src/screens/harness-catalog.tsx, which "Add harness" offers too.
-  await expect(registry.locator('b')).toHaveText(['Antigravity CLI', 'Cursor', 'OpenCode', 'GitHub Copilot', 'Pi', 'Kiro CLI', 'Grok Build', 'Amp']);
+  await expect(registry.locator('b')).toHaveText(['Amp', 'Antigravity CLI', 'Cursor', 'GitHub Copilot', 'Grok Build', 'Kiro CLI', 'OpenCode', 'Pi']);
   await expect(registry.filter({ hasText: 'OpenCode' })).toContainText(/^OpenCodeDownload · [\d.]+Add$/);
   await expect(registry.filter({ hasText: 'OpenCode' }).getByTitle(/^Download · [\d.]+ · MIT$/)).toBeVisible();
   await expect(registry.filter({ hasText: 'GitHub Copilot' }).getByTitle(/^npm package · [\d.]+ · Proprietary$/)).toBeVisible();
@@ -533,7 +547,7 @@ for (const [tab, workspaceFolder] of [['Git link', ''], ['Git link', '/workspace
       await expect.poll(() => repositories.attempts.length).toBeGreaterThan(0);
       repositories.attempts.at(-1)!.send({ change: { case: 'all', value: { repositories: [] } }, position: { value: 1n } });
       await startSetup(page);
-      if (workspaceFolder) await expect(page.getByRole('list', { name: 'Detected harnesses' })).toContainText('Ready');
+      if (workspaceFolder) await expect(page.getByRole('list', { name: 'Agents' })).toContainText('Ready');
       await page.getByRole('button', { name: workspaceFolder ? 'Continue' : 'Skip for now', ...exact }).click();
       await continueModels(page);
       await expect(page.getByRole('heading', { name: 'Add repositories', ...exact })).toBeVisible();
@@ -689,7 +703,7 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
     await expect(waiting).toHaveCount(0);
 
     await expect(page.getByText('On this computer · 1 ready · 2 need a sign-in', exact)).toBeVisible();
-    const found = page.getByRole('list', { name: 'Detected harnesses', ...exact }).getByRole('listitem');
+    const found = page.getByRole('list', { name: 'Agents', ...exact }).locator('[data-installed]');
     await expect(found.locator('b')).toHaveText(['Claude Code', 'Codex', 'Cursor']);
     const claude = found.filter({ hasText: 'Claude Code' });
     await expect(claude).toContainText('Through the claude-agent-acp adapter 0.113.0');
@@ -704,8 +718,8 @@ guidedTest('on a server, Agents shows the reported agents, approves the hosting 
     await expect(cursor.getByRole('button')).toHaveText(['Add account']);
 
     // The server installs Antigravity CLI. The other agents of the registry and a custom ACP agent are coming soon.
-    const more = page.getByRole('list', { name: 'Add more agents', ...exact }).getByRole('listitem');
-    await expect(more.locator('b')).toHaveText(['Antigravity CLI', 'OpenCode', 'GitHub Copilot', 'Pi', 'Kiro CLI', 'Grok Build', 'Amp']);
+    const more = page.getByRole('list', { name: 'Agents', ...exact }).locator('[data-available]');
+    await expect(more.locator('b')).toHaveText(['Amp', 'Antigravity CLI', 'GitHub Copilot', 'Grok Build', 'Kiro CLI', 'OpenCode', 'Pi']);
     await expect(page.getByRole('button', { name: 'Add Antigravity CLI', ...exact })).toBeEnabled();
     await expect(more.filter({ hasText: 'Antigravity CLI' })).not.toContainText('Coming soon');
     for (const name of ['OpenCode', 'GitHub Copilot', 'Pi', 'Kiro CLI', 'Grok Build', 'Amp']) {
@@ -842,7 +856,7 @@ guidedTest('onboarding retries the refused registry account on its original clie
     await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server.origin);
     await page.goto(web + '/#/setup');
     await startSetup(page);
-    const cursor = page.getByRole('list', { name: 'Detected harnesses' }).getByRole('listitem').filter({ hasText: 'Cursor' });
+    const cursor = page.getByRole('list', { name: 'Agents' }).getByRole('listitem').filter({ hasText: 'Cursor' });
     await expect(cursor).toContainText('Refused');
     await expect(cursor).toContainText('The agent could not complete its login method.');
     await cursor.getByRole('button', { name: 'Sign in', ...exact }).click();

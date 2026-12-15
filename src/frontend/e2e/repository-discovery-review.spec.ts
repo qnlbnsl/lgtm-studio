@@ -132,7 +132,7 @@ workspaceTest('sample setup signs Antigravity in through its two steps', async (
   await page.clock.runFor(installDelay);
   await expect(antigravityInstalled(page)).toBeVisible();
   await navigate(page, '/setup');
-  const harness = page.getByRole('list', { name: 'Detected harnesses', exact: true })
+  const harness = page.getByRole('list', { name: 'Agents', exact: true })
     .getByRole('listitem').filter({ hasText: 'Antigravity CLI' });
   await harness.getByRole('button', { name: 'Sign in', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Add account · Antigravity CLI', exact: true });
