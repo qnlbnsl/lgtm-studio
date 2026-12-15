@@ -1,0 +1,52 @@
+// Package architecture is the server's part for the Architecture page.
+//
+// The owner decided on 2026-12-15 that Architecture is built into Studio, that it owns a dedicated
+// agent and conversation, and that nothing analyses a repository until a person asks for it on the
+// Architecture page. The server owns the job and the history of graphs. The client that holds the
+// checkout scans it. The dedicated agent chooses the boundaries from the scan.
+//
+// The modes differ only in where the client runs. In the personal mode the local client scans and
+// the local server saves. In the connected modes the remote client that the person chose scans its
+// own checkout, and the server keeps the job and the graphs across reloads and disconnects.
+package architecture
+
+import (
+	"context"
+
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// AgentChoice is what the person chose for the dedicated agent.
+type AgentChoice struct {
+	// ClientID is the client that runs the agent. It is the client that holds the checkout.
+	ClientID string
+	// Harness is the harness, such as claude or codex. SignInID is the account.
+	Harness, SignInID string
+	// ModelID and EffortID are empty for the defaults.
+	ModelID, EffortID string
+}
+
+// Conversation names the dedicated conversation of one repository and its agent.
+type Conversation struct {
+	ChatID, AgentID string
+}
+
+// Conversations starts and addresses the dedicated Architecture conversation of a repository.
+// The chats part implements it. A nil Conversations means that the server has no agents, and the
+// Architecture part then draws every graph from the scan alone.
+//
+// The dedicated agent is read-only and has no folder of the checkout. It has the tool set
+// AGENT_TOOL_SET_ARCHITECTURE and nothing else. Its chat carries the repository in
+// architecture_repository_id and is listed only on the Architecture page.
+type Conversations interface {
+	// Start creates the conversation of a repository and starts its agent with an opening message.
+	// It must work in a context that carries no web session, because a job starts the agent after
+	// its scan arrives. A repository has at most one live conversation: Start ends an earlier one.
+	Start(ctx context.Context, tx *store.Tx, repositoryID string, choice AgentChoice, title, opening string) (Conversation, error)
+	// Send adds a message to the conversation and wakes its agent. It returns ErrNoConversation
+	// when the chat is gone or its agent can no longer take a message.
+	Send(ctx context.Context, tx *store.Tx, chatID, text string) error
+}
+
+// ErrNoConversation says that a dedicated conversation is gone or cannot take a message.
+var ErrNoConversation = store.NewDomainError("The Architecture conversation is no longer available.")

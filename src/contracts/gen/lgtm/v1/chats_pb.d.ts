@@ -142,6 +142,14 @@ export declare type ListChatsRequest = Message<"lgtm.v1.ListChatsRequest"> & {
    * @generated from field: string project_id = 3;
    */
   projectId: string;
+
+  /**
+   * With the global scope, list only the dedicated Architecture conversations of this repository.
+   * A global list without it leaves every Architecture conversation out.
+   *
+   * @generated from field: string architecture_repository_id = 4;
+   */
+  architectureRepositoryId: string;
 };
 
 /**

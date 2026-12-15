@@ -71,6 +71,9 @@ message ListChatsRequest {
   ChatScope scope = 1;
   string repository_id = 2;
   string project_id = 3;
+  // With the global scope, list only the dedicated Architecture conversations of this repository.
+  // A global list without it leaves every Architecture conversation out.
+  string architecture_repository_id = 4;
 }
 
 message ListChatsResponse {

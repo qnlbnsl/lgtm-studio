@@ -334,12 +334,15 @@ func (x *ChatPromotion) GetGoal() string {
 }
 
 type ListChatsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Scope         ChatScope              `protobuf:"varint,1,opt,name=scope,proto3,enum=lgtm.v1.ChatScope" json:"scope,omitempty"`
-	RepositoryId  string                 `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
-	ProjectId     string                 `protobuf:"bytes,3,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Scope        ChatScope              `protobuf:"varint,1,opt,name=scope,proto3,enum=lgtm.v1.ChatScope" json:"scope,omitempty"`
+	RepositoryId string                 `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	ProjectId    string                 `protobuf:"bytes,3,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// With the global scope, list only the dedicated Architecture conversations of this repository.
+	// A global list without it leaves every Architecture conversation out.
+	ArchitectureRepositoryId string `protobuf:"bytes,4,opt,name=architecture_repository_id,json=architectureRepositoryId,proto3" json:"architecture_repository_id,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *ListChatsRequest) Reset() {
@@ -389,6 +392,13 @@ func (x *ListChatsRequest) GetRepositoryId() string {
 func (x *ListChatsRequest) GetProjectId() string {
 	if x != nil {
 		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *ListChatsRequest) GetArchitectureRepositoryId() string {
+	if x != nil {
+		return x.ArchitectureRepositoryId
 	}
 	return ""
 }
@@ -1135,12 +1145,13 @@ const file_lgtm_v1_chats_proto_rawDesc = "" +
 	"\x1aarchitecture_repository_id\x18\x0e \x01(\tR\x18architectureRepositoryId\"3\n" +
 	"\rChatPromotion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
-	"\x04goal\x18\x02 \x01(\tR\x04goal\"\x80\x01\n" +
+	"\x04goal\x18\x02 \x01(\tR\x04goal\"\xbe\x01\n" +
 	"\x10ListChatsRequest\x12(\n" +
 	"\x05scope\x18\x01 \x01(\x0e2\x12.lgtm.v1.ChatScopeR\x05scope\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1d\n" +
 	"\n" +
-	"project_id\x18\x03 \x01(\tR\tprojectId\"a\n" +
+	"project_id\x18\x03 \x01(\tR\tprojectId\x12<\n" +
+	"\x1aarchitecture_repository_id\x18\x04 \x01(\tR\x18architectureRepositoryId\"a\n" +
 	"\x11ListChatsResponse\x12#\n" +
 	"\x05chats\x18\x01 \x03(\v2\r.lgtm.v1.ChatR\x05chats\x12'\n" +
 	"\x0fsupports_skills\x18\x02 \x01(\bR\x0esupportsSkills\"\xdb\x02\n" +
