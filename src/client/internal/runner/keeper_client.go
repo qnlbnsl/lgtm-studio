@@ -1105,7 +1105,7 @@ func (r *Runner) answerKeeperTool(l *lead, link *keeperLink, call *keeperv1.Tool
 	if began, ok := toolCallBegan(call.GetCallId()); ok && began.Before(now) {
 		budget := toolsRelayBudget - keeperToolMargin
 		if request.GetBrowserTab() != nil {
-			budget = browserToolBudget
+			budget = browserBudget(request)
 		}
 		if end := began.Add(budget); end.Before(deadline) {
 			deadline = end

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { toast } from '../actions';
 import { href, Icon } from '../lib';
-import { browserCommand, shareBrowser, type BrowserTab } from '../server/browser';
+import { browserCommand, shareBrowser, listenForTabs, type BrowserTab } from '../server/browser';
 import type { SessionScope } from '../server/sync';
 import { t } from '../texts';
 import { Dialog } from '../ui';
@@ -32,6 +32,14 @@ export function ExternalChrome() {
   const [failure, setFailure] = useState('');
   const status = useBrowserStatus(busy);
   const connected = status?.address;
+  const remote = window.studioBrowserAgent?.connected;
+  async function trust(action: 'forget' | 'trust-local', enabled?: boolean) {
+    if (busy) return;
+    setBusy(true);
+    const reply = await browserCommand(action, enabled);
+    setFailure(reply.error ?? '');
+    setBusy(false);
+  }
   async function change() {
     if (busy || !status) return;
     setBusy(true);
@@ -41,6 +49,16 @@ export function ExternalChrome() {
     setBusy(false);
   }
   return <section class="external-chrome">
+    {window.studioBrowserAgent?.canOpen && <>
+      <h3>Browser permissions</h3>
+      <p>Leads can open a page in Studio. Verified development previews allow access automatically. Other sites ask before sharing text and controls.</p>
+      {!remote && <label class="row">
+        <input type="checkbox" checked={!!status?.local} disabled={busy || !status} onChange={e => void trust('trust-local', e.currentTarget.checked)} />
+        Always allow agents to read localhost, including other local services
+      </label>}
+      <div><button class="btn" type="button" disabled={busy} onClick={() => void trust('forget')}>Forget browser permissions ({status?.remembered ?? 0} saved sites)</button></div>
+    </>}
+    {remote ? <p>External Chrome access is available only in your personal desktop window.</p> : <>
     <ol>
       <li>{t('browser.chrome.start')}
         <code>--remote-debugging-port=9222 --user-data-dir=studio-chrome-test</code>
@@ -59,8 +77,9 @@ export function ExternalChrome() {
         : <button type="submit" class="btn primary" disabled={busy || !status || !address.trim()}>{t('browser.chrome.connect')}</button>}
     </form>
     <p role="status">{t(connected ? 'browser.chrome.connected' : 'browser.chrome.off')}</p>
-    {(failure || status?.error) && <p class="error" role="alert">{failure || status?.error}</p>}
     <p class="muted">{t('browser.chrome.privacy')}</p>
+    </>}
+    {(failure || status?.error) && <p class="error" role="alert">{failure || status?.error}</p>}
   </section>;
 }
 
@@ -93,12 +112,21 @@ function TabPicker({ name, close, allow }: { name: string; close: () => void; al
   </Dialog>;
 }
 
-export function BrowserTool({ scope, agentId, name }: { scope: SessionScope; agentId: string; name: string }) {
+export function BrowserTool({ scope, agentId, name, leadPath }: { scope: SessionScope; agentId: string; name: string; leadPath?: string | undefined }) {
   const [choosing, setChoosing] = useState(false);
   const [pending, setPending] = useState(false);
   const [active, setActive] = useState<BrowserTab>();
   const lifetime = useRef<AbortController | undefined>(undefined);
+  const listener = useRef<ReturnType<typeof listenForTabs> | undefined>(undefined);
+  const [manual, setManual] = useState(false);
+  useEffect(() => {
+    if (manual || !leadPath || !window.studioBrowserAgent?.canOpen || !window.studioBrowser) return;
+    const watching = listenForTabs(scope, agentId, name, leadPath, setActive);
+    listener.current = watching;
+    return () => { listener.current = undefined; watching.unmount(); };
+  }, [scope, agentId, name, leadPath, manual]);
   function stop() {
+    listener.current?.stop();
     lifetime.current?.abort();
     lifetime.current = undefined;
     setPending(false);
@@ -108,12 +136,14 @@ export function BrowserTool({ scope, agentId, name }: { scope: SessionScope; age
     window.addEventListener('pagehide', stop);
     return () => {
       window.removeEventListener('pagehide', stop);
-      stop();
+      lifetime.current?.abort();
     };
   }, [scope, agentId]);
 
   async function allow(tab: BrowserTab) {
     if (lifetime.current) return;
+    listener.current?.stop();
+    setManual(true);
     setChoosing(false);
     setPending(true);
     const controller = new AbortController();
@@ -124,10 +154,11 @@ export function BrowserTool({ scope, agentId, name }: { scope: SessionScope; age
     });
     if (controller.signal.aborted || !scope.isCurrent()) return;
     stop();
+    setManual(false);
     if (message) toast(message, 'warn');
   }
 
-  if (active || pending) return <button type="button" class="btn sm warn" onClick={stop}
+  if (active || pending) return <button type="button" class="btn sm warn" onClick={() => { stop(); setManual(false); }}
     title={active ? t('browser.tool.active', { name, tab: tabName(active) }) : t('browser.tool.pending')}>
     <Icon name="square" size={12} />{t(active ? 'browser.tool.stop' : 'browser.tool.cancel')}
   </button>;

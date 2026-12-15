@@ -304,6 +304,7 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.NotificationServiceMarkNotificationsReadProcedure:     true,
 
 	lgtmv1connect.BrowserServiceOpenBrowserProcedure:   true,
+	lgtmv1connect.BrowserServiceListenBrowserProcedure: true,
 	lgtmv1connect.BrowserServicePollBrowserProcedure:   true,
 	lgtmv1connect.BrowserServiceAnswerBrowserProcedure: true,
 	lgtmv1connect.BrowserServiceCloseBrowserProcedure:  true,
@@ -694,6 +695,7 @@ func NewHandler(options Options) http.Handler {
 		_, handler := lgtmv1connect.NewBrowserServiceHandler(options.Browser, protocol, guard, readLimit, webDecoding)
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.BrowserServiceOpenBrowserProcedure,
+			lgtmv1connect.BrowserServiceListenBrowserProcedure,
 			lgtmv1connect.BrowserServicePollBrowserProcedure,
 			lgtmv1connect.BrowserServiceAnswerBrowserProcedure,
 			lgtmv1connect.BrowserServiceCloseBrowserProcedure)

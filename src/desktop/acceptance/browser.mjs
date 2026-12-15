@@ -168,6 +168,7 @@ async function run() {
   }
   assert.ok((await state()).sharing);
   await cmd('new');
+  await wait(async () => (await state()).active !== first, 'new tab');
   const second = (await state()).active;
   assert.notEqual(first, second);
   assert.ok((await call({ action: 'read' })).error);
@@ -191,6 +192,54 @@ async function run() {
   await wait(async () => (await state()).error === 'invalid', 'blocked');
   await cmd('close');
   await wait(() => !win.contentView.children.length, 'closed');
+  // Connect has a separate session. Its bridge cannot access debugging,
+  // Personal or Chrome. The agent can request a new tab but cannot
+  // inspect it before the owner agrees to a site grant.
+  const decisions = [0, 1, 0, 1];
+  const dialogs = [];
+  const remoteAccess = createBrowserAccess({ ...api, dialog: { async showMessageBox(_, options) {
+    dialogs.push(options.message);
+    return { response: decisions.shift() };
+  } } });
+  const remote = new BrowserWindow({ width: 800, height: 650, webPreferences: {
+    sandbox: true, contextIsolation: true, nodeIntegration: false,
+    session: session.fromPartition('connect-fixture'), preload: join(desktop, 'connected-browser.cjs'),
+  } });
+  let releases = 0;
+  const forward = async ({ url, connected, agentId, guestSession }) => {
+    assert.ok(guestSession && guestSession !== remote.webContents.session && guestSession !== session.defaultSession);
+    assert.ok(connected);
+    assert.equal(agentId, 'lead');
+    return { url, managed: url.endsWith('/managed'), close() { releases++; } };
+  };
+  attachBrowser(remote, { WebContentsView, session, access: remoteAccess, connected: true, forward }, isOwn,
+    studioDestination({ url: origin }));
+  await remote.loadURL(origin);
+  const run = code => remote.webContents.executeJavaScript(code);
+  assert.equal(await run('typeof studioDebug + typeof studioConnect'), 'undefinedundefined');
+  assert.equal(await run('studioBrowserAgent.command("connect", "127.0.0.1:9222")'), undefined);
+  await run('studioBrowser.listen(s => studioBrowser.command("bounds", {tab:s.active,x:10,y:10,width:580,height:380})); true');
+  const invoke = (action, args) => run('studioBrowserAgent.command(' + JSON.stringify(action) + ',' + JSON.stringify(args) + ')');
+  const open = (path, lease, focus = true) => invoke('open', { url: target + path, pending: 'request', agentName: 'Lead', agentId: 'lead', lease, focus });
+  assert.ok((await open('/a')).error);
+  assert.equal((await invoke('status')).agentId, undefined);
+  const granted = await open('/b');
+  assert.ok(granted.lease);
+  const use = action => invoke('run', { action, lease: granted.lease, agentId: 'lead' });
+  assert.match((await use({ action: 'read' })).result, /Checkout/);
+  assert.ok((await use({ action: 'navigate', url: target + '/c' })).error);
+  assert.equal((await use({ action: 'navigate', url: target + '/d' })).result, 'Navigation requested.');
+  assert.equal(dialogs.length, 4);
+  const again = await open('/e', granted.lease);
+  assert.ok(again.lease);
+  assert.equal(dialogs.length, 4);
+  assert.ok((await open('/f', again.lease, false)).result);
+  assert.equal((await invoke('status')).agentId, undefined);
+  assert.ok((await open('/managed')).lease);
+  await run('studioBrowser.command("close")');
+  await wait(() => releases === 5, 'all forwarded tabs released');
+  remote.destroy();
+  console.log('PASS connected window, agent-opened tabs, read and interaction grants, cleanup');
   console.log('PASS tabs, inspector, viewport emulation, picker, access, blocked destination and cleanup');
   win.destroy();
   app.exit(0);

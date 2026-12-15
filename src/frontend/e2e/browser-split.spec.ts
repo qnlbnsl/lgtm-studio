@@ -7,14 +7,16 @@ import { expect } from '@playwright/test';
 import { controlledAgentUnary, serveAgentServer } from './support/agent-server';
 import { serveWebsite, test } from './support/repository-server';
 
-for (const repo of [false, true]) {
-  test(`the ${repo ? 'repository agent' : 'project lead'} can share a native browser tab in a narrow window`, async ({ page, website }, info) => {
+for (const repo of [false, true]) for (const automatic of [false, true]) {
+  test(`the ${repo ? 'repository agent' : 'project lead'} can ${automatic ? 'request' : 'share'} a native browser tab in a narrow window`, async ({ page, website }, info) => {
     const width = info.project.name === 'phone' ? 390 : 1024;
     await page.setViewportSize({ width, height: 840 });
     const web = await serveWebsite(website);
     const open = controlledAgentUnary(BrowserService.method.openBrowser);
     const poll = controlledAgentUnary(BrowserService.method.pollBrowser);
     const closed: string[] = [];
+    const listen = controlledAgentUnary(BrowserService.method.listenBrowser);
+    const answer = controlledAgentUnary(BrowserService.method.answerBrowser);
     const peer = await serveAgentServer({
       pageOrigin: web.origin,
       routes(router) {
@@ -58,12 +60,14 @@ for (const repo of [false, true]) {
           yield { change: { case: 'all', value: { choices: [] } } };
         });
         open.register(router);
+        listen.register(router);
+        answer.register(router);
         poll.register(router);
         router.rpc(BrowserService.method.closeBrowser, ({ token }) => { closed.push(token); return {}; });
       },
     });
     try {
-      await page.addInitScript(origin => {
+      await page.addInitScript(({ origin, automatic }) => {
         localStorage.setItem('lgtm:server', origin);
         let receive = (_state: unknown) => {};
         let shared = false;
@@ -74,18 +78,44 @@ for (const repo of [false, true]) {
           studioBrowser: {
             listen(fn: typeof receive) { receive = fn; return () => {}; },
             command(name: string, value: unknown) {
+              if (name === 'start' && loaded) update();
               if (name === 'open') { loaded = true; update(); }
               if (name === 'close') loaded = false;
               if (name === 'bounds') document.documentElement.dataset.guest = value ? 'shown' : 'hidden';
             },
           },
-          studioBrowserAgent: { async command(action: string) {
+          studioBrowserAgent: { canOpen: automatic, async command(action: string) {
+            if (action === 'open') { shared = loaded = true; update(); return { lease: 'lead-tab' }; }
+            if (action === 'run') return { result: 'Shared site content' };
             if (action === 'grant') { shared = true; update(); return { lease: 'lease' }; }
             if (action === 'revoke') { shared = false; update(); }
             return { tabs: loaded ? [tab] : [], agentId: shared ? 'lead' : '', tabId: shared ? 'studio' : '' };
           } },
         });
-      }, peer.origin);
+      }, { origin: peer.origin, automatic });
+      if (automatic) {
+        const route = repo ? '/r/repo' : '/p/demo';
+        await page.goto(web.origin + '/#' + route + '/center');
+        await page.getByRole('button', { name: /^Show the conversation/ }).click();
+        await expect.poll(() => listen.calls.length).toBe(1);
+        expect(listen.calls[0]!.body.agentId).toBe('lead');
+        listen.calls[0]!.reply({ token: 'auto' });
+        await expect.poll(() => poll.calls.length).toBe(1);
+        poll.calls[0]!.reply({ requestId: 'show', command: { action: 'open', url: 'http://localhost:5173/' } });
+        await expect(page).toHaveURL(new RegExp(route + '/design/browser'));
+        await expect(page.locator('html')).toHaveAttribute('data-guest', 'shown');
+        await expect.poll(() => answer.calls.length).toBe(1);
+        expect(answer.calls[0]!.body.error).toBe('');
+        answer.calls[0]!.reply({});
+        await expect.poll(() => poll.calls.length).toBe(2);
+        poll.calls[1]!.reply({ requestId: 'content', command: { action: 'read' } });
+        await expect.poll(() => answer.calls.length).toBe(2);
+        expect(answer.calls[1]!.body.result).toBe('Shared site content');
+        answer.calls[1]!.reply({});
+        await page.evaluate(() => { location.hash = '/home'; });
+        await expect.poll(() => closed).toEqual(['auto']);
+        return;
+      }
       await page.goto(web.origin + '/#' + (repo ? '/r/repo/design' : '/p/demo/design/browser'));
       const address = page.getByRole('textbox', { name: 'Website address' });
       await address.fill('localhost:5173');
