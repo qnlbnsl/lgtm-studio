@@ -2950,7 +2950,10 @@ type WidgetPlacement struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Widget string                 `protobuf:"bytes,1,opt,name=widget,proto3" json:"widget,omitempty"`
 	// S, M, or L.
-	Size          string `protobuf:"bytes,2,opt,name=size,proto3" json:"size,omitempty"`
+	Size string `protobuf:"bytes,2,opt,name=size,proto3" json:"size,omitempty"`
+	// Zero follows the preset. Width is measured in twelfths and height in pixels.
+	Columns       uint32 `protobuf:"varint,3,opt,name=columns,proto3" json:"columns,omitempty"`
+	Height        uint32 `protobuf:"varint,4,opt,name=height,proto3" json:"height,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2997,6 +3000,20 @@ func (x *WidgetPlacement) GetSize() string {
 		return x.Size
 	}
 	return ""
+}
+
+func (x *WidgetPlacement) GetColumns() uint32 {
+	if x != nil {
+		return x.Columns
+	}
+	return 0
+}
+
+func (x *WidgetPlacement) GetHeight() uint32 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
 }
 
 type WidgetEntry struct {
@@ -5371,10 +5388,12 @@ const file_lgtm_v1_addons_proto_rawDesc = "" +
 	"\x06seeded\x18\b \x01(\bR\x06seeded\"Q\n" +
 	"\x12CommandCenterScope\x12%\n" +
 	"\x0erepository_ids\x18\x01 \x03(\tR\rrepositoryIds\x12\x14\n" +
-	"\x05kinds\x18\x02 \x03(\tR\x05kinds\"=\n" +
+	"\x05kinds\x18\x02 \x03(\tR\x05kinds\"o\n" +
 	"\x0fWidgetPlacement\x12\x16\n" +
 	"\x06widget\x18\x01 \x01(\tR\x06widget\x12\x12\n" +
-	"\x04size\x18\x02 \x01(\tR\x04size\"\xaf\x02\n" +
+	"\x04size\x18\x02 \x01(\tR\x04size\x12\x18\n" +
+	"\acolumns\x18\x03 \x01(\rR\acolumns\x12\x16\n" +
+	"\x06height\x18\x04 \x01(\rR\x06height\"\xaf\x02\n" +
 	"\vWidgetEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1e\n" +

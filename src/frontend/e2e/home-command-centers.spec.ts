@@ -413,3 +413,44 @@ test('a change made while a save runs wins, and an interrupted corner drag chang
     await web.stop();
   }
 });
+
+test('a three-quarter widget leaves room for two stacked widgets and retains its height', async ({ page, website }, info) => {
+  test.skip(info.project.name === 'phone', 'Narrow screens use the stacked layout.');
+  const web = await serveWebsite(website);
+  try {
+    await openSample(page, web.origin);
+    await page.getByRole('button', { name: 'Arrange', ...exact }).click();
+    for (const name of ['Agents waiting on you', 'Coming up']) {
+      await widget(page, name).getByRole('button', { name: 'Small', ...exact }).click();
+    }
+    await settled(page);
+    const attention = widget(page, 'Needs attention');
+    const box = (await attention.boundingBox())!;
+    const side = (await attention.locator('[data-edge=e]').boundingBox())!;
+    const step = (box.width + 12) / 12;
+    await page.mouse.move(side.x + 5, side.y + 10);
+    await page.mouse.down();
+    for (const delta of [2, 3]) {
+      await page.mouse.move(side.x + 5 - delta * step, side.y + 10);
+      await expect.poll(async () => Math.abs((await attention.boundingBox())!.width - (box.width - delta * step))).toBeLessThan(2);
+    }
+    await page.mouse.up();
+    await attention.locator('.hc-corner').press('ArrowDown');
+    const height = (await attention.boundingBox())!.height;
+    expect(height).toBeGreaterThan(box.height);
+    await page.getByRole('button', { name: 'Done', ...exact }).click();
+    await reopenDefault(page);
+    await settled(page);
+    const saved = (await attention.boundingBox())!;
+    const first = (await widget(page, 'Agents waiting on you').boundingBox())!;
+    const second = (await widget(page, 'Coming up').boundingBox())!;
+    expect(saved.height).toBe(height);
+    expect(Math.abs(saved.width - box.width + 3 * step)).toBeLessThan(2);
+    expect(first.x).toBeGreaterThan(saved.x + saved.width);
+    expect(second.x).toBe(first.x);
+    expect(second.y).toBeGreaterThan(first.y);
+    expect(second.y).toBeLessThan(saved.y + saved.height);
+  } finally {
+    await web.stop();
+  }
+});

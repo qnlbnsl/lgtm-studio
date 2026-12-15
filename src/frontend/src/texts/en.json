@@ -5764,6 +5764,7 @@
   "home.centers.move": "Move {name}",
   "home.centers.drag_to_move": "Drag to move",
   "home.centers.drag_to_resize": "Drag to resize",
+  "home.centers.resize_keys": "Resize {name} with the arrow keys",
   "home.centers.move_earlier": "Move {name} earlier",
   "home.centers.move_later": "Move {name} later",
   "home.centers.move_earlier_short": "Move earlier",
