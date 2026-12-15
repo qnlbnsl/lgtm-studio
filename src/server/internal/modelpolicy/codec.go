@@ -45,6 +45,9 @@ func ladder(l *v1.ModelLadder) md.Ladder {
 	if l.GetSavedAt() != nil {
 		out.SavedAt = l.GetSavedAt().AsTime().Format(time.RFC3339Nano)
 	}
+	for _, rule := range l.GetTestCounterparts() {
+		out.TestCounterparts = append(out.TestCounterparts, md.TestCounterpart{Builder: rule.GetBuilderCanonicalModel(), Effort: rule.GetBuilderEffortId(), TestRungID: rule.GetTestRungId()})
+	}
 	for _, r := range l.GetRungs() {
 		out.Rungs = append(out.Rungs, rung(r))
 	}
@@ -54,6 +57,9 @@ func ladderPB(l md.Ladder) *v1.ModelLadder {
 	out := &v1.ModelLadder{Revision: l.Revision, Origin: origin(l.Origin), SourceListVersion: l.ListVersion, SignInSnapshotId: l.SnapshotID, AuthorUserId: l.Author}
 	if at, err := time.Parse(time.RFC3339Nano, l.SavedAt); err == nil {
 		out.SavedAt = timestamppb.New(at)
+	}
+	for _, rule := range l.TestCounterparts {
+		out.TestCounterparts = append(out.TestCounterparts, &v1.ModelTestCounterpart{BuilderCanonicalModel: rule.Builder, BuilderEffortId: rule.Effort, TestRungId: rule.TestRungID})
 	}
 	for _, r := range l.Rungs {
 		out.Rungs = append(out.Rungs, rungPB(r))

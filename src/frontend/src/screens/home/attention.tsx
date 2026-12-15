@@ -1,7 +1,9 @@
+import { HomeModelReview } from '../models/team-review';
 // "Needs attention": the table of open requests that Home kept from its first version, as a widget of a command center.
 // It keeps every column, the age rule, search, the type segments, the Repository and Project filters, "Show answered",
 // rows that open in place and the phone layout. A command center's scope narrows it, and its size and the "Widgets"
 // panel decide which columns it shows.
+import { requestRepositoryId as repositoryOf } from './views';
 import { loadRequest } from '../../live/chat';
 import { useState } from 'preact/hooks';
 import { Icon, cx, go, ago, clock, useNow, HOUR } from '../../lib';
@@ -42,9 +44,6 @@ const COLS: Col[] = [
   { id: 'agent', label: tx('home.request_columns.agent'), key: (s, r) => agentOf(s, r.agent)?.name ?? '' },
   { id: 'waiting', label: tx('home.request_columns.waiting'), key: (s, r) => -r.createdAt, num: true },
 ];
-
-/** The repository of a request, for a command center's scope. A request outside a project has none. */
-const repositoryOf = (s: State, r: Request): Id | undefined => projectOf(s, r.project)?.repo;
 
 /** The open requests and repository files inside a command center's scope. The widget's count reads it. */
 export function useAttention(s: State, scope: ScopeLike | undefined) {
@@ -190,6 +189,7 @@ export function NeedsAttention({ s, route, center, scope, size, panelOpen, atten
   const clear = () => { setF({ repo: null, project: null }); setQ(''); setKind(null); };
 
   return <div class="hc-attention">
+    {!scope?.repositoryIds.length && <HomeModelReview s={s} />}
     <div class="toolbar home-filters">
       <div class="search">
         <Icon name="search" size={14} />

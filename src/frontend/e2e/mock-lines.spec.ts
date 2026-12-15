@@ -298,20 +298,22 @@ linesTest('a project sets its machine for new agents, the grants of its leads an
   expect(set[0]!.key).toMatch(/^[0-9a-f]{32}$/);
 });
 
-linesTest('a request card shows the recommendation with its evidence, and Accept answers with it', async ({ page, site }) => {
+linesTest('a request card offers explicit answers beside the recommendation and evidence', async ({ page, site }) => {
   await open(page, site.origin, '/home');
   await page.getByRole('button', { name: 'Show Lanes', ...exact }).click();
   const card = page.getByRole('region', { name: 'Question: Lanes', ...exact });
-  await expect(card.locator('.qc-rec')).toHaveText('Keep the order');
+  const recommendedOption = card.getByRole('radio', { name: /Keep the order.*Recommended/ });
+  await expect(recommendedOption).not.toBeChecked();
+  await expect(card.getByRole('radio', { name: 'Sort by size' })).toBeVisible();
+  await expect(card.getByRole('button', { name: /^(Accept|Deny)$/ })).toHaveCount(0);
   await card.getByRole('button', { name: 'Details', ...exact }).click();
   await expect(card.getByText('The owner reads the lanes from left to right on every screen.', exact)).toBeVisible();
   await expect(card.getByText('docs/specs/lanes.md', exact)).toBeVisible();
   await expect(card.getByRole('link', { name: '1.1 Order the lanes', ...exact })).toHaveAttribute('href', `#/p/${projectId}/sprint/${sprint.id}/tasks/${task.id}`);
   await expect(card.getByRole('link', { name: 'Sprint 1, Lanes on a phone', ...exact })).toHaveAttribute('href', `#/p/${projectId}/sprint/${sprint.id}`);
   await expect(card.getByRole('link', { name: 'Statement 2 of the end result', ...exact })).toHaveAttribute('href', `#/p/${projectId}/end-result`);
-  await expect(card.getByRole('button', { name: 'Choose', ...exact })).toHaveCount(1);
-
-  await card.getByRole('button', { name: 'Accept', ...exact }).click();
+  await recommendedOption.check();
+  await card.getByRole('button', { name: 'Send answer', ...exact }).click();
   await expect.poll(() => site.server.callsOf('answerRequest').map((c) => c.body)).toEqual([{ requestId: recommended.id, answer: 'accept', value: true }]);
   expect(site.server.callsOf('answerRequest')[0]!.key).toMatch(/^[0-9a-f]{32}$/);
   // The accepted request leaves the open requests, and its answered card says that the owner accepted it.
@@ -319,15 +321,15 @@ linesTest('a request card shows the recommendation with its evidence, and Accept
   await page.getByRole('checkbox', { name: 'Show answered', ...exact }).check();
   const toggle = page.getByRole('button', { name: /^(Show|Hide) Lanes$/ });
   if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
-  await expect(page.getByRole('region', { name: 'Answered: Lanes', ...exact }).getByRole('button', { name: 'Accepted', ...exact })).toBeDisabled();
+  await expect(page.getByRole('region', { name: 'Answered: Lanes', ...exact }).locator('.qc-outcome')).toContainText('Keep the order');
 
   // A lead's request for a grant shows the grant, and Accept records it.
   await page.getByRole('button', { name: 'Show May I plan the next sprint?', ...exact }).click();
   // A question whose title is its whole text is headed "Question", as the mock's card is.
   const asked = page.getByRole('region', { name: 'Question: Question', ...exact });
   await expect(asked.locator('.qc-sum')).toHaveText('May I plan the next sprint?');
-  await expect(asked.locator('.qc-rec')).toHaveText('Grant: the leads of this project may plan');
-  await asked.getByRole('button', { name: 'Accept', ...exact }).click();
+  await asked.getByRole('radio', { name: 'Grant: the leads of this project may plan', ...exact }).check();
+  await asked.getByRole('button', { name: 'Send answer', ...exact }).click();
   await expect.poll(() => site.server.callsOf('answerRequest').map((c) => c.body).at(-1)).toEqual({ requestId: grant.id, answer: 'accept', value: true });
 });
 

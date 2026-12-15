@@ -54,11 +54,11 @@ const repositoryLevel: LevelInit = { repositoryId: repository.id, revision: 1n, 
 
 const sha = (byte: number) => new Uint8Array(32).fill(byte);
 const approvedFile: ApprovalInit = {
-  sha256: sha(1), name: 'AGENTS.md', decision: RepositoryFileDecision.APPROVED, text: 'Rule one.\nRule three.',
+  sha256: sha(1), name: 'CLAUDE.md', decision: RepositoryFileDecision.APPROVED, text: 'Rule one.\nRule three.',
   seenAt: ts(NOW - 60 * MIN), decidedAt: ts(NOW - 50 * MIN),
 };
 const waitingFile: ApprovalInit = {
-  sha256: sha(2), name: 'AGENTS.md', decision: RepositoryFileDecision.WAITING, text: 'Rule one.\nRule two.\nRule three.', seenAt: ts(NOW - 2 * MIN),
+  sha256: sha(2), name: 'CLAUDE.md', decision: RepositoryFileDecision.WAITING, text: 'Rule one.\nRule two.\nRule three.', seenAt: ts(NOW - 2 * MIN),
 };
 
 const levelId = (body: { projectId?: string | undefined; repositoryId?: string | undefined }) =>
@@ -394,12 +394,12 @@ filesTest('a project\'s page adds to or replaces its repository, and a waiting r
 
   // The waiting file of the project's repository is on the page with its text and its difference from the approved text.
   const files = part(page, 'Repository file');
-  const waiting = files.getByRole('group', { name: 'AGENTS.md 020202020202', ...exact });
+  const waiting = files.getByRole('group', { name: 'CLAUDE.md 020202020202', ...exact });
   await expect(waiting).toContainText('Waiting');
-  const diff = waiting.getByLabel('Difference of AGENTS.md from the approved text', exact);
+  const diff = waiting.getByLabel('Difference of CLAUDE.md from the approved text', exact);
   await expect(diff.locator('[data-kind="add"]')).toHaveText(['+ Rule two.']);
   await expect(diff.locator('[data-kind="del"]')).toHaveCount(0);
-  await expect(files.getByRole('group', { name: 'AGENTS.md 010101010101', ...exact }).getByRole('button', { name: 'Withdraw approval', ...exact })).toBeVisible();
+  await expect(files.getByRole('group', { name: 'CLAUDE.md 010101010101', ...exact }).getByRole('button', { name: 'Withdraw approval', ...exact })).toBeVisible();
 
   // The bell holds one entry for it, which opens the repository's settings.
   const bell = page.getByRole('button', { name: /1 repository file waits for approval/ });
@@ -408,14 +408,14 @@ filesTest('a project\'s page adds to or replaces its repository, and a waiting r
   await page.getByRole('menuitem', { name: /Let agents use this repository.s instructions file\?/ }).click();
   await expect(page).toHaveURL(new RegExp(`#/r/${repository.id}/settings$`));
   const repoFiles = part(page, 'Repository file');
-  await expect(repoFiles.getByRole('group', { name: 'AGENTS.md 020202020202', ...exact })).toContainText('Waiting');
+  await expect(repoFiles.getByRole('group', { name: 'CLAUDE.md 020202020202', ...exact })).toContainText('Waiting');
   await expect(page.getByRole('combobox', { name: 'Mode of Guardrail text', ...exact }).locator('option')).toHaveText(['Add to global', 'Replace global']);
-  await repoFiles.getByRole('group', { name: 'AGENTS.md 020202020202', ...exact }).getByRole('button', { name: 'Approve', ...exact }).click();
+  await repoFiles.getByRole('group', { name: 'CLAUDE.md 020202020202', ...exact }).getByRole('button', { name: 'Approve', ...exact }).click();
   const approval = await recorded(rig.calls.approve, 0, 'ApproveRepositoryFile reached the server.');
   expect(approval.body.repositoryId).toBe(repository.id);
   expect(Buffer.from(approval.body.sha256)).toEqual(Buffer.from(sha(2)));
   expect(approval.key).toBeTruthy();
-  await expect(repoFiles.getByRole('group', { name: 'AGENTS.md 020202020202', ...exact })).toContainText('Approved');
+  await expect(repoFiles.getByRole('group', { name: 'CLAUDE.md 020202020202', ...exact })).toContainText('Approved');
   await expect(page.getByRole('button', { name: /repository file waits for approval/ })).toHaveCount(0);
 });
 
@@ -471,53 +471,18 @@ async function showRepositoryConversation(page: Page) {
   if (await show.count()) await show.click();
 }
 
-filesTest('the repository conversation opens the file without approving and shares approval with the fallback', async ({ page, rig }) => {
-  await enter(page, rig, `/r/${repository.id}/center`);
+filesTest('a stale AGENTS.md request stays out of the conversation and Home', async ({ page, rig }) => {
+  rig.fileRows.splice(0, rig.fileRows.length, { ...waitingFile, name: 'AGENTS.md' });
+  await enter(page, rig, '/r/' + repository.id + '/center');
   rig.agents.attempts.at(-1)!.send({ change: { case: 'all', value: { agents: [repositoryAgent] } } });
   await showRepositoryConversation(page);
-  const conversation = page.getByRole('group', { name: permission, ...exact });
-  await expect(conversation).toContainText('This repository has an instructions file, AGENTS.md.');
-  await expect(conversation.getByRole('button', { name: 'Approve', ...exact })).toBeVisible();
-  await expect(conversation.getByRole('button', { name: 'Refuse', ...exact })).toBeVisible();
-  await expect(conversation.locator('pre')).toHaveCount(0);
-  await conversation.getByRole('button', { name: 'Open file', ...exact }).click();
-  await expect(conversation.locator('pre').first()).toHaveText(waitingFile.text!);
+  await expect(page.getByRole('group', { name: permission, ...exact })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Open file', ...exact })).toHaveCount(0);
+  await page.goto(rig.websiteOrigin + '/#/home');
+  await expect(page.getByRole('textbox', { name: 'Search requests', ...exact })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: permission })).toHaveCount(0);
   expect(rig.calls.approve).toHaveLength(0);
   expect(rig.calls.refuse).toHaveLength(0);
-  await conversation.getByRole('button', { name: 'Approve', ...exact }).click();
-  const approved = await recorded(rig.calls.approve, 0, 'The conversation approves the existing content.');
-  expect(approved.body.repositoryId).toBe(repository.id);
-  expect(Buffer.from(approved.body.sha256)).toEqual(Buffer.from(sha(2)));
-  await expect(conversation).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /repository file waits for approval/ })).toHaveCount(0);
-  // Changed text produces a fresh request, even after the earlier content was approved.
-  rig.fileRows.push({ ...waitingFile, sha256: sha(3), text: 'Run the changed tests.' });
-  await expect(conversation).toBeVisible({ timeout: 10_000 });
-  await page.goto(`${rig.websiteOrigin}/#/home`);
-  const fallback = page.getByRole('row').filter({ hasText: permission });
-  await fallback.getByRole('button', { name: `Show ${permission}`, ...exact }).click();
-  await page.getByRole('button', { name: 'Refuse', ...exact }).click();
-  expect((await recorded(rig.calls.refuse, 0, 'The fallback refuses the changed content.')).body.sha256).toEqual(sha(3));
-  await page.goto(`${rig.websiteOrigin}/#/r/${repository.id}/center`);
-  await expect(conversation).toHaveCount(0);
-});
-
-filesTest('an instructions request appears when the repository agent starts later and refusal clears the fallback', async ({ page, rig }) => {
-  rig.fileRows.splice(0);
-  await enter(page, rig, `/r/${repository.id}/center`);
-  await showRepositoryConversation(page);
-  const conversation = page.getByRole('group', { name: permission, ...exact });
-  await expect(conversation).toHaveCount(0);
-  // Import completed without a signed-in harness. The first agent's report later supplies the file.
-  rig.fileRows.push({ ...waitingFile });
-  rig.agents.attempts.at(-1)!.send({ change: { case: 'all', value: { agents: [repositoryAgent] } } });
-  await expect(conversation).toBeVisible({ timeout: 10_000 });
-  await conversation.getByRole('button', { name: 'Refuse', ...exact }).click();
-  expect((await recorded(rig.calls.refuse, 0, 'The conversation refuses the existing content.')).body.sha256).toEqual(sha(2));
-  await expect(conversation).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /repository file waits for approval/ })).toHaveCount(0);
-  await page.goto(`${rig.websiteOrigin}/#/home`);
-  await expect(page.getByRole('row').filter({ hasText: permission })).toHaveCount(0);
 });
 
 filesTest('Home search finds an instructions permission by its filename and repository', async ({ page, rig }) => {

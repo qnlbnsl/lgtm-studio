@@ -172,6 +172,11 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 			}
 			for _, m := range desc.GetModels() {
 				am := md.AdvertisedModel{ModelID: m.Id, Canonical: m.GetCanonicalModel(), NormalizedEffort: enumWord(m.NormalizedEffort.String(), "MODEL_EFFORT_"), FixedSemantics: enumWord(m.FixedEffortSemantics.String(), "MODEL_EFFORT_")}
+				am.AdapterVersion = desc.AdapterVersion
+				am.Provider = m.GetModelProvider()
+				if len(m.Label) <= 128 {
+					am.Label = strings.TrimSpace(m.Label)
+				}
 				if m.NormalizedEffort == 0 {
 					am.NormalizedEffort = ""
 				}
@@ -185,8 +190,18 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 					am.Tiers = append(am.Tiers, enumWord(tier.String(), "MODEL_LAUNCH_TIER_"))
 				}
 				// An alias supplies availability only through the approved, versioned identity bridge.
-				if approved, ok := s.list.AdvertisedIdentity(d.harness, desc.AdapterVersion, m.Id); ok {
+				if approved, ok := s.catalog().AdvertisedIdentity(d.harness, desc.AdapterVersion, m.Id); ok {
+					if m.Id != approved.ModelID {
+						am.AdvertisedAlias = m.Id
+					}
 					am.ModelID = approved.ModelID
+					if am.Canonical != "" && am.Canonical != approved.Canonical {
+						am.Label = ""
+					}
+					if approved.ProfileID != "" && approved.FixedSemantics != "" && len(am.Efforts) == 0 {
+						am.Efforts = []string{"fixed"}
+						am.FixedSemantics = approved.FixedSemantics
+					}
 					if am.Canonical == "" {
 						am.Canonical = approved.Canonical
 					}
@@ -237,7 +252,7 @@ func (s *Service) inventory(ctx context.Context, q Querier) (Inventory, error) {
 }
 
 func (s *Service) withProfileRevisions(inv Inventory) Inventory {
-	for _, m := range s.list.HarnessModels {
+	for _, m := range s.catalog().HarnessModels {
 		if m.ProfileID != "" {
 			revision := fmt.Sprintf("%s:%d", m.ProfileID, m.ProfileRevision)
 			if !slices.Contains(inv.ProfileRevisions, revision) {

@@ -7,6 +7,16 @@ The research behind it is in [HACS and Home Assistant](../research/addon-interfa
 Anything that does not exist in the code yet is a proposal.
 Claims about today's code name a file and a line.
 
+## What changed on 2026-12-14
+
+The owner chose to enable bundled add-ons on first use.
+This supersedes the original installation defaults in the proposal below.
+See [the feature list](../features.md#add-ons-and-home) for the initial set.
+In both deployment modes the Studio Model Context Protocol service starts with no callers.
+The first two tools are `list_projects` and `list_agents`.
+The remaining tools, external processes and voice are proposals.
+The initial package format accepts declarative widgets and dashboards.
+
 ## Words used in this document
 
 - **An add-on** is one thing a person adds to Studio, such as a widget, a command center, a voice or a bot.

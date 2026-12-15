@@ -80,15 +80,7 @@ func registryDownload(ctx context.Context, address string) (io.ReadCloser, error
 		}
 		return nil
 	}}
-	res, err := client.Do(req)
-	if err != nil {
-		return nil, errGuardAdapter
-	}
-	if res.StatusCode != http.StatusOK {
-		res.Body.Close()
-		return nil, errGuardAdapter
-	}
-	return res.Body, nil
+	return openHarnessDownload(&client, req, harnessDownloadIdle)
 }
 
 func registryPlatform() string {
@@ -154,8 +146,11 @@ func (r *Runner) registryLaunch(ctx context.Context, entry registryEntry) (adapt
 			return base, err
 		}
 		launch, err := registryBinary(ctx, cache, entry, dist)
-		if err == nil || entry.Distribution.Npx == nil && entry.Distribution.Uvx == nil {
+		if err == nil || ctx.Err() != nil || entry.Distribution.Npx == nil && entry.Distribution.Uvx == nil {
 			return launch, err
+		}
+		if write, _ := ctx.Value(installOutputKey{}).(func([]byte)); write != nil {
+			write([]byte("The binary was unavailable. Trying the registry package installer…\r\n"))
 		}
 	}
 	for _, option := range []struct {

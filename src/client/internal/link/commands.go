@@ -129,12 +129,10 @@ type commandHandler struct {
 	cloneTokens func(context.Context, string) (*linkv1.GetPushTokenResponse, error)
 
 	// runner is the boundary of the Sprint 5 actions. work holds their running commands, and
-	// one slot each bounds description and creation.
-	runner     runnerCommandOptions
-	work       map[string]*runnerWork
-	describing bool
-	// describeQueue holds the descriptions that wait for the running one, in their order. One
-	// inventory write can ask for several harnesses at once, and each gets its description.
+	// one slot per harness bounds descriptions. Creation has a separate slot.
+	runner        runnerCommandOptions
+	work          map[string]*runnerWork
+	describing    map[string]bool
 	describeQueue []queuedDescription
 	creating      bool
 	runnerDone    chan runnerCompletion

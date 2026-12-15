@@ -15,6 +15,7 @@ import { restoreProject, settingsOffered } from '../server/settings';
 import { dismissPhoneInvitation, notificationsOffered, phoneInvitationOpen } from '../server/notifications';
 import type { Agent, Id, Project, Route, State, Status } from '../types';
 import { t as tx } from '../texts';
+import { addonsOffered, watchAddons } from '../server/addons';
 import { CommandCenters } from './home/centers';
 
 function PhoneOffer({ s }: { s: State }) {
@@ -81,7 +82,10 @@ function RecentRepositories({ s }: { s: State }) {
 export function Home({ s, route }: { s: State; route: Route }) {
   useEffect(watchHome, []);
   const showRecommendations = settingsOffered() && route.query.get('view') === 'recommendations';
-  const { data: summary } = useRecommendations('', false, 0, !showRecommendations);
+  // Older servers and sample mode expose the reports link outside the grid.
+  const catalog = watchAddons();
+  const legacyLink = !addonsOffered() || !!catalog && !catalog.addons.some(a => a.id === 'studio-recommendations');
+  const { data: summary } = useRecommendations('', false, 0, legacyLink && !showRecommendations);
   if (showRecommendations) return <div class="view home">
     <div class="home-head rec-nav">
       <a class="link" href={href('/home')}>{tx('home.centers.title')}</a>
@@ -91,7 +95,7 @@ export function Home({ s, route }: { s: State; route: Route }) {
   </div>;
   return <CommandCenters s={s} route={route} top={<>
     {!live.on && (!s.server.repositoryMode || s.server.agentMode) && <RecentRepositories s={s} />}
-    {settingsOffered() && <div class="home-head rec-nav">
+    {legacyLink && settingsOffered() && <div class="home-head rec-nav">
       <a class="link" href={href('/home?view=recommendations')}>{tx('recommend.title')}
         {!!summary?.suggestionCount && <span class="count">{summary.suggestionCount}</span>}</a>
     </div>}

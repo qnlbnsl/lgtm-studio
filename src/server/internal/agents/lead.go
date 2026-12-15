@@ -59,8 +59,10 @@ type conversation struct {
 func (s *Service) createConversation(ctx context.Context, tx *store.Tx, lead *webv1.Agent, goal string, steps *webv1.PhaseSteps, c conversation) error {
 	var err error
 	var signInRevision *int64
+	var ownerModel, ownerEffort *string
 	var mode webv1.RunMode
 	if c.ownerDefault {
+		ownerModel, ownerEffort = lead.ModelId, lead.EffortId
 		account, err := s.chooseLeadSignIn(ctx, tx, lead.ClientId, lead.Harness, lead.SignInId)
 		if err != nil {
 			return err
@@ -72,7 +74,7 @@ func (s *Service) createConversation(ctx context.Context, tx *store.Tx, lead *we
 		if err != nil {
 			return err
 		}
-		if !supportsLeadSelection(lead.Harness, description, "", "") {
+		if !supportsLeadSelection(lead.Harness, description, lead.GetModelId(), lead.GetEffortId()) {
 			return projects.ErrLeadChoiceUnavailable
 		}
 		if !selection.LevelsOf(description).Offers(lead.PermissionLevel) {
@@ -163,11 +165,12 @@ func (s *Service) createConversation(ctx context.Context, tx *store.Tx, lead *we
 INSERT INTO agents (
     id, project_id, machine_id, name, harness, model_id, effort_id, permission_level,
     state, holds_folder, last_turn, last_item_number, thread_revision, state_thread_revision, branch,
-    sign_in_id, sign_in_revision, owner_harness_default, role, chat_id, chat_opening, started_by_agent_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
+    sign_in_id, sign_in_revision, owner_harness_default, role, chat_id, chat_opening, started_by_agent_id,
+    owner_model_id, owner_effort_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
 		lead.GetId(), lead.GetProjectId(), lead.GetClientId(), lead.GetName(), lead.GetHarness(),
 		lead.ModelId, lead.EffortId, int32(lead.GetPermissionLevel()), firstTurn, firstRevision, lead.Branch,
-		lead.SignInId, signInRevision, c.ownerDefault, c.role, c.chatID, c.opening, c.parent)
+		lead.SignInId, signInRevision, c.ownerDefault, c.role, c.chatID, c.opening, c.parent, ownerModel, ownerEffort)
 	if err != nil {
 		return err
 	}

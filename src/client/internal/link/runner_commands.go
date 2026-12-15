@@ -153,8 +153,9 @@ const (
 // runnerWork is a command of Sprint 5 that runs outside the owner. The owner alone reads and
 // changes it.
 type runnerWork struct {
-	attempt commandAttempt
-	kind    runnerKind
+	describeHarness string
+	attempt         commandAttempt
+	kind            runnerKind
 	// startID and turn name the target of a cancellation. The turn of a start is its opening
 	// turn, which StartAgent.opening_turn names and which is 1 when the field is empty.
 	startID string
@@ -579,15 +580,11 @@ func (h *commandHandler) startRunner(ctx context.Context, attempt commandAttempt
 			return h.finishCommand(ctx, attempt, outcomeUnsupported)
 		}
 		h.work[attempt.id] = work
-		if h.describing {
-			// A description waits for the running one. Its expiry still counts while it waits.
-			h.describeQueue = append(h.describeQueue, queuedDescription{
-				id: attempt.id, request: request, clock: clock, admission: admission, expiry: expiry,
-			})
-			return nil
-		}
-		h.describing = true
-		go h.runDescription(ctx, attempt.id, request, clock, admission, expiry, h.required)
+		work.describeHarness = request.GetHarness()
+		h.describeQueue = append(h.describeQueue, queuedDescription{
+			id: attempt.id, request: request, clock: clock, admission: admission, expiry: expiry,
+		})
+		h.startQueuedDescription(ctx)
 	case runnerRepository:
 		switch {
 		case h.runner.initRepository == nil:
@@ -714,9 +711,7 @@ func (c serverClock) startingAt(admission, expiry time.Time) (time.Time, bool) {
 	return now, !now.IsZero() && !now.Before(admission) && now.Before(expiry)
 }
 
-// runDescription checks the clock again in the worker immediately before the describer runs,
-// and bounds the describer by the time left before expiry from that same sample.
-// queuedDescription is a description that waits for the running one.
+// A queued description keeps its original deadline while waiting for a slot.
 type queuedDescription struct {
 	id                string
 	request           *linkv1.DescribeHarness
@@ -724,20 +719,32 @@ type queuedDescription struct {
 	admission, expiry time.Time
 }
 
-// startQueuedDescription starts the oldest waiting description whose command still runs.
+// Keep the order for each harness. A stalled installer must not block an
+// unrelated login. Bound the number of simultaneous probes on small clients.
+const maxDescriptions = 4
+
 func (h *commandHandler) startQueuedDescription(ctx context.Context) {
-	for len(h.describeQueue) > 0 {
-		next := h.describeQueue[0]
-		h.describeQueue = h.describeQueue[1:]
+	if h.describing == nil {
+		h.describing = make(map[string]bool)
+	}
+	waiting := h.describeQueue[:0]
+	for _, next := range h.describeQueue {
 		if h.work[next.id] == nil {
 			continue
 		}
-		h.describing = true
+		key := next.request.GetHarness()
+		if h.describing[key] || len(h.describing) >= maxDescriptions {
+			waiting = append(waiting, next)
+			continue
+		}
+		h.describing[key] = true
 		go h.runDescription(ctx, next.id, next.request, next.clock, next.admission, next.expiry, h.required)
-		return
 	}
+	clear(h.describeQueue[len(waiting):])
+	h.describeQueue = waiting
 }
 
+// runDescription checks the clock in the worker immediately before the probe.
 func (h *commandHandler) runDescription(ctx context.Context, id string, request *linkv1.DescribeHarness, clock serverClock, admission, expiry time.Time, emit requiredEmitter) {
 	completion := runnerCompletion{id: id, outcome: outcomeExpired}
 	if now, ok := clock.startingAt(admission, expiry); ok {
@@ -904,7 +911,7 @@ func (h *commandHandler) finishRunner(ctx context.Context, completion runnerComp
 	delete(h.work, completion.id)
 	switch work.kind {
 	case runnerDescribe:
-		h.describing = false
+		delete(h.describing, work.describeHarness)
 		h.startQueuedDescription(ctx)
 	case runnerRepository:
 		h.creating = false

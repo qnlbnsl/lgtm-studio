@@ -97,7 +97,7 @@ func (s *Service) validateExact(ctx context.Context, tx *store.Tx, original Reso
 	req.TargetSignIn = r.Placement.SignInId
 	req.UseConfiguredRunModes = false
 	req.RunMode = r.Placement.RunMode
-	result, err := s.list.Resolve(req)
+	result, err := s.catalog().Resolve(req)
 	if err != nil || result.Selection == nil || !samePlacement(r.Placement, placementPB(result.Selection.Placement)) {
 		return ErrAssignment
 	}

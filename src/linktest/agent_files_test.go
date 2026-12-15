@@ -266,17 +266,9 @@ func TestAgentFilesSkillsReachBothHarnesses(t *testing.T) {
 	f.idle(t, leadA, "the project's lead after the removal")
 }
 
-// H5. The repository file reaches the agent, its settings do not. A first Claude Code agent starts
-// without the repository file, and one request with the file's text reaches the owner. A second
-// start opens no second request. After "Approve", the next start gets the text imported by AGENTS.md,
-// after the guardrail text. A change of the imported rules opens a new request, and agents start
-// without the file until it is approved. Setup names AGENTS.md with its size. The
-// repository's hook does not run. A repository file over 32,768 bytes is named in Setup as not
-// given.
-//
-// The contract has no request kind for a repository file, so the website reads the requests through
-// ListRepositoryFileApprovals; this check does the same.
-func TestAgentFilesRepositoryFileNeedsApproval(t *testing.T) {
+// H5. The first start and restarts use the current instructions without
+// loading checkout settings, running hooks, or asking the owner for a decision.
+func TestAgentFilesRepositoryFileAutomaticImport(t *testing.T) {
 	const global = "H5 global rule."
 	const agents = "H5 repository rule from AGENTS.md."
 	const changed = "H5 repository rule, changed."
@@ -297,49 +289,18 @@ func TestAgentFilesRepositoryFileNeedsApproval(t *testing.T) {
 	_, lead := m.createProject(t, repository, "repository file goal", "claude")
 	first, _ := m.latestStart(t, lead, 0)
 	opening := m.opening(t, first)
-	if strings.Contains(opening.SystemPrompt, agents) {
-		t.Error("The first agent got the repository file before the owner approved it.")
+	if strings.Count(opening.SystemPrompt, agents) != 1 {
+		t.Fatal("The first start must include the expanded repository instructions exactly once.")
 	}
-	f.idle(t, lead, "the first start without the repository file")
-	if file := f.waitRepositoryFile(t, lead, first); file.GetName() != "AGENTS.md" || file.GetGiven() {
-		t.Errorf("The first start's Setup names the repository file %v, want AGENTS.md not given.", file)
-	}
-	var waiting *webv1.RepositoryFileApproval
-	waitFor(t, filesWait, "one request of the repository file", func() bool {
-		approvals := f.approvals(t, repository)
-		if len(approvals) != 1 {
-			return false
-		}
-		waiting = approvals[0]
-		return true
-	})
-	if waiting.GetDecision() != webv1.RepositoryFileDecision_REPOSITORY_FILE_DECISION_WAITING || waiting.GetName() != "AGENTS.md" ||
-		!strings.Contains(waiting.GetText(), agents) {
-		t.Errorf("The request is %v, want AGENTS.md waiting with the text of AGENTS.md.", waiting)
-	}
-
-	second := f.restartAgent(t, lead)
-	m.report(t, second)
-	f.idle(t, lead, "the second start without the repository file")
-	if approvals := f.approvals(t, repository); len(approvals) != 1 {
-		t.Errorf("A second start with the same file left %d requests, want 1.", len(approvals))
-	}
-
-	if _, err := f.files.ApproveRepositoryFile(t.Context(), keyed(&webv1.ApproveRepositoryFileRequest{
-		RepositoryId: repository, Sha256: waiting.GetSha256()})); err != nil {
-		t.Fatalf("ApproveRepositoryFile failed (%s: %v).", connect.CodeOf(err), err)
-	}
-	approved := f.restartAgent(t, lead)
-	opening = m.opening(t, approved)
 	guardrailAt, fileAt := strings.Index(opening.SystemPrompt, global), strings.Index(opening.SystemPrompt, agents)
 	if guardrailAt < 0 || fileAt < guardrailAt {
-		t.Error("After the approval, the agent does not get the text of AGENTS.md after the guardrail text.")
+		t.Error("On first start, the agent does not get the text of AGENTS.md after the guardrail text.")
 	}
-	file := f.waitRepositoryFile(t, lead, approved)
-	if file.GetName() != "AGENTS.md" || !file.GetGiven() || file.GetSize() != uint64(len(waiting.GetText())) {
+	file := f.waitRepositoryFile(t, lead, first)
+	if file.GetName() != "AGENTS.md" || !file.GetGiven() || file.GetSize() != uint64(len(agents)+1) {
 		t.Errorf("The approved start's Setup names %v, want AGENTS.md given with the size of its text.", file)
 	}
-	report := m.report(t, approved)
+	report := m.report(t, first)
 	if !slices.Equal(report.SettingSources, []string{"user"}) || len(report.Hooks) != 0 {
 		t.Errorf("The session read the sources %v and ran the hooks %v, want user and none.", report.SettingSources, report.Hooks)
 	}
@@ -352,16 +313,14 @@ func TestAgentFilesRepositoryFileNeedsApproval(t *testing.T) {
 		t.Fatal("Could not change rules.md.")
 	}
 	changedStart := f.restartAgent(t, lead)
-	if strings.Contains(m.opening(t, changedStart).SystemPrompt, changed) {
-		t.Error("A changed repository file reached the agent before the owner approved it.")
+	prompt := m.opening(t, changedStart).SystemPrompt
+	if strings.Count(prompt, changed) != 1 || strings.Contains(prompt, agents) {
+		t.Error("The next start must use only the updated repository rules.")
 	}
 	f.idle(t, lead, "the start with the changed repository file")
-	waitFor(t, filesWait, "a new request of the changed file", func() bool {
-		return slices.ContainsFunc(f.approvals(t, repository), func(approval *webv1.RepositoryFileApproval) bool {
-			return approval.GetDecision() == webv1.RepositoryFileDecision_REPOSITORY_FILE_DECISION_WAITING &&
-				strings.Contains(approval.GetText(), changed)
-		})
-	})
+	if !f.waitRepositoryFile(t, lead, changedStart).GetGiven() || len(f.approvals(t, repository)) != 0 {
+		t.Fatal("An automatic import must leave no approval requests.")
+	}
 
 	if os.WriteFile(filepath.Join(opening.CWD, "AGENTS.md"), []byte(strings.Repeat("A long rule.\n", 3000)), 0o600) != nil {
 		t.Fatal("Could not write a large AGENTS.md.")

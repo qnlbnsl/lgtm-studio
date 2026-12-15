@@ -5,11 +5,17 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // AdvertisedModel is availability evidence for exactly one account, machine and run mode.
 // It deliberately has no capability tags. Runtime output cannot widen approved permissions.
 type AdvertisedModel struct {
+	// AdvertisedAlias records the short picker ID only after versioned identity verification.
+	AdvertisedAlias  string `json:",omitempty"`
+	Provider         string `json:",omitempty"`
+	AdapterVersion   string `json:",omitempty"`
+	Label            string `json:",omitempty"` // Display only, never identity evidence.
 	ModelID          string
 	Canonical        string
 	Efforts          []string
@@ -61,6 +67,7 @@ type Request struct {
 	ReadOnly              bool
 	WritesProduction      bool
 	BuilderModel          string
+	builderEffort         string // Set only from the actual builder selected in ResolvePair.
 	AuthorVendors         []string
 	ReviewedSubjectID     string
 	ReviewException       *ReviewException
@@ -345,7 +352,15 @@ func (l *List) placementCheck(req Request, r Rung, p Placement) string {
 			if l.canonical(m.Canonical) != r.Canonical {
 				return "unknown_identity"
 			}
-			h, _ := l.metadata(r)
+			h, model := l.metadata(r)
+			if strings.HasPrefix(h.ProfileID, "owner-") {
+				if p.RunMode != "acp" {
+					return "unsupported_run_mode"
+				}
+				if m.Provider != "" && !strings.EqualFold(m.Provider, model.Vendor) {
+					return "unknown_identity"
+				}
+			}
 			if h.EncodedEffort != "" && m.NormalizedEffort != r.Effort {
 				return "invalid_effort"
 			}
@@ -373,6 +388,46 @@ func (l *List) placementCheck(req Request, r Rung, p Placement) string {
 // Resolve walks scope levels before specificity, then all placements of each ordered rung.
 // A selection means eligible in this snapshot. It never claims that a process started.
 func (l *List) Resolve(req Request) (Result, error) { return l.resolve(req, nil) }
+
+// CanPairBuilder checks the model and effort of a new preference across
+// builder areas. Selection still requires an independent writer at launch.
+func (l *List) CanPairBuilder(req Request, rule TestCounterpart) bool {
+	for _, h := range l.HarnessModels {
+		if h.Canonical != rule.Builder {
+			continue
+		}
+		r := Rung{Harness: h.Harness, ModelID: h.ModelID, Canonical: h.Canonical, Effort: rule.Effort, Tier: "standard"}
+		if l.candidate(r, []Capability{WritesCode}) != "" {
+			continue
+		}
+		for _, p := range req.Inventory {
+			if p.Harness == r.Harness && l.placementCheck(req, r, p) == "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// applicable returns a private copy, so a failed builder attempt cannot
+// reorder saved defaults or affect a later pairing.
+func (ladder *Ladder) preferCounterpart(req Request) {
+	if req.Key.Kind != TestWriter || req.builderEffort == "" {
+		return
+	}
+	for _, rule := range ladder.TestCounterparts {
+		if rule.Builder != req.BuilderModel || rule.Effort != req.builderEffort {
+			continue
+		}
+		for i, r := range ladder.Rungs {
+			if r.ID == rule.TestRungID {
+				copy(ladder.Rungs[1:i+1], ladder.Rungs[:i])
+				ladder.Rungs[0] = r
+				return
+			}
+		}
+	}
+}
 
 func (l *List) resolve(req Request, pairCheck func(Selection) bool) (Result, error) {
 	if req.Key.Kind == Reviewer && req.WholeFlow && hasComplexity(req.Key.Complexity) {
@@ -406,6 +461,7 @@ func (l *List) resolve(req Request, pairCheck func(Selection) bool) (Result, err
 				if scope.Kind == kind {
 					ladder, source := applicable(scope, req.Key)
 					if ladder != nil {
+						ladder.preferCounterpart(req)
 						levels = append(levels, level{*ladder, source, true})
 					}
 				}
@@ -558,7 +614,8 @@ type PairResult struct {
 }
 
 // ResolvePair reserves no state. The caller must persist both returned identities atomically.
-// The first builder with a valid test partner wins; tests retain their own rung order.
+// The first builder with a valid test partner wins. A matching counterpart
+// is tried first within its own scope, followed by the regular test order.
 func (l *List) ResolvePair(build, test Request) (PairResult, error) {
 	if build.Key.Kind != Builder || test.Key.Kind != TestWriter {
 		return PairResult{}, errors.New("build and test requests required")
@@ -574,6 +631,7 @@ func (l *List) ResolvePair(build, test Request) (PairResult, error) {
 	result, err := l.resolve(build, func(selection Selection) bool {
 		request := test
 		request.BuilderModel = selection.Canonical
+		request.builderEffort = selection.Rung.Effort
 		candidate, e := l.Resolve(request)
 		if e != nil {
 			pairErr = e

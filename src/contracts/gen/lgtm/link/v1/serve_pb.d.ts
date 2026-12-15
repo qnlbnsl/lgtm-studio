@@ -12,6 +12,7 @@
 
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
+import type { RepositoryInventory } from "../../v1/checkouts_pb.js";
 import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
 import type { ModelLaunchPolicy, ModelObservedSelection } from "../../v1/model_defaults_pb.js";
 
@@ -502,6 +503,26 @@ export declare type MachineCall = Message<"lgtm.link.v1.MachineCall"> & {
      */
     value: StageChatPromotion;
     case: "stageChatPromotion";
+  } | {
+    /**
+     * Read a local add-on or create a starter package on this machine.
+     *
+     * @generated from field: lgtm.link.v1.AddonFolder addon_folder = 46;
+     */
+    value: AddonFolder;
+    case: "addonFolder";
+  } | {
+    /**
+     * @generated from field: lgtm.link.v1.RepositoryScan repository_scan = 47;
+     */
+    value: RepositoryScan;
+    case: "repositoryScan";
+  } | {
+    /**
+     * @generated from field: lgtm.link.v1.CommitSetup commit_setup = 48;
+     */
+    value: CommitSetup;
+    case: "commitSetup";
   } | { case: undefined; value?: undefined };
 };
 
@@ -817,6 +838,26 @@ export declare type CallReply = Message<"lgtm.link.v1.CallReply"> & {
      */
     value: StageChatPromotionReply;
     case: "stageChatPromotion";
+  } | {
+    /**
+     * The checked add-on manifest.
+     *
+     * @generated from field: lgtm.link.v1.AddonFolderReply addon_folder = 46;
+     */
+    value: AddonFolderReply;
+    case: "addonFolder";
+  } | {
+    /**
+     * @generated from field: lgtm.v1.RepositoryInventory repository_scan = 47;
+     */
+    value: RepositoryInventory;
+    case: "repositoryScan";
+  } | {
+    /**
+     * @generated from field: lgtm.link.v1.GitCommitReply commit_setup = 48;
+     */
+    value: GitCommitReply;
+    case: "commitSetup";
   } | { case: undefined; value?: undefined };
 };
 
@@ -1392,6 +1433,11 @@ export declare type GitRemoteSpec = Message<"lgtm.link.v1.GitRemoteSpec"> & {
    * @generated from field: lgtm.link.v1.GitUpstream upstream = 3;
    */
   upstream?: GitUpstream | undefined;
+
+  /**
+   * @generated from field: bool studio_setup = 4;
+   */
+  studioSetup: boolean;
 };
 
 /**
@@ -3088,6 +3134,13 @@ export declare type HttpExchange = Message<"lgtm.link.v1.HttpExchange"> & {
    * @generated from field: repeated lgtm.link.v1.HttpHeader headers = 4;
    */
   headers: HttpHeader[];
+
+  /**
+   * Only for a browser read from a live agent, mutually exclusive with preview_id.
+   *
+   * @generated from field: lgtm.link.v1.BrowserDevelopmentSite development_site = 5;
+   */
+  developmentSite?: BrowserDevelopmentSite | undefined;
 };
 
 /**
@@ -3095,6 +3148,40 @@ export declare type HttpExchange = Message<"lgtm.link.v1.HttpExchange"> & {
  * Use `create(HttpExchangeSchema)` to create a new message.
  */
 export declare const HttpExchangeSchema: GenMessage<HttpExchange>;
+
+/**
+ * The client checks that the listening process and accepted connection both
+ * belong to this exact running start. No arbitrary address can be specified.
+ *
+ * @generated from message lgtm.link.v1.BrowserDevelopmentSite
+ */
+export declare type BrowserDevelopmentSite = Message<"lgtm.link.v1.BrowserDevelopmentSite"> & {
+  /**
+   * @generated from field: string agent_id = 1;
+   */
+  agentId: string;
+
+  /**
+   * @generated from field: string start_id = 2;
+   */
+  startId: string;
+
+  /**
+   * @generated from field: uint32 port = 3;
+   */
+  port: number;
+
+  /**
+   * @generated from field: bool tls = 4;
+   */
+  tls: boolean;
+};
+
+/**
+ * Describes the message lgtm.link.v1.BrowserDevelopmentSite.
+ * Use `create(BrowserDevelopmentSiteSchema)` to create a new message.
+ */
+export declare const BrowserDevelopmentSiteSchema: GenMessage<BrowserDevelopmentSite>;
 
 /**
  * HttpResponseHead is the head of a preview's response. The body follows as CallBytes. Sprint G.
@@ -3643,6 +3730,113 @@ export declare type StageChatPromotionReply = Message<"lgtm.link.v1.StageChatPro
  * Use `create(StageChatPromotionReplySchema)` to create a new message.
  */
 export declare const StageChatPromotionReplySchema: GenMessage<StageChatPromotionReply>;
+
+/**
+ * AddonFolder never runs package code or writes arbitrary user-supplied content.
+ * Only a template request sets MachineCall.changes.
+ *
+ * @generated from message lgtm.link.v1.AddonFolder
+ */
+export declare type AddonFolder = Message<"lgtm.link.v1.AddonFolder"> & {
+  /**
+   * An absolute path on the selected machine, or a path starting with ~/.
+   *
+   * @generated from field: string folder = 1;
+   */
+  folder: string;
+
+  /**
+   * Empty to read or refresh. Otherwise widget or dashboard.
+   *
+   * @generated from field: string template_kind = 2;
+   */
+  templateKind: string;
+
+  /**
+   * The display name for a new template. Empty when reading.
+   *
+   * @generated from field: string name = 3;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.AddonFolder.
+ * Use `create(AddonFolderSchema)` to create a new message.
+ */
+export declare const AddonFolderSchema: GenMessage<AddonFolder>;
+
+/**
+ * Only the checked, screened addon.json follows as CallBytes and CallEnd.
+ *
+ * @generated from message lgtm.link.v1.AddonFolderReply
+ */
+export declare type AddonFolderReply = Message<"lgtm.link.v1.AddonFolderReply"> & {
+  /**
+   * The size in bytes, at most 512 KiB.
+   *
+   * @generated from field: uint64 size = 1;
+   */
+  size: bigint;
+};
+
+/**
+ * Describes the message lgtm.link.v1.AddonFolderReply.
+ * Use `create(AddonFolderReplySchema)` to create a new message.
+ */
+export declare const AddonFolderReplySchema: GenMessage<AddonFolderReply>;
+
+/**
+ * RepositoryScan reads the current checkout without running repository scripts.
+ *
+ * @generated from message lgtm.link.v1.RepositoryScan
+ */
+export declare type RepositoryScan = Message<"lgtm.link.v1.RepositoryScan"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.RepositoryScan.
+ * Use `create(RepositoryScanSchema)` to create a new message.
+ */
+export declare const RepositoryScanSchema: GenMessage<RepositoryScan>;
+
+/**
+ * CommitSetup is limited to the versioned Studio document.
+ *
+ * @generated from message lgtm.link.v1.CommitSetup
+ */
+export declare type CommitSetup = Message<"lgtm.link.v1.CommitSetup"> & {
+  /**
+   * @generated from field: string head = 1;
+   */
+  head: string;
+
+  /**
+   * @generated from field: string summary = 2;
+   */
+  summary: string;
+
+  /**
+   * @generated from field: lgtm.link.v1.GitIdentity identity = 3;
+   */
+  identity?: GitIdentity | undefined;
+
+  /**
+   * @generated from field: string design = 4;
+   */
+  design: string;
+
+  /**
+   * @generated from field: repeated string screens = 5;
+   */
+  screens: string[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.CommitSetup.
+ * Use `create(CommitSetupSchema)` to create a new message.
+ */
+export declare const CommitSetupSchema: GenMessage<CommitSetup>;
 
 /**
  * CallErrorKind is the fixed kind of a failed call.

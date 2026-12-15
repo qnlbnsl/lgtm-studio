@@ -68,7 +68,7 @@ const webTest = test.extend<{ fixture: { url: (path: string) => string; decision
       ] } } }));
       router.rpc(AgentFilesService.method.listRepositoryFileApprovals, () => ({ approvals: [
         { name: 'CLAUDE.md', sha256: sha(1), text: 'Run the unit tests.', decision: RepositoryFileDecision.APPROVED, decidedAt: asked },
-        { name: 'AGENTS.md', sha256: sha(2), text: 'Run the browser tests.', decision: waiting ? RepositoryFileDecision.WAITING : RepositoryFileDecision.APPROVED, seenAt: asked },
+        { name: 'CLAUDE.md', sha256: sha(2), text: 'Run the browser tests.', decision: waiting ? RepositoryFileDecision.WAITING : RepositoryFileDecision.APPROVED, seenAt: asked },
       ] }));
       router.rpc(AgentFilesService.method.approveRepositoryFile, (body) => {
         decisions.push(`${body.repositoryId}:${body.sha256[0]}`);
@@ -108,7 +108,7 @@ webTest('Home shows a waiting repository file, its text and diff, and removes it
   const row = page.getByRole('row').filter({ hasText: pendingFile });
   await row.getByRole('button', { name: `Show ${pendingFile}`, ...exact }).click();
   await expect(page.getByText('Run the browser tests.', exact)).toBeVisible();
-  const diff = page.getByLabel('Difference of AGENTS.md from the approved text', exact);
+  const diff = page.getByLabel('Difference of CLAUDE.md from the approved text', exact);
   await expect(diff.locator('[data-kind="del"]')).toHaveText('- Run the unit tests.');
   await expect(diff.locator('[data-kind="add"]')).toHaveText('+ Run the browser tests.');
   await page.getByRole('button', { name: 'Approve', ...exact }).click();

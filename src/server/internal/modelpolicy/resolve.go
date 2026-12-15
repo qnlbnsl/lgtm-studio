@@ -100,7 +100,7 @@ func (s *Service) ResolveInTx(ctx context.Context, tx *store.Tx, r ResolveReques
 	} else if r.TaskID == "" && req.Key.Kind == md.TestWriter && r.PairedAssignmentID != "" {
 		result, pairID, err = s.resolveAdHocPair(ctx, tx, r, req)
 	} else {
-		result, err = s.list.Resolve(req)
+		result, err = s.catalog().Resolve(req)
 	}
 	if err != nil {
 		return nil, invalid

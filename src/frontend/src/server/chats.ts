@@ -15,7 +15,7 @@ import { offers } from './api';
 import { captureSession, expireSession, observeWatchUpdates, reason, refreshAgents, type SessionScope } from './sync';
 
 export type ChatParent = { scope: ChatScope; repositoryId?: string; projectId?: string };
-export type ChatChoices = Pick<MessageInitShape<typeof CreateChatRequestSchema>, 'clientId' | 'harness' | 'signInId' | 'modelId' | 'effortId' | 'skillsLevel' | 'title'>;
+export type ChatChoices = Pick<MessageInitShape<typeof CreateChatRequestSchema>, 'clientId' | 'harness' | 'signInId' | 'modelId' | 'effortId' | 'skillsLevel' | 'pullReview' | 'title'>;
 export const chatsOffered = () => offers(ChatService.typeName);
 
 // A Chat is also a ChatParent. Send only the identifier that belongs to the requested scope.

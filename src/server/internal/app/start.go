@@ -20,6 +20,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/actions"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/addons"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agentfiles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
@@ -37,7 +38,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
-	"github.com/qnlbnsl/lgtm-studio/src/server/internal/maps"
+
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/mockups"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/notify"
@@ -308,7 +309,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	go st.watchLock()
 
 	migration, cancelMigration := context.WithTimeout(st.life, st.budgets.migration)
-	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations())
+	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations(), addons.Migrations())
 	if err == nil {
 		err = modelpolicy.New(modelpolicy.Options{Store: s}).MigrateLegacy(migration)
 	}
@@ -432,6 +433,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Dialog: seams.Limits.TerminalDialog,
 	})
 	modelPolicy := modelpolicy.New(modelpolicy.Options{Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Online: hub.Online, RequireClientPolicy: true, ReadUsage: modelPolicyUsage})
+	if err := modelPolicy.LoadTeamModels(st.life); err != nil {
+		return nil, st.unreconciled("Studio could not load the approved team models.")
+	}
 	agentService.SetModelPolicy(modelPolicy)
 	agentService.RecordSessionReport = settings.RecordAgentOutcome
 	state.SetCommandPolicy(func(ctx context.Context, tx *store.Tx, machineID string, command *linkv1.Command) (bool, error) {
@@ -649,6 +653,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		return nil, []string{err.Error()}
 	}
 	requestService.SetAgentMessages(agentService.SendOwnerAnswer)
+	requestService.SetImportProjects(projectService)
 	tools.SetRequests(requestService)
 	tools.SetWorkerAnswers(requestService)
 	tools.SetLeadGrants(projects.ReadLeadGrant)
@@ -745,18 +750,6 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	actionService.SetNotice(func(ctx context.Context, tx *store.Tx, machineID, agentID, text string) error {
 		return agentService.SendNotice(ctx, tx, machineID, agentID, agentID, text)
 	})
-	mapService := maps.New(maps.Options{
-		Store: s, Sessions: sessions, Shutdown: st.life, Held: machineHeld, Display: displays,
-		Deliver: func(ctx context.Context, tx *store.Tx, machineID, agentID, text string) (uint64, error) {
-			delivered, err := agentService.DeliverMessage(ctx, tx, machineID, agentID,
-				agents.MessageOrigin{Kind: lgtmv1.MessageOrigin_MESSAGE_ORIGIN_LGTM_STUDIO}, text)
-			return delivered.Turn, err
-		},
-		CannotReceive: agents.CannotReceive,
-	})
-	if err := mapService.Register(state); err != nil {
-		return nil, []string{err.Error()}
-	}
 	// The labels on files of each repository reach its machines in FileLabels after each change and
 	// after each Welcome, and request_personal_file asks the owner for a copy of a personal file.
 	// Stage 2, part 9, sprint J.
@@ -894,6 +887,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	checkoutService := checkouts.New(s, machineCalls, machinecalls.NewReceipts(s), agentService)
 	checkoutService.SetRemoteCommands(state)
+	checkoutService.SetImportAssets(mockupService.ImportAssets)
 	labelService.SetMachines(machineCalls, machinecalls.NewReceipts(s))
 	// The service's settings: the account that pushes and the removal of credits reach the starts,
 	// the merges and the owner's Git calls; the model for Git messages writes commit messages; a
@@ -991,7 +985,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	actionService.SetPrepareMerge(projectService.PrepareWaitingMerge)
 	projectService.SetMergeDelivery(connectionService, actionService.ProjectBranchHead, notify.RecordGitHubPushFailure)
 	st.workers.Go(func() { projectService.RunMergeDelivery(st.life, report) })
-	mapService.SetMachines(machineCalls)
+
 	// The notifier sends links that start at the public address in effect.
 	notificationService := notify.New(notify.Options{
 		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Secrets: st.vault,
@@ -1046,7 +1040,10 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 			return agentService.QueueHarnessInstall(ctx, tx, machineID, harness)
 		},
 	})
+	addonService := addons.New(s, sessions, follower, st.life, machineCalls, st.vault, os.Getenv("LGTM_ADDONS_URL"))
+	st.workers.Go(func() { addonService.Run(st.life) })
 	handler := api.NewHandler(api.Options{
+		Addons: addonService, Home: addonService, MCP: addonService,
 		Sessions:    sessions,
 		Origins:     origins,
 		CheckOrigin: func(r *http.Request) (auth.CookieMode, error) { return settingsService.CheckWebsiteOrigin(origins, r) },
@@ -1057,6 +1054,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Agents:      agentService,
 		Chats:       chatService,
 		Browser:     browserService,
+
+		BrowserPages: api.NewBrowserPages(browserService, machineCalls),
+
 		Usage:       usageService,
 		Work:        workService,
 		Reviews:     reviewService,
@@ -1073,9 +1073,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Terminals:   terminalService,
 		Previews:    previewService,
 		Actions:     actionService,
-		Maps:        mapService,
-		Mockups:     mockupService,
-		Streams:     true,
+
+		Mockups: mockupService,
+		Streams: true,
 		// A stop ends each shared stream as promptly as a direct watch.
 		StreamShutdown: st.life,
 		// The panic of a watch on a shared stream goes where net/http logs a direct call's panic.

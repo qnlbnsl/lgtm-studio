@@ -1,0 +1,98 @@
+package projects
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// Only DecideImport can construct a handoff. A general project start cannot
+// opt in by naming a project, editing a goal or replaying a model reply.
+type importHandoff struct {
+	source, request, folder string
+	items                   []string
+}
+
+type importHistory interface {
+	CopyImportHistory(context.Context, *store.Tx, string, string) (uint64, string, error)
+}
+
+// DecideImport is called only inside the owner's AnswerRequest transaction.
+// Failure rolls back both the answer and all effects of project creation.
+func (s *Service) DecideImport(ctx context.Context, tx *store.Tx, machine, source, request string, items []string, start bool) error {
+	handoff := &importHandoff{source: source, request: request, items: items}
+	msg := &webv1.CreateProjectRequest{ClientId: machine, Kind: webv1.ProjectKind_PROJECT_KIND_WORK}
+	var permission webv1.PermissionLevel
+	var mode webv1.RunMode
+	err := tx.QueryRow(ctx, `
+SELECT p.repository_id,p.folder_id,a.harness,
+ CASE WHEN a.owner_harness_default THEN a.owner_model_id ELSE a.model_id END,
+ CASE WHEN a.owner_harness_default THEN a.owner_effort_id ELSE a.effort_id END,
+ a.sign_in_id,least(a.permission_level,a.requested_level),a.run_mode,a.owner_harness_default
+FROM agents a JOIN projects p ON p.id=a.project_id AND p.lead_agent_id=a.id
+JOIN repository_imports i ON i.repository_id=p.repository_id AND i.folder_id=p.folder_id
+WHERE a.id=$1 AND a.machine_id=$2 AND p.machine_id=a.machine_id AND p.kind='repository'
+ AND a.role='lead' AND NOT p.archived AND NOT p.deleted AND i.state='importing'
+ AND i.proposal_id=$3 FOR UPDATE OF a`, source, machine, request).Scan(&msg.RepositoryId, &handoff.folder, &msg.Harness,
+		&msg.ModelId, &msg.EffortId, &msg.SignInId, &permission, &mode, &msg.OwnerHarnessDefault)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return connect.NewError(connect.CodeFailedPrecondition, store.NewDomainError("The repository is no longer waiting for this import decision."))
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE repository_imports SET state='ready',proposal_id=NULL WHERE repository_id=$1 AND proposal_id=$2", msg.RepositoryId, request); err != nil {
+		return err
+	}
+	if !start {
+		return nil
+	}
+	if !validProjectPermission(permission) || mode == webv1.RunMode_RUN_MODE_INTERACTIVE {
+		return createProjectError(ErrLeadChoiceUnavailable)
+	}
+	msg.PermissionLevel = &permission
+	msg.RunMode = &mode
+	msg.Goal = "The owner approved the import project. Continue the import conversation here as the import lead. Begin Define with these proposed deliverables:\n\n- " + strings.Join(items, "\n- ")
+	_, err = s.startProjectFrom(ctx, tx, msg, permission, nil, handoff)
+	if err != nil {
+		return createProjectError(err)
+	}
+	return nil
+}
+
+func (i *importHandoff) save(ctx context.Context, tx *store.Tx, project string) error {
+	data, err := json.Marshal(i.items)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE projects SET import_source_agent_id=$2, started_by_agent_id=$2, import_request_id=$3, import_deliverables=$4 WHERE id=$1`,
+		project, i.source, i.request, string(data))
+	return err
+}
+
+// Copy visible history into an independent session. The original repository
+// session and files stay in place, including when approval races its final reply.
+func (s *Service) bindImport(ctx context.Context, tx *store.Tx, i *importHandoff, start *linkv1.StartAgent) error {
+	history, ok := s.agents.(importHistory)
+	if !ok || s.stages == nil {
+		return errProjectStartNotReady
+	}
+	if _, err := tx.Exec(ctx, "UPDATE agents SET started_by_agent_id=$2 WHERE id=$1", start.AgentId, i.source); err != nil {
+		return err
+	}
+	turn, historyExcerpt, err := history.CopyImportHistory(ctx, tx, i.source, start.AgentId)
+	if err != nil {
+		return err
+	}
+	start.OpeningTurn = turn
+	start.Goal = PromotionPrompt(start.Goal, historyExcerpt, "")
+	return nil
+}

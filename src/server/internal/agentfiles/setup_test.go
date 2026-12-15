@@ -248,6 +248,24 @@ func TestAntigravitySetupOnlyShowsInstallableSettings(t *testing.T) {
 // A repository file that a start names waits for the owner once per content; an approved
 // content goes with every later start of the repository, and a refusal withdraws it (rules 34 to
 // 34e).
+func TestRepositoryFileSkipsOldAgentsRequests(t *testing.T) {
+	f := newFixture(t, "agentfiles_auto_import")
+	p := f.addProject(t, "", HarnessClaude)
+	f.saveStart(t, p, f.plan(t, p.id, HarnessClaude))
+	text := "Repository rule.\n"
+	sum := sha256.Sum256([]byte(text))
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO repository_file_approvals
+(repository_id,sha256,name,decision,text,seen_at) VALUES ($1,$2,'AGENTS.md','waiting',$3,clock_timestamp())`,
+			p.repository, sum[:], text)
+		return err
+	})
+	list, err := f.service.ListRepositoryFileApprovals(t.Context(), request(f, &lgtmv1.ListRepositoryFileApprovalsRequest{RepositoryId: p.repository}))
+	if err != nil || len(list.Msg.GetApprovals()) != 0 {
+		t.Fatalf("An old AGENTS.md request must not surface: %v, %v", list, err)
+	}
+}
+
 func TestRepositoryFileWaitsForTheOwner(t *testing.T) {
 	f := newFixture(t, "agentfiles_setup_repository_file")
 	p := f.addProject(t, "", HarnessClaude)

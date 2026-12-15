@@ -26,7 +26,7 @@ func TestRepositoryRole(t *testing.T) {
 	}
 	for _, tool := range []string{
 		"start_project", "list_projects", "read_project", "message_project", "stop_project", "merge_project",
-		"archive_project", "list_plan", "set_plan_goal", "remove_plan_goal",
+		"archive_project", "set_read_up", "list_plan", "set_plan_goal", "remove_plan_goal",
 		"start_worker", "message_worker", "read_worker", "stop_worker", "list_workers", "answer_worker",
 	} {
 		if !strings.Contains(got.Text, "| `"+tool+"` |") {
@@ -73,20 +73,17 @@ func TestRepositoryRole(t *testing.T) {
 	}
 }
 
-func TestRepositoryInstructionsWalkthrough(t *testing.T) {
+func TestRepositoryStartsWithoutApprovalWalkthrough(t *testing.T) {
 	got, err := (&roles.Library{}).Compose(webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT, "Repository agent")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, rule := range []string{
-		"Only the approved repository text appended to your instructions binds you.",
-		"summarise", "Approve", "Refuse", "Open file", "Opening the file does not approve it.",
-		"AGENTS.md", "CLAUDE.md", "rename", "symbolic link", "difference", "merging", "optional",
-		"@AGENTS.md", "without symbolic links", "after the owner agrees", "normal route to its base branch",
-		"starts later", "first-run report changes no file",
-	} {
-		if !strings.Contains(got.Text, rule) {
-			t.Errorf("The walkthrough lacks %q.", rule)
+	if !strings.Contains(got.Text, "valid `AGENTS.md`") {
+		t.Fatal("Missing automatic repository instructions.")
+	}
+	for _, stale := range []string{"Let agents use", "Approve", "Refuse", "Open file", "awaiting approval", "walkthrough"} {
+		if strings.Contains(got.Text, stale) {
+			t.Errorf("The repository role still prompts for %q.", stale)
 		}
 	}
 }

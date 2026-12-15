@@ -87,6 +87,13 @@ export declare type Chat = Message<"lgtm.v1.Chat"> & {
    * @generated from field: string skills_level = 13;
    */
   skillsLevel: string;
+
+  /**
+   * A read-only pull review label. It grants no repository access.
+   *
+   * @generated from field: string pull_review = 14;
+   */
+  pullReview: string;
 };
 
 /**
@@ -230,6 +237,13 @@ export declare type CreateChatRequest = Message<"lgtm.v1.CreateChatRequest"> & {
    * @generated from field: string skills_level = 11;
    */
   skillsLevel: string;
+
+  /**
+   * A read-only pull review label. It grants no repository access.
+   *
+   * @generated from field: string pull_review = 12;
+   */
+  pullReview: string;
 };
 
 /**

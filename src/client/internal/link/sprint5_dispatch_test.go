@@ -941,3 +941,43 @@ func testSprint5CommandRecovery(t *testing.T) {
 		t.Fatal("the inherited command ran again after the store reopened")
 	}
 }
+
+func TestDescriptionsRunAcrossHarnesses(t *testing.T) {
+	synctest.Test(t, testDescriptionsRunAcrossHarnesses)
+}
+
+func testDescriptionsRunAcrossHarnesses(t *testing.T) {
+	f := newSprint5Peer(t)
+	f.configure(t, mustCreate(t, f.opts.Folder, StoreOptions{}))
+	entered := make(chan string, 3)
+	release := make(chan struct{})
+	f.run.commands.setRunnerCommands(runnerCommandOptions{
+		describe: func(ctx context.Context, id string, req *linkv1.DescribeHarness) (*linkv1.HarnessDescribed, error) {
+			entered <- id
+			select {
+			case <-release:
+				return nil, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		},
+	})
+	leg := f.approve(t)
+	first := sprint5Commands(t.TempDir())[4]
+	second := sprint5AnotherCommand(first, 31)
+	other := sprint5AnotherCommand(first, 32)
+	other.GetDescribeHarness().Harness = "codex"
+	leg.send(t, commandFrame(first))
+	if receiveNow(t, entered, "first description stalled") != first.Id {
+		t.Fatal("first command changed")
+	}
+	leg.send(t, commandFrame(second))
+	leg.send(t, commandFrame(other))
+	if receiveNow(t, entered, "unrelated harness blocked") != other.Id {
+		t.Fatal("concurrent probes for the same harness")
+	}
+	close(release)
+	if receiveNow(t, entered, "queued description never started") != second.Id {
+		t.Fatal("queued command changed")
+	}
+}

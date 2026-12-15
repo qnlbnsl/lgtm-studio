@@ -31,7 +31,7 @@ func capabilityLabel(tag v1.ModelCapability) string {
 }
 
 func (s *Service) choiceCapabilities(req md.Request, r md.Rung) (tags, missing []v1.ModelCapability) {
-	for _, h := range s.list.HarnessModels {
+	for _, h := range s.catalog().HarnessModels {
 		if h.Harness == r.Harness && h.ModelID == r.ModelID && h.Canonical == r.Canonical {
 			for _, tag := range h.Tags {
 				tags = append(tags, capabilityPB(tag))
@@ -59,12 +59,12 @@ func missingCapabilityLabels(tags []v1.ModelCapability) string {
 // Choices come from approved metadata, never from a browser's interpretation of model names.
 func (s *Service) editorChoices(req md.Request, signedIn []string) []*v1.ModelEditorChoice {
 	var out []*v1.ModelEditorChoice
-	for _, h := range s.list.HarnessModels {
+	for _, h := range s.catalog().HarnessModels {
 		if !slices.Contains(signedIn, h.Harness) {
 			continue
 		}
 		vendor := ""
-		for _, m := range s.list.Models {
+		for _, m := range s.catalog().Models {
 			if m.Canonical == h.Canonical {
 				vendor = m.Vendor
 				break
@@ -79,7 +79,7 @@ func (s *Service) editorChoices(req md.Request, signedIn []string) []*v1.ModelEd
 			c := &v1.ModelEditorChoice{Selection: selectionPB(r, vendor), Capabilities: tags, MissingCapabilities: missing}
 			if len(missing) > 0 {
 				c.UnavailableReason = "Missing: " + missingCapabilityLabels(missing)
-			} else if s.list.ValidateNewLadder(req, md.Ladder{Rungs: []md.Rung{r}}) != nil {
+			} else if s.catalog().ValidateNewLadder(req, md.Ladder{Rungs: []md.Rung{r}}) != nil {
 				c.UnavailableReason = "Not available for this work with the selected inventory."
 			} else {
 				c.Allowed = true

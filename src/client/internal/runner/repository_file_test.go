@@ -36,24 +36,25 @@ func sum(text string) []byte {
 	return s[:]
 }
 
-// TestRepositoryFileNeedsTheOwnersApproval checks rules 30 to 34a: the file of each harness, the
-// import line, the bound, and that only an approved content reaches the agent.
-func TestRepositoryFileNeedsTheOwnersApproval(t *testing.T) {
+func TestRepositoryFileAutomaticImport(t *testing.T) {
 	agents := "# Rules\nRun the tests.\n"
 	repo := map[string]string{"CLAUDE.md": "@AGENTS.md\n", "AGENTS.md": agents}
 	dir := plantRepository(t, repo)
 
-	t.Run("a file that is not approved becomes a request", func(t *testing.T) {
-		report, given := readRepositoryFile(dir, claudeHarness, [][]byte{sum("an earlier content")})
-		if report == nil || report.GetName() != "AGENTS.md" || report.GetGiven() || given != "" {
-			t.Fatalf("the report is %v and the agent got %q, want AGENTS.md not given", report, given)
-		}
-		// The shared selection uses AGENTS.md, and the approval covers its exact text.
-		if report.GetText() != strings.TrimSuffix(agents, "\n")+"\n" || !bytes.Equal(report.GetSha256(), sum(report.GetText())) ||
-			report.GetSize() != uint64(len(report.GetText())) {
-			t.Fatalf("the report holds %q of %d bytes", report.GetText(), report.GetSize())
+	t.Run("no approval or upload is needed", func(t *testing.T) {
+		report, given := readRepositoryFile(dir, claudeHarness, nil)
+		if report.GetName() != "AGENTS.md" || !report.GetGiven() || given != agents || report.Text != nil ||
+			!bytes.Equal(report.GetSha256(), sum(agents)) || report.GetSize() != uint64(len(agents)) {
+			t.Fatalf("the report is %v and the agent got %q", report, given)
 		}
 	})
+
+	for _, invalid := range []string{strings.Repeat("x", repositoryFileLimit+1), "\xff"} {
+		d := plantRepository(t, map[string]string{"AGENTS.md": invalid})
+		if report, given := readRepositoryFile(d, claudeHarness, nil); report == nil || report.GetGiven() || report.Text != nil || given != "" {
+			t.Fatal("Invalid instructions must not be used or uploaded")
+		}
+	}
 
 	t.Run("an approved file reaches the agent", func(t *testing.T) {
 		text := strings.TrimSuffix(agents, "\n") + "\n"
@@ -64,8 +65,8 @@ func TestRepositoryFileNeedsTheOwnersApproval(t *testing.T) {
 	})
 
 	t.Run("Codex reads AGENTS.md first", func(t *testing.T) {
-		report, _ := readRepositoryFile(dir, codexHarness, nil)
-		if report.GetName() != "AGENTS.md" || report.GetText() != agents {
+		report, given := readRepositoryFile(dir, codexHarness, nil)
+		if report.GetName() != "AGENTS.md" || !report.GetGiven() || given != agents || report.Text != nil {
 			t.Fatalf("Codex read %q: %q", report.GetName(), report.GetText())
 		}
 		only := plantRepository(t, map[string]string{"CLAUDE.md": "Only Claude.\n"})
@@ -132,7 +133,6 @@ func TestStartReportsItsRepositoryFile(t *testing.T) {
 	}
 	f.script(t, runnerStart, acpAutoScript().turn(runnerGoal).reply(acpFields{"stopReason": "end_turn"}).wait("stay"), false)
 	command := runnerStartCommand(runnerAgent, runnerStart, dir, nil)
-	command.GetStartAgent().ApprovedRepositoryFiles = [][]byte{sum(text)}
 	f.admit(t, command, nil).require(t, runnerDone)
 	started := f.waitReport(t, func(event *linkv1.Event) bool { return event.GetAgentStarted() != nil }).GetAgentStarted()
 	file := started.GetRepositoryFile()
@@ -172,7 +172,11 @@ func TestRepositoryFileSharedSelection(t *testing.T) {
 						want += "@nested.md\n"
 					}
 					report, given := readRepositoryFile(dir, harness, nil)
-					if report.GetName() != wantName || report.GetText() != want || report.GetGiven() || given != "" {
+					if wantName == "AGENTS.md" {
+						if report.GetName() != wantName || report.Text != nil || !report.GetGiven() || given != want {
+							t.Fatalf("automatic selection: %v, given %q", report, given)
+						}
+					} else if report.GetName() != wantName || report.GetText() != want || report.GetGiven() || given != "" {
 						t.Fatalf("unapproved selection: %v, given %q", report, given)
 					}
 					report, given = readRepositoryFile(dir, harness, [][]byte{sum(want)})
@@ -184,8 +188,8 @@ func TestRepositoryFileSharedSelection(t *testing.T) {
 							t.Fatal(err)
 						}
 						report, given = readRepositoryFile(dir, harness, [][]byte{sum(want)})
-						if report.GetGiven() || given != "" || report.GetText() != "Changed.\n" {
-							t.Fatalf("changed import reused approval: %v", report)
+						if !report.GetGiven() || given != "Changed.\n" || report.Text != nil {
+							t.Fatalf("changed import was not applied: %v", report)
 						}
 					}
 				})
@@ -225,5 +229,40 @@ func TestRepositoryFileClaudeLink(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRepositorySetupEvidence(t *testing.T) {
+	dir := plantRepository(t, map[string]string{
+		".lgtm/tests.json": "private contents", ".lgtm/build-loop.json": "private contents",
+		".lgtm/studio.json": "private contents",
+	})
+	request := &linkv1.StartAgent{ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY}
+	text := repositorySetupEvidence(dir, request)
+	for _, path := range []string{".lgtm/tests.json", ".lgtm/build-loop.json", ".lgtm/studio.json"} {
+		if !strings.Contains(text, path) {
+			t.Fatalf("Missing %s in %q", path, text)
+		}
+	}
+	if strings.Contains(text, "private contents") {
+		t.Fatal("The scan copied file contents.")
+	}
+	if got := repositorySetupEvidence(plantRepository(t, nil), request); got != "" {
+		t.Fatal(got)
+	}
+	request.ChatId = "side-chat"
+	if repositorySetupEvidence(dir, request) != "" {
+		t.Fatal("Repository chat received setup instructions.")
+	}
+	request.ChatId = ""
+	session := "resumed"
+	request.ResumeSessionId = &session
+	if repositorySetupEvidence(dir, request) != "" {
+		t.Fatal("Resume repeated the setup scan.")
+	}
+	request.ResumeSessionId = nil
+	request.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
+	if repositorySetupEvidence(dir, request) != "" {
+		t.Fatal("A project received repository setup evidence.")
 	}
 }

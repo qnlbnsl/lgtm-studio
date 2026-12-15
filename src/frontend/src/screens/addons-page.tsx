@@ -15,6 +15,7 @@ import type { State } from '../types';
 import {
   AddonStateWord, ApprovalPlan, KindIcon, NeedsWarning, addonAuthor, addonByline, addonEffectiveState, kindIconName, kindLabel, manifestPermissionLines,
 } from './addons-shared';
+import { McpCallers } from './mcp-callers';
 import '../css/addons-page.css';
 
 const kinds = ['control', 'voice', 'widget', 'dashboard'] as const;
@@ -329,7 +330,8 @@ function approvalLabel(action: ApprovalAction, names: string[], version?: string
   return names.length ? tx('addons.page.add_with', { names: list(names) }) : tx('addons.page.add');
 }
 
-interface PanelProps {
+interface PanelProps extends Pick<State, 'projects' | 'repos'> {
+  panelWork: (run: () => Promise<void>) => Promise<boolean>;
   selected: Selected; addon: Addon | undefined; byId: ById; approval?: Approval;
   phone: boolean; busy: boolean; error: string; feedback: string; Switch: Toggle;
   close: () => void; cancelApproval: () => void; openDependency: (id: string) => void;
@@ -337,7 +339,7 @@ interface PanelProps {
   remove: () => void; saveKey: (value: string) => Promise<boolean>; removeKey: () => Promise<boolean>;
 }
 
-function AddonPanel({ selected, addon, byId, approval, phone, busy, error, feedback, Switch,
+function AddonPanel({ panelWork, projects, repos, selected, addon, byId, approval, phone, busy, error, feedback, Switch,
   close, cancelApproval, openDependency, activate, turnOff, refresh, remove, saveKey, removeKey }: PanelProps) {
   const [removing, setRemoving] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -394,6 +396,9 @@ function AddonPanel({ selected, addon, byId, approval, phone, busy, error, feedb
       </div>
       <KeyField addon={addon} busy={busy || !!approval} save={saveKey} remove={removeKey} cancel={turnOff} />
     </section>}
+    {id === 'studio-mcp' && addon && installed && <PanelSection title={tx('addons.callers.title')}>
+      <McpCallers addon={addon} projects={projects} repos={repos} change={panelWork} busy={busy || !!approval} />
+    </PanelSection>}
     {addon && <PanelSection title={tx('addons.page.what_adds')}>
       <PanelLines lines={adds} icon="plus" empty={tx('addons.page.no_adds')} />
     </PanelSection>}
@@ -577,7 +582,7 @@ export function AddonsPage({ s, Switch }: { s: State; Switch: Toggle }) {
     available: tx('addons.page.count_available', { count: counts.available }),
   };
   const templateHints = {
-    control: tx('addons.page.template_control'), voice: tx('addons.page.coming_soon'),
+    control: tx('addons.page.coming_soon'), voice: tx('addons.page.coming_soon'),
     widget: tx('addons.page.template_widget'), dashboard: tx('addons.page.template_dashboard'),
   };
 
@@ -592,7 +597,7 @@ export function AddonsPage({ s, Switch }: { s: State; Switch: Toggle }) {
           <Menu class="btn" trigger={<><Icon name="file-code" size={14} />{tx('addons.page.template')}</>}
             align="end" width={254} disabled={!offered || busy}
             items={kinds.map((entry) => ({
-              id: entry, label: kindLabel(entry), icon: kindIconName(entry), hint: templateHints[entry], disabled: entry === 'voice',
+              id: entry, label: kindLabel(entry), icon: kindIconName(entry), hint: templateHints[entry], disabled: entry === 'voice' || entry === 'control',
               onSelect: () => { opener.current = actions.current?.querySelector('button') ?? null; setDialog({ kind: entry }); },
             }))} />
           <button type="button" class="btn" disabled={!offered || busy} onClick={(event) => { opener.current = event.currentTarget; setDialog('source'); }}>
@@ -657,7 +662,7 @@ export function AddonsPage({ s, Switch }: { s: State; Switch: Toggle }) {
         </td></tr></tbody>}
       </table>
     </section>
-    {selected && <AddonPanel key={selected.id} selected={selected} addon={selectedAddon} byId={byId} approval={approval}
+    {selected && <AddonPanel key={selected.id} panelWork={panelWork} projects={s.projects} repos={s.repos} selected={selected} addon={selectedAddon} byId={byId} approval={approval}
       phone={phone} busy={busy} error={panelError} feedback={feedback} Switch={Switch}
       close={() => { if (!busy) close(); }} openDependency={openDependency}
       cancelApproval={() => {

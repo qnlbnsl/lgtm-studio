@@ -31,7 +31,7 @@ func (s *Service) resolveTaskPair(ctx context.Context, tx *store.Tx, r ResolveRe
 		buildID, testID = testID, buildID
 		buildRev, testRev = testRev, buildRev
 	}
-	pair, err := s.list.ResolvePair(build, test)
+	pair, err := s.catalog().ResolvePair(build, test)
 	if err != nil || pair.Builder.Selection == nil || pair.Tests.Selection == nil {
 		return md.Result{}, "", ErrAssignment
 	}
@@ -214,7 +214,7 @@ func (s *Service) revalidateObservedPair(ctx context.Context, tx *store.Tx, r *v
 			test = rung
 		}
 	}
-	if !invalid && s.list.CheckPair(build, test, pair.Builder.Key, pair.Tests.Key) == nil {
+	if !invalid && s.catalog().CheckPair(build, test, pair.Builder.Key, pair.Tests.Key) == nil {
 		return nil
 	}
 	if _, err = tx.Exec(ctx, `UPDATE model_policy_pairs SET blocked=true WHERE id=$1`, id); err != nil {

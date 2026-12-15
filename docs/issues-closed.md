@@ -26867,3 +26867,11 @@ The check covered a graceful handoff. It did not measure the window for a lock l
 The owner decided on 2026-12-11 to close this issue, because the observed window was under one second and the probes saw no moment when both servers answered.
 The server monitors the lock and closes its listeners in `src/server/internal/app/start.go`.
 It does not block the move.
+
+## 2288. The dedicated server and website images omit two build inputs
+
+On 2026-12-14, both image builds failed before a self-hosted upgrade.
+The website needs the shipped workflow definition that the mock server imports.
+The server needs the browser command package from the shared contract.
+Each Docker build now includes its missing input.
+The image checks require the same narrow lists of files.

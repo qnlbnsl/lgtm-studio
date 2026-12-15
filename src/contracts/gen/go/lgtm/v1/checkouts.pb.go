@@ -2787,8 +2787,10 @@ type OperateGitRemoteRequest struct {
 	// The short name of the checked-out branch.
 	ExpectedBranch string `protobuf:"bytes,3,opt,name=expected_branch,json=expectedBranch,proto3" json:"expected_branch,omitempty"`
 	// The full object name of the checkout's head.
-	ExpectedHead  string       `protobuf:"bytes,4,opt,name=expected_head,json=expectedHead,proto3" json:"expected_head,omitempty"`
-	Upstream      *GitUpstream `protobuf:"bytes,5,opt,name=upstream,proto3" json:"upstream,omitempty"`
+	ExpectedHead string       `protobuf:"bytes,4,opt,name=expected_head,json=expectedHead,proto3" json:"expected_head,omitempty"`
+	Upstream     *GitUpstream `protobuf:"bytes,5,opt,name=upstream,proto3" json:"upstream,omitempty"`
+	// Only publish a verified, owner-confirmed Studio setup commit.
+	StudioSetup   bool `protobuf:"varint,6,opt,name=studio_setup,json=studioSetup,proto3" json:"studio_setup,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2856,6 +2858,13 @@ func (x *OperateGitRemoteRequest) GetUpstream() *GitUpstream {
 		return x.Upstream
 	}
 	return nil
+}
+
+func (x *OperateGitRemoteRequest) GetStudioSetup() bool {
+	if x != nil {
+		return x.StudioSetup
+	}
+	return false
 }
 
 // OperateGitRemoteResponse holds the durable operation identifier and its latest outcome.
@@ -4873,6 +4882,426 @@ func (x *GenerateCommitMessageResponse) GetObservedSelection() *ModelObservedSel
 	return nil
 }
 
+// A component contains tracked source files and their observed import edges.
+type ArchitectureComponent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Files         uint32                 `protobuf:"varint,2,opt,name=files,proto3" json:"files,omitempty"`
+	Lines         uint32                 `protobuf:"varint,3,opt,name=lines,proto3" json:"lines,omitempty"`
+	Examples      []string               `protobuf:"bytes,4,rep,name=examples,proto3" json:"examples,omitempty"`
+	Dependencies  []string               `protobuf:"bytes,5,rep,name=dependencies,proto3" json:"dependencies,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchitectureComponent) Reset() {
+	*x = ArchitectureComponent{}
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[70]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchitectureComponent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchitectureComponent) ProtoMessage() {}
+
+func (x *ArchitectureComponent) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[70]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchitectureComponent.ProtoReflect.Descriptor instead.
+func (*ArchitectureComponent) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{70}
+}
+
+func (x *ArchitectureComponent) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ArchitectureComponent) GetFiles() uint32 {
+	if x != nil {
+		return x.Files
+	}
+	return 0
+}
+
+func (x *ArchitectureComponent) GetLines() uint32 {
+	if x != nil {
+		return x.Lines
+	}
+	return 0
+}
+
+func (x *ArchitectureComponent) GetExamples() []string {
+	if x != nil {
+		return x.Examples
+	}
+	return nil
+}
+
+func (x *ArchitectureComponent) GetDependencies() []string {
+	if x != nil {
+		return x.Dependencies
+	}
+	return nil
+}
+
+// A bounded, data-only view of the selected checkout.
+type RepositoryInventory struct {
+	state         protoimpl.MessageState   `protogen:"open.v1"`
+	Head          string                   `protobuf:"bytes,1,opt,name=head,proto3" json:"head,omitempty"`
+	Branch        string                   `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
+	Upstream      *GitUpstream             `protobuf:"bytes,3,opt,name=upstream,proto3" json:"upstream,omitempty"`
+	Settings      []string                 `protobuf:"bytes,4,rep,name=settings,proto3" json:"settings,omitempty"`
+	Designs       []string                 `protobuf:"bytes,5,rep,name=designs,proto3" json:"designs,omitempty"`
+	Mockups       []string                 `protobuf:"bytes,6,rep,name=mockups,proto3" json:"mockups,omitempty"`
+	Components    []*ArchitectureComponent `protobuf:"bytes,7,rep,name=components,proto3" json:"components,omitempty"`
+	Partial       bool                     `protobuf:"varint,8,opt,name=partial,proto3" json:"partial,omitempty"`
+	Files         uint32                   `protobuf:"varint,9,opt,name=files,proto3" json:"files,omitempty"`
+	Summary       string                   `protobuf:"bytes,10,opt,name=summary,proto3" json:"summary,omitempty"`
+	Invalid       bool                     `protobuf:"varint,11,opt,name=invalid,proto3" json:"invalid,omitempty"`
+	Source        string                   `protobuf:"bytes,12,opt,name=source,proto3" json:"source,omitempty"`
+	Changed       bool                     `protobuf:"varint,13,opt,name=changed,proto3" json:"changed,omitempty"`
+	Design        string                   `protobuf:"bytes,14,opt,name=design,proto3" json:"design,omitempty"`
+	Screens       []string                 `protobuf:"bytes,15,rep,name=screens,proto3" json:"screens,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepositoryInventory) Reset() {
+	*x = RepositoryInventory{}
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[71]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepositoryInventory) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepositoryInventory) ProtoMessage() {}
+
+func (x *RepositoryInventory) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[71]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepositoryInventory.ProtoReflect.Descriptor instead.
+func (*RepositoryInventory) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{71}
+}
+
+func (x *RepositoryInventory) GetHead() string {
+	if x != nil {
+		return x.Head
+	}
+	return ""
+}
+
+func (x *RepositoryInventory) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *RepositoryInventory) GetUpstream() *GitUpstream {
+	if x != nil {
+		return x.Upstream
+	}
+	return nil
+}
+
+func (x *RepositoryInventory) GetSettings() []string {
+	if x != nil {
+		return x.Settings
+	}
+	return nil
+}
+
+func (x *RepositoryInventory) GetDesigns() []string {
+	if x != nil {
+		return x.Designs
+	}
+	return nil
+}
+
+func (x *RepositoryInventory) GetMockups() []string {
+	if x != nil {
+		return x.Mockups
+	}
+	return nil
+}
+
+func (x *RepositoryInventory) GetComponents() []*ArchitectureComponent {
+	if x != nil {
+		return x.Components
+	}
+	return nil
+}
+
+func (x *RepositoryInventory) GetPartial() bool {
+	if x != nil {
+		return x.Partial
+	}
+	return false
+}
+
+func (x *RepositoryInventory) GetFiles() uint32 {
+	if x != nil {
+		return x.Files
+	}
+	return 0
+}
+
+func (x *RepositoryInventory) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *RepositoryInventory) GetInvalid() bool {
+	if x != nil {
+		return x.Invalid
+	}
+	return false
+}
+
+func (x *RepositoryInventory) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+func (x *RepositoryInventory) GetChanged() bool {
+	if x != nil {
+		return x.Changed
+	}
+	return false
+}
+
+func (x *RepositoryInventory) GetDesign() string {
+	if x != nil {
+		return x.Design
+	}
+	return ""
+}
+
+func (x *RepositoryInventory) GetScreens() []string {
+	if x != nil {
+		return x.Screens
+	}
+	return nil
+}
+
+// Empty action scans. Commit, restore and finish require an owner request key.
+type RepositorySetupRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Checkout      *CheckoutRef           `protobuf:"bytes,1,opt,name=checkout,proto3" json:"checkout,omitempty"`
+	Action        string                 `protobuf:"bytes,2,opt,name=action,proto3" json:"action,omitempty"`
+	Head          string                 `protobuf:"bytes,3,opt,name=head,proto3" json:"head,omitempty"`
+	Summary       string                 `protobuf:"bytes,4,opt,name=summary,proto3" json:"summary,omitempty"`
+	Design        string                 `protobuf:"bytes,5,opt,name=design,proto3" json:"design,omitempty"`
+	Screens       []string               `protobuf:"bytes,6,rep,name=screens,proto3" json:"screens,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepositorySetupRequest) Reset() {
+	*x = RepositorySetupRequest{}
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[72]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepositorySetupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepositorySetupRequest) ProtoMessage() {}
+
+func (x *RepositorySetupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[72]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepositorySetupRequest.ProtoReflect.Descriptor instead.
+func (*RepositorySetupRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{72}
+}
+
+func (x *RepositorySetupRequest) GetCheckout() *CheckoutRef {
+	if x != nil {
+		return x.Checkout
+	}
+	return nil
+}
+
+func (x *RepositorySetupRequest) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *RepositorySetupRequest) GetHead() string {
+	if x != nil {
+		return x.Head
+	}
+	return ""
+}
+
+func (x *RepositorySetupRequest) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *RepositorySetupRequest) GetDesign() string {
+	if x != nil {
+		return x.Design
+	}
+	return ""
+}
+
+func (x *RepositorySetupRequest) GetScreens() []string {
+	if x != nil {
+		return x.Screens
+	}
+	return nil
+}
+
+// The state follows a repository across reconnects.
+type RepositorySetupResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Inventory     *RepositoryInventory   `protobuf:"bytes,1,opt,name=inventory,proto3" json:"inventory,omitempty"`
+	State         string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	Summary       string                 `protobuf:"bytes,3,opt,name=summary,proto3" json:"summary,omitempty"`
+	Commit        string                 `protobuf:"bytes,4,opt,name=commit,proto3" json:"commit,omitempty"`
+	AgentState    string                 `protobuf:"bytes,5,opt,name=agent_state,json=agentState,proto3" json:"agent_state,omitempty"`
+	MachineId     string                 `protobuf:"bytes,6,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`
+	Design        string                 `protobuf:"bytes,7,opt,name=design,proto3" json:"design,omitempty"`
+	Screens       []string               `protobuf:"bytes,8,rep,name=screens,proto3" json:"screens,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RepositorySetupResponse) Reset() {
+	*x = RepositorySetupResponse{}
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[73]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RepositorySetupResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RepositorySetupResponse) ProtoMessage() {}
+
+func (x *RepositorySetupResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_checkouts_proto_msgTypes[73]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RepositorySetupResponse.ProtoReflect.Descriptor instead.
+func (*RepositorySetupResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_checkouts_proto_rawDescGZIP(), []int{73}
+}
+
+func (x *RepositorySetupResponse) GetInventory() *RepositoryInventory {
+	if x != nil {
+		return x.Inventory
+	}
+	return nil
+}
+
+func (x *RepositorySetupResponse) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *RepositorySetupResponse) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *RepositorySetupResponse) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+func (x *RepositorySetupResponse) GetAgentState() string {
+	if x != nil {
+		return x.AgentState
+	}
+	return ""
+}
+
+func (x *RepositorySetupResponse) GetMachineId() string {
+	if x != nil {
+		return x.MachineId
+	}
+	return ""
+}
+
+func (x *RepositorySetupResponse) GetDesign() string {
+	if x != nil {
+		return x.Design
+	}
+	return ""
+}
+
+func (x *RepositorySetupResponse) GetScreens() []string {
+	if x != nil {
+		return x.Screens
+	}
+	return nil
+}
+
 var File_lgtm_v1_checkouts_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_checkouts_proto_rawDesc = "" +
@@ -5018,13 +5447,14 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x06_merge\"7\n" +
 	"\vGitUpstream\x12\x16\n" +
 	"\x06remote\x18\x01 \x01(\tR\x06remote\x12\x10\n" +
-	"\x03ref\x18\x02 \x01(\tR\x03ref\"\x86\x02\n" +
+	"\x03ref\x18\x02 \x01(\tR\x03ref\"\xa9\x02\n" +
 	"\x17OperateGitRemoteRequest\x120\n" +
 	"\bcheckout\x18\x01 \x01(\v2\x14.lgtm.v1.CheckoutRefR\bcheckout\x129\n" +
 	"\toperation\x18\x02 \x01(\x0e2\x1b.lgtm.v1.GitRemoteOperationR\toperation\x12'\n" +
 	"\x0fexpected_branch\x18\x03 \x01(\tR\x0eexpectedBranch\x12#\n" +
 	"\rexpected_head\x18\x04 \x01(\tR\fexpectedHead\x120\n" +
-	"\bupstream\x18\x05 \x01(\v2\x14.lgtm.v1.GitUpstreamR\bupstream\"\xa8\x01\n" +
+	"\bupstream\x18\x05 \x01(\v2\x14.lgtm.v1.GitUpstreamR\bupstream\x12!\n" +
+	"\fstudio_setup\x18\x06 \x01(\bR\vstudioSetup\"\xa8\x01\n" +
 	"\x18OperateGitRemoteResponse\x12!\n" +
 	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12-\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x17.lgtm.v1.GitRemoteStateR\x05state\x12\x17\n" +
@@ -5155,7 +5585,50 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x1dGenerateCommitMessageResponse\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12C\n" +
 	"\x10model_resolution\x18\x02 \x01(\v2\x18.lgtm.v1.ModelResolutionR\x0fmodelResolution\x12N\n" +
-	"\x12observed_selection\x18\x03 \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection*\x92\x01\n" +
+	"\x12observed_selection\x18\x03 \x01(\v2\x1f.lgtm.v1.ModelObservedSelectionR\x11observedSelection\"\x97\x01\n" +
+	"\x15ArchitectureComponent\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05files\x18\x02 \x01(\rR\x05files\x12\x14\n" +
+	"\x05lines\x18\x03 \x01(\rR\x05lines\x12\x1a\n" +
+	"\bexamples\x18\x04 \x03(\tR\bexamples\x12\"\n" +
+	"\fdependencies\x18\x05 \x03(\tR\fdependencies\"\xcb\x03\n" +
+	"\x13RepositoryInventory\x12\x12\n" +
+	"\x04head\x18\x01 \x01(\tR\x04head\x12\x16\n" +
+	"\x06branch\x18\x02 \x01(\tR\x06branch\x120\n" +
+	"\bupstream\x18\x03 \x01(\v2\x14.lgtm.v1.GitUpstreamR\bupstream\x12\x1a\n" +
+	"\bsettings\x18\x04 \x03(\tR\bsettings\x12\x18\n" +
+	"\adesigns\x18\x05 \x03(\tR\adesigns\x12\x18\n" +
+	"\amockups\x18\x06 \x03(\tR\amockups\x12>\n" +
+	"\n" +
+	"components\x18\a \x03(\v2\x1e.lgtm.v1.ArchitectureComponentR\n" +
+	"components\x12\x18\n" +
+	"\apartial\x18\b \x01(\bR\apartial\x12\x14\n" +
+	"\x05files\x18\t \x01(\rR\x05files\x12\x18\n" +
+	"\asummary\x18\n" +
+	" \x01(\tR\asummary\x12\x18\n" +
+	"\ainvalid\x18\v \x01(\bR\ainvalid\x12\x16\n" +
+	"\x06source\x18\f \x01(\tR\x06source\x12\x18\n" +
+	"\achanged\x18\r \x01(\bR\achanged\x12\x16\n" +
+	"\x06design\x18\x0e \x01(\tR\x06design\x12\x18\n" +
+	"\ascreens\x18\x0f \x03(\tR\ascreens\"\xc2\x01\n" +
+	"\x16RepositorySetupRequest\x120\n" +
+	"\bcheckout\x18\x01 \x01(\v2\x14.lgtm.v1.CheckoutRefR\bcheckout\x12\x16\n" +
+	"\x06action\x18\x02 \x01(\tR\x06action\x12\x12\n" +
+	"\x04head\x18\x03 \x01(\tR\x04head\x12\x18\n" +
+	"\asummary\x18\x04 \x01(\tR\asummary\x12\x16\n" +
+	"\x06design\x18\x05 \x01(\tR\x06design\x12\x18\n" +
+	"\ascreens\x18\x06 \x03(\tR\ascreens\"\x8f\x02\n" +
+	"\x17RepositorySetupResponse\x12:\n" +
+	"\tinventory\x18\x01 \x01(\v2\x1c.lgtm.v1.RepositoryInventoryR\tinventory\x12\x14\n" +
+	"\x05state\x18\x02 \x01(\tR\x05state\x12\x18\n" +
+	"\asummary\x18\x03 \x01(\tR\asummary\x12\x16\n" +
+	"\x06commit\x18\x04 \x01(\tR\x06commit\x12\x1f\n" +
+	"\vagent_state\x18\x05 \x01(\tR\n" +
+	"agentState\x12\x1d\n" +
+	"\n" +
+	"machine_id\x18\x06 \x01(\tR\tmachineId\x12\x16\n" +
+	"\x06design\x18\a \x01(\tR\x06design\x12\x18\n" +
+	"\ascreens\x18\b \x03(\tR\ascreens*\x92\x01\n" +
 	"\fCheckoutKind\x12\x1d\n" +
 	"\x19CHECKOUT_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12CHECKOUT_KIND_MAIN\x10\x01\x12\x19\n" +
@@ -5221,8 +5694,9 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x1bCONFLICT_CHOICE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14CONFLICT_CHOICE_OURS\x10\x01\x12\x1a\n" +
 	"\x16CONFLICT_CHOICE_THEIRS\x10\x02\x12\x18\n" +
-	"\x14CONFLICT_CHOICE_BOTH\x10\x032\x96\a\n" +
-	"\vFileService\x12N\n" +
+	"\x14CONFLICT_CHOICE_BOTH\x10\x032\xec\a\n" +
+	"\vFileService\x12T\n" +
+	"\x0fRepositorySetup\x12\x1f.lgtm.v1.RepositorySetupRequest\x1a .lgtm.v1.RepositorySetupResponse\x12N\n" +
 	"\rListCheckouts\x12\x1d.lgtm.v1.ListCheckoutsRequest\x1a\x1e.lgtm.v1.ListCheckoutsResponse\x12E\n" +
 	"\n" +
 	"ListFolder\x12\x1a.lgtm.v1.ListFolderRequest\x1a\x1b.lgtm.v1.ListFolderResponse\x12H\n" +
@@ -5269,7 +5743,7 @@ func file_lgtm_v1_checkouts_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_checkouts_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
-var file_lgtm_v1_checkouts_proto_msgTypes = make([]protoimpl.MessageInfo, 70)
+var file_lgtm_v1_checkouts_proto_msgTypes = make([]protoimpl.MessageInfo, 74)
 var file_lgtm_v1_checkouts_proto_goTypes = []any{
 	(CheckoutKind)(0),                     // 0: lgtm.v1.CheckoutKind
 	(FileEntryKind)(0),                    // 1: lgtm.v1.FileEntryKind
@@ -5351,10 +5825,14 @@ var file_lgtm_v1_checkouts_proto_goTypes = []any{
 	(*FinishMergeResponse)(nil),           // 77: lgtm.v1.FinishMergeResponse
 	(*GenerateCommitMessageRequest)(nil),  // 78: lgtm.v1.GenerateCommitMessageRequest
 	(*GenerateCommitMessageResponse)(nil), // 79: lgtm.v1.GenerateCommitMessageResponse
-	(*timestamppb.Timestamp)(nil),         // 80: google.protobuf.Timestamp
-	(*FeedPosition)(nil),                  // 81: lgtm.v1.FeedPosition
-	(*ModelResolution)(nil),               // 82: lgtm.v1.ModelResolution
-	(*ModelObservedSelection)(nil),        // 83: lgtm.v1.ModelObservedSelection
+	(*ArchitectureComponent)(nil),         // 80: lgtm.v1.ArchitectureComponent
+	(*RepositoryInventory)(nil),           // 81: lgtm.v1.RepositoryInventory
+	(*RepositorySetupRequest)(nil),        // 82: lgtm.v1.RepositorySetupRequest
+	(*RepositorySetupResponse)(nil),       // 83: lgtm.v1.RepositorySetupResponse
+	(*timestamppb.Timestamp)(nil),         // 84: google.protobuf.Timestamp
+	(*FeedPosition)(nil),                  // 85: lgtm.v1.FeedPosition
+	(*ModelResolution)(nil),               // 86: lgtm.v1.ModelResolution
+	(*ModelObservedSelection)(nil),        // 87: lgtm.v1.ModelObservedSelection
 }
 var file_lgtm_v1_checkouts_proto_depIdxs = []int32{
 	10, // 0: lgtm.v1.Checkout.ref:type_name -> lgtm.v1.CheckoutRef
@@ -5369,7 +5847,7 @@ var file_lgtm_v1_checkouts_proto_depIdxs = []int32{
 	10, // 9: lgtm.v1.ReadFileRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	21, // 10: lgtm.v1.ReadFileResponse.details:type_name -> lgtm.v1.FileDetails
 	3,  // 11: lgtm.v1.FileDetails.kind:type_name -> lgtm.v1.FileKind
-	80, // 12: lgtm.v1.FileDetails.modified_at:type_name -> google.protobuf.Timestamp
+	84, // 12: lgtm.v1.FileDetails.modified_at:type_name -> google.protobuf.Timestamp
 	10, // 13: lgtm.v1.WriteFileRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	10, // 14: lgtm.v1.CreateEntryRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	1,  // 15: lgtm.v1.CreateEntryRequest.kind:type_name -> lgtm.v1.FileEntryKind
@@ -5379,11 +5857,11 @@ var file_lgtm_v1_checkouts_proto_depIdxs = []int32{
 	4,  // 19: lgtm.v1.SetFileLabelRequest.label:type_name -> lgtm.v1.FileLabel
 	35, // 20: lgtm.v1.WatchFileLabelsResponse.all:type_name -> lgtm.v1.LabeledPathList
 	30, // 21: lgtm.v1.WatchFileLabelsResponse.saved:type_name -> lgtm.v1.LabeledPath
-	81, // 22: lgtm.v1.WatchFileLabelsResponse.position:type_name -> lgtm.v1.FeedPosition
+	85, // 22: lgtm.v1.WatchFileLabelsResponse.position:type_name -> lgtm.v1.FeedPosition
 	30, // 23: lgtm.v1.LabeledPathList.paths:type_name -> lgtm.v1.LabeledPath
 	10, // 24: lgtm.v1.ListArchiveRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	38, // 25: lgtm.v1.ListArchiveResponse.files:type_name -> lgtm.v1.ArchivedFile
-	80, // 26: lgtm.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
+	84, // 26: lgtm.v1.ArchivedFile.changed_at:type_name -> google.protobuf.Timestamp
 	10, // 27: lgtm.v1.RestoreArchivedRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	10, // 28: lgtm.v1.GetGitStatusRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	43, // 29: lgtm.v1.GetGitStatusResponse.status:type_name -> lgtm.v1.GitStatus
@@ -5398,7 +5876,7 @@ var file_lgtm_v1_checkouts_proto_depIdxs = []int32{
 	7,  // 38: lgtm.v1.GetGitDiffRequest.side:type_name -> lgtm.v1.DiffSide
 	10, // 39: lgtm.v1.ListCommitsRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	53, // 40: lgtm.v1.ListCommitsResponse.commits:type_name -> lgtm.v1.GitCommitInfo
-	80, // 41: lgtm.v1.GitCommitInfo.author_time:type_name -> google.protobuf.Timestamp
+	84, // 41: lgtm.v1.GitCommitInfo.author_time:type_name -> google.protobuf.Timestamp
 	10, // 42: lgtm.v1.GetCommitRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	53, // 43: lgtm.v1.GetCommitResponse.commit:type_name -> lgtm.v1.GitCommitInfo
 	47, // 44: lgtm.v1.GetCommitResponse.files:type_name -> lgtm.v1.GitChange
@@ -5417,67 +5895,73 @@ var file_lgtm_v1_checkouts_proto_depIdxs = []int32{
 	9,  // 57: lgtm.v1.ResolveConflictRequest.choices:type_name -> lgtm.v1.ConflictChoice
 	10, // 58: lgtm.v1.FinishMergeRequest.checkout:type_name -> lgtm.v1.CheckoutRef
 	10, // 59: lgtm.v1.GenerateCommitMessageRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	82, // 60: lgtm.v1.GenerateCommitMessageResponse.model_resolution:type_name -> lgtm.v1.ModelResolution
-	83, // 61: lgtm.v1.GenerateCommitMessageResponse.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
-	12, // 62: lgtm.v1.FileService.ListCheckouts:input_type -> lgtm.v1.ListCheckoutsRequest
-	14, // 63: lgtm.v1.FileService.ListFolder:input_type -> lgtm.v1.ListFolderRequest
-	17, // 64: lgtm.v1.FileService.SearchFiles:input_type -> lgtm.v1.SearchFilesRequest
-	19, // 65: lgtm.v1.FileService.ReadFile:input_type -> lgtm.v1.ReadFileRequest
-	22, // 66: lgtm.v1.FileService.WriteFile:input_type -> lgtm.v1.WriteFileRequest
-	24, // 67: lgtm.v1.FileService.CreateEntry:input_type -> lgtm.v1.CreateEntryRequest
-	26, // 68: lgtm.v1.FileService.RenameEntry:input_type -> lgtm.v1.RenameEntryRequest
-	28, // 69: lgtm.v1.FileService.DeleteEntry:input_type -> lgtm.v1.DeleteEntryRequest
-	31, // 70: lgtm.v1.FileService.SetFileLabel:input_type -> lgtm.v1.SetFileLabelRequest
-	33, // 71: lgtm.v1.FileService.WatchFileLabels:input_type -> lgtm.v1.WatchFileLabelsRequest
-	36, // 72: lgtm.v1.FileService.ListArchive:input_type -> lgtm.v1.ListArchiveRequest
-	39, // 73: lgtm.v1.FileService.RestoreArchived:input_type -> lgtm.v1.RestoreArchivedRequest
-	41, // 74: lgtm.v1.GitService.GetGitStatus:input_type -> lgtm.v1.GetGitStatusRequest
-	45, // 75: lgtm.v1.GitService.OperateGitRemote:input_type -> lgtm.v1.OperateGitRemoteRequest
-	49, // 76: lgtm.v1.GitService.GetGitDiff:input_type -> lgtm.v1.GetGitDiffRequest
-	51, // 77: lgtm.v1.GitService.ListCommits:input_type -> lgtm.v1.ListCommitsRequest
-	54, // 78: lgtm.v1.GitService.GetCommit:input_type -> lgtm.v1.GetCommitRequest
-	56, // 79: lgtm.v1.GitService.StageFiles:input_type -> lgtm.v1.StageFilesRequest
-	58, // 80: lgtm.v1.GitService.DiscardChanges:input_type -> lgtm.v1.DiscardChangesRequest
-	60, // 81: lgtm.v1.GitService.CommitChanges:input_type -> lgtm.v1.CommitChangesRequest
-	62, // 82: lgtm.v1.GitService.UpdateFromBase:input_type -> lgtm.v1.UpdateFromBaseRequest
-	65, // 83: lgtm.v1.GitService.CheckIntegration:input_type -> lgtm.v1.CheckIntegrationRequest
-	67, // 84: lgtm.v1.GitService.IntegrateTeam:input_type -> lgtm.v1.IntegrateTeamRequest
-	69, // 85: lgtm.v1.GitService.GetConflict:input_type -> lgtm.v1.GetConflictRequest
-	74, // 86: lgtm.v1.GitService.ResolveConflict:input_type -> lgtm.v1.ResolveConflictRequest
-	76, // 87: lgtm.v1.GitService.FinishMerge:input_type -> lgtm.v1.FinishMergeRequest
-	78, // 88: lgtm.v1.GitService.GenerateCommitMessage:input_type -> lgtm.v1.GenerateCommitMessageRequest
-	13, // 89: lgtm.v1.FileService.ListCheckouts:output_type -> lgtm.v1.ListCheckoutsResponse
-	15, // 90: lgtm.v1.FileService.ListFolder:output_type -> lgtm.v1.ListFolderResponse
-	18, // 91: lgtm.v1.FileService.SearchFiles:output_type -> lgtm.v1.SearchFilesResponse
-	20, // 92: lgtm.v1.FileService.ReadFile:output_type -> lgtm.v1.ReadFileResponse
-	23, // 93: lgtm.v1.FileService.WriteFile:output_type -> lgtm.v1.WriteFileResponse
-	25, // 94: lgtm.v1.FileService.CreateEntry:output_type -> lgtm.v1.CreateEntryResponse
-	27, // 95: lgtm.v1.FileService.RenameEntry:output_type -> lgtm.v1.RenameEntryResponse
-	29, // 96: lgtm.v1.FileService.DeleteEntry:output_type -> lgtm.v1.DeleteEntryResponse
-	32, // 97: lgtm.v1.FileService.SetFileLabel:output_type -> lgtm.v1.SetFileLabelResponse
-	34, // 98: lgtm.v1.FileService.WatchFileLabels:output_type -> lgtm.v1.WatchFileLabelsResponse
-	37, // 99: lgtm.v1.FileService.ListArchive:output_type -> lgtm.v1.ListArchiveResponse
-	40, // 100: lgtm.v1.FileService.RestoreArchived:output_type -> lgtm.v1.RestoreArchivedResponse
-	42, // 101: lgtm.v1.GitService.GetGitStatus:output_type -> lgtm.v1.GetGitStatusResponse
-	46, // 102: lgtm.v1.GitService.OperateGitRemote:output_type -> lgtm.v1.OperateGitRemoteResponse
-	50, // 103: lgtm.v1.GitService.GetGitDiff:output_type -> lgtm.v1.GetGitDiffResponse
-	52, // 104: lgtm.v1.GitService.ListCommits:output_type -> lgtm.v1.ListCommitsResponse
-	55, // 105: lgtm.v1.GitService.GetCommit:output_type -> lgtm.v1.GetCommitResponse
-	57, // 106: lgtm.v1.GitService.StageFiles:output_type -> lgtm.v1.StageFilesResponse
-	59, // 107: lgtm.v1.GitService.DiscardChanges:output_type -> lgtm.v1.DiscardChangesResponse
-	61, // 108: lgtm.v1.GitService.CommitChanges:output_type -> lgtm.v1.CommitChangesResponse
-	63, // 109: lgtm.v1.GitService.UpdateFromBase:output_type -> lgtm.v1.UpdateFromBaseResponse
-	66, // 110: lgtm.v1.GitService.CheckIntegration:output_type -> lgtm.v1.CheckIntegrationResponse
-	68, // 111: lgtm.v1.GitService.IntegrateTeam:output_type -> lgtm.v1.IntegrateTeamResponse
-	70, // 112: lgtm.v1.GitService.GetConflict:output_type -> lgtm.v1.GetConflictResponse
-	75, // 113: lgtm.v1.GitService.ResolveConflict:output_type -> lgtm.v1.ResolveConflictResponse
-	77, // 114: lgtm.v1.GitService.FinishMerge:output_type -> lgtm.v1.FinishMergeResponse
-	79, // 115: lgtm.v1.GitService.GenerateCommitMessage:output_type -> lgtm.v1.GenerateCommitMessageResponse
-	89, // [89:116] is the sub-list for method output_type
-	62, // [62:89] is the sub-list for method input_type
-	62, // [62:62] is the sub-list for extension type_name
-	62, // [62:62] is the sub-list for extension extendee
-	0,  // [0:62] is the sub-list for field type_name
+	86, // 60: lgtm.v1.GenerateCommitMessageResponse.model_resolution:type_name -> lgtm.v1.ModelResolution
+	87, // 61: lgtm.v1.GenerateCommitMessageResponse.observed_selection:type_name -> lgtm.v1.ModelObservedSelection
+	44, // 62: lgtm.v1.RepositoryInventory.upstream:type_name -> lgtm.v1.GitUpstream
+	80, // 63: lgtm.v1.RepositoryInventory.components:type_name -> lgtm.v1.ArchitectureComponent
+	10, // 64: lgtm.v1.RepositorySetupRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	81, // 65: lgtm.v1.RepositorySetupResponse.inventory:type_name -> lgtm.v1.RepositoryInventory
+	82, // 66: lgtm.v1.FileService.RepositorySetup:input_type -> lgtm.v1.RepositorySetupRequest
+	12, // 67: lgtm.v1.FileService.ListCheckouts:input_type -> lgtm.v1.ListCheckoutsRequest
+	14, // 68: lgtm.v1.FileService.ListFolder:input_type -> lgtm.v1.ListFolderRequest
+	17, // 69: lgtm.v1.FileService.SearchFiles:input_type -> lgtm.v1.SearchFilesRequest
+	19, // 70: lgtm.v1.FileService.ReadFile:input_type -> lgtm.v1.ReadFileRequest
+	22, // 71: lgtm.v1.FileService.WriteFile:input_type -> lgtm.v1.WriteFileRequest
+	24, // 72: lgtm.v1.FileService.CreateEntry:input_type -> lgtm.v1.CreateEntryRequest
+	26, // 73: lgtm.v1.FileService.RenameEntry:input_type -> lgtm.v1.RenameEntryRequest
+	28, // 74: lgtm.v1.FileService.DeleteEntry:input_type -> lgtm.v1.DeleteEntryRequest
+	31, // 75: lgtm.v1.FileService.SetFileLabel:input_type -> lgtm.v1.SetFileLabelRequest
+	33, // 76: lgtm.v1.FileService.WatchFileLabels:input_type -> lgtm.v1.WatchFileLabelsRequest
+	36, // 77: lgtm.v1.FileService.ListArchive:input_type -> lgtm.v1.ListArchiveRequest
+	39, // 78: lgtm.v1.FileService.RestoreArchived:input_type -> lgtm.v1.RestoreArchivedRequest
+	41, // 79: lgtm.v1.GitService.GetGitStatus:input_type -> lgtm.v1.GetGitStatusRequest
+	45, // 80: lgtm.v1.GitService.OperateGitRemote:input_type -> lgtm.v1.OperateGitRemoteRequest
+	49, // 81: lgtm.v1.GitService.GetGitDiff:input_type -> lgtm.v1.GetGitDiffRequest
+	51, // 82: lgtm.v1.GitService.ListCommits:input_type -> lgtm.v1.ListCommitsRequest
+	54, // 83: lgtm.v1.GitService.GetCommit:input_type -> lgtm.v1.GetCommitRequest
+	56, // 84: lgtm.v1.GitService.StageFiles:input_type -> lgtm.v1.StageFilesRequest
+	58, // 85: lgtm.v1.GitService.DiscardChanges:input_type -> lgtm.v1.DiscardChangesRequest
+	60, // 86: lgtm.v1.GitService.CommitChanges:input_type -> lgtm.v1.CommitChangesRequest
+	62, // 87: lgtm.v1.GitService.UpdateFromBase:input_type -> lgtm.v1.UpdateFromBaseRequest
+	65, // 88: lgtm.v1.GitService.CheckIntegration:input_type -> lgtm.v1.CheckIntegrationRequest
+	67, // 89: lgtm.v1.GitService.IntegrateTeam:input_type -> lgtm.v1.IntegrateTeamRequest
+	69, // 90: lgtm.v1.GitService.GetConflict:input_type -> lgtm.v1.GetConflictRequest
+	74, // 91: lgtm.v1.GitService.ResolveConflict:input_type -> lgtm.v1.ResolveConflictRequest
+	76, // 92: lgtm.v1.GitService.FinishMerge:input_type -> lgtm.v1.FinishMergeRequest
+	78, // 93: lgtm.v1.GitService.GenerateCommitMessage:input_type -> lgtm.v1.GenerateCommitMessageRequest
+	83, // 94: lgtm.v1.FileService.RepositorySetup:output_type -> lgtm.v1.RepositorySetupResponse
+	13, // 95: lgtm.v1.FileService.ListCheckouts:output_type -> lgtm.v1.ListCheckoutsResponse
+	15, // 96: lgtm.v1.FileService.ListFolder:output_type -> lgtm.v1.ListFolderResponse
+	18, // 97: lgtm.v1.FileService.SearchFiles:output_type -> lgtm.v1.SearchFilesResponse
+	20, // 98: lgtm.v1.FileService.ReadFile:output_type -> lgtm.v1.ReadFileResponse
+	23, // 99: lgtm.v1.FileService.WriteFile:output_type -> lgtm.v1.WriteFileResponse
+	25, // 100: lgtm.v1.FileService.CreateEntry:output_type -> lgtm.v1.CreateEntryResponse
+	27, // 101: lgtm.v1.FileService.RenameEntry:output_type -> lgtm.v1.RenameEntryResponse
+	29, // 102: lgtm.v1.FileService.DeleteEntry:output_type -> lgtm.v1.DeleteEntryResponse
+	32, // 103: lgtm.v1.FileService.SetFileLabel:output_type -> lgtm.v1.SetFileLabelResponse
+	34, // 104: lgtm.v1.FileService.WatchFileLabels:output_type -> lgtm.v1.WatchFileLabelsResponse
+	37, // 105: lgtm.v1.FileService.ListArchive:output_type -> lgtm.v1.ListArchiveResponse
+	40, // 106: lgtm.v1.FileService.RestoreArchived:output_type -> lgtm.v1.RestoreArchivedResponse
+	42, // 107: lgtm.v1.GitService.GetGitStatus:output_type -> lgtm.v1.GetGitStatusResponse
+	46, // 108: lgtm.v1.GitService.OperateGitRemote:output_type -> lgtm.v1.OperateGitRemoteResponse
+	50, // 109: lgtm.v1.GitService.GetGitDiff:output_type -> lgtm.v1.GetGitDiffResponse
+	52, // 110: lgtm.v1.GitService.ListCommits:output_type -> lgtm.v1.ListCommitsResponse
+	55, // 111: lgtm.v1.GitService.GetCommit:output_type -> lgtm.v1.GetCommitResponse
+	57, // 112: lgtm.v1.GitService.StageFiles:output_type -> lgtm.v1.StageFilesResponse
+	59, // 113: lgtm.v1.GitService.DiscardChanges:output_type -> lgtm.v1.DiscardChangesResponse
+	61, // 114: lgtm.v1.GitService.CommitChanges:output_type -> lgtm.v1.CommitChangesResponse
+	63, // 115: lgtm.v1.GitService.UpdateFromBase:output_type -> lgtm.v1.UpdateFromBaseResponse
+	66, // 116: lgtm.v1.GitService.CheckIntegration:output_type -> lgtm.v1.CheckIntegrationResponse
+	68, // 117: lgtm.v1.GitService.IntegrateTeam:output_type -> lgtm.v1.IntegrateTeamResponse
+	70, // 118: lgtm.v1.GitService.GetConflict:output_type -> lgtm.v1.GetConflictResponse
+	75, // 119: lgtm.v1.GitService.ResolveConflict:output_type -> lgtm.v1.ResolveConflictResponse
+	77, // 120: lgtm.v1.GitService.FinishMerge:output_type -> lgtm.v1.FinishMergeResponse
+	79, // 121: lgtm.v1.GitService.GenerateCommitMessage:output_type -> lgtm.v1.GenerateCommitMessageResponse
+	94, // [94:122] is the sub-list for method output_type
+	66, // [66:94] is the sub-list for method input_type
+	66, // [66:66] is the sub-list for extension type_name
+	66, // [66:66] is the sub-list for extension extendee
+	0,  // [0:66] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_checkouts_proto_init() }
@@ -5513,7 +5997,7 @@ func file_lgtm_v1_checkouts_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_checkouts_proto_rawDesc), len(file_lgtm_v1_checkouts_proto_rawDesc)),
 			NumEnums:      10,
-			NumMessages:   70,
+			NumMessages:   74,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

@@ -2,6 +2,16 @@
 // session, preload or certificate exceptions, even when both use localhost.
 import { pickElement, cancelPick, elementText } from './browser-picker.mjs';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import { loopback } from './browser-trust.mjs';
+
+// A remote agent's loopback must never fall through to this laptop.
+// Load the desktop relay only when a client-side address needs it.
+async function forwardBrowser(request) {
+  if (!request.connected) return { url: request.url, managed: false };
+  const relay = await import('./browser-forward.mjs');
+  return relay.forwardBrowser(request);
+}
 
 // Treat different loopback names for the same Studio service as one endpoint.
 function endpoint(url) {
@@ -31,13 +41,13 @@ export function webAddress(raw, ownAddress) {
   } catch { return null; }
 }
 
-export function attachBrowser(win, { WebContentsView, session, clipboard, access }, ownAddress, blocked = ownAddress) {
+export function attachBrowser(win, { WebContentsView, session, clipboard, access, connected = false, forward = forwardBrowser }, ownAddress, blocked = ownAddress) {
   const host = win.webContents;
   const tabs = new Map();
   let active, isolated, nextId = 1;
   let cleared = Promise.resolve();
   const agent = access?.(win, ownAddress, blocked, () => active?.error ? undefined : active?.view?.webContents, report,
-    () => !!active?.box && !active.picking && active.view?.getVisible() && win.isVisible() && !win.isMinimized());
+    () => !!active?.box && !active.picking && active.view?.getVisible() && win.isVisible() && !win.isMinimized(), { openTab, connected });
 
   function report() {
     if (!active || host.isDestroyed() || !ownAddress(host.getURL())) return;
@@ -97,12 +107,21 @@ export function attachBrowser(win, { WebContentsView, session, clipboard, access
     active = tab;
     report();
   }
-  function add() {
+  function add(focus = true) {
     const tab = { id: nextId++, intended: '', title: '', error: '', notice: '', pickId: 0, generation: 0 };
     tabs.set(tab.id, tab);
-    select(tab);
+    if (focus || !active) select(tab);
+    else report();
+    return tab;
+  }
+  function unforward(tab) {
+    const previous = tab.forward;
+    tab.forward = undefined;
+    previous?.controller.abort();
+    previous?.close?.();
   }
   function release(tab) {
+    unforward(tab);
     deactivate(tab);
     tab.generation++;
     const view = tab.view;
@@ -189,6 +208,7 @@ export function attachBrowser(win, { WebContentsView, session, clipboard, access
     wc.on('did-start-navigation', (_event, url, _inPlace, main) => {
       if (tab.view !== view || !main) return;
       cancel(tab);
+      if (tab.forward && URL.parse(url)?.origin !== tab.forward.origin) unforward(tab);
       agent?.navigating(wc, url);
       tab.intended = webAddress(url, blocked) || tab.intended;
       tab.error = '';
@@ -223,6 +243,68 @@ export function attachBrowser(win, { WebContentsView, session, clipboard, access
     });
     view.setVisible(false);
     win.contentView.addChildView(view);
+  }
+
+  // Opening and granting are separate. No page content crosses this boundary.
+  async function openTab(value, signal) {
+    if (tabs.size >= 16) return { error: 'Close an existing browser tab first.' };
+    const address = webAddress(value.url, blocked);
+    if (!address || !/^https?:\/\//i.test(value.url)) return { error: 'Studio cannot open that address.' };
+    const url = new URL(address);
+    const focus = value.focus !== false;
+    const tab = add(focus);
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal.addEventListener('abort', cancel, { once: true });
+    const current = () => !signal.aborted && tabs.get(tab.id) === tab && (!focus || tab === active) &&
+      !host.isDestroyed() && ownAddress(host.getURL());
+    const expected = tab.generation;
+    try {
+      let target = address;
+      if (loopback(url)) {
+        tab.forward = { controller, origin: url.origin };
+        let forwarded;
+        try {
+          await cleared;
+          if (!current() || controller.signal.aborted) return { error: 'The tab was closed or changed.' };
+          if (!isolated) prepareSession();
+          forwarded = await forward({ win, guestSession: isolated, agentId: value.agentId, url: address, connected, signal: controller.signal });
+        } catch {
+          if (current() && tab.generation === expected) {
+            unforward(tab);
+            remove(tab);
+          }
+          return { error: 'The client development server is unavailable. Start a managed preview or provide a reachable web address.' };
+        }
+        if (!current() || tab.generation !== expected || controller.signal.aborted) {
+          controller.abort();
+          forwarded.close?.();
+          return { error: 'The tab was closed or changed.' };
+        }
+        target = webAddress(forwarded.url, blocked);
+        if (!target) {
+          controller.abort();
+          forwarded.close?.();
+          remove(tab);
+          return { error: 'Studio refused the preview address.' };
+        }
+        tab.forward = { ...forwarded, controller, origin: new URL(target).origin };
+      }
+      await open(tab, target);
+      // The browser may need a frame to receive bounds after switching views.
+      for (let i = 0; i < 250 && current() && !tab.error && tab.generation === expected + 1; i++) {
+        const wc = tab.view?.webContents;
+        if (wc && !wc.isDestroyed() && !wc.isLoadingMainFrame() && /^https?:/.test(wc.getURL()) &&
+          (!focus || (tab.box && tab.view.getVisible()))) {
+          if (!focus) return { result: 'Opened in the background. The owner can select and share this tab.' };
+          return { wc, managed: tab.forward?.managed === true, origin: new URL(target).origin };
+        }
+        await delay(50);
+      }
+      return { error: 'The tab did not become available. Check the website in Studio Browser.' };
+    } finally {
+      signal.removeEventListener('abort', cancel);
+    }
   }
 
   async function open(tab, raw) {
@@ -279,7 +361,11 @@ export function attachBrowser(win, { WebContentsView, session, clipboard, access
       position(tab);
       return;
     }
-    if (command === 'open') { void open(tab, value); return; }
+    if (command === 'open') {
+      if (tab.forward && URL.parse(webAddress(value, blocked))?.origin !== tab.forward.origin) unforward(tab);
+      void open(tab, value);
+      return;
+    }
     if (command === 'reload' && tab.error) { void open(tab, tab.intended); return; }
     if (!tab.view) return;
     const wc = tab.view.webContents;

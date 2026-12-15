@@ -10,6 +10,8 @@ option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1
 service BrowserService {
   // Opening a lease revokes the previous lease and any unanswered command.
   rpc OpenBrowser(OpenBrowserRequest) returns (OpenBrowserResponse);
+  // Subscribe a visible lead conversation to open requests without replacing a share.
+  rpc ListenBrowser(ListenBrowserRequest) returns (ListenBrowserResponse);
   // Poll for up to three seconds. Poll again immediately to renew the lease.
   rpc PollBrowser(PollBrowserRequest) returns (PollBrowserResponse);
   // Answer only a command from this lease.
@@ -23,6 +25,14 @@ message OpenBrowserRequest {
 }
 
 message OpenBrowserResponse {
+  string token = 1;
+}
+
+message ListenBrowserRequest {
+  string agent_id = 1;
+}
+
+message ListenBrowserResponse {
   string token = 1;
 }
 
@@ -53,12 +63,14 @@ message CloseBrowserRequest {
 
 message CloseBrowserResponse {}
 
-// A command operates only on the shared tab. The agent cannot choose a tab.
+// A lead may request a fresh tab. All other actions require an approved share.
 message BrowserCommand {
-  // One of read, click, fill, scroll or navigate.
+  // One of open, read, click, fill, scroll or navigate.
   string action = 1;
   string selector = 2;
   string text = 3;
   string url = 4;
   int32 delta = 5;
+  // Only for open. Show the Browser view by default.
+  optional bool focus = 6;
 }

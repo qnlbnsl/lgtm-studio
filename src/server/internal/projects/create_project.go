@@ -40,6 +40,7 @@ const (
 
 var (
 	errProjectRepositoryMissing  = store.NewDomainError("The repository was not found.")
+	errImportPending             = store.NewDomainError("Finish the repository import before starting a project.")
 	errProjectStartNotReady      = store.NewDomainError("The machine is checking its running agents.")
 	errProjectFolderUnusable     = store.NewDomainError("The repository has no usable folder on this machine.")
 	errProjectFolderHeld         = store.NewDomainError("A lead already holds this folder.")
@@ -285,7 +286,7 @@ func createProjectReceipt(msg *webv1.CreateProjectRequest, key string) (store.Re
 	digest := sha256.Sum256(data)
 	// Keep the shared receipt version so another procedure still detects a reused key.
 	// A new policy input has its own framed marker; omitted metadata preserves legacy replay.
-	if msg.WorkArea != 0 || msg.ModelOverrides != nil || msg.OwnerHarnessDefault || msg.RecoverAgentId != nil {
+	if msg.ImportRepository || msg.WorkArea != 0 || msg.ModelOverrides != nil || msg.OwnerHarnessDefault || msg.RecoverAgentId != nil {
 		marker := append([]byte("model_policy="), digest[:]...)
 		fingerprint = binary.BigEndian.AppendUint64(fingerprint, uint64(len(marker)))
 		fingerprint = append(fingerprint, marker...)
@@ -294,10 +295,10 @@ func createProjectReceipt(msg *webv1.CreateProjectRequest, key string) (store.Re
 }
 
 func (s *Service) startProject(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest, permission webv1.PermissionLevel) ([]byte, error) {
-	return s.startProjectFrom(ctx, tx, msg, permission, nil)
+	return s.startProjectFrom(ctx, tx, msg, permission, nil, nil)
 }
 
-func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest, permission webv1.PermissionLevel, promotion *chatPromotion) ([]byte, error) {
+func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest, permission webv1.PermissionLevel, promotion *chatPromotion, handoff *importHandoff) ([]byte, error) {
 	// Lock both machines in identifier order, before any repository locks.
 	// The source cannot reconnect between the offline check and the transfer.
 	var sourceMachine string
@@ -363,6 +364,17 @@ func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1
 			return nil, err
 		}
 	}
+	// A survey cannot block an unrelated owner-initiated project if its
+	// session crashes or the owner leaves a proposal unanswered.
+	_, agentRequest := AgentStart(ctx)
+	allowSurvey := kind == projectKindWork && !agentRequest
+	var importing bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM repository_imports WHERE repository_id=$1 AND (state='committed' OR (state='importing' AND NOT $2)))", msg.RepositoryId, allowSurvey).Scan(&importing); err != nil {
+		return nil, err
+	}
+	if importing || msg.ImportRepository && kind != projectKindRepository {
+		return nil, errImportPending
+	}
 	folder, err := selectProjectFolder(ctx, tx, machine.ID, msg.RepositoryId, kind)
 	if err != nil {
 		return nil, err
@@ -408,7 +420,7 @@ func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1
 	if !machine.IsolationWorks() {
 		return nil, isolationUnavailable(machine.Name)
 	}
-	return s.saveProjectAndStart(ctx, tx, msg, repository, kind, folder, permission, machine, promotion)
+	return s.saveProjectAndStart(ctx, tx, msg, repository, kind, folder, permission, machine, promotion, handoff)
 }
 
 func projectHarness(harness string) bool {
@@ -497,7 +509,7 @@ LIMIT 1`, machineID, repositoryID).Scan(&folder.id, &folder.resolvedPath, &folde
 // branch, made from the merge target's head. A repository project carries the repository's name,
 // and its lead, the repository agent, reserves the folder and works in it.
 func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *webv1.CreateProjectRequest,
-	repository projectRepository, kind string, folder projectFolder, permission webv1.PermissionLevel, machine machines.Machine, promotion *chatPromotion) ([]byte, error) {
+	repository projectRepository, kind string, folder projectFolder, permission webv1.PermissionLevel, machine machines.Machine, promotion *chatPromotion, handoff *importHandoff) ([]byte, error) {
 	var id, leadID string
 	var err error
 	if promotion != nil {
@@ -519,6 +531,12 @@ func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *we
 		name, leadName, toolSet = projectNameText(repository.name), repositoryLeadName, linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY
 	} else {
 		name = nameFromProjectGoal(msg.Goal)
+		if handoff != nil {
+			if folder.id != handoff.folder {
+				return nil, errProjectFolderUnusable
+			}
+			name, leadName = projectNameText("Import "+repository.name), "Import lead"
+		}
 		branchName := name
 		if promotion != nil {
 			if strings.TrimSpace(promotion.title) != "" {
@@ -559,7 +577,18 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	// project keeps its stage, and the agent hears its own goal alone, which for a set-up is the
 	// inspection of the new checkout. Nothing is cut: a goal that leaves no room for the steps is
 	// refused. The lead's first thread item keeps the goal and the steps apart (issue 1967).
+	if handoff != nil {
+		if err := handoff.save(ctx, tx, id); err != nil {
+			return nil, err
+		}
+	}
 	prompt := msg.Goal
+	if msg.ImportRepository {
+		leadName = "Import agent"
+		if _, err := tx.Exec(ctx, "INSERT INTO repository_imports (repository_id, folder_id, state) VALUES ($1,$2,'importing') ON CONFLICT (repository_id) DO UPDATE SET folder_id=excluded.folder_id,state='importing',commit_id='',proposal_id=NULL", msg.RepositoryId, folder.id); err != nil {
+			return nil, err
+		}
+	}
 	var leadSteps *webv1.PhaseSteps
 	if s.stages != nil {
 		steps, err := s.stages.EnterFirstPhase(ctx, tx, id)
@@ -582,11 +611,20 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		HoldsFolder: true, Harness: msg.Harness, ModelId: msg.ModelId, EffortId: msg.EffortId,
 		PermissionLevel: permission, Branch: branch, SignInId: msg.SignInId, RunMode: msg.GetRunMode(),
 	}
+	ownerChat := msg.OwnerHarnessDefault
 	if governed, ok := s.agents.(interface {
+		OwnerModelChoice(context.Context, *store.Tx, *webv1.CreateProjectRequest) (bool, error)
 		ResolveLeadModels(context.Context, *store.Tx, *webv1.Agent, *webv1.CreateProjectRequest) error
 		LeadLaunchPolicy(*webv1.Agent) (*webv1.ModelLaunchPolicy, error)
 	}); ok {
-		if msg.OwnerHarnessDefault {
+		if !ownerChat {
+			var err error
+			ownerChat, err = governed.OwnerModelChoice(ctx, tx, msg)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if ownerChat {
 			ctx = context.WithValue(ctx, ownerHarnessDefaultKey{}, true)
 		}
 		if err := governed.ResolveLeadModels(ctx, tx, lead, msg); err != nil {
@@ -647,7 +685,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	if governed, ok := s.agents.(interface {
 		LeadLaunchPolicy(*webv1.Agent) (*webv1.ModelLaunchPolicy, error)
 	}); ok {
-		if msg.OwnerHarnessDefault {
+		if ownerChat {
 			if err = tx.QueryRow(ctx, "SELECT sign_in_revision FROM agents WHERE id=$1 AND owner_harness_default", lead.Id).Scan(&start.OwnerAccountRevision); err != nil {
 				return nil, err
 			}
@@ -658,7 +696,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 			return nil, err
 		}
 	}
-	if !msg.OwnerHarnessDefault {
+	if !ownerChat {
 		if offered, err := s.agents.OfferedLevels(ctx, tx, msg.ClientId, lead.Harness); err != nil {
 			return nil, err
 		} else if !offered.Offers(permission) {
@@ -701,6 +739,11 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	}
 	if promotion != nil {
 		if err := bindChatPromotion(ctx, tx, msg, promotion, start); err != nil {
+			return nil, err
+		}
+	}
+	if handoff != nil {
+		if err := s.bindImport(ctx, tx, handoff, start); err != nil {
 			return nil, err
 		}
 	}
@@ -797,7 +840,7 @@ func createProjectError(err error) error {
 		return connect.NewError(connect.CodeNotFound, err)
 	case errProjectStartNotReady:
 		return connect.NewError(connect.CodeUnavailable, err)
-	case sessionrecovery.ErrUnavailable, errProjectFolderUnusable, errProjectHarnessUnsupported, ErrLeadChoiceUnavailable, ErrUnknownPlanGoal,
+	case errImportPending, sessionrecovery.ErrUnavailable, errProjectFolderUnusable, errProjectHarnessUnsupported, ErrLeadChoiceUnavailable, ErrUnknownPlanGoal,
 		errProjectMainBranchUnusable, ErrLeadSignInUnavailable, ErrLeadInteractiveUnavailable, selection.ErrLevelNotOffered:
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errProjectFolderHeld, errProjectRepositoryHasAgent:

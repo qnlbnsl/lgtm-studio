@@ -76,6 +76,9 @@ func PushCheckout(ctx context.Context, locator checkout.Locator, req *linkv1.Pus
 	case previous == "":
 		return checkoutPushFailure(checkout.RemoteResult(checkout.RemoteNoUpstream, ""), errRemoteMissing)
 	}
+	if spec.GetStudioSetup() && previous != spec.GetExpectedHead() && !c.SetupCommit(ctx, spec.GetExpectedHead(), previous) {
+		return checkoutPushFailure(checkout.RemoteResult(checkout.RemoteProtected, ""), nil)
+	}
 	publication.previous = previous
 	var result *linkv1.PushBranchResult
 	if credential.GetMachineCredentials() {

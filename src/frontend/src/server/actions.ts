@@ -149,19 +149,33 @@ function release(scope: SessionScope, key: string): void {
 
 /** The runs of a project or repository, newest first, while the calling component is mounted. */
 export function useActionRuns(scope: SessionScope | null, place: Place | null): { runs: ActionRun[]; ready: boolean } {
-  const key = place ? placeKey(place) : null;
-  const on = !!scope && !!key && actionsOffered();
+  return useCombinedRuns(scope, place ? [place] : []);
+}
+
+/** Multiple Home widgets, and the Actions page, share one feed per checkout. */
+export function useCombinedRuns(scope: SessionScope | null, places: Place[]): { runs: ActionRun[]; ready: boolean } {
+  const keys = places.map(placeKey);
+  const active = !!scope && actionsOffered() && keys.length > 0;
   const [, redraw] = useState(0);
   useEffect(() => {
-    if (!on) return undefined;
+    if (!active || !scope) return;
     const listener = () => redraw((n) => n + 1);
     listeners.add(listener);
-    acquire(scope!, key!, place!);
+    places.forEach(place => acquire(scope, placeKey(place), place));
     redraw((n) => n + 1);
-    return () => { listeners.delete(listener); release(scope!, key!); };
-  }, [scope, key, on]);
-  const f = on ? feeds.get(key!) : undefined;
-  return f && f.scope === scope ? { runs: [...f.rows.values()].sort(newestFirst), ready: f.ready } : { runs: [], ready: false };
+    return () => {
+      listeners.delete(listener);
+      for (const key of keys) release(scope, key);
+    };
+  }, [scope, JSON.stringify(keys), active]);
+  const runs: ActionRun[] = [];
+  let ready = active;
+  if (active) for (const key of keys) {
+    const feed = feeds.get(key);
+    if (!feed || feed.scope !== scope || !feed.ready) ready = false;
+    if (feed && feed.scope === scope) runs.push(...feed.rows.values());
+  }
+  return { runs: runs.sort(newestFirst), ready };
 }
 
 // ---- calls -------------------------------------------------------------------------------------------

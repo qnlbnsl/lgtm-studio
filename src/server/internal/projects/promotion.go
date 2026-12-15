@@ -101,7 +101,9 @@ func (s *Service) PromoteChat(ctx context.Context, tx *store.Tx, chat *webv1.Cha
 	var permission webv1.PermissionLevel
 	var mode webv1.RunMode
 	err := tx.QueryRow(ctx, `
-SELECT a.state, a.holds_folder, a.harness, a.model_id, a.effort_id, a.sign_in_id,
+SELECT a.state, a.holds_folder, a.harness,
+       CASE WHEN a.owner_harness_default THEN a.owner_model_id ELSE a.model_id END,
+       CASE WHEN a.owner_harness_default THEN a.owner_effort_id ELSE a.effort_id END, a.sign_in_id,
        least(a.permission_level, a.requested_level, parent.permission_level, parent.requested_level),
        a.run_mode, a.owner_harness_default, coalesce(a.session_id, ''),
        p.folder_id, transaction_timestamp(), coalesce(a.start_id,''), a.thread_revision
@@ -139,9 +141,6 @@ WHERE h.agent_id=$1 AND b.session_id=$2 AND `+sessionrecovery.Claimed+`)`, p.sou
 		return "", "", errChatUnavailable
 	}
 	msg.RunMode = &mode
-	if msg.OwnerHarnessDefault {
-		msg.ModelId, msg.EffortId = nil, nil
-	}
 	switch state {
 	case "idle":
 		if err := lifecycle.StopIdleChat(ctx, tx, p.source, cutoff); err != nil {
@@ -166,7 +165,7 @@ JOIN agents a ON a.id=i.agent_id AND a.start_id=i.start_id WHERE a.id=$1 AND i.c
 	if _, err = tx.Exec(ctx, "UPDATE agents SET chat_retired=true WHERE id=$1", p.source); err != nil {
 		return "", "", err
 	}
-	reply, err := s.startProjectFrom(ctx, tx, msg, permission, p)
+	reply, err := s.startProjectFrom(ctx, tx, msg, permission, p, nil)
 	if err != nil {
 		return "", "", err
 	}

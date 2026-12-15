@@ -51,7 +51,8 @@ func (r *Runner) registrySignIn(ctx context.Context, attempt *signInAttempt, req
 			return failure, "The client could not restore the saved account."
 		}
 	}
-	program, err := r.resolveRegistryAccount(ctx, request.Harness, data)
+	installCtx := WithInstallOutput(ctx, func(chunk []byte) { relay.send(ctx, string(chunk)) })
+	program, err := r.resolveRegistryAccount(installCtx, request.Harness, data)
 	if errors.Is(err, errRegistryLookup) {
 		return failure, "The client could not load this agent from the ACP registry."
 	}

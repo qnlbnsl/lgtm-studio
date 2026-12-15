@@ -507,11 +507,10 @@ const DECISION_WORD: Partial<Record<RepositoryFileDecision, [() => string, strin
   [RepositoryFileDecision.REFUSED]: [() => t('agent_files.repo_file.refused'), 'error'],
 };
 
-export function RepositoryFileApprovalRow({ scope, repositoryId, row, rows, walkthrough = false }: { scope: SessionScope | null; repositoryId: string; row: RepositoryFileApproval; rows: RepositoryFileApproval[]; walkthrough?: boolean }) {
+export function RepositoryFileApprovalRow({ scope, repositoryId, row, rows }: { scope: SessionScope | null; repositoryId: string; row: RepositoryFileApproval; rows: RepositoryFileApproval[] }) {
   const now = useNow();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [fileOpen, setFileOpen] = useState(false);
   const word = DECISION_WORD[row.decision];
   const waiting = row.decision === RepositoryFileDecision.WAITING;
   const previous = waiting ? lastApproved(rows) : undefined;
@@ -533,29 +532,26 @@ export function RepositoryFileApprovalRow({ scope, repositoryId, row, rows, walk
       <span class="mono faint">{short}</span>
       {word && <span class={cx('badge', word[1])}>{word[0]()}</span>}
       <span class="muted grow">{row.seenAt ? t('agent_files.repo_file.seen_ago', { ago: ago(timestampMs(row.seenAt), now) }) : ''}</span>
-      {walkthrough && <button type="button" class="btn sm" aria-expanded={fileOpen} onClick={() => setFileOpen(!fileOpen)}>{t('agent_files.repo_file.open')}</button>}
       {row.decision !== RepositoryFileDecision.APPROVED && <button type="button" class="btn sm primary" disabled={busy} onClick={() => decide(true)}>{t('agent_files.repo_file.approve')}</button>}
       {waiting && <button type="button" class="btn sm" disabled={busy} onClick={() => decide(false)}>{t('agent_files.repo_file.refuse')}</button>}
       {row.decision === RepositoryFileDecision.APPROVED && <button type="button" class="btn sm" disabled={busy} onClick={() => decide(false)}>{t('agent_files.repo_file.withdraw')}</button>}
     </div>
     {error && <span class="svc-err" role="alert">{error}</span>}
-    {(!walkthrough || fileOpen) && <>
-      <details open={waiting}>
-        <summary class="muted">{t('agent_files.repo_file.text')}</summary>
-        <pre class="code af-pre">{row.text}</pre>
-      </details>
-      {previous && <details open>
-        <summary class="muted">{t('agent_files.repo_file.difference')}</summary>
-        <DiffView before={previous.text} after={row.text} label={t('agent_files.repo_file.difference_of', { name: row.name })} />
-      </details>}
-    </>}
+    <details open={waiting}>
+      <summary class="muted">{t('agent_files.repo_file.text')}</summary>
+      <pre class="code af-pre">{row.text}</pre>
+    </details>
+    {previous && <details open>
+      <summary class="muted">{t('agent_files.repo_file.difference')}</summary>
+      <DiffView before={previous.text} after={row.text} label={t('agent_files.repo_file.difference_of', { name: row.name })} />
+    </details>}
   </li>;
 }
 
 export function RepositoryFilePart({ repositoryId }: { repositoryId: string }) {
   const [scope] = useState(captureSession);
   const all = useRepositoryFiles(scope, [repositoryId]);
-  const rows = all.get(repositoryId) ?? [];
+  const rows = (all.get(repositoryId) ?? []).filter((row) => row.name !== 'AGENTS.md');
   const order = (r: RepositoryFileApproval) => r.decision === RepositoryFileDecision.WAITING ? 0 : 1;
   const sorted = [...rows].sort((a, b) => order(a) - order(b) || (b.seenAt ? timestampMs(b.seenAt) : 0) - (a.seenAt ? timestampMs(a.seenAt) : 0));
   return <Part title={t('agent_files.repository_file')} id="af-repository-file">
@@ -564,23 +560,6 @@ export function RepositoryFilePart({ repositoryId }: { repositoryId: string }) {
       {!rows.length && <li class="muted">{t('agent_files.none')}</li>}
     </ul>
   </Part>;
-}
-
-export function WaitingRepositoryFiles({ repositoryId }: { repositoryId: string }) {
-  const scope = captureSession();
-  const rows = useRepositoryFiles(scope, [repositoryId], 2000).get(repositoryId) ?? [];
-  const waiting = waitingRepositoryFiles(rows);
-  if (!waiting.length) return null;
-  return <div class="af-pending">
-    {waiting.map((row) => <section key={hex(row.sha256)} role="group" aria-label={t('agent_files.repo_file.permission')}>
-      <p><b>{t('agent_files.repo_file.permission')}</b></p>
-      <p>{t('agent_files.repo_file.introduction', { name: row.name })}</p>
-      <p>{t('agent_files.repo_file.explanation')}</p>
-      <ul class="af-approvals">
-        <RepositoryFileApprovalRow scope={scope} repositoryId={repositoryId} row={row} rows={rows} walkthrough />
-      </ul>
-    </section>)}
-  </div>;
 }
 
 export interface RepositoryFileBellEntry {
@@ -603,7 +582,7 @@ export function useRepositoryFileBellEntries(s: State): RepositoryFileBellEntry[
   const all = useRepositoryFiles(scope, ids);
   const entries: RepositoryFileBellEntry[] = [];
   for (const { id: repositoryId, name: repositoryName } of s.repos) {
-    const rows = all.get(repositoryId) ?? [];
+    const rows = (all.get(repositoryId) ?? []).filter((row) => row.name !== 'AGENTS.md');
     for (const row of waitingRepositoryFiles(rows)) {
       const seenAt = row.seenAt ? timestampMs(row.seenAt) : 0;
       entries.push({

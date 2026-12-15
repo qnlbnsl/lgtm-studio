@@ -1137,6 +1137,13 @@ export declare type OperateGitRemoteRequest = Message<"lgtm.v1.OperateGitRemoteR
    * @generated from field: lgtm.v1.GitUpstream upstream = 5;
    */
   upstream?: GitUpstream | undefined;
+
+  /**
+   * Only publish a verified, owner-confirmed Studio setup commit.
+   *
+   * @generated from field: bool studio_setup = 6;
+   */
+  studioSetup: boolean;
 };
 
 /**
@@ -2159,6 +2166,228 @@ export declare type GenerateCommitMessageResponse = Message<"lgtm.v1.GenerateCom
 export declare const GenerateCommitMessageResponseSchema: GenMessage<GenerateCommitMessageResponse>;
 
 /**
+ * A component contains tracked source files and their observed import edges.
+ *
+ * @generated from message lgtm.v1.ArchitectureComponent
+ */
+export declare type ArchitectureComponent = Message<"lgtm.v1.ArchitectureComponent"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: uint32 files = 2;
+   */
+  files: number;
+
+  /**
+   * @generated from field: uint32 lines = 3;
+   */
+  lines: number;
+
+  /**
+   * @generated from field: repeated string examples = 4;
+   */
+  examples: string[];
+
+  /**
+   * @generated from field: repeated string dependencies = 5;
+   */
+  dependencies: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureComponent.
+ * Use `create(ArchitectureComponentSchema)` to create a new message.
+ */
+export declare const ArchitectureComponentSchema: GenMessage<ArchitectureComponent>;
+
+/**
+ * A bounded, data-only view of the selected checkout.
+ *
+ * @generated from message lgtm.v1.RepositoryInventory
+ */
+export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory"> & {
+  /**
+   * @generated from field: string head = 1;
+   */
+  head: string;
+
+  /**
+   * @generated from field: string branch = 2;
+   */
+  branch: string;
+
+  /**
+   * @generated from field: lgtm.v1.GitUpstream upstream = 3;
+   */
+  upstream?: GitUpstream | undefined;
+
+  /**
+   * @generated from field: repeated string settings = 4;
+   */
+  settings: string[];
+
+  /**
+   * @generated from field: repeated string designs = 5;
+   */
+  designs: string[];
+
+  /**
+   * @generated from field: repeated string mockups = 6;
+   */
+  mockups: string[];
+
+  /**
+   * @generated from field: repeated lgtm.v1.ArchitectureComponent components = 7;
+   */
+  components: ArchitectureComponent[];
+
+  /**
+   * @generated from field: bool partial = 8;
+   */
+  partial: boolean;
+
+  /**
+   * @generated from field: uint32 files = 9;
+   */
+  files: number;
+
+  /**
+   * @generated from field: string summary = 10;
+   */
+  summary: string;
+
+  /**
+   * @generated from field: bool invalid = 11;
+   */
+  invalid: boolean;
+
+  /**
+   * @generated from field: string source = 12;
+   */
+  source: string;
+
+  /**
+   * @generated from field: bool changed = 13;
+   */
+  changed: boolean;
+
+  /**
+   * @generated from field: string design = 14;
+   */
+  design: string;
+
+  /**
+   * @generated from field: repeated string screens = 15;
+   */
+  screens: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.RepositoryInventory.
+ * Use `create(RepositoryInventorySchema)` to create a new message.
+ */
+export declare const RepositoryInventorySchema: GenMessage<RepositoryInventory>;
+
+/**
+ * Empty action scans. Commit, restore and finish require an owner request key.
+ *
+ * @generated from message lgtm.v1.RepositorySetupRequest
+ */
+export declare type RepositorySetupRequest = Message<"lgtm.v1.RepositorySetupRequest"> & {
+  /**
+   * @generated from field: lgtm.v1.CheckoutRef checkout = 1;
+   */
+  checkout?: CheckoutRef | undefined;
+
+  /**
+   * @generated from field: string action = 2;
+   */
+  action: string;
+
+  /**
+   * @generated from field: string head = 3;
+   */
+  head: string;
+
+  /**
+   * @generated from field: string summary = 4;
+   */
+  summary: string;
+
+  /**
+   * @generated from field: string design = 5;
+   */
+  design: string;
+
+  /**
+   * @generated from field: repeated string screens = 6;
+   */
+  screens: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.RepositorySetupRequest.
+ * Use `create(RepositorySetupRequestSchema)` to create a new message.
+ */
+export declare const RepositorySetupRequestSchema: GenMessage<RepositorySetupRequest>;
+
+/**
+ * The state follows a repository across reconnects.
+ *
+ * @generated from message lgtm.v1.RepositorySetupResponse
+ */
+export declare type RepositorySetupResponse = Message<"lgtm.v1.RepositorySetupResponse"> & {
+  /**
+   * @generated from field: lgtm.v1.RepositoryInventory inventory = 1;
+   */
+  inventory?: RepositoryInventory | undefined;
+
+  /**
+   * @generated from field: string state = 2;
+   */
+  state: string;
+
+  /**
+   * @generated from field: string summary = 3;
+   */
+  summary: string;
+
+  /**
+   * @generated from field: string commit = 4;
+   */
+  commit: string;
+
+  /**
+   * @generated from field: string agent_state = 5;
+   */
+  agentState: string;
+
+  /**
+   * @generated from field: string machine_id = 6;
+   */
+  machineId: string;
+
+  /**
+   * @generated from field: string design = 7;
+   */
+  design: string;
+
+  /**
+   * @generated from field: repeated string screens = 8;
+   */
+  screens: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.RepositorySetupResponse.
+ * Use `create(RepositorySetupResponseSchema)` to create a new message.
+ */
+export declare const RepositorySetupResponseSchema: GenMessage<RepositorySetupResponse>;
+
+/**
  * CheckoutKind is what a checkout is.
  *
  * @generated from enum lgtm.v1.CheckoutKind
@@ -2629,6 +2858,16 @@ export declare const ConflictChoiceSchema: GenEnum<ConflictChoice>;
  * @generated from service lgtm.v1.FileService
  */
 export declare const FileService: GenService<{
+  /**
+   * RepositorySetup inspects a checkout or confirms one owner-selected import step.
+   *
+   * @generated from rpc lgtm.v1.FileService.RepositorySetup
+   */
+  repositorySetup: {
+    methodKind: "unary";
+    input: typeof RepositorySetupRequestSchema;
+    output: typeof RepositorySetupResponseSchema;
+  },
   /**
    * ListCheckouts lists the checkouts of a project or a repository. It only reads.
    *

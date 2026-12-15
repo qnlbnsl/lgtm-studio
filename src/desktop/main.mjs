@@ -6,6 +6,7 @@ import { createBrowserAccess } from './browser-access.mjs';
 import { chromeTabs, watchChrome, runChrome, runGuest } from './browser-agent.mjs';
 import { debugPanel } from './debug-panel.mjs';
 import { privateFile, startNative } from './native.mjs';
+import { attachConnect } from './connect.mjs';
 import { guardStudioNavigation } from './navigation.mjs';
 import { limitLocalCookie } from './local-sessions.mjs';
 import { WorkerCancelled } from './windows-worker.mjs';
@@ -18,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const stopping = new AbortController();
-const access = createBrowserAccess({ dialog, chromeTabs, watchChrome, runChrome, runGuest });
+const access = createBrowserAccess({ dataDirectory: () => app.getPath('userData'), dialog, chromeTabs, watchChrome, runChrome, runGuest });
 let debug, settings, tray, primary, loading, service, ready = false;
 let startup;
 
@@ -88,8 +89,15 @@ function createWindow(show) {
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, devTools: false, preload: join(here, 'browser-preload.cjs') },
   });
   const blocked = studioDestination({ ...settings, editorURL: service?.editorURL });
+  if (settings.profile === 'local') attachConnect(win, { BrowserWindow, session, shell,
+    attachBrowser(child, matches, target) {
+      const connectedStudio = studioDestination({ url: target });
+      attachBrowser(child, { WebContentsView, session, clipboard, access, connected: true },
+        matches, url => blocked(url) || connectedStudio(url));
+    },
+  }, ownAddress, stopping.signal);
   debug.attach(win);
-  attachBrowser(win, { WebContentsView, session, clipboard, access }, ownAddress, blocked);
+  attachBrowser(win, { WebContentsView, session, clipboard, access, connected: ['client', 'dedicated'].includes(settings.profile) }, ownAddress, blocked);
   primary = win;
   tray.track(win);
   const contents = win.webContents;
@@ -97,7 +105,7 @@ function createWindow(show) {
     ownAddress, shell, retry: () => loadStudio(win),
     attachPopup(child) {
       debug.attach(child);
-      attachBrowser(child, { WebContentsView, session, clipboard, access }, ownAddress, blocked);
+      attachBrowser(child, { WebContentsView, session, clipboard, access, connected: ['client', 'dedicated'].includes(settings.profile) }, ownAddress, blocked);
     },
   });
   // Every load checks the session, because a restart of the server ends it. A load that signs in reloads once, so

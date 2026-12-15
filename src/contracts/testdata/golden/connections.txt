@@ -108,3 +108,38 @@ enum lgtm.v1.GithubSignInState
 message lgtm.v1.CancelGitHubSignInRequest
   1 sign_in_id string
 message lgtm.v1.CancelGitHubSignInResponse
+rpc lgtm.v1.ConnectionService.ListGitHubPulls lgtm.v1.ListGitHubPullsRequest lgtm.v1.ListGitHubPullsResponse
+rpc lgtm.v1.ConnectionService.PrepareGitHubReview lgtm.v1.PrepareGitHubReviewRequest lgtm.v1.PrepareGitHubReviewResponse
+rpc lgtm.v1.ConnectionService.SubmitGitHubReview lgtm.v1.SubmitGitHubReviewRequest lgtm.v1.SubmitGitHubReviewResponse
+message lgtm.v1.ListGitHubPullsRequest
+  1 repository_id string
+  2 page uint32
+message lgtm.v1.ListGitHubPullsResponse
+  1 pulls lgtm.v1.GitHubPull repeated
+  2 more bool
+message lgtm.v1.GitHubPullTarget
+  1 repository_id string
+  2 repository string
+  3 number uint32
+  4 head string
+  5 base string
+message lgtm.v1.GitHubPull
+  1 target lgtm.v1.GitHubPullTarget
+  2 title string
+  3 author string
+  4 base_branch string
+  5 draft bool
+message lgtm.v1.PrepareGitHubReviewRequest
+  1 target lgtm.v1.GitHubPullTarget
+message lgtm.v1.PrepareGitHubReviewResponse
+  1 evidence string
+  2 total_files uint32
+  3 included_files uint32
+  4 checked_out_files uint32
+message lgtm.v1.SubmitGitHubReviewRequest
+  1 target lgtm.v1.GitHubPullTarget
+  2 body string
+  3 event string
+  4 confirmed bool
+message lgtm.v1.SubmitGitHubReviewResponse
+  1 review_url string

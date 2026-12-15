@@ -157,11 +157,12 @@ func TestChatCapacityAndIsolation(t *testing.T) {
 // data here is a synthetic harness description. No token material is needed.
 func TestChatManagedAccountDispatch(t *testing.T) {
 	for _, scope := range []webv1.ChatScope{webv1.ChatScope_CHAT_SCOPE_GLOBAL, webv1.ChatScope_CHAT_SCOPE_PROJECT, webv1.ChatScope_CHAT_SCOPE_REPOSITORY} {
-		t.Run(scope.String(), func(t *testing.T) { testOwnerDefaultChat(t, scope) })
+		t.Run(scope.String(), func(t *testing.T) { testOwnerDefaultChat(t, scope, false) })
+		t.Run(scope.String()+"_explicit", func(t *testing.T) { testOwnerDefaultChat(t, scope, true) })
 	}
 }
 
-func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope) {
+func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, explicit bool) {
 	t.Helper()
 	f, account := chatFixture(t, 8)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations(), roles.Migrations()); err != nil {
@@ -171,7 +172,7 @@ func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope) {
 	f.service.SetRoles(&roles.Library{})
 	storetest.Exec(t, f.observer, `CREATE TABLE sign_ins(id text PRIMARY KEY, harness text, enabled boolean, document_revision bigint, sync_session boolean);
  CREATE TABLE sign_in_machines(sign_in_id text,machine_id text,state text,session_revision bigint,description_revision bigint,harness_description bytea)`)
-	desc, err := proto.Marshal(&webv1.HarnessDescription{AdapterVersion: "test", SignedIn: true, Modes: []*webv1.HarnessOption{{Id: "auto"}}})
+	desc, err := proto.Marshal(&webv1.HarnessDescription{AdapterVersion: "test", SignedIn: true, Models: []*webv1.HarnessModel{{Id: "live", Efforts: []*webv1.HarnessOption{{Id: "high"}}}, {Id: "other"}}, Modes: []*webv1.HarnessOption{{Id: "auto"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,6 +193,16 @@ func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope) {
 	case webv1.ChatScope_CHAT_SCOPE_REPOSITORY:
 		storetest.Exec(t, f.observer, "UPDATE projects SET kind='repository' WHERE id=$1", f.leadReport.project)
 		req.RepositoryId = f.leadReport.repository
+	}
+	var model, effort string
+	if explicit {
+		model, effort = "live", "high"
+		storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=3 WHERE machine_id=$1", f.connected)
+		if scope == webv1.ChatScope_CHAT_SCOPE_GLOBAL {
+			req.ModelId, req.EffortId = model, effort
+		} else {
+			storetest.Exec(t, f.observer, "UPDATE agents SET owner_model_id=$2, owner_effort_id=$3 WHERE id=$1", f.leadReport.agent, model, effort)
+		}
 	}
 	chatID := recordsID(t)
 	id, err := f.chatStart(t, req, chatID, "")
@@ -218,10 +229,14 @@ func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope) {
 			return err
 		})
 	}
-	if start.OwnerAccountRevision != uint64(revision) || start.ModelId != nil || start.EffortId != nil || (len(start.InstructionsSha256) == 0) != start.GlobalChat {
+	if start.OwnerAccountRevision != uint64(revision) || start.GetModelId() != model || start.GetEffortId() != effort || (len(start.InstructionsSha256) == 0) != start.GlobalChat {
 		t.Fatal("wrong start authority or instructions")
 	}
 	check(true)
+	oldModel := start.ModelId
+	start.ModelId = proto.String("other")
+	check(false)
+	start.ModelId = oldModel
 	start.ChatId = recordsID(t)
 	check(false)
 	start.ChatId = chatID
@@ -248,7 +263,7 @@ func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope) {
 		t.Fatal(err)
 	}
 	start = f.lastStart(t)
-	if start.OwnerAccountRevision != uint64(revision) || start.GetResumeSessionId() != "scripted-session" || start.ChatId != chatID || start.GetSignInId() != account {
+	if start.GetModelId() != model || start.GetEffortId() != effort || start.OwnerAccountRevision != uint64(revision) || start.GetResumeSessionId() != "scripted-session" || start.ChatId != chatID || start.GetSignInId() != account {
 		t.Fatal("reopened a different session")
 	}
 	check(true)

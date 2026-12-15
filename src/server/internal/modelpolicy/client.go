@@ -23,10 +23,11 @@ func CheckClient(ctx context.Context, q Querier, machine string, generation bool
 	return nil
 }
 
-// CheckOwnerChatClient requires a client that binds a manual start to its account revision.
-func CheckOwnerChatClient(ctx context.Context, q Querier, machine string) error {
+// Version 2 accepts the harness default only. Never drop the owner's explicit
+// options to make an older client accept a start.
+func CheckOwnerOptions(ctx context.Context, q Querier, machine string, explicit bool) error {
 	var version uint32
-	if err := q.QueryRow(ctx, "SELECT start_agent_policy_version FROM link_connections WHERE machine_id=$1", machine).Scan(&version); err != nil || version < 2 {
+	if err := q.QueryRow(ctx, "SELECT start_agent_policy_version FROM link_connections WHERE machine_id=$1", machine).Scan(&version); err != nil || version < 2 || explicit && version < 3 {
 		return ErrAssignment
 	}
 	return nil

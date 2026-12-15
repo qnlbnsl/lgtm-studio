@@ -153,6 +153,22 @@ func rungShape(l Ladder) error {
 		ids[r.ID] = true
 		choices[choice] = true
 	}
+	if len(l.TestCounterparts) > MaxRungs {
+		return errors.New("too many test counterparts")
+	}
+	seen := map[[2]string]bool{}
+	for _, rule := range l.TestCounterparts {
+		key := [2]string{rule.Builder, rule.Effort}
+		if seen[key] || !identifier(rule.Builder) || (!validEffort(rule.Effort) && rule.Effort != "fixed") || !ids[rule.TestRungID] {
+			return errors.New("invalid test counterpart")
+		}
+		seen[key] = true
+		for _, r := range l.Rungs {
+			if r.ID == rule.TestRungID && r.Canonical == rule.Builder {
+				return errors.New("a test writer must differ from the builder")
+			}
+		}
+	}
 	return nil
 }
 
@@ -179,6 +195,9 @@ func validateScope(s Scope, strictLadders bool) error {
 		}
 		slots[id] = true
 		if strictLadders {
+			if slot.Group != TestWriters && len(slot.TestCounterparts) != 0 {
+				return errors.New("counterparts require test writers")
+			}
 			if err := rungShape(slot.Ladder); err != nil {
 				return err
 			}
@@ -196,6 +215,9 @@ func validateScope(s Scope, strictLadders bool) error {
 		}
 		keys[work.Key] = true
 		if strictLadders {
+			if work.Key.Kind != TestWriter && len(work.Ladder.TestCounterparts) != 0 {
+				return errors.New("counterparts require test writers")
+			}
 			if err := rungShape(work.Ladder); err != nil {
 				return err
 			}
@@ -558,6 +580,7 @@ type Profile struct {
 	Revision       uint64
 	Approved       bool
 	GovernsHarness string
+	AppendOnly     bool // Owner additions must not replace shipped permissions.
 	Models         []Model
 	HarnessModels  []HarnessModel
 }
@@ -587,7 +610,9 @@ func (l *List) WithProfile(p Profile) (*List, error) {
 			copy.Models = append(copy.Models, m)
 		}
 	}
-	copy.HarnessModels = slices.DeleteFunc(copy.HarnessModels, func(h HarnessModel) bool { return h.Harness == p.GovernsHarness })
+	if !p.AppendOnly {
+		copy.HarnessModels = slices.DeleteFunc(copy.HarnessModels, func(h HarnessModel) bool { return h.Harness == p.GovernsHarness })
+	}
 	for _, h := range p.HarnessModels {
 		if h.Harness != p.GovernsHarness {
 			return nil, errors.New("profile governs another harness")

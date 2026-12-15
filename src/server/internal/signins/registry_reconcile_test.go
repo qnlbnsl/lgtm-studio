@@ -140,10 +140,21 @@ func TestRegistryAccountAndProfileOnSecondMachine(t *testing.T) {
 			accountCheck := f.checkID(t, f.peer, id)
 			f.accountResult(t, tc.harness, f.peer, accountCheck, 1, 0)
 			profileCheck := f.checkID(t, f.peer, id)
-			if profileCheck == accountCheck || f.machineState(t, id, f.peer).GetDescription() != nil {
+			if machine := f.machineState(t, id, f.peer); profileCheck == accountCheck || machine.GetDescription() != nil || !machine.GetProfilePending() {
 				t.Fatal("The peer needs a separate description using its delivered login")
 			}
 			f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
+				inventory := &linkv1.HarnessesFound{Harnesses: []*linkv1.Harness{{Name: tc.harness, Version: proto.String("1.0")}}}
+				if err := f.agents.ApplyHarnessesFound(ctx, tx, f.peer, inventory); err != nil {
+					return err
+				}
+				var current string
+				if err := tx.QueryRow(ctx, "SELECT describe_command_id FROM harness_choices WHERE machine_id=$1 AND harness=$2", f.peer, tc.harness).Scan(&current); err != nil {
+					return err
+				}
+				if current != profileCheck {
+					t.Fatal("A scan displaced the pending account profile")
+				}
 				cmd, err := link.PendingHarnessDescription(ctx, tx, f.peer, tc.harness, profileCheck)
 				if err != nil || cmd.GetAccountRevision() != 1 || cmd.GetSignInId() != id || !cmd.GetInstall() {
 					t.Fatalf("The profile request was not bound to the delivered revision: %v", err)
@@ -156,7 +167,7 @@ func TestRegistryAccountAndProfileOnSecondMachine(t *testing.T) {
 				})
 			})
 			f.settle(t, profileCheck)
-			if !f.machineState(t, id, f.peer).GetDescription().GetSignedIn() {
+			if machine := f.machineState(t, id, f.peer); !machine.GetDescription().GetSignedIn() || machine.GetProfilePending() {
 				t.Fatal("A verified account and profile did not become available on the second machine")
 			}
 			f.requestCheck(t, id)
@@ -202,6 +213,9 @@ func TestRegistryIdentityFailureRechecksTheCurrentAccount(t *testing.T) {
 			f.inLink(t, func(ctx context.Context, tx *store.Tx) error {
 				return f.agents.ApplyHarnessDescribed(ctx, tx, f.peer, r)
 			})
+			if f.machineState(t, id, f.peer).GetProfilePending() {
+				t.Fatal("The profile result must end preparation before the command receipt arrives.")
+			}
 			f.settle(t, cmd)
 		}
 		first := f.checkID(t, f.peer, id)
@@ -229,7 +243,7 @@ func TestRegistryIdentityFailureRechecksTheCurrentAccount(t *testing.T) {
 			t.Fatal("A duplicate failure displaced the ongoing profile check.")
 		}
 		profile(linkv1.HarnessDescriptionFailure_HARNESS_DESCRIPTION_FAILURE_OTHER)
-		if m := f.machineState(t, id, f.peer); m.GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS || m.GetDescription() != nil || m.GetCheckFailure() != 0 || m.GetCheckedAt() == nil {
+		if m := f.machineState(t, id, f.peer); m.GetState() != webv1.SignInMachineState_SIGN_IN_MACHINE_STATE_WORKS || m.GetDescription() != nil || m.GetCheckFailure() != 0 || m.GetProfilePending() || m.GetCheckedAt() == nil {
 			t.Fatal("A temporary profile error must leave the account verified without offering a chat profile.")
 		}
 		if err := f.service.reconcileRegistryAccounts(t.Context()); err != nil {
@@ -239,7 +253,7 @@ func TestRegistryIdentityFailureRechecksTheCurrentAccount(t *testing.T) {
 			t.Fatal("A missing profile did not recover on the next sweep.")
 		}
 		profile(0)
-		if !f.machineState(t, id, f.peer).GetDescription().GetSignedIn() {
+		if machine := f.machineState(t, id, f.peer); !machine.GetDescription().GetSignedIn() || machine.GetProfilePending() {
 			t.Fatal("A valid replacement profile did not restore chat readiness.")
 		}
 		check = recheck(1)

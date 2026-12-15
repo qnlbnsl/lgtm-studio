@@ -157,17 +157,32 @@ SELECT EXISTS (SELECT 1 FROM end_result_statements WHERE project_id = $1 AND num
 		statement = &number
 	}
 
-	body, err := proto.Marshal(&linkv1.QuestionAsked{Questions: []*linkv1.Question{{
+	question := &linkv1.QuestionAsked{Questions: []*linkv1.Question{{
 		Header: req.GetHeader(), Text: req.GetQuestion(), Options: req.GetOptions(), Multiple: req.GetMultiple(),
 		// The owner may always answer in words of their own.
 		OwnText: true,
-	}}})
+	}}}
+	if len(req.ImportDeliverables) > 0 {
+		question, err = importQuestion(req)
+		if err != nil {
+			return nil, err
+		}
+	}
+	body, err := proto.Marshal(question)
 	if err != nil {
 		return nil, err
 	}
 	id, err := store.NewID()
 	if err != nil {
 		return nil, err
+	}
+	if len(req.ImportDeliverables) > 0 {
+		if s.imports == nil {
+			return nil, askInvalid("Import projects are not available on this server.")
+		}
+		if err := reserveImport(ctx, tx, projectID, agentID, id); err != nil {
+			return nil, err
+		}
 	}
 	item, err := agents.AppendRequestItem(ctx, tx, agentID, turn, id)
 	if err != nil {
@@ -261,6 +276,22 @@ func (s *Service) answeredByTool(ctx context.Context, tx *store.Tx, refresh bool
 	}
 	if err := s.close(ctx, tx, refresh, request, outcome, answer, nil, nil); err != nil {
 		return err
+	}
+	if len(question.ImportDeliverables) > 0 {
+		start, skip := importDecision(msg)
+		if start || skip {
+			if s.imports == nil {
+				return errInternal
+			}
+			if err := s.imports.DecideImport(ctx, tx, request.machineID, request.agentID, request.id, question.ImportDeliverables, start); err != nil {
+				return err
+			}
+			// The new lead gets the approved goal and thread. A second turn
+			// on the main checkout would create two agents doing the same work.
+			if start {
+				return nil
+			}
+		}
 	}
 	if msg.GetAccept() && request.grant != 0 {
 		if err := projects.RecordLeadGrant(ctx, tx, request.projectID, webv1.LeadGrantKind(request.grant)); err != nil {

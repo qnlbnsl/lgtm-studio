@@ -6,7 +6,7 @@ import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
 import { SettingsService } from '@lgtm/api/settings';
 import { expect, type Page } from '@playwright/test';
-import { controlledAgentWatch, serveAgentServer } from './support/agent-server';
+import { serveAgentServer } from './support/agent-server';
 import { untilAborted } from './support/final-gaps-pages';
 import { serveWebsite, test } from './support/repository-server';
 import { startSetup } from './support/welcome';
@@ -25,17 +25,30 @@ const waiting = 'This repository has an instructions file, CLAUDE.md.';
 
 async function open(page: Page, website: string, mode: 'repository' | 'import' | 'setup' | 'design') {
   const web = await serveWebsite(website);
-  const folders = controlledAgentWatch(ProjectService.method.watchRepositories);
   const fresh = mode === 'import' || mode === 'setup';
   let decision = RepositoryFileDecision.WAITING;
   let report = !fresh;
+  let added = !fresh;
+  let publish!: () => void;
+  const saved = new Promise<void>((resolve) => { publish = resolve; });
   let starts = 0;
   const approved: string[] = [];
   const server = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes(router) {
     router.rpc(SessionService.method.getServer, () => ({ product: 'lgtm-studio', contract: 1, signedIn: true,
       services: [ProjectService.typeName, AgentService.typeName, AgentFilesService.typeName, MockupService.typeName, SettingsService.typeName],
     }));
-    folders.register(router);
+    // Every connection starts with the current snapshot, including a reconnect
+    // between saving the folder and displaying the first message.
+    router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
+      const present = added;
+      yield { change: { case: 'all', value: { repositories: present ? [repository] : [] } }, position: { value: present ? 2n : 1n } };
+      if (!present) {
+        await Promise.race([saved, untilAborted(signal)]);
+        if (signal.aborted) return;
+        yield { change: { case: 'saved', value: repository }, position: { value: 2n } };
+      }
+      await untilAborted(signal);
+    });
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { clients: [machine] } } };
       await untilAborted(signal);
@@ -70,10 +83,12 @@ async function open(page: Page, website: string, mode: 'repository' | 'import' |
       folders: folders.map((path) => ({ path, resolvedPath: '/fixture', repositories: [{ path: folder.resolvedPath, name: 'repository', branch: 'main', clean: true }] })),
     }));
     router.rpc(ProjectService.method.addRepository, () => {
-      folders.attempts.at(-1)!.send({ change: { case: 'saved', value: repository }, position: { value: 2n } });
+      added = true;
+      publish();
       return { repository, folder };
     });
-    router.rpc(ProjectService.method.createProject, () => {
+    router.rpc(ProjectService.method.createProject, (body) => {
+      expect(body.goal).toBe('Read the repository.');
       starts++;
       report = true;
       return { projectId: project.id, leadAgentId: agent.id };
@@ -100,8 +115,7 @@ async function open(page: Page, website: string, mode: 'repository' | 'import' |
   try {
     await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server.origin);
     await page.goto(web.origin + '/#' + ({ repository: '/r/repo/center', import: '/home', setup: '/setup', design: '/r/repo/design/file' }[mode]));
-    await expect.poll(() => folders.attempts.length).toBeGreaterThan(0);
-    folders.attempts.at(-1)!.send({ change: { case: 'all', value: { repositories: fresh ? [] : [repository] } }, position: { value: 1n } });
+    await expect.poll(() => page.evaluate(() => window.lgtm?.store.state.server.synced)).toBe(true);
     return { approved, starts: () => starts, stop: () => Promise.all([server.stop(), web.stop()]) };
   } catch (error) {
     await Promise.all([server.stop(), web.stop()]);
@@ -109,43 +123,37 @@ async function open(page: Page, website: string, mode: 'repository' | 'import' |
   }
 }
 
-test('the repository agent column reviews and approves the waiting file', async ({ page, website }) => {
+test('the repository conversation never contains a file approval panel', async ({ page, website }) => {
   const site = await open(page, website, 'repository');
   try {
     const toggle = page.getByRole('button', { name: 'Show the conversation with the repository agent', ...exact });
     if (await toggle.isVisible()) await toggle.click();
     const column = page.getByRole('region', { name: 'Repository agent', ...exact });
-    await expect(column.getByText(waiting, exact)).toBeVisible();
-    await expect(column.getByText('This repository has an instructions file, AGENTS.md.', exact)).toHaveCount(0);
-    await column.getByRole('button', { name: 'Open file', ...exact }).click();
-    await expect(column.getByText('Run the unit tests.', exact)).toBeVisible();
-    await column.getByRole('button', { name: 'Approve', ...exact }).click();
+    await expect(column).toBeVisible();
     await expect(column.getByText(waiting, exact)).toHaveCount(0);
-    expect(site.approved).toEqual(['repo:7']);
+    await expect(column.getByRole('button', { name: 'Open file', ...exact })).toHaveCount(0);
+    expect(site.approved).toEqual([]);
   } finally {
     await site.stop();
   }
 });
 
-test('the last step of adding a folder shows a newly reported approval', async ({ page, website }) => {
+test('adding a folder opens the repository directly after the editable first message', async ({ page, website }) => {
   const site = await open(page, website, 'import');
   try {
-    await expect.poll(() => page.evaluate(() => window.lgtm.store.state.server.synced)).toBe(true);
     await page.evaluate(() => window.lgtm.act.openDialog({ type: 'add-repository' }));
     const add = page.getByRole('dialog', { name: 'Add repository', ...exact });
     await add.getByRole('textbox', { name: /^Folder/ }).fill(folder.resolvedPath);
     await add.getByRole('button', { name: 'Add repository', ...exact }).click();
     const start = page.getByRole('dialog', { name: 'Start repository agent', ...exact });
-    await start.getByRole('textbox', { name: 'First message', ...exact }).fill('Read the repository.');
+    const goal = start.getByRole('textbox', { name: 'First message', ...exact });
+    await expect(goal).toHaveValue(/^Survey this repository/);
+    await goal.fill('Read the repository.');
     await start.getByRole('button', { name: 'Start repository agent', ...exact }).click();
-    await expect(start.getByText(waiting, exact)).toBeVisible({ timeout: 10_000 });
-    await start.getByRole('button', { name: 'Open file', ...exact }).click();
-    await start.getByRole('button', { name: 'Approve', ...exact }).click();
-    await expect(start.getByText(waiting, exact)).toHaveCount(0);
-    await start.getByRole('button', { name: 'Open repository', ...exact }).click();
+    await expect(start).toHaveCount(0);
     await expect(page).toHaveURL(/#\/r\/repo/);
     expect(site.starts()).toBe(1);
-    expect(site.approved).toEqual(['repo:7']);
+    expect(site.approved).toEqual([]);
   } finally {
     await site.stop();
   }
@@ -155,7 +163,7 @@ test('first run opens the repository agent pane without starting a project', asy
   const site = await open(page, website, 'setup');
   try {
     await startSetup(page);
-    await expect(page.getByRole('list', { name: 'Detected harnesses' })).toContainText('Ready');
+    await expect(page.getByRole('list', { name: 'Agents' })).toContainText('Ready');
     await page.getByRole('button', { name: 'Continue', ...exact }).click();
     await expect(page.getByRole('button', { name: 'Refresh', ...exact })).toBeVisible();
     await page.getByRole('button', { name: /^(Keep defaults and continue|Continue without changing models)$/ }).click();
@@ -174,12 +182,10 @@ test('first run opens the repository agent pane without starting a project', asy
     await column.getByRole('textbox', { name: 'First message', ...exact }).fill('Read the repository.');
     expect(site.starts()).toBe(0);
     await column.getByRole('button', { name: 'Start repository agent', ...exact }).click();
-    await expect(column.getByText(waiting, exact)).toBeVisible({ timeout: 10_000 });
-    await column.getByRole('button', { name: 'Open file', ...exact }).click();
-    await column.getByRole('button', { name: 'Approve', ...exact }).click();
+    await expect.poll(site.starts).toBe(1);
     await expect(column.getByText(waiting, exact)).toHaveCount(0);
     expect(site.starts()).toBe(1);
-    expect(site.approved).toEqual(['repo:7']);
+    expect(site.approved).toEqual([]);
   } finally {
     await site.stop();
   }

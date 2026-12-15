@@ -1,3 +1,4 @@
+import { TeamReview } from './models/team-review';
 import { create } from '@bufbuild/protobuf';
 import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
 import { ModelDefaultsEditSchema, ModelGroupSlotSchema, ModelWorkOverrideSchema, ModelDefaultGroup as G, ModelComplexity as C,
@@ -17,7 +18,6 @@ import '../css/models.css';
 
 export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: { s: State; projectId?: string; repositoryId?: string;
   onBack?: () => void; onContinue?: () => void }) {
-  setModelCatalog(s.harnessCatalog);
   const id = useId();
   const [machineId, setMachineId] = useState('');
   const [previewProject, setPreviewProject] = useState('');
@@ -38,6 +38,7 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
   const { root, layout, sheet, oneColumn } = useModelsLayout();
   const base = model.base;
   const live = model.latest ?? base;
+  setModelCatalog(s.harnessCatalog, live?.modelNames);
   // A preview describes saved settings. Only the configured orders receive draft edits.
   const view = base && applyEdits({ ...base, suggestedUpdates: live?.suggestedUpdates ?? base.suggestedUpdates, previews: live?.previews ?? base.previews }, model.edits);
   const dirty = model.edits.length > 0;
@@ -54,8 +55,9 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
       t?.case === 'serviceId' ? 'service defaults' : 'Studio’s shipped choices';
   };
   const matrix = view ? matrixGroups(view, leadAreas) : [];
-  const allCells = matrix.flatMap((g) => [...g.allLeads ? [g.allLeads] : [], ...g.rows.flatMap((r) => r.cells)]);
-  const cells = selection.flatMap((id) => { const cell = allCells.find((c) => c.id === id); return cell ? [cell] : []; });
+  const allCells = matrix.flatMap((g) => g.rows.flatMap((r) => r.cells));
+  const bulkSlot = matrix.find((g) => g.group === G.LEADS)?.allLeads;
+  const cells = selection.flatMap((id) => { const cell = bulkSlot?.id === id ? bulkSlot : allCells.find((c) => c.id === id); return cell ? [cell] : []; });
   const clearSelection = () => { setSelection([]); setSelectedGroup(undefined); };
   const unsavedChanges = useRef(false);
   unsavedChanges.current = dirty || !!model.pending;
@@ -86,8 +88,11 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
     return () => { removeEventListener('beforeunload', before); document.removeEventListener('click', navigate, true); removeGuard(); };
   }, [dirty, model.saving, model.pending, target]);
   const stage = (edits: ModelDefaultsEdit[]) => { model.stage(edits); setSaved(false); };
+  const filled = !!serviceSettings()?.settings.modelDefaults?.initialSignInSnapshotId;
+  const continueSaved = !!onContinue && filled && !dirty && !model.pending;
   const save = async () => {
-    const initialFill = !!onContinue && scopeKind === 'service' && !serviceSettings()?.settings.modelDefaults?.initialSignInSnapshotId;
+    if (continueSaved) { onContinue?.(); return; }
+    const initialFill = !!onContinue && scopeKind === 'service' && !filled;
     if (await model.save(initialFill)) { setSaved(true); onContinue?.(); }
   };
   const setOrder = (ladder: ModelLadder, replace: boolean) => {
@@ -99,15 +104,17 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
       // A Leads group edit changes its one slot and preserves role/area overrides.
       const writeWork = !cell.slot && (own || groupOf(cell.key) === G.LEADS && selectedGroup !== G.LEADS);
       if (selectedGroup === G.LEADS && !cell.slot && !own) continue;
+      const scopedOrder = groupOf(cell.key) === G.TEST_WRITERS ? ladder : { ...ladder, testCounterparts: [] };
       edits.push(create(ModelDefaultsEditSchema, { change: writeWork
-        ? { case: 'workOverride', value: create(ModelWorkOverrideSchema, { key: cell.key, ladder }) }
-        : { case: 'groupSlot', value: create(ModelGroupSlotSchema, { ...cell.slot ?? slotFor(cell.key), ladder }) } }));
+        ? { case: 'workOverride', value: create(ModelWorkOverrideSchema, { key: cell.key, ladder: scopedOrder }) }
+        : { case: 'groupSlot', value: create(ModelGroupSlotSchema, { ...cell.slot ?? slotFor(cell.key), ladder: scopedOrder }) } }));
     }
     stage(edits);
   };
   const resetSelected = () => {
     if (!view) return;
     const edits = cells.flatMap((cell): ModelDefaultsEdit[] => {
+      if (selectedGroup === G.LEADS && !cell.slot) return [];
       if (ownWork(view, cell)) return [create(ModelDefaultsEditSchema, { change: { case: 'resetWork', value: cell.key } })];
       if (scoped) return [create(ModelDefaultsEditSchema, { change: { case: 'resetGroup', value: cell.slot ?? slotFor(cell.key) } })];
       const suggestion = suggestionFor(view, cell);
@@ -115,10 +122,14 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
     });
     stage(edits);
   };
-  const select = (next: Cell[], group?: G) => { setSelection(next.map((c) => c.id)); setSelectedGroup(group); };
+  const select = (next: Cell[], group?: G) => { setSelection((group === G.LEADS && bulkSlot ? [bulkSlot, ...next] : next).map((c) => c.id)); setSelectedGroup(group); };
   const selectCell = (cell: Cell, additive: boolean) => {
     setSelectedGroup(undefined);
-    setSelection((old) => additive ? old.includes(cell.id) ? old.filter((id) => id !== cell.id) : [...old, cell.id] : old.length === 1 && old[0] === cell.id ? [] : [cell.id]);
+    setSelection((old) => {
+      const visible = old.filter((id) => id !== bulkSlot?.id);
+      if (additive) return visible.includes(cell.id) ? visible.filter((id) => id !== cell.id) : [...visible, cell.id];
+      return visible.length === 1 && visible[0] === cell.id ? [] : [cell.id];
+    });
   };
   const slots = view?.suggestedUpdates ?? [];
   const changedSlots = slots.filter((slot) => !sameLadder(view && configuredGroup(view, slot).ladder, slot.ladder));
@@ -126,14 +137,14 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
   const machine = s.machines.filter((m) => m.status === 'online' || m.id === machineId);
   const changedCount = allCells.filter((c) => view && changedCell(view, c, scoped)).length;
   const fallbackCount = allCells.filter((c) => live && fallingBack(live, c)).length;
-  const draftStatus = dirty ? `${model.edits.length} unsaved ${model.edits.length === 1 ? 'change' : 'changes'}.` : saved ? 'Model choices saved.' : 'No unsaved changes.';
+  const draftStatus = dirty ? `${model.edits.length} unsaved ${model.edits.length === 1 ? 'change' : 'changes'}.` : saved || continueSaved ? 'Model choices saved.' : 'No unsaved changes.';
   const status = model.pending && !model.saving ? `${draftStatus} The save outcome is unknown. Try again to recover the original save before editing or discarding this draft.` : draftStatus;
   const footer = <div class="model-save-bar">
     <p role="status">{status}</p><div class="model-save-actions">
       {onBack && <button type="button" class="btn" onClick={onBack}>Back</button>}
       {!model.readOnly && <button type="button" class="btn ghost" disabled={!dirty || disabled} onClick={() => { if (confirm('Discard unsaved model choices?')) { model.discard(); setSaved(false); } }}>Discard</button>}
       {view && !model.readOnly && (!onContinue || !!live?.signedInHarnesses.length) && <button type="button" class="btn primary" disabled={model.saving || (model.changedElsewhere && !model.pending) || (!onContinue && !dirty && !model.pending)} onClick={() => void save()}>
-        {onContinue ? dirty ? 'Save and continue' : 'Keep defaults and continue' : 'Save'}
+        {onContinue ? dirty ? 'Save and continue' : continueSaved ? 'Continue with saved choices' : 'Keep defaults and continue' : 'Save'}
       </button>}
       {onContinue && (model.error || !live || !live.signedInHarnesses.length) && <button type="button" class="btn" onClick={onContinue}>Continue without changing models</button>}
     </div>
@@ -150,6 +161,7 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
         {(machine.length > 1 || machineId) && <div class="field"><label for={id + '-machine'}>On machine</label><select id={id + '-machine'} class="select" value={machineId} onChange={(e) => setMachineId(e.currentTarget.value)}><option value="">Any eligible machine</option>{machineId && !machine.some((m) => m.id === machineId) && <option value={machineId}>Disconnected machine</option>}{machine.map((m) => <option key={m.id} value={m.id} disabled={m.status !== 'online'}>{m.name}{m.status !== 'online' ? ' · Disconnected' : ''}</option>)}</select></div>}
         {repositoryId && <div class="field"><label for={id + '-project'}>Preview in project</label><select id={id + '-project'} class="select" value={previewProject} onChange={(e) => setPreviewProject(e.currentTarget.value)}><option value="">Repository only</option>{s.projects.filter((p) => p.repo === repositoryId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>}
       </div>}
+      {!scoped && !onContinue && live && <TeamReview s={s} model={model} />}
       <div class="seg model-view-switch" role="group" aria-label="Models view">{['What runs', 'Studio’s guide'].map((label, i) => <button type="button" key={label} aria-pressed={guide === !!i} onClick={() => { setGuide(!!i); clearSelection(); }}>{label}</button>)}</div>
     </header>
     {(model.error || model.changedElsewhere) && <div class="model-notice error" role="alert"><p>{model.changedElsewhere ? 'Model settings changed elsewhere. Your draft remains. Review the latest choices before saving.' : model.error}</p>

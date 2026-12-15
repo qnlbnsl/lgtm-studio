@@ -11955,9 +11955,12 @@ type AskOwnerRequest struct {
 	Statement *uint32 `protobuf:"varint,9,opt,name=statement,proto3,oneof" json:"statement,omitempty"`
 	// The grant of the project that a lead asks for. Unspecified for none. Only a lead may name
 	// one, and only for a setting of "ask".
-	Grant         LeadGrantKind `protobuf:"varint,10,opt,name=grant,proto3,enum=lgtm.link.v1.LeadGrantKind" json:"grant,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Grant LeadGrantKind `protobuf:"varint,10,opt,name=grant,proto3,enum=lgtm.link.v1.LeadGrantKind" json:"grant,omitempty"`
+	// For the initial import agent only. Propose 1 to 12 single-line deliverables
+	// of at most 140 bytes each. The server supplies the question and choices.
+	ImportDeliverables []string `protobuf:"bytes,11,rep,name=import_deliverables,json=importDeliverables,proto3" json:"import_deliverables,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *AskOwnerRequest) Reset() {
@@ -12058,6 +12061,13 @@ func (x *AskOwnerRequest) GetGrant() LeadGrantKind {
 		return x.Grant
 	}
 	return LeadGrantKind_LEAD_GRANT_KIND_UNSPECIFIED
+}
+
+func (x *AskOwnerRequest) GetImportDeliverables() []string {
+	if x != nil {
+		return x.ImportDeliverables
+	}
+	return nil
 }
 
 // AskOwnerResult holds the request that the owner will answer. Stage 2, part 9, sprint I.
@@ -13517,7 +13527,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x12ReadTestRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"'\n" +
 	"\x11ReadTestRunResult\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\"\xb8\x03\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\"\xe9\x03\n" +
 	"\x0fAskOwnerRequest\x12\x1a\n" +
 	"\bquestion\x18\x01 \x01(\tR\bquestion\x12\x16\n" +
 	"\x06header\x18\x02 \x01(\tR\x06header\x126\n" +
@@ -13531,7 +13541,8 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\atask_id\x18\b \x01(\tH\x02R\x06taskId\x88\x01\x01\x12!\n" +
 	"\tstatement\x18\t \x01(\rH\x03R\tstatement\x88\x01\x01\x121\n" +
 	"\x05grant\x18\n" +
-	" \x01(\x0e2\x1b.lgtm.link.v1.LeadGrantKindR\x05grantB\x11\n" +
+	" \x01(\x0e2\x1b.lgtm.link.v1.LeadGrantKindR\x05grant\x12/\n" +
+	"\x13import_deliverables\x18\v \x03(\tR\x12importDeliverablesB\x11\n" +
 	"\x0f_recommendationB\f\n" +
 	"\n" +
 	"_rationaleB\n" +

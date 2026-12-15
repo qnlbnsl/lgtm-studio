@@ -668,6 +668,16 @@ button.resizer.edge { cursor: pointer; }
 .qc-part.refs ol { display: grid; gap: 2px; list-style: none; font-size: var(--text-sm); }
 .qc-part.refs li { display: flex; gap: 8px; align-items: baseline; }
 .qc-part.refs li .qc-cite { font-size: var(--text-xs); margin: 0; }
+/* Answering a question is explicit. Its recommendation is only a hint. */
+.srq-form { gap: var(--space-2); min-width: 0; }
+.srq-question { gap: var(--space-1); margin: 0; padding: 0; min-width: 0; border: 0; }
+.srq-question legend { padding: 0; font-weight: var(--weight-medium); }
+.srq-option { display: flex; align-items: baseline; gap: var(--space-2); cursor: pointer; line-height: var(--leading-body); min-width: 0; padding: var(--space-1) 0; }
+.srq-option > input { flex: none; }
+.srq-option .qc-tag { margin-left: var(--space-2); color: var(--color-success); }
+.srq-option > span { overflow-wrap: anywhere; }
+.srq-form .input { width: 100%; min-width: 0; }
+.srq-form .btn { white-space: normal; height: auto; min-height: var(--control); }
 /* a button with a menu of standing answers beside it */
 .split { display: inline-flex; align-items: stretch; }
 .split > .btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }

@@ -10,6 +10,6 @@ test('only versions awaiting a decision appear in a repository approval notice',
   const rows = [row('AGENTS.md', RepositoryFileDecision.APPROVED), waiting,
     row('CLAUDE.md', RepositoryFileDecision.REFUSED), alsoWaiting,
     row('AGENTS.md', RepositoryFileDecision.UNSPECIFIED)];
-  expect(waitingRepositoryFiles(rows)).toEqual([waiting, alsoWaiting]);
+  expect(waitingRepositoryFiles(rows)).toEqual([alsoWaiting]);
   expect(waitingRepositoryFiles([])).toEqual([]);
 });

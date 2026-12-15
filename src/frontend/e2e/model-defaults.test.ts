@@ -1,8 +1,11 @@
+import { suggestedCapabilities } from '../src/screens/models/team-capabilities';
+import { ModelCapability, ModelRejectionCode } from '@lgtm/api/model_defaults';
+import { modelOptions } from '../src/model-options';
 import { expect, test } from '@playwright/test';
 import { create } from '@bufbuild/protobuf';
 import { ModelComplexity as C, ModelDefaultGroup as G, ModelWorkArea as A, ModelWorkKind as K,
   ResolvedModelDefaultsSchema, ModelDefaultsEditSchema, WatchModelDefaultsRequestSchema } from '@lgtm/api/model_defaults';
-import { applyEdits, configuredLadder, keyId, sameLadder, workLabel } from '../src/model-policy';
+import { awaitingAssignment, applyEdits, configuredLadder, keyId, sameLadder, workLabel, setModelCatalog } from '../src/model-policy';
 
 async function modelName(harness: string, modelId: string) {
   const policy = await import('../src/model-policy') as unknown as { modelName?: (harness: string, modelId: string) => string };
@@ -73,4 +76,50 @@ test('the sample projection keeps all work keys and separates Guide from saved c
   models.setHarnesses(['codex']);
   expect(models.view(request).signedInHarnesses).toEqual(['codex']);
   expect(models.view(request).suggestedUpdates[0]?.ladder?.rungs[0]?.selection?.harness).toBe('codex');
+});
+
+test('live picker names keep opaque model identifiers and distinguish repeated labels', () => {
+  const models = [
+    { id: 'vendor/series:[profile=one]', label: 'Preview', efforts: ['deep'] },
+    { id: 'vendor/series:[profile=two]', label: 'Preview', efforts: ['brief'] },
+    { id: 'new-id', label: '   ', efforts: [] },
+    { id: 'release.1', label: 'Named by adapter', efforts: [] },
+  ];
+  const options = modelOptions(models);
+  expect(options.map((o) => o.label)).toEqual([
+    'Preview (vendor/series:[profile=one])', 'Preview (vendor/series:[profile=two])', 'new-id', 'Named by adapter',
+  ]);
+  expect(options.map((o) => o.id)).toEqual(models.map((o) => o.id));
+  expect(options[0]?.efforts).toEqual(['deep']);
+  expect(models[0]?.label).toBe('Preview');
+});
+
+test('the Models page follows the live machine name and drops it when the machine changes', async () => {
+  const view = create(ResolvedModelDefaultsSchema, { modelNames: [{ harness: 'example', modelId: 'gen-42', label: 'Current preview' }] });
+  setModelCatalog({}, view.modelNames);
+  expect(await modelName('example', 'gen-42')).toBe('Current preview');
+  setModelCatalog({});
+  expect(await modelName('example', 'gen-42')).toBe('Gen 42');
+});
+
+test('only a final list of recognized team jobs can fill the draft', () => {
+  expect(suggestedCapabilities('Start small.\nSuggestion: tests, review')).toEqual([ModelCapability.WRITES_TESTS, ModelCapability.REVIEWS]);
+  expect(suggestedCapabilities('Suggestion: code, admin')).toBeUndefined();
+  expect(suggestedCapabilities('Suggestion: code\nDo not apply yet')).toBeUndefined();
+  expect(suggestedCapabilities('Suggestion: code, code')).toBeUndefined();
+});
+
+test('a test or review awaits assignment only with a confirmed available choice', () => {
+  for (const [workKind, group] of [[K.TEST_WRITER, G.TEST_WRITERS], [K.REVIEWER, G.REVIEWERS]] as const) {
+    const key = { workKind, workArea: A.ANY, complexity: C.MEDIUM };
+    const view = create(ResolvedModelDefaultsSchema, {
+      suggestedUpdates: [{ group, workArea: A.ANY, complexity: C.MEDIUM, ladder: ladder('a') }],
+      previews: [{ key, editorChoices: [{ selection: { harness: 'codex', modelId: 'a' }, allowed: true }],
+        resolution: { rejections: [{ code: ModelRejectionCode.UNKNOWN_IDENTITY }] } }],
+    });
+    const order = view.suggestedUpdates[0]!.ladder;
+    expect(awaitingAssignment(view.previews[0], order)).toBe(true);
+    view.previews[0]!.editorChoices[0]!.allowed = false;
+    expect(awaitingAssignment(view.previews[0], order)).toBe(false);
+  }
 });

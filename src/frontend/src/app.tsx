@@ -1,3 +1,4 @@
+import { takeImport } from './server/import-navigation';
 import { ChatScope, ChatState } from '@lgtm/api/chats';
 import { chatsOffered, promotionAwaitingJoin, useChats } from './server/chats';
 import { ChatsPage, chatStatus } from './screens/scoped-chat';
@@ -671,8 +672,8 @@ const realView = (tab: string, rest: string[]) => {
 const REAL_TABS = ['end-result', 'center', 'board', 'questions', 'status', 'message-board', 'agents', 'actions', 'design', 'files', 'git', 'settings'];
 
 // `column` takes the place of the agent's conversation, such as the start of a repository agent that does not exist yet.
-function RealProjectShell({ s, lead, column, columnHeader, label, route, home, tabrow, flush, list = false, children }: {
-  s: State; lead?: Agent | undefined; column?: ComponentChildren; columnHeader?: ComponentChildren; label?: string; route: Route; home: boolean; tabrow: ComponentChildren; flush: boolean;
+function RealProjectShell({ s, lead, column, label, route, home, tabrow, flush, list = false, children }: {
+  s: State; lead?: Agent | undefined; column?: ComponentChildren; label?: string; route: Route; home: boolean; tabrow: ComponentChildren; flush: boolean;
   list?: boolean; children: ComponentChildren;
 }) {
   const scope = server.captureSession();
@@ -722,7 +723,6 @@ function RealProjectShell({ s, lead, column, columnHeader, label, route, home, t
     {tabrow}
     <div ref={cols} class={cx('mc-cols', !both && 'solo')} style={resizable && s.prefs.talkWidth ? { '--talk-w': s.prefs.talkWidth + 'px' } : undefined}>
       {talk && <section ref={talkEl} class="mc-talk" aria-label={label ?? lead?.name}>
-        {columnHeader}
         {column ?? (scope && lead && <RealAgentThread key={lead.id} s={s} agent={lead} scope={scope} />)}
         {resizable && <Resizer side="right" label={tx('mission.project_shell.resize_the_conversation')} tip={false}
           value={widths.talk} min={320} max={Math.max(320, widths.all - 360)} reset={null} onChange={(v) => act.setPref('talkWidth', v)} />}
@@ -828,7 +828,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     !live.on && (real || homeTab(s, project) === 'center') && { id: 'center', label: tx('app.project_view.page_name.center'), icon: 'layout-dashboard', short: true },
     real && chatsOffered() && { id: 'chats', label: tx('chats.tab') },
     (live.on || real || homeTab(s, project) !== 'end-result') && { id: 'board', label: tx('app.project_navigation.board') },
-    !live.on && homeTab(s, project) === 'end-result' && { id: 'end-result', label: tx('app.project_navigation.end_result') },
+    !live.on && (project.importRequestId || homeTab(s, project) === 'end-result') && { id: 'end-result', label: project.importRequestId ? (realDefined ? 'Deliverables' : 'Requirements') : tx('app.project_navigation.end_result') },
     // The mock has a view for the questions of a project. The live website does not have it yet.
     !live.on && { id: 'questions', label: tx('app.project_navigation.questions'), count: waitingQuestions(s, project.id).length, tone: 'warn' },
     // The view says where the project is, so its tab carries the stage. The address keeps its old name.
@@ -868,7 +868,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     <div class={cx('wt-view', fill && 'fill')}>{view}</div>
     <ServerTerminalPanel s={s} place={{ projectId: project.id }} />
   </div> : view;
-  const current = real ? (realPage && REAL_TABS.includes(tab) ? (tab === 'end-result' && realDefined ? 'status' : tab) : realPage && tab === 'sprint' ? 'board' : realPage && tab === 'team' ? 'status' : null) : actions ? 'actions' : viewed ? null : status ? 'status' : ['sprint', 'task'].includes(tab) ? 'board' : tab === 'team' ? (live.on ? null : 'status') : lost ? null : !live.on && tab === 'conversation' ? (defined ? 'center' : 'end-result') : tab;
+  const current = real ? (realPage && REAL_TABS.includes(tab) ? (tab === 'end-result' && realDefined && !project.importRequestId ? 'status' : tab) : realPage && tab === 'sprint' ? 'board' : realPage && tab === 'team' ? 'status' : null) : actions ? 'actions' : viewed ? null : status ? 'status' : ['sprint', 'task'].includes(tab) ? 'board' : tab === 'team' ? (live.on ? null : 'status') : lost ? null : !live.on && tab === 'conversation' ? (defined ? 'center' : 'end-result') : tab;
   // The panel docks the lead beside every view except Chat, which is the thread itself.
   // The Project view holds the lead's conversation itself.
   const docked = side || (tab === 'conversation' || tab === 'end-result' ? null : lead);
@@ -893,6 +893,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
       <ServerStatusNav project={project} current="finished" />
       <ServerFinished key={project.id} s={s} p={project} />
     </div>
+    : realPage && project.importRequestId && tab === 'end-result' ? <EndResultView s={s} project={project} />
     : realPage && (tab === 'end-result' && realDefined || tab === 'status' && p3 === 'result') ? <div class="ag-view">
       <ServerStatusNav project={project} current="result" />
       <EndResultView s={s} project={project} />
@@ -1070,6 +1071,17 @@ function App() {
   const [repositoryTerminal, setRepositoryTerminal] = useState(false);
   const repositoryReady = s.server.repositoryMode && s.server.status === 'ready' && s.session.status === 'in' && s.server.synced;
   useEffect(() => { if (!repositoryReady) setRepositoryTerminal(false); }, [repositoryReady]);
+  useEffect(() => {
+    const scope = repositoryReady && server.captureSession();
+    if (!scope) return;
+    const id = takeImport(scope, s.projects, location.hash);
+    if (id) {
+      // Arrive with the requirements visible. On a wide screen the lead sits alongside them.
+      showView();
+      if (!matchMedia('(max-width: 1100px)').matches) act.setPref('panelOpen', true);
+      go('/p/' + encodeURIComponent(id) + '/end-result');
+    }
+  });
   const onTerminal = () => toggleTerminal(store.state, parseRoute(), () => {
     setRepositoryTerminal((open) => !open);
     setDrawer(false);

@@ -320,21 +320,17 @@ probeTest('Repository setup sets up a tracked repository, shows the clone and it
   await expect(page.getByRole('heading', { name: 'shop', ...exact })).toBeVisible();
   await expect(page.getByText(tracked.cloneLink!, exact)).toBeVisible();
   await expect(page.getByText('Tracked. On no machine.', exact)).toBeVisible();
-  await expect(page.getByText('No harness is signed in on this machine.', exact)).toBeVisible();
   const setUp = page.getByRole('button', { name: 'Set up on Track machine', ...exact });
-  await expect(setUp, 'A Claude Code machine login cannot start a repository agent.').toBeDisabled();
+  await expect(setUp, 'Cloning must work before any harness is signed in.').toBeEnabled();
+  await expect(page.getByLabel('Model', exact)).toHaveCount(0);
   expect(rig.setUp.calls).toHaveLength(0);
-
-  rig.choiceWatch.attempts.at(-1)!.send({ change: { case: 'saved', value: claude.choice } });
-  await page.getByLabel('Model', exact).selectOption('opus');
-  await page.getByLabel('Effort', exact).selectOption('low');
   await setUp.click();
   await expect.poll(() => rig.setUp.calls.length).toBe(1);
   const call = rig.setUp.calls[0]!;
   expect(call.body).toMatchObject({
-    repositoryId: tracked.id, clientId: machine.id, harness: 'claude', modelId: 'opus', effortId: 'low',
-    permissionLevel: PermissionLevel.AUTOMATIC_REVIEW,
+    repositoryId: tracked.id, clientId: machine.id,
   });
+  expect(call.body.harness).toBeUndefined();
   expect(call.requestKey).toMatch(/^[0-9a-f]{32}$/);
   call.reply({ operationId: 'clone-operation' });
 

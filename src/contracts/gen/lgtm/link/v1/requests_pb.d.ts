@@ -335,6 +335,14 @@ export declare type QuestionAsked = Message<"lgtm.link.v1.QuestionAsked"> & {
    * @generated from field: repeated lgtm.link.v1.Question questions = 2;
    */
   questions: Question[];
+
+  /**
+   * Server-stored proposal data for an import question created by ask_owner.
+   * Ignored for questions reported directly by a harness.
+   *
+   * @generated from field: repeated string import_deliverables = 3;
+   */
+  importDeliverables: string[];
 };
 
 /**

@@ -59,9 +59,15 @@ type Options struct {
 	Clients     lgtmv1connect.ClientServiceHandler
 	Projects    lgtmv1connect.ProjectServiceHandler
 	Agents      lgtmv1connect.AgentServiceHandler
+	MCP         http.Handler
+	Addons      lgtmv1connect.AddonServiceHandler
+	Home        lgtmv1connect.HomeServiceHandler
 	Chats       lgtmv1connect.ChatServiceHandler
 	Browser     lgtmv1connect.BrowserServiceHandler
 	Link        linkv1connect.LinkServiceHandler
+
+	BrowserPages lgtmv1connect.BrowserForwardServiceHandler
+
 	// Work is the board of each project: sprints, tasks, posts and the workflow. GetServer lists it
 	// when it is mounted.
 	Work lgtmv1connect.WorkServiceHandler
@@ -211,6 +217,26 @@ var linkProcedures = map[string]bool{
 
 // webProcedures holds every generated procedure of the web services.
 var webProcedures = map[string]bool{
+	lgtmv1connect.HomeServiceWatchCommandCentersProcedure: true,
+	lgtmv1connect.HomeServiceSaveCommandCenterProcedure:   true,
+	lgtmv1connect.HomeServiceCreateCommandCenterProcedure: true,
+	lgtmv1connect.HomeServiceDeleteCommandCenterProcedure: true,
+
+	lgtmv1connect.AddonServiceWatchAddonsProcedure:          true,
+	lgtmv1connect.AddonServiceAddAddonProcedure:             true,
+	lgtmv1connect.AddonServiceAddAddonFromSourceProcedure:   true,
+	lgtmv1connect.AddonServiceCreateFromTemplateProcedure:   true,
+	lgtmv1connect.AddonServiceSetAddonOnProcedure:           true,
+	lgtmv1connect.AddonServiceSaveAddonKeyProcedure:         true,
+	lgtmv1connect.AddonServiceRemoveAddonKeyProcedure:       true,
+	lgtmv1connect.AddonServiceCheckForAddonUpdatesProcedure: true,
+	lgtmv1connect.AddonServiceUpdateAddonProcedure:          true,
+	lgtmv1connect.AddonServiceRefreshFolderAddonProcedure:   true,
+	lgtmv1connect.AddonServiceRemoveAddonProcedure:          true,
+	lgtmv1connect.AddonServiceListMcpCallersProcedure:       true,
+	lgtmv1connect.AddonServiceCreateMcpCallerProcedure:      true,
+	lgtmv1connect.AddonServiceRevokeMcpCallerProcedure:      true,
+
 	lgtmv1connect.SessionServiceGetServerProcedure: true,
 	lgtmv1connect.SessionServiceSignInProcedure:    true,
 	lgtmv1connect.SessionServiceSignOutProcedure:   true,
@@ -280,7 +306,10 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.NotificationServiceRetryNotificationProcedure:         true,
 	lgtmv1connect.NotificationServiceMarkNotificationsReadProcedure:     true,
 
+	lgtmv1connect.BrowserForwardServiceReadBrowserPageProcedure: true,
+
 	lgtmv1connect.BrowserServiceOpenBrowserProcedure:   true,
+	lgtmv1connect.BrowserServiceListenBrowserProcedure: true,
 	lgtmv1connect.BrowserServicePollBrowserProcedure:   true,
 	lgtmv1connect.BrowserServiceAnswerBrowserProcedure: true,
 	lgtmv1connect.BrowserServiceCloseBrowserProcedure:  true,
@@ -374,6 +403,9 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.ConnectionServiceListGitHubAccountsProcedure:       true,
 	lgtmv1connect.ConnectionServiceConnectGitHubProcedure:            true,
 	lgtmv1connect.ConnectionServiceDisconnectGitHubProcedure:         true,
+	lgtmv1connect.ConnectionServiceListGitHubPullsProcedure:          true,
+	lgtmv1connect.ConnectionServicePrepareGitHubReviewProcedure:      true,
+	lgtmv1connect.ConnectionServiceSubmitGitHubReviewProcedure:       true,
 	lgtmv1connect.ConnectionServiceSearchGitHubRepositoriesProcedure: true,
 	lgtmv1connect.ConnectionServiceStartGitHubAppProcedure:           true,
 	lgtmv1connect.ConnectionServiceAuthorizeGitHubAppProcedure:       true,
@@ -415,14 +447,15 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.StreamServiceStopStreamProcedure:  true,
 
 	// The checkouts, stage 2, part 9.
-	lgtmv1connect.FileServiceListCheckoutsProcedure: true,
-	lgtmv1connect.FileServiceListFolderProcedure:    true,
-	lgtmv1connect.FileServiceSearchFilesProcedure:   true,
-	lgtmv1connect.FileServiceReadFileProcedure:      true,
-	lgtmv1connect.FileServiceWriteFileProcedure:     true,
-	lgtmv1connect.FileServiceCreateEntryProcedure:   true,
-	lgtmv1connect.FileServiceRenameEntryProcedure:   true,
-	lgtmv1connect.FileServiceDeleteEntryProcedure:   true,
+	lgtmv1connect.FileServiceListCheckoutsProcedure:   true,
+	lgtmv1connect.FileServiceRepositorySetupProcedure: true,
+	lgtmv1connect.FileServiceListFolderProcedure:      true,
+	lgtmv1connect.FileServiceSearchFilesProcedure:     true,
+	lgtmv1connect.FileServiceReadFileProcedure:        true,
+	lgtmv1connect.FileServiceWriteFileProcedure:       true,
+	lgtmv1connect.FileServiceCreateEntryProcedure:     true,
+	lgtmv1connect.FileServiceRenameEntryProcedure:     true,
+	lgtmv1connect.FileServiceDeleteEntryProcedure:     true,
 	// The labels on files and the archive of scratch files, stage 2, part 9, sprint J.
 	lgtmv1connect.FileServiceSetFileLabelProcedure:    true,
 	lgtmv1connect.FileServiceWatchFileLabelsProcedure: true,
@@ -568,6 +601,7 @@ type router struct {
 	link        http.Handler
 	unsupported http.Handler
 
+	mcp               http.Handler
 	githubAppCallback http.Handler
 }
 
@@ -585,6 +619,7 @@ func NewHandler(options Options) http.Handler {
 		errors:      connect.NewErrorWriter(protocol),
 		web:         make(map[string]http.Handler),
 
+		mcp:               options.MCP,
 		githubAppCallback: options.GitHubAppCallback,
 	}
 	r.unsupported = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -664,13 +699,44 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ProjectServiceScanFoldersProcedure,
 			lgtmv1connect.ProjectServiceListFoldersProcedure)
 	}
+	if options.BrowserPages != nil {
+		_, handler := lgtmv1connect.NewBrowserForwardServiceHandler(options.BrowserPages, protocol, guard, readLimit, webDecoding)
+		r.register(transport.WithWriteDeadline(handler), lgtmv1connect.BrowserForwardServiceReadBrowserPageProcedure)
+	}
 	if options.Browser != nil {
 		_, handler := lgtmv1connect.NewBrowserServiceHandler(options.Browser, protocol, guard, readLimit, webDecoding)
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.BrowserServiceOpenBrowserProcedure,
+			lgtmv1connect.BrowserServiceListenBrowserProcedure,
 			lgtmv1connect.BrowserServicePollBrowserProcedure,
 			lgtmv1connect.BrowserServiceAnswerBrowserProcedure,
 			lgtmv1connect.BrowserServiceCloseBrowserProcedure)
+	}
+	if options.Addons != nil {
+		_, handler := lgtmv1connect.NewAddonServiceHandler(options.Addons, protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.AddonServiceWatchAddonsProcedure,
+			lgtmv1connect.AddonServiceAddAddonProcedure,
+			lgtmv1connect.AddonServiceAddAddonFromSourceProcedure,
+			lgtmv1connect.AddonServiceCreateFromTemplateProcedure,
+			lgtmv1connect.AddonServiceSetAddonOnProcedure,
+			lgtmv1connect.AddonServiceSaveAddonKeyProcedure,
+			lgtmv1connect.AddonServiceRemoveAddonKeyProcedure,
+			lgtmv1connect.AddonServiceCheckForAddonUpdatesProcedure,
+			lgtmv1connect.AddonServiceUpdateAddonProcedure,
+			lgtmv1connect.AddonServiceRefreshFolderAddonProcedure,
+			lgtmv1connect.AddonServiceRemoveAddonProcedure,
+			lgtmv1connect.AddonServiceListMcpCallersProcedure,
+			lgtmv1connect.AddonServiceCreateMcpCallerProcedure,
+			lgtmv1connect.AddonServiceRevokeMcpCallerProcedure)
+	}
+	if options.Home != nil {
+		_, handler := lgtmv1connect.NewHomeServiceHandler(options.Home, protocol, guard, readLimit, redactMalformedWebBody())
+		r.register(transport.WithWriteDeadline(handler),
+			lgtmv1connect.HomeServiceWatchCommandCentersProcedure,
+			lgtmv1connect.HomeServiceSaveCommandCenterProcedure,
+			lgtmv1connect.HomeServiceCreateCommandCenterProcedure,
+			lgtmv1connect.HomeServiceDeleteCommandCenterProcedure)
 	}
 	if options.Chats != nil {
 		_, handler := lgtmv1connect.NewChatServiceHandler(options.Chats, protocol, guard, readLimit, webDecoding)
@@ -712,6 +778,9 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ConnectionServiceListGitHubAccountsProcedure,
 			lgtmv1connect.ConnectionServiceConnectGitHubProcedure,
 			lgtmv1connect.ConnectionServiceDisconnectGitHubProcedure,
+			lgtmv1connect.ConnectionServiceListGitHubPullsProcedure,
+			lgtmv1connect.ConnectionServicePrepareGitHubReviewProcedure,
+			lgtmv1connect.ConnectionServiceSubmitGitHubReviewProcedure,
 			lgtmv1connect.ConnectionServiceSearchGitHubRepositoriesProcedure,
 			lgtmv1connect.ConnectionServiceStartGitHubAppProcedure,
 			lgtmv1connect.ConnectionServiceAuthorizeGitHubAppProcedure,
@@ -794,6 +863,7 @@ func NewHandler(options Options) http.Handler {
 			protocol, guard, readLimit, redactMalformedWebBody())
 		r.register(transport.WithWriteDeadline(handler),
 			lgtmv1connect.FileServiceListCheckoutsProcedure,
+			lgtmv1connect.FileServiceRepositorySetupProcedure,
 			lgtmv1connect.FileServiceListFolderProcedure,
 			lgtmv1connect.FileServiceSearchFilesProcedure,
 			lgtmv1connect.FileServiceReadFileProcedure,
@@ -997,6 +1067,10 @@ func (r *router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	if p == "/mcp" && r.mcp != nil {
+		r.mcp.ServeHTTP(w, req)
+		return
+	}
 	if p == healthPath {
 		serveHealth(w, req)
 		return
@@ -1012,7 +1086,7 @@ func (r *router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		http.NotFound(w, req)
 		return
 	}
-	if sessionProcedures[p] || strings.HasPrefix(p, "/"+lgtmv1connect.BrowserServiceName+"/") {
+	if sessionProcedures[p] || p == lgtmv1connect.BrowserForwardServiceReadBrowserPageProcedure || strings.HasPrefix(p, "/"+lgtmv1connect.BrowserServiceName+"/") {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 
@@ -1204,8 +1278,17 @@ func (r *router) serveWeb(w http.ResponseWriter, req *http.Request, procedure st
 		if r.web[lgtmv1connect.ProjectServiceWatchRepositoriesProcedure] != nil {
 			services = append(services, lgtmv1connect.ProjectServiceName)
 		}
+		if r.web[lgtmv1connect.BrowserForwardServiceReadBrowserPageProcedure] != nil {
+			services = append(services, lgtmv1connect.BrowserForwardServiceName)
+		}
 		if r.web[lgtmv1connect.BrowserServiceOpenBrowserProcedure] != nil {
 			services = append(services, lgtmv1connect.BrowserServiceName)
+		}
+		if r.web[lgtmv1connect.AddonServiceWatchAddonsProcedure] != nil {
+			services = append(services, lgtmv1connect.AddonServiceName)
+		}
+		if r.web[lgtmv1connect.HomeServiceWatchCommandCentersProcedure] != nil {
+			services = append(services, lgtmv1connect.HomeServiceName)
 		}
 		if r.web[lgtmv1connect.ChatServiceListChatsProcedure] != nil {
 			services = append(services, lgtmv1connect.ChatServiceName)
@@ -1315,7 +1398,7 @@ func webReadMaxBytes(procedure string) int {
 		lgtmv1connect.WorkServiceAddTaskProcedure,
 		lgtmv1connect.WorkServiceCreatePostProcedure:
 		return textReadMaxBytes
-	case lgtmv1connect.FileServiceWriteFileProcedure:
+	case lgtmv1connect.FileServiceRepositorySetupProcedure, lgtmv1connect.FileServiceWriteFileProcedure:
 		return fileWriteReadMaxBytes
 	case lgtmv1connect.SignInServiceAddSignInProcedure, lgtmv1connect.SignInServiceReplaceSignInSecretProcedure:
 		return signInSecretReadMaxBytes

@@ -37,14 +37,30 @@ func TestRepositoryChatTools(t *testing.T) {
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
 CREATE TABLE repositories (id text PRIMARY KEY, removed boolean);
-CREATE TABLE agents (id text PRIMARY KEY, machine_id text, state text);
+CREATE TABLE agents (id text PRIMARY KEY, machine_id text, state text, role text, project_id text);
+CREATE TABLE projects (id text PRIMARY KEY, repository_id text, lead_agent_id text, kind text, archived boolean, deleted boolean);
 CREATE TABLE chats (id text PRIMARY KEY, agent_id text UNIQUE, scope text, repository_id text, promoted_project_id text);
 INSERT INTO repositories VALUES ('books', false), ('gone', true);
-INSERT INTO agents VALUES
+INSERT INTO agents (id, machine_id, state) VALUES
     ('own', 'machine-1', 'working'), ('canonical', 'machine-1', 'working'),
     ('global', 'machine-1', 'working'), ('lead', 'machine-1', 'working'),
     ('promoted', 'machine-1', 'working'), ('removed', 'machine-1', 'working'),
     ('away', 'machine-2', 'working'), ('idle', 'machine-1', 'idle');
+INSERT INTO projects VALUES
+    ('main', 'books', 'canonical', 'repository', false, false),
+    ('other', 'books', 'work', 'work', false, false),
+    ('old', 'books', 'archived', 'repository', true, false),
+    ('deleted', 'books', 'deleted', 'repository', false, true),
+    ('gone', 'gone', 'gone-agent', 'repository', false, false),
+    ('elsewhere', 'books', 'elsewhere', 'repository', false, false);
+UPDATE agents SET role = 'lead', project_id = 'main' WHERE id = 'canonical';
+INSERT INTO agents VALUES
+    ('work', 'machine-1', 'working', 'lead', 'other'),
+    ('other-lead', 'machine-1', 'working', 'lead', 'main'),
+    ('archived', 'machine-1', 'working', 'lead', 'old'),
+    ('deleted', 'machine-1', 'working', 'lead', 'deleted'),
+    ('gone-agent', 'machine-1', 'working', 'lead', 'gone'),
+    ('elsewhere', 'machine-2', 'working', 'lead', 'elsewhere');
 INSERT INTO chats VALUES
     ('conversation', 'own', 'repository', 'books', NULL),
     ('overall', 'global', 'global', NULL, NULL),
@@ -73,7 +89,7 @@ INSERT INTO chats VALUES
 			t.Fatalf("%s of %s returned %v, %v, want %v.", req.CallId, req.AgentId, reply, err, want)
 		}
 	}
-	for _, agent := range []string{"canonical", "global", "lead", "promoted", "removed", "away", "idle"} {
+	for _, agent := range []string{"work", "other-lead", "archived", "deleted", "gone-agent", "elsewhere", "global", "lead", "promoted", "removed", "away", "idle"} {
 		want := linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT
 		if agent == "idle" {
 			want = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING
@@ -81,7 +97,9 @@ INSERT INTO chats VALUES
 		refused(propose(agent, "propose", "Index books"), want)
 		refused(save(agent, "save", "The index is local."), want)
 	}
+	refused(propose("canonical", "propose", "Index books"), linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT)
 	invalid := linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST
+	refused(save("canonical", "blank", " "), invalid)
 	refused(propose("own", "blank", " "), invalid)
 	refused(propose("own", "long", strings.Repeat("a", 32_769)), invalid)
 	refused(save("own", "zero", "a\x00b"), invalid)
@@ -104,6 +122,15 @@ INSERT INTO chats VALUES
 	if writes.calls != 2 || writes.chat != "conversation" || writes.goal != "Index books" ||
 		writes.repository != "books" || writes.text != "The index is local." {
 		t.Fatalf("Unexpected chat writes %+v.", writes)
+	}
+	for range 2 {
+		reply, err := f.call(t, save("canonical", "import", "The main checkout is ready."))
+		if err != nil || reply.GetSetReadUp() == nil {
+			t.Fatalf("The repository agent could not save its import summary: %v, %v", reply, err)
+		}
+	}
+	if writes.calls != 3 || writes.repository != "books" || writes.text != "The main checkout is ready." {
+		t.Fatal("The repository agent did not save the summary exactly once in its own repository.")
 	}
 	writes.err = connect.NewError(connect.CodeFailedPrecondition, errors.New("A proposal is already waiting."))
 	refused(propose("own", "pending", "Another goal"), linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER)

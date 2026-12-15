@@ -136,14 +136,22 @@ type Rung struct {
 	Provisional bool     `json:"provisional,omitempty"`
 }
 
+// A counterpart changes the preferred test writer only for this exact
+// verified builder. It never adds a choice to the approved order.
+type TestCounterpart struct {
+	Builder    string `json:"builder_canonical_model"`
+	Effort     string `json:"builder_effort_id"`
+	TestRungID string `json:"test_rung_id"`
+}
 type Ladder struct {
-	Rungs       []Rung `json:"rungs"`
-	Revision    uint64 `json:"revision,omitempty"`
-	Origin      string `json:"origin,omitempty"`
-	ListVersion string `json:"source_list_version,omitempty"`
-	SnapshotID  string `json:"sign_in_snapshot_id,omitempty"`
-	Author      string `json:"author_user_id,omitempty"`
-	SavedAt     string `json:"saved_at,omitempty"`
+	TestCounterparts []TestCounterpart `json:"test_counterparts,omitempty"`
+	Rungs            []Rung            `json:"rungs"`
+	Revision         uint64            `json:"revision,omitempty"`
+	Origin           string            `json:"origin,omitempty"`
+	ListVersion      string            `json:"source_list_version,omitempty"`
+	SnapshotID       string            `json:"sign_in_snapshot_id,omitempty"`
+	Author           string            `json:"author_user_id,omitempty"`
+	SavedAt          string            `json:"saved_at,omitempty"`
 }
 
 type Slot struct {
@@ -233,6 +241,7 @@ func cloneRung(r *Rung) *Rung {
 }
 func cloneLadder(l Ladder) Ladder {
 	l.Rungs = slices.Clone(l.Rungs)
+	l.TestCounterparts = slices.Clone(l.TestCounterparts)
 	for i := range l.Rungs {
 		l.Rungs[i].Evidence = slices.Clone(l.Rungs[i].Evidence)
 	}

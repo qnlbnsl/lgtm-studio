@@ -141,7 +141,13 @@
 .addons-panel-head h2 { margin: 0; font-size: var(--text-lg); font-weight: var(--weight-strong); overflow-wrap: anywhere; }
 .addons-panel-head .muted { font-size: var(--text-sm); overflow-wrap: anywhere; }
 .addons-panel-body { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; }
-.addons-panel-foot { display: block; border-top: 1px solid var(--color-line); }
+/* Reserve the floating Studio chat button's corner for the whole sticky footer. */
+.addons-panel-foot {
+  display: block;
+  border-top: 1px solid var(--color-line);
+  padding-inline-end: calc(var(--space-12) + var(--space-4) + max(var(--space-4), env(safe-area-inset-right)));
+  min-height: calc(var(--space-12) + var(--space-4) + max(var(--space-4), env(safe-area-inset-bottom)));
+}
 .addons-panel-foot p, .addons-sheet .dialog-foot p { margin: 0 0 var(--space-2); overflow-wrap: anywhere; }
 .addons-panel-actions { width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .addons-panel-actions > :only-child.btn.primary { width: 100%; }

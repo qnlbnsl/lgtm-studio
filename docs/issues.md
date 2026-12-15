@@ -4202,11 +4202,10 @@ The check does not contact a Git remote or change the working tree.
 
 ## 2280. Resume fills the first message with a different text
 
-Reported by the owner on 2026-12-13 in the desktop app.
-A new repository agent waits for a first message that the owner types.
-After an interruption, Resume put a different message into the conversation than the one the owner meant to send.
-The exact text that appears is not recorded yet.
-State: open, not investigated.
+A fresh repository session could receive both the original setup request and a new owner message.
+On 2026-12-14, the server began sending the owner message alone in that case.
+A retry after a failed start keeps the undelivered message for the same account.
+A real project lead keeps the project goal and the current phase instructions.
 
 ## 2281. The desktop app does not say which program holds its port
 
@@ -4269,3 +4268,147 @@ The server chooses a test machine by the tool versions that the machine has repo
 The client installs a missing tool only after a job has reached it.
 A machine without Go is therefore never offered a suite that requires Go.
 State: open, for the second part of the toolsets work.
+
+## 2289. Setup submitted several clones to a client that takes one at a time
+
+The client immediately refused a second clone while the first was running.
+On 2026-12-14, the website began waiting for each checkout or failure before submitting the next clone.
+The remaining repositories show as queued.
+The same rule applies to both deployment modes.
+
+## 2290. A stalled harness download delayed sign-in and other checks
+
+A download with no progress could use the full five minutes before the package installer ran.
+Other harnesses waited in the same queue.
+A scan could also repeat a pending profile check.
+On 2026-12-14, the client began limiting each network wait to 12 seconds.
+An archive that keeps moving retains its overall time limit.
+The client can check up to four different harnesses at once.
+The server reuses a pending check for the same machine, harness and account.
+Both deployment modes use these limits.
+
+## 2291. A successful login looked like a failed chat profile
+
+The website offered another check while the client was still preparing chat.
+On 2026-12-14, the website began showing the preparation step for a verified account.
+The account becomes ready for chat when the client reports its verified profile.
+A failed profile check still offers a retry.
+Both deployment modes use the same account status.
+
+## 2292. Setup asked a signed-in user to connect to the same server again
+
+A website with a fixed server address offered the server choice after authentication.
+Choosing Connect discarded the connection and left only a retry button.
+On 2026-12-14, setup began opening the agent step directly on a fixed server.
+A website without a selected server still offers the initial choices.
+
+## 2293. Setup opened GitHub without copying the device code
+
+On a plain local network connection, a browser can omit the clipboard interface.
+The GitHub button skipped the copy and showed a success message.
+It could also open the browser before a pending copy finished.
+On 2026-12-14, setup began using the shared clipboard fallback in both deployment modes.
+Studio waits for the copy to succeed before opening GitHub.
+If copying fails, Studio keeps the code visible and offers a separate link.
+
+## 2294. Reloading setup lost the repository tab and mislabeled saved models
+
+Reloading the GitHub tab returned the owner to the agent step.
+The Models page treated the absence of new edits as a choice to keep the defaults.
+On 2026-12-14, setup began remembering the step, the repository tab and the selected machine in the current browser history entry.
+Both local and connected servers use this behavior.
+The page does not store a device code or replay an import.
+The final summary needs the original batch results, so reloading it opens the repository list.
+Continuing with saved model choices no longer writes the settings again.
+
+## 2295. The repository agent refused a verified model from the picker
+
+Choosing Opus 5.5 with High effort sent the short model name from the adapter.
+The server checked that name against its list of full identifiers before reading the selected account's models.
+On 2026-12-14, the server began resolving short names through the approved adapter version on the selected machine and account.
+The server still checks the requested effort and the launch policy.
+The same checks apply to repository agents and project leads in local and connected installations.
+
+## 2296. A new harness model appeared in the picker before Studio could launch it
+
+The picker offered models that the server had never seen.
+The server required a published team assignment for each choice.
+On 2026-12-15, Studio began using the selected account's reported names and identifiers for manual chats through the Agent Client Protocol.
+An unnamed model shows its identifier.
+Models with the same name show their identifiers beside the name.
+The server remembers the selected options separately from the model reported during a turn.
+It checks the account and options again before dispatch and on resume.
+Local and connected installations use the same rules.
+A connected worker needs launch policy version 3 to receive a new manual model choice.
+Automated assignments still require approved capabilities.
+
+## 2297. The repository agent could not save the import summary
+
+The main repository agent offered `set_read_up`.
+The server looked for a separate conversation record that the main agent does not have.
+On 2026-12-15, the server began accepting the working lead of the active repository itself on its assigned machine.
+The server still requires an unpromoted repository chat to propose a promotion.
+Work projects and workers cannot save the repository summary.
+The same checks apply to local and connected installations.
+
+## 2298. Drawing the architecture could interrupt repository setup
+
+The Architecture tab sent a message into the agent's current turn.
+On 2026-12-15, the server began checking the target again under the machine lock.
+A request to draw the map during a turn now asks the owner to wait.
+An idle repository agent or project lead still receives the build message.
+The local and connected installations display an existing Floorplan page from the selected checkout.
+Neither installation bundles the generator.
+
+
+## 2299. The Architecture viewer required an external command to ask questions
+
+On 2026-12-15, the owner reported that the embedded diagram asked for a specific harness.
+Studio now reads the checkout through the client and draws Architecture directly.
+The question opens a new conversation in the selected repository or project.
+The original import conversation stays in place.
+
+## 2300. Desktop discovery failed across website origins
+
+On 2026-12-15, a browser check against a running server found that Chromium rejected discovery from the local desktop website.
+Connect now checks for a Studio server and opens its website in an isolated window.
+Personal retains its local session and credentials.
+Sign out on the connected server and close that window to return to the desktop chooser.
+The regular hosted website continues to use its configured server.
+
+## 2301. A pending question could disappear behind a later agent reply
+
+On 2026-12-15, a harness returned a report after asking its question.
+The tool returns immediately, so the harness can still produce text.
+The composer must keep unanswered questions visible independently of the transcript.
+
+State: The development branch pins the controls and shows the choices explicitly.
+The import service checks the selected answer before creating a project.
+
+## 2302. Import approval could leave a phone showing only the lead conversation
+
+On 2026-12-15, an approval opened the right project address but retained the previous conversation pane.
+The requirements document was hidden.
+
+State: The answering window opens the requirements pane.
+The browser tests cover the project arriving before and after the answer on both screen sizes.
+
+## 2303. A remote development preview can depend on a separate service
+
+On 2026-12-15, the first relay supported reads from one verified development server.
+A page that calls a separate service on another port or uses WebSockets can still fail.
+
+State: Open for Connect.
+A later relay would need a separate verified destination for each service and a lifetime bound to the shared tab.
+Personal can open a reachable local application directly.
+
+## 2304. Finishing a survey could hide the portable setup action
+
+On 2026-12-15, the server marked a surveyed repository ready before it had a setup commit.
+The settings page treated that state as proof of a saved file.
+
+State: The development branch checks for a recorded commit separately.
+A completed survey can still save a portable setup.
+An open proposal must be answered first.
+The desktop and phone tests cover the settings control after approval.
+The local database test drives the save through the machine service after a survey with no deliverables.
