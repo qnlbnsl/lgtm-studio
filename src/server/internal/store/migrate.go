@@ -159,12 +159,18 @@ func applyMigrations(ctx context.Context, tx transaction, manifest map[string][]
 
 	order := make([]string, 0, len(manifest))
 	order = append(order, storePart)
+	// Architecture and chats reference repositories on their first migration.
+	// Create the owning part before any consumers, even on a fresh database.
+	if _, present := manifest["projects"]; present {
+		order = append(order, "projects")
+	}
+	others := len(order)
 	for part := range manifest {
-		if part != storePart {
+		if part != storePart && part != "projects" {
 			order = append(order, part)
 		}
 	}
-	slices.Sort(order[1:])
+	slices.Sort(order[others:])
 
 	local, sqlite := tx.(*sqliteTx)
 	for _, part := range order {

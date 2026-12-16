@@ -97,33 +97,10 @@ func checkCorrection(reader graph.Reader, in *lgtmv1.ArchitectureCorrection) (*l
 	return out, nil
 }
 
-// newestBuilt returns the built newest graph of a repository.
-func (s *Service) newestBuilt(ctx context.Context, repositoryID string) (*built, error) {
-	var row graphRow
-	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-		exists, err := repositoryExists(ctx, tx, repositoryID)
-		if err != nil {
-			return err
-		}
-		if !exists {
-			return errNoRepository
-		}
-		var has bool
-		if row, has, err = newestGraph(ctx, tx, repositoryID); err == nil && !has {
-			err = errNotAnalysed
-		}
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	return s.open(ctx, row.id)
-}
-
 // redraw builds the newest graph again after its corrections changed, stores its new description
 // and tells the watch. The corrections are already saved, so a failure here loses nothing.
 func (s *Service) redraw(ctx context.Context, repositoryID string) (*built, error) {
-	entry, err := s.newestBuilt(ctx, repositoryID)
+	entry, err := s.selectedGraph(ctx, repositoryID, "")
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +124,7 @@ func (s *Service) SaveArchitectureCorrection(ctx context.Context, req *connect.R
 	if !validIdentifier(repositoryID) {
 		return nil, publicError(errInvalid)
 	}
-	entry, err := s.newestBuilt(ctx, repositoryID)
+	entry, err := s.selectedGraph(ctx, repositoryID, "")
 	if err != nil {
 		return nil, publicError(err)
 	}

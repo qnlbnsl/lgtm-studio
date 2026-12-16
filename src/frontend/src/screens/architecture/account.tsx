@@ -40,7 +40,8 @@ const NONE: AccountChoice = { harness: '', signInId: '', modelId: '', effortId: 
 export function useAccount(s: State, scope: SessionScope | null, clientId: string, clientName: string, on: boolean): AccountView {
   const { rows, ready } = useSignIns(on ? scope : null);
   const [saved, setSaved] = useState<Partial<AccountChoice>>(() => persist<Partial<AccountChoice>>(STORE, {}));
-  const offered = scope && clientId && on ? realLeadChoiceOptions(scope, clientId) : [];
+  const offered = scope && clientId && on ? realLeadChoiceOptions(scope, clientId)
+    .filter(({ harness }) => harness === 'claude' || harness === 'codex') : [];
   const harness = offered.some((c) => c.harness === saved.harness) ? saved.harness! : offered[0]?.harness ?? '';
   const accounts = ofHarness(rows, harness).filter((a) => a.enabled && usableOn(a, clientId));
   const signInId = accounts.some((a) => a.id === saved.signInId) && saved.harness === harness

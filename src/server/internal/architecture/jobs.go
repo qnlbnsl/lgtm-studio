@@ -39,6 +39,11 @@ func folderOf(ref *lgtmv1.CheckoutRef) (string, error) {
 	return place.FolderId, nil
 }
 
+// Architecture uses the global chat runtime on the checkout client.
+func supportedHarness(harness string) bool {
+	return harness == "claude" || harness == "codex"
+}
+
 // validChoice checks the four fields of an account choice.
 func validChoice(fields ...string) bool {
 	for _, field := range fields {
@@ -149,7 +154,7 @@ func (s *Service) StartArchitectureAnalysis(ctx context.Context, req *connect.Re
 	if err != nil {
 		return nil, publicError(err)
 	}
-	if msg.GetUseAgent() && (msg.GetHarness() == "" || msg.GetSignInId() == "") {
+	if msg.GetUseAgent() && (!supportedHarness(msg.GetHarness()) || msg.GetSignInId() == "") {
 		return nil, publicError(errChoice)
 	}
 	reply, err := s.writeOnce(ctx, req.Header(), lgtmv1connect.ArchitectureServiceStartArchitectureAnalysisProcedure, msg,
@@ -271,17 +276,8 @@ func (s *Service) CancelArchitectureAnalysis(ctx context.Context, req *connect.R
 				return []byte{}, nil
 			}
 			if job.planningStartedAt != nil {
-				// The agent may still submit a plan in the turn that the job started. It must not
-				// redraw the saved graph after the person cancelled.
-				if err := setDiscardPlans(ctx, tx, job.repositoryID, true); err != nil {
+				if err := s.interruptPlanning(ctx, tx, repo); err != nil {
 					return nil, err
-				}
-				// The agent would otherwise finish its turn and spend the person's tokens on a
-				// plan that nobody will see.
-				if chats := s.chats(); chats != nil && repo.chatID != "" {
-					if err := chats.Interrupt(ctx, tx, repo.chatID); err != nil && !errors.Is(err, ErrNoConversation) {
-						return nil, err
-					}
 				}
 			}
 			now := s.now()
@@ -353,4 +349,19 @@ func (s *Service) release(job jobRow) {
 		defer cancel()
 		s.scanCancel(ctx, job)
 	}()
+}
+
+// interruptPlanning detaches the stopped conversation in the same write that
+// ends planning. Keep its agent ID for the final usage event.
+func (s *Service) interruptPlanning(ctx context.Context, tx *store.Tx, repo repoRow) error {
+	if repo.chatID == "" {
+		return nil
+	}
+	if chats := s.chats(); chats != nil {
+		if err := chats.Interrupt(ctx, tx, repo.chatID); err != nil && !errors.Is(err, ErrNoConversation) {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, "UPDATE architecture_repositories SET chat_id = '', discard_plans = true WHERE repository_id = $1", repo.repositoryID)
+	return err
 }

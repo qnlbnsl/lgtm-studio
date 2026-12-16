@@ -4458,13 +4458,13 @@ The client's sandbox for the agent's source reads differs on macOS and Windows.
 
 State: Open.
 
-## 2310. The Architecture tables have not run on PostgreSQL
+## 2310. A fresh PostgreSQL installation could not create the Architecture tables
 
-On 2026-12-15, the server's Architecture tests and the real-machine tests ran on SQLite.
-The migrations are written for both stores, but no PostgreSQL run took place on this branch.
+On 2026-12-15, the Architecture and chat migrations ran before the migration that creates repositories.
+PostgreSQL rejected the foreign keys.
 
-State: Open.
-The PostgreSQL suite of `deploy/test/postgres.sh` needs Docker, which this work did not use.
+The store now installs the Projects schema first after its own tables.
+A job and four conversation tests passed on a disposable PostgreSQL database.
 
 ## 2311. The Architecture scan reads the working tree, not the Git index
 
@@ -4488,3 +4488,28 @@ On 2026-12-15, `GOOS=windows go vet ./src/client/internal/runner/` failed in `gu
 It fails the same way on the development branch without the Architecture work.
 
 State: Open.
+
+## 2314. Architecture could reuse a different account on refresh
+
+On 2026-12-15, refreshing compared only the machine of the previous conversation.
+A refresh now compares the harness, sign-in, model and effort as well.
+The account picker and the server limit this dedicated conversation to Claude and Codex, which the global chat runtime supports.
+
+## 2315. A stopped Architecture agent could block questions or redraw a finished graph
+
+On 2026-12-15, a cancellation left the stopped chat available to the page.
+An agent could submit a plan after the time limit and replace a finished graph.
+The server now stops and detaches the conversation in the same transaction.
+The next question can start a new conversation.
+
+## 2316. An Architecture question could use the wrong graph
+
+On 2026-12-15, a question about a retained graph used the latest scan and saved its answer there.
+Each question now uses the selected graph for its references, lookups and answer.
+Historical questions cannot read the live checkout or replace the current graph.
+A graph that has lost its scan cannot silently fall back to a different version.
+
+## 2317. A local repository import could lack a repository identifier
+
+On 2026-12-15, the database comparison found that an earlier SQLite migration allowed a missing repository identifier.
+The upgrade now requires the identifier in both databases.

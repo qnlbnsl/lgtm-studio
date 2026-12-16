@@ -283,7 +283,7 @@ func TestAskSendsTheQuestionToTheDedicatedConversation(t *testing.T) {
 		t.Fatalf("The conversation did not start with the person's choice: %+v", start.choice)
 	}
 	for _, part := range []string{"How does a request reach the server?", "f:web/app.ts — Label of f:web/app.ts (web/app.ts)",
-		"gone.go (not on the newest graph)", "architecture_answer", "answer the person's questions"} {
+		"gone.go (not on the selected graph)", "architecture_answer", "answer the person's questions"} {
 		if !strings.Contains(start.text, part) {
 			t.Fatalf("The opening of a question does not hold %q.", part)
 		}

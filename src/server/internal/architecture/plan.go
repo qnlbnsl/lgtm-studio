@@ -406,6 +406,21 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 		switch {
 		case current.planAccepted:
 			return s.advance(ctx, current, "")
+		case !time.Now().Before(deadline):
+			_, err := s.mutate(ctx, current.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+				if j.stage != current.stage {
+					return nil
+				}
+				if !j.planAccepted {
+					if err := s.interruptPlanning(ctx, tx, repo); err != nil {
+						return err
+					}
+					j.warn(kept(*j, warnLate, warnKeptPlanLate))
+				}
+				j.stage, j.activity = lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_BUILDING, activityBuilding
+				return nil
+			})
+			return err
 		case current.turnsEnded == 0 && s.agentEnded(ctx, chats, current):
 			return s.advance(ctx, current, kept(current, warnNoStart, warnKeptPlanStart))
 		case current.turnsEnded > 0 && current.nudged:
@@ -441,8 +456,6 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 				return nil
 			}
 			continue
-		case !time.Now().Before(deadline):
-			return s.advance(ctx, current, kept(current, warnLate, warnKeptPlanLate))
 		}
 		wait := min(s.limits.PollMax, max(time.Until(deadline), time.Millisecond))
 		timer := time.NewTimer(wait)
@@ -479,16 +492,20 @@ func (s *Service) agentEnded(ctx context.Context, chats Conversations, job jobRo
 func (s *Service) reachAgent(ctx context.Context, tx *store.Tx, chats Conversations, job *jobRow, repo repoRow, entry *built) error {
 	choice := AgentChoice{ClientID: job.machineID, Harness: job.harness, SignInID: job.signInID, ModelID: job.modelID, EffortID: job.effortID}
 	changes := compareScans(entry.previous, entry.scan)
-	if job.refresh && repo.chatID != "" && repo.clientID == job.machineID {
+	historical, err := repo.historical(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if job.refresh && repo.chatID != "" && repo.choice() == choice && !historical {
 		err := tx.Savepoint(ctx, func(child *store.Tx) error {
 			return domainOnly(chats.Send(ctx, child, repo.chatID, refreshMessage(entry.scan, changes)))
 		})
 		if err == nil {
-			return setDiscardPlans(ctx, tx, job.repositoryID, false)
+			return bindQuestion(ctx, tx, job.repositoryID, "")
 		}
 	}
 	var conversation Conversation
-	err := tx.Savepoint(ctx, func(child *store.Tx) error {
+	err = tx.Savepoint(ctx, func(child *store.Tx) error {
 		var err error
 		conversation, err = chats.Start(ctx, child, job.repositoryID, choice, conversationTitle, planningOpening(entry.scan, job.refresh, changes))
 		return domainOnly(err)
@@ -499,7 +516,7 @@ func (s *Service) reachAgent(ctx context.Context, tx *store.Tx, chats Conversati
 	if conversation.ChatID == "" || conversation.AgentID == "" {
 		return errAgentStart
 	}
-	return saveConversation(ctx, tx, job.repositoryID, conversation, choice)
+	return saveConversation(ctx, tx, job.repositoryID, conversation, choice, "")
 }
 
 // domainOnly keeps a refusal of the conversations part inside a savepoint. The store passes only

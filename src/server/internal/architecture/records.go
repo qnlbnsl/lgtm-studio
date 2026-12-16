@@ -85,6 +85,7 @@ WHERE f.id = $1 AND f.repository_id = $2`, folderID, repositoryID).Scan(&f.machi
 type repoRow struct {
 	repositoryID       string
 	chatID, agentID    string
+	questionGraphID    string
 	clientID           string
 	harness, signInID  string
 	modelID, effortID  string
@@ -94,13 +95,25 @@ type repoRow struct {
 	discardPlans       bool
 }
 
+func (r repoRow) choice() AgentChoice {
+	return AgentChoice{ClientID: r.clientID, Harness: r.harness, SignInID: r.signInID, ModelID: r.modelID, EffortID: r.effortID}
+}
+
+func (r repoRow) historical(ctx context.Context, q querier) (bool, error) {
+	if r.questionGraphID == "" {
+		return false, nil
+	}
+	latest, _, err := newestGraph(ctx, q, r.repositoryID)
+	return latest.id != r.questionGraphID, err
+}
+
 const repoColumns = `repository_id, chat_id, agent_id, client_id, harness, sign_in_id, model_id, effort_id,
-    corrections_version, freshness, freshness_graph_id, discard_plans`
+    corrections_version, freshness, freshness_graph_id, discard_plans, question_graph_id`
 
 func scanRepo(row pgx.Row) (repoRow, error) {
 	var r repoRow
 	err := row.Scan(&r.repositoryID, &r.chatID, &r.agentID, &r.clientID, &r.harness, &r.signInID, &r.modelID,
-		&r.effortID, &r.correctionsVersion, &r.freshness, &r.freshnessGraphID, &r.discardPlans)
+		&r.effortID, &r.correctionsVersion, &r.freshness, &r.freshnessGraphID, &r.discardPlans, &r.questionGraphID)
 	return r, err
 }
 
@@ -138,19 +151,18 @@ func repoOfAgent(ctx context.Context, q querier, agentID string) (repoRow, bool,
 }
 
 // saveConversation records the dedicated conversation of a repository and the person's choice.
-func saveConversation(ctx context.Context, tx *store.Tx, repositoryID string, conversation Conversation, choice AgentChoice) error {
+func saveConversation(ctx context.Context, tx *store.Tx, repositoryID string, conversation Conversation, choice AgentChoice, graphID string) error {
 	_, err := tx.Exec(ctx, `
 UPDATE architecture_repositories SET chat_id = $2, agent_id = $3, client_id = $4, harness = $5, sign_in_id = $6,
-    model_id = $7, effort_id = $8, discard_plans = false
+    model_id = $7, effort_id = $8, discard_plans = false, question_graph_id = $9
 WHERE repository_id = $1`, repositoryID, conversation.ChatID, conversation.AgentID, choice.ClientID, choice.Harness,
-		choice.SignInID, choice.ModelID, choice.EffortID)
+		choice.SignInID, choice.ModelID, choice.EffortID, graphID)
 	return err
 }
 
-// setDiscardPlans sets or clears the refusal of the agent's next plan.
-func setDiscardPlans(ctx context.Context, tx *store.Tx, repositoryID string, discard bool) error {
-	_, err := tx.Exec(ctx, `UPDATE architecture_repositories SET discard_plans = $2 WHERE repository_id = $1 AND discard_plans <> $2`,
-		repositoryID, discard)
+// bindQuestion pins a conversation to one saved graph. An empty value returns it to planning.
+func bindQuestion(ctx context.Context, tx *store.Tx, repositoryID, graphID string) error {
+	_, err := tx.Exec(ctx, "UPDATE architecture_repositories SET question_graph_id = $2 WHERE repository_id = $1", repositoryID, graphID)
 	return err
 }
 

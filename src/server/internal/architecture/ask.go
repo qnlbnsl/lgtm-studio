@@ -17,7 +17,7 @@ import (
 func reference(entry *built, itemID string) string {
 	id, known := entry.reader.Resolve(itemID)
 	if !known {
-		return cleanSentence(itemID, 200) + " (not on the newest graph)"
+		return cleanSentence(itemID, 200) + " (not on the selected graph)"
 	}
 	line := clip(id, 300)
 	if item, err := entry.reader.Item(id); err == nil && item.GetCard() != nil {
@@ -34,7 +34,7 @@ func reference(entry *built, itemID string) string {
 
 // AskArchitecture sends a question of the person to the dedicated conversation of the repository.
 // The first question starts the conversation with the account that the request names. The agent
-// runs on the client of the newest graph's checkout, and its answer arrives on WatchArchitecture.
+// runs on the client of the selected graph's checkout, and its answer arrives on WatchArchitecture.
 // The call starts no analysis: it is refused while the repository has no graph.
 func (s *Service) AskArchitecture(ctx context.Context, req *connect.Request[lgtmv1.AskArchitectureRequest]) (*connect.Response[lgtmv1.AskArchitectureResponse], error) {
 	msg := req.Msg
@@ -58,22 +58,9 @@ func (s *Service) AskArchitecture(ctx context.Context, req *connect.Request[lgtm
 	if chats == nil {
 		return nil, publicError(errNoAgents)
 	}
-	// The tools of the agent read the newest graph, so the selected items are named as it names them.
-	entry, err := s.newestBuilt(ctx, repositoryID)
+	entry, err := s.selectedGraph(ctx, repositoryID, msg.GetGraphId())
 	if err != nil {
 		return nil, publicError(err)
-	}
-	if msg.GetGraphId() != "" {
-		err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
-			row, err := readGraph(ctx, tx, msg.GetGraphId())
-			if err == nil && row.repositoryID != repositoryID {
-				err = errNoGraph
-			}
-			return err
-		})
-		if err != nil {
-			return nil, publicError(err)
-		}
 	}
 	machineID := entry.row.machineID
 	if !s.online(machineID) {
@@ -91,27 +78,50 @@ func (s *Service) AskArchitecture(ctx context.Context, req *connect.Request[lgtm
 			if err != nil {
 				return nil, err
 			}
-			if repo.chatID != "" && repo.clientID == machineID {
+			// A planning conversation reads a provisional graph. Never redirect it
+			// or queue an unrelated question behind its planning turn.
+			if job, running, err := runningJob(ctx, tx, repositoryID); err != nil {
+				return nil, err
+			} else if running && job.useAgent {
+				return nil, errPlanning
+			}
+			row, err := readGraph(ctx, tx, entry.row.id)
+			if err != nil {
+				return nil, err
+			}
+			if !row.hasScan {
+				return nil, errSummaryOnly
+			}
+			latest, _, err := newestGraph(ctx, tx, repositoryID)
+			if err != nil {
+				return nil, err
+			}
+			sameGraph := repo.questionGraphID == row.id || (repo.questionGraphID == "" && latest.id == row.id)
+			choice := AgentChoice{
+				ClientID: machineID, Harness: msg.GetHarness(), SignInID: msg.GetSignInId(),
+				ModelID: msg.GetModelId(), EffortID: msg.GetEffortId(),
+			}
+			if repo.chatID != "" && repo.clientID == machineID && sameGraph {
 				err := tx.Savepoint(ctx, func(child *store.Tx) error { return chats.Send(ctx, child, repo.chatID, question) })
 				switch {
 				case err == nil:
-					// A new message of the person ends the refusal of plans after a cancelled job.
-					if err := setDiscardPlans(ctx, tx, repositoryID, false); err != nil {
+					if err := bindQuestion(ctx, tx, repositoryID, row.id); err != nil {
 						return nil, err
 					}
 					return proto.Marshal(&lgtmv1.AskArchitectureResponse{ChatId: repo.chatID, AgentId: repo.agentID})
 				case !errors.Is(err, ErrNoConversation):
 					return nil, err
 				}
+			} else if repo.chatID != "" && choice.Harness == "" {
+				// A new conversation isolates the selected snapshot from earlier turns.
+				choice = repo.choice()
+				choice.ClientID = machineID
 			}
-			// The repository has no conversation, the conversation is gone, or it lives on another
-			// client than the checkout. A new one starts with the account of the request.
-			if msg.GetHarness() == "" || msg.GetSignInId() == "" {
+			if !supportedHarness(choice.Harness) || choice.SignInID == "" {
 				return nil, errChoice
 			}
-			choice := AgentChoice{
-				ClientID: machineID, Harness: msg.GetHarness(), SignInID: msg.GetSignInId(),
-				ModelID: msg.GetModelId(), EffortID: msg.GetEffortId(),
+			if latest.id != row.id {
+				question = "Answer from the earlier saved graph. The live checkout may differ.\n" + question
 			}
 			conversation, err := chats.Start(ctx, tx, repositoryID, choice, conversationTitle, questionOpening(question))
 			if err != nil {
@@ -120,7 +130,7 @@ func (s *Service) AskArchitecture(ctx context.Context, req *connect.Request[lgtm
 			if conversation.ChatID == "" || conversation.AgentID == "" {
 				return nil, errAgentStart
 			}
-			if err := saveConversation(ctx, tx, repositoryID, conversation, choice); err != nil {
+			if err := saveConversation(ctx, tx, repositoryID, conversation, choice, row.id); err != nil {
 				return nil, err
 			}
 			if err := changed(tx, repositoryID); err != nil {

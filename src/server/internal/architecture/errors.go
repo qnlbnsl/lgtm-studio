@@ -29,6 +29,7 @@ var (
 	errCorrections   = store.NewDomainError("The repository holds as many corrections as it may. Remove one first.")
 	errCorrection    = store.NewDomainError("The correction is not valid.")
 	errUnknownItem   = store.NewDomainError("The graph holds no item of that identifier.")
+	errPlanning      = store.NewDomainError("Wait for the Architecture agent to finish the analysis before asking a question.")
 	errQuestion      = store.NewDomainError("The question is empty or longer than 8,000 bytes.")
 	errBuild         = store.NewDomainError("The graph could not be built from its scan.")
 	errRead          = store.NewDomainError("The graph could not be read.")
@@ -58,7 +59,7 @@ func publicError(err error) error {
 		return connect.NewError(connect.CodeUnavailable, err)
 	case errors.Is(err, errCorrections):
 		return connect.NewError(connect.CodeResourceExhausted, err)
-	case errors.Is(err, errNotAnalysed), errors.Is(err, errSummaryOnly), errors.Is(err, errNoAgents),
+	case errors.Is(err, errPlanning), errors.Is(err, errNotAnalysed), errors.Is(err, errSummaryOnly), errors.Is(err, errNoAgents),
 		errors.Is(err, ErrNoConversation):
 		return connect.NewError(connect.CodeFailedPrecondition, err)
 	case errors.Is(err, store.ErrRequestKeyConflict):

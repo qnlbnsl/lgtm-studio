@@ -33,7 +33,7 @@ type watched struct {
 }
 
 // loadState reads what the page needs of one repository. It makes no machine call.
-func (s *Service) loadState(ctx context.Context, q querier, repositoryID string) (*lgtmv1.ArchitectureState, graphRow, error) {
+func (s *Service) loadState(ctx context.Context, q *store.ReadTx, repositoryID string) (*lgtmv1.ArchitectureState, graphRow, error) {
 	state := &lgtmv1.ArchitectureState{RepositoryId: repositoryID}
 	graphs, err := listGraphs(ctx, q, repositoryID, keptHistory+1)
 	if err != nil {
@@ -67,7 +67,15 @@ func (s *Service) loadState(ctx context.Context, q querier, repositoryID string)
 	if err != nil {
 		return nil, graphRow{}, err
 	}
-	state.ChatId, state.AgentId = repo.chatID, repo.agentID
+	if chats := s.chats(); chats != nil && repo.chatID != "" {
+		ended, err := chats.Ended(ctx, q, repo.chatID)
+		if err != nil {
+			return nil, graphRow{}, err
+		}
+		if !ended {
+			state.ChatId, state.AgentId = repo.chatID, repo.agentID
+		}
+	}
 	if state.Answers, err = listAnswers(ctx, q, repositoryID); err != nil {
 		return nil, graphRow{}, err
 	}

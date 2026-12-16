@@ -458,7 +458,8 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
   }, [reader, traceKey]);
   const tour = graph?.tour ?? [];
   const flow = place.flow === TRACED ? (traced.key === traceKey ? traced.flow : undefined) : graph?.flows.find((f) => f.id === place.flow);
-  const answer = place.answer ? state.answers.find((a) => a.id === place.answer) : undefined;
+  const answers = state.answers.filter((a) => a.graphId === graphId);
+  const answer = place.answer ? answers.find((a) => a.id === place.answer) : undefined;
   const kind = place.tour >= 0 && tour.length ? 'tour' : flow ? 'flow' : answer ? 'answer' : '';
   const ordered = kind === 'tour' || kind === 'flow' || !!answer?.walkthrough;
   const pointers: Pointer[] = useMemo(() => kind === 'tour' ? tour.map((stop) => ({ itemId: stop.itemId, note: stop.note, joined: false }))
@@ -502,7 +503,7 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
   const answerIds = state.answers.map((a) => a.id).join('\n');
   useEffect(() => {
     if (!seen.current) { seen.current = new Set(state.answers.map((a) => a.id)); return; }
-    const fresh = state.answers.find((a) => !seen.current!.has(a.id));
+    const fresh = answers.find((a) => !seen.current!.has(a.id));
     for (const a of state.answers) seen.current.add(a.id);
     if (fresh) setPlace((p) => lead(p, { answer: fresh.id }));
   }, [answerIds]);
@@ -522,10 +523,9 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
   const [asking, setAsking] = useState(false);
   const [askError, setAskError] = useState('');
   const [draft, setDraft] = useState('');
-  const [opened, setOpened] = useState('');
   const [named, setNamed] = useState<string[]>([]);
   const [silent, setSilent] = useState('');
-  const chatId = state.chatId || opened;
+  const chatId = state.chatId;
   const account = useAccount(s, scope, info.clientId, info.clientName, place.chat && !chatId);
   // Without a named item, a question is about what the person looks at: the selected item, or the open board.
   const looking = place.item || place.focus;
@@ -534,9 +534,9 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
   const send = async (text: string, choice?: AccountChoice): Promise<boolean> => {
     setAsking(true); setAskError('');
     try {
-      const reply = await askArchitecture(scope, { repositoryId, text, itemIds: aboutIds, graphId, ...choice });
+      await askArchitecture(scope, { repositoryId, text, itemIds: aboutIds, graphId, ...choice });
       if (!alive.current) return true;
-      setOpened(reply.chatId); setDraft(''); setNamed([]);
+      setDraft(''); setNamed([]);
       setPlace((p) => ({ ...p, chat: true }));
       return true;
     } catch (e) {
@@ -660,7 +660,7 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
     </p>}
     {kind === 'tour' && <TourStrip stops={tour} onItem={(id) => void showItem(id, true)} {...stepper} />}
     {kind === 'flow' && <FlowStrip flow={flow!} onItem={(id) => void showItem(id, true)} onOpenSource={openSource} {...stepper} />}
-    {kind === 'answer' && <AnswerStrip answer={answer!} answers={state.answers} labels={labels} whole={place.list === WHOLE_ANSWER}
+    {kind === 'answer' && <AnswerStrip answer={answer!} answers={answers} labels={labels} whole={place.list === WHOLE_ANSWER}
       onWhole={() => openList(WHOLE_ANSWER)} onAnswer={(id) => setPlace((p) => lead(p, { answer: id }))} onItem={(id) => void showItem(id, true)} {...stepper} />}
     {!kind && place.flow === TRACED && <NoteStrip busy={traced.busy} onClose={close} onBack={back}
       text={traced.busy || traced.key !== traceKey ? t('architecture.trace.tracing') : traced.error || t('architecture.trace.no_path', {

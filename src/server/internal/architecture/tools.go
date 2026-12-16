@@ -37,10 +37,11 @@ const (
 	toolBadLookup    = "The lookup is not valid. Give a kind, a query of at most 400 bytes, and item references of at most 1,024 bytes."
 	toolBadPath      = "The path is not valid. Give a path relative to the root of the checkout, with forward slashes."
 	toolNotAllowed   = "This file cannot be read. It is not a tracked file of the scan, or the scan marked it as private or as an asset. Use architecture_files to see the files that can be read."
+	toolHistorical   = "This is an earlier graph. Live source and changes to the current graph are unavailable."
 	toolOtherClient  = "The checkout of this graph is on another client, so its source cannot be read from here."
 	toolNoCheckout   = "The checkout of this graph is no longer a saved folder of the repository, so its source cannot be read."
 	toolBadPlan      = "The plan is empty or larger than 512 KiB. Submit the areas, the tour, the flows and the descriptions in one plan."
-	toolCancelled    = "The person cancelled the analysis, so the plan was not used. Wait for the person's next message."
+	toolCancelled    = "The analysis was cancelled or timed out. This conversation can no longer submit plans."
 	toolJobBusy      = "An analysis is running and does not wait for a plan now. Submit the plan after it ends."
 	toolPlanTaken    = "The plan of this analysis was already accepted. The graph is being saved."
 	toolSummaryOnly  = "The newest graph no longer holds its scan, so it cannot be drawn again. Ask the person to refresh the graph."
@@ -82,6 +83,28 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 	if !known || repo.clientID != machineID {
 		return toolRefusal(toolNotYours)
 	}
+	if repo.chatID == "" {
+		if request.GetSubmitPlan() != nil {
+			return toolText(toolCancelled, false)
+		}
+		return toolText(toolNoGraph, false)
+	}
+	if request.GetSubmitPlan() != nil || request.GetAnswer() != nil {
+		repo, err = lockRepo(ctx, tx, repo.repositoryID)
+		if err != nil {
+			return nil, err
+		}
+		if repo.agentID != agentID || repo.chatID == "" {
+			return toolRefusal(toolNotYours)
+		}
+	}
+	if request.GetReadSource() != nil || request.GetSubmitPlan() != nil {
+		if historical, err := repo.historical(ctx, tx); err != nil {
+			return nil, err
+		} else if historical {
+			return toolText(toolHistorical, false)
+		}
+	}
 	switch action := request.GetAction().(type) {
 	case *linkv1.ArchitectureToolRequest_Lookup:
 		return s.toolLookup(ctx, tx, repo, action.Lookup)
@@ -97,8 +120,11 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 
 // toolGraph returns the graph that the agent's tools read: the provisional graph of the running
 // job once its scan arrived, and the newest saved graph otherwise. It returns nil without a graph.
-func (s *Service) toolGraph(ctx context.Context, tx *store.Tx, repositoryID string) (*built, error) {
-	job, running, err := runningJob(ctx, tx, repositoryID)
+func (s *Service) toolGraph(ctx context.Context, tx *store.Tx, repo repoRow) (*built, error) {
+	if repo.questionGraphID != "" {
+		return s.savedGraph(ctx, tx, repo)
+	}
+	job, running, err := runningJob(ctx, tx, repo.repositoryID)
 	if err != nil {
 		return nil, err
 	}
@@ -108,14 +134,30 @@ func (s *Service) toolGraph(ctx context.Context, tx *store.Tx, repositoryID stri
 			return entry, err
 		}
 	}
-	return s.savedGraph(ctx, tx, repositoryID)
+	return s.savedGraph(ctx, tx, repo)
 }
 
-// savedGraph returns the built newest saved graph of a repository, or nil without one.
-func (s *Service) savedGraph(ctx context.Context, tx *store.Tx, repositoryID string) (*built, error) {
-	row, has, err := newestGraph(ctx, tx, repositoryID)
-	if err != nil || !has {
-		return nil, err
+// savedGraph never substitutes a newer graph after a selected scan expires.
+func (s *Service) savedGraph(ctx context.Context, tx *store.Tx, repo repoRow) (*built, error) {
+	var row graphRow
+	var err error
+	if repo.questionGraphID != "" {
+		row, err = readGraph(ctx, tx, repo.questionGraphID)
+		if errors.Is(err, errNoGraph) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if row.repositoryID != repo.repositoryID || !row.hasScan {
+			return nil, nil
+		}
+	} else {
+		var has bool
+		row, has, err = newestGraph(ctx, tx, repo.repositoryID)
+		if err != nil || !has {
+			return nil, err
+		}
 	}
 	entry, err := s.graphFor(ctx, tx, row)
 	if isDomain(err) {
@@ -135,7 +177,7 @@ func (s *Service) toolLookup(ctx context.Context, tx *store.Tx, repo repoRow, lo
 		!validText(lookup.GetQuery()) || !validText(lookup.GetItem()) || !validText(lookup.GetTo()) || lookup.GetPage() > maxPage {
 		return toolText(toolBadLookup, false)
 	}
-	entry, err := s.toolGraph(ctx, tx, repo.repositoryID)
+	entry, err := s.toolGraph(ctx, tx, repo)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +196,7 @@ func (s *Service) toolReadSource(ctx context.Context, tx *store.Tx, repo repoRow
 	if !validSourcePath(path) {
 		return toolText(toolBadPath, false)
 	}
-	entry, err := s.toolGraph(ctx, tx, repo.repositoryID)
+	entry, err := s.toolGraph(ctx, tx, repo)
 	if err != nil {
 		return nil, err
 	}
@@ -223,10 +265,6 @@ func (s *Service) toolSubmitPlan(ctx context.Context, tx *store.Tx, repo repoRow
 	if plan == nil || proto.Size(plan) == 0 || proto.Size(plan) > maxPlanBytes {
 		return toolText(toolBadPlan, false)
 	}
-	repo, err := lockRepo(ctx, tx, repo.repositoryID)
-	if err != nil {
-		return nil, err
-	}
 	if repo.discardPlans {
 		return toolText(toolCancelled, false)
 	}
@@ -241,8 +279,10 @@ func (s *Service) toolSubmitPlan(ctx context.Context, tx *store.Tx, repo repoRow
 		switch {
 		case job.planAccepted:
 			return toolText(toolPlanTaken, false)
-		case !job.planning() || !job.hasScan:
+		case !job.planning() || !job.hasScan || repo.questionGraphID != "":
 			return toolText(toolJobBusy, false)
+		case !s.now().Before(job.planningStartedAt.Add(s.limits.PlanningLimit)):
+			return toolText(toolCancelled, false)
 		}
 		entry, err := s.provisional(ctx, tx, job)
 		if isDomain(err) {
@@ -331,6 +371,11 @@ func (s *Service) redrawWithPlan(ctx context.Context, tx *store.Tx, repo repoRow
 	if err := pruneGraphs(ctx, tx, repo.repositoryID); err != nil {
 		return nil, err
 	}
+	if repo.questionGraphID != "" {
+		if err := bindQuestion(ctx, tx, repo.repositoryID, row.id); err != nil {
+			return nil, err
+		}
+	}
 	// The new graph describes the same scan, so what is known about its checkout stays true.
 	if _, err := tx.Exec(ctx, `
 UPDATE architecture_repositories SET freshness_graph_id = $3 WHERE repository_id = $1 AND freshness_graph_id = $2`,
@@ -358,12 +403,8 @@ func (s *Service) toolAnswer(ctx context.Context, tx *store.Tx, repo repoRow, dr
 			return toolText(toolBadAnswer, false)
 		}
 	}
-	repo, err := lockRepo(ctx, tx, repo.repositoryID)
-	if err != nil {
-		return nil, err
-	}
 	// An answer is shown on a saved graph, because that is the graph that the person sees.
-	entry, err := s.savedGraph(ctx, tx, repo.repositoryID)
+	entry, err := s.savedGraph(ctx, tx, repo)
 	if err != nil {
 		return nil, err
 	}
@@ -413,8 +454,8 @@ func (s *Service) toolAnswer(ctx context.Context, tx *store.Tx, repo repoRow, dr
 
 // TurnEnded hears the end of each turn of every agent, inside the link's write. For the dedicated
 // agent of a repository it does three things. It tells a job that waits for a plan that the agent
-// stopped. It copies the cost of the agent since the job started to the job. It lets the agent
-// submit plans again after a cancelled job. For every other agent it reads one row and does
+// stopped. It copies the cost of the agent since the job started to the job. It clears the cancellation
+// marker once the stopped agent finishes. For every other agent it reads one row and does
 // nothing.
 func (s *Service) TurnEnded(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
 	agentID := event.GetTurnEnded().GetAgentId()
@@ -459,7 +500,8 @@ SELECT id FROM architecture_jobs WHERE repository_id = $1 AND cost_open ORDER BY
 		}
 	}
 	if repo.discardPlans {
-		return setDiscardPlans(ctx, tx, repo.repositoryID, false)
+		_, err := tx.Exec(ctx, "UPDATE architecture_repositories SET discard_plans = false WHERE repository_id = $1 AND agent_id = $2", repo.repositoryID, agentID)
+		return err
 	}
 	return nil
 }

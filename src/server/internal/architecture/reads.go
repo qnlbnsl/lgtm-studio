@@ -25,6 +25,20 @@ func (s *Service) GetArchitectureGraph(ctx context.Context, req *connect.Request
 	if !validIdentifier(repositoryID) || (graphID != "" && !validOwnID(graphID)) {
 		return nil, publicError(errInvalid)
 	}
+	entry, err := s.selectedGraph(ctx, repositoryID, graphID)
+	if err != nil {
+		return nil, publicError(err)
+	}
+	summary := entry.reader.Summary()
+	if summary == nil {
+		summary = &lgtmv1.ArchitectureGraph{}
+	}
+	summary.Info = infoOf(entry.reader, entry.row, entry.scan)
+	return connect.NewResponse(&lgtmv1.GetArchitectureGraphResponse{Graph: summary}), nil
+}
+
+// selectedGraph resolves the page and its questions against the same retained scan.
+func (s *Service) selectedGraph(ctx context.Context, repositoryID, graphID string) (*built, error) {
 	var row graphRow
 	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		exists, err := repositoryExists(ctx, tx, repositoryID)
@@ -51,18 +65,9 @@ func (s *Service) GetArchitectureGraph(ctx context.Context, req *connect.Request
 		return nil
 	})
 	if err != nil {
-		return nil, publicError(err)
+		return nil, err
 	}
-	entry, err := s.open(ctx, row.id)
-	if err != nil {
-		return nil, publicError(err)
-	}
-	summary := entry.reader.Summary()
-	if summary == nil {
-		summary = &lgtmv1.ArchitectureGraph{}
-	}
-	summary.Info = infoOf(entry.reader, entry.row, entry.scan)
-	return connect.NewResponse(&lgtmv1.GetArchitectureGraphResponse{Graph: summary}), nil
+	return s.open(ctx, row.id)
 }
 
 // validFilters checks the lists of kinds and statuses that a board leaves out.

@@ -400,8 +400,8 @@ func TestRepositoriesNeverSeeEachOther(t *testing.T) {
 	_, err := f.svc.AskArchitecture(t.Context(), connect.NewRequest(&lgtmv1.AskArchitectureRequest{
 		RepositoryId: f.other, Text: "What is this?", GraphId: job.graphID, Harness: "claude", SignInId: "s",
 	}))
-	if code(err) != connect.CodeFailedPrecondition {
-		t.Fatalf("A question about another repository's graph was accepted: %v", err)
+	if code(err) != connect.CodeNotFound {
+		t.Fatalf("A question about another repository's graph must hide it just like a graph read: %v", err)
 	}
 	// The second repository gets its own graph on its own client.
 	f.hub.set(func(h *fakeHub) { h.next = makeScan("blog1", map[string]string{"post.md": "1"}) })
