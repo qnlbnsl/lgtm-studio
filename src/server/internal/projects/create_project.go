@@ -656,7 +656,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		OpeningTurn: 1,
 		// A lead has LGTM Studio's tools, so the runner gives its session the tool server. The
 		// repository agent also has the tools for projects and the plan.
-		ToolSet: toolSet,
+		ToolSet: toolSet, ImportLead: handoff != nil,
 		// A work project's lead opens the folder without claiming it, and works in a new worktree.
 		WorktreeBranch: branch, WorktreeStartPoint: mergeTarget,
 	}

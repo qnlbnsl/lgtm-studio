@@ -155,6 +155,7 @@ message lgtm.link.v1.RecordDesignRequest
   3 flows lgtm.link.v1.DesignFlowRecord repeated
   4 components lgtm.link.v1.DesignComponentRecord repeated
   5 values lgtm.link.v1.DesignValueRecord repeated
+  6 source_paths string repeated
 message lgtm.link.v1.DesignFlowRecord
   1 screen string
   2 state string

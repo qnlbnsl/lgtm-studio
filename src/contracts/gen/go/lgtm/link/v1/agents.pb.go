@@ -1344,8 +1344,10 @@ type StartAgent struct {
 	GlobalChat bool `protobuf:"varint,83,opt,name=global_chat,json=globalChat,proto3" json:"global_chat,omitempty"`
 	// The repository chat whose edits the client staged for this new project's lead.
 	PromotionSourceAgentId string `protobuf:"bytes,91,opt,name=promotion_source_agent_id,json=promotionSourceAgentId,proto3" json:"promotion_source_agent_id,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// Expose repository design registration to this import project or deliverable lead.
+	ImportLead    bool `protobuf:"varint,92,opt,name=import_lead,json=importLead,proto3" json:"import_lead,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *StartAgent) Reset() {
@@ -1607,6 +1609,13 @@ func (x *StartAgent) GetPromotionSourceAgentId() string {
 		return x.PromotionSourceAgentId
 	}
 	return ""
+}
+
+func (x *StartAgent) GetImportLead() bool {
+	if x != nil {
+		return x.ImportLead
+	}
+	return false
 }
 
 // AgentTerminalReport says what an agent's interactive keeper holds. The keeper sends one when the
@@ -4455,7 +4464,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12#\n" +
 	"\rprocess_alive\x18\x04 \x01(\bR\fprocessAlive\x12\x12\n" +
 	"\x04kept\x18\x05 \x01(\bR\x04kept\x12#\n" +
-	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\xa7\r\n" +
+	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\xc8\r\n" +
 	"\n" +
 	"StartAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x18\n" +
@@ -4495,7 +4504,9 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\achat_id\x18R \x01(\tR\x06chatId\x12\x1f\n" +
 	"\vglobal_chat\x18S \x01(\bR\n" +
 	"globalChat\x129\n" +
-	"\x19promotion_source_agent_id\x18[ \x01(\tR\x16promotionSourceAgentIdB\x0f\n" +
+	"\x19promotion_source_agent_id\x18[ \x01(\tR\x16promotionSourceAgentId\x12\x1f\n" +
+	"\vimport_lead\x18\\ \x01(\bR\n" +
+	"importLeadB\x0f\n" +
 	"\r_first_commitB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +

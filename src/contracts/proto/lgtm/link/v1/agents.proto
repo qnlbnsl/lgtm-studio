@@ -266,6 +266,8 @@ message StartAgent {
   bool global_chat = 83;
   // The repository chat whose edits the client staged for this new project's lead.
   string promotion_source_agent_id = 91;
+  // Expose repository design registration to this import project or deliverable lead.
+  bool import_lead = 92;
 }
 
 // AgentRunMode is how the client runs a harness for one start. The interactive run mode slice.

@@ -41,6 +41,7 @@ message lgtm.link.v1.StartAgent
   82 chat_id string
   83 global_chat bool
   91 promotion_source_agent_id string
+  92 import_lead bool
   reserved 10-10
   reserved offers_tools
 message lgtm.link.v1.Prompt

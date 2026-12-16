@@ -369,6 +369,8 @@ message DesignFile {
   bool uncommitted = 8;
   // Families with an unavailable or substituted face in the editor image.
   repeated string missing_font_families = 9;
+  // Supporting files and directories at the recorded commit.
+  repeated string source_paths = 10;
 }
 
 // DesignFlow is one state of a screen in the design file.

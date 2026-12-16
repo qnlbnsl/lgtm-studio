@@ -732,6 +732,10 @@ export function ServerRepoDesign({ repositoryId, base, catSlug, itemSlug }: {
         </button>
       </>}
     </div>
+    {file?.exists && file.sourcePaths?.length > 0 && <details class="dz-in" style={{ maxHeight: '25vh', overflow: 'auto', overflowWrap: 'anywhere' }}>
+      <summary>{tx('design.server.source_paths')} ({file.sourcePaths.length})</summary>
+      <ul>{file.sourcePaths.map((path) => <li key={path}><code>{path}</code></li>)}</ul>
+    </details>}
     {file?.exists && file.missingFontFamilies.length > 0 && <div class="dz-bar dz-in" style={{ height: 'auto', overflowWrap: 'anywhere' }}>
       <span class="warn-text" role="status">
         {tx('design.server.missing_font_families', { families: file.missingFontFamilies.join(', ') })}

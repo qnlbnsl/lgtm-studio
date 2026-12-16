@@ -1047,6 +1047,13 @@ export declare type DesignFile = Message<"lgtm.v1.DesignFile"> & {
    * @generated from field: repeated string missing_font_families = 9;
    */
   missingFontFamilies: string[];
+
+  /**
+   * Supporting files and directories at the recorded commit.
+   *
+   * @generated from field: repeated string source_paths = 10;
+   */
+  sourcePaths: string[];
 };
 
 /**

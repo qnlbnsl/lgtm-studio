@@ -61,7 +61,7 @@ WHERE a.id=$1 AND a.machine_id=$2 AND p.machine_id=a.machine_id AND p.kind='repo
 	msg.PermissionLevel = &permission
 	msg.RunMode = &mode
 	msg.Goal = "The owner approved the import project. Continue the import conversation here as the import lead. Begin Define with these proposed deliverables:\n\n- " + strings.Join(items, "\n- ") +
-		"\n\nThese titles name the import tasks. Expand the corresponding numbered statements with write_end_result. Keep each statement number when adding details. For new requirements, start with a short action and subject. Use update_sprint to rename a task if its scope changes."
+		"\n\nKeep to the approved deliverables. Do not add user interface work unless it was requested. If the owner chose No UI, omit designs, mockups and screen work. Use record_design for a committed design and its supporting source_paths. These titles name the import tasks. Expand the corresponding numbered statements with write_end_result. Keep each statement number when adding details. For new requirements, start with a short action and subject. Use update_sprint to rename a task if its scope changes."
 	_, err = s.startProjectFrom(ctx, tx, msg, permission, nil, handoff)
 	if err != nil {
 		return createProjectError(err)

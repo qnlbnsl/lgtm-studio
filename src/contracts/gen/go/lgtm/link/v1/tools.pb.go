@@ -10978,7 +10978,9 @@ type RecordDesignRequest struct {
 	// The components of the design, at most 128.
 	Components []*DesignComponentRecord `protobuf:"bytes,4,rep,name=components,proto3" json:"components,omitempty"`
 	// The values of the design and of the website, at most 512.
-	Values        []*DesignValueRecord `protobuf:"bytes,5,rep,name=values,proto3" json:"values,omitempty"`
+	Values []*DesignValueRecord `protobuf:"bytes,5,rep,name=values,proto3" json:"values,omitempty"`
+	// Additional committed design files and directories, relative to this repository.
+	SourcePaths   []string `protobuf:"bytes,6,rep,name=source_paths,json=sourcePaths,proto3" json:"source_paths,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11044,6 +11046,13 @@ func (x *RecordDesignRequest) GetComponents() []*DesignComponentRecord {
 func (x *RecordDesignRequest) GetValues() []*DesignValueRecord {
 	if x != nil {
 		return x.Values
+	}
+	return nil
+}
+
+func (x *RecordDesignRequest) GetSourcePaths() []string {
+	if x != nil {
+		return x.SourcePaths
 	}
 	return nil
 }
@@ -13495,7 +13504,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"nextOffset\x12\x12\n" +
 	"\x04size\x18\x03 \x01(\x04R\x04size\x12\x12\n" +
 	"\x04gone\x18\x04 \x01(\bR\x04gone\x12\x14\n" +
-	"\x05error\x18\x05 \x01(\tR\x05error\"\xf5\x01\n" +
+	"\x05error\x18\x05 \x01(\tR\x05error\"\x98\x02\n" +
 	"\x13RecordDesignRequest\x12\x16\n" +
 	"\x06commit\x18\x01 \x01(\tR\x06commit\x12\x12\n" +
 	"\x04file\x18\x02 \x01(\tR\x04file\x124\n" +
@@ -13503,7 +13512,8 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\n" +
 	"components\x18\x04 \x03(\v2#.lgtm.link.v1.DesignComponentRecordR\n" +
 	"components\x127\n" +
-	"\x06values\x18\x05 \x03(\v2\x1f.lgtm.link.v1.DesignValueRecordR\x06values\"\x8d\x01\n" +
+	"\x06values\x18\x05 \x03(\v2\x1f.lgtm.link.v1.DesignValueRecordR\x06values\x12!\n" +
+	"\fsource_paths\x18\x06 \x03(\tR\vsourcePaths\"\x8d\x01\n" +
 	"\x11OpenPencilRequest\x12\x1c\n" +
 	"\toperation\x18\x01 \x01(\tR\toperation\x12\x12\n" +
 	"\x04tool\x18\x02 \x01(\tR\x04tool\x12%\n" +

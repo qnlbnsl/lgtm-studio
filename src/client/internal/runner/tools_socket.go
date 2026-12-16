@@ -102,6 +102,7 @@ type toolSocketReply struct {
 	Response       json.RawMessage `json:"response,omitempty"`
 	ToolSet        string          `json:"tool_set,omitempty"`
 	RepositoryChat bool            `json:"repository_chat,omitempty"`
+	ImportLead     bool            `json:"import_lead,omitempty"`
 	Error          string          `json:"error,omitempty"`
 }
 
@@ -292,6 +293,7 @@ func (r *Runner) serveToolCall(conn net.Conn) {
 		} else {
 			reply.ToolSet = set.toolSet.String()
 			reply.RepositoryChat = set.repositoryChat
+			reply.ImportLead = set.importLead
 		}
 	} else if !read || protojson.Unmarshal(request.Call, call) != nil {
 		reply.Error = "The tool call could not be read."
@@ -354,7 +356,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	}
 	// Refuse unlisted calls before performing local work such as packing and
 	// sending a checkout for run_tests. The server checks the stored role too.
-	if scope.repositoryChat || scope.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT {
+	if call.GetRecordDesign() != nil || scope.repositoryChat || scope.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT {
 		msg := call.ProtoReflect()
 		field := msg.WhichOneof(msg.Descriptor().Oneofs().ByName("tool"))
 		if field == nil || !slices.Contains(scope.names(), string(field.Name())) {
@@ -655,7 +657,7 @@ func dialToolSet(ctx context.Context, socket, secret string) (toolScope, error) 
 			if !known {
 				return toolScope{}, errToolsRefused
 			}
-			return toolScope{toolSet: linkv1.AgentToolSet(set), repositoryChat: reply.RepositoryChat}, nil
+			return toolScope{toolSet: linkv1.AgentToolSet(set), repositoryChat: reply.RepositoryChat, importLead: reply.ImportLead}, nil
 		}
 		timer := time.NewTimer(delay)
 		select {

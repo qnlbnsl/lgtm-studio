@@ -489,6 +489,13 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
    * @generated from field: string promotion_source_agent_id = 91;
    */
   promotionSourceAgentId: string;
+
+  /**
+   * Expose repository design registration to this import project or deliverable lead.
+   *
+   * @generated from field: bool import_lead = 92;
+   */
+  importLead: boolean;
 };
 
 /**

@@ -126,6 +126,11 @@ and the frame `EndNow` keep their numbers in every version.
   A renewal write needs the same identifier, client, sign-in and base revision before the lease expires.
   The login revision separates a silent renewal from a replacement login.
   Older clients receive access credentials only and cannot publish a renewal.
+- On 2026-12-16, issue 2325 amended revision 4 in place with the same base.
+  In Personal and Connect, `StartAgent.import_lead` lets a client list `record_design` for an import lead.
+  The server checks the stored role and project before accepting a design.
+  The optional `source_paths` on the request and the design file name supporting files and directories at the same commit.
+  Older clients omit the tool for import leads.
 - Every message, field and call has a comment that says what it is for.
 
 On 2026-12-08, issue 2112 amended revision 4 in place with the same base.

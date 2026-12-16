@@ -536,6 +536,9 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	if teamLead {
 		// A team lead has the tools of a lead, which the Teams part scopes to its team's sprints.
 		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
+		if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id=$1", lead.projectID).Scan(&start.ImportLead); err != nil {
+			return StartedWorker{}, err
+		}
 	}
 	// A worker's start carries its project's read-only folders. Stage 2, part 12, rule 51d.
 	if start.ReadOnlyFolders, err = projects.ReadOnlyFolders(ctx, tx, lead.projectID); err != nil {
@@ -1300,7 +1303,7 @@ func (s *Service) resumeFolder(ctx context.Context, tx *store.Tx, agentID, machi
 	var startedBy, task, branch, worktree, leadBranch, leadWorktree, mergeTarget *string
 	var roots []string
 	if err := tx.QueryRow(ctx, `
-SELECT f.id, f.resolved_path, f.first_commit, f.root_commits, p.goal, coalesce(p.kind = 'repository', false), p.merge_target,
+SELECT f.id, f.resolved_path, f.first_commit, f.root_commits, p.goal, coalesce(p.kind = 'repository', false), p.merge_target, p.import_request_id IS NOT NULL,
        a.role, a.started_by_agent_id, coalesce(a.chat_opening, a.task), a.branch, a.worktree_path, l.branch, l.worktree_path
 FROM agents a
 JOIN projects p ON p.id = a.project_id
@@ -1309,13 +1312,14 @@ LEFT JOIN agents l ON l.id = a.started_by_agent_id AND a.role <> 'lead'
 WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
     (p.lead_agent_id=l.id AND l.machine_id=a.machine_id AND l.project_id=a.project_id
      AND NOT p.archived AND NOT p.deleted AND EXISTS (SELECT FROM repositories r WHERE r.id=p.repository_id AND NOT r.removed)))`, agentID, machineID).Scan(
-		&folder.id, &start.ResolvedPath, &start.FirstCommit, &roots, &folder.goal, &folder.repository, &mergeTarget,
+		&folder.id, &start.ResolvedPath, &start.FirstCommit, &roots, &folder.goal, &folder.repository, &mergeTarget, &start.ImportLead,
 		&role, &startedBy, &task, &branch, &worktree, &leadBranch, &leadWorktree); err != nil {
 		return resumedFolder{}, err
 	}
 	start.FolderTarget = foldertarget.Attached(folder.id, roots)
 	// A team lead resumes with the tools of a lead in its own worktree, and with its task as goal.
 	folder.worker = role != "lead" && role != roleTeamLead
+	start.ImportLead = start.ImportLead && !folder.worker
 	folder.repository = folder.repository && role == "lead"
 	group := agentID
 	if folder.worker {
