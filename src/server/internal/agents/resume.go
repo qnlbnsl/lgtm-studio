@@ -550,6 +550,11 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 			}
 		}
 		opening = originalGoal
+		if !unattended && lead.beforeStart && !hadSession && folder.repository && !folder.worker && message == "" && chatID == "" {
+			// A manual retry of an import that never ran replays the owner's
+			// opening. A worker task or an automatic restart is still Studio's.
+			origin = ownerMessage
+		}
 		if chatID != "" {
 			// Restore only the original owner text to the thread. The brief belongs on the wire.
 			if err = tx.QueryRow(ctx, "SELECT text FROM thread_items WHERE agent_id=$1 AND number=1", agentID).Scan(&opening); err != nil {

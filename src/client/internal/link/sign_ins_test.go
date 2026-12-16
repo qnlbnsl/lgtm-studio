@@ -233,18 +233,25 @@ func TestSignInReportsAreScreened(t *testing.T) {
 // signInCallServer answers GetSignIn and PutSignIn beside the stream.
 type signInCallServer struct {
 	fakeCallServer
-	mu    sync.Mutex
-	gets  []string
-	puts  []*linkv1.PutSignInRequest
-	reply *linkv1.GetSignInResponse
+	mu      sync.Mutex
+	gets    []string
+	nonces  []string
+	pending int
+	puts    []*linkv1.PutSignInRequest
+	reply   *linkv1.GetSignInResponse
 }
 
 func (f *signInCallServer) GetSignIn(_ context.Context, request *connect.Request[linkv1.GetSignInRequest]) (*connect.Response[linkv1.GetSignInResponse], error) {
 	f.mu.Lock()
 	f.gets = append(f.gets, request.Msg.GetSignInId())
+	f.nonces = append(f.nonces, request.Msg.RenewalId)
+	wait := len(f.gets) <= f.pending
 	f.mu.Unlock()
 	if err := f.record(request.Header().Get(linkTokenHeader)); err != nil {
 		return nil, err
+	}
+	if wait {
+		return connect.NewResponse(&linkv1.GetSignInResponse{RenewalPending: true}), nil
 	}
 	return connect.NewResponse(proto.CloneOf(f.reply)), nil
 }
@@ -347,4 +354,16 @@ func TestSignInAuthorizationAddressIsScreened(t *testing.T) {
 	if filter.reportTextSafe(screened.ProtoReflect()) {
 		t.Fatal("The address that contains a secret learned later is safe to replay.")
 	}
+}
+
+func TestGetSignInWaitsForRenewal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := &signInCallServer{pending: 2, reply: &linkv1.GetSignInResponse{Revision: 2, Material: &linkv1.GetSignInResponse_ClaudeToken{ClaudeToken: signInLinkToken}}}
+		calls := boundSignInCalls(t, f, nil)
+		calls.setToken("token-one")
+		got, err := calls.GetSignIn(t.Context(), signInLinkID)
+		if err != nil || got.GetRevision() != 2 || len(f.nonces) != 3 || len(f.nonces[0]) != 32 || f.nonces[0] != f.nonces[1] || f.nonces[1] != f.nonces[2] {
+			t.Fatalf("failed to await one renewal: %v", err)
+		}
+	})
 }

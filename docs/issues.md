@@ -4539,3 +4539,24 @@ In both deployment modes, a cleared sign-in now requests authentication.
 A file read failure remains a separate, retryable error.
 The server checks the Claude profile before accepting an upload from any client.
 A rejected upload leaves the saved revision unchanged.
+
+## 2321. Clients could compete to renew the same Claude sign-in
+
+A lock on one machine could not protect a rotating credential on another machine.
+In Personal and Connect, the server now assigns one temporary renewal to one client per sign-in.
+Other clients receive only the current access credentials.
+A client that has lost its assignment cannot overwrite a newer sign-in.
+The server schedules a check before expiry, and running agents can receive the new credentials within the same login.
+If a provider invalidates the old credential and the renewing process dies before saving its replacement, the owner may still need to sign in again.
+
+## 2322. A retry could show the owner's import prompt as a Studio reply
+
+A manual retry of a repository import that failed before starting replayed the original goal under Studio's name.
+In both modes, the retry now keeps the owner as the sender.
+An automatic restart still belongs to Studio.
+
+## 2323. A saved Claude setting could block the same model at startup
+
+The secret filter could learn a model identifier from the registry account's settings or a short marker from its cache.
+Both modes now isolate the Claude credential file from those unrelated files.
+A refusal identifies the affected setting without displaying its value.

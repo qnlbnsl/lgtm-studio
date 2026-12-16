@@ -247,3 +247,91 @@ func TestClaudeProfileReadFailureIsNotSignOut(t *testing.T) {
 		t.Fatalf("wrong diagnostic: %v", err)
 	}
 }
+
+func TestClaudeCoordinatedRenewal(t *testing.T) {
+	build := buildACPFixture(t)
+	root := claimTestRoot(t)
+	grant := claudeRenewalFixture(t, expiredFixture, 7)
+	const access = `{"claudeAiOauth":{"accessToken":"new-access","expiresAt":4102444800000}}`
+	fresh := claudeRenewalFixture(t, access, 8)
+	store := &signInStoreDouble{stored: true}
+	r := &Runner{opts: Options{StateDir: root, HelperExecutable: build.helper, Env: []string{"HOME=" + root}, Filter: fixtureFilter(), SignInStore: store}}
+	launch := build.launch(t, root, "renew.json", "fixture", describeACPChoices("fixture", true).wait("never-release-description"))
+	r.adapter = func(context.Context, bool) (adapterLaunch, error) { return launch, nil }
+	var home string
+	r.opts.StartGuard = func(ctx context.Context, spec guardSpec) (*guardProcess, error) {
+		home = spec.Launch.SignIn.Home
+		if err := prepareClaudeCredentials(home, []byte(renewedFixture)); err != nil {
+			t.Fatal(err)
+		}
+		return startGuard(ctx, spec)
+	}
+	source := &signInFetcherDouble{reply: func(id string) (*linkv1.GetSignInResponse, error) {
+		_, puts, _ := store.state()
+		if len(puts) == 0 {
+			v, err := grant.GetSignIn(t.Context(), id)
+			v.RenewalId = strings.Repeat("a", 32)
+			v.LoginRevision = 5
+			return v, err
+		}
+		v, err := fresh.GetSignIn(t.Context(), id)
+		v.LoginRevision = 5
+		return v, err
+	}}
+	r.opts.SignIns = coordinatedSignIns{source: source, runner: r}
+	got, err := fetchHarnessSignIn(t.Context(), r.opts.SignIns, root, claudeHarness, signInTestID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got.ClaudeCredentials) != access || !got.coversRevision(7) || !got.coversRevision(5) || got.coversRevision(4) || got.coversRevision(9) {
+		t.Fatal("unexpected login or rotation boundary")
+	}
+	_, puts, _ := store.state()
+	if len(puts) != 1 || puts[0].RenewalId != strings.Repeat("a", 32) || puts[0].BaseRevision != 7 {
+		t.Fatal("grant was not used exactly once")
+	}
+	doc, ok := registryhome.Decode(puts[0].GetSessionDocument())
+	if !ok || string(doc.Files[registryClaudeAuth]) != renewedFixture {
+		t.Fatal("renewed profile was not published")
+	}
+	if _, err := os.Stat(home); home == "" || !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("probe home was retained")
+	}
+}
+
+func TestClaudeLiveProfilesShareOneFetchWithinLogin(t *testing.T) {
+	const access = `{"claudeAiOauth":{"accessToken":"new-access","expiresAt":4102444800000}}`
+	fresh := claudeRenewalFixture(t, access, 8)
+	source := &signInFetcherDouble{reply: func(id string) (*linkv1.GetSignInResponse, error) {
+		v, err := fresh.GetSignIn(t.Context(), id)
+		v.LoginRevision = 5
+		return v, err
+	}}
+	store := &signInStoreDouble{}
+	r := &Runner{opts: Options{SignIns: source, SignInStore: store}, leads: map[string]*lead{}}
+	for _, id := range []string{"one", "two", "replaced"} {
+		s := &harnessSignIn{Home: t.TempDir(), SignInID: signInTestID, ClaudeLoginRevision: 5, CredentialRevision: 7, ClaudeCredentials: []byte(expiredFixture)}
+		if id == "replaced" {
+			s.ClaudeLoginRevision = 1
+			s.CredentialRevision = 4
+		}
+		if err := prepareClaudeCredentials(s.Home, s.ClaudeCredentials); err != nil {
+			t.Fatal(err)
+		}
+		r.leads[id] = &lead{id: id, signIn: s}
+	}
+	r.syncLiveClaudeProfiles(t.Context())
+	for id, l := range r.leads {
+		want := access
+		if id == "replaced" {
+			want = expiredFixture
+		}
+		got, err := os.ReadFile(filepath.Join(l.signIn.Home, ".credentials.json"))
+		if err != nil || string(got) != want || string(l.signIn.ClaudeCredentials) != want {
+			t.Fatalf("wrong credential in %s", id)
+		}
+	}
+	if _, puts, _ := store.state(); len(puts) != 0 || len(source.requests()) != 1 {
+		t.Fatal("duplicate renewal or profile uploaded by running agent")
+	}
+}

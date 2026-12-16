@@ -306,6 +306,14 @@ export declare const SignInFinishedSchema: GenMessage<SignInFinished>;
  */
 export declare type GetSignInRequest = Message<"lgtm.link.v1.GetSignInRequest"> & {
   /**
+   * A unique nonce for this fetch, reused only on a transport retry. A client
+   * that can coordinate renewal supplies it before receiving refresh material.
+   *
+   * @generated from field: string renewal_id = 2;
+   */
+  renewalId: string;
+
+  /**
    * The identifier of the sign-in.
    *
    * @generated from field: string sign_in_id = 1;
@@ -326,6 +334,28 @@ export declare const GetSignInRequestSchema: GenMessage<GetSignInRequest>;
  */
 export declare type GetSignInResponse = Message<"lgtm.link.v1.GetSignInResponse"> & {
   /**
+   * Only the owner of this lease may run a renewal and publish its result.
+   *
+   * @generated from field: string renewal_id = 7;
+   */
+  renewalId: string;
+
+  /**
+   * Another caller owns renewal. Retry the same fetch. No material is included.
+   *
+   * @generated from field: bool renewal_pending = 8;
+   */
+  renewalPending: boolean;
+
+  /**
+   * First revision of this login. Silent rotations preserve this number.
+   * A nonzero value means the server manages refresh credentials.
+   *
+   * @generated from field: uint64 login_revision = 9;
+   */
+  loginRevision: bigint;
+
+  /**
    * The revision of the secret, which grows with each change.
    *
    * @generated from field: uint64 revision = 1;
@@ -333,7 +363,7 @@ export declare type GetSignInResponse = Message<"lgtm.link.v1.GetSignInResponse"
   revision: bigint;
 
   /**
-   * The secret. Exactly one is present.
+   * The secret. Exactly one is present unless the renewal is pending.
    *
    * @generated from oneof lgtm.link.v1.GetSignInResponse.material
    */
@@ -449,6 +479,13 @@ export declare const SecretVariableSchema: GenMessage<SecretVariable>;
  * @generated from message lgtm.link.v1.PutSignInRequest
  */
 export declare type PutSignInRequest = Message<"lgtm.link.v1.PutSignInRequest"> & {
+  /**
+   * The lease granted to this machine and base revision, for a managed renewal.
+   *
+   * @generated from field: string renewal_id = 7;
+   */
+  renewalId: string;
+
   /**
    * The identifier of the sign-in.
    *

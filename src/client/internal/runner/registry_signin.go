@@ -138,7 +138,13 @@ func (r *Runner) loginWithRegistryAgent(ctx context.Context, attempt *signInAtte
 		attempt.registryRefusal = "registry-login-method"
 		return failure, "The agent could not complete its login method."
 	}
-	document, err := captureRegistryPaths(folder, registryhome.Document{Agent: request.Harness, NativeACP: program.native}, nil)
+	var allowed map[string]bool
+	if request.Harness == "claude-acp" {
+		// Verify the minimal profile in a fresh home before publishing it.
+		// Other files include UI preferences, model history and cache markers.
+		allowed = map[string]bool{".": true, ".claude": true, registryClaudeAuth: false}
+	}
+	document, err := captureRegistryPaths(folder, registryhome.Document{Agent: request.Harness, NativeACP: program.native}, allowed)
 	if err != nil {
 		switch {
 		case errors.Is(err, errRegistryHomeSize):
@@ -503,11 +509,14 @@ func (r *Runner) describeRegistry(ctx context.Context, id string, cmd *linkv1.De
 		defer unlock()
 	}
 	saved, err := r.opts.SignIns.GetSignIn(ctx, cmd.GetSignInId())
-	if err != nil {
-		return report, nil
-	}
 	check := report.GetRegistryAccount()
 	check.Revision = saved.GetRevision()
+	if err != nil {
+		if errors.Is(err, acpSignedOut) {
+			check.Failure = webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED
+		}
+		return report, nil
+	}
 	check.Failure = webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_ACCOUNT_HOME
 	if len(saved.GetSessionDocument()) == 0 {
 		return report, nil
@@ -634,6 +643,10 @@ func (flow *registryLogin) syncCheckedRegistryHome(ctx context.Context, id strin
 		return saved.GetRevision(), err
 	}
 	defer clear(document)
+	if saved.LoginRevision != 0 {
+		// Do not upload the access-only copy or incidental registry metadata.
+		return saved.Revision, nil
+	}
 	if r.opts.SignInStore == nil {
 		return 0, acpSetupFailed
 	}

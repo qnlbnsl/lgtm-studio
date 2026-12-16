@@ -88,6 +88,9 @@ func (s *Service) HandOut(ctx context.Context, tx *store.Tx, machineID string, r
 			if err := recordSessionDelivery(ctx, tx, r, machineID, r.documentRevision); err != nil {
 				return nil, err
 			}
+			if r.registryID == "claude-acp" {
+				return deliverClaude(ctx, tx, r, machineID, req.RenewalId, material)
+			}
 			return &linkv1.GetSignInResponse{Revision: uint64(r.documentRevision), Material: &linkv1.GetSignInResponse_SessionDocument{SessionDocument: append([]byte(nil), material...)}}, nil
 		}
 		response := &linkv1.GetSignInResponse{Revision: uint64(r.revision)}
@@ -263,6 +266,11 @@ func (s *Service) Receive(ctx context.Context, tx *store.Tx, machineID string, r
 		}
 		if req.GetBaseRevision() != uint64(r.documentRevision) || row.sessionRevision != r.documentRevision {
 			return &linkv1.PutSignInResponse{Revision: uint64(r.documentRevision)}, nil
+		}
+		if r.registryID == "claude-acp" {
+			if err := finishClaudeRenewal(ctx, tx, r, machineID, req); err != nil {
+				return nil, err
+			}
 		}
 		var revision int64
 		if err := tx.QueryRow(ctx, `UPDATE sign_ins SET document_revision = document_revision + 1 WHERE id=$1 RETURNING document_revision`, id).Scan(&revision); err != nil {

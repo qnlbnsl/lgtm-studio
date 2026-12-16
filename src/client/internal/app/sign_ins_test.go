@@ -3,12 +3,14 @@ package app
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/link"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 )
 
 // signInCallerDouble stands for the link's caller of GetSignIn.
@@ -77,5 +79,35 @@ func TestRunnerGetsTheSignInCaller(t *testing.T) {
 	}
 	if settings := runnerOptions(&link.RunOptions{Filter: filter}, Options{Getenv: getenv}, t.TempDir()); settings.SignIns != nil {
 		t.Error("a client without calls beside the stream gave its runner a sign-in caller")
+	}
+}
+
+func TestClaudeModelHistoryIsNotRegisteredAsACredential(t *testing.T) {
+	doc := registryhome.Document{Agent: "claude-acp", Files: map[string][]byte{
+		registryhome.ClaudeProfile: []byte(`{"claudeAiOauth":{"accessToken":"secret-access","refreshToken":"secret-refresh","expiresAt":1,"REFRESHTOKEN":"secret-refresh","scopes":["user:inference"]}}`),
+		".claude.json":             []byte(`{"model":"claude-opus-5-5"}`),
+		".claude/cache/marker":     []byte("5"),
+	}}
+	for _, renew := range []bool{false, true} {
+		body, ok := doc.ClaudeDelivery(renew)
+		if !ok {
+			t.Fatal("delivery refused")
+		}
+		filter := link.NewCheckedOutgoingFilter(func() ([]string, error) { return nil, nil })
+		caller := &signInCallerDouble{reply: &linkv1.GetSignInResponse{Revision: 1, Material: &linkv1.GetSignInResponse_SessionDocument{SessionDocument: body}}}
+		fetcher := filteredSignIns{calls: caller, filter: filter}
+		if _, err := fetcher.GetSignIn(t.Context(), signInAppTestID); err != nil {
+			t.Fatal(err)
+		}
+		saved, _ := registryhome.Decode(body)
+		var profile struct {
+			OAuth map[string]any `json:"claudeAiOauth"`
+		}
+		if json.Unmarshal(saved.Files[registryhome.ClaudeProfile], &profile) != nil || profile.OAuth["scopes"] == nil || (profile.OAuth["refreshToken"] != nil) != renew || profile.OAuth["REFRESHTOKEN"] != nil {
+			t.Fatal("incorrect grant boundary")
+		}
+		if !filter.ContainsSecret("secret-access") || filter.ContainsSecret("secret-refresh") != renew || filter.ContainsSecret("claude-opus-5-5") || filter.ContainsSecret("medium") || filter.ContainsSecret("auto") {
+			t.Fatal("access material or model was classified incorrectly")
+		}
 	}
 }

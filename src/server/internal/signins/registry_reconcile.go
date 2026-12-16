@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 
@@ -105,9 +106,13 @@ func (s *Service) reconcileRegistryMachine(ctx context.Context, tx *store.Tx, ma
       OR (c.outcome='interrupted' AND m.retry_count<3 AND m.state='works' AND m.session_revision=s.document_revision))
     AND (m.session_revision IS DISTINCT FROM s.document_revision OR m.state='not_checked'
       OR (m.state='refused' AND m.check_failure<>$2)
+      OR (m.state='works' AND s.registry_id='claude-acp'
+          AND (s.renew_after_ms IS NULL OR (s.renew_after_ms>0 AND s.renew_after_ms<=$3))
+          AND NOT EXISTS (SELECT 1 FROM sign_in_renewals lease WHERE lease.sign_in_id=s.id
+              AND lease.base_revision=s.document_revision AND lease.expires_ms>$3))
       OR (m.state='works' AND (m.description_revision<>s.document_revision OR m.harness_description IS NULL)
           AND s.harness IN ('claude','codex','cursor','antigravity') AND s.registry_id IN (s.harness,s.harness||'-acp')))
-    ORDER BY m.retry_after NULLS FIRST, s.id LIMIT 16`, machine, int32(webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED))
+    ORDER BY m.retry_after NULLS FIRST, s.id LIMIT 16`, machine, int32(webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED), time.Now().UnixMilli())
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +144,10 @@ ON CONFLICT (sign_in_id,machine_id) DO UPDATE SET
 				return err
 			}
 			attemptErr = account.Savepoint(ctx, func(check *store.Tx) error {
-				if s.prepareProfile != nil && m.state == "works" && m.sessionRevision == r.documentRevision {
+				// A due renewal needs a credential check even if the machine already
+				// has a complete model description for this revision.
+				due := r.registryID == "claude-acp" && (r.renewAfter == nil || (*r.renewAfter > 0 && *r.renewAfter <= time.Now().UnixMilli()))
+				if !due && s.prepareProfile != nil && m.state == "works" && m.sessionRevision == r.documentRevision {
 					return s.prepareProfile(ctx, check, machine, r.harness, r.registryID, id, uint64(r.documentRevision))
 				}
 				return s.queueSignInCheck(ctx, check, machine, r)

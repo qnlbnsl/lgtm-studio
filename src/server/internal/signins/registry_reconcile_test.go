@@ -88,7 +88,12 @@ func (f *registryFixture) loginAccount(t *testing.T, name, harness, registryID s
 		t.Fatalf("saving the first revision: %v", err)
 	}
 	f.report(t, f.writer, finished(a.Id, linkv1.SignInOutcome_SIGN_IN_OUTCOME_SIGNED_IN))
-	if got, err := f.handOut(t, f.peer, id); err != nil || got.GetRevision() != 1 || !bytes.Equal(got.GetSessionDocument(), doc.SessionDocument) {
+	want := doc.SessionDocument
+	if registryID == "claude-acp" {
+		account, _ := registryhome.Decode(want)
+		want, _ = account.ClaudeDelivery(false)
+	}
+	if got, err := f.handOut(t, f.peer, id); err != nil || got.GetRevision() != 1 || len(want) == 0 || !bytes.Equal(got.GetSessionDocument(), want) {
 		t.Fatalf("delivering the first revision: %v", err)
 	}
 	return id
@@ -175,7 +180,21 @@ func TestRegistryAccountAndProfileOnSecondMachine(t *testing.T) {
 			if machine := f.machineState(t, id, f.peer); !machine.GetDescription().GetSignedIn() || machine.GetProfilePending() {
 				t.Fatal("A verified account and profile did not become available on the second machine")
 			}
-			f.requestCheck(t, id)
+			if tc.registry == "claude-acp" {
+				f.write(t, func(ctx context.Context, tx *store.Tx) error {
+					_, err := tx.Exec(ctx, "UPDATE sign_ins SET renew_after_ms=1 WHERE id=$1", id)
+					return err
+				})
+				if err := f.service.reconcileRegistryAccounts(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				check := f.checkID(t, f.peer, id)
+				if check == "" || check == profileCheck {
+					t.Fatal("a complete profile prevented scheduled renewal")
+				}
+			} else {
+				f.requestCheck(t, id)
+			}
 			f.accountResult(t, tc.harness, f.peer, f.checkID(t, f.peer, id), 1, webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_INITIALIZE)
 			f.requestCheck(t, id)
 			f.accountResult(t, tc.harness, f.peer, f.checkID(t, f.peer, id), 1, 0)
@@ -841,19 +860,25 @@ func claudeDocument(t *testing.T, profile string) *linkv1.PutSignInRequest_Sessi
 
 func TestClaudeEmptyRenewalCannotReplaceSavedSession(t *testing.T) {
 	f := newRegistryFixture(t, "registry_claude_renewal")
-	saved := claudeDocument(t, `{"claudeAiOauth":{"accessToken":"old","refreshToken":"renew"}}`)
+	saved := claudeDocument(t, `{"claudeAiOauth":{"accessToken":"old","refreshToken":"renew","expiresAt":1}}`)
 	id := f.loginAccount(t, "Personal", HarnessClaude, "claude-acp", saved)
+	nonce := "0123456789abcdef0123456789abcdef"
+	if f.claim(t, f.peer, id, nonce).RenewalId != nonce {
+		t.Fatal("no renewal claim")
+	}
 	for _, profile := range []string{"{}", "", "{", `{"claudeAiOauth":{"accessToken":""}}`} {
 		_, err := f.receive(t, f.peer, &linkv1.PutSignInRequest{SignInId: id, BaseRevision: 1, Document: claudeDocument(t, profile)})
 		if connect.CodeOf(err) != connect.CodeInvalidArgument {
 			t.Fatalf("expected rejection, got %v", err)
 		}
 	}
-	if got, err := f.handOut(t, f.peer, id); err != nil || got.GetRevision() != 1 || !bytes.Equal(got.GetSessionDocument(), saved.SessionDocument) {
+	before, _ := registryhome.Decode(saved.SessionDocument)
+	want, _ := before.ClaudeDelivery(true)
+	if got := f.claim(t, f.peer, id, nonce); got.GetRevision() != 1 || !bytes.Equal(got.GetSessionDocument(), want) {
 		t.Fatal("failed renewal changed saved sign-in")
 	}
-	updated := claudeDocument(t, `{"claudeAiOauth":{"accessToken":"new","refreshToken":"fresh"}}`)
-	got, err := f.receive(t, f.peer, &linkv1.PutSignInRequest{SignInId: id, BaseRevision: 1, Document: updated})
+	updated := claudeDocument(t, `{"claudeAiOauth":{"accessToken":"new","refreshToken":"fresh","expiresAt":4102444800000}}`)
+	got, err := f.receive(t, f.peer, &linkv1.PutSignInRequest{SignInId: id, BaseRevision: 1, Document: updated, RenewalId: nonce})
 	if err != nil || !got.GetStored() || got.GetRevision() != 2 {
 		t.Fatalf("valid replacement failed: %v", err)
 	}

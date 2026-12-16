@@ -365,6 +365,9 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 	r := &Runner{
 		opts: opts, dir: dir, adapter: adapter, codex: codex, cursor: cursor, antigravity: antigravity, ctx: ctx, stop: cancel, leads: make(map[string]*lead), done: make(chan struct{}),
 	}
+	if opts.SignIns != nil && opts.keeperCheckout == nil {
+		r.opts.SignIns = coordinatedSignIns{source: opts.SignIns, runner: r}
+	}
 	if opts.Keepers && opts.Secrets != nil {
 		r.workers.Go(r.refreshKeeperSecrets)
 	}
@@ -375,6 +378,7 @@ func New(ctx context.Context, opts Options) (*Runner, error) {
 	if nativeAgentExecution && opts.keeperCheckout == nil && opts.SignIns != nil && opts.SignInStore != nil {
 		// The client's runner sends each Codex session that a harness renewed (signin_codex.go).
 		r.workers.Go(r.watchCodexSessions)
+		r.workers.Go(r.watchClaudeSessions)
 		r.workers.Go(r.watchCursorSessions)
 		r.workers.Go(r.watchAntigravitySessions)
 	}
