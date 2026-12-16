@@ -532,13 +532,12 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
     <div class="mc-doc-body">
       {importing && <section>
         {phase === 'delivery' ? <>
-          <h3 class="mc-label">Deliver the verified import</h3>
-          <p>Keep the committed setup on this machine or publish the import branch to GitHub. Merging requires separate approval.</p>
+          <h3 class="mc-label">Imported locally</h3>
+          <p>The verified setup is committed on this machine. You can publish it to GitHub later.</p>
           <div class="row" style={{ flexWrap: 'wrap' }}>
-            <button type="button" class="btn sm" disabled={delivering} onClick={() => void work.moveProject(project.id, 'handover')}>Keep local</button>
             <button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'publishing')}>Push and open pull request</button>
           </div>
-        </> : <p class="muted">{phase === 'publishing' ? 'Studio is preparing the GitHub pull request. Delivery is pending.'
+        </> : <p class="muted">{phase === 'publishing' ? 'Imported locally. Studio is preparing the GitHub pull request.'
           : phase === 'handover' ? 'Import complete. Open a deliverable to see its evidence.'
           : agreed ? 'An independent reviewer checks each deliverable. Failed checks return to the team for fixes.'
           : 'Refine these requirements with the import lead. Approval starts the deliverables in order without a planning phase.'}</p>}
