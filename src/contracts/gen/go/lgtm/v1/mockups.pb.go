@@ -2116,8 +2116,10 @@ type DesignFile struct {
 	Uncommitted bool `protobuf:"varint,8,opt,name=uncommitted,proto3" json:"uncommitted,omitempty"`
 	// Families with an unavailable or substituted face in the editor image.
 	MissingFontFamilies []string `protobuf:"bytes,9,rep,name=missing_font_families,json=missingFontFamilies,proto3" json:"missing_font_families,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Supporting files and directories at the recorded commit.
+	SourcePaths   []string `protobuf:"bytes,10,rep,name=source_paths,json=sourcePaths,proto3" json:"source_paths,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DesignFile) Reset() {
@@ -2209,6 +2211,13 @@ func (x *DesignFile) GetUncommitted() bool {
 func (x *DesignFile) GetMissingFontFamilies() []string {
 	if x != nil {
 		return x.MissingFontFamilies
+	}
+	return nil
+}
+
+func (x *DesignFile) GetSourcePaths() []string {
+	if x != nil {
+		return x.SourcePaths
 	}
 	return nil
 }
@@ -2777,7 +2786,7 @@ const file_lgtm_v1_mockups_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\";\n" +
 	"\x0eDesignFileList\x12)\n" +
-	"\x05files\x18\x01 \x03(\v2\x13.lgtm.v1.DesignFileR\x05files\"\x8b\x03\n" +
+	"\x05files\x18\x01 \x03(\v2\x13.lgtm.v1.DesignFileR\x05files\"\xae\x03\n" +
 	"\n" +
 	"DesignFile\x12\x16\n" +
 	"\x06exists\x18\x01 \x01(\bR\x06exists\x12\x12\n" +
@@ -2791,7 +2800,9 @@ const file_lgtm_v1_mockups_proto_rawDesc = "" +
 	"components\x12,\n" +
 	"\x06values\x18\a \x03(\v2\x14.lgtm.v1.DesignValueR\x06values\x12 \n" +
 	"\vuncommitted\x18\b \x01(\bR\vuncommitted\x122\n" +
-	"\x15missing_font_families\x18\t \x03(\tR\x13missingFontFamiliesB\x0e\n" +
+	"\x15missing_font_families\x18\t \x03(\tR\x13missingFontFamilies\x12!\n" +
+	"\fsource_paths\x18\n" +
+	" \x03(\tR\vsourcePathsB\x0e\n" +
 	"\f_modified_at\"N\n" +
 	"\n" +
 	"DesignFlow\x12\x16\n" +

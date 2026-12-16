@@ -26,10 +26,16 @@ const importMessage = "Import the repository's existing design file with record_
 
 func designPaths(req *linkv1.RecordDesignRequest) ([]string, error) {
 	if req == nil || !validCommit(req.GetCommit()) || !validPath(req.GetFile()) ||
-		len(req.Flows) > 64 || len(req.Components) > 128 || len(req.Values) > 512 {
+		len(req.SourcePaths) > 128 || len(req.Flows) > 64 || len(req.Components) > 128 || len(req.Values) > 512 {
 		return nil, errInvalid
 	}
 	paths := []string{req.File}
+	for _, path := range req.SourcePaths {
+		if !validPath(path) {
+			return nil, errInvalid
+		}
+		paths = append(paths, path)
+	}
 	for _, flow := range req.Flows {
 		if !validPath(flow.GetPath()) {
 			return nil, errInvalid
@@ -121,6 +127,7 @@ func readDesign(ctx context.Context, q querier, t target) (designSnapshot, error
 	}
 	r := revision.record
 	view.file.Exists, view.file.Path, view.file.Commit = true, r.File, r.Commit
+	view.file.SourcePaths = r.SourcePaths
 	view.recorded = revision.place
 	for _, flow := range r.Flows {
 		view.file.Flows = append(view.file.Flows, &webv1.DesignFlow{Screen: flow.Screen, State: flow.State, Path: flow.Path})

@@ -3236,3 +3236,11 @@ The Electron app owns the browser tabs in either mode.
 
 - **Paste feedback** (requested). Hide the extra paste confirmation when Claude Code already displays the pasted input. Keep masked feedback when a terminal hides the input.
 - **Account usage** (under discussion). Show current limits and reset times beside sign-in status in Harnesses. Keep detailed usage history available within the page.
+
+## Importing a backend repository on 2026-12-16
+
+In Personal and Connect, the import agent checks whether the repository has a user interface.
+If the interface is missing or unclear, the agent asks whether the owner wants design work.
+The owner can also say “No UI” in the first message.
+The agent then skips design files, screens, browser work and mockups.
+A separate question starts the import project if any setup remains.

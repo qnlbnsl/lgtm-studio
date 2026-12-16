@@ -1956,6 +1956,8 @@ message RecordDesignRequest {
   repeated DesignComponentRecord components = 4;
   // The values of the design and of the website, at most 512.
   repeated DesignValueRecord values = 5;
+  // Additional committed design files and directories, relative to this repository.
+  repeated string source_paths = 6;
 }
 
 // OpenPencilRequest discovers or calls a tool of the pinned OpenPencil document runtime.

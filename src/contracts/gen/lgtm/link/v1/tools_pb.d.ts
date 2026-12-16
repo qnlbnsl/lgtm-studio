@@ -5109,6 +5109,13 @@ export declare type RecordDesignRequest = Message<"lgtm.link.v1.RecordDesignRequ
    * @generated from field: repeated lgtm.link.v1.DesignValueRecord values = 5;
    */
   values: DesignValueRecord[];
+
+  /**
+   * Additional committed design files and directories, relative to this repository.
+   *
+   * @generated from field: repeated string source_paths = 6;
+   */
+  sourcePaths: string[];
 };
 
 /**

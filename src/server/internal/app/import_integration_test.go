@@ -3,22 +3,27 @@ package app
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/mockups"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/requests"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
 
 func TestSQLiteImportProject(t *testing.T) {
-	for _, choice := range []uint32{0, 1, 2} {
-		t.Run([]string{"approve", "defer", "no deliverables"}[choice], func(t *testing.T) { testSQLiteImportProject(t, choice) })
+	for _, choice := range []uint32{0, 1, 2, 3} {
+		t.Run([]string{"approve", "defer", "no deliverables", "no interface"}[choice], func(t *testing.T) { testSQLiteImportProject(t, choice) })
 	}
 }
 func testSQLiteImportProject(t *testing.T, choice uint32) {
@@ -66,6 +71,34 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		peer.event(t, &linkv1.Event{Report: &linkv1.Event_TurnEnded{TurnEnded: &linkv1.TurnEnded{
 			AgentId: source, StartId: start.Id, RunId: machine.RunID, Turn: 1, Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, ObservedSelection: observed,
 		}}})
+	}
+	if choice == 3 {
+		var question string
+		sqliteCheck(t, db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			result, err := reqs.AskOwner(ctx, tx, machine.ID, source, &linkv1.AskOwnerRequest{
+				Question: "Do you want any design or user interface work for this repository?",
+				Options:  []*linkv1.QuestionOption{{Label: "No UI"}, {Label: "Include design or UI"}},
+			})
+			question = result.GetRequestId()
+			return err
+		}))
+		finish()
+		client := lgtmv1connect.NewRequestServiceClient(owner, f.cfg.PublicURL)
+		_, err := client.AnswerRequest(ctx, projectRequest(&webv1.AnswerRequestRequest{
+			RequestId: question, Answer: &webv1.AnswerRequestRequest_Answers{Answers: &webv1.QuestionAnswers{Answers: []*webv1.QuestionAnswer{{Options: []uint32{0}}}}},
+		}, "no-interface"))
+		sqliteCheck(t, err)
+		sqliteCheck(t, db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+			var surveying bool
+			if err := tx.QueryRow(ctx, `SELECT state='importing' AND proposal_id IS NULL AND NOT EXISTS(SELECT 1 FROM projects WHERE kind='work') FROM repository_imports`).Scan(&surveying); err != nil {
+				return err
+			}
+			if !surveying {
+				t.Fatal("The interface answer must keep the survey open without creating a project.")
+			}
+			return nil
+		}))
+		return
 	}
 	if choice == 2 {
 		finish()
@@ -163,7 +196,7 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 	}
 	lead := peer.receive(t).GetCommand().GetStartAgent()
 	const kickoff = "The owner approved the import project. Continue the import conversation here as the import lead. Begin Define with these proposed deliverables:\n\n- Capture the screens.\n- Check the example data."
-	if lead.GetAgentId() == source || lead.GetOpeningTurn() < 2 || lead.GetWorktreeStartPoint() == "" || !strings.Contains(lead.GetGoal(), kickoff) || !strings.Contains(lead.GetGoal(), "I found three existing screens.") {
+	if !lead.GetImportLead() || lead.GetAgentId() == source || lead.GetOpeningTurn() < 2 || lead.GetWorktreeStartPoint() == "" || !strings.Contains(lead.GetGoal(), kickoff) || !strings.Contains(lead.GetGoal(), "I found three existing screens.") {
 		t.Fatal("The new worktree did not receive the survey context and exact Define goal.")
 	}
 	sqliteCheck(t, db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
@@ -230,6 +263,74 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		if _, err := work.MoveSprint(ctx, tx, lead.AgentId, &linkv1.MoveSprintRequest{SprintId: first, ToPhaseId: "done", Output: "Verified the screens."}); err != nil {
 			return err
 		}
-		return work.CheckTeamStart(ctx, tx, lead.AgentId, second)
+		if err := work.CheckTeamStart(ctx, tx, lead.AgentId, second); err != nil {
+			return err
+		}
+		return testImportDesign(t, ctx, db, tx, project, lead.AgentId, machine.ID, folder)
 	}))
+}
+
+type importObjects struct {
+	t      *testing.T
+	folder string
+}
+
+func (m importObjects) Call(_ context.Context, _ string, req machinecalls.Request) (machinecalls.Result, error) {
+	if req.Call.GetCheckoutPath() != m.folder || !slices.Equal(req.Call.GetResolveObjects().GetPaths(), []string{"design.fig", "design/contract.md", "design/builds"}) {
+		m.t.Fatal("Did not verify every design source in the durable checkout.")
+	}
+	hash := strings.Repeat("a", 40)
+	return machinecalls.Result{Reply: &linkv1.CallReply{Result: &linkv1.CallReply_ResolveObjects{ResolveObjects: &linkv1.ResolvedObjects{Objects: []string{hash, hash, hash}}}}}, nil
+}
+
+func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *store.Tx, project, agent, machine, folder string) error {
+	svc := mockups.New(mockups.Options{Store: db, Machines: importObjects{t, folder}})
+	design := &linkv1.RecordDesignRequest{File: "design.fig", Commit: strings.Repeat("a", 40), SourcePaths: []string{"design/contract.md", "design/builds"}}
+	req := &linkv1.CallToolRequest{AgentId: agent, Tool: &linkv1.CallToolRequest_RecordDesign{RecordDesign: design}}
+	if _, err := tx.Exec(ctx, "UPDATE agents SET state='working',active_turn=last_turn,branch='import',worktree_path='/work/import' WHERE id=$1", agent); err != nil {
+		t.Fatal(err)
+	}
+	// Exercise the stored role and import marker independently of the client advertisement.
+	for _, check := range []struct {
+		role     string
+		ordinary bool
+		revision uint64
+	}{{"lead", false, 1}, {"team_lead", false, 2}, {"builder", false, 0}, {"lead", true, 0}} {
+		role := check.role
+		if _, err := tx.Exec(ctx, `UPDATE agents SET role=$2,
+ task=CASE WHEN $2='lead' THEN NULL ELSE 'Register design' END,
+ started_by_agent_id=(SELECT import_source_agent_id FROM projects WHERE id=$3) WHERE id=$1`, agent, role, project); err != nil {
+			t.Fatal(err)
+		}
+		if check.ordinary {
+			if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id=NULL,import_source_agent_id=NULL WHERE id=$1", project); err != nil {
+				t.Fatal(err)
+			}
+		}
+		reply, err := svc.CallTool(ctx, tx, machine, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if check.revision == 0 {
+			if reply.GetRefusal() == nil {
+				t.Fatal("A worker or ordinary lead registered a design.")
+			}
+			continue
+		}
+		if reply.GetRecordDesign().GetRevision() != check.revision {
+			t.Fatalf("Registration by %s failed: %v", role, reply)
+		}
+	}
+	var data []byte
+	if err := tx.QueryRow(ctx, "SELECT record FROM design_file_revisions WHERE revision=2").Scan(&data); err != nil {
+		t.Fatal(err)
+	}
+	saved := new(linkv1.RecordDesignRequest)
+	if err := proto.Unmarshal(data, saved); err != nil {
+		t.Fatal(err)
+	}
+	if !proto.Equal(saved, design) {
+		t.Fatal("The recorded design lost its supporting paths.")
+	}
+	return nil
 }

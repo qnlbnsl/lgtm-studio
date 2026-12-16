@@ -248,8 +248,31 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		}
 		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_RecordMocks{RecordMocks: result}}, nil
 	case *linkv1.CallToolRequest_RecordDesign:
-		if caller.kind != "repository" || role != "lead" {
-			return toolRefusal(errInvalid)
+		if caller.kind != "repository" {
+			// Always resolve authority from the stored project and agent. The
+			// tool advertisement on a client is not an authorization check.
+			if role != "lead" && role != "team_lead" {
+				return toolRefusal(errInvalid)
+			}
+			var importing bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1 AND repository_id=$2
+				AND kind='work' AND import_request_id IS NOT NULL AND NOT deleted AND NOT archived)`, caller.projectID, caller.repositoryID).Scan(&importing); err != nil {
+				return nil, err
+			}
+			if !importing {
+				return toolRefusal(errInvalid)
+			}
+			// The design and its watch belong to the repository. Resolve it
+			// against the durable checkout, not a disposable import worktree.
+			main, err := repositoryAgent(ctx, tx, caller.repositoryID)
+			if err != nil {
+				return toolRefusal(err)
+			}
+			if main.checkout == "" || main.machine != machineID {
+				return toolRefusal(errNoCheckout)
+			}
+			caller.projectID = ""
+			caller.checkout = main.checkout
 		}
 		result, err := s.recordDesign(ctx, tx, caller, tool.RecordDesign)
 		if err != nil {

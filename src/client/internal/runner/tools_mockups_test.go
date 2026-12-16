@@ -76,6 +76,15 @@ func TestRecordingToolsAreListedForTheirAgentSets(t *testing.T) {
 }
 
 func TestRecordingToolsRelayOverRunnerSocket(t *testing.T) {
+	for name, start := range map[string]*linkv1.StartAgent{
+		"repository": {ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY},
+		"import":     {ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true},
+	} {
+		t.Run(name, func(t *testing.T) { testRecordingRelay(t, startToolScope(start)) })
+	}
+}
+
+func testRecordingRelay(t *testing.T, scope toolScope) {
 	const agent, start, run = "agent-repository", "start-repository", "run-repository"
 	const commit = "1234567890abcdef1234567890abcdef12345678"
 	caller := &fakeToolCaller{replies: []*linkv1.CallToolResponse{
@@ -96,7 +105,7 @@ func TestRecordingToolsRelayOverRunnerSocket(t *testing.T) {
 		r.workers.Wait()
 	})
 	l := newLead(agent, start, run)
-	l.toolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY
+	l.toolScope = scope
 	r.mu.Lock()
 	r.leads[start] = l
 	r.mu.Unlock()
@@ -112,7 +121,7 @@ func TestRecordingToolsRelayOverRunnerSocket(t *testing.T) {
 	if failure != "" || mocks != `{"changed_screens":["home"],"revision":2}` {
 		t.Fatalf("record_mocks returned %q with list error %q", mocks, failure)
 	}
-	_, failure, design := listAndCall(t, tool, "record_design", map[string]any{"commit": commit, "file": "design.pen"})
+	_, failure, design := listAndCall(t, tool, "record_design", map[string]any{"commit": commit, "file": "design.pen", "source_paths": []string{"design/DESIGN.md", "design/builds"}})
 	if failure != "" || design != `{"revision":3}` {
 		t.Fatalf("record_design returned %q with list error %q", design, failure)
 	}
@@ -130,7 +139,7 @@ func TestRecordingToolsRelayOverRunnerSocket(t *testing.T) {
 		got.GetScreens()[0].GetPath() != "home.html" {
 		t.Fatalf("record_mocks reached the link as %v", calls[0])
 	}
-	if got := calls[1].GetRecordDesign(); got.GetCommit() != commit || got.GetFile() != "design.pen" {
+	if got := calls[1].GetRecordDesign(); got.GetCommit() != commit || got.GetFile() != "design.pen" || len(got.SourcePaths) != 2 || got.SourcePaths[1] != "design/builds" {
 		t.Fatalf("record_design reached the link as %v", calls[1])
 	}
 }

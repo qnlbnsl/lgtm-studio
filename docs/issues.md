@@ -4576,3 +4576,7 @@ In both modes, an import team lead can see the mockup tools without seeing that 
 The design record supports the file, flows, components and values.
 It lacks separate references to the design contract, token stylesheet and brief folders.
 A blocked first deliverable holds up every later import deliverable.
+
+On 2026-12-16, the import project lead and the leads of its deliverables gained access in Personal and Connect.
+Each registration checks the design file and its supporting paths against the commit in the repository checkout.
+The Design tab lists those paths with the file.

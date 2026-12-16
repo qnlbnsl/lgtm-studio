@@ -1218,11 +1218,12 @@ func mockupToolDefinitions(str func(string) map[string]any,
 		{"record_design", object("Record or import the repository's OpenPencil file from a commit. To import an existing .fig archive, "+
 			"register its committed path and any committed flows and components, and record generated tokens as design values beside the website values. "+
 			"The call returns the revision.", map[string]any{
-			"commit":     commit,
-			"file":       str("The path of the OpenPencil file in the commit."),
-			"flows":      list(64, flow, "The screens and states of the design flows."),
-			"components": list(128, designComponent, "The components and variants of the design."),
-			"values":     list(512, designValue, "The design values beside the website's values."),
+			"commit":       commit,
+			"file":         str("The path of the OpenPencil file in the commit."),
+			"source_paths": list(128, str("A repository-relative path at this commit."), "Supporting files and directories such as the design contract, token stylesheet, flows document and briefs directory. Omit trailing slashes."),
+			"flows":        list(64, flow, "The screens and states of the design flows."),
+			"components":   list(128, designComponent, "The components and variants of the design."),
+			"values":       list(512, designValue, "The design values beside the website's values."),
 		}, "commit", "file")},
 		{"openpencil", object("List, describe, or call OpenPencil's native tools on the currently recorded design file in your checkout. "+
 			"Read the file first and pass the returned sha256 as base_sha256 for an edit. A successful edit saves to the checkout and returns its new sha256. "+
@@ -1266,11 +1267,15 @@ func (r *Runner) personalFileCopy(folder, agent, callID, path string, response *
 type toolScope struct {
 	toolSet        linkv1.AgentToolSet
 	repositoryChat bool
+	importLead     bool
 }
 
 func startToolScope(start *linkv1.StartAgent) toolScope {
-	return toolScope{toolSet: start.GetToolSet(), repositoryChat: start.GetChatId() != "" &&
-		start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY}
+	return toolScope{
+		toolSet:        start.GetToolSet(),
+		importLead:     start.GetImportLead() && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
+		repositoryChat: start.GetChatId() != "" && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY,
+	}
 }
 
 func teamControlTool(name string) bool {
@@ -1284,6 +1289,9 @@ func teamControlTool(name string) bool {
 func (s toolScope) names() []string {
 	switch s.toolSet {
 	case linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD:
+		if s.importLead {
+			return append(slices.Clone(leadToolNames), "record_design")
+		}
 		return leadToolNames
 	case linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY:
 		if s.repositoryChat {
