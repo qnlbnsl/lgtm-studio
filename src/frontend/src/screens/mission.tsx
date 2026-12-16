@@ -518,6 +518,8 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
     statements.filter((x) => !x.removed && work.statementDelivery(work.sprintsOfStatement(project.id, x.number)) === k).length, RESULT_WORD[k]![1].toLowerCase(),
   ]).filter(([n]) => n > 0);
   const importing = !!project.importRequestId;
+  const phase = importing ? work.projectStage(project.id)?.phaseId : undefined;
+  const delivering = work.workBusy('project:' + project.id);
   const heading = importing ? (agreed ? 'Import deliverables' : 'Import requirements') : tx('mission.end_result.end_result');
   return <aside class="mc-doc" aria-label={heading} aria-busy={!loaded}>
     <header class="mc-doc-head">
@@ -529,9 +531,17 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
     </header>
     <div class="mc-doc-body">
       {importing && <section>
-        <p class="muted">{agreed
-          ? 'The import lead works through these deliverables in order. Open a deliverable to see its evidence.'
-          : 'Refine these requirements with the import lead. Approval starts the deliverables in order without a planning phase.'}</p>
+        {phase === 'delivery' ? <>
+          <h3 class="mc-label">Deliver the verified import</h3>
+          <p>Keep the committed setup on this machine or publish the import branch to GitHub. Merging requires separate approval.</p>
+          <div class="row" style={{ flexWrap: 'wrap' }}>
+            <button type="button" class="btn sm" disabled={delivering} onClick={() => void work.moveProject(project.id, 'handover')}>Keep local</button>
+            <button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'publishing')}>Push and open pull request</button>
+          </div>
+        </> : <p class="muted">{phase === 'publishing' ? 'Studio is preparing the GitHub pull request. Delivery is pending.'
+          : phase === 'handover' ? 'Import complete. Open a deliverable to see its evidence.'
+          : agreed ? 'An independent reviewer checks each deliverable. Failed checks return to the team for fixes.'
+          : 'Refine these requirements with the import lead. Approval starts the deliverables in order without a planning phase.'}</p>}
         {!written && !!project.importDeliverables?.length && <><h3 class="mc-label">Proposed deliverables</h3>
           <ol>{project.importDeliverables.map((item, index) => <li key={index}>{item}</li>)}</ol></>}
       </section>}

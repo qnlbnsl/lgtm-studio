@@ -207,7 +207,7 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
  FROM projects p JOIN project_stages s ON p.id=s.project_id JOIN repository_imports i ON p.repository_id=i.repository_id WHERE p.import_request_id=$1 AND p.import_source_agent_id=$2 AND p.lead_agent_id=$3`, id, source, lead.AgentId).Scan(&project, &phase, &state, &count); err != nil {
 			return err
 		}
-		if state != "ready" || phase != "define" || count != 2 {
+		if state != "importing" || phase != "define" || count != 2 {
 			t.Fatalf("unexpected initial stage %v %v %v", state, phase, count)
 		}
 		firstNumber := uint32(1)
@@ -261,11 +261,20 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		if _, err := tx.Exec(ctx, `UPDATE sprints SET phase_id='collect' WHERE id=$1`, first); err != nil {
 			return err
 		}
-		if _, err := work.MoveSprint(ctx, tx, lead.AgentId, &linkv1.MoveSprintRequest{SprintId: first, ToPhaseId: "done", Output: "Verified the screens."}); err != nil {
+		if _, err := work.MoveSprint(ctx, tx, lead.AgentId, &linkv1.MoveSprintRequest{SprintId: first, ToPhaseId: "done", Output: "Verified the screens."}); err == nil {
+			t.Fatal("A self-report bypassed independent review.")
+		}
+		if _, err := work.MoveSprint(ctx, tx, lead.AgentId, &linkv1.MoveSprintRequest{SprintId: first, ToPhaseId: "verify", Output: "Checked the pages."}); err != nil {
 			return err
 		}
-		if err := work.CheckTeamStart(ctx, tx, lead.AgentId, second); err != nil {
-			return err
+		if err := work.CheckTeamStart(ctx, tx, lead.AgentId, second); err == nil {
+			t.Fatal("An unreviewed submission released the next deliverable.")
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO teams(id,project_id,number,name,sprint_ids) VALUES($1,$2,1,'Review team',ARRAY[$3::text])", source, project, first); err != nil {
+			t.Fatal(err)
+		}
+		if review, err := board.PrepareImportReview(ctx, tx, lead.AgentId, source); err != nil || review.Sprint != first {
+			t.Fatalf("missing SQLite review assignment: %v %v", err, review)
 		}
 		return testImportDesign(t, ctx, db, tx, project, lead.AgentId, machine.ID, folder)
 	}))
@@ -277,7 +286,10 @@ type importObjects struct {
 }
 
 func (m importObjects) Call(_ context.Context, _ string, req machinecalls.Request) (machinecalls.Result, error) {
-	if req.Call.GetCheckoutPath() != m.folder || !slices.Equal(req.Call.GetResolveObjects().GetPaths(), []string{"design.fig", "design/contract.md", "design/builds"}) {
+	if req.Call.GetRepositoryScan() != nil {
+		return machinecalls.Result{Reply: &linkv1.CallReply{Result: &linkv1.CallReply_RepositoryScan{RepositoryScan: &webv1.RepositoryInventory{Branch: "import", Head: strings.Repeat("b", 40), Source: strings.Repeat("a", 40), Summary: "Verified setup.", Design: "design.fig"}}}}, nil
+	}
+	if (req.Call.GetCheckoutPath() != m.folder && req.Call.GetCheckoutPath() != "/work/import") || !slices.Equal(req.Call.GetResolveObjects().GetPaths(), []string{"design.fig", "design/contract.md", "design/builds"}) {
 		m.t.Fatal("Did not verify every design source in the durable checkout.")
 	}
 	hash := strings.Repeat("a", 40)
@@ -331,6 +343,14 @@ func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *st
 		reply, err := svc.CallTool(ctx, tx, machine, req)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if check.revision == 1 {
+			if _, err := tx.Exec(ctx, "UPDATE projects SET branch='import' WHERE id=$1", project); err != nil {
+				t.Fatal(err)
+			}
+			if head, problem, err := svc.CheckImport(ctx, tx, project); err != nil || problem != "" || head != strings.Repeat("b", 40) {
+				t.Fatal("delivery did not verify the import checkout", head, problem, err)
+			}
 		}
 		if check.revision == 0 {
 			if reply.GetRefusal() == nil {

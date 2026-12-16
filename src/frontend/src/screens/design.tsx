@@ -704,7 +704,7 @@ export function ServerRepoDesign({ repositoryId, base, catSlug, itemSlug }: {
   const to = (category: string, choice: string) => swap(`${base}/${slug(category)}/${slug(choice)}`);
   const changed = file?.modifiedAt ? timestampMs(file.modifiedAt) : null;
   const age = changed === null ? '' : ago(changed, now);
-  return <div class="view dz">
+  return <div class="view dz dz-recorded">
     <div class="dz-bar dz-in" style={{ flexWrap: 'wrap', height: 'auto', minHeight: 44 }}>
       <PickMenu label={tx('design.repo_design.category')} value={cat} items={CATS.map((name) => ({ name, n: null }))} onPick={(name) => to(name, serverItems(name, file)[0]!.name)} />
       <Icon name="chevron-right" size={13} class="faint" />
@@ -732,7 +732,7 @@ export function ServerRepoDesign({ repositoryId, base, catSlug, itemSlug }: {
         </button>
       </>}
     </div>
-    {file?.exists && file.sourcePaths?.length > 0 && <details class="dz-in" style={{ maxHeight: '25vh', overflow: 'auto', overflowWrap: 'anywhere' }}>
+    {file?.exists && file.sourcePaths?.length > 0 && <details class="dz-in dz-sources">
       <summary>{tx('design.server.source_paths')} ({file.sourcePaths.length})</summary>
       <ul>{file.sourcePaths.map((path) => <li key={path}><code>{path}</code></li>)}</ul>
     </details>}
@@ -765,7 +765,7 @@ export function RecordedRepositoryFlows({ repositoryId, file, frameVersion }: { 
 }
 
 function ServerDesignCanvas({ repositoryId, cat, item, file, frameVersion }: { repositoryId: string; cat: string; item: string; file?: DesignFile | null; frameVersion: number }) {
-  const c = useCanvas({ initial: cat === 'Screens' ? 0.2 : 1 });
+  const c = useCanvas({ initial: cat === 'Screens' && file?.flows.length ? 0.2 : 1 });
   const flows = (file?.flows ?? []).filter((flow) => flow.screen === item).map((flow) => F(flow.screen, flow.state || null, flow.path));
   const components = (file?.components ?? []).filter((component) => item === 'Overview' || component.group === item);
   const values = (file?.values ?? []).filter((value) => value.group === VALUE_GROUPS[PALETTE.indexOf(item)]);

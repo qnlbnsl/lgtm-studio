@@ -2,6 +2,7 @@ package board
 
 import (
 	"context"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -70,4 +71,112 @@ UPDATE end_result_statements SET text='Include the revised artwork and tokens.' 
 		}
 		return nil
 	})
+}
+
+func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
+	for _, delivery := range []string{"handover", "publishing"} {
+		t.Run(delivery, func(t *testing.T) {
+			f := newFixture(t)
+			f.write("review and deliver", func(ctx context.Context, tx *store.Tx) error {
+				_, err := tx.Exec(ctx, `
+ ALTER TABLE projects ADD COLUMN import_deliverables text;
+ ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
+ UPDATE projects SET import_request_id='import',import_deliverables='["Capture the app"]' WHERE id='p1';
+ DELETE FROM project_stages WHERE project_id='p1';
+ CREATE TABLE repository_imports(repository_id text PRIMARY KEY,state text,proposal_id text);
+ INSERT INTO repository_imports VALUES('r1','importing',NULL);
+ UPDATE agents SET role='team_lead' WHERE id='builder-1';
+ UPDATE agents SET role='reviewer' WHERE id='builder-2';`)
+				if err != nil {
+					t.Fatal(err)
+				}
+				b := f.board
+				if _, err := b.EnterFirstPhase(ctx, tx, "p1"); err != nil {
+					t.Fatal(err)
+				}
+				if err = b.AgreeEndResult(ctx, tx, "p1", 1); err != nil {
+					t.Fatal(err)
+				}
+				var sprint string
+				if err = tx.QueryRow(ctx, "SELECT id FROM sprints WHERE project_id='p1'").Scan(&sprint); err != nil {
+					t.Fatal(err)
+				}
+				if err = b.StartTeam(ctx, tx, "lead-1", "builder-1", sprint); err != nil {
+					t.Fatal(err)
+				}
+				submit := func() {
+					if _, err := b.MoveSprint(ctx, tx, "builder-1", &linkv1.MoveSprintRequest{SprintId: sprint, ToPhaseId: "verify", Output: "Local mockup commit"}); err != nil {
+						t.Fatal(err)
+					}
+					r, err := PrepareImportReview(ctx, tx, "lead-1", "builder-1")
+					if err != nil || r.Sprint != sprint || !strings.Contains(r.Brief, "Capture the app") {
+						t.Fatalf("review missing %v %v", err, r)
+					}
+					if err = r.Bind(ctx, tx, "builder-2"); err != nil {
+						t.Fatal(err)
+					}
+				}
+				submit()
+				const good = `{"pass":true,"required":37,"passed":37,"findings":[],"evidence":"Examined every requested sample state."}`
+				if handled, err := b.ApplyImportReview(ctx, tx, "builder-1", good); err != nil || handled {
+					t.Fatal("the author was able to review their own work", err)
+				}
+				if handled, err := b.ApplyImportReview(ctx, tx, "builder-2", `{"pass":true,"required":37,"passed":33,"findings":["4 error pages"],"evidence":"4 failures"}`); err != nil || !handled {
+					t.Fatal("review not processed", err)
+				}
+				if _, err := b.MoveProject(ctx, tx, "lead-1", &linkv1.MoveProjectRequest{ToPhaseId: "delivery"}); err == nil {
+					t.Fatal("failed review bypassed")
+				}
+				if handled, err := b.ApplyImportReview(ctx, tx, "builder-2", good); err != nil || handled {
+					t.Fatal("stale result accepted", err)
+				}
+				submit()
+				if handled, err := b.ApplyImportReview(ctx, tx, "builder-2", good); err != nil || !handled {
+					t.Fatal("review not applied", err)
+				}
+				head := strings.Repeat("a", 40)
+				published := false
+				b.SetImportDelivery(func(context.Context, *store.Tx, string) (string, string, error) { return head, "", nil }, func(context.Context, *store.Tx, string, string) error { published = true; return nil })
+				if _, err := b.MoveProject(ctx, tx, "lead-1", &linkv1.MoveProjectRequest{ToPhaseId: "delivery"}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := b.MoveProject(ctx, tx, "lead-1", &linkv1.MoveProjectRequest{ToPhaseId: delivery}); err == nil {
+					t.Fatal("agent could choose delivery")
+				}
+				head = strings.Repeat("b", 40)
+				if _, err := b.ownerMoveProject(ctx, tx, "p1", delivery); err == nil || published {
+					t.Fatal("branch changed")
+				}
+				head = strings.Repeat("a", 40)
+				if _, err := b.ownerMoveProject(ctx, tx, "p1", delivery); err != nil {
+					t.Fatal(err)
+				}
+				if published != (delivery == "publishing") {
+					t.Fatal("wrong delivery")
+				}
+				if published {
+					stage, _, err := readStage(ctx, tx, "p1")
+					if err != nil || stage.PhaseID != "publishing" {
+						t.Fatal("marked delivered before PR existed")
+					}
+					if err = b.ImportPublished(ctx, tx, "p1", head); err != nil {
+						t.Fatal(err)
+					}
+				}
+				var state string
+				if err = tx.QueryRow(ctx, "SELECT state FROM repository_imports WHERE repository_id='r1'").Scan(&state); err != nil || state != "ready" {
+					t.Fatal("import not ready", err)
+				}
+				return nil
+			})
+		})
+	}
+}
+
+func TestImportVerdictRejectsMissingEvidence(t *testing.T) {
+	for _, s := range []string{"all good", `{"pass":true}`, `{"pass":true,"evidence":"yes","findings":[]}`, `{"pass":true,"required":1,"passed":1,"findings":["missing"],"evidence":"oops"}`, `{"pass":true,"required":1,"passed":1,"findings":[],"evidence":"checked","unchecked":4}`} {
+		if pass, _ := importVerdict(s); pass {
+			t.Errorf("accepted %q", s)
+		}
+	}
 }

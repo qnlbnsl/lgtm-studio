@@ -544,6 +544,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	workflows := workflow.NewService(s, workflow.New(workflowFolder, log))
 	work := board.New(s, registry, workflows)
+	notices.SetImportBoard(work)
 	work.SetModelPolicy(modelPolicy)
 	work.SetLeadMessages(func(ctx context.Context, tx *store.Tx, machineID, leadID, text string) error {
 		return agentService.SendNotice(ctx, tx, machineID, leadID, leadID, text)
@@ -927,6 +928,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	checkoutService.SetGitSettings(gitChoice, settings.GitMessages)
 	work.SetProjectValues(projects.WorkflowValues)
 	work.SetFixSprintMerge(checkoutService.MergeFixSprint)
+	work.SetImportDelivery(mockupService.CheckImport, projectService.PublishImport)
+	projectService.SetImportPublished(work.ImportPublished)
 	work.SetNeedToKnowDefault(func(ctx context.Context, q machines.Querier) (bool, error) {
 		return settings.NeedToKnow(ctx, q)
 	})

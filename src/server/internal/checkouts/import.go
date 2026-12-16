@@ -47,15 +47,18 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		return connect.NewResponse(out), nil
 	}
 	var repo, source string
-	var proposalOpen bool
+	var proposalOpen, activeProject bool
 	err = s.store.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
 		return q.QueryRow(ctx, `SELECT f.repository_id,coalesce(i.state,''),coalesce(i.commit_id,''),coalesce(i.folder_id,''),coalesce(u.body,''),coalesce(a.state,''),
- EXISTS(SELECT 1 FROM requests r WHERE r.id=i.proposal_id AND r.open)
+ EXISTS(SELECT 1 FROM requests r WHERE r.id=i.proposal_id AND r.open),
+ EXISTS(SELECT 1 FROM projects ip JOIN project_stages ps ON ps.project_id=ip.id
+  WHERE ip.repository_id=f.repository_id AND ip.import_request_id IS NOT NULL
+  AND NOT ip.deleted AND NOT ip.archived AND ps.phase_id<>'handover')
  FROM repository_folders f LEFT JOIN repository_imports i ON i.repository_id=f.repository_id
  LEFT JOIN chat_read_ups u ON u.repository_id=f.repository_id
  LEFT JOIN projects p ON p.id=$2 AND p.repository_id=f.repository_id
  LEFT JOIN agents a ON a.id=p.lead_agent_id
- WHERE f.id=$1 AND f.machine_id=$3 AND f.resolved_path=$4`, folder, c.projectID, c.machineID, c.path).Scan(&repo, &out.State, &out.Commit, &source, &out.Summary, &out.AgentState, &proposalOpen)
+ WHERE f.id=$1 AND f.machine_id=$3 AND f.resolved_path=$4`, folder, c.projectID, c.machineID, c.path).Scan(&repo, &out.State, &out.Commit, &source, &out.Summary, &out.AgentState, &proposalOpen, &activeProject)
 	})
 	if err != nil {
 		return nil, publicerr.OrUnreachable(err)
@@ -65,6 +68,9 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	}
 	if inv.Head != m.Head || inv.Invalid || source != "" && source != folder || out.AgentState == "starting" || out.AgentState == "working" {
 		return nil, refuse(connect.CodeFailedPrecondition, "Wait for the import to stop, then refresh the original checkout.")
+	}
+	if activeProject {
+		return nil, refuse(connect.CodeFailedPrecondition, "Finish the active import project before changing the repository setup.")
 	}
 	if proposalOpen {
 		return nil, refuse(connect.CodeFailedPrecondition, "Answer the import proposal before saving the setup.")

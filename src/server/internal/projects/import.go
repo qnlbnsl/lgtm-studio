@@ -49,7 +49,11 @@ WHERE a.id=$1 AND a.machine_id=$2 AND p.machine_id=a.machine_id AND p.kind='repo
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "UPDATE repository_imports SET state='ready',proposal_id=NULL WHERE repository_id=$1 AND proposal_id=$2", msg.RepositoryId, request); err != nil {
+	state := "ready"
+	if start {
+		state = "importing"
+	}
+	if _, err := tx.Exec(ctx, "UPDATE repository_imports SET state=$3,proposal_id=NULL WHERE repository_id=$1 AND proposal_id=$2", msg.RepositoryId, request, state); err != nil {
 		return err
 	}
 	if !start {
@@ -96,4 +100,29 @@ func (s *Service) bindImport(ctx context.Context, tx *store.Tx, i *importHandoff
 	start.OpeningTurn = turn
 	start.Goal = PromotionPrompt(start.Goal, historyExcerpt, "")
 	return nil
+}
+
+// PublishImport allows only the main-branch review path. RequestMerge can
+// otherwise merge a non-base branch immediately, which an import never needs.
+func (s *Service) PublishImport(ctx context.Context, tx *store.Tx, repo, id string) error {
+	p, ok, err := readMergeProject(ctx, tx, id, false)
+	if err != nil || !ok || p.repositoryID != repo {
+		return ErrMergeUnavailable
+	}
+	checkout, ok, err := readMainCheckout(ctx, tx, repo)
+	if err != nil || !ok || p.mergeTarget != checkout.baseBranch {
+		return ErrMergeUnavailable
+	}
+	if _, err = s.RequestMerge(ctx, tx, repo, id, ""); err != nil {
+		return err
+	}
+	stored, ok, err := lockStoredMerge(ctx, tx, id)
+	if err != nil || !ok || stored.phase != deliveryPush || stored.approved {
+		return ErrMergeUnavailable
+	}
+	return nil
+}
+
+func (s *Service) SetImportPublished(notify func(context.Context, *store.Tx, string, string) error) {
+	s.importPublished = notify
 }

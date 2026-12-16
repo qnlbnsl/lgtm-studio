@@ -168,6 +168,9 @@ func (b *Board) CheckTeamStart(ctx context.Context, tx *store.Tx, leadID, sprint
 		return invalid("Sprint " + sprint.label() + " is done, so it gets no team lead.")
 	}
 	if p.Import {
+		if sprint.PhaseID == "verify" {
+			return invalid("This deliverable is awaiting an independent reviewer.")
+		}
 		if err := checkImportOrder(ctx, tx, sprint); err != nil {
 			return err
 		}
@@ -208,7 +211,11 @@ func TeamBrief(ctx context.Context, q querier, sprintID, words string) (string, 
 	}
 	var head strings.Builder
 	if importing {
-		head.WriteString("You are the import lead for one approved deliverable. Work on this deliverable alone unless substantial work requires helpers. Do not create a plan, change product code or build architecture. For a design import, use record_design with the committed file and source_paths for supporting files and directories. Use record_mocks only for sample screens. Studio checks their paths at the local commit and opens them without a push. Leave the branch local for the project lead. Respect a decision to skip UI work. Ask before running the website. Verify the result and use move_sprint with to_phase_id done and output describing the evidence.\n")
+		targetPhase := "done"
+		if workflow.Phase(w, "verify") != nil {
+			targetPhase = "verify"
+		}
+		head.WriteString("You are the import lead for one approved deliverable. Work on this deliverable alone unless substantial work requires helpers. Do not create a plan, change product code or build architecture. For a design import, use record_design with the committed file and source_paths for supporting files and directories. Use record_mocks only for sample screens. Studio checks their paths at the local commit and opens them without a push. Leave the branch local for the project lead. Respect a decision to skip UI work. Ask before running the website. Verify every requirement. A loading page with a connection error is a failure. Include desktop and server views with realistic fixtures where requested. Compare fields with the contract and resolve unchecked entries. Call move_sprint with to_phase_id " + targetPhase + " and output describing checks, scope and local commits. Stay available to fix any review findings.\n")
 		head.WriteString("sprint_id: " + sprint.ID + "\n")
 		sprint.PhaseID = "collect"
 	} else {

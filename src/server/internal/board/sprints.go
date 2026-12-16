@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -467,7 +468,14 @@ func (b *Board) moveSprint(ctx context.Context, tx *store.Tx, p project, sprint 
 	phase *webv1.WorkflowPhase, out output, heading string,
 ) error {
 	if p.Import {
-		if phase.GetId() == "collect" {
+		if workflow.Phase(w, "verify") != nil {
+			if phase.GetId() == "verify" && (sprint.PhaseID != "collect" || strings.TrimSpace(out.text) == "" || out.byOwner) {
+				return invalid("Submit the team’s evidence before requesting independent review.")
+			}
+			if (phase.GetId() == "done" || phase.GetId() == "collect") && (!out.reviewed || sprint.PhaseID != "verify") {
+				return invalid("Only an assigned independent review can decide this deliverable.")
+			}
+		} else if phase.GetId() == "collect" {
 			return invalid("Start a team lead for the approved import deliverable.")
 		}
 		if err := checkImportOrder(ctx, tx, sprint); err != nil {
@@ -497,6 +505,30 @@ SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs 
 		return err
 	}
 	// The lead of the sprint's team receives the steps: its team lead, or the project lead.
+	if p.Import && phase.GetId() == "verify" {
+		team, err := sprintTeam(ctx, tx, sprint.ID)
+		if err != nil {
+			return err
+		}
+		return b.tellProjectLead(ctx, tx, p, "Deliverable "+sprint.label()+" is awaiting independent review. Integrate its commits into your local import branch first. Then call start_worker with role reviewer, reviewed_subject_id "+team+", permission_level read_only, the appropriate work_area, complexity and complexity_reason. Omit sprint_id, task_id and branch. The review runs read-only in the import checkout. Studio supplies the review brief and applies the verdict. Keep the team available for fixes. Team evidence:\n"+out.text)
+	}
+	if p.Import && out.reviewed && phase.GetId() == "collect" {
+		team, err := sprintTeam(ctx, tx, sprint.ID)
+		if err != nil {
+			return err
+		}
+		var active bool
+		if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM agents WHERE id=$1 AND state NOT IN ('stopped','failed'))", team).Scan(&active); err != nil {
+			return err
+		}
+		if active && team != p.LeadID {
+			if err = b.tellSprintLead(ctx, tx, p, sprint.ID, "Fix the findings and resubmit with move_sprint to verify. "+out.text); err != nil {
+				return err
+			}
+			return b.tellProjectLead(ctx, tx, p, "Deliverable "+sprint.label()+" returned to its team for fixes. Wait for resubmission. "+out.text)
+		}
+		return b.tellProjectLead(ctx, tx, p, "Restart the team for sprint_id "+sprint.ID+" to fix and resubmit. "+out.text)
+	}
 	if p.Import && phase.GetId() == "done" {
 		return b.tellProjectLead(ctx, tx, p, "Import deliverable "+sprint.label()+" is complete. Verify the result before proceeding.\n"+out.text)
 	}

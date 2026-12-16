@@ -31,10 +31,13 @@ type NoticeSender interface {
 // Notices tells a lead about the changes of its workers, without the lead asking. The Agents part
 // calls WorkerChanged in the write of each change, so the notice is stored in that write.
 type Notices struct {
-	sender NoticeSender
+	importBoard *board.Board
+	sender      NoticeSender
 	// stall is the time without output after which a worker is called stalled, for the notice's text.
 	stall interface{ WorkerStall() time.Duration }
 }
+
+func (n *Notices) SetImportBoard(b *board.Board) { n.importBoard = b }
 
 // NewNotices makes the notices over the Agents part.
 func NewNotices(service *agents.Service) *Notices {
@@ -73,6 +76,14 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, change agents
 	if change.Kind == agents.WorkerTurnEnded && change.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
 		answer, cut, err = agents.LastAnswer(ctx, tx, change.WorkerID, noticeAnswerBytes)
 		if err != nil {
+			return err
+		}
+	}
+	if n.importBoard != nil && worker.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER && change.Kind == agents.WorkerTurnEnded && change.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
+		if cut {
+			answer = ""
+		}
+		if handled, err := n.importBoard.ApplyImportReview(ctx, tx, worker.ID, answer); err != nil || handled {
 			return err
 		}
 	}
