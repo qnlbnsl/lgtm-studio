@@ -1041,6 +1041,11 @@ WHERE id = $1`, r.id, replaced && r.harness != HarnessAntigravity); err != nil {
 	}
 	if sharedMaterial != nil {
 		if sharedDocument {
+			if r.registryID == "claude-acp" {
+				if err := scheduleClaudeRenewal(ctx, tx, r.id, sharedMaterial); err != nil {
+					return nil, err
+				}
+			}
 			err = tx.QueryRow(ctx, `UPDATE sign_ins SET has_token=true,
                 revision=greatest(revision, document_revision) + 1, document_revision=greatest(revision, document_revision) + 1,
                 secret_changed_at=clock_timestamp() WHERE id=$1 RETURNING document_revision`, r.id).Scan(&revision)

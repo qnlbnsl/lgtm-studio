@@ -261,8 +261,12 @@ message lgtm.link.v1.SignInFinished
   3 error_message string
   4 refusal_rule string
 message lgtm.link.v1.GetSignInRequest
+  2 renewal_id string
   1 sign_in_id string
 message lgtm.link.v1.GetSignInResponse
+  7 renewal_id string
+  8 renewal_pending bool
+  9 login_revision uint64
   1 revision uint64
   2 claude_token string oneof=material
   3 session_document bytes oneof=material
@@ -277,6 +281,7 @@ message lgtm.link.v1.SecretVariable
   1 name string
   2 value string
 message lgtm.link.v1.PutSignInRequest
+  7 renewal_id string
   1 sign_in_id string
   2 base_revision uint64
   3 attempt_id string optional

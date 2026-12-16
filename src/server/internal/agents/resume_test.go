@@ -307,6 +307,12 @@ SELECT EXISTS (SELECT FROM thread_items WHERE agent_id=$1 AND number=$2 AND turn
 			if tc.state == "starting" {
 				fail()
 			}
+			if tc.name == "repository" {
+				resume("", initialRecordsGoal, "owner")
+				fail()
+				resume("", initialRecordsGoal, "owner")
+				fail()
+			}
 			const followUp = "  Investigate the failed check.  "
 			first := resume(followUp, followUp, "owner")
 			fail()

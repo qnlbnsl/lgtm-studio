@@ -3,7 +3,9 @@ package link
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -371,16 +373,30 @@ func (c *Calls) GetSignIn(ctx context.Context, signInID string) (*linkv1.GetSign
 	if !validCommandID(signInID) {
 		return nil, fmt.Errorf("%w: the sign-in is not a canonical identifier", ErrCallRefused)
 	}
-	response, err := call(ctx, c, &linkv1.GetSignInRequest{SignInId: signInID}, func(ctx context.Context, client linkv1connect.LinkServiceClient, request *connect.Request[linkv1.GetSignInRequest]) (*connect.Response[linkv1.GetSignInResponse], error) {
-		return client.GetSignIn(ctx, request)
-	})
-	if err != nil {
-		return nil, err
+	var nonce [16]byte
+	rand.Read(nonce[:])
+	request := &linkv1.GetSignInRequest{SignInId: signInID, RenewalId: hex.EncodeToString(nonce[:])}
+	delay := 250 * time.Millisecond
+	for {
+		response, err := call(ctx, c, request, func(ctx context.Context, client linkv1connect.LinkServiceClient, request *connect.Request[linkv1.GetSignInRequest]) (*connect.Response[linkv1.GetSignInResponse], error) {
+			return client.GetSignIn(ctx, request)
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !response.GetRenewalPending() {
+			if response.GetMaterial() == nil || response.GetRenewalId() != "" && response.GetRenewalId() != request.RenewalId {
+				return nil, fmt.Errorf("%w: invalid sign-in reply", ErrCallRefused)
+			}
+			return response, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(delay):
+		}
+		delay = min(2*time.Second, delay*2)
 	}
-	if response.GetMaterial() == nil {
-		return nil, fmt.Errorf("%w: the reply holds no sign-in", ErrCallRefused)
-	}
-	return response, nil
 }
 
 // GetPushToken fetches credentials for one push using the current stream's token. The caller

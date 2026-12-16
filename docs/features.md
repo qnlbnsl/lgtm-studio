@@ -3231,3 +3231,8 @@ An older client is told to update instead of scanning, and it refuses the agent,
 Personal uses the local Studio session and server.
 Connect keeps settings, decisions, projects, and conversations on the selected server.
 The Electron app owns the browser tabs in either mode.
+
+## Sign-in feedback on 2026-12-16
+
+- **Paste feedback** (requested). Hide the extra paste confirmation when Claude Code already displays the pasted input. Keep masked feedback when a terminal hides the input.
+- **Account usage** (under discussion). Show current limits and reset times beside sign-in status in Harnesses. Keep detailed usage history available within the page.

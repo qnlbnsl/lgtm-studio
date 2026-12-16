@@ -29,6 +29,7 @@ type record struct {
 	revision          int64
 	addedAt           time.Time
 	secretChangedAt   time.Time
+	renewAfter        *int64
 }
 
 // machineRow is one row of sign_in_machines.
@@ -45,7 +46,7 @@ type machineRow struct {
 }
 
 const recordColumns = `id, harness, name, position, enabled, default_model_id, has_token, revision, added_at, secret_changed_at,
-    kind, platform, sync_session, document_revision, registry_id`
+    kind, platform, sync_session, document_revision, registry_id, renew_after_ms`
 
 const machineColumns = `sign_in_id, machine_id, state, checked_at, account, preferred, has_session, session_revision, check_failure, harness_description, description_revision,
     EXISTS (SELECT 1 FROM link_commands cmd
@@ -55,7 +56,7 @@ const machineColumns = `sign_in_id, machine_id, state, checked_at, account, pref
 func scanRecord(row interface{ Scan(...any) error }) (record, error) {
 	var r record
 	err := row.Scan(&r.id, &r.harness, &r.name, &r.position, &r.enabled, &r.defaultModel, &r.hasToken,
-		&r.revision, &r.addedAt, &r.secretChangedAt, &r.kind, &r.platform, &r.syncSession, &r.documentRevision, &r.registryID)
+		&r.revision, &r.addedAt, &r.secretChangedAt, &r.kind, &r.platform, &r.syncSession, &r.documentRevision, &r.registryID, &r.renewAfter)
 	return r, err
 }
 

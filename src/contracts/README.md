@@ -120,6 +120,12 @@ and the frame `EndNow` keep their numbers in every version.
 - On 2026-12-10, registry sign-in added an optional menu selection to the ordered input stream in both deployment modes. The website also sends the number and Return for clients that read terminal input. The revision 4 record includes the registry account verification fields.
 - On 2026-12-11, revision 4 gained an optional signed update instruction for managed clients. Only a client advertising its platform artifact and digest can receive an update. A manual chat bound to an account revision requires agent start policy version 2. Older clients can still receive existing governed starts.
 - On 2026-12-15, the Architecture amendment changed revision 4 in place with the same base. It added `architecture.proto`, the arm `architecture` at number 60 of `MachineCall` and `CallReply`, the arm `architecture` at number 70 of the tool request and result of `CallTool`, and the tool set `AGENT_TOOL_SET_ARCHITECTURE` at number 8. The description file `testdata/golden/link-architecture.txt` names the new messages and enums. An older client answers the new machine call with `CALL_ERROR_KIND_UNSUPPORTED`, and the server then refuses the estimate and fails the job with a sentence that asks for an update. An older client refuses a global chat with the new tool set, so the agent fails without a turn, and the job ends with boundaries that follow the folders. These rules apply in Personal and in Connect mode.
+- On 2026-12-16, issue 2321 amended revision 4 in place with the same base.
+  In both modes, a client can claim one Claude renewal with a unique identifier in `GetSignInRequest`.
+  A pending reply carries no material, and the client retries with the same identifier.
+  A renewal write needs the same identifier, client, sign-in and base revision before the lease expires.
+  The login revision separates a silent renewal from a replacement login.
+  Older clients receive access credentials only and cannot publish a renewal.
 - Every message, field and call has a comment that says what it is for.
 
 On 2026-12-08, issue 2112 amended revision 4 in place with the same base.

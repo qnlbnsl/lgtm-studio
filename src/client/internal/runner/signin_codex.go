@@ -334,7 +334,6 @@ func (r *Runner) watchCodexSessions() {
 			return
 		case <-ticker.C:
 			r.sendRenewedCodexSessions(r.ctx)
-			r.syncLiveClaudeProfiles(r.ctx)
 		}
 	}
 }

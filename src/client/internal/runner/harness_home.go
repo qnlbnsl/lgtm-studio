@@ -57,6 +57,7 @@ type harnessSignIn struct {
 	CredentialRevision uint64 `json:",omitempty"`
 	Home               string `json:",omitempty"`
 	// CredentialRevision remains the revision authorized by the launch policy.
+	ClaudeLoginRevision uint64         `json:"-"`
 	ClaudeSyncRevision  uint64         `json:"-"`
 	ClaudeCredentials   []byte         `json:"-"`
 	ClaudeToken         string         `json:",omitempty"`
@@ -191,6 +192,9 @@ func fetchSignIn(ctx context.Context, fetcher SignInFetcher, signInID string) (*
 		return nil, acpSignedOut
 	}
 	response, err := fetcher.GetSignIn(ctx, signInID)
+	if signInDiagnostic(err) != "" {
+		return nil, err
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -255,7 +259,7 @@ func (r *Runner) leadSignIn(ctx context.Context, l *lead, request *linkv1.StartA
 		if err != nil {
 			return harnessSignIn{}, err
 		}
-		if revision := request.GetOwnerAccountRevision(); revision != 0 && fetched.CredentialRevision != revision {
+		if revision := request.GetOwnerAccountRevision(); revision != 0 && !fetched.coversRevision(revision) {
 			return harnessSignIn{}, errSignInStale
 		}
 		signIn = fetched
@@ -337,7 +341,7 @@ func (s *harnessSignIn) material() harnessSignIn {
 		return harnessSignIn{}
 	}
 	return harnessSignIn{
-		SignInID: s.SignInID, CredentialRevision: s.CredentialRevision,
+		SignInID: s.SignInID, CredentialRevision: s.CredentialRevision, ClaudeLoginRevision: s.ClaudeLoginRevision,
 		ClaudeToken: s.ClaudeToken, ClaudeCredentials: s.ClaudeCredentials, CodexSession: s.CodexSession, APIKey: s.APIKey,
 		CloudEnv: s.CloudEnv, CloudFile: s.CloudFile, CursorSession: s.CursorSession,
 		AntigravitySignIn: s.AntigravitySignIn, AntigravityRevision: s.AntigravityRevision, AntigravityDocument: s.AntigravityDocument,
@@ -365,7 +369,7 @@ func fetchHarnessSignIn(ctx context.Context, fetcher SignInFetcher, stateDir, ha
 		if _, _, valid := claudeCredentials(doc.Files[registryClaudeAuth]); !ok || doc.Agent != "claude-acp" || !valid {
 			return nil, acpSignedOut
 		}
-		return &harnessSignIn{ClaudeCredentials: doc.Files[registryClaudeAuth]}, nil
+		return &harnessSignIn{ClaudeCredentials: doc.Files[registryClaudeAuth], ClaudeLoginRevision: response.LoginRevision}, nil
 	case harness == claudeHarness && validClaudeToken(response.GetClaudeToken()):
 		return &harnessSignIn{ClaudeToken: response.GetClaudeToken()}, nil
 	case (harness == claudeHarness || harness == antigravityHarness) && response.GetPlatform() != nil:
@@ -482,8 +486,8 @@ func prepareClaudeCredentials(home string, document []byte) error {
 
 const registryClaudeAuth = registryhome.ClaudeProfile
 
-// A native profile may atomically replace its credential file. Send only that
-// file into the account revision that this running profile actually received.
+// Pull rotated access credentials for managed profiles. The old, client-driven
+// upload path applies only when connected to a server without renewal support.
 func (r *Runner) syncLiveClaudeProfiles(ctx context.Context) {
 	if r.opts.SignIns == nil || r.opts.SignInStore == nil {
 		return
@@ -496,7 +500,32 @@ func (r *Runner) syncLiveClaudeProfiles(ctx context.Context) {
 		}
 	}
 	r.mu.Unlock()
+	current := map[string]*harnessSignIn{}
 	for l, account := range active {
+		if account.ClaudeLoginRevision != 0 {
+			session, ok := registryhome.ReadClaudeSession(account.ClaudeCredentials)
+			if !ok || session.ExpiresAt <= 0 || session.ExpiresAt > time.Now().Add(2*time.Minute).UnixMilli() {
+				continue
+			}
+			id := account.SignInID
+			saved, fetched := current[id]
+			if !fetched {
+				saved, _ = fetchHarnessSignIn(ctx, r.opts.SignIns, r.opts.StateDir, claudeHarness, id)
+				current[id] = saved
+			}
+			if saved == nil || saved.ClaudeLoginRevision != account.ClaudeLoginRevision ||
+				saved.CredentialRevision <= max(account.ClaudeSyncRevision, account.CredentialRevision) {
+				continue
+			}
+			r.mu.Lock()
+			if r.leads[l.id] == l && !l.preparing && l.signIn == account && prepareClaudeCredentials(account.Home, saved.ClaudeCredentials) == nil {
+				next := *account
+				next.ClaudeCredentials, next.ClaudeSyncRevision = saved.ClaudeCredentials, saved.CredentialRevision
+				l.signIn = &next
+			}
+			r.mu.Unlock()
+			continue
+		}
 		document, err := readPrivateFile(filepath.Join(account.Home, ".credentials.json"), claudeSessionLimit)
 		if err != nil || bytes.Equal(document, account.ClaudeCredentials) {
 			continue
@@ -606,6 +635,10 @@ func (d *describer) captureClaudeRenewal(ctx context.Context, source *harnessSig
 	}
 	if err := checkClaudeProfile(document); err != nil {
 		return err
+	}
+	if source.ClaudeLoginRevision != 0 {
+		// An ordinary profile has no authority to replace the server grant.
+		return nil
 	}
 	if d.stageRenewal {
 		_, secrets, _ := claudeCredentials(document)

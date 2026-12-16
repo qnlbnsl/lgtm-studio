@@ -637,6 +637,9 @@ func (x *SignInFinished) GetRefusalRule() string {
 // GetSignInRequest names the sign-in whose secret the machine fetches for a start.
 type GetSignInRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// A unique nonce for this fetch, reused only on a transport retry. A client
+	// that can coordinate renewal supplies it before receiving refresh material.
+	RenewalId string `protobuf:"bytes,2,opt,name=renewal_id,json=renewalId,proto3" json:"renewal_id,omitempty"`
 	// The identifier of the sign-in.
 	SignInId      string `protobuf:"bytes,1,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -673,6 +676,13 @@ func (*GetSignInRequest) Descriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_signins_proto_rawDescGZIP(), []int{6}
 }
 
+func (x *GetSignInRequest) GetRenewalId() string {
+	if x != nil {
+		return x.RenewalId
+	}
+	return ""
+}
+
 func (x *GetSignInRequest) GetSignInId() string {
 	if x != nil {
 		return x.SignInId
@@ -683,9 +693,16 @@ func (x *GetSignInRequest) GetSignInId() string {
 // GetSignInResponse holds the secret of a sign-in for this machine. It is never stored or logged.
 type GetSignInResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// Only the owner of this lease may run a renewal and publish its result.
+	RenewalId string `protobuf:"bytes,7,opt,name=renewal_id,json=renewalId,proto3" json:"renewal_id,omitempty"`
+	// Another caller owns renewal. Retry the same fetch. No material is included.
+	RenewalPending bool `protobuf:"varint,8,opt,name=renewal_pending,json=renewalPending,proto3" json:"renewal_pending,omitempty"`
+	// First revision of this login. Silent rotations preserve this number.
+	// A nonzero value means the server manages refresh credentials.
+	LoginRevision uint64 `protobuf:"varint,9,opt,name=login_revision,json=loginRevision,proto3" json:"login_revision,omitempty"`
 	// The revision of the secret, which grows with each change.
 	Revision uint64 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
-	// The secret. Exactly one is present.
+	// The secret. Exactly one is present unless the renewal is pending.
 	//
 	// Types that are valid to be assigned to Material:
 	//
@@ -726,6 +743,27 @@ func (x *GetSignInResponse) ProtoReflect() protoreflect.Message {
 // Deprecated: Use GetSignInResponse.ProtoReflect.Descriptor instead.
 func (*GetSignInResponse) Descriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_signins_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *GetSignInResponse) GetRenewalId() string {
+	if x != nil {
+		return x.RenewalId
+	}
+	return ""
+}
+
+func (x *GetSignInResponse) GetRenewalPending() bool {
+	if x != nil {
+		return x.RenewalPending
+	}
+	return false
+}
+
+func (x *GetSignInResponse) GetLoginRevision() uint64 {
+	if x != nil {
+		return x.LoginRevision
+	}
+	return 0
 }
 
 func (x *GetSignInResponse) GetRevision() uint64 {
@@ -936,6 +974,8 @@ func (x *SecretVariable) GetValue() string {
 // that does not name a waiting attempt of this machine.
 type PutSignInRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// The lease granted to this machine and base revision, for a managed renewal.
+	RenewalId string `protobuf:"bytes,7,opt,name=renewal_id,json=renewalId,proto3" json:"renewal_id,omitempty"`
 	// The identifier of the sign-in.
 	SignInId string `protobuf:"bytes,1,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
 	// The revision of the secret that the machine holds. A renewal requires the current base
@@ -984,6 +1024,13 @@ func (x *PutSignInRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use PutSignInRequest.ProtoReflect.Descriptor instead.
 func (*PutSignInRequest) Descriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_signins_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *PutSignInRequest) GetRenewalId() string {
+	if x != nil {
+		return x.RenewalId
+	}
+	return ""
 }
 
 func (x *PutSignInRequest) GetSignInId() string {
@@ -1233,11 +1280,17 @@ const file_lgtm_link_v1_signins_proto_rawDesc = "" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x125\n" +
 	"\aoutcome\x18\x02 \x01(\x0e2\x1b.lgtm.link.v1.SignInOutcomeR\aoutcome\x12#\n" +
 	"\rerror_message\x18\x03 \x01(\tR\ferrorMessage\x12!\n" +
-	"\frefusal_rule\x18\x04 \x01(\tR\vrefusalRule\"0\n" +
-	"\x10GetSignInRequest\x12\x1c\n" +
+	"\frefusal_rule\x18\x04 \x01(\tR\vrefusalRule\"O\n" +
+	"\x10GetSignInRequest\x12\x1d\n" +
 	"\n" +
-	"sign_in_id\x18\x01 \x01(\tR\bsignInId\"\xea\x01\n" +
-	"\x11GetSignInResponse\x12\x1a\n" +
+	"renewal_id\x18\x02 \x01(\tR\trenewalId\x12\x1c\n" +
+	"\n" +
+	"sign_in_id\x18\x01 \x01(\tR\bsignInId\"\xd9\x02\n" +
+	"\x11GetSignInResponse\x12\x1d\n" +
+	"\n" +
+	"renewal_id\x18\a \x01(\tR\trenewalId\x12'\n" +
+	"\x0frenewal_pending\x18\b \x01(\bR\x0erenewalPending\x12%\n" +
+	"\x0elogin_revision\x18\t \x01(\x04R\rloginRevision\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x12#\n" +
 	"\fclaude_token\x18\x02 \x01(\tH\x00R\vclaudeToken\x12+\n" +
 	"\x10session_document\x18\x03 \x01(\fH\x00R\x0fsessionDocument\x12\x19\n" +
@@ -1252,8 +1305,10 @@ const file_lgtm_link_v1_signins_proto_rawDesc = "" +
 	"\x11_credentials_file\":\n" +
 	"\x0eSecretVariable\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value\"\x95\x02\n" +
-	"\x10PutSignInRequest\x12\x1c\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"\xb4\x02\n" +
+	"\x10PutSignInRequest\x12\x1d\n" +
+	"\n" +
+	"renewal_id\x18\a \x01(\tR\trenewalId\x12\x1c\n" +
 	"\n" +
 	"sign_in_id\x18\x01 \x01(\tR\bsignInId\x12#\n" +
 	"\rbase_revision\x18\x02 \x01(\x04R\fbaseRevision\x12\"\n" +

@@ -137,7 +137,7 @@ func validatePolicyCredentials(s *linkv1.StartAgent, material *harnessSignIn) er
 		}
 		return nil
 	}
-	if material == nil || material.SignInID != p.Placement.GetSignInId() || material.CredentialRevision != p.Placement.GetCredentialRevision() {
+	if material == nil || material.SignInID != p.Placement.GetSignInId() || !material.coversRevision(p.Placement.GetCredentialRevision()) {
 		return acpDiagnostic{acpChoiceRefused, "The sign-in or its revision changed after the server selected the account."}
 	}
 	return nil

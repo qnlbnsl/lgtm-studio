@@ -696,10 +696,13 @@ func (s *acpSession) configure(ctx context.Context, start *linkv1.StartAgent) (s
 		return sessionChoices{}, acpSignedOut
 	}
 	mode := harnessPermissionMode(s.harness, start.GetPermissionLevel())
-	if !s.safeKey(mode) ||
-		start.ModelId != nil && !s.safeKey(start.GetModelId()) ||
-		start.EffortId != nil && !s.safeKey(start.GetEffortId()) {
-		return sessionChoices{}, acpDiagnostic{acpChoiceRefused, "Studio could not validate the requested settings for safe display."}
+	switch {
+	case !s.safeKey(mode):
+		return sessionChoices{}, acpDiagnostic{acpChoiceRefused, "Studio blocked the permission mode during its secret check."}
+	case start.ModelId != nil && !s.safeKey(start.GetModelId()):
+		return sessionChoices{}, acpDiagnostic{acpChoiceRefused, "Studio blocked the model identifier during its secret check."}
+	case start.EffortId != nil && !s.safeKey(start.GetEffortId()):
+		return sessionChoices{}, acpDiagnostic{acpChoiceRefused, "Studio blocked the effort setting during its secret check."}
 	}
 	if err := s.setConfig(ctx, "mode", mode); err != nil {
 		return sessionChoices{}, err

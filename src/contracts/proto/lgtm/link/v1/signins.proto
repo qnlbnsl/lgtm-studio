@@ -136,17 +136,27 @@ enum SignInOutcome {
 
 // GetSignInRequest names the sign-in whose secret the machine fetches for a start.
 message GetSignInRequest {
+  // A unique nonce for this fetch, reused only on a transport retry. A client
+  // that can coordinate renewal supplies it before receiving refresh material.
+  string renewal_id = 2;
   // The identifier of the sign-in.
   string sign_in_id = 1;
 }
 
 // GetSignInResponse holds the secret of a sign-in for this machine. It is never stored or logged.
 message GetSignInResponse {
+  // Only the owner of this lease may run a renewal and publish its result.
+  string renewal_id = 7;
+  // Another caller owns renewal. Retry the same fetch. No material is included.
+  bool renewal_pending = 8;
+  // First revision of this login. Silent rotations preserve this number.
+  // A nonzero value means the server manages refresh credentials.
+  uint64 login_revision = 9;
   reserved 5;
 
   // The revision of the secret, which grows with each change.
   uint64 revision = 1;
-  // The secret. Exactly one is present.
+  // The secret. Exactly one is present unless the renewal is pending.
   oneof material {
     // The long-lived token of a Claude Code subscription.
     string claude_token = 2;
@@ -183,6 +193,8 @@ message SecretVariable {
 // without attempt_id for a machine that has no session of that sign-in, and one with an attempt_id
 // that does not name a waiting attempt of this machine.
 message PutSignInRequest {
+  // The lease granted to this machine and base revision, for a managed renewal.
+  string renewal_id = 7;
   // The identifier of the sign-in.
   string sign_in_id = 1;
   // The revision of the secret that the machine holds. A renewal requires the current base
