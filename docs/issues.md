@@ -4571,7 +4571,7 @@ Changing the requirement keeps a renamed task and updates its full goal.
 
 ## 2325. An import lead cannot register a repository design file
 
-Only the repository lead has the tool to register an existing design file.
+The repository lead and repository chats can register a committed design file with `record_design`.
 In both modes, an import team lead can see the mockup tools without seeing that tool.
 The design record supports the file, flows, components and values.
 It lacks separate references to the design contract, token stylesheet and brief folders.
