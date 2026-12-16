@@ -65,6 +65,11 @@ func WaitNotice(_ context.Context, _ *store.Tx, change agents.WorkerChange) (str
 // the change, which holds the lock of the machine.
 func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, change agents.WorkerChange) error {
 	if change.ProjectLead {
+		if n.importBoard != nil && change.Kind == agents.WorkerTurnEnded && change.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
+			if err := n.importBoard.ContinueImport(ctx, tx, change.WorkerID); err != nil {
+				return err
+			}
+		}
 		return n.projectLeadChanged(ctx, tx, change)
 	}
 	worker, err := agents.WorkerOf(ctx, tx, change.LeadID, change.WorkerID)

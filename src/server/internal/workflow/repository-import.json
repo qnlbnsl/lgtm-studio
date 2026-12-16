@@ -8,11 +8,11 @@
     },
     {
       "id": "import", "name": "Import", "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_IN_PROGRESS",
-      "steps": "Process approved assignments in order. Use start_worker with role team_lead and sprint_id. Do not call plan_sprint. Use helpers only for substantial work. On submission integrate the team's local commits into your import branch. Start a separate reviewer with role reviewer and the reviewed_subject_id supplied by Studio, omitting sprint_id. Studio applies the review. Keep the team available for fixes until it passes. Retry failures with a new review. Only ask the owner for decisions, missing permissions or genuine blockers. Once all pass, commit .lgtm/studio.json in the project worktree. Use version 1, a short secret-free summary, source set to the full parent commit hash, optional design set to the recorded .fig or .pen path and screens listing every default HTML path. Keep the committed mockup state files and supporting design sources. Check the diff, then call move_project to delivery. Never ask the owner to push a team branch."
+      "steps": "Process approved assignments in order without pausing for status reports, routine checks, or confirmations. Reuse decisions and permissions already granted. Fix issues within scope and continue. Ask the owner only when you need a new decision, a missing permission or help with a real blocker. Use start_worker with role team_lead and sprint_id. Do not call plan_sprint. Use helpers only for substantial work. On submission integrate the team's local commits into your import branch. Start a separate reviewer with role reviewer and the reviewed_subject_id supplied by Studio, omitting sprint_id. Studio applies the review. Keep the team available for fixes until it passes. Retry failures with a new review. Once all pass, commit .lgtm/studio.json in the project worktree. Use version 1, a short secret-free summary, source set to the full parent commit hash, optional design set to the recorded .fig or .pen path and screens listing every default HTML path. Keep the committed mockup state files and supporting design sources. Check the diff, then call move_project to delivery. Never ask the owner to push a team branch."
     },
     {
-      "id": "delivery", "name": "Choose delivery", "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_IN_PROGRESS",
-      "steps": "Summarize the verified work and the committed setup. Direct the owner to the delivery choices in Import deliverables. Studio can open the pull request after consent. No manual Git commands or team branch pushes are needed."
+      "id": "delivery", "name": "Imported locally", "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_DONE",
+      "steps": "The verified import is complete locally. Summarize the results and branch. Do not wait for an answer or ask the owner to publish, review, or perform Git work. Publishing is optional in Import deliverables."
     },
     {
       "id": "publishing", "name": "Publishing", "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_IN_PROGRESS",
@@ -41,9 +41,8 @@
   ],
   "moves": [
     {"from_phase_id":"define","to_phase_id":"import","by":"MOVE_ACTOR_OWNER","gate":"end_result_agreed","label":"Approve requirements"},
-    {"from_phase_id":"import","to_phase_id":"delivery","by":"MOVE_ACTOR_LEAD","label":"Check portable setup"},
+    {"from_phase_id":"import","to_phase_id":"delivery","by":"MOVE_ACTOR_LEAD","label":"Finish verified import"},
     {"from_phase_id":"delivery","to_phase_id":"publishing","by":"MOVE_ACTOR_OWNER","label":"Push and open pull request"},
-    {"from_phase_id":"delivery","to_phase_id":"handover","by":"MOVE_ACTOR_OWNER","label":"Keep local"},
     {"from_phase_id":"queued","to_phase_id":"collect","by":"MOVE_ACTOR_LEAD","label":"Start import"},
     {"from_phase_id":"collect","to_phase_id":"verify","by":"MOVE_ACTOR_LEAD","label":"Submit for review"}
   ],

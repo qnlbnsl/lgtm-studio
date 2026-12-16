@@ -74,7 +74,7 @@ UPDATE end_result_statements SET text='Include the revised artwork and tokens.' 
 }
 
 func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
-	for _, delivery := range []string{"handover", "publishing"} {
+	for _, delivery := range []string{"local", "publishing"} {
 		t.Run(delivery, func(t *testing.T) {
 			f := newFixture(t)
 			f.write("review and deliver", func(ctx context.Context, tx *store.Tx) error {
@@ -83,6 +83,9 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
  ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
  UPDATE projects SET import_request_id='import',import_deliverables='["Capture the app"]' WHERE id='p1';
  DELETE FROM project_stages WHERE project_id='p1';
+ CREATE TABLE agent_waiting_notices(lead_id text);
+ CREATE TABLE requests(project_id text,open boolean);
+ CREATE TABLE thread_items(agent_id text,text text);
  CREATE TABLE repository_imports(repository_id text PRIMARY KEY,state text,proposal_id text);
  INSERT INTO repository_imports VALUES('r1','importing',NULL);
  UPDATE agents SET role='team_lead' WHERE id='builder-1';
@@ -100,6 +103,25 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				var sprint string
 				if err = tx.QueryRow(ctx, "SELECT id FROM sprints WHERE project_id='p1'").Scan(&sprint); err != nil {
 					t.Fatal(err)
+				}
+				before := len(f.told)
+				if _, err = tx.Exec(ctx, "INSERT INTO requests VALUES ('p1',true)"); err != nil {
+					t.Fatal(err)
+				}
+				if err = b.ContinueImport(ctx, tx, "lead-1"); err != nil || len(f.told) != before {
+					t.Fatal("advanced with an open question", err)
+				}
+				if _, err = tx.Exec(ctx, "UPDATE requests SET open=false"); err != nil {
+					t.Fatal(err)
+				}
+				if err = b.ContinueImport(ctx, tx, "lead-1"); err != nil || len(f.told) != before+1 {
+					t.Fatal("missed idle lead", err)
+				}
+				if _, err = tx.Exec(ctx, "INSERT INTO thread_items VALUES('lead-1',$1)", strings.TrimPrefix(f.told[before], "lead-1: ")); err != nil {
+					t.Fatal(err)
+				}
+				if err = b.ContinueImport(ctx, tx, "lead-1"); err != nil || len(f.told) != before+1 {
+					t.Fatal("repeat wake", err)
 				}
 				if err = b.StartTeam(ctx, tx, "lead-1", "builder-1", sprint); err != nil {
 					t.Fatal(err)
@@ -137,8 +159,19 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				head := strings.Repeat("a", 40)
 				published := false
 				b.SetImportDelivery(func(context.Context, *store.Tx, string) (string, string, error) { return head, "", nil }, func(context.Context, *store.Tx, string, string) error { published = true; return nil })
-				if _, err := b.MoveProject(ctx, tx, "lead-1", &linkv1.MoveProjectRequest{ToPhaseId: "delivery"}); err != nil {
+				if delivery == "local" {
+					if err = b.ContinueImport(ctx, tx, "lead-1"); err != nil {
+						t.Fatal(err)
+					}
+				} else if _, err := b.MoveProject(ctx, tx, "lead-1", &linkv1.MoveProjectRequest{ToPhaseId: "delivery"}); err != nil {
 					t.Fatal(err)
+				}
+				var localState string
+				if err := tx.QueryRow(ctx, "SELECT state FROM repository_imports WHERE repository_id='r1'").Scan(&localState); err != nil || localState != "ready" || published {
+					t.Fatal("verified local setup was blocked on owner action", err)
+				}
+				if delivery == "local" {
+					return nil
 				}
 				if _, err := b.MoveProject(ctx, tx, "lead-1", &linkv1.MoveProjectRequest{ToPhaseId: delivery}); err == nil {
 					t.Fatal("agent could choose delivery")

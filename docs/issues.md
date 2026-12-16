@@ -4617,7 +4617,8 @@ On 2026-12-16, a lead reported missing screens and failed previews in a complete
 In Personal and Connect, each new import requires an independent review of each submission.
 Failed checks return to the team.
 The delivery check reads the committed setup and compares recorded assets with the import branch.
-The owner can keep the branch local or authorize a GitHub pull request.
+Studio completes the import locally without another question.
+The owner can later authorize a GitHub pull request.
 The merge needs separate approval.
 
 ## 2331. Supporting design sources pushed the canvas below the window

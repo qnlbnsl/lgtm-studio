@@ -53,7 +53,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
  EXISTS(SELECT 1 FROM requests r WHERE r.id=i.proposal_id AND r.open),
  EXISTS(SELECT 1 FROM projects ip JOIN project_stages ps ON ps.project_id=ip.id
   WHERE ip.repository_id=f.repository_id AND ip.import_request_id IS NOT NULL
-  AND NOT ip.deleted AND NOT ip.archived AND ps.phase_id<>'handover')
+  AND NOT ip.deleted AND NOT ip.archived AND ps.phase_id NOT IN ('handover','delivery','publishing'))
  FROM repository_folders f LEFT JOIN repository_imports i ON i.repository_id=f.repository_id
  LEFT JOIN chat_read_ups u ON u.repository_id=f.repository_id
  LEFT JOIN projects p ON p.id=$2 AND p.repository_id=f.repository_id
