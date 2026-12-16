@@ -10,6 +10,9 @@ export const SAMPLE = 'sample';
 /** The address the build fixed, or null when the website asks for one. */
 export function fixedAddress(): string | null {
   const v = import.meta.env.VITE_LGTM_SERVER;
+  // The native launcher shares the server's fixed-origin bundle. Only its
+  // Personal window can choose a different server through the desktop bridge.
+  if (v === '/' && typeof window !== 'undefined' && window.studioConnect) return null;
   return typeof v === 'string' && v.trim() ? v.trim() : null;
 }
 export function rememberedAddress(): string | null { try { return localStorage.getItem(KEY); } catch { return null; } }
