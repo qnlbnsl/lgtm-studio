@@ -4560,3 +4560,19 @@ An automatic restart still belongs to Studio.
 The secret filter could learn a model identifier from the registry account's settings or a short marker from its cache.
 Both modes now isolate the Claude credential file from those unrelated files.
 A refusal identifies the affected setting without displaying its value.
+
+## 2324. An import task used the full requirement as its title
+
+The import board copied the first 256 bytes of the requirement into the task name.
+The survey had already supplied a title before the lead expanded the requirement.
+In Personal and Connect, the board now matches the proposed title by statement number.
+A later addition uses the short title rules for projects.
+Changing the requirement keeps a renamed task and updates its full goal.
+
+## 2325. An import lead cannot register a repository design file
+
+Only the repository lead has the tool to register an existing design file.
+In both modes, an import team lead can see the mockup tools without seeing that tool.
+The design record supports the file, flows, components and values.
+It lacks separate references to the design contract, token stylesheet and brief folders.
+A blocked first deliverable holds up every later import deliverable.

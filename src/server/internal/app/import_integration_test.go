@@ -176,7 +176,15 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		if state != "ready" || phase != "define" || count != 2 {
 			t.Fatalf("unexpected initial stage %v %v %v", state, phase, count)
 		}
-		if err := work.AgreeEndResult(ctx, tx, project, 1); err != nil {
+		firstNumber := uint32(1)
+		goal := "The finished capture includes all of the screens requested by the owner. " + strings.Repeat("Keep the captions intact. ", 14)
+		draft, err := work.WriteEndResult(ctx, tx, lead.AgentId, &linkv1.WriteEndResultRequest{
+			Statements: []*linkv1.StatementSpec{{Number: &firstNumber, Text: goal}},
+		})
+		if err != nil {
+			return err
+		}
+		if err := work.AgreeEndResult(ctx, tx, project, draft.Revision); err != nil {
 			return err
 		}
 		if err := tx.QueryRow(ctx, `SELECT phase_id,(SELECT count(*) FROM sprints WHERE project_id=$1 AND phase_id='queued' AND plan='') FROM project_stages WHERE project_id=$1`, project).Scan(&phase, &count); err != nil {
@@ -189,6 +197,13 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		if err := tx.QueryRow(ctx, `SELECT a.id,b.id FROM sprints a JOIN sprints b ON a.project_id=b.project_id WHERE a.project_id=$1 AND a.number=1 AND b.number=2`, project).Scan(&first, &second); err != nil {
 			return err
 		}
+		var title, fullGoal string
+		if err := tx.QueryRow(ctx, "SELECT name,goal FROM sprints WHERE id=$1", first).Scan(&title, &fullGoal); err != nil {
+			return err
+		}
+		if title != "Capture the screens" || fullGoal != goal {
+			t.Fatalf("import lost its short title or full requirement: title=%q goal length=%d", title, len(fullGoal))
+		}
 		if err := work.CheckTeamStart(ctx, tx, lead.AgentId, first); err != nil {
 			return err
 		}
@@ -199,7 +214,8 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		if err != nil {
 			return err
 		}
-		if !strings.Contains(brief, "move_sprint") || !strings.Contains(brief, first) {
+		if !strings.Contains(brief, "move_sprint") || !strings.Contains(brief, first) ||
+			!strings.Contains(brief, title) || !strings.Contains(brief, goal) {
 			t.Fatal("The deliverable lead did not get its assignment.")
 		}
 		if _, err := work.MoveProject(ctx, tx, lead.AgentId, &linkv1.MoveProjectRequest{ToPhaseId: "handover"}); err == nil {
