@@ -4463,7 +4463,8 @@ State: Open.
 On 2026-12-15, the Architecture and chat migrations ran before the migration that creates repositories.
 PostgreSQL rejected the foreign keys.
 
-The store now installs the Projects schema first after its own tables.
+The store now installs Architecture and chats after Projects.
+Projects still follows Machines and Agents so that the machine removal trigger and folder holds are preserved.
 A job and four conversation tests passed on a disposable PostgreSQL database.
 
 ## 2311. The Architecture scan reads the working tree, not the Git index
@@ -4513,3 +4514,17 @@ A graph that has lost its scan cannot silently fall back to a different version.
 
 On 2026-12-15, the database comparison found that an earlier SQLite migration allowed a missing repository identifier.
 The upgrade now requires the identifier in both databases.
+
+## 2318. An Architecture refresh could redirect a question in progress
+
+On 2026-12-15, the chat panel offered a second message field that omitted the selected graph.
+A refresh could also change the tools of an agent that was answering a question.
+The board now has one question field.
+The server checks for an active turn before switching graphs or starting another agent analysis.
+The page offers the account picker again when an agent stops or fails.
+
+## 2319. A later question could increase the cost of a finished analysis
+
+On 2026-12-15, both planning turns could end before the server saved the graph.
+The next question then counted toward the same analysis.
+The server now closes the cost record once the final planning turn has ended.

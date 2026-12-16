@@ -150,6 +150,14 @@ func TestAgentThatEndsWithoutAPlanIsRemindedOnceAndThenTheFoldersDecide(t *testi
 	if job.state != jobSucceeded || !slices.Contains(job.warnings, warnNoPlan) || job.failure != 0 {
 		t.Fatalf("The job did not fall back to the folders with a warning: %+v", job)
 	}
+	if job.costOpen {
+		t.Fatal("The second turn already ended, but the cost window is still open")
+	}
+	f.usage("agent-1", 3, 900, 900, "5000000000")
+	f.turnEnds("agent-1", f.machine)
+	if later := f.job(started.GetId()); later.tokens != job.tokens {
+		t.Fatal("A later question was billed to the finished analysis")
+	}
 	if built := f.engine.last(); built.Plan != nil || built.AgentReviewed {
 		t.Fatalf("The fallback graph claims the agent's review.")
 	}

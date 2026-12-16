@@ -125,3 +125,35 @@ func TestQuestionStaysOnSelectedGraph(t *testing.T) {
 		t.Fatal("Changing snapshots did not isolate the two conversations")
 	}
 }
+
+func TestAgentRefreshCannotRedirectAnActiveQuestion(t *testing.T) {
+	f := newFixture(t)
+	first := f.succeed(false)
+	reply, err := f.svc.AskArchitecture(t.Context(), connect.NewRequest(&lgtmv1.AskArchitectureRequest{
+		RepositoryId: f.repo, GraphId: first.graphID, Text: "Explain this version.", Harness: "claude", SignInId: "sign-in-1", ModelId: "model-1",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.chats.mu.Lock()
+	f.chats.busy = true
+	f.chats.mu.Unlock()
+	_, err = f.svc.StartArchitectureAnalysis(t.Context(), connect.NewRequest(f.startRequest(true, true)))
+	if code(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("Refresh during a question returned %v", err)
+	}
+	if f.rows("architecture_jobs", f.repo) != 1 {
+		t.Fatal("A second analysis was started")
+	}
+	if text := f.lookup(reply.Msg.GetAgentId()).GetArchitecture().GetText(); !strings.Contains(text, "rev1") {
+		t.Fatalf("The question changed scans: %q", text)
+	}
+	f.chats.mu.Lock()
+	f.chats.busy = false
+	f.chats.mu.Unlock()
+	refresh := f.startJob(true, true)
+	f.planning(refresh.GetId())
+	if starts, sends := f.chats.counts(); starts != 1 || sends != 1 {
+		t.Fatal("The idle conversation was not reused")
+	}
+}

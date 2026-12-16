@@ -492,6 +492,9 @@ func (s *Service) agentEnded(ctx context.Context, chats Conversations, job jobRo
 func (s *Service) reachAgent(ctx context.Context, tx *store.Tx, chats Conversations, job *jobRow, repo repoRow, entry *built) error {
 	choice := AgentChoice{ClientID: job.machineID, Harness: job.harness, SignInID: job.signInID, ModelID: job.modelID, EffortID: job.effortID}
 	changes := compareScans(entry.previous, entry.scan)
+	if err := s.checkAvailable(ctx, tx, repo); err != nil {
+		return err
+	}
 	historical, err := repo.historical(ctx, tx)
 	if err != nil {
 		return err

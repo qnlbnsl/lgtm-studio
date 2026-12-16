@@ -142,6 +142,17 @@ WHERE c.id = $1 AND NOT r.removed`, chatID).Scan(&agentID)
 	return err
 }
 
+// Busy checks the live agent before a job or a different graph takes over its tools.
+// The caller holds the repository lock shared with question delivery.
+func (c *ArchitectureConversations) Busy(ctx context.Context, tx *store.Tx, chatID string) (bool, error) {
+	var busy bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (
+ SELECT 1 FROM chats c JOIN agents a ON a.id = c.agent_id
+ WHERE c.id = $1 AND c.architecture_repository_id IS NOT NULL AND a.state IN ('starting','working')
+)`, chatID).Scan(&busy)
+	return busy, err
+}
+
 // Interrupt asks the agent of a conversation to stop, for a person who cancels an analysis while
 // the agent plans. A conversation that is gone needs nothing. The next analysis starts a new
 // conversation.

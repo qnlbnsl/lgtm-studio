@@ -287,6 +287,7 @@ type fakeChats struct {
 	// ended holds the chats whose agent failed without a turn.
 	ended map[string]bool
 	// refuseAgent makes every started agent fail without a turn, as an older client does.
+	busy        bool
 	refuseAgent bool
 	startErr    error
 	sendErr     error
@@ -309,6 +310,12 @@ func (c *fakeChats) Start(_ context.Context, _ *store.Tx, repositoryID string, c
 		c.ended[conversation.ChatID] = true
 	}
 	return conversation, nil
+}
+
+func (c *fakeChats) Busy(context.Context, *store.Tx, string) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.busy, nil
 }
 
 func (c *fakeChats) Interrupt(_ context.Context, _ *store.Tx, chatID string) error {

@@ -117,6 +117,9 @@ func (s *Service) AskArchitecture(ctx context.Context, req *connect.Request[lgtm
 				choice = repo.choice()
 				choice.ClientID = machineID
 			}
+			if err := s.checkAvailable(ctx, tx, repo); err != nil {
+				return nil, err
+			}
 			if !supportedHarness(choice.Harness) || choice.SignInID == "" {
 				return nil, errChoice
 			}

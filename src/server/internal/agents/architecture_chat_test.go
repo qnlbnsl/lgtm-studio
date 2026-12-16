@@ -400,6 +400,15 @@ func TestSQLiteArchitectureConversations(t *testing.T) {
 	}
 
 	first := start("Read the scan.")
+	if err := f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		busy, err := conversations.Busy(ctx, tx, first.ChatID)
+		if err == nil && !busy {
+			t.Error("A starting agent must finish before a refresh can take over")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	starts := f.starts(t)
 	requireArchitectureStart(t, f, starts[len(starts)-1], first.AgentID, first.ChatID)
 	if !scalar[bool](t, f, `

@@ -28,7 +28,7 @@ export function chatStatus(s: State, chat: Chat): string {
   return agentWaitWord(s, agent) ?? (agent.state === 'idle' ? '' : workerStateWord(agent));
 }
 
-export function ChatConversation({ s, chat, compact = false, focusId }: { s: State; chat: Chat; compact?: boolean; focusId?: string }) {
+export function ChatConversation({ s, chat, compact = false, focusId, hideComposer }: { s: State; chat: Chat; compact?: boolean; focusId?: string; hideComposer?: boolean }) {
   const scope = captureSession();
   const agent = chatAgent(s, chat);
   const [promoting, setPromoting] = useState(false);
@@ -36,7 +36,7 @@ export function ChatConversation({ s, chat, compact = false, focusId }: { s: Sta
     <ChatHeader key={chat.id} chat={chat} compact={compact} onPromoting={setPromoting} />
     {agent && scope
       ? <RealAgentThread key={agent.id} s={{ ...s, agents: [...s.agents, agent] }} agent={agent} scope={scope}
-          focusId={focusId} readOnly={promoting || chat.state === ChatState.PROMOTING} />
+          focusId={focusId} hideComposer={hideComposer} readOnly={promoting || chat.state === ChatState.PROMOTING} />
       : <div class="empty" role="status">
         {t('mission.lead_rows.loading_thread')}
         {scope && <button type="button" class="btn" onClick={() => refreshAgents(scope)}>{t('action_runs.retry')}</button>}

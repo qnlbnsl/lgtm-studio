@@ -351,3 +351,21 @@ func TestPostgresRunsAJobAndKeepsRepositoriesApart(t *testing.T) {
 		}
 	}
 }
+
+func TestWatchDropsExitedAgentWithoutReload(t *testing.T) {
+	for name, event := range map[string]*linkv1.Event{
+		"stopped":      {Report: &linkv1.Event_AgentEnded{AgentEnded: &linkv1.AgentEnded{AgentId: "agent-1"}}},
+		"start failed": {Report: &linkv1.Event_AgentStartFailed{AgentStartFailed: &linkv1.AgentStartFailed{AgentId: "agent-1"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, _ := withAgent(t)
+			next := f.serve().watch(t, f.repo)
+			next("the live conversation", func(s *lgtmv1.ArchitectureState) bool { return s.GetChatId() == "chat-1" })
+			f.chats.mu.Lock()
+			f.chats.ended = map[string]bool{"chat-1": true}
+			f.chats.mu.Unlock()
+			f.write(func(ctx context.Context, tx *store.Tx) error { return f.svc.agentExited(ctx, tx, f.machine, event) })
+			next("the detached conversation", func(s *lgtmv1.ArchitectureState) bool { return s.GetChatId() == "" && s.GetAgentId() == "" })
+		})
+	}
+}

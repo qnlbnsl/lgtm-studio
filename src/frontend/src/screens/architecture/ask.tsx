@@ -1,8 +1,8 @@
 // Asking the Architecture agent: the question field under the board, and the dedicated conversation beside it.
 //
 // A repository has one Architecture conversation. The server creates it on the first question, and for that it needs
-// an account, so the panel asks for the harness and the sign-in once. Every later question goes to the same
-// conversation. An answer arrives on the watch of the page, and the page draws it on the board.
+// an account, so the panel asks for the harness and the sign-in once. Only the board's Ask bar
+// carries the selected graph and items. A generic chat composer would bypass that routing.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Chat } from '@lgtm/api/chats';
 import { cx, Icon } from '../../lib';
@@ -114,7 +114,7 @@ export function ChatPanel({ s, scope, repositoryId, chatId, clientName, account,
   </aside>;
   return <aside class="arch-chat" aria-label={t('architecture.ask.chat_title')}>
     {head}
-    {chat ? <ChatConversation key={chat.id} s={s} chat={chat} compact />
+    {chat?.id === chatId ? <ChatConversation key={chat.id} s={s} chat={chat} compact hideComposer />
       : failed ? <p class="arch-note error" role="alert">{failed} <button type="button" class="link" onClick={() => setTurn(turn + 1)}>{t('action_runs.retry')}</button></p>
       : <p class="arch-list-empty muted" role="status">{t('app.app.loading')}</p>}
   </aside>;

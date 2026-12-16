@@ -525,7 +525,8 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
   const [draft, setDraft] = useState('');
   const [named, setNamed] = useState<string[]>([]);
   const [silent, setSilent] = useState('');
-  const chatId = state.chatId;
+  const agent = s.chatAgents?.get(state.agentId);
+  const chatId = agent?.state === 'failed' || agent?.state === 'stopped' ? '' : state.chatId;
   const account = useAccount(s, scope, info.clientId, info.clientName, place.chat && !chatId);
   // Without a named item, a question is about what the person looks at: the selected item, or the open board.
   const looking = place.item || place.focus;

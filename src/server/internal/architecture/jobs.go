@@ -166,7 +166,8 @@ func (s *Service) StartArchitectureAnalysis(ctx context.Context, req *connect.Re
 			if !exists {
 				return nil, errNoRepository
 			}
-			if _, err := lockRepo(ctx, tx, repositoryID); err != nil {
+			repo, err := lockRepo(ctx, tx, repositoryID)
+			if err != nil {
 				return nil, err
 			}
 			if running, ok, err := runningJob(ctx, tx, repositoryID); err != nil {
@@ -175,6 +176,11 @@ func (s *Service) StartArchitectureAnalysis(ctx context.Context, req *connect.Re
 				return proto.Marshal(&lgtmv1.StartArchitectureAnalysisResponse{
 					Job: &lgtmv1.ArchitectureJob{Id: running.id}, AlreadyRunning: true,
 				})
+			}
+			if msg.GetUseAgent() {
+				if err := s.checkAvailable(ctx, tx, repo); err != nil {
+					return nil, err
+				}
 			}
 			place, err := readFolder(ctx, tx, repositoryID, folderID)
 			if err != nil {
@@ -316,7 +322,13 @@ func (s *Service) closeJob(ctx context.Context, tx *store.Tx, job *jobRow, repo 
 		return err
 	}
 	job.leaseUntil = nil
-	return s.readCost(ctx, tx, job, repo)
+	if err := s.readCost(ctx, tx, job, repo); err != nil {
+		return err
+	}
+	if job.turnsEnded > 0 {
+		job.costOpen = false
+	}
+	return nil
 }
 
 // readCost copies the tokens and the estimated price of the dedicated agent since the job started
@@ -349,6 +361,20 @@ func (s *Service) release(job jobRow) {
 		defer cancel()
 		s.scanCancel(ctx, job)
 	}()
+}
+
+// checkAvailable prevents switching the tool context of a turn that still has work to do.
+func (s *Service) checkAvailable(ctx context.Context, tx *store.Tx, repo repoRow) error {
+	if chats := s.chats(); chats != nil && repo.chatID != "" {
+		busy, err := chats.Busy(ctx, tx, repo.chatID)
+		if err != nil {
+			return err
+		}
+		if busy {
+			return errAnswering
+		}
+	}
+	return nil
 }
 
 // interruptPlanning detaches the stopped conversation in the same write that

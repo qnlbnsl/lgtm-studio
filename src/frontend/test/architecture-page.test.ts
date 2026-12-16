@@ -645,5 +645,10 @@ describe('the Architecture page', () => {
     first.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
     await vi.waitFor(() => expect(architecture.askArchitecture).toHaveBeenCalledTimes(1));
     expect(architecture.askArchitecture.mock.calls[0]![0]).toMatchObject({ repositoryId: 'repo', text: 'How does sign-in work?', graphId: 'g1', ...account });
+    // The server may detach a conversation after a cancelled analysis.
+    watch.saved({ graph: info('g1'), freshness: fresh, chatId: 'chat-9', agentId: 'agent-9' });
+    await vi.waitFor(() => expect(root.querySelector('form.arch-first')).toBeNull());
+    watch.saved({ graph: info('g1'), freshness: fresh });
+    await vi.waitFor(() => expect(root.querySelector('form.arch-first')).not.toBeNull());
   });
 });

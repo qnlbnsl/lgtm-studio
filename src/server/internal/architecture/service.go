@@ -198,9 +198,25 @@ func (s *Service) online(machineID string) bool {
 func (s *Service) Register(parts Parts) error {
 	return parts.RegisterPart(link.PartHooks{
 		ReportObserved: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
-			link.ReportTurnEnded: s.TurnEnded,
+			link.ReportTurnEnded:        s.TurnEnded,
+			link.ReportAgentEnded:       s.agentExited,
+			link.ReportAgentStartFailed: s.agentExited,
 		},
 	})
+}
+
+// agentExited wakes the page in the same transaction as the terminal report.
+// The next snapshot checks the committed agent state before showing the chat.
+func (s *Service) agentExited(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+	id := event.GetAgentEnded().GetAgentId()
+	if id == "" {
+		id = event.GetAgentStartFailed().GetAgentId()
+	}
+	repo, known, err := repoOfAgent(ctx, tx, id)
+	if err != nil || !known || repo.clientID != machineID || repo.chatID == "" {
+		return err
+	}
+	return changed(tx, repo.repositoryID)
 }
 
 // Run picks up the running jobs that no process drives, now and on every tick, until the context

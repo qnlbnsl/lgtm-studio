@@ -159,18 +159,19 @@ func applyMigrations(ctx context.Context, tx transaction, manifest map[string][]
 
 	order := make([]string, 0, len(manifest))
 	order = append(order, storePart)
-	// Architecture and chats reference repositories on their first migration.
-	// Create the owning part before any consumers, even on a fresh database.
-	if _, present := manifest["projects"]; present {
-		order = append(order, "projects")
-	}
-	others := len(order)
+	// Projects installs triggers and backfills from Machines and Agents when
+	// present. Preserve their order and defer only the repository consumers.
 	for part := range manifest {
-		if part != storePart && part != "projects" {
+		if part != storePart && part != "architecture" && part != "chats" {
 			order = append(order, part)
 		}
 	}
-	slices.Sort(order[others:])
+	slices.Sort(order[1:])
+	for _, part := range []string{"architecture", "chats"} {
+		if _, present := manifest[part]; present {
+			order = append(order, part)
+		}
+	}
 
 	local, sqlite := tx.(*sqliteTx)
 	for _, part := range order {

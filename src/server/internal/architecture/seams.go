@@ -46,6 +46,8 @@ type Conversations interface {
 	// Send adds a message to the conversation and wakes its agent. It returns ErrNoConversation
 	// when the chat is gone or its agent can no longer take a message.
 	Send(ctx context.Context, tx *store.Tx, chatID, text string) error
+	// Busy reports whether the current agent is still starting or answering.
+	Busy(ctx context.Context, tx *store.Tx, chatID string) (bool, error)
 	// Interrupt stops the agent of a conversation, so that a cancelled analysis spends no more
 	// tokens. The conversation ends with it, and the next question starts a new one. A
 	// conversation that is already gone needs nothing and gives no error.

@@ -486,8 +486,9 @@ SELECT id FROM architecture_jobs WHERE repository_id = $1 AND cost_open ORDER BY
 		case job.planning():
 			job.turnsEnded++
 			tx.AfterCommit(func() { s.wake(jobID) })
-		case !job.running():
-			// The turn that was open when the job ended is counted now, and the books close.
+		default:
+			// A plan may already be accepted while the graph is still building.
+			// This turn closes the cost window in either order.
 			job.costOpen = false
 		}
 		if err := saveJob(ctx, tx, job); err != nil {

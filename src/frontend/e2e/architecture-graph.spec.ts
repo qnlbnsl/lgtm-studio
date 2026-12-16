@@ -349,6 +349,8 @@ test('a question opens the dedicated conversation beside the graph, and the answ
   const chat = page.getByRole('complementary', { name: 'Architecture conversation', ...exact });
   await expect(chat).toBeVisible();
   await expect(chat).toContainText('What happens after I approve an import?');
+  // Only the board's question field sends the selected graph and its item references.
+  await expect(chat.getByRole('textbox')).toHaveCount(0);
   await expect(field).toHaveValue('');
   expect(place(page).get('ask')).toBe('1');
   expect(site.control.state(repository).answers).toHaveLength(0);
@@ -368,7 +370,7 @@ test('a question opens the dedicated conversation beside the graph, and the answ
     expect(await boardShare(page)).toBeGreaterThanOrEqual(0.6);
     await expect(answer).toContainText('Approving an import starts in the website');
   }
-  // The floating chat button stays clear of the question field while the conversation brings its own message field.
+  // The floating chat button stays clear of the question field while the conversation is open.
   await expectChatButtonClear(page);
   await unfold(answer);
   const items = answer.getByRole('list', { name: 'Items of the answer', ...exact }).getByRole('button');
