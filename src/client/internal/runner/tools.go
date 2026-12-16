@@ -215,6 +215,9 @@ func (m *mcpToolServer) call(ctx context.Context, raw json.RawMessage) map[strin
 	if err != nil {
 		return toolError(err.Error())
 	}
+	if result := response.GetArchitecture(); result != nil && request.GetArchitecture() != nil {
+		return architectureResult(request.GetArchitecture(), result)
+	}
 	return toolResult(response)
 }
 
@@ -252,6 +255,9 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		return toolError(sentence)
 	case *linkv1.CallToolResponse_BrowserTab:
 		value = map[string]string{"result": result.BrowserTab.GetResult()}
+	case *linkv1.CallToolResponse_Architecture:
+		// The agent reads the server's text as it is, not as a JSON value.
+		return architectureResult(nil, result.Architecture)
 	case *linkv1.CallToolResponse_StartWorker:
 		// An empty model or effort is the harness's default.
 		fields := map[string]any{
@@ -483,6 +489,9 @@ func runActionInputs(raw json.RawMessage) (map[string]*structpb.Value, json.RawM
 func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, string) {
 	if len(bytes.TrimSpace(raw)) == 0 || string(bytes.TrimSpace(raw)) == "null" {
 		raw = json.RawMessage("{}")
+	}
+	if slices.Contains(architectureToolNames, name) {
+		return architectureToolRequest(name, raw)
 	}
 	if name == "start_worker" || name == "message_worker" {
 		request, refusal := boardToolRequest(name, raw)
@@ -788,6 +797,7 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 	definitions = append(definitions, askToolDefinitions(str, object)...)
 	definitions = append(definitions, projectToolDefinitions(str, object)...)
 	definitions = append(definitions, mockupToolDefinitions(str, object)...)
+	definitions = append(definitions, architectureToolDefinitions(str, object)...)
 	definitions = append(definitions, toolSchema{"run_action", object(
 		"Queue a GitHub Actions workflow on a commit of your checkout. The receipt names the queued run. Use read_action_run for its current state. You will receive a notice when the run ends.",
 		map[string]any{
@@ -1284,6 +1294,9 @@ func (s toolScope) names() []string {
 		return workerToolNames
 	case linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT:
 		return projectChatToolNames
+	case linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE:
+		// The dedicated Architecture agent has its eight tools and no other (tools_architecture.go).
+		return architectureToolNames
 	default:
 		return nil
 	}

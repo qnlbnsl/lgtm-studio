@@ -348,7 +348,7 @@ function Elapsed({ from }: { from: number }) {
   return <span class="num">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>;
 }
 
-export function RealAgentThread({ s, agent, scope, project, readOnly, focusId }: { s: State; agent: Agent; scope: SessionScope; project?: Project; readOnly?: boolean; focusId?: string }) {
+export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, hideComposer }: { s: State; agent: Agent; scope: SessionScope; project?: Project; readOnly?: boolean; focusId?: string; hideComposer?: boolean }) {
   const projectId = project?.id;
   const hasWork = !!projectId && workOffered();
   useBoard(s, hasWork ? { projectId: projectId! } : null);
@@ -478,7 +478,7 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId }:
     <ThreadView viewport={viewport} activity={activityBar} layout={project ? 'page' : 'column'} center={!!project} real rows={realRows(s, scope, view, shown, now, progress)} resetKey={agent.id} history={thread} focusId={focusId}
       label={tx('mission.lead_rows.conversation_with_the_name', { name: agent.name.toLowerCase() })}
       empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
-    {!interactive && !readOnly && (project ? <Composer s={composerState} agentId={agent.id} center leadActions={actions} /> : <div class="mc-box">
+    {!interactive && !readOnly && !hideComposer && (project ? <Composer s={composerState} agentId={agent.id} center leadActions={actions} /> : <div class="mc-box">
       <div class="mc-unit"><Composer s={composerState} agentId={agent.id} bare leadActions={actions} /></div>
     </div>)}
   </>;

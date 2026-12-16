@@ -1,0 +1,142 @@
+// Asking the Architecture agent: the question field under the board, and the dedicated conversation beside it.
+//
+// A repository has one Architecture conversation. The server creates it on the first question, and for that it needs
+// an account, so the panel asks for the harness and the sign-in once. Only the board's Ask bar
+// carries the selected graph and items. A generic chat composer would bypass that routing.
+import { useEffect, useRef, useState } from 'preact/hooks';
+import type { Chat } from '@lgtm/api/chats';
+import { cx, Icon } from '../../lib';
+import { architectureChat, QUESTION_BYTES } from '../../server/architecture';
+import { reason, refreshAgents, type SessionScope } from '../../server/sync';
+import { t } from '../../texts';
+import type { State } from '../../types';
+import { ChatConversation } from '../scoped-chat';
+import { AccountFields, type AccountView } from './account';
+
+/** One item that a question is about. */
+export interface About { id: string; label: string }
+
+const bytes = (text: string) => new TextEncoder().encode(text).length;
+
+interface AskBarProps {
+  about: readonly About[];
+  /** True while a question is on its way. */
+  busy: boolean;
+  error: string;
+  chatOpen: boolean;
+  onAsk: (text: string) => Promise<boolean> | boolean;
+  onForget: (id: string) => void;
+  onChat: () => void;
+}
+
+/** The question field that is always at hand under the board. */
+export function AskBar({ about, busy, error, chatOpen, onAsk, onForget, onChat }: AskBarProps) {
+  const [text, setText] = useState('');
+  const tooLong = bytes(text) > QUESTION_BYTES;
+  const ready = !!text.trim() && !tooLong && !busy;
+  return <form class="arch-ask" aria-label={t('architecture.ask.title')} onSubmit={(e) => {
+    e.preventDefault();
+    if (!ready) return;
+    void Promise.resolve(onAsk(text.trim())).then((sent) => { if (sent) setText(''); });
+  }}>
+    {about.length > 0 && <div class="arch-ask-about">
+      <span class="muted">{t('architecture.ask.about')}</span>
+      {about.map((item) => <span key={item.id} class="chip">{item.label}
+        <button type="button" aria-label={t('architecture.ask.forget', { name: item.label })} onClick={() => onForget(item.id)}><Icon name="x" size={11} /></button>
+      </span>)}
+    </div>}
+    <div class="arch-ask-row">
+      <Icon name="sparkles" size={14} class="faint" />
+      <input id="arch-ask-field" class="input" type="text" value={text} aria-label={t('architecture.ask.field')} placeholder={t('architecture.ask.placeholder')}
+        aria-invalid={tooLong} onInput={(e) => setText(e.currentTarget.value)} />
+      <button type="submit" class="btn primary" disabled={!ready}>{busy ? t('architecture.ask.sending') : t('architecture.ask.ask')}</button>
+      <button type="button" class="btn icon" aria-pressed={chatOpen} aria-label={chatOpen ? t('architecture.ask.hide_chat') : t('architecture.ask.show_chat')} onClick={onChat}>
+        <Icon name="message-square" size={14} />
+      </button>
+    </div>
+    {tooLong && <p class="arch-note error" role="alert">{t('architecture.ask.too_long')}</p>}
+    {error && <p class="arch-note error" role="alert">{error}</p>}
+  </form>;
+}
+
+interface ChatPanelProps {
+  s: State;
+  scope: SessionScope | null;
+  repositoryId: string;
+  /** The dedicated conversation. Empty before the first agent step or question. */
+  chatId: string;
+  /** The client that runs the agent: the client of the graph's checkout. */
+  clientName: string;
+  account: AccountView;
+  /** The question that waits for an account, before the conversation exists. */
+  draft: string;
+  busy: boolean;
+  error: string;
+  onFirst: (text: string) => void;
+  onClose: () => void;
+}
+
+/** The dedicated conversation beside the board, or the account choice before it exists. */
+export function ChatPanel({ s, scope, repositoryId, chatId, clientName, account, draft, busy, error, onFirst, onClose }: ChatPanelProps) {
+  const [chat, setChat] = useState<Chat>();
+  const [failed, setFailed] = useState('');
+  const [turn, setTurn] = useState(0);
+  const asked = useRef('');
+  useEffect(() => {
+    if (!scope || !chatId) { setChat(undefined); return undefined; }
+    const stop = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    setFailed('');
+    // The answer to the question can arrive before the list knows the new conversation, so the read is tried again.
+    const read = (left: number) => architectureChat(scope, repositoryId, chatId, stop.signal).then((found) => {
+      if (stop.signal.aborted) return;
+      if (found) setChat(found);
+      else if (left > 0) timer = setTimeout(() => void read(left - 1), 1200);
+      else setFailed(t('architecture.ask.chat_missing'));
+    }, (e) => { if (!stop.signal.aborted) setFailed(reason(e)); });
+    void read(4);
+    return () => { stop.abort(); clearTimeout(timer); };
+  }, [scope, repositoryId, chatId, turn]);
+  // The agent of a new conversation reaches the page on the agent watch. One fresh read covers a watch that missed it.
+  useEffect(() => {
+    if (!scope || !chat || s.chatAgents?.get(chat.agentId) || asked.current === chat.agentId) return;
+    asked.current = chat.agentId;
+    refreshAgents(scope);
+  }, [scope, chat, s.chatAgents]);
+  const head = <header class="arch-list-head">
+    <Icon name="message-square" size={14} class="faint" />
+    <h3>{t('architecture.ask.chat_title')}</h3>
+    <button type="button" class="btn sm ghost icon" aria-label={t('architecture.ask.hide_chat')} onClick={onClose}><Icon name="x" size={14} /></button>
+  </header>;
+  if (!chatId) return <aside class="arch-chat" aria-label={t('architecture.ask.chat_title')}>
+    {head}
+    <FirstQuestion clientName={clientName} account={account} draft={draft} busy={busy} error={error} onFirst={onFirst} />
+  </aside>;
+  return <aside class="arch-chat" aria-label={t('architecture.ask.chat_title')}>
+    {head}
+    {chat?.id === chatId ? <ChatConversation key={chat.id} s={s} chat={chat} compact hideComposer />
+      : failed ? <p class="arch-note error" role="alert">{failed} <button type="button" class="link" onClick={() => setTurn(turn + 1)}>{t('action_runs.retry')}</button></p>
+      : <p class="arch-list-empty muted" role="status">{t('app.app.loading')}</p>}
+  </aside>;
+}
+
+function FirstQuestion({ clientName, account, draft, busy, error, onFirst }: Pick<ChatPanelProps, 'clientName' | 'account' | 'draft' | 'busy' | 'error' | 'onFirst'>) {
+  const [text, setText] = useState(draft);
+  useEffect(() => { if (draft) setText(draft); }, [draft]);
+  const tooLong = bytes(text) > QUESTION_BYTES;
+  const ready = account.valid && !!text.trim() && !tooLong && !busy;
+  return <form class="arch-first" onSubmit={(e) => { e.preventDefault(); if (ready) onFirst(text.trim()); }}>
+    <p>{t('architecture.ask.first_what', { client: clientName || t('architecture.words.the_client') })}</p>
+    <p class="muted">{t('architecture.ask.first_cost')}</p>
+    <AccountFields view={account} disabled={busy} />
+    <label class="field">
+      <span class="label">{t('architecture.ask.field')}</span>
+      <textarea class={cx('textarea', tooLong && 'invalid')} rows={3} value={text} placeholder={t('architecture.ask.placeholder')} onInput={(e) => setText(e.currentTarget.value)} />
+    </label>
+    {tooLong && <p class="arch-note error" role="alert">{t('architecture.ask.too_long')}</p>}
+    {error && <p class="arch-note error" role="alert">{error}</p>}
+    <div class="arch-actions">
+      <button type="submit" class="btn primary" disabled={!ready}>{busy ? t('architecture.ask.sending') : t('architecture.ask.ask')}</button>
+    </div>
+  </form>;
+}

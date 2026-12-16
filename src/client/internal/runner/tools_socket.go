@@ -361,6 +361,12 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 			return nil, errToolsRefused
 		}
 	}
+	// The dedicated Architecture agent reaches its own tools and no other, and no other start
+	// reaches them (decision of 2026-12-15). The server checks the same at its route.
+	architecture := scope.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE
+	if architecture != (call.GetArchitecture() != nil) {
+		return nil, errToolsRefused
+	}
 	if r.opts.Tools == nil {
 		return nil, errToolsNoLink
 	}
@@ -439,6 +445,13 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	case *linkv1.CallToolRequest_RequestPersonalFile:
 		// The server asks the owner; the client copies the file after "Allow once" (sprint J).
 		request.Tool = tool
+	case *linkv1.CallToolRequest_Architecture:
+		// The server answers from the scan and the graph. For source lines it returns a grant, and
+		// the client reads them after the answer (architectureSourceResult).
+		if tool.Architecture.GetAction() == nil {
+			return nil, errToolsRefused
+		}
+		request.Tool = tool
 	default:
 		return nil, errToolsRefused
 	}
@@ -449,7 +462,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	case err == nil && response.GetResult() != nil && request.GetRequestPersonalFile() != nil:
 		return r.personalFileCopy(folder, agent, request.GetCallId(), request.GetRequestPersonalFile().GetPath(), response)
 	case err == nil && response.GetResult() != nil:
-		return response, nil
+		return r.architectureSourceResult(ctx, architecture, request, response), nil
 	case request.GetBrowserTab() != nil:
 		return nil, errBrowserLost
 	case err == nil:

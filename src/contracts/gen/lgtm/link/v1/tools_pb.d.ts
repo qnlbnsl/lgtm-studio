@@ -41,6 +41,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { BrowserCommand } from "../../v1/browser_pb.js";
+import type { ArchitectureToolRequest, ArchitectureToolResult } from "./architecture_pb.js";
 import type { ModelCapability, ModelContinuationBinding, ModelContinuationValidation, ModelResolution, ModelWakeOutcome, ModelWorkArea } from "../../v1/model_defaults_pb.js";
 import type { PermissionLevel } from "./agents_pb.js";
 import type { QuestionOption, RequestAction, RequestDecision } from "./requests_pb.js";
@@ -479,6 +480,15 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
      */
     value: SubmitSessionReportRequest;
     case: "submitSessionReport";
+  } | {
+    /**
+     * Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
+     * dedicated Architecture agent of a repository. The numbers 59 to 69 stay free for other work.
+     *
+     * @generated from field: lgtm.link.v1.ArchitectureToolRequest architecture = 70;
+     */
+    value: ArchitectureToolRequest;
+    case: "architecture";
   } | { case: undefined; value?: undefined };
 };
 
@@ -891,6 +901,14 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
      */
     value: SubmitSessionReportResult;
     case: "submitSessionReport";
+  } | {
+    /**
+     * What the Architecture tool answered.
+     *
+     * @generated from field: lgtm.link.v1.ArchitectureToolResult architecture = 70;
+     */
+    value: ArchitectureToolResult;
+    case: "architecture";
   } | {
     /**
      * The server refused the call.

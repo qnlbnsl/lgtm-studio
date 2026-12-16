@@ -4424,3 +4424,107 @@ A failed attempt keeps the entered address.
 Only the Personal button selects the bundled server from the chooser.
 A connected window and an ordinary browser still use the server that served the website.
 The regression test exercises both paths with a fixed address.
+
+## 2306. The dedicated Architecture agent has no end-to-end test with a real harness
+
+On 2026-12-15, the server's tests drove the agent's steps with a stand-in conversation.
+The real-machine tests in `deploy/test/architecture` run the scan and the graph without the agent.
+The scripted test agent of the client lists no tool server, so it cannot call the Architecture tools.
+
+State: Open.
+A real Claude or Codex account has not run an analysis or answered a question on the page.
+The next step is a scripted agent that can call one tool server, or a supervised run with a test account.
+
+## 2307. Cancelling an analysis while the agent plans ends its conversation
+
+On 2026-12-15, a cancel stops the dedicated agent so that it spends no more tokens.
+The conversation ends with it, and the next question starts a new conversation without the earlier context.
+
+State: Open, accepted for now.
+A later version could pause the turn and keep the conversation.
+
+## 2308. The Architecture estimate of time and tokens is a heuristic
+
+On 2026-12-15, the estimate derived the scan time from the file count and size, and the agent's tokens from the size of the scan.
+A scan of this repository estimated 3 to 21 seconds and took about 6 seconds.
+The token range has not been compared with a real agent run.
+
+State: Open until issue 2306 gives real token counts.
+
+## 2309. The Architecture scan is unverified on macOS and Windows
+
+On 2026-12-15, the scan and the client's bounded source reads were tested on Linux only.
+The client's sandbox for the agent's source reads differs on macOS and Windows.
+
+State: Open.
+
+## 2310. A fresh PostgreSQL installation could not create the Architecture tables
+
+On 2026-12-15, the Architecture and chat migrations ran before the migration that creates repositories.
+PostgreSQL rejected the foreign keys.
+
+The store now installs Architecture and chats after Projects.
+Projects still follows Machines and Agents so that the machine removal trigger and folder holds are preserved.
+A job and four conversation tests passed on a disposable PostgreSQL database.
+
+## 2311. The Architecture scan reads the working tree, not the Git index
+
+On 2026-12-15, the scan read tracked files from the working tree, so that uncommitted edits show on the page.
+A file with a Git clean filter is read before the filter runs, so the scan may see content that the repository never stores.
+
+State: Open.
+The scan never reads untracked, ignored or private files.
+
+## 2312. A Codex renewal test fails on the development branch
+
+On 2026-12-15, `TestCodexRenewalReachesTheServer` in `src/client/internal/runner` failed at `signin_codex_test.go`, line 227.
+It fails the same way on the development branch without the Architecture work.
+
+State: Open.
+The Architecture work does not touch Codex sign-in.
+
+## 2313. The client's runner tests do not compile for Windows
+
+On 2026-12-15, `GOOS=windows go vet ./src/client/internal/runner/` failed in `guard_budget_test.go`, line 101, because `ownedGuardGroup` is not defined on Windows.
+It fails the same way on the development branch without the Architecture work.
+
+State: Open.
+
+## 2314. Architecture could reuse a different account on refresh
+
+On 2026-12-15, refreshing compared only the machine of the previous conversation.
+A refresh now compares the harness, sign-in, model and effort as well.
+The account picker and the server limit this dedicated conversation to Claude and Codex, which the global chat runtime supports.
+
+## 2315. A stopped Architecture agent could block questions or redraw a finished graph
+
+On 2026-12-15, a cancellation left the stopped chat available to the page.
+An agent could submit a plan after the time limit and replace a finished graph.
+The server now stops and detaches the conversation in the same transaction.
+The next question can start a new conversation.
+
+## 2316. An Architecture question could use the wrong graph
+
+On 2026-12-15, a question about a retained graph used the latest scan and saved its answer there.
+Each question now uses the selected graph for its references, lookups and answer.
+Historical questions cannot read the live checkout or replace the current graph.
+A graph that has lost its scan cannot silently fall back to a different version.
+
+## 2317. A local repository import could lack a repository identifier
+
+On 2026-12-15, the database comparison found that an earlier SQLite migration allowed a missing repository identifier.
+The upgrade now requires the identifier in both databases.
+
+## 2318. An Architecture refresh could redirect a question in progress
+
+On 2026-12-15, the chat panel offered a second message field that omitted the selected graph.
+A refresh could also change the tools of an agent that was answering a question.
+The board now has one question field.
+The server checks for an active turn before switching graphs or starting another agent analysis.
+The page offers the account picker again when an agent stops or fails.
+
+## 2319. A later question could increase the cost of a finished analysis
+
+On 2026-12-15, both planning turns could end before the server saved the graph.
+The next question then counted toward the same analysis.
+The server now closes the cost record once the final planning turn has ended.

@@ -1,0 +1,760 @@
+package architecture
+
+import (
+	"sort"
+	"strconv"
+	"strings"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+// The qualities of a match between a call and an endpoint.
+const (
+	matchExact   = "exact"
+	matchPattern = "pattern"
+	matchName    = "name"
+	matchNone    = "none"
+)
+
+var endpointKinds = map[string]linkv1.ArchitectureEndpointKind{
+	KindHTTP:     linkv1.ArchitectureEndpointKind_ARCHITECTURE_ENDPOINT_KIND_HTTP,
+	KindRPC:      linkv1.ArchitectureEndpointKind_ARCHITECTURE_ENDPOINT_KIND_RPC,
+	KindMessage:  linkv1.ArchitectureEndpointKind_ARCHITECTURE_ENDPOINT_KIND_MESSAGE,
+	KindCommand:  linkv1.ArchitectureEndpointKind_ARCHITECTURE_ENDPOINT_KIND_COMMAND,
+	KindSchedule: linkv1.ArchitectureEndpointKind_ARCHITECTURE_ENDPOINT_KIND_SCHEDULE,
+	KindConsumer: linkv1.ArchitectureEndpointKind_ARCHITECTURE_ENDPOINT_KIND_CONSUMER,
+}
+
+// endpointAt is one endpoint of one file.
+type endpointAt struct {
+	file     int
+	endpoint Endpoint
+}
+
+// endpointGroup is one address with its declaration and the places that answer it.
+type endpointGroup struct {
+	kind     string
+	declared *endpointAt
+	handlers []endpointAt
+	chosen   *endpointAt
+	// callers counts the calls from each process.
+	callers map[string]int
+	calls   int
+	// segments are the parts of the normal form of a web address.
+	segments []string
+	method   string
+	id       string
+	// subtree is true for a web address that ends with a slash and so answers everything below it.
+	subtree bool
+}
+
+func (g *endpointGroup) address() string {
+	if g.declared != nil {
+		return g.declared.endpoint.Address
+	}
+	if g.chosen != nil {
+		return g.chosen.endpoint.Address
+	}
+	if len(g.handlers) > 0 {
+		return g.handlers[0].endpoint.Address
+	}
+	return ""
+}
+
+// linker matches calls with endpoints.
+type linker struct {
+	j      *joiner
+	groups []*endpointGroup
+	// byAddress finds a group by its kind and its address, and byKey by its kind and one key.
+	byAddress map[string]*endpointGroup
+	byKey     map[string][]*endpointGroup
+	web       []*endpointGroup
+}
+
+// nameKey reports whether a key joins by a name alone, which is a weaker match.
+func nameKey(key string) bool {
+	return strings.HasPrefix(key, "rpc-method:") || strings.HasPrefix(key, "rpc-stem:")
+}
+
+func (l *linker) index(group *endpointGroup, endpoint Endpoint) {
+	for _, key := range endpoint.Keys {
+		full := group.kind + "\x00" + key
+		known := false
+		for _, other := range l.byKey[full] {
+			if other == group {
+				known = true
+			}
+		}
+		if !known {
+			l.byKey[full] = append(l.byKey[full], group)
+		}
+	}
+}
+
+// byKeys finds the one group that shares a key with a handler or a call. A key of an input type,
+// of a service or of a message is an exact match. A key of a name alone is a match by name.
+func (l *linker) byKeys(kind string, keys []string, names bool) (*endpointGroup, string) {
+	for _, key := range keys {
+		if nameKey(key) || strings.HasPrefix(key, "package:") {
+			continue
+		}
+		candidates := l.byKey[kind+"\x00"+key]
+		if len(candidates) == 1 {
+			return candidates[0], matchExact
+		}
+		if len(candidates) > 1 {
+			// Two addresses share the key, such as two calls with one request type. A second key decides.
+			var narrowed []*endpointGroup
+			for _, other := range keys {
+				if other == key {
+					continue
+				}
+				for _, candidate := range candidates {
+					for _, group := range l.byKey[kind+"\x00"+other] {
+						if group == candidate {
+							narrowed = append(narrowed, candidate)
+						}
+					}
+				}
+				if len(narrowed) > 0 {
+					break
+				}
+			}
+			if len(narrowed) == 1 {
+				return narrowed[0], matchExact
+			}
+		}
+	}
+	if !names {
+		return nil, matchNone
+	}
+	for _, prefix := range []string{"rpc-stem:", "rpc-method:"} {
+		for _, key := range keys {
+			if !strings.HasPrefix(key, prefix) {
+				continue
+			}
+			candidates := l.byKey[kind+"\x00"+key]
+			if len(candidates) == 1 {
+				return candidates[0], matchName
+			}
+			// Two services have a method of this name. Another name of the caller decides, such as
+			// the name of the service's client.
+			var narrowed []*endpointGroup
+			for _, other := range keys {
+				if other == key || !nameKey(other) {
+					continue
+				}
+				for _, candidate := range candidates {
+					for _, group := range l.byKey[kind+"\x00"+other] {
+						if group == candidate {
+							narrowed = append(narrowed, candidate)
+						}
+					}
+				}
+			}
+			if len(narrowed) == 1 {
+				return narrowed[0], matchName
+			}
+		}
+	}
+	return nil, matchNone
+}
+
+func webSegments(address string) []string {
+	normal := NormalAddress(address)
+	if normal == "/" {
+		return nil
+	}
+	return strings.Split(strings.TrimPrefix(normal, "/"), "/")
+}
+
+// procedurePath returns the last two parts of a web address as the path of a remote call, such
+// as "/shop.v1.OrderService/PlaceOrder", or nothing when the address has another shape.
+func procedurePath(address string) string {
+	if i := strings.IndexAny(address, "?#"); i >= 0 {
+		address = address[:i]
+	}
+	parts := strings.Split(strings.Trim(address, "/"), "/")
+	if len(parts) < 2 {
+		return ""
+	}
+	service, method := parts[len(parts)-2], parts[len(parts)-1]
+	if !strings.Contains(service, ".") || method == "" || strings.ContainsAny(service+method, "{}:$%") {
+		return ""
+	}
+	return "/" + service + "/" + method
+}
+
+func methodsAgree(a, b string) bool {
+	return a == "" || b == "" || strings.EqualFold(a, b) || strings.EqualFold(a, "ANY") || strings.EqualFold(b, "ANY")
+}
+
+// segmentsMatch reports whether two web addresses of equal length agree, with a variable part
+// matching anything, and how many fixed parts they share. The match is exact only when no part of
+// either address is a variable.
+func segmentsMatch(a, b []string) (bool, int, bool) {
+	fixed, exact := 0, true
+	for i := range a {
+		switch {
+		case a[i] == b[i] && a[i] != ":x":
+			fixed++
+		case a[i] == ":x" || b[i] == ":x":
+			exact = false
+		default:
+			return false, 0, false
+		}
+	}
+	return true, fixed, exact
+}
+
+// webMatch finds the web endpoint that a call reaches.
+func (l *linker) webMatch(method, address string) (*endpointGroup, string) {
+	segments := webSegments(address)
+	// A call may begin with the variable that holds the server's address.
+	for len(segments) > 1 && segments[0] == ":x" {
+		segments = segments[1:]
+	}
+	if len(segments) == 0 {
+		return nil, matchNone
+	}
+	var best *endpointGroup
+	quality, score := matchNone, -1
+	consider := func(group *endpointGroup, found string, fixed int) {
+		rank := map[string]int{matchExact: 3000, matchPattern: 2000, matchName: 1000}[found] + fixed*2
+		if group.method != "" && strings.EqualFold(group.method, method) {
+			rank++
+		}
+		if rank > score {
+			best, quality, score = group, found, rank
+		}
+	}
+	for _, group := range l.web {
+		if !methodsAgree(group.method, method) {
+			continue
+		}
+		other := group.segments
+		if group.subtree && len(segments) > len(other) {
+			if ok, fixed, _ := segmentsMatch(segments[:len(other)], other); ok && fixed == len(other) {
+				consider(group, matchPattern, fixed)
+			}
+			continue
+		}
+		if len(other) == len(segments) {
+			if ok, fixed, exact := segmentsMatch(segments, other); ok && fixed > 0 {
+				if exact {
+					consider(group, matchExact, fixed)
+				} else {
+					consider(group, matchPattern, fixed)
+				}
+			}
+			continue
+		}
+		// One side may carry a prefix that the other does not know, such as the path of a proxy
+		// or of a router that is mounted elsewhere.
+		long, short := segments, other
+		if len(other) > len(segments) {
+			long, short = other, segments
+		}
+		if extra := len(long) - len(short); extra <= 3 && len(short) >= 2 {
+			if ok, fixed, _ := segmentsMatch(long[extra:], short); ok && fixed >= 2 {
+				consider(group, matchName, fixed)
+			}
+		}
+	}
+	return best, quality
+}
+
+// linkEndpoints gathers the addresses that the code answers and the places that call them, and
+// joins the two.
+func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.ArchitectureScanRemoteCall) {
+	l := &linker{j: j, byAddress: map[string]*endpointGroup{}, byKey: map[string][]*endpointGroup{}}
+
+	// The places that mount a router under a prefix.
+	type mountAt struct {
+		file  int
+		mount Mount
+	}
+	mounts := map[string][]mountAt{}
+	for at, file := range j.files {
+		if file.facts == nil {
+			continue
+		}
+		for _, mount := range file.facts.Mounts {
+			mounts[mount.Name] = append(mounts[mount.Name], mountAt{at, mount})
+		}
+	}
+	prefixOf := func(at int, name string) string {
+		for _, candidate := range mounts[name] {
+			switch {
+			case candidate.file == at:
+				return candidate.mount.Prefix
+			case candidate.mount.Import >= 0 && candidate.mount.Import < len(j.imports[candidate.file]):
+				for _, target := range j.imports[candidate.file][candidate.mount.Import].Files {
+					if j.index[target] == at {
+						return candidate.mount.Prefix
+					}
+				}
+			case candidate.mount.Import < 0 && j.files[candidate.file].facts != nil && j.files[at].facts != nil && j.siblingKey(candidate.file) == j.siblingKey(at):
+				return candidate.mount.Prefix
+			}
+		}
+		return ""
+	}
+
+	var declared, strong, weak []endpointAt
+	for at, file := range j.files {
+		if file.facts == nil {
+			continue
+		}
+		for _, endpoint := range file.facts.Endpoints {
+			if endpointKinds[endpoint.Kind] == 0 {
+				continue
+			}
+			if endpoint.Kind == KindHTTP && endpoint.Mount != "" && endpoint.Address != "" {
+				if prefix := prefixOf(at, endpoint.Mount); prefix != "" && !strings.HasPrefix(endpoint.Address, prefix+"/") {
+					endpoint.Address = strings.TrimSuffix(prefix, "/") + "/" + strings.TrimPrefix(endpoint.Address, "/")
+				}
+			}
+			switch {
+			case endpoint.Declared && endpoint.Address != "":
+				declared = append(declared, endpointAt{at, endpoint})
+			case endpoint.Address != "":
+				strong = append(strong, endpointAt{at, endpoint})
+			case len(endpoint.Keys) > 0:
+				weak = append(weak, endpointAt{at, endpoint})
+			}
+		}
+	}
+
+	groupKey := func(endpoint Endpoint) string {
+		if endpoint.Kind == KindHTTP {
+			return endpoint.Kind + "\x00" + strings.ToUpper(endpoint.Method) + " " + NormalAddress(endpoint.Address)
+		}
+		return endpoint.Kind + "\x00" + endpoint.Address
+	}
+	for i := range declared {
+		item := declared[i]
+		key := groupKey(item.endpoint)
+		if _, again := l.byAddress[key]; again {
+			continue
+		}
+		group := &endpointGroup{kind: item.endpoint.Kind, declared: &declared[i], callers: map[string]int{}}
+		l.byAddress[key] = group
+		l.groups = append(l.groups, group)
+		l.index(group, item.endpoint)
+	}
+	for _, item := range strong {
+		key := groupKey(item.endpoint)
+		group := l.byAddress[key]
+		if group == nil {
+			group, _ = l.byKeys(item.endpoint.Kind, item.endpoint.Keys, true)
+		}
+		if group == nil {
+			group = &endpointGroup{kind: item.endpoint.Kind, callers: map[string]int{}}
+			l.byAddress[key] = group
+			l.groups = append(l.groups, group)
+		}
+		if group.declared == nil {
+			l.index(group, item.endpoint)
+		}
+		group.handlers = append(group.handlers, item)
+	}
+	for _, item := range weak {
+		if group, _ := l.byKeys(item.endpoint.Kind, item.endpoint.Keys, false); group != nil {
+			group.handlers = append(group.handlers, item)
+		}
+	}
+	for _, group := range l.groups {
+		if group.kind != KindHTTP {
+			continue
+		}
+		first := group.declared
+		if first == nil {
+			first = &group.handlers[0]
+		}
+		group.method = strings.ToUpper(first.endpoint.Method)
+		group.segments = webSegments(first.endpoint.Address)
+		group.subtree = strings.HasSuffix(first.endpoint.Address, "/") && len(group.segments) > 0
+		if len(group.segments) > 0 {
+			l.web = append(l.web, group)
+		}
+	}
+
+	// The calls, each with the group that it reaches.
+	type callAt struct {
+		file  int
+		call  RemoteCall
+		group *endpointGroup
+		match string
+	}
+	var calls []callAt
+	for at, file := range j.files {
+		if file.facts == nil {
+			continue
+		}
+		for _, call := range file.facts.RemoteCalls {
+			if endpointKinds[call.Kind] == 0 {
+				continue
+			}
+			found := callAt{file: at, call: call, match: matchNone}
+			switch {
+			case call.Host != "":
+			case call.Kind == KindHTTP:
+				// A request to the path of a remote call is that remote call, sent by hand.
+				if group := l.byAddress[KindRPC+"\x00"+procedurePath(call.Address)]; group != nil {
+					found.group, found.match = group, matchExact
+					break
+				}
+				found.group, found.match = l.webMatch(strings.ToUpper(call.Method), call.Address)
+			default:
+				if group := l.byAddress[call.Kind+"\x00"+call.Address]; group != nil && call.Address != "" {
+					found.group, found.match = group, matchExact
+				} else {
+					found.group, found.match = l.byKeys(call.Kind, call.Keys, true)
+				}
+			}
+			if found.group != nil {
+				found.group.calls++
+				if process := file.process; process != "" && file.category != catTest {
+					found.group.callers[process]++
+				}
+			}
+			calls = append(calls, found)
+		}
+	}
+
+	// The place that answers each address: product code before tests and mocks, a process other
+	// than the callers' before the callers' own, and then the heaviest.
+	rank := func(group *endpointGroup, item endpointAt) [4]int {
+		file := j.files[item.file]
+		category := 4
+		switch file.category {
+		case catCode:
+			category = 0
+		case catTooling:
+			category = 1
+		case catGenerated:
+			category = 2
+		case catTest:
+			category = 3
+		}
+		standing := 0
+		for _, hint := range file.hints {
+			switch hint {
+			case hintMock, hintExample, hintFixture, hintDeprecated, hintExperiment:
+				standing = 1
+			}
+		}
+		same := 0
+		if len(group.callers) > 0 && group.callers[file.process] > 0 {
+			same = 1
+		}
+		return [4]int{category, standing, same, -item.endpoint.Weight}
+	}
+	contract := false
+	for _, group := range l.groups {
+		contract = contract || group.kind == KindMessage && group.declared != nil
+	}
+	kept := l.groups[:0]
+	for _, group := range l.groups {
+		if len(group.handlers) > 0 {
+			sort.SliceStable(group.handlers, func(a, b int) bool {
+				ra, rb := rank(group, group.handlers[a]), rank(group, group.handlers[b])
+				if ra != rb {
+					for i := range ra {
+						if ra[i] != rb[i] {
+							return ra[i] < rb[i]
+						}
+					}
+				}
+				pa, pb := j.paths[group.handlers[a].file], j.paths[group.handlers[b].file]
+				if pa != pb {
+					return pa < pb
+				}
+				return group.handlers[a].endpoint.Line < group.handlers[b].endpoint.Line
+			})
+			group.chosen = &group.handlers[0]
+		}
+		// A declared arm of a oneof that nothing sends and nothing handles is no address between
+		// processes. It is an ordinary field.
+		if group.kind == KindMessage && group.chosen == nil && group.calls == 0 {
+			continue
+		}
+		// With the contract in the checkout, a typed message that the contract does not declare
+		// and that nothing sends belongs to a package outside the repository.
+		if group.kind == KindMessage && contract && group.declared == nil && group.calls == 0 {
+			continue
+		}
+		kept = append(kept, group)
+	}
+	l.groups = kept
+
+	// The identifiers. Two programs may answer one address, and the second is told apart by its folder.
+	sort.SliceStable(l.groups, func(a, b int) bool {
+		ia, ib := l.plainID(l.groups[a]), l.plainID(l.groups[b])
+		if ia != ib {
+			return ia < ib
+		}
+		return l.where(l.groups[a]) < l.where(l.groups[b])
+	})
+	ids := map[string]bool{}
+	for _, group := range l.groups {
+		id := l.plainID(group)
+		if ids[id] {
+			id += " @" + rootName(folderOf(l.where(group)))
+		}
+		for suffix := 2; ids[id]; suffix++ {
+			id = l.plainID(group) + " #" + strconv.Itoa(suffix)
+		}
+		ids[id] = true
+		group.id = id
+	}
+
+	endpoints := make([]*linkv1.ArchitectureScanEndpoint, 0, len(l.groups))
+	for _, group := range l.groups {
+		out := &linkv1.ArchitectureScanEndpoint{Id: group.id, Kind: endpointKinds[group.kind], Address: group.address()}
+		if group.chosen != nil {
+			file := j.files[group.chosen.file]
+			out.Path, out.Line, out.Symbol = file.rec.Path, uint32(max(group.chosen.endpoint.Line, 0)), group.chosen.endpoint.Symbol
+			out.Method = strings.ToUpper(group.chosen.endpoint.Method)
+			out.Process = file.process
+			out.Doc = group.chosen.endpoint.Doc
+		}
+		if group.declared != nil {
+			out.DeclaredPath, out.DeclaredLine = j.paths[group.declared.file], uint32(max(group.declared.endpoint.Line, 0))
+			if group.declared.endpoint.Doc != "" {
+				out.Doc = group.declared.endpoint.Doc
+			}
+			if out.Method == "" {
+				out.Method = strings.ToUpper(group.declared.endpoint.Method)
+			}
+		}
+		out.Doc = cutDoc(out.Doc, maxSymbolDocBytes)
+		endpoints = append(endpoints, out)
+	}
+	sort.SliceStable(endpoints, func(a, b int) bool { return endpoints[a].Id < endpoints[b].Id })
+
+	remote := make([]*linkv1.ArchitectureScanRemoteCall, 0, len(calls))
+	for _, found := range calls {
+		file := j.files[found.file]
+		out := &linkv1.ArchitectureScanRemoteCall{
+			Kind: endpointKinds[found.call.Kind], Path: file.rec.Path, Line: uint32(max(found.call.Line, 0)), Symbol: found.call.Symbol,
+			Method: strings.ToUpper(found.call.Method), Address: found.call.Address, Match: matchNone, Host: found.call.Host, Process: file.process,
+		}
+		if found.group != nil && found.group.id != "" {
+			out.EndpointId, out.Match = found.group.id, found.match
+		}
+		remote = append(remote, out)
+	}
+	sort.SliceStable(remote, func(a, b int) bool {
+		if remote[a].Path != remote[b].Path {
+			return remote[a].Path < remote[b].Path
+		}
+		if remote[a].Line != remote[b].Line {
+			return remote[a].Line < remote[b].Line
+		}
+		return remote[a].Address < remote[b].Address
+	})
+	return endpoints, remote
+}
+
+// plainID is the kind, the method and the address of a group.
+func (l *linker) plainID(group *endpointGroup) string {
+	method := group.method
+	if group.kind != KindHTTP {
+		method = ""
+	}
+	if method != "" {
+		return group.kind + " " + method + " " + group.address()
+	}
+	return group.kind + " " + group.address()
+}
+
+// where is the file that answers or declares a group.
+func (l *linker) where(group *endpointGroup) string {
+	if group.chosen != nil {
+		return l.j.paths[group.chosen.file]
+	}
+	if group.declared != nil {
+		return l.j.paths[group.declared.file]
+	}
+	return ""
+}
+
+// accessOrder puts the uses of product code before those of tests, and then orders by place.
+func (j *joiner) accessOrder(a, b accessAt) bool {
+	ta, tb := j.files[a.file].category == catTest, j.files[b.file].category == catTest
+	if ta != tb {
+		return !ta
+	}
+	if a.file != b.file {
+		return j.paths[a.file] < j.paths[b.file]
+	}
+	return a.line < b.line
+}
+
+// accessAt is one use of a store or of something outside the repository.
+type accessAt struct {
+	file   int
+	line   int
+	symbol string
+	write  bool
+}
+
+func (j *joiner) accesses(found []accessAt, most int) []*linkv1.ArchitectureScanAccess {
+	sort.SliceStable(found, func(a, b int) bool { return j.accessOrder(found[a], found[b]) })
+	if len(found) > most {
+		found = found[:most]
+	}
+	out := make([]*linkv1.ArchitectureScanAccess, len(found))
+	for i, access := range found {
+		out[i] = &linkv1.ArchitectureScanAccess{Path: j.paths[access.file], Line: uint32(max(access.line, 0)), Symbol: access.symbol, Write: access.write}
+	}
+	return out
+}
+
+// collectStores gathers the places that keep state, with where each is defined and used.
+func (j *joiner) collectStores() []*linkv1.ArchitectureScanStore {
+	type store struct {
+		kind, name string
+		defined    *accessAt
+		uses       []accessAt
+		product    bool
+		written    bool
+	}
+	stores := map[string]*store{}
+	definedTables := 0
+	// definitionRank prefers a migration in SQL to a statement in a string, and product code to a test.
+	definitionRank := func(at int) int {
+		file := j.files[at]
+		rank := 0
+		if file.language != LangSQL {
+			rank += 1
+		}
+		if file.category == catTest {
+			rank += 2
+		}
+		return rank
+	}
+	for at, file := range j.files {
+		if file.facts == nil {
+			continue
+		}
+		for _, use := range file.facts.StoreUses {
+			if use.Kind == "" || use.Name == "" {
+				continue
+			}
+			id := use.Kind + " " + use.Name
+			found := stores[id]
+			if found == nil {
+				found = &store{kind: use.Kind, name: use.Name}
+				stores[id] = found
+			}
+			access := accessAt{file: at, line: use.Line, symbol: use.Symbol, write: use.Write}
+			if file.category != catTest {
+				found.product = true
+			}
+			if use.Defines {
+				if found.defined == nil {
+					if use.Kind == "table" {
+						definedTables++
+					}
+					found.defined = &access
+					continue
+				}
+				if definitionRank(at) < definitionRank(found.defined.file) {
+					found.uses = append(found.uses, *found.defined)
+					found.defined = &access
+					continue
+				}
+			}
+			found.written = found.written || use.Write
+			found.uses = append(found.uses, access)
+		}
+	}
+	ids := make([]string, 0, len(stores))
+	for id, found := range stores {
+		// A store that only tests name is no state of the product.
+		if !found.product {
+			continue
+		}
+		// With the schema in the checkout, a name that nothing defines and nothing writes is the
+		// name of a subquery or of a table of the database itself.
+		if found.kind == "table" && definedTables >= 3 && found.defined == nil && !found.written {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	out := make([]*linkv1.ArchitectureScanStore, 0, len(ids))
+	for _, id := range ids {
+		found := stores[id]
+		record := &linkv1.ArchitectureScanStore{Id: id, Kind: found.kind, Name: found.name, AccessCount: uint32(len(found.uses))}
+		if found.defined != nil {
+			record.DefinedPath, record.DefinedLine = j.paths[found.defined.file], uint32(max(found.defined.line, 0))
+		}
+		record.Accesses = j.accesses(found.uses, maxStoreAccesses)
+		out = append(out, record)
+	}
+	return out
+}
+
+// collectExternals gathers the packages, the hosts and the programs outside the repository.
+func (j *joiner) collectExternals() []*linkv1.ArchitectureScanExternal {
+	type external struct {
+		kind, name string
+		uses       []accessAt
+	}
+	externals := map[string]*external{}
+	add := func(id, kind, name string, access accessAt) {
+		found := externals[id]
+		if found == nil {
+			found = &external{kind: kind, name: name}
+			externals[id] = found
+		}
+		found.uses = append(found.uses, access)
+	}
+	for at, file := range j.files {
+		if file.facts == nil {
+			continue
+		}
+		for i, resolution := range j.imports[at] {
+			if resolution.External == "" {
+				continue
+			}
+			name := resolution.External
+			if _, rest, ok := strings.Cut(name, ":"); ok && rest != "" {
+				name = rest
+			}
+			add(resolution.External, "package", name, accessAt{file: at, line: file.facts.Imports[i].Line})
+		}
+		for _, use := range file.facts.Externals {
+			if use.Name == "" || use.Kind != "host" && use.Kind != "program" {
+				continue
+			}
+			add(use.Kind+":"+use.Name, use.Kind, use.Name, accessAt{file: at, line: use.Line, symbol: use.Symbol})
+		}
+	}
+	ids := make([]string, 0, len(externals))
+	for id := range externals {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	out := make([]*linkv1.ArchitectureScanExternal, 0, len(ids))
+	for _, id := range ids {
+		found := externals[id]
+		record := &linkv1.ArchitectureScanExternal{Id: id, Kind: found.kind, Name: found.name, UseCount: uint32(len(found.uses))}
+		if found.kind == "package" {
+			record.DevelopmentOnly = true
+			for _, use := range found.uses {
+				if category := j.files[use.file].category; category != catTest && category != catTooling {
+					record.DevelopmentOnly = false
+					break
+				}
+			}
+		}
+		record.Uses = j.accesses(found.uses, maxExternalUses)
+		out = append(out, record)
+	}
+	return out
+}

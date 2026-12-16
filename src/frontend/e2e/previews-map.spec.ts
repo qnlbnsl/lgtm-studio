@@ -1,15 +1,20 @@
-// Previews and the architecture map on a server (item s2-rest-G-W of docs/specs/2026-12-02-rest-of-the-website-design.md).
+// Previews and the Architecture tab on a server (item s2-rest-G-W of docs/specs/2026-12-02-rest-of-the-website-design.md).
 //
 // The website is the real build. A fixture server answers the watches that a project and a repository need, and
 // PreviewService and FileService from records in memory. A second loopback server stands in for a display port: it
 // serves a frame's page when the request carries the frame's key, sets a cookie, and serves the page's script only
 // with that cookie. The paired checks G1 to G4 run the real server and client; these checks cover the website's half.
+//
+// The owner decided on 2026-12-15 that Architecture opens on demand. This file checks only how the tab sits in the
+// Design view: the view does not call ArchitectureService until the tab is opened, and the opened tab only follows the
+// saved state. The page itself is checked in architecture-start.spec.ts and architecture-graph.spec.ts.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { equals } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
+import { ArchitectureService } from '@lgtm/api/architecture';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { FileService } from '@lgtm/api/checkouts';
 import { PreviewSchema, PreviewService, PreviewState, type Preview } from '@lgtm/api/preview';
@@ -110,7 +115,7 @@ function fixture(display: Display) {
   function routes(router: ConnectRouter) {
     router.rpc(SessionService.method.getServer, () => ({
       product: 'lgtm-studio', contract: 1, signedIn: true,
-      services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, ...(state.offered ? [PreviewService.typeName, FileService.typeName] : [])],
+      services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, ...(state.offered ? [PreviewService.typeName, FileService.typeName, ArchitectureService.typeName] : [])],
     }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { clients: [machine, other] } } };
@@ -204,12 +209,20 @@ function fixture(display: Display) {
     router.rpc(FileService.method.listCheckouts, request => ({
       checkouts: [{ ref: { place: { case: 'folderId', value: request.repositoryId || request.projectId } }, label: 'Checkout' }],
     }));
+    // The repository page asks which setup files a checkout holds. That call belongs to the import, not to Architecture.
     router.rpc(FileService.method.repositorySetup, (request, context) => {
-      record('scan', context, { id: request.checkout?.place.value });
+      record('setup', context, { id: request.checkout?.place.value });
       return { inventory: { files: 2, components: [
         { name: 'Website', examples: ['client.ts'], files: 1, dependencies: ['Core'] },
         { name: 'Core', examples: ['core.ts'], files: 1 },
       ] } };
+    });
+    // Architecture answers only its watch here, with a repository that has no graph and no job.
+    // Every other method of the service is missing, so a call that the page should not make fails loudly.
+    router.rpc(ArchitectureService.method.watchArchitecture, async function* (request, context) {
+      record('watchArchitecture', context, { id: request.repositoryId });
+      yield { change: { case: 'all', value: { states: [{ repositoryId: request.repositoryId }] } } };
+      await untilAborted(context.signal);
     });
   }
   return {
@@ -226,7 +239,7 @@ function fixture(display: Display) {
 }
 
 type Fixture = ReturnType<typeof fixture>;
-const designTest = test.extend<{ site: { origin: string; server: Fixture; display: Display } }>({
+const designTest = test.extend<{ site: { origin: string; server: Fixture; display: Display; sent(service: string): string[] } }>({
   site: async ({ page, website }, use) => {
     const web = await serveWebsite(website);
     const display = await displayPort();
@@ -235,9 +248,18 @@ const designTest = test.extend<{ site: { origin: string; server: Fixture; displa
       const peer = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes: server.routes });
       try {
         const allowed = new Set([web.origin, peer.origin, display.origin]);
+        // Every call of the page to the server, as the browser sent it, so a check can count the calls of one service.
+        const sent: string[] = [];
+        page.on('request', (request) => {
+          const url = new URL(request.url());
+          if (url.origin === peer.origin && url.pathname.startsWith('/lgtm.v1.') && request.method() !== 'OPTIONS') sent.push(url.pathname.slice('/lgtm.v1.'.length));
+        });
         await page.route('**/*', (route) => allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
         await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), peer.origin);
-        await use({ origin: web.origin, server, display });
+        await use({
+          origin: web.origin, server, display,
+          sent: (service) => sent.filter((path) => path.startsWith(service + '/')).map((path) => path.slice(service.length + 1)),
+        });
       } finally {
         await peer.stop();
       }
@@ -254,6 +276,7 @@ designTest.beforeEach(({}, info) => {
 
 const toast = (page: Page) => page.locator('.toasts');
 const designRow = (page: Page) => page.getByRole('navigation', { name: 'Design views', ...exact });
+const startPanel = (page: Page) => page.getByRole('form', { name: 'Draw the Architecture of this repository', ...exact });
 const keyed = (call: Call | undefined) => expect(call?.key, `${call?.method} carries a request key.`).toMatch(/^[0-9a-f]{32}$/);
 
 designTest('the website Design view shows Previews and Architecture when the server offers them, and says not connected otherwise', async ({ page, site }) => {
@@ -262,8 +285,14 @@ designTest('the website Design view shows Previews and Architecture when the ser
   await expect(designRow(page).getByRole('link')).toHaveText(['Previews', 'Architecture']);
   await expect(designRow(page).getByRole('link', { name: 'Previews', ...exact })).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.bw-pick')).toContainText('Website');
+  // The Design view with the Architecture tab unopened asks ArchitectureService nothing (decision of 2026-12-15).
+  await page.waitForTimeout(400);
+  expect(site.sent('ArchitectureService')).toEqual([]);
+  expect(site.server.callsOf('watchArchitecture')).toEqual([]);
+  // Opening the tab follows the saved state, and offers to draw the repository. It starts nothing.
   await designRow(page).getByRole('link', { name: 'Architecture', ...exact }).click();
-  await expect(page.getByRole('searchbox', { name: 'Find a component' })).toBeVisible();
+  await expect(startPanel(page)).toBeVisible();
+  expect(site.sent('ArchitectureService')).toEqual(['WatchArchitecture']);
   // Settings has a Previews page.
   await page.goto(`${site.origin}/#${root}/settings`);
   await expect(page.getByRole('navigation', { name: 'Settings pages', ...exact }).getByRole('link', { name: 'Previews', ...exact })).toBeVisible();
@@ -395,21 +424,24 @@ designTest('the first Start after Stop uses a fresh key when the earlier Start r
   expect(starts[1]!.key).not.toBe(first!.key);
 });
 
-designTest('Architecture traces source dependencies without opening a frame or starting a turn', async ({ page, site }) => {
-  for (const [base, id] of [[root, project.id], ['/r/' + repository.id, repository.id]] as const) {
+designTest('Architecture opens for a project and for a repository with one watch call, and opens no frame and starts no job or turn', async ({ page, site }) => {
+  for (const base of [root, '/r/' + repository.id]) {
+    const before = { watches: site.server.callsOf('watchArchitecture').length, calls: site.sent('ArchitectureService').length };
     await page.goto(site.origin + '/#' + base + '/design/architecture');
-    const diagram = page.locator('.arch-flow');
-    await expect(diagram).toContainText('client.ts');
-    await diagram.getByRole('button', { name: 'Core' }).click();
-    await expect(diagram).toContainText('core.ts');
+    await expect(designRow(page).getByRole('link', { name: 'Architecture', ...exact })).toHaveAttribute('aria-current', 'page');
+    // A repository without a graph shows the start panel. The project shows the Architecture of its repository.
+    await expect(startPanel(page)).toBeVisible();
+    await expect(page.locator('section.arch')).toHaveAttribute('data-phase', 'start');
+    await expect(startPanel(page).getByRole('button', { name: /^Start/ })).toBeDisabled();
+    await page.waitForTimeout(400);
+    const watches = site.server.callsOf('watchArchitecture').slice(before.watches);
+    expect(watches.map((call) => call.body)).toEqual([{ id: repository.id }]);
+    expect(site.sent('ArchitectureService').slice(before.calls)).toEqual(['WatchArchitecture']);
     await expect(page.locator('.arch iframe')).toHaveCount(0);
-    expect(site.server.callsOf('scan').at(-1)?.body).toEqual({ id });
-    await page.getByRole('searchbox', { name: 'Find a component' }).fill('client.ts');
-    await expect(diagram).toContainText('client.ts');
-    const before = site.server.callsOf('scan').length;
-    await page.locator('.arch').getByRole('button', { name: 'Refresh' }).click();
-    await expect.poll(() => site.server.callsOf('scan').length).toBeGreaterThan(before);
   }
+  // No preview frame was opened for the tab, and no message went to an agent.
+  expect(site.server.callsOf('openPreview')).toEqual([]);
+  expect(site.sent('AgentService').filter((method) => !method.startsWith('Watch'))).toEqual([]);
 });
 
 designTest('desktop projects and repositories put Previews beside Browser and retain older preview links', async ({ page, site }) => {

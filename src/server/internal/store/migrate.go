@@ -159,12 +159,19 @@ func applyMigrations(ctx context.Context, tx transaction, manifest map[string][]
 
 	order := make([]string, 0, len(manifest))
 	order = append(order, storePart)
+	// Projects installs triggers and backfills from Machines and Agents when
+	// present. Preserve their order and defer only the repository consumers.
 	for part := range manifest {
-		if part != storePart {
+		if part != storePart && part != "architecture" && part != "chats" {
 			order = append(order, part)
 		}
 	}
 	slices.Sort(order[1:])
+	for _, part := range []string{"architecture", "chats"} {
+		if _, present := manifest[part]; present {
+			order = append(order, part)
+		}
+	}
 
 	local, sqlite := tx.(*sqliteTx)
 	for _, part := range order {

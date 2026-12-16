@@ -1,0 +1,635 @@
+package architecture
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+// The bounds of what the part keeps for one repository.
+const (
+	// keptAnswers is how many answers of the agent a repository keeps.
+	keptAnswers = 8
+	// keptHistory is how many earlier graphs a repository keeps beside the newest.
+	keptHistory = 10
+	// keptScans is how many graphs keep their scan.
+	keptScans = 2
+	// keptJobs is how many ended jobs a repository keeps.
+	keptJobs = 20
+	// maxCorrections is how many corrections a repository may hold.
+	maxCorrections = 400
+	// maxWarnings is how many warnings a job shows.
+	maxWarnings = 12
+)
+
+// topic is the feed topic of the part. The scope and the key of a change are the repository.
+const topic = "architecture"
+
+// querier is the read surface that a read and a write share.
+type querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// changed records that the state of a repository's Architecture changed, once in a write.
+func changed(tx *store.Tx, repositoryID string) error {
+	return tx.RecordOnce(store.ChangeRef{Topic: topic, Scope: repositoryID, Key: repositoryID, Change: store.Saved})
+}
+
+// stamp is the time of a record, in the precision that both databases keep.
+func stamp(at time.Time) time.Time { return at.UTC().Truncate(time.Microsecond) }
+
+// blobArg binds an empty value as NULL.
+func blobArg(data []byte) any {
+	if len(data) == 0 {
+		return nil
+	}
+	return data
+}
+
+// repositoryExists reports whether a repository exists and was not removed.
+func repositoryExists(ctx context.Context, q querier, repositoryID string) (bool, error) {
+	var exists bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM repositories WHERE id = $1 AND NOT removed)`, repositoryID).Scan(&exists)
+	return exists, err
+}
+
+// folder is a saved folder of a repository on its client.
+type folder struct {
+	id, machineID, machineName, path string
+}
+
+// readFolder finds a saved folder of the repository. A folder of another repository is not found.
+func readFolder(ctx context.Context, q querier, repositoryID, folderID string) (folder, error) {
+	f := folder{id: folderID}
+	err := q.QueryRow(ctx, `
+SELECT f.machine_id, f.resolved_path, coalesce(nullif(m.name, ''), m.host_name, '')
+FROM repository_folders f LEFT JOIN machines m ON m.id = f.machine_id
+WHERE f.id = $1 AND f.repository_id = $2`, folderID, repositoryID).Scan(&f.machineID, &f.path, &f.machineName)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return folder{}, errNoCheckout
+	}
+	return f, err
+}
+
+// repoRow is what a repository keeps beside its graphs.
+type repoRow struct {
+	repositoryID       string
+	chatID, agentID    string
+	questionGraphID    string
+	clientID           string
+	harness, signInID  string
+	modelID, effortID  string
+	correctionsVersion int64
+	freshness          []byte
+	freshnessGraphID   string
+	discardPlans       bool
+}
+
+func (r repoRow) choice() AgentChoice {
+	return AgentChoice{ClientID: r.clientID, Harness: r.harness, SignInID: r.signInID, ModelID: r.modelID, EffortID: r.effortID}
+}
+
+func (r repoRow) historical(ctx context.Context, q querier) (bool, error) {
+	if r.questionGraphID == "" {
+		return false, nil
+	}
+	latest, _, err := newestGraph(ctx, q, r.repositoryID)
+	return latest.id != r.questionGraphID, err
+}
+
+const repoColumns = `repository_id, chat_id, agent_id, client_id, harness, sign_in_id, model_id, effort_id,
+    corrections_version, freshness, freshness_graph_id, discard_plans, question_graph_id`
+
+func scanRepo(row pgx.Row) (repoRow, error) {
+	var r repoRow
+	err := row.Scan(&r.repositoryID, &r.chatID, &r.agentID, &r.clientID, &r.harness, &r.signInID, &r.modelID,
+		&r.effortID, &r.correctionsVersion, &r.freshness, &r.freshnessGraphID, &r.discardPlans, &r.questionGraphID)
+	return r, err
+}
+
+// readRepo reads the row of a repository. A repository without one gets an empty row.
+func readRepo(ctx context.Context, q querier, repositoryID string) (repoRow, error) {
+	r, err := scanRepo(q.QueryRow(ctx, `SELECT `+repoColumns+` FROM architecture_repositories WHERE repository_id = $1`, repositoryID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return repoRow{repositoryID: repositoryID}, nil
+	}
+	return r, err
+}
+
+// lockRepo makes the row of a repository when it is missing, and locks it. Every write that starts
+// a job, saves a graph or changes the conversation takes this lock first, so that those writes of
+// one repository happen one after another.
+func lockRepo(ctx context.Context, tx *store.Tx, repositoryID string) (repoRow, error) {
+	if _, err := tx.Exec(ctx, `
+INSERT INTO architecture_repositories (repository_id) VALUES ($1) ON CONFLICT (repository_id) DO NOTHING`, repositoryID); err != nil {
+		return repoRow{}, err
+	}
+	return scanRepo(tx.QueryRow(ctx, `SELECT `+repoColumns+` FROM architecture_repositories WHERE repository_id = $1 FOR UPDATE`, repositoryID))
+}
+
+// repoOfAgent finds the repository whose dedicated agent is the caller. It returns false for
+// every other agent.
+func repoOfAgent(ctx context.Context, q querier, agentID string) (repoRow, bool, error) {
+	if agentID == "" {
+		return repoRow{}, false, nil
+	}
+	r, err := scanRepo(q.QueryRow(ctx, `SELECT `+repoColumns+` FROM architecture_repositories WHERE agent_id = $1 LIMIT 1`, agentID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return repoRow{}, false, nil
+	}
+	return r, err == nil, err
+}
+
+// saveConversation records the dedicated conversation of a repository and the person's choice.
+func saveConversation(ctx context.Context, tx *store.Tx, repositoryID string, conversation Conversation, choice AgentChoice, graphID string) error {
+	_, err := tx.Exec(ctx, `
+UPDATE architecture_repositories SET chat_id = $2, agent_id = $3, client_id = $4, harness = $5, sign_in_id = $6,
+    model_id = $7, effort_id = $8, discard_plans = false, question_graph_id = $9
+WHERE repository_id = $1`, repositoryID, conversation.ChatID, conversation.AgentID, choice.ClientID, choice.Harness,
+		choice.SignInID, choice.ModelID, choice.EffortID, graphID)
+	return err
+}
+
+// bindQuestion pins a conversation to one saved graph. An empty value returns it to planning.
+func bindQuestion(ctx context.Context, tx *store.Tx, repositoryID, graphID string) error {
+	_, err := tx.Exec(ctx, "UPDATE architecture_repositories SET question_graph_id = $2 WHERE repository_id = $1", repositoryID, graphID)
+	return err
+}
+
+// jobRow is one job as the database holds it, without its scan and its plan.
+type jobRow struct {
+	id, repositoryID                     string
+	state                                lgtmv1.ArchitectureJobState
+	stage                                lgtmv1.ArchitectureJobStage
+	folderID, machineID, machineName     string
+	checkoutPath                         string
+	useAgent, refresh                    bool
+	harness, signInID, modelID, effortID string
+	filesDone, filesTotal, filesReused   int64
+	activity                             string
+	startedAt, updatedAt                 time.Time
+	finishedAt                           *time.Time
+	tokens, costMicros                   int64
+	priced, costOpen                     bool
+	failure                              lgtmv1.ArchitectureFailureKind
+	failureSentence, graphID             string
+	warnings                             []string
+	revision                             string
+	owner                                string
+	leaseUntil                           *time.Time
+	scanOwner                            string
+	scanStarted                          bool
+	resultBytes                          int64
+	resultSHA                            []byte
+	hasScan, planAccepted                bool
+	planningStartedAt                    *time.Time
+	turnsEnded                           int64
+	nudged                               bool
+	baseGraphID                          string
+}
+
+func (j jobRow) running() bool {
+	return j.state == lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_RUNNING
+}
+
+// planning reports whether the job waits for the plan of its agent.
+func (j jobRow) planning() bool {
+	return j.running() && j.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_PLANNING &&
+		j.planningStartedAt != nil && !j.planAccepted
+}
+
+// warn adds a warning to the job, once, within the bound.
+func (j *jobRow) warn(sentence string) {
+	sentence = cleanSentence(sentence, 400)
+	if sentence == "" || len(j.warnings) >= maxWarnings {
+		return
+	}
+	for _, have := range j.warnings {
+		if have == sentence {
+			return
+		}
+	}
+	j.warnings = append(j.warnings, sentence)
+}
+
+const jobColumns = `id, repository_id, state, stage, folder_id, machine_id, machine_name, checkout_path, use_agent,
+    refresh, harness, sign_in_id, model_id, effort_id, files_done, files_total, files_reused, activity, started_at,
+    updated_at, finished_at, tokens, cost_micros, priced, cost_open, failure, failure_sentence, graph_id, warnings,
+    revision, owner, lease_until, scan_owner, scan_started, result_bytes, result_sha256, scan IS NOT NULL,
+    plan_accepted, planning_started_at, turns_ended, nudged, base_graph_id`
+
+func scanJob(row pgx.Row) (jobRow, error) {
+	var j jobRow
+	var state, stage, failure int32
+	var warnings string
+	err := row.Scan(&j.id, &j.repositoryID, &state, &stage, &j.folderID, &j.machineID, &j.machineName, &j.checkoutPath,
+		&j.useAgent, &j.refresh, &j.harness, &j.signInID, &j.modelID, &j.effortID, &j.filesDone, &j.filesTotal,
+		&j.filesReused, &j.activity, &j.startedAt, &j.updatedAt, &j.finishedAt, &j.tokens, &j.costMicros, &j.priced,
+		&j.costOpen, &failure, &j.failureSentence, &j.graphID, &warnings, &j.revision, &j.owner, &j.leaseUntil,
+		&j.scanOwner, &j.scanStarted, &j.resultBytes, &j.resultSHA, &j.hasScan, &j.planAccepted, &j.planningStartedAt,
+		&j.turnsEnded, &j.nudged, &j.baseGraphID)
+	if err != nil {
+		return jobRow{}, err
+	}
+	j.state = lgtmv1.ArchitectureJobState(state)
+	j.stage = lgtmv1.ArchitectureJobStage(stage)
+	j.failure = lgtmv1.ArchitectureFailureKind(failure)
+	if warnings != "" {
+		j.warnings = strings.Split(warnings, "\n")
+	}
+	return j, nil
+}
+
+// readJob reads one job. With lock, the row is locked for the rest of the write.
+func readJob(ctx context.Context, q querier, id string, lock bool) (jobRow, error) {
+	sql := `SELECT ` + jobColumns + ` FROM architecture_jobs WHERE id = $1`
+	if lock {
+		sql += ` FOR UPDATE`
+	}
+	j, err := scanJob(q.QueryRow(ctx, sql, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return jobRow{}, errNoJob
+	}
+	return j, err
+}
+
+// runningJob reads the running job of a repository. It returns false without one.
+func runningJob(ctx context.Context, q querier, repositoryID string) (jobRow, bool, error) {
+	j, err := scanJob(q.QueryRow(ctx, `SELECT `+jobColumns+` FROM architecture_jobs WHERE repository_id = $1 AND state = 1`, repositoryID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return jobRow{}, false, nil
+	}
+	return j, err == nil, err
+}
+
+// latestJob reads the running job of a repository, or the last one that ended.
+func latestJob(ctx context.Context, q querier, repositoryID string) (jobRow, bool, error) {
+	j, err := scanJob(q.QueryRow(ctx, `
+SELECT `+jobColumns+` FROM architecture_jobs WHERE repository_id = $1 ORDER BY started_at DESC, id DESC LIMIT 1`, repositoryID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return jobRow{}, false, nil
+	}
+	return j, err == nil, err
+}
+
+func insertJob(ctx context.Context, tx *store.Tx, j jobRow) error {
+	_, err := tx.Exec(ctx, `
+INSERT INTO architecture_jobs (id, repository_id, state, stage, folder_id, machine_id, machine_name, checkout_path,
+    use_agent, refresh, harness, sign_in_id, model_id, effort_id, activity, started_at, updated_at, owner, lease_until,
+    base_graph_id, cost_open)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
+		j.id, j.repositoryID, int32(j.state), int32(j.stage), j.folderID, j.machineID, j.machineName, j.checkoutPath,
+		j.useAgent, j.refresh, j.harness, j.signInID, j.modelID, j.effortID, j.activity, j.startedAt, j.updatedAt,
+		j.owner, j.leaseUntil, j.baseGraphID, j.costOpen)
+	return err
+}
+
+// saveJob stores every field of a job that changes after its start, except its scan and its plan.
+func saveJob(ctx context.Context, tx *store.Tx, j jobRow) error {
+	_, err := tx.Exec(ctx, `
+UPDATE architecture_jobs SET state = $2, stage = $3, files_done = $4, files_total = $5, files_reused = $6, activity = $7,
+    updated_at = $8, finished_at = $9, tokens = $10, cost_micros = $11, priced = $12, cost_open = $13, failure = $14,
+    failure_sentence = $15, graph_id = $16, warnings = $17, revision = $18, owner = $19, lease_until = $20,
+    scan_owner = $21, scan_started = $22, result_bytes = $23, result_sha256 = $24, plan_accepted = $25,
+    planning_started_at = $26, turns_ended = $27, nudged = $28
+WHERE id = $1`,
+		j.id, int32(j.state), int32(j.stage), j.filesDone, j.filesTotal, j.filesReused, j.activity, j.updatedAt,
+		j.finishedAt, j.tokens, j.costMicros, j.priced, j.costOpen, int32(j.failure), j.failureSentence, j.graphID,
+		strings.Join(j.warnings, "\n"), j.revision, j.owner, j.leaseUntil, j.scanOwner, j.scanStarted, j.resultBytes,
+		blobArg(j.resultSHA), j.planAccepted, j.planningStartedAt, j.turnsEnded, j.nudged)
+	return err
+}
+
+// pruneJobs removes the ended jobs of a repository beyond the newest keptJobs.
+func pruneJobs(ctx context.Context, tx *store.Tx, repositoryID string) error {
+	_, err := tx.Exec(ctx, `
+DELETE FROM architecture_jobs WHERE repository_id = $1 AND state <> 1 AND id NOT IN (
+    SELECT id FROM architecture_jobs WHERE repository_id = $1 ORDER BY started_at DESC, id DESC LIMIT $2)`,
+		repositoryID, int64(keptJobs))
+	return err
+}
+
+// jobView is a job as the website receives it.
+func jobView(j jobRow) *lgtmv1.ArchitectureJob {
+	view := &lgtmv1.ArchitectureJob{
+		Id: j.id, RepositoryId: j.repositoryID, State: j.state,
+		Checkout: &lgtmv1.CheckoutRef{Place: &lgtmv1.CheckoutRef_FolderId{FolderId: j.folderID}},
+		ClientId: j.machineID, ClientName: j.machineName, UseAgent: j.useAgent, Refresh: j.refresh,
+		Harness: j.harness, SignInId: j.signInID, ModelId: j.modelID, EffortId: j.effortID,
+		FilesDone: clamp32(j.filesDone), FilesTotal: clamp32(j.filesTotal), FilesReused: clamp32(j.filesReused),
+		Activity: j.activity, StartedAt: timestamppb.New(j.startedAt), UpdatedAt: timestamppb.New(j.updatedAt),
+		Tokens: uint64(max(j.tokens, 0)), EstimatedUsdMicros: uint64(max(j.costMicros, 0)), Priced: j.priced,
+		Failure: j.failure, FailureSentence: j.failureSentence, GraphId: j.graphID, Warnings: j.warnings,
+		Revision: j.revision,
+	}
+	if j.running() {
+		view.Stage = j.stage
+	}
+	if j.finishedAt != nil {
+		view.FinishedAt = timestamppb.New(*j.finishedAt)
+	}
+	return view
+}
+
+func clamp32(n int64) uint32 {
+	if n < 0 {
+		return 0
+	}
+	if n > 1<<32-1 {
+		return 1<<32 - 1
+	}
+	return uint32(n)
+}
+
+// graphRow is one saved graph as the database holds it, without its scan and its plan.
+type graphRow struct {
+	id, repositoryID      string
+	seq                   int64
+	jobID                 string
+	revision, fingerprint string
+	createdAt             time.Time
+	agentReviewed         bool
+	folderID, machineID   string
+	machineName           string
+	checkoutPath          string
+	info                  []byte
+	hasPlan, hasScan      bool
+}
+
+const graphColumns = `id, repository_id, seq, job_id, revision, fingerprint, created_at, agent_reviewed, folder_id,
+    machine_id, machine_name, checkout_path, info, plan IS NOT NULL, scan IS NOT NULL`
+
+func scanGraph(row pgx.Row) (graphRow, error) {
+	var g graphRow
+	err := row.Scan(&g.id, &g.repositoryID, &g.seq, &g.jobID, &g.revision, &g.fingerprint, &g.createdAt, &g.agentReviewed,
+		&g.folderID, &g.machineID, &g.machineName, &g.checkoutPath, &g.info, &g.hasPlan, &g.hasScan)
+	return g, err
+}
+
+// readGraph reads one graph.
+func readGraph(ctx context.Context, q querier, id string) (graphRow, error) {
+	g, err := scanGraph(q.QueryRow(ctx, `SELECT `+graphColumns+` FROM architecture_graphs WHERE id = $1`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return graphRow{}, errNoGraph
+	}
+	return g, err
+}
+
+// listGraphs reads the graphs of a repository, newest first.
+func listGraphs(ctx context.Context, q querier, repositoryID string, limit int) ([]graphRow, error) {
+	rows, err := q.Query(ctx, `
+SELECT `+graphColumns+` FROM architecture_graphs WHERE repository_id = $1 ORDER BY seq DESC LIMIT $2`, repositoryID, int64(limit))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []graphRow
+	for rows.Next() {
+		g, err := scanGraph(rows)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, g)
+	}
+	return list, rows.Err()
+}
+
+// newestGraph reads the newest graph of a repository. It returns false without one.
+func newestGraph(ctx context.Context, q querier, repositoryID string) (graphRow, bool, error) {
+	list, err := listGraphs(ctx, q, repositoryID, 1)
+	if err != nil || len(list) == 0 {
+		return graphRow{}, false, err
+	}
+	return list[0], true, nil
+}
+
+// readGraphScan reads the compressed scan of a graph. It is empty for a graph that lost its scan.
+func readGraphScan(ctx context.Context, q querier, id string) ([]byte, error) {
+	var scan []byte
+	err := q.QueryRow(ctx, `SELECT scan FROM architecture_graphs WHERE id = $1`, id).Scan(&scan)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errNoGraph
+	}
+	return scan, err
+}
+
+// readGraphPlan reads the plan of a graph. It is nil for boundaries that follow the folders.
+func readGraphPlan(ctx context.Context, q querier, id string) (*lgtmv1.ArchitecturePlan, error) {
+	var encoded []byte
+	err := q.QueryRow(ctx, `SELECT plan FROM architecture_graphs WHERE id = $1`, id).Scan(&encoded)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errNoGraph
+	}
+	if err != nil || len(encoded) == 0 {
+		return nil, err
+	}
+	plan := &lgtmv1.ArchitecturePlan{}
+	if err := proto.Unmarshal(encoded, plan); err != nil {
+		return nil, errRead
+	}
+	return plan, nil
+}
+
+// previousScanOf reads the compressed scan of the newest graph before a place that still has one.
+// It is empty when no earlier graph keeps its scan.
+func previousScanOf(ctx context.Context, q querier, repositoryID string, seq int64) (string, []byte, error) {
+	var id string
+	var scan []byte
+	err := q.QueryRow(ctx, `
+SELECT id, scan FROM architecture_graphs WHERE repository_id = $1 AND seq < $2 AND scan IS NOT NULL
+ORDER BY seq DESC LIMIT 1`, repositoryID, seq).Scan(&id, &scan)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil, nil
+	}
+	return id, scan, err
+}
+
+// nextGraphSeq returns the place of the next graph of a repository. The caller holds the
+// repository's lock.
+func nextGraphSeq(ctx context.Context, tx *store.Tx, repositoryID string) (int64, error) {
+	var seq int64
+	err := tx.QueryRow(ctx, `SELECT coalesce(max(seq), 0) FROM architecture_graphs WHERE repository_id = $1`, repositoryID).Scan(&seq)
+	return seq + 1, err
+}
+
+// insertGraph stores a new graph with its plan and its scan.
+func insertGraph(ctx context.Context, tx *store.Tx, g graphRow, plan, scan []byte) error {
+	_, err := tx.Exec(ctx, `
+INSERT INTO architecture_graphs (id, repository_id, seq, job_id, revision, fingerprint, created_at, agent_reviewed,
+    folder_id, machine_id, machine_name, checkout_path, info, plan, scan)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+		g.id, g.repositoryID, g.seq, g.jobID, g.revision, g.fingerprint, g.createdAt, g.agentReviewed, g.folderID,
+		g.machineID, g.machineName, g.checkoutPath, g.info, blobArg(plan), blobArg(scan))
+	return err
+}
+
+// moveScan gives the scan of one graph to another graph of the same scan, so that one scan is
+// stored once.
+func moveScan(ctx context.Context, tx *store.Tx, fromID, toID string) error {
+	if _, err := tx.Exec(ctx, `
+UPDATE architecture_graphs SET scan = (SELECT scan FROM architecture_graphs WHERE id = $2) WHERE id = $1`, toID, fromID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE architecture_graphs SET scan = NULL WHERE id = $1`, fromID)
+	return err
+}
+
+// pruneGraphs keeps the scans of the newest keptScans graphs that have one, and the newest graph
+// with keptHistory earlier ones.
+func pruneGraphs(ctx context.Context, tx *store.Tx, repositoryID string) error {
+	if _, err := tx.Exec(ctx, `
+UPDATE architecture_graphs SET scan = NULL WHERE repository_id = $1 AND scan IS NOT NULL AND seq NOT IN (
+    SELECT seq FROM architecture_graphs WHERE repository_id = $1 AND scan IS NOT NULL ORDER BY seq DESC LIMIT $2)`,
+		repositoryID, int64(keptScans)); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `
+DELETE FROM architecture_graphs WHERE repository_id = $1 AND seq NOT IN (
+    SELECT seq FROM architecture_graphs WHERE repository_id = $1 ORDER BY seq DESC LIMIT $2)`,
+		repositoryID, int64(keptHistory+1))
+	return err
+}
+
+// updateGraphInfo replaces the description of a graph.
+func updateGraphInfo(ctx context.Context, tx *store.Tx, id string, info []byte) error {
+	_, err := tx.Exec(ctx, `UPDATE architecture_graphs SET info = $2 WHERE id = $1`, id, info)
+	return err
+}
+
+// listCorrections reads the corrections of a repository, oldest first.
+func listCorrections(ctx context.Context, q querier, repositoryID string) ([]*lgtmv1.ArchitectureCorrection, error) {
+	rows, err := q.Query(ctx, `
+SELECT body FROM architecture_corrections WHERE repository_id = $1 ORDER BY created_at, id`, repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []*lgtmv1.ArchitectureCorrection
+	for rows.Next() {
+		var body []byte
+		if err := rows.Scan(&body); err != nil {
+			return nil, err
+		}
+		correction := &lgtmv1.ArchitectureCorrection{}
+		if err := proto.Unmarshal(body, correction); err != nil {
+			return nil, errRead
+		}
+		list = append(list, correction)
+	}
+	return list, rows.Err()
+}
+
+// readCorrection reads one correction of a repository. A correction of another repository is not
+// found.
+func readCorrection(ctx context.Context, q querier, repositoryID, id string) (*lgtmv1.ArchitectureCorrection, error) {
+	var body []byte
+	err := q.QueryRow(ctx, `SELECT body FROM architecture_corrections WHERE id = $1 AND repository_id = $2`, id, repositoryID).Scan(&body)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errNoCorrection
+	}
+	if err != nil {
+		return nil, err
+	}
+	correction := &lgtmv1.ArchitectureCorrection{}
+	if err := proto.Unmarshal(body, correction); err != nil {
+		return nil, errRead
+	}
+	return correction, nil
+}
+
+// bumpCorrections says that the corrections of a repository changed.
+func bumpCorrections(ctx context.Context, tx *store.Tx, repositoryID string) error {
+	_, err := tx.Exec(ctx, `
+UPDATE architecture_repositories SET corrections_version = corrections_version + 1 WHERE repository_id = $1`, repositoryID)
+	return err
+}
+
+// insertAnswer stores an answer of the agent and drops the answers beyond the newest keptAnswers.
+// The caller holds the repository's lock.
+func insertAnswer(ctx context.Context, tx *store.Tx, repositoryID string, answer *lgtmv1.ArchitectureAnswer) error {
+	body, err := proto.Marshal(answer)
+	if err != nil {
+		return errInvalid
+	}
+	var seq int64
+	if err := tx.QueryRow(ctx, `SELECT coalesce(max(seq), 0) FROM architecture_answers WHERE repository_id = $1`, repositoryID).Scan(&seq); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+INSERT INTO architecture_answers (id, repository_id, seq, created_at, body) VALUES ($1, $2, $3, $4, $5)`,
+		answer.GetId(), repositoryID, seq+1, answer.GetCreatedAt().AsTime(), body); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+DELETE FROM architecture_answers WHERE repository_id = $1 AND seq NOT IN (
+    SELECT seq FROM architecture_answers WHERE repository_id = $1 ORDER BY seq DESC LIMIT $2)`,
+		repositoryID, int64(keptAnswers))
+	return err
+}
+
+// listAnswers reads the answers of a repository, newest first.
+func listAnswers(ctx context.Context, q querier, repositoryID string) ([]*lgtmv1.ArchitectureAnswer, error) {
+	rows, err := q.Query(ctx, `
+SELECT body FROM architecture_answers WHERE repository_id = $1 ORDER BY seq DESC LIMIT $2`, repositoryID, int64(keptAnswers))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []*lgtmv1.ArchitectureAnswer
+	for rows.Next() {
+		var body []byte
+		if err := rows.Scan(&body); err != nil {
+			return nil, err
+		}
+		answer := &lgtmv1.ArchitectureAnswer{}
+		if err := proto.Unmarshal(body, answer); err != nil {
+			return nil, errRead
+		}
+		list = append(list, answer)
+	}
+	return list, rows.Err()
+}
+
+// usageSince sums the tokens and the estimated price of an agent's turns since a time. The price
+// is in millionths of a United States dollar. Priced is true when every token has a known price.
+func usageSince(ctx context.Context, q querier, agentID string, since time.Time) (tokens, micros int64, priced bool, err error) {
+	var total, pricedTokens string
+	var cost *string
+	err = q.QueryRow(ctx, `
+SELECT coalesce(sum(tokens), 0)::text, coalesce(sum(priced_tokens), 0)::text, round(sum(cost_pico_usd) / 1000000)::text
+FROM usage_turns WHERE agent_id = $1 AND recorded_at >= $2`, agentID, since).Scan(&total, &pricedTokens, &cost)
+	if err != nil {
+		return 0, 0, false, err
+	}
+	tokens = saturate(total)
+	pricedCount := saturate(pricedTokens)
+	if cost != nil && pricedCount > 0 {
+		micros = saturate(*cost)
+	}
+	return tokens, micros, tokens > 0 && pricedCount >= tokens, nil
+}
+
+// saturate reads a whole number that may be larger than the contract's numbers.
+func saturate(text string) int64 {
+	if dot := strings.IndexByte(text, '.'); dot >= 0 {
+		text = text[:dot]
+	}
+	n, err := strconv.ParseInt(text, 10, 64)
+	if err != nil {
+		if strings.HasPrefix(text, "-") || text == "" {
+			return 0
+		}
+		return 1<<63 - 1
+	}
+	return max(n, 0)
+}

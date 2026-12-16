@@ -9,6 +9,7 @@ import { ActionService } from '@lgtm/api/actions';
 import { AgentFilesService } from '@lgtm/api/agent_files';
 import { AddonService, HomeService } from '@lgtm/api/addons';
 import { AgentService } from '@lgtm/api/agents';
+import { ArchitectureService } from '@lgtm/api/architecture';
 import { BrowserService } from '@lgtm/api/browser';
 import { ChatService } from '@lgtm/api/chats';
 import { FileService, GitService } from '@lgtm/api/checkouts';
@@ -42,6 +43,7 @@ export interface Api {
   clients: Client<typeof ClientService>;
   harnessSettings: Client<typeof HarnessSettingsService>;
   maps: Client<typeof MapService>;
+  architecture: Client<typeof ArchitectureService>;
   mockups: Client<typeof MockupService>;
   notifications: Client<typeof NotificationService>;
   previews: Client<typeof PreviewService>;
@@ -126,6 +128,7 @@ export async function openServer(url: string, sample: { signedIn: boolean }): Pr
     clients: createClient(ClientService, transport),
     harnessSettings: createClient(HarnessSettingsService, transport),
     maps: createClient(MapService, transport),
+    architecture: createClient(ArchitectureService, transport),
     mockups: createClient(MockupService, transport),
     notifications: createClient(NotificationService, transport),
     previews: createClient(PreviewService, transport),

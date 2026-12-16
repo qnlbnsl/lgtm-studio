@@ -1,0 +1,282 @@
+/* The Architecture board: the arranged canvas of a repository's map, its panels, its search box and its filter menu.
+   Every colour is a token of tokens.css. A state is never told by colour alone: it also has a word, an icon, a number or a line style. */
+
+/* ---- the view ------------------------------------------------------------ */
+.archb { container: archb / inline-size; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; height: 100%; background: var(--color-bg); }
+.archb-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-2); min-height: var(--tabrow); padding: var(--space-1) var(--inset); border-bottom: 1px solid var(--color-line); }
+.archb-up .icon { flex: none; }
+.archb-crumbs { flex: 1 1 140px; min-width: 0; overflow: hidden; }
+.archb-crumbs ol { display: flex; align-items: center; gap: 2px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.archb-crumbs li { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; }
+.archb-crumbs li:last-child { flex-shrink: 0; max-width: 100%; }
+.archb-crumb { min-width: 0; max-width: 24ch; padding: 3px 6px; border-radius: 4px; color: var(--color-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+button.archb-crumb:hover { background: var(--color-raised); color: var(--color-text); }
+.archb-crumb.here { color: var(--color-text); font-weight: var(--weight-strong); }
+.archb-crumb-sep { flex: none; color: var(--color-line-strong); }
+/* The tools of the page stay in the row of the path while they fit there. The path takes the room that is left, and the zoom keeps its corner. */
+.archb-tools { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; flex: 0 1 auto; gap: var(--space-1) var(--space-2); min-width: 0; }
+.archb-zoom { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-left: auto; }
+.archb-zoom .num { min-width: 40px; text-align: center; font-size: var(--text-sm); color: var(--color-muted); }
+
+.archb-stage { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; }
+.archb-scroll { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; cursor: grab;
+  background-color: var(--color-sunken); background-image: radial-gradient(var(--color-line) 1px, transparent 1px); background-size: 24px 24px; }
+.archb-scroll.dragging { cursor: grabbing; user-select: none; }
+.archb-surface { position: relative; }
+.archb-world { position: absolute; transform-origin: 0 0; }
+
+.archb-frame { position: absolute; border: 1px dashed var(--color-line-strong); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--color-bg) 72%, transparent); pointer-events: none; }
+.archb-frame-title { position: absolute; left: var(--space-4); top: var(--space-2); display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - var(--space-8)); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: calc(var(--text-xs) * var(--archb-k, 1)); font-weight: var(--weight-strong); letter-spacing: .04em; text-transform: uppercase; color: var(--color-muted); }
+.archb-caption, .archb-more { position: absolute; font-size: calc(var(--text-xs) * var(--archb-k, 1)); color: var(--color-muted); white-space: nowrap; }
+.archb-caption { transform: translateY(-100%); font-weight: var(--weight-strong); letter-spacing: .04em; text-transform: uppercase; }
+.archb-more { overflow: hidden; text-overflow: ellipsis; padding-left: 2px; }
+
+/* ---- arrows ---------------------------------------------------------------
+   A solid line is observed in the source. A dashed line is inferred. A line of long and short dashes gathers both.
+   Two bars across a line mark a process boundary. */
+.archb-links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.archb-link { color: var(--color-line-strong); transition: opacity var(--motion-fast) var(--ease); }
+.archb-link-line { fill: none; stroke: currentColor; stroke-linecap: round; }
+.archb-link.inferred .archb-link-line { stroke-dasharray: calc(6px * var(--archb-k, 1)) calc(5px * var(--archb-k, 1)); }
+.archb-link.mixed .archb-link-line { stroke-dasharray: calc(14px * var(--archb-k, 1)) calc(4px * var(--archb-k, 1)) calc(2px * var(--archb-k, 1)) calc(4px * var(--archb-k, 1)); }
+.archb-link.strong { color: var(--color-text); }
+.archb-link.quiet { opacity: .2; }
+.archb-link.selected { color: var(--color-primary); }
+.archb-link.selected .archb-link-line, .archb-link.focused .archb-link-line { stroke-width: 3.5px; }
+.archb-link.focused { color: var(--color-focus); }
+.archb-link-cross rect { fill: var(--color-sunken); stroke: none; }
+.archb-link-cross path { fill: none; stroke: currentColor; stroke-width: 2px; stroke-linecap: round; }
+.archb-link-hit { fill: none; stroke: transparent; stroke-width: 14px; pointer-events: stroke; cursor: pointer; }
+
+.archb-tip { position: absolute; z-index: 3; transform: translate(-50%, calc(-100% - 10px)); display: grid; gap: 1px; width: max-content; max-width: min(340px, 80vw); padding: 5px 8px;
+  border: 1px solid var(--color-line-strong); border-radius: var(--radius-sm); background: var(--color-surface); box-shadow: var(--shadow-2); font-size: var(--text-sm); pointer-events: none; }
+.archb-tip b { font-weight: var(--weight-strong); }
+.archb-tip span { font-size: var(--text-xs); color: var(--color-muted); }
+
+/* ---- cards ---------------------------------------------------------------- */
+.archb-card { position: absolute; display: flex; border: 1px solid var(--color-line-strong); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-1);
+  transition: opacity var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), box-shadow var(--motion-fast) var(--ease); }
+.archb-card.outside { border-color: var(--color-line); background: var(--color-raised); box-shadow: none; }
+.archb-card.quiet { opacity: .36; }
+.archb-card.selected { border-color: var(--color-text); box-shadow: 0 0 0 1px var(--color-text), var(--shadow-1); }
+.archb-card-main { display: flex; flex-direction: column; justify-content: center; gap: 3px; flex: 1; min-width: 0; padding: 0 10px; border-radius: inherit; text-align: left; cursor: pointer; }
+.archb-card[data-openable] .archb-card-main { padding-right: 32px; }
+.archb-card-main:hover { background: color-mix(in srgb, var(--color-selected) 50%, transparent); }
+.archb-card-main:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: var(--radius-md); }
+.archb-card-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.archb-card-head > .icon { flex: none; color: var(--color-muted); }
+.archb-card-label { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: max(var(--text-md), calc(11.5px * var(--archb-k, 1))); font-weight: var(--weight-strong); }
+.archb-card-entry { display: inline-flex; align-items: center; gap: 3px; flex: none; padding: 0 5px; border-radius: var(--radius-pill); background: var(--color-info-soft); color: var(--color-info); font-size: var(--text-xs); font-weight: var(--weight-strong); line-height: 16px; }
+.archb-card.outside .archb-card-entry { padding: 0 3px; }
+.archb-card-summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: var(--text-sm); line-height: 15px; color: var(--color-muted); }
+.archb-card-meta { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; font-size: var(--text-xs); color: var(--color-faint); }
+.archb-card-kind { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.archb-card-process { flex: none; }
+.archb-card-status { flex: none; padding: 0 5px; border: 1px solid var(--color-warn-line); border-radius: var(--radius-pill); background: var(--color-warn-soft); color: var(--color-warn); font-weight: var(--weight-strong); line-height: 14px; }
+.archb-card-flag { display: inline-flex; align-items: center; gap: 2px; flex: none; font-variant-numeric: tabular-nums; font-weight: var(--weight-strong); }
+.archb-card-flag.changed { color: var(--color-info); }
+.archb-card-flag.findings { color: var(--color-warn); }
+.archb-card-flag.corrected { color: var(--color-accent); }
+.archb-card-open { position: absolute; right: 5px; top: 50%; display: grid; place-items: center; width: 22px; height: 22px; margin-top: -11px; border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-muted); }
+.archb-card-open:hover { border-color: var(--color-line-strong); background: var(--color-raised); color: var(--color-text); }
+
+/* A mark names its reason with a number or an icon, and its card gets a second outline. */
+.archb-card.marked { border-color: var(--color-primary); box-shadow: 0 0 0 2px var(--color-primary-soft), var(--shadow-1); }
+.archb-card[data-mark="current"] { box-shadow: 0 0 0 3px var(--color-primary), var(--shadow-2); }
+.archb-card[data-mark="answer"], .archb-card[data-mark="hit"] { border-color: var(--color-info); box-shadow: 0 0 0 2px var(--color-info-soft), var(--shadow-1); }
+.archb-card.marked.selected { border-color: var(--color-text); }
+.archb-mark { position: absolute; left: -9px; top: -9px; transform: scale(var(--archb-k, 1)); display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; border: 1px solid var(--color-primary); border-radius: var(--radius-pill);
+  background: var(--color-primary-soft); color: var(--color-primary); font-size: var(--text-xs); font-weight: var(--weight-strong); font-variant-numeric: tabular-nums; pointer-events: none; }
+.archb-mark[data-tone="current"] { background: var(--color-primary); color: var(--color-primary-contrast); }
+.archb-mark[data-tone="answer"], .archb-mark[data-tone="hit"] { border-color: var(--color-info); background: var(--color-info-soft); color: var(--color-info); }
+
+/* ---- semantic zoom -----------------------------------------------------------
+   The picture is scaled as a whole. Below 80 percent the texts of a card are enlarged inside the picture by --archb-k,
+   which is one divided by the zoom, so that they keep their size on the screen. Below 62 percent a card has room for
+   its label and its marks only. The accessible name of a card always says everything. */
+.archb-world:not([data-detail="full"]) .archb-card-main { gap: calc(2px * var(--archb-k)); padding: 0 calc(6px * var(--archb-k)); }
+.archb-world:not([data-detail="full"]) .archb-card[data-openable] .archb-card-main { padding-right: 32px; }
+.archb-world:not([data-detail="full"]) .archb-card-head { gap: calc(4px * var(--archb-k)); }
+.archb-world:not([data-detail="full"]) .archb-card-head > .icon { width: calc(12px * var(--archb-k)); height: calc(12px * var(--archb-k)); }
+.archb-world:not([data-detail="full"]) .archb-card-label { line-height: 1.15; }
+.archb-world:not([data-detail="full"]) .archb-card-summary { font-size: calc(10px * var(--archb-k)); line-height: 1.25; }
+.archb-world:not([data-detail="full"]) .archb-card-meta { gap: calc(4px * var(--archb-k)); font-size: calc(9.5px * var(--archb-k)); line-height: 1.25; }
+.archb-world:not([data-detail="full"]) .archb-card-meta .icon { width: calc(9px * var(--archb-k)); height: calc(9px * var(--archb-k)); }
+.archb-world:not([data-detail="full"]) .archb-card-status { padding: 0 calc(4px * var(--archb-k)); line-height: 1.25; }
+.archb-world:not([data-detail="full"]) .archb-card-entry { padding: calc(2px * var(--archb-k)); }
+.archb-world:not([data-detail="full"]) .archb-card-entry > span, .archb-world:not([data-detail="full"]) .archb-card-process { display: none; }
+.archb-world:not([data-detail="full"]) .archb-card-entry .icon { width: calc(10px * var(--archb-k)); height: calc(10px * var(--archb-k)); }
+.archb-world:not([data-detail="full"]) .archb-card.outside .archb-card-meta { display: none; }
+.archb-world:not([data-detail="full"]) .archb-card.outside .archb-card-label,
+.archb-world[data-detail="label"] .archb-card.inside .archb-card-label { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+.archb-world[data-detail="label"] .archb-card-summary, .archb-world[data-detail="label"] .archb-card-kind,
+.archb-world[data-detail="label"] .archb-card-flag.changed, .archb-world[data-detail="label"] .archb-card-flag.corrected { display: none; }
+.archb-world[data-detail="label"] .archb-card-main, .archb-world:not([data-detail="full"]) .archb-card.outside .archb-card-main { padding: 0 calc(4px * var(--archb-k)); }
+.archb-world:not([data-detail="full"]) .archb-card.outside .archb-card-label { line-height: 1.05; }
+.archb-world[data-detail="compact"] .archb-card.outside[data-openable] .archb-card-main { padding-right: 30px; }
+.archb-world[data-detail="label"] .archb-card[data-openable] .archb-card-main { padding-right: calc(4px * var(--archb-k)); }
+.archb-world[data-detail="label"] .archb-card-open { opacity: 0; }
+.archb-world[data-detail="label"] .archb-card:hover .archb-card-open, .archb-world[data-detail="label"] .archb-card-open:focus-visible { opacity: 1; }
+
+/* ---- what lies over the canvas, and the foot under it ------------------------ */
+.archb-busy { position: absolute; z-index: 2; right: var(--space-3); top: var(--space-3); display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-surface); box-shadow: var(--shadow-1); font-size: var(--text-xs); color: var(--color-muted); }
+.archb-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-3); flex: none; min-height: 28px; padding: 2px var(--inset); border-top: 1px solid var(--color-line); font-size: var(--text-xs); color: var(--color-muted); }
+.archb-legend { display: flex; align-items: center; flex: 1 1 auto; gap: var(--space-3); min-width: 0; overflow: hidden; }
+.archb-legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.archb-key-line { fill: none; stroke: var(--color-line-strong); stroke-width: 1.5px; }
+.archb-key-line.inferred { stroke-dasharray: 6 5; }
+.archb-key-cross { fill: none; stroke: var(--color-line-strong); stroke-width: 2px; stroke-linecap: round; }
+.archb-pager { display: flex; align-items: center; flex: none; gap: var(--space-2); font-size: var(--text-sm); white-space: nowrap; }
+.archb-beyond { flex: none; }
+.archb-state { display: grid; align-content: center; justify-items: center; gap: 6px; height: 100%; min-height: 160px; padding: var(--space-6); text-align: center; color: var(--color-muted); cursor: default; }
+.archb-state[role="status"] { grid-auto-flow: column; justify-content: center; }
+.archb-state strong { color: var(--color-text); font-weight: var(--weight-strong); }
+.archb-state > span { max-width: 52ch; }
+
+.archb-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); border: 0; white-space: nowrap; }
+ul.archb-sr { list-style: none; }
+
+/* A window that cannot hold the path, the tools and the zoom in one row gives the tools a row of their own. */
+@container archb (max-width: 1100px) {
+  .archb-tools { order: 3; flex: 1 1 100%; justify-content: flex-start; }
+}
+@container archb (max-width: 620px) {
+  .archb-legend { display: none; }
+  .archb-foot:not([data-more]) { display: none; }
+  .archb-up > span, .archb-zoom .num { display: none; }
+  .archb-tools .archb-search { flex: 1 1 160px; }
+}
+
+/* ---- the shell: a panel beside the board, or a sheet at its foot on a phone ---- */
+.archb-shell { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; height: 100%; }
+.archb-shell-board { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.archb-shell-panel { display: flex; flex-direction: column; flex: none; width: clamp(300px, 32%, 420px); min-height: 0; }
+.archb-shell-panel > .archb-panel { flex: 1 1 auto; min-height: 0; }
+.archb-shell-handle { display: none; }
+@media (max-width: 860px) {
+  .archb-shell { flex-direction: column; }
+  .archb-shell-panel { position: relative; z-index: 6; width: auto; max-height: 152px; margin-top: calc(-1 * var(--radius-lg)); overflow: hidden;
+    border-top: 1px solid var(--color-line-strong); border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--color-surface); box-shadow: var(--shadow-2);
+    transition: max-height var(--motion-slow) var(--ease); }
+  .archb-shell[data-sheet="tall"] > .archb-shell-panel { max-height: 64%; }
+  .archb-shell-handle { display: grid; place-items: center; flex: none; width: 100%; height: 28px; }
+  .archb-shell-handle > span { width: 36px; height: 4px; border-radius: var(--radius-pill); background: var(--color-line-strong); }
+  .archb-shell-panel .archb-panel { height: auto; border-left: 0; }
+  .archb-shell[data-sheet="low"] .archb-panel-body { overflow: hidden; }
+}
+
+/* ---- the panels ----------------------------------------------------------- */
+.archb-panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; border-left: 1px solid var(--color-line); background: var(--color-surface); font-size: var(--text-md); }
+.archb-panel-head { position: relative; display: flex; align-items: center; gap: var(--space-2); flex: none; min-height: var(--tabrow); padding: var(--space-1) var(--space-1) var(--space-1) var(--inset); border-bottom: 1px solid var(--color-line); }
+.archb-panel-head > .icon { flex: none; color: var(--color-muted); }
+.archb-panel-head h2 { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-lg); font-weight: var(--weight-strong); letter-spacing: -.01em; }
+.archb-panel-body { display: grid; align-content: start; gap: var(--gap-group); flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: var(--space-3) var(--inset) var(--space-8); }
+.archb-panel-state { display: flex; align-items: center; gap: var(--space-2); color: var(--color-muted); }
+.archb-panel-lead { display: grid; gap: var(--space-2); min-width: 0; }
+.archb-badges { display: flex; flex-wrap: wrap; gap: 4px; }
+.archb-summary { max-width: var(--measure-read); font-size: var(--text-read); line-height: var(--leading-read); overflow-wrap: anywhere; }
+.archb-detail { max-width: var(--measure); color: var(--color-muted); line-height: var(--leading-body); overflow-wrap: anywhere; }
+.archb-hint { font-size: var(--text-sm); color: var(--color-faint); }
+.archb-none { font-size: var(--text-sm); color: var(--color-faint); }
+.archb-error { font-size: var(--text-sm); color: var(--color-error); }
+.archb-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.archb-section { display: grid; gap: var(--space-1); min-width: 0; }
+.archb-section h3 { display: flex; align-items: center; gap: var(--space-2); min-height: 24px; font-size: var(--text-sm); font-weight: var(--weight-strong); color: var(--color-muted); letter-spacing: .01em; }
+.archb-list { display: grid; gap: 1px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.archb-list > li { min-width: 0; }
+.archb-more-button { justify-self: start; }
+.archb-row { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; min-height: var(--row); padding: 3px 6px; border-radius: var(--radius-sm); text-align: left; }
+button.archb-row { cursor: pointer; }
+button.archb-row:hover { background: var(--color-raised); }
+.archb-row > .icon { flex: none; color: var(--color-muted); }
+.archb-row-text { display: grid; flex: 1; min-width: 0; }
+.archb-row-text b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: var(--weight-medium); }
+.archb-row-text small { display: block; min-width: 0; overflow-wrap: anywhere; font-size: var(--text-sm); color: var(--color-muted); }
+.archb-row-text small .tag { margin-left: 6px; }
+.archb-options .archb-row-text small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.archb-row .archb-row-go { flex: none; color: var(--color-faint); }
+.archb-evidence .archb-row-text b { font-weight: var(--weight-body); white-space: normal; overflow-wrap: anywhere; }
+.archb-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px var(--space-4); align-items: baseline; margin: 0; }
+.archb-facts dt { font-size: var(--text-sm); color: var(--color-muted); }
+.archb-facts dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.archb-trail { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.archb-trail > span { display: inline-flex; align-items: center; gap: 2px; }
+.archb-path { text-align: left; overflow-wrap: anywhere; }
+.archb-finding { display: grid; gap: 4px; padding: var(--space-2) var(--space-2) var(--space-1); border: 1px solid var(--color-line); border-radius: var(--radius-sm); }
+.archb-finding h4 { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; font-size: var(--text-md); font-weight: var(--weight-medium); }
+.archb-finding h4 > .icon { align-self: center; flex: none; }
+.archb-finding-level { font-size: var(--text-xs); font-weight: var(--weight-strong); letter-spacing: .04em; text-transform: uppercase; }
+.archb-finding[data-severity="note"] :is(h4 > .icon, .archb-finding-level) { color: var(--color-info); }
+.archb-finding[data-severity="warning"] :is(h4 > .icon, .archb-finding-level) { color: var(--color-warn); }
+.archb-finding[data-severity="problem"] :is(h4 > .icon, .archb-finding-level) { color: var(--color-error); }
+.archb-finding > p { font-size: var(--text-sm); color: var(--color-muted); line-height: var(--leading-body); }
+.archb-note { display: flex; align-items: baseline; gap: 6px; padding: 3px 6px; line-height: var(--leading-body); }
+.archb-note > .icon { flex: none; align-self: center; color: var(--color-muted); }
+.archb-correction { display: flex; align-items: center; gap: var(--space-2); min-height: var(--row); padding: 3px 6px; }
+.archb-correction .archb-unapplied { color: var(--color-warn); white-space: normal; }
+.archb-correct-open { justify-self: start; }
+.archb-form { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-bg); }
+
+.archb-target { position: relative; display: grid; gap: 5px; }
+.archb-target-value { display: flex; align-items: center; gap: 6px; min-height: var(--control); padding: 0 4px 0 var(--inset); border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-raised); }
+.archb-target-value b { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: var(--weight-medium); }
+.archb-options { max-height: 264px; margin: 0; padding: 4px; overflow: auto; list-style: none; border: 1px solid var(--color-line-strong); border-radius: var(--radius-sm); background: var(--color-surface); box-shadow: var(--shadow-2); }
+.archb-options li { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: 4px 6px; border-radius: 4px; cursor: pointer; }
+.archb-options li > .icon { flex: none; color: var(--color-muted); }
+.archb-options li.active { background: var(--color-raised); }
+.archb-options li[aria-selected="true"] b { text-decoration: underline; }
+.archb-options .archb-options-none { color: var(--color-faint); font-size: var(--text-sm); cursor: default; }
+
+/* The connection panel. */
+.archb-ends { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.archb-ends > .icon { flex: none; color: var(--color-muted); }
+.archb-end { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0; padding: 2px 6px; border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-raised); font-weight: var(--weight-medium); }
+.archb-end:hover { border-color: var(--color-line-strong); }
+.archb-end > .icon { flex: none; color: var(--color-muted); }
+.archb-end > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.archb-crossing { display: flex; align-items: center; gap: 5px; color: var(--color-info); }
+.archb-connections { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.archb-one { display: grid; gap: 5px; min-width: 0; padding: var(--space-2); border: 1px solid var(--color-line); border-radius: var(--radius-sm); }
+.archb-one[data-basis="inferred"] { border-style: dashed; border-color: var(--color-line-strong); }
+.archb-one .archb-end { font-size: var(--text-sm); }
+.archb-one-kind { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; font-size: var(--text-sm); }
+.archb-one-kind .mono { min-width: 0; overflow-wrap: anywhere; }
+.archb-basis { display: flex; align-items: baseline; gap: 5px; font-size: var(--text-sm); color: var(--color-muted); }
+.archb-basis > .icon { flex: none; align-self: center; }
+.archb-panel-pager { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); font-size: var(--text-sm); color: var(--color-muted); }
+.archb-hide { justify-items: start; padding-top: var(--space-3); border-top: 1px solid var(--color-line); }
+
+/* ---- the search box and the filter menu ----------------------------------- */
+.archb-search { position: relative; flex: 0 1 240px; min-width: 132px; }
+.archb-search .input { padding-right: 28px; }
+.archb-search kbd, .archb-search .archb-search-busy { position: absolute; right: 6px; pointer-events: none; }
+.archb-search .archb-search-busy { color: var(--color-muted); }
+.archb-search-pop { position: absolute; left: 0; top: calc(100% + 4px); z-index: 20; width: max(100%, 340px); max-width: min(440px, 92vw); border: 1px solid var(--color-line-strong); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-2); }
+.archb-search-pop .archb-options { max-height: min(360px, 50vh); border: 0; box-shadow: none; background: none; }
+.archb-search-pop .archb-options:empty { display: none; }
+.archb-search-where { color: var(--color-faint); }
+.archb-search-where::before { content: '·'; margin: 0 6px; }
+.archb-search-foot { padding: 5px 10px; border-top: 1px solid var(--color-line); font-size: var(--text-xs); color: var(--color-faint); }
+.archb-options:empty + .archb-search-foot { border-top: 0; }
+
+.archb-filter { position: relative; flex: none; }
+.archb-filter-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; display: grid; grid-template-columns: repeat(2, max-content); gap: var(--space-3) var(--space-5); padding: var(--space-3);
+  border: 1px solid var(--color-line-strong); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-2); }
+.archb-filter-pop fieldset { display: grid; align-content: start; gap: 2px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.archb-filter-pop legend { padding: 0 0 4px; font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--color-faint); letter-spacing: .02em; }
+.archb-filter-pop label { display: flex; align-items: center; gap: 6px; min-height: 24px; font-size: var(--text-sm); white-space: nowrap; cursor: pointer; }
+.archb-filter-pop input { margin: 0; accent-color: var(--color-primary); }
+.archb-filter-pop > .btn { grid-column: 1 / -1; justify-self: start; }
+@media (max-width: 860px) {
+  .archb-filter-pop { position: fixed; left: var(--space-3); right: var(--space-3); top: auto; bottom: var(--space-3); grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 70vh; overflow: auto; }
+  .archb-filter-pop label { min-height: 32px; white-space: normal; }
+  /* A finger needs more room than a pointer. */
+  .archb-zoom .icon-btn.sm { width: 36px; height: 36px; }
+  .archb-up { min-width: 36px; }
+}
+
+/* The page around the board may restyle its own buttons. The buttons of the board keep the shared shape. */
+:is(.archb, .archb-panel, .archb-search, .archb-filter) .btn.btn { height: var(--control); white-space: nowrap; }
+:is(.archb, .archb-panel, .archb-search, .archb-filter) .btn.btn.sm { height: 24px; }
+@media (min-width: 861px) { :is(.archb, .archb-panel, .archb-search, .archb-filter) .btn.btn { min-height: 0; } }

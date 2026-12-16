@@ -1,0 +1,250 @@
+message lgtm.link.v1.ArchitectureAnswerDraft
+  1 text string
+  2 items lgtm.v1.ArchitectureAnswerItem repeated
+  3 walkthrough bool
+message lgtm.link.v1.ArchitectureCall
+  1 probe lgtm.link.v1.ArchitectureProbe oneof=action
+  2 start lgtm.link.v1.ArchitectureScanStart oneof=action
+  3 poll lgtm.link.v1.ArchitectureScanPoll oneof=action
+  4 read lgtm.link.v1.ArchitectureScanRead oneof=action
+  5 cancel lgtm.link.v1.ArchitectureScanCancel oneof=action
+message lgtm.link.v1.ArchitectureCallReply
+  1 probe lgtm.link.v1.ArchitectureProbeReply oneof=result
+  2 start lgtm.link.v1.ArchitectureScanStatus oneof=result
+  3 poll lgtm.link.v1.ArchitectureScanStatus oneof=result
+  4 read lgtm.link.v1.ArchitectureScanPart oneof=result
+  5 cancel lgtm.link.v1.ArchitectureScanStatus oneof=result
+enum lgtm.link.v1.ArchitectureEndpointKind
+  0 ARCHITECTURE_ENDPOINT_KIND_UNSPECIFIED
+  1 ARCHITECTURE_ENDPOINT_KIND_HTTP
+  2 ARCHITECTURE_ENDPOINT_KIND_RPC
+  3 ARCHITECTURE_ENDPOINT_KIND_MESSAGE
+  4 ARCHITECTURE_ENDPOINT_KIND_COMMAND
+  5 ARCHITECTURE_ENDPOINT_KIND_SCHEDULE
+  6 ARCHITECTURE_ENDPOINT_KIND_CONSUMER
+enum lgtm.link.v1.ArchitectureFileCategory
+  0 ARCHITECTURE_FILE_CATEGORY_UNSPECIFIED
+  1 ARCHITECTURE_FILE_CATEGORY_CODE
+  2 ARCHITECTURE_FILE_CATEGORY_TEST
+  3 ARCHITECTURE_FILE_CATEGORY_GENERATED
+  4 ARCHITECTURE_FILE_CATEGORY_VENDORED
+  5 ARCHITECTURE_FILE_CATEGORY_DOCUMENTATION
+  6 ARCHITECTURE_FILE_CATEGORY_CONFIGURATION
+  7 ARCHITECTURE_FILE_CATEGORY_ASSET
+  8 ARCHITECTURE_FILE_CATEGORY_DATA
+  9 ARCHITECTURE_FILE_CATEGORY_LOCK
+  10 ARCHITECTURE_FILE_CATEGORY_PRIVATE
+  11 ARCHITECTURE_FILE_CATEGORY_TOOLING
+message lgtm.link.v1.ArchitectureLimits
+  1 max_files uint32
+  2 max_file_bytes uint32
+  3 max_total_bytes uint64
+  4 max_seconds uint32
+  5 max_result_bytes uint32
+message lgtm.link.v1.ArchitectureLookup
+  1 kind lgtm.link.v1.ArchitectureLookupKind
+  2 query string
+  3 item string
+  4 to string
+  5 page uint32
+enum lgtm.link.v1.ArchitectureLookupKind
+  0 ARCHITECTURE_LOOKUP_KIND_UNSPECIFIED
+  1 ARCHITECTURE_LOOKUP_KIND_OVERVIEW
+  2 ARCHITECTURE_LOOKUP_KIND_FIND
+  3 ARCHITECTURE_LOOKUP_KIND_SHOW
+  4 ARCHITECTURE_LOOKUP_KIND_PATH
+  5 ARCHITECTURE_LOOKUP_KIND_FILES
+message lgtm.link.v1.ArchitectureProbe
+  1 fingerprint string
+  2 revision string
+message lgtm.link.v1.ArchitectureProbeReply
+  1 revision string
+  2 branch string
+  3 dirty bool
+  4 files uint32
+  5 bytes uint64
+  6 fingerprint string
+  7 changed_files uint32
+  8 changed_paths string repeated
+  9 compared bool
+  10 files_cached uint32
+message lgtm.link.v1.ArchitectureScan
+  1 version uint32
+  2 revision string
+  3 branch string
+  4 dirty bool
+  5 dirty_paths string repeated
+  6 fingerprint string
+  7 scanned_at google.protobuf.Timestamp
+  8 files lgtm.link.v1.ArchitectureScanFile repeated
+  9 packages lgtm.link.v1.ArchitectureScanPackage repeated
+  10 processes lgtm.link.v1.ArchitectureScanProcess repeated
+  11 endpoints lgtm.link.v1.ArchitectureScanEndpoint repeated
+  12 remote_calls lgtm.link.v1.ArchitectureScanRemoteCall repeated
+  13 stores lgtm.link.v1.ArchitectureScanStore repeated
+  14 externals lgtm.link.v1.ArchitectureScanExternal repeated
+  15 entry_points lgtm.link.v1.ArchitectureScanEntryPoint repeated
+  16 screens lgtm.link.v1.ArchitectureScanScreen repeated
+  17 gaps lgtm.link.v1.ArchitectureScanGap repeated
+  18 partial bool
+  19 seconds uint32
+  20 files_reused uint32
+message lgtm.link.v1.ArchitectureScanAccess
+  1 path string
+  2 line uint32
+  3 symbol string
+  4 write bool
+message lgtm.link.v1.ArchitectureScanCancel
+  1 job_id string
+message lgtm.link.v1.ArchitectureScanEndpoint
+  1 id string
+  2 kind lgtm.link.v1.ArchitectureEndpointKind
+  3 method string
+  4 address string
+  5 path string
+  6 line uint32
+  7 symbol string
+  8 declared_path string
+  9 declared_line uint32
+  10 doc string
+  11 process string
+message lgtm.link.v1.ArchitectureScanEntryPoint
+  1 kind string
+  2 path string
+  3 line uint32
+  4 symbol string
+  5 label string
+message lgtm.link.v1.ArchitectureScanExternal
+  1 id string
+  2 kind string
+  3 name string
+  4 uses lgtm.link.v1.ArchitectureScanAccess repeated
+  5 use_count uint32
+  6 development_only bool
+message lgtm.link.v1.ArchitectureScanFile
+  1 path string
+  2 category lgtm.link.v1.ArchitectureFileCategory
+  3 language string
+  4 bytes uint64
+  5 lines uint32
+  6 hash string
+  7 signature string
+  8 doc string
+  9 symbols lgtm.link.v1.ArchitectureScanSymbol repeated
+  10 imports lgtm.link.v1.ArchitectureScanImport repeated
+  11 references lgtm.link.v1.ArchitectureScanReference repeated
+  12 skipped string
+  13 hints string repeated
+  14 process string
+  15 package string
+message lgtm.link.v1.ArchitectureScanGap
+  1 kind string
+  2 sentence string
+  3 count uint32
+  4 paths string repeated
+message lgtm.link.v1.ArchitectureScanImport
+  1 spec string
+  2 line uint32
+  3 files string repeated
+  4 external string
+  5 unresolved bool
+message lgtm.link.v1.ArchitectureScanPackage
+  1 id string
+  2 name string
+  3 ecosystem string
+  4 manifest string
+  5 workspace_member bool
+message lgtm.link.v1.ArchitectureScanPart
+  1 size uint64
+message lgtm.link.v1.ArchitectureScanPoll
+  1 job_id string
+message lgtm.link.v1.ArchitectureScanProcess
+  1 id string
+  2 name string
+  3 kind string
+  4 entry_path string
+  5 entry_line uint32
+  6 folder string
+message lgtm.link.v1.ArchitectureScanRead
+  1 job_id string
+  2 offset uint64
+  3 length uint64
+message lgtm.link.v1.ArchitectureScanReference
+  1 from_symbol uint32 optional
+  2 line uint32
+  3 file string
+  4 name string
+  5 by_name bool
+message lgtm.link.v1.ArchitectureScanRemoteCall
+  1 kind lgtm.link.v1.ArchitectureEndpointKind
+  2 path string
+  3 line uint32
+  4 symbol string
+  5 method string
+  6 address string
+  7 endpoint_id string
+  8 match string
+  9 host string
+  10 process string
+message lgtm.link.v1.ArchitectureScanScreen
+  1 path string
+  2 line uint32
+  3 symbol string
+  4 route string
+  5 label string
+message lgtm.link.v1.ArchitectureScanStart
+  1 job_id string
+  2 limits lgtm.link.v1.ArchitectureLimits
+  3 use_cache bool
+enum lgtm.link.v1.ArchitectureScanState
+  0 ARCHITECTURE_SCAN_STATE_UNSPECIFIED
+  1 ARCHITECTURE_SCAN_STATE_UNKNOWN
+  2 ARCHITECTURE_SCAN_STATE_RUNNING
+  3 ARCHITECTURE_SCAN_STATE_DONE
+  4 ARCHITECTURE_SCAN_STATE_FAILED
+  5 ARCHITECTURE_SCAN_STATE_CANCELLED
+message lgtm.link.v1.ArchitectureScanStatus
+  1 job_id string
+  2 state lgtm.link.v1.ArchitectureScanState
+  3 step string
+  4 files_done uint32
+  5 files_total uint32
+  6 files_reused uint32
+  7 error string
+  8 result_bytes uint64
+  9 result_sha256 bytes
+  10 revision string
+message lgtm.link.v1.ArchitectureScanStore
+  1 id string
+  2 kind string
+  3 name string
+  4 defined_path string
+  5 defined_line uint32
+  6 accesses lgtm.link.v1.ArchitectureScanAccess repeated
+  7 access_count uint32
+message lgtm.link.v1.ArchitectureScanSymbol
+  1 name string
+  2 kind string
+  3 line uint32
+  4 end_line uint32
+  5 exported bool
+  6 doc string
+  7 receiver string
+message lgtm.link.v1.ArchitectureSourceGrant
+  1 checkout_path string
+  2 path string
+  3 start_line uint32
+  4 line_count uint32
+message lgtm.link.v1.ArchitectureSourceRead
+  1 path string
+  2 start_line uint32
+  3 line_count uint32
+message lgtm.link.v1.ArchitectureToolRequest
+  1 lookup lgtm.link.v1.ArchitectureLookup oneof=action
+  2 read_source lgtm.link.v1.ArchitectureSourceRead oneof=action
+  3 submit_plan lgtm.v1.ArchitecturePlan oneof=action
+  4 answer lgtm.link.v1.ArchitectureAnswerDraft oneof=action
+message lgtm.link.v1.ArchitectureToolResult
+  1 text string
+  2 source lgtm.link.v1.ArchitectureSourceGrant
+  3 accepted bool

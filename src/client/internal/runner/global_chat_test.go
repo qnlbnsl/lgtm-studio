@@ -2,6 +2,7 @@ package runner
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -272,5 +273,265 @@ func TestGlobalChatCannotChangeScopeAtHandover(t *testing.T) {
 	}
 	if (guardJournal{AgentID: start.AgentId}).matchesChatScope(start) {
 		t.Fatal("a repository start became global")
+	}
+}
+
+// architectureChatRequest is the start of the dedicated Architecture agent: a global chat with the
+// Architecture tool set and nothing else.
+func architectureChatRequest() *linkv1.StartAgent {
+	request := globalChatRequest()
+	request.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE
+	return request
+}
+
+// TestArchitectureChatStartValidation checks the one relaxation of a global chat's start (decision
+// of 2026-12-15): the Architecture tool set is accepted. Every other tool set is refused, and so
+// is every change that would give the agent a folder, a level above read-only or a terminal.
+func TestArchitectureChatStartValidation(t *testing.T) {
+	for _, harness := range []string{claudeHarness, codexHarness} {
+		request := architectureChatRequest()
+		request.Harness = harness
+		if !ValidGlobalChatStart(request) || !architectureStart(request) {
+			t.Fatalf("the Architecture start on %s was refused", harness)
+		}
+	}
+	for number := range linkv1.AgentToolSet_name {
+		set := linkv1.AgentToolSet(number)
+		request := globalChatRequest()
+		request.ToolSet = set
+		want := set == linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED || set == linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE
+		if got := ValidGlobalChatStart(request); got != want {
+			t.Errorf("a global chat with the tool set %s is accepted %t, want %t", set, got, want)
+		}
+	}
+	// A tool set that the contract does not know yet is refused too.
+	unknown := globalChatRequest()
+	unknown.ToolSet = linkv1.AgentToolSet(99)
+	if ValidGlobalChatStart(unknown) {
+		t.Error("a global chat with an unknown tool set was accepted")
+	}
+	for name, change := range map[string]func(*linkv1.StartAgent){
+		"not a global chat":  func(s *linkv1.StartAgent) { s.GlobalChat = false },
+		"a folder":           func(s *linkv1.StartAgent) { s.ResolvedPath = "/fixture/checkout" },
+		"a folder target":    func(s *linkv1.StartAgent) { s.FolderTarget = &linkv1.FolderTarget{} },
+		"a read-only folder": func(s *linkv1.StartAgent) { s.ReadOnlyFolders = []string{"/fixture/checkout"} },
+		"a first commit":     func(s *linkv1.StartAgent) { s.FirstCommit = proto.String("0123456789abcdef") },
+		"a worktree":         func(s *linkv1.StartAgent) { s.WorktreeBranch = proto.String("branch") },
+		"a kept checkout":    func(s *linkv1.StartAgent) { s.KeepCheckout = true },
+		"a shared claim":     func(s *linkv1.StartAgent) { s.SharedClaimAgentId = proto.String(signInTestAgent) },
+		"editing": func(s *linkv1.StartAgent) {
+			s.PermissionLevel = linkv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING
+		},
+		"full access":         func(s *linkv1.StartAgent) { s.PermissionLevel = linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS },
+		"a terminal":          func(s *linkv1.StartAgent) { s.TerminalId = proto.String("terminal") },
+		"the interactive run": func(s *linkv1.StartAgent) { s.RunMode = linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE },
+		"another harness":     func(s *linkv1.StartAgent) { s.Harness = cursorHarness },
+		"a Git identity":      func(s *linkv1.StartAgent) { s.GitIdentity = &linkv1.GitIdentity{} },
+		"agent files":         func(s *linkv1.StartAgent) { s.FilesSha256 = []byte{1} },
+		"instructions":        func(s *linkv1.StartAgent) { s.InstructionsSha256 = []byte{1} },
+		"repository files":    func(s *linkv1.StartAgent) { s.ApprovedRepositoryFiles = [][]byte{{1}} },
+		"a promotion":         func(s *linkv1.StartAgent) { s.PromotionSourceAgentId = signInTestAgent },
+		"no sign-in":          func(s *linkv1.StartAgent) { s.SignInId = nil },
+		"no chat":             func(s *linkv1.StartAgent) { s.ChatId = "" },
+	} {
+		request := architectureChatRequest()
+		change(request)
+		if ValidGlobalChatStart(request) {
+			t.Errorf("the Architecture start was accepted with %s", name)
+		}
+	}
+	// The set belongs to a global chat alone: a start in a checkout that names it is no
+	// Architecture start, and it gets no tools from the set.
+	repository := &linkv1.StartAgent{AgentId: runnerAgent, Harness: claudeHarness, ResolvedPath: "/fixture/checkout",
+		ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE}
+	if architectureStart(repository) {
+		t.Error("a start in a checkout counts as the Architecture agent's")
+	}
+}
+
+// TestArchitectureChatKeepsScopeAtHandover checks that a replayed start or a handover cannot give
+// an ordinary global chat the Architecture tools, and cannot take them from the dedicated agent.
+func TestArchitectureChatKeepsScopeAtHandover(t *testing.T) {
+	plain, architecture := globalChatRequest(), architectureChatRequest()
+	plainRecord := guardJournal{AgentID: plain.AgentId, GlobalChatID: plain.ChatId}
+	architectureRecord := guardJournal{AgentID: plain.AgentId, GlobalChatID: plain.ChatId, ArchitectureTools: true}
+	if !plainRecord.matchesChatScope(plain) || !architectureRecord.matchesChatScope(architecture) {
+		t.Fatal("the same scope was refused")
+	}
+	if plainRecord.matchesChatScope(architecture) {
+		t.Fatal("a global chat gained the Architecture tools at a handover")
+	}
+	if architectureRecord.matchesChatScope(plain) {
+		t.Fatal("the Architecture agent lost its scope at a handover")
+	}
+	if (guardJournal{AgentID: plain.AgentId, ArchitectureTools: true}).matchesChatScope(&linkv1.StartAgent{AgentId: plain.AgentId}) {
+		t.Fatal("a repository start carried the Architecture mark")
+	}
+	data, err := json.Marshal(architectureRecord)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var read guardJournal
+	if err := json.Unmarshal(data, &read); err != nil || !read.ArchitectureTools {
+		t.Fatal("the journal does not keep the Architecture mark")
+	}
+}
+
+// TestArchitectureChatGuardLaunch checks the guard's view of the launch. A global chat has no tool
+// server. The dedicated Architecture agent's chat has exactly the tool server of its start: the
+// client program in the role tools on the socket that the sandbox shows.
+func TestArchitectureChatGuardLaunch(t *testing.T) {
+	if !nativeAgentExecution {
+		t.Skip("The client builds launch plans inside the Linux worker on Windows.")
+	}
+	const program, client, socket = "/fixture/sandbox", "/fixture/lgtm-client", "/fixture/k/t.sock"
+	ticket := strings.Repeat("ab", toolsSecretBytes)
+	plain := func() adapterLaunch {
+		return adapterLaunch{Program: "/bin/sh", Harness: claudeHarness, Members: map[string][32]byte{program: {}},
+			Sandbox: &sandboxLaunch{Program: program, GlobalChat: true, StateFolder: "/fixture/state", Home: "/fixture/home",
+				AgentFolder: "/fixture/state/chat-scratch/one", StartID: "start"}}
+	}
+	architecture := func() adapterLaunch {
+		launch := plain()
+		launch.Tools = &acpToolServer{Command: client, Args: []string{ToolsRole, socket}, Ticket: ticket}
+		launch.Sandbox.ArchitectureTools, launch.Sandbox.ClientProgram, launch.Sandbox.ToolSocket = true, client, socket
+		return launch
+	}
+	if !validSandboxLaunch(plain()) || !validSandboxLaunch(architecture()) {
+		t.Fatal("the guard refused a correct launch")
+	}
+	// The launch crosses to the guard as JSON, and the mark must cross with it.
+	data, err := json.Marshal(architecture())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var received adapterLaunch
+	if err := json.Unmarshal(data, &received); err != nil || !received.Sandbox.ArchitectureTools || !validSandboxLaunch(received) {
+		t.Fatal("the guard refused the launch that it received")
+	}
+	for name, change := range map[string]func(*adapterLaunch){
+		"tools without the mark":      func(l *adapterLaunch) { l.Sandbox.ArchitectureTools = false },
+		"a socket without the mark":   func(l *adapterLaunch) { l.Sandbox.ArchitectureTools, l.Tools = false, nil },
+		"the mark without tools":      func(l *adapterLaunch) { l.Tools = nil },
+		"the mark without the socket": func(l *adapterLaunch) { l.Sandbox.ToolSocket = "" },
+		"another program":             func(l *adapterLaunch) { l.Tools.Command = "/bin/sh" },
+		"another role":                func(l *adapterLaunch) { l.Tools.Args = []string{"client", socket} },
+		"another socket":              func(l *adapterLaunch) { l.Tools.Args = []string{ToolsRole, "/fixture/other.sock"} },
+		"a further argument":          func(l *adapterLaunch) { l.Tools.Args = append(l.Tools.Args, "--extra") },
+		"no ticket":                   func(l *adapterLaunch) { l.Tools.Ticket = "" },
+		"another harness":             func(l *adapterLaunch) { l.Harness = cursorHarness },
+		"the mark outside a chat":     func(l *adapterLaunch) { l.Sandbox.GlobalChat = false },
+		"a Git folder":                func(l *adapterLaunch) { l.Sandbox.GitFolder = "/fixture/checkout/.git" },
+		"a read-only folder":          func(l *adapterLaunch) { l.Sandbox.ReadOnlyFolders = []string{"/fixture/checkout"} },
+		"attachments":                 func(l *adapterLaunch) { l.Sandbox.AttachmentsFolder = "/fixture/state/attachments/one" },
+		"a hook socket":               func(l *adapterLaunch) { l.Sandbox.HookSocket = "/fixture/k/h.sock" },
+		"an agent home":               func(l *adapterLaunch) { l.Sandbox.AgentID = runnerAgent },
+		"a registry agent":            func(l *adapterLaunch) { l.Registry = true },
+	} {
+		launch := architecture()
+		change(&launch)
+		if validSandboxLaunch(launch) {
+			t.Errorf("the guard accepted %s", name)
+		}
+	}
+	// An ordinary global chat still gets no tool server and no client program for one.
+	for name, change := range map[string]func(*adapterLaunch){
+		"a tool server": func(l *adapterLaunch) {
+			l.Tools = &acpToolServer{Command: client, Args: []string{ToolsRole, socket}, Ticket: ticket}
+		},
+		"a tool socket": func(l *adapterLaunch) { l.Sandbox.ToolSocket = socket },
+	} {
+		launch := plain()
+		change(&launch)
+		if validSandboxLaunch(launch) {
+			t.Errorf("the guard accepted a global chat with %s", name)
+		}
+	}
+
+	// The environment of the Architecture chat is a global chat's, plus the ticket of its tools.
+	env, ok := guardEnvironment([]string{"PATH=/owner/bin", "EXAMPLE_SECRET=private", "LGTM_TOOLS_TICKET=old"}, architecture())
+	if !ok || environmentValue(env, "EXAMPLE_SECRET") != "" || environmentValue(env, "PATH") != "/usr/bin:/bin" ||
+		environmentValue(env, toolsTicketVariable) != ticket {
+		t.Fatalf("unexpected environment of the Architecture chat: %q", env)
+	}
+	if env, ok := guardEnvironment([]string{"PATH=/owner/bin", "LGTM_TOOLS_TICKET=old"}, plain()); !ok || environmentValue(env, toolsTicketVariable) != "" {
+		t.Fatal("an ordinary global chat received a tool ticket")
+	}
+
+	// Codex gets the tool server, and its shell, its search and its other agents stay off.
+	var config struct {
+		Features map[string]bool           `json:"features"`
+		Search   string                    `json:"web_search"`
+		Servers  map[string]map[string]any `json:"mcp_servers"`
+	}
+	if err := json.Unmarshal([]byte(codexLaunchConfig(architecture().Tools, true)), &config); err != nil {
+		t.Fatal(err)
+	}
+	if config.Features["shell_tool"] || config.Features["unified_exec"] || config.Features["multi_agent"] || config.Search != "disabled" ||
+		len(config.Servers) != 1 || config.Servers[toolsServerName]["command"] != client {
+		t.Fatalf("unexpected Codex configuration of the Architecture chat: %+v", config)
+	}
+	if err := json.Unmarshal([]byte(codexLaunchConfig(nil, true)), &config); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestArchitectureChatLaunch starts the dedicated Architecture agent's chat through the whole
+// runner, directly and in a keeper: the start is admitted, its tool server is granted, the guard
+// accepts the launch, and the system sandbox shows the tool socket to the read-only chat.
+func TestArchitectureChatLaunch(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the fixture uses Linux bubblewrap")
+	}
+	requireIsolationTestGuardState(t, t.TempDir())
+	program, ok := sandbox.Choose("")
+	if !ok {
+		t.Skip("no trusted system sandbox")
+	}
+	build := buildACPFixture(t)
+	for _, kept := range []bool{false, true} {
+		name := map[bool]string{false: "direct", true: "keeper"}[kept]
+		t.Run(name, func(t *testing.T) {
+			fetcher := &signInFetcherDouble{}
+			home := t.TempDir()
+			f := newRunnerFixture(t, build, 1, func(opts *Options) {
+				opts.Keepers, opts.SignIns = kept, fetcher
+				opts.toolsSocket = shortRunnerSocket(t)
+				opts.Isolation = NewIsolation(t.Context(), IsolationOptions{StateFolder: opts.StateDir, Home: home})
+				opts.Isolation.record(sandbox.Result{Kind: sandbox.KindBubblewrap, State: sandbox.StateWorks, Program: program})
+			})
+			if kept {
+				t.Cleanup(func() { EndAgentsMain(f.root) })
+			}
+			const start = "architecture"
+			req := architectureChatRequest()
+			scratch := globalScratchPath(f.root, runnerAgent, testGlobalChatID)
+			config := acpFixtureConfig("default", "local", "medium")
+			f.scriptReported(t, start, acpScript{}.open(config).config("mode", "plan", acpFixtureConfig("plan", "local", "medium")).
+				turn(req.Goal).startReport(acpFixtureSession, runnerCleanReport(scratch)).
+				reply(acpFields{"stopReason": "end_turn"}).wait("stay"))
+			scenario := f.launch[start].Args[0]
+			data, err := os.ReadFile(scenario)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.launch[start].Members[scenario] = sha256.Sum256(data)
+			out, err := f.runner.Start(f.ctx, start, req, nil)
+			if out != runnerDone || err != nil {
+				t.Fatalf("the Architecture start = %v, %v, events %v", out, err, f.reports.snapshot())
+			}
+			end := f.waitReport(t, func(e *linkv1.Event) bool { return e.GetTurnEnded().GetStartId() == start }).GetTurnEnded()
+			if end.GetOutcome() != runnerFinished {
+				t.Fatalf("unexpected terminal report: %v", end)
+			}
+			row, err := readGuardJournal(f.runner.journalPath(start))
+			if err != nil || row.CheckoutPath != scratch || row.GlobalChatID != req.ChatId || !row.ArchitectureTools || row.kept() != kept {
+				t.Fatalf("incorrect journal of the Architecture chat: %+v (%v)", row, err)
+			}
+			// The level of the chat cannot be raised, as for every global chat.
+			f.admit(t, &linkv1.Command{Id: "raise", Action: &linkv1.Command_SetLevel{SetLevel: &linkv1.SetLevel{AgentId: runnerAgent, StartId: start, Level: linkv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS}}}, nil).require(t, runnerFail)
+			f.stop(t, runnerAgent, start).require(t, runnerDone)
+			f.requireSafeRelease(t)
+		})
 	}
 }

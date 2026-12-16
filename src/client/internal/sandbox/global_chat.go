@@ -17,14 +17,49 @@ var chatSystemPaths = []string{
 	"/etc/ssl/certs", "/etc/ssl/cert.pem", "/etc/pki/tls/certs/ca-bundle.crt",
 }
 
+// checkArchitectureTools checks the two paths that the dedicated Architecture agent's chat gets
+// beyond an ordinary global chat: the socket of its start's tool server and the client program
+// that the harness starts to reach it. The socket must be a socket and the program a regular file,
+// and neither may lie in a folder that the chat can write, so the chat cannot replace them.
+func checkArchitectureTools(spec Spec) error {
+	unsafe := errors.New("sandbox: unsafe Architecture tools in a global chat launch")
+	if !cleanAbsolute(spec.ToolSocket) || !cleanAbsolute(spec.ClientProgram) {
+		return unsafe
+	}
+	socket, err := os.Lstat(spec.ToolSocket)
+	if err != nil || socket.Mode()&os.ModeSocket == 0 {
+		return unsafe
+	}
+	program, err := os.Stat(spec.ClientProgram)
+	if err != nil || !program.Mode().IsRegular() {
+		return unsafe
+	}
+	for _, path := range []string{spec.ToolSocket, spec.ClientProgram} {
+		for _, writable := range []string{spec.AgentFolder, spec.HarnessFolder, spec.CodexSessionFolder} {
+			if writable != "" && (within(path, writable) || within(resolvePath(path), resolvePath(writable))) {
+				return unsafe
+			}
+		}
+	}
+	return nil
+}
+
 // Recheck the launch in the guard. Never let a later mount, the search path
 // or a replaced workspace broaden what the server requested.
 func checkGlobalChat(spec Spec) error {
 	if !spec.ReadOnlyCheckout || spec.AgentID != "" || spec.HarnessFolder == "" ||
 		spec.GitFolder != "" || spec.AttachmentsFolder != "" || spec.SSHAuthSocket != "" ||
-		spec.SigningKey != "" || len(spec.ReadOnlyFolders) != 0 || spec.ToolSocket != "" ||
-		spec.HookSocket != "" || spec.ClientProgram != "" && spec.RelaySocket == "" ||
-		spec.AgentFolderFile == nil || spec.AntigravityPathFilter {
+		spec.SigningKey != "" || len(spec.ReadOnlyFolders) != 0 ||
+		spec.HookSocket != "" || spec.AgentFolderFile == nil || spec.AntigravityPathFilter {
+		return errors.New("sandbox: unsafe global chat launch")
+	}
+	if spec.ArchitectureTools {
+		if err := checkArchitectureTools(spec); err != nil {
+			return err
+		}
+	} else if spec.ToolSocket != "" || spec.ClientProgram != "" && spec.RelaySocket == "" {
+		// A tool socket would give the chat every tool of its start, and the client program is
+		// needed only to serve tools or the usage relay.
 		return errors.New("sandbox: unsafe global chat launch")
 	}
 	// The authenticated paths are created by the client before the handoff.

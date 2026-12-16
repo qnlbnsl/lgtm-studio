@@ -76,6 +76,10 @@ AND promoted_project_id IS NULL AND promotion_id IS NULL FOR UPDATE`, id.agent).
 			failures = append(failures, err)
 		}
 	}
+	// A dedicated Architecture agent has no idle rule. It stops when its repository leaves.
+	if err := s.sweepArchitecture(ctx); err != nil {
+		failures = append(failures, err)
+	}
 	return errors.Join(failures...)
 }
 

@@ -11,6 +11,7 @@ package lgtm.link.v1;
 
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
+import "lgtm/link/v1/architecture.proto";
 
 import "lgtm/v1/model_defaults.proto";
 import "lgtm/v1/checkouts.proto";
@@ -148,6 +149,9 @@ message MachineCall {
     AddonFolder addon_folder = 46;
     RepositoryScan repository_scan = 47;
     CommitSetup commit_setup = 48;
+    // Measure or scan the checkout for Architecture. It never changes the checkout. The numbers 49
+    // to 59 stay free for other work.
+    ArchitectureCall architecture = 60;
   }
 }
 
@@ -233,6 +237,8 @@ message CallReply {
     AddonFolderReply addon_folder = 46;
     lgtm.v1.RepositoryInventory repository_scan = 47;
     GitCommitReply commit_setup = 48;
+    // The result of the Architecture call.
+    ArchitectureCallReply architecture = 60;
   }
 }
 

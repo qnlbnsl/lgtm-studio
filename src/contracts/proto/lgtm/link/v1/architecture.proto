@@ -1,0 +1,570 @@
+// The Architecture analysis between a server and a client.
+//
+// The owner decided on 2026-12-15 that the client that holds a checkout scans it for Architecture,
+// on demand and never at import. The scan reads tracked files of the working tree. It runs no
+// repository script, no build and no package manager, and it never reads a file that Git ignores.
+// It writes nothing into the checkout. It keeps its results in the client's state folder.
+//
+// A scan can take longer than a machine call may wait for its reply, and its result is larger than
+// one message. The server therefore starts a scan with one call that answers at once, asks for its
+// progress with further calls, and reads the finished result in parts. A scan belongs to the job
+// that the server names. A client that restarts forgets its running scans, and the server then
+// fails the job so that the person can try again.
+//
+// The dedicated Architecture agent has the tool set AGENT_TOOL_SET_ARCHITECTURE. It has no folder
+// of the checkout. It reads the scan and bounded parts of tracked source files through the tools
+// of this file, so it cannot run repository code or read an untracked file.
+syntax = "proto3";
+
+package lgtm.link.v1;
+
+import "google/protobuf/timestamp.proto";
+import "lgtm/v1/architecture.proto";
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
+
+// ArchitectureCall is the one machine call of Architecture. It names a checkout by
+// MachineCall.checkout_path. It never changes the checkout.
+message ArchitectureCall {
+  // The action. Exactly one is present.
+  oneof action {
+    // Count the tracked files and compare the checkout with an earlier scan. It reads no file content.
+    ArchitectureProbe probe = 1;
+    // Start a scan in the background and answer at once.
+    ArchitectureScanStart start = 2;
+    // Ask how far a scan is.
+    ArchitectureScanPoll poll = 3;
+    // Read a part of a finished scan. The reply comes first, then the bytes as CallBytes, then CallEnd.
+    ArchitectureScanRead read = 4;
+    // Stop a scan and drop its result.
+    ArchitectureScanCancel cancel = 5;
+  }
+}
+
+// ArchitectureCallReply is the result of an ArchitectureCall. Its arm has the number of the action.
+message ArchitectureCallReply {
+  // The result. Exactly one is present.
+  oneof result {
+    ArchitectureProbeReply probe = 1;
+    ArchitectureScanStatus start = 2;
+    ArchitectureScanStatus poll = 3;
+    ArchitectureScanPart read = 4;
+    ArchitectureScanStatus cancel = 5;
+  }
+}
+
+// ArchitectureProbe measures a checkout without reading file content.
+message ArchitectureProbe {
+  // The fingerprint of an earlier scan to compare with. Empty for none.
+  string fingerprint = 1;
+  // The commit of that scan. Empty for none.
+  string revision = 2;
+}
+
+// ArchitectureProbeReply holds the measure of a checkout.
+message ArchitectureProbeReply {
+  // The commit of the checkout, as a full hexadecimal object name.
+  string revision = 1;
+  // The branch. Empty for a detached head.
+  string branch = 2;
+  // True when tracked files hold uncommitted changes.
+  bool dirty = 3;
+  // The tracked files and the sum of their sizes.
+  uint32 files = 4;
+  uint64 bytes = 5;
+  // The fingerprint of the tracked content now. It equals the fingerprint of a scan exactly when
+  // the scan still describes every tracked file.
+  string fingerprint = 6;
+  // The tracked files that differ from the earlier scan: added, changed or deleted. Zero when the
+  // request named no scan or the client no longer holds it.
+  uint32 changed_files = 7;
+  // Some of those paths, at most 20.
+  repeated string changed_paths = 8;
+  // True when the client still holds the file records of the earlier scan.
+  bool compared = 9;
+  // The files that the client holds in its cache and would not read again.
+  uint32 files_cached = 10;
+}
+
+// ArchitectureLimits bounds one scan. Zero means the client's default.
+message ArchitectureLimits {
+  // The most files to read, at most 60,000.
+  uint32 max_files = 1;
+  // The most bytes of one file to read, at most 4 MiB. A larger file is counted and not parsed.
+  uint32 max_file_bytes = 2;
+  // The most bytes to read in all, at most 1 GiB.
+  uint64 max_total_bytes = 3;
+  // The most seconds to work, at most 900.
+  uint32 max_seconds = 4;
+  // The most bytes of the compressed result, at most 64 MiB.
+  uint32 max_result_bytes = 5;
+}
+
+// ArchitectureScanStart starts a scan.
+message ArchitectureScanStart {
+  // The job of the server, a lowercase UUID. A second start with the same job returns its status
+  // and starts nothing.
+  string job_id = 1;
+  ArchitectureLimits limits = 2;
+  // False to read every file again and ignore the cache.
+  bool use_cache = 3;
+}
+
+// ArchitectureScanPoll asks for the status of a scan.
+message ArchitectureScanPoll {
+  string job_id = 1;
+}
+
+// ArchitectureScanCancel stops a scan.
+message ArchitectureScanCancel {
+  string job_id = 1;
+}
+
+// ArchitectureScanRead reads a part of the compressed result of a finished scan.
+message ArchitectureScanRead {
+  string job_id = 1;
+  uint64 offset = 2;
+  // At most 1,048,576.
+  uint64 length = 3;
+}
+
+// ArchitectureScanPart heads the bytes of one part.
+message ArchitectureScanPart {
+  // The size of the whole compressed result.
+  uint64 size = 1;
+}
+
+// ArchitectureScanState is where a scan stands on its client.
+enum ArchitectureScanState {
+  ARCHITECTURE_SCAN_STATE_UNSPECIFIED = 0;
+  // The client does not know the job. It never started, or the client restarted.
+  ARCHITECTURE_SCAN_STATE_UNKNOWN = 1;
+  ARCHITECTURE_SCAN_STATE_RUNNING = 2;
+  // The result is ready to read.
+  ARCHITECTURE_SCAN_STATE_DONE = 3;
+  ARCHITECTURE_SCAN_STATE_FAILED = 4;
+  ARCHITECTURE_SCAN_STATE_CANCELLED = 5;
+}
+
+// ArchitectureScanStatus is the progress of a scan.
+message ArchitectureScanStatus {
+  string job_id = 1;
+  ArchitectureScanState state = 2;
+  // The step in lower case: listing, reading, linking or packing.
+  string step = 3;
+  uint32 files_done = 4;
+  uint32 files_total = 5;
+  // The files taken from the cache.
+  uint32 files_reused = 6;
+  // One sentence about a failure.
+  string error = 7;
+  // Set when the scan is done: the size and the SHA-256 of the compressed result.
+  uint64 result_bytes = 8;
+  bytes result_sha256 = 9;
+  // The commit that the scan read.
+  string revision = 10;
+}
+
+// ArchitectureScan is the result of a scan. The client sends it as one message in the binary
+// encoding of Protocol Buffers, compressed with gzip.
+//
+// It holds facts that the source shows, each with its path and line. It holds no file content, no
+// value of a setting and no secret. A file that looks private, such as an environment file or a
+// key, is listed by name and never opened.
+message ArchitectureScan {
+  // The version of this message's meaning, which is 1.
+  uint32 version = 1;
+  // The commit of the checkout, and its branch.
+  string revision = 2;
+  string branch = 3;
+  // True when tracked files held uncommitted changes. The scan describes the working tree.
+  bool dirty = 4;
+  // The tracked files with uncommitted changes, at most 2,000.
+  repeated string dirty_paths = 5;
+  // The fingerprint of the tracked content: the SHA-256, in hexadecimal, of every path and content
+  // hash in path order.
+  string fingerprint = 6;
+  google.protobuf.Timestamp scanned_at = 7;
+  // Every tracked file, in path order.
+  repeated ArchitectureScanFile files = 8;
+  // The packages and modules that manifests declare.
+  repeated ArchitectureScanPackage packages = 9;
+  // The programs of the repository that run on their own.
+  repeated ArchitectureScanProcess processes = 10;
+  // The addresses that the code answers.
+  repeated ArchitectureScanEndpoint endpoints = 11;
+  // The places where the code calls an address, publishes a message or sends a request.
+  repeated ArchitectureScanRemoteCall remote_calls = 12;
+  // The places that keep state.
+  repeated ArchitectureScanStore stores = 13;
+  // The services and packages outside the repository.
+  repeated ArchitectureScanExternal externals = 14;
+  // The places where a process starts or work enters.
+  repeated ArchitectureScanEntryPoint entry_points = 15;
+  // The screens of the product.
+  repeated ArchitectureScanScreen screens = 16;
+  // What the scan could not cover.
+  repeated ArchitectureScanGap gaps = 17;
+  // True when the scan stopped at a limit.
+  bool partial = 18;
+  // The seconds that the scan took, and the files that came from the cache.
+  uint32 seconds = 19;
+  uint32 files_reused = 20;
+}
+
+// ArchitectureFileCategory is what a tracked file is.
+enum ArchitectureFileCategory {
+  ARCHITECTURE_FILE_CATEGORY_UNSPECIFIED = 0;
+  // Source code of the product.
+  ARCHITECTURE_FILE_CATEGORY_CODE = 1;
+  // A test or a test fixture.
+  ARCHITECTURE_FILE_CATEGORY_TEST = 2;
+  // A file that a tool wrote, such as generated contract code.
+  ARCHITECTURE_FILE_CATEGORY_GENERATED = 3;
+  // Code copied from another project.
+  ARCHITECTURE_FILE_CATEGORY_VENDORED = 4;
+  // A written document.
+  ARCHITECTURE_FILE_CATEGORY_DOCUMENTATION = 5;
+  // A settings file or a manifest.
+  ARCHITECTURE_FILE_CATEGORY_CONFIGURATION = 6;
+  // A picture, a font or another binary asset.
+  ARCHITECTURE_FILE_CATEGORY_ASSET = 7;
+  // A data file.
+  ARCHITECTURE_FILE_CATEGORY_DATA = 8;
+  // A lock file of a package manager.
+  ARCHITECTURE_FILE_CATEGORY_LOCK = 9;
+  // A file that may hold a secret or private settings. The scan never opens it.
+  ARCHITECTURE_FILE_CATEGORY_PRIVATE = 10;
+  // A script of the build, the release or the deployment.
+  ARCHITECTURE_FILE_CATEGORY_TOOLING = 11;
+}
+
+// ArchitectureScanFile is one tracked file.
+message ArchitectureScanFile {
+  // The path relative to the checkout's root, with forward slashes.
+  string path = 1;
+  ArchitectureFileCategory category = 2;
+  // The language in lower case, such as go, typescript, tsx, javascript, python, proto, sql or css.
+  // Empty when unknown.
+  string language = 3;
+  uint64 bytes = 4;
+  // The lines that are not blank.
+  uint32 lines = 5;
+  // The content hash: Git's blob name for a clean file, in hexadecimal.
+  string hash = 6;
+  // The hash of what a description depends on: the exported names, the endpoints and the leading
+  // comment. An edit inside a function body keeps it.
+  string signature = 7;
+  // The first sentence of the file's leading comment, at most 240 bytes.
+  string doc = 8;
+  // The named definitions, at most 300.
+  repeated ArchitectureScanSymbol symbols = 9;
+  // The imports, at most 300.
+  repeated ArchitectureScanImport imports = 10;
+  // The uses of definitions of other files, at most 600.
+  repeated ArchitectureScanReference references = 11;
+  // Why the file was not parsed, in lower case: too_large, binary, unreadable, budget, private or
+  // unsupported. Empty for a parsed file.
+  string skipped = 12;
+  // Words about the file's standing that the path or the content shows, in lower case: deprecated,
+  // experiment, example, fixture, mock, migration, entry or script.
+  repeated string hints = 13;
+  // The process that the file belongs to. Empty when several processes share it or none is known.
+  string process = 14;
+  // The package of the file: the identifier of an ArchitectureScanPackage. Empty when none.
+  string package = 15;
+}
+
+// ArchitectureScanSymbol is one named definition of a file.
+message ArchitectureScanSymbol {
+  string name = 1;
+  // The kind in lower case: function, method, type, interface, class, component, constant,
+  // variable, message, service, table or rule.
+  string kind = 2;
+  // The first and the last line, from 1.
+  uint32 line = 3;
+  uint32 end_line = 4;
+  // True when other files can name it.
+  bool exported = 5;
+  // The first sentence of its comment, at most 200 bytes.
+  string doc = 6;
+  // The type that a method belongs to. Empty otherwise.
+  string receiver = 7;
+}
+
+// ArchitectureScanImport is one import of a file.
+message ArchitectureScanImport {
+  // The import as the source writes it.
+  string spec = 1;
+  uint32 line = 2;
+  // The files of the checkout that the import resolves to. A package of several files lists each.
+  repeated string files = 3;
+  // The package outside the repository that the import names, with its ecosystem in front, such as
+  // `npm:preact` or `go:github.com/jackc/pgx/v5`. Empty for an import of the repository.
+  string external = 4;
+  // True when the import names something of the repository that the scan could not find.
+  bool unresolved = 5;
+}
+
+// ArchitectureScanReference is one use, inside a definition, of a definition of another file.
+message ArchitectureScanReference {
+  // The index, in the file's symbols, of the definition that holds the use. Absent at file level.
+  optional uint32 from_symbol = 1;
+  uint32 line = 2;
+  // The file and the name of the definition that is used.
+  string file = 3;
+  string name = 4;
+  // True when the name was matched by its spelling alone and several definitions could be meant.
+  bool by_name = 5;
+}
+
+// ArchitectureScanPackage is one package or module that a manifest declares.
+message ArchitectureScanPackage {
+  // The folder of the manifest. It identifies the package.
+  string id = 1;
+  string name = 2;
+  // The ecosystem in lower case: go, npm, python, rust, jvm, dotnet, ruby or php.
+  string ecosystem = 3;
+  // The manifest file.
+  string manifest = 4;
+  // True when the manifest marks the package as private or as a workspace member.
+  bool workspace_member = 5;
+}
+
+// ArchitectureScanProcess is one program of the repository that runs on its own.
+message ArchitectureScanProcess {
+  // A short stable identifier, made from the folder of its entry.
+  string id = 1;
+  string name = 2;
+  // The kind in lower case: website, server, client, command, worker, desktop or library.
+  string kind = 3;
+  // The file where the process starts, and the line.
+  string entry_path = 4;
+  uint32 entry_line = 5;
+  // The folder that holds the process.
+  string folder = 6;
+}
+
+// ArchitectureEndpointKind is how an address is reached.
+enum ArchitectureEndpointKind {
+  ARCHITECTURE_ENDPOINT_KIND_UNSPECIFIED = 0;
+  // A web request with a method and a path.
+  ARCHITECTURE_ENDPOINT_KIND_HTTP = 1;
+  // A remote procedure call, named by its service and its method.
+  ARCHITECTURE_ENDPOINT_KIND_RPC = 2;
+  // A typed message that one process sends and another handles, named by its type.
+  ARCHITECTURE_ENDPOINT_KIND_MESSAGE = 3;
+  // A command of a command-line program.
+  ARCHITECTURE_ENDPOINT_KIND_COMMAND = 4;
+  // Work that a schedule starts.
+  ARCHITECTURE_ENDPOINT_KIND_SCHEDULE = 5;
+  // A consumer of a queue or a topic.
+  ARCHITECTURE_ENDPOINT_KIND_CONSUMER = 6;
+}
+
+// ArchitectureScanEndpoint is one address that the code answers.
+message ArchitectureScanEndpoint {
+  // A stable identifier: the kind, the method and the address, such as `rpc /lgtm.v1.FileService/ListFiles`.
+  string id = 1;
+  ArchitectureEndpointKind kind = 2;
+  // The method of a web request, or empty.
+  string method = 3;
+  // The path of a web request, the full name of a remote call, or the type of a message.
+  string address = 4;
+  // The file, the line and the definition that answer the address. Empty when the scan found the
+  // declaration and no handler.
+  string path = 5;
+  uint32 line = 6;
+  string symbol = 7;
+  // Where a contract declares the address, such as a Protocol Buffers file. Empty when the handler
+  // is the only declaration.
+  string declared_path = 8;
+  uint32 declared_line = 9;
+  // The first sentence of the declaration's comment, at most 200 bytes.
+  string doc = 10;
+  // The process that answers. Empty when unknown.
+  string process = 11;
+}
+
+// ArchitectureScanRemoteCall is one place where the code calls an address.
+message ArchitectureScanRemoteCall {
+  ArchitectureEndpointKind kind = 1;
+  // The file, the line and the enclosing definition of the call.
+  string path = 2;
+  uint32 line = 3;
+  string symbol = 4;
+  // The method and the address as the source writes them.
+  string method = 5;
+  string address = 6;
+  // The endpoint that the call reaches: the identifier of an ArchitectureScanEndpoint. Empty when
+  // no endpoint of the checkout matches.
+  string endpoint_id = 7;
+  // How the match was made, in lower case: exact, pattern, name or none.
+  string match = 8;
+  // The host that an address outside the repository names. Empty otherwise.
+  string host = 9;
+  // The process that calls. Empty when unknown.
+  string process = 10;
+}
+
+// ArchitectureScanStore is one place that keeps state.
+message ArchitectureScanStore {
+  // A stable identifier: the kind and the name, such as `table repository_imports`.
+  string id = 1;
+  // The kind in lower case: table, bucket, key, file, browser, queue or topic.
+  string kind = 2;
+  string name = 3;
+  // Where the store is defined, such as the migration that creates a table. Empty when unknown.
+  string defined_path = 4;
+  uint32 defined_line = 5;
+  // The places that use the store, at most 400.
+  repeated ArchitectureScanAccess accesses = 6;
+  // The number of uses, including those past the limit.
+  uint32 access_count = 7;
+}
+
+// ArchitectureScanAccess is one use of a store.
+message ArchitectureScanAccess {
+  string path = 1;
+  uint32 line = 2;
+  // The enclosing definition. Empty at file level.
+  string symbol = 3;
+  // True when the code writes: an insert, an update, a delete, a publish or a put.
+  bool write = 4;
+}
+
+// ArchitectureScanExternal is one service or package outside the repository.
+message ArchitectureScanExternal {
+  // A stable identifier, such as `npm:preact`, `host:api.github.com` or `program:git`.
+  string id = 1;
+  // The kind in lower case: package, host or program.
+  string kind = 2;
+  string name = 3;
+  // The places that use it, at most 60.
+  repeated ArchitectureScanAccess uses = 4;
+  uint32 use_count = 5;
+  // True when a manifest declares it and only tests or tooling use it.
+  bool development_only = 6;
+}
+
+// ArchitectureScanEntryPoint is one place where a process starts or work enters.
+message ArchitectureScanEntryPoint {
+  // The kind in lower case: program, server, screen, command, schedule or handler.
+  string kind = 1;
+  string path = 2;
+  uint32 line = 3;
+  string symbol = 4;
+  // A short name, such as the name of the program.
+  string label = 5;
+}
+
+// ArchitectureScanScreen is one screen of the product.
+message ArchitectureScanScreen {
+  // The file and the definition that draw the screen.
+  string path = 1;
+  uint32 line = 2;
+  string symbol = 3;
+  // The address of the screen inside the product. Empty when unknown.
+  string route = 4;
+  string label = 5;
+}
+
+// ArchitectureScanGap is one thing that the scan could not cover.
+message ArchitectureScanGap {
+  // The kind in lower case: too_large, unread, budget, unresolved_import, unsupported_language,
+  // time or listing.
+  string kind = 1;
+  // One sentence.
+  string sentence = 2;
+  uint32 count = 3;
+  // Some of the paths, at most 20.
+  repeated string paths = 4;
+}
+
+// ArchitectureLookupKind is what a lookup reads.
+enum ArchitectureLookupKind {
+  ARCHITECTURE_LOOKUP_KIND_UNSPECIFIED = 0;
+  // The summary of the scan: processes, the folder tree with sizes, entry points, the heaviest
+  // connections between folders, endpoints and their callers, stores and externals. The section
+  // names one part of it.
+  ARCHITECTURE_LOOKUP_KIND_OVERVIEW = 1;
+  // Items whose name, path, address or description holds the query.
+  ARCHITECTURE_LOOKUP_KIND_FIND = 2;
+  // One item with its definitions, endpoints and connections.
+  ARCHITECTURE_LOOKUP_KIND_SHOW = 3;
+  // A path of connections from one item to another.
+  ARCHITECTURE_LOOKUP_KIND_PATH = 4;
+  // The files under a folder or inside an area, with their definitions.
+  ARCHITECTURE_LOOKUP_KIND_FILES = 5;
+}
+
+// ArchitectureLookup reads the scan or the saved graph.
+message ArchitectureLookup {
+  ArchitectureLookupKind kind = 1;
+  // The words to find, or the section of the overview.
+  string query = 2;
+  // An item identifier, an area identifier or a path.
+  string item = 3;
+  // The other end of a path.
+  string to = 4;
+  // The page of a long answer, from zero.
+  uint32 page = 5;
+}
+
+// ArchitectureSourceRead reads a part of one tracked source file.
+message ArchitectureSourceRead {
+  // The path relative to the checkout's root.
+  string path = 1;
+  // The first line, from 1.
+  uint32 start_line = 2;
+  // The number of lines, at most 400.
+  uint32 line_count = 3;
+}
+
+// ArchitectureAnswerDraft is an answer that the agent shows on the graph.
+message ArchitectureAnswerDraft {
+  // The answer in plain language, at most 6,000 bytes.
+  string text = 1;
+  // The items to highlight, at most 24.
+  repeated lgtm.v1.ArchitectureAnswerItem items = 2;
+  // True when the items are the steps of a path, in order.
+  bool walkthrough = 3;
+}
+
+// ArchitectureToolRequest is one call of an Architecture tool. Only the dedicated Architecture
+// agent of a repository may call it, and only for its own repository.
+message ArchitectureToolRequest {
+  // The tool. Exactly one is present.
+  oneof action {
+    // Read the scan or the graph. The tools architecture_overview, architecture_find,
+    // architecture_show, architecture_path and architecture_files.
+    ArchitectureLookup lookup = 1;
+    // Read a part of a tracked source file. The tool architecture_read_source.
+    ArchitectureSourceRead read_source = 2;
+    // Submit the boundaries and their explanation. The tool architecture_submit_plan.
+    lgtm.v1.ArchitecturePlan submit_plan = 3;
+    // Show an answer on the graph. The tool architecture_answer.
+    ArchitectureAnswerDraft answer = 4;
+  }
+}
+
+// ArchitectureToolResult is the result of an Architecture tool.
+message ArchitectureToolResult {
+  // What the agent reads, at most 48 KiB.
+  string text = 1;
+  // Set for read_source when the server allows the read. The client then reads the lines from the
+  // checkout itself, screens them for secrets, and gives them to the agent in place of the text.
+  // The server allows only a tracked file that the scan lists and did not mark private.
+  ArchitectureSourceGrant source = 2;
+  // True when a submitted plan was accepted. False with problems in the text otherwise.
+  bool accepted = 3;
+}
+
+// ArchitectureSourceGrant names the lines that the client may read for the agent.
+message ArchitectureSourceGrant {
+  // The resolved path of the checkout on this client.
+  string checkout_path = 1;
+  string path = 2;
+  uint32 start_line = 3;
+  uint32 line_count = 4;
+}

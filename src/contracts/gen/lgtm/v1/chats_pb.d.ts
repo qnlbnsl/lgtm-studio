@@ -94,6 +94,15 @@ export declare type Chat = Message<"lgtm.v1.Chat"> & {
    * @generated from field: string pull_review = 14;
    */
   pullReview: string;
+
+  /**
+   * Only for the dedicated Architecture conversation of a repository. It has the scope of a global
+   * chat, it is read-only, and it is listed on the repository's Architecture page and nowhere else.
+   * The numbers 15 to 19 stay free for other work.
+   *
+   * @generated from field: string architecture_repository_id = 20;
+   */
+  architectureRepositoryId: string;
 };
 
 /**
@@ -141,6 +150,14 @@ export declare type ListChatsRequest = Message<"lgtm.v1.ListChatsRequest"> & {
    * @generated from field: string project_id = 3;
    */
   projectId: string;
+
+  /**
+   * With the global scope, list only the dedicated Architecture conversations of this repository.
+   * A global list without it leaves every Architecture conversation out.
+   *
+   * @generated from field: string architecture_repository_id = 4;
+   */
+  architectureRepositoryId: string;
 };
 
 /**

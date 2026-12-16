@@ -43,10 +43,11 @@ func TestRevisionFourLinkSchema(t *testing.T) {
 		}
 		// Stage 1 amended revision 4 in place and added requests.proto and usage.proto, because nothing has shipped.
 		// Stage 2 amended it again on 2026-12-02 and added actions, labels, previews, serve, signins and tests.
-		want := []string{"actions.proto", "agents.proto", "commands.proto", "events.proto", "folders.proto", "labels.proto", "link.proto",
+		// The Architecture amendment of 2026-12-15 added architecture.proto.
+		want := []string{"actions.proto", "agents.proto", "architecture.proto", "commands.proto", "events.proto", "folders.proto", "labels.proto", "link.proto",
 			"previews.proto", "requests.proto", "serve.proto", "signins.proto", "tests.proto", "tools.proto", "usage.proto"}
 		if len(revisions) != 4 || revisions[3].Revision != 4 || len(revisions[3].Files) != len(want) {
-			t.Fatal("the final freeze record must be revision 4 and have fourteen files")
+			t.Fatal("the final freeze record must be revision 4 and have fifteen files")
 		}
 		for _, name := range want {
 			if _, ok := revisions[3].Files[name]; !ok {

@@ -574,6 +574,7 @@ func (r *Runner) admitStart(id string, request *linkv1.StartAgent, canStart func
 	l := newLead(request.AgentId, id, r.opts.RunID)
 	if request.GetGlobalChat() {
 		l.record.GlobalChatID = request.GetChatId()
+		l.record.ArchitectureTools = architectureStart(request)
 	}
 	if err := r.keepCheckoutOfStart(l, request); err != nil {
 		return nil, err
@@ -1005,6 +1006,12 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 			// The tool server connects to the runner's socket from inside the sandbox.
 			shown := *box
 			shown.ToolSocket = setup.Tools.Args[1]
+			if architectureStart(request) {
+				// The sandbox of a global chat shows no client program and no tool socket. The
+				// dedicated Architecture agent's shows both, and the guard checks that they are the
+				// tool server of this start (validGlobalChatTools).
+				shown.ArchitectureTools, shown.ClientProgram = true, setup.Tools.Command
+			}
 			launch.Sandbox = &shown
 		}
 	}

@@ -92,7 +92,7 @@ func (s *Server) dispatch(c *call, machineCall *linkv1.MachineCall) {
 		return
 	}
 	if !sprintA(machineCall) && machineCall.GetStatMap() == nil &&
-		machineCall.GetResolveObjects() == nil && machineCall.GetStatFile() == nil {
+		machineCall.GetResolveObjects() == nil && machineCall.GetStatFile() == nil && machineCall.GetArchitecture() == nil {
 		_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, detailUnsupported))
 		return
 	}
@@ -574,6 +574,8 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 			return
 		}
 		send(&linkv1.CallReply{Result: &linkv1.CallReply_GitConflict{GitConflict: parts}})
+	case *linkv1.MachineCall_Architecture:
+		s.architectureCall(c, opened.Path, kind.Architecture, send)
 	}
 }
 

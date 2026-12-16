@@ -147,9 +147,13 @@ type Chat struct {
 	// Only for read-only Skills chats. The level identifies their history and grants no access.
 	SkillsLevel string `protobuf:"bytes,13,opt,name=skills_level,json=skillsLevel,proto3" json:"skills_level,omitempty"`
 	// A read-only pull review label. It grants no repository access.
-	PullReview    string `protobuf:"bytes,14,opt,name=pull_review,json=pullReview,proto3" json:"pull_review,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	PullReview string `protobuf:"bytes,14,opt,name=pull_review,json=pullReview,proto3" json:"pull_review,omitempty"`
+	// Only for the dedicated Architecture conversation of a repository. It has the scope of a global
+	// chat, it is read-only, and it is listed on the repository's Architecture page and nowhere else.
+	// The numbers 15 to 19 stay free for other work.
+	ArchitectureRepositoryId string `protobuf:"bytes,20,opt,name=architecture_repository_id,json=architectureRepositoryId,proto3" json:"architecture_repository_id,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *Chat) Reset() {
@@ -280,6 +284,13 @@ func (x *Chat) GetPullReview() string {
 	return ""
 }
 
+func (x *Chat) GetArchitectureRepositoryId() string {
+	if x != nil {
+		return x.ArchitectureRepositoryId
+	}
+	return ""
+}
+
 type ChatPromotion struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -333,12 +344,15 @@ func (x *ChatPromotion) GetGoal() string {
 }
 
 type ListChatsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Scope         ChatScope              `protobuf:"varint,1,opt,name=scope,proto3,enum=lgtm.v1.ChatScope" json:"scope,omitempty"`
-	RepositoryId  string                 `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
-	ProjectId     string                 `protobuf:"bytes,3,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Scope        ChatScope              `protobuf:"varint,1,opt,name=scope,proto3,enum=lgtm.v1.ChatScope" json:"scope,omitempty"`
+	RepositoryId string                 `protobuf:"bytes,2,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	ProjectId    string                 `protobuf:"bytes,3,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	// With the global scope, list only the dedicated Architecture conversations of this repository.
+	// A global list without it leaves every Architecture conversation out.
+	ArchitectureRepositoryId string `protobuf:"bytes,4,opt,name=architecture_repository_id,json=architectureRepositoryId,proto3" json:"architecture_repository_id,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *ListChatsRequest) Reset() {
@@ -388,6 +402,13 @@ func (x *ListChatsRequest) GetRepositoryId() string {
 func (x *ListChatsRequest) GetProjectId() string {
 	if x != nil {
 		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *ListChatsRequest) GetArchitectureRepositoryId() string {
+	if x != nil {
+		return x.ArchitectureRepositoryId
 	}
 	return ""
 }
@@ -1120,7 +1141,7 @@ var File_lgtm_v1_chats_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_chats_proto_rawDesc = "" +
 	"\n" +
-	"\x13lgtm/v1/chats.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8a\x04\n" +
+	"\x13lgtm/v1/chats.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc8\x04\n" +
 	"\x04Chat\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12(\n" +
 	"\x05scope\x18\x02 \x01(\x0e2\x12.lgtm.v1.ChatScopeR\x05scope\x12#\n" +
@@ -1141,15 +1162,17 @@ const file_lgtm_v1_chats_proto_rawDesc = "" +
 	"\tpromotion\x18\f \x01(\v2\x16.lgtm.v1.ChatPromotionR\tpromotion\x12!\n" +
 	"\fskills_level\x18\r \x01(\tR\vskillsLevel\x12\x1f\n" +
 	"\vpull_review\x18\x0e \x01(\tR\n" +
-	"pullReview\"3\n" +
+	"pullReview\x12<\n" +
+	"\x1aarchitecture_repository_id\x18\x14 \x01(\tR\x18architectureRepositoryId\"3\n" +
 	"\rChatPromotion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
-	"\x04goal\x18\x02 \x01(\tR\x04goal\"\x80\x01\n" +
+	"\x04goal\x18\x02 \x01(\tR\x04goal\"\xbe\x01\n" +
 	"\x10ListChatsRequest\x12(\n" +
 	"\x05scope\x18\x01 \x01(\x0e2\x12.lgtm.v1.ChatScopeR\x05scope\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1d\n" +
 	"\n" +
-	"project_id\x18\x03 \x01(\tR\tprojectId\"a\n" +
+	"project_id\x18\x03 \x01(\tR\tprojectId\x12<\n" +
+	"\x1aarchitecture_repository_id\x18\x04 \x01(\tR\x18architectureRepositoryId\"a\n" +
 	"\x11ListChatsResponse\x12#\n" +
 	"\x05chats\x18\x01 \x03(\v2\r.lgtm.v1.ChatR\x05chats\x12'\n" +
 	"\x0fsupports_skills\x18\x02 \x01(\bR\x0esupportsSkills\"\xfc\x02\n" +

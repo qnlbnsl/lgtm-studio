@@ -1150,6 +1150,19 @@ func (r *Runner) answerKeeperTool(l *lead, link *keeperLink, call *keeperv1.Tool
 		}
 		if response == nil && err == nil {
 			response, err = r.opts.Tools.CallTool(ctx, request)
+			// A keeper holds no checkout and no Git, so the client reads the source lines that the
+			// server granted the dedicated Architecture agent, before the answer reaches the keeper.
+			if err == nil && response.GetArchitecture().GetSource() != nil {
+				r.mu.Lock()
+				architecture := l.record.ArchitectureTools
+				r.mu.Unlock()
+				if !architecture {
+					// A record that was rebuilt may lack the mark. The saved start decides then.
+					started, startErr := r.readStartRequest(request.GetStartId())
+					architecture = startErr == nil && architectureStart(started)
+				}
+				response = r.architectureSourceResult(ctx, architecture, request, response)
+			}
 		}
 		cancel()
 	}
@@ -1673,8 +1686,8 @@ func (r *Runner) respawnKeeper(l *lead, old *keeperLink) (*keeperLink, error) {
 	pending := guardJournal{
 		AgentID: record.AgentID, StartID: record.StartID, RunID: l.run, Phase: guardPendingLaunch,
 		CheckoutPath: record.CheckoutPath, Device: record.Device, Inode: record.Inode, Unborn: record.Unborn,
-		GlobalChatID: record.GlobalChatID,
-		GitIdentity:  record.GitIdentity, CheckoutBoot: record.CheckoutBoot,
+		GlobalChatID: record.GlobalChatID, ArchitectureTools: record.ArchitectureTools,
+		GitIdentity: record.GitIdentity, CheckoutBoot: record.CheckoutBoot,
 		FirstCommit: record.FirstCommit, Worktree: record.Worktree, SharedClaimAgent: record.SharedClaimAgent,
 		Requests: written.Requests, Handover: true,
 	}

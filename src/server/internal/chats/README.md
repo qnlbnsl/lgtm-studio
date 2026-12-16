@@ -42,6 +42,27 @@ After an idle hour, the runtime checks the current start and any pending work un
 A waiting promotion keeps the chat available.
 The overall chat has no automatic idle deadline.
 
+## The conversation of the Architecture page
+
+On 2026-12-15 the owner decided that Architecture owns one dedicated agent and conversation for each repository.
+The conversation is an overall chat whose record names the repository in `architecture_repository_id`.
+The list of the overall chats leaves these conversations out.
+A list of the overall scope that names the repository returns only the conversations of that repository.
+The lists of the repository scope and of the project scope never return them.
+
+The Architecture part starts a conversation through `chats.NewArchitectureConversations`, which needs no web session.
+A start ends every earlier live conversation of the same repository, and the earlier ones stay readable as history.
+The agent is an overall chat agent with the mark `architecture_chat`.
+Its start carries the Architecture tool set, and a resume carries it again.
+The tool route admits only this agent to the Architecture tools, and admits it to no other tool.
+A message of the Architecture part reaches the agent as a message of the owner does.
+The conversation cannot become a project, because only a repository chat can.
+The conversation has no automatic idle deadline.
+
+A repository that is deleted takes its conversations along.
+The sweep of every 30 seconds stops the agent of a repository that was deleted or removed.
+The server applies these rules in all four deployment modes.
+
 ## Approving a project
 
 A repository chat can propose a goal through `propose_promotion`.

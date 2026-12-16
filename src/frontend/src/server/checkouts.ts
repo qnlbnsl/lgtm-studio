@@ -36,8 +36,17 @@ export const placeKey = (place: Place): string => 'projectId' in place ? 'p:' + 
 /** The key of a checkout in this module and in the page's address. */
 export const refKey = (ref: CheckoutRef | undefined): string =>
   ref?.place.case === 'folderId' ? 'f:' + ref.place.value : ref?.place.case === 'agentId' ? 'a:' + ref.place.value : '';
-export const filePath = (base: string, key: string, file: string): string =>
-  `${base}/files?${new URLSearchParams({ checkout: key, f: file })}`;
+/**
+ * The address of a file on the Files page. A line from 1 adds `line`, and the page then scrolls to that line and marks it.
+ * Line 0 opens the whole file, with the address that such a link always had.
+ */
+export const filePath = (base: string, key: string, file: string, line = 0): string =>
+  `${base}/files?${new URLSearchParams({ checkout: key, f: file, ...(line >= 1 && { line: String(Math.floor(line)) }) })}`;
+/** The line that the address of the Files page names, from 1, or 0 when it names none. */
+export const fileLine = (query: URLSearchParams): number => {
+  const text = query.get('line') ?? '';
+  return /^[1-9]\d{0,8}$/.test(text) ? Number(text) : 0;
+};
 export const commitPath = (base: string, key: string, commit: string): string =>
   `${base}/git?${new URLSearchParams({ checkout: key, commit })}`;
 const refOf = (key: string): CheckoutRef['place'] =>

@@ -208,6 +208,8 @@ func TestToolSetLists(t *testing.T) {
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, wantWorkerTools},
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY, wantRepositoryTools},
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT, []string{"list_tasks", "read_task", "read_posts", "submit_session_report", "browser_tab"}},
+		// The dedicated Architecture agent has its eight tools and no other (decision of 2026-12-15).
+		{linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE, wantArchitectureTools},
 	}
 	for i, tc := range cases {
 		start := "start-" + string(rune('a'+i))
@@ -476,7 +478,7 @@ func TestBoardToolSchemas(t *testing.T) {
 		}
 	}
 	want := make(map[string]bool)
-	for _, names := range [][]string{wantLeadTools, wantWorkerTools, wantRepositoryTools} {
+	for _, names := range [][]string{wantLeadTools, wantWorkerTools, wantRepositoryTools, wantArchitectureTools} {
 		for _, name := range names {
 			want[name] = true
 		}
@@ -487,7 +489,9 @@ func TestBoardToolSchemas(t *testing.T) {
 			t.Fatalf("the tool server defines an unexpected or duplicate tool %q", name)
 		}
 		delete(want, name)
-		if slices.Contains(wantProjectTools, name) {
+		// The eight Architecture tools share one arm of the contract, so no arm has their names.
+		// TestArchitectureToolSchemas checks their definitions.
+		if slices.Contains(wantProjectTools, name) || slices.Contains(wantArchitectureTools, name) {
 			continue
 		}
 		field := request.Fields().ByName(protoreflect.Name(name))

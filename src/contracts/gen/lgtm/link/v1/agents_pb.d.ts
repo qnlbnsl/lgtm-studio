@@ -2371,6 +2371,15 @@ export enum AgentToolSet {
    * @generated from enum value: AGENT_TOOL_SET_PROJECT_CHAT = 4;
    */
   PROJECT_CHAT = 4,
+
+  /**
+   * The dedicated Architecture agent of a repository: lookups in the scan, bounded source reads,
+   * the plan and answers. The start is a read-only chat without a folder. The numbers 5 to 7 stay
+   * free for other work.
+   *
+   * @generated from enum value: AGENT_TOOL_SET_ARCHITECTURE = 8;
+   */
+  ARCHITECTURE = 8,
 }
 
 /**

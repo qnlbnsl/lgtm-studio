@@ -25,6 +25,7 @@ The owner chose Protocol Buffers and gRPC, a protocol for remote procedure calls
 | `chats.proto` | `ChatService` | Independent conversations, repository summaries and requests to turn a chat into a project |
 | `projects.proto` | `ProjectService` | Watching saved repositories, inspecting a folder, scanning named folders for repositories, listing a folder's child folders, and adding a repository or attaching a folder |
 | `map.proto` | `MapService` | The codebase map of a project, or of a repository's main checkout: its state, a request to build it, and a short-lived address of its page |
+| `architecture.proto` | `ArchitectureService` | The Architecture page of a repository: the estimate, the analysis job and its progress, the saved graphs, their boards, items, connections, search, paths, corrections, questions to the dedicated agent, and the exports |
 | `preview.proto` | `PreviewService` | The running product of a project, or of a repository's main checkout: its previews, a request to start or stop one, a short-lived address of its page, and a request to add, change or remove a preview |
 | `requests.proto` | `RequestService` | The requests that agents wait on, their answers, standing rules, and the permission settings |
 | `work.proto` | `WorkService` | The board of a project: sprints, tasks, posts, the workflow, teams, the end result and reviews |
@@ -72,6 +73,7 @@ sample behavior when `sample` is true. Both sample transports omit the service l
 | `previews.proto` | | The previews that a machine runs and their reports |
 | `labels.proto` | | The labels of the files of a repository that a machine applies |
 | `tests.proto` | | The test tools of a machine, the parts of a test run, and the test sources of `HasTestSource`, `PutTestSource` and `GetTestSource` |
+| `architecture.proto` | | The bounded scan of a checkout for the Architecture page, carried by `MachineCall`, and the tools of the dedicated Architecture agent, carried by `CallTool` |
 
 ### The keeper protocol in `lgtm.keeper.v1`
 
@@ -117,6 +119,7 @@ and the frame `EndNow` keep their numbers in every version.
 - On 2026-12-10, issues 2150 and 2151 amended revision 4 in place with the same base. `SignInFinished` gained `refusal_rule`, which names the fixed rule that refused a sign-in without carrying a token, code or terminal content.
 - On 2026-12-10, registry sign-in added an optional menu selection to the ordered input stream in both deployment modes. The website also sends the number and Return for clients that read terminal input. The revision 4 record includes the registry account verification fields.
 - On 2026-12-11, revision 4 gained an optional signed update instruction for managed clients. Only a client advertising its platform artifact and digest can receive an update. A manual chat bound to an account revision requires agent start policy version 2. Older clients can still receive existing governed starts.
+- On 2026-12-15, the Architecture amendment changed revision 4 in place with the same base. It added `architecture.proto`, the arm `architecture` at number 60 of `MachineCall` and `CallReply`, the arm `architecture` at number 70 of the tool request and result of `CallTool`, and the tool set `AGENT_TOOL_SET_ARCHITECTURE` at number 8. The description file `testdata/golden/link-architecture.txt` names the new messages and enums. An older client answers the new machine call with `CALL_ERROR_KIND_UNSUPPORTED`, and the server then refuses the estimate and fails the job with a sentence that asks for an update. An older client refuses a global chat with the new tool set, so the agent fails without a turn, and the job ends with boundaries that follow the folders. These rules apply in Personal and in Connect mode.
 - Every message, field and call has a comment that says what it is for.
 
 On 2026-12-08, issue 2112 amended revision 4 in place with the same base.

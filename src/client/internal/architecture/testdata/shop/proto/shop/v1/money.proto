@@ -1,0 +1,9 @@
+syntax = "proto3";
+
+package shop.v1;
+
+// Money is an amount in the smallest unit of a currency.
+message Money {
+  int64 units = 1;
+  string currency = 2;
+}

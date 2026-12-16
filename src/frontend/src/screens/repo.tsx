@@ -20,8 +20,9 @@ import { Dialog, Empty, NotConnected, registerDialog, Tabs, type TabItem } from 
 import { useLeadSignIn } from '../signins';
 import { ProjectShell, TalkToggle } from './mission';
 import { RepoDesign } from './design';
-import { BrowserPage, browserAvailable, browserTabs, designPage } from './browser';
-import { MapTab, mapsOffered } from './map';
+import { browserAvailable, browserTabs, designPage } from './browser';
+import { mapsOffered } from './map';
+import { designTool } from './architecture/design-pages';
 import { mockupsOffered } from '../server/mockups';
 import { FilesTab, ServerFilesTab } from './files';
 import { filesOffered, gitOffered } from '../server/checkouts';
@@ -216,12 +217,13 @@ export function RepoView({ s, repoId, route, shell: Shell }: { s: State; repoId:
   const place = mainOf(s, r); const agent = r.agent ? byId(s.agents, r.agent) : undefined;
   const old = tab === 'design' && !!p3 && page === 'file' && p3 !== 'file';
   const nav = designNav(mocksOf(s, place).screens.length);
+  // Browser, Previews and Architecture are mounted from the one list of such pages.
+  const tool = tab === 'design' ? designTool(page) : undefined;
   let body;
   if (tab === 'design' && page === 'screens') body = <div class={cx('wf', p3 === 'screen' && 'mk-full')} data-main={p3 === 'screen' ? undefined : true}>{nav}<RepoScreens s={s} project={place} open={p3 === 'screen' ? route.parts[4] || 'none' : null} /></div>;
   else if (tab === 'design') body = <div class="wf mk-full">
-    {!(page === 'architecture' && s.ui.focus) && nav}
-    {page === 'browser' || page === 'previews' ? <BrowserPage s={s} project={place} route={route} />
-      : page === 'architecture' ? <MapTab s={s} project={place} />
+    {!(tool?.hidesRowInFocus && s.ui.focus) && nav}
+    {tool ? tool.render({ s, place, route, base: `/r/${r.id}/design` })
       : <RepoDesign s={s} repoId={r.id} within={{ base: `/r/${r.id}/design/file`, cat: old ? p3 : route.parts[4], item: old ? route.parts[4] : route.parts[5] }} />}
   </div>;
   else if (tab === 'files') body = <FilesTab s={s} project={place} route={route} />;

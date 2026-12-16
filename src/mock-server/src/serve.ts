@@ -7,11 +7,16 @@
 //   LGTM_MOCK_MAP        a `floorplan` folder whose map the sample shows; a placeholder page when not set
 //   LGTM_MOCK_INTERACTIVE  1 to serve the interactive sample's agents and terminals as well
 //   LGTM_MOCK_DATA        worst to serve the workflow layout stress data
+//   LGTM_MOCK_ARCHITECTURE          1 to serve the sample workspace of the Architecture page in place of the usual sample
+//   LGTM_MOCK_ARCHITECTURE_FIXTURE  a JSON file of one saved graph, in the shape that architecture-fixture.ts documents;
+//                                   it also turns the workspace on
+//   LGTM_MOCK_ARCHITECTURE_STEP     the milliseconds of one step of an analysis job, 600 when not set
 import { createReadStream, lstatSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { cors } from '@connectrpc/connect';
 import { connectNodeAdapter } from '@connectrpc/connect-node';
+import { architectureWorkspace } from './architecture-workspace.ts';
 import { createEngine, type MapInfo } from './engine.ts';
 import { PLACEHOLDER_FACTS, PLACEHOLDER_MAP, PLACEHOLDER_PRODUCT } from './sample.ts';
 
@@ -54,7 +59,13 @@ const mapInfo = (): MapInfo | undefined => {
 
 const engine = createEngine({ password: process.env.LGTM_WEB_PASSWORD || undefined, map: { info: mapInfo, url: (token) => `/frames/${token}` }, previewUrl: (token) => `/frames/${token}`,
   interactive: process.env.LGTM_MOCK_INTERACTIVE === '1', worst: process.env.LGTM_MOCK_DATA === 'worst' });
-const handler = connectNodeAdapter({ routes: engine.routes });
+// The Architecture page has its own sample workspace: three repositories, their checkouts and the dedicated conversation.
+const fixtureFile = process.env.LGTM_MOCK_ARCHITECTURE_FIXTURE;
+const workspace = process.env.LGTM_MOCK_ARCHITECTURE === '1' || fixtureFile ? architectureWorkspace({
+  fixture: fixtureFile ? JSON.parse(readFileSync(resolve(fixtureFile), 'utf8')) : undefined,
+  ...(process.env.LGTM_MOCK_ARCHITECTURE_STEP && { stepMs: Number(process.env.LGTM_MOCK_ARCHITECTURE_STEP) }),
+}) : undefined;
+const handler = connectNodeAdapter({ routes: workspace?.routes ?? engine.routes });
 
 // A website on another origin may call this server only when it is on the same host or on
 // this computer. The session cookie is sent with each call, so no other page may read a reply.
@@ -78,7 +89,7 @@ createServer((req, res) => {
     res.setHeader('Vary', 'Origin');
     if (req.method === 'OPTIONS') {
       res.setHeader('Access-Control-Allow-Methods', cors.allowedMethods.join(', '));
-      res.setHeader('Access-Control-Allow-Headers', cors.allowedHeaders.join(', '));
+      res.setHeader('Access-Control-Allow-Headers', [...cors.allowedHeaders, 'Lgtm-Request-Key'].join(', '));
       res.setHeader('Access-Control-Max-Age', '7200');
       res.writeHead(204).end();
       return;
@@ -97,6 +108,12 @@ createServer((req, res) => {
       'Content-Security-Policy': `sandbox allow-scripts allow-popups${kind === 'preview' ? ' allow-forms' : ''}; frame-ancestors *`,
     });
     if (kind === 'preview') res.end(PLACEHOLDER_PRODUCT); else if (file) createReadStream(file.path).pipe(res); else res.end(PLACEHOLDER_MAP);
+    return;
+  }
+  // The switches of the Architecture sample, for a person who walks through its states: /architecture-control?step=150&fail=agent
+  if (workspace && req.method === 'GET' && (req.url || '').split('?')[0] === '/architecture-control') {
+    const said = workspace.control.steer(Object.fromEntries(new URL(req.url!, 'http://127.0.0.1').searchParams));
+    res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }).end(said + '\n');
     return;
   }
   handler(req, res);

@@ -33,6 +33,10 @@ import (
 type sandboxLaunch struct {
 	// GlobalChat uses only the verified runtime and this chat's managed sign-in.
 	GlobalChat bool `json:",omitempty"`
+	// ArchitectureTools lets a global chat reach the tool server of its start. Only the start of the
+	// dedicated Architecture agent sets it (decision of 2026-12-15). Every other global chat has no
+	// tool server and no tool socket.
+	ArchitectureTools bool `json:",omitempty"`
 	// ExternalCodex is the fixed checkout policy of a verified Seatbelt launch.
 	ExternalCodex  string `json:",omitempty"`
 	ModelProxyPort int    `json:",omitempty"`
@@ -540,9 +544,12 @@ func validSandboxLaunch(launch adapterLaunch) bool {
 	if box == nil {
 		return true
 	}
-	if box.GlobalChat && (launch.Native != nil || launch.Registry || launch.Tools != nil ||
+	if box.GlobalChat && (launch.Native != nil || launch.Registry || !validGlobalChatTools(launch) ||
 		box.ExternalCodex == "workspaceWrite" || box.AgentID != "" || box.GitFolder != "" ||
-		box.ToolSocket != "" || box.HookSocket != "" || box.AttachmentsFolder != "" || len(box.ReadOnlyFolders) > 0) {
+		box.HookSocket != "" || box.AttachmentsFolder != "" || len(box.ReadOnlyFolders) > 0) {
+		return false
+	}
+	if !box.GlobalChat && box.ArchitectureTools {
 		return false
 	}
 	if box.ExternalCodex != "" || box.ModelProxyPort != 0 {
@@ -603,6 +610,22 @@ func validSandboxLaunch(launch adapterLaunch) bool {
 	return true
 }
 
+// validGlobalChatTools checks the tools of a global chat's launch for the guard. A global chat has
+// no tool server and no tool socket. The one exception is the dedicated Architecture agent: its
+// tool server is the client program in the role tools, on the socket that its sandbox shows, and
+// its harness is one of the two that a global chat may use.
+func validGlobalChatTools(launch adapterLaunch) bool {
+	box, tools := launch.Sandbox, launch.Tools
+	if !box.ArchitectureTools {
+		return tools == nil && box.ToolSocket == ""
+	}
+	// The empty harness name is Claude Code's, as everywhere in a launch.
+	profile := harnessProfileOf(launch.Harness)
+	return tools != nil && profile != nil && (profile.name == claudeHarness || profile.name == codexHarness) &&
+		validToolsSocket(box.ToolSocket) && cleanSandboxPath(box.ClientProgram) && tools.Command == box.ClientProgram &&
+		len(tools.Args) == 2 && tools.Args[0] == ToolsRole && tools.Args[1] == box.ToolSocket && validToolsSecret(tools.Ticket)
+}
+
 func cleanSandboxPath(path string) bool {
 	return path != "" && filepath.IsAbs(path) && filepath.Clean(path) == path && !strings.ContainsRune(path, 0)
 }
@@ -650,7 +673,8 @@ func sandboxCommand(launch adapterLaunch, env []string, dir *os.File) (*exec.Cmd
 	slices.Sort(members)
 	spec := sandbox.Spec{
 		GlobalChat: box.GlobalChat, ReadOnlyCheckout: box.GlobalChat || box.ExternalCodex == "readOnly", ModelProxyPort: box.ModelProxyPort,
-		StateFolder: box.StateFolder, Home: box.Home, StartID: box.StartID, AgentID: box.AgentID,
+		ArchitectureTools: box.ArchitectureTools,
+		StateFolder:       box.StateFolder, Home: box.Home, StartID: box.StartID, AgentID: box.AgentID,
 		AgentFolder: box.AgentFolder, AgentFolderFile: dir, GitFolder: box.GitFolder,
 		SearchPath: environmentValue(env, "PATH"), Members: members, ToolFolders: box.Development.ReadOnly,
 		ClientProgram: box.ClientProgram, ToolSocket: box.ToolSocket, ReadOnlyFolders: box.ReadOnlyFolders,

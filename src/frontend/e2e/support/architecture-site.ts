@@ -1,0 +1,92 @@
+// The Architecture page against the sample workspace of the mock server.
+//
+// The website is the real build. The server is `architectureWorkspace` of src/mock-server, which answers every method
+// of ArchitectureService in memory together with the clients, the repositories, the checkouts, the source files, the
+// accounts and the dedicated conversation. It runs inside the test process, so a spec steers it directly through
+// `site.control`: it moves a job by one step, fails the next job, takes the client offline and reports changed files.
+//
+// The owner decided on 2026-12-15 that no analysis starts unless a person asks for it on the Architecture page.
+// The specs prove that by counting: `site.calls()` lists every Architecture call that the page sent, as the browser
+// saw it, and `site.control.calls` lists every call that the server received.
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Page, TestInfo } from '@playwright/test';
+import { architectureSample, architectureWorkspace, type ArchitectureWorkspace } from '../../../mock-server/src/architecture-workspace';
+import { serveAgentServer } from './agent-server';
+import { serveWebsite, test } from './repository-server';
+
+export { architectureSample };
+
+export interface ArchitectureSite {
+  /** The address of the website. */
+  origin: string;
+  /** The address of the sample server. */
+  server: string;
+  workspace: ArchitectureWorkspace;
+  control: ArchitectureWorkspace['control'];
+  /** The Architecture methods that the page called, in order, such as `WatchArchitecture`. */
+  calls(): string[];
+  /** Every call of the page to the server, as `Service/Method`. */
+  allCalls(): string[];
+  /** The address of the Architecture page of a repository, with the place that a query names. */
+  page(repositoryId?: string, query?: string): string;
+  /** The address of another page of a repository, such as `files`. */
+  other(repositoryId: string, path: string): string;
+}
+
+const ARCHITECTURE = '/lgtm.v1.ArchitectureService/';
+
+/** A test with the website and the sample workspace. Jobs stand still until the spec calls `site.control.advance()`. */
+export const architectureTest = test.extend<{ site: ArchitectureSite }>({
+  // The sample server signs its own certificate. The option is set here and not with `use`, because `use` in a shared
+  // file reaches only the first spec that a worker loads.
+  ignoreHTTPSErrors: true,
+  site: async ({ page, website }, use) => {
+    const web = await serveWebsite(website);
+    try {
+      const workspace = architectureWorkspace({ stepMs: 0 });
+      const peer = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes: workspace.routes });
+      try {
+        const allowed = new Set([web.origin, peer.origin]);
+        const sent: string[] = [];
+        page.on('request', (request) => {
+          const url = new URL(request.url());
+          if (url.origin === peer.origin && url.pathname.startsWith('/lgtm.v1.') && request.method() !== 'OPTIONS') sent.push(url.pathname.slice('/lgtm.v1.'.length));
+        });
+        await page.route('**/*', (route) => allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
+        // The person of these tests closed the conversation beside the views, so the page has the whole width.
+        await page.addInitScript((origin) => {
+          localStorage.setItem('lgtm:server', origin);
+          if (localStorage.getItem('lgtm-mock:panelOpen') === null) localStorage.setItem('lgtm-mock:panelOpen', 'false');
+        }, peer.origin);
+        await use({
+          origin: web.origin, server: peer.origin, workspace, control: workspace.control,
+          calls: () => sent.filter((path) => path.startsWith('ArchitectureService/')).map((path) => path.slice('ArchitectureService/'.length)),
+          allCalls: () => [...sent],
+          page: (repositoryId = architectureSample.saved.id, query = '') => `${web.origin}/#/r/${repositoryId}/design/architecture${query ? '?' + query : ''}`,
+          other: (repositoryId, path) => `${web.origin}/#/r/${repositoryId}/${path}`,
+        });
+      } finally {
+        await peer.stop();
+      }
+    } finally {
+      await web.stop();
+    }
+  },
+});
+
+/** True when a request of the browser is a call of ArchitectureService. */
+export const isArchitectureCall = (address: string): boolean => new URL(address).pathname.startsWith(ARCHITECTURE);
+
+/**
+ * Saves a picture of a main state as an artefact of the test, and attaches it to the report.
+ * LGTM_ARCHITECTURE_SHOTS names a folder that keeps the pictures after the run. Nothing is written into the repository.
+ */
+export async function shot(page: Page, info: TestInfo, name: string): Promise<void> {
+  const folder = process.env.LGTM_ARCHITECTURE_SHOTS;
+  const file = `${info.project.name}-${name}.png`;
+  if (folder) mkdirSync(folder, { recursive: true });
+  const path = folder ? join(folder, file) : info.outputPath(file);
+  await page.screenshot({ path, animations: 'disabled' });
+  await info.attach(file, { path, contentType: 'image/png' });
+}

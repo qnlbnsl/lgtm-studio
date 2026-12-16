@@ -24,6 +24,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agentfiles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/architecture"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/attachments"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
@@ -309,7 +310,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	go st.watchLock()
 
 	migration, cancelMigration := context.WithTimeout(st.life, st.budgets.migration)
-	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations(), addons.Migrations())
+	err = s.Migrate(migration, auth.Migrations(), vault.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), roles.Migrations(), teams.Migrations(), connections.Migrations(), usage.Migrations(), board.Migrations(), workflow.Migrations(), requests.Migrations(), signins.Migrations(), testruns.Migrations(), attachments.Migrations(), settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(), actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(), labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations(), addons.Migrations(), architecture.Migrations())
 	if err == nil {
 		err = modelpolicy.New(modelpolicy.Options{Store: s}).MigrateLegacy(migration)
 	}
@@ -731,6 +732,23 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	if err := previewService.Register(state); err != nil {
 		return nil, []string{err.Error()}
 	}
+	// The Architecture graph of a repository and its analysis, decided on 2026-12-15. The part hears
+	// the end of each turn after the usage part recorded it, so it registers after that part. Its
+	// loop picks up the jobs that were running when the server last stopped. It starts no analysis.
+	architectureService, err := architecture.New(architecture.Options{
+		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls, Logger: log,
+	})
+	if err != nil {
+		return nil, []string{err.Error()}
+	}
+	if err := architectureService.Register(state); err != nil {
+		return nil, []string{err.Error()}
+	}
+	// The dedicated Architecture agent: its conversation is a chat of the Chats part, and the tool
+	// route sends the calls of its eight tools to the Architecture part.
+	architectureService.SetConversations(chats.NewArchitectureConversations(agentService))
+	tools.SetArchitecture(architectureService.CallTool)
+	st.workers.Go(func() { architectureService.Run(st.life) })
 	// Stage 2, part 9, sprint F: the action files of projects and repositories run on their
 	// machines, one at a time on each machine, started by the owner, an agent or a trigger.
 	actionService := actions.New(actions.Options{
@@ -1075,7 +1093,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Actions:     actionService,
 
 		Mockups: mockupService,
-		Streams: true,
+		// The Architecture graph of a repository and its analysis.
+		Architecture: architectureService,
+		Streams:      true,
 		// A stop ends each shared stream as promptly as a direct watch.
 		StreamShutdown: st.life,
 		// The panic of a watch on a shared stream goes where net/http logs a direct call's panic.

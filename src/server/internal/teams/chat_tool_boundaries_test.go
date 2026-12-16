@@ -31,7 +31,8 @@ func TestChatToolBoundaries(t *testing.T) {
 	exec(`
 ALTER TABLE projects ADD COLUMN kind text, ADD COLUMN archived boolean NOT NULL DEFAULT false;
 ALTER TABLE agents ADD COLUMN chat_id text, ADD COLUMN chat_retired boolean NOT NULL DEFAULT false,
-    ADD COLUMN permission_level integer NOT NULL DEFAULT 2, ADD COLUMN requested_level integer;
+    ADD COLUMN permission_level integer NOT NULL DEFAULT 2, ADD COLUMN requested_level integer,
+    ADD COLUMN architecture_chat boolean NOT NULL DEFAULT false;
 INSERT INTO projects (id, repository_id, machine_id, lead_agent_id, kind)
 SELECT 'repo', repository_id, machine_id, 'repository-agent', 'repository' FROM projects WHERE id = 'p1';`)
 	exec(`

@@ -59,6 +59,10 @@ message Chat {
   string skills_level = 13;
   // A read-only pull review label. It grants no repository access.
   string pull_review = 14;
+  // Only for the dedicated Architecture conversation of a repository. It has the scope of a global
+  // chat, it is read-only, and it is listed on the repository's Architecture page and nowhere else.
+  // The numbers 15 to 19 stay free for other work.
+  string architecture_repository_id = 20;
 }
 
 message ChatPromotion {
@@ -70,6 +74,9 @@ message ListChatsRequest {
   ChatScope scope = 1;
   string repository_id = 2;
   string project_id = 3;
+  // With the global scope, list only the dedicated Architecture conversations of this repository.
+  // A global list without it leaves every Architecture conversation out.
+  string architecture_repository_id = 4;
 }
 
 message ListChatsResponse {

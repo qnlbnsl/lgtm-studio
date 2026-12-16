@@ -66,25 +66,28 @@ type guardIdentity struct {
 }
 
 type guardJournal struct {
-	AgentID             string          `json:"agent_id"`
-	StartID             string          `json:"start_id"`
-	RunID               string          `json:"run_id"`
-	Phase               string          `json:"phase"`
-	SupervisorPID       int             `json:"supervisor_pid"`
-	SupervisorStartTime uint64          `json:"supervisor_start_time"`
-	GuardPID            int             `json:"guard_pid"`
-	GroupID             int             `json:"group_id"`
-	GuardStartTime      uint64          `json:"guard_start_time"`
-	BootIdentity        string          `json:"boot_identity"`
-	CheckoutPath        string          `json:"checkout_path"`
-	GlobalChatID        string          `json:"global_chat_id,omitempty"`
-	Device              uint64          `json:"device"`
-	Inode               uint64          `json:"inode"`
-	Unborn              bool            `json:"unborn"`
-	FirstCommit         *string         `json:"first_commit,omitempty"`
-	ReleaseReason       json.RawMessage `json:"release_reason,omitempty"`
-	GroupGone           bool            `json:"group_gone,omitempty"`
-	MemoryLimit         bool            `json:"memory_limit,omitempty"`
+	AgentID             string `json:"agent_id"`
+	StartID             string `json:"start_id"`
+	RunID               string `json:"run_id"`
+	Phase               string `json:"phase"`
+	SupervisorPID       int    `json:"supervisor_pid"`
+	SupervisorStartTime uint64 `json:"supervisor_start_time"`
+	GuardPID            int    `json:"guard_pid"`
+	GroupID             int    `json:"group_id"`
+	GuardStartTime      uint64 `json:"guard_start_time"`
+	BootIdentity        string `json:"boot_identity"`
+	CheckoutPath        string `json:"checkout_path"`
+	GlobalChatID        string `json:"global_chat_id,omitempty"`
+	// ArchitectureTools is true for the global chat of the dedicated Architecture agent, the only
+	// global chat with tools. A replayed start must agree with it.
+	ArchitectureTools bool            `json:"architecture_tools,omitempty"`
+	Device            uint64          `json:"device"`
+	Inode             uint64          `json:"inode"`
+	Unborn            bool            `json:"unborn"`
+	FirstCommit       *string         `json:"first_commit,omitempty"`
+	ReleaseReason     json.RawMessage `json:"release_reason,omitempty"`
+	GroupGone         bool            `json:"group_gone,omitempty"`
+	MemoryLimit       bool            `json:"memory_limit,omitempty"`
 
 	// GitIdentity is the Git association of the checkout that the start saw, and CheckoutBoot is
 	// the boot of the machine when the start saw it and its device numbers. A release after a

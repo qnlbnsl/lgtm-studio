@@ -1,16 +1,198 @@
-.arch { container-type: inline-size; min-width: 0; min-height: 0; flex: 1; padding: var(--space-4); overflow: auto; }
-.arch-tools, .arch-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
-.arch-tools h2 { margin: 0 auto 0 0; }
-.arch-tools select { width: auto; max-width: 100%; }
-.arch-tabs { margin: var(--space-3) 0; max-height: 12rem; overflow: auto; }
-.arch-tabs [aria-pressed=true] { border-color: currentColor; background: var(--color-sidebar); font-weight: 700; }
-.arch-flow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.5fr) auto minmax(0, 1fr); gap: 12px; align-items: center; margin: 24px 0; }
-.arch-flow > span { font-size: 24px; }
-.arch-flow article, .arch-links { display: grid; min-width: 0; gap: 10px; overflow-wrap: anywhere; }
-.arch-flow article { padding: 16px; border-radius: 12px; background: var(--color-sidebar); border: 1px solid var(--color-line); }
-.arch-flow article strong { font-size: 1.15em; }
-.arch .btn { white-space: normal; height: auto; min-height: 32px; overflow-wrap: anywhere; }
-@container (max-width: 600px) {
-  .arch-flow { grid-template-columns: minmax(0, 1fr); }
-  .arch-flow > span { transform: rotate(90deg); justify-self: center; }
+/* The Architecture page: its start, its job states, the strips above a graph, the lists and the question field.
+   The drawing of a board has its own stylesheet, architecture-board.css. Every colour here is a token. */
+.arch { container-type: inline-size; container-name: arch; display: flex; flex-direction: column; min-width: 0; min-height: 0; flex: 1; overflow: auto; }
+.arch[data-phase="graph"] { overflow: hidden; }
+.arch-wait { margin: 0; padding: var(--space-6) var(--space-4); }
+.arch-unfocus { align-self: flex-end; margin: var(--space-2) var(--space-3) 0; }
+.arch-note { margin: 0; font-size: var(--text-sm); color: var(--color-muted); }
+.arch-note.warn { color: var(--color-warn); }
+.arch-note.error { color: var(--color-error); }
+.arch-note.info { color: var(--color-info); }
+.arch-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+
+/* The start panel, a job at work and a job that ended badly share one column of plain text. */
+/* The bottom padding lets the last button scroll clear of the floating chat button of the website. */
+.arch-start { display: grid; gap: var(--space-3); width: 100%; max-width: 720px; padding: var(--space-5) var(--space-4) 88px; }
+.arch-start > header { display: flex; align-items: center; gap: var(--space-2); }
+.arch-start h2 { margin: 0; font-size: var(--text-lg); font-weight: var(--weight-strong); }
+.arch-start p { margin: 0; max-width: var(--measure); line-height: var(--leading-body); }
+.arch-ended { display: grid; }
+.arch-options { display: grid; gap: var(--space-1); min-width: 0; margin: 0; padding: 0; border: 0; }
+.arch-options > legend { margin-bottom: var(--space-1); padding: 0; }
+.arch-option { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) var(--inset); border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); cursor: pointer; }
+.arch-option:has(input:checked) { border-color: var(--color-line-strong); background: var(--color-selected); }
+.arch-option:has(input:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.arch-option input { flex: none; margin: 3px 0 0; accent-color: var(--color-primary); }
+.arch-option > span { display: grid; gap: 2px; min-width: 0; }
+.arch-option strong { font-weight: var(--weight-medium); overflow-wrap: anywhere; }
+.arch-option .muted, .arch-option .warn-text { font-size: var(--text-sm); }
+.arch-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: var(--space-2) var(--space-4); margin: 0; }
+.arch-facts > div { min-width: 0; }
+.arch-facts dt { font-size: var(--text-xs); color: var(--color-muted); }
+.arch-facts dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.arch-estimate { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-raised); }
+.arch-account { display: grid; gap: var(--space-2); }
+.arch-account-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.arch-progress { min-width: 0; }
+.arch-progress .progress { width: 100%; }
+
+/* A graph: its head, the strips, what leads the board, the lists, the board and the question field. */
+.arch-graph { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
+.arch-head { display: flex; align-items: baseline; gap: var(--space-3); min-width: 0; padding: var(--space-2) var(--space-3) 0; }
+.arch-head h2 { flex: none; max-width: 100%; margin: 0; overflow: hidden; font-size: var(--text-lg); font-weight: var(--weight-strong); text-overflow: ellipsis; white-space: nowrap; }
+.arch-head p { min-width: 0; margin: 0; overflow: hidden; font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+.arch-fresh { padding: var(--space-1) var(--space-3); border-bottom: 1px solid var(--color-line); font-size: var(--text-sm); color: var(--color-muted); }
+.arch-fresh.stale { background: var(--color-warn-soft); color: var(--color-warn); }
+.arch-fresh.offline { background: var(--color-raised); }
+.arch-strip-row, .arch-strip { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.arch-strip { flex: none; margin: 0; padding: var(--space-1) var(--space-3); border-bottom: 1px solid var(--color-line); font-size: var(--text-sm); }
+.arch-strip > svg, .arch-strip-row > svg { flex: none; }
+.arch-strip.run { background: var(--color-success-soft); }
+.arch-strip.error { background: var(--color-error-soft); color: var(--color-error); }
+.arch-strip.warn { background: var(--color-warn-soft); color: var(--color-warn); }
+.arch-strip.info { background: var(--color-info-soft); color: var(--color-info); }
+.arch-strip.quiet { background: var(--color-raised); color: var(--color-muted); }
+.arch-strip-text { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.arch-strip .arch-progress { flex: none; width: 120px; }
+.arch-paths { max-height: 9rem; margin: var(--space-1) 0 0; padding-left: var(--space-6); overflow: auto; font-size: var(--text-sm); overflow-wrap: anywhere; }
+.arch-refresh { display: grid; gap: var(--space-2); max-width: 720px; padding: var(--space-2) 0; color: var(--color-text); }
+.arch-refresh p { margin: 0; }
+
+/* What leads the board: a tour, a flow or an answer. The strip is a few short rows, so that the board keeps the height. */
+.arch-guide { display: grid; flex: none; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); max-height: max(22%, 132px); padding: 6px var(--space-3); overflow: auto; border-bottom: 1px solid var(--color-line); background: var(--color-surface); }
+.arch-guide p, .arch-guide h3 { margin: 0; }
+.arch-guide-top { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.arch-guide-top > svg { flex: none; }
+.arch-guide-kind { min-width: 0; overflow: hidden; font-size: var(--text-sm); color: var(--color-muted); text-overflow: ellipsis; white-space: nowrap; }
+.arch-guide-gap { flex: 1; }
+.arch-guide-steps { display: flex; flex: none; align-items: center; gap: var(--space-1); }
+.arch-guide-count { flex: none; min-width: 9ch; font-size: var(--text-sm); font-variant-numeric: tabular-nums; color: var(--color-muted); text-align: center; }
+.arch-guide-now { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-3); min-width: 0; }
+.arch-guide h3 { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: var(--text-md); font-weight: var(--weight-strong); }
+.arch-guide h3 > .link { min-width: 0; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.arch-guide-note { min-width: 0; max-width: var(--measure); overflow-wrap: anywhere; }
+.arch-guide-more { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--space-4); min-width: 0; font-size: var(--text-sm); }
+.arch-guide-more .arch-evidence { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
+.arch-flow-steps, .arch-answer-items, .arch-evidence { margin: 0; padding: 0; list-style: none; }
+/* The steps are one row. A long row scrolls sideways, and the strip keeps its height. */
+.arch-flow-steps { display: flex; gap: var(--space-1); min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.arch-flow-steps > li { flex: none; }
+.arch-answer-items { display: grid; gap: var(--space-1); font-size: var(--text-sm); }
+.arch-flow-step { display: inline-flex; align-items: center; gap: 6px; max-width: 24ch; height: 24px; padding: 0 8px 0 3px; border: 1px solid var(--color-line); border-radius: var(--radius-pill); background: var(--color-surface); font-size: var(--text-sm); vertical-align: middle; }
+.arch-flow-step:hover { background: var(--color-raised); }
+.arch-flow-step .n { display: grid; flex: none; place-items: center; min-width: 18px; height: 18px; border-radius: var(--radius-pill); background: var(--color-raised); font-size: var(--text-xs); font-weight: var(--weight-strong); font-variant-numeric: tabular-nums; }
+.arch-flow-step .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arch-flow-step.on { border-color: var(--color-primary); background: var(--color-primary-soft); }
+.arch-flow-step.on .n { background: var(--color-primary); color: var(--color-primary-contrast); }
+.arch-flow-step.cross { border-left: 3px solid var(--color-info); }
+.arch-reach { color: var(--color-muted); }
+.arch-reach.inferred { color: var(--color-warn); }
+.arch-reach.gap { color: var(--color-error); }
+.arch-cross { display: flex; align-items: center; gap: 6px; color: var(--color-info); font-weight: var(--weight-medium); }
+.arch-cross > svg { flex: none; }
+.arch-cross-mark { display: grid; flex: none; place-items: center; color: var(--color-info); }
+.arch-evidence { display: grid; gap: 2px; font-size: var(--text-sm); overflow-wrap: anywhere; }
+.arch-evidence .link { text-align: left; }
+/* The strip of an answer shows two lines of plain words. The panel beside the board shows the whole formatted text. */
+.arch-answer-lead { display: -webkit-box; max-width: var(--measure-read); overflow: hidden; line-height: var(--leading-tight); -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+.arch-answer-whole { flex: none; font-size: var(--text-sm); }
+.arch-answer-text { max-width: var(--measure-read); line-height: var(--leading-body); overflow-wrap: anywhere; }
+.arch-answer-text > :first-child { margin-top: 0; }
+.arch-answer-text > :last-child { margin-bottom: 0; }
+.arch-answer-pick { width: auto; max-width: 100%; height: 24px; font-size: var(--text-sm); }
+/* A phone: one line with the counter and the name of the step. The rest opens under it on demand. */
+.arch-guide.compact { max-height: 50%; padding: var(--space-1) var(--space-2); }
+.arch-guide.compact .arch-guide-top { gap: var(--space-1); }
+.arch-guide.compact .arch-guide-count { min-width: 0; padding: 0 2px; }
+.arch-guide-name { flex: 1; }
+.arch-guide-details { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); justify-items: start; padding: var(--space-1) var(--space-1) var(--space-2); font-size: var(--text-sm); }
+.arch-guide-details .arch-flow-steps { justify-self: stretch; }
+.arch-guide-details .arch-answer-lead { -webkit-line-clamp: 4; line-clamp: 4; }
+
+.arch-body { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; }
+.arch-board { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.arch-board > * { flex: 1; min-height: 0; }
+.arch-tool { gap: 6px; }
+/* The page puts seven tools into the bar of the board, so the bar wraps at every width. */
+.arch .archb-tools { flex-wrap: wrap; }
+/* A list, or the whole answer, is a column beside the board. The board keeps the rest of the width. */
+.arch-list { display: flex; flex: none; flex-direction: column; width: clamp(240px, 30%, 340px); min-height: 0; border-right: 1px solid var(--color-line); background: var(--color-surface); }
+.arch-whole .arch-answer-items .arch-flow-step { max-width: 100%; }
+.arch-list-head { display: flex; flex: none; align-items: center; gap: var(--space-2); height: var(--tabrow); padding: 0 var(--space-2) 0 var(--space-3); border-bottom: 1px solid var(--color-line); }
+.arch-list-head h3 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: var(--text-md); font-weight: var(--weight-strong); text-overflow: ellipsis; white-space: nowrap; }
+.arch-list-body { display: grid; flex: 1; align-content: start; gap: var(--space-2); min-height: 0; padding: var(--space-2); overflow: auto; }
+.arch-list-body > p, .arch-list-body h4 { margin: 0; }
+.arch-list-body h4 { font-size: var(--text-sm); font-weight: var(--weight-strong); }
+.arch-list-empty { padding: var(--space-2); }
+.arch-rows { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.arch-row { display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
+.arch-row-main { display: flex; flex: 1; align-items: flex-start; gap: var(--space-2); min-width: 0; padding: 6px var(--space-2); border-radius: var(--radius-sm); text-align: left; }
+button.arch-row-main:hover:not([disabled]) { background: var(--color-raised); }
+.arch-row-main > svg { flex: none; margin-top: 3px; }
+.arch-row-text { display: grid; gap: 1px; min-width: 0; }
+.arch-row-title { overflow-wrap: anywhere; }
+.arch-row-title .badge { margin-left: var(--space-2); }
+.arch-row-sub { font-size: var(--text-sm); color: var(--color-muted); overflow-wrap: anywhere; }
+.arch-row > .btn { flex: none; margin-top: 4px; }
+.arch-row-items { display: flex; flex-basis: 100%; flex-wrap: wrap; gap: var(--space-1); padding: 0 var(--space-2); }
+.arch-row-items .tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.arch-finding .arch-evidence { flex-basis: 100%; padding: 0 var(--space-2) var(--space-1); }
+.arch-change.added { color: var(--color-success); }
+.arch-change.deleted { color: var(--color-error); }
+.arch-change.uncommitted { color: var(--color-warn); }
+.arch-more { justify-self: start; }
+.arch-trace { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-2); border-top: 1px solid var(--color-line); }
+.arch-trace p { margin: 0; font-size: var(--text-sm); }
+.arch-trace .btn { justify-self: start; }
+.arch-hits { border: 1px solid var(--color-line); border-radius: var(--radius-sm); }
+.arch-coverage { display: grid; gap: var(--space-2); padding: 0 var(--space-2); }
+.arch-coverage p { margin: 0; }
+.arch-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.arch-table th { padding: 4px 6px; border-bottom: 1px solid var(--color-line); color: var(--color-muted); font-weight: var(--weight-medium); text-align: left; }
+.arch-table td { padding: 4px 6px; border-bottom: 1px solid var(--color-line); }
+.arch-table .num { font-variant-numeric: tabular-nums; text-align: right; }
+.arch-gap { flex: 1; min-width: 0; padding: 4px 0; }
+.arch-gap summary { display: flex; align-items: flex-start; gap: var(--space-2); cursor: pointer; }
+.arch-gap summary .count { flex: none; }
+
+/* On a phone the conversation covers the board, because a conversation needs more room than a sheet. */
+.arch-cover { position: absolute; z-index: 8; inset: 0; display: flex; background: var(--color-surface); }
+.arch-chat { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; }
+.arch-chat .chat-conversation { flex: 1; min-height: 0; }
+.arch-first { display: grid; align-content: start; gap: var(--space-2); padding: var(--space-3); overflow: auto; }
+.arch-first p { margin: 0; }
+
+/* The question field under the board. */
+.arch-ask { display: grid; flex: none; align-content: center; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-top: 1px solid var(--color-line); background: var(--color-surface); }
+.arch-ask-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.arch-ask-row > svg { flex: none; }
+.arch-ask-row .input { flex: 1; min-width: 0; }
+.arch-ask-about { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); font-size: var(--text-sm); }
+
+/* The floating chat button of the website stands in the corner under the board. While it is shown, the question
+   field ends before it and is at least as high as it, so the button covers neither a control nor the board.
+   The button stays in that corner when the conversation beside the board brings a second message field. */
+body:has(.studio-launch) .arch-ask {
+  min-height: calc(var(--space-12) + var(--space-4) + var(--space-2));
+  padding-right: calc(max(var(--space-4), env(safe-area-inset-right)) + var(--space-12) + var(--space-3));
+  padding-bottom: max(var(--space-2), env(safe-area-inset-bottom));
+}
+.main:has(.arch .arch-ask) ~ .studio-launch { bottom: max(var(--space-4), env(safe-area-inset-bottom)); }
+
+/* Focus mode gives the room of the head and of the freshness strip to the board. */
+.arch.focus .arch-head, .arch.focus .arch-fresh { display: none; }
+
+/* A page that is tight, such as one beside another pane: the tools show their icons. */
+@container arch (max-width: 900px) {
+  .arch-tool > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .arch-head p { display: none; }
+  .arch-strip .arch-progress { display: none; }
+  .arch-strip-row { flex-wrap: wrap; }
+}
+
+/* A phone: a list is a sheet over the lower part of the board, and it closes when a row is chosen. */
+@media (max-width: 860px) {
+  .arch-list { position: absolute; z-index: 7; right: 0; bottom: 0; left: 0; width: auto; max-height: 82%; border-top: 1px solid var(--color-line-strong); border-right: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-2); }
+  .arch-start { padding: var(--space-4) var(--space-4) 88px; }
+  .arch-ask-row > svg { display: none; }
 }

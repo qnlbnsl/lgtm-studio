@@ -14,13 +14,20 @@ import (
 
 // ValidGlobalChatStart is shared by the link, the runner and the keeper. The
 // server never chooses a local path, even when continuing an existing session.
+//
+// A global chat has no checkout and no project, so it gets none of the tool sets that act on one.
+// The owner decided on 2026-12-15 that the dedicated Architecture agent is a global chat with the
+// tool set AGENT_TOOL_SET_ARCHITECTURE. That set is the only one accepted here. Its tools are
+// answered by the server, and the client reads source lines for it outside the sandbox
+// (tools_architecture.go). Every other property of a global chat stays: read-only, no folder of a
+// checkout, no terminal and no agent files.
 func ValidGlobalChatStart(s *linkv1.StartAgent) bool {
 	return s.GetGlobalChat() && validSignInID(s.ChatId) && validSignInID(s.GetSignInId()) &&
 		(s.Harness == claudeHarness || s.Harness == codexHarness) &&
 		(s.RunMode == linkv1.AgentRunMode_AGENT_RUN_MODE_ACP || s.RunMode == linkv1.AgentRunMode_AGENT_RUN_MODE_UNSPECIFIED) &&
 		(s.ResumeSessionId == nil || validGlobalSession(s.GetResumeSessionId())) &&
 		s.TerminalId == nil && s.PermissionLevel == linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY &&
-		s.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED &&
+		(s.ToolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED || architectureStart(s)) &&
 		s.ResolvedPath == "" && s.FirstCommit == nil && s.FolderTarget == nil && s.SharedClaimAgentId == nil &&
 		s.WorktreeBranch == nil && s.WorktreeStartPoint == nil && !s.KeepCheckout && s.PromotionSourceAgentId == "" &&
 		s.GitIdentity == nil && !s.RemoveCredits && !s.RestoreSessionBackup &&
@@ -33,12 +40,20 @@ func validGlobalSession(id string) bool {
 	return acpIdentifier(id, acpResumedSessionLimit) && id != "." && id != ".." && !strings.ContainsAny(id, "/\\")
 }
 
-// A replayed start or a handover cannot change an agent's scope.
+// architectureStart says whether a start is the dedicated Architecture agent's: a global chat with
+// the Architecture tool set. No other start may carry that set.
+func architectureStart(s *linkv1.StartAgent) bool {
+	return s.GetGlobalChat() && s.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE
+}
+
+// A replayed start or a handover cannot change an agent's scope. The scope of a global chat
+// includes whether it has the Architecture tools.
 func (record guardJournal) matchesChatScope(request *linkv1.StartAgent) bool {
 	if record.GlobalChatID == "" {
-		return !request.GetGlobalChat()
+		return !request.GetGlobalChat() && !record.ArchitectureTools
 	}
-	return ValidGlobalChatStart(request) && request.ChatId == record.GlobalChatID && request.AgentId == record.AgentID
+	return ValidGlobalChatStart(request) && request.ChatId == record.GlobalChatID && request.AgentId == record.AgentID &&
+		architectureStart(request) == record.ArchitectureTools
 }
 
 func validGlobalLaunch(launch adapterLaunch, s *linkv1.StartAgent, start, path string) bool {

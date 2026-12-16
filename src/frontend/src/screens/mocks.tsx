@@ -11,8 +11,8 @@ import * as act from '../actions';
 import * as mocks from '../live/mocks';
 import { Avatar, Back, OwnerAvatar, Dialog, registerDialog, Empty, NotConnected } from '../ui';
 import { useCanvas, Canvas, ZoomControls, RepoDesign, ServerRepoDesign, RecordedRepositoryFlows, RefreshDesignButton, ServerDesignFrame, showDesignEditor, type CanvasState } from './design';
-import { MapTab, mapsOffered } from './map';
-import { BrowserPage, browserTabs, designPage } from './browser';
+import { browserTabs, designPage } from './browser';
+import { designPages, designTool } from './architecture/design-pages';
 import type { ComponentType } from 'preact';
 import type { DisplaySelection } from '../live/mocks';
 import type { Id, Ms, Project, Route, State } from '../types';
@@ -816,13 +816,14 @@ function ServerMockPages({ s, p, m, server, view, revision, frameVersion, design
 }
 
 // The row shows the pages advertised by the server. The bare Design address opens the first page.
+// The pages that are whole tools, such as Browser and Architecture, come from the list in ./architecture/design-pages.
 export function ServerDesignTab({ s, place, base, route, back = false }: { s: State; place: Project; base: string; route: Route; back?: boolean }) {
   const offered = mockupsOffered();
   const main = isMain(place);
-  const browsers = browserTabs();
+  const tools = designPages(place);
   const part = designPage(route);
   const legacyFile = main && (part === 'palette' || part === 'components' && !!route.parts[4]);
-  const view = legacyFile ? 'file' : part || (offered ? 'screens' : browsers[0]?.[0] ?? 'architecture');
+  const view = legacyFile ? 'file' : part || (offered ? 'screens' : tools[0]?.id ?? 'architecture');
   const mockupView = (main ? ['screens', 'screen'] : ['screens', 'screen', 'changes', 'components', 'data']).includes(view);
   const watchDesignFile = offered && main && view === 'screens';
   const scope: MockupPlace = main ? { repositoryId: place.repo } : { projectId: place.id };
@@ -835,28 +836,31 @@ export function ServerDesignTab({ s, place, base, route, back = false }: { s: St
   };
   const m = watched.value ? recordedMocks(watched.value) : blank();
   const tabs: [string, string, number?][] = [];
+  const groups = new Map<string, string>();
   if (offered) {
     tabs.push(['screens', t('mocks.screen_view.screens'), m.screens.length]);
     if (!main) tabs.push(['changes', t('mocks.server.changes'), m.changes.filter((c) => !c.seen).length],
       ['components', t('mocks.server.components'), m.components.length], ['data', t('mocks.server.data'), m.data.length]);
     tabs.push(['file', t('repo.pages.design_file')]);
   }
-  tabs.push(...browsers);
-  if (mapsOffered()) tabs.push(['architecture', t('mocks.repository_tabs.architecture')]);
+  for (const tool of tools) {
+    tabs.push([tool.id, tool.label()]);
+    groups.set(tool.id, tool.group);
+  }
   const row = useRef<HTMLElement>(null);
   useEffect(() => { row.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [view]);
   const nav = <nav class="wf-nav mk-nav" aria-label={t('mocks.design_tab.design_views')} ref={row}>
     {back && <Back path={base} class="wf-back" />}
     {offered && mockupView && <RefreshDesignButton pending={pending} refresh={refresh} />}
     {tabs.flatMap(([id, label, n], i) => [
-      i > 0 && (id === browsers[0]?.[0] || id === 'architecture') && <span key={id + '-sep'} class="mk-sep" aria-hidden="true" />,
+      i > 0 && groups.has(id) && groups.get(id) !== groups.get(tabs[i - 1]![0]) && <span key={id + '-sep'} class="mk-sep" aria-hidden="true" />,
       <a key={id} class="wf-tab" aria-current={(view === 'screen' ? 'screens' : view) === id ? 'page' : undefined} href={href(id === 'screens' ? base : `${base}/${id}`)}>
         {label}{!!n && <span class={cx('count', id === 'changes' && 'warn')}>{n}</span>}
       </a>,
     ])}
   </nav>;
-  const page = browsers.some(([id]) => id === view) ? <BrowserPage s={s} project={place} route={route} />
-    : view === 'architecture' && mapsOffered() ? <MapTab s={s} project={place} />
+  const tool = tools.find((item) => item.id === view);
+  const page = tool ? tool.render({ s, place, route, base })
     : offered && view === 'file' ? <ServerRepoDesign key={place.repo} repositoryId={place.repo} base={`${base}/file`} catSlug={route.parts[legacyFile ? 3 : 4]} itemSlug={route.parts[legacyFile ? 4 : 5]} />
     : offered && mockupView ? <>
       {watched.error && <p class="page warn-text" role="alert">{watched.error}</p>}
@@ -866,7 +870,7 @@ export function ServerDesignTab({ s, place, base, route, back = false }: { s: St
         : <ServerMockPages key={place.id} s={s} p={place} m={m} view={view} server={scope} revision={watched.value?.revision ?? 0} frameVersion={watched.frameVersion} design={design} />}
       {main && view === 'screens' && design.error && <p class="page warn-text" role="alert">{design.error}</p>}
     </> : null;
-  return <div class="wf mk-full">{!(view === 'architecture' && s.ui.focus) && nav}{page ?? <NotConnected what="Design" />}</div>;
+  return <div class="wf mk-full">{!(tool?.hidesRowInFocus && s.ui.focus) && nav}{page ?? <NotConnected what="Design" />}</div>;
 }
 
 export function DesignTab({ s, project: p, route }: { s: State; project: Project; route: Route }) {
@@ -893,9 +897,10 @@ export function DesignTab({ s, project: p, route }: { s: State; project: Project
     ])}
   </nav>;
   if (view === 'screen') return <div class="wf mk-full">{nav}<ScreenView key={route.parts[4]} s={s} p={p} m={m} id={route.parts[4]} /></div>;
-  if (!live.on && view === 'architecture') return <div class="wf mk-full">{!s.ui.focus && nav}<MapTab s={s} project={p} /></div>;
+  // Browser, Previews and Architecture are mounted from the one list of such pages, as the server's Design view does.
+  const tool = !live.on && (view === 'architecture' || browsers.some(([id]) => id === view)) ? designTool(view) : undefined;
+  if (tool) return <div class="wf mk-full">{!(tool.hidesRowInFocus && s.ui.focus) && nav}{tool.render({ s, place: p, route, base: `/p/${p.id}/design` })}</div>;
   if (!live.on && view === 'file') return <div class="wf mk-full">{nav}<RepoDesign s={s} repoId={p.repo} within={{ base: `/p/${p.id}/design/file`, cat: route.parts[4], item: route.parts[5] }} /></div>;
-  if (!live.on && browsers.some(([id]) => id === view)) return <div class="wf mk-full">{nav}<BrowserPage s={s} project={p} route={route} /></div>;
   const body = view === 'changes' ? <Changes s={s} p={p} m={m} /> : view === 'data' ? <Data m={m} /> : view === 'components' ? <Components m={m} /> : <Screens s={s} p={p} m={m} />;
   return <div class="wf" data-main aria-busy={live.on && mocks.busy('read-mocks:' + p.id)}>
     {nav}
