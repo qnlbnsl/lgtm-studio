@@ -1102,7 +1102,7 @@ func askToolDefinitions(str func(string) map[string]any,
 			"question you may continue independent work.", map[string]any{
 			"question": text(2048, "The question."),
 			"import_deliverables": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 140},
-				"minItems": 1, "maxItems": 12, "description": "Only the initial repository import agent may use this. Propose a separate import project with one short line per deliverable, up to 140 bytes each. Omit options, grants and recommendations. Studio will ask whether to start the project and create it only on approval. End your turn."},
+				"minItems": 1, "maxItems": 12, "description": "Only the initial repository import agent may use this. Propose a separate import project. Each entry becomes a task title. Use a distinct action and subject in 2 to 5 words, up to 42 characters and 140 bytes. For example, Record design sources or Build sample screens. Keep paths, explanations and acceptance criteria in the report or requirements. Omit options, grants and recommendations. Studio will ask whether to start the project and create it only on approval. End your turn."},
 			"header": text(128, "A short header of the question. Absent for none."),
 			"options": map[string]any{"type": "array", "items": option, "maxItems": 8,
 				"description": "The options to choose from. Absent for an answer in the owner's own words."},
@@ -1368,7 +1368,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 		}}
 	spec := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"title", "brief", "kind", "complexity"},
 		"properties": map[string]any{
-			"title": text(256, "The task's title."),
+			"title": text(256, "Name the task with a short action and subject, preferably 2 to 5 words. Put details in the brief."),
 			"brief": text(16384, "The task's brief. The worker receives it as its first message."),
 			"kind": words("Which worker takes the task: build for a builder, tests for a test writer, review for a reviewer, "+
 				"and other for any worker.", "build", "tests", "review", "other"),

@@ -11,17 +11,42 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/titles"
 )
+
+func importProposal(ctx context.Context, tx *store.Tx, projectID string) ([]string, error) {
+	var raw string
+	if err := tx.QueryRow(ctx, "SELECT import_deliverables FROM projects WHERE id=$1", projectID).Scan(&raw); err != nil {
+		return nil, err
+	}
+	var items []string
+	if err := json.Unmarshal([]byte(raw), &items); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+// The original proposal and requirement share a permanent statement number.
+// Define expands the goal, while the proposal supplies the display name.
+// A later addition has no proposal, so use its own short opening instead.
+func importTaskTitle(proposal []string, number int, goal string) string {
+	subject := goal
+	if number > 0 && number <= len(proposal) {
+		subject = proposal[number-1]
+	}
+	// Older agents often appended a description or file list to the title.
+	heading, _, _ := strings.Cut(subject, ": ")
+	if title := titles.FromText(heading); title != "" {
+		return title
+	}
+	return titles.FromText(goal)
+}
 
 // The approved proposal is a draft. A separate owner action agrees the exact
 // revision before any deliverable leads can be started.
 func seedImport(ctx context.Context, tx *store.Tx, projectID string) error {
-	var raw string
-	if err := tx.QueryRow(ctx, "SELECT import_deliverables FROM projects WHERE id=$1", projectID).Scan(&raw); err != nil {
-		return err
-	}
-	var items []string
-	if err := json.Unmarshal([]byte(raw), &items); err != nil {
+	items, err := importProposal(ctx, tx, projectID)
+	if err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE project_stages SET end_result_revision=1, next_steps=$2 WHERE project_id=$1`, projectID, "Review the requirements with the import lead, then approve the deliverables."); err != nil {
@@ -74,13 +99,17 @@ func prepareImportAssignments(ctx context.Context, tx *store.Tx, p project, stag
 		return "", importProblem("An import needs between 1 and 128 deliverables.")
 	}
 	sort.Ints(numbers)
-	rows, err := tx.Query(ctx, "SELECT number,id,goal,phase_id FROM sprints WHERE project_id=$1", p.ID)
+	proposal, err := importProposal(ctx, tx, p.ID)
+	if err != nil {
+		return "", err
+	}
+	rows, err := tx.Query(ctx, "SELECT number,id,name,goal,phase_id FROM sprints WHERE project_id=$1", p.ID)
 	if err != nil {
 		return "", err
 	}
 	type slot struct {
-		Number          int
-		ID, Goal, Phase string
+		Number                int
+		ID, Name, Goal, Phase string
 	}
 	existing, err := pgx.CollectRows(rows, pgx.RowToStructByPos[slot])
 	if err != nil {
@@ -101,9 +130,10 @@ func prepareImportAssignments(ctx context.Context, tx *store.Tx, p project, stag
 	summary.WriteString("Import deliverables in order (use the sprint_id for start_worker):")
 	for _, n := range numbers {
 		item := items[n]
-		name := cut(strings.Join(strings.Fields(item.Text), " "), maxSprintNameBytes)
 		current, found := slots[n]
+		name := current.Name
 		if !found {
+			name = importTaskTitle(proposal, n, item.Text)
 			id, err := store.NewID()
 			if err != nil {
 				return "", err
@@ -117,7 +147,8 @@ VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9,$10,'',$11,$12)`,
 				return "", err
 			}
 		} else if current.Goal != item.Text {
-			if _, err = tx.Exec(ctx, "UPDATE sprints SET name=$2,goal=$3 WHERE id=$1", current.ID, name, item.Text); err != nil {
+			// A lead may already have renamed the task with update_sprint.
+			if _, err = tx.Exec(ctx, "UPDATE sprints SET goal=$2 WHERE id=$1", current.ID, item.Text); err != nil {
 				return "", err
 			}
 		}
@@ -126,7 +157,7 @@ VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9,$10,'',$11,$12)`,
 				return "", err
 			}
 		}
-		fmt.Fprintf(&summary, "\n%d. %s (%s, sprint_id=%s)", n, cut(name, 100), current.Phase, current.ID)
+		fmt.Fprintf(&summary, "\n%d. %s (%s, sprint_id=%s)", n, name, current.Phase, current.ID)
 	}
 	return summary.String(), nil
 }
