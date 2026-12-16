@@ -155,6 +155,13 @@ func TestWorkerChangesAndLastAnswer(t *testing.T) {
 	}
 	f.agentText(t, worker.agent, 1, "first é")
 	f.agentText(t, worker.agent, 1, "second")
+	interim, err := f.service.ReadWorker(t.Context(), f.observer, lead.agent, worker.agent)
+	if err != nil || interim.Progress != "second" || interim.ProgressAt == nil || interim.TurnStartedAt == nil || interim.ProgressCut {
+		t.Fatalf("Missing first-turn progress: %+v, %v", interim, err)
+	}
+	if _, err := f.service.ReadWorker(t.Context(), f.observer, worker.agent, worker.agent); err == nil {
+		t.Fatal("An unrelated caller could read live progress.")
+	}
 	if answer, cut, err := LastAnswer(t.Context(), f.observer, worker.agent, 100); err != nil || answer != "" || cut {
 		t.Fatalf("A worker without a finished turn had the last answer %q.", answer)
 	}
@@ -173,6 +180,10 @@ func TestWorkerChangesAndLastAnswer(t *testing.T) {
 		t.Fatalf("The cut last answer was %q, cut %t; want it cut before the split character.", answer, cut)
 	}
 
+	after, err := f.service.ReadWorker(t.Context(), f.observer, lead.agent, worker.agent)
+	if err != nil || after.Progress != "" || after.ProgressAt != nil || after.TurnStartedAt != nil {
+		t.Fatalf("A finished turn still had progress: %+v, %v", after, err)
+	}
 	workers, err := ListWorkers(t.Context(), f.observer, lead.agent)
 	if err != nil || len(workers) != 1 || workers[0].ID != worker.agent || workers[0].Name != "Builder 1" ||
 		workers[0].Folder != "/checkout/"+lead.folder || workers[0].State != webv1.AgentState_AGENT_STATE_IDLE {

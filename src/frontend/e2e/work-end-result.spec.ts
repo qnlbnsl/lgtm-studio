@@ -216,7 +216,7 @@ endResultTest('an owner decides every proposal on the revision they read and see
   const undo = { number: 3, text: 'Allow an undo.', proposed: true, pending: true,
     failurePrevented: 'A move may be irreversible.', ownerWork: 'None.', canDefer: false };
   const propose = (revision: number) => rig.stages.save({
-    ...draft, endResult: { ...draft.endResult, revision, statements: [requested, approval, undo] },
+    ...draft, endResult: { ...draft.endResult, revision, statements: [requested, approval, undo], nextSteps: 'Check the completed work. '.repeat(180) },
   });
   propose(3);
   const byNumber = (number: number) => view.locator(`#mc-st-${project.id}-${number}`);
@@ -229,8 +229,18 @@ endResultTest('an owner decides every proposal on the revision they read and see
   await expect(byNumber(3).locator('dd')).toHaveText([undo.failurePrevented, undo.ownerWork, 'No']);
   await expect(view.getByRole('radio', { checked: true })).toHaveCount(0);
   await expect(agree).toBeDisabled();
+  const body = view.locator('.mc-doc-body');
+  await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await view.getByRole('button', { name: '2 decisions left' }).click();
+  await expect(choose(2, 'Accept')).toBeFocused();
+  await expect(choose(2, 'Accept')).toBeInViewport();
+  await expect(view.getByRole('radio', { checked: true })).toHaveCount(0);
   await choose(2, 'Accept').check();
   await expect(agree).toBeDisabled();
+  await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await view.getByRole('button', { name: '1 decision left' }).click();
+  await expect(choose(3, 'Accept')).toBeFocused();
+  await expect(choose(3, 'Accept')).toBeInViewport();
   await choose(3, 'Accept').check();
   await expect(agree).toBeEnabled();
   propose(4);

@@ -131,6 +131,11 @@ and the frame `EndNow` keep their numbers in every version.
   The server checks the stored role and project before accepting a design.
   The optional `source_paths` on the request and the design file name supporting files and directories at the same commit.
   Older clients omit the tool for import leads.
+- On 2026-12-16, issue 2326 amended revision 4 in place with the same base.
+  In Personal and Connect, `ReadWorkerResult` carries the active turn's latest visible message, activity times, open tool kind and status, and optional Git counts.
+  The server checks the calling lead on every read and omits the interim text from receipts.
+  The existing last answer still describes a finished turn.
+  Older clients ignore the additions and older servers leave them absent.
 - Every message, field and call has a comment that says what it is for.
 
 On 2026-12-08, issue 2112 amended revision 4 in place with the same base.

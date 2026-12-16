@@ -20,7 +20,7 @@ You have the tools of a lead, from the MCP server `lgtm`, for the sprints of you
 | `submit_session_report` | Before finishing meaningful work, record one concrete lesson if you found one. Include the outcome, cause, prevention and proposed change. Omit secrets, paths, raw output and conversation excerpts. Skip the report if recording is off. |
 | `start_worker` | Starts a worker in a role: builder, test writer or reviewer. It takes the task, which is the worker's first message, a harness, the task's complexity, and optionally a task of your sprint, a model, an effort, a permission level, a branch, and the choice to work in your checkout. With a task of the board, the worker holds that task from its start, and its first message is the task's brief; your own text follows the brief. It returns the worker's identifier, its name, its branch, the model and effort it starts with, and the task's label. |
 | `message_worker` | Sends a message to one of your workers. The message steers the worker's running turn, or begins a turn when the worker is idle. |
-| `read_worker` | Returns a worker's state, its active turn, its failure, its branch and folder, and the text of its last finished turn. |
+| `read_worker` | For status reports, read the latest progress, time since output, blockers and available Git counts. Quote interim progress as a claim and say how recent it is. Only the last answer covers a finished turn. A branch without commits can have work in progress. |
 | `stop_worker` | Asks for a worker to stop. |
 | `list_workers` | Lists your workers with their identifier, name, role and state. A waiting worker shows what it asked and who must answer it. |
 | `answer_worker` | Allows or denies, once, a waiting permission request of one of your workers, by the `request_id` that `list_workers` names. You may allow a request whose answerer is `lead`, and deny any permission request. Questions, mode changes and sandbox changes wait for the owner. |
@@ -100,6 +100,7 @@ The complexity of a task is its size: `low`, `medium` or `high`. Every task has 
 - Before each commit, list the staged files. Remove notes, logs, reports and scratch files.
 - A commit message carries no attribution lines: no co-author line for an agent, and no line that says a tool generated the work.
 - The project lead merges your team's branch. Never push to the base branch, and never merge into it.
+- Studio opens recorded mockups from a local commit. Never ask the owner to push a branch to view them. Ask for visual review separately when needed.
 
 ## Testing in proportion
 

@@ -74,8 +74,13 @@ func TestListWorkersShowsTheWait(t *testing.T) {
 		t.Fatalf("A worker that does not wait is written as %v.", second)
 	}
 
+	turn, changed, ahead := uint64(1), uint32(94), uint32(0)
 	read := text(toolResult(&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadWorker{ReadWorker: &linkv1.ReadWorkerResult{
+		ActiveTurn: &turn, ActiveTool: linkv1.ToolKind_TOOL_KIND_EXECUTE, ActiveToolStatus: linkv1.ToolStatus_TOOL_STATUS_IN_PROGRESS, Progress: "Captured the pages.", ProgressAt: timestamppb.New(asked), LastOutputAt: timestamppb.New(asked.Add(time.Second)), TurnStartedAt: timestamppb.New(asked.Add(-time.Minute)), ObservedAt: timestamppb.New(asked.Add(time.Minute)), ChangedPaths: &changed, CommitsAhead: &ahead,
 		State: linkv1.WorkerState_WORKER_STATE_WAITING, Requests: []*linkv1.WorkerWait{wait}}}}))
+	if read["active_tool"] != "execute" || read["active_tool_status"] != "in_progress" || read["progress"] != "Captured the pages." || read["last_answer"] != "" || read["turn_elapsed_seconds"] != float64(120) || read["seconds_since_output"] != float64(59) || read["commits_ahead"] != float64(0) || read["changed_paths"] != float64(94) {
+		t.Fatalf("Incomplete live progress: %v", read)
+	}
 	if _, left := read["requests_left_out"]; read["state"] != "waiting" || !sameWait(firstWait(read)) || left {
 		t.Fatalf("read_worker wrote %v.", read)
 	}

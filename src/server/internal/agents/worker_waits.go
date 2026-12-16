@@ -167,7 +167,28 @@ func (s *Service) ReadWorker(ctx context.Context, q machines.Querier, leadID, wo
 	if err := s.withWaits(ctx, q, workers); err != nil {
 		return Worker{}, err
 	}
-	return workers[0], nil
+	w := &workers[0]
+	// WorkerOf has checked the parent relationship. Read only a public agent
+	// message of the current turn, never tool payloads, notes or owner input.
+	err = q.QueryRow(ctx, `SELECT a.last_output_at, u.began_at, l.branch, coalesce(m.text,''), m.began_at,
+ coalesce(tool.tool_kind,0), coalesce(tool.tool_status,0)
+ FROM agents a JOIN agents l ON l.id=a.started_by_agent_id
+ LEFT JOIN thread_items u ON u.agent_id=a.id AND u.number=a.active_turn AND u.kind='user'
+ LEFT JOIN thread_items m ON m.agent_id=a.id AND m.number=(
+ SELECT i.number FROM thread_items i WHERE i.agent_id=a.id AND i.turn=a.active_turn
+ AND i.kind='agent' AND trim(i.text)<>'' ORDER BY i.number DESC LIMIT 1)
+ LEFT JOIN thread_items tool ON tool.agent_id=a.id AND tool.number=(
+ SELECT j.number FROM thread_items j WHERE j.agent_id=a.id AND j.turn=a.active_turn
+ AND j.kind='tools' AND j.tool_status IN (1,2) ORDER BY j.number DESC LIMIT 1)
+ WHERE a.id=$1 AND l.id=$2`, workerID, leadID).Scan(&w.LastOutputAt, &w.TurnStartedAt, &w.ParentBranch, &w.Progress, &w.ProgressAt, &w.ActiveTool, &w.ActiveToolStatus)
+	if err != nil {
+		return Worker{}, err
+	}
+	if len(w.Progress) > 2048 {
+		w.Progress = strings.ToValidUTF8(w.Progress[:2048], "")
+		w.ProgressCut = true
+	}
+	return *w, nil
 }
 
 // ListWorkers reads the workers that the lead started, with their waits, as the package's

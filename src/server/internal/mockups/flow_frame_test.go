@@ -90,3 +90,49 @@ VALUES ('repo', 1, 'lead', 'flow-machine', '/checkout', $1)`, data)
 		t.Fatalf("The frame's Content Security Policy is %q.", policy)
 	}
 }
+
+func TestMockupFrameOutlivesTeamWorktree(t *testing.T) {
+	db := migrated.NewStore(t, "mock_frame_team", projects.Migrations(), Migrations())
+	ctx := t.Context()
+	if err := db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		for _, q := range []string{
+			"INSERT INTO repositories (id,name,main_branch,remote_omitted) VALUES ('repo','Repo','main',true)",
+			"INSERT INTO repository_folders (id,repository_id,machine_id,resolved_path) VALUES ('folder','repo','flow-machine','/checkout')",
+			"INSERT INTO projects (id,repository_id,folder_id,machine_id,lead_agent_id,name,goal) VALUES ('project','repo','folder','flow-machine','lead','Project','Goal')",
+		} {
+			if _, err := tx.Exec(ctx, q); err != nil {
+				return err
+			}
+		}
+		c := caller{target: target{projectID: "project"}, place: place{machine: "flow-machine", agent: "team", checkout: "/removed/worktree"}}
+		different := place{machine: "other-machine", checkout: "/other"}
+		if got, err := previewCheckout(ctx, tx, c.projectID, different); err != nil || got != different {
+			t.Fatal("The preview crossed machines.")
+		}
+		req := &linkv1.RecordMocksRequest{Commit: strings.Repeat("a", 40), Screens: []*linkv1.MockScreenRecord{{Id: "inbox", Name: "Inbox", Kind: linkv1.ScreenKind_SCREEN_KIND_DESKTOP, Path: "flows/empty.html"}}}
+		_, err := saveMocks(ctx, tx, c, req, map[string]string{"flows/empty.html": "first"})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	listener := display.New(display.Options{Ports: []int{0}, BindHost: "127.0.0.1"})
+	t.Cleanup(listener.Close)
+	svc := New(Options{Store: db, Display: listener, Machines: flowMachine{}})
+	reply, err := svc.OpenMockFrame(ctx, connect.NewRequest(&webv1.OpenMockFrameRequest{ProjectId: "project", ScreenId: "inbox"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reply.Msg.GetFrame().GetUrl(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil || res.StatusCode != http.StatusOK || string(body) != "<h1>Recorded empty inbox</h1>" {
+		t.Fatalf("preview after cleanup: %d %v", res.StatusCode, err)
+	}
+}

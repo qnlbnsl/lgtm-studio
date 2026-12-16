@@ -1172,7 +1172,14 @@ type Worker struct {
 	Wait *RequestWait
 	// Requests are every open request of a waiting worker, oldest first, with who may answer each.
 	// Issue 1904.
-	Requests []RequestWait
+	Requests         []RequestWait
+	ActiveTool       linkv1.ToolKind
+	ActiveToolStatus linkv1.ToolStatus
+	// Only a direct read includes activity. Never mix an unfinished turn with LastAnswer.
+	Progress                                string
+	ProgressCut                             bool
+	ProgressAt, LastOutputAt, TurnStartedAt *time.Time
+	ParentBranch                            *string
 }
 
 // Final reports whether the worker has stopped or failed.

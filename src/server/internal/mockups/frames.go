@@ -60,6 +60,28 @@ func framePage(req *webv1.OpenMockFrameRequest, m *linkv1.RecordMocksRequest) st
 	return ""
 }
 
+// A team's worktree can disappear as soon as it reports back. All the
+// linked worktrees share the local Git objects. Resolve committed preview
+// reads through the same machine's attached folder, including old revisions.
+// Keep the editor's write target separate.
+func previewCheckout(ctx context.Context, q querier, project string, recorded place) (place, error) {
+	if project == "" {
+		return recorded, nil
+	}
+	var folder string
+	err := q.QueryRow(ctx, `SELECT f.resolved_path FROM projects p JOIN repository_folders f
+ ON f.id=p.folder_id AND f.repository_id=p.repository_id AND f.machine_id=p.machine_id
+ WHERE p.id=$1 AND p.machine_id=$2 AND NOT p.deleted AND NOT p.archived`, project, recorded.machine).Scan(&folder)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return recorded, nil
+	}
+	if err != nil {
+		return place{}, err
+	}
+	recorded.checkout = folder
+	return recorded, nil
+}
+
 func (s *Service) OpenMockFrame(ctx context.Context, req *connect.Request[webv1.OpenMockFrameRequest]) (*connect.Response[webv1.OpenMockFrameResponse], error) {
 	t, err := newTarget(req.Msg.GetProjectId(), req.Msg.GetRepositoryId())
 	if err != nil {
@@ -81,6 +103,10 @@ func (s *Service) OpenMockFrame(ctx context.Context, req *connect.Request[webv1.
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errNotFound
 		}
+		if err != nil {
+			return err
+		}
+		m.place, err = previewCheckout(ctx, tx, t.projectID, m.place)
 		return err
 	})
 	if err != nil {

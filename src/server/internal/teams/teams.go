@@ -14,6 +14,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 )
@@ -44,6 +45,7 @@ type Workers interface {
 
 // Part is the Teams part.
 type Part struct {
+	WorkerStatus func(context.Context, string, machinecalls.Request) (machinecalls.Result, error)
 	SubmitReport func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (bool, error)
 	workers      Workers
 }

@@ -424,6 +424,28 @@ message ReadWorkerResult {
   // The open requests after the last one of this reply, which a read from the next position
   // returns. Issue 1904.
   uint32 requests_left_out = 10;
+  // The latest visible agent message in the active turn, up to 2048 bytes. This is an interim report.
+  string progress = 11;
+  // When the progress message began, absent if there is no interim message.
+  google.protobuf.Timestamp progress_at = 12;
+  // When the server last received output for this worker.
+  google.protobuf.Timestamp last_output_at = 13;
+  // When the active user turn began.
+  google.protobuf.Timestamp turn_started_at = 14;
+  // True if the interim report was shortened.
+  bool progress_cut = 15;
+  // The number of changed paths in the worker's own checkout. Absent if unavailable.
+  optional uint32 changed_paths = 16;
+  // True if the number of paths is a lower bound.
+  bool changed_paths_truncated = 17;
+  // Commits on the worker branch absent from the parent branch. Absent when unknown.
+  optional uint32 commits_ahead = 18;
+  // The server time when this status was read, for comparing activity times.
+  google.protobuf.Timestamp observed_at = 19;
+  // The most recent open tool in the active turn, without its command, arguments or output.
+  ToolKind active_tool = 20;
+  // Whether that tool is pending or in progress.
+  ToolStatus active_tool_status = 21;
 }
 
 // StopWorkerRequest asks the server to stop one of the caller's workers.
