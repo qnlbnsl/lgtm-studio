@@ -275,6 +275,11 @@ WHERE project_id = $1 AND delivery_phase = $2 AND requested_at = $3 AND target =
 		if err != nil || result.RowsAffected() == 0 {
 			return err
 		}
+		if job.phase == deliveryOpen && (phase == deliveryReady || phase == deliverySync) && pull.GetNumber() != 0 && s.importPublished != nil {
+			if err := s.importPublished(ctx, tx, job.id, job.localHead); err != nil {
+				return err
+			}
+		}
 		if bell && s.mergeDeliveryBell != nil {
 			if err := s.mergeDeliveryBell(ctx, tx, problem); err != nil {
 				return err

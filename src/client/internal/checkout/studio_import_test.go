@@ -1,6 +1,7 @@
 package checkout
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -44,5 +45,19 @@ func TestStudioImportRoundTrip(t *testing.T) {
 	got, err := other.RepositoryScan(ctx)
 	if err != nil || got.Summary != req.Summary || got.Source != inv.Head || len(got.Screens) != len(req.Screens) {
 		t.Fatalf("restore %v %v", got, err)
+	}
+}
+
+func TestStudioImportMoreThan32Screens(t *testing.T) {
+	d := setupDocument{Version: 1, Source: strings.Repeat("b", 40), Summary: "Sample screens"}
+	for i := 0; i < 64; i++ {
+		d.Screens = append(d.Screens, fmt.Sprintf("mockups/%d.html", i))
+	}
+	if !validSetup(d) {
+		t.Fatal("valid recorded screens cannot round trip")
+	}
+	d.Screens = append(d.Screens, "overflow.html")
+	if validSetup(d) {
+		t.Fatal("accepted more screens than record_mocks supports")
 	}
 }

@@ -279,6 +279,20 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		if err != nil {
 			return nil, err
 		}
+		var verification board.ImportReview
+		if request.GetRole() == linkv1.WorkerRole_WORKER_ROLE_REVIEWER && request.TaskId == nil && request.GetReviewedSubjectId() != "" && p.work() != nil {
+			verification, err = board.PrepareImportReview(ctx, tx, leadID, request.GetReviewedSubjectId())
+			if err != nil {
+				return nil, err
+			}
+			if verification.Sprint != "" {
+				task = verification.Brief
+			}
+		}
+		permission := webv1.PermissionLevel(request.GetPermissionLevel())
+		if verification.Sprint != "" {
+			permission = webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
+		}
 		// A reviewer of a review task gets a harness of another vendor than the reviewed work's.
 		review, err := p.reviewChoice(ctx, tx, request)
 		if err != nil {
@@ -295,13 +309,18 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			ModelID:           request.ModelId,
 			EffortID:          request.EffortId,
 			Complexity:        request.GetComplexity(),
-			PermissionLevel:   webv1.PermissionLevel(request.GetPermissionLevel()),
+			PermissionLevel:   permission,
 			Branch:            request.Branch,
-			InLeadCheckout:    request.GetInLeadCheckout(),
+			InLeadCheckout:    verification.Sprint != "" || request.GetInLeadCheckout(),
 			Review:            review,
 		})
 		if err != nil {
 			return nil, err
+		}
+		if verification.Sprint != "" {
+			if err = verification.Bind(ctx, tx, started.ID); err != nil {
+				return nil, err
+			}
 		}
 		label, err := p.holdStartTask(ctx, tx, leadID, request, started.ID)
 		if err != nil {

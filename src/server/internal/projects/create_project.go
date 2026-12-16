@@ -367,7 +367,7 @@ func (s *Service) startProjectFrom(ctx context.Context, tx *store.Tx, msg *webv1
 	// A survey cannot block an unrelated owner-initiated project if its
 	// session crashes or the owner leaves a proposal unanswered.
 	_, agentRequest := AgentStart(ctx)
-	allowSurvey := kind == projectKindWork && !agentRequest
+	allowSurvey := handoff != nil || kind == projectKindWork && !agentRequest
 	var importing bool
 	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM repository_imports WHERE repository_id=$1 AND (state='committed' OR (state='importing' AND NOT $2)))", msg.RepositoryId, allowSurvey).Scan(&importing); err != nil {
 		return nil, err

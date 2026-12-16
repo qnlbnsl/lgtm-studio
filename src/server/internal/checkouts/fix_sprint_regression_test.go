@@ -21,7 +21,7 @@ func TestFixSprintMergesOnlyItsPassingHead(t *testing.T) {
 	f.exec(`
 DROP TABLE tasks, teams;
 ALTER TABLE projects ADD COLUMN auto_merge_fix boolean NOT NULL DEFAULT true,
-    ADD COLUMN full_run_action text;
+    ADD COLUMN full_run_action text, ADD COLUMN import_request_id text;
 ALTER TABLE agents ADD COLUMN harness text NOT NULL DEFAULT 'claude',
     ADD COLUMN model_id text, ADD COLUMN effort_id text;
 UPDATE projects SET full_run_action = '.github/workflows/full.yml';

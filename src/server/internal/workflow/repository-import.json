@@ -4,15 +4,23 @@
   "phases": [
     {
       "id": "define", "name": "Define", "first": true, "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_PLANNED",
-      "steps": "The import project has been created. Begin Define now. Continue the repository conversation using read_promoted_chat when needed. The proposed deliverables are already in the draft. Use write_end_result to refine these numbered requirements with the owner. Explain how each will be verified. Wait for the owner to agree. No plan, product changes or architecture analysis belong in this import. Keep the main checkout clean. Work only in the new project worktree."
+      "steps": "Begin Define. Continue the repository conversation using read_promoted_chat when needed. Refine the numbered draft with write_end_result. Give each deliverable concrete acceptance checks. Agree the coverage, exclusions and any permission to run the app with the owner. For mockups include server and desktop states using safe fixtures. For backend-only work skip visual tasks. The final import includes a portable .lgtm/studio.json and the approved assets. Wait for the owner to agree. No plan, product changes or architecture analysis. Keep the main checkout clean."
     },
     {
       "id": "import", "name": "Import", "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_IN_PROGRESS",
-      "steps": "Work through the approved deliverables in order. Studio has prepared one assignment per requirement. Do not call plan_sprint. For each assignment call start_worker with role team_lead and its sprint_id, passing the scope and available design or mockup references. Let that lead do the work alone where practical. Use a team only for substantial work such as reconstructing screens. Respect permissions and ask before running the website. Check the result before moving to the next deliverable. When all are verified call move_project to handover."
+      "steps": "Process approved assignments in order. Use start_worker with role team_lead and sprint_id. Do not call plan_sprint. Use helpers only for substantial work. On submission integrate the team's local commits into your import branch. Start a separate reviewer with role reviewer and the reviewed_subject_id supplied by Studio, omitting sprint_id. Studio applies the review. Keep the team available for fixes until it passes. Retry failures with a new review. Only ask the owner for decisions, missing permissions or genuine blockers. Once all pass, commit .lgtm/studio.json in the project worktree. Use version 1, a short secret-free summary, source set to the full parent commit hash, optional design set to the recorded .fig or .pen path and screens listing every default HTML path. Keep the committed mockup state files and supporting design sources. Check the diff, then call move_project to delivery. Never ask the owner to push a team branch."
     },
     {
-      "id": "handover", "name": "Hand over", "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_DONE",
-      "steps": "Report the verified import results and remaining limitations. Keep changes on the import branch for owner review. Do not push or merge automatically."
+      "id": "delivery", "name": "Choose delivery", "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_IN_PROGRESS",
+      "steps": "Summarize the verified work and the committed setup. Direct the owner to the delivery choices in Import deliverables. Studio can open the pull request after consent. No manual Git commands or team branch pushes are needed."
+    },
+    {
+      "id": "publishing", "name": "Publishing", "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_IN_PROGRESS",
+      "steps": "Studio is preparing the pull request from the import branch. Wait for delivery confirmation. Do not push, merge or claim completion."
+    },
+    {
+      "id": "handover", "name": "Imported", "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_DONE",
+      "steps": "Report the verified results and delivery method. If the owner kept the import local, identify the branch. A pull request still needs separate merge approval. Do not request manual Git work."
     },
     {
       "id": "queued", "name": "Queued", "scope": "PHASE_SCOPE_SPRINT", "first": true, "lane": "SPRINT_LANE_PLANNED",
@@ -20,18 +28,24 @@
     },
     {
       "id": "collect", "name": "Importing", "scope": "PHASE_SCOPE_SPRINT", "lane": "SPRINT_LANE_IN_PROGRESS",
-      "steps": "Import and verify this deliverable. Use move_sprint to done with an output describing the result and evidence."
+      "steps": "Resolve the findings, verify the result and resubmit with move_sprint to verify including the evidence and local commit."
     },
     {
-      "id": "done", "name": "Done", "scope": "PHASE_SCOPE_SPRINT", "lane": "SPRINT_LANE_DONE",
+      "id": "verify", "name": "Independent review", "scope": "PHASE_SCOPE_SPRINT", "lane": "SPRINT_LANE_IN_PROGRESS",
+      "steps": "Wait for the independent review. A failed check returns this assignment to the team."
+    },
+    {
+      "id": "done", "name": "Verified", "scope": "PHASE_SCOPE_SPRINT", "lane": "SPRINT_LANE_DONE",
       "steps": "Return the verified result to the import lead."
     }
   ],
   "moves": [
     {"from_phase_id":"define","to_phase_id":"import","by":"MOVE_ACTOR_OWNER","gate":"end_result_agreed","label":"Approve requirements"},
-    {"from_phase_id":"import","to_phase_id":"handover","by":"MOVE_ACTOR_LEAD","label":"Deliverables verified"},
+    {"from_phase_id":"import","to_phase_id":"delivery","by":"MOVE_ACTOR_LEAD","label":"Check portable setup"},
+    {"from_phase_id":"delivery","to_phase_id":"publishing","by":"MOVE_ACTOR_OWNER","label":"Push and open pull request"},
+    {"from_phase_id":"delivery","to_phase_id":"handover","by":"MOVE_ACTOR_OWNER","label":"Keep local"},
     {"from_phase_id":"queued","to_phase_id":"collect","by":"MOVE_ACTOR_LEAD","label":"Start import"},
-    {"from_phase_id":"collect","to_phase_id":"done","by":"MOVE_ACTOR_LEAD","label":"Verify deliverable"}
+    {"from_phase_id":"collect","to_phase_id":"verify","by":"MOVE_ACTOR_LEAD","label":"Submit for review"}
   ],
   "settings": {"tests": false, "review_vendor": "REVIEW_VENDOR_RULE_OTHER_PREFERRED", "stuck_points": 12, "stuck_share_percent": 30, "stuck_rounds": 3, "full_rounds": 3, "approval_from_round": 5}
 }

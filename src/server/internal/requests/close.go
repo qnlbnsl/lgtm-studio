@@ -93,6 +93,7 @@ func (s *Service) TurnEnded(ctx context.Context, tx *store.Tx, agentID, startID 
  SELECT p.repository_id FROM projects p JOIN agents a ON p.lead_agent_id=a.id
  WHERE a.id=$1 AND a.start_id=$2 AND a.last_answer_turn=$3 AND p.kind='repository'
  AND NOT p.deleted AND NOT p.archived AND p.folder_id=repository_imports.folder_id
+ AND NOT EXISTS(SELECT 1 FROM projects i WHERE i.import_source_agent_id=a.id AND NOT i.deleted AND NOT i.archived)
  AND NOT EXISTS(SELECT 1 FROM requests q WHERE q.agent_id=$1 AND q.by_tool AND q.open)
  )`, agentID, startID, turn); err != nil {
 			return err

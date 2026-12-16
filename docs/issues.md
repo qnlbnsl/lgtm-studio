@@ -4610,3 +4610,17 @@ A border and a tinted background distinguish the proposals from the requirements
 ## 2329. The empty channel label sat against the left edge
 
 On 2026-12-16, the message board in Personal and Connect began centering the empty channel icon and label together between the filters and the composer.
+
+## 2330. The import lead could accept its own incomplete work
+
+On 2026-12-16, a lead reported missing screens and failed previews in a completed assignment.
+In Personal and Connect, each new import requires an independent review of each submission.
+Failed checks return to the team.
+The delivery check reads the committed setup and compares recorded assets with the import branch.
+The owner can keep the branch local or authorize a GitHub pull request.
+The merge needs separate approval.
+
+## 2331. Supporting design sources pushed the canvas below the window
+
+On 2026-12-16, a collapsed list took the flexible row of the Design file grid.
+In Personal and Connect, the list now takes its content height and the canvas fills the remaining space.

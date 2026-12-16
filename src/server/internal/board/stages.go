@@ -232,6 +232,8 @@ type output struct {
 	url        *string
 	byOwner    bool
 	overridden bool
+	reviewed   bool
+	confirmed  bool
 }
 
 // checkOutput returns a refusal when an agent's output of a move breaks its rule.
@@ -291,13 +293,23 @@ func (b *Board) MoveProject(ctx context.Context, tx *store.Tx, callerID string, 
 func (b *Board) moveProject(ctx context.Context, tx *store.Tx, p project, stage stageRow, w *webv1.Workflow,
 	to *webv1.WorkflowPhase, out output, heading string,
 ) error {
-	if p.Import && to.GetId() == "handover" {
+	if p.Import && (to.GetId() == "delivery" || to.GetId() == "publishing" || to.GetId() == "handover") {
 		var pending bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sprints WHERE project_id=$1 AND phase_id<>'done')`, p.ID).Scan(&pending); err != nil {
 			return err
 		}
 		if !stage.Agreed || pending {
 			return invalid("Finish every approved import deliverable before handover.")
+		}
+		if workflow.Phase(w, "delivery") != nil {
+			if err := b.checkDelivery(ctx, tx, p, stage, to.GetId(), &out); err != nil {
+				return err
+			}
+			if to.GetId() == "handover" {
+				if _, err := tx.Exec(ctx, "UPDATE repository_imports SET state='ready',proposal_id=NULL WHERE repository_id=$1 AND state='importing'", p.RepositoryID); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	if _, err := tx.Exec(ctx, `

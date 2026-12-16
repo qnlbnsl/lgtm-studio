@@ -12,6 +12,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/titles"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 func importProposal(ctx context.Context, tx *store.Tx, projectID string) ([]string, error) {
@@ -82,7 +83,7 @@ func importProblem(message string) error {
 // machinery can then enforce assignment, permissions and retries with no plan.
 // Reopening the requirements cannot duplicate a slot or silently change a running job.
 func prepareImportAssignments(ctx context.Context, tx *store.Tx, p project, stage stageRow) (string, error) {
-	if stage.PhaseID == "handover" {
+	if stage.PhaseID != "define" && stage.PhaseID != "import" {
 		return "", importProblem("This import is already complete.")
 	}
 	items, err := readStatements(ctx, tx, p.ID)
@@ -160,4 +161,79 @@ VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9,$10,'',$11,$12)`,
 		fmt.Fprintf(&summary, "\n%d. %s (%s, sprint_id=%s)", n, name, current.Phase, current.ID)
 	}
 	return summary.String(), nil
+}
+
+// SetImportDelivery connects the board to the client's committed setup check
+// and to the existing owner-controlled GitHub review queue.
+func (b *Board) SetImportDelivery(check func(context.Context, *store.Tx, string) (string, string, error), publish func(context.Context, *store.Tx, string, string) error) {
+	b.checkImport = check
+	b.publishImport = publish
+}
+
+func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stage stageRow, next string, out *output) error {
+	refuse := func(reason string) error {
+		if out.byOwner {
+			return importProblem(reason)
+		}
+		return invalid(reason)
+	}
+	if next == "handover" && stage.PhaseID == "publishing" {
+		if !out.confirmed {
+			return refuse("Wait for GitHub to confirm the pull request.")
+		}
+		return nil
+	}
+	if next != "delivery" && (!out.byOwner || stage.PhaseID != "delivery") {
+		return refuse("The owner chooses how to deliver the verified import.")
+	}
+	if b.checkImport == nil {
+		return refuse("Studio cannot check the import on this machine.")
+	}
+	head, problem, err := b.checkImport(ctx, tx, p.ID)
+	if err != nil {
+		return err
+	}
+	if problem != "" {
+		return refuse(problem)
+	}
+	if next == "delivery" {
+		out.text = "Verified setup commit " + head
+		return nil
+	}
+	var previous string
+	if err = tx.QueryRow(ctx, "SELECT text FROM project_outputs WHERE project_id=$1 AND phase_id='import' ORDER BY number DESC LIMIT 1", p.ID).Scan(&previous); err != nil {
+		return err
+	}
+	if previous != "Verified setup commit "+head {
+		return refuse("The import branch changed after verification. Restore the verified commit before delivery.")
+	}
+	if next == "publishing" {
+		if b.publishImport == nil {
+			return refuse("The GitHub publishing service is unavailable.")
+		}
+		if err = b.publishImport(ctx, tx, p.RepositoryID, p.ID); err != nil {
+			return importProblem("Studio could not queue a pull request. Check the GitHub account, remote and base branch, or keep the import local.")
+		}
+		out.text = "The owner requested a pull request for " + head
+	} else {
+		out.text = "The owner kept the verified import local at " + head
+	}
+	return nil
+}
+
+// ImportPublished is called inside the write that stores a confirmed pull request.
+func (b *Board) ImportPublished(ctx context.Context, tx *store.Tx, id, commit string) error {
+	p, found, err := readProject(ctx, tx, id)
+	if err != nil || !found || !p.Import {
+		return err
+	}
+	stage, found, err := readStage(ctx, tx, id)
+	if err != nil || !found || stage.PhaseID != "publishing" {
+		return err
+	}
+	w, err := workflow.Kept(ctx, tx, stage.Workflow)
+	if err != nil {
+		return err
+	}
+	return b.moveProject(ctx, tx, p, stage, w, workflow.Phase(w, "handover"), output{confirmed: true, text: "Pull request opened for " + commit}, "Studio opened the import pull request. Merge approval remains separate.")
 }
