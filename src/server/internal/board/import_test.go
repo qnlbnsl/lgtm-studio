@@ -97,6 +97,15 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				if _, err := b.EnterFirstPhase(ctx, tx, "p1"); err != nil {
 					t.Fatal(err)
 				}
+				if _, err := b.WriteEndResult(ctx, tx, "lead-1", &linkv1.WriteEndResultRequest{
+					Statements: []*linkv1.StatementSpec{
+						{Number: new(uint32(1)), Text: "Changed title"},
+						addition("Write a portable Studio settings file. Add .lgtm/studio.json and merge into the base branch."),
+					},
+				}); err == nil || !strings.Contains(err.Error(), "Studio creates") {
+					t.Fatal("accepted a setup proposal or failed to tell the lead how to correct it", err)
+				}
+				// No owner response or partial write should be needed after the rejected batch.
 				if err = b.AgreeEndResult(ctx, tx, "p1", 1); err != nil {
 					t.Fatal(err)
 				}
@@ -158,7 +167,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				}
 				head := strings.Repeat("a", 40)
 				published := false
-				b.SetImportDelivery(func(context.Context, *store.Tx, string) (string, string, error) { return head, "", nil }, func(context.Context, *store.Tx, string, string) error { published = true; return nil })
+				b.SetImportDelivery(func(context.Context, *store.Tx, string, bool) (string, string, error) { return head, "", nil }, func(context.Context, *store.Tx, string, string) error { published = true; return nil })
 				if delivery == "local" {
 					if err = b.ContinueImport(ctx, tx, "lead-1"); err != nil {
 						t.Fatal(err)

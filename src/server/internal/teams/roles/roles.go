@@ -76,7 +76,16 @@ func fileName(role webv1.AgentRole) (string, bool) {
 // Compose returns the instructions of a role for the agent of the given name.
 // The text is one fixed line that names the agent, then the role's file.
 func (l *Library) Compose(role webv1.AgentRole, name string) (Instructions, error) {
+	return l.compose(role, name, false)
+}
+
+func (l *Library) compose(role webv1.AgentRole, name string, importing bool) (Instructions, error) {
 	file, ok := fileName(role)
+	// Team leads also have ImportLead for tool access. Only the project
+	// lead coordinates the entire import.
+	if importing && role == webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD {
+		file = "import-lead.md"
+	}
 	if !ok || name == "" || len(name) > maxNameBytes || !utf8.ValidString(name) ||
 		strings.ContainsFunc(name, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 		return Instructions{}, errInvalidComposition

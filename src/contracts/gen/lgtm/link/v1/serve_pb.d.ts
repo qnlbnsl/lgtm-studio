@@ -3848,6 +3848,14 @@ export declare type CommitSetup = Message<"lgtm.link.v1.CommitSetup"> & {
    * @generated from field: repeated string screens = 5;
    */
   screens: string[];
+
+  /**
+   * Set only for automatic setup on the verified import lead worktree.
+   * An empty branch keeps the original main checkout operation.
+   *
+   * @generated from field: string import_branch = 6;
+   */
+  importBranch: string;
 };
 
 /**

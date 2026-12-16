@@ -23,6 +23,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/display"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/transport"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
@@ -69,8 +70,12 @@ type Options struct {
 
 type Service struct {
 	options         Options
+	importGit       settings.GitReader
 	designSaveLocks [32]sync.Mutex
 }
+
+// SetImportGit supplies the same commit identity as other Studio Git operations.
+func (s *Service) SetImportGit(read settings.GitReader) { s.importGit = read }
 
 func New(options Options) *Service { return &Service{options: options} }
 

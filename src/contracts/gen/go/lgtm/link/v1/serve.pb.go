@@ -8142,12 +8142,15 @@ func (*RepositoryScan) Descriptor() ([]byte, []int) {
 
 // CommitSetup is limited to the versioned Studio document.
 type CommitSetup struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Head          string                 `protobuf:"bytes,1,opt,name=head,proto3" json:"head,omitempty"`
-	Summary       string                 `protobuf:"bytes,2,opt,name=summary,proto3" json:"summary,omitempty"`
-	Identity      *GitIdentity           `protobuf:"bytes,3,opt,name=identity,proto3" json:"identity,omitempty"`
-	Design        string                 `protobuf:"bytes,4,opt,name=design,proto3" json:"design,omitempty"`
-	Screens       []string               `protobuf:"bytes,5,rep,name=screens,proto3" json:"screens,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Head     string                 `protobuf:"bytes,1,opt,name=head,proto3" json:"head,omitempty"`
+	Summary  string                 `protobuf:"bytes,2,opt,name=summary,proto3" json:"summary,omitempty"`
+	Identity *GitIdentity           `protobuf:"bytes,3,opt,name=identity,proto3" json:"identity,omitempty"`
+	Design   string                 `protobuf:"bytes,4,opt,name=design,proto3" json:"design,omitempty"`
+	Screens  []string               `protobuf:"bytes,5,rep,name=screens,proto3" json:"screens,omitempty"`
+	// Set only for automatic setup on the verified import lead worktree.
+	// An empty branch keeps the original main checkout operation.
+	ImportBranch  string `protobuf:"bytes,6,opt,name=import_branch,json=importBranch,proto3" json:"import_branch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8215,6 +8218,13 @@ func (x *CommitSetup) GetScreens() []string {
 		return x.Screens
 	}
 	return nil
+}
+
+func (x *CommitSetup) GetImportBranch() string {
+	if x != nil {
+		return x.ImportBranch
+	}
+	return ""
 }
 
 var File_lgtm_link_v1_serve_proto protoreflect.FileDescriptor
@@ -8745,13 +8755,14 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x04name\x18\x03 \x01(\tR\x04name\"&\n" +
 	"\x10AddonFolderReply\x12\x12\n" +
 	"\x04size\x18\x01 \x01(\x04R\x04size\"\x10\n" +
-	"\x0eRepositoryScan\"\xa4\x01\n" +
+	"\x0eRepositoryScan\"\xc9\x01\n" +
 	"\vCommitSetup\x12\x12\n" +
 	"\x04head\x18\x01 \x01(\tR\x04head\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x125\n" +
 	"\bidentity\x18\x03 \x01(\v2\x19.lgtm.link.v1.GitIdentityR\bidentity\x12\x16\n" +
 	"\x06design\x18\x04 \x01(\tR\x06design\x12\x18\n" +
-	"\ascreens\x18\x05 \x03(\tR\ascreens*\xb9\x04\n" +
+	"\ascreens\x18\x05 \x03(\tR\ascreens\x12#\n" +
+	"\rimport_branch\x18\x06 \x01(\tR\fimportBranch*\xb9\x04\n" +
 	"\rCallErrorKind\x12\x1f\n" +
 	"\x1bCALL_ERROR_KIND_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19CALL_ERROR_KIND_NOT_FOUND\x10\x01\x12\x1b\n" +

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
@@ -55,6 +56,30 @@ func TestComposeRefusesUnknownRoleAndName(t *testing.T) {
 	for _, name := range []string{"", "Builder\n1", strings.Repeat("a", maxNameBytes+1), "\xff"} {
 		if _, err := library.Compose(webv1.AgentRole_AGENT_ROLE_BUILDER, name); err == nil {
 			t.Errorf("The name %q composed instructions.", name)
+		}
+	}
+}
+
+func TestImportLeadInstructions(t *testing.T) {
+	l := Library{}
+	for _, role := range []webv1.AgentRole{webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD, webv1.AgentRole_AGENT_ROLE_TEAM_LEAD} {
+		regular, err := l.Compose(role, "Lead")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, importing := range []bool{true, false} {
+			start := &linkv1.StartAgent{ImportLead: importing}
+			got, _, err := l.ComposeStart(t.Context(), nil, role, "Lead", "project", "", start)
+			if err != nil || got.SHA256 != sha256.Sum256([]byte(got.Text)) || !bytes.Equal(got.Hash(), start.InstructionsSha256) {
+				t.Fatal("incorrect start hash", err)
+			}
+			if importing && role == webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD {
+				if !strings.Contains(got.Text, "# Repository import lead") || strings.Contains(got.Text, "plan_sprint") || !strings.Contains(got.Text, ".lgtm/studio.json") {
+					t.Fatal("import received the wrong workflow")
+				}
+			} else if got.Text != regular.Text {
+				t.Fatal("ordinary project or team lead instructions changed")
+			}
 		}
 	}
 }

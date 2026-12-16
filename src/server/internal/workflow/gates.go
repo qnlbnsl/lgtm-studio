@@ -150,6 +150,11 @@ func StepsMessage(w *webv1.Workflow, phaseID, heading string) string {
 	}
 	blocks := phase.GetBlocks()
 	if steps := strings.TrimRight(phase.GetSteps(), "\n"); steps != "" {
+		// Existing imports retain their original moves and gates. Do not
+		// tell a resumed lead to duplicate the server's setup commit.
+		if phaseID == "import" && w.GetName() == "Repository import" {
+			steps = strings.Replace(steps, "Once all pass, commit .lgtm/studio.json in the project worktree. Use version 1, a short secret-free summary, source set to the full parent commit hash, optional design set to the recorded .fig or .pen path and screens listing every default HTML path.", "Studio automatically commits .lgtm/studio.json on delivery. Leave that file to Studio.", 1)
+		}
 		b.WriteString("\n\nThe steps of " + name + ":\n" + steps)
 	} else if len(blocks) == 0 {
 		b.WriteString("\n\n" + name + " has no steps.")

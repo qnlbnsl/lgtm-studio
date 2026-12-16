@@ -66,14 +66,14 @@ type StartPlan interface {
 // of the project, and the start the hash of its agent files (rules 17, 18 and 21 of part 10).
 func (l *Library) ComposeStart(ctx context.Context, q Querier, role webv1.AgentRole, name, projectID, harness string, start *linkv1.StartAgent) (Instructions, StartPlan, error) {
 	if l.setup == nil {
-		instructions, err := l.Compose(role, name)
+		instructions, err := l.compose(role, name, start.GetImportLead())
 		if err != nil {
 			return Instructions{}, nil, err
 		}
 		start.InstructionsSha256 = instructions.Hash()
 		return instructions, nil, nil
 	}
-	instructions, err := l.ComposeIn(ctx, q, role, name)
+	instructions, err := l.composeIn(ctx, q, role, name, start.GetImportLead())
 	if err != nil {
 		return Instructions{}, nil, err
 	}
@@ -122,14 +122,18 @@ func ShippedText(role webv1.AgentRole) (string, error) {
 // ComposeIn returns the instructions of a role for the agent of the given name, with the owner's
 // replacing text of the role when one is stored (rule 40). Without one, it composes as Compose does.
 func (l *Library) ComposeIn(ctx context.Context, q Querier, role webv1.AgentRole, name string) (Instructions, error) {
+	return l.composeIn(ctx, q, role, name, false)
+}
+
+func (l *Library) composeIn(ctx context.Context, q Querier, role webv1.AgentRole, name string, importing bool) (Instructions, error) {
 	text, found, err := replacingText(ctx, q, role)
 	if err != nil {
 		return Instructions{}, err
 	}
 	if !found {
-		return l.Compose(role, name)
+		return l.compose(role, name, importing)
 	}
-	plain, err := l.Compose(role, name)
+	plain, err := l.compose(role, name, importing)
 	if err != nil {
 		return Instructions{}, err
 	}

@@ -269,3 +269,9 @@ On 2026-12-15, the revision 4 development amendment added ordered import deliver
 Only the server can bind an accepted question to a new project.
 The stage descriptions also record the existing repository scan and setup commit operations.
 Personal and Connect use the same messages.
+
+On 2026-12-16, the development amendment to link revision 4 added `import_branch` to `CommitSetup`.
+In Personal and Connect, Studio sets this field only for an approved import after verification.
+The client checks the clean worktree, branch and commit before creating the settings file.
+The original manual operation on the main checkout leaves the field empty.
+An older client needs an update for automatic setup in a worktree.

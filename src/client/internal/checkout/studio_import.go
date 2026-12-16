@@ -77,7 +77,12 @@ func (c *Checkout) readSetup(ctx context.Context, inv *web.RepositoryInventory) 
 
 func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*link.GitCommitReply, error) {
 	d := setupDocument{Version: 1, Summary: req.Summary, Source: req.Head, Design: req.Design, Screens: req.Screens}
-	if !c.ReadOnly || !validSetup(d) || c.writableAt(setupPath) != nil {
+	// A manual setup targets the main checkout. An automatic one must
+	// name a worktree branch. Apply the same no-symlink rule to both.
+	guard := *c
+	guard.ReadOnly = true
+	automatic := req.ImportBranch != ""
+	if automatic == c.ReadOnly || !validSetup(d) || guard.writableAt(setupPath) != nil {
 		return nil, readOnly()
 	}
 	release, ok := c.BeginGitRemote()
@@ -85,6 +90,15 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 		return nil, gitFailed()
 	}
 	defer release()
+	if automatic {
+		status, err := c.Status(ctx, &link.GitStatus{})
+		if err != nil {
+			return nil, err
+		}
+		if status.GetBranch() != req.ImportBranch || status.Truncated || len(status.Changes) != 0 {
+			return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_CHANGED, "The import branch changed. Scan again.")
+		}
+	}
 	if head, ok := c.resolveCommit(ctx, "HEAD"); !ok || head != req.Head {
 		return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_CHANGED, "The checkout changed. Scan again.")
 	}
@@ -133,7 +147,7 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 		return nil, readOnly()
 	}
 	// Keep ordinary changes to the main checkout prohibited. This private
-	// handle can commit only the document just reviewed by the owner.
+	// handle can commit only the setup document.
 	writer := *c
 	writer.ReadOnly = false
 	return writer.Commit(ctx, &link.GitCommit{Message: "Import repository setup into LGTM Studio", OnlyPaths: []string{setupPath}, Identity: req.Identity})

@@ -21,6 +21,8 @@ func TestImportQuestion(t *testing.T) {
 	}
 	for _, invalid := range []*linkv1.AskOwnerRequest{
 		{ImportDeliverables: make([]string, 13)},
+		{ImportDeliverables: []string{"Record mockups", "Write .lgtm/studio.json"}},
+		{ImportDeliverables: []string{"Write portable Studio settings"}},
 		{ImportDeliverables: []string{"\tApprove"}},
 		{ImportDeliverables: []string{"A\nB"}},
 		{ImportDeliverables: []string{"A"}, Recommendation: proto.String("Approve")},

@@ -180,3 +180,12 @@ func TestStepsMessage(t *testing.T) {
 		t.Errorf("The message of a phase without steps is %q.", text)
 	}
 }
+
+func TestExistingImportLeadLeavesSetupToStudio(t *testing.T) {
+	const old = "Once all pass, commit .lgtm/studio.json in the project worktree. Use version 1, a short secret-free summary, source set to the full parent commit hash, optional design set to the recorded .fig or .pen path and screens listing every default HTML path. Keep the approved assets."
+	w := &webv1.Workflow{Name: "Repository import", Phases: []*webv1.WorkflowPhase{{Id: "import", Name: "Import", Steps: old}}}
+	text := workflow.StepsMessage(w, "import", "Approved.")
+	if strings.Contains(text, "Once all pass, commit") || !strings.Contains(text, "Studio automatically commits") || !strings.Contains(text, "Keep the approved assets.") || w.Phases[0].Steps != old {
+		t.Fatal(text)
+	}
+}
