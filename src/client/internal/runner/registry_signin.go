@@ -539,9 +539,6 @@ func (r *Runner) describeRegistry(ctx context.Context, id string, cmd *linkv1.De
 	flow := registryLogin{launch: launch, runner: r, d: describer{stateDir: r.opts.StateDir, helper: r.opts.HelperExecutable, env: r.signInEnvironment(), filter: r.opts.Filter, start: r.opts.StartGuard}}
 	err = flow.verify(ctx)
 	check.Failure = flow.verifyStage
-	if errors.Is(err, acpSignedOut) {
-		check.Failure = webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED
-	}
 	if err == nil {
 		check.Failure = webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_SAVE_REVISION
 		var revision uint64
@@ -554,6 +551,11 @@ func (r *Runner) describeRegistry(ctx context.Context, id string, cmd *linkv1.De
 	if errors.Is(err, errGuardUnproved) {
 		return nil, err
 	}
+	if errors.Is(err, acpSignedOut) {
+		check.Failure = webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_AUTH_REQUIRED
+	} else if errors.Is(err, errClaudeRead) {
+		check.Failure = webv1.RegistryCheckFailure_REGISTRY_CHECK_FAILURE_ACCOUNT_HOME
+	}
 	report.GetRegistryAccount().Works = err == nil
 	return report, nil
 }
@@ -563,6 +565,8 @@ var errRegistryAccountRecheck = errors.New("reduced account could not be verifie
 func registrySaveFailure(err error) (string, string) {
 	var size *registryLimitError
 	switch {
+	case errors.Is(err, acpSignedOut):
+		return "verified-home-signed-out", "The agent signed out during verification. Sign in again in Harnesses."
 	case errors.As(err, &size):
 		return size.rule, "The verified account files exceed Studio’s session storage limit."
 	case errors.Is(err, errRegistryHomeEmpty):

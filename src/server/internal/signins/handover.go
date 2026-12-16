@@ -241,7 +241,7 @@ func (s *Service) Receive(ctx context.Context, tx *store.Tx, machineID string, r
 			return nil, err
 		}
 	}
-	if !r.validSessionDocument(session.SessionDocument) {
+	if !r.validSessionUpload(session.SessionDocument) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidDocument)
 	}
 	row, found, err := lockMachineRow(ctx, tx, id, machineID)
@@ -325,6 +325,20 @@ func advanceSharedSecret(ctx context.Context, tx *store.Tx, id string) (int64, e
 UPDATE sign_ins SET has_token = true, revision = greatest(revision, document_revision) + 1, document_revision = 0, secret_changed_at = clock_timestamp()
 WHERE id = $1 RETURNING revision`, id).Scan(&revision)
 	return revision, err
+}
+
+// Validate uploads from older clients before advancing a revision or writing
+// the vault. Keep existing documents readable so clients can request sign-in.
+func (r record) validSessionUpload(document []byte) bool {
+	if r.registryID == "claude-acp" {
+		doc, ok := registryhome.Decode(document)
+		if !ok || doc.Agent != r.registryID {
+			return false
+		}
+		session, ok := registryhome.ReadClaudeSession(doc.Files[registryhome.ClaudeProfile])
+		return ok && session.HasAccess()
+	}
+	return r.validSessionDocument(document)
 }
 
 func (r record) validSessionDocument(document []byte) bool {

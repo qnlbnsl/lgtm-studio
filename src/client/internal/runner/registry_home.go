@@ -201,10 +201,19 @@ func refreshedRegistryDocument(folder string, saved []byte) (data []byte, change
 		}
 	}
 	data, err = captureRegistryPaths(folder, prior, paths)
+	if prior.Agent == "claude-acp" && errors.Is(err, errRegistryHomeEmpty) {
+		return nil, false, false, acpSignedOut
+	}
 	if err != nil {
 		return nil, false, false, err
 	}
 	current, _ := registryhome.Decode(data)
+	if current.Agent == "claude-acp" {
+		if err := checkClaudeProfile(current.Files[registryClaudeAuth]); err != nil {
+			clear(data)
+			return nil, false, false, err
+		}
+	}
 	if maps.EqualFunc(current.Files, prior.Files, bytes.Equal) {
 		clear(data)
 		return saved, false, false, nil

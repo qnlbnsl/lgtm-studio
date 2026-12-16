@@ -4528,3 +4528,14 @@ The page offers the account picker again when an agent stops or fails.
 On 2026-12-15, both planning turns could end before the server saved the graph.
 The next question then counted toward the same analysis.
 The server now closes the cost record once the final planning turn has ended.
+
+## 2320. A Claude account check could save a cleared profile
+
+On 2026-12-16, a Claude session expired before a repository import.
+The launch reported a storage failure when the account check cleared the sign-in.
+A separate check in Harnesses could then replace the saved session with an empty profile.
+
+In both deployment modes, a cleared sign-in now requests authentication.
+A file read failure remains a separate, retryable error.
+The server checks the Claude profile before accepting an upload from any client.
+A rejected upload leaves the saved revision unchanged.

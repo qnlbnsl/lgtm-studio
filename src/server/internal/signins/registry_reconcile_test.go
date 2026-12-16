@@ -3,6 +3,7 @@ package signins
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"connectrpc.com/connect"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/registryhome"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -136,6 +138,9 @@ func TestRegistryAccountAndProfileOnSecondMachine(t *testing.T) {
 	} {
 		t.Run(tc.harness, func(t *testing.T) {
 			doc := &linkv1.PutSignInRequest_SessionDocument{SessionDocument: []byte(`{"acpRegistryAccount":"` + tc.registry + `","files":{"session":"b25l"}}`)}
+			if tc.registry == "claude-acp" {
+				doc = claudeDocument(t, `{"claudeAiOauth":{"accessToken":"fixture"}}`)
+			}
 			id := f.loginAccount(t, "Personal", tc.harness, tc.registry, doc)
 			accountCheck := f.checkID(t, f.peer, id)
 			f.accountResult(t, tc.harness, f.peer, accountCheck, 1, 0)
@@ -819,4 +824,37 @@ func TestDesktopRecheckIsolatesOneFailedCommand(t *testing.T) {
 			t.Fatal("failed check affected another account")
 		}
 	})
+}
+
+func claudeDocument(t *testing.T, profile string) *linkv1.PutSignInRequest_SessionDocument {
+	t.Helper()
+	doc := registryhome.Document{Agent: "claude-acp", Files: map[string][]byte{"other": []byte("metadata")}}
+	if profile != "" {
+		doc.Files[".claude/.credentials.json"] = []byte(profile)
+	}
+	data, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &linkv1.PutSignInRequest_SessionDocument{SessionDocument: data}
+}
+
+func TestClaudeEmptyRenewalCannotReplaceSavedSession(t *testing.T) {
+	f := newRegistryFixture(t, "registry_claude_renewal")
+	saved := claudeDocument(t, `{"claudeAiOauth":{"accessToken":"old","refreshToken":"renew"}}`)
+	id := f.loginAccount(t, "Personal", HarnessClaude, "claude-acp", saved)
+	for _, profile := range []string{"{}", "", "{", `{"claudeAiOauth":{"accessToken":""}}`} {
+		_, err := f.receive(t, f.peer, &linkv1.PutSignInRequest{SignInId: id, BaseRevision: 1, Document: claudeDocument(t, profile)})
+		if connect.CodeOf(err) != connect.CodeInvalidArgument {
+			t.Fatalf("expected rejection, got %v", err)
+		}
+	}
+	if got, err := f.handOut(t, f.peer, id); err != nil || got.GetRevision() != 1 || !bytes.Equal(got.GetSessionDocument(), saved.SessionDocument) {
+		t.Fatal("failed renewal changed saved sign-in")
+	}
+	updated := claudeDocument(t, `{"claudeAiOauth":{"accessToken":"new","refreshToken":"fresh"}}`)
+	got, err := f.receive(t, f.peer, &linkv1.PutSignInRequest{SignInId: id, BaseRevision: 1, Document: updated})
+	if err != nil || !got.GetStored() || got.GetRevision() != 2 {
+		t.Fatalf("valid replacement failed: %v", err)
+	}
 }
