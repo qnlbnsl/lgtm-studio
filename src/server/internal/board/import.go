@@ -165,7 +165,7 @@ VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9,$10,'',$11,$12)`,
 
 // SetImportDelivery connects the board to the client's committed setup check
 // and to the existing owner-controlled GitHub review queue.
-func (b *Board) SetImportDelivery(check func(context.Context, *store.Tx, string) (string, string, error), publish func(context.Context, *store.Tx, string, string) error) {
+func (b *Board) SetImportDelivery(check func(context.Context, *store.Tx, string, bool) (string, string, error), publish func(context.Context, *store.Tx, string, string) error) {
 	b.checkImport = check
 	b.publishImport = publish
 }
@@ -189,7 +189,7 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 	if b.checkImport == nil {
 		return refuse("Studio cannot check the import on this machine.")
 	}
-	head, problem, err := b.checkImport(ctx, tx, p.ID)
+	head, problem, err := b.checkImport(ctx, tx, p.ID, next == "delivery")
 	if err != nil {
 		return err
 	}

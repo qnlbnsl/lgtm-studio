@@ -1131,7 +1131,7 @@ func askToolDefinitions(str func(string) map[string]any,
 			"question you may continue independent work.", map[string]any{
 			"question": text(2048, "The question."),
 			"import_deliverables": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 140},
-				"minItems": 1, "maxItems": 12, "description": "Only the initial repository import agent may use this. Propose a separate import project. Each entry becomes a task title. Use a distinct action and subject in 2 to 5 words, up to 42 characters and 140 bytes. For example, Record design sources or Build sample screens. Keep paths, explanations and acceptance criteria in the report or requirements. Omit options, grants and recommendations. Studio will ask whether to start the project and create it only on approval. End your turn."},
+				"minItems": 1, "maxItems": 12, "description": "Only the initial repository import agent may use this. Propose a separate import project. Each entry becomes a task title. Omit automatic Studio setup, publishing and merging. Use a distinct action and subject in 2 to 5 words, up to 42 characters and 140 bytes. For example, Record design sources or Build sample screens. Keep paths, explanations and acceptance criteria in the report or requirements. Omit options, grants and recommendations. Studio will ask whether to start the project and create it only on approval. End your turn."},
 			"header": text(128, "A short header of the question. Absent for none."),
 			"options": map[string]any{"type": "array", "items": option, "maxItems": 8,
 				"description": "The options to choose from. Absent for an answer in the owner's own words."},
@@ -1537,7 +1537,7 @@ func boardToolDefinitions(str func(string) map[string]any,
 					"number":    map[string]any{"type": "integer", "minimum": 1, "description": "The statement to change. Absent adds a statement."},
 					"text":      text(2048, "The statement's text."),
 					"exclusion": flag("True when the statement says what the project does not do. Only the owner may exclude a proposal."),
-					"proposed": flag("Set true for every agent addition. False or absent means the owner requested it. " +
+					"proposed": flag("Set true for new scope suggested by the agent. Omit routine workflow steps entirely. Studio creates the import settings file automatically. False or absent means the owner requested it. " +
 						"Proposals require failure_prevented, owner_work and can_defer. Include them for requests when known."),
 					"failure_prevented": text(512, "The concrete failure this would prevent, in at most 512 bytes."),
 					"owner_work":        text(512, "The ongoing work this would create for the owner, or none, in at most 512 bytes."),

@@ -61,3 +61,35 @@ func TestStudioImportMoreThan32Screens(t *testing.T) {
 		t.Fatal("accepted more screens than record_mocks supports")
 	}
 }
+
+func TestSetupForImportWorktree(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	main, work := f.open(t, f.main), f.open(t, f.worktree)
+	head := run(t, f.worktree, "rev-parse", "HEAD")
+	req := &link.CommitSetup{Head: head, Summary: "Verified setup.", ImportBranch: "main"}
+	if _, err := main.CommitSetup(ctx, req); err == nil {
+		t.Fatal("automatic setup touched main")
+	}
+	if _, err := work.CommitSetup(ctx, req); err == nil {
+		t.Fatal("accepted wrong branch")
+	}
+	req.ImportBranch = "lead"
+	write(t, filepath.Join(f.worktree, "scratch.txt"), "draft")
+	if _, err := work.CommitSetup(ctx, req); err == nil {
+		t.Fatal("accepted dirty branch")
+	}
+	run(t, f.worktree, "add", "scratch.txt")
+	run(t, f.worktree, "commit", "-m", "Work")
+	if _, err := work.CommitSetup(ctx, req); err == nil {
+		t.Fatal("accepted stale head")
+	}
+	req.Head = run(t, f.worktree, "rev-parse", "HEAD")
+	saved, err := work.CommitSetup(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !work.SetupCommit(ctx, saved.Commit, req.Head) || run(t, f.main, "rev-parse", "HEAD") != head || run(t, f.main, "status", "--porcelain") != "" {
+		t.Fatal("expected only a setup commit on the import branch")
+	}
+}

@@ -1300,4 +1300,7 @@ message CommitSetup {
   GitIdentity identity = 3;
   string design = 4;
   repeated string screens = 5;
+  // Set only for automatic setup on the verified import lead worktree.
+  // An empty branch keeps the original main checkout operation.
+  string import_branch = 6;
 }

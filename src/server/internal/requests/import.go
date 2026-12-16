@@ -7,6 +7,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -21,6 +22,9 @@ func importQuestion(req *linkv1.AskOwnerRequest) (*linkv1.QuestionAsked, error) 
 		return nil, askInvalid("Supply only the question and 1 to 12 import_deliverables. Studio supplies the choices.")
 	}
 	for _, item := range items {
+		if importscope.Setup(item) {
+			return nil, askInvalid(importscope.Correction)
+		}
 		if !cleanText(item, 140) || strings.TrimSpace(item) == "" || strings.ContainsAny(item, "\u2028\u2029") ||
 			strings.IndexFunc(item, unicode.IsControl) >= 0 {
 			return nil, askInvalid("Each import deliverable must be one nonempty line of at most 140 bytes.")

@@ -59,7 +59,7 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 		if !errors.As(err, &refusal) {
 			return err
 		}
-		next = "All deliverables passed independent review. Finish the setup on the import branch and call move_project to delivery. " + refusal.Sentence
+		next = "All deliverables passed independent review. Resolve the reported issue on the import branch, then call move_project to delivery. Studio creates the setup file. " + refusal.Sentence
 	case err != nil:
 		return err
 	case phase == "queued":

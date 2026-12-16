@@ -1132,3 +1132,4 @@ message lgtm.link.v1.CommitSetup
   3 identity lgtm.link.v1.GitIdentity
   4 design string
   5 screens string repeated
+  6 import_branch string

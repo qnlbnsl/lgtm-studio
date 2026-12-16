@@ -18,6 +18,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/mockups"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/requests"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
@@ -201,6 +202,13 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		t.Fatal("The new worktree did not receive the survey context and exact Define goal.")
 	}
 	sqliteCheck(t, db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		var instructions string
+		if err := tx.QueryRow(ctx, "SELECT text FROM role_instructions WHERE agent_id=$1", lead.AgentId).Scan(&instructions); err != nil {
+			return err
+		}
+		if !strings.Contains(instructions, "# Repository import lead") || strings.Contains(instructions, "You run the build loop") {
+			t.Fatal("the import received ordinary build instructions")
+		}
 		var project, phase, state string
 		var count int
 		if err := tx.QueryRow(ctx, `SELECT p.id,s.phase_id,i.state,(SELECT count(*) FROM end_result_statements WHERE project_id=p.id)
@@ -281,13 +289,32 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 }
 
 type importObjects struct {
-	t      *testing.T
-	folder string
+	t       *testing.T
+	folder  string
+	setup   *linkv1.CommitSetup
+	commits int
+	badScan bool
 }
 
-func (m importObjects) Call(_ context.Context, _ string, req machinecalls.Request) (machinecalls.Result, error) {
+func (m *importObjects) Call(_ context.Context, _ string, req machinecalls.Request) (machinecalls.Result, error) {
+	before, after := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	if setup := req.Call.GetCommitSetup(); setup != nil {
+		if !req.Call.Changes || setup.ImportBranch != "import" || setup.Head != before || setup.Identity.GetName() != "Author" || setup.Summary == "" || setup.Design != "design.fig" || len(setup.Screens) != 0 || m.setup != nil {
+			m.t.Fatalf("unexpected import commit: %v", setup)
+		}
+		m.commits++
+		m.setup = setup
+		return machinecalls.Result{Reply: &linkv1.CallReply{Result: &linkv1.CallReply_CommitSetup{CommitSetup: &linkv1.GitCommitReply{Commit: after}}}}, nil
+	}
 	if req.Call.GetRepositoryScan() != nil {
-		return machinecalls.Result{Reply: &linkv1.CallReply{Result: &linkv1.CallReply_RepositoryScan{RepositoryScan: &webv1.RepositoryInventory{Branch: "import", Head: strings.Repeat("b", 40), Source: strings.Repeat("a", 40), Summary: "Verified setup.", Design: "design.fig"}}}}, nil
+		inv := &webv1.RepositoryInventory{Branch: "import", Head: before}
+		if m.setup != nil {
+			inv.Head, inv.Source, inv.Summary, inv.Design = after, m.setup.Head, m.setup.Summary, m.setup.Design
+			if m.badScan {
+				inv.Design = "wrong.fig"
+			}
+		}
+		return machinecalls.Result{Reply: &linkv1.CallReply{Result: &linkv1.CallReply_RepositoryScan{RepositoryScan: inv}}}, nil
 	}
 	if (req.Call.GetCheckoutPath() != m.folder && req.Call.GetCheckoutPath() != "/work/import") || !slices.Equal(req.Call.GetResolveObjects().GetPaths(), []string{"design.fig", "design/contract.md", "design/builds"}) {
 		m.t.Fatal("Did not verify every design source in the durable checkout.")
@@ -297,7 +324,11 @@ func (m importObjects) Call(_ context.Context, _ string, req machinecalls.Reques
 }
 
 func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *store.Tx, project, agent, machine, folder string) error {
-	svc := mockups.New(mockups.Options{Store: db, Machines: importObjects{t, folder}})
+	client := &importObjects{t: t, folder: folder}
+	svc := mockups.New(mockups.Options{Store: db, Machines: client})
+	svc.SetImportGit(func(context.Context, settings.Querier, string) (settings.GitChoice, error) {
+		return settings.GitChoice{Identity: &linkv1.GitIdentity{Name: "Author"}}, nil
+	})
 	design := &linkv1.RecordDesignRequest{File: "design.fig", Commit: strings.Repeat("a", 40), SourcePaths: []string{"design/contract.md", "design/builds"}}
 	req := &linkv1.CallToolRequest{AgentId: agent, Tool: &linkv1.CallToolRequest_RecordDesign{RecordDesign: design}}
 	if _, err := tx.Exec(ctx, "UPDATE agents SET state='working',active_turn=last_turn,branch='import',worktree_path='/work/import' WHERE id=$1", agent); err != nil {
@@ -348,8 +379,18 @@ func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *st
 			if _, err := tx.Exec(ctx, "UPDATE projects SET branch='import' WHERE id=$1", project); err != nil {
 				t.Fatal(err)
 			}
-			if head, problem, err := svc.CheckImport(ctx, tx, project); err != nil || problem != "" || head != strings.Repeat("b", 40) {
-				t.Fatal("delivery did not verify the import checkout", head, problem, err)
+			if _, problem, err := svc.CheckImport(ctx, tx, project, false); err != nil || problem == "" || client.commits != 0 {
+				t.Fatal("publishing created a missing setup", problem, err)
+			}
+			client.badScan = true
+			if _, problem, err := svc.CheckImport(ctx, tx, project, true); err != nil || problem == "" || client.commits != 1 {
+				t.Fatal("delivery accepted a mismatched rescan", problem, err)
+			}
+			client.badScan = false
+			for _, create := range []bool{true, false} {
+				if head, problem, err := svc.CheckImport(ctx, tx, project, create); err != nil || problem != "" || head != strings.Repeat("b", 40) || client.commits != 1 {
+					t.Fatal("retry or publication failed to reuse the verified setup", head, problem, err)
+				}
 			}
 		}
 		if check.revision == 0 {

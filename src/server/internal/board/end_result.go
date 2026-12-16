@@ -13,6 +13,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
@@ -94,6 +95,9 @@ func (b *Board) WriteEndResult(ctx context.Context, tx *store.Tx, callerID strin
 	// Every number is checked before the first change, because a refused call commits.
 	named := append([]uint32{}, req.GetRemoveNumbers()...)
 	for _, spec := range req.GetStatements() {
+		if p.Import && !spec.Exclusion && importscope.Setup(spec.Text) {
+			return nil, invalid(importscope.Correction)
+		}
 		if spec.Number != nil {
 			named = append(named, spec.GetNumber())
 		}

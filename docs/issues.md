@@ -4625,3 +4625,12 @@ The merge needs separate approval.
 
 On 2026-12-16, a collapsed list took the flexible row of the Design file grid.
 In Personal and Connect, the list now takes its content height and the canvas fills the remaining space.
+
+## 2332. The import lead asked for approval to write the required settings file
+
+On 16 December 2026 the lead treated routine setup as additional scope.
+The draft also included test suite paths unsupported by the settings format and required a merge before local completion.
+In Personal and Connect, the survey and the draft now return a misplaced setup task to the agent for correction.
+After the approved work passes verification, Studio commits the settings on the clean import branch and reads them back.
+Test suites stay in their existing file.
+Publication remains a separate decision.

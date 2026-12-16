@@ -86,7 +86,7 @@ type LeadMessageFunc func(ctx context.Context, tx *store.Tx, machineID, leadID, 
 
 // Board is the Board part.
 type Board struct {
-	checkImport    func(context.Context, *store.Tx, string) (string, string, error)
+	checkImport    func(context.Context, *store.Tx, string, bool) (string, string, error)
 	publishImport  func(context.Context, *store.Tx, string, string) error
 	modelPolicy    *modelpolicy.Service
 	db             *store.Store

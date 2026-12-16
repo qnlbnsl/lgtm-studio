@@ -3,17 +3,19 @@ package mockups
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
 // CheckImport inspects the lead's clean branch. A file that exists only in a
 // disposable team checkout cannot satisfy the portable setup check.
-func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string) (head, problem string, err error) {
+func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string, allowSetup bool) (head, problem string, err error) {
 	var branch, repo string
 	var p place
 	err = tx.QueryRow(ctx, `SELECT p.repository_id,p.machine_id,p.branch,coalesce(a.worktree_path,'')
@@ -22,24 +24,28 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string)
 	if err != nil {
 		return "", "", err
 	}
-	result, err := s.call(ctx, p, machinecalls.Request{Call: &linkv1.MachineCall{Kind: &linkv1.MachineCall_RepositoryScan{RepositoryScan: &linkv1.RepositoryScan{}}}})
-	inv := result.Reply.GetRepositoryScan()
-	if err != nil || inv == nil {
+	scan := func() *webv1.RepositoryInventory {
+		result, err := s.call(ctx, p, machinecalls.Request{Call: &linkv1.MachineCall{Kind: &linkv1.MachineCall_RepositoryScan{RepositoryScan: &linkv1.RepositoryScan{}}}})
+		if err != nil {
+			return nil
+		}
+		return result.Reply.GetRepositoryScan()
+	}
+	inv := scan()
+	if inv == nil {
 		return "", "Studio could not scan the import checkout. Reconnect the client and retry.", nil
 	}
-	if inv.Branch != branch || !validCommit(inv.Head) || inv.Changed {
+	if branch == "" || inv.Branch != branch || !validCommit(inv.Head) || inv.Changed {
 		return "", "Commit the import on its own branch and leave the working tree clean.", nil
 	}
-	if inv.Invalid || inv.Summary == "" || !validCommit(inv.Source) {
-		return "", "Commit a valid .lgtm/studio.json with version 1, summary, source commit and approved design and screen paths.", nil
+	if inv.Invalid || (inv.Summary != "" && !validCommit(inv.Source)) {
+		return "", "The committed .lgtm/studio.json is invalid. Preserve existing work and correct the setup on the import branch.", nil
 	}
 	design, err := selectDesign(ctx, tx, repo)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", "", err
 	}
-	if design.record.GetFile() != inv.Design {
-		return "", "The setup design path must match the recorded design.", nil
-	}
+	designFile := design.record.GetFile()
 	if design.record != nil {
 		paths, err := designPaths(design.record)
 		if err != nil || !s.importObjectsMatch(ctx, p, design.record.Commit, inv.Head, paths) {
@@ -50,13 +56,9 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", "", err
 	}
-	if len(mock.record.GetScreens()) != len(inv.Screens) {
-		return "", "List every recorded default mockup page in the setup screens.", nil
-	}
+	var screens []string
 	for _, screen := range mock.record.GetScreens() {
-		if !slices.Contains(inv.Screens, screen.Path) {
-			return "", "A recorded mockup path is missing from the setup screens.", nil
-		}
+		screens = append(screens, screen.Path)
 	}
 	if mock.record != nil {
 		for _, field := range mock.record.Fields {
@@ -67,6 +69,48 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string)
 		paths, err := mockPaths(mock.record)
 		if err != nil || !s.importObjectsMatch(ctx, p, mock.record.Commit, inv.Head, paths) {
 			return "", "Integrate the recorded mockup pages and states into the import branch before delivery.", nil
+		}
+	}
+	// Generate from recorded data only. Never export chat text or private
+	// settings into Git. Rechecking before publication must not write.
+	if inv.Summary == "" {
+		if !allowSetup {
+			return "", "The verified setup is missing. Restore the verified commit before publishing.", nil
+		}
+		if s.importGit == nil {
+			return "", "Studio cannot read the import commit identity.", nil
+		}
+		git, err := s.importGit(ctx, tx, project)
+		if err != nil {
+			return "", "", err
+		}
+		summary := "Repository imported into LGTM Studio."
+		if designFile != "" {
+			summary += " The design source is recorded."
+		}
+		if len(screens) > 0 {
+			summary += fmt.Sprintf(" Mockup pages recorded: %d.", len(screens))
+		}
+		setup := &linkv1.CommitSetup{ImportBranch: branch, Head: inv.Head, Identity: git.Identity, Summary: summary, Design: designFile, Screens: screens}
+		saved, err := s.call(ctx, p, machinecalls.Request{Call: &linkv1.MachineCall{Changes: true, Kind: &linkv1.MachineCall_CommitSetup{CommitSetup: setup}}})
+		commit := saved.Reply.GetCommitSetup().GetCommit()
+		if err != nil || !validCommit(commit) {
+			return "", "Studio could not commit .lgtm/studio.json. Check the client version, Git identity and import worktree before retrying.", nil
+		}
+		inv = scan()
+		if inv == nil || inv.Invalid || inv.Changed || inv.Head != commit || inv.Branch != branch || inv.Source != setup.Head || inv.Summary != summary {
+			return "", "Studio could not verify its setup commit. Check the import branch and retry.", nil
+		}
+	}
+	if inv.Design != designFile {
+		return "", "The setup design path must match the recorded design.", nil
+	}
+	if len(screens) != len(inv.Screens) {
+		return "", "List every recorded default mockup page in the setup screens.", nil
+	}
+	for _, file := range screens {
+		if !slices.Contains(inv.Screens, file) {
+			return "", "A recorded mockup path is missing from the setup screens.", nil
 		}
 	}
 	return inv.Head, "", nil
