@@ -480,7 +480,7 @@ func prepareClaudeCredentials(home string, document []byte) error {
 	return err
 }
 
-const registryClaudeAuth = ".claude/.credentials.json"
+const registryClaudeAuth = registryhome.ClaudeProfile
 
 // A native profile may atomically replace its credential file. Send only that
 // file into the account revision that this running profile actually received.
@@ -518,13 +518,15 @@ func (r *Runner) syncLiveClaudeProfiles(ctx context.Context) {
 var (
 	errSignInStale       = errors.New("The saved sign-in changed before launch. Retry with the current sign-in.")
 	errSignInUnavailable = errors.New("Studio could not retrieve the saved sign-in. Check the server connection and retry.")
+	errClaudeRead        = errors.New("Studio could not read the Claude profile after checking the account. Retry the check in Harnesses.")
+	errClaudeLock        = errors.New("Studio could not lock the Claude profile for renewal. Retry the account check in Harnesses.")
 	errClaudeRenewal     = errors.New("Studio could not save the renewed Claude sign-in. Check the account in Harnesses and retry.")
 )
 
 // Only these fixed messages may leave the client. Wrapped errors may contain
 // process output, paths or server details.
 func signInDiagnostic(err error) string {
-	for _, safe := range []error{errSignInStale, errSignInUnavailable, errClaudeRenewal} {
+	for _, safe := range []error{errSignInStale, errSignInUnavailable, errClaudeRead, errClaudeLock, errClaudeRenewal} {
 		if errors.Is(err, safe) {
 			return safe.Error()
 		}
@@ -536,13 +538,24 @@ func (s *harnessSignIn) needsClaudeRenewal() bool {
 	if s == nil || len(s.ClaudeCredentials) == 0 {
 		return false
 	}
-	var doc struct {
-		OAuth struct {
-			ExpiresAt    int64  `json:"expiresAt"`
-			RefreshToken string `json:"refreshToken"`
-		} `json:"claudeAiOauth"`
+	session, ok := registryhome.ReadClaudeSession(s.ClaudeCredentials)
+	return ok && session.RefreshToken != "" && session.ExpiresAt > 0 && session.ExpiresAt <= time.Now().UnixMilli()
+}
+
+// A completed probe may remove the profile or clear its OAuth object. Only
+// those outcomes request reauthentication. I/O and parse failures are retryable.
+func checkClaudeProfile(profile []byte) error {
+	if profile == nil {
+		return acpSignedOut
 	}
-	return json.Unmarshal(s.ClaudeCredentials, &doc) == nil && doc.OAuth.RefreshToken != "" && doc.OAuth.ExpiresAt > 0 && doc.OAuth.ExpiresAt <= time.Now().UnixMilli()
+	session, ok := registryhome.ReadClaudeSession(profile)
+	if !ok {
+		return errClaudeRead
+	}
+	if !session.HasAccess() {
+		return acpSignedOut
+	}
+	return nil
 }
 
 // A native probe only owns the credentials file. Keep every other file from
@@ -582,17 +595,20 @@ func saveClaudeRenewal(ctx context.Context, fetcher SignInFetcher, store SignInS
 // source belongs to the caller of guarded. It is never the live lead.
 func (d *describer) captureClaudeRenewal(ctx context.Context, source *harnessSignIn, home string) error {
 	document, err := readPrivateFile(filepath.Join(home, ".credentials.json"), claudeSessionLimit)
+	if errors.Is(err, os.ErrNotExist) {
+		return acpSignedOut
+	}
 	if err != nil {
-		return errClaudeRenewal
+		return errClaudeRead
 	}
 	if bytes.Equal(document, source.ClaudeCredentials) {
 		return nil
 	}
+	if err := checkClaudeProfile(document); err != nil {
+		return err
+	}
 	if d.stageRenewal {
-		_, secrets, valid := claudeCredentials(document)
-		if !valid {
-			return errClaudeRenewal
-		}
+		_, secrets, _ := claudeCredentials(document)
 		d.signInStore.MaskSignIn(secrets...)
 	} else {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), acpCleanupLimit)
@@ -628,7 +644,7 @@ func lockClaudeRenewal(ctx context.Context, state, id string) (func(), error) {
 func (d *describer) claimClaudeRenewal(ctx context.Context, s *harnessSignIn) (func(), error) {
 	unlock, err := lockClaudeRenewal(ctx, d.stateDir, s.SignInID)
 	if err != nil {
-		return nil, errClaudeRenewal
+		return nil, errClaudeLock
 	}
 	current, err := fetchSignIn(ctx, d.signIns, s.SignInID)
 	if err != nil {

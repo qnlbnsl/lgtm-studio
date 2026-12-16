@@ -984,7 +984,7 @@ func (s *Service) receiveAttempt(ctx context.Context, tx *store.Tx, machineID st
 		if !methodOffered(r.harness, a.method) || (a.method == methodTerminal && r.harness == HarnessClaude) {
 			return nil, refused
 		}
-		if !r.validSessionDocument(document.SessionDocument) {
+		if !r.validSessionUpload(document.SessionDocument) {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidDocument)
 		}
 		if r.syncSession {

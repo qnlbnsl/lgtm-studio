@@ -32,14 +32,15 @@ func claudeRenewalFixture(t *testing.T, credentials string, revision uint64) *si
 func TestClaudeRenewalBeforeAccountCheck(t *testing.T) {
 	build := buildACPFixture(t)
 	for _, tc := range []struct {
-		name                                             string
-		signedOut, mismatch, refuse, stale, warm, resume bool
-		reason                                           linkv1.AgentReportReason
-		detail                                           string
+		name                                                      string
+		signedOut, mismatch, refuse, stale, warm, resume, cleared bool
+		reason                                                    linkv1.AgentReportReason
+		detail                                                    string
 	}{
 		{name: "renew and verify", reason: startPrepared},
 		{name: "renew on resume", resume: true, reason: startPrepared},
 		{name: "warm account", warm: true, reason: startPrepared},
+		{name: "cleared on refresh", cleared: true, reason: startupReason(acpSignedOut)},
 		{name: "explicit sign out", signedOut: true, reason: startupReason(acpSignedOut)},
 		{name: "different identity", mismatch: true, reason: linkv1.AgentReportReason_AGENT_REPORT_REASON_ACCOUNT_CHANGED, detail: "different account"},
 		{name: "server refused write", refuse: true, reason: reasonOther, detail: "could not save"},
@@ -86,7 +87,11 @@ func TestClaudeRenewalBeforeAccountCheck(t *testing.T) {
 					if tc.warm {
 						t.Fatal("unexpected expiry probe")
 					}
-					if !tc.signedOut {
+					if tc.cleared {
+						if err := prepareClaudeCredentials(home, []byte("{}")); err != nil {
+							t.Fatal(err)
+						}
+					} else if !tc.signedOut {
 						if err := prepareClaudeCredentials(home, []byte(renewedFixture)); err != nil {
 							t.Fatal(err)
 						}
@@ -188,5 +193,57 @@ func TestClaudeExpiryRequiresRefreshMaterial(t *testing.T) {
 		if (&harnessSignIn{ClaudeCredentials: []byte(data)}).needsClaudeRenewal() {
 			t.Fatal("unexpected renewal")
 		}
+	}
+}
+
+func TestClaudeRegistryCheckRejectsClearedProfile(t *testing.T) {
+	for _, tc := range []struct {
+		name, next string
+		signedOut  bool
+	}{
+		{"cleared", "{}", true},
+		{"missing", "", true},
+		{"missing access", `{"claudeAiOauth":{"refreshToken":"leftover"}}`, true},
+		{"malformed", "{", false},
+		{"rotated", renewedFixture, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &signInStoreDouble{stored: true}
+			saved, err := claudeRenewalFixture(t, expiredFixture, 7).GetSignIn(t.Context(), signInTestID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := t.TempDir()
+			if err := restoreRegistryHome(root, "claude-acp", saved.GetSessionDocument()); err != nil {
+				t.Fatal(err)
+			}
+			if err := prepareClaudeCredentials(filepath.Join(root, ".claude"), []byte(tc.next)); err != nil {
+				t.Fatal(err)
+			}
+			flow := registryLogin{runner: &Runner{opts: Options{SignInStore: store}}, launch: adapterLaunch{SignIn: &harnessSignIn{Home: root}}}
+			rev, err := flow.syncCheckedRegistryHome(t.Context(), signInTestID, saved)
+			_, writes, _ := store.state()
+			if tc.next == renewedFixture {
+				if err != nil || len(writes) != 1 || rev != 8 {
+					t.Fatal("valid renewal not stored")
+				}
+				return
+			}
+			if err == nil || errors.Is(err, acpSignedOut) != tc.signedOut || len(writes) != 0 {
+				t.Fatalf("unexpected error %v or writes %d", err, len(writes))
+			}
+		})
+	}
+}
+
+func TestClaudeProfileReadFailureIsNotSignOut(t *testing.T) {
+	home := t.TempDir()
+	if err := os.Mkdir(filepath.Join(home, ".credentials.json"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	d := describer{stageRenewal: true, signInStore: &signInStoreDouble{}}
+	err := d.captureClaudeRenewal(t.Context(), &harnessSignIn{ClaudeCredentials: []byte(expiredFixture)}, home)
+	if err == nil || errors.Is(err, acpSignedOut) || !strings.Contains(signInDiagnostic(err), "read") {
+		t.Fatalf("wrong diagnostic: %v", err)
 	}
 }

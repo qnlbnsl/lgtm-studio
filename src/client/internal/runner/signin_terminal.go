@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -797,19 +796,13 @@ func readClaudeCredentials(path string) ([]byte, []string, bool) {
 }
 
 func claudeCredentials(document []byte) ([]byte, []string, bool) {
-	var credentials struct {
-		ClaudeAiOauth *struct {
-			AccessToken  string `json:"accessToken"`
-			RefreshToken string `json:"refreshToken"`
-		} `json:"claudeAiOauth"`
-	}
-	if json.Unmarshal(document, &credentials) != nil || credentials.ClaudeAiOauth == nil ||
-		credentials.ClaudeAiOauth.AccessToken == "" {
+	session, ok := registryhome.ReadClaudeSession(document)
+	if !ok || !session.HasAccess() {
 		return nil, nil, false
 	}
-	secrets := []string{credentials.ClaudeAiOauth.AccessToken}
-	if refresh := credentials.ClaudeAiOauth.RefreshToken; refresh != "" {
-		secrets = append(secrets, refresh)
+	secrets := []string{session.AccessToken}
+	if session.RefreshToken != "" {
+		secrets = append(secrets, session.RefreshToken)
 	}
 	return document, secrets, true
 }
