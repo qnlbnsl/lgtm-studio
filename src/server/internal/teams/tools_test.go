@@ -3,6 +3,7 @@ package teams_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/proto"
@@ -11,6 +12,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
@@ -254,5 +256,44 @@ func TestToolResults(t *testing.T) {
 	refused, err := f.call(t, toolCall(testStart, callID(6), &linkv1.StopWorkerRequest{WorkerId: testWorker}))
 	if err != nil || refused.GetRefusal().GetKind() != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_WORKING || len(workers.stops) != 1 {
 		t.Fatalf("A caller outside its turn got %v, %v after %d stops; want the refusal and no stop.", refused, err, len(workers.stops))
+	}
+}
+
+func TestReadWorkerActiveProgress(t *testing.T) {
+	at := time.Now().UTC().Truncate(time.Second)
+	w := &fakeWorkers{worker: agents.Worker{ID: testWorker, MachineID: testMachine, State: webv1.AgentState_AGENT_STATE_WORKING, ActiveTurn: proto.Int64(1), Branch: proto.String("team"), ParentBranch: proto.String("project"), Folder: "/team", Progress: "Capturing mockups.", ProgressAt: &at, LastOutputAt: &at, TurnStartedAt: &at}}
+	f := newToolsFixture(t, "worker_progress", w)
+	count := 0
+	f.part.WorkerStatus = func(ctx context.Context, machine string, req machinecalls.Request) (machinecalls.Result, error) {
+		count++
+		if machine != testMachine || req.Call.GetCheckoutPath() != "/team" || req.Call.GetGitStatus().GetParentRef() != "project" {
+			t.Fatal("Status did not use the recorded checkout and parent.")
+		}
+		if count == 2 {
+			return machinecalls.Result{}, context.DeadlineExceeded
+		}
+		return machinecalls.Result{Reply: &linkv1.CallReply{Result: &linkv1.CallReply_GitStatus{GitStatus: &linkv1.GitStatusReply{Branch: proto.String("team"), Ahead: proto.Uint32(0), Changes: []*linkv1.GitChange{{Path: "private.txt"}}, Truncated: true}}}}, nil
+	}
+	// A repeated read refreshes the snapshot without retaining the text as a receipt.
+	const id = "0190a000-0000-7000-8000-0000000000a1"
+	for i := range 3 {
+		if i == 2 {
+			w.worker.Branch = nil
+		}
+		r, err := f.call(t, toolCall(testStart, id, &linkv1.ReadWorkerRequest{WorkerId: testWorker}))
+		got := r.GetReadWorker()
+		if err != nil || got.GetProgress() != w.worker.Progress || got.GetLastAnswer() != "" || !got.GetProgressAt().AsTime().Equal(at) || got.GetObservedAt() == nil {
+			t.Fatalf("progress: %v, %v", got, err)
+		}
+		if i == 0 {
+			if got.GetChangedPaths() != 1 || !got.ChangedPathsTruncated || got.CommitsAhead == nil || got.GetCommitsAhead() != 0 {
+				t.Fatal("Counts lost a zero or a truncation flag.")
+			}
+		} else if got.ChangedPaths != nil || got.CommitsAhead != nil {
+			t.Fatal("An unavailable or shared checkout reported worker counts.")
+		}
+	}
+	if count != 2 {
+		t.Fatal("A shared checkout was inspected.")
 	}
 }

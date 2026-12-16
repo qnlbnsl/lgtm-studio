@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
@@ -19,6 +20,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/reviews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -46,7 +48,7 @@ func (p *Part) CallTool(ctx context.Context, tx *store.Tx, machineID string, req
 		return refusal, err
 	}
 	// Keep logs and conversation text out of receipts. Check the caller on each read.
-	if req.GetReadActionRun() != nil || req.GetReadPromotedChat() != nil {
+	if req.GetReadActionRun() != nil || req.GetReadPromotedChat() != nil || req.GetReadWorker() != nil {
 		return p.call(ctx, tx, machineID, req)
 	}
 	// A lookup and a source read of the Architecture agent change nothing, and their text may hold
@@ -344,6 +346,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			State: summaryState(worker), Branch: worker.Branch, Folder: worker.Folder,
 			LastAnswer: answer, LastAnswerCut: cut,
 		}
+		p.addWorkerProgress(ctx, worker, result)
 		result.Requests, result.RequestsLeftOut = workerRequests(worker.Requests, tool.ReadWorker.GetRequestsFrom())
 		if worker.ActiveTurn != nil && *worker.ActiveTurn > 0 {
 			result.ActiveTurn = proto.Uint64(uint64(*worker.ActiveTurn))
@@ -1053,4 +1056,39 @@ func (p *Part) requestPersonalFile(ctx context.Context, tx *store.Tx, machineID,
 		return nil, err
 	}
 	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_RequestPersonalFile{RequestPersonalFile: result}}, nil
+}
+
+// Only report aggregate Git counts for the dedicated, still checked-out
+// branch. A missing or slow checkout must not hide the saved activity.
+func (p *Part) addWorkerProgress(ctx context.Context, w agents.Worker, r *linkv1.ReadWorkerResult) {
+	r.ObservedAt = timestamppb.Now()
+	if w.LastOutputAt != nil {
+		r.LastOutputAt = timestamppb.New(*w.LastOutputAt)
+	}
+	if w.ActiveTurn != nil {
+		r.ActiveTool, r.ActiveToolStatus = w.ActiveTool, w.ActiveToolStatus
+		if w.TurnStartedAt != nil {
+			r.TurnStartedAt = timestamppb.New(*w.TurnStartedAt)
+		}
+		if w.ProgressAt != nil && w.Progress != "" {
+			r.Progress, r.ProgressCut, r.ProgressAt = w.Progress, w.ProgressCut, timestamppb.New(*w.ProgressAt)
+		}
+	}
+	if p.WorkerStatus == nil || w.Final() || w.Folder == "" || w.Branch == nil || *w.Branch == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	status, err := p.WorkerStatus(ctx, w.MachineID, machinecalls.Request{Call: &linkv1.MachineCall{
+		CheckoutPath: w.Folder, Kind: &linkv1.MachineCall_GitStatus{GitStatus: &linkv1.GitStatus{ParentRef: w.ParentBranch}},
+	}})
+	git := status.Reply.GetGitStatus()
+	if err != nil || status.EndError != nil || git.GetBranch() != *w.Branch {
+		return
+	}
+	r.ChangedPaths = proto.Uint32(uint32(len(git.Changes)))
+	r.ChangedPathsTruncated = git.Truncated
+	if w.ParentBranch != nil {
+		r.CommitsAhead = git.Ahead
+	}
 }

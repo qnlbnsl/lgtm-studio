@@ -248,6 +248,11 @@ button.mc-count:hover { text-decoration: underline; }
 .mc-rationale { display: grid; gap: 4px 12px; grid-template-columns: auto minmax(0, 1fr); font-size: var(--text-md); line-height: 1.5; }
 .mc-rationale dt { color: var(--color-muted); }
 .mc-rationale dd { overflow-wrap: anywhere; }
+.mc-proposals { padding: var(--space-3); background: var(--color-warn-soft); border: 1px solid var(--color-line-strong); border-inline-start: 3px solid var(--color-warn); border-radius: var(--radius-sm); }
+.mc-proposals .mc-label, .mc-doc-foot .mc-remaining { color: var(--color-warn); }
+.mc-doc-foot .mc-remaining { background: var(--color-warn-soft); border-color: currentColor; }
+.mc-doc-foot .mc-remaining:hover { text-decoration: underline; }
+.mc-proposals .mc-st:focus-within { outline: 2px solid var(--color-warn); outline-offset: 2px; }
 .mc-decision { display: flex; flex-wrap: wrap; gap: 4px var(--space-4); }
 .mc-decision label { display: flex; align-items: center; gap: 6px; min-height: var(--control); cursor: pointer; }
 .mc-decision input { accent-color: var(--color-primary); }

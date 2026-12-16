@@ -492,6 +492,17 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
   const accept = proposals.filter((x) => choices[x.number] === 'accept').map((x) => x.number);
   const drop = proposals.filter((x) => choices[x.number] === 'drop').map((x) => x.number);
   const remaining = proposals.length - accept.length - drop.length;
+  const pendingPane = useRef<HTMLElement>(null);
+  const jumpToDecision = () => {
+    const group = pendingPane.current?.querySelector<HTMLElement>('.mc-decision[data-unanswered]');
+    const pane = group?.closest<HTMLElement>('.mc-doc-body');
+    const row = group?.closest<HTMLElement>('.mc-st');
+    if (!group || !pane || !row) return;
+    // Only scroll the document. Keep the conversation and the outer page in place.
+    const target = row.offsetHeight <= pane.clientHeight ? row : group;
+    pane.scrollTop += target.getBoundingClientRect().top - pane.getBoundingClientRect().top - 16;
+    group.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
+  };
   const exclusions = all.filter((x) => x.exclusion && !x.removed);
   const questions = answerableRequests(s, { project: project.id, kind: 'question' });
   const questionsFor = (statement: number) => questions.filter((q) => q.statement === statement);
@@ -525,12 +536,12 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
           <ol>{project.importDeliverables.map((item, index) => <li key={index}>{item}</li>)}</ol></>}
       </section>}
       {goal && <section><h3 class="mc-label">{tx('mission.end_result.goal')}</h3><p class="mc-goal">{goal}</p></section>}
-      {proposals.length > 0 && <section>
+      {proposals.length > 0 && <section ref={pendingPane} class="mc-proposals">
         <h3 class="mc-label">{tx('board.end_result.pending', { count: proposals.length })}</h3>
         <p class="muted">{agreed ? tx('board.end_result.after_agreement') : tx('board.end_result.choose')}</p>
         <ol class="mc-sts">
           {proposals.map((x) => <ServerStatement key={x.number} s={s} project={project} x={x} agreed={false} lead={lead} questions={questionsFor(x.number)}>
-            <div class="mc-decision" role="radiogroup" aria-label={tx('board.end_result.decision', { number: x.number })}>
+            <div class="mc-decision" data-unanswered={choices[x.number] ? undefined : ""} role="radiogroup" aria-label={tx('board.end_result.decision', { number: x.number })}>
               {(['accept', 'drop'] as const).map((choice) => <label key={choice}>
                 <input type="radio" name={'proposal-' + x.number} checked={choices[x.number] === choice} disabled={!loaded || busy}
                   onChange={() => setChoices((old) => ({ ...old, [x.number]: choice }))} />
@@ -560,7 +571,9 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
     </div>
     {written && (agreed || proposals.length > 0 || statements.some((x) => !x.removed)) && <footer class="mc-doc-foot">
       <span class="mc-foot-say" aria-live="polite">
-        {remaining > 0 ? tx('board.end_result.remaining', { count: remaining })
+        {remaining > 0 ? <button type="button" class="btn sm mc-remaining" onClick={jumpToDecision}>
+          <Icon name="arrow-up" size={14} />{tx('board.end_result.remaining', { count: remaining })}
+        </button>
           : proposals.length > 0 ? tx('board.end_result.summary', { accept: accept.length, drop: drop.length })
             : agreed && <><Icon name="circle-check" size={15} class="success-text" /><b>{tx('mission.end_result.agreed')}</b></>}
       </span>

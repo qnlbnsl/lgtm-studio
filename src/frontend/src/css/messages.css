@@ -39,7 +39,7 @@
 .mb-scroll > :first-child { margin-top: auto; }
 .mb-thread .mb-scroll > :first-child { margin-top: 0; }
 .mb-scroll .day { margin: 10px var(--space-4) 6px; }
-.mb-scroll .empty { margin: auto 0; }
+.mb-scroll > .empty { margin: auto; justify-items: center; text-align: center; }
 .mb-compose { flex: none; padding: 0 var(--space-3) var(--space-3) var(--space-4); }
 .mb-thread .mb-compose { padding-left: var(--space-3); }
 .board-composer .tools-row { flex-wrap: wrap; }

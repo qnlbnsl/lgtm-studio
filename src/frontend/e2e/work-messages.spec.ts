@@ -148,16 +148,32 @@ async function answerBoard(rig: Rig) {
   rig.sprints.attempts.at(-1)!.send({ change: { case: 'all', value: { sprints: [sprint] } } });
 }
 
-async function openMessages(page: Page, rig: Rig, path: string) {
+async function openMessages(page: Page, rig: Rig, path: string, empty = false) {
   await page.goto(`${rig.site}/#${root}/${path}`);
   await expect.poll(() => rig.channels.attempts.length).toBe(1);
   expect(rig.channels.calls[0]!.body.projectId).toBe(project.id);
   rig.channels.attempts[0]!.send({ change: { case: 'all', value: { channels: [team, direct] } } });
   await expect.poll(() => rig.posts.attempts.length).toBe(1);
   expect(rig.posts.calls[0]!.body.projectId).toBe(project.id);
-  rig.posts.attempts[0]!.send({ change: { case: 'all', value: { posts: [planned, question, blocked] } } });
+  rig.posts.attempts[0]!.send({ change: { case: 'all', value: { posts: empty ? [] : [planned, question, blocked] } } });
   await answerBoard(rig);
 }
+
+messageTest('the empty channel centers its icon and label within the post area', async ({ page, rig }) => {
+  await openMessages(page, rig, 'message-board/' + team.id, true);
+  const feed = page.locator('.mb-scroll').first();
+  await expect(feed.getByText('No posts', exact)).toBeVisible();
+  const gap = await feed.evaluate(el => {
+    const pane = el.getBoundingClientRect();
+    const bounds = (selector: string) => el.querySelector(selector)!.getBoundingClientRect();
+    const label = bounds('.empty strong');
+    const icon = bounds('.empty svg');
+    return Math.max(Math.abs(label.left + label.width / 2 - pane.left - pane.width / 2),
+      Math.abs(icon.left + icon.width / 2 - pane.left - pane.width / 2),
+      Math.abs((icon.top + label.bottom) / 2 - pane.top - pane.height / 2));
+  });
+  expect(gap).toBeLessThan(3);
+});
 
 messageTest('the phone Message board names its channel chooser', async ({ page, rig }, info) => {
   messageTest.skip(info.project.name !== 'phone', 'The channel chooser is shown on the phone.');

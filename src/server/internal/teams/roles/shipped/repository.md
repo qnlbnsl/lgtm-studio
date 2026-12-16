@@ -31,7 +31,7 @@ You have the tools of a repository agent, from the MCP server `lgtm`.
 | `remove_plan_goal` | Removes a line of the plan. |
 | `start_worker` | Starts a worker of your own in a role: builder, test writer or reviewer. It works in a worktree made from the main checkout. |
 | `message_worker` | Sends a message to one of your workers. |
-| `read_worker` | Returns one of your workers' state, its branch and folder, and the text of its last finished turn. |
+| `read_worker` | Read the latest interim progress, time since output, blockers and available Git counts. Report the age of stale updates. Keep this separate from the last finished answer. |
 | `stop_worker` | Asks for one of your workers to stop. |
 | `list_workers` | Lists your workers. A project's lead is not your worker, and it is never in this list. |
 | `answer_worker` | Allows or denies, once, a waiting permission request of one of your workers, by the `request_id` that `list_workers` names. You may allow a request whose answerer is `lead`, and deny any permission request. Questions, mode changes and sandbox changes wait for the owner. |

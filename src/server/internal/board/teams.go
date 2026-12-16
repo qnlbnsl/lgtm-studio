@@ -208,7 +208,7 @@ func TeamBrief(ctx context.Context, q querier, sprintID, words string) (string, 
 	}
 	var head strings.Builder
 	if importing {
-		head.WriteString("You are the import lead for one approved deliverable. Work on this deliverable alone unless substantial work requires helpers. Do not create a plan, change product code or build architecture. For a design import, use record_design with the committed file and source_paths for supporting files and directories. Use record_mocks only for sample screens. Respect a decision to skip UI work. Ask before running the website. Verify the result and use move_sprint with to_phase_id done and output describing the evidence.\n")
+		head.WriteString("You are the import lead for one approved deliverable. Work on this deliverable alone unless substantial work requires helpers. Do not create a plan, change product code or build architecture. For a design import, use record_design with the committed file and source_paths for supporting files and directories. Use record_mocks only for sample screens. Studio checks their paths at the local commit and opens them without a push. Leave the branch local for the project lead. Respect a decision to skip UI work. Ask before running the website. Verify the result and use move_sprint with to_phase_id done and output describing the evidence.\n")
 		head.WriteString("sprint_id: " + sprint.ID + "\n")
 		sprint.PhaseID = "collect"
 	} else {

@@ -869,6 +869,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		EditorToolsURL: os.Getenv("LGTM_OPENPENCIL_TOOLS_URL"),
 	})
 	tools.SetMockups(mockupService.CallTool)
+	tools.WorkerStatus = machineCalls.Call
 	streamService.SetReadAttachment(attachmentService.ReadForMachine)
 	streamService.SetGetPushToken(func(ctx context.Context, tx *store.Tx, machineID string, request *linkv1.GetPushTokenRequest) (*linkv1.GetPushTokenResponse, error) {
 		if id := request.GetGitRemoteOperationId(); id != "" {

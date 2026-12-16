@@ -199,6 +199,17 @@ message lgtm.link.v1.ReadWorkerResult
   7 last_answer_cut bool
   9 requests lgtm.link.v1.WorkerWait repeated
   10 requests_left_out uint32
+  11 progress string
+  12 progress_at google.protobuf.Timestamp
+  13 last_output_at google.protobuf.Timestamp
+  14 turn_started_at google.protobuf.Timestamp
+  15 progress_cut bool
+  16 changed_paths uint32 optional
+  17 changed_paths_truncated bool
+  18 commits_ahead uint32 optional
+  19 observed_at google.protobuf.Timestamp
+  20 active_tool lgtm.link.v1.ToolKind
+  21 active_tool_status lgtm.link.v1.ToolStatus
   reserved 8-8
   reserved wait
 message lgtm.link.v1.StopWorkerRequest

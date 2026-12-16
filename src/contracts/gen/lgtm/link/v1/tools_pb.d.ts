@@ -43,9 +43,9 @@ import type { Message } from "@bufbuild/protobuf";
 import type { BrowserCommand } from "../../v1/browser_pb.js";
 import type { ArchitectureToolRequest, ArchitectureToolResult } from "./architecture_pb.js";
 import type { ModelCapability, ModelContinuationBinding, ModelContinuationValidation, ModelResolution, ModelWakeOutcome, ModelWorkArea } from "../../v1/model_defaults_pb.js";
-import type { PermissionLevel } from "./agents_pb.js";
-import type { QuestionOption, RequestAction, RequestDecision } from "./requests_pb.js";
+import type { PermissionLevel, ToolKind, ToolStatus } from "./agents_pb.js";
 import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
+import type { QuestionOption, RequestAction, RequestDecision } from "./requests_pb.js";
 import type { RunState } from "./actions_pb.js";
 import type { TestScope, TestSource } from "./tests_pb.js";
 
@@ -1336,6 +1336,83 @@ export declare type ReadWorkerResult = Message<"lgtm.link.v1.ReadWorkerResult"> 
    * @generated from field: uint32 requests_left_out = 10;
    */
   requestsLeftOut: number;
+
+  /**
+   * The latest visible agent message in the active turn, up to 2048 bytes. This is an interim report.
+   *
+   * @generated from field: string progress = 11;
+   */
+  progress: string;
+
+  /**
+   * When the progress message began, absent if there is no interim message.
+   *
+   * @generated from field: google.protobuf.Timestamp progress_at = 12;
+   */
+  progressAt?: Timestamp | undefined;
+
+  /**
+   * When the server last received output for this worker.
+   *
+   * @generated from field: google.protobuf.Timestamp last_output_at = 13;
+   */
+  lastOutputAt?: Timestamp | undefined;
+
+  /**
+   * When the active user turn began.
+   *
+   * @generated from field: google.protobuf.Timestamp turn_started_at = 14;
+   */
+  turnStartedAt?: Timestamp | undefined;
+
+  /**
+   * True if the interim report was shortened.
+   *
+   * @generated from field: bool progress_cut = 15;
+   */
+  progressCut: boolean;
+
+  /**
+   * The number of changed paths in the worker's own checkout. Absent if unavailable.
+   *
+   * @generated from field: optional uint32 changed_paths = 16;
+   */
+  changedPaths?: number | undefined;
+
+  /**
+   * True if the number of paths is a lower bound.
+   *
+   * @generated from field: bool changed_paths_truncated = 17;
+   */
+  changedPathsTruncated: boolean;
+
+  /**
+   * Commits on the worker branch absent from the parent branch. Absent when unknown.
+   *
+   * @generated from field: optional uint32 commits_ahead = 18;
+   */
+  commitsAhead?: number | undefined;
+
+  /**
+   * The server time when this status was read, for comparing activity times.
+   *
+   * @generated from field: google.protobuf.Timestamp observed_at = 19;
+   */
+  observedAt?: Timestamp | undefined;
+
+  /**
+   * The most recent open tool in the active turn, without its command, arguments or output.
+   *
+   * @generated from field: lgtm.link.v1.ToolKind active_tool = 20;
+   */
+  activeTool: ToolKind;
+
+  /**
+   * Whether that tool is pending or in progress.
+   *
+   * @generated from field: lgtm.link.v1.ToolStatus active_tool_status = 21;
+   */
+  activeToolStatus: ToolStatus;
 };
 
 /**

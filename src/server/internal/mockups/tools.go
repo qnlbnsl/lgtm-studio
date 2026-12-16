@@ -238,7 +238,11 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		if err != nil {
 			return toolRefusal(err)
 		}
-		objects, err := s.resolveObjects(ctx, caller.place, tool.RecordMocks.Commit, paths)
+		preview, err := previewCheckout(ctx, tx, caller.projectID, caller.place)
+		if err != nil {
+			return nil, err
+		}
+		objects, err := s.resolveObjects(ctx, preview, tool.RecordMocks.Commit, paths)
 		if err != nil {
 			return toolRefusal(err)
 		}

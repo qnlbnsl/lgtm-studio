@@ -4580,3 +4580,33 @@ A blocked first deliverable holds up every later import deliverable.
 On 2026-12-16, the import project lead and the leads of its deliverables gained access in Personal and Connect.
 Each registration checks the design file and its supporting paths against the commit in the repository checkout.
 The Design tab lists those paths with the file.
+
+## 2326. A project lead could miss an entire turn of work
+
+On 2026-12-16, a project lead saw an empty last answer while a team lead was still working on its first turn.
+In Personal and Connect, `read_worker` now reports the latest visible message in the active turn separately from the last finished answer.
+The lead can check when output arrived and what kind of tool is active.
+It can also see blockers and the age of the turn.
+The client can report counts for an individual branch without sharing its files or commands.
+An unavailable or shared checkout supplies no counts.
+A zero count means the client actually observed zero.
+
+## 2327. A recorded preview could disappear when a team stopped
+
+On 2026-12-16, a team recorded its mockups and stopped.
+Studio removed its temporary folder but still looked there for the pages.
+In Personal and Connect, Studio checks and reads committed previews through the project's attached folder on the recording machine.
+This applies to existing revisions too.
+The commit must remain available locally.
+A preview does not require publishing a branch to GitHub.
+The original editor write target stays unchanged.
+
+## 2328. A pending decision could be above the visible draft
+
+On 2026-12-16, the remaining decision count became a button in Personal and Connect.
+It scrolls the draft to the first unanswered proposal and focuses its first control without choosing an answer.
+A border and a tinted background distinguish the proposals from the requirements.
+
+## 2329. The empty channel label sat against the left edge
+
+On 2026-12-16, the message board in Personal and Connect began centering the empty channel icon and label together between the filters and the composer.

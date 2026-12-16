@@ -13,6 +13,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/mockups"
@@ -301,6 +302,26 @@ func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *st
  task=CASE WHEN $2='lead' THEN NULL ELSE 'Register design' END,
  started_by_agent_id=(SELECT import_source_agent_id FROM projects WHERE id=$3) WHERE id=$1`, agent, role, project); err != nil {
 			t.Fatal(err)
+		}
+		if role == "team_lead" {
+			// An imported lead has already copied some survey history. Progress
+			// must still belong to this turn, even when its number is not one.
+			var parent string
+			if err := tx.QueryRow(ctx, "SELECT started_by_agent_id FROM agents WHERE id=$1", agent).Scan(&parent); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO thread_items (agent_id,number,turn,began_at,revision,kind,text)
+ SELECT id,last_item_number+1,active_turn,transaction_timestamp(),thread_revision,'agent','Checking the local mockups.' FROM agents WHERE id=$1`, agent); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO thread_items (agent_id,number,turn,began_at,revision,kind,tool_title,tool_status,tool_revision,tool_kind)
+ SELECT id,last_item_number+2,active_turn,transaction_timestamp(),thread_revision,'tools','Private command',2,1,6 FROM agents WHERE id=$1`, agent); err != nil {
+				return err
+			}
+			worker, err := new(agents.Service).ReadWorker(ctx, tx, parent, agent)
+			if err != nil || worker.Progress != "Checking the local mockups." || worker.ActiveTool != linkv1.ToolKind_TOOL_KIND_EXECUTE || worker.ActiveToolStatus != linkv1.ToolStatus_TOOL_STATUS_IN_PROGRESS || worker.ProgressAt == nil || worker.TurnStartedAt == nil {
+				t.Fatalf("Missing import team progress: %+v %v", worker, err)
+			}
 		}
 		if check.ordinary {
 			if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id=NULL,import_source_agent_id=NULL WHERE id=$1", project); err != nil {
