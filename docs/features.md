@@ -3326,3 +3326,17 @@ Import can finish without approving any test command or finding runners for ever
 The repository command center shows the latest full base branch run.
 Open Tests to request a run, inspect the results or see which machine requirements could not be met.
 A health check leaves the repository files alone.
+
+## Project activity, clipboard images and interactive design imports
+
+On 2026-12-17, the owner chose these behaviors for both personal installations and shared servers.
+
+- **Project activity.** The sidebar shows active agents even if the lead is idle.
+  The Command center links to their conversations and shows the last output time.
+- **Super chat images.** Pasting a screenshot sends it to the machine running the selected shell.
+  The shell holds up to 64 images totaling 64 mebibytes, with a limit of 8 mebibytes per image.
+  The files leave with the shell.
+- **Interactive mockups.** Import teams build demos of existing components with sample data before composing the screens.
+  The Components view links a demo to its source and the screens that use it.
+  An independent reviewer checks that controls work in the saved pages.
+  A repository without a user interface can skip this work.

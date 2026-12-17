@@ -30,7 +30,7 @@ func snapshotWithEvidence(ctx context.Context, q querier, project string, checks
 	for _, c := range checks {
 		fmt.Fprintf(&scope, "\x00%s", c.Id)
 		design = design || acceptance.Tag(c, "design") != ""
-		mockups = mockups || acceptance.Tag(c, "screen") != "" || acceptance.Tag(c, "screens") != ""
+		mockups = mockups || acceptance.Tag(c, "components") != "" || acceptance.Tag(c, "screen") != "" || acceptance.Tag(c, "screens") != ""
 	}
 	for _, record := range []struct {
 		kind     string
@@ -63,7 +63,7 @@ func snapshotWithEvidence(ctx context.Context, q querier, project string, checks
 			} else {
 				var m linkv1.RecordMocksRequest
 				if proto.Unmarshal(raw, &m) == nil {
-					fmt.Fprintf(brief, " at %.64q: %d screens, %d fields.", m.Commit, len(m.Screens), len(m.Fields))
+					fmt.Fprintf(brief, " at %.64q: %d screens, %d components, %d fields.", m.Commit, len(m.Screens), len(m.Components), len(m.Fields))
 				}
 			}
 		}

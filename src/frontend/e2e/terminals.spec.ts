@@ -192,6 +192,10 @@ function fixture() {
           }
         })();
       },
+      uploadTerminalImage: (request, context) => {
+        record('uploadTerminalImage', context, { terminalId: request.terminalId, attachId: request.attachId, size: request.image.length });
+        return { path: '/tmp/lgtm-term-123/clipboard-' + 'a'.repeat(32) + '.png' };
+      },
       writeTerminal: (request, context) => {
         record('writeTerminal', context, { terminalId: request.terminalId, attachId: request.attachId, sequence: request.sequence, data: decoder.decode(request.data) });
         const shell = shellOf(request.terminalId);
@@ -506,6 +510,14 @@ terminalTest('Super chat resumes only the requested session in a fresh machine t
   await expect.poll(() => site.server.callsOf('attachTerminal').length).toBe(2);
   await expect(chat.locator('.xterm-rows')).toBeVisible();
   expect(written(site.server, 'tt-term-1')).toHaveLength(1);
+  await chat.locator('.xterm-helper-textarea').evaluate((area) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([new Uint8Array([1, 2, 3])], 'ignored.png', { type: 'image/png' }));
+    clipboardData.setData('text/plain', 'do not type the text alternative');
+    area.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await expect.poll(() => written(site.server, 'tt-term-1')[1]?.body.data).toBe('/tmp/lgtm-term-123/clipboard-' + 'a'.repeat(32) + '.png ');
+  expect(site.server.callsOf('uploadTerminalImage')[0]?.body).toMatchObject({ terminalId: 'tt-term-1', size: 3 });
   expect(site.server.callsOf('closeTerminal')).toHaveLength(0);
   await chat.getByRole('button', { name: 'Close session' }).click();
   await chat.getByRole('button', { name: 'End process' }).click();

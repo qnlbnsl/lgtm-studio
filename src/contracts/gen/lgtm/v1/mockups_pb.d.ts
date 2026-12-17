@@ -504,6 +504,13 @@ export declare type MockComponent = Message<"lgtm.v1.MockComponent"> & {
    * @generated from field: bool has_demo = 6;
    */
   hasDemo: boolean;
+
+  /**
+   * A repository-relative source path at the recorded commit, when supplied.
+   *
+   * @generated from field: string source_path = 7;
+   */
+  sourcePath: string;
 };
 
 /**

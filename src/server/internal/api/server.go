@@ -505,14 +505,15 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.WorkflowServiceSetWorkflowFolderProcedure:     true,
 
 	// The terminals, stage 2, part 9, sprint C.
-	lgtmv1connect.TerminalServiceWatchTerminalsProcedure:   true,
-	lgtmv1connect.TerminalServiceOpenTerminalProcedure:     true,
-	lgtmv1connect.TerminalServiceAttachTerminalProcedure:   true,
-	lgtmv1connect.TerminalServiceWriteTerminalProcedure:    true,
-	lgtmv1connect.TerminalServiceResizeTerminalProcedure:   true,
-	lgtmv1connect.TerminalServiceTakeOverTerminalProcedure: true,
-	lgtmv1connect.TerminalServiceRenameTerminalProcedure:   true,
-	lgtmv1connect.TerminalServiceCloseTerminalProcedure:    true,
+	lgtmv1connect.TerminalServiceWatchTerminalsProcedure:      true,
+	lgtmv1connect.TerminalServiceOpenTerminalProcedure:        true,
+	lgtmv1connect.TerminalServiceAttachTerminalProcedure:      true,
+	lgtmv1connect.TerminalServiceWriteTerminalProcedure:       true,
+	lgtmv1connect.TerminalServiceUploadTerminalImageProcedure: true,
+	lgtmv1connect.TerminalServiceResizeTerminalProcedure:      true,
+	lgtmv1connect.TerminalServiceTakeOverTerminalProcedure:    true,
+	lgtmv1connect.TerminalServiceRenameTerminalProcedure:      true,
+	lgtmv1connect.TerminalServiceCloseTerminalProcedure:       true,
 
 	// The test runs, stage 2, part 11.
 	lgtmv1connect.TestServiceWatchTestRunsProcedure:      true,
@@ -924,6 +925,7 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.TerminalServiceOpenTerminalProcedure,
 			lgtmv1connect.TerminalServiceAttachTerminalProcedure,
 			lgtmv1connect.TerminalServiceWriteTerminalProcedure,
+			lgtmv1connect.TerminalServiceUploadTerminalImageProcedure,
 			lgtmv1connect.TerminalServiceResizeTerminalProcedure,
 			lgtmv1connect.TerminalServiceTakeOverTerminalProcedure,
 			lgtmv1connect.TerminalServiceRenameTerminalProcedure,
@@ -1445,6 +1447,8 @@ func webReadMaxBytes(procedure string) int {
 		return signInSecretReadMaxBytes
 	case lgtmv1connect.WorkflowServiceSaveWorkflowProcedure, lgtmv1connect.WorkflowServiceValidateWorkflowProcedure:
 		return workflowReadMaxBytes
+	case lgtmv1connect.TerminalServiceUploadTerminalImageProcedure:
+		return 11 << 20 // 8 MiB plus base64 and request framing.
 	case lgtmv1connect.TerminalServiceWriteTerminalProcedure:
 		return terminalWriteReadMaxBytes
 	case lgtmv1connect.AttachmentServicePutAttachmentPartProcedure:

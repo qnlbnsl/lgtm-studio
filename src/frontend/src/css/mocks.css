@@ -202,3 +202,7 @@
 .mk-nav { container-type: inline-size; }
 @container (max-width: 800px) { .mk-nav .wf-back { margin-right: 0; padding-inline: 5px; } .mk-nav .wf-back > span { display: none; } }
 .mk-sep { flex: none; align-self: center; width: 1px; height: 14px; margin: 0 6px; background: var(--color-line-strong); }
+
+.mk-frame.flat:not([inert]) { pointer-events: auto; }
+.mk-source { display: block; max-width: 32ch; overflow-wrap: anywhere; white-space: normal; font-size: var(--text-sm); }
+.mk-related > div + div { margin-top: var(--space-2); }

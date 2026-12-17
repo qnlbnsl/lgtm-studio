@@ -762,6 +762,54 @@ export declare type CloseTerminalResponse = Message<"lgtm.v1.CloseTerminalRespon
 export declare const CloseTerminalResponseSchema: GenMessage<CloseTerminalResponse>;
 
 /**
+ * Only the page that holds the input can upload a clipboard image.
+ *
+ * @generated from message lgtm.v1.UploadTerminalImageRequest
+ */
+export declare type UploadTerminalImageRequest = Message<"lgtm.v1.UploadTerminalImageRequest"> & {
+  /**
+   * @generated from field: string terminal_id = 1;
+   */
+  terminalId: string;
+
+  /**
+   * @generated from field: string attach_id = 2;
+   */
+  attachId: string;
+
+  /**
+   * A PNG or JPEG image of up to 8 MiB. The machine chooses its file name.
+   *
+   * @generated from field: bytes image = 3;
+   */
+  image: Uint8Array;
+};
+
+/**
+ * Describes the message lgtm.v1.UploadTerminalImageRequest.
+ * Use `create(UploadTerminalImageRequestSchema)` to create a new message.
+ */
+export declare const UploadTerminalImageRequestSchema: GenMessage<UploadTerminalImageRequest>;
+
+/**
+ * The path lasts until the shell ends. The upload never submits terminal input.
+ *
+ * @generated from message lgtm.v1.UploadTerminalImageResponse
+ */
+export declare type UploadTerminalImageResponse = Message<"lgtm.v1.UploadTerminalImageResponse"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message lgtm.v1.UploadTerminalImageResponse.
+ * Use `create(UploadTerminalImageResponseSchema)` to create a new message.
+ */
+export declare const UploadTerminalImageResponseSchema: GenMessage<UploadTerminalImageResponse>;
+
+/**
  * TerminalState is whether a terminal is open.
  *
  * @generated from enum lgtm.v1.TerminalState
@@ -831,6 +879,16 @@ export declare const TerminalService: GenService<{
     methodKind: "server_streaming";
     input: typeof AttachTerminalRequestSchema;
     output: typeof AttachTerminalResponseSchema;
+  },
+  /**
+   * UploadTerminalImage saves one clipboard image for the current owner shell.
+   *
+   * @generated from rpc lgtm.v1.TerminalService.UploadTerminalImage
+   */
+  uploadTerminalImage: {
+    methodKind: "unary";
+    input: typeof UploadTerminalImageRequestSchema;
+    output: typeof UploadTerminalImageResponseSchema;
   },
   /**
    * WriteTerminal sends input to a terminal. Its read limit is 8 KiB.

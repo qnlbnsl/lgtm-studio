@@ -798,3 +798,5 @@ button.resizer.edge { cursor: pointer; }
 @container chat-heading (max-width: 700px) { .context-meter .context-values { display: none; } }
 @container chat-heading (max-width: 470px) { .context-meter .context-caption { display: none; } }
 .composer .context-caption { display: none; }
+
+.rail-proj > .dot { position: absolute; top: 0; right: 0; }

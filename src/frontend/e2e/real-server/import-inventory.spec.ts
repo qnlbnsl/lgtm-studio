@@ -23,5 +23,6 @@ test('Start import reconciles the checkout with Studio before asking for approva
   const draft = page.getByRole('complementary', { name: 'Import requirements' });
   await expect(draft).toContainText('Record design sources');
   await expect(draft).toContainText('Record sample-data mockups');
+  await expect(draft).toContainText('interactive demo');
   await expect(draft).not.toContainText('builder report');
 });

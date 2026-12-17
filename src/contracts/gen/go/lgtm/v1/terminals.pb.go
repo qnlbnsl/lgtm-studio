@@ -1610,6 +1610,113 @@ func (*CloseTerminalResponse) Descriptor() ([]byte, []int) {
 	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{22}
 }
 
+// Only the page that holds the input can upload a clipboard image.
+type UploadTerminalImageRequest struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	TerminalId string                 `protobuf:"bytes,1,opt,name=terminal_id,json=terminalId,proto3" json:"terminal_id,omitempty"`
+	AttachId   string                 `protobuf:"bytes,2,opt,name=attach_id,json=attachId,proto3" json:"attach_id,omitempty"`
+	// A PNG or JPEG image of up to 8 MiB. The machine chooses its file name.
+	Image         []byte `protobuf:"bytes,3,opt,name=image,proto3" json:"image,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UploadTerminalImageRequest) Reset() {
+	*x = UploadTerminalImageRequest{}
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UploadTerminalImageRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UploadTerminalImageRequest) ProtoMessage() {}
+
+func (x *UploadTerminalImageRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UploadTerminalImageRequest.ProtoReflect.Descriptor instead.
+func (*UploadTerminalImageRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *UploadTerminalImageRequest) GetTerminalId() string {
+	if x != nil {
+		return x.TerminalId
+	}
+	return ""
+}
+
+func (x *UploadTerminalImageRequest) GetAttachId() string {
+	if x != nil {
+		return x.AttachId
+	}
+	return ""
+}
+
+func (x *UploadTerminalImageRequest) GetImage() []byte {
+	if x != nil {
+		return x.Image
+	}
+	return nil
+}
+
+// The path lasts until the shell ends. The upload never submits terminal input.
+type UploadTerminalImageResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UploadTerminalImageResponse) Reset() {
+	*x = UploadTerminalImageResponse{}
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UploadTerminalImageResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UploadTerminalImageResponse) ProtoMessage() {}
+
+func (x *UploadTerminalImageResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UploadTerminalImageResponse.ProtoReflect.Descriptor instead.
+func (*UploadTerminalImageResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *UploadTerminalImageResponse) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
 var File_lgtm_v1_terminals_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_terminals_proto_rawDesc = "" +
@@ -1715,15 +1822,23 @@ const file_lgtm_v1_terminals_proto_rawDesc = "" +
 	"\x14CloseTerminalRequest\x12\x1f\n" +
 	"\vterminal_id\x18\x01 \x01(\tR\n" +
 	"terminalId\"\x17\n" +
-	"\x15CloseTerminalResponse*b\n" +
+	"\x15CloseTerminalResponse\"p\n" +
+	"\x1aUploadTerminalImageRequest\x12\x1f\n" +
+	"\vterminal_id\x18\x01 \x01(\tR\n" +
+	"terminalId\x12\x1b\n" +
+	"\tattach_id\x18\x02 \x01(\tR\battachId\x12\x14\n" +
+	"\x05image\x18\x03 \x01(\fR\x05image\"1\n" +
+	"\x1bUploadTerminalImageResponse\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path*b\n" +
 	"\rTerminalState\x12\x1e\n" +
 	"\x1aTERMINAL_STATE_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13TERMINAL_STATE_OPEN\x10\x01\x12\x18\n" +
-	"\x14TERMINAL_STATE_ENDED\x10\x022\xa7\x05\n" +
+	"\x14TERMINAL_STATE_ENDED\x10\x022\x89\x06\n" +
 	"\x0fTerminalService\x12S\n" +
 	"\x0eWatchTerminals\x12\x1e.lgtm.v1.WatchTerminalsRequest\x1a\x1f.lgtm.v1.WatchTerminalsResponse0\x01\x12K\n" +
 	"\fOpenTerminal\x12\x1c.lgtm.v1.OpenTerminalRequest\x1a\x1d.lgtm.v1.OpenTerminalResponse\x12S\n" +
-	"\x0eAttachTerminal\x12\x1e.lgtm.v1.AttachTerminalRequest\x1a\x1f.lgtm.v1.AttachTerminalResponse0\x01\x12N\n" +
+	"\x0eAttachTerminal\x12\x1e.lgtm.v1.AttachTerminalRequest\x1a\x1f.lgtm.v1.AttachTerminalResponse0\x01\x12`\n" +
+	"\x13UploadTerminalImage\x12#.lgtm.v1.UploadTerminalImageRequest\x1a$.lgtm.v1.UploadTerminalImageResponse\x12N\n" +
 	"\rWriteTerminal\x12\x1d.lgtm.v1.WriteTerminalRequest\x1a\x1e.lgtm.v1.WriteTerminalResponse\x12Q\n" +
 	"\x0eResizeTerminal\x12\x1e.lgtm.v1.ResizeTerminalRequest\x1a\x1f.lgtm.v1.ResizeTerminalResponse\x12W\n" +
 	"\x10TakeOverTerminal\x12 .lgtm.v1.TakeOverTerminalRequest\x1a!.lgtm.v1.TakeOverTerminalResponse\x12Q\n" +
@@ -1743,45 +1858,47 @@ func file_lgtm_v1_terminals_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_terminals_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_lgtm_v1_terminals_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_lgtm_v1_terminals_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
 var file_lgtm_v1_terminals_proto_goTypes = []any{
-	(TerminalState)(0),               // 0: lgtm.v1.TerminalState
-	(*Terminal)(nil),                 // 1: lgtm.v1.Terminal
-	(*OwnerShellContext)(nil),        // 2: lgtm.v1.OwnerShellContext
-	(*TerminalPlace)(nil),            // 3: lgtm.v1.TerminalPlace
-	(*WatchTerminalsRequest)(nil),    // 4: lgtm.v1.WatchTerminalsRequest
-	(*WatchTerminalsResponse)(nil),   // 5: lgtm.v1.WatchTerminalsResponse
-	(*TerminalList)(nil),             // 6: lgtm.v1.TerminalList
-	(*OpenTerminalRequest)(nil),      // 7: lgtm.v1.OpenTerminalRequest
-	(*OpenTerminalResponse)(nil),     // 8: lgtm.v1.OpenTerminalResponse
-	(*AttachTerminalRequest)(nil),    // 9: lgtm.v1.AttachTerminalRequest
-	(*AttachTerminalResponse)(nil),   // 10: lgtm.v1.AttachTerminalResponse
-	(*TerminalAttached)(nil),         // 11: lgtm.v1.TerminalAttached
-	(*TerminalOutput)(nil),           // 12: lgtm.v1.TerminalOutput
-	(*TerminalEnd)(nil),              // 13: lgtm.v1.TerminalEnd
-	(*WriteTerminalRequest)(nil),     // 14: lgtm.v1.WriteTerminalRequest
-	(*WriteTerminalResponse)(nil),    // 15: lgtm.v1.WriteTerminalResponse
-	(*ResizeTerminalRequest)(nil),    // 16: lgtm.v1.ResizeTerminalRequest
-	(*ResizeTerminalResponse)(nil),   // 17: lgtm.v1.ResizeTerminalResponse
-	(*TakeOverTerminalRequest)(nil),  // 18: lgtm.v1.TakeOverTerminalRequest
-	(*TakeOverTerminalResponse)(nil), // 19: lgtm.v1.TakeOverTerminalResponse
-	(*RenameTerminalRequest)(nil),    // 20: lgtm.v1.RenameTerminalRequest
-	(*RenameTerminalResponse)(nil),   // 21: lgtm.v1.RenameTerminalResponse
-	(*CloseTerminalRequest)(nil),     // 22: lgtm.v1.CloseTerminalRequest
-	(*CloseTerminalResponse)(nil),    // 23: lgtm.v1.CloseTerminalResponse
-	(*timestamppb.Timestamp)(nil),    // 24: google.protobuf.Timestamp
-	(*CheckoutRef)(nil),              // 25: lgtm.v1.CheckoutRef
-	(*FeedPosition)(nil),             // 26: lgtm.v1.FeedPosition
+	(TerminalState)(0),                  // 0: lgtm.v1.TerminalState
+	(*Terminal)(nil),                    // 1: lgtm.v1.Terminal
+	(*OwnerShellContext)(nil),           // 2: lgtm.v1.OwnerShellContext
+	(*TerminalPlace)(nil),               // 3: lgtm.v1.TerminalPlace
+	(*WatchTerminalsRequest)(nil),       // 4: lgtm.v1.WatchTerminalsRequest
+	(*WatchTerminalsResponse)(nil),      // 5: lgtm.v1.WatchTerminalsResponse
+	(*TerminalList)(nil),                // 6: lgtm.v1.TerminalList
+	(*OpenTerminalRequest)(nil),         // 7: lgtm.v1.OpenTerminalRequest
+	(*OpenTerminalResponse)(nil),        // 8: lgtm.v1.OpenTerminalResponse
+	(*AttachTerminalRequest)(nil),       // 9: lgtm.v1.AttachTerminalRequest
+	(*AttachTerminalResponse)(nil),      // 10: lgtm.v1.AttachTerminalResponse
+	(*TerminalAttached)(nil),            // 11: lgtm.v1.TerminalAttached
+	(*TerminalOutput)(nil),              // 12: lgtm.v1.TerminalOutput
+	(*TerminalEnd)(nil),                 // 13: lgtm.v1.TerminalEnd
+	(*WriteTerminalRequest)(nil),        // 14: lgtm.v1.WriteTerminalRequest
+	(*WriteTerminalResponse)(nil),       // 15: lgtm.v1.WriteTerminalResponse
+	(*ResizeTerminalRequest)(nil),       // 16: lgtm.v1.ResizeTerminalRequest
+	(*ResizeTerminalResponse)(nil),      // 17: lgtm.v1.ResizeTerminalResponse
+	(*TakeOverTerminalRequest)(nil),     // 18: lgtm.v1.TakeOverTerminalRequest
+	(*TakeOverTerminalResponse)(nil),    // 19: lgtm.v1.TakeOverTerminalResponse
+	(*RenameTerminalRequest)(nil),       // 20: lgtm.v1.RenameTerminalRequest
+	(*RenameTerminalResponse)(nil),      // 21: lgtm.v1.RenameTerminalResponse
+	(*CloseTerminalRequest)(nil),        // 22: lgtm.v1.CloseTerminalRequest
+	(*CloseTerminalResponse)(nil),       // 23: lgtm.v1.CloseTerminalResponse
+	(*UploadTerminalImageRequest)(nil),  // 24: lgtm.v1.UploadTerminalImageRequest
+	(*UploadTerminalImageResponse)(nil), // 25: lgtm.v1.UploadTerminalImageResponse
+	(*timestamppb.Timestamp)(nil),       // 26: google.protobuf.Timestamp
+	(*CheckoutRef)(nil),                 // 27: lgtm.v1.CheckoutRef
+	(*FeedPosition)(nil),                // 28: lgtm.v1.FeedPosition
 }
 var file_lgtm_v1_terminals_proto_depIdxs = []int32{
 	3,  // 0: lgtm.v1.Terminal.place:type_name -> lgtm.v1.TerminalPlace
 	0,  // 1: lgtm.v1.Terminal.state:type_name -> lgtm.v1.TerminalState
-	24, // 2: lgtm.v1.Terminal.opened_at:type_name -> google.protobuf.Timestamp
+	26, // 2: lgtm.v1.Terminal.opened_at:type_name -> google.protobuf.Timestamp
 	2,  // 3: lgtm.v1.Terminal.owner_shell_context:type_name -> lgtm.v1.OwnerShellContext
-	25, // 4: lgtm.v1.TerminalPlace.checkout:type_name -> lgtm.v1.CheckoutRef
+	27, // 4: lgtm.v1.TerminalPlace.checkout:type_name -> lgtm.v1.CheckoutRef
 	6,  // 5: lgtm.v1.WatchTerminalsResponse.all:type_name -> lgtm.v1.TerminalList
 	1,  // 6: lgtm.v1.WatchTerminalsResponse.saved:type_name -> lgtm.v1.Terminal
-	26, // 7: lgtm.v1.WatchTerminalsResponse.position:type_name -> lgtm.v1.FeedPosition
+	28, // 7: lgtm.v1.WatchTerminalsResponse.position:type_name -> lgtm.v1.FeedPosition
 	1,  // 8: lgtm.v1.TerminalList.terminals:type_name -> lgtm.v1.Terminal
 	3,  // 9: lgtm.v1.OpenTerminalRequest.place:type_name -> lgtm.v1.TerminalPlace
 	1,  // 10: lgtm.v1.OpenTerminalResponse.terminal:type_name -> lgtm.v1.Terminal
@@ -1794,21 +1911,23 @@ var file_lgtm_v1_terminals_proto_depIdxs = []int32{
 	4,  // 17: lgtm.v1.TerminalService.WatchTerminals:input_type -> lgtm.v1.WatchTerminalsRequest
 	7,  // 18: lgtm.v1.TerminalService.OpenTerminal:input_type -> lgtm.v1.OpenTerminalRequest
 	9,  // 19: lgtm.v1.TerminalService.AttachTerminal:input_type -> lgtm.v1.AttachTerminalRequest
-	14, // 20: lgtm.v1.TerminalService.WriteTerminal:input_type -> lgtm.v1.WriteTerminalRequest
-	16, // 21: lgtm.v1.TerminalService.ResizeTerminal:input_type -> lgtm.v1.ResizeTerminalRequest
-	18, // 22: lgtm.v1.TerminalService.TakeOverTerminal:input_type -> lgtm.v1.TakeOverTerminalRequest
-	20, // 23: lgtm.v1.TerminalService.RenameTerminal:input_type -> lgtm.v1.RenameTerminalRequest
-	22, // 24: lgtm.v1.TerminalService.CloseTerminal:input_type -> lgtm.v1.CloseTerminalRequest
-	5,  // 25: lgtm.v1.TerminalService.WatchTerminals:output_type -> lgtm.v1.WatchTerminalsResponse
-	8,  // 26: lgtm.v1.TerminalService.OpenTerminal:output_type -> lgtm.v1.OpenTerminalResponse
-	10, // 27: lgtm.v1.TerminalService.AttachTerminal:output_type -> lgtm.v1.AttachTerminalResponse
-	15, // 28: lgtm.v1.TerminalService.WriteTerminal:output_type -> lgtm.v1.WriteTerminalResponse
-	17, // 29: lgtm.v1.TerminalService.ResizeTerminal:output_type -> lgtm.v1.ResizeTerminalResponse
-	19, // 30: lgtm.v1.TerminalService.TakeOverTerminal:output_type -> lgtm.v1.TakeOverTerminalResponse
-	21, // 31: lgtm.v1.TerminalService.RenameTerminal:output_type -> lgtm.v1.RenameTerminalResponse
-	23, // 32: lgtm.v1.TerminalService.CloseTerminal:output_type -> lgtm.v1.CloseTerminalResponse
-	25, // [25:33] is the sub-list for method output_type
-	17, // [17:25] is the sub-list for method input_type
+	24, // 20: lgtm.v1.TerminalService.UploadTerminalImage:input_type -> lgtm.v1.UploadTerminalImageRequest
+	14, // 21: lgtm.v1.TerminalService.WriteTerminal:input_type -> lgtm.v1.WriteTerminalRequest
+	16, // 22: lgtm.v1.TerminalService.ResizeTerminal:input_type -> lgtm.v1.ResizeTerminalRequest
+	18, // 23: lgtm.v1.TerminalService.TakeOverTerminal:input_type -> lgtm.v1.TakeOverTerminalRequest
+	20, // 24: lgtm.v1.TerminalService.RenameTerminal:input_type -> lgtm.v1.RenameTerminalRequest
+	22, // 25: lgtm.v1.TerminalService.CloseTerminal:input_type -> lgtm.v1.CloseTerminalRequest
+	5,  // 26: lgtm.v1.TerminalService.WatchTerminals:output_type -> lgtm.v1.WatchTerminalsResponse
+	8,  // 27: lgtm.v1.TerminalService.OpenTerminal:output_type -> lgtm.v1.OpenTerminalResponse
+	10, // 28: lgtm.v1.TerminalService.AttachTerminal:output_type -> lgtm.v1.AttachTerminalResponse
+	25, // 29: lgtm.v1.TerminalService.UploadTerminalImage:output_type -> lgtm.v1.UploadTerminalImageResponse
+	15, // 30: lgtm.v1.TerminalService.WriteTerminal:output_type -> lgtm.v1.WriteTerminalResponse
+	17, // 31: lgtm.v1.TerminalService.ResizeTerminal:output_type -> lgtm.v1.ResizeTerminalResponse
+	19, // 32: lgtm.v1.TerminalService.TakeOverTerminal:output_type -> lgtm.v1.TakeOverTerminalResponse
+	21, // 33: lgtm.v1.TerminalService.RenameTerminal:output_type -> lgtm.v1.RenameTerminalResponse
+	23, // 34: lgtm.v1.TerminalService.CloseTerminal:output_type -> lgtm.v1.CloseTerminalResponse
+	26, // [26:35] is the sub-list for method output_type
+	17, // [17:26] is the sub-list for method input_type
 	17, // [17:17] is the sub-list for extension type_name
 	17, // [17:17] is the sub-list for extension extendee
 	0,  // [0:17] is the sub-list for field type_name
@@ -1850,7 +1969,7 @@ func file_lgtm_v1_terminals_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_terminals_proto_rawDesc), len(file_lgtm_v1_terminals_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   23,
+			NumMessages:   25,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

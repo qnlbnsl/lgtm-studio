@@ -66,7 +66,7 @@ test('G2 and G3: the roster of a real project filters, nudges and changes an age
   const sprint = String((await called(request, 'planned')).sprint_id);
   expect(sprint).not.toBe('');
   // The team lead answers its first message and the nudge, each in a turn of its own.
-  await plan(request, { turns: [[text('The team lead is ready.')], [text('Team 1 is on the roster sprint.')]] });
+  await plan(request, { turns: [[text('The team lead is ready.')], [text('Team 1 is on the roster sprint.'), wait('team-done')]] });
   await callArguments(request, 'team-arguments', { role: 'team_lead', sprint_id: sprint, work_area: 'backend', task: 'Lead the roster sprint.' });
   await called(request, 'team-started');
 
@@ -151,4 +151,29 @@ test('G2 and G3: the roster of a real project filters, nudges and changes an age
   await page.goto(`/#${root}/conversation/${teamLeadId}`);
   await expect(page.locator('.mine').filter({ hasText: question })).toBeVisible();
   await expect(page.getByText('Team 1 is on the roster sprint.', exact)).toBeVisible();
+
+  // The lead is idle. Work in the team must remain visible even with the repository collapsed.
+  const tree = page.getByRole('navigation', { name: 'Repositories', ...exact });
+  const repo = tree.locator('.tree-row.repo').filter({ hasText: 'browser-repository' });
+  await expect(repo.getByRole('img', { name: /1 working.*Team lead/ })).toBeVisible();
+  const expand = async (row: ReturnType<Page['locator']>) => {
+    const button = row.locator('button.twist');
+    if (await button.getAttribute('aria-expanded') === 'false') await button.click();
+  };
+  await expand(repo);
+  const projectRow = tree.locator('.tree-row.project').first();
+  await expect(projectRow.locator('.dot.working')).toBeVisible();
+  await expand(projectRow);
+  await expect(tree.locator('.tree-row.team .dot.working')).toBeVisible();
+  await page.goto('/#' + root + '/center');
+  await expect(page.locator('.cc-current')).toContainText(teamLead);
+  await repo.getByRole('link').click();
+  const projects = page.getByRole('region', { name: 'Projects', ...exact });
+  await expect(projects).toContainText('1 working');
+  await expect(projects).toContainText('Last output');
+  await expect(projects).not.toContainText('Idle');
+  await expect(projects.getByRole('link', { name: teamLead, ...exact })).toHaveAttribute('href', '#' + root + '/conversation/' + teamLeadId);
+  await release(request, 'team-done');
+  await expect(projects).toContainText('Idle');
+  await expect(repo.locator('.dot.working')).toHaveCount(0);
 });

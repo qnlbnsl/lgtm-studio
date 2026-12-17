@@ -116,7 +116,7 @@ func (s *Service) OpenMockFrame(ctx context.Context, req *connect.Request[webv1.
 	if entry == "" {
 		return nil, publicError(errNotFound)
 	}
-	handler := display.CommitPage(entry, func(ctx context.Context, name string) ([]byte, error) {
+	handler, suffix := mockPage(entry, func(ctx context.Context, name string) ([]byte, error) {
 		return s.readCommitted(ctx, m.place, m.record.Commit, name)
 	})
 	// The mockup's sandbox gives its page no origin, so its relative assets carry the key in their path.
@@ -124,6 +124,7 @@ func (s *Service) OpenMockFrame(ctx context.Context, req *connect.Request[webv1.
 	if err != nil {
 		return nil, err
 	}
+	frame.Url += suffix
 	return connect.NewResponse(&webv1.OpenMockFrameResponse{Frame: frame}), nil
 }
 
@@ -436,4 +437,29 @@ func publishDesignSave(tx *store.Tx, t target) error {
 		return nil
 	}
 	return tx.RecordOnce(store.ChangeRef{Topic: designTopic, Scope: t.key(), Key: t.key(), Change: store.Saved})
+}
+
+// A recorded design may share styles between sibling screens. Give the
+// browser a nested URL so ../ keeps the frame key. Leave individual pages
+// rooted in their own directory. Only shared CSS inside a mockup bundle
+// gets a second route, never a parent document, script or repository root.
+func mockPage(entry string, read func(context.Context, string) ([]byte, error)) (http.Handler, string) {
+	page := display.CommitPage(entry, read)
+	parent := path.Dir(path.Dir(entry))
+	if !strings.HasPrefix(parent+"/", "design/screens/") && !strings.HasPrefix(parent+"/", "design/mockups/") {
+		return page, ""
+	}
+	const mount = "screen/"
+	local := http.StripPrefix("/screen", page)
+	styles := display.CommitPage(parent+"/index.html", read)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/"+mount):
+			local.ServeHTTP(w, r)
+		case strings.HasSuffix(r.URL.Path, ".css") && (path.Dir(r.URL.Path) == "/" || path.Dir(r.URL.Path) == "/assets"):
+			styles.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	}), mount
 }

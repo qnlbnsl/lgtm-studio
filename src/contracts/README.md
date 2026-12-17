@@ -275,3 +275,10 @@ In Personal and Connect, Studio sets this field only for an approved import afte
 The client checks the clean worktree, branch and commit before creating the settings file.
 The original manual operation on the main checkout leaves the field empty.
 An older client needs an update for automatic setup in a worktree.
+
+On 2026-12-17, the development amendment to link revision 4 added the optional TerminalImage call at field 49.
+It uses the existing credited upload stream.
+The website sends images only for an owner shell through UploadTerminalImage.
+A client without the call cannot store a paste.
+The website also receives a component's repository source path when available.
+These changes apply to personal and shared installations.

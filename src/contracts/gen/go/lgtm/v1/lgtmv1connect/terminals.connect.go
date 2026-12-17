@@ -44,6 +44,9 @@ const (
 	// TerminalServiceAttachTerminalProcedure is the fully-qualified name of the TerminalService's
 	// AttachTerminal RPC.
 	TerminalServiceAttachTerminalProcedure = "/lgtm.v1.TerminalService/AttachTerminal"
+	// TerminalServiceUploadTerminalImageProcedure is the fully-qualified name of the TerminalService's
+	// UploadTerminalImage RPC.
+	TerminalServiceUploadTerminalImageProcedure = "/lgtm.v1.TerminalService/UploadTerminalImage"
 	// TerminalServiceWriteTerminalProcedure is the fully-qualified name of the TerminalService's
 	// WriteTerminal RPC.
 	TerminalServiceWriteTerminalProcedure = "/lgtm.v1.TerminalService/WriteTerminal"
@@ -70,6 +73,8 @@ type TerminalServiceClient interface {
 	OpenTerminal(context.Context, *connect.Request[v1.OpenTerminalRequest]) (*connect.Response[v1.OpenTerminalResponse], error)
 	// AttachTerminal streams a terminal's output from an offset.
 	AttachTerminal(context.Context, *connect.Request[v1.AttachTerminalRequest]) (*connect.ServerStreamForClient[v1.AttachTerminalResponse], error)
+	// UploadTerminalImage saves one clipboard image for the current owner shell.
+	UploadTerminalImage(context.Context, *connect.Request[v1.UploadTerminalImageRequest]) (*connect.Response[v1.UploadTerminalImageResponse], error)
 	// WriteTerminal sends input to a terminal. Its read limit is 8 KiB.
 	WriteTerminal(context.Context, *connect.Request[v1.WriteTerminalRequest]) (*connect.Response[v1.WriteTerminalResponse], error)
 	// ResizeTerminal resizes a terminal.
@@ -116,6 +121,12 @@ func NewTerminalServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(terminalServiceMethods.ByName("AttachTerminal")),
 			connect.WithClientOptions(opts...),
 		),
+		uploadTerminalImage: connect.NewClient[v1.UploadTerminalImageRequest, v1.UploadTerminalImageResponse](
+			httpClient,
+			baseURL+TerminalServiceUploadTerminalImageProcedure,
+			connect.WithSchema(terminalServiceMethods.ByName("UploadTerminalImage")),
+			connect.WithClientOptions(opts...),
+		),
 		writeTerminal: connect.NewClient[v1.WriteTerminalRequest, v1.WriteTerminalResponse](
 			httpClient,
 			baseURL+TerminalServiceWriteTerminalProcedure,
@@ -151,14 +162,15 @@ func NewTerminalServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 
 // terminalServiceClient implements TerminalServiceClient.
 type terminalServiceClient struct {
-	watchTerminals   *connect.Client[v1.WatchTerminalsRequest, v1.WatchTerminalsResponse]
-	openTerminal     *connect.Client[v1.OpenTerminalRequest, v1.OpenTerminalResponse]
-	attachTerminal   *connect.Client[v1.AttachTerminalRequest, v1.AttachTerminalResponse]
-	writeTerminal    *connect.Client[v1.WriteTerminalRequest, v1.WriteTerminalResponse]
-	resizeTerminal   *connect.Client[v1.ResizeTerminalRequest, v1.ResizeTerminalResponse]
-	takeOverTerminal *connect.Client[v1.TakeOverTerminalRequest, v1.TakeOverTerminalResponse]
-	renameTerminal   *connect.Client[v1.RenameTerminalRequest, v1.RenameTerminalResponse]
-	closeTerminal    *connect.Client[v1.CloseTerminalRequest, v1.CloseTerminalResponse]
+	watchTerminals      *connect.Client[v1.WatchTerminalsRequest, v1.WatchTerminalsResponse]
+	openTerminal        *connect.Client[v1.OpenTerminalRequest, v1.OpenTerminalResponse]
+	attachTerminal      *connect.Client[v1.AttachTerminalRequest, v1.AttachTerminalResponse]
+	uploadTerminalImage *connect.Client[v1.UploadTerminalImageRequest, v1.UploadTerminalImageResponse]
+	writeTerminal       *connect.Client[v1.WriteTerminalRequest, v1.WriteTerminalResponse]
+	resizeTerminal      *connect.Client[v1.ResizeTerminalRequest, v1.ResizeTerminalResponse]
+	takeOverTerminal    *connect.Client[v1.TakeOverTerminalRequest, v1.TakeOverTerminalResponse]
+	renameTerminal      *connect.Client[v1.RenameTerminalRequest, v1.RenameTerminalResponse]
+	closeTerminal       *connect.Client[v1.CloseTerminalRequest, v1.CloseTerminalResponse]
 }
 
 // WatchTerminals calls lgtm.v1.TerminalService.WatchTerminals.
@@ -174,6 +186,11 @@ func (c *terminalServiceClient) OpenTerminal(ctx context.Context, req *connect.R
 // AttachTerminal calls lgtm.v1.TerminalService.AttachTerminal.
 func (c *terminalServiceClient) AttachTerminal(ctx context.Context, req *connect.Request[v1.AttachTerminalRequest]) (*connect.ServerStreamForClient[v1.AttachTerminalResponse], error) {
 	return c.attachTerminal.CallServerStream(ctx, req)
+}
+
+// UploadTerminalImage calls lgtm.v1.TerminalService.UploadTerminalImage.
+func (c *terminalServiceClient) UploadTerminalImage(ctx context.Context, req *connect.Request[v1.UploadTerminalImageRequest]) (*connect.Response[v1.UploadTerminalImageResponse], error) {
+	return c.uploadTerminalImage.CallUnary(ctx, req)
 }
 
 // WriteTerminal calls lgtm.v1.TerminalService.WriteTerminal.
@@ -210,6 +227,8 @@ type TerminalServiceHandler interface {
 	OpenTerminal(context.Context, *connect.Request[v1.OpenTerminalRequest]) (*connect.Response[v1.OpenTerminalResponse], error)
 	// AttachTerminal streams a terminal's output from an offset.
 	AttachTerminal(context.Context, *connect.Request[v1.AttachTerminalRequest], *connect.ServerStream[v1.AttachTerminalResponse]) error
+	// UploadTerminalImage saves one clipboard image for the current owner shell.
+	UploadTerminalImage(context.Context, *connect.Request[v1.UploadTerminalImageRequest]) (*connect.Response[v1.UploadTerminalImageResponse], error)
 	// WriteTerminal sends input to a terminal. Its read limit is 8 KiB.
 	WriteTerminal(context.Context, *connect.Request[v1.WriteTerminalRequest]) (*connect.Response[v1.WriteTerminalResponse], error)
 	// ResizeTerminal resizes a terminal.
@@ -252,6 +271,12 @@ func NewTerminalServiceHandler(svc TerminalServiceHandler, opts ...connect.Handl
 		connect.WithSchema(terminalServiceMethods.ByName("AttachTerminal")),
 		connect.WithHandlerOptions(opts...),
 	)
+	terminalServiceUploadTerminalImageHandler := connect.NewUnaryHandler(
+		TerminalServiceUploadTerminalImageProcedure,
+		svc.UploadTerminalImage,
+		connect.WithSchema(terminalServiceMethods.ByName("UploadTerminalImage")),
+		connect.WithHandlerOptions(opts...),
+	)
 	terminalServiceWriteTerminalHandler := connect.NewUnaryHandler(
 		TerminalServiceWriteTerminalProcedure,
 		svc.WriteTerminal,
@@ -290,6 +315,8 @@ func NewTerminalServiceHandler(svc TerminalServiceHandler, opts ...connect.Handl
 			terminalServiceOpenTerminalHandler.ServeHTTP(w, r)
 		case TerminalServiceAttachTerminalProcedure:
 			terminalServiceAttachTerminalHandler.ServeHTTP(w, r)
+		case TerminalServiceUploadTerminalImageProcedure:
+			terminalServiceUploadTerminalImageHandler.ServeHTTP(w, r)
 		case TerminalServiceWriteTerminalProcedure:
 			terminalServiceWriteTerminalHandler.ServeHTTP(w, r)
 		case TerminalServiceResizeTerminalProcedure:
@@ -319,6 +346,10 @@ func (UnimplementedTerminalServiceHandler) OpenTerminal(context.Context, *connec
 
 func (UnimplementedTerminalServiceHandler) AttachTerminal(context.Context, *connect.Request[v1.AttachTerminalRequest], *connect.ServerStream[v1.AttachTerminalResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.TerminalService.AttachTerminal is not implemented"))
+}
+
+func (UnimplementedTerminalServiceHandler) UploadTerminalImage(context.Context, *connect.Request[v1.UploadTerminalImageRequest]) (*connect.Response[v1.UploadTerminalImageResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.TerminalService.UploadTerminalImage is not implemented"))
 }
 
 func (UnimplementedTerminalServiceHandler) WriteTerminal(context.Context, *connect.Request[v1.WriteTerminalRequest]) (*connect.Response[v1.WriteTerminalResponse], error) {

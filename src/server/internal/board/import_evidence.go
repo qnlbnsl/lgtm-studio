@@ -76,6 +76,7 @@ func importExclusions(ctx context.Context, q querier, project string) (string, e
 func validateImportRecords(ctx context.Context, q querier, project string, checks []*acceptance.Check) (string, error) {
 	var tree string
 	var screens map[string]bool
+	structured := slices.ContainsFunc(checks, func(c *acceptance.Check) bool { return acceptance.Tag(c, "components") != "" })
 	for _, c := range checks {
 		if key := acceptance.Tag(c, "suite"); key != "" {
 			run, _, ok := strings.Cut(c.Evidence, " ")
@@ -103,7 +104,7 @@ func validateImportRecords(ctx context.Context, q querier, project string, check
 			}
 		}
 		screen, count := acceptance.Tag(c, "screen"), acceptance.Tag(c, "screens")
-		if screen == "" && count == "" {
+		if screen == "" && count == "" && acceptance.Tag(c, "components") == "" {
 			continue
 		}
 		if screens == nil {
@@ -129,6 +130,11 @@ func validateImportRecords(ctx context.Context, q querier, project string, check
 				views[view] = true
 				screens[s.Id] = true
 			}
+			if structured {
+				if reason := componentCoverage(&record); reason != "" {
+					return reason, nil
+				}
+			}
 			for _, f := range record.Fields {
 				if f.Match == linkv1.FieldMatch_FIELD_MATCH_UNCHECKED || f.Match == linkv1.FieldMatch_FIELD_MATCH_UNSPECIFIED {
 					return "Check every recorded mockup field against the contract.", nil
@@ -146,4 +152,31 @@ func validateImportRecords(ctx context.Context, q querier, project string, check
 		}
 	}
 	return "", nil
+}
+
+// Source and demo objects are resolved at the pinned commit by record_mocks.
+// A reviewer must still exercise the controls and check actual reuse.
+func componentCoverage(record *linkv1.RecordMocksRequest) string {
+	screenPaths := map[string]bool{}
+	for _, screen := range record.Screens {
+		screenPaths[screen.Path] = true
+		for _, state := range screen.States {
+			screenPaths[state.Path] = true
+		}
+	}
+	covered := map[string]bool{}
+	for _, component := range record.Components {
+		if component.SourcePath == "" || component.DemoPath == "" || component.SourcePath == component.DemoPath || screenPaths[component.DemoPath] || screenPaths[component.SourcePath] || len(component.ScreenIds) == 0 {
+			return "Give each component a committed source, a separate interactive demo and the screens that use it. Check " + component.Name + "."
+		}
+		for _, id := range component.ScreenIds {
+			covered[id] = true
+		}
+	}
+	for _, screen := range record.Screens {
+		if !covered[screen.Id] {
+			return "Link " + screen.Name + " to its reusable components with source paths and demos. A capture alone cannot complete the import."
+		}
+	}
+	return ""
 }

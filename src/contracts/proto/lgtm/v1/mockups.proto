@@ -202,6 +202,8 @@ message MockComponent {
   string note = 5;
   // True when it has a demonstration page.
   bool has_demo = 6;
+  // A repository-relative source path at the recorded commit, when supplied.
+  string source_path = 7;
 }
 
 // MockField is one field of a record that the screens show.

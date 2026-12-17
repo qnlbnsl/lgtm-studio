@@ -394,7 +394,7 @@ func readMocks(ctx context.Context, q querier, t target) (*webv1.MockupState, er
 	}
 	for _, c := range m.record.Components {
 		view.Components = append(view.Components, &webv1.MockComponent{Id: c.Id, Name: c.Name, Real: c.Real, Note: c.Note,
-			HasDemo: c.DemoPath != "", ScreenIds: c.ScreenIds})
+			HasDemo: c.DemoPath != "", SourcePath: c.SourcePath, ScreenIds: c.ScreenIds})
 	}
 	for _, f := range m.record.Fields {
 		view.Fields = append(view.Fields, &webv1.MockField{Entity: f.Entity, Name: f.Name, Sample: f.Sample,

@@ -1052,7 +1052,9 @@ type MockComponent struct {
 	// A note about the component.
 	Note string `protobuf:"bytes,5,opt,name=note,proto3" json:"note,omitempty"`
 	// True when it has a demonstration page.
-	HasDemo       bool `protobuf:"varint,6,opt,name=has_demo,json=hasDemo,proto3" json:"has_demo,omitempty"`
+	HasDemo bool `protobuf:"varint,6,opt,name=has_demo,json=hasDemo,proto3" json:"has_demo,omitempty"`
+	// A repository-relative source path at the recorded commit, when supplied.
+	SourcePath    string `protobuf:"bytes,7,opt,name=source_path,json=sourcePath,proto3" json:"source_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1127,6 +1129,13 @@ func (x *MockComponent) GetHasDemo() bool {
 		return x.HasDemo
 	}
 	return false
+}
+
+func (x *MockComponent) GetSourcePath() string {
+	if x != nil {
+		return x.SourcePath
+	}
+	return ""
 }
 
 // MockField is one field of a record that the screens show.
@@ -2714,7 +2723,7 @@ const file_lgtm_v1_mockups_proto_rawDesc = "" +
 	"\x06to_rev\x18\x04 \x01(\rR\x05toRev\x12*\n" +
 	"\x02at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x02at\x12\x19\n" +
 	"\bagent_id\x18\x06 \x01(\tR\aagentId\x12\x12\n" +
-	"\x04seen\x18\a \x01(\bR\x04seen\"\x95\x01\n" +
+	"\x04seen\x18\a \x01(\bR\x04seen\"\xb6\x01\n" +
 	"\rMockComponent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -2722,7 +2731,9 @@ const file_lgtm_v1_mockups_proto_rawDesc = "" +
 	"\n" +
 	"screen_ids\x18\x04 \x03(\tR\tscreenIds\x12\x12\n" +
 	"\x04note\x18\x05 \x01(\tR\x04note\x12\x19\n" +
-	"\bhas_demo\x18\x06 \x01(\bR\ahasDemo\"\xad\x01\n" +
+	"\bhas_demo\x18\x06 \x01(\bR\ahasDemo\x12\x1f\n" +
+	"\vsource_path\x18\a \x01(\tR\n" +
+	"sourcePath\"\xad\x01\n" +
 	"\tMockField\x12\x16\n" +
 	"\x06entity\x18\x01 \x01(\tR\x06entity\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
