@@ -1289,7 +1289,8 @@ type Agent struct {
 	// The short subject of the worker assignment, independent of its opening instructions.
 	AssignmentLabel *string `protobuf:"bytes,41,opt,name=assignment_label,json=assignmentLabel,proto3,oneof" json:"assignment_label,omitempty"`
 	// The sprint of the worker assignment when known.
-	AssignmentSprintId *string `protobuf:"bytes,42,opt,name=assignment_sprint_id,json=assignmentSprintId,proto3,oneof" json:"assignment_sprint_id,omitempty"`
+	AssignmentSprintId *string        `protobuf:"bytes,42,opt,name=assignment_sprint_id,json=assignmentSprintId,proto3,oneof" json:"assignment_sprint_id,omitempty"`
+	ContextTarget      *ContextTarget `protobuf:"bytes,48,opt,name=context_target,json=contextTarget,proto3" json:"context_target,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -1602,6 +1603,13 @@ func (x *Agent) GetAssignmentSprintId() string {
 		return *x.AssignmentSprintId
 	}
 	return ""
+}
+
+func (x *Agent) GetContextTarget() *ContextTarget {
+	if x != nil {
+		return x.ContextTarget
+	}
+	return nil
 }
 
 // ContextUse is the latest reading of how much of the context window a conversation uses.
@@ -4342,7 +4350,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"3\n" +
 	"\tAgentList\x12&\n" +
-	"\x06agents\x18\x01 \x03(\v2\x0e.lgtm.v1.AgentR\x06agents\"\xd9\x10\n" +
+	"\x06agents\x18\x01 \x03(\v2\x0e.lgtm.v1.AgentR\x06agents\"\x98\x11\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -4390,7 +4398,8 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x0fmodel_selection\x18' \x01(\v2\x1c.lgtm.v1.AgentModelSelectionR\x0emodelSelection\x12\x17\n" +
 	"\achat_id\x18( \x01(\tR\x06chatId\x12.\n" +
 	"\x10assignment_label\x18) \x01(\tH\x0fR\x0fassignmentLabel\x88\x01\x01\x125\n" +
-	"\x14assignment_sprint_id\x18* \x01(\tH\x10R\x12assignmentSprintId\x88\x01\x01B\v\n" +
+	"\x14assignment_sprint_id\x18* \x01(\tH\x10R\x12assignmentSprintId\x88\x01\x01\x12=\n" +
+	"\x0econtext_target\x180 \x01(\v2\x16.lgtm.v1.ContextTargetR\rcontextTargetB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x0e\n" +
@@ -4842,18 +4851,19 @@ var file_lgtm_v1_agents_proto_goTypes = []any{
 	(*timestamppb.Timestamp)(nil),            // 57: google.protobuf.Timestamp
 	(RunMode)(0),                             // 58: lgtm.v1.RunMode
 	(*AgentModelSelection)(nil),              // 59: lgtm.v1.AgentModelSelection
-	(*ModelOverrideGrant)(nil),               // 60: lgtm.v1.ModelOverrideGrant
-	(*ModelResolution)(nil),                  // 61: lgtm.v1.ModelResolution
-	(*ModelContinuationValidation)(nil),      // 62: lgtm.v1.ModelContinuationValidation
-	(InteractiveSupport)(0),                  // 63: lgtm.v1.InteractiveSupport
-	(ModelEffort)(0),                         // 64: lgtm.v1.ModelEffort
-	(ModelLaunchTier)(0),                     // 65: lgtm.v1.ModelLaunchTier
-	(*CreateModelProjectIntentRequest)(nil),  // 66: lgtm.v1.CreateModelProjectIntentRequest
-	(*GrantModelOverrideRequest)(nil),        // 67: lgtm.v1.GrantModelOverrideRequest
-	(*RevokeModelOverrideRequest)(nil),       // 68: lgtm.v1.RevokeModelOverrideRequest
-	(*CreateModelProjectIntentResponse)(nil), // 69: lgtm.v1.CreateModelProjectIntentResponse
-	(*GrantModelOverrideResponse)(nil),       // 70: lgtm.v1.GrantModelOverrideResponse
-	(*RevokeModelOverrideResponse)(nil),      // 71: lgtm.v1.RevokeModelOverrideResponse
+	(*ContextTarget)(nil),                    // 60: lgtm.v1.ContextTarget
+	(*ModelOverrideGrant)(nil),               // 61: lgtm.v1.ModelOverrideGrant
+	(*ModelResolution)(nil),                  // 62: lgtm.v1.ModelResolution
+	(*ModelContinuationValidation)(nil),      // 63: lgtm.v1.ModelContinuationValidation
+	(InteractiveSupport)(0),                  // 64: lgtm.v1.InteractiveSupport
+	(ModelEffort)(0),                         // 65: lgtm.v1.ModelEffort
+	(ModelLaunchTier)(0),                     // 66: lgtm.v1.ModelLaunchTier
+	(*CreateModelProjectIntentRequest)(nil),  // 67: lgtm.v1.CreateModelProjectIntentRequest
+	(*GrantModelOverrideRequest)(nil),        // 68: lgtm.v1.GrantModelOverrideRequest
+	(*RevokeModelOverrideRequest)(nil),       // 69: lgtm.v1.RevokeModelOverrideRequest
+	(*CreateModelProjectIntentResponse)(nil), // 70: lgtm.v1.CreateModelProjectIntentResponse
+	(*GrantModelOverrideResponse)(nil),       // 71: lgtm.v1.GrantModelOverrideResponse
+	(*RevokeModelOverrideResponse)(nil),      // 72: lgtm.v1.RevokeModelOverrideResponse
 }
 var file_lgtm_v1_agents_proto_depIdxs = []int32{
 	15, // 0: lgtm.v1.WatchAgentsResponse.all:type_name -> lgtm.v1.AgentList
@@ -4873,88 +4883,89 @@ var file_lgtm_v1_agents_proto_depIdxs = []int32{
 	0,  // 14: lgtm.v1.Agent.run_mode_change:type_name -> lgtm.v1.RunModeChangeState
 	57, // 15: lgtm.v1.Agent.terminal_dialog_since:type_name -> google.protobuf.Timestamp
 	59, // 16: lgtm.v1.Agent.model_selection:type_name -> lgtm.v1.AgentModelSelection
-	57, // 17: lgtm.v1.ContextUse.observed_at:type_name -> google.protobuf.Timestamp
-	3,  // 18: lgtm.v1.AgentFailure.reason:type_name -> lgtm.v1.AgentFailureReason
-	21, // 19: lgtm.v1.WatchThreadResponse.all:type_name -> lgtm.v1.ThreadItemList
-	22, // 20: lgtm.v1.WatchThreadResponse.saved:type_name -> lgtm.v1.ThreadItem
-	56, // 21: lgtm.v1.WatchThreadResponse.position:type_name -> lgtm.v1.FeedPosition
-	22, // 22: lgtm.v1.ThreadItemList.items:type_name -> lgtm.v1.ThreadItem
-	57, // 23: lgtm.v1.ThreadItem.began_at:type_name -> google.protobuf.Timestamp
-	8,  // 24: lgtm.v1.ThreadItem.kind:type_name -> lgtm.v1.ThreadItemKind
-	27, // 25: lgtm.v1.ThreadItem.tool:type_name -> lgtm.v1.ThreadTool
-	28, // 26: lgtm.v1.ThreadItem.note:type_name -> lgtm.v1.ThreadNote
-	5,  // 27: lgtm.v1.ThreadItem.origin:type_name -> lgtm.v1.MessageOrigin
-	6,  // 28: lgtm.v1.ThreadItem.delivery:type_name -> lgtm.v1.MessageDelivery
-	25, // 29: lgtm.v1.ThreadItem.references:type_name -> lgtm.v1.MessageReference
-	24, // 30: lgtm.v1.ThreadItem.attachments:type_name -> lgtm.v1.Attachment
-	23, // 31: lgtm.v1.ThreadItem.phase_steps:type_name -> lgtm.v1.PhaseSteps
-	60, // 32: lgtm.v1.ThreadItem.model_override_grant:type_name -> lgtm.v1.ModelOverrideGrant
-	61, // 33: lgtm.v1.ThreadItem.model_resolution:type_name -> lgtm.v1.ModelResolution
-	62, // 34: lgtm.v1.ThreadItem.continuation_validation:type_name -> lgtm.v1.ModelContinuationValidation
-	57, // 35: lgtm.v1.ThreadItem.turn_opened_at:type_name -> google.protobuf.Timestamp
-	4,  // 36: lgtm.v1.Attachment.kind:type_name -> lgtm.v1.AttachmentKind
-	26, // 37: lgtm.v1.MessageReference.file:type_name -> lgtm.v1.MessageFileReference
-	12, // 38: lgtm.v1.ThreadTool.status:type_name -> lgtm.v1.ToolStatus
-	7,  // 39: lgtm.v1.ThreadTool.kind:type_name -> lgtm.v1.ToolKind
-	9,  // 40: lgtm.v1.ThreadNote.kind:type_name -> lgtm.v1.ThreadNoteKind
-	61, // 41: lgtm.v1.ThreadNote.model_resolution:type_name -> lgtm.v1.ModelResolution
-	60, // 42: lgtm.v1.ThreadNote.model_grant:type_name -> lgtm.v1.ModelOverrideGrant
-	31, // 43: lgtm.v1.WatchHarnessChoicesResponse.all:type_name -> lgtm.v1.HarnessChoiceList
-	32, // 44: lgtm.v1.WatchHarnessChoicesResponse.saved:type_name -> lgtm.v1.HarnessChoice
-	56, // 45: lgtm.v1.WatchHarnessChoicesResponse.position:type_name -> lgtm.v1.FeedPosition
-	32, // 46: lgtm.v1.HarnessChoiceList.choices:type_name -> lgtm.v1.HarnessChoice
-	33, // 47: lgtm.v1.HarnessChoice.description:type_name -> lgtm.v1.HarnessDescription
-	10, // 48: lgtm.v1.HarnessChoice.failure:type_name -> lgtm.v1.HarnessDescriptionFailure
-	63, // 49: lgtm.v1.HarnessChoice.interactive_support:type_name -> lgtm.v1.InteractiveSupport
-	34, // 50: lgtm.v1.HarnessDescription.modes:type_name -> lgtm.v1.HarnessOption
-	34, // 51: lgtm.v1.HarnessDescription.default_model_efforts:type_name -> lgtm.v1.HarnessOption
-	35, // 52: lgtm.v1.HarnessDescription.models:type_name -> lgtm.v1.HarnessModel
-	11, // 53: lgtm.v1.HarnessDescription.levels:type_name -> lgtm.v1.PermissionLevel
-	34, // 54: lgtm.v1.HarnessModel.efforts:type_name -> lgtm.v1.HarnessOption
-	64, // 55: lgtm.v1.HarnessModel.normalized_effort:type_name -> lgtm.v1.ModelEffort
-	65, // 56: lgtm.v1.HarnessModel.launch_tiers:type_name -> lgtm.v1.ModelLaunchTier
-	64, // 57: lgtm.v1.HarnessModel.fixed_effort_semantics:type_name -> lgtm.v1.ModelEffort
-	25, // 58: lgtm.v1.SendMessageRequest.references:type_name -> lgtm.v1.MessageReference
-	22, // 59: lgtm.v1.ListThreadItemsResponse.items:type_name -> lgtm.v1.ThreadItem
-	11, // 60: lgtm.v1.SetAgentLevelRequest.level:type_name -> lgtm.v1.PermissionLevel
-	58, // 61: lgtm.v1.ChangeAgentRunModeRequest.run_mode:type_name -> lgtm.v1.RunMode
-	66, // 62: lgtm.v1.AgentService.CreateModelProjectIntent:input_type -> lgtm.v1.CreateModelProjectIntentRequest
-	67, // 63: lgtm.v1.AgentService.GrantModelOverride:input_type -> lgtm.v1.GrantModelOverrideRequest
-	68, // 64: lgtm.v1.AgentService.RevokeModelOverride:input_type -> lgtm.v1.RevokeModelOverrideRequest
-	13, // 65: lgtm.v1.AgentService.WatchAgents:input_type -> lgtm.v1.WatchAgentsRequest
-	19, // 66: lgtm.v1.AgentService.WatchThread:input_type -> lgtm.v1.WatchThreadRequest
-	29, // 67: lgtm.v1.AgentService.WatchHarnessChoices:input_type -> lgtm.v1.WatchHarnessChoicesRequest
-	36, // 68: lgtm.v1.AgentService.SendMessage:input_type -> lgtm.v1.SendMessageRequest
-	38, // 69: lgtm.v1.AgentService.CancelReply:input_type -> lgtm.v1.CancelReplyRequest
-	40, // 70: lgtm.v1.AgentService.StopAgent:input_type -> lgtm.v1.StopAgentRequest
-	42, // 71: lgtm.v1.AgentService.ResumeAgent:input_type -> lgtm.v1.ResumeAgentRequest
-	44, // 72: lgtm.v1.AgentService.ListThreadItems:input_type -> lgtm.v1.ListThreadItemsRequest
-	46, // 73: lgtm.v1.AgentService.GetToolOutput:input_type -> lgtm.v1.GetToolOutputRequest
-	48, // 74: lgtm.v1.AgentService.SetAgentLevel:input_type -> lgtm.v1.SetAgentLevelRequest
-	50, // 75: lgtm.v1.AgentService.SetAgentChoices:input_type -> lgtm.v1.SetAgentChoicesRequest
-	52, // 76: lgtm.v1.AgentService.CompactAgent:input_type -> lgtm.v1.CompactAgentRequest
-	54, // 77: lgtm.v1.AgentService.ChangeAgentRunMode:input_type -> lgtm.v1.ChangeAgentRunModeRequest
-	69, // 78: lgtm.v1.AgentService.CreateModelProjectIntent:output_type -> lgtm.v1.CreateModelProjectIntentResponse
-	70, // 79: lgtm.v1.AgentService.GrantModelOverride:output_type -> lgtm.v1.GrantModelOverrideResponse
-	71, // 80: lgtm.v1.AgentService.RevokeModelOverride:output_type -> lgtm.v1.RevokeModelOverrideResponse
-	14, // 81: lgtm.v1.AgentService.WatchAgents:output_type -> lgtm.v1.WatchAgentsResponse
-	20, // 82: lgtm.v1.AgentService.WatchThread:output_type -> lgtm.v1.WatchThreadResponse
-	30, // 83: lgtm.v1.AgentService.WatchHarnessChoices:output_type -> lgtm.v1.WatchHarnessChoicesResponse
-	37, // 84: lgtm.v1.AgentService.SendMessage:output_type -> lgtm.v1.SendMessageResponse
-	39, // 85: lgtm.v1.AgentService.CancelReply:output_type -> lgtm.v1.CancelReplyResponse
-	41, // 86: lgtm.v1.AgentService.StopAgent:output_type -> lgtm.v1.StopAgentResponse
-	43, // 87: lgtm.v1.AgentService.ResumeAgent:output_type -> lgtm.v1.ResumeAgentResponse
-	45, // 88: lgtm.v1.AgentService.ListThreadItems:output_type -> lgtm.v1.ListThreadItemsResponse
-	47, // 89: lgtm.v1.AgentService.GetToolOutput:output_type -> lgtm.v1.GetToolOutputResponse
-	49, // 90: lgtm.v1.AgentService.SetAgentLevel:output_type -> lgtm.v1.SetAgentLevelResponse
-	51, // 91: lgtm.v1.AgentService.SetAgentChoices:output_type -> lgtm.v1.SetAgentChoicesResponse
-	53, // 92: lgtm.v1.AgentService.CompactAgent:output_type -> lgtm.v1.CompactAgentResponse
-	55, // 93: lgtm.v1.AgentService.ChangeAgentRunMode:output_type -> lgtm.v1.ChangeAgentRunModeResponse
-	78, // [78:94] is the sub-list for method output_type
-	62, // [62:78] is the sub-list for method input_type
-	62, // [62:62] is the sub-list for extension type_name
-	62, // [62:62] is the sub-list for extension extendee
-	0,  // [0:62] is the sub-list for field type_name
+	60, // 17: lgtm.v1.Agent.context_target:type_name -> lgtm.v1.ContextTarget
+	57, // 18: lgtm.v1.ContextUse.observed_at:type_name -> google.protobuf.Timestamp
+	3,  // 19: lgtm.v1.AgentFailure.reason:type_name -> lgtm.v1.AgentFailureReason
+	21, // 20: lgtm.v1.WatchThreadResponse.all:type_name -> lgtm.v1.ThreadItemList
+	22, // 21: lgtm.v1.WatchThreadResponse.saved:type_name -> lgtm.v1.ThreadItem
+	56, // 22: lgtm.v1.WatchThreadResponse.position:type_name -> lgtm.v1.FeedPosition
+	22, // 23: lgtm.v1.ThreadItemList.items:type_name -> lgtm.v1.ThreadItem
+	57, // 24: lgtm.v1.ThreadItem.began_at:type_name -> google.protobuf.Timestamp
+	8,  // 25: lgtm.v1.ThreadItem.kind:type_name -> lgtm.v1.ThreadItemKind
+	27, // 26: lgtm.v1.ThreadItem.tool:type_name -> lgtm.v1.ThreadTool
+	28, // 27: lgtm.v1.ThreadItem.note:type_name -> lgtm.v1.ThreadNote
+	5,  // 28: lgtm.v1.ThreadItem.origin:type_name -> lgtm.v1.MessageOrigin
+	6,  // 29: lgtm.v1.ThreadItem.delivery:type_name -> lgtm.v1.MessageDelivery
+	25, // 30: lgtm.v1.ThreadItem.references:type_name -> lgtm.v1.MessageReference
+	24, // 31: lgtm.v1.ThreadItem.attachments:type_name -> lgtm.v1.Attachment
+	23, // 32: lgtm.v1.ThreadItem.phase_steps:type_name -> lgtm.v1.PhaseSteps
+	61, // 33: lgtm.v1.ThreadItem.model_override_grant:type_name -> lgtm.v1.ModelOverrideGrant
+	62, // 34: lgtm.v1.ThreadItem.model_resolution:type_name -> lgtm.v1.ModelResolution
+	63, // 35: lgtm.v1.ThreadItem.continuation_validation:type_name -> lgtm.v1.ModelContinuationValidation
+	57, // 36: lgtm.v1.ThreadItem.turn_opened_at:type_name -> google.protobuf.Timestamp
+	4,  // 37: lgtm.v1.Attachment.kind:type_name -> lgtm.v1.AttachmentKind
+	26, // 38: lgtm.v1.MessageReference.file:type_name -> lgtm.v1.MessageFileReference
+	12, // 39: lgtm.v1.ThreadTool.status:type_name -> lgtm.v1.ToolStatus
+	7,  // 40: lgtm.v1.ThreadTool.kind:type_name -> lgtm.v1.ToolKind
+	9,  // 41: lgtm.v1.ThreadNote.kind:type_name -> lgtm.v1.ThreadNoteKind
+	62, // 42: lgtm.v1.ThreadNote.model_resolution:type_name -> lgtm.v1.ModelResolution
+	61, // 43: lgtm.v1.ThreadNote.model_grant:type_name -> lgtm.v1.ModelOverrideGrant
+	31, // 44: lgtm.v1.WatchHarnessChoicesResponse.all:type_name -> lgtm.v1.HarnessChoiceList
+	32, // 45: lgtm.v1.WatchHarnessChoicesResponse.saved:type_name -> lgtm.v1.HarnessChoice
+	56, // 46: lgtm.v1.WatchHarnessChoicesResponse.position:type_name -> lgtm.v1.FeedPosition
+	32, // 47: lgtm.v1.HarnessChoiceList.choices:type_name -> lgtm.v1.HarnessChoice
+	33, // 48: lgtm.v1.HarnessChoice.description:type_name -> lgtm.v1.HarnessDescription
+	10, // 49: lgtm.v1.HarnessChoice.failure:type_name -> lgtm.v1.HarnessDescriptionFailure
+	64, // 50: lgtm.v1.HarnessChoice.interactive_support:type_name -> lgtm.v1.InteractiveSupport
+	34, // 51: lgtm.v1.HarnessDescription.modes:type_name -> lgtm.v1.HarnessOption
+	34, // 52: lgtm.v1.HarnessDescription.default_model_efforts:type_name -> lgtm.v1.HarnessOption
+	35, // 53: lgtm.v1.HarnessDescription.models:type_name -> lgtm.v1.HarnessModel
+	11, // 54: lgtm.v1.HarnessDescription.levels:type_name -> lgtm.v1.PermissionLevel
+	34, // 55: lgtm.v1.HarnessModel.efforts:type_name -> lgtm.v1.HarnessOption
+	65, // 56: lgtm.v1.HarnessModel.normalized_effort:type_name -> lgtm.v1.ModelEffort
+	66, // 57: lgtm.v1.HarnessModel.launch_tiers:type_name -> lgtm.v1.ModelLaunchTier
+	65, // 58: lgtm.v1.HarnessModel.fixed_effort_semantics:type_name -> lgtm.v1.ModelEffort
+	25, // 59: lgtm.v1.SendMessageRequest.references:type_name -> lgtm.v1.MessageReference
+	22, // 60: lgtm.v1.ListThreadItemsResponse.items:type_name -> lgtm.v1.ThreadItem
+	11, // 61: lgtm.v1.SetAgentLevelRequest.level:type_name -> lgtm.v1.PermissionLevel
+	58, // 62: lgtm.v1.ChangeAgentRunModeRequest.run_mode:type_name -> lgtm.v1.RunMode
+	67, // 63: lgtm.v1.AgentService.CreateModelProjectIntent:input_type -> lgtm.v1.CreateModelProjectIntentRequest
+	68, // 64: lgtm.v1.AgentService.GrantModelOverride:input_type -> lgtm.v1.GrantModelOverrideRequest
+	69, // 65: lgtm.v1.AgentService.RevokeModelOverride:input_type -> lgtm.v1.RevokeModelOverrideRequest
+	13, // 66: lgtm.v1.AgentService.WatchAgents:input_type -> lgtm.v1.WatchAgentsRequest
+	19, // 67: lgtm.v1.AgentService.WatchThread:input_type -> lgtm.v1.WatchThreadRequest
+	29, // 68: lgtm.v1.AgentService.WatchHarnessChoices:input_type -> lgtm.v1.WatchHarnessChoicesRequest
+	36, // 69: lgtm.v1.AgentService.SendMessage:input_type -> lgtm.v1.SendMessageRequest
+	38, // 70: lgtm.v1.AgentService.CancelReply:input_type -> lgtm.v1.CancelReplyRequest
+	40, // 71: lgtm.v1.AgentService.StopAgent:input_type -> lgtm.v1.StopAgentRequest
+	42, // 72: lgtm.v1.AgentService.ResumeAgent:input_type -> lgtm.v1.ResumeAgentRequest
+	44, // 73: lgtm.v1.AgentService.ListThreadItems:input_type -> lgtm.v1.ListThreadItemsRequest
+	46, // 74: lgtm.v1.AgentService.GetToolOutput:input_type -> lgtm.v1.GetToolOutputRequest
+	48, // 75: lgtm.v1.AgentService.SetAgentLevel:input_type -> lgtm.v1.SetAgentLevelRequest
+	50, // 76: lgtm.v1.AgentService.SetAgentChoices:input_type -> lgtm.v1.SetAgentChoicesRequest
+	52, // 77: lgtm.v1.AgentService.CompactAgent:input_type -> lgtm.v1.CompactAgentRequest
+	54, // 78: lgtm.v1.AgentService.ChangeAgentRunMode:input_type -> lgtm.v1.ChangeAgentRunModeRequest
+	70, // 79: lgtm.v1.AgentService.CreateModelProjectIntent:output_type -> lgtm.v1.CreateModelProjectIntentResponse
+	71, // 80: lgtm.v1.AgentService.GrantModelOverride:output_type -> lgtm.v1.GrantModelOverrideResponse
+	72, // 81: lgtm.v1.AgentService.RevokeModelOverride:output_type -> lgtm.v1.RevokeModelOverrideResponse
+	14, // 82: lgtm.v1.AgentService.WatchAgents:output_type -> lgtm.v1.WatchAgentsResponse
+	20, // 83: lgtm.v1.AgentService.WatchThread:output_type -> lgtm.v1.WatchThreadResponse
+	30, // 84: lgtm.v1.AgentService.WatchHarnessChoices:output_type -> lgtm.v1.WatchHarnessChoicesResponse
+	37, // 85: lgtm.v1.AgentService.SendMessage:output_type -> lgtm.v1.SendMessageResponse
+	39, // 86: lgtm.v1.AgentService.CancelReply:output_type -> lgtm.v1.CancelReplyResponse
+	41, // 87: lgtm.v1.AgentService.StopAgent:output_type -> lgtm.v1.StopAgentResponse
+	43, // 88: lgtm.v1.AgentService.ResumeAgent:output_type -> lgtm.v1.ResumeAgentResponse
+	45, // 89: lgtm.v1.AgentService.ListThreadItems:output_type -> lgtm.v1.ListThreadItemsResponse
+	47, // 90: lgtm.v1.AgentService.GetToolOutput:output_type -> lgtm.v1.GetToolOutputResponse
+	49, // 91: lgtm.v1.AgentService.SetAgentLevel:output_type -> lgtm.v1.SetAgentLevelResponse
+	51, // 92: lgtm.v1.AgentService.SetAgentChoices:output_type -> lgtm.v1.SetAgentChoicesResponse
+	53, // 93: lgtm.v1.AgentService.CompactAgent:output_type -> lgtm.v1.CompactAgentResponse
+	55, // 94: lgtm.v1.AgentService.ChangeAgentRunMode:output_type -> lgtm.v1.ChangeAgentRunModeResponse
+	79, // [79:95] is the sub-list for method output_type
+	63, // [63:79] is the sub-list for method input_type
+	63, // [63:63] is the sub-list for extension type_name
+	63, // [63:63] is the sub-list for extension extendee
+	0,  // [0:63] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_agents_proto_init() }

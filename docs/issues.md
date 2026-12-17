@@ -4635,7 +4635,15 @@ After the approved work passes verification, Studio commits the settings on the 
 Test suites stay in their existing file.
 Publication remains a separate decision.
 
-## 2333. A single passing check could hide unfinished work
+## 2333. Isolated agents missed the owner's context preferences
+
+On 2026-12-16, the owner requested a shared compaction threshold with model, repository and project overrides.
+The separate agent homes did not inherit the terminal's settings.
+In Personal and Connect, Studio now resolves the threshold when preparing the agent files.
+A later edit takes effect at the next agent start.
+The chat shows the launch target separately from the window reported by the harness.
+
+## 2334. A single passing check could hide unfinished work
 
 On 16 December 2026, the import reviewer could choose how many checks to report.
 A verdict for one check could therefore pass a larger assignment.
@@ -4644,7 +4652,7 @@ In Personal and Connect, an incomplete verdict leaves the work under review.
 A failed check returns the work to the team for repair.
 A later change to an explicitly checked design or mockup record requires another review before local delivery.
 
-## 2334. An agent row displayed the entire assignment
+## 2335. An agent row displayed the entire assignment
 
 On 16 December 2026, a team lead with no child task showed its opening instructions in the Task column.
 One row could occupy the whole window.

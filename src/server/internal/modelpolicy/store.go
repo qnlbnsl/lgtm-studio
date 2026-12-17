@@ -166,6 +166,7 @@ func (s *Service) readScope(ctx context.Context, q Querier, kind, id string) (*v
 			return nil, err
 		}
 		out.Revision = record.Revision
+		out.ContextPolicy = record.GetModelDefaults().GetContextPolicy()
 		out.GroupSlots = record.GetModelDefaults().GetGroupSlots()
 		out.WorkOverrides = record.GetModelDefaults().GetWorkOverrides()
 		var savedAt time.Time
@@ -231,6 +232,9 @@ func sources(scopes []*v1.ScopedModelOverrides, inv Inventory, version string) *
 	return out
 }
 func (s *Service) saveScope(ctx context.Context, tx *store.Tx, next *v1.ScopedModelOverrides, initialSnapshot string, ack *string) error {
+	if next.ContextPolicy != nil && !validContextPolicy(next.ContextPolicy) {
+		return invalid
+	}
 	kind, id := scopeKind(next.Scope)
 	data, err := proto.Marshal(next)
 	if err != nil {
@@ -248,6 +252,7 @@ func (s *Service) saveScope(ctx context.Context, tx *store.Tx, next *v1.ScopedMo
 		if old == nil {
 			old = &v1.ModelDefaults{}
 		}
+		old.ContextPolicy = next.ContextPolicy
 		old.GroupSlots = next.GroupSlots
 		old.WorkOverrides = next.WorkOverrides
 		if initialSnapshot != "" {

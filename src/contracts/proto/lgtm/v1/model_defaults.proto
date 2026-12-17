@@ -233,6 +233,27 @@ message ModelDefaultsScope {
   }
 }
 
+// A missing threshold inherits. Zero lets the harness use its own settings.
+// Positive values are compaction targets in tokens, never a larger model window.
+message ContextPolicy {
+  optional uint32 tokens = 1;
+  repeated ModelContextOverride models = 2;
+}
+
+message ModelContextOverride {
+  string harness = 1;
+  string model_id = 2;
+  uint32 tokens = 3;
+}
+
+// A receipt for the settings Studio sent at the last start.
+message ContextTarget {
+  uint32 tokens = 1;
+  string source = 2;
+  string model_id = 3;
+  bool model_override = 4;
+}
+
 // ScopedModelOverrides is a bounded model-policy record.
 message ScopedModelOverrides {
   // The one target scope.
@@ -249,6 +270,7 @@ message ScopedModelOverrides {
   string author_user_id = 6;
   // The server-assigned save time.
   google.protobuf.Timestamp saved_at = 7;
+  ContextPolicy context_policy = 8;
 }
 
 // ModelDefaults is a bounded model-policy record.
@@ -261,6 +283,7 @@ message ModelDefaults {
   string acknowledged_list_version = 3;
   // The snapshot used by the one-time atomic fill.
   string initial_sign_in_snapshot_id = 4;
+  ContextPolicy context_policy = 5;
 }
 
 // ModelAdapterAlias binds a launch alias to one adapter release.
@@ -739,6 +762,8 @@ message ModelDefaultsEdit {
     ModelGroupSlot reset_group = 3;
     ModelWorkKey reset_work = 4;
     bool reset_all = 5;
+    // An empty policy resets this level to inherited values.
+    ContextPolicy context_policy = 6;
   }
 }
 

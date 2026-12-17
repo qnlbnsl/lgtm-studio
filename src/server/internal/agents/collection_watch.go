@@ -172,6 +172,11 @@ func agentCollectionSource[T any](topic, snapshot, load string, scan func(pgx.Ro
 // loadAgentContinuation reads current assignment authority in the watch's snapshot. Stored
 // projections can predate this field, and their assignment can have ended since the last report.
 func (s *Service) loadAgentContinuation(ctx context.Context, tx *store.ReadTx, agent *webv1.Agent) error {
+	if s.LoadContextTarget != nil {
+		if err := s.LoadContextTarget(ctx, tx, agent); err != nil {
+			return err
+		}
+	}
 	if s.modelPolicy == nil || agent.ModelSelection == nil {
 		return nil
 	}

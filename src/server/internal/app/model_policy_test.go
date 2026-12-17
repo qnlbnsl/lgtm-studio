@@ -170,6 +170,7 @@ func TestReviewClaudeAdvertisedAliasesLaunch(t *testing.T) {
 			if n := storetest.Scalar[int](t, f.obs, "SELECT count(*) FROM model_default_scopes"); n != 0 {
 				t.Fatal("The fixture must have no saved model defaults.")
 			}
+			request.ModelOverrides = &webv1.ScopedModelOverrides{ContextPolicy: &webv1.ContextPolicy{Models: []*webv1.ModelContextOverride{{Harness: "claude", ModelId: "claude-opus-5-5", Tokens: 230000}}}}
 			response, err := f.web.CreateProject(t.Context(), projectRequest(request, "claude-alias-start"))
 			if !tc.ok {
 				if connect.CodeOf(err) != connect.CodeFailedPrecondition {
@@ -208,6 +209,11 @@ func TestReviewClaudeAdvertisedAliasesLaunch(t *testing.T) {
 			start := command.GetStartAgent()
 			if start == nil || (start.RunMode == linkv1.AgentRunMode_AGENT_RUN_MODE_INTERACTIVE) != tc.native || start.LaunchPolicy.Placement.RunMode != expectedMode {
 				t.Fatal("native placement did not reach the executable command")
+			}
+			raw := storetest.Scalar[[]byte](t, f.obs, "SELECT context_target FROM agent_start_setups WHERE agent_id=$1", start.AgentId)
+			var target webv1.ContextTarget
+			if err := proto.Unmarshal(raw, &target); err != nil || target.Tokens != 230000 || target.Source != "project" || !target.ModelOverride {
+				t.Fatalf("context override missing at launch: %v %v", &target, err)
 			}
 
 		})

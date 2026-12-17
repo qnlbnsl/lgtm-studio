@@ -234,3 +234,12 @@ body:has(.studio-launch) .models-page:not(.model-guided) .model-save-actions { f
 .model-pairings label { display: grid; gap: var(--space-1); min-width: 0; }
 .model-pairings select { width: 100%; min-width: 0; }
 .model-pairing { display: grid; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--color-line); border-radius: var(--radius-sm); }
+
+.model-filter-bar { flex-wrap: wrap; }
+.context-settings { display: grid; gap: var(--space-3); min-width: 0; overflow-wrap: anywhere; }
+.context-settings :is(.select, .input, .field) { min-width: 0; max-width: 100%; width: 100%; }
+.context-settings :is(h3, p) { margin: 0; }
+.context-settings h3 { padding-top: var(--space-2); }
+.context-settings .model-text-action { justify-self: start; }
+.context-rule { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: var(--space-2); align-items: center; border-top: 1px solid var(--color-line); padding-top: var(--space-3); }
+.context-rule .field { grid-column: 1/-1; }

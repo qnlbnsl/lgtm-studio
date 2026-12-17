@@ -279,3 +279,19 @@ extrasTest('Project Settings sets the model and effort of the lead', async ({ pa
   expect(second.body).toMatchObject({ agentId: lead.id, modelId: 'haiku' });
   expect(second.body.effortId).toBeUndefined();
 });
+
+extrasTest('context meter uses the launch threshold and keeps the smaller native window', async ({ page, peer }) => {
+  const contextTarget = { tokens: 400000, source: 'repository', modelId: 'opus', modelOverride: true };
+  await openLead(page, peer, idle(2n, { context: context(120000n, 1000000n), contextTarget }), [goal, answer]);
+  await expect(share(page)).toHaveText('30%');
+  saveAgent(peer, idle(2n, { context: context(120000n, 200000n), contextTarget }));
+  await expect(share(page)).toHaveText('60%');
+  await region(page).getByRole('button', { name: 'Context usage' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Context usage' });
+  await expect(dialog).toContainText('Repository · Model override');
+  await expect(dialog).toContainText('smaller window');
+  await dialog.getByRole('button', { name: 'Compact now' }).click();
+  const request = await call(peer.compact.calls, 0, 'Compact from meter');
+  expect(request.body).toMatchObject({ agentId: lead.id });
+  request.reply({ turn: 3n });
+});

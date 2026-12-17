@@ -777,3 +777,10 @@ button.resizer.edge { cursor: pointer; }
   .folder-picker .input { font-size: var(--text-input); }
   .folder-picker-list { max-height: none; }
 }
+
+.composer .context-meter { display: inline-flex; align-items: center; flex: none; border: 0; padding: 0 var(--space-1); color: var(--color-muted); background: transparent; font-size: var(--text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
+.composer .context-meter:hover { color: var(--color-text); background: var(--color-surface); border-radius: var(--radius-sm); }
+.composer .context-meter .ctxuse { padding: 0; color: inherit; }
+.composer .context-meter .warn-text { color: var(--color-warn); }
+.composer .context-values { white-space: pre; }
+@container (max-width: 540px) { .context-meter .context-values { display: none; } }

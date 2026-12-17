@@ -130,6 +130,14 @@ func (s *Service) SetModelDefaults(ctx context.Context, r *connect.Request[v1.Se
 		}
 		for _, edit := range r.Msg.Edits {
 			switch c := edit.GetChange().(type) {
+			case *v1.ModelDefaultsEdit_ContextPolicy:
+				if !validContextPolicy(c.ContextPolicy) {
+					return nil, invalid
+				}
+				next.ContextPolicy = proto.CloneOf(c.ContextPolicy)
+				if next.ContextPolicy.Tokens == nil && len(next.ContextPolicy.Models) == 0 {
+					next.ContextPolicy = nil
+				}
 			case *v1.ModelDefaultsEdit_GroupSlot:
 				g := proto.CloneOf(c.GroupSlot)
 				if g == nil || g.Ladder == nil {

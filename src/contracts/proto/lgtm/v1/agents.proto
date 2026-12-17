@@ -294,6 +294,7 @@ message Agent {
   optional string assignment_label = 41;
   // The sprint of the worker assignment when known.
   optional string assignment_sprint_id = 42;
+  ContextTarget context_target = 48;
 }
 
 // ContextUse is the latest reading of how much of the context window a conversation uses.

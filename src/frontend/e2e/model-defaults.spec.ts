@@ -623,7 +623,7 @@ modelTest('Reset and Inherit confirmation actions stage resetAll edits without s
   await save(page);
   await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
   writes.length = 0;
-  await page.getByRole('button', { name: 'Inherit everything', ...exact }).click();
+  await page.getByRole('button', { name: 'Inherit model choices', ...exact }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Inherit', ...exact }).click();
   expect(writes).toHaveLength(0);
   await save(page);
@@ -713,7 +713,7 @@ modelTest('the status line shows the service match, difference action, scoped lo
   await expect(panel(page, 'Project lead').getByRole('button', { name: 'Use group default: Project lead', ...exact })).toHaveCount(1);
 });
 
-modelTest('Use all of Studio’s picks and Inherit everything require confirmation and stage their edits', async ({ page, rig }) => {
+modelTest('Use all of Studio’s picks and Inherit model choices require confirmation and stage their edits', async ({ page, rig }) => {
   await page.goto(rig.origin + '/#/settings?section=models');
   await pick(page, complexityCell(page, 'Medium'), 'Medium');
   await panel(page).getByRole('button', { name: 'Add a fallback', ...exact }).click();
@@ -732,7 +732,7 @@ modelTest('Use all of Studio’s picks and Inherit everything require confirmati
   await panel(page).getByRole('button', { name: 'Add a fallback', ...exact }).click();
   await save(page);
   await expect(page.getByRole('status').filter({ hasText: 'Model choices saved.' })).toBeVisible();
-  await page.getByRole('button', { name: 'Inherit everything', ...exact }).click();
+  await page.getByRole('button', { name: 'Inherit model choices', ...exact }).click();
   await expect(page.getByRole('dialog')).toContainText('Server logic');
   await page.getByRole('dialog').getByRole('button', { name: 'Inherit', ...exact }).click();
   await expect(page.getByRole('status').filter({ hasText: 'unsaved' })).toBeVisible();
@@ -753,4 +753,33 @@ modelTest('a test writer can prefer an independent counterpart and keep it after
   await expect(part.getByRole('button', { name: 'Remove pairing', ...exact })).toBeVisible();
   await part.getByRole('button', { name: 'Remove pairing', ...exact }).click();
   await expect(part.getByRole('button', { name: 'Remove pairing', ...exact })).toHaveCount(0);
+});
+
+modelTest('context settings inherit a threshold and reset model overrides separately', async ({ page, rig }) => {
+  await page.goto(rig.origin + '/#/settings?section=models');
+  const writes = await captureWrites(page);
+  const open = page.getByRole('button', { name: 'Context management', ...exact });
+  const modal = page.getByRole('dialog', { name: 'Context management' });
+  const apply = modal.getByRole('button', { name: 'Apply to draft' });
+  await open.click();
+  await modal.getByLabel('Automatic compaction').selectOption('custom');
+  await modal.getByRole('spinbutton').fill('310000');
+  await modal.getByLabel('Model to override').selectOption({ index: 1 });
+  await modal.getByRole('button', { name: 'Add override' }).click();
+  await modal.getByRole('spinbutton').last().fill('145000');
+  await apply.click();
+  await save(page);
+  expect(writes[0]).toMatchObject({ edits: [{ contextPolicy: { tokens: 310000, models: [{ tokens: 145000 }] } }] });
+  await page.goto(rig.origin + '/#/r/lgtm/settings/models');
+  await open.click();
+  await expect(modal.getByLabel('Automatic compaction')).toContainText(/310.?000/);
+  await modal.getByLabel('Automatic compaction').selectOption('native');
+  await apply.click();
+  await save(page);
+  expect(writes[1]).toMatchObject({ edits: [{ contextPolicy: { tokens: 0 } }] });
+  await open.click();
+  await modal.getByRole('button', { name: 'Reset context to inherited settings' }).click();
+  await apply.click();
+  await save(page);
+  expect(writes[2]?.edits).toEqual([{ contextPolicy: {} }]);
 });

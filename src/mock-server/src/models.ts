@@ -119,6 +119,7 @@ export function sampleModels(initialHarnesses = ['claude', 'codex']) {
         if (!req.previewSources || toJsonString(ModelSourceRevisionsSchema, current.sources!) !== toJsonString(ModelSourceRevisionsSchema, req.previewSources)) throw new ConnectError('Model availability changed.', Code.FailedPrecondition);
         if (req.initialFill && !filled) { stored.groupSlots = current.suggestedUpdates; filled = true; }
         for (const { change: c } of req.edits) {
+          if (c.case === 'contextPolicy') stored.contextPolicy = c.value;
           if (c.case === 'resetAll') { stored.groupSlots = []; stored.workOverrides = []; }
           if (c.case === 'groupSlot' || c.case === 'resetGroup') {
             stored.groupSlots = stored.groupSlots.filter((s) => slotId(s) !== slotId(c.value));
