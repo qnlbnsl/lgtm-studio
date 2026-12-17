@@ -93,6 +93,9 @@ func runAccount(ctx context.Context, q machines.Querier, runID string, notice bo
 	} else {
 		fmt.Fprintf(&b, "Test run %s is %s.\n", run.GetId(), stateWord(run.GetState().String(), "TEST_RUN_STATE_"))
 	}
+	if run.GetItemsFailed() > 0 && run.GetFinishedAt() != nil {
+		fmt.Fprintf(&b, "For all recorded failures and their saved output, call read_test_run with run_id %s%s0 and follow each next page.\n", runID, failurePageMarker)
+	}
 	fmt.Fprintf(&b, "Items: %d, done %d, failed %d. Test time %d ms.", run.GetItems(), run.GetItemsDone(), run.GetItemsFailed(), run.GetTestMilliseconds())
 	if run.GetFinishedAt() != nil {
 		fmt.Fprintf(&b, " Wall time %d ms.", run.GetWallMilliseconds())
@@ -189,4 +192,30 @@ func outputTail(output string) string {
 		start++
 	}
 	return output[start:]
+}
+
+// Failure pages reuse the run reference so existing clients can follow them.
+// Only finished runs have stable result ordering. Each read checks repository
+// access in ReadTestRun before resolving the reference.
+const failurePageMarker = "#failures-"
+
+func failurePage(ctx context.Context, q machines.Querier, runID string, offset int) (string, error) {
+	rows, err := readResults(ctx, q, runID, "outcome = ANY($2) AND EXISTS (SELECT 1 FROM test_runs tr WHERE tr.id=r.run_id AND tr.finished_at IS NOT NULL)", "r.suite_key, r.os, r.item", listedFailures+1, offset)
+	if err != nil || len(rows) == 0 {
+		return "", err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Test run %s. Recorded failures beginning at %d.\n", runID, offset+1)
+	for i, item := range rows {
+		line := fmt.Sprintf("\n%d. %s on %s: %s %s in %d ms.\n%s\n", offset+i+1, item.GetSuiteKey(), item.GetOs(), item.GetItem(), stateWord(item.GetOutcome().String(), "TEST_ITEM_OUTCOME_"), item.GetDurationMilliseconds(), item.GetOutput())
+		// One screened result fits within the account limit. Keep room for
+		// the next reference and never split a result across two pages.
+		if i == listedFailures || b.Len()+len(line) > accountLimit-200 {
+			fmt.Fprintf(&b, "\nNext page: call read_test_run with run_id %s%s%d\n", runID, failurePageMarker, offset+i)
+			return b.String(), nil
+		}
+		b.WriteString(line)
+	}
+	b.WriteString("\nEnd of recorded failures.\n")
+	return b.String(), nil
 }

@@ -4736,3 +4736,11 @@ Whole commands get a default budget of thirty minutes and file commands get two 
 The existing stop rule allows three times that budget.
 An explicit owner budget still wins.
 The client runs at most two file commands in parallel and divides Go compilation slots between packages.
+
+## 2343. A reviewer can only see the first failures of a large test run
+
+The test report lists at most twenty failures and shortens long outputs.
+An import reviewer could not check the remaining failures.
+State: Fixed on 17 December 2026 in the test run service.
+A completed report links to pages of the saved, screened output.
+Each page checks that the caller belongs to the same repository.

@@ -103,3 +103,63 @@ func TestFailedListKeepsScreenedDiagnostic(t *testing.T) {
 		t.Fatal(leg, f.notices)
 	}
 }
+
+func TestFailurePagesAreCompleteAndScoped(t *testing.T) {
+	f := newFixture(t, "failure_pages")
+	runner := f.addMachine(t, "runner", "Linux", "amd64", true)
+	source := uploadPresetSource(t, f, "a", "go.mod")
+	var items []string
+	var failures []*linkv1.TestItemResult
+	for i := range 128 {
+		name := fmt.Sprintf("pkg/Test%03d", i)
+		items = append(items, name)
+		output := fmt.Sprintf("early-%03d", i) + strings.Repeat("x", 3200) + fmt.Sprintf("late-%03d", i)
+		failures = append(failures, &linkv1.TestItemResult{Item: name, Outcome: linkv1.TestItemOutcome_TEST_ITEM_OUTCOME_FAILED, Output: &output})
+	}
+	id := startPoolLeg(t, f, source, runner, items)
+	if err := f.part.pass(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	job := f.commands.take(runner)[0].GetRunTestPart().GetJobId()
+	f.report(t, runner, f.part.testResults, &linkv1.Event{Report: &linkv1.Event_TestResults{TestResults: &linkv1.TestResults{JobId: job, Results: failures}}})
+	f.report(t, runner, f.part.testPartEnded, &linkv1.Event{Report: &linkv1.Event_TestPartEnded{TestPartEnded: &linkv1.TestPartEnded{JobId: job, ResultCount: 128}}})
+	f.write(t, func(ctx context.Context, tx *store.Tx) error {
+		read := func(agent, key string) (string, error) {
+			out, err := f.part.ReadTestRun(ctx, tx, agent, &linkv1.ReadTestRunRequest{RunId: key})
+			return out.GetText(), err
+		}
+		summary, err := read(f.agent, id)
+		if err != nil || !strings.Contains(summary, id+failurePageMarker+"0") {
+			t.Fatalf("missing page: %v %.300s", err, summary)
+		}
+		for _, key := range []string{id + "#failures--1", id + "#failures-128", id + "#failures-0x"} {
+			if _, err := read(f.agent, key); err == nil {
+				t.Fatal("invalid reference accepted", key)
+			}
+		}
+		key := id + failurePageMarker + "0"
+		if _, err := read(newID(t), key); err == nil {
+			t.Fatal("unrelated agent read a page")
+		}
+		var all strings.Builder
+		for range 128 {
+			page, err := read(f.agent, key)
+			if err != nil || len(page) > accountLimit {
+				t.Fatal("bad page", err, len(page))
+			}
+			all.WriteString(page)
+			_, next, more := strings.Cut(page, "\nNext page: call read_test_run with run_id ")
+			if !more {
+				break
+			}
+			key = strings.TrimSpace(next)
+		}
+		text := all.String()
+		for _, failure := range failures {
+			if strings.Count(text, failure.GetOutput()) != 1 {
+				t.Fatalf("incorrect evidence for %s", failure.GetItem())
+			}
+		}
+		return nil
+	})
+}
