@@ -94,7 +94,8 @@ The complexity of a task is its size: `low`, `medium` or `high`. Every task has 
 - A worker's last answer is its report, and a report is a claim. Check it against the diff, the code and a check you run yourself.
 - Compare the changed files with the task. A change outside the task is removed or justified before you commit.
 - Refuse work in which a builder changed or weakened a test.
-- A worker that stopped, failed or never answered has not succeeded. Start a replacement with the evidence of the first attempt.
+- If Studio refuses a message, call `read_worker` to check the worker and get its current assignment. Keep a live worker. If the assignment changed and still covers the work, retry the undelivered message once with the current assignment.
+- Silence or a refused message does not establish failure. Replace a stopped or failed worker only when recovery cannot continue its work. Give the replacement the branch and evidence from the first attempt.
 
 ## Committing
 

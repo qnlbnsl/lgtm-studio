@@ -176,8 +176,18 @@ func (s *Service) validateContinuation(ctx context.Context, tx *store.Tx, b *v1.
 	req.UseConfiguredRunModes = false
 	req.RunMode = r.Placement.RunMode
 	result, err := s.catalog().Resolve(req)
-	if err != nil || result.Selection == nil || !samePlacement(r.Placement, placementPB(result.Selection.Placement)) {
+	if err != nil || result.Selection == nil {
 		return nil, ErrAssignment
+	}
+	current := placementPB(result.Selection.Placement)
+	if !samePlacement(r.Placement, current) {
+		renewed, err := VerifiedSessionRenewal(ctx, tx, r.Selection.Harness, r.Placement, current)
+		if err != nil {
+			return nil, err
+		}
+		if !renewed {
+			return nil, ErrAssignment
+		}
 	}
 	id, err := store.NewID()
 	if err != nil {
@@ -190,6 +200,28 @@ func (s *Service) validateContinuation(ctx context.Context, tx *store.Tx, b *v1.
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO model_policy_continuations(id,assignment_id,evidence) VALUES($1,$2,$3)`, id, b.AssignmentId, encoded)
 	return v, err
+}
+
+// VerifiedSessionRenewal distinguishes a background refresh from a new login.
+// A login advances both revisions. A refresh advances only document_revision.
+// Keep the actual process bound to its original launch and observations. Only
+// continuity of the same session may use this exception, never a new launch.
+func VerifiedSessionRenewal(ctx context.Context, q Querier, harness string, prior, current *v1.ModelPlacement) (bool, error) {
+	if prior == nil || current == nil || prior.MachineId != current.MachineId ||
+		prior.SignInId != current.SignInId || prior.RunMode != current.RunMode ||
+		prior.SignInId == "" || strings.HasPrefix(prior.SignInId, "local:") ||
+		prior.CredentialRevision == 0 || current.CredentialRevision <= prior.CredentialRevision {
+		return false, nil
+	}
+	var verified bool
+	err := q.QueryRow(ctx, `SELECT EXISTS (
+    SELECT 1 FROM sign_ins s JOIN sign_in_machines m ON m.sign_in_id=s.id
+    WHERE s.id=$1 AND s.harness=$2 AND s.enabled AND s.registry_id<>'' AND s.sync_session
+      AND s.revision>0 AND s.revision<=$3 AND s.document_revision=$4
+      AND m.machine_id=$5 AND m.state='works' AND m.session_revision=s.document_revision
+      AND m.description_revision=s.document_revision AND m.harness_description IS NOT NULL
+)`, prior.SignInId, harness, prior.CredentialRevision, current.CredentialRevision, prior.MachineId).Scan(&verified)
+	return verified, err
 }
 
 func samePlacement(a, b *v1.ModelPlacement) bool {

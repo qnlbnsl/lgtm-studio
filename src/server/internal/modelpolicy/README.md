@@ -102,7 +102,12 @@ A governed assignment retains its immutable resolution and its original launch b
 A process that used a task grant cannot be reused for another assignment.
 `ValidateContinuation` preserves an active assignment's original authority while rechecking hard eligibility.
 A preference edit alone does not replace an active exact-choice grant.
-A changed classification, account revision, run mode, observed identity, or assignment binding refuses delivery.
+A changed classification, account, run mode, observed identity or assignment binding refuses delivery.
+A background renewal advances the session document revision alone.
+The worker can continue when the same machine has verified the new session and its model profile.
+A fresh login advances the account revision past the worker's launch revision and prevents this reuse.
+The original launch and its observations retain their exact credential revision.
+New launches and new task assignments still require an exact match.
 An unused task grant is also bound to the classification revision captured at issuance.
 The server saves continuation evidence with each executable message.
 The outbox repeats validation immediately before transport.

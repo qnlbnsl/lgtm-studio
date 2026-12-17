@@ -151,7 +151,8 @@ A task is the only context the worker has. Write it so that it stands alone.
 - A report that claims a check without its command and exit code is not done.
 - Compare the changed files with the task. A change outside the task is removed or justified before you commit.
 - Refuse work in which a builder changed or weakened a test.
-- A worker that stopped, failed or never answered has not succeeded. Start a replacement with the evidence of the first attempt.
+- If Studio refuses a message, call `read_worker` to check the worker and get its current assignment. Keep a live worker. If the assignment changed and still covers the work, retry the undelivered message once with the current assignment.
+- Silence or a refused message does not establish failure. Replace a stopped or failed worker only when recovery cannot continue its work. Give the replacement the branch and evidence from the first attempt.
 - When the same fault comes back a second time, read your own task again before you blame the worker.
 - Label each result as planned, built, tested, merged or deployed. Never claim more than the evidence shows.
 

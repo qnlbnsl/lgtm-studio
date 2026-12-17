@@ -306,11 +306,21 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		// An automatic restart revalidates the placement above. A newer credential for
 		// the same Studio sign-in and an updated inventory can keep that session.
 		// Mode switches still require the exact credential revision.
-		if (chatID != "" || recovering || req.automatic && req.withoutTurn) && !handoff && priorPlacement != nil &&
-			savedSignIn != "" && savedSignIn == priorPlacement.SignInId && machineID == priorPlacement.MachineId &&
+		if !handoff && priorPlacement != nil && savedSignIn != "" &&
+			savedSignIn == priorPlacement.SignInId && machineID == priorPlacement.MachineId &&
 			priorPlacement.CredentialRevision > 0 && resolution.Placement.GetCredentialRevision() >= priorPlacement.CredentialRevision {
-			priorPlacement.CredentialRevision = resolution.Placement.CredentialRevision
-			priorPlacement.InventoryRevision = resolution.Placement.InventoryRevision
+			keep := chatID != "" || recovering || req.automatic && req.withoutTurn
+			if !keep && hadSession && req.modelRetry == nil {
+				// A manual resume can also follow a verified background refresh.
+				keep, err = modelpolicy.VerifiedSessionRenewal(ctx, tx, lead.harness, priorPlacement, resolution.Placement)
+				if err != nil {
+					return 0, err
+				}
+			}
+			if keep {
+				priorPlacement.CredentialRevision = resolution.Placement.CredentialRevision
+				priorPlacement.InventoryRevision = resolution.Placement.InventoryRevision
+			}
 		}
 		// Inventory revisions cover every machine and usage window. A local
 		// credential revision is a digest, so it must still match exactly.
