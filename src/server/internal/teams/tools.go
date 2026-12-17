@@ -49,7 +49,7 @@ func (p *Part) CallTool(ctx context.Context, tx *store.Tx, machineID string, req
 		return refusal, err
 	}
 	// Keep logs and conversation text out of receipts. Check the caller on each read.
-	if req.GetReadActionRun() != nil || req.GetReadPromotedChat() != nil || req.GetReadWorker() != nil {
+	if req.GetReadDesignRecord() != nil || req.GetReadActionRun() != nil || req.GetReadPromotedChat() != nil || req.GetReadWorker() != nil {
 		return p.call(ctx, tx, machineID, req)
 	}
 	// A lookup and a source read of the Architecture agent change nothing, and their text may hold
@@ -230,7 +230,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			return answer(ctx, tx, machineID, req)
 		}
 		return nil, connect.NewError(connect.CodeUnimplemented, errArchitectureMissing)
-	case *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup, *linkv1.CallToolRequest_Openpencil:
+	case *linkv1.CallToolRequest_ReadDesignRecord, *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup, *linkv1.CallToolRequest_Openpencil:
 		if record := p.parts().mockups; record != nil {
 			return record(ctx, tx, machineID, req)
 		}

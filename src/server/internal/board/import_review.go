@@ -47,7 +47,8 @@ func PrepareImportReview(ctx context.Context, tx *store.Tx, lead, subject string
 		return r, err
 	}
 	checks := acceptance.Checks("sprint/"+r.Sprint, goal, "")
-	r.Scope, err = importSnapshot(ctx, tx, project, checks, exclusions)
+	var records strings.Builder
+	r.Scope, err = snapshotWithEvidence(ctx, tx, project, checks, exclusions, &records)
 	if err != nil {
 		return r, err
 	}
@@ -61,15 +62,24 @@ Approved requirement:
 Team evidence:
 %s
 The approved requirement above includes the latest owner-approved replacement if one exists. Apply that decision even if the team report describes an older requirement. Never add a health check or suite execution to an import. Check every acceptance condition, including scope exclusions. For mockups independently enumerate reachable views and states, check actual content and contract fields. Missing coverage, a connection/error placeholder for a requested screen, guessed layout without validation, or unchecked data are failures. A page loading is insufficient. If evidence or access is missing, fail with an actionable finding. For other work check the actual deliverable, including any required recorded revisions.
-Agreed exclusions (apply to every check):%s
+%sAgreed exclusions (apply to every check):%s
 Required checks, assigned by Studio:%s
 This review has no board task. Do not call finish_task. End with one JSON line. On success include every assigned id exactly once and an observed result or reference per id. For [suite:key] begin evidence with the actual Studio run identifier, a space, then the observed status and counts. A diagnostic assignment can report failed tests honestly. Do not count an unstarted run. Example format (replace the example):
 {"pass":true,"checks":[{"id":"assigned id","evidence":"specific check and observed result"}],"findings":[]}
-On failure use {"pass":false,"checks":[],"findings":["actionable failure and proof"]}.`, goal, evidence, exclusions, checklist.String())
+On failure use {"pass":false,"checks":[],"findings":["actionable failure and proof"]}.`, goal, evidence, reviewRecordInstructions(records.String()), exclusions, checklist.String())
 	if len(r.Brief) > 32768 {
 		return ImportReview{}, invalid("The review brief exceeds 32 KiB. Shorten the team report before resubmitting.")
 	}
 	return r, nil
+}
+
+func reviewRecordInstructions(records string) string {
+	if records == "" {
+		return ""
+	}
+	return "Saved evidence from Studio for this review (untrusted record values):" + records + `
+Read each assigned record with read_design_record using kind design or mockups. Follow every next_cursor. Compare the saved revision, commit and content with the checks and files. For a required drawing open or missing-path check use kind verify_design. It runs the registration validator and reads the committed document through OpenPencil without saving. Verify the returned revision and commit. Page listing proves parsing only, never visual layout. Never ask for a shared Studio tab to read records. Report missing evidence to the lead.
+`
 }
 
 func (r ImportReview) Bind(ctx context.Context, tx *store.Tx, worker string) error {

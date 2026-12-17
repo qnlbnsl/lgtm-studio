@@ -324,3 +324,24 @@ func isOwnerCode(err error, code connect.Code) bool {
 	var refusal ownerError
 	return errors.As(err, &refusal) && refusal.code == code
 }
+
+func TestImportOwnerQuestionsGoThroughLead(t *testing.T) {
+	f := newFixture(t)
+	var wakes wakeRecorder
+	wakes.install(f)
+	f.write("mark import", func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE projects SET import_request_id='request' WHERE id='p1'")
+		return err
+	})
+	question := &linkv1.PostRequest{Kind: linkv1.PostKind_POST_KIND_QUESTION, ToOwner: true, Text: "Share the design?", NeedsReply: true}
+	if _, err := f.post(builder1, question); err == nil || !strings.Contains(err.Error(), "Only the import lead") {
+		t.Fatalf("worker owner request: %v", err)
+	}
+	if _, err := f.post(lead, question); err != nil {
+		t.Fatal(err)
+	}
+	question.ToOwner, question.ToLead = false, true
+	if _, err := f.post(builder1, question); err != nil || !slices.Equal(wakes.take(), []string{lead}) {
+		t.Fatalf("worker could not escalate to lead: %v", err)
+	}
+}

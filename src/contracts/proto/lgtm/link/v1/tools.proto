@@ -161,8 +161,10 @@ message CallToolRequest {
     lgtm.v1.BrowserCommand browser_tab = 57;
     // Record a lesson for owner review, scoped to this agent.
     SubmitSessionReportRequest submit_session_report = 58;
+    // Read a saved design or mockup record in the current scope.
+    ReadDesignRecordRequest read_design_record = 59;
     // Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
-    // dedicated Architecture agent of a repository. The numbers 59 to 69 stay free for other work.
+    // dedicated Architecture agent of a repository. The numbers 60 to 69 stay free for other work.
     ArchitectureToolRequest architecture = 70;
 
     // Leave 20 unassigned, because the result's refusal uses it.
@@ -272,11 +274,31 @@ message CallToolResponse {
     BrowserTabResult browser_tab = 57;
     // Record a lesson for owner review, scoped to this agent.
     SubmitSessionReportResult submit_session_report = 58;
+    // A page of the saved record, with its revision.
+    ReadDesignRecordResult read_design_record = 59;
     // What the Architecture tool answered.
     ArchitectureToolResult architecture = 70;
     // The server refused the call.
     ToolRefusal refusal = 20;
   }
+}
+
+// ReadDesignRecordRequest takes its scope from the authenticated caller.
+message ReadDesignRecordRequest {
+  // Use design for the repository design or mockups for the current scope.
+  string kind = 1;
+  // Pass the previous page's next_cursor without modification.
+  optional string cursor = 2;
+}
+
+// ReadDesignRecordResult contains a bounded part of the saved record.
+message ReadDesignRecordResult {
+  // A missing record has revision zero.
+  uint64 revision = 1;
+  // Concatenate the fragments in order to read the complete JSON document.
+  string fragment = 2;
+  // Absent after the last fragment.
+  optional string next_cursor = 3;
 }
 
 // StartWorkerRequest asks the server to start a worker on the lead's machine and repository.

@@ -70,10 +70,20 @@ test('an approved import requires all three checks even without child tasks', as
   await expect(page.getByText('No tasks', exact)).toBeVisible();
   await page.getByRole('tab', { name: 'Acceptance', ...exact }).click();
 
-  await plan(request, { turns: [[{ call: { tool: 'move_sprint', result: 'submitted', arguments: {
-    sprint_id: sprint, to_phase_id: 'verify', output: 'The original tracked file contains fixture. No edits.',
-  } } }]] });
+  await plan(request, { turns: [[
+    { call: { tool: 'read_design_record', result: 'team-design', arguments: { kind: 'design' } } },
+    { call: { tool: 'ask_owner', result: 'team-question', arguments: { question: 'Share the Design view?' } } },
+    { call: { tool: 'move_sprint', result: 'submitted', arguments: {
+      sprint_id: sprint, to_phase_id: 'verify', output: 'The original tracked file contains fixture. No edits.',
+    } } },
+  ]] });
   const team = await startAgent(request, 'team', { role: 'team_lead', sprint_id: sprint, work_area: 'backend', task: title });
+  const design = await record(request, 'team-design') as { result: { isError: boolean; content: { text: string }[] } };
+  expect(design.result.isError).toBe(false);
+  expect(JSON.parse(design.result.content[0]!.text)).toMatchObject({ revision: 0, fragment: '' });
+  const question = await record(request, 'team-question') as { result: { isError: boolean; content: { text: string }[] } };
+  expect(question.result.isError).toBe(true);
+  expect(question.result.content[0]!.text).toContain('Only the import lead');
   await expect(panel.getByText('Under review', exact)).toHaveCount(3);
   const evidence = ['One tracked file, src/tracked.', 'The only line reads fixture.', 'The tracked file is unchanged.'];
   // The complete verdict comes after the notice preview's 4,096-byte limit.
@@ -94,9 +104,15 @@ test('an approved import requires all three checks even without child tasks', as
   await page.goto('/#/p/' + project + '/sprint/' + sprint + '/acceptance');
   await expect(panel.getByText('Under review', exact)).toHaveCount(3);
   await expect(panel).toContainText('0 of 3 verified');
-  await plan(request, { codex: true, turns: [[verdict(3)]] });
+  await plan(request, { codex: true, turns: [[
+    { call: { tool: 'read_design_record', result: 'reviewer-mockups', arguments: { kind: 'mockups' } } },
+    verdict(3),
+  ]] });
   const next = await startAgent(request, 'complete', review);
   expect(next).not.toBe(first);
+  const read = await record(request, 'reviewer-mockups') as { result: { isError: boolean; content: { text: string }[] } };
+  expect(read.result.isError).toBe(false);
+  expect(JSON.parse(read.result.content[0]!.text)).toMatchObject({ revision: 0, fragment: '' });
   await expect(panel).toContainText('3 of 3 verified');
   for (const proof of evidence) await expect(panel).toContainText(proof);
   await page.reload();

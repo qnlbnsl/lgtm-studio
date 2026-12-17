@@ -356,7 +356,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	}
 	// Refuse unlisted calls before performing local work such as packing and
 	// sending a checkout for run_tests. The server checks the stored role too.
-	if call.GetRecordDesign() != nil || scope.repositoryChat || scope.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT {
+	if call.GetRecordDesign() != nil || call.GetReadDesignRecord() != nil || scope.repositoryChat || scope.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT {
 		msg := call.ProtoReflect()
 		field := msg.WhichOneof(msg.Descriptor().Oneofs().ByName("tool"))
 		if field == nil || !slices.Contains(scope.names(), string(field.Name())) {
@@ -435,7 +435,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		request.Tool = &linkv1.CallToolRequest_RunTests{RunTests: tests}
 	case *linkv1.CallToolRequest_ReadTestRun, *linkv1.CallToolRequest_RunAction, *linkv1.CallToolRequest_ReadActionRun:
 		request.Tool = call.GetTool()
-	case *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup,
+	case *linkv1.CallToolRequest_ReadDesignRecord, *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup,
 		*linkv1.CallToolRequest_Openpencil:
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_SubmitSessionReport:

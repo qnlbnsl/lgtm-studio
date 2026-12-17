@@ -43,7 +43,7 @@ var partThreeALeadTools = []string{
 
 // partThreeAWorkerTools lists every tool a worker receives.
 var partThreeAWorkerTools = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",
-	"run_tests", "read_test_run", "ask_owner", "request_personal_file", "record_mocks", "reply_on_mockup", "run_action",
+	"run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file", "record_mocks", "read_design_record", "reply_on_mockup", "run_action",
 	"read_action_run", "browser_tab"}
 
 // partThreeAFixture is the fixture of sprint 7 with a client of WorkService.

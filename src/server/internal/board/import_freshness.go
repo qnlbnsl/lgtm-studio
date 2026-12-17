@@ -6,17 +6,24 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"google.golang.org/protobuf/proto"
 )
 
 // Bind each review only to the records its assignment names. Importing a
 // mockup later must not invalidate an earlier review of the design file.
 func importSnapshot(ctx context.Context, q querier, project string, checks []*acceptance.Check, exclusions string) ([32]byte, error) {
+	return snapshotWithEvidence(ctx, q, project, checks, exclusions, nil)
+}
+
+func snapshotWithEvidence(ctx context.Context, q querier, project string, checks []*acceptance.Check, exclusions string, brief *strings.Builder) ([32]byte, error) {
 	var design, mockups bool
 	var scope bytes.Buffer
 	scope.WriteString(exclusions)
@@ -26,20 +33,40 @@ func importSnapshot(ctx context.Context, q querier, project string, checks []*ac
 		mockups = mockups || acceptance.Tag(c, "screen") != "" || acceptance.Tag(c, "screens") != ""
 	}
 	for _, record := range []struct {
+		kind     string
 		required bool
 		query    string
 	}{
-		{design, "SELECT record FROM design_file_revisions WHERE repository_id=(SELECT repository_id FROM projects WHERE id=$1) ORDER BY revision DESC LIMIT 1"},
-		{mockups, "SELECT record FROM mockup_revisions WHERE scope='project:' || $1 ORDER BY revision DESC LIMIT 1"},
+		{"design", design, "SELECT revision,record FROM design_file_revisions WHERE repository_id=(SELECT repository_id FROM projects WHERE id=$1) ORDER BY revision DESC LIMIT 1"},
+		{"mockups", mockups, "SELECT revision,record FROM mockup_revisions WHERE scope='project:' || $1 ORDER BY revision DESC LIMIT 1"},
 	} {
 		if !record.required {
 			continue
 		}
+		var revision uint64
 		var raw []byte
-		if err := q.QueryRow(ctx, record.query, project).Scan(&raw); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		if err := q.QueryRow(ctx, record.query, project).Scan(&revision, &raw); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return [32]byte{}, err
 		}
 		fmt.Fprintf(&scope, "\x00%x", sha256.Sum256(raw))
+		if brief != nil {
+			fmt.Fprintf(brief, "\nStudio %s revision %d", record.kind, revision)
+			if revision == 0 {
+				brief.WriteString(" (no saved record)")
+				continue
+			}
+			if record.kind == "design" {
+				var d linkv1.RecordDesignRequest
+				if proto.Unmarshal(raw, &d) == nil {
+					fmt.Fprintf(brief, " at %.64q: file %.256q, %d supporting paths, %d values, %d flows.", d.Commit, d.File, len(d.SourcePaths), len(d.Values), len(d.Flows))
+				}
+			} else {
+				var m linkv1.RecordMocksRequest
+				if proto.Unmarshal(raw, &m) == nil {
+					fmt.Fprintf(brief, " at %.64q: %d screens, %d fields.", m.Commit, len(m.Screens), len(m.Fields))
+				}
+			}
+		}
 	}
 	return sha256.Sum256(scope.Bytes()), nil
 }

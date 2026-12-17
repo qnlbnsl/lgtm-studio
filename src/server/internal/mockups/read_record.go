@@ -1,0 +1,157 @@
+package mockups
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+// The authenticated agent determines both scopes. Never accept a checkout,
+// machine, repository or project from the model.
+func (s *Service) readDesignRecord(ctx context.Context, q querier, t target, req *linkv1.ReadDesignRecordRequest) (*linkv1.CallToolResponse, error) {
+	var revision uint64
+	var record proto.Message
+	var err error
+	switch req.GetKind() {
+	case "design", "verify_design":
+		var saved designRevision
+		saved, err = selectDesign(ctx, q, t.repositoryID)
+		if err == nil {
+			if req.Kind == "verify_design" {
+				if req.GetCursor() != "" {
+					return toolRefusal(errInvalid)
+				}
+				evidence, err := json.Marshal(s.verifyDesign(ctx, saved))
+				if err != nil {
+					return nil, err
+				}
+				return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadDesignRecord{ReadDesignRecord: &linkv1.ReadDesignRecordResult{Revision: saved.number, Fragment: string(evidence)}}}, nil
+			}
+			revision, record = saved.number, designFile(saved.record)
+		}
+	case "mockups":
+		var saved mockRevision
+		saved, err = selectMock(ctx, q, t.key(), "", 0)
+		if err == nil {
+			revision, record = uint64(saved.number), saved.record
+		}
+	default:
+		return toolRefusal(errInvalid)
+	}
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	page, err := recordPage(req, revision, record)
+	if errors.Is(err, errInvalid) {
+		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
+			Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: "The record changed or the cursor is invalid. Read again without a cursor.",
+		}}}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadDesignRecord{ReadDesignRecord: page}}, nil
+}
+
+const recordPageBytes = 8192
+
+func recordPage(req *linkv1.ReadDesignRecordRequest, revision uint64, record proto.Message) (*linkv1.ReadDesignRecordResult, error) {
+	result := &linkv1.ReadDesignRecordResult{Revision: revision}
+	if record == nil {
+		if req.GetCursor() != "" {
+			return nil, errInvalid
+		}
+		return result, nil
+	}
+	raw, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(record)
+	if err != nil {
+		return nil, err
+	}
+	// Proto JSON can vary in whitespace across processes. Bind every page to
+	// the exact compact bytes so a concurrent edit cannot splice two records.
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, raw); err != nil {
+		return nil, err
+	}
+	data := compact.Bytes()
+	key := fmt.Sprintf("%s:%d:%x", req.Kind, revision, sha256.Sum256(data))
+	start := 0
+	if cursor := req.GetCursor(); cursor != "" {
+		n, token, _ := strings.Cut(cursor, ":")
+		start, err = strconv.Atoi(n)
+		if err != nil || token != key || start <= 0 || start >= len(data) || !utf8.RuneStart(data[start]) {
+			return nil, errInvalid
+		}
+	}
+	end := min(start+recordPageBytes, len(data))
+	if end < len(data) {
+		for !utf8.RuneStart(data[end]) {
+			end--
+		}
+		result.NextCursor = proto.String(strconv.Itoa(end) + ":" + key)
+	}
+	result.Fragment = string(data[start:end])
+	return result, nil
+}
+
+// Run the same pre-write validation and committed editor read as Studio.
+// The only editor command is a fixed, non-mutating parser operation.
+type designEvidence struct {
+	Commit          string `json:"commit"`
+	PathsVerified   bool   `json:"paths_verified"`
+	MissingRejected bool   `json:"missing_source_rejected"`
+	SHA256          string `json:"drawing_sha256,omitempty"`
+	Editor          string `json:"openpencil"`
+	Pages           int    `json:"pages"`
+}
+
+func (s *Service) verifyDesign(ctx context.Context, saved designRevision) designEvidence {
+	d := saved.record
+	report := designEvidence{Commit: d.Commit, Editor: "not checked"}
+	if s.validateDesign(ctx, saved.place, d) != nil {
+		return report
+	}
+	report.PathsVerified = true
+	// A Git blob cannot have a child. Replace the supporting list so this
+	// check still exercises resolution when all 128 slots are already used.
+	probe := &linkv1.RecordDesignRequest{Commit: d.Commit, File: d.File, SourcePaths: []string{d.File + "/missing-source"}}
+	report.MissingRejected = errors.Is(s.validateDesign(ctx, saved.place, probe), errMissingPath)
+	ext := strings.ToLower(path.Ext(d.File))
+	if ext != ".fig" && ext != ".pen" {
+		report.Editor = "unsupported format"
+		return report
+	}
+	data, err := s.readEditorFile(ctx, editorFile{read: saved.place, name: d.File, commit: d.Commit})
+	if err != nil || len(data) == 0 {
+		report.Editor = "committed file unreadable"
+		return report
+	}
+	report.SHA256 = fmt.Sprintf("%x", sha256.Sum256(data))
+	result, edited, err := s.runOpenPencil(ctx, openPencilInput{Operation: "call", Tool: "list_pages", Arguments: json.RawMessage("{}")}, ext, data)
+	var parsed struct {
+		Pages []json.RawMessage `json:"pages"`
+	}
+	switch {
+	case errors.Is(err, errPencilUnavailable):
+		report.Editor = "unavailable"
+	case err != nil || edited != nil || json.Unmarshal(result, &parsed) != nil || parsed.Pages == nil:
+		report.Editor = "could not list pages"
+	default:
+		report.Editor = "listed pages"
+		report.Pages = len(parsed.Pages)
+	}
+	return report
+}

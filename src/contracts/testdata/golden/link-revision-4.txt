@@ -91,6 +91,7 @@ message lgtm.link.v1.CallToolRequest
   56 read_promoted_chat lgtm.link.v1.ReadPromotedChatRequest oneof=tool
   57 browser_tab lgtm.v1.BrowserCommand oneof=tool
   58 submit_session_report lgtm.link.v1.SubmitSessionReportRequest oneof=tool
+  59 read_design_record lgtm.link.v1.ReadDesignRecordRequest oneof=tool
   70 architecture lgtm.link.v1.ArchitectureToolRequest oneof=tool
 message lgtm.link.v1.CallToolResponse
   1 model_bindings lgtm.v1.ModelContinuationBinding repeated
@@ -142,8 +143,16 @@ message lgtm.link.v1.CallToolResponse
   56 read_promoted_chat lgtm.link.v1.ReadPromotedChatResult oneof=result
   57 browser_tab lgtm.link.v1.BrowserTabResult oneof=result
   58 submit_session_report lgtm.link.v1.SubmitSessionReportResult oneof=result
+  59 read_design_record lgtm.link.v1.ReadDesignRecordResult oneof=result
   70 architecture lgtm.link.v1.ArchitectureToolResult oneof=result
   20 refusal lgtm.link.v1.ToolRefusal oneof=result
+message lgtm.link.v1.ReadDesignRecordRequest
+  1 kind string
+  2 cursor string optional
+message lgtm.link.v1.ReadDesignRecordResult
+  1 revision uint64
+  2 fragment string
+  3 next_cursor string optional
 message lgtm.link.v1.StartWorkerRequest
   1 role lgtm.link.v1.WorkerRole
   2 task string

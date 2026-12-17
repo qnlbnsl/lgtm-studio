@@ -482,8 +482,16 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "submitSessionReport";
   } | {
     /**
+     * Read a saved design or mockup record in the current scope.
+     *
+     * @generated from field: lgtm.link.v1.ReadDesignRecordRequest read_design_record = 59;
+     */
+    value: ReadDesignRecordRequest;
+    case: "readDesignRecord";
+  } | {
+    /**
      * Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
-     * dedicated Architecture agent of a repository. The numbers 59 to 69 stay free for other work.
+     * dedicated Architecture agent of a repository. The numbers 60 to 69 stay free for other work.
      *
      * @generated from field: lgtm.link.v1.ArchitectureToolRequest architecture = 70;
      */
@@ -903,6 +911,14 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
     case: "submitSessionReport";
   } | {
     /**
+     * A page of the saved record, with its revision.
+     *
+     * @generated from field: lgtm.link.v1.ReadDesignRecordResult read_design_record = 59;
+     */
+    value: ReadDesignRecordResult;
+    case: "readDesignRecord";
+  } | {
+    /**
      * What the Architecture tool answered.
      *
      * @generated from field: lgtm.link.v1.ArchitectureToolResult architecture = 70;
@@ -925,6 +941,67 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
  * Use `create(CallToolResponseSchema)` to create a new message.
  */
 export declare const CallToolResponseSchema: GenMessage<CallToolResponse>;
+
+/**
+ * ReadDesignRecordRequest takes its scope from the authenticated caller.
+ *
+ * @generated from message lgtm.link.v1.ReadDesignRecordRequest
+ */
+export declare type ReadDesignRecordRequest = Message<"lgtm.link.v1.ReadDesignRecordRequest"> & {
+  /**
+   * Use design for the repository design or mockups for the current scope.
+   *
+   * @generated from field: string kind = 1;
+   */
+  kind: string;
+
+  /**
+   * Pass the previous page's next_cursor without modification.
+   *
+   * @generated from field: optional string cursor = 2;
+   */
+  cursor?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadDesignRecordRequest.
+ * Use `create(ReadDesignRecordRequestSchema)` to create a new message.
+ */
+export declare const ReadDesignRecordRequestSchema: GenMessage<ReadDesignRecordRequest>;
+
+/**
+ * ReadDesignRecordResult contains a bounded part of the saved record.
+ *
+ * @generated from message lgtm.link.v1.ReadDesignRecordResult
+ */
+export declare type ReadDesignRecordResult = Message<"lgtm.link.v1.ReadDesignRecordResult"> & {
+  /**
+   * A missing record has revision zero.
+   *
+   * @generated from field: uint64 revision = 1;
+   */
+  revision: bigint;
+
+  /**
+   * Concatenate the fragments in order to read the complete JSON document.
+   *
+   * @generated from field: string fragment = 2;
+   */
+  fragment: string;
+
+  /**
+   * Absent after the last fragment.
+   *
+   * @generated from field: optional string next_cursor = 3;
+   */
+  nextCursor?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ReadDesignRecordResult.
+ * Use `create(ReadDesignRecordResultSchema)` to create a new message.
+ */
+export declare const ReadDesignRecordResultSchema: GenMessage<ReadDesignRecordResult>;
 
 /**
  * StartWorkerRequest asks the server to start a worker on the lead's machine and repository.

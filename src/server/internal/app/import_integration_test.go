@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -417,7 +418,7 @@ func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *st
 		role     string
 		ordinary bool
 		revision uint64
-	}{{"lead", false, 1}, {"team_lead", false, 2}, {"builder", false, 0}, {"lead", true, 0}} {
+	}{{"lead", false, 1}, {"team_lead", false, 2}, {"reviewer", false, 0}, {"builder", false, 0}, {"lead", true, 0}} {
 		role := check.role
 		if _, err := tx.Exec(ctx, `UPDATE agents SET role=$2,
  task=CASE WHEN $2='lead' THEN NULL ELSE 'Register design' END,
@@ -442,6 +443,39 @@ func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *st
 			worker, err := new(agents.Service).ReadWorker(ctx, tx, parent, agent)
 			if err != nil || worker.Progress != "Checking the local mockups." || worker.ActiveTool != linkv1.ToolKind_TOOL_KIND_EXECUTE || worker.ActiveToolStatus != linkv1.ToolStatus_TOOL_STATUS_IN_PROGRESS || worker.ProgressAt == nil || worker.TurnStartedAt == nil {
 				t.Fatalf("Missing import team progress: %+v %v", worker, err)
+			}
+		}
+		if role == "reviewer" {
+			read := func(kind string) *linkv1.ReadDesignRecordResult {
+				reply, err := svc.CallTool(ctx, tx, machine, &linkv1.CallToolRequest{AgentId: agent, Tool: &linkv1.CallToolRequest_ReadDesignRecord{ReadDesignRecord: &linkv1.ReadDesignRecordRequest{Kind: kind}}})
+				if err != nil || reply.GetReadDesignRecord() == nil {
+					t.Fatalf("read %s: %v %v", kind, reply, err)
+				}
+				return reply.GetReadDesignRecord()
+			}
+			page := read("design")
+			var view webv1.DesignFile
+			if page.Revision != 2 || protojson.Unmarshal([]byte(page.Fragment), &view) != nil || !view.Exists || view.Path != design.File || view.Commit != design.Commit || !slices.Equal(view.SourcePaths, design.SourcePaths) {
+				t.Fatal(page)
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO mockup_revisions(scope,revision,agent_id,machine_id,checkout_path,record) VALUES ('project:other',8,$1,$2,$3,$4)`, agent, machine, folder, []byte("unrelated")); err != nil {
+				return err
+			}
+			if page := read("mockups"); page.Revision != 0 || page.Fragment != "" {
+				t.Fatal("cross-project read", page)
+			}
+			mock := &linkv1.RecordMocksRequest{Commit: design.Commit, Screens: []*linkv1.MockScreenRecord{{Id: "first", Path: "first.html"}}}
+			data, err := proto.Marshal(mock)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO mockup_revisions(scope,revision,agent_id,machine_id,checkout_path,record) VALUES ($1,3,$2,$3,$4,$5)`, "project:"+project, agent, machine, folder, data); err != nil {
+				return err
+			}
+			page = read("mockups")
+			var got linkv1.RecordMocksRequest
+			if page.Revision != 3 || protojson.Unmarshal([]byte(page.Fragment), &got) != nil || !proto.Equal(mock, &got) {
+				t.Fatal(page)
 			}
 		}
 		if check.ordinary {

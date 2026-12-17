@@ -115,6 +115,16 @@ func TestImportIndependentInventory(t *testing.T) {
 		assert("[screen:home] Capture", false)
 		mock.Fields[0].Match = linkv1.FieldMatch_FIELD_MATCH_MATCHES
 		save(2)
+		var records strings.Builder
+		tagged := acceptance.Checks("s", "- [design:file.fig] Import\n- [screen:home] Capture", "")
+		digest, err := snapshotWithEvidence(ctx, tx, "p1", tagged, "", &records)
+		if err != nil {
+			return err
+		}
+		plain, err := importSnapshot(ctx, tx, "p1", tagged, "")
+		if err != nil || plain != digest || !strings.Contains(records.String(), "design revision 1") || !strings.Contains(records.String(), "mockups revision 2") || !strings.Contains(reviewRecordInstructions(records.String()), "verify_design") {
+			t.Fatal(records.String(), err)
+		}
 		assert("[screen:home] Capture", true)
 		assert("[screen:settings] Capture", false)
 		assert("[screens:37] Capture", false)
