@@ -526,7 +526,13 @@ export declare type MachineCall = Message<"lgtm.link.v1.MachineCall"> & {
     case: "commitSetup";
   } | {
     /**
-     * Measure or scan the checkout for Architecture. It never changes the checkout. The numbers 49
+     * @generated from field: lgtm.link.v1.TerminalImage terminal_image = 49;
+     */
+    value: TerminalImage;
+    case: "terminalImage";
+  } | {
+    /**
+     * Measure or scan the checkout for Architecture. It never changes the checkout. The numbers 50
      * to 59 stay free for other work.
      *
      * @generated from field: lgtm.link.v1.ArchitectureCall architecture = 60;
@@ -868,6 +874,12 @@ export declare type CallReply = Message<"lgtm.link.v1.CallReply"> & {
      */
     value: GitCommitReply;
     case: "commitSetup";
+  } | {
+    /**
+     * @generated from field: lgtm.link.v1.TerminalImageReply terminal_image = 49;
+     */
+    value: TerminalImageReply;
+    case: "terminalImage";
   } | {
     /**
      * The result of the Architecture call.
@@ -3863,6 +3875,47 @@ export declare type CommitSetup = Message<"lgtm.link.v1.CommitSetup"> & {
  * Use `create(CommitSetupSchema)` to create a new message.
  */
 export declare const CommitSetupSchema: GenMessage<CommitSetup>;
+
+/**
+ * The owner shell holds a clipboard image transferred through CallBytes.
+ *
+ * @generated from message lgtm.link.v1.TerminalImage
+ */
+export declare type TerminalImage = Message<"lgtm.link.v1.TerminalImage"> & {
+  /**
+   * @generated from field: string terminal_id = 1;
+   */
+  terminalId: string;
+
+  /**
+   * @generated from field: uint64 size = 2;
+   */
+  size: bigint;
+};
+
+/**
+ * Describes the message lgtm.link.v1.TerminalImage.
+ * Use `create(TerminalImageSchema)` to create a new message.
+ */
+export declare const TerminalImageSchema: GenMessage<TerminalImage>;
+
+/**
+ * The machine assigns the file path and removes the image when the shell ends.
+ *
+ * @generated from message lgtm.link.v1.TerminalImageReply
+ */
+export declare type TerminalImageReply = Message<"lgtm.link.v1.TerminalImageReply"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.TerminalImageReply.
+ * Use `create(TerminalImageReplySchema)` to create a new message.
+ */
+export declare const TerminalImageReplySchema: GenMessage<TerminalImageReply>;
 
 /**
  * CallErrorKind is the fixed kind of a failed call.

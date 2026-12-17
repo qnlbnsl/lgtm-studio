@@ -149,7 +149,8 @@ message MachineCall {
     AddonFolder addon_folder = 46;
     RepositoryScan repository_scan = 47;
     CommitSetup commit_setup = 48;
-    // Measure or scan the checkout for Architecture. It never changes the checkout. The numbers 49
+    TerminalImage terminal_image = 49;
+    // Measure or scan the checkout for Architecture. It never changes the checkout. The numbers 50
     // to 59 stay free for other work.
     ArchitectureCall architecture = 60;
   }
@@ -237,6 +238,7 @@ message CallReply {
     AddonFolderReply addon_folder = 46;
     lgtm.v1.RepositoryInventory repository_scan = 47;
     GitCommitReply commit_setup = 48;
+    TerminalImageReply terminal_image = 49;
     // The result of the Architecture call.
     ArchitectureCallReply architecture = 60;
   }
@@ -1303,4 +1305,15 @@ message CommitSetup {
   // Set only for automatic setup on the verified import lead worktree.
   // An empty branch keeps the original main checkout operation.
   string import_branch = 6;
+}
+
+// The owner shell holds a clipboard image transferred through CallBytes.
+message TerminalImage {
+  string terminal_id = 1;
+  uint64 size = 2;
+}
+
+// The machine assigns the file path and removes the image when the shell ends.
+message TerminalImageReply {
+  string path = 1;
 }

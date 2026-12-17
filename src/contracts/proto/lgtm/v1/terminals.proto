@@ -21,6 +21,8 @@ service TerminalService {
   rpc OpenTerminal(OpenTerminalRequest) returns (OpenTerminalResponse);
   // AttachTerminal streams a terminal's output from an offset.
   rpc AttachTerminal(AttachTerminalRequest) returns (stream AttachTerminalResponse);
+  // UploadTerminalImage saves one clipboard image for the current owner shell.
+  rpc UploadTerminalImage(UploadTerminalImageRequest) returns (UploadTerminalImageResponse);
   // WriteTerminal sends input to a terminal. Its read limit is 8 KiB.
   rpc WriteTerminal(WriteTerminalRequest) returns (WriteTerminalResponse);
   // ResizeTerminal resizes a terminal.
@@ -261,3 +263,16 @@ message CloseTerminalRequest {
 
 // CloseTerminalResponse is the empty receipt of a close.
 message CloseTerminalResponse {}
+
+// Only the page that holds the input can upload a clipboard image.
+message UploadTerminalImageRequest {
+  string terminal_id = 1;
+  string attach_id = 2;
+  // A PNG or JPEG image of up to 8 MiB. The machine chooses its file name.
+  bytes image = 3;
+}
+
+// The path lasts until the shell ends. The upload never submits terminal input.
+message UploadTerminalImageResponse {
+  string path = 1;
+}

@@ -1,3 +1,4 @@
+import { activityLabel, projectActivity, type Activity } from './project-activity';
 import { takeImport } from './server/import-navigation';
 import { ChatScope, ChatState } from '@lgtm/api/chats';
 import { chatsOffered, promotionAwaitingJoin, useChats } from './server/chats';
@@ -88,11 +89,19 @@ function Slot({ name, s, route, fallback = null }: { name: string; s: State; rou
 }
 
 // ---- sidebar ------------------------------------------------------------------
+function TreeActivity({ activity }: { activity: Activity }) {
+  const { active } = activity;
+  if (!active.length) return null;
+  const label = [activityLabel(active), ...active.slice(0, 3).map((a) => a.name)].join(' · ');
+  return <span role="img" aria-label={label} title={label} class={cx('dot', active.some((a) => a.state === 'working') ? 'working pulse' : 'starting')} />;
+}
+
 interface TreeRowProps {
+  activity?: Activity | undefined;
   kind: string; depth: number; open?: boolean; onToggle?: () => void; to: string; current: boolean; icon: ComponentChildren; label: string;
   state?: ComponentChildren; tone?: string | null; children?: ComponentChildren; title?: string; action?: ComponentChildren;
 }
-function TreeRow({ kind, depth, open, onToggle, to, current, icon, label, state, tone, children, title, action }: TreeRowProps) {
+function TreeRow({ activity, kind, depth, open, onToggle, to, current, icon, label, state, tone, children, title, action }: TreeRowProps) {
   // A single click on the row opens it. The arrow, or a double click on the row, folds it.
   return <div class={cx('tree-row', kind)} aria-current={current ? 'page' : undefined} style={{ paddingLeft: 4 + depth * 14 + 'px' }} onDblClick={onToggle ? (e) => { if (!(e.target as Element).closest('.twist, .hover-act')) { e.preventDefault(); onToggle(); } } : undefined}>
     {onToggle
@@ -101,6 +110,7 @@ function TreeRow({ kind, depth, open, onToggle, to, current, icon, label, state,
       </button>
       : <span class="twist none" />}
     <a href={href(to)} title={title || label}>{icon}<span class="label" data-space-waive="clipped-value">{label}</span></a>
+    {activity && <TreeActivity activity={activity} />}
     {state && <span class={cx('state', tone, !!action && 'hover-hide')}>{state}</span>}
     {action}
   </div>;
@@ -147,10 +157,10 @@ function ServerWorkerRow({ s, worker, depth, current }: { s: State; worker: Retu
 export const SIDEBAR_REPOSITORIES = 8;
 
 // The repositories that the sidebar lists before "All repositories": the open repository, and up to
-// SIDEBAR_REPOSITORIES of those with open requests, projects or a working repository agent, the most recent first.
+// SIDEBAR_REPOSITORIES of those with open requests, active work or projects, in that priority order.
 // They keep the order of the whole list. A list that would leave out fewer than two repositories is shown whole,
 // because the "All repositories" row would take the place of the row it saves.
-function sidebarRepositories<T extends { r: Repo; projects: Project[] }>(s: State, rows: T[], open: Id | undefined): T[] {
+function sidebarRepositories<T extends { r: Repo; projects: Project[] }>(s: State, rows: T[], open: Id | undefined, activity: Map<Id, Activity>): T[] {
   if (rows.length <= SIDEBAR_REPOSITORIES + 1) return rows;
   const latest = new Map<Id, number>();
   const seen = (id: Id, at: number | undefined) => { if (at && at > (latest.get(id) ?? 0)) latest.set(id, at); };
@@ -162,13 +172,13 @@ function sidebarRepositories<T extends { r: Repo; projects: Project[] }>(s: Stat
     const working = !!agent && ['working', 'waiting', 'starting'].includes(agent.state);
     const when = Math.max(0, ...row.projects.map((p) => Math.max(p.createdAt || 0, latest.get(p.id) ?? 0)),
       working ? agent!.lastOutputAt ?? agent!.startedAt ?? 0 : 0);
-    return { row, at, asks: requests.get(row.r.id) ?? 0, active: row.projects.length > 0 || working, when };
-  }).filter((x) => x.asks > 0 || x.active);
-  ranked.sort((a, b) => b.asks - a.asks || b.when - a.when || a.at - b.at);
+    return { row, at, asks: requests.get(row.r.id) ?? 0, busy: !!activity.get(row.r.id)?.active.length, active: row.projects.length > 0 || working, when };
+  }).filter((x) => x.asks > 0 || x.busy || x.active);
+  ranked.sort((a, b) => b.asks - a.asks || Number(b.busy) - Number(a.busy) || b.when - a.when || a.at - b.at);
   const kept = new Set(ranked.slice(0, SIDEBAR_REPOSITORIES).map((x) => x.row));
   return rows.filter((row) => kept.has(row) || row.r.id === open);
 }
-function ProjectTree({ s, route }: { s: State; route: Route }) {
+function ProjectTree({ s, route, activity }: { s: State; route: Route; activity: ReturnType<typeof projectActivity> }) {
   const path = route.path; const pinned = s.prefs.pinned || [];
   const repositoryMode = s.server.repositoryMode;
   const [everyRepository, setEveryRepository] = useState(false);
@@ -179,7 +189,7 @@ function ProjectTree({ s, route }: { s: State; route: Route }) {
     <strong>{tx('app.project_tree.no_open_requests')}</strong>
   </div>;
   const openRepository = route.parts[0] === 'r' ? route.parts[1] : route.parts[0] === 'p' ? projectOf(s, route.parts[1])?.repo : undefined;
-  const fewer = sidebarRepositories(s, repos, openRepository);
+  const fewer = sidebarRepositories(s, repos, openRepository, activity.repos);
   const shown = everyRepository ? repos : fewer;
   const more = fewer.length < repos.length && <button type="button" class="tree-row more" aria-expanded={everyRepository} onClick={() => setEveryRepository(!everyRepository)}>
     <span class="twist none" /><Icon name={everyRepository ? 'chevron-up' : 'chevron-down'} size={14} class="faint" />
@@ -191,7 +201,7 @@ function ProjectTree({ s, route }: { s: State; route: Route }) {
     const rn = answerableRequests(s).filter((q) => projectOf(s, q.project)?.repo === r.id).length;
     const hasFolders = repositoryMode ? !!r.folderRecords?.length : Object.keys(r.folders).length > 0;
     return <div key={r.id}>
-      <TreeRow kind="repo" depth={0} open={ropen} onToggle={() => act.toggleExpanded(rk)} to={'/r/' + r.id} current={!inChats && (path === '/r/' + r.id || path.startsWith(`/r/${r.id}/`))} icon={<Icon name="folder-git-2" size={14} class="faint" />} label={r.name} state={!hasFolders && !repositoryMode ? <span class="faint">{tx('app.project_tree.not_set_up')}</span> : !ropen && rn ? rn : null} tone={hasFolders ? 'warn' : null} action={hasFolders && <button type="button" class="icon-btn sm hover-act" aria-label={tx('app.project_tree.new_project_in_name', { name: r.name })} data-tip={tx('app.project_tree.new_project_here')} data-tip-side="left" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}>
+      <TreeRow activity={activity.repos.get(r.id)} kind="repo" depth={0} open={ropen} onToggle={() => act.toggleExpanded(rk)} to={'/r/' + r.id} current={!inChats && (path === '/r/' + r.id || path.startsWith(`/r/${r.id}/`))} icon={<Icon name="folder-git-2" size={14} class="faint" />} label={r.name} state={!hasFolders && !repositoryMode ? <span class="faint">{tx('app.project_tree.not_set_up')}</span> : !ropen && rn ? rn : null} tone={hasFolders ? 'warn' : null} action={hasFolders && <button type="button" class="icon-btn sm hover-act" aria-label={tx('app.project_tree.new_project_in_name', { name: r.name })} data-tip={tx('app.project_tree.new_project_here')} data-tip-side="left" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}>
           <Icon name="plus" size={13} />
         </button>} />
       {ropen && <div class="tree-children" style="--guide:13px">
@@ -208,7 +218,7 @@ function ProjectTree({ s, route }: { s: State; route: Route }) {
           const teams = teamsOf(s, p.id).filter((t) => !s.server.agentMode || t.lead !== p.lead);
           const inTeamRow = new Set(s.server.agentMode ? teams.map((t) => t.id) : []);
           return <div key={p.id}>
-            <TreeRow kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} to={`/p/${p.id}/${homeTab(s, p)}`} current={inProject && !['chat', 'team'].includes(route.parts[2]!) && !(s.server.agentMode && route.parts[2] === 'conversation')} label={p.name} icon={null} state={ps.n ? ps.n : <span class="faint">{stageWord(p.stage)}</span>} tone={ps.n ? 'warn' : null} action={!live.on && <button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={pinned.includes(p.id) ? tx('app.project_tree.unpin_label', { name: p.name }) : tx('app.project_tree.pin_label', { name: p.name })} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
+            <TreeRow activity={activity.projects.get(p.id)} kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} to={`/p/${p.id}/${homeTab(s, p)}`} current={inProject && !['chat', 'team'].includes(route.parts[2]!) && !(s.server.agentMode && route.parts[2] === 'conversation')} label={p.name} icon={null} state={ps.n ? ps.n : <span class="faint">{stageWord(p.stage)}</span>} tone={ps.n ? 'warn' : null} action={!live.on && <button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={pinned.includes(p.id) ? tx('app.project_tree.unpin_label', { name: p.name }) : tx('app.project_tree.pin_label', { name: p.name })} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
                 <Icon name={pinned.includes(p.id) ? 'pin-off' : 'pin'} size={13} />
               </button>} />
             {popen && <div class="tree-children" style="--guide:27px">
@@ -218,7 +228,7 @@ function ProjectTree({ s, route }: { s: State; route: Route }) {
               {teams.map((t) => {
                 const tk = 'team:' + t.id; const topen = s.expanded[tk] ?? false; const tn = answerableRequests(s, { team: t.id }).length;
                 return <div key={t.id}>
-                  <TreeRow kind="team" depth={2} open={topen} onToggle={() => act.toggleExpanded(tk)} to={`/p/${p.id}/team/${t.id}`} current={inProject && route.parts[2] === 'team' && route.parts[3] === t.id} icon={<Icon name="users" size={13} class="faint" />} label={teamName(t)} state={!topen && tn ? tn : null} tone="warn" />
+                  <TreeRow activity={activity.teams.get(t.id)} kind="team" depth={2} open={topen} onToggle={() => act.toggleExpanded(tk)} to={`/p/${p.id}/team/${t.id}`} current={inProject && route.parts[2] === 'team' && route.parts[3] === t.id} icon={<Icon name="users" size={13} class="faint" />} label={teamName(t)} state={!topen && tn ? tn : null} tone="warn" />
                   {topen && <div class="tree-children" style="--guide:41px">
                     {agentsOfTeam(s, t.id).map((a) => {
                     if (s.server.agentMode) return <ServerWorkerRow key={a.id} s={s} worker={a as ReturnType<typeof projectWorkers>[number]} depth={3}
@@ -316,6 +326,7 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
   // The folded sidebar keeps the pinned projects, and the open project when it is not pinned.
   const pins = live.on ? [] : (s.prefs.pinned || []).map((id) => s.projects.find((p) => p.id === id)).filter((p): p is Project => !!p && !p.archived);
   const here = !live.on && route.parts[0] === 'p' ? s.projects.find((p) => p.id === route.parts[1]) : null;
+  const activity = projectActivity(s);
   const railProjects = here && !pins.includes(here) ? [...pins, here] : pins;
   // A strip shows on the sidebar's edge while the pointer is on it. Its arrow keeps to the pointer's height.
   // The arrow sits above the pointer, so the pointer's own shape never covers it.
@@ -362,7 +373,7 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
         {railProjects.map((p) => { const pn = projectStatus(s, p).n; // the same count as the project's row in the open sidebar
         return <a key={p.id} class={cx('rail-proj', !pins.includes(p) && 'loose')} href={href(`/p/${p.id}/${homeTab(s, p)}`)} aria-current={here === p ? 'page' : undefined} aria-label={pn ? tx('app.sidebar.project_open', { name: p.name, count: pn }) : p.name} data-tip={pn ? tx('app.sidebar.project_open', { name: p.name, count: pn }) : tx('app.sidebar.project_stage', { name: p.name, stage: stageWord(p.stage) })} data-tip-side="right">
           {(p.prefix || p.name.slice(0, 2)).toUpperCase()}
-          {pn! > 0 && <i class="pip" />}
+          {pn! > 0 ? <i class="pip" /> : activity.projects.has(p.id) && <TreeActivity activity={activity.projects.get(p.id)!} />}
         </a>; })}
       </div>}
       <span class="spacer" />
@@ -400,7 +411,7 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
             <Icon name="plus" size={14} />
           </button>}
       </div>
-      <nav aria-label={tx('app.sidebar.repositories')}><ProjectTree s={s} route={route} /></nav>
+      <nav aria-label={tx('app.sidebar.repositories')}><ProjectTree s={s} route={route} activity={activity} /></nav>
     </div>
     <div class="side-foot">
       {machinesLinked && nav('/machines', 'server', 'Machines', <span class="state faint" style="margin-left:auto;font-size:var(--text-xs)">

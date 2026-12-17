@@ -274,3 +274,31 @@ func TestImportRetainsConcreteRegistration(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestComponentCoverage(t *testing.T) {
+	if !strings.Contains(preserveRegistration("- [components:linked] Reuse controls.", "Record the screen."), "[components:linked]") {
+		t.Fatal("the component check disappeared from the draft")
+	}
+	record := &linkv1.RecordMocksRequest{Screens: []*linkv1.MockScreenRecord{{Id: "home", Path: "home.html"}, {Id: "team", Path: "team.html"}}}
+	if componentCoverage(record) == "" {
+		t.Fatal("an inventory of captures passed")
+	}
+	button := &linkv1.MockComponentRecord{Id: "button", Real: true, SourcePath: "src/button.tsx", DemoPath: "demo.html", ScreenIds: []string{"home"}}
+	record.Components = []*linkv1.MockComponentRecord{button}
+	if componentCoverage(record) == "" {
+		t.Fatal("unlinked screen passed")
+	}
+	button.ScreenIds = append(button.ScreenIds, "team")
+	if why := componentCoverage(record); why != "" {
+		t.Fatal(why)
+	}
+	button.DemoPath = "home.html"
+	if componentCoverage(record) == "" {
+		t.Fatal("screen masqueraded as demo")
+	}
+	button.DemoPath = "demo.html"
+	button.SourcePath = ""
+	if componentCoverage(record) == "" {
+		t.Fatal("missing source passed")
+	}
+}

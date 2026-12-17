@@ -42,7 +42,7 @@ function fixture(services: string[]) {
   ];
   const change = { id: 'inbox-change', screenId: 'inbox', fromRev: 1, toRev: 2, at, agentId: 'designer', seen: false };
   const work = {
-    revision: 2, screens, changes: [change], components: [{ id: 'filter', name: 'Filter button', real: true, hasDemo: true, screenIds: ['inbox'] }],
+    revision: 2, screens, changes: [change], components: [{ id: 'filter', name: 'Filter button', real: true, hasDemo: true, sourcePath: 'src/Filter.tsx', screenIds: ['inbox'] }],
     fields: [
       { entity: 'request', name: 'title', match: FieldMatch.MATCHES, sample: 'Review this change', screenIds: ['inbox'] },
       { entity: 'request', name: 'group', match: FieldMatch.DIFFERS, sample: 'Personal', screenIds: ['settings'] },
@@ -174,7 +174,7 @@ const check = test.extend<{ services: string[]; site: { origin: string; peer: Re
       try {
         await page.route('**/*', (route) => {
           const url = new URL(route.request().url());
-          if (url.origin === display) return route.fulfill({ contentType: 'text/html', body: '<h1>Recorded frame</h1>' });
+          if (url.origin === display) return route.fulfill({ contentType: 'text/html', body: '<h1>Recorded frame</h1><button onclick="this.textContent=42">Try</button>' });
           return url.origin === server.origin || url.origin === web.origin ? route.continue() : route.abort();
         });
         await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), server.origin);
@@ -197,6 +197,10 @@ check('mockups open on demand with states, revisions, components and field filte
   await expect(page.frameLocator('iframe[title="Inbox preview"]').getByRole('heading')).toHaveText('Recorded frame');
   await inbox.getByRole('link', { name: 'Inbox', ...exact }).click();
   await page.getByRole('button', { name: 'Desktop', ...exact }).click();
+  const screen = page.frameLocator('iframe[title="Inbox preview"]');
+  await screen.getByRole('button', { name: 'Try' }).click();
+  await expect(screen.getByRole('button')).toHaveText('42');
+  await expect(page.getByRole('link', { name: 'src/Filter.tsx' })).toHaveAttribute('href', '#/p/' + project.id + '/files?f=src%2FFilter.tsx');
   await expect(page.locator('iframe[title="Inbox preview"]')).toHaveCSS('width', '1180px');
   await page.getByRole('combobox', { name: 'State', ...exact }).selectOption('Empty');
   await expect(page.locator('iframe[title="Inbox preview"]')).toHaveAttribute('src', display + '/inbox/latest-2/Empty');
@@ -217,8 +221,12 @@ check('mockups open on demand with states, revisions, components and field filte
   await nav(page).getByRole('link', { name: /^Components/ }).click();
   const component = page.getByRole('row').filter({ hasText: 'Filter button' });
   await expect(component).toContainText('Inbox');
+  await expect(component.getByRole('link', { name: 'src/Filter.tsx' })).toBeVisible();
   await component.getByRole('button', { name: 'Filter button preview' }).click();
   await expect(page.locator('iframe[title="Filter button preview"]')).toBeVisible();
+  const demo = page.frameLocator('iframe[title="Filter button preview"]');
+  await demo.getByRole('button', { name: 'Try' }).click();
+  await expect(demo.getByRole('button')).toHaveText('42');
   await nav(page).getByRole('link', { name: /^Data/ }).click();
   await page.getByRole('button', { name: /^Differs/ }).click();
   await expect(page.getByRole('row').filter({ hasText: 'request.group' })).toContainText('Account settings');

@@ -30,7 +30,7 @@ export interface MockScreen {
 }
 interface MockChange { id: Id; screen: Id; from: number; to: number; ts: Ms; by: Id; seen: boolean; compare?: boolean; text: string; name?: string }
 interface MockField { field: string; on: string; sample: string; schema: 'matches' | 'differs' | 'new' | 'unavailable' | string; note?: string }
-interface MockComponent { name: string; real: boolean; uses: number; on: string[]; demo: string; note?: string }
+interface MockComponent { source?: string; screenIds?: string[]; name: string; real: boolean; uses: number; on: string[]; demo: string; note?: string }
 /** A project's mocks: the Mocks tab's slice of the store, for one project. Live mode adds the engine's revision fields. */
 export interface Mocks {
   approvedAt: Ms | null; screens: MockScreen[]; changes: MockChange[]; data: MockField[]; components: MockComponent[];
@@ -439,6 +439,7 @@ function ScreenView({ s, p, m, id, server, frameVersion }: MocksViewProps & { id
       act.toast(t('mocks.screen_view.approved', { screen: sc.name }));
     }
   };
+  const related = m.components.filter((c) => c.screenIds?.includes(sc.id));
   const frameTitle = t('mocks.screen_view.name_preview', { name: sc.name });
   const projects = main ? projectsChanging(s, p, sc.id, m.uses) : [];
   return <div class="mk-detail">
@@ -467,7 +468,7 @@ function ScreenView({ s, p, m, id, server, frameVersion }: MocksViewProps & { id
         </a>
       </div>
       {server ? <Stage key={vp} stage={stage} kind={sc.kind} vp={vp}>
-        <ServerDesignFrame key={JSON.stringify([sc.id, m.revisionId, state, frameVersion])} place={server} page={{ screenId: sc.id, ...(state ? { state } : {}) }} title={frameTitle} width={VIEWPORTS[vp]![0]} height={VIEWPORTS[vp]![1]} />
+        <ServerDesignFrame key={JSON.stringify([sc.id, m.revisionId, state, frameVersion])} place={server} page={{ screenId: sc.id, ...(state ? { state } : {}) }} title={frameTitle} interactive width={VIEWPORTS[vp]![0]} height={VIEWPORTS[vp]![1]} />
       </Stage> : live.on ? <mocks.Display key={sc.id + sc.rev} selection={sc.selection} viewport={vp} title={frameTitle} /> : <Stage key={vp + sc.id + sc.rev} stage={stage} kind={sc.kind} vp={vp} />}
     </div>
     {/* A screen of the main checkout is changed in a project, so it has no approval and no comments here. */}
@@ -494,6 +495,13 @@ function ScreenView({ s, p, m, id, server, frameVersion }: MocksViewProps & { id
         </div>
         {approval.error && <p class="warn-text" role="alert">{approval.error}</p>}
       </section>
+      {server && !!related.length && <section class="mk-related">
+        <h3>{t('mocks.server.components')}</h3>
+        {related.map((c) => <div key={c.demo || c.name}>
+          <a class="link" href={href(`${placePath(p)}/design/components${c.demo ? '?demo=' + encodeURIComponent(c.demo) : ''}`)}>{c.name}</a>
+          {c.source && <SourceLink project={p.id} source={c.source} />}
+        </div>)}
+      </section>}
       <section class="mk-comments">
         <h3>{t('mocks.screen_view.comments')}</h3>
         {sc.comments.length === 0 && !sc.replying && <p class="muted" data-empty>{t('mocks.screen_view.no_comments')}</p>}
@@ -654,8 +662,12 @@ function Demo({ kind }: { kind: string }) {
   </span>;
   return <span class="mk-reqdemo"><b>{t('mocks.demo.approval')}</b><i /><i /></span>;
 }
+function SourceLink({ project, source }: { project: string; source: string }) {
+  return <a class="mk-source link mono" href={href(`/p/${project}/files?f=${encodeURIComponent(source)}`)}>{source}</a>;
+}
+
 function Components({ m, server, frameVersion }: Pick<MocksViewProps, 'm' | 'server' | 'frameVersion'>) {
-  const [preview, setPreview] = useState('');
+  const [preview, setPreview] = useQuery('demo');
   return <div class="table-wrap">
     <table class="table mk-comps">
       <thead><tr><th>{t('mocks.components.component')}</th><th>{t('mocks.components.source')}</th><th>{t('mocks.components.preview')}</th><th class="num">{t('mocks.components.uses')}</th><th>{t('mocks.components.screens')}</th></tr></thead>
@@ -666,15 +678,18 @@ function Components({ m, server, frameVersion }: Pick<MocksViewProps, 'm' | 'ser
           <b style="font-weight:var(--weight-medium)">{c.name}</b>
           {c.note && <small class="mk-small">{c.note}</small>}
         </td>
-        <td><span class={cx('badge', c.real ? 'success' : 'warn')}>{c.real ? t('mocks.components.real') : t('mocks.components.draft')}</span></td>
+        <td><span class={cx('badge', c.real ? 'success' : 'warn')}>{c.real ? t('mocks.components.real') : t('mocks.components.draft')}</span>
+          {server?.projectId && c.source && <SourceLink project={server.projectId} source={c.source} />}</td>
         <td>{server ? c.demo && <>
-          <button type="button" class="btn sm ghost" aria-label={t('mocks.screen_view.name_preview', { name: c.name })} aria-expanded={preview === c.demo} onClick={() => setPreview(preview === c.demo ? '' : c.demo)}>
+          <button type="button" class="btn sm ghost" aria-label={t('mocks.screen_view.name_preview', { name: c.name })} aria-expanded={preview === c.demo} onClick={() => setPreview(preview === c.demo ? null : c.demo)}>
             {preview === c.demo ? t('mocks.changes.hide') : t('mocks.components.preview')}
           </button>
-          {preview === c.demo && <ServerDesignFrame key={JSON.stringify([m.revisionId, c.demo, frameVersion])} place={server} page={{ componentId: c.demo }} title={t('mocks.screen_view.name_preview', { name: c.name })} width="min(100%, 420px)" height={180} />}
+          {preview === c.demo && <ServerDesignFrame key={JSON.stringify([m.revisionId, c.demo, frameVersion])} place={server} page={{ componentId: c.demo }} title={t('mocks.screen_view.name_preview', { name: c.name })} width="min(100%, 420px)" height={180} interactive />}
         </> : !live.on && <Demo kind={c.demo} />}</td>
         <td class="num">{c.uses}</td>
-        <td class="muted">{c.on.join(', ')}</td>
+        <td class="muted">{server?.projectId && c.screenIds ? c.screenIds.map((id) => <div key={id}>
+          <a class="link" href={href(`/p/${server.projectId}/design/screen/${id}`)}>{m.screens.find((sc) => sc.id === id)?.name ?? id}</a>
+        </div>) : c.on.join(', ')}</td>
       </tr>)}
       </tbody>
     </table>
@@ -718,7 +733,7 @@ function recordedMocks(record: MockupState): Mocks {
       seen: change.seen, by: change.agentId, compare: change.fromRev > 0 && change.toRev > 0, text: '',
     })),
     components: record.components.map((c) => ({
-      name: c.name, real: c.real, uses: c.screenIds.length, on: screenNames(c.screenIds), demo: c.hasDemo ? c.id : '', note: c.note,
+      source: c.sourcePath, screenIds: c.screenIds, name: c.name, real: c.real, uses: c.screenIds.length, on: screenNames(c.screenIds), demo: c.hasDemo ? c.id : '', note: c.note,
     })),
     data: record.fields.map((f) => ({
       field: [f.entity, f.name].filter(Boolean).join('.'), schema: matchFromServer[f.match] ?? 'unavailable', sample: f.sample,

@@ -182,6 +182,7 @@ export interface Attachment {
   acceptsInput(): boolean;
   /** Sends input, gathered for 10 milliseconds. */
   write(data: string | Uint8Array): void;
+  pasteImage(file: File): Promise<void>;
   /** Reports the size of an agent terminal page or an owner shell holder. */
   resize(cols: number, rows: number): void;
   /** Moves the input to this page. */
@@ -281,6 +282,38 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
     acceptsInput() {
       const terminal = currentTerminal();
       return !controller.signal.aborted && terminal?.state === TerminalState.OPEN && me.state === 'attached' && (!!terminal.agentId || me.holdsInput);
+    },
+    pasteImage(file) {
+      if (!scope || !me.acceptsInput() || currentTerminal()?.place?.place.case !== 'clientId') return Promise.resolve();
+      clearTimeout(timer);
+      flush();
+      const attachId = me.attachId;
+      const current = () => me.attachId === attachId && me.acceptsInput();
+      // Put the path between the keys typed before and after the paste, even on a slow link.
+      sending = sending.then(async () => {
+        if (!current()) return;
+        if (!['image/png', 'image/jpeg'].includes(file.type) || !file.size || file.size > 8 << 20) {
+          me.error = t('super.image_size'); notify(); return;
+        }
+        const signal = AbortSignal.any([scope.signal, controller.signal]);
+        try {
+          const image = new Uint8Array(await file.arrayBuffer());
+          if (!current()) return;
+          const { path } = await scope.clients.terminals.uploadTerminalImage({ terminalId, attachId, image }, { signal });
+          if (!current()) return;
+          // Never feed shell syntax, control characters or a submit key from the remote response to a terminal.
+          if (!/^(?:[A-Za-z]:)?\/[A-Za-z0-9_. /-]+\/lgtm-term-[a-zA-Z0-9_-]+\/clipboard-[0-9a-f]{32}\.(?:png|jpeg)$/.test(path.replaceAll('\\', '/')) ||
+              path.length > 2048 || path.includes('..')) {
+            me.error = t('super.image_failed'); notify(); return;
+          }
+          const data = encoder.encode(path.includes(' ') ? '"' + path + '" ' : path + ' ');
+          await scope.clients.terminals.writeTerminal({ terminalId, attachId, sequence: ++sequence, data }, { signal });
+          if (current()) { me.error = ''; notify(); }
+        } catch (error) {
+          if (!expireSession(scope, error) && current()) { me.error = failure(error); notify(); }
+        }
+      });
+      return sending;
     },
     write(data) {
       if (!me.acceptsInput()) return;

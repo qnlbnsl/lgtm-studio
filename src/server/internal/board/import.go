@@ -51,7 +51,7 @@ func importTaskTitle(proposal []string, number int, goal string) string {
 func registrationTargets(text string) []string {
 	var tags []string
 	for _, check := range acceptance.Checks("draft", text, "") {
-		for _, kind := range []string{"design", "screens", "screen"} {
+		for _, kind := range []string{"design", "screens", "screen", "components"} {
 			if target := acceptance.Tag(check, kind); target != "" {
 				tags = append(tags, "["+kind+":"+target+"]")
 			}
@@ -93,7 +93,7 @@ func seedImport(ctx context.Context, tx *store.Tx, projectID string) error {
 		case importscope.Design:
 			item += ".\n- [design:*] Record the existing design file and supporting sources in Studio."
 		case importscope.Screens:
-			item += ".\n- [screens:1] Inventory the actual screens and states, then record every agreed sample page in Studio and verify it opens with realistic data."
+			item += ".\n- [screens:1] Inventory the actual screens and states, then record every agreed sample page in Studio and verify it opens with realistic data.\n- [components:linked] Reuse the product components with sample data. Link each component to its source, interactive demo and screens. Verify the controls in the recorded pages."
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO end_result_statements (project_id, number, text, exclusion, revision)
 		VALUES($1,$2,$3,false,1)`, projectID, n+1, item); err != nil {

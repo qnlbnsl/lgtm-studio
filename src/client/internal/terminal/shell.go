@@ -260,6 +260,12 @@ func removeSocket(path string) {
 	}
 	_ = os.Remove(path)
 	dir := filepath.Dir(path)
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "clipboard-") && (strings.HasSuffix(e.Name(), ".png") || strings.HasSuffix(e.Name(), ".jpeg")) {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
 	for _, file := range []string{"bashrc", ".zshenv", ".zprofile", ".zshrc", ".zlogin"} {
 		_ = os.Remove(filepath.Join(dir, file))
 	}

@@ -4797,3 +4797,33 @@ Its verify_design check validates the committed paths, tests rejection of a miss
 A page listing cannot establish the visual layout.
 Only the import lead can send the owner questions through ask_owner or the message board.
 The same rules apply on a personal installation and a shared server.
+
+## 2350. The repository showed Idle while a team was working
+
+On 2026-12-17, the Projects widget showed only the import lead's state.
+The repository, project and team rows now report activity from their agents even when the rows are folded.
+The Command center shows recent agents, their assignments and when they last produced output.
+An offline machine or a lost connection stops the activity pulse.
+A running turn does not establish how much work remains.
+A browser test observed a team working under an idle lead and saw the pulse disappear when the team stopped working.
+
+## 2351. Super chat lost clipboard images
+
+On 2026-12-17, pasting a screenshot into the shell sent no image to the machine that ran the chat.
+The page that holds the input can now send a clipboard image to the shell's machine.
+Studio inserts the temporary path without pressing Enter.
+A test transferred an image through the real client and verified that closing the shell removed it.
+The second page attached to the same shell could not upload an image.
+
+## 2352. The Design view showed unstyled captures without usable controls
+
+On 2026-12-17, a saved screen referred to a shared stylesheet one folder above its page.
+Resolving that address removed the frame key.
+The capture had also stripped the scripts and replaced the canvases with empty elements.
+The viewer now serves the shared styles inside supported design bundles and accepts input on full screens and component demos.
+A browser check loaded the styles of two existing captures.
+A separate check exercised controls on interactive pages in both window layouts.
+New mockup assignments require links between the screens, component sources and demos.
+Independent review checks real component reuse and the observed result of using each control under review.
+Existing captures need rebuilding to regain their behavior.
+These changes apply to personal installations and shared servers.

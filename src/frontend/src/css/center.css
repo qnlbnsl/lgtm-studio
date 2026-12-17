@@ -144,3 +144,11 @@ a.cc-row:hover .what { text-decoration: underline; text-underline-offset: 2px; }
 
 /* ---- a repository that has no agent yet ---- */
 .rp-fill { overflow: hidden; display: flex; flex-direction: column; }
+
+.cc-rows > .cc-project { display: block; }
+.cc-project > .cc-row { flex-wrap: wrap; }
+.cc-project > .cc-row .what { flex-basis: 8rem; }
+.cc-current { grid-column: 1 / -1; }
+.cc-agent-activity { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.cc-activity { display: grid; gap: 5px; padding-block: 3px 8px; font-size: var(--text-sm); overflow-wrap: anywhere; }
+.cc-activity .subject { min-width: 0; max-width: 32ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -904,3 +904,34 @@ func watchError(err error, sentSnapshot bool) error {
 		return publicerr.OrUnreachable(err)
 	}
 }
+
+// UploadTerminalImage only transfers the file. The page inserts its reference
+// through the ordinary ordered input stream if it still owns this shell.
+func (s *Service) UploadTerminalImage(ctx context.Context, req *connect.Request[lgtmv1.UploadTerminalImageRequest]) (*connect.Response[lgtmv1.UploadTerminalImageResponse], error) {
+	msg := req.Msg
+	if n := len(msg.GetImage()); n < 1 || n > 8<<20 {
+		return nil, refuse(connect.CodeInvalidArgument, "Paste a PNG or JPEG up to 8 MiB.")
+	}
+	t, err := s.liveTerminal(ctx, msg.GetTerminalId())
+	if err != nil {
+		return nil, err
+	}
+	if !t.machineShell {
+		return nil, refuse(connect.CodeFailedPrecondition, "Paste images into a machine shell.")
+	}
+	t.mu.Lock()
+	_, err = t.inputPage(msg.GetAttachId())
+	t.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	result, err := s.hub.Call(ctx, t.machineID, machinecalls.Request{Call: &linkv1.MachineCall{Kind: &linkv1.MachineCall_TerminalImage{TerminalImage: &linkv1.TerminalImage{TerminalId: t.id, Size: uint64(len(msg.Image))}}}, Upload: msg.Image})
+	if err != nil {
+		return nil, err
+	}
+	name := result.Reply.GetTerminalImage().GetPath()
+	if name == "" || len(name) > 2048 {
+		return nil, refuse(connect.CodeFailedPrecondition, "The machine could not store this image. Check the client version and the space available for this session.")
+	}
+	return connect.NewResponse(&lgtmv1.UploadTerminalImageResponse{Path: name}), nil
+}

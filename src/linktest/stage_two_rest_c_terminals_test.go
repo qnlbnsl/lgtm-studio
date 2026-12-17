@@ -1,11 +1,15 @@
 package linktest
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/png"
 	"io"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -993,4 +997,50 @@ func TestStageTwoRestCProxyKeepsAttachmentsOpen(t *testing.T) {
 	if !regexp.MustCompile(`(?s)@server path /lgtm\.v1\.\*.*reverse_proxy h2c://server:8080 \{\s*flush_interval -1`).Match(config) {
 		t.Error("The website's calls are not proxied with immediate flushes, so terminal output would wait in the proxy.")
 	}
+}
+
+func TestSuperChatClipboardImage(t *testing.T) {
+	f := newRestCFixture(t, 0)
+	f.setTerminals(t, true)
+	machine := &webv1.TerminalPlace{Place: &webv1.TerminalPlace_ClientId{ClientId: f.id}}
+	shell := f.mustOpen(t, machine, "Super chat")
+	first := f.attach(t, shell.Id)
+	second := f.attach(t, shell.Id)
+	paste := func(p *restCPage, data []byte) (string, error) {
+		p.mu.Lock()
+		id := p.attachID
+		p.mu.Unlock()
+		response, err := f.terminals.UploadTerminalImage(t.Context(), connect.NewRequest(&webv1.UploadTerminalImageRequest{TerminalId: p.terminal, AttachId: id, Image: data}))
+		if err != nil {
+			return "", err
+		}
+		return response.Msg.GetPath(), nil
+	}
+	// A large paste must cross the link in multiple credited chunks.
+	im := image.NewRGBA(image.Rect(0, 0, 480, 300))
+	r := rand.NewChaCha8([32]byte{1})
+	_, _ = r.Read(im.Pix)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, im); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := paste(second, buf.Bytes()); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+		t.Fatalf("non-holder: %v", err)
+	}
+	if _, err := paste(first, []byte("not an image")); err == nil {
+		t.Fatal("accepted text")
+	}
+	name, err := paste(first, buf.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(name)
+	if err != nil || !bytes.Equal(got, buf.Bytes()) {
+		t.Fatalf("unexpected stored image: %v", err)
+	}
+	if info, err := os.Stat(name); err != nil || info.Mode().Perm()&0077 != 0 {
+		t.Fatal("image is not private")
+	}
+	f.close(t, shell.Id)
+	waitFor(t, restCWait, "the clipboard image to leave with its shell", func() bool { _, err := os.Stat(name); return os.IsNotExist(err) })
 }

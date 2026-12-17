@@ -30,10 +30,11 @@ const (
 // live is a terminal that the server holds in memory: the output that it keeps, the pages that
 // are attached, the input holder of an owner shell, and the open call of its machine.
 type live struct {
-	s         *Service
-	id        string
-	machineID string
-	agentID   *string
+	s            *Service
+	id           string
+	machineID    string
+	machineShell bool
+	agentID      *string
 
 	mu sync.Mutex
 	// ring holds the latest output; start is the output offset of its first byte.
@@ -67,7 +68,7 @@ type live struct {
 
 func newLive(s *Service, r record) *live {
 	t := &live{
-		s: s, id: r.id, machineID: r.machineID, agentID: r.agentID, ownerRevision: r.ownerRevision, pages: make(map[string]*attachment),
+		s: s, id: r.id, machineID: r.machineID, machineShell: r.placeKind == "machine" && r.agentID == nil, agentID: r.agentID, ownerRevision: r.ownerRevision, pages: make(map[string]*attachment),
 		wake: make(chan struct{}), endedCh: make(chan struct{}), closing: r.state == stateClosing,
 	}
 	// A terminal without a page ends after the idle limit; the first page stops the clock.

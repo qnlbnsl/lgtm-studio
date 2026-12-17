@@ -19,7 +19,8 @@ import type { Agent, Id, Project, Repo, Request, State } from '../types';
 import { showCommit, type Worktree } from './git';
 import { showView } from './mission';
 import { t } from '../texts';
-import { AssignmentLabel, WorkLabel } from '../work-label';
+import { projectActivity, activityLabel, type Activity } from '../project-activity';
+import { AssignmentLabel, WorkLabel, currentAssignment } from '../work-label';
 import { placeOf, projectWorkers, repositoryAgentOf, workerStateWord } from '../server/agent-records';
 import { DECLINE_NOTE_BYTES, approveMerge, declineMerge, readBaseBranch, type BaseBranch } from '../server/repositories';
 import { captureSession, expireSession, projectRecord, reason, type SessionScope } from '../server/sync';
@@ -473,14 +474,38 @@ function ServerRecentCommits({ project, now }: { project: Project; now: number }
   </Widget>;
 }
 
+function ActivitySummary({ s, activity, now }: { s: State; activity: Activity; now: number }) {
+  const { active, offline, stalled } = activity;
+  const recent = [...active].sort((a, b) => (b.lastOutputAt ?? b.startedAt) - (a.lastOutputAt ?? a.startedAt));
+  return <div class="cc-activity">
+    {recent.slice(0, 3).map((agent, index) => {
+      const title = currentAssignment(s, agent)?.title;
+      const at = agent.lastOutputAt;
+      return <div class="cc-agent-activity" key={agent.id}>
+        <i class={cx('dot', agent.state === 'working' ? 'working pulse' : 'starting')} />
+        {index === 0 && <span>{activityLabel(active)}</span>}
+        <a class="link" href={href(routeForAgent(s, agent))}>{agent.name}</a>
+        {title && <span class="subject" title={title}>{title}</span>}
+        <span class="muted" title={at ? new Date(at).toLocaleString() : undefined}>{!at ? t('center.projects.awaiting_output')
+          : now - at < 60_000 ? t('center.projects.output_now') : t('center.projects.last_output', { age: ago(at, now) })}</span>
+      </div>;
+    })}
+    {recent.length > 3 && <a class="link" href={href(`/p/${recent[0]!.project}/agents`)}>{t('center.working.active_agents')}</a>}
+    {offline && <span class="warn-text">{s.conn.status === 'reconnecting' ? t('live.startup.connection_word.reconnecting') : t('center.checkouts.offline')}</span>}
+    {stalled && <span class="warn-text">{t('center.projects.stalled')}</span>}
+  </div>;
+}
+
 function WorkerCenter({ s, project }: { s: State; project: Project }) {
   const workers = projectWorkers(s, project); const now = useNow();
+  const activity = projectActivity(s).projects.get(project.id);
   const offered = work.workOffered();
   work.useStage(s, project.id);
   work.useBoard(s, offered ? { projectId: project.id } : null);
   return <div class="cc" data-main>
     <div class="cc-grid">
       <OpenRequests s={s} p={project} reqs={answerableRequests(s, { project: project.id })} now={now} />
+      {activity && <div class="cc-current"><ActivitySummary s={s} activity={activity} now={now} /></div>}
       {offered && <ServerPhase p={project} now={now} />}
       {offered && <Widget title={t('acceptance.title')} wide><ProjectAcceptance key={project.id} s={s} projectId={project.id} /></Widget>}
       {offered && <ServerSprints p={project} />}
@@ -763,22 +788,26 @@ const MERGE_WORDS: Partial<Record<ProjectMergeState, string>> = {
 };
 const workProjects = (s: State, r: Repo) => s.projects.filter((p) => p.repo === r.id && !p.archived);
 
-/** The work projects of the repository, with the state of each lead, its branch and its merge. */
-function RealProjects({ s, r }: { s: State; r: Repo }) {
+/** The work projects of the repository, with the activity of each team, its branch and its merge. */
+function RealProjects({ s, r, now }: { s: State; r: Repo; now: number }) {
+  const { projects } = projectActivity(s);
   const list = workProjects(s, r);
   return <Widget title={t('center.projects.projects')} n={list.length} wide end={<button type="button" class="btn sm" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}><Icon name="plus" size={13} />{t('center.projects.new_project')}</button>}>
     {list.length === 0 ? <None>{t('center.projects.no_projects')}</None> : <ul class="cc-rows">
       {list.map((p) => {
         const lead = s.agents.find((a) => a.id === p.lead); const merge = projectRecord(p.id)?.merge;
         const word = merge ? MERGE_WORDS[merge.state] : undefined;
-        return <li key={p.id}>
+        const activity = projects.get(p.id);
+        const wait = lead && agentWaitWord(s, lead);
+        return <li class="cc-project" key={p.id}>
           <div class="cc-row">
             {/* The link opens the End result itself, also on a phone where a project first shows its conversation. */}
             <a class="what truncate" href={href(`/p/${p.id}/end-result`)} onClick={showView} title={p.name}>{p.name}</a>
             {p.branch && <span class="kind mono truncate" title={p.branch}>{p.branch}</span>}
-            {lead && <span class={cx('tag', lead.state === 'failed' && 'error-text', agentWaitWord(s, lead) && 'warn-text')}>{agentWaitWord(s, lead) ?? workerStateWord(lead)}</span>}
+            {lead && (!activity || wait || lead.state === 'failed') && <span class={cx('tag', lead.state === 'failed' && 'error-text', wait && 'warn-text')}>{wait ?? workerStateWord(lead)}</span>}
             {word && <span class={cx('tag', merge?.state === ProjectMergeState.WAITING_FOR_OWNER && 'warn-text')}>{word}</span>}
           </div>
+          {activity && <ActivitySummary s={s} activity={activity} now={now} />}
         </li>;
       })}
     </ul>}
@@ -1093,7 +1122,7 @@ function RepositoryHealth({ repo }: { repo: Repo }) {
 function RealRepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
   const now = useNow();
   return <Grid s={s} k={REPO_KEYS} all={REAL_REPO_WIDGETS} parts={{
-    projects: <RealProjects s={s} r={r} />,
+    projects: <RealProjects s={s} r={r} now={now} />,
     health: <RepositoryHealth key={r.id} repo={r} />,
     pulls: <Widget title={t('pulls.title')}><PullRequests s={s} repo={r} key={r.id} /></Widget>,
     recommendations: <Widget title={t('recommend.title')} to="/home?view=recommendations" wide>

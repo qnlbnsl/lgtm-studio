@@ -368,6 +368,7 @@ message lgtm.link.v1.MachineCall
   46 addon_folder lgtm.link.v1.AddonFolder oneof=kind
   47 repository_scan lgtm.link.v1.RepositoryScan oneof=kind
   48 commit_setup lgtm.link.v1.CommitSetup oneof=kind
+  49 terminal_image lgtm.link.v1.TerminalImage oneof=kind
   60 architecture lgtm.link.v1.ArchitectureCall oneof=kind
 message lgtm.link.v1.CallReply
   1 call_id string
@@ -410,6 +411,7 @@ message lgtm.link.v1.CallReply
   46 addon_folder lgtm.link.v1.AddonFolderReply oneof=result
   47 repository_scan lgtm.v1.RepositoryInventory oneof=result
   48 commit_setup lgtm.link.v1.GitCommitReply oneof=result
+  49 terminal_image lgtm.link.v1.TerminalImageReply oneof=result
   60 architecture lgtm.link.v1.ArchitectureCallReply oneof=result
 message lgtm.link.v1.CallError
   1 kind lgtm.link.v1.CallErrorKind
@@ -1133,3 +1135,8 @@ message lgtm.link.v1.CommitSetup
   4 design string
   5 screens string repeated
   6 import_branch string
+message lgtm.link.v1.TerminalImage
+  1 terminal_id string
+  2 size uint64
+message lgtm.link.v1.TerminalImageReply
+  1 path string

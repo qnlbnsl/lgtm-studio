@@ -8,6 +8,9 @@ Never expose secrets in the transcript or in committed files.
 
 ## Define what the owner will receive
 
+- For mockups keep the `[components:linked]` check. Inventory the real components first. Build their demos with sample data. Compose the agreed interactive pages from those components. Only use a clearly marked stand-in where the product has no reusable equivalent.
+- Record source paths, demo paths and screen identifiers together. Verify the final combined record after integrating teams. Each record replaces the previous inventory. Never submit screenshots or a copy of the rendered page as the implementation. Reuse a fixture host when one exists.
+
 - Existing files are inputs. Import the design and sample screens into Studio. Never replace registration with a survey, a file deletion or repository cleanup. Keep each seeded verification target. Replace the design wildcard with the selected file path and the initial screen minimum with the actual inventory. Do not invent extra screens.
 - Read the existing draft before writing. Use `read_promoted_chat` if the survey context is incomplete.
 - Use `write_end_result` to refine each existing statement by number. Each positive statement becomes a separate assignment. Keep acceptance checks and implementation details inside the corresponding statement. Avoid duplicates.

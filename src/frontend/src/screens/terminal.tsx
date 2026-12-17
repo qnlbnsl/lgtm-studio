@@ -1218,6 +1218,7 @@ export function OwnerChatTerminal({ terminal, s, visible, takeCommand }: {
   terminal: srv.Terminal; s: State; takeCommand: () => string | undefined;
 }) {
   const id = terminal.id;
+  const [uploads, setUploads] = useState(0);
   const [attachment, setAttachment] = useState<srv.Attachment>();
   const [, redraw] = useState(0);
   useEffect(() => {
@@ -1237,7 +1238,19 @@ export function OwnerChatTerminal({ terminal, s, visible, takeCommand }: {
     if (command && !attachment.ownerShellContext?.command) attachment.write(command + '\r');
   }, [attachment, attachment?.state, live]);
   if (!attachment || srv.attachmentOf(id) !== attachment) return <p role="status" class="studio-setup">{t('super.attached')}</p>;
-  return <div class="term">
+  function paste(e: ClipboardEvent) {
+    const images = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/'));
+    if (!images.length) return;
+    e.stopPropagation();
+    e.preventDefault();
+    if (!visible || !attachment?.acceptsInput()) return;
+    for (const image of images) {
+      setUploads((n) => n + 1);
+      void attachment.pasteImage(image).finally(() => setUploads((n) => n - 1));
+    }
+  }
+  return <div class="term" onPasteCapture={paste}>
+    {uploads > 0 && <span role="status" class="term-bar">{t('super.image_uploading')}</span>}
     {attachment.error && <span role="alert" class="term-bar error">{attachment.error}</span>}
     {!live && <div class="term-bar" role="status">{attachment.state === 'attached'
       ? <button class="btn sm" onClick={() => void attachment.takeOver()}>{t('terminal.terminal_tab.take_over')}</button>

@@ -752,7 +752,7 @@ const (
 func (s *Server) terminalCall(c *call, machineCall *linkv1.MachineCall) bool {
 	id := machineCall.GetCallId()
 	switch machineCall.GetKind().(type) {
-	case *linkv1.MachineCall_OpenTerminal, *linkv1.MachineCall_AttachTerminal,
+	case *linkv1.MachineCall_TerminalImage, *linkv1.MachineCall_OpenTerminal, *linkv1.MachineCall_AttachTerminal,
 		*linkv1.MachineCall_ResizeTerminal, *linkv1.MachineCall_CloseTerminal:
 	default:
 		return false
@@ -766,6 +766,23 @@ func (s *Server) terminalCall(c *call, machineCall *linkv1.MachineCall) bool {
 		_ = c.session.send(reply(&linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_Error{Error: refusal}}))
 	}
 	switch kind := machineCall.GetKind().(type) {
+	case *linkv1.MachineCall_TerminalImage:
+		req := kind.TerminalImage
+		if req.GetSize() == 0 || req.GetSize() > terminal.MaxImageBytes {
+			_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_TOO_LARGE, "Paste a PNG or JPEG up to 8 MiB."))
+			return true
+		}
+		data, err := c.receiveInput(req.GetSize())
+		if err != nil {
+			s.inputFailed(c, err)
+			return true
+		}
+		name, err := terminals.SaveImage(req.GetTerminalId(), data)
+		if err != nil {
+			_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, "The terminal could not store this image."))
+			return true
+		}
+		_ = c.session.send(reply(&linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_TerminalImage{TerminalImage: &linkv1.TerminalImageReply{Path: name}}}))
 	case *linkv1.MachineCall_OpenTerminal:
 		open := kind.OpenTerminal
 		// The shell starts only in the folder that the call names (issue 1718).
