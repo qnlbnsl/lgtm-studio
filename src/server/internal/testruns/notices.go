@@ -98,7 +98,18 @@ func runAccount(ctx context.Context, q machines.Querier, runID string, notice bo
 		b.WriteString(sentence + "\n")
 	}
 	if run.GetDefinitionDiffers() {
-		b.WriteString("The test definition in the checkout differs from the approved one, so the run used the approved one, and the owner sees the file as a proposal.\n")
+		var preset *bool
+		if err := q.QueryRow(ctx, "SELECT used_preset FROM test_runs WHERE id=$1", runID).Scan(&preset); err != nil {
+			return "", err
+		}
+		switch {
+		case preset == nil:
+			b.WriteString("This earlier run used a different test definition than the checkout. Its source was not recorded.\n")
+		case *preset:
+			b.WriteString("No test definition was approved. This run used a built-in preset instead of the checkout's .lgtm/tests.json.\n")
+		default:
+			b.WriteString("This run used an approved test definition that differs from the checkout's .lgtm/tests.json.\n")
+		}
 	}
 	for _, leg := range run.GetLegs() {
 		fmt.Fprintf(&b, "Leg %s on %s: %s, %d items, %d failed.", leg.GetSuiteKey(), leg.GetOs(),

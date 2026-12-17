@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { AgentFailureReason, AgentState, MessageOrigin, ThreadItemKind, ThreadNoteKind, ToolStatus, type Agent as AgentRecord, type Attachment as AttachmentRecord, type ThreadItem as AgentItem } from '@lgtm/api/agents';
 import { RunMode } from '@lgtm/api/harness_settings';
@@ -13,7 +13,7 @@ import {
 } from '../data';
 import { toolKindLabel } from '../tool-output';
 import { pendingTool, turnActivity } from '../turn-activity';
-import { useTestRuns } from '../server/tests';
+import { decideTestProposal, testsOffered, useTestBell, useTestRuns } from '../server/tests';
 import { ownerAnswerId } from '../answer-feedback';
 import * as act from '../actions';
 import { NoticeAnswer, ThreadView, messageRefs, samplePageThread, type ThreadRow } from '../thread';
@@ -26,7 +26,7 @@ import { browserToolOffered } from '../server/browser';
 import { BrowserTool } from './browser-tool';
 import { followLeadThread, messageReferences, type LeadThreadView } from '../server/agent-thread';
 import { refusedAgentSignIn, survivalFailureText, threadNote, threadToolStatus } from '../server/agent-copy';
-import { captureSession, type SessionScope } from '../server/sync';
+import { captureSession, reason, type SessionScope } from '../server/sync';
 import { useBoard, useTeams, workOffered } from '../server/work-records';
 import { agentRunsLine, harnessName } from '../harnesses';
 import { RefusedStartNote } from '../signins';
@@ -347,7 +347,41 @@ function Elapsed({ from }: { from: number }) {
   return <span class="num">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>;
 }
 
+// This is the same server decision as the Tests page. Only the project
+// waiting for this exact proposal can act through its conversation.
+function ImportTestDecision({ scope, project }: { scope: SessionScope; project: Project }) {
+  const entries = useTestBell(scope);
+  const [busy, setBusy] = useState(false);
+  const proposal = entries.flatMap(({ repositoryId, entry }) =>
+    repositoryId === project.repo && entry.case === 'proposal' && entry.value.waitingImportProjectIds.includes(project.id)
+      ? [entry.value] : [])[0];
+  if (!proposal) return null;
+  async function decide(approve: boolean) {
+    if (busy || !proposal || !scope.isCurrent()) return;
+    setBusy(true);
+    try {
+      await decideTestProposal(scope, proposal.id, approve, project.id);
+      if (scope.isCurrent()) act.toast(approve ? tx('tests.view.approved') : tx('tests.view.rejected'));
+    } catch (e) {
+      if (scope.isCurrent()) act.toast(reason(e), 'error');
+    } finally { setBusy(false); }
+  }
+  return <section key={proposal.id} class="import-test-decision" aria-label={tx('tests.import.title')}>
+    <strong>{tx('tests.import.title')}</strong>
+    <p>{tx('tests.import.effect')}</p>
+    <details>
+      <summary>.lgtm/tests.json · {proposal.sha256.slice(0, 12)}</summary>
+      <pre class="wf-log ts-definition">{proposal.definition}</pre>
+    </details>
+    <div class="row">
+      <button class="btn sm primary" type="button" disabled={busy || !!proposal.error} onClick={() => void decide(true)}>{tx('tests.import.approve')}</button>
+      <button class="btn sm" type="button" disabled={busy} onClick={() => void decide(false)}>{tx('tests.view.reject')}</button>
+    </div>
+  </section>;
+}
+
 export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, hideComposer }: { s: State; agent: Agent; scope: SessionScope; project?: Project; readOnly?: boolean; focusId?: string; hideComposer?: boolean }) {
+  const importProject = project ?? s.projects.find(p => p.id === agent.project);
   const projectId = project?.id;
   const hasWork = !!projectId && workOffered();
   useBoard(s, hasWork ? { projectId: projectId! } : null);
@@ -480,6 +514,8 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
     <ThreadView viewport={viewport} activity={activityBar} layout={project ? 'page' : 'column'} center={!!project} real rows={realRows(s, scope, view, shown, now, progress)} resetKey={agent.id} history={thread} focusId={focusId}
       label={tx('mission.lead_rows.conversation_with_the_name', { name: agent.name.toLowerCase() })}
       empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
+    {!readOnly && !hideComposer && importProject?.importRequestId && importProject.lead === agent.id && testsOffered() &&
+      <ImportTestDecision scope={scope} project={importProject} />}
     {!interactive && !readOnly && !hideComposer && (project ? <Composer s={composerState} agentId={agent.id} center leadActions={actions} /> : <div class="mc-box">
       <div class="mc-unit"><Composer s={composerState} agentId={agent.id} bare leadActions={actions} /></div>
     </div>)}

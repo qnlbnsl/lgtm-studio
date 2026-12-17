@@ -310,9 +310,9 @@ export async function stopTestRun(scope: SessionScope, runId: string): Promise<v
 export const getTestSettings = (scope: SessionScope, repositoryId: string): Promise<GetTestSettingsResponse> =>
   call(scope, () => scope.clients.tests.getTestSettings({ repositoryId }, { signal: scope.signal }));
 /** Approves or rejects a proposal of a test definition. */
-export async function decideTestProposal(scope: SessionScope, proposalId: string, approve: boolean): Promise<void> {
-  await keyed(scope, JSON.stringify(['decide', proposalId, approve]), (options) =>
-    scope.clients.tests.decideTestProposal({ proposalId, approve }, options));
+export async function decideTestProposal(scope: SessionScope, proposalId: string, approve: boolean, importProjectId = ''): Promise<void> {
+  await keyed(scope, JSON.stringify(['decide', proposalId, approve, importProjectId]), (options) =>
+    scope.clients.tests.decideTestProposal({ proposalId, approve, importProjectId }, options));
 }
 /** The budgets of one suite that the owner edits. A suite without a budget of its own has none. */
 export interface BudgetEdit { suiteKey: string; testSeconds: number; suiteSeconds: number | null; exceptions: { item: string; seconds: number }[] }

@@ -47,7 +47,7 @@ const joiner: ClientInit = {
 const folder = { id: 'tests-folder', clientId: desk.id, resolvedPath: '/fixture/tests' };
 const repository = { id: REPO, name: 'Tests repository', mainBranch: 'main', folders: [folder] };
 const project = {
-  id: PROJECT, name: 'Tests project', goal: 'Run the tests.', leadAgentId: 'tests-lead',
+  importRequestId: 'import-test-request', id: PROJECT, name: 'Tests project', goal: 'Run the tests.', leadAgentId: 'tests-lead',
   repositoryId: repository.id, folderId: folder.id, clientId: desk.id,
 };
 const lead: Agent = {
@@ -353,4 +353,21 @@ testingTest('the bell holds a proposal and a failed run of the owner, and each e
   rig.bell.attempts.at(-1)!.send({ change: { case: 'removedId', value: PROPOSAL } });
   await expect(page.getByRole('button', { name: /1 failed test run/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /test proposal/ })).toHaveCount(0);
+});
+
+testingTest('the import chat decides only its bound test proposal', async ({ page, rig }) => {
+  await enter(page, rig, `/p/${PROJECT}/conversation`);
+  const proposal = { ...settings.proposals![0]!, waitingImportProjectIds: [PROJECT] };
+  await sendBell(rig, { change: { case: 'all', value: { entries: [
+    { repositoryId: REPO, entry: { case: 'proposal', value: settings.proposals![1]! } },
+    { repositoryId: REPO, entry: { case: 'proposal', value: proposal } },
+  ] } } });
+  const card = page.getByRole('region', { name: 'Approve the repository’s test commands?' });
+  await card.locator('summary').click();
+  await expect(card.locator('pre')).toHaveText(proposal.definition!);
+  await card.getByRole('button', { name: 'Approve and continue' }).click();
+  const decision = await recorded(rig.calls.decide, 0, 'The approval reached the test service.');
+  expect(decision.body).toMatchObject({ proposalId: PROPOSAL, importProjectId: PROJECT, approve: true });
+  rig.bell.attempts.at(-1)!.send({ change: { case: 'removedId', value: PROPOSAL } });
+  await expect(card).toHaveCount(0);
 });

@@ -44,10 +44,10 @@ func TestSQLiteLegacyTaskAdmission(t *testing.T) {
 				}
 			}
 			write(func(ctx context.Context, tx *store.Tx) error {
-				_, err := tx.Exec(ctx, `CREATE TABLE projects (id text primary key,repository_id text);
+				_, err := tx.Exec(ctx, `CREATE TABLE projects (id text primary key,repository_id text,import_request_id text,archived boolean default false,deleted boolean default false);
 CREATE TABLE repositories (id text primary key,main_branch text);
 CREATE TABLE project_merges (project_id text,target text,merge_commit text,merged_at text,state text);
-INSERT INTO projects VALUES ('p','repo');
+INSERT INTO projects (id,repository_id) VALUES ('p','repo');
 INSERT INTO repositories VALUES ('repo','main');`)
 				return err
 			})
@@ -173,6 +173,7 @@ func TestLegacyReviewAndOwnerOverride(t *testing.T) {
 	current := f.plan("lead-2", "Current review").GetSprintId()
 	f.write("Create the merge tables needed for the test migration", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `ALTER TABLE repositories ADD COLUMN main_branch text NOT NULL DEFAULT 'main';
+ALTER TABLE projects ADD COLUMN archived boolean NOT NULL DEFAULT false;
 CREATE TABLE project_merges(project_id text,target text,merge_commit text,merged_at timestamptz,state text)`)
 		return err
 	})

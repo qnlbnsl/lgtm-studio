@@ -2418,9 +2418,11 @@ type TestProposal struct {
 	// When the server saw the proposal.
 	SeenAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=seen_at,json=seenAt,proto3" json:"seen_at,omitempty"`
 	// The run that brought the proposal.
-	RunId         string `protobuf:"bytes,6,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	RunId string `protobuf:"bytes,6,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	// Imports that need this exact file before they can run configured tests.
+	WaitingImportProjectIds []string `protobuf:"bytes,7,rep,name=waiting_import_project_ids,json=waitingImportProjectIds,proto3" json:"waiting_import_project_ids,omitempty"`
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *TestProposal) Reset() {
@@ -2493,6 +2495,13 @@ func (x *TestProposal) GetRunId() string {
 		return x.RunId
 	}
 	return ""
+}
+
+func (x *TestProposal) GetWaitingImportProjectIds() []string {
+	if x != nil {
+		return x.WaitingImportProjectIds
+	}
+	return nil
 }
 
 // TestBudget holds the budgets of one suite. The two proposed fields are read-only, and
@@ -2648,9 +2657,11 @@ type DecideTestProposalRequest struct {
 	// The identifier of the proposal.
 	ProposalId string `protobuf:"bytes,1,opt,name=proposal_id,json=proposalId,proto3" json:"proposal_id,omitempty"`
 	// True to approve, false to refuse.
-	Approve       bool `protobuf:"varint,2,opt,name=approve,proto3" json:"approve,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Approve bool `protobuf:"varint,2,opt,name=approve,proto3" json:"approve,omitempty"`
+	// On the import decision card, require this project to still be waiting for this proposal.
+	ImportProjectId string `protobuf:"bytes,3,opt,name=import_project_id,json=importProjectId,proto3" json:"import_project_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *DecideTestProposalRequest) Reset() {
@@ -2695,6 +2706,13 @@ func (x *DecideTestProposalRequest) GetApprove() bool {
 		return x.Approve
 	}
 	return false
+}
+
+func (x *DecideTestProposalRequest) GetImportProjectId() string {
+	if x != nil {
+		return x.ImportProjectId
+	}
+	return ""
 }
 
 // DecideTestProposalResponse is the empty receipt of a decision.
@@ -3164,7 +3182,7 @@ const file_lgtm_v1_tests_proto_rawDesc = "" +
 	"\bfull_run\x18\x06 \x01(\tR\afullRun\x12%\n" +
 	"\x0einterval_hours\x18\a \x01(\rR\rintervalHours\x12*\n" +
 	"\x11merges_since_pass\x18\b \x01(\rR\x0fmergesSincePassB\r\n" +
-	"\v_definition\"\xc7\x01\n" +
+	"\v_definition\"\x84\x02\n" +
 	"\fTestProposal\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1e\n" +
 	"\n" +
@@ -3173,7 +3191,8 @@ const file_lgtm_v1_tests_proto_rawDesc = "" +
 	"\x06sha256\x18\x03 \x01(\tR\x06sha256\x12\x19\n" +
 	"\x05error\x18\x04 \x01(\tH\x00R\x05error\x88\x01\x01\x123\n" +
 	"\aseen_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x06seenAt\x12\x15\n" +
-	"\x06run_id\x18\x06 \x01(\tR\x05runIdB\b\n" +
+	"\x06run_id\x18\x06 \x01(\tR\x05runId\x12;\n" +
+	"\x1awaiting_import_project_ids\x18\a \x03(\tR\x17waitingImportProjectIdsB\b\n" +
 	"\x06_error\"\x9b\x03\n" +
 	"\n" +
 	"TestBudget\x12\x1b\n" +
@@ -3190,11 +3209,12 @@ const file_lgtm_v1_tests_proto_rawDesc = "" +
 	"\x15_proposed_from_run_id\"K\n" +
 	"\x0eTestBudgetItem\x12\x12\n" +
 	"\x04item\x18\x01 \x01(\tR\x04item\x12%\n" +
-	"\x0ebudget_seconds\x18\x02 \x01(\rR\rbudgetSeconds\"V\n" +
+	"\x0ebudget_seconds\x18\x02 \x01(\rR\rbudgetSeconds\"\x82\x01\n" +
 	"\x19DecideTestProposalRequest\x12\x1f\n" +
 	"\vproposal_id\x18\x01 \x01(\tR\n" +
 	"proposalId\x12\x18\n" +
-	"\aapprove\x18\x02 \x01(\bR\aapprove\"\x1c\n" +
+	"\aapprove\x18\x02 \x01(\bR\aapprove\x12*\n" +
+	"\x11import_project_id\x18\x03 \x01(\tR\x0fimportProjectId\"\x1c\n" +
 	"\x1aDecideTestProposalResponse\"i\n" +
 	"\x15SetTestBudgetsRequest\x12#\n" +
 	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12+\n" +

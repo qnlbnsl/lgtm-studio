@@ -317,9 +317,10 @@ func checkRepository(ctx context.Context, q machines.Querier, repositoryID strin
 // readProposals reads the open proposals of a repository, or one open proposal by its identifier.
 func readProposals(ctx context.Context, q machines.Querier, repositoryID, id string) ([]*lgtmv1.TestProposal, error) {
 	rows, err := q.Query(ctx, `
-SELECT id, definition, sha256, error, seen_at, run_id FROM test_proposals
-WHERE decision IS NULL AND ($1 = '' OR repository_id = $1) AND ($2 = '' OR id = $2)
-ORDER BY seen_at, id`, repositoryID, id)
+SELECT t.id, t.definition, t.sha256, t.error, t.seen_at, t.run_id, w.project_id
+FROM test_proposals t LEFT JOIN test_import_waits w ON w.proposal_id=t.id
+WHERE t.decision IS NULL AND ($1 = '' OR t.repository_id = $1) AND ($2 = '' OR t.id = $2)
+ORDER BY t.seen_at, t.id, w.project_id`, repositoryID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -329,12 +330,20 @@ ORDER BY seen_at, id`, repositoryID, id)
 		proposal := &lgtmv1.TestProposal{}
 		var digest []byte
 		var seen time.Time
-		if err := rows.Scan(&proposal.Id, &proposal.Definition, &digest, &proposal.Error, &seen, &proposal.RunId); err != nil {
+		var project *string
+		if err := rows.Scan(&proposal.Id, &proposal.Definition, &digest, &proposal.Error, &seen, &proposal.RunId, &project); err != nil {
 			return nil, err
 		}
-		proposal.Sha256 = hexText(digest)
-		proposal.SeenAt = timestamppb.New(seen)
-		proposals = append(proposals, proposal)
+		if n := len(proposals); n > 0 && proposals[n-1].Id == proposal.Id {
+			proposal = proposals[n-1]
+		} else {
+			proposal.Sha256 = hexText(digest)
+			proposal.SeenAt = timestamppb.New(seen)
+			proposals = append(proposals, proposal)
+		}
+		if project != nil {
+			proposal.WaitingImportProjectIds = append(proposal.WaitingImportProjectIds, *project)
+		}
 	}
 	return proposals, rows.Err()
 }
@@ -351,11 +360,29 @@ func (p *Part) DecideTestProposal(ctx context.Context, req *connect.Request[lgtm
 		return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
 	}
 	approve := req.Msg.GetApprove()
-	write := receipt(key, lgtmv1connect.TestServiceDecideTestProposalProcedure, id, strconv.FormatBool(approve))
+	project := req.Msg.GetImportProjectId()
+	fields := []string{id, strconv.FormatBool(approve)}
+	if project != "" {
+		if !lowerUUID.MatchString(project) {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errInvalidID)
+		}
+		fields = append(fields, project)
+	}
+	write := receipt(key, lgtmv1connect.TestServiceDecideTestProposalProcedure, fields...)
 	_, err = p.store.WriteOnce(ctx, write, func(ctx context.Context, tx *store.Tx) ([]byte, error) {
 		var repositoryID, definition string
 		var digest []byte
 		var problem, decision *string
+		// Serialize decisions with agent runs, before locking a proposal row.
+		if err := tx.QueryRow(ctx, "SELECT repository_id FROM test_proposals WHERE id=$1", id).Scan(&repositoryID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, errNoProposal
+			}
+			return nil, err
+		}
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('lgtm-test-runs:' || $1::text, 0))", repositoryID); err != nil {
+			return nil, err
+		}
 		err := tx.QueryRow(ctx, `
 SELECT repository_id, definition, sha256, error, decision FROM test_proposals WHERE id = $1 FOR UPDATE`, id).Scan(
 			&repositoryID, &definition, &digest, &problem, &decision)
@@ -368,9 +395,19 @@ SELECT repository_id, definition, sha256, error, decision FROM test_proposals WH
 		if decision != nil {
 			return nil, errProposalClosed
 		}
+		if project != "" {
+			var matches bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM test_import_waits w JOIN projects p ON w.project_id=p.id
+     WHERE w.project_id=$1 AND w.proposal_id=$2 AND p.repository_id=$3 AND NOT p.deleted AND NOT p.archived AND p.import_request_id IS NOT NULL)`, project, id, repositoryID).Scan(&matches); err != nil {
+				return nil, err
+			}
+			if !matches {
+				return nil, errNoProposal
+			}
+		}
 		outcome := "rejected"
 		if approve {
-			if problem != nil {
+			if sum := sha256.Sum256([]byte(definition)); problem != nil || !slices.Equal(sum[:], digest) {
 				return nil, errProposalError
 			}
 			if _, err := ParseDefinition(definition); err != nil {
@@ -393,6 +430,7 @@ UPDATE test_proposals SET decision = $2, decided_at = clock_timestamp() WHERE id
 	if err != nil {
 		return nil, publicError(err)
 	}
+	p.kick()
 	return connect.NewResponse(&lgtmv1.DecideTestProposalResponse{}), nil
 }
 

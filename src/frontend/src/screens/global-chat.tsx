@@ -4,7 +4,7 @@ import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { ChatScope, type Chat } from '@lgtm/api/chats';
 import { placeOf, repositoryAgentOf } from '../server/agent-records';
 import { HARNESSES, PERMISSION_MODES } from '../data';
-import { ago, href, Icon, swap, useMedia, useNow, useRoute } from '../lib';
+import { ago, href, Icon, persist, remember, swap, useMedia, useNow, useRoute } from '../lib';
 import { realLeadChoiceOptions, resolveRealLeadChoice } from '../project-lead';
 import { useChats, type ChatChoices } from '../server/chats';
 import { ofHarness, preferredOn, signInsOffered, usableOn, useSignIns, verifiedAccountChoices } from '../server/signins';
@@ -171,11 +171,59 @@ function StudioChats({ s, selected, history, choose, requested, focusId }: {
   </div>;
 }
 
+type ChatSize = { width: number; height: number };
+const sizeKey = 'superChatSize';
+
+// The bottom right corner stays anchored. Measure the visible rectangle at
+// drag start, since the viewport may be smaller than the saved preference.
+function ResizeHandles({ resize }: { resize: (size: ChatSize | null) => void }) {
+  const drag = useRef<{ id: number; x: number; y: number; rect: DOMRect } | null>(null);
+  return <>{(['corner', 'top', 'left'] as const).map(edge => {
+    const adjust = (rect: DOMRect, dx: number, dy: number) => {
+      resize({
+        width: Math.round(Math.min(rect.right, Math.max(400, rect.width - (edge === 'top' ? 0 : dx)))),
+        height: Math.round(Math.min(rect.bottom, Math.max(320, rect.height - (edge === 'left' ? 0 : dy)))),
+      });
+    };
+    return <button key={edge} type="button" class={'super-grip ' + edge} aria-label={t(`super.resize.${edge}`)}
+      title={t('super.resize.hint')} onPointerDown={e => {
+        if (!e.isPrimary || e.button !== 0) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, rect: e.currentTarget.parentElement!.getBoundingClientRect() };
+      }}
+      onPointerMove={e => {
+        const start = drag.current;
+        if (start?.id === e.pointerId) adjust(start.rect, e.clientX - start.x, e.clientY - start.y);
+      }}
+      onLostPointerCapture={() => { drag.current = null; }}
+      onDblClick={() => resize(null)}
+      onKeyDown={e => {
+        if (e.key === 'Home' || e.key === 'Enter') { e.preventDefault(); resize(null); return; }
+        const step = e.shiftKey ? 64 : 16;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        if (!dx && !dy) return;
+        e.preventDefault();
+        e.stopPropagation();
+        adjust(e.currentTarget.parentElement!.getBoundingClientRect(), dx, dy);
+      }} />;
+  })}</>;
+}
+
 export function GlobalChat({ s }: { s: State }) {
   const route = useRoute();
   const [hostMode, setHostMode] = useState(false);
+  const [size, resize] = useState(() => {
+    const saved = persist<ChatSize | null>(sizeKey, null);
+    return saved && Number.isFinite(saved.width) && Number.isFinite(saved.height) ? saved : null;
+  });
+  useLayoutEffect(() => {
+    const timer = setTimeout(() => remember(sizeKey, size), 120);
+    return () => clearTimeout(timer);
+  }, [size]);
   const phone = useMedia('(max-width: 500px)');
-  const [view, setView] = useState<'chat' | 'history' | 'closed'>();
+  const [view, setView] = useState<'chat' | 'history' | 'closed' | 'minimized'>();
   const [selected, setSelected] = useState<Chat>();
   const [focusId, setFocusId] = useState<string>();
   const [pending, setPending] = useState(false);
@@ -184,6 +232,7 @@ export function GlobalChat({ s }: { s: State }) {
   const requested = pending ? null : route.query.get('studioChat');
   const open = !!requested || view === 'chat' || view === 'history';
   const host = hostMode && !requested && terminalsOffered();
+  const minimized = host && view === 'minimized';
   const history = !requested && view === 'history';
   const leaveLink = () => {
     if (!requested) return;
@@ -205,7 +254,7 @@ export function GlobalChat({ s }: { s: State }) {
   const close = () => { leaveLink(); setFocusId(undefined); setView('closed'); };
   useLayoutEffect(() => {
     if (open) panel.current?.focus();
-    else if (view === 'closed') launcher.current?.focus();
+    else if (view === 'closed' || view === 'minimized') launcher.current?.focus();
   }, [open, view, selected?.id]);
   const focusCreated = useNewChatFocus(panel, open && !history && !requested ? selected?.id : undefined);
 
@@ -229,11 +278,15 @@ export function GlobalChat({ s }: { s: State }) {
   }, [open, phone]);
 
   return <>
-    {!open && <button class="studio-launch" type="button" ref={launcher} aria-label={t('chats.global.open')}
+    {minimized ? <button class="studio-launch super-restore" type="button" ref={launcher}
+      aria-label={t('super.restore')} title={t('super.restore')} aria-haspopup="dialog" onClick={() => setView('chat')}>
+      <Icon name="square-terminal" size={18} />{t('super.title')}
+    </button> : !open && <button class="studio-launch"  type="button" ref={launcher} aria-label={t('chats.global.open')}
       title={t('chats.global.open')} aria-haspopup="dialog" onClick={() => setView('chat')}>
       <Icon name="message-square" size={22} />
     </button>}
     {(view || requested) && <div role="dialog" class={host ? "studio-chat super-session" : "studio-chat"} aria-modal={phone} aria-label={t('chats.global.title')} tabIndex={-1} ref={panel} hidden={!open}
+      style={host && !phone && size ? { '--super-width': size.width + 'px', '--super-height': size.height + 'px' } : undefined}
       onKeyDown={(e) => {
         if (phone && e.key === 'Tab' && !host) {
           const fields = [...e.currentTarget.querySelectorAll<HTMLElement>('button, a[href], textarea, input, select, summary, [tabindex="0"]')]
@@ -258,11 +311,14 @@ export function GlobalChat({ s }: { s: State }) {
           disabled={pending} onClick={() => { leaveLink(); setView('history'); }}><Icon name="history" size={18} /></button>}
         {!host && (history || selected) && <button type="button" class="icon-btn" aria-label={t('chats.new')} title={t('chats.new')}
           onClick={() => choose()}><Icon name="plus" size={18} /></button>}
+        {host && <button type="button" class="icon-btn" aria-label={t('super.minimize')} title={t('super.minimize')}
+          onClick={() => setView('minimized')}><Icon name="minus" size={18} /></button>}
         <button type="button" class="icon-btn" aria-label={t('chats.global.close')} title={t('chats.global.close')}
           onClick={close}><Icon name="x" size={18} /></button>
       </header>
       {/* Keep the opening draft while browsing history or minimizing the widget. */}
-      {host && <SuperChat s={s} active={open} />}
+      {host && <SuperChat s={s} active={open || minimized} visible={open} />}
+      {host && !phone && <ResizeHandles resize={resize} />}
       {!selected && <div class="studio-new" hidden={host || history || !!requested}>
         <StudioSetup s={s} active={!host && !requested && view === 'chat' || pending} pending={pending} onPending={setPending}
           onCreated={(chat) => { focusCreated(chat); choose(chat); }} close={close} />

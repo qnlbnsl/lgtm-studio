@@ -494,6 +494,13 @@ terminalTest('Super chat resumes only the requested session in a fresh machine t
   await expect.poll(() => written(site.server, 'tt-term-1').map((c) => c.body.data).join('')).toBe('codex resume ' + id + '\r');
   expect(site.server.callsOf('openTerminal')[0]!.body).toMatchObject({ place: { place: { case: 'clientId', value: machine.id } } });
   await expect(chat.locator('.xterm-rows')).toBeVisible();
+  await chat.getByRole('button', { name: 'Minimize Super chat' }).click();
+  await expect(chat).toBeHidden();
+  site.server.print(site.server.shells.get('tt-term-1')!, 'still working');
+  await page.getByRole('button', { name: 'Restore Super chat' }).click();
+  await expect(chat.locator('.xterm-rows')).toContainText('still working');
+  expect(site.server.callsOf('attachTerminal')).toHaveLength(1);
+  expect(site.server.callsOf('openTerminal')).toHaveLength(1);
   await chat.getByRole('button', { name: 'Close Studio chat' }).click();
   await launcher.click();
   await expect.poll(() => site.server.callsOf('attachTerminal').length).toBe(2);
@@ -525,4 +532,44 @@ terminalTest('Super chat opens the native Claude picker without a session ID', a
   await chat.locator('select').filter({ has: page.locator('option[value="claude"]') }).selectOption('claude');
   await chat.getByRole('button', { name: 'Open on Terminal machine' }).click();
   await expect.poll(() => written(site.server, 'tt-term-1').map((c) => c.body.data).join('')).toBe('claude --resume\r');
+});
+
+terminalTest('a resized Super chat fits its terminal and remembers its size across reloads', async ({ page, site }) => {
+  turnOn(site.server);
+  await page.setViewportSize({ width: 1380, height: 940 });
+  await page.goto(`${site.origin}/#${root}/conversation`);
+  const chat = page.getByRole('dialog', { name: 'Studio chat' });
+  const open = async () => {
+    await page.getByRole('button', { name: 'Open Studio chat' }).click();
+    await chat.getByRole('button', { name: 'Super chat' }).click();
+  };
+  await open();
+  await chat.getByRole('button', { name: 'Open on Terminal machine' }).click();
+  await expect(chat.locator('.xterm-rows')).toBeVisible();
+  const resized = () => site.server.callsOf('resizeTerminal').at(-1)?.body;
+  await expect.poll(() => resized()?.cols).toBeTruthy();
+  const start = resized()!;
+  const corner = chat.getByRole('button', { name: 'Resize Super chat', exact: true });
+  const box = (await corner.boundingBox())!;
+  await page.mouse.move(box.x + 11, box.y + 11);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 171, box.y + 111, { steps: 5 });
+  await page.mouse.up();
+  await expect(chat).toHaveCSS('width', '760px');
+  await expect(chat).toHaveCSS('height', '680px');
+  await expect.poll(() => Number(resized()?.cols)).toBeLessThan(Number(start.cols));
+  await expect.poll(() => Number(resized()?.rows)).toBeLessThan(Number(start.rows));
+  await corner.press('ArrowLeft');
+  await expect(chat).toHaveCSS('width', '776px');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lgtm-mock:superChatSize') ?? 'null'))).toEqual({ width: 776, height: 680 });
+  await page.reload();
+  await open();
+  await expect(chat).toHaveCSS('width', '776px');
+  await expect(chat).toHaveCSS('height', '680px');
+  await page.setViewportSize({ width: 640, height: 560 });
+  await expect.poll(async () => (await chat.boundingBox())!.x).toBeGreaterThanOrEqual(0);
+  await page.setViewportSize({ width: 1380, height: 940 });
+  await corner.dblclick();
+  await expect(chat).toHaveCSS('width', '920px');
+  await expect(chat).toHaveCSS('height', '780px');
 });
