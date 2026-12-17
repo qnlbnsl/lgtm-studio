@@ -136,3 +136,11 @@
 .super-grip:focus-visible { outline-offset: -2px; }
 .super-session:has(.super-grip) .studio-bar { padding-left: var(--space-6); }
 .super-session .term-host { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+
+.studio-launch, .studio-bar[tabindex] {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.studio-launch:active, .studio-bar[tabindex]:active { cursor: grabbing; }
+.studio-bar[tabindex]:focus-visible { outline-offset: -2px; }

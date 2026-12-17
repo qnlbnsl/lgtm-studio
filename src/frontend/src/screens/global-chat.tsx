@@ -14,6 +14,7 @@ import { t } from '../texts';
 import type { State } from '../types';
 import { ChatConversation, chatStatus, NewChat, useNewChatFocus, type ChatOpening } from './scoped-chat';
 import { terminalsOffered } from '../server/terminals';
+import { useChatPosition } from './chat-position';
 import { SuperChat } from './super-chat';
 import '../css/global-chat.css';
 
@@ -233,6 +234,8 @@ export function GlobalChat({ s }: { s: State }) {
   const open = !!requested || view === 'chat' || view === 'history';
   const host = hostMode && !requested && terminalsOffered();
   const minimized = host && view === 'minimized';
+  const moveLauncher = useChatPosition(launcher, 'studioLauncherPosition', !open);
+  const movePanel = useChatPosition(panel, 'studioChatPosition', open && !phone);
   const history = !requested && view === 'history';
   const leaveLink = () => {
     if (!requested) return;
@@ -278,12 +281,11 @@ export function GlobalChat({ s }: { s: State }) {
   }, [open, phone]);
 
   return <>
-    {minimized ? <button class="studio-launch super-restore" type="button" ref={launcher}
-      aria-label={t('super.restore')} title={t('super.restore')} aria-haspopup="dialog" onClick={() => setView('chat')}>
-      <Icon name="square-terminal" size={18} />{t('super.title')}
-    </button> : !open && <button class="studio-launch"  type="button" ref={launcher} aria-label={t('chats.global.open')}
-      title={t('chats.global.open')} aria-haspopup="dialog" onClick={() => setView('chat')}>
-      <Icon name="message-square" size={22} />
+    {!open && <button class={minimized ? 'studio-launch super-restore' : 'studio-launch'} type="button" ref={launcher}
+      aria-label={minimized ? t('super.restore') : t('chats.global.open')} aria-haspopup="dialog"
+      title={(minimized ? t('super.restore') : t('chats.global.open')) + ' · ' + t('chats.global.move')}
+      {...moveLauncher} onClick={() => setView('chat')}>
+      {minimized ? <><Icon name="square-terminal" size={18} />{t('super.title')}</> : <Icon name="message-square" size={22} />}
     </button>}
     {(view || requested) && <div role="dialog" class={host ? "studio-chat super-session" : "studio-chat"} aria-modal={phone} aria-label={t('chats.global.title')} tabIndex={-1} ref={panel} hidden={!open}
       style={host && !phone && size ? { '--super-width': size.width + 'px', '--super-height': size.height + 'px' } : undefined}
@@ -300,7 +302,8 @@ export function GlobalChat({ s }: { s: State }) {
         e.stopPropagation();
         if (history) setView('chat'); else close();
       }}>
-      <header class="row studio-bar">
+      <header class="row studio-bar" {...movePanel} tabIndex={phone ? undefined : 0}
+        title={phone ? undefined : t('chats.global.move')}>
         {host ? <button type="button" class="icon-btn" aria-label={t('chats.global.back')} onClick={() => setHostMode(false)}>
           <Icon name="arrow-left" size={18} /></button> : history ? <button type="button" class="icon-btn" aria-label={t('chats.global.back')} title={t('chats.global.back')}
           onClick={() => setView('chat')}><Icon name="arrow-left" size={18} /></button> : <Icon name="message-square" size={17} />}
