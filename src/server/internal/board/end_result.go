@@ -8,6 +8,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -100,6 +101,9 @@ func (b *Board) WriteEndResult(ctx context.Context, tx *store.Tx, callerID strin
 				return nil, err
 			}
 		}
+		if p.Import && !spec.Exclusion && importscope.Cleanup(spec.Text) {
+			return nil, invalid("Repository cleanup and file deletion are outside import. Record assets and leave unrelated files untouched.")
+		}
 		if p.Import && !spec.Exclusion && importscope.TestExecution(spec.Text) {
 			return nil, invalid(importscope.HealthCorrection)
 		}
@@ -113,6 +117,22 @@ func (b *Board) WriteEndResult(ctx context.Context, tx *store.Tx, callerID strin
 	for _, number := range named {
 		if old, ok := statements[int(number)]; !ok || old.Removed {
 			return nil, invalid("Statement " + strconv.Itoa(int(number)) + " is not a statement of the end result.")
+		}
+	}
+	if p.Import && !stage.Agreed {
+		for _, n := range req.RemoveNumbers {
+			if len(registrationTargets(statements[int(n)].Text)) > 0 {
+				return nil, invalid("Keep the recorded asset requirement. If the owner opted out, mark it as an explicit exclusion in the draft.")
+			}
+		}
+		req = proto.Clone(req).(*linkv1.WriteEndResultRequest)
+		for _, spec := range req.Statements {
+			if spec.Number != nil && !spec.Exclusion {
+				spec.Text = preserveRegistration(statements[int(spec.GetNumber())].Text, spec.Text)
+				if len(spec.Text) > maxStatementBytes {
+					return nil, invalid("Shorten the statement so its design or screen check fits within 2,048 bytes.")
+				}
+			}
 		}
 	}
 	if err := checkScopeEdits(ctx, tx, p.ID, statements, req); err != nil {

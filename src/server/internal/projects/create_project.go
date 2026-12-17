@@ -21,6 +21,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/sessionrecovery"
@@ -585,6 +586,16 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 	prompt := msg.Goal
 	if msg.ImportRepository {
 		leadName = "Import agent"
+		if _, err := tx.Exec(ctx, "UPDATE import_inventory SET source_agent=$2 WHERE folder_id=$1 AND source_agent IS NULL", folder.id, leadID); err != nil {
+			return nil, err
+		}
+		inventory, err := importscope.Read(ctx, tx, leadID)
+		if err != nil {
+			return nil, err
+		}
+		if missing := inventory.Proposal(nil); len(missing) > 0 {
+			prompt += "\n\nStudio checked its saved records. Include these outstanding tasks in the proposal unless the owner opts out of UI work: " + strings.Join(missing, ", ") + ". Existing files are inputs. Do not suggest repository cleanup."
+		}
 		if _, err := tx.Exec(ctx, "INSERT INTO repository_imports (repository_id, folder_id, state) VALUES ($1,$2,'importing') ON CONFLICT (repository_id) DO UPDATE SET folder_id=excluded.folder_id,state='importing',commit_id='',proposal_id=NULL", msg.RepositoryId, folder.id); err != nil {
 			return nil, err
 		}

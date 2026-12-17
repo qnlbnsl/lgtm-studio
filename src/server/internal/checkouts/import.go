@@ -6,6 +6,7 @@ import (
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/publicerr"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -123,7 +124,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 			}
 		}
 		if m.Action == "register_tests" {
-			return nil
+			return importscope.Capture(ctx, tx, repo, folder, inv)
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO repository_imports(repository_id,folder_id,state,commit_id)
  VALUES($1,$2,$3,$4) ON CONFLICT(repository_id) DO UPDATE SET state=excluded.state,commit_id=excluded.commit_id

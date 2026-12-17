@@ -86,6 +86,9 @@ WHERE open AND kind = $8 AND `+condition+` RETURNING id`, append(append([]any{in
 // in the write that applies TurnEnded.
 func (s *Service) TurnEnded(ctx context.Context, tx *store.Tx, agentID, startID string, turn int64) error {
 	if s.imports != nil {
+		if err := s.missingImport(ctx, tx, agentID, startID, turn); err != nil {
+			return err
+		}
 		// A completed survey with nothing to import ends here. A pending
 		// ask_owner or a failed turn keeps the same survey available for retry.
 		if _, err := tx.Exec(ctx, `UPDATE repository_imports SET state='ready', proposal_id=NULL

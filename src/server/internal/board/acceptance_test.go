@@ -95,11 +95,13 @@ func TestImportIndependentInventory(t *testing.T) {
 			return err
 		}
 		assert("[suite:go] Report failures", false)
+		assert("[design:*] Import", false)
 		assert("[design:file.fig] Import", false)
 		design, _ := proto.Marshal(&linkv1.RecordDesignRequest{File: "file.fig"})
 		if _, err = tx.Exec(ctx, "INSERT INTO design_file_revisions VALUES('r1',1,$1)", design); err != nil {
 			return err
 		}
+		assert("[design:*] Import", true)
 		assert("[design:file.fig] Import", true)
 		assert("[design:other.fig] Import", false)
 		mock := &linkv1.RecordMocksRequest{Screens: []*linkv1.MockScreenRecord{{Id: "home", Path: "home.html"}}, Fields: []*linkv1.MockFieldRecord{{Match: linkv1.FieldMatch_FIELD_MATCH_UNCHECKED}}}

@@ -11,11 +11,10 @@ import (
 
 func TestImportQuestion(t *testing.T) {
 	req := &linkv1.AskOwnerRequest{Question: "Override the label?", Header: "Override", ImportDeliverables: []string{"Map the fixtures."}}
-	proposal, err := importQuestion(req)
-	if err != nil {
+	if err := validateImportProposal(req); err != nil {
 		t.Fatal(err)
 	}
-	q := proposal.Questions[0]
+	q := importQuestion(req.ImportDeliverables).Questions[0]
 	if q.Header != "Import project" || !strings.HasSuffix(q.Text, "Would you like to start the project?") || q.Options[0].Label != "Start import project" || q.Options[1].Label != "Not now" {
 		t.Fatal("The agent could change the consent question.")
 	}
@@ -29,7 +28,7 @@ func TestImportQuestion(t *testing.T) {
 		{ImportDeliverables: []string{"A"}, Recommendation: proto.String("Approve")},
 		{ImportDeliverables: []string{"A"}, Options: []*linkv1.QuestionOption{{Label: "Do not start"}}},
 	} {
-		if _, err := importQuestion(invalid); err == nil {
+		if err := validateImportProposal(invalid); err == nil {
 			t.Errorf("Accepted an invalid proposal: %v", invalid)
 		}
 	}

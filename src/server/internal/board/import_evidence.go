@@ -98,7 +98,7 @@ func validateImportRecords(ctx context.Context, q querier, project string, check
 				return "", err
 			}
 			var design linkv1.RecordDesignRequest
-			if err != nil || proto.Unmarshal(raw, &design) != nil || design.GetFile() != file {
+			if err != nil || proto.Unmarshal(raw, &design) != nil || design.GetFile() == "" || file != "*" && design.GetFile() != file {
 				return "Record the design source " + file + ".", nil
 			}
 		}

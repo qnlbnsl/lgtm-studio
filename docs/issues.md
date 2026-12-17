@@ -4778,3 +4778,11 @@ The reader can scroll away with a small gesture and return with Latest.
 A temporary failure to verify the assignment consumed the board notice.
 State: Fixed on 17 December 2026 in the agent notice queue.
 The queue retries the notice after verification and still delivers the owner's answer while it waits.
+
+## 2348. A survey mistook existing files for registered assets
+
+On 2026-12-17, a survey proposed deleting a report while the design and screen records were empty.
+The server now compares the checkout inventory with Studio records before it presents the import proposal.
+An explicit choice to skip interface work takes precedence.
+A survey that omits the proposal still offers the missing registrations for approval.
+The draft retains the verification targets as the lead expands the requirements.

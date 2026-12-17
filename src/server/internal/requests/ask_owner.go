@@ -12,6 +12,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -163,10 +164,21 @@ SELECT EXISTS (SELECT 1 FROM end_result_statements WHERE project_id = $1 AND num
 		OwnText: true,
 	}}}
 	if len(req.ImportDeliverables) > 0 {
-		question, err = importQuestion(req)
+		if err = validateImportProposal(req); err != nil {
+			return nil, err
+		}
+		inventory, err := importscope.Read(ctx, tx, agentID)
 		if err != nil {
 			return nil, err
 		}
+		items := inventory.Proposal(req.ImportDeliverables)
+		if len(items) == 0 {
+			return nil, askInvalid("Leave cleanup and excluded work out of the import. If no setup remains, finish the survey.")
+		}
+		if len(items) > 12 {
+			return nil, askInvalid("Combine related deliverables so the proposal fits 12 items including design and mockup registration.")
+		}
+		question = importQuestion(items)
 	}
 	body, err := proto.Marshal(question)
 	if err != nil {
@@ -276,6 +288,13 @@ func (s *Service) answeredByTool(ctx context.Context, tx *store.Tx, refresh bool
 	}
 	if err := s.close(ctx, tx, refresh, request, outcome, answer, nil, nil); err != nil {
 		return err
+	}
+	if s.imports != nil {
+		if choice := interfaceChoice(question, msg); choice != "" {
+			if _, err := tx.Exec(ctx, "UPDATE import_inventory SET interface_choice=$2 WHERE source_agent=$1", request.agentID, choice); err != nil {
+				return err
+			}
+		}
 	}
 	if len(question.ImportDeliverables) > 0 {
 		start, skip := importDecision(msg)
