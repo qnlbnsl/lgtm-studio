@@ -8,6 +8,7 @@ Never expose secrets in the transcript or in committed files.
 
 ## Define what the owner will receive
 
+- Existing files are inputs. Import the design and sample screens into Studio. Never replace registration with a survey, a file deletion or repository cleanup. Keep each seeded verification target. Replace the design wildcard with the selected file path and the initial screen minimum with the actual inventory. Do not invent extra screens.
 - Read the existing draft before writing. Use `read_promoted_chat` if the survey context is incomplete.
 - Use `write_end_result` to refine each existing statement by number. Each positive statement becomes a separate assignment. Keep acceptance checks and implementation details inside the corresponding statement. Avoid duplicates.
 - Put one observable acceptance check per line beginning with a dash and a space inside each positive statement. Include each required outcome and its failure cases. A count of checks supplied by a team is never proof of coverage.

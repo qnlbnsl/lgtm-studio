@@ -259,7 +259,7 @@ func startStack(t *testing.T, built tools, site, spec string) *stack {
 			return client.GetId() == s.machineID && client.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE
 		})
 	})
-	s.addRepository(t)
+	s.addRepository(t, spec == "import-inventory.spec.ts")
 	// A terminal login is not a credential that Studio can put in an agent's private home.
 	// The device-sign-in spec exercises account setup itself.
 	if !codex {
@@ -366,13 +366,18 @@ func (s *stack) runClient(t *testing.T, opts clienttest.Options) {
 }
 
 // addRepository adds a disposable Git checkout of the machine as a repository.
-func (s *stack) addRepository(t *testing.T) {
+func (s *stack) addRepository(t *testing.T, design bool) {
 	t.Helper()
 	checkout := filepath.Join(privateFolder(t, "r"), "browser-repository")
 	s.checkout = checkout
 	if os.MkdirAll(filepath.Join(checkout, "src"), 0o700) != nil ||
 		os.WriteFile(filepath.Join(checkout, "src", "tracked"), []byte("fixture\n"), 0o600) != nil {
 		t.Fatal("Could not create the disposable checkout.")
+	}
+	if design {
+		if err := os.WriteFile(filepath.Join(checkout, "app.fig"), []byte("fixture"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	env := []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "HOME=" + checkout, "PATH=" + os.Getenv("PATH")}
 	for _, args := range [][]string{

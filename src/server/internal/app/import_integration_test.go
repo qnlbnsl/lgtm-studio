@@ -15,6 +15,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/mockups"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/requests"
@@ -24,8 +25,8 @@ import (
 )
 
 func TestSQLiteImportProject(t *testing.T) {
-	for _, choice := range []uint32{0, 1, 2, 3} {
-		t.Run([]string{"approve", "defer", "no deliverables", "no interface"}[choice], func(t *testing.T) { testSQLiteImportProject(t, choice) })
+	for _, choice := range []uint32{0, 1, 2, 3, 4, 5} {
+		t.Run([]string{"approve", "defer", "no deliverables", "no interface", "cleanup instead of registration", "agent omitted the proposal"}[choice], func(t *testing.T) { testSQLiteImportProject(t, choice) })
 	}
 }
 func testSQLiteImportProject(t *testing.T, choice uint32) {
@@ -43,6 +44,11 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 	const folder = "/work/fixture"
 	facts := projectFacts(folder, "fixture", "https://git.example.test/team/fixture")
 	repo := requireProjectAdd(t, f.add(t, peer, machine.ID, folder, "add-import", nil, facts), machine.ID, folder).GetRepository()
+	if choice >= 3 {
+		sqliteCheck(t, db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			return importscope.Capture(ctx, tx, repo.Id, repo.Folders[0].Id, &webv1.RepositoryInventory{Head: strings.Repeat("a", 40), Designs: []string{"design/app.fig"}})
+		}))
+	}
 	created, err := f.web.CreateProject(ctx, projectRequest(&webv1.CreateProjectRequest{
 		ClientId: machine.ID, RepositoryId: repo.GetId(), Kind: webv1.ProjectKind_PROJECT_KIND_REPOSITORY,
 		Goal: "Survey the design file.", Harness: "codex", ImportRepository: true}, "start-survey"))
@@ -60,10 +66,14 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		Kind: linkv1.ThreadOutputKind_THREAD_OUTPUT_KIND_AGENT,
 		Part: &linkv1.ThreadOutput_Text{Text: &linkv1.OutputText{Text: "I found three existing screens."}},
 	}}})
+	items := []string{"Capture the screens.", "Check the example data."}
+	if choice == 4 {
+		items = []string{"Remove stray builder report"}
+	}
 	ask := func() (id string, err error) {
 		err = db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 			result, err := reqs.AskOwner(ctx, tx, machine.ID, source, &linkv1.AskOwnerRequest{
-				Question: "Start?", ImportDeliverables: []string{"Capture the screens.", "Check the example data."}})
+				Question: "Start?", ImportDeliverables: items})
 			id = result.GetRequestId()
 			return err
 		})
@@ -94,6 +104,13 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 			var surveying bool
 			if err := tx.QueryRow(ctx, `SELECT state='importing' AND proposal_id IS NULL AND NOT EXISTS(SELECT 1 FROM projects WHERE kind='work') FROM repository_imports`).Scan(&surveying); err != nil {
 				return err
+			}
+			var choice string
+			if err := tx.QueryRow(ctx, "SELECT interface_choice FROM import_inventory WHERE source_agent=$1", source).Scan(&choice); err != nil {
+				return err
+			}
+			if choice != "skip" {
+				t.Fatal("lost the explicit No UI decision")
 			}
 			if !surveying {
 				t.Fatal("The interface answer must keep the survey open without creating a project.")
@@ -166,8 +183,32 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 
 		return
 	}
-	id, err := ask()
-	sqliteCheck(t, err)
+	var id string
+	if choice == 5 {
+		finish()
+		sqliteCheck(t, db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+			return tx.QueryRow(ctx, "SELECT proposal_id FROM repository_imports WHERE state='importing'").Scan(&id)
+		}))
+	} else {
+		id, err = ask()
+		sqliteCheck(t, err)
+	}
+	if choice >= 4 {
+		sqliteCheck(t, db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+			var raw []byte
+			if err := tx.QueryRow(ctx, "SELECT body FROM requests WHERE id=$1 AND open", id).Scan(&raw); err != nil {
+				return err
+			}
+			q := new(linkv1.QuestionAsked)
+			if err := proto.Unmarshal(raw, q); err != nil {
+				return err
+			}
+			if !slices.Equal(q.ImportDeliverables, []string{importscope.Design, importscope.Screens}) || strings.Contains(q.Questions[0].Text, "builder report") {
+				t.Fatal("bad proposal", q)
+			}
+			return nil
+		}))
+	}
 	if _, err := ask(); err == nil {
 		t.Fatal("Two overlapping proposals were allowed.")
 	}
@@ -175,6 +216,10 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		finish()
 	}
 	client := lgtmv1connect.NewRequestServiceClient(owner, f.cfg.PublicURL)
+	inventoryCase := choice >= 4
+	if inventoryCase {
+		choice = 0
+	}
 	approve := func(key string) error {
 		_, err := client.AnswerRequest(ctx, projectRequest(&webv1.AnswerRequestRequest{
 			RequestId: id, Answer: &webv1.AnswerRequestRequest_Answers{Answers: &webv1.QuestionAnswers{Answers: []*webv1.QuestionAnswer{{Options: []uint32{choice}}}}},
@@ -197,7 +242,40 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		return
 	}
 	lead := peer.receive(t).GetCommand().GetStartAgent()
-	const kickoff = "The owner approved the import project. Continue the import conversation here as the import lead. Begin Define with these proposed deliverables:\n\n- Capture the screens.\n- Check the example data."
+	kickoff := "The owner approved the import project. Continue the import conversation here as the import lead. Begin Define with these proposed deliverables:\n\n- Capture the screens.\n- Check the example data."
+	if inventoryCase {
+		if !strings.Contains(start.GetStartAgent().GetGoal(), "Studio checked its saved records") {
+			t.Fatal("survey missing saved inventory")
+		}
+		kickoff = "Begin Define with these proposed deliverables:\n\n- " + importscope.Design + "\n- " + importscope.Screens
+		sqliteCheck(t, db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+			var design, screen string
+			err := tx.QueryRow(ctx, `SELECT a.text,b.text FROM end_result_statements a JOIN end_result_statements b ON a.project_id=b.project_id JOIN projects p ON p.id=a.project_id WHERE p.lead_agent_id=$1 AND a.number=1 AND b.number=2`, lead.AgentId).Scan(&design, &screen)
+			if err != nil {
+				return err
+			}
+			if !strings.Contains(design, "[design:") || !strings.Contains(screen, "[screens:") || !strings.Contains(lead.GetGoal(), kickoff) {
+				t.Fatal("Missing asset requirements", design, screen)
+			}
+			_, err = work.WriteEndResult(ctx, tx, lead.AgentId, &linkv1.WriteEndResultRequest{Statements: []*linkv1.StatementSpec{{Number: proto.Uint32(1), Text: "Delete the stray report."}}})
+			if err == nil {
+				t.Fatal("allowed unrelated cleanup in Define")
+			}
+			_, err = work.WriteEndResult(ctx, tx, lead.AgentId, &linkv1.WriteEndResultRequest{Statements: []*linkv1.StatementSpec{{Number: proto.Uint32(1), Text: "Record the design and styles."}, {Number: proto.Uint32(2), Text: "Capture all sample views."}}})
+			if err != nil {
+				return err
+			}
+			var targets int
+			if err = tx.QueryRow(ctx, `SELECT count(*) FROM end_result_statements e JOIN projects p ON p.id=e.project_id WHERE p.lead_agent_id=$1 AND (e.text LIKE '%[design:%' OR e.text LIKE '%[screens:%')`, lead.AgentId).Scan(&targets); err != nil {
+				return err
+			}
+			if targets != 2 {
+				t.Fatal("prose edits dropped the targets")
+			}
+			return nil
+		}))
+		return
+	}
 	if !lead.GetImportLead() || lead.GetAgentId() == source || lead.GetOpeningTurn() < 2 || lead.GetWorktreeStartPoint() == "" || !strings.Contains(lead.GetGoal(), kickoff) || !strings.Contains(lead.GetGoal(), "I found three existing screens.") {
 		t.Fatal("The new worktree did not receive the survey context and exact Define goal.")
 	}

@@ -367,7 +367,7 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
     const sent = intent.current;
     setPhase('sending'); setFeedback('');
     try {
-      if (scan.data?.inventory && (restore || (importing && scan.data.inventory.settings?.includes('.lgtm/tests.json')))) {
+      if (scan.data?.inventory && (restore || importing)) {
         await scope.clients.files.repositorySetup({
           checkout: { place: { case: 'folderId', value: scan.folder } },
           action: restore ? 'restore' : 'register_tests', head: scan.data.inventory.head,

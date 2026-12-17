@@ -261,3 +261,16 @@ func TestImportVerdictRejectsMissingEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestImportRetainsConcreteRegistration(t *testing.T) {
+	old := "Design and screens.\n- [design:app.fig] Record the file.\n- [screens:37] Include each screen.\n- [screen:home] Include Home."
+	changed := preserveRegistration(old, "Use the current app.")
+	for _, tag := range []string{"[design:app.fig]", "[screens:37]", "[screen:home]"} {
+		if !strings.Contains(changed, tag) {
+			t.Fatal("lost", tag)
+		}
+	}
+	if got := preserveRegistration("- [design:*] Register.\n- [screens:1] Verify.", old); got != old {
+		t.Fatal(got)
+	}
+}

@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/titles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
@@ -43,6 +46,38 @@ func importTaskTitle(proposal []string, number int, goal string) string {
 	return titles.FromText(goal)
 }
 
+// Keep Studio's verification target when the lead expands the draft in
+// prose. The owner can still agree to an explicit exclusion during Define.
+func registrationTargets(text string) []string {
+	var tags []string
+	for _, check := range acceptance.Checks("draft", text, "") {
+		for _, kind := range []string{"design", "screens", "screen"} {
+			if target := acceptance.Tag(check, kind); target != "" {
+				tags = append(tags, "["+kind+":"+target+"]")
+			}
+		}
+	}
+	return tags
+}
+
+func preserveRegistration(old, updated string) string {
+	replacements := registrationTargets(updated)
+	for _, tag := range registrationTargets(old) {
+		if slices.Contains(replacements, tag) {
+			continue
+		}
+		// A concrete file or screen inventory supersedes the default.
+		if slices.ContainsFunc(replacements, func(newTag string) bool {
+			return tag == "[design:*]" && strings.HasPrefix(newTag, "[design:") ||
+				tag == "[screens:1]" && (strings.HasPrefix(newTag, "[screens:") || strings.HasPrefix(newTag, "[screen:"))
+		}) {
+			continue
+		}
+		updated += "\n- " + tag + " Verify this registration in Studio."
+	}
+	return updated
+}
+
 // The approved proposal is a draft. A separate owner action agrees the exact
 // revision before any deliverable leads can be started.
 func seedImport(ctx context.Context, tx *store.Tx, projectID string) error {
@@ -54,6 +89,12 @@ func seedImport(ctx context.Context, tx *store.Tx, projectID string) error {
 		return err
 	}
 	for n, item := range items {
+		switch item {
+		case importscope.Design:
+			item += ".\n- [design:*] Record the existing design file and supporting sources in Studio."
+		case importscope.Screens:
+			item += ".\n- [screens:1] Inventory the actual screens and states, then record every agreed sample page in Studio and verify it opens with realistic data."
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO end_result_statements (project_id, number, text, exclusion, revision)
 		VALUES($1,$2,$3,false,1)`, projectID, n+1, item); err != nil {
 			return err
