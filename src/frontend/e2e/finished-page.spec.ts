@@ -13,7 +13,7 @@ const earlierHead = '4e5f6b9' + 'b'.repeat(33);
 const pullRequest = {
   number: 27n, url: 'https://github.com/example/project/pull/27', title: 'Deliver the reports', state: 'open',
 };
-const delivered = { id: 'reports-sprint', projectId: project.id, name: 'Reports', label: '1', number: 1, lane: SprintLane.DONE, statements: [1] };
+const delivered = { id: 'reports-sprint', projectId: project.id, name: 'Reports', goal: 'The detailed delivery requirements live on the sprint.', label: '1', number: 1, lane: SprintLane.DONE, statements: [1] };
 const stage = { id: project.id, phaseId: 'handover', endResult: {
   revision: 1, agreed: true, statements: [{ number: 1, text: 'Reports are ready.' }, { number: 2, text: 'Exports are ready.' }],
 } };
@@ -45,7 +45,7 @@ test('Finished follows recorded delivery, review and merge evidence', async ({ p
     });
     router.rpc(WorkService.method.watchTasks, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { tasks: [
-        { id: 'export-task', projectId: project.id, sprintId: delivered.id, title: 'Verify export on a phone', state: TaskState.BLOCKED },
+        { id: 'export-task', projectId: project.id, sprintId: delivered.id, label: '1.3', title: 'Verify export on a phone', state: TaskState.BLOCKED },
       ] } } };
       await untilAborted(signal);
     });
@@ -71,6 +71,7 @@ test('Finished follows recorded delivery, review and merge evidence', async ({ p
 
     await expect(page.getByRole('heading', { name: 'Finished', exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: '1 Reports' })).toHaveAttribute('href', '#' + projectRoot + '/sprint/' + delivered.id);
+    await expect(page.locator('.wf-built')).not.toContainText(delivered.goal);
     const evidence = page.getByRole('region', { name: 'Evidence' });
     await expect(evidence).toContainText('Earlier commit 4e5f6b9');
     await expect(evidence).toContainText('Product review · Round 1 · Clean');
@@ -78,7 +79,7 @@ test('Finished follows recorded delivery, review and merge evidence', async ({ p
     const open = page.getByRole('region', { name: 'Open items' });
     await expect(open).toContainText('Exports are ready.');
     await expect(open).not.toContainText('Reports are ready.');
-    await expect(open.getByRole('link', { name: 'Verify export on a phone' })).toHaveAttribute('href', '#' + projectRoot + '/sprint/' + delivered.id + '/tasks/export-task');
+    await expect(open.getByRole('link', { name: '1.3 Verify export on a phone' })).toHaveAttribute('href', '#' + projectRoot + '/sprint/' + delivered.id + '/tasks/export-task');
     const integration = page.getByRole('region', { name: 'Integration' });
     await expect(integration.getByRole('link', { name: 'Deliver the reports #27' })).toHaveAttribute('href', pullRequest.url);
     await expect(integration).toContainText('Merge waiting');

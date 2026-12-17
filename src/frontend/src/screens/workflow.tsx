@@ -24,6 +24,7 @@ import { captureSession, projectRecord, reason } from '../server/sync';
 import { failure as settingsFailure, projectSettings, setProjectSettings, type ProjectSettings } from '../server/settings';
 import { duration as testDuration, testsOffered, useRunTimes } from '../server/tests';
 import { ServerActions } from './tests';
+import { WorkLabel } from '../work-label';
 
 // ---- the workflow slice: one record for each project ---------------------------------
 export type Severity = 'minor' | 'major' | 'blocker';
@@ -812,8 +813,8 @@ function Result({ s, p, w }: TabProps) {
       <section>
         <h3>{tx('workflow.result.deliverables')}</h3>
         <ul class="wf-built">
-          {sprints.map((sp) => <li key={sp.id}><a class="link" href={href(`/p/${p.id}/sprint/${sp.id}`)}>{sp.label} {sp.name}</a><span>{sp.goal}</span></li>)}
-          {sprints.length === 0 && <li><span>{p.goal}</span></li>}
+          {sprints.map((sp) => <li key={sp.id}><WorkLabel number={sp.label} title={sp.name} to={`/p/${p.id}/sprint/${sp.id}`} /></li>)}
+          {sprints.length === 0 && <li><WorkLabel title={p.name} to={`/p/${p.id}/end-result`} /></li>}
         </ul>
       </section>
       <section>
@@ -1620,7 +1621,7 @@ export function ServerFinished({ s, p }: { s: State; p: Project }) {
   const otherStuck = stuck.filter(({ item }) => !statements.some((statement) => item.statement === `E${statement.number}`));
   const reviewLink = (series: work.WireReviewSeries, number?: number) =>
     href(`${base}/status/review?series=${encodeURIComponent(series.id)}${number ? '&round=' + number : ''}`);
-  const sprintLink = (sp: WireSprint) => <a class="link" href={href(`${base}/sprint/${sp.id}`)}>{sp.label} {sp.name}</a>;
+  const sprintLink = (sp: WireSprint) => <WorkLabel number={sp.label} title={sp.name} to={`${base}/sprint/${sp.id}`} />;
   return <div class="wf-body">
     <div class="section-head wf-sec"><h2>{tx('workflow.finished.title')}</h2></div>
     <section class={cx('wf-pr', merged ? 'merged' : 'wait')} aria-label={tx('workflow.finished.integration')}>
@@ -1644,7 +1645,7 @@ export function ServerFinished({ s, p }: { s: State; p: Project }) {
       <section aria-label={tx('workflow.result.deliverables')} aria-busy={offered && !boardReady}>
         <h3>{tx('workflow.result.deliverables')}</h3>
         <ul class="wf-built">
-          {done.map((sp) => <li key={sp.id}>{sprintLink(sp)}{sp.goal && <span>{sp.goal}</span>}</li>)}
+          {done.map((sp) => <li key={sp.id}>{sprintLink(sp)}</li>)}
         </ul>
         {!done.length && <p class="muted">{tx(!offered ? 'workflow.finished.unavailable' : boardReady ? 'workflow.finished.no_deliverables' : 'app.app.loading')}</p>}
       </section>
@@ -1672,7 +1673,7 @@ export function ServerFinished({ s, p }: { s: State; p: Project }) {
             </li>)}
             {otherStuck.map(({ series, item }) => <li key={`${series.id}/${item.statement}`}><a class="link" href={reviewLink(series)}>{item.statement}</a>{' '}{item.text}</li>)}
             {unfinished.map((sp) => <li key={sp.id}>{sprintLink(sp)}</li>)}
-            {tasks.map((task) => <li key={task.id}><a class="link" href={href(`${base}/sprint/${task.sprintId}/tasks/${task.id}`)}>{task.title}</a></li>)}
+            {tasks.map((task) => <li key={task.id}><WorkLabel number={task.label} title={task.title} to={`${base}/sprint/${task.sprintId}/tasks/${task.id}`} /></li>)}
           </ul> : <p class="muted">{tx(!offered ? 'workflow.finished.unavailable' : boardReady && reviewsReady ? 'workflow.result.none' : 'app.app.loading')}</p>}
         </section>
       </section>
@@ -1703,7 +1704,7 @@ function TaskReviewTable({ projectId, tasks }: { projectId: Id; tasks: work.Wire
       <table class="table" aria-label={title}>
         <thead><tr><th>{tx('board.reviews.col.task')}</th><th>{tx('board.reviews.col.verdict')}</th></tr></thead>
         <tbody>{tasks.map((t) => <tr key={t.id}>
-          <td class="wrap"><a class="tag" href={href(`/p/${projectId}/sprint/${t.sprintId}/tasks/${t.id}`)}>{t.label}</a>{' '}{t.title}</td>
+          <td class="work-cell"><WorkLabel number={t.label} title={t.title} to={`/p/${projectId}/sprint/${t.sprintId}/tasks/${t.id}`} /></td>
           <VerdictCell t={t} />
         </tr>)}</tbody>
       </table>
@@ -2015,7 +2016,7 @@ export function ServerReviews({ s, p }: { s: State; p: Project }) {
           <tbody>
             {reviewers.length === 0 ? <tr><td colspan={5} class="muted" data-empty>{tx('board.reviews.no_reviewers')}</td></tr>
             : reviewers.map((t) => <tr key={t.id}>
-              <td class="wrap"><a class="tag" href={href(`/p/${p.id}/sprint/${t.sprintId}/tasks/${t.id}`)}>{t.label}</a></td>
+              <td class="work-cell"><WorkLabel number={t.label} title={t.title} to={`/p/${p.id}/sprint/${t.sprintId}/tasks/${t.id}`} /></td>
               <td class="wrap">
                 {agentName(s, t.holderAgentId)}
                 {t.holderVendor && <span class="muted"> · {t.holderVendor}</span>}

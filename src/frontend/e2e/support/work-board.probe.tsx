@@ -6,9 +6,11 @@
 import '../../src/css/tokens.css';
 import '../../src/css/base.css';
 import '../../src/css/screens.css';
+import '../../src/css/center.css';
 import { render } from 'preact';
 import { byId, emptyState } from '../../src/data';
 import { store, useRoute, useStore } from '../../src/lib';
+import { ProjectCenter } from '../../src/screens/center';
 import { Board, RepoBoard, SprintPage } from '../../src/screens/project';
 import { start } from '../../src/server/sync';
 import { Toasts } from '../../src/ui';
@@ -25,6 +27,7 @@ function Shell() {
   if (top === 'p') {
     const project = byId(s.projects, id);
     if (project && view === 'board') body = <Board s={s} project={project} route={route} />;
+    else if (project && view === 'center') body = <ProjectCenter s={s} project={project} />;
     else if (project && view === 'sprint') body = <SprintPage s={s} project={project} sprintId={route.parts[3]!} tab={route.parts[4]} task={route.parts[5]} />;
   } else if (top === 'r') {
     const repo = byId(s.repos, id);

@@ -154,8 +154,13 @@ async function peer(pageOrigin: string) {
         yield { change: { case: 'all', value: { agents: [lead, builder, teamLead] } } };
         await untilAborted(signal);
       });
-      router.rpc(AgentService.method.watchHarnessChoices, async function* () {
+      router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { choices: [] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(WorkService.method.watchReviews, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { series: [] } } };
+        await untilAborted(signal);
       });
       router.rpc(WorkService.method.getWorkflow, () => ({ workflow }));
       for (const endpoint of [stages, sprints, taskWatch, teams, moveSprint, moveProject, deleteTeam, thread]) endpoint.register(router);

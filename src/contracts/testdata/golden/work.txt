@@ -58,6 +58,7 @@ message lgtm.v1.Sprint
   26 next_moves lgtm.v1.GateState repeated
   27 project_code string
   28 repository_letters string
+  29 acceptance lgtm.v1.AcceptanceCheck repeated
   reserved 17-17
   reserved 18-18
   reserved points_total
@@ -135,6 +136,7 @@ message lgtm.v1.Task
   42 paired_assignment_id string
   43 reviewed_subject_id string
   44 model_resolution lgtm.v1.ModelResolution
+  45 acceptance lgtm.v1.AcceptanceCheck repeated
   reserved 12-12
   reserved points
 message lgtm.v1.TaskEvent
@@ -588,3 +590,11 @@ enum lgtm.v1.FindingSeverity
   1 FINDING_SEVERITY_MINOR
   2 FINDING_SEVERITY_MAJOR
   3 FINDING_SEVERITY_BLOCKER
+message lgtm.v1.AcceptanceCheck
+  1 id string
+  2 label string
+  3 state string
+  4 evidence string
+  5 verifier_agent_id string
+  6 candidate string
+  7 expected_result string

@@ -3,7 +3,8 @@
 import type { ComponentChildren } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { Icon, cx, href, useMedia, ago, clock, dayLabel, useNow, HOUR } from '../lib';
-import { agentOf, agentLabel, questionRoute, taskPathById, threadRouteForRequest } from '../data';
+import { WorkLabel } from '../work-label';
+import { agentOf, agentLabel, requestLabel, questionRoute, taskPathById, threadRouteForRequest } from '../data';
 import { PermissionAnswers, QuestionForm, RequestSubject, RuleChoice, isServerRequest, requestActionWord, requestOutcomeText, ruleText } from '../thread';
 import { questionFeedback } from '../answer-feedback';
 import * as act from '../actions';
@@ -168,7 +169,7 @@ export function QuestionsTab({ s, project, route }: { s: State; project: Project
   const row = (r: Request) => { const a = agentOf(s, r.agent); const done = r.status !== 'open';
     return <li key={r.id}>
       <a class={cx('qv-row', r.status === 'cancelled' && 'off')} aria-current={cur?.id === r.id ? 'page' : undefined} href={href(questionRoute(r))}>
-        <span class="qv-t" title={(r.brief || r.title).length > 60 ? r.brief || r.title : ''}>{r.brief || r.title}</span>
+        <span class="qv-t"><WorkLabel title={r.brief || requestLabel(r)} /></span>
         <span class="qv-m">
           {/* An answered row marks the answer, so the answer does not read as the asking agent's words (issue 1567). */}
           {done ? <Icon name={r.status === 'cancelled' ? 'x' : 'check'} size={13} class="qv-done" /> : <Avatar agent={a} s={s} size="sm" status={false} />}

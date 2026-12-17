@@ -4642,3 +4642,35 @@ The separate agent homes did not inherit the terminal's settings.
 In Personal and Connect, Studio now resolves the threshold when preparing the agent files.
 A later edit takes effect at the next agent start.
 The chat shows the launch target separately from the window reported by the harness.
+
+## 2334. A single passing check could hide unfinished work
+
+On 16 December 2026, the import reviewer could choose how many checks to report.
+A verdict for one check could therefore pass a larger assignment.
+Studio now derives the checks from the agreed statements and task conditions.
+In Personal and Connect, an incomplete verdict leaves the work under review.
+A failed check returns the work to the team for repair.
+A later change to an explicitly checked design or mockup record requires another review before local delivery.
+
+## 2335. An agent row displayed the entire assignment
+
+On 16 December 2026, a team lead with no child task showed its opening instructions in the Task column.
+One row could occupy the whole window.
+In Personal and Connect, the row now links to the current task or sprint by its short title.
+The conversation keeps the full instructions.
+
+## 2336. A verdict could cover a different version of the work
+
+On 16 December 2026, a review of a sprint could accept evidence after the sprint changed.
+A second review of the same task could also outlive the submission it covered.
+In Personal and Connect, Studio now compares the sprint at the time of the verdict with the version at the start of the round.
+A scheduled task review waits for the author to submit the work.
+Studio uses that review for the submission and refuses a duplicate.
+
+## 2337. Import test evidence can come from an earlier checkout
+
+On 16 December 2026, a review of the import checks found a remaining gap in Personal and Connect.
+The server checks that the named suites ran on one tree with the current test settings.
+It cannot establish from those records alone that the tree matches the final integrated checkout.
+The client should report the final tree so Studio can compare it with the tested tree and repeat affected checks after changes.
+The open check belongs in the import handoff and in `verifyRun` in `src/server/internal/board/acceptance.go`.

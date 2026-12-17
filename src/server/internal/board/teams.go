@@ -215,12 +215,12 @@ func TeamBrief(ctx context.Context, q querier, sprintID, words string) (string, 
 		if workflow.Phase(w, "verify") != nil {
 			targetPhase = "verify"
 		}
-		head.WriteString("You are the import lead for one approved deliverable. Work on this deliverable alone unless substantial work requires helpers. Do not create a plan, change product code or build architecture. For a design import, use record_design with the committed file and source_paths for supporting files and directories. Use record_mocks only for sample screens. Studio checks their paths at the local commit and opens them without a push. Leave the branch local for the project lead. Respect a decision to skip UI work. Reuse existing approvals. Ask only if required permission to run the website is missing. Fix issues within scope without asking the owner to do routine work. Verify every requirement. A loading page with a connection error is a failure. Include desktop and server views with realistic fixtures where requested. Compare fields with the contract and resolve unchecked entries. Call move_sprint with to_phase_id " + targetPhase + " and output describing checks, scope and local commits. Stay available to fix any review findings.\n")
-		head.WriteString("sprint_id: " + sprint.ID + "\n")
+		head.WriteString("You are the import lead for one approved deliverable. Work on this deliverable alone unless substantial work requires helpers. Do not create a plan, change product code or build architecture. For a design import, use record_design with the committed file and source_paths for supporting files and directories. Use record_mocks only for sample screens. Studio checks their paths at the local commit and opens them without a push. Leave the branch local for the project lead. Respect a decision to skip UI work. Reuse existing approvals. Ask only if required permission to run the website is missing. Fix issues within scope without asking the owner to do routine work. Verify each assigned check. For diagnostic work report the actual run identifiers, status and findings without changing product code or tests. A loading page with a connection error is a failure. Include desktop and server views with realistic fixtures where requested. Compare fields with the contract and resolve unchecked entries. Call move_sprint with to_phase_id " + targetPhase + " and output describing checks, scope and local commits. Stay available to fix any review findings.\n")
 		sprint.PhaseID = "collect"
 	} else {
 		head.WriteString("You lead a team for one sprint of the project.\n")
 	}
+	head.WriteString("sprint_id: " + sprint.ID + "\n")
 	head.WriteString("Sprint " + sprint.label() + ": " + sprint.Name + "\n")
 	head.WriteString("Goal: " + goal + "\n")
 	head.WriteString("Phase: " + phaseName(workflow.Phase(w, sprint.PhaseID), sprint.PhaseID) + "\n")

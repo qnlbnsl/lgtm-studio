@@ -88,7 +88,7 @@ func TestRealServerBrowser(t *testing.T) {
 	built := buildTools(t, root)
 	for _, spec := range specs {
 		t.Run(strings.TrimSuffix(filepath.Base(spec), ".spec.ts"), func(t *testing.T) {
-			s := startStack(t, built, site, filepath.Base(spec) == codexDeviceSpec, filepath.Base(spec) == "models.spec.ts")
+			s := startStack(t, built, site, filepath.Base(spec))
 			s.runSpec(t, root, spec)
 		})
 	}
@@ -142,6 +142,7 @@ type stack struct {
 	logs         []string
 	codex        bool
 	models       bool
+	review       bool
 
 	checkout string
 	adapter  string
@@ -153,12 +154,14 @@ type stack struct {
 	agentOf map[string]string
 }
 
-func startStack(t *testing.T, built tools, site string, codex, models bool) *stack {
+func startStack(t *testing.T, built tools, site, spec string) *stack {
+	codex, models := spec == codexDeviceSpec, spec == "models.spec.ts"
+	review := spec == "import-acceptance.spec.ts"
 	t.Helper()
 	logs := t.TempDir()
 	serverLog := openLog(t, filepath.Join(logs, "server.log"))
 	clientLog := openLog(t, filepath.Join(logs, "client.log"))
-	s := &stack{logs: []string{serverLog.Name(), clientLog.Name()}, codex: codex, models: models, agentOf: map[string]string{}, adapter: built.standIn}
+	s := &stack{logs: []string{serverLog.Name(), clientLog.Name()}, codex: codex, models: models, review: review, agentOf: map[string]string{}, adapter: built.standIn}
 	s.server = servertest.Start(t, servertest.Options{Password: password, Log: serverLog})
 	s.page = s.server.Clients(t)
 	signedIn := *s.server.HTTPClient
@@ -194,7 +197,7 @@ func startStack(t *testing.T, built tools, site string, codex, models bool) *sta
 	if err != nil || os.WriteFile(filepath.Join(s.scripts, "claude"), standIn, 0o700) != nil {
 		t.Fatal("Could not install the companion of the harness.")
 	}
-	if codex {
+	if codex || review {
 		s.installCodexDevice(t, home, standIn)
 	}
 	s.writeScript(t, "usage-claude.json", map[string]any{"email": "owner@example.test", "organization": "organization-fixture",
@@ -230,7 +233,11 @@ func startStack(t *testing.T, built tools, site string, codex, models bool) *sta
 		t.Fatalf("The client did not join the server: %v. See %s.", err, clientLog.Name())
 	}
 	s.machineID = readMachineID(t, opts.StateDir)
-	settings, _ := json.Marshal(map[string]any{"version": 1, "repositories_folder": filepath.Join(home, "repositories"), "agent_limit": 4})
+	limit := 4
+	if review {
+		limit = 5 // The survey, the import lead, the team and two independent reviewers.
+	}
+	settings, _ := json.Marshal(map[string]any{"version": 1, "repositories_folder": filepath.Join(home, "repositories"), "agent_limit": limit})
 	if os.WriteFile(filepath.Join(opts.StateDir, "settings.json"), settings, 0o600) != nil {
 		t.Fatal("Could not write the client's settings.")
 	}
@@ -263,17 +270,36 @@ func startStack(t *testing.T, built tools, site string, codex, models bool) *sta
 		if _, err := signIns.AddSignIn(t.Context(), request); err != nil {
 			t.Fatalf("Could not add the fixture's Studio account: %v", err)
 		}
+		if review {
+			other := connect.NewRequest(&webv1.AddSignInRequest{Harness: "codex", Name: "Independent reviewer",
+				Secret: &webv1.AddSignInRequest_ApiKey{ApiKey: "browser-fixture-reviewer-key"}})
+			other.Header().Set("Lgtm-Request-Key", requestKey())
+			if _, err := signIns.AddSignIn(t.Context(), other); err != nil {
+				t.Fatalf("Could not add the fixture reviewer: %v", err)
+			}
+			scan := connect.NewRequest(&webv1.ScanClientHarnessesRequest{Id: s.machineID})
+			scan.Header().Set("Lgtm-Request-Key", requestKey())
+			if _, err := s.page.ScanClientHarnesses(t.Context(), scan); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
-	s.waitFor(t, "a signed-in description of Claude Code", func(ctx context.Context) bool {
+	s.waitFor(t, "signed-in harness descriptions", func(ctx context.Context) bool {
 		watch, err := s.agents.WatchHarnessChoices(ctx, connect.NewRequest(&webv1.WatchHarnessChoicesRequest{}))
 		if err != nil {
 			return false
 		}
 		defer watch.Close()
-		return watch.Receive() && slices.ContainsFunc(watch.Msg().GetAll().GetChoices(), func(choice *webv1.HarnessChoice) bool {
-			return choice.GetClientId() == s.machineID && choice.GetHarness() == "claude" && choice.GetDescription().GetSignedIn() &&
-				(codex || choice.GetSignInId() != "")
-		})
+		if !watch.Receive() {
+			return false
+		}
+		ready := func(harness string) bool {
+			return slices.ContainsFunc(watch.Msg().GetAll().GetChoices(), func(choice *webv1.HarnessChoice) bool {
+				return choice.GetClientId() == s.machineID && choice.GetHarness() == harness && choice.GetDescription().GetSignedIn() &&
+					(codex || choice.GetSignInId() != "")
+			})
+		}
+		return ready("claude") && (!review || ready("codex"))
 	})
 	if !models && !codex {
 		s.server.KeepModelDefaults(t, requestKey())
@@ -448,6 +474,9 @@ func (s *stack) config(id string) map[string]any {
 		}
 		config["turns"] = [][]map[string]any{{{"text": "The governed stand-in answered."}}}
 	}
+	if s.review && id == "describe" {
+		config["options"].([]map[string]any)[1] = selectOption("model", "Model", "model", defaultModel, [][2]string{{defaultModel, "Opus"}, {"claude-sonnet-5-5", "Sonnet"}, {"gpt-6.1-sol", "Sol"}})
+	}
 	if id == "describe" {
 		config["journal"] = ""
 		return config
@@ -465,6 +494,14 @@ func (s *stack) config(id string) map[string]any {
 	config["sessions"] = sessions
 	for key, value := range s.plan {
 		config[key] = value
+	}
+	if s.review && config["codex"] == true {
+		// The lead receives a notice at the end of the review. Keep the reviewer's
+		// prompt separate from the later entries in the lead's journal.
+		config["journal"] = filepath.Join(s.markers, id+"-reviewer-journal")
+		opts := config["options"].([]map[string]any)
+		opts[0] = selectOption("mode", "Mode", "mode", "read-only", [][2]string{{"read-only", "Read-only"}, {"workspace-write", "Workspace access"}, {"agent", "Auto review"}, {"agent-full-access", "Full access"}})
+		opts[1] = selectOption("model", "Model", "model", "gpt-6.1-sol", [][2]string{{"gpt-6.1-sol", "Sol"}})
 	}
 	return config
 }

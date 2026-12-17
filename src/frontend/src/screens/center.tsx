@@ -10,7 +10,7 @@ import { useState, useContext, useEffect } from 'preact/hooks';
 import { Icon, cx, href, ago, useNow, update, DAY } from '../lib';
 import {
   PHASES, KIND_LABEL, byId, agentOf, agentLabel, agentsOfProject, answerableRequests, sprintsOf, tasksOfSprint, machineOf,
-  projectStatus, roleLabel, routeForAgent, routeForRequest, subLabel, defineQuestions, leadOf, USAGE_WARN_PERCENT, agentWaitWord,
+  projectStatus, roleLabel, requestLabel, routeForAgent, routeForRequest, subLabel, defineQuestions, leadOf, USAGE_WARN_PERCENT, agentWaitWord,
 } from '../data';
 import * as act from '../actions';
 import { Avatar, Menu, NotConnected } from '../ui';
@@ -19,6 +19,7 @@ import type { Agent, Id, Project, Repo, Request, State } from '../types';
 import { showCommit, type Worktree } from './git';
 import { showView } from './mission';
 import { t } from '../texts';
+import { AssignmentLabel, WorkLabel } from '../work-label';
 import { placeOf, projectWorkers, repositoryAgentOf, workerStateWord } from '../server/agent-records';
 import { DECLINE_NOTE_BYTES, approveMerge, declineMerge, readBaseBranch, type BaseBranch } from '../server/repositories';
 import { captureSession, expireSession, projectRecord, reason, type SessionScope } from '../server/sync';
@@ -31,6 +32,7 @@ import * as work from '../server/work-records';
 import { PhaseScope, SprintLane } from '../server/work-records';
 import { addonsOffered, watchAddons } from '../server/addons';
 import { Recommendations } from './recommendations';
+import { ProjectAcceptance } from './acceptance';
 import { MainBranch } from './main-branch';
 import { PullRequests } from './pull-requests';
 import * as actions from '../server/actions';
@@ -159,7 +161,7 @@ function OpenRequests({ s, p, reqs, now }: { s: State; p: Project; reqs: Request
           <a class="cc-row" href={href(routeForRequest(s, r))}>
             <Avatar agent={a} s={s} size="sm" status={false} />
             <span class="who truncate">{agentLabel(s, a, { withTeam: true })}</span>
-            <span class="what truncate" title={r.title}>{r.title}</span>
+            <span class="what"><WorkLabel title={requestLabel(r)} /></span>
             <span class="kind">{KIND_LABEL[r.kind] || r.kind}</span>
             <span class="age num">{ago(r.createdAt, now)}</span>
           </a>
@@ -179,8 +181,8 @@ function Working({ s, p, f }: PW) {
           <Avatar agent={a} s={s} size="sm" status={false} />
           <span class="who truncate">{agentLabel(s, a, { withTeam: true })}</span>
           <span class="what truncate">{a.activity}</span>
-          {a.task && <span class="tag">{a.task}</span>}
         </a>
+        <AssignmentLabel s={s} agent={a} />
       </li>)}
     </ul>}
   </Widget>;
@@ -207,7 +209,7 @@ function Sprints({ s, p, f }: PW) {
         return <li key={sp.id}>
           <a class="cc-row sprint" href={href(`/p/${p.id}/sprint/${sp.id}`)}>
             <span class="tag">{sp.label}</span>
-            <span class="what truncate" title={sp.name}>{sp.name}</span>
+            <span class="what"><WorkLabel title={sp.name} /></span>
             <span class="meter"><span class="progress"><i style={{ width: (ts.length ? d / ts.length * 100 : 0) + '%' }} /></span><span class="num">{d}/{ts.length}</span></span>
           </a>
         </li>; })}
@@ -368,7 +370,7 @@ function ServerSprints({ p }: { p: Project }) {
         return <li key={sp.id}>
           <a class="cc-row sprint" href={href(`/p/${p.id}/sprint/${sp.id}`)}>
             <span class="tag">{sp.label}</span>
-            <span class="what truncate" title={sp.name}>{sp.name}</span>
+            <span class="what"><WorkLabel title={sp.name} /></span>
             <span class="kind truncate">{work.phaseName(p.id, sp.phaseId)}</span>
             <span class="meter"><span class="progress"><i style={{ width: (all ? d / all * 100 : 0) + '%' }} /></span><span class="num">{d}/{all}</span></span>
           </a>
@@ -477,6 +479,7 @@ function WorkerCenter({ s, project }: { s: State; project: Project }) {
     <div class="cc-grid">
       <OpenRequests s={s} p={project} reqs={answerableRequests(s, { project: project.id })} now={now} />
       {offered && <ServerPhase p={project} now={now} />}
+      {offered && <Widget title={t('acceptance.title')} wide><ProjectAcceptance key={project.id} s={s} projectId={project.id} /></Widget>}
       {offered && <ServerSprints p={project} />}
       {offered && <ServerThroughput p={project} now={now} />}
       {actions.actionsOffered() && <ServerCenterChecks project={project} now={now} />}
@@ -485,19 +488,19 @@ function WorkerCenter({ s, project }: { s: State; project: Project }) {
       <Widget title={t('center.workers.workers')} n={workers.length} wide>
         {workers.length === 0 ? <None>{t('center.workers.no_workers')}</None> : <ul class="cc-rows">
           {workers.map((worker) => <li key={worker.id}>
-            <a class="cc-row col" href={href(routeForAgent(s, worker))} style="align-items:stretch;gap:4px;padding-block:var(--space-2)">
-              <span class="row" style="flex-wrap:wrap;column-gap:8px">
+            <div class="cc-row col" style="align-items:stretch;gap:4px;padding-block:var(--space-2)">
+              <a class="row" href={href(routeForAgent(s, worker))} style="flex-wrap:wrap;column-gap:8px">
                 <Avatar agent={worker} size="sm" status={false} />
                 <strong class="grow truncate" title={worker.name}>{worker.name}</strong>
                 <span class="muted">{roleLabel(worker)}</span>
                 <span class="muted" title={agentRunsLine(s, worker)}>{harnessName(worker.harness)}</span>
                 <span class={worker.state === 'failed' ? 'error-text' : agentWaitWord(s, worker) ? 'warn-text' : 'muted'}>{agentWaitWord(s, worker) ?? workerStateWord(worker)}</span>
-              </span>
-              {worker.task && <span class="what truncate" title={worker.task}>{worker.task}</span>}
+              </a>
+              <AssignmentLabel s={s} agent={worker} />
               {worker.branch && <span class="row muted" style="gap:6px"><Icon name="git-branch" size={13} />
                 <span class="mono truncate" title={worker.branch}>{worker.branch}</span>
               </span>}
-            </a>
+            </div>
           </li>)}
         </ul>}
       </Widget>
@@ -613,7 +616,7 @@ function RepoNeeds({ s, r, f, now }: RW) {
         <a class="cc-row" href={href(routeForRequest(s, q))}>
           <Avatar agent={agentOf(s, q.agent)} s={s} size="sm" status={false} />
           <span class="who truncate">{byId(s.projects, q.project)?.name}</span>
-          <span class="what truncate">{q.title}</span>
+          <span class="what"><WorkLabel title={requestLabel(q)} /></span>
           <span class="kind">{KIND_LABEL[q.kind] || q.kind}</span>
           <span class="age num">{ago(q.createdAt, now)}</span>
         </a>
@@ -864,7 +867,7 @@ function RealNeeds({ s, r, now }: { s: State; r: Repo; now: number }) {
         <a class="cc-row" href={href(routeForRequest(s, q))}>
           <Avatar agent={agentOf(s, q.agent)} s={s} size="sm" status={false} />
           <span class="who truncate">{byId(s.projects, q.project)?.name ?? agentOf(s, q.agent)?.name}</span>
-          <span class="what truncate">{q.title}</span>
+          <span class="what"><WorkLabel title={requestLabel(q)} /></span>
           <span class="kind">{q.kind === 'question' && q.statement !== undefined ? t('mission.question.statement', { statement: q.statement }) : KIND_LABEL[q.kind] || q.kind}</span>
           <span class="age num">{ago(q.createdAt, now)}</span>
         </a>

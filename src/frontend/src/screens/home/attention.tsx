@@ -8,7 +8,7 @@ import { loadRequest } from '../../live/chat';
 import { useState } from 'preact/hooks';
 import { Icon, cx, go, ago, clock, useNow, HOUR } from '../../lib';
 import {
-  answerableRequests, projectOf, repoOf, agentOf, teamOf, KIND_LABEL, byId, threadRouteForRequest, questionRoute,
+  answerableRequests, requestLabel, projectOf, repoOf, agentOf, teamOf, KIND_LABEL, byId, threadRouteForRequest, questionRoute,
   inQuestionsView, STAGES, stageWord,
 } from '../../data';
 import { RequestBlock, Avatar, Menu } from '../../ui';
@@ -67,10 +67,10 @@ function RequestRow({ s, r, now, ex, onToggle: toggle }: { s: State; r: Request;
   return <>
     <tr class={cx('click rq', isOpen ? (r.kind === 'failed' ? 's-error' : 's-warn') : 'closed', ex && 'expanded')} aria-expanded={inQuestionsView(r) ? undefined : ex} onClick={toggle}>
       <td class="state-cell rq-title">
-        <button type="button" class="rq-toggle" aria-expanded={inQuestionsView(r) ? undefined : ex} aria-label={tx('home.request_row.toggle_label', { action: inQuestionsView(r) ? tx('home.request_row.open') : ex ? tx('home.request_row.hide') : tx('home.request_row.show'), title: r.title })} onClick={(e) => { e.stopPropagation(); toggle(); }}>
+        <button type="button" class="rq-toggle" aria-expanded={inQuestionsView(r) ? undefined : ex} aria-label={tx('home.request_row.toggle_label', { action: inQuestionsView(r) ? tx('home.request_row.open') : ex ? tx('home.request_row.hide') : tx('home.request_row.show'), title: requestLabel(r) })} onClick={(e) => { e.stopPropagation(); toggle(); }}>
           <Icon name="chevron-right" size={14} />
         </button>
-        <span class="truncate">{r.title}</span>
+        <span class="truncate">{requestLabel(r)}</span>
       </td>
       <td data-col="type"><span class={cx('kind', isOpen ? r.kind : 'closed')}>{KIND_LABEL[r.kind]}</span></td>
       <td data-col="repo" class="mono muted">{requestRepository(s, r)}</td>

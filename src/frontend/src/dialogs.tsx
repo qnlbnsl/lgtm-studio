@@ -636,7 +636,7 @@ function RealNewProject({ s, d }: DialogProps) {
             edit({ recovery: pick, runMode: RunMode.ACP });
           }}>
             <option value="">{tx('recovery.new')}</option>
-            {backups.map((b) => <option key={b.agentId} value={b.agentId}>{b.projectName} · {b.machineName} · {b.savedAt && new Date(Number(b.savedAt.seconds) * 1000).toLocaleString()}{b.disconnectedStartId && tx('recovery.offline')}</option>)}
+            {backups.map((b) => <option key={b.agentId} value={b.agentId}>{b.projectName} · {b.machineName} · {b.savedAt && new Date(Number(b.savedAt.seconds) * 1000).toLocaleString()}{b.disconnectedStartId && <> · {tx('recovery.offline')}</>}</option>)}
           </select>
           {selected && <small>{tx('recovery.checkout')}</small>}
           {selected?.disconnectedStartId && <div role="alert" class="callout warn">{tx('recovery.takeover', { machine: selected.machineName })}</div>}

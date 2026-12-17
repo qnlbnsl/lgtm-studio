@@ -122,7 +122,7 @@ th.num .th-sort { flex-direction: row-reverse; }
 .board-lane > header { display: flex; align-items: center; gap: 8px; height: var(--row); padding: 0 8px; flex: none; }
 .board-lane > header h2 { font-size: var(--text-sm); font-weight: var(--weight-strong); color: var(--color-muted); }
 .board-lane .cards { display: grid; gap: 4px; align-content: start; overflow-y: auto; min-height: 0; flex: 1; }
-.sprint-card { display: grid; gap: 6px; padding: 8px 10px; border-radius: 6px; background: var(--color-surface); border: 1px solid var(--color-line); transition: border-color var(--motion-fast) var(--ease), box-shadow var(--motion-fast) var(--ease); min-width: 0; }
+.sprint-card { position: relative; display: grid; gap: 6px; padding: 8px 10px; border-radius: 6px; background: var(--color-surface); border: 1px solid var(--color-line); transition: border-color var(--motion-fast) var(--ease), box-shadow var(--motion-fast) var(--ease); min-width: 0; }
 .sprint-card:hover { border-color: var(--color-line-strong); box-shadow: var(--shadow-1); }
 .sprint-card.warn { border-color: var(--color-warn-line); }
 .sprint-card.error { border-color: color-mix(in srgb, var(--color-error) 50%, var(--color-line)); }
@@ -263,7 +263,7 @@ th.num .th-sort { flex-direction: row-reverse; }
 .tk-name { font-size: var(--text-lg); font-weight: var(--weight-strong); line-height: 1.35; min-width: 0; overflow-wrap: anywhere; text-wrap: balance; padding-top: 1px; }
 /* A tab's own padding is 10 pixels, so the row starts 10 pixels early and the tab's word sits on the page's left edge. */
 .tk-tabrow { align-items: center; gap: var(--space-2); padding: 0 var(--space-5) 0 calc(var(--space-5) - 10px); overflow: visible; }
-.tk-tabs { display: flex; align-self: stretch; gap: 2px; flex: none; }
+.tk-tabs { display: flex; align-self: stretch; gap: 2px; min-width: 0; overflow-x: auto; }
 .tk-tabs .count.warn { color: var(--color-warn); background: var(--color-warn-soft); }
 .tk-tabmeta { font-size: var(--text-xs); min-width: 0; }
 .tk-pane { flex: 1; min-height: 0; min-width: 0; overflow: auto; }
@@ -290,7 +290,7 @@ th.num .th-sort { flex-direction: row-reverse; }
 .tk-wide { display: none; }
 @container tk (min-width: 900px) { .tk-wide { display: revert; } .tk-tight { display: none; } .tk-c-owner { width: 150px; } }
 /* A task table narrower than 480 pixels stacks, as "The phone" in DESIGN.md says: the name on the
-   first line, and the status first on the second. The title is whole and the owner has a name. */
+   first line, and the status first on the second. The owner has a name on the second line. */
 @container tkt (max-width: 479px) {
   /* The rows share the body's columns, so the owner and the status each start at one edge down the list. */
   .tk-tasks { display: block; }
@@ -299,7 +299,7 @@ th.num .th-sort { flex-direction: row-reverse; }
   .tk-tasks tbody tr { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; row-gap: 2px; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--color-line); }
   .tk-tasks td, .tk-tasks td:first-child, .tk-tasks td:last-child { height: auto; padding: 0; border: 0; white-space: normal; }
   .tk-t-label { grid-area: 1 / 1; align-self: start; line-height: 1.4; }
-  .tk-t-title { grid-area: 1 / 2 / auto / span 2; overflow: visible; line-height: 1.4; }
+  .tk-t-title { grid-area: 1 / 2 / auto / span 2; min-width: 0; line-height: 1.4; }
   .tk-t-owner { grid-area: 2 / 2; color: var(--color-muted); font-size: var(--text-sm); }
   .tk-t-status { grid-area: 2 / 3; }
   .tk-t-sec { grid-area: 1 / 4 / span 2; }
@@ -466,13 +466,9 @@ th.num .th-sort { flex-direction: row-reverse; }
 .agp .section-head { margin-top: var(--space-3); }
 .agp-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; font-size: var(--text-sm); min-height: var(--control); }
 .agp-now { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); min-width: 0; }
-.agp-now:hover { background: var(--color-raised); }
-.agp-now .tag { flex: none; }
-.agp-now .what { display: grid; gap: 1px; min-width: 0; flex: 1; }
-.agp-now .what b { font-weight: var(--weight-medium); }
-.agp-now .what small { font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.agp-now .where { font-size: var(--text-sm); white-space: nowrap; }
-.agp-now > .icon { color: var(--color-faint); flex: none; }
+.agp-now .what { font-weight: var(--weight-medium); min-width: 0; flex: 1; }
+.agp-now .where { font-size: var(--text-sm); max-width: 40%; }
+.agp .work-cell { width: 40%; max-width: 1px; }
 .agp-branch { font-size: var(--text-xs); min-width: 0; max-width: 50%; }
 .agp-changes, .agp-commits { border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); overflow: hidden; }
 .agp-changes > li + li, .agp-commits > li + li { border-top: 1px solid var(--color-line); }
@@ -559,3 +555,16 @@ button.nav-item { width: 100%; text-align: left; }
 .rs-facts dd { overflow-wrap: anywhere; }
 .rs-act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .rs-act .select { width: auto; min-width: 180px; }
+
+/* The sprint name opens the whole card. The count opens its checklist independently. */
+.sprint-open::after { content: ''; position: absolute; inset: 0; }
+.acceptance-link { display: block; width: fit-content; font-size: var(--text-xs); white-space: nowrap; }
+.sprint-card .acceptance-link { position: relative; }
+.rm-cell .acceptance-link { flex: none; }
+.acceptance { min-width: 0; overflow-wrap: anywhere; font-size: var(--text-sm); }
+.acceptance-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.acceptance-row { border-top: 1px solid var(--color-line); margin-top: var(--space-2); padding-top: var(--space-2); }
+.acceptance summary { cursor: pointer; }
+.acceptance-result, .acceptance-proof { margin: var(--space-2) 0 0 var(--space-3); }
+.acceptance-proof dd { white-space: pre-wrap; }
+.acceptance-proof .dl:not(:empty) { margin-top: var(--space-2); }

@@ -7,7 +7,7 @@
 // override of an unmet gate. A task opens the part of the plan whose heading names its section.
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
-import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
+import { AgentRole, AgentService, AgentState, type AgentSchema } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
 import { SessionService } from '@lgtm/api/session';
@@ -97,6 +97,7 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
 });
 
 async function peer(pageOrigin: string) {
+  const agents: MessageInitShape<typeof AgentSchema>[] = [lead, builder, teamLead, teamBuilder];
   const stages = controlledAgentWatch(WorkService.method.watchProjectStages);
   const sprints = controlledAgentWatch(WorkService.method.watchSprints);
   const taskWatch = controlledAgentWatch(WorkService.method.watchTasks);
@@ -123,17 +124,22 @@ async function peer(pageOrigin: string) {
         await untilAborted(signal);
       });
       router.rpc(AgentService.method.watchAgents, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { agents: [lead, builder, teamLead, teamBuilder] } } };
+        yield { change: { case: 'all', value: { agents } } };
         await untilAborted(signal);
       });
-      router.rpc(AgentService.method.watchHarnessChoices, async function* () {
+      router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { choices: [] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(WorkService.method.watchReviews, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { series: [] } } };
+        await untilAborted(signal);
       });
       router.rpc(WorkService.method.getWorkflow, () => ({ workflow }));
       for (const endpoint of [stages, sprints, taskWatch, teams, moveSprint, thread]) endpoint.register(router);
     },
   });
-  return { origin: server.origin, close: server.stop, stages, sprints, tasks: taskWatch, teams, moveSprint };
+  return { origin: server.origin, close: server.stop, agents, stages, sprints, tasks: taskWatch, teams, moveSprint };
 }
 
 type Rig = Awaited<ReturnType<typeof peer>> & { site: string };
@@ -158,15 +164,15 @@ const gateTest = test.extend<{ rig: Rig }>({
 gateTest.use({ ignoreHTTPSErrors: true });
 
 /** Answers the teams, which the website opens for every project at once, and then the watches of the screen. */
-async function answer(rig: Rig, { board = true } = {}) {
+async function answer(rig: Rig, { board = true, sprints = [building, planning], team = teamOne, items = tasks } = {}) {
   await expect.poll(() => rig.teams.attempts.length).toBeGreaterThan(0);
   expect(rig.teams.calls.map(({ body }) => body.projectId)).toEqual([project.id]);
-  rig.teams.attempts.at(-1)!.send({ change: { case: 'all', value: { teams: [leadTeam, teamOne, gone] } } });
+  rig.teams.attempts.at(-1)!.send({ change: { case: 'all', value: { teams: [leadTeam, team, gone] } } });
   if (!board) return;
   await expect.poll(() => rig.sprints.attempts.length).toBeGreaterThan(0);
-  rig.sprints.attempts.at(-1)!.send({ change: { case: 'all', value: { sprints: [building, planning] } } });
+  rig.sprints.attempts.at(-1)!.send({ change: { case: 'all', value: { sprints } } });
   await expect.poll(() => rig.tasks.attempts.length).toBeGreaterThan(0);
-  rig.tasks.attempts.at(-1)!.send({ change: { case: 'all', value: { tasks } } });
+  rig.tasks.attempts.at(-1)!.send({ change: { case: 'all', value: { tasks: items } } });
 }
 
 const open = async (page: Page, rig: Rig, path: string) => page.goto(`${rig.site}/#${root}/${path}`);
@@ -239,6 +245,13 @@ gateTest('a task opens the part of the plan whose heading names its section', as
   await answer(rig);
   const rows = page.locator('table.tk-tasks tbody tr');
   await expect(rows).toHaveCount(2);
+  const height = await rows.nth(1).evaluate(el => el.clientHeight);
+  const title = 'Ünicode🧪'.repeat(32);
+  rig.tasks.attempts.at(-1)!.send({ change: { case: 'saved', value: { ...tasks[1]!, title } } });
+  const link = rows.nth(1).locator('.work-label');
+  await expect(link).toHaveText(title);
+  expect(await link.locator('.truncate').evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  expect(await rows.nth(1).evaluate(el => el.clientHeight)).toBe(height);
   // A section that no heading of the plan names opens nothing.
   await expect(rows.nth(1).getByRole('button', { name: /^Show 1\.2 in the plan/ })).toHaveCount(0);
 
@@ -275,4 +288,79 @@ gateTest('the End result and the tree name the teams of team leads, and the tree
   await tree.getByRole('button', { name: 'Expand Team 1', ...exact }).click();
   await expect(tree.locator('.tree-row.agent .label')).toHaveText(['Project lead', 'Builder 1', 'Team lead 1', 'Builder 2']);
   await expect(tree.locator('.tree-row.agent', { hasText: 'Team lead 1' })).toHaveAttribute('style', /padding-left: 46px/);
+});
+
+const instructions = 'Act as team lead.\n\nsprint_id: tg-sprint-1\n\nRead fixtures/internal.txt.\n'.repeat(200);
+const verify = { ...building, name: 'Verify configured test suites', goal: 'Check every configured suite on the checkout.', taskCounts: {} };
+
+gateTest('a single lead with no tasks links to the named sprint on an older server', async ({ page, rig }) => {
+  rig.agents.splice(1, 3, { ...teamLead, task: instructions });
+  await open(page, rig, `team/${teamOne.id}`);
+  await answer(rig, { sprints: [verify], items: [] });
+  const agents = page.getByRole('table', { name: 'Agents of the team' });
+  const row = agents.locator('tbody tr');
+  await expect(row).toHaveCount(1);
+  const task = row.getByRole('cell').nth(2);
+  await expect(task).toHaveText(verify.name);
+  const link = task.getByRole('link', { name: verify.name, exact: true });
+  await expect(link).toHaveAttribute('title', verify.name);
+  await expect(link).toHaveAttribute('href', `#${root}/sprint/${verify.id}`);
+  expect(await row.innerHTML()).not.toMatch(/Act as team lead|sprint_id|internal\.txt/);
+  await expect(row).toHaveAccessibleName(`Team lead 1 Working ${verify.name} Claude Code`);
+  await link.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`#${root}/sprint/${verify.id}$`));
+  await expect(page.getByText(verify.goal).filter({ visible: true }).first()).toBeVisible();
+});
+
+gateTest('mixed assignments follow the current holder and sprint identity in compact rows', async ({ page, rig }) => {
+  const long = 'Ünicode🧪'.repeat(32);
+  const duplicate = { ...planning, teamId: teamLead.id, name: verify.name };
+  const workers = Array.from({ length: 18 }, (_, n) => ({
+    ...teamBuilder, id: 'extra-' + n, name: n === 17 ? long : 'Writer ' + n, role: AgentRole.TEST_WRITER,
+    task: n % 2 ? instructions : 'Write tests.', state: AgentState.WORKING,
+  }));
+  rig.agents.splice(1, 3, { ...teamLead, task: instructions, assignmentSprintId: verify.id },
+    { ...teamBuilder, role: AgentRole.REVIEWER, assignmentSprintId: verify.id, name: 'Reviewer', task: instructions }, ...workers);
+  await open(page, rig, `team/${teamOne.id}`);
+  await answer(rig, { sprints: [duplicate, verify], team: { ...teamOne, sprintIds: [duplicate.id, verify.id] }, items: [] });
+  const agents = page.getByRole('table', { name: 'Agents of the team' });
+  const rows = agents.locator('tbody tr');
+  await expect(rows).toHaveCount(20);
+  const sprintLink = rows.first().getByRole('link', { name: verify.name, exact: true });
+  await expect(sprintLink).toHaveAttribute('href', `#${root}/sprint/${verify.id}`);
+  const reviewer = rows.nth(1).locator('.work-label');
+  await expect(reviewer).toHaveText('Review ' + verify.name);
+  await expect(rows.nth(3).locator('.work-label')).toHaveText('Write tests');
+  expect(await agents.innerHTML()).not.toContain('internal.txt');
+  const height = (n: number) => rows.nth(n).evaluate(el => el.getBoundingClientRect().height);
+  for (const size of ['100%', '150%']) {
+    await page.evaluate(size => { document.documentElement.style.fontSize = size; }, size);
+    expect(await height(3)).toBe(await height(2));
+    expect(await height(19)).toBe(await height(2));
+  }
+  rig.sprints.attempts.at(-1)!.send({ change: { case: 'saved', value: { ...verify, name: long } } });
+  await expect(reviewer).toHaveText('Review ' + long);
+  const title = rows.first().locator('.work-label');
+  await title.scrollIntoViewIfNeeded();
+  expect(await title.locator('.truncate').evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  await rows.first().getByRole('link', { name: teamLead.name }).press('Tab');
+  await expect(title).toBeFocused();
+  await expect(page.locator('.row-tip')).toHaveText(long);
+  await expect(page.locator('.row-tip')).toBeVisible();
+  const item = { ...tasks[1]!, title: long, holderAgentId: workers[0]!.id, state: TaskState.BLOCKED };
+  const watch = rig.tasks.attempts.at(-1)!;
+  watch.send({ change: { case: 'saved', value: item } });
+  const first = rows.nth(2).locator('.work-label');
+  const second = rows.nth(3).locator('.work-label');
+  await expect(first).toHaveAttribute('href', `#${root}/sprint/${verify.id}/tasks/${item.id}`);
+  await expect(first).toContainText(item.label!);
+  expect(await height(2)).toBe(await height(3));
+  watch.send({ change: { case: 'saved', value: { ...item, holderAgentId: workers[1]!.id, state: TaskState.CLAIMED } } });
+  await expect(first).toHaveText('Write tests');
+  await expect(second).toContainText(long);
+  watch.send({ change: { case: 'saved', value: { ...item, state: TaskState.DONE } } });
+  await expect(second).toHaveText('Write tests');
+  await expect(first).toHaveText('Write tests');
+  watch.send({ change: { case: 'removedId', value: item.id! } });
+  await expect(agents).not.toContainText(item.label!);
 });

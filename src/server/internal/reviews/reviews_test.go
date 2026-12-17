@@ -41,6 +41,11 @@ func newFixtureAt(t *testing.T, migrations store.Migrations) *fixture {
 	if err != nil {
 		t.Fatal("The fixture store could not open.")
 	}
+	return fixtureWithDatabase(t, db, migrations)
+}
+
+func fixtureWithDatabase(t *testing.T, db *store.Store, migrations store.Migrations) *fixture {
+	t.Helper()
 	t.Cleanup(db.Close)
 	f := &fixture{t: t, db: db}
 	f.write("The stand-in tables could not be made", func(ctx context.Context, tx *store.Tx) error {
@@ -49,7 +54,7 @@ CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine
     goal text NOT NULL DEFAULT 'The goal of the project.', deleted boolean NOT NULL DEFAULT false, import_request_id text);
 CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL, name text NOT NULL,
     role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL);
-INSERT INTO projects VALUES ('p1', 'r1', 'm1', 'lead-1');
+INSERT INTO projects (id, repository_id, machine_id, lead_agent_id) VALUES ('p1', 'r1', 'm1', 'lead-1');
 INSERT INTO agents VALUES
     ('lead-1', 'p1', 'm1', 'Project lead', 'lead', NULL, 'claude', 'opus', 'high', 'working'),
     ('reviewer-1', 'p1', 'm1', 'Reviewer 1', 'reviewer', 'lead-1', 'codex', 'gpt', 'high', 'working'),
@@ -174,7 +179,7 @@ func (f *fixture) finish(reviewer, taskID string, findings ...*linkv1.Finding) e
 	f.t.Helper()
 	_, err := call(f, func(ctx context.Context, tx *store.Tx) (*linkv1.FinishTaskResult, error) {
 		req := &linkv1.FinishTaskRequest{TaskId: taskID, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE,
-			Summary: "Reviewed.", Findings: findings}
+			Summary: "Reviewed.", Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS, Findings: findings}
 		finish, err := CheckFinish(ctx, tx, reviewer, req)
 		if err != nil {
 			return nil, err

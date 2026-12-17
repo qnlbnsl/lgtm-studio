@@ -52,6 +52,15 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 	var next string
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
+		if workflow.Phase(w, "verify") != nil {
+			stale, problem, err := staleImport(ctx, tx, p.ID)
+			if err != nil {
+				return err
+			}
+			if stale != "" {
+				return b.reopenImportReview(ctx, tx, p, stale, w, problem)
+			}
+		}
 		// A lead may have committed the complete setup and ended its turn without
 		// moving the project. Run the same verification as an explicit move.
 		err = b.moveProject(ctx, tx, p, stage, w, local, output{}, "Studio verified the local import.")

@@ -130,6 +130,12 @@ export function boardLoaded(target: BoardTarget): boolean {
   return !!boards.get(boardKey(target))?.feeds[0]?.attempt?.initialized;
 }
 
+/** Project acceptance needs both snapshots before showing a total. */
+export function projectBoardLoaded(projectId: Id): boolean {
+  const feeds = boards.get(boardKey({ projectId }))?.feeds ?? [];
+  return feeds.length === 2 && feeds.every(feed => !!feed.attempt?.initialized);
+}
+
 /** Closes every board and forgets every record. The session's end calls it. */
 export function stopWorkRecords(): void {
   for (const board of [...boards.values()]) closeBoard(board);
@@ -1080,7 +1086,7 @@ function projectTeams(s: State): void {
   for (const watch of teamWatches.values()) {
     for (const team of teamsOfProject(watch.projectId)) {
       if (team.deleted) continue;
-      teams.push({ id: team.id, project: team.projectId, stage: '', area: null, branch: team.branch ?? '', name: team.name, lead: team.leadAgentId });
+      teams.push({ id: team.id, project: team.projectId, stage: '', area: null, branch: team.branch ?? '', name: team.name, lead: team.leadAgentId, sprintIds: team.sprintIds });
     }
   }
   s.teams = teams;

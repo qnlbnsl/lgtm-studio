@@ -118,7 +118,7 @@ func TestPartThreeCStuck(t *testing.T) {
 	review := func(startID, name, taskID string, grade int, flags []any, findings ...any) {
 		t.Helper()
 		arguments := map[string]any{"task_id": taskID, "outcome": "complete", "summary": "The review " + name + ".",
-			"grade": grade, "findings": findings}
+			"verdict": "changes", "grade": grade, "findings": findings}
 		if len(flags) > 0 {
 			arguments["flags"] = flags
 		}

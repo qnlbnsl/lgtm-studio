@@ -38,7 +38,7 @@ var gateScopes = map[string]webv1.PhaseScope{
 var gateConditions = map[string]string{
 	GateEndResultAgreed:   "when the owner agreed the end result",
 	GateTasksDone:         "when every task of the sprint is done or dropped",
-	GateReviewClosed:      "when no task is in review, no stuck statement waits for the owner, and any product review is clean or accepted. A sprint that delivers an end result statement needs a product review",
+	GateReviewClosed:      "when every task is done or dropped, no stuck statement waits for the owner, and any product review is clean or accepted. A sprint that delivers an end result statement needs a product review unless agent review is disabled and work was completed",
 	GateFixUsersCannotSee: "when the sprint is a fix sprint and the lead states with the move that no person using the product would notice the change",
 }
 
@@ -75,6 +75,10 @@ type Facts struct {
 	// ProductReviewOpen is true when the sprint has a product review that is neither clean nor
 	// accepted. A sprint without a product review has none open.
 	ProductReviewOpen bool
+	// A change to the sprint or its scope invalidates a closed product review.
+	ProductReviewStale bool
+	// An unresolved plan review still needs another independent verdict.
+	PlanReviewOpen bool
 	// StuckWaiting is true when a stuck statement of a review of the sprint waits for the owner.
 	StuckWaiting bool
 }
@@ -99,8 +103,14 @@ func Evaluate(gate string, facts Facts) (bool, string) {
 		switch {
 		case facts.TasksInReview > 0:
 			return false, count(facts.TasksInReview, "task of the sprint is", "tasks of the sprint are") + " in review."
+		case facts.OpenTasks > 0:
+			return Evaluate(GateTasksDone, facts)
 		case facts.StuckWaiting:
 			return false, "A stuck statement of the sprint's review waits for the owner."
+		case facts.PlanReviewOpen:
+			return false, "The sprint's plan review is still open."
+		case facts.ProductReviewStale:
+			return false, "The sprint changed since the product review opened. Start a new product review round for the current work."
 		case facts.ProductReviewMissing:
 			return false, "The sprint delivers an end result statement and needs a product review."
 		case facts.ProductReviewOpen:

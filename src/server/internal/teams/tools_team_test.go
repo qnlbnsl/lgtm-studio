@@ -176,7 +176,5 @@ func TestTeamLeadTools(t *testing.T) {
 	// write_end_result and move_project reach the Board. The owner agreed the end result already.
 	refused(testLead, &linkv1.WriteEndResultRequest{Statements: []*linkv1.StatementSpec{{Text: "A parser exists."}}},
 		linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_END_RESULT_AGREED)
-	if moved := mustCall(testLead, &linkv1.MoveProjectRequest{ToPhaseId: "running"}).GetMoveProject(); moved.GetPhaseId() != "running" {
-		t.Fatalf("move_project returned %v, want the project in 8 Keep running.", moved)
-	}
+	refused(testLead, &linkv1.MoveProjectRequest{ToPhaseId: "running"}, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET)
 }

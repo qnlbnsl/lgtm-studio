@@ -70,7 +70,7 @@ SELECT a.id, a.project_id, a.machine_id, a.name, a.harness,
            SELECT FROM native_session_heads h JOIN native_session_backups b ON b.id=h.backup_id
            WHERE h.agent_id=a.id AND b.session_id=a.session_id AND ` + sessionrecovery.Claimed + `
        ),
-       a.role, a.started_by_agent_id, a.task, a.branch, a.worktree_path, a.lost_at,
+       a.role, a.started_by_agent_id, a.task, a.assignment_label, a.assignment_sprint_id, a.branch, a.worktree_path, a.lost_at,
        -- The lead of a repository project is the repository agent. The agents of an archived
        -- project are never resumed.
        coalesce(pk.kind = 'repository', false), coalesce(pk.archived, false),
@@ -205,7 +205,7 @@ func scanAgentCollectionRecord(row pgx.Row) (*webv1.Agent, error) {
 		&agent.EffortId, &agent.PermissionLevel, &state, &agent.ActiveTurn, &failure, &beforeStart,
 		&agent.ThreadRevision, &started, &lastOutput, &agent.HoldsFolder, &agent.Stopping,
 		&opensNewSession, &choice, &folderFree,
-		&role, &agent.StartedByAgentId, &agent.Task, &agent.Branch, &agent.WorktreePath, &lost,
+		&role, &agent.StartedByAgentId, &agent.Task, &agent.AssignmentLabel, &agent.AssignmentSprintId, &agent.Branch, &agent.WorktreePath, &lost,
 		&repositoryProject, &archived, &agent.RequestedLevel, &agent.TeamId,
 		&agent.RequestedModelId, &agent.RequestedEffortId, &contextUsed, &contextWindow, &contextAt, &agent.SignInId, &machine.Isolation, &agent.RunMode, &agent.RunModeChange, &agent.RunModeChangeCause, &writerFence, &machine.Harnesses,
 		&agent.TerminalDialog, &dialogSince, &agent.HasUsageHeldMessages, &modelSelection, &agent.ChatId)

@@ -78,7 +78,7 @@ You have the tools of a worker, from the MCP server `lgtm`.
 ## Rules for every worker
 
 - Edit only the files your task names.
-- Your role does not commit. Do not stage, commit, push or open a pull request. The lead commits after it has checked your work.
+- Your role does not commit. Do not stage, commit, push or open a pull request. If submission requires a commit, keep the task claimed and ask your lead to commit the tested candidate on your branch. Use that identifier when submitting the unchanged work for review.
 - Start no other agent. If something blocks you, say so in your report, finish what you can, and give the status `blocked` or `handoff`.
 - Nothing runs outside your sandbox. If a check cannot run there, do not ask for a run outside it. Name the command in your report, and the lead decides.
 - When you share the lead's folder, other agents may work in it. Do not run Git commands that change the checkout, such as stash, reset, checkout or clean.

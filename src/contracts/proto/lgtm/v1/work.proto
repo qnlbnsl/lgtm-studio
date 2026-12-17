@@ -198,6 +198,8 @@ message Sprint {
   string project_code = 27;
   // The permanent letters of the sprint's repository.
   string repository_letters = 28;
+  // The acceptance checks on the current scope.
+  repeated AcceptanceCheck acceptance = 29;
 }
 
 // PhaseOutput is the output that a move carried.
@@ -364,6 +366,8 @@ message Task {
   string reviewed_subject_id = 43;
   // The current governed assignment resolution.
   ModelResolution model_resolution = 44;
+  // The acceptance checks on the current task.
+  repeated AcceptanceCheck acceptance = 45;
 }
 
 // TaskEvent is one event in the history of a task.
@@ -1445,4 +1449,22 @@ enum FindingSeverity {
   FINDING_SEVERITY_MAJOR = 2;
   // A blocker, worth 9 points.
   FINDING_SEVERITY_BLOCKER = 3;
+}
+
+// AcceptanceCheck describes a required outcome and the current verification attempt.
+message AcceptanceCheck {
+  // Stable within this version of the scope.
+  string id = 1;
+  // A short subject for the list.
+  string label = 2;
+  // One of pending, verifying, verified, repairing, blocked or legacy.
+  string state = 3;
+  // A result or a reason for another attempt.
+  string evidence = 4;
+  // The independent verifier, when assigned.
+  string verifier_agent_id = 5;
+  // The reviewed revision or submission.
+  string candidate = 6;
+  // The full expectation for the detail view.
+  string expected_result = 7;
 }

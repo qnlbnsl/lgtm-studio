@@ -164,7 +164,10 @@ export function projectAgentRecords(s: State): void {
     const startedByAgentId = record.startedByAgentId;
     if (!role || !startedByAgentId) continue;
     const worker: DisplayWorker = {
-      ...displayAgent(record, role), role, startedByAgentId, task: record.task ?? null,
+      ...displayAgent(record, role), role, startedByAgentId,
+      assignmentLabel: record.assignmentLabel, assignmentSprintId: record.assignmentSprintId,
+      assignmentTaskId: record.modelSelection?.requested?.taskId || undefined,
+      reviewedSubjectId: record.modelSelection?.requested?.reviewedSubjectId || undefined,
       ...(record.branch && { branch: record.branch }),
       ...(record.worktreePath && { worktreePath: record.worktreePath }),
     };

@@ -84,25 +84,10 @@ VALUES ('other-lead', 'p1', 'm1', 'Other lead', 'lead', 'claude', 'working', tru
 				}
 			}
 		}
-		opened := f.start(sprint, kind)
-		if f.roundAuthor(opened) != nil {
-			t.Fatal("The manual round acquired an author assignment.")
-		}
-		_, err := f.roundTask(sprint)
-		var refusal *board.Refusal
-		if !errors.As(err, &refusal) || refusal.Kind != linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST {
-			t.Fatalf("Adding a reviewer without a saved author returned %v.", err)
-		}
-		if kind == prodK {
-			refused(f, "Leave review with an open product round", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET,
-				func(ctx context.Context, tx *store.Tx) (*linkv1.MoveSprintResult, error) {
-					return f.work.MoveSprint(ctx, tx, lead, &linkv1.MoveSprintRequest{SprintId: sprint, ToPhaseId: "handover"})
-				})
-		}
-		f.close(opened.SeriesId, opened.Round)
-	}
-	if err := f.moveSprint(sprint, "handover"); err != nil {
-		t.Fatal(err)
+		refused(f, "A manual lead cannot open an unassignable round", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
+			func(ctx context.Context, tx *store.Tx) (*linkv1.StartReviewRoundResult, error) {
+				return f.reviews.StartRound(ctx, tx, lead, &linkv1.StartReviewRoundRequest{SprintId: sprint, Kind: kind})
+			})
 	}
 }
 
@@ -153,6 +138,14 @@ UPDATE model_policy_assignments SET state='active', resolution='' WHERE id='assi
 	opened := f.start(sprint, planK)
 	if author := f.roundAuthor(opened); author == nil || *author != "assignment" || opened.Round != 1 {
 		t.Fatal("The first governed round did not keep the active assignment.")
+	}
+	f.write("Simulate an earlier round with no assigned author", func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE review_rounds SET author_assignment_id=NULL WHERE series_id=$1", opened.SeriesId)
+		return err
+	})
+	adopted := f.start(sprint, planK)
+	if author := f.roundAuthor(adopted); author == nil || *author != "assignment" || adopted.Round != 1 || adopted.SeriesId != opened.SeriesId {
+		t.Fatal("The lead did not recover the empty round.")
 	}
 	if _, err := f.roundTask(sprint); err != nil {
 		t.Fatalf("Adding a review task with the saved author failed: %v", err)

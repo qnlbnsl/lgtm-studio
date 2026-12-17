@@ -12,6 +12,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
@@ -67,7 +68,14 @@ func goesToReview(ctx context.Context, q querier, task taskRow) (bool, error) {
 		return false, nil
 	}
 	settings, err := sprintSettings(ctx, q, task.SprintID)
-	return settings.GetAgentReview(), err
+	if err != nil || settings.GetAgentReview() {
+		return settings.GetAgentReview(), err
+	}
+	// Explicitly scheduled reviews still need a submission when automatic
+	// review is disabled for the rest of this workflow.
+	var scheduled bool
+	err = q.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM tasks WHERE subject_task_id=$1 AND state='queued')", task.ID).Scan(&scheduled)
+	return scheduled, err
 }
 
 // lastHolder returns the agent that holds a task, or that last finished it as complete.
@@ -82,11 +90,14 @@ func lastHolder(ctx context.Context, q querier, taskID string) (string, error) {
 // of a build task's tests never takes the build task.
 func checkTaker(ctx context.Context, q querier, task taskRow, workerID string) error {
 	if task.SubjectID != nil {
-		holder, err := lastHolder(ctx, q, *task.SubjectID)
+		subject, found, err := readTask(ctx, q, task.ProjectID, *task.SubjectID)
 		if err != nil {
 			return err
 		}
-		if holder == workerID {
+		if !found || subject.State != stateReview {
+			return invalid("Wait for the author to submit this task for review.")
+		}
+		if subject.Holder != nil && *subject.Holder == workerID {
 			return errReviewOwnWork
 		}
 	}
@@ -112,7 +123,7 @@ func checkTaker(ctx context.Context, q querier, task taskRow, workerID string) e
 }
 
 // checkReviewFinish checks the verdict, the grade and the flags of a finish. Only a review task
-// has them, and only with the outcome complete. A review task that the server added for a subject
+// has them, and only with the outcome complete. A review task
 // finishes as complete only with a verdict.
 func checkReviewFinish(task taskRow, req *linkv1.FinishTaskRequest) error {
 	verdict := req.GetVerdict()
@@ -125,7 +136,7 @@ func checkReviewFinish(task taskRow, req *linkv1.FinishTaskRequest) error {
 		return invalid("A review gives its verdict, grade and flags only when it finishes as complete.")
 	case verdict != linkv1.ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED && linkv1.ReviewVerdict_name[int32(verdict)] == "":
 		return invalid("The verdict must be pass or changes.")
-	case task.SubjectID != nil && complete && verdict == linkv1.ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED:
+	case task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW && complete && verdict == linkv1.ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED:
 		return invalid("A review finishes as complete with the verdict pass or changes.")
 	case req.Grade != nil && req.GetGrade() > maxGrade:
 		return invalid("The grade of a review is from 0 to 10.")
@@ -170,6 +181,7 @@ func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary s
 		fmt.Fprintf(&head, "Test time was %s. Wall time was %s.\n",
 			time.Duration(tested.TestMS)*time.Millisecond, time.Duration(tested.WallMS)*time.Millisecond)
 	}
+	head.WriteString(acceptance.Instructions(taskChecks(subject.ID, subject.Title, subject.DoneWhen)))
 	head.WriteString("\nIts brief:\n" + subject.Brief + "\n")
 	if subject.DoneWhen != "" {
 		head.WriteString("\nIts \"done when\" checks:\n" + subject.DoneWhen + "\n")
@@ -181,6 +193,19 @@ func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary s
 		brief += summary
 	} else {
 		brief = cut(brief+summary, maxBriefBytes-len(tail)) + tail
+	}
+	// Supply the actual submission to an early review, preserving the lead's brief.
+	var scheduled string
+	var instructions string
+	lookup := tx.QueryRow(ctx, "SELECT id,brief FROM tasks WHERE subject_task_id=$1 AND state='queued' ORDER BY number LIMIT 1", subject.ID).Scan(&scheduled, &instructions)
+	if lookup == nil {
+		if _, err := tx.Exec(ctx, "UPDATE tasks SET brief=$2 WHERE id=$1", scheduled, cut(brief+"\n"+instructions, maxBriefBytes)); err != nil {
+			return err
+		}
+		return addEvent(ctx, tx, scheduled, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_EDITED, note: "The author submitted the work for review."})
+	}
+	if !errors.Is(lookup, pgx.ErrNoRows) {
+		return lookup
 	}
 	spec := &linkv1.TaskSpec{
 		Title: "Review " + subject.label(), Brief: brief, Kind: linkv1.TaskKind_TASK_KIND_REVIEW, DoneWhen: reviewDoneWhen,

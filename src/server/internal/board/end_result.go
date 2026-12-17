@@ -147,7 +147,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9)`,
 		}
 		next++
 	}
-	if err := recordStage(tx, p.ID); err != nil {
+	if err := recordScope(ctx, tx, p.ID); err != nil {
 		return nil, err
 	}
 	return endResultWriteResult(ctx, tx, p.ID, revision)
@@ -324,7 +324,7 @@ WHERE project_id = $1 RETURNING end_result_revision`, projectID).Scan(&revision)
 	if err := changeStatement(ctx, tx, projectID, old, text, drop || old.Exclusion, revision); err != nil {
 		return err
 	}
-	return recordStage(tx, projectID)
+	return recordScope(ctx, tx, projectID)
 }
 
 // AgreeEndResult is the owner's agreement of a project's end result. The owner agrees the newest
@@ -359,7 +359,7 @@ UPDATE project_stages SET end_result_agreed = true, agreed_revision = $2, agreed
 WHERE project_id = $1`, p.ID, current, len(req.AcceptNumbers) > 0); err != nil {
 		return err
 	}
-	if err := recordStage(tx, p.ID); err != nil {
+	if err := recordScope(ctx, tx, p.ID); err != nil {
 		return err
 	}
 	agreed := "The owner agreed revision " + strconv.Itoa(current) + " of the end result" + decisionWords(req)
@@ -410,7 +410,7 @@ UPDATE project_stages SET end_result_agreed = false, agreed_revision = NULL, agr
 		p.ID); err != nil {
 		return err
 	}
-	if err := recordStage(tx, p.ID); err != nil {
+	if err := recordScope(ctx, tx, p.ID); err != nil {
 		return err
 	}
 	return b.tellProjectLead(ctx, tx, p, "The owner reopened the end result, which is a draft again.")
@@ -622,4 +622,29 @@ func (s *Service) ReopenEndResult(ctx context.Context, req *connect.Request[webv
 		return nil, err
 	}
 	return connect.NewResponse(&webv1.ReopenEndResultResponse{Stage: stage}), nil
+}
+
+// A sprint's displayed checks include the agreed statements. Invalidate the
+// existing board views in the same transaction as the requirements view.
+func recordScope(ctx context.Context, tx *store.Tx, projectID string) error {
+	p, ok, err := readProject(ctx, tx, projectID)
+	if err != nil {
+		return err
+	}
+	if ok {
+		rows, err := tx.Query(ctx, "SELECT id FROM sprints WHERE project_id=$1", projectID)
+		if err != nil {
+			return err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if err := recordSprint(tx, p, id); err != nil {
+				return err
+			}
+		}
+	}
+	return recordStage(tx, projectID)
 }

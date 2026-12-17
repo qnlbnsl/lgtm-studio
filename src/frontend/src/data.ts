@@ -746,6 +746,15 @@ export const threadRouteForRequest = (s: State, r: Request): string => {
 // One question in the Questions view of its project. The view is on only where the shell has it,
 // which is the mock. Elsewhere a question's card still opens its details in place.
 export const questionsView = { on: false };
+// A server question without a header uses its whole body as the document title.
+// Keep that body available to the answer form and search, and limit only the navigation preview.
+export function requestLabel(r: Request): string {
+  if (r.kind !== 'question' || r.title !== r.body) return r.title;
+  const line = r.title.trim().replace(/\s+/g, ' ');
+  const words = line.split(' ', 7).join(' ');
+  const short = Array.from(words).slice(0, 42).join('');
+  return short === line ? short : short.trimEnd() + '…';
+}
 export const questionRoute = (r: Request): string => `/p/${r.project}/questions/${r.id}`;
 // A question and an approval both have a page in the Questions view. Other requests do not.
 export const inQuestionsView = (r: Request): boolean => questionsView.on && (r.kind === 'question' || r.kind === 'approval') && !(r.status === 'open' && r.heldBy);

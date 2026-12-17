@@ -9,6 +9,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState } from '@lgtm/api/agents';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
+import { RequestService, RequestState } from '@lgtm/api/requests';
 import { SessionService } from '@lgtm/api/session';
 import {
   MoveActor, PhaseScope, SprintLane, SprintPriority, TaskEventKind, TaskKind, TaskOutcome, TaskState, WorkService, WorkerComplexity,
@@ -92,6 +93,8 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
 
 async function peer(pageOrigin: string) {
   const sprints = controlledAgentWatch(WorkService.method.watchSprints);
+  const stages = controlledAgentWatch(WorkService.method.watchProjectStages);
+  const requests = controlledAgentWatch(RequestService.method.watchRequests);
   const taskWatch = controlledAgentWatch(WorkService.method.watchTasks);
   const move = controlledAgentUnary(WorkService.method.moveSprint);
   const rank = controlledAgentUnary(WorkService.method.rankSprint);
@@ -104,7 +107,7 @@ async function peer(pageOrigin: string) {
     pageOrigin, tls: true,
     routes(router) {
       router.rpc(SessionService.method.getServer, () => ({
-        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName],
+        product: 'lgtm-studio', contract: 1, signedIn: true, services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, RequestService.typeName],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { clients: [machine] } } };
@@ -122,8 +125,13 @@ async function peer(pageOrigin: string) {
         yield { change: { case: 'all', value: { agents: [lead, otherLead, builder] } } };
         await untilAborted(signal);
       });
-      router.rpc(AgentService.method.watchHarnessChoices, async function* () {
+      router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { choices: [] } } };
+        await untilAborted(signal);
+      });
+      router.rpc(RequestService.method.watchPermissionSettings, async function* (_, { signal }) {
+        yield { change: { case: 'all', value: { settings: [] } } };
+        await untilAborted(signal);
       });
       router.rpc(WorkService.method.getWorkflow, () => {
         workflowReads.calls++;
@@ -133,10 +141,10 @@ async function peer(pageOrigin: string) {
         }
         return { workflow };
       });
-      for (const endpoint of [sprints, taskWatch, move, rank, add]) endpoint.register(router);
+      for (const endpoint of [sprints, taskWatch, move, rank, add, requests, stages]) endpoint.register(router);
     },
   });
-  return { origin: server.origin, close: server.stop, sprints, tasks: taskWatch, move, rank, add, workflowReads };
+  return { origin: server.origin, close: server.stop, sprints, requests, stages, tasks: taskWatch, move, rank, add, workflowReads };
 }
 
 type Rig = Awaited<ReturnType<typeof peer>> & { site: string };
@@ -357,4 +365,81 @@ boardTest('the repository board shows the sprints of every project of the reposi
   await expect(planned.locator('.sprint-card h3')).toHaveText([first.name!, otherSprint.name!]);
   await expect(planned.locator('.sprint-card').filter({ hasText: otherSprint.name! }).getByText(other.name, exact)).toBeVisible();
   await expect(planned.locator('.sprint-card').filter({ hasText: first.name! }).getByText(project.name, exact)).toBeVisible();
+});
+
+const ran = {
+  id: 'suite-web', label: 'Run the website suite', state: 'verified', verifierAgentId: lead.id,
+  expectedResult: 'Record all website test outcomes.', candidate: 'a'.repeat(40), evidence: 'Run 17 reported one failing test.',
+};
+
+boardTest('acceptance opens from a board count even with no tasks and follows new evidence', async ({ page, rig }) => {
+  const pending = { id: 'suite-browser', label: 'Run the browser suite', state: 'pending' };
+  await open(page, rig, `/p/${project.id}/board`, [{ ...second, acceptance: [ran, pending] }]);
+  const card = page.locator('.sprint-card');
+  await expect(card).toContainText('1 of 2 verified');
+  await expect(card).not.toContainText(ran.evidence);
+  await card.getByRole('link', { name: '1 of 2 verified' }).click();
+  const panel = page.getByRole('tabpanel', { name: 'Acceptance' });
+  for (const text of [ran.label, ran.expectedResult, ran.candidate, ran.evidence, lead.name, 'Waiting for evidence']) {
+    await expect(panel.getByText(text, exact)).toBeVisible();
+  }
+  rig.sprints.attempts[0]!.send({ change: { case: 'saved', value: {
+    ...second, acceptance: [ran, { ...pending, state: 'verified', evidence: 'Run 18.' }],
+  } } });
+  await expect(panel).toContainText('2 of 2 verified');
+  await expect(panel).toContainText('Run 18.');
+  await page.getByRole('tab', { name: 'Tasks', ...exact }).click();
+  await expect(page.getByText('No tasks', exact)).toBeVisible();
+});
+
+boardTest('project acceptance counts a shared outcome once and filters decisions by assignment', async ({ page, rig }) => {
+  const repair = { ...ran, state: 'repairing', evidence: 'Run 17 used a different checkout.' };
+  await open(page, rig, `/p/${project.id}/center`, [{ ...first, acceptance: [
+    ran, { id: 'preserve', label: 'Preserve checkout', state: 'verifying' }, { id: 'old', label: 'Previous release', state: 'legacy' },
+  ] }]);
+  rig.tasks.attempts[0]!.send({ change: { case: 'saved', value: { ...tasks[0], acceptance: [repair] } } });
+  const question = 'Which checkout should be used?';
+  await expect.poll(() => rig.requests.attempts.length).toBe(1);
+  rig.requests.attempts[0]!.send({ change: { case: 'all', value: { requests: [{
+    id: 'decision', state: RequestState.OPEN, projectId: project.id, agentId: lead.id, sprintId: first.id, taskId: tasks[0]!.id,
+    body: { case: 'question', value: { questions: [{ text: question }] } },
+  }] } } });
+  const widget = page.getByRole('region', { name: 'Acceptance' });
+  await expect(widget).toContainText('0 of 2 verified');
+  await expect(widget).toContainText('Legacy evidence');
+  await expect(widget).toContainText('Under review');
+  await expect(widget).toContainText(question);
+  await widget.getByRole('checkbox', { name: 'Needs your decision' }).check();
+  await expect(widget).not.toContainText('Under review');
+  await widget.getByText(/Repairing 1/).click();
+  await widget.getByText(ran.label, exact).click();
+  await expect(widget.getByRole('link', { name: question })).toBeVisible();
+  await expect(widget).toContainText(repair.evidence);
+  await widget.getByRole('link', { name: /Read the sprints/ }).click();
+  const doc = page.getByRole('article', { name: 'Read the sprints' });
+  await expect(doc).toContainText('0 of 1 verified');
+  await expect(doc).toContainText(repair.evidence);
+  await doc.getByRole('button', { name: 'Close the task' }).click();
+  await page.getByRole('link', { name: '0 of 1 verified' }).click();
+  await expect(doc).toBeVisible();
+});
+
+boardTest('an agreed requirement without a sprint remains visible beside the checklist totals', async ({ page, rig }) => {
+  await open(page, rig, `/p/${project.id}/center`, []);
+  await expect.poll(() => rig.stages.attempts.length).toBeGreaterThan(0);
+  rig.stages.attempts.at(-1)!.send({ change: { case: 'all', value: { stages: [{ id: project.id, endResult: {
+    agreed: true, revision: 1, statements: [
+      { number: 1, text: 'Show each board lane.' },
+      { number: 2, text: 'Exclude editing.', exclusion: true },
+      { number: 3, text: 'Optional board filters.', pending: true },
+      { number: 4, text: 'Old lane names.', removed: true },
+    ],
+  } }] } } });
+  const acceptance = page.getByRole('region', { name: 'Acceptance' });
+  await acceptance.getByText(/Agreed requirements without a sprint 1/).click();
+  await expect(acceptance.getByRole('link', { name: '1. Show each board lane.' })).toHaveAttribute('href', /end-result$/);
+  await expect(acceptance).not.toContainText('verified');
+  rig.sprints.attempts[0]!.send({ change: { case: 'saved', value: { ...first, statements: [1], acceptance: [ran] } } });
+  await expect(acceptance).toContainText('1 of 1 verified');
+  await expect(acceptance).not.toContainText('without a sprint');
 });

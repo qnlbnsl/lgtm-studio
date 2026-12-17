@@ -110,7 +110,7 @@ func TestEvaluateGates(t *testing.T) {
 		{"end result draft", workflow.GateEndResultAgreed, workflow.Facts{}, false},
 		{"tasks done", workflow.GateTasksDone, workflow.Facts{}, true},
 		{"a task open", workflow.GateTasksDone, workflow.Facts{OpenTasks: 1}, false},
-		{"review closed", workflow.GateReviewClosed, workflow.Facts{OpenTasks: 2}, true},
+		{"two tasks still open", workflow.GateReviewClosed, workflow.Facts{OpenTasks: 2}, false},
 		{"a task in review", workflow.GateReviewClosed, workflow.Facts{TasksInReview: 1, OpenTasks: 1}, false},
 		{"fix stated", workflow.GateFixUsersCannotSee, workflow.Facts{Fix: true, UsersCannotSee: true}, true},
 		{"fix not stated", workflow.GateFixUsersCannotSee, workflow.Facts{Fix: true}, false},

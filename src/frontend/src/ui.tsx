@@ -1,3 +1,4 @@
+import { WorkLabel } from './work-label';
 import { tableCells, tableHeader } from './markdown-table';
 import * as chatLive from './live/chat';
 import { copyText as writeClipboard } from './secure-context';
@@ -1201,7 +1202,7 @@ function ContextPicker({ s, agent, withFiles, onAdd, onClose }: { s: State; agen
       : fromServer && !withFiles ? tx('board.composer.search_tasks') : tx('ui.context_picker.search_tasks_and_files');
   const row = (x: ContextItem) => <button type="button" key={x.k} class="menu-item" onClick={() => onAdd(liveMode.on || fromServer ? x : x.k)}>
     <Icon name={x.icon} size={14} />
-    <span class="truncate">{x.label}</span>
+    {x.icon === 'list-checks' ? <WorkLabel title={x.label} /> : <span class="truncate">{x.label}</span>}
   </button>;
   return <div class="menu" style="position:absolute;left:8px;bottom:calc(100% + 4px);width:min(380px,calc(100% - 16px))">
     <div class="search" style="padding:2px">
@@ -1663,16 +1664,21 @@ export function installRowTips(): void {
     if (el === shown) return;
     // A short tab needs its tooltip only while its name is hidden and its icon stands alone.
     if (el.matches('.tab.short') && (el.querySelector(':scope > span')?.getBoundingClientRect().width ?? 0) > 1) { hide(); return; }
+    const subject = el.querySelector('.work-label > .truncate');
+    if (subject && subject.scrollWidth <= subject.clientWidth) { hide(); return; }
     hide(); shown = el;
     // The same short wait as the drawn tooltips, so passing over a row shows nothing.
     timer = setTimeout(() => {
       if (shown !== el || !el.isConnected) return;
-      tip.textContent = el.getAttribute('data-tip'); tip.hidden = false;
+      tip.classList.toggle('work-tip', !!subject);
+      tip.textContent = subject?.textContent ?? el.getAttribute('data-tip'); tip.hidden = false;
       const at = el.getBoundingClientRect(); const box = tip.getBoundingClientRect();
       const left = Math.min(Math.max(4, at.left + at.width / 2 - box.width / 2), window.innerWidth - box.width - 4);
       // It opens under the row, so it hides none of the row's views.
       const floor = el.closest('.tabrow')?.getBoundingClientRect().bottom ?? at.bottom;
-      tip.style.left = left + 'px'; tip.style.top = Math.max(at.bottom + 6, floor + 4) + 'px';
+      const below = Math.max(at.bottom + 6, floor + 4);
+      const top = below + box.height < window.innerHeight ? below : Math.max(4, at.top - box.height - 6);
+      tip.style.left = left + 'px'; tip.style.top = top + 'px';
     }, 350);
   };
   const hover = matchMedia('(hover: hover)');
@@ -1681,13 +1687,18 @@ export function installRowTips(): void {
     if (el && hover.matches) show(el); else if (shown && !shown.contains(e.target as Node)) hide();
   });
   document.addEventListener('focusin', (e) => {
-    const el = (e.target as Element | null)?.closest?.(ROW_TIP);
+    const target = e.target as Element | null;
+    const el = target?.closest?.(ROW_TIP) ?? (target?.matches('a,button,.work-label') && target.querySelector('.work-label > .truncate') ? target : null);
     if (el && (e.target as Element).matches(':focus-visible')) show(el); else hide();
   });
   document.addEventListener('pointerout', (e) => { if (!e.relatedTarget) hide(); });
   document.addEventListener('focusout', hide);
-  document.addEventListener('scroll', hide, true);
+  document.addEventListener('scroll', () => {
+    // Keyboard focus itself can scroll a table into view before the tooltip appears.
+    if (!tip.hidden || shown !== document.activeElement) hide();
+  }, true);
   document.addEventListener('pointerdown', hide, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
 }
 export function Kbd({ k }: { k: string }) { return <kbd>{isMac ? <Icon name="command" size={10} /> : tx('ui.board_tip.ctrl')} {k}</kbd>; }
 export interface EmptyProps { title: ComponentChildren; children?: ComponentChildren; icon?: string | undefined }

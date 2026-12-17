@@ -35,9 +35,11 @@ import { openServerAgentTerminal } from './terminal';
 import { waitingWord } from './tests';
 import type { Agent, Id, Project, Route, State } from '../types';
 import { t as tx } from '../texts';
+import { currentAssignment, WorkLabel } from '../work-label';
 
 function Aside({ s, project, a }: { s: State; project: Project; a: Agent }) {
-  const task = a.task && s.tasks.find((t) => t.label === a.task && t.project === a.project);
+  const assignment = currentAssignment(s, a);
+  const task = assignment?.task;
   const lead = a.role === 'project-lead'; const now = useNow();
   const peers = lead ? agentsOfProject(s, project.id).filter((x) => x.role === 'team-lead') : a.team ? agentsOfTeam(s, a.team).filter((x) => x.id !== a.id) : [];
   const inFlight = sprintsOf(s, project.id).filter((x) => x.column === 'In progress' || x.column === 'Review');
@@ -45,13 +47,10 @@ function Aside({ s, project, a }: { s: State; project: Project; a: Agent }) {
   const modeLabel = typeof mode === 'string' && (mode.toLowerCase() === 'acp' ? tx('interactive.mode_acp')
     : mode.toLowerCase() === 'interactive' ? tx('interactive.mode_interactive') : mode);
   return <aside class="chat-aside" aria-label={tx('chat.aside.about_this_agent')}>
-    {task && <section>
+    {assignment && <section>
       <h3>{tx('chat.aside.current_task')}</h3>
-      <a class="list-row" style="padding:0 8px;margin:0 -8px" href={href(taskPath(task))}>
-        <span class="tag">{task.label}</span>
-        <span class="truncate">{task.title}</span>
-      </a>
-      {task.files.length > 0 && <>
+      <WorkLabel {...assignment} />
+      {task && task.files.length > 0 && <>
         <ul class="file-list">
           {task.files.map((f) => <li key={f}><Icon name="file-code" size={13} class="faint" /><span class="mono truncate-start" title={f}>{f}</span></li>)}
         </ul>
