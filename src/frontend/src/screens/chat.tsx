@@ -17,7 +17,7 @@ import { useTestRuns } from '../server/tests';
 import { ownerAnswerId } from '../answer-feedback';
 import * as act from '../actions';
 import { NoticeAnswer, ThreadView, messageRefs, samplePageThread, type ThreadRow } from '../thread';
-import { Avatar, Composer, Menu, Empty, StateWord, canMessage, ReadOnlyBar, Rich, useRealLeadActions, type SentAttachment } from '../ui';
+import { Avatar, Composer, ContextMeter, Menu, Empty, StateWord, canMessage, ReadOnlyBar, Rich, useRealLeadActions, type SentAttachment } from '../ui';
 import { drawnAsPicture, readPicture } from '../server/attachments';
 import { retainedAgent } from '../server/agent-records';
 import { useSignIns } from '../server/signins';
@@ -453,6 +453,7 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
     ] : []),
     ...(setup ? [{ label: tx('agent_files.menu_setup'), icon: 'file-text', onSelect: () => openSetup(agent.id) }] : []),
   ]} />;
+  const meter = <ContextMeter key={shown.id} a={shown} actions={interactive || readOnly ? undefined : actions} />;
   const content = <>
     {project ? <header class="chat-head">
       <Avatar agent={shown} size="lg" status={false} />
@@ -464,6 +465,7 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
         </div>
         {status}
       </div>
+      {meter}
       {browser}
       {terminal}
       {menu}
@@ -471,6 +473,7 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
       <Avatar agent={shown} size="sm" status={false} />
       <span class="who truncate">{agent.name}</span>
       <span class="what truncate grow">{status}</span>
+      {meter}
       {browser}
       {terminal}
       {menu}

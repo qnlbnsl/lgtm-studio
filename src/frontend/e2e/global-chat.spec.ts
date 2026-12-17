@@ -33,6 +33,7 @@ async function studioPeer(pageOrigin: string, signIns: MessageInitShape<typeof S
   const agentFor = (chat: typeof current) => ({
     id: chat.agentId, chatId: chat.id, clientId, harness: 'codex', name: 'Studio', threadRevision: 1n, signInId: 'spare',
     state: chat === older ? AgentState.STOPPED : AgentState.IDLE,
+    context: { usedTokens: chat === older ? 60000n : 12000n, windowTokens: 100000n },
   });
   const rows = [older, current].map(agentFor);
   const peer = await serveAgentServer({
@@ -209,9 +210,13 @@ test('Studio chat preserves an opening draft and switches between independent th
     await expect(account).toBeDisabled();
     await expect(panel.locator('b').filter({ hasText: 'Current answer' })).toBeVisible();
     await expect(message).toBeFocused();
+    const meter = panel.locator('.panel-head').getByRole('button', { name: 'Context usage' });
+    await expect(meter).toBeVisible();
+    await expect(meter).toContainText('12%');
     await history.click();
     await panel.getByText('Machine setup').click();
     await expect(panel.locator('b').filter({ hasText: 'Earlier answer' })).toBeVisible();
+    await expect(meter).toContainText('60%');
     await expect(panel.getByText('Current answer')).toHaveCount(0);
     expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     await panel.getByRole('button', { name: 'New chat' }).click();

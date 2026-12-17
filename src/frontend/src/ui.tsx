@@ -1461,7 +1461,6 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   const account = signIns.rows.find((x) => x.id === nextAccount && x.enabled && x.harness === a.harness &&
     machineId && usableOn(x, machineId));
   const menus = choiceScope ? agentChoiceMenus(choiceScope, agentId, account?.id) : leadActions?.choices;
-  const share = <ContextMeter key={a.id} a={a} actions={leadActions} />;
   const choiceTip = menus?.pending ? tx('ui.composer.model_and_effort_apply_from_the') : undefined;
   const signInMenu = leadActions && choiceScope && menus && machineId && signInsOffered() && SIGN_IN_HARNESSES.includes(a.harness) && (() => {
     const current = account ?? signIns.rows.find((x) => x.id === leadActions.signInId);
@@ -1538,7 +1537,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
       <div class="composer">
         <label class="sr" for={'composer-' + agentId}>{tx('ui.composer.message')}</label>
         <textarea ref={ta} id={'composer-' + agentId} rows={1} placeholder={tx('ui.composer.message')} value={draft} onInput={onInput} onKeyDown={onResumeKey} />
-        {choiceMenus && <div class="tools-row">{choiceMenus}{share}</div>}
+        {choiceMenus && <div class="tools-row">{choiceMenus}</div>}
       </div>
     </div>;
   }
@@ -1604,7 +1603,6 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
         </button>}
         {leadActions ? <>
           {choiceMenus}
-          {(choiceMenus || a.contextReading || a.contextTarget) && share}
           {cancelTurn !== undefined && <button type="button" class="send stop" disabled={!leadActions.canCancel} aria-label={tx('ui.composer.stop_this_reply')} data-tip={tx('ui.composer.stop_this_reply')} data-tip-side="left" onClick={() => leadActions.cancel(cancelTurn)}>
             <Icon name="square" size={12} />
           </button>}
@@ -1616,7 +1614,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
         <Menu class="pick" side="top" label={tx('ui.composer.subscription')} trigger={<><span class="truncate">{subLabel(s, a.subscription)}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('ui.composer.subscription') }, ...subs.map((x) => ({ label: `${h.name} · ${x.name}`, sub: machineOf(s, x.machine).name, checked: x.id === a.subscription, disabled: !usableSubscription(x), why: x.signInKnown === false ? 'Not reported' : x.signedIn ? null : 'Signed out', onSelect: () => act.setAgentConfig(a.id, { subscription: x.id }) }))]} />
         <Menu class="pick" side="top" label={tx('ui.composer.model')} trigger={<><span>{a.model}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('ui.composer.model_from_the_next_turn') }, ...(liveMode.on ? a.models || [] : h.models).map((m: any) => ({ label: m.label || m.id || m, checked: (m.id || m) === a.model, disabled: chatLive.busy('agent:' + a.id), onSelect: () => act.setAgentConfig(a.id, { model: m.id || m }) }))]} />
         <Menu class="pick" side="top" label={tx('ui.composer.effort')} trigger={<><span>{a.effort}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('ui.composer.effort_from_the_next_turn') }, ...(liveMode.on ? a.efforts || [] : h.efforts).map((m: any) => ({ label: m.label || m.id || m, checked: (m.id || m) === a.effort, disabled: chatLive.busy('agent:' + a.id), onSelect: () => act.setAgentConfig(a.id, { effort: m.id || m }) }))]} />
-        {share}
+        <ContextMeter key={a.id} a={a} />
         {pending
           ? <button type="button" class="send stop" disabled={chatLive.busy('agent:' + agentId)} aria-label={tx('ui.composer.stop_this_reply')} data-tip={tx('ui.composer.stop_this_reply')} data-tip-side="left" onClick={() => act.stopReply(agentId)}>
             <Icon name="square" size={12} />
@@ -1738,31 +1736,41 @@ export function useRealLeadActions(scope: SessionScope, agentId: string, thread:
   return binding.read();
 }
 
-function ContextMeter({ a, actions }: { a: Agent; actions: LeadActions | undefined }) {
+export function ContextMeter({ a, actions }: { a: Agent; actions?: LeadActions | undefined }) {
   const [open, setOpen] = useState(false);
   const reading = a.contextReading;
   const target = a.contextTarget;
   const supported = a.harness === 'claude' || a.harness === 'codex';
   const limit = reading && Math.min(reading.window, target?.tokens || reading.window);
   const percent = a.context;
+  const usingTarget = !!target?.tokens && !!reading && target.tokens < reading.window;
+  const usage = reading && limit && limit > 0 ? tx(usingTarget ? 'chat.context.target' : 'chat.context.total', {
+    used: reading.used.toLocaleString(), limit: limit.toLocaleString(), percent: String(percent),
+  }) : null;
+  const description = usage ?? (percent == null ? tx('chat.context.pending') : percent + '%');
   const origin = ({ service: 'Global settings', repository: 'Repository', project: 'Project',
     default: 'Studio default', document: 'Harness settings' } as Record<string, string>)[target?.source ?? ''];
   const short = (n: number) => n < 1000 ? String(n) : Number((n / 1000).toFixed(1)) + 'K';
   return <>
-    <button type="button" class="context-meter" aria-label="Context usage" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+    <button type="button" class="context-meter" aria-label={tx('chat.context.name')} aria-description={description}
+      title={description} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <span class="context-ring" aria-hidden="true" style={{ '--used': (percent ?? 0) + '%' }} />
+      <span class="context-caption">{tx('chat.aside.context')}</span>
       {reading && !!limit && <span class="context-values">{short(reading.used)} / {short(limit)} · </span>}
       <span class={cx('ctxuse', percent >= CONTEXT_WARN_PERCENT && 'warn-text')}>{percent == null ? '—' : percent + '%'}</span>
     </button>
-    {open && <Dialog title="Context usage" context={a.name} closeOnNavigation onClose={() => setOpen(false)} foot={<>
+    {open && <Dialog title={tx('chat.context.name')} context={a.name} closeOnNavigation onClose={() => setOpen(false)} foot={<>
       {supported && actions && <button type="button" class="btn" disabled={!actions.canCompact}
         onClick={() => { setOpen(false); actions.compact(); }}>Compact now</button>}
       <button type="button" class="btn primary" onClick={() => setOpen(false)}>Close</button>
     </>}>
       {reading && !!limit ? <>
-        <p><strong>{reading.used.toLocaleString()} / {limit.toLocaleString()} tokens · {percent}%</strong></p>
+        <p><strong>{usage}</strong></p>
         <progress aria-label="Context used" max={limit} value={Math.min(limit, reading.used)} />
-        <p>Model window · {reading.window.toLocaleString()} tokens</p>
-      </> : <p>Waiting for the harness to report its context window.</p>}
+        <p>{tx(usingTarget ? 'chat.context.until_target' : 'chat.context.until_window', { remaining: Math.max(0, limit - reading.used).toLocaleString() })}</p>
+        <p>{tx('chat.context.window', { window: reading.window.toLocaleString(),
+          percent: Math.min(100, Math.round(100 * reading.used / reading.window)) })}</p>
+      </> : <p>{tx('chat.context.pending')}</p>}
       {target?.tokens ? <>
         <p>Compaction target · {target.tokens.toLocaleString()} tokens</p>
         <p>{origin}{target.modelOverride && ' · Model override'} · Applied at start</p>
