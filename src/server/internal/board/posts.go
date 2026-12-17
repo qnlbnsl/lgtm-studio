@@ -349,6 +349,9 @@ func (b *Board) Post(ctx context.Context, tx *store.Tx, callerID string, req *li
 	if len(d.toAgents) == 0 && !d.toOwner {
 		return nil, errPostAddressed
 	}
+	if p.Import && caller.ID != p.LeadID && d.toOwner && (d.needsReply || req.GetKind() == linkv1.PostKind_POST_KIND_QUESTION) {
+		return nil, invalid("Only the import lead asks the owner. Send the question to your lead with to_lead and needs_reply.")
+	}
 	if d.needsReply {
 		var open int
 		if err := tx.QueryRow(ctx, "SELECT count(*) FROM posts WHERE author_agent_id = $1 AND status = 2", caller.ID).

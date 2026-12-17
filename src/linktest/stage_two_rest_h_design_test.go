@@ -3,6 +3,7 @@ package linktest
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -66,6 +67,7 @@ func TestStageTwoRestHRepositoryDesign(t *testing.T) {
 		linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY: {{
 			restHCall("record_mocks", "repo-mocks", "repo-recorded"),
 			restHCall("record_design", "design", "designed"),
+			restHCall("read_design_record", "verify-design", "verified-design"),
 			sevenText("The repository's design is recorded."),
 		}},
 	})
@@ -98,6 +100,19 @@ func TestStageTwoRestHRepositoryDesign(t *testing.T) {
 		})
 		if designed := f.work.succeeded(t, repoStart, "designed"); designed["revision"] == nil {
 			t.Errorf("record_design returned no revision: %v", designed)
+		}
+
+		f.writeArguments(t, repoStart, "verify-design", map[string]any{"kind": "verify_design"})
+		read := f.work.succeeded(t, repoStart, "verified-design")
+		var proof struct {
+			Commit   string
+			Paths    bool   `json:"paths_verified"`
+			Rejected bool   `json:"missing_source_rejected"`
+			Digest   string `json:"drawing_sha256"`
+		}
+		fragment, _ := read["fragment"].(string)
+		if json.Unmarshal([]byte(fragment), &proof) != nil || !proof.Paths || !proof.Rejected || proof.Commit != mainCommit || len(proof.Digest) != 64 {
+			t.Fatalf("missing committed file evidence: %v", read)
 		}
 
 		// The project changes Home and Settings, which it has not had approved.

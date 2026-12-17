@@ -225,6 +225,8 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		return toolRefusal(errInvalid)
 	}
 	switch tool := req.GetTool().(type) {
+	case *linkv1.CallToolRequest_ReadDesignRecord:
+		return s.readDesignRecord(ctx, tx, caller.target, tool.ReadDesignRecord)
 	case *linkv1.CallToolRequest_Openpencil:
 		if (role != "lead" && role != "team_lead") || (caller.kind == "repository" && !caller.mainCheckout) {
 			return toolRefusal(errInvalid)

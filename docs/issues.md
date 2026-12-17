@@ -4786,3 +4786,14 @@ The server now compares the checkout inventory with Studio records before it pre
 An explicit choice to skip interface work takes precedence.
 A survey that omits the proposal still offers the missing registrations for approval.
 The draft retains the verification targets as the lead expands the requirements.
+
+## 2349. Import reviewers could not read the saved design
+
+On 2026-12-17, an import team and its lead both asked the owner to share the Design view.
+Reviewers had no direct way to compare the saved revision with the committed drawing.
+Studio now includes the relevant record summary in the review brief.
+The read_design_record tool reads the design and mockup records in the caller's scope.
+Its verify_design check validates the committed paths, tests rejection of a missing source and asks OpenPencil to list the drawing's pages without saving.
+A page listing cannot establish the visual layout.
+Only the import lead can send the owner questions through ask_owner or the message board.
+The same rules apply on a personal installation and a shared server.

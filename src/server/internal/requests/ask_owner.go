@@ -114,6 +114,17 @@ SELECT project_id, role, start_id, run_id, coalesce(active_turn, last_turn) FROM
 		return nil, err
 	}
 
+	// An import has one owner-facing lead, even with parallel teams.
+	if role != "lead" {
+		var importing bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1 AND import_request_id IS NOT NULL)", projectID).Scan(&importing); err != nil {
+			return nil, err
+		}
+		if importing {
+			return nil, askInvalid("Only the import lead asks the owner. Use read_design_record for saved evidence. Report remaining blockers to the lead in your final answer or with post.")
+		}
+	}
+
 	grant := webv1.LeadGrantKind(req.GetGrant())
 	if grant != webv1.LeadGrantKind_LEAD_GRANT_KIND_UNSPECIFIED {
 		if role != "lead" && role != "team_lead" {

@@ -61,12 +61,17 @@ func designPaths(req *linkv1.RecordDesignRequest) ([]string, error) {
 	return paths, nil
 }
 
-func (s *Service) recordDesign(ctx context.Context, tx *store.Tx, c caller, req *linkv1.RecordDesignRequest) (*linkv1.RecordDesignResult, error) {
+func (s *Service) validateDesign(ctx context.Context, location place, req *linkv1.RecordDesignRequest) error {
 	paths, err := designPaths(req)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if _, err := s.resolveObjects(ctx, c.place, req.Commit, paths); err != nil {
+	_, err = s.resolveObjects(ctx, location, req.Commit, paths)
+	return err
+}
+
+func (s *Service) recordDesign(ctx context.Context, tx *store.Tx, c caller, req *linkv1.RecordDesignRequest) (*linkv1.RecordDesignResult, error) {
+	if err := s.validateDesign(ctx, c.place, req); err != nil {
 		return nil, err
 	}
 	t, err := resolveTarget(ctx, tx, c.target, true)
@@ -89,6 +94,7 @@ RETURNING revision`, t.repositoryID, c.agent, c.machine, c.checkout, data).Scan(
 }
 
 type designRevision struct {
+	number uint64
 	place
 	record *linkv1.RecordDesignRequest
 }
@@ -97,8 +103,8 @@ func selectDesign(ctx context.Context, q querier, repository string) (designRevi
 	var revision designRevision
 	var data []byte
 	err := q.QueryRow(ctx, `
-SELECT machine_id, checkout_path, agent_id, record FROM design_file_revisions WHERE repository_id = $1
-ORDER BY revision DESC LIMIT 1`, repository).Scan(&revision.machine, &revision.checkout, &revision.agent, &data)
+SELECT revision, machine_id, checkout_path, agent_id, record FROM design_file_revisions WHERE repository_id = $1
+ORDER BY revision DESC LIMIT 1`, repository).Scan(&revision.number, &revision.machine, &revision.checkout, &revision.agent, &data)
 	if err == nil {
 		revision.record = new(linkv1.RecordDesignRequest)
 		err = proto.Unmarshal(data, revision.record)
@@ -110,6 +116,28 @@ type designSnapshot struct {
 	file     *webv1.DesignFile
 	main     place
 	recorded place
+}
+
+// designFile projects the saved record identically for the Design view and reviewers.
+// Live working-tree status and machine paths are outside this projection.
+func designFile(r *linkv1.RecordDesignRequest) *webv1.DesignFile {
+	file := new(webv1.DesignFile)
+	file.Exists, file.Path, file.Commit = true, r.File, r.Commit
+	file.SourcePaths = r.SourcePaths
+	for _, flow := range r.Flows {
+		file.Flows = append(file.Flows, &webv1.DesignFlow{Screen: flow.Screen, State: flow.State, Path: flow.Path})
+	}
+	for _, c := range r.Components {
+		file.Components = append(file.Components, &webv1.DesignComponent{
+			Name: c.Name, Group: c.Group, Rows: c.Rows, Columns: c.Columns, Property: c.Property, DemoPath: c.DemoPath,
+		})
+	}
+	for _, v := range r.Values {
+		file.Values = append(file.Values, &webv1.DesignValue{
+			Group: webv1.DesignGroup(v.Group), Name: v.Name, DesignValue: v.DesignValue, WebsiteValue: v.WebsiteValue,
+		})
+	}
+	return file
 }
 
 func readDesign(ctx context.Context, q querier, t target) (designSnapshot, error) {
@@ -125,23 +153,8 @@ func readDesign(ctx context.Context, q querier, t target) (designSnapshot, error
 	if err != nil {
 		return view, err
 	}
-	r := revision.record
-	view.file.Exists, view.file.Path, view.file.Commit = true, r.File, r.Commit
-	view.file.SourcePaths = r.SourcePaths
+	view.file = designFile(revision.record)
 	view.recorded = revision.place
-	for _, flow := range r.Flows {
-		view.file.Flows = append(view.file.Flows, &webv1.DesignFlow{Screen: flow.Screen, State: flow.State, Path: flow.Path})
-	}
-	for _, c := range r.Components {
-		view.file.Components = append(view.file.Components, &webv1.DesignComponent{
-			Name: c.Name, Group: c.Group, Rows: c.Rows, Columns: c.Columns, Property: c.Property, DemoPath: c.DemoPath,
-		})
-	}
-	for _, v := range r.Values {
-		view.file.Values = append(view.file.Values, &webv1.DesignValue{
-			Group: webv1.DesignGroup(v.Group), Name: v.Name, DesignValue: v.DesignValue, WebsiteValue: v.WebsiteValue,
-		})
-	}
 	view.main, err = repositoryAgent(ctx, q, t.repositoryID)
 	if err == nil && view.main.checkout != "" {
 		return view, nil
