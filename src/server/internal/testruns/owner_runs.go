@@ -224,8 +224,8 @@ WHERE id = $1 AND packing_machine_id = $2 AND finished_at IS NULL FOR UPDATE`, r
 		}
 	}
 	if _, err := tx.Exec(ctx, `
-UPDATE test_runs SET packing_machine_id = NULL, commit = $2, definition_differs = $3, definition = $4, definition_sha256 = $5
-WHERE id = $1`, runID, source.GetCommit(), differs, effective.Text, effective.SHA256); err != nil {
+UPDATE test_runs SET packing_machine_id = NULL, commit = $2, definition_differs = $3, definition = $4, definition_sha256 = $5, used_preset = $6
+WHERE id = $1`, runID, source.GetCommit(), differs, effective.Text, effective.SHA256, approved.Text == ""); err != nil {
 		return err
 	}
 	if _, err := p.makeLegs(ctx, tx, runID, repositoryID, suites, nil); err != nil {

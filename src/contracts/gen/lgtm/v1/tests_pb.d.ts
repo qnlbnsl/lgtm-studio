@@ -1063,6 +1063,13 @@ export declare type TestProposal = Message<"lgtm.v1.TestProposal"> & {
    * @generated from field: string run_id = 6;
    */
   runId: string;
+
+  /**
+   * Imports that need this exact file before they can run configured tests.
+   *
+   * @generated from field: repeated string waiting_import_project_ids = 7;
+   */
+  waitingImportProjectIds: string[];
 };
 
 /**
@@ -1173,6 +1180,13 @@ export declare type DecideTestProposalRequest = Message<"lgtm.v1.DecideTestPropo
    * @generated from field: bool approve = 2;
    */
   approve: boolean;
+
+  /**
+   * On the import decision card, require this project to still be waiting for this proposal.
+   *
+   * @generated from field: string import_project_id = 3;
+   */
+  importProjectId: string;
 };
 
 /**

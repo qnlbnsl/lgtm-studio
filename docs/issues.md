@@ -4685,10 +4685,21 @@ The lead took the answer to a question as proof of approval and started another 
 A team lead reported the mismatch in a post that needed a reply.
 The import stayed idle with no open owner question.
 
-Personal and Connect share this path in the test runner.
-The notice in `src/server/internal/testruns/notices.go` should identify the actual source of the definition.
-An import that must verify the configured suites should check the definition before scheduling them.
-Studio should offer the exact proposal in the decision and apply it through `DecideTestProposal`.
-After approval, Studio should verify the digest and resume the waiting lead once.
-A chat answer alone must never authorize execution of a proposed command.
-Test a missing definition, a stale definition, a changed proposal, a refusal and a restart while waiting.
+On 17 December 2026, Personal and Connect began checking the submitted file before starting an import test run.
+An import can use a preset when the repository has never submitted test settings.
+A run with a different definition cannot verify an import.
+The run notice identifies the source of the commands when Studio has recorded it.
+
+The import chat shows the exact proposal and uses the same decision as the Tests page.
+A chat answer alone cannot authorize a proposed command.
+Studio records the waiting project and the proposal together.
+The decision survives a restart.
+Studio checks the approved file and notifies the lead once to resume the work or report the blocker.
+
+## 2339. The preset integration tests fail during runner preparation
+
+On 17 December 2026, the Go, Node with Playwright and Python cases in `TestTestingClientPresets` failed on the unchanged development branch.
+The Python runner reported that it could not find a working job sandbox.
+A test with a simulated agent adapter kept the system sandbox and exposed a missing command journal for Go.
+Check how the fixture supplies its test tools and records invocations inside the sandbox.
+The production sandbox must remain in place.

@@ -136,6 +136,7 @@ func verifyRun(ctx context.Context, q querier, project, key, run string) (string
  LEFT JOIN test_repository_presets preset ON preset.repository_id=r.repository_id
  WHERE r.project_id=$1 AND r.id=$2 AND r.state IN ('passed','failed')
  AND r.finished_at IS NOT NULL AND r.class<>'mutation'
+ AND NOT r.definition_differs
  AND r.definition_sha256=coalesce(d.sha256,preset.sha256)
  AND EXISTS (SELECT 1 FROM test_legs l WHERE l.run_id=r.id AND l.suite_key=$3 AND l.state IN ('passed','failed') AND l.items>0)
  AND NOT EXISTS (SELECT 1 FROM test_legs l WHERE l.run_id=r.id AND l.suite_key=$3 AND l.state NOT IN ('passed','failed'))`, project, run, key).Scan(&tree)

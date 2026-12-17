@@ -62,7 +62,7 @@ func TestImportIndependentInventory(t *testing.T) {
     CREATE TABLE design_file_revisions(repository_id text, revision int,record bytea);
     CREATE TABLE test_definitions(repository_id text,sha256 bytea);
     CREATE TABLE test_repository_presets(repository_id text,sha256 bytea);
-    CREATE TABLE test_runs(id text,project_id text, repository_id text,tree_id text,definition_sha256 bytea,class text,state text,finished_at timestamptz);
+    CREATE TABLE test_runs(id text,project_id text, repository_id text,tree_id text,definition_sha256 bytea,class text,state text,finished_at timestamptz,definition_differs boolean DEFAULT false);
     CREATE TABLE test_legs(run_id text,suite_key text,state text,items int);
     INSERT INTO test_definitions VALUES('r1','config');
     INSERT INTO test_runs VALUES('run1','p1','r1','tree1','config','full','failed',now()),('run2','p1','r1','tree2','config','full','passed',now());
@@ -82,6 +82,13 @@ func TestImportIndependentInventory(t *testing.T) {
 			}
 		}
 		assert("[suite:go] Report failures", true)
+		if _, err = tx.Exec(ctx, "UPDATE test_runs SET definition_differs=true WHERE id='run1'"); err != nil {
+			return err
+		}
+		assert("[suite:go] Report failures", false)
+		if _, err = tx.Exec(ctx, "UPDATE test_runs SET definition_differs=false WHERE id='run1'"); err != nil {
+			return err
+		}
 		assert("[suite:unknown] Missing suite", false)
 		assert("- [suite:go] Report failures\n- [suite:web] Verify web", false)
 		if _, err = tx.Exec(ctx, "UPDATE test_definitions SET sha256='old'"); err != nil {
