@@ -3316,3 +3316,13 @@ The window remembers the size on this device.
 Double-click a handle to reset the size.
 On a phone the window fills the available screen.
 Minimize keeps the terminal attached and replaces the panel with a restore button.
+
+## The repository health check is independent of import
+
+Built on 17 December 2026.
+In both personal and server mode, starting or restoring an import checks the committed test settings without executing them.
+A new definition appears in Tests for review before use.
+Import can finish without approving any test command or finding runners for every platform.
+The repository command center shows the latest full base branch run.
+Open Tests to request a run, inspect the results or see which machine requirements could not be met.
+A health check leaves the repository files alone.

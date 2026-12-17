@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"google.golang.org/protobuf/proto"
@@ -52,6 +53,18 @@ func designName(name string) bool {
 func screenName(name string) bool {
 	ext := strings.ToLower(path.Ext(name))
 	return ext == ".html" || ext == ".htm"
+}
+
+// ImportTestDefinition never follows working-tree files or runs a command from the repository.
+func (c *Checkout) ImportTestDefinition(ctx context.Context, head string) *string {
+	if !validObjectName(head) {
+		return nil
+	}
+	text, err := testsource.ReadDefinition(ctx, c.git, c.Path, head)
+	if err != nil || text == nil || strings.ContainsRune(*text, 0) {
+		return nil
+	}
+	return text
 }
 
 // Do not read local credentials, arbitrary JSON, or an untracked replacement.

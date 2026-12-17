@@ -340,6 +340,13 @@ export declare type TestLeg = Message<"lgtm.v1.TestLeg"> & {
    * @generated from field: optional uint64 suite_budget_milliseconds = 9;
    */
   suiteBudgetMilliseconds?: bigint | undefined;
+
+  /**
+   * Screened diagnostic when a job fails before it can report test results.
+   *
+   * @generated from field: string setup_error = 10;
+   */
+  setupError: string;
 };
 
 /**

@@ -182,11 +182,27 @@ func assertPresetSettings(t *testing.T, settings *lgtmv1.GetTestSettingsResponse
 	var budgets []string
 	for _, budget := range settings.GetBudgets() {
 		budgets = append(budgets, budget.GetSuiteKey())
-		if budget.GetTestBudgetSeconds() != 20 || budget.SuiteBudgetSeconds != nil {
+		wantSeconds := uint32(20)
+		if budget.GetSuiteKey() == "browser" {
+			wantSeconds = 120
+		}
+		if budget.GetTestBudgetSeconds() != wantSeconds || budget.SuiteBudgetSeconds != nil {
 			t.Errorf("the shipped suite has an unexpected default budget: %v", budget)
 		}
 	}
 	if !slices.Equal(budgets, want) {
 		t.Fatalf("budget suites are %v, want %v", budgets, want)
+	}
+}
+
+func TestCommandBudgets(t *testing.T) {
+	def, err := ParseDefinition(`{"suites":[{"key":"web","kind":"command","command":{"whole":"pnpm test"}},{"key":"browser","kind":"command","command":{"list":"list","run":"check {item}"}},{"key":"unit","kind":"go"}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []uint32{1800, 120, 20} {
+		if got := defaultBudget(def.Suites[i]); got != want {
+			t.Errorf("suite %s got %d seconds, want %d", def.Suites[i].Key, got, want)
+		}
 	}
 }

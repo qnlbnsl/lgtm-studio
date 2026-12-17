@@ -5,7 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
+
 	"runtime"
 	"slices"
 	"strconv"
@@ -192,8 +192,8 @@ func TestTestingClientBuilderCheck(t *testing.T) {
 	}
 }
 
-// T3. A suite with services.postgres reads its variable, connects, and finds fsync off and its data
-// folder on a memory file system. After the part, no container or folder of it remains.
+// T3. Exercise the restricted suite login. TestPartDatabase checks storage
+// and cleanup from the runner, without giving a job host file access.
 func TestTestingClientDatabase(t *testing.T) {
 	const goal = "testing client database"
 	f := newTestingFixture(t)
@@ -212,20 +212,8 @@ func TestTestingClientDatabase(t *testing.T) {
 	if report.Database.FSync != "off" {
 		t.Errorf("The part's database runs with fsync %q, want off.", report.Database.FSync)
 	}
-	if report.Database.DataMount != "tmpfs" {
-		t.Errorf("The data folder %s of the part's database is on %q, want a memory file system.",
-			report.Database.DataDirectory, report.Database.DataMount)
-	}
-	if regexp.MustCompile(`^[0-9a-f]{12}$`).MatchString(report.Database.Host) {
-		waitFor(t, 20*time.Second, "the part's database container to be removed", func() bool {
-			output, err := exec.CommandContext(t.Context(), "docker", "ps", "--all", "--quiet", "--filter", "id="+report.Database.Host).Output()
-			return err == nil && strings.TrimSpace(string(output)) == ""
-		})
-	} else {
-		waitFor(t, 20*time.Second, "the part's database folder to be removed", func() bool {
-			_, err := os.Stat(report.Database.DataDirectory)
-			return os.IsNotExist(err)
-		})
+	if !report.Database.Limited {
+		t.Error("The suite must have a limited database login with CREATEDB.")
 	}
 }
 

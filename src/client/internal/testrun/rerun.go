@@ -92,7 +92,13 @@ func (j *job) runItems(ctx context.Context, ws *prepared, items []string, report
 		return
 	}
 	var failed []itemResult
-	runPool(ctx, items, j.slots, run, func(result itemResult) {
+	slots := j.slots
+	if suite := ws.work.suite; suite != nil && (suite.Kind == kindCommand || suite.Kind == kindPlaywright) {
+		// File commands are test runners themselves. Launching one browser
+		// pool per core overwhelms a large machine before tests even start.
+		slots = min(2, slots)
+	}
+	runPool(ctx, items, slots, run, func(result itemResult) {
 		if rerunnable(result) {
 			failed = append(failed, result)
 			return

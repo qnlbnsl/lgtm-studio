@@ -195,7 +195,7 @@ WHERE id = $1 AND packing_machine_id = $2 AND finished_at IS NULL FOR UPDATE`, r
 	effective := approved
 	approvedDigest := approved.SHA256
 	found := approved.Text != ""
-	if !found {
+	if !found && source.Definition == nil {
 		approvedDigest = nil
 		effective, found, err = rememberSourcePreset(ctx, tx, repositoryID, source.GetMarkers())
 		if err != nil {
@@ -209,7 +209,7 @@ WHERE id = $1 AND packing_machine_id = $2 AND finished_at IS NULL FOR UPDATE`, r
 			return err
 		}
 	}
-	if !found {
+	if !found || differs {
 		return failPackingRun(ctx, tx, repositoryID, runID)
 	}
 	definition, err := ParseDefinition(effective.Text)

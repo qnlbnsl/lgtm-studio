@@ -93,3 +93,20 @@ func TestSetupForImportWorktree(t *testing.T) {
 		t.Fatal("expected only a setup commit on the import branch")
 	}
 }
+
+func TestImportUsesCommittedTestDefinition(t *testing.T) {
+	f := newFixture(t)
+	path := filepath.Join(f.main, ".lgtm", "tests.json")
+	write(t, path, "committed")
+	run(t, f.main, "add", ".lgtm/tests.json")
+	run(t, f.main, "commit", "-m", "Configure tests")
+	write(t, path, "uncommitted")
+	c := f.open(t, f.main)
+	inv, err := c.RepositoryScan(t.Context())
+	if err != nil || !strings.Contains(inv.String(), ".lgtm/tests.json") {
+		t.Fatal(inv, err)
+	}
+	if got := c.ImportTestDefinition(t.Context(), inv.Head); got == nil || *got != "committed" {
+		t.Fatalf("wrong test settings %v", got)
+	}
+}

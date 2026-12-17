@@ -16,7 +16,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
+  symlinkSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -138,21 +138,20 @@ describe("bin/lgtm launcher file", () => {
 });
 
 describe("bin/lgtm with the environment reduced to HOME and NVM_DIR", () => {
-  // Criterion 1.5, first half. This needs the host's nvm to hold a Node.js 26
-  // (the plan's owner action `nvm install 26`). Once unit 7 adds
-  // packages/cli/src/bin.ts the launcher stops running the stub, so the
-  // assertion moves to the copied-tree test below.
+  // Use the actual Node 26 running the tests. A sandbox has a fresh home.
+  function node26Directory(): string {
+    expect(process.versions.node.split(".")[0]).toBe("26");
+    const root = makeScratch("lgtm-nvm-");
+    const bin = join(root, "versions", "node", process.version, "bin");
+    mkdirSync(bin, { recursive: true });
+    symlinkSync(process.execPath, join(bin, "node"));
+    return root;
+  }
+
   it.skipIf(existsSync(cliEntryInRepo))(
     "runs the stub entry, prints `not built yet` and exits 0 with no node on the path (breaks if the launcher needs PATH or ignores nvm)",
     () => {
-      const nvmDir = join(home, ".nvm");
-      const versionsDir = join(nvmDir, "versions", "node");
-      const installed = existsSync(versionsDir) ? readdirSync(versionsDir) : [];
-      expect(
-        installed.some((name) => name.startsWith("v26.")),
-        `host precondition: ${versionsDir} must hold a v26.* Node.js (run \`nvm install 26\`)`,
-      ).toBe(true);
-
+      const nvmDir = node26Directory();
       const result = run(launcher, ["serve", "--detach"], { HOME: home, NVM_DIR: nvmDir });
 
       expect(result.error).toBeUndefined();
@@ -179,22 +178,7 @@ describe("bin/lgtm with the environment reduced to HOME and NVM_DIR", () => {
 
   it("runs the real stub entry from a copied tree under a Node.js 26 found in NVM_DIR (breaks if the stub does not print `not built yet` and exit 0)", () => {
     const tree = makeTree({ withCliEntry: false });
-    const nvmDir = makeScratch("lgtm-nvm-");
-    // A real Node.js 26 is needed here: link the host's, so the stub runs for real.
-    const hostVersions = join(home, ".nvm", "versions", "node");
-    const hostNode26 = (existsSync(hostVersions) ? readdirSync(hostVersions) : []).find((name) =>
-      name.startsWith("v26."),
-    );
-    expect(
-      hostNode26,
-      `host precondition: ${hostVersions} must hold a v26.* Node.js (run \`nvm install 26\`)`,
-    ).toBeDefined();
-    mkdirSync(join(nvmDir, "versions", "node"), { recursive: true });
-    writeExecutable(
-      join(nvmDir, "versions", "node", String(hostNode26), "bin", "node"),
-      `#!/bin/sh\nexec "${join(hostVersions, String(hostNode26), "bin", "node")}" "$@"\n`,
-    );
-
+    const nvmDir = node26Directory();
     const result = run(join(tree, "bin", "lgtm"), ["serve", "--detach"], {
       HOME: home,
       NVM_DIR: nvmDir,

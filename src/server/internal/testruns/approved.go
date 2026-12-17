@@ -5,6 +5,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -72,4 +74,21 @@ ON CONFLICT (repository_id, sha256) DO NOTHING`, id, repositoryID, text, sum[:],
 		}
 	}
 	return true, nil
+}
+
+// RegisterDefinition validates and proposes the exact checkout file. The
+// owner controls execution separately in Tests, even for a valid definition.
+func RegisterDefinition(ctx context.Context, tx *store.Tx, repo, text string) error {
+	if len(text) > link.TestDefinitionLimit || strings.ContainsRune(text, 0) {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('lgtm-test-runs:' || $1::text, 0))", repo); err != nil {
+		return err
+	}
+	approved, _, err := readApproved(ctx, tx, repo)
+	if err != nil {
+		return err
+	}
+	_, err = proposeDefinition(ctx, tx, repo, "", text, approved.SHA256)
+	return err
 }

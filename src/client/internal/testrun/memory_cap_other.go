@@ -16,7 +16,7 @@ func memoryCapSupported(context.Context, []string) bool { return false }
 
 func memoryCapBytes(memoryBytes uint64) uint64 { return memoryBytes }
 
-func startMemoryCap(context.Context, []string, uint64) (*memoryCap, error) {
+func startMemoryCap(context.Context, []string, uint64, string) (*memoryCap, error) {
 	return nil, errNoMemoryCap
 }
 
@@ -28,6 +28,6 @@ func (m *memoryCap) scopeEndedAtCap(context.Context, string) bool { return false
 
 func (m *memoryCap) dockerParent() string { return "" }
 
-func (m *memoryCap) containsProcess(string) bool { return false }
+func (m *memoryCap) databaseCapped(string, uint64) bool { return false }
 
 func (m *memoryCap) stop() {}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -15,6 +16,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -110,15 +112,22 @@ RETURNING s.size_bytes, s.sha256`, source.GetTreeId(), agentID, startID).Scan(&s
 		return nil, err
 	}
 	var repositoryID, projectID, projectKind string
-	var importing bool
+	var importing, survey bool
+	var assignments string
 	err = tx.QueryRow(ctx, `
-SELECT p.repository_id, p.id, coalesce(p.kind, 'work'), p.import_request_id IS NOT NULL FROM agents a JOIN projects p ON p.id = a.project_id
-WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &importing)
+SELECT p.repository_id, p.id, coalesce(p.kind, 'work'), p.import_request_id IS NOT NULL, p.import_deliverables,
+    coalesce(p.kind,'work')='repository' AND EXISTS (SELECT 1 FROM repository_imports i WHERE i.repository_id=p.repository_id AND i.state='importing') FROM agents a JOIN projects p ON p.id = a.project_id
+WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &importing, &assignments, &survey)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The agent belongs to no repository.")
 	}
 	if err != nil {
 		return nil, err
+	}
+	// Honor already commissioned diagnostics from older installations. New
+	// surveys and import projects cannot schedule test runs.
+	if survey || importing && !legacyTestAssignment(assignments) {
+		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, importscope.HealthCorrection)
 	}
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('lgtm-test-runs:' || $1::text, 0))", repositoryID); err != nil {
 		return nil, err
@@ -282,7 +291,7 @@ func (p *Part) makeLegs(ctx context.Context, tx *store.Tx, runID, repositoryID s
 	var legs []*linkv1.TestLegStatus
 	position := 0
 	for _, suite := range suites {
-		budget, err := readBudget(ctx, tx, repositoryID, suite.Key)
+		budget, err := readBudget(ctx, tx, repositoryID, suite)
 		if err != nil {
 			return nil, err
 		}
@@ -684,23 +693,29 @@ ORDER BY l.run_id, l.position`, ids, failedOutcomes)
 		return err
 	}
 	rows, err = q.Query(ctx, `
-SELECT j.run_id, j.suite_key, j.os, j.id, coalesce(j.machine_id, ''), j.state, j.item_count, j.prepare_ms, j.wall_ms, j.planned_ms,
+SELECT j.run_id, j.suite_key, j.os, j.id, coalesce(j.machine_id, ''), j.state, j.item_count, j.prepare_ms, j.wall_ms, j.planned_ms, j.kind,coalesce(j.fault,''),coalesce(j.output,''),
        greatest(j.archived_items_done, (SELECT count(*) FROM test_results r WHERE r.job_id = j.id))
-FROM test_jobs j WHERE j.run_id = ANY($1) AND j.kind = 'part'
+FROM test_jobs j WHERE j.run_id = ANY($1) AND (j.kind = 'part' OR j.state='errored')
 ORDER BY j.created_at, j.id`, ids)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var runID, suite, os, state string
+		var runID, suite, os, state, kind, fault, detail string
 		var items int32
 		var prepare *int32
 		var wall *int64
 		var done int64
 		part := &lgtmv1.TestPart{}
-		if err := rows.Scan(&runID, &suite, &os, &part.Id, &part.ClientId, &state, &items, &prepare, &wall, &part.PlannedMilliseconds, &done); err != nil {
+		if err := rows.Scan(&runID, &suite, &os, &part.Id, &part.ClientId, &state, &items, &prepare, &wall, &part.PlannedMilliseconds, &kind, &fault, &detail, &done); err != nil {
 			return err
+		}
+		if leg := legs[legKey{runID, suite, os}]; leg != nil && state == "errored" && fault != "" {
+			leg.SetupError = strings.TrimSpace(stateWord(fault, "TEST_JOB_FAULT_") + " " + outputTail(detail))
+		}
+		if kind != "part" {
+			continue
 		}
 		part.Items = uint32(items)
 		part.ItemsDone = uint32(done)
@@ -800,4 +815,9 @@ func hexText(data []byte) string {
 func digestText(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return hexText(sum[:])
+}
+
+func legacyTestAssignment(raw string) bool {
+	var titles []string
+	return json.Unmarshal([]byte(raw), &titles) == nil && slices.ContainsFunc(titles, importscope.TestExecution)
 }

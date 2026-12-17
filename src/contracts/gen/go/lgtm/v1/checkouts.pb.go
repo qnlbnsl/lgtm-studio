@@ -4961,24 +4961,26 @@ func (x *ArchitectureComponent) GetDependencies() []string {
 
 // A bounded, data-only view of the selected checkout.
 type RepositoryInventory struct {
-	state         protoimpl.MessageState   `protogen:"open.v1"`
-	Head          string                   `protobuf:"bytes,1,opt,name=head,proto3" json:"head,omitempty"`
-	Branch        string                   `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
-	Upstream      *GitUpstream             `protobuf:"bytes,3,opt,name=upstream,proto3" json:"upstream,omitempty"`
-	Settings      []string                 `protobuf:"bytes,4,rep,name=settings,proto3" json:"settings,omitempty"`
-	Designs       []string                 `protobuf:"bytes,5,rep,name=designs,proto3" json:"designs,omitempty"`
-	Mockups       []string                 `protobuf:"bytes,6,rep,name=mockups,proto3" json:"mockups,omitempty"`
-	Components    []*ArchitectureComponent `protobuf:"bytes,7,rep,name=components,proto3" json:"components,omitempty"`
-	Partial       bool                     `protobuf:"varint,8,opt,name=partial,proto3" json:"partial,omitempty"`
-	Files         uint32                   `protobuf:"varint,9,opt,name=files,proto3" json:"files,omitempty"`
-	Summary       string                   `protobuf:"bytes,10,opt,name=summary,proto3" json:"summary,omitempty"`
-	Invalid       bool                     `protobuf:"varint,11,opt,name=invalid,proto3" json:"invalid,omitempty"`
-	Source        string                   `protobuf:"bytes,12,opt,name=source,proto3" json:"source,omitempty"`
-	Changed       bool                     `protobuf:"varint,13,opt,name=changed,proto3" json:"changed,omitempty"`
-	Design        string                   `protobuf:"bytes,14,opt,name=design,proto3" json:"design,omitempty"`
-	Screens       []string                 `protobuf:"bytes,15,rep,name=screens,proto3" json:"screens,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state      protoimpl.MessageState   `protogen:"open.v1"`
+	Head       string                   `protobuf:"bytes,1,opt,name=head,proto3" json:"head,omitempty"`
+	Branch     string                   `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
+	Upstream   *GitUpstream             `protobuf:"bytes,3,opt,name=upstream,proto3" json:"upstream,omitempty"`
+	Settings   []string                 `protobuf:"bytes,4,rep,name=settings,proto3" json:"settings,omitempty"`
+	Designs    []string                 `protobuf:"bytes,5,rep,name=designs,proto3" json:"designs,omitempty"`
+	Mockups    []string                 `protobuf:"bytes,6,rep,name=mockups,proto3" json:"mockups,omitempty"`
+	Components []*ArchitectureComponent `protobuf:"bytes,7,rep,name=components,proto3" json:"components,omitempty"`
+	Partial    bool                     `protobuf:"varint,8,opt,name=partial,proto3" json:"partial,omitempty"`
+	Files      uint32                   `protobuf:"varint,9,opt,name=files,proto3" json:"files,omitempty"`
+	Summary    string                   `protobuf:"bytes,10,opt,name=summary,proto3" json:"summary,omitempty"`
+	Invalid    bool                     `protobuf:"varint,11,opt,name=invalid,proto3" json:"invalid,omitempty"`
+	Source     string                   `protobuf:"bytes,12,opt,name=source,proto3" json:"source,omitempty"`
+	Changed    bool                     `protobuf:"varint,13,opt,name=changed,proto3" json:"changed,omitempty"`
+	Design     string                   `protobuf:"bytes,14,opt,name=design,proto3" json:"design,omitempty"`
+	Screens    []string                 `protobuf:"bytes,15,rep,name=screens,proto3" json:"screens,omitempty"`
+	// Only sent from the checkout to the server during test discovery.
+	TestDefinition *string `protobuf:"bytes,16,opt,name=test_definition,json=testDefinition,proto3,oneof" json:"test_definition,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *RepositoryInventory) Reset() {
@@ -5116,7 +5118,14 @@ func (x *RepositoryInventory) GetScreens() []string {
 	return nil
 }
 
-// Empty action scans. Commit, restore and finish require an owner request key.
+func (x *RepositoryInventory) GetTestDefinition() string {
+	if x != nil && x.TestDefinition != nil {
+		return *x.TestDefinition
+	}
+	return ""
+}
+
+// Empty action scans. Register_tests, commit, restore and finish require an owner request key.
 type RepositorySetupRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Checkout      *CheckoutRef           `protobuf:"bytes,1,opt,name=checkout,proto3" json:"checkout,omitempty"`
@@ -5591,7 +5600,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x05files\x18\x02 \x01(\rR\x05files\x12\x14\n" +
 	"\x05lines\x18\x03 \x01(\rR\x05lines\x12\x1a\n" +
 	"\bexamples\x18\x04 \x03(\tR\bexamples\x12\"\n" +
-	"\fdependencies\x18\x05 \x03(\tR\fdependencies\"\xcb\x03\n" +
+	"\fdependencies\x18\x05 \x03(\tR\fdependencies\"\x8d\x04\n" +
 	"\x13RepositoryInventory\x12\x12\n" +
 	"\x04head\x18\x01 \x01(\tR\x04head\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x120\n" +
@@ -5610,7 +5619,9 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x06source\x18\f \x01(\tR\x06source\x12\x18\n" +
 	"\achanged\x18\r \x01(\bR\achanged\x12\x16\n" +
 	"\x06design\x18\x0e \x01(\tR\x06design\x12\x18\n" +
-	"\ascreens\x18\x0f \x03(\tR\ascreens\"\xc2\x01\n" +
+	"\ascreens\x18\x0f \x03(\tR\ascreens\x12,\n" +
+	"\x0ftest_definition\x18\x10 \x01(\tH\x00R\x0etestDefinition\x88\x01\x01B\x12\n" +
+	"\x10_test_definition\"\xc2\x01\n" +
 	"\x16RepositorySetupRequest\x120\n" +
 	"\bcheckout\x18\x01 \x01(\v2\x14.lgtm.v1.CheckoutRefR\bcheckout\x12\x16\n" +
 	"\x06action\x18\x02 \x01(\tR\x06action\x12\x12\n" +
@@ -5991,6 +6002,7 @@ func file_lgtm_v1_checkouts_proto_init() {
 		(*ConflictPart_Block)(nil),
 	}
 	file_lgtm_v1_checkouts_proto_msgTypes[67].OneofWrappers = []any{}
+	file_lgtm_v1_checkouts_proto_msgTypes[71].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

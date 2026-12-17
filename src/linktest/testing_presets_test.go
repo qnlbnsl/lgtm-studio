@@ -3,9 +3,13 @@ package linktest
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/qnlbnsl/lgtm-studio/src/client/clienttest"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -217,11 +221,53 @@ func checkPresetJournal(t *testing.T, suite, osName string, journal []presetInvo
 func startPresetRunner(t *testing.T, f *testingFixture, osName, bin string) string {
 	t.Helper()
 	opts := newClient(t, new(diagnostics))
+	opts.Runner = &clienttest.RunnerFixture{}
 	environment := opts.Getenv
+	home := filepath.Dir(bin)
+	goDir := filepath.Join(home, "toolchain")
+	// The runner exposes tool folders under its own home read-only. A Go
+	// installation in the developer's home isn't visible to a test client.
+	if !strings.HasPrefix(runtime.GOROOT(), "/usr/") && !strings.HasPrefix(runtime.GOROOT(), "/opt/") {
+		if err := os.CopyFS(goDir, os.DirFS(runtime.GOROOT())); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(bin, "go-real")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(goDir, "bin", "go"), filepath.Join(bin, "go-real")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Keep the journal on the host side of the read-only tools mount.
+	listener, err := net.Listen("unix", filepath.Join(bin, "log.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			journal, err := os.OpenFile(filepath.Join(bin, presetJournal), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+			if err == nil {
+				_, err = io.Copy(journal, io.LimitReader(conn, 8192))
+				journal.Close()
+				if err == nil {
+					conn.Write([]byte{1})
+				}
+			}
+			conn.Close()
+		}
+	}()
+
 	opts.Getenv = func(name string) string {
 		switch name {
+		case "HOME":
+			return home
 		case "PATH":
-			return strings.Join([]string{bin, os.Getenv("PATH")}, string(os.PathListSeparator))
+			return strings.Join([]string{bin, filepath.Join(goDir, "bin"), "/usr/local/bin", "/usr/bin", "/bin"}, string(os.PathListSeparator))
 		case "LGTM_CLIENT_TEST_OS":
 			return osName
 		default:
@@ -229,7 +275,7 @@ func startPresetRunner(t *testing.T, f *testingFixture, osName, bin string) stri
 		}
 	}
 	id := join(t, f.page, opts, f.server.URL)
-	_, err := f.page.ApproveClient(t.Context(), connect.NewRequest(&webv1.ApproveClientRequest{
+	_, err = f.page.ApproveClient(t.Context(), connect.NewRequest(&webv1.ApproveClientRequest{
 		Id: id, Name: "Preset runner " + osName, RunsTests: true,
 	}))
 	if err != nil {
@@ -252,13 +298,25 @@ func buildPresetTools(t *testing.T) string {
 
 func presetToolPath(t *testing.T, tools string) string {
 	t.Helper()
-	bin := t.TempDir()
+	home, err := os.MkdirTemp("", "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	bin, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin = filepath.Join(bin, "bin")
+	if err := os.Mkdir(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
 	goTool, err := exec.LookPath("go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"go", "node", "pnpm", "playwright", "uv", "pytest"} {
-		if err := os.Symlink(tools, filepath.Join(bin, name)); err != nil {
+		if err := os.Link(tools, filepath.Join(bin, name)); err != nil {
 			t.Fatal(err)
 		}
 	}

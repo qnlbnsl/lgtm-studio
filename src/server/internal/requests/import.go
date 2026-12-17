@@ -22,6 +22,9 @@ func importQuestion(req *linkv1.AskOwnerRequest) (*linkv1.QuestionAsked, error) 
 		return nil, askInvalid("Supply only the question and 1 to 12 import_deliverables. Studio supplies the choices.")
 	}
 	for _, item := range items {
+		if importscope.TestExecution(item) {
+			return nil, askInvalid(importscope.HealthCorrection)
+		}
 		if importscope.Setup(item) {
 			return nil, askInvalid(importscope.Correction)
 		}

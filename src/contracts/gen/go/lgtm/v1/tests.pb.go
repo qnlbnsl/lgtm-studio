@@ -1013,8 +1013,10 @@ type TestLeg struct {
 	TestMilliseconds uint64 `protobuf:"varint,8,opt,name=test_milliseconds,json=testMilliseconds,proto3" json:"test_milliseconds,omitempty"`
 	// The budget of the suite, in milliseconds. Absent without one.
 	SuiteBudgetMilliseconds *uint64 `protobuf:"varint,9,opt,name=suite_budget_milliseconds,json=suiteBudgetMilliseconds,proto3,oneof" json:"suite_budget_milliseconds,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	// Screened diagnostic when a job fails before it can report test results.
+	SetupError    string `protobuf:"bytes,10,opt,name=setup_error,json=setupError,proto3" json:"setup_error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TestLeg) Reset() {
@@ -1108,6 +1110,13 @@ func (x *TestLeg) GetSuiteBudgetMilliseconds() uint64 {
 		return *x.SuiteBudgetMilliseconds
 	}
 	return 0
+}
+
+func (x *TestLeg) GetSetupError() string {
+	if x != nil {
+		return x.SetupError
+	}
+	return ""
 }
 
 // TestNeed is one need of a leg that no machine meets.
@@ -3075,7 +3084,7 @@ const file_lgtm_v1_tests_proto_rawDesc = "" +
 	"\fproof_status\x18\x15 \x01(\tR\vproofStatusB\r\n" +
 	"\v_project_idB\v\n" +
 	"\t_agent_idB\t\n" +
-	"\a_commit\"\xfa\x02\n" +
+	"\a_commit\"\x9b\x03\n" +
 	"\aTestLeg\x12\x1b\n" +
 	"\tsuite_key\x18\x01 \x01(\tR\bsuiteKey\x12\x0e\n" +
 	"\x02os\x18\x02 \x01(\tR\x02os\x12+\n" +
@@ -3085,7 +3094,10 @@ const file_lgtm_v1_tests_proto_rawDesc = "" +
 	"\x05items\x18\x06 \x01(\rR\x05items\x12!\n" +
 	"\fitems_failed\x18\a \x01(\rR\vitemsFailed\x12+\n" +
 	"\x11test_milliseconds\x18\b \x01(\x04R\x10testMilliseconds\x12?\n" +
-	"\x19suite_budget_milliseconds\x18\t \x01(\x04H\x00R\x17suiteBudgetMilliseconds\x88\x01\x01B\x1c\n" +
+	"\x19suite_budget_milliseconds\x18\t \x01(\x04H\x00R\x17suiteBudgetMilliseconds\x88\x01\x01\x12\x1f\n" +
+	"\vsetup_error\x18\n" +
+	" \x01(\tR\n" +
+	"setupErrorB\x1c\n" +
 	"\x1a_suite_budget_milliseconds\"K\n" +
 	"\bTestNeed\x12)\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x15.lgtm.v1.TestNeedKindR\x04kind\x12\x14\n" +

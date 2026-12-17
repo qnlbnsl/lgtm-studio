@@ -287,6 +287,7 @@ poolTest('the Tests view runs all tests, shows the trend of each suite, and acce
   await expect(view).toContainText('Full tests every 12 hours');
   await expect(view).toContainText('1 merge since the last passing full run');
   await expect(view).toContainText('The test plugin could not prove');
+  await expect(view).toContainText('Repository health check');
   await expect(view).toContainText('Failing tests missed by scoped runs');
   await expect(view).toContainText('8f1d513126cd');
   await expect(view).toContainText('store/lock.go');
@@ -373,7 +374,7 @@ poolTest('an automatic task review shows its verdict and both times without a ro
   rig.tasks.attempts.at(-1)!.send({ change: { case: 'all', value: { tasks: [build!, taskReview] } } });
 
   const row = page.getByRole('table', { name: 'Task reviews', ...exact }).getByRole('row').filter({
-    has: page.getByRole('link', { name: taskReview.label, ...exact }),
+    has: page.getByRole('link', { name: taskReview.label + ' ' + taskReview.title, ...exact }),
   });
   await expect(row).toBeVisible();
   await expect(row.getByRole('cell', { name: /Pass.*Test time 1 min 12 s.*Wall time 19\.4 s/ })).toBeVisible();

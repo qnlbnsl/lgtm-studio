@@ -1,7 +1,10 @@
 // Package importscope separates the portable setup from owner deliverables.
 package importscope
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 const Correction = "Studio creates and commits .lgtm/studio.json automatically after verification. Omit setup from the deliverables and retry with only the actual work. Test suites stay in .lgtm/tests.json. Publishing and merging are separate owner decisions."
 
@@ -23,6 +26,26 @@ func Setup(text string) bool {
 	switch strings.TrimSuffix(title, " file") {
 	case "portable studio settings", "portable studio config", "portable studio configuration", "portable studio setup", "portable settings", "studio.json":
 		return true
+	}
+	return false
+}
+
+const HealthCorrection = "Import records test settings without executing commands. Leave test runs, baseline checks and repairs for the optional repository health check in Tests. Continue with the remaining import work."
+
+// Identify explicit test execution tasks at proposal and Define time.
+// The runner independently rejects jobs outside the approved scope.
+var testWork = regexp.MustCompile(`(?i)(?:\b(?:run|execute|rerun|fix|repair|verify|exercise|check|baseline)\s+(?:(?:the|all|each|existing|configured|repository|project|of|three|unit|integration|browser|go|web|full|automated|ci|current|baseline)\s+){0,7}(?:tests|test suites?|suites?|ci|playwright|vitest|pytest)\b|(?:^|(?:run|execute|invoke|call)\s+)[\x60"]?(?:run_tests|go test|pnpm test|npm test|test suite execution|repository health check)\b|\[suite:)`)
+
+func TestExecution(text string) bool {
+	normalized := strings.Join(strings.Fields(strings.ToLower(text)), " ")
+	for _, part := range strings.Split(normalized, ". ") {
+		part = strings.TrimSpace(part)
+		if strings.HasPrefix(part, "do not ") || strings.HasPrefix(part, "never ") {
+			continue
+		}
+		if testWork.MatchString(part) {
+			return true
+		}
 	}
 	return false
 }

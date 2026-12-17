@@ -20,7 +20,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
-	"strings"
+
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -50,6 +50,7 @@ type step struct {
 // report is what an item sent to the loopback observer.
 type report struct {
 	Item        string    `json:"item"`
+	Group       string    `json:"group"`
 	PID         int       `json:"pid"`
 	Folder      string    `json:"folder"`
 	Environment []string  `json:"environment"`
@@ -61,13 +62,8 @@ type report struct {
 // database is what the database of a suite said of itself.
 type database struct {
 	// FSync is the setting fsync, off for the database of a part.
-	FSync string `json:"fsync"`
-	// DataDirectory is the database's data folder, and DataMount the type of the file system that
-	// holds it, from the mounts that the server's process sees.
-	DataDirectory string `json:"data_directory"`
-	DataMount     string `json:"data_mount"`
-	// Host is the name of the server's host: in Docker, the short identifier of its container.
-	Host string `json:"host"`
+	FSync   string `json:"fsync"`
+	Limited bool   `json:"limited"`
 }
 
 func main() {
@@ -124,6 +120,9 @@ func runItem(item string, steps []step) error {
 	environment := os.Environ()
 	slices.Sort(environment)
 	r := report{Item: item, PID: os.Getpid(), Folder: folder, Environment: environment, Started: time.Now()}
+	if group, err := os.ReadFile("/proc/self/cgroup"); err == nil {
+		r.Group = string(group)
+	}
 	observer := os.Getenv("TEST_SUITE_REPORTS")
 	target, err := url.Parse(observer)
 	if observer != "" && (err != nil || target.Scheme != "http" || target.Hostname() != "127.0.0.1") {
@@ -237,9 +236,7 @@ func waitForLockMarker(path string) error {
 	return fmt.Errorf("Timed out waiting for %s.", path)
 }
 
-// inspect connects to the database at address and asks it for its settings, its data folder, the
-// file system of that folder and its host's name. The login of a part's database is the
-// database's owner, so it may read the server's files.
+// The test login must be able to create databases without reading host files.
 func inspect(address string) (*database, error) {
 	if address == "" {
 		return nil, errors.New("The variable of the database is empty.")
@@ -252,30 +249,11 @@ func inspect(address string) (*database, error) {
 	}
 	defer conn.Close(context.Background())
 	var found database
-	var mounts string
-	err = conn.QueryRow(ctx, `SELECT current_setting('fsync'), current_setting('data_directory'),
-	    pg_read_file('/proc/self/mounts'), trim(pg_read_file('/etc/hostname'))`).
-		Scan(&found.FSync, &found.DataDirectory, &mounts, &found.Host)
+	err = conn.QueryRow(ctx, `SELECT current_setting('fsync'),
+        rolcreatedb AND NOT rolsuper AND NOT pg_has_role(current_user,'pg_read_server_files','MEMBER')
+        FROM pg_roles WHERE rolname=current_user`).Scan(&found.FSync, &found.Limited)
 	if err != nil {
 		return nil, fmt.Errorf("The database did not answer: %v", err)
 	}
-	found.DataMount = mountOf(found.DataDirectory, mounts)
 	return &found, nil
-}
-
-// mountOf returns the type of the file system whose mount point is the longest one above path.
-func mountOf(path, mounts string) string {
-	best, kind := "", ""
-	for line := range strings.Lines(mounts) {
-		fields := strings.Fields(line)
-		if len(fields) < 3 {
-			continue
-		}
-		point := fields[1]
-		inside := point == "/" || path == point || strings.HasPrefix(path, point+"/")
-		if inside && len(point) >= len(best) {
-			best, kind = point, fields[2]
-		}
-	}
-	return kind
 }

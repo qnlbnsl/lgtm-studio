@@ -367,12 +367,12 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
     const sent = intent.current;
     setPhase('sending'); setFeedback('');
     try {
-      if (restore && scan.data?.inventory) {
+      if (scan.data?.inventory && (restore || (importing && scan.data.inventory.settings?.includes('.lgtm/tests.json')))) {
         await scope.clients.files.repositorySetup({
           checkout: { place: { case: 'folderId', value: scan.folder } },
-          action: 'restore', head: scan.data.inventory.head,
+          action: restore ? 'restore' : 'register_tests', head: scan.data.inventory.head,
         }, actionOptions(scope, requestKey(), scope.signal));
-        scan.refresh();
+        if (restore) scan.refresh();
       }
       const reply = await startRepositoryAgent(sent, { scope, signal: scope.signal, isCurrent: () => scope.isCurrent() });
       if (!reply) return setPhase('idle');
