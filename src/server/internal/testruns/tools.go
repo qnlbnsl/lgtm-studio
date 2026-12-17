@@ -3,6 +3,8 @@ package testruns
 import (
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -52,20 +54,33 @@ func (p *Part) CallTool(ctx context.Context, tx *store.Tx, machineID string, req
 // ReadTestRun returns the account of a run of the agent's repository.
 func (p *Part) ReadTestRun(ctx context.Context, tx *store.Tx, agentID string, req *linkv1.ReadTestRunRequest) (*linkv1.ReadTestRunResult, error) {
 	unknown := refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_TEST_RUN, "No test run of this repository has that identifier.")
-	if !lowerUUID.MatchString(req.GetRunId()) {
+	id, page, paged := strings.Cut(req.GetRunId(), failurePageMarker)
+	if !lowerUUID.MatchString(id) {
 		return nil, unknown
 	}
 	var visible bool
 	err := tx.QueryRow(ctx, `
 SELECT true FROM test_runs r JOIN projects p ON p.repository_id = r.repository_id JOIN agents a ON a.project_id = p.id
-WHERE r.id = $1 AND r.class <> 'mutation' AND a.id = $2`, req.GetRunId(), agentID).Scan(&visible)
+WHERE r.id = $1 AND r.class <> 'mutation' AND a.id = $2`, id, agentID).Scan(&visible)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, unknown
 	}
 	if err != nil {
 		return nil, err
 	}
-	text, err := runAccount(ctx, tx, req.GetRunId(), false)
+	var text string
+	if paged {
+		offset, parseErr := strconv.ParseUint(page, 10, 31)
+		if parseErr != nil || strconv.FormatUint(offset, 10) != page {
+			return nil, unknown
+		}
+		text, err = failurePage(ctx, tx, id, int(offset))
+		if err == nil && text == "" {
+			return nil, unknown
+		}
+	} else {
+		text, err = runAccount(ctx, tx, id, false)
+	}
 	if err != nil {
 		return nil, err
 	}
