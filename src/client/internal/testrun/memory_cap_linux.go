@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
@@ -16,10 +17,6 @@ import (
 	"time"
 )
 
-// sliceName is the systemd slice of every process of a part (rule 64). systemd reads the dash as
-// a level, so its control group is lgtm.slice/lgtm-tests.slice.
-const sliceName = "lgtm-tests.slice"
-
 // cgroupRoot is where the kernel shows the control groups.
 const cgroupRoot = "/sys/fs/cgroup"
 
@@ -29,7 +26,8 @@ const systemdCallLimit = 10 * time.Second
 // memoryCap runs the processes of one part inside the slice, whose MemoryMax is the cap of the
 // part and whose MemorySwapMax is 0.
 type memoryCap struct {
-	env []string
+	slice string
+	env   []string
 	// group is the slice's control group folder, from which the runner reads how many processes
 	// the cap ended.
 	group  string
@@ -72,7 +70,7 @@ func memoryCapBytes(memoryBytes uint64) uint64 {
 
 // startMemoryCap sets the slice's limits and keeps the slice alive for the part with a holder
 // process, so that its counters stay readable between items.
-func startMemoryCap(ctx context.Context, env []string, capBytes uint64) (*memoryCap, error) {
+func startMemoryCap(ctx context.Context, env []string, capBytes uint64, state string) (*memoryCap, error) {
 	// The kernel enforces limits in pages. Round down so the applied value stays within the cap.
 	page := uint64(os.Getpagesize())
 	capBytes -= capBytes % page
@@ -80,7 +78,12 @@ func startMemoryCap(ctx context.Context, env []string, capBytes uint64) (*memory
 		return nil, fmt.Errorf("testrun: the memory cap of the runner is smaller than a page")
 	}
 	limit := strconv.FormatUint(capBytes, 10)
-	m := &memoryCap{env: env}
+	// Each client runs one part at a time. A separate client under the same
+	// user must never lower another runner's cap or share its kill counters.
+	// Reuse the same unit across jobs and restarts of this client.
+	id := sha256.Sum256([]byte(state))
+	sliceName := fmt.Sprintf("lgtm-tests%x.slice", id[:12])
+	m := &memoryCap{env: env, slice: sliceName}
 	holder := systemdCommand(context.WithoutCancel(ctx), env, "systemd-run", m.scopeArgs("", "sleep", "2147483647")...)
 	holder.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := holder.Start(); err != nil {
@@ -125,7 +128,7 @@ func hasMemoryLimits(group, limit string) bool {
 }
 
 func (m *memoryCap) scopeArgs(unit string, argv ...string) []string {
-	args := []string{"--user", "--scope", "--quiet", "--slice=" + sliceName}
+	args := []string{"--user", "--scope", "--quiet", "--slice=" + m.slice}
 	if unit == "" {
 		args = append(args, "--collect")
 	} else {
@@ -202,6 +205,28 @@ func (m *memoryCap) containsProcess(pid string) bool {
 		return false
 	}
 	return strings.HasPrefix(string(data), "0::"+m.dockerParent()+"/")
+}
+
+// Check the effective kernel limits before handing the database to the suite.
+// Docker may accept limits on a host that cannot enforce them.
+func (m *memoryCap) databaseCapped(pid string, limit uint64) bool {
+	if limit == 0 {
+		return m.containsProcess(pid)
+	}
+	n, err := strconv.Atoi(pid)
+	if err != nil || n <= 0 {
+		return false
+	}
+	data, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(n), "cgroup"))
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if group, ok := strings.CutPrefix(line, "0::/"); ok && filepath.IsLocal(group) && group != "." {
+			return hasMemoryLimits(filepath.Join(cgroupRoot, group), strconv.FormatUint(limit, 10))
+		}
+	}
+	return false
 }
 
 // stop ends the holder. The slice stays with its limits for the next part.

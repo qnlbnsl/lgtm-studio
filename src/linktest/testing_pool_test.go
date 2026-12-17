@@ -380,7 +380,7 @@ func TestTestingPoolGatesTheBuildTree(t *testing.T) {
 	board.task(t, project, task.GetLabel(), "the reviewed build task to be done", func(saved *webv1.Task) bool {
 		return saved.GetState() == webv1.TaskState_TASK_STATE_DONE
 	})
-	testingPoolBrowserAt(t, f, "verdict", "/p/"+project+"/status/review", review.GetLabel())
+	testingPoolBrowserAt(t, f, "verdict", "/p/"+project+"/status/review", strings.TrimSpace(review.GetLabel()+" "+review.GetTitle()))
 }
 
 // T12. The browser starts the run. The main checkout has a staged file, an

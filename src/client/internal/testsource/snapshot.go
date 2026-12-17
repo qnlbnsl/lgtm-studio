@@ -134,7 +134,7 @@ func Snapshot(ctx context.Context, folder, commit string, opts Options) (*Source
 	} else if err := snapshotWorkTree(ctx, git, folder, opts.TempDir, source); err != nil {
 		return nil, err
 	}
-	if source.Definition, err = readDefinition(ctx, git, folder, source.TreeID); err != nil {
+	if source.Definition, err = ReadDefinition(ctx, git, folder, source.TreeID); err != nil {
 		return nil, err
 	}
 	if source.Markers, err = readMarkers(ctx, git, folder, source.TreeID); err != nil {
@@ -405,9 +405,8 @@ func pack(ctx context.Context, git, folder string, opts Options, source *Source)
 	return nil
 }
 
-// readDefinition returns the test definition of the tree, or nil when the tree has none, when it
-// is larger than 16 KiB, or when it is not valid UTF-8. The server then sees no file.
-func readDefinition(ctx context.Context, git, folder, tree string) (*string, error) {
+// ReadDefinition returns a regular UTF-8 test file of at most 16 KiB from the specified Git tree.
+func ReadDefinition(ctx context.Context, git, folder, tree string) (*string, error) {
 	data, found, err := readBlob(ctx, git, folder, tree, DefinitionPath, DefinitionLimit)
 	if err != nil || !found || !utf8.Valid(data) {
 		return nil, err

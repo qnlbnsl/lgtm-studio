@@ -4703,3 +4703,36 @@ The Python runner reported that it could not find a working job sandbox.
 A test with a simulated agent adapter kept the system sandbox and exposed a missing command journal for Go.
 Check how the fixture supplies its test tools and records invocations inside the sandbox.
 The production sandbox must remain in place.
+
+State: Fixed on 17 December 2026 in the preset integration fixture.
+The fixture exposes tools read-only and records calls through a local socket.
+The Go, Playwright and Python cases passed with the sandbox enabled.
+
+## 2340. The import can turn test discovery into a mandatory test run
+
+A repository survey proposed running all the configured suites.
+A missing runner could then hold up unrelated design work.
+State: Fixed on 17 December 2026 in the survey, import requirements and test service.
+New imports register committed test settings for review in Tests.
+A repository health check is optional.
+An existing explicit test assignment keeps its original scope.
+
+## 2341. The runner can fail before it lists a single test
+
+Docker with the systemd driver rejected the client memory group as a parent.
+The list failure arrived before its explanation, so the server discarded the explanation.
+A second client under the same login could also lower the first client's memory limit.
+State: Fixed on 17 December 2026 in the client runner and the test result service.
+Each client has its own group.
+The runner reserves and verifies a separate share of the limit for PostgreSQL with this driver.
+The server keeps the screened explanation and includes it in the run report.
+
+## 2342. The runner stops a whole test command after one minute
+
+The runner treated the whole web suite as an individual test.
+On a large machine it also started many browser pools at once.
+State: Fixed on 17 December 2026 in the default budgets and job scheduler.
+Whole commands get a default budget of thirty minutes and file commands get two minutes.
+The existing stop rule allows three times that budget.
+An explicit owner budget still wins.
+The client runs at most two file commands in parallel and divides Go compilation slots between packages.

@@ -861,9 +861,11 @@ message RepositoryInventory {
   bool changed = 13;
   string design = 14;
   repeated string screens = 15;
+  // Only sent from the checkout to the server during test discovery.
+  optional string test_definition = 16;
 }
 
-// Empty action scans. Commit, restore and finish require an owner request key.
+// Empty action scans. Register_tests, commit, restore and finish require an owner request key.
 message RepositorySetupRequest {
   CheckoutRef checkout = 1;
   string action = 2;

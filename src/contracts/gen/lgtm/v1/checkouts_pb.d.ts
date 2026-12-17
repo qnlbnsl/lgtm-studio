@@ -2283,6 +2283,13 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
    * @generated from field: repeated string screens = 15;
    */
   screens: string[];
+
+  /**
+   * Only sent from the checkout to the server during test discovery.
+   *
+   * @generated from field: optional string test_definition = 16;
+   */
+  testDefinition?: string | undefined;
 };
 
 /**
@@ -2292,7 +2299,7 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
 export declare const RepositoryInventorySchema: GenMessage<RepositoryInventory>;
 
 /**
- * Empty action scans. Commit, restore and finish require an owner request key.
+ * Empty action scans. Register_tests, commit, restore and finish require an owner request key.
  *
  * @generated from message lgtm.v1.RepositorySetupRequest
  */

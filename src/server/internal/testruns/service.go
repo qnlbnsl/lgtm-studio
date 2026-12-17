@@ -264,6 +264,7 @@ WHERE r.id = $1 AND m.branch = r.main_branch AND (p.through_at IS NULL OR m.merg
 			source = lgtmv1.TestDefinitionSource_TEST_DEFINITION_SOURCE_PRESET
 		}
 		var keys []string
+		byKey := map[string]Suite{}
 		if found {
 			response.Definition = &effective.Text
 			response.Source = source
@@ -273,6 +274,7 @@ WHERE r.id = $1 AND m.branch = r.main_branch AND (p.through_at IS NULL OR m.merg
 				response.IntervalHours = uint32(definition.IntervalHours)
 				for _, suite := range definition.Suites {
 					keys = append(keys, suite.Key)
+					byKey[suite.Key] = suite
 				}
 			}
 		}
@@ -289,7 +291,9 @@ WHERE r.id = $1 AND m.branch = r.main_branch AND (p.through_at IS NULL OR m.merg
 			}
 		}
 		for _, key := range keys {
-			budget, err := readBudget(ctx, tx, repositoryID, key)
+			suite := byKey[key]
+			suite.Key = key
+			budget, err := readBudget(ctx, tx, repositoryID, suite)
 			if err != nil {
 				return err
 			}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -233,12 +234,24 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 	}
 
 	launch := &launcher{}
+	var databaseLimit uint64
 	if capOK {
 		capBytes := r.opts.MemoryCapBytes
 		if capBytes == 0 {
 			capBytes = memoryCapBytes(r.opts.MemoryBytes)
 		}
-		memory, err := startMemoryCap(ctx, r.opts.SystemEnv, capBytes)
+		// A systemd Docker daemon cannot parent containers inside a user's
+		// scope. Reserve a portion for a separately limited database. This
+		// runner only holds one prepared workspace at a time.
+		if _, docker := tools["docker"]; docker && suite.Services != nil && suite.Services.Postgres != nil {
+			starter := postgresStarter{env: r.opts.SystemEnv}
+			if driver, err := starter.docker(ctx, "info", "--format", "{{.CgroupDriver}}"); err == nil && driver == "systemd" {
+				databaseLimit = min(uint64(8<<30), capBytes/4)
+				databaseLimit -= databaseLimit % uint64(os.Getpagesize())
+				capBytes -= databaseLimit
+			}
+		}
+		memory, err := startMemoryCap(ctx, r.opts.SystemEnv, capBytes, r.opts.StateDir)
 		if err != nil {
 			r.logger.Warn("test_memory_cap_unavailable", "job_id", j.id, "message", err.Error())
 			return j.listFault(faultPrepare, err.Error(), started)
@@ -249,7 +262,7 @@ func (j *job) work(started time.Time) (linkv1.TestJobFault, string, time.Time) {
 	}
 
 	if suite.Services != nil && suite.Services.Postgres != nil {
-		starter := postgresStarter{launch: launch, env: r.opts.SystemEnv, tools: tools}
+		starter := postgresStarter{launch: launch, databaseLimit: databaseLimit, env: r.opts.SystemEnv, tools: tools}
 		db, err := starter.start(ctx, j.id, folders, suite.loopback())
 		if err != nil {
 			if errors.Is(err, errNoPostgres) {

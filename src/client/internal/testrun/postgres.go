@@ -48,9 +48,10 @@ type database struct {
 // with the PostgreSQL programs on a memory file system. Both run with fsync, synchronous_commit and
 // full_page_writes off, listen on loopback only, and have one login that may create databases.
 type postgresStarter struct {
-	launch *launcher
-	env    []string
-	tools  map[string]string
+	databaseLimit uint64
+	launch        *launcher
+	env           []string
+	tools         map[string]string
 }
 
 // start starts the database of the job. A suite with network loopback reaches it through a socket
@@ -146,7 +147,12 @@ func (s postgresStarter) startDocker(ctx context.Context, jobID, password string
 	var cap *memoryCap
 	if s.launch != nil && s.launch.cap != nil {
 		cap = s.launch.cap
-		args = append(args, "--cgroup-parent", cap.dockerParent())
+		if s.databaseLimit != 0 {
+			limit := strconv.FormatUint(s.databaseLimit, 10)
+			args = append(args, "--memory", limit, "--memory-swap", limit)
+		} else {
+			args = append(args, "--cgroup-parent", cap.dockerParent())
+		}
 	}
 	var socket string
 	if loopback {
@@ -189,7 +195,7 @@ func (s postgresStarter) startDocker(ctx context.Context, jobID, password string
 		// The Docker daemon starts PostgreSQL outside the client's process tree. Verify which
 		// group owns it before giving the suite the database.
 		pid, err := s.docker(ctx, "inspect", "--format", "{{.State.Pid}}", container)
-		if err != nil || !cap.containsProcess(pid) {
+		if err != nil || !cap.databaseCapped(pid, s.databaseLimit) {
 			stop()
 			return nil, fmt.Errorf("testrun: the Docker database is outside the memory cap")
 		}

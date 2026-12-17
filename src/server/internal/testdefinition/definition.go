@@ -40,8 +40,9 @@ type Definition struct {
 
 // Suite is one entry of a definition.
 type Suite struct {
-	Key  string
-	Kind string
+	Key          string
+	Kind         string
+	WholeCommand bool // One invocation runs the entire suite.
 	// OS lists the legs of the suite: linux, macos, or both.
 	OS       []string
 	Needs    Needs
@@ -241,6 +242,7 @@ func parseSuite(message json.RawMessage) (Suite, error) {
 		if err := checkCommand(raw.Command); err != nil {
 			return Suite{}, err
 		}
+		suite.WholeCommand = raw.Command.Whole != nil
 	case "playwright", "pytest":
 		if _, goSettings := keys["go"]; goSettings {
 			return Suite{}, fmt.Errorf("a suite of the kind %s has no go object.", raw.Kind)

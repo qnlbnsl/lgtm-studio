@@ -10,6 +10,10 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
+type registerTests func(context.Context, *store.Tx, string, string) error
+
+func (s *Service) SetRegisterTests(register registerTests) { s.registerTests = register }
+
 type importAssets func(context.Context, *store.Tx, string, string, string, string, string, []string) error
 
 func (s *Service) SetImportAssets(save importAssets) { s.importAssets = save }
@@ -25,7 +29,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	folder := m.Checkout.GetFolderId()
 	const procedure = lgtmv1connect.FileServiceRepositorySetupProcedure
 	if m.Action != "" {
-		if folder == "" || !c.readOnly() || !objectName.MatchString(m.Head) || (m.Action != "restore" && m.Action != "commit" && m.Action != "finish") {
+		if folder == "" || !c.readOnly() || !objectName.MatchString(m.Head) || (m.Action != "restore" && m.Action != "commit" && m.Action != "finish" && m.Action != "register_tests") {
 			return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
 		}
 		if _, err = s.callIDs.CallID(ctx, req.Header(), procedure, m); err != nil {
@@ -42,6 +46,8 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	if inv == nil {
 		return nil, wrongReply()
 	}
+	definition := inv.TestDefinition
+	inv.TestDefinition = nil
 	out := &web.RepositorySetupResponse{Inventory: inv, MachineId: c.machineID, Design: inv.Design, Screens: inv.Screens}
 	if folder == "" {
 		return connect.NewResponse(out), nil
@@ -111,6 +117,14 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		out.State = "ready"
 	}
 	err = s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+		if definition != nil && s.registerTests != nil && (m.Action == "register_tests" || m.Action == "restore") {
+			if err := s.registerTests(ctx, tx, repo, *definition); err != nil {
+				return err
+			}
+		}
+		if m.Action == "register_tests" {
+			return nil
+		}
 		tag, err := tx.Exec(ctx, `INSERT INTO repository_imports(repository_id,folder_id,state,commit_id)
  VALUES($1,$2,$3,$4) ON CONFLICT(repository_id) DO UPDATE SET state=excluded.state,commit_id=excluded.commit_id
  WHERE repository_imports.state=$5 AND repository_imports.folder_id=$2`, repo, folder, out.State, out.Commit, prior)

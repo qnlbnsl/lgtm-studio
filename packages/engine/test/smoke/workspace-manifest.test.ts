@@ -142,7 +142,7 @@ describe("pnpm-workspace.yaml (tasks 1a, criterion 1.6)", () => {
       const match = /^\s+["']?([^"':\s]+(?:\/[^"':\s]+)?(?:@[^"':\s]+)?)["']?\s*:\s*([^\s#]+)\s*(?:#.*)?$/.exec(line);
       if (match?.[1] !== undefined && match[2] !== undefined) allowed[match[1]] = match[2];
     }
-    expect(allowed).toEqual({ "@tsc-rs/typescript@0.8.0": "true" });
+    expect(allowed).toEqual({ "@tsc-rs/typescript@0.8.0": "true", "@bufbuild/buf@1.75.0": "false" });
     expect(topLevelBlock(text, "strictDepBuilds")?.inline).toBe("true");
   });
 

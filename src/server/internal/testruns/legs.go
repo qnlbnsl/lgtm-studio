@@ -484,7 +484,7 @@ ORDER BY i.position`, jobID)
 	if err != nil {
 		return nil, err
 	}
-	budget, err := readBudget(ctx, tx, repositoryID, suiteKey)
+	budget, err := readBudget(ctx, tx, repositoryID, suite)
 	if err != nil {
 		return nil, err
 	}

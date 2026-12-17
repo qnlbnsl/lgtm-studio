@@ -67,16 +67,15 @@ type testingStep struct {
 // testingReport mirrors the report of one item of the scripted test program.
 type testingReport struct {
 	Item        string    `json:"item"`
+	Group       string    `json:"group"`
 	PID         int       `json:"pid"`
 	Folder      string    `json:"folder"`
 	Environment []string  `json:"environment"`
 	Started     time.Time `json:"started"`
 	Ended       time.Time `json:"ended"`
 	Database    *struct {
-		FSync         string `json:"fsync"`
-		DataDirectory string `json:"data_directory"`
-		DataMount     string `json:"data_mount"`
-		Host          string `json:"host"`
+		FSync   string `json:"fsync"`
+		Limited bool   `json:"limited"`
 	} `json:"database"`
 }
 
@@ -491,7 +490,7 @@ func requireRunState(t *testing.T, got *webv1.GetTestRunResponse, want webv1.Tes
 	if got.GetRun().GetState() != want {
 		var legs []string
 		for _, leg := range got.GetRun().GetLegs() {
-			legs = append(legs, leg.GetSuiteKey()+" on "+leg.GetOs()+" "+leg.GetState().String())
+			legs = append(legs, leg.GetSuiteKey()+" on "+leg.GetOs()+" "+leg.GetState().String()+" "+leg.GetSetupError())
 		}
 		var failed []string
 		for _, result := range got.GetFailed() {

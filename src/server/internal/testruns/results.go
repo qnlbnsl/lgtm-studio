@@ -167,8 +167,31 @@ func (p *Part) testPartEnded(ctx context.Context, tx *store.Tx, machineID string
 	if !found {
 		// An unfinished list can also report interruption after the runner restarts.
 		list, held, err := readSentJob(ctx, tx, machineID, ended.GetJobId(), "list")
-		if err != nil || !held {
+		if err != nil {
 			return err
+		}
+		if !held {
+			// A failed list ends the leg in TestsListed. Its screened diagnostic
+			// follows in TestPartEnded. Attach it once, without reopening the run.
+			if ended.GetFault() == linkv1.TestJobFault_TEST_JOB_FAULT_UNSPECIFIED {
+				return nil
+			}
+			var id string
+			err := tx.QueryRow(ctx, `UPDATE test_jobs SET output=$3, wall_ms=$4
+WHERE id=$1 AND machine_id=$2 AND kind='list' AND state='errored' AND fault=$5 AND output IS NULL AND wall_ms IS NULL
+AND EXISTS (SELECT 1 FROM machines WHERE id=$2 AND approval='approved' AND runs_tests)
+RETURNING run_id`, ended.GetJobId(), machineID, ended.Output, min(ended.GetWallMilliseconds(), math.MaxInt64), ended.GetFault().String()).Scan(&id)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			var repo string
+			if err := tx.QueryRow(ctx, `SELECT repository_id FROM test_runs WHERE id=$1`, id).Scan(&repo); err != nil {
+				return err
+			}
+			return recordRun(tx, repo, id)
 		}
 		if ended.GetFault() == linkv1.TestJobFault_TEST_JOB_FAULT_INTERRUPTED && !list.StopRequested {
 			return p.replaceJob(ctx, tx, list, false, nil)
@@ -177,8 +200,8 @@ func (p *Part) testPartEnded(ctx context.Context, tx *store.Tx, machineID string
 		if list.StopRequested {
 			fault = linkv1.TestJobFault_TEST_JOB_FAULT_STOPPED
 		}
-		if _, err := tx.Exec(ctx, `UPDATE test_jobs SET state = 'errored', fault = $2, ended_at = clock_timestamp()
-WHERE id = $1`, list.ID, fault.String()); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE test_jobs SET state = 'errored', fault = $2, output=$3, prepare_ms=$4, wall_ms=$5, ended_at = clock_timestamp()
+WHERE id = $1`, list.ID, fault.String(), ended.Output, milliseconds(ended.GetPrepareMilliseconds()), min(ended.GetWallMilliseconds(), math.MaxInt64)); err != nil {
 			return err
 		}
 		return p.finishLeg(ctx, tx, list.RunID, list.SuiteKey, list.OS, fault.String())

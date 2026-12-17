@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -461,6 +462,9 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 		if err != nil {
 			failed(err)
 			return
+		}
+		if slices.Contains(x.Settings, ".lgtm/tests.json") {
+			x.TestDefinition = opened.ImportTestDefinition(ctx, x.Head)
 		}
 		send(&linkv1.CallReply{Result: &linkv1.CallReply_RepositoryScan{RepositoryScan: x}})
 	case *linkv1.MachineCall_ListFolder:

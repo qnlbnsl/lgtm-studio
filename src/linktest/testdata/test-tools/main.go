@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -178,6 +180,21 @@ func record(bin string, call invocation) error {
 	if err != nil {
 		return err
 	}
+	if socket := filepath.Join(bin, "log.sock"); isSocket(socket) {
+		conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: socket, Net: "unix"})
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		if _, err = conn.Write(append(data, '\n')); err != nil {
+			return err
+		}
+		if err = conn.CloseWrite(); err != nil {
+			return err
+		}
+		_, err = io.ReadFull(conn, make([]byte, 1))
+		return err
+	}
 	journal, err := os.OpenFile(filepath.Join(bin, "commands.jsonl"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
@@ -185,4 +202,8 @@ func record(bin string, call invocation) error {
 	// Append each entry in one write so parallel test items do not mix records.
 	_, err = journal.Write(append(data, '\n'))
 	return errors.Join(err, journal.Close())
+}
+func isSocket(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode()&os.ModeSocket != 0
 }

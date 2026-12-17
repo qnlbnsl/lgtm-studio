@@ -241,6 +241,7 @@ function LegDetail({ s, leg }: { s: State; leg: TestLeg }) {
       {leg.testMilliseconds > 0n && <span class="muted num">{tx('tests.runs.test_time', { time: tests.duration(leg.testMilliseconds) })}</span>}
       {leg.suiteBudgetMilliseconds !== undefined && <span class="muted num">{tx('tests.runs.suite_budget', { time: tests.duration(leg.suiteBudgetMilliseconds) })}</span>}
     </p>
+    {leg.setupError && <pre class="wf-log ts-output">{leg.setupError}</pre>}
     {leg.unmet.length > 0 && <ul class="ts-needs" aria-label={tx('tests.runs.unmet_needs')}>
       {leg.unmet.map((need, i) => <li key={i}><Icon name="circle-x" size={13} class="error-text" />{tests.needWord(need)}</li>)}
     </ul>}
@@ -368,6 +369,10 @@ export function RepoTests({ s, repo, route }: { s: State; repo: Repo; route: Rou
   };
   return <div class="wf ts-scroll" data-main>
     <div class="wf-body wf-wide ts-view">
+      <div>
+        <h2>{tx('tests.health.title')}</h2>
+        <p class="muted">{tx(settings?.proposals.length && !settings.definition ? 'tests.health.review' : 'tests.health.hint')}</p>
+      </div>
       <div class="wf-bar">
         {settings && <span class="muted">
           {settings.fullRun === 'scheduled' ? tx('tests.view.scheduled', { count: settings.intervalHours })
@@ -375,7 +380,7 @@ export function RepoTests({ s, repo, route }: { s: State; repo: Repo; route: Rou
           {' · '}{tx('tests.view.merges_since_pass', { count: settings.mergesSincePass })}
         </span>}
         <span class="grow" />
-        <button type="button" class="btn" disabled={starting} onClick={() => runAll()}><Icon name="play" size={13} />{tx('tests.view.run_all_tests')}</button>
+        <button type="button" class="btn" disabled={starting || !settings || !!(settings.proposals.length && !settings.definition)} onClick={() => runAll()}><Icon name="play" size={13} />{tx('tests.view.run_all_tests')}</button>
       </div>
       {settings?.fullRun === 'before_merge' && merges.map((p) =>
         <button key={p.id} type="button" class="btn sm" onClick={() => runAll(p.id)}

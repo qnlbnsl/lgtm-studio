@@ -26,10 +26,22 @@ type suiteBudget struct {
 	ProposedFrom    *string
 }
 
-// readBudget returns the budget of a suite, with the default test budget of 20 seconds when the
-// owner set none (rule 31).
-func readBudget(ctx context.Context, q machines.Querier, repositoryID, suiteKey string) (suiteBudget, error) {
-	budget := suiteBudget{TestSeconds: defaultTestBudgetSeconds, Exceptions: map[string]uint32{}}
+// One command can run a file or an entire suite. The per-test budget would
+// stop a complete test process after 60 seconds. Explicit owner limits win.
+func defaultBudget(s Suite) uint32 {
+	switch {
+	case s.WholeCommand:
+		return 1800
+	case s.Kind == "command" || s.Kind == "playwright":
+		return 120
+	default:
+		return defaultTestBudgetSeconds
+	}
+}
+
+func readBudget(ctx context.Context, q machines.Querier, repositoryID string, suite Suite) (suiteBudget, error) {
+	suiteKey := suite.Key
+	budget := suiteBudget{TestSeconds: defaultBudget(suite), Exceptions: map[string]uint32{}}
 	// Read the default and exceptions together so a concurrent edit cannot split them.
 	rows, err := q.Query(ctx, `
 SELECT b.suite_budget_seconds, b.test_budget_seconds, b.proposed_suite_budget_seconds, b.proposed_from_run_id,

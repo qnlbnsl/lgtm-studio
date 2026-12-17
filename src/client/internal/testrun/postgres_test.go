@@ -68,6 +68,17 @@ func TestPartDatabase(t *testing.T) {
 				t.Errorf("loopback %v: %s is %q (%v)", loopback, setting, got, err)
 			}
 		}
+		if _, docker := tools["docker"]; docker && leftMemoryFolder(memoryFolderOf+job) == "" {
+			out, err := exec.Command("docker", "ps", "--filter", "label="+postgresLabel+"="+job, "--format", "{{.ID}}").Output()
+			if err != nil || len(strings.TrimSpace(string(out))) == 0 {
+				t.Error("Missing database container")
+			} else {
+				kind, err := exec.Command("docker", "inspect", "--format", `{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Type}}{{end}}{{end}}`, strings.TrimSpace(string(out))).Output()
+				if err != nil || strings.TrimSpace(string(kind)) != "tmpfs" {
+					t.Error("Expected a disposable database on tmpfs")
+				}
+			}
+		}
 		if _, err := conn.Exec(ctx, "CREATE DATABASE made_by_test"); err != nil {
 			t.Errorf("loopback %v: the login may not create a database: %v", loopback, err)
 		}

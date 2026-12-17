@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -28,11 +29,17 @@ func (p *Part) deliverNotices(ctx context.Context) error {
 	if p.notice == nil {
 		return nil
 	}
+	// Give a failed list a short window for its final, screened output.
+	// A disconnected runner must not hold the notification indefinitely.
 	type pending struct{ ID, AgentID, MachineID string }
 	var notices []pending
 	err := p.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		rows, err := tx.Query(ctx, `
-SELECT id, agent_id, agent_machine_id FROM test_runs WHERE notice_pending AND mutation_state <> 'pending' ORDER BY finished_at, id LIMIT 100`)
+SELECT id, agent_id, agent_machine_id FROM test_runs r
+WHERE notice_pending AND mutation_state <> 'pending'
+  AND NOT EXISTS (SELECT 1 FROM test_jobs j WHERE j.run_id=r.id AND j.kind='list'
+     AND j.state='errored' AND j.wall_ms IS NULL AND j.ended_at > $1)
+ORDER BY finished_at, id LIMIT 100`, time.Now().Add(-2*time.Second))
 		if err != nil {
 			return err
 		}
@@ -114,6 +121,9 @@ func runAccount(ctx context.Context, q machines.Querier, runID string, notice bo
 	for _, leg := range run.GetLegs() {
 		fmt.Fprintf(&b, "Leg %s on %s: %s, %d items, %d failed.", leg.GetSuiteKey(), leg.GetOs(),
 			stateWord(leg.GetState().String(), "TEST_LEG_STATE_"), leg.GetItems(), leg.GetItemsFailed())
+		if leg.SetupError != "" {
+			fmt.Fprintf(&b, " Runner diagnostic: %s", leg.SetupError)
+		}
 		if len(leg.GetUnmet()) > 0 {
 			var needs []string
 			for _, need := range leg.GetUnmet() {
@@ -131,11 +141,7 @@ func runAccount(ctx context.Context, q machines.Querier, runID string, notice bo
 		fmt.Fprintf(&b, "\n%s on %s: %s %s in %d ms.\n", result.GetSuiteKey(), result.GetOs(), result.GetItem(),
 			stateWord(result.GetOutcome().String(), "TEST_RESULT_OUTCOME_"), result.GetDurationMilliseconds())
 		if output := result.GetOutput(); output != "" {
-			start := max(0, len(output)-outputExcerpt)
-			for start < len(output) && !utf8.RuneStart(output[start]) {
-				start++
-			}
-			b.WriteString(output[start:])
+			b.WriteString(outputTail(output))
 			b.WriteString("\n")
 		}
 	}
@@ -175,4 +181,12 @@ func clip(text string, limit int) string {
 		cut--
 	}
 	return text[:cut]
+}
+
+func outputTail(output string) string {
+	start := max(0, len(output)-outputExcerpt)
+	for start < len(output) && !utf8.RuneStart(output[start]) {
+		start++
+	}
+	return output[start:]
 }

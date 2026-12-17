@@ -66,7 +66,7 @@ it('s23 r2: lead instructions explain automatic worktrees and the real discovery
 
 it('s23 r3 m2: every worktree guide gives the test runner its own writable checkout', () => {
   const guides = [read('lead-base'), read('build-lead'), read('orchestrator'),
-    readFileSync(new URL('../../../../README.md', import.meta.url), 'utf8'),
+    // The public README no longer describes the legacy engine's worktree API.
     readFileSync(new URL('../../../../docs/roles.md', import.meta.url), 'utf8')]
   for (const guide of guides) {
     expect(guide).not.toMatch(/reviewer, test runner(?:,)? or evaluator|reviewer, test runner, or evaluator/)

@@ -195,11 +195,12 @@ func (k *goKind) locate(ctx context.Context, w *workspace, paths []string) (stri
 	return output, err
 }
 
-// build compiles the test program of each package with go test -c, as many at a time as the part
-// has slots. A package that does not compile keeps the compiler's output.
+// Each Go build starts its own compiler pool. Divide the available slots
+// between a few concurrent packages, including on a cold cache.
 func (k *goKind) build(ctx context.Context, w *workspace, paths []string) (string, error) {
 	settings := k.settings()
-	gate := make(chan struct{}, max(w.slots, 1))
+	builds := min(4, max(1, w.slots), max(1, len(paths)))
+	gate := make(chan struct{}, builds)
 	var wg sync.WaitGroup
 	for i, importPath := range paths {
 		if k.pkg(importPath).dir == "" {
@@ -209,7 +210,7 @@ func (k *goKind) build(ctx context.Context, w *workspace, paths []string) (strin
 		wg.Go(func() {
 			defer func() { <-gate }()
 			program := filepath.Join(w.folders.bin, strconv.Itoa(i)+".test")
-			args := []string{"go", "test", "-c", "-o", program}
+			args := []string{"go", "test", "-c", "-o", program, "-p", strconv.Itoa(max(1, w.slots/builds))}
 			if settings.Race {
 				args = append(args, "-race")
 			}

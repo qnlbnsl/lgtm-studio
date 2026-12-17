@@ -181,6 +181,8 @@ message TestLeg {
   uint64 test_milliseconds = 8;
   // The budget of the suite, in milliseconds. Absent without one.
   optional uint64 suite_budget_milliseconds = 9;
+  // Screened diagnostic when a job fails before it can report test results.
+  string setup_error = 10;
 }
 
 // TestLegState is the state of a leg.

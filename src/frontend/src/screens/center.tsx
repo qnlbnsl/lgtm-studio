@@ -36,6 +36,7 @@ import { ProjectAcceptance } from './acceptance';
 import { MainBranch } from './main-branch';
 import { PullRequests } from './pull-requests';
 import * as actions from '../server/actions';
+import * as checks from '../server/tests';
 import * as co from '../server/checkouts';
 import type { FullRunWeek } from '@lgtm/api/actions';
 
@@ -292,7 +293,9 @@ const orderOf = (s: State, k: Keys, all: Named[]): string[] => { const saved = (
 const setEdit = (on: boolean) => update((s) => { s.ui.ccEdit = on; });
 // Keep disabled widgets in the saved order, even while arranging the others.
 function offeredWidgets(all: Named[]): Named[] {
-  if (all !== REAL_REPO_WIDGETS || !addonsOffered()) return all;
+  if (all !== REAL_REPO_WIDGETS) return all;
+  if (!checks.testsOffered()) all = all.filter(w => w.id !== 'health');
+  if (!addonsOffered()) return all;
   const catalog = watchAddons();
   const plugin = catalog?.addons.find(a => a.id === 'studio-recommendations');
   if (catalog && (!plugin || plugin.installed?.effective === 'on')) return all;
@@ -1072,14 +1075,26 @@ function UsageByProject({ s, r }: { s: State; r: Repo }) {
 
 // The real command center adds the projects merged to the sample's widgets, after the sprints merged.
 const REAL_REPO_WIDGETS: { id: string; name: string }[] = [
-  ...REPO_WIDGETS.slice(0, 2), { id: 'pulls', name: t('pulls.title') }, { id: 'recommendations', name: t('recommend.title') },
+  ...REPO_WIDGETS.slice(0, 2), { id: 'health', name: t('tests.health.title') }, { id: 'pulls', name: t('pulls.title') }, { id: 'recommendations', name: t('recommend.title') },
   ...REPO_WIDGETS.slice(2, 4), { id: 'projects-merged', name: t('repositories.trends.projects_merged') }, ...REPO_WIDGETS.slice(4),
 ];
+
+function RepositoryHealth({ repo }: { repo: Repo }) {
+  const { runs, ready } = checks.useTestRuns(captureSession(), repo.id);
+  const latest = runs.find(run => !run.agentId && !run.projectId && run.scope === checks.TestScope.ALL);
+  return <Widget title={t('tests.health.title')} to={`/r/${repo.id}/tests`}>
+    {latest ? <>
+      <p class="cc-line"><b>{checks.runWord(latest.state)}</b><span class="mono">{latest.commit?.slice(0, 8)}</span></p>
+      <p class="muted">{t('tests.health.results', { count: latest.items, failed: latest.itemsFailed })}</p>
+    </> : <None>{t(ready ? 'tests.health.none' : 'app.app.loading')}</None>}
+  </Widget>;
+}
 
 function RealRepoCenter({ s, repo: r }: { s: State; repo: Repo }) {
   const now = useNow();
   return <Grid s={s} k={REPO_KEYS} all={REAL_REPO_WIDGETS} parts={{
     projects: <RealProjects s={s} r={r} />,
+    health: <RepositoryHealth key={r.id} repo={r} />,
     pulls: <Widget title={t('pulls.title')}><PullRequests s={s} repo={r} key={r.id} /></Widget>,
     recommendations: <Widget title={t('recommend.title')} to="/home?view=recommendations" wide>
       <Recommendations key={r.id} s={s} repositoryId={r.id} />
