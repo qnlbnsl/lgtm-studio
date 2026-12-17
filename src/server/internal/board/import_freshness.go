@@ -50,6 +50,9 @@ func staleImport(ctx context.Context, q querier, project string) (string, string
 	if err != nil {
 		return "", "", err
 	}
+	if _, err = importItems(items); err != nil {
+		return "", "", err
+	}
 	exclusions, err := importExclusions(ctx, q, project)
 	if err != nil {
 		return "", "", err

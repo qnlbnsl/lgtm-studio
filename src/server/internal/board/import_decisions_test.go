@@ -1,0 +1,133 @@
+package board
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+)
+
+func TestImportReviewBoundAndAmendment(t *testing.T) {
+	for _, scenario := range []string{"different", "repeat", "malformed"} {
+		t.Run(scenario, func(t *testing.T) {
+			f := newFixture(t)
+			f.write("review limits", func(ctx context.Context, tx *store.Tx) error {
+				_, err := tx.Exec(ctx, `
+ ALTER TABLE projects ADD COLUMN import_deliverables text;
+ ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
+ UPDATE projects SET import_request_id='import',import_deliverables='["Capture screens","Record artwork"]' WHERE id='p1';
+ DELETE FROM project_stages WHERE project_id='p1';
+ UPDATE agents SET role='team_lead' WHERE id='builder-1';
+ UPDATE agents SET role='reviewer' WHERE id='builder-2';`)
+				if err != nil {
+					return err
+				}
+				b := f.board
+				if _, err = b.EnterFirstPhase(ctx, tx, "p1"); err != nil {
+					return err
+				}
+				if _, err = b.WriteEndResult(ctx, tx, lead, &linkv1.WriteEndResultRequest{Statements: []*linkv1.StatementSpec{addition("Verify configured test suites")}}); err == nil {
+					t.Fatal("test execution entered import")
+				}
+				if err = b.AgreeEndResult(ctx, tx, "p1", 1); err != nil {
+					return err
+				}
+				var first, second string
+				if err = tx.QueryRow(ctx, "SELECT a.id,b.id FROM sprints a JOIN sprints b ON b.project_id=a.project_id WHERE a.number=1 AND b.number=2").Scan(&first, &second); err != nil {
+					return err
+				}
+				if err = b.StartTeam(ctx, tx, lead, builder1, first); err != nil {
+					return err
+				}
+				if err = b.CheckTeamStart(ctx, tx, lead, second); err != nil {
+					t.Fatal("Unrelated work blocked", err)
+				}
+				if _, err = tx.Exec(ctx, "UPDATE sprints SET depends_on=ARRAY[$1::text] WHERE id=$2", first, second); err != nil {
+					return err
+				}
+				if err = b.CheckTeamStart(ctx, tx, lead, second); err == nil {
+					t.Fatal("Ignored declared dependency")
+				}
+				if _, err = tx.Exec(ctx, "UPDATE sprints SET depends_on='{}' WHERE id=$1", second); err != nil {
+					return err
+				}
+				submit := func() error {
+					_, err := b.MoveSprint(ctx, tx, builder1, &linkv1.MoveSprintRequest{SprintId: first, ToPhaseId: "verify", Output: "Recorded the pages."})
+					return err
+				}
+				rounds := 3
+				if scenario != "different" {
+					rounds = 2
+				}
+				for i := range rounds {
+					if i == 0 || scenario != "malformed" {
+						if err = submit(); err != nil {
+							return err
+						}
+					}
+					r, err := PrepareImportReview(ctx, tx, lead, builder1)
+					if err != nil {
+						return err
+					}
+					if scenario == "malformed" && r.Submission != 1 {
+						t.Fatal("Retry replaced team evidence")
+					}
+					if err = r.Bind(ctx, tx, builder2); err != nil {
+						return err
+					}
+					finding := fmt.Sprintf(`{"pass":false,"checks":[],"findings":["Missing page %d"]}`, i)
+					if scenario == "repeat" {
+						finding = `{"pass":false,"checks":[],"findings":["Missing page"]}`
+					}
+					if scenario == "malformed" {
+						finding = "missing verdict"
+					}
+					if ok, err := b.ApplyImportReview(ctx, tx, builder2, finding); !ok || err != nil {
+						t.Fatal(ok, err)
+					}
+				}
+				if err = submit(); err == nil || !strings.Contains(err.Error(), importPaused) {
+					t.Fatalf("resubmission not blocked: %v", err)
+				}
+				if !strings.Contains(f.told[len(f.told)-1], "Amend statement 1:") {
+					t.Fatal("Lead missed blocker", f.told)
+				}
+				if err = b.CheckTeamStart(ctx, tx, lead, second); err != nil {
+					t.Fatal("Paused review blocked another team", err)
+				}
+				draft, err := b.WriteEndResult(ctx, tx, lead, &linkv1.WriteEndResultRequest{Statements: []*linkv1.StatementSpec{addition("Amend statement 1: Record only the existing pages.")}})
+				if err != nil {
+					return err
+				}
+				if err = submit(); err == nil {
+					t.Fatal("Pending proposal released the review")
+				}
+				if err = b.agreeEndResult(ctx, tx, &webv1.AgreeEndResultRequest{ProjectId: "p1", Revision: draft.Revision, AcceptNumbers: []uint32{3}}); err != nil {
+					return err
+				}
+				if err = submit(); err != nil {
+					return err
+				}
+				r, err := PrepareImportReview(ctx, tx, lead, builder1)
+				if err != nil {
+					return err
+				}
+				if !strings.Contains(r.Brief, "statement 3 replaces statement 1") || !strings.Contains(r.Brief, "Record only the existing pages.") {
+					t.Fatal("Owner decision missing from review")
+				}
+				var count int
+				if err = tx.QueryRow(ctx, "SELECT count(*) FROM sprints WHERE project_id='p1'").Scan(&count); err != nil {
+					return err
+				}
+				if count != 2 {
+					t.Fatal("Amendment became separate work")
+				}
+				return nil
+			})
+		})
+	}
+}

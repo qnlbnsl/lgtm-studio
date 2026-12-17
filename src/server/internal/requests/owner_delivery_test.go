@@ -3,6 +3,7 @@ package requests
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -24,7 +25,7 @@ import (
 func TestAskOwnerWakesIdleLeadAfterCredentialRefresh(t *testing.T) {
 	f := newFixture(t)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(),
-		agents.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations()); err != nil {
+		agents.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations(), store.Migrations{Part: "signins", Files: os.DirFS("../signins/migrations")}); err != nil {
 		t.Fatal(err)
 	}
 	lead := f.agent(t, "", levelAsk)

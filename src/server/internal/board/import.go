@@ -66,11 +66,12 @@ func checkImportOrder(ctx context.Context, tx *store.Tx, sprint sprintRow) error
 	var allowed bool
 	if err := tx.QueryRow(ctx, `
 SELECT EXISTS(SELECT 1 FROM project_stages WHERE project_id=$1 AND end_result_agreed AND phase_id='import')
-AND NOT EXISTS (SELECT 1 FROM sprints WHERE project_id=$1 AND number<$2 AND phase_id<>'done')`, sprint.ProjectID, sprint.Number).Scan(&allowed); err != nil {
+AND NOT EXISTS (SELECT 1 FROM sprints s JOIN sprints d ON d.id=ANY(s.depends_on)
+ WHERE s.id=$2 AND d.phase_id<>'done')`, sprint.ProjectID, sprint.ID).Scan(&allowed); err != nil {
 		return err
 	}
 	if !allowed {
-		return invalid("Agree the requirements and finish the previous import deliverables first.")
+		return invalid("Agree the requirements and finish the dependencies for this deliverable first.")
 	}
 	return nil
 }
@@ -87,6 +88,10 @@ func prepareImportAssignments(ctx context.Context, tx *store.Tx, p project, stag
 		return "", importProblem("This import is already complete.")
 	}
 	items, err := readStatements(ctx, tx, p.ID)
+	if err != nil {
+		return "", err
+	}
+	links, err := importItems(items)
 	if err != nil {
 		return "", err
 	}
@@ -122,17 +127,21 @@ func prepareImportAssignments(ctx context.Context, tx *store.Tx, p project, stag
 		if !exists || item.Removed || item.Exclusion || item.Pending || item.Dropped {
 			return "", importProblem("A previously approved deliverable cannot be removed. Restore its requirement before continuing.")
 		}
-		if old.Phase != "queued" && item.Text != old.Goal {
-			return "", importProblem("A started deliverable cannot be replaced. Add a separate requirement instead.")
+		if old.Phase != "queued" && item.Text != old.Goal && len(links[old.Number]) == 0 {
+			return "", importProblem("A started deliverable cannot be replaced. Propose a replacement using Amend statement N: and the revised requirement.")
 		}
 		slots[old.Number] = old
 	}
 	var summary strings.Builder
-	summary.WriteString("Import deliverables in order (use the sprint_id for start_worker):")
+	summary.WriteString("Start independent import deliverables concurrently. Respect dependencies and serialize shared changes. Use the sprint_id for start_worker:")
 	for _, n := range numbers {
 		item := items[n]
 		current, found := slots[n]
 		name := current.Name
+		refs := links[n]
+		if len(refs) == 0 {
+			refs = []int32{int32(n)}
+		}
 		if !found {
 			name = importTaskTitle(proposal, n, item.Text)
 			id, err := store.NewID()
@@ -143,13 +152,30 @@ func prepareImportAssignments(ctx context.Context, tx *store.Tx, p project, stag
 			_, err = tx.Exec(ctx, `INSERT INTO sprints
 (id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256,statements)
 VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9,$10,'',$11,$12)`,
-				id, p.ID, p.RepositoryID, n, name, item.Text, int32(linkv1.SprintPriority_SPRINT_PRIORITY_NORMAL), int32(webv1.SprintLane_SPRINT_LANE_PLANNED), int64(n)*rankStep, []string{}, stage.Workflow, []int32{int32(n)})
+				id, p.ID, p.RepositoryID, n, name, item.Text, int32(linkv1.SprintPriority_SPRINT_PRIORITY_NORMAL), int32(webv1.SprintLane_SPRINT_LANE_PLANNED), int64(n)*rankStep, []string{}, stage.Workflow, refs)
 			if err != nil {
 				return "", err
 			}
 		} else if current.Goal != item.Text {
 			// A lead may already have renamed the task with update_sprint.
-			if _, err = tx.Exec(ctx, "UPDATE sprints SET goal=$2 WHERE id=$1", current.ID, item.Text); err != nil {
+			if len(links[n]) > 0 {
+				// Reset only the amended assignment. Keep its prior verdicts for audit.
+				if _, err := tx.Exec(ctx, `INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner)
+     SELECT $1,coalesce(max(number),0)+1,$2,$3,true FROM sprint_outputs WHERE sprint_id=$1`, current.ID, current.Phase, item.Text); err != nil {
+					return "", err
+				}
+				if _, err := tx.Exec(ctx, "DELETE FROM import_reviews WHERE sprint_id=$1", current.ID); err != nil {
+					return "", err
+				}
+				if current.Phase != "queued" {
+					current.Phase = "collect"
+					if _, err := tx.Exec(ctx, "UPDATE sprints SET phase_id='collect',lane=$2,phase_entered_at=transaction_timestamp() WHERE id=$1", current.ID, int32(webv1.SprintLane_SPRINT_LANE_IN_PROGRESS)); err != nil {
+						return "", err
+					}
+				}
+				fmt.Fprintf(&summary, "\n%s Resume the assigned team under this decision. Do not ask again.", item.Text)
+			}
+			if _, err = tx.Exec(ctx, "UPDATE sprints SET goal=$2,statements=$3,acceptance_result=NULL,accepted_sha256=NULL WHERE id=$1", current.ID, item.Text, refs); err != nil {
 				return "", err
 			}
 		}

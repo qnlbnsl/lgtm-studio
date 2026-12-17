@@ -30,7 +30,7 @@ func PrepareImportReview(ctx context.Context, tx *store.Tx, lead, subject string
  WHERE r.sprint_id=s.id AND a.state NOT IN ('stopped','failed'))
  FROM projects p JOIN teams t ON t.project_id=p.id
  JOIN sprints s ON s.project_id=p.id AND s.id=ANY(t.sprint_ids)
- JOIN sprint_outputs o ON o.sprint_id=s.id AND o.number=(SELECT max(number) FROM sprint_outputs WHERE sprint_id=s.id)
+ JOIN sprint_outputs o ON o.sprint_id=s.id AND o.number=(SELECT max(number) FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='collect')
  WHERE p.lead_agent_id=$1 AND p.import_request_id IS NOT NULL AND t.id=$2 AND NOT t.deleted
  AND s.phase_id='verify' AND o.phase_id='collect' AND NOT p.deleted AND NOT p.archived`, lead, subject).Scan(&r.Sprint, &project, &goal, &r.Submission, &evidence, &busy)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -60,7 +60,7 @@ Approved requirement:
 %s
 Team evidence:
 %s
-Check every acceptance condition, including scope exclusions. For mockups independently enumerate reachable views and states, check actual content and contract fields. Missing coverage, a connection/error placeholder for a requested screen, guessed layout without validation, or unchecked data are failures. A page loading is insufficient. If evidence or access is missing, fail with an actionable finding. For other work check the actual deliverable, including any required recorded revisions.
+The approved requirement above includes the latest owner-approved replacement if one exists. Apply that decision even if the team report describes an older requirement. Never add a health check or suite execution to an import. Check every acceptance condition, including scope exclusions. For mockups independently enumerate reachable views and states, check actual content and contract fields. Missing coverage, a connection/error placeholder for a requested screen, guessed layout without validation, or unchecked data are failures. A page loading is insufficient. If evidence or access is missing, fail with an actionable finding. For other work check the actual deliverable, including any required recorded revisions.
 Agreed exclusions (apply to every check):%s
 Required checks, assigned by Studio:%s
 This review has no board task. Do not call finish_task. End with one JSON line. On success include every assigned id exactly once and an observed result or reference per id. For [suite:key] begin evidence with the actual Studio run identifier, a space, then the observed status and counts. A diagnostic assignment can report failed tests honestly. Do not count an unstarted run. Example format (replace the example):
@@ -88,7 +88,7 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
  JOIN sprints s ON s.id=r.sprint_id JOIN projects p ON p.id=s.project_id
  JOIN agents a ON a.id=r.worker_id AND a.project_id=p.id AND a.started_by_agent_id=p.lead_agent_id
  WHERE a.id=$1 AND a.role='reviewer' AND s.phase_id='verify' AND p.import_request_id IS NOT NULL
- AND NOT p.deleted AND NOT p.archived AND r.submission=(SELECT max(number) FROM sprint_outputs WHERE sprint_id=s.id)`, worker).Scan(&id, &projectID, &goal, &submission, &snapshot)
+ AND NOT p.deleted AND NOT p.archived AND r.submission=(SELECT max(number) FROM sprint_outputs WHERE sprint_id=s.id AND phase_id='collect')`, worker).Scan(&id, &projectID, &goal, &submission, &snapshot)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -137,7 +137,26 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 	if _, err = tx.Exec(ctx, "DELETE FROM import_reviews WHERE worker_id=$1", worker); err != nil {
 		return false, err
 	}
-	if retry {
+	paused := false
+	if !pass {
+		text = cut(text, 3000)
+		paused, err = importReviewPause(ctx, tx, id, w, text)
+		if err != nil {
+			return false, err
+		}
+		if paused {
+			text = importPaused + text
+		}
+	}
+	if retry && !paused {
+		// Count malformed reviews too, preserving the submission for the next reviewer.
+		if _, err = tx.Exec(ctx, `INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner)
+  SELECT $1,coalesce(max(number),0)+1,'verify',$2,false FROM sprint_outputs WHERE sprint_id=$1`, id, text); err != nil {
+			return false, err
+		}
+		if err = recordSprint(tx, p, id); err != nil {
+			return false, err
+		}
 		team, err := sprintTeam(ctx, tx, id)
 		if err != nil {
 			return false, err
@@ -147,6 +166,9 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 	state := "verified"
 	if !pass {
 		state = "repairing"
+		if paused {
+			state = "blocked"
+		}
 		for _, c := range checks {
 			c.Evidence = cut(text, 1024)
 		}

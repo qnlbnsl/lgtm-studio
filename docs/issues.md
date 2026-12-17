@@ -4754,3 +4754,27 @@ A manual resume could also discard the saved conversation.
 State: Fixed on 17 December 2026 in message delivery, resume and the lead instructions.
 Studio checks the renewed session on the same machine and keeps the original assignment.
 A new login still requires a fresh check of who can use it.
+
+## 2345. Import reviews could repeat without seeing an accepted change
+
+The import lead proposed a change to the evidence for an existing requirement.
+Studio created another assignment and kept reviewing the original one.
+A repeated failure sent the same work back to the team without a limit.
+Independent assignments waited for the first review.
+State: Fixed on 17 December 2026 in the import workflow and the board.
+An accepted amendment replaces the named requirement for its team and reviewer.
+Studio pauses repeated findings and enforces the configured review limit per deliverable.
+Independent teams can start together.
+The survey discovers test settings and leaves test execution to the optional health check.
+
+## 2346. Live chat updates pulled small upward scrolls back to the end
+
+The transcript treated a reader up to sixty pixels above the bottom as still following the reply.
+State: Fixed on 17 December 2026 in the shared thread view.
+The reader can scroll away with a small gesture and return with Latest.
+
+## 2347. An import review could finish without waking its lead
+
+A temporary failure to verify the assignment consumed the board notice.
+State: Fixed on 17 December 2026 in the agent notice queue.
+The queue retries the notice after verification and still delivers the owner's answer while it waits.

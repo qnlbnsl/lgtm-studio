@@ -249,8 +249,8 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		if err := work.CheckTeamStart(ctx, tx, lead.AgentId, first); err != nil {
 			return err
 		}
-		if err := work.CheckTeamStart(ctx, tx, lead.AgentId, second); err == nil {
-			t.Fatal("A later assignment could start early.")
+		if err := work.CheckTeamStart(ctx, tx, lead.AgentId, second); err != nil {
+			t.Fatal("Independent import assignment blocked", err)
 		}
 		brief, err := board.TeamBrief(ctx, tx, first, "")
 		if err != nil {
@@ -275,8 +275,8 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		if _, err := work.MoveSprint(ctx, tx, lead.AgentId, &linkv1.MoveSprintRequest{SprintId: first, ToPhaseId: "verify", Output: "Checked the pages."}); err != nil {
 			return err
 		}
-		if err := work.CheckTeamStart(ctx, tx, lead.AgentId, second); err == nil {
-			t.Fatal("An unreviewed submission released the next deliverable.")
+		if err := work.CheckTeamStart(ctx, tx, lead.AgentId, second); err != nil {
+			t.Fatal("An independent assignment was blocked during review", err)
 		}
 		if _, err := tx.Exec(ctx, "INSERT INTO teams(id,project_id,number,name,sprint_ids) VALUES($1,$2,1,'Review team',ARRAY[$3::text])", source, project, first); err != nil {
 			t.Fatal(err)

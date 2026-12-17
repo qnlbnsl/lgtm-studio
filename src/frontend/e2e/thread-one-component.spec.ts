@@ -172,10 +172,15 @@ async function checkScroll(page: Page, thread: Locator, append: (item: ThreadIte
   await atEnd('A new thread opens at the end.');
   await add(45);
   await atEnd('A new message is followed at the end.');
-  await moveFromEnd(thread, 40);
+  await thread.hover();
+  await page.mouse.wheel(0, -8);
+  await expect.poll(() => gap(thread)).toBeGreaterThan(1);
+  await paint(thread);
+  const reading = await top(thread);
   await add(46);
-  await expect.configure({ soft: true }).poll(() => gap(thread), { message: 'The thread follows a new message from within 60 pixels.', ...close })
-    .toBeLessThanOrEqual(1);
+  await paint(thread);
+  expect(await top(thread), 'Small upward scrolls survive live updates.').toBe(reading);
+  await expect(latest).toBeVisible(close);
 
   await moveFromEnd(thread, 70);
   const away = await top(thread);
