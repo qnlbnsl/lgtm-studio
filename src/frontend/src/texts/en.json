@@ -1,4 +1,11 @@
 {
+  "chat.context.name": "Context usage",
+  "chat.context.pending": "Waiting for the harness to report its context window.",
+  "chat.context.target": "{used} / {limit} tokens · {percent}% of compaction target",
+  "chat.context.total": "{used} / {limit} tokens · {percent}%",
+  "chat.context.until_target": "{remaining} tokens until target",
+  "chat.context.until_window": "{remaining} tokens left in the model window",
+  "chat.context.window": "{percent}% of model window · {window} tokens",
   "architecture.board.beyond.right": "More of the map lies to the right",
   "architecture.board.beyond.below": "More of the map lies below",
   "architecture.board.sheet.more": "Show more of the details",

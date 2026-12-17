@@ -3257,8 +3257,11 @@ In Personal and Connect, the server sends the resolved settings with each new ag
 Claude Code and Codex receive a default target of 400,000 tokens unless the managed harness document already supplies one.
 Studio leaves each model's native context window intact.
 Other harnesses control their own compaction.
-The chat meter shows current usage against the smaller of the reported window and the launch target.
-The details show the source of the target and the reported window.
+In Personal and Connect, the chat header shows the latest context usage even when the message box is hidden.
+The percentage uses the smaller of the reported window and the launch target.
+Wide headers also show the token counts.
+Open the meter to see the model window, its actual percentage in use, the remaining tokens and the source of the target.
+A dash means the harness has yet to supply a reading.
 An idle agent with a supported harness can compact from this menu.
 The harness can compact earlier to reserve space for its response.
 

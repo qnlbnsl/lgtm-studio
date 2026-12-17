@@ -148,7 +148,7 @@ async function call<T>(calls: readonly T[], index: number, label: string): Promi
   return calls[index]!;
 }
 
-extrasTest('the composer shows the share of the context window, and "—" without a reading', async ({ page, peer }) => {
+extrasTest('the chat header shows the share of the context window, and "—" without a reading', async ({ page, peer }) => {
   await openLead(page, peer, idle(2n, { context: context(50_000n, 200_000n) }), [goal, answer]);
   await expect(share(page)).toHaveText('25%');
   await expect(share(page)).not.toHaveClass(/warn-text/);
@@ -283,7 +283,15 @@ extrasTest('Project Settings sets the model and effort of the lead', async ({ pa
 extrasTest('context meter uses the launch threshold and keeps the smaller native window', async ({ page, peer }) => {
   const contextTarget = { tokens: 400000, source: 'repository', modelId: 'opus', modelOverride: true };
   await openLead(page, peer, idle(2n, { context: context(120000n, 1000000n), contextTarget }), [goal, answer]);
+  const meter = region(page).locator('.panel-head, .chat-head').getByRole('button', { name: 'Context usage' });
+  await expect(meter).toBeVisible();
   await expect(share(page)).toHaveText('30%');
+  await expect(meter).toHaveAttribute('title', /120,000.*400,000.*30%/);
+  await meter.click();
+  const usage = page.getByRole('dialog', { name: 'Context usage' });
+  await expect(usage).toContainText('12% of model window');
+  await expect(usage).toContainText('280,000 tokens until target');
+  await usage.getByRole('button', { name: 'Close', exact: true }).last().click();
   saveAgent(peer, idle(2n, { context: context(120000n, 200000n), contextTarget }));
   await expect(share(page)).toHaveText('60%');
   await region(page).getByRole('button', { name: 'Context usage' }).click();
