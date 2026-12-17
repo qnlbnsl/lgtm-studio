@@ -540,7 +540,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
         </> : <p class="muted">{phase === 'publishing' ? 'Imported locally. Studio is preparing the GitHub pull request.'
           : phase === 'handover' ? 'Import complete. Open a deliverable to see its evidence.'
           : agreed ? 'An independent reviewer checks each deliverable. Failed checks return to the team for fixes.'
-          : 'Refine these requirements with the import lead. Approval starts the deliverables in order without a planning phase.'}</p>}
+          : 'Refine these requirements with the import lead. After approval, independent deliverables can run together.'}</p>}
         {!written && !!project.importDeliverables?.length && <><h3 class="mc-label">Proposed deliverables</h3>
           <ol>{project.importDeliverables.map((item, index) => <li key={index}>{item}</li>)}</ol></>}
       </section>}

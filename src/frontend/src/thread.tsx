@@ -145,7 +145,8 @@ interface ScrollAnchor {
 }
 
 // The reader follows new rows while within this distance of the end.
-const FOLLOW = 60;
+// Only tolerate subpixel rounding. A small trackpad step is intentional.
+const FOLLOW = 1;
 const toEnd = (box: HTMLElement, behavior: ScrollBehavior = 'instant') => box.scrollTo({ top: box.scrollHeight, behavior });
 
 export function ThreadView({ rows, layout, center, label, empty, busy, focusId, below = 0, resetKey, real, history, viewport, activity }: ThreadViewProps) {
@@ -173,7 +174,7 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
   // The row in the address that the thread has not reached yet. Rows can arrive after the thread opens.
   const pending = useRef<string | null>(null);
   const measure = (el: HTMLElement) => {
-    atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW;
+    atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight <= FOLLOW;
     setAway(!atEnd.current);
   };
 
@@ -224,7 +225,9 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
         : scroll + el.scrollHeight - height;
       el.scrollTo({ top: nextTop, behavior: 'instant' });
       measure(el);
-    } else if (atEnd.current) toEnd(el);
+    } else if (atEnd.current && el.scrollHeight - el.clientHeight - el.scrollTop > FOLLOW) {
+      toEnd(el);
+    }
   });
   // A change of the box's height, such as the decisions above the message box, keeps the end in view.
   useEffect(() => {
@@ -256,7 +259,10 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
     viewport={box} requested={wanted} />;
   return <><div style="position:relative;display:flex;flex-direction:column;flex:1;min-height:0">
     <div ref={box} class={column ? cx('mc-thread', real && 'mc-lead-thread') : cx('thread', center && 'center')} data-thread-layout={layout}
-      onScroll={(e) => measure(e.currentTarget)} tabindex={0} aria-busy={busy || undefined} aria-label={label}>
+      onWheel={(e) => {
+        // A live update may render between the wheel event and the scroll event.
+        if (e.deltaY < 0 && e.currentTarget.scrollTop > 0) atEnd.current = false;
+      }} onScroll={(e) => measure(e.currentTarget)} tabindex={0} aria-busy={busy || undefined} aria-label={label}>
       {column ? <div class="mc-col">{drawn(shown)}</div> : drawn(shown)}
     </div>
     {away && <button type="button" class="btn sm" style="position:absolute;right:16px;bottom:8px;box-shadow:var(--shadow-1)" onClick={() => { const el = box.current; if (el) toEnd(el, 'smooth'); }}>

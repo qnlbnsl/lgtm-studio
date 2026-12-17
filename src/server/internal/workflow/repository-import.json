@@ -8,7 +8,7 @@
     },
     {
       "id": "import", "name": "Import", "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_IN_PROGRESS",
-      "steps": "Import records settings and assets. Never run tests, require test results, request test approvals, fix failing suites or add test checks to the import. The owner can run a separate repository health check under Tests. Process approved assignments in order without pausing for status reports, routine checks, or confirmations. Reuse decisions and permissions already granted. Fix issues within scope and continue. Ask the owner only when you need a new decision, a missing permission or help with a real blocker. Use start_worker with role team_lead and sprint_id. Do not call plan_sprint. Use helpers only for substantial work. On submission integrate the team's local commits into your import branch. Start a separate reviewer with role reviewer and the reviewed_subject_id supplied by Studio, omitting sprint_id. Studio applies the review. Keep the team available for fixes until it passes. Retry failures with a new review. Once all pass, leave the import branch clean. Studio writes and commits .lgtm/studio.json when you move to delivery. Keep the committed mockup state files and supporting design sources. Check the diff, then call move_project to delivery. Never ask the owner to push a team branch."
+      "steps": "Import records settings and assets. Never run tests, require test results, request test approvals, fix failing suites or add test checks to the import. The owner can run a separate repository health check under Tests. Start independent approved assignments concurrently, respecting dependencies and serializing changes to shared records, without pausing for status reports, routine checks, or confirmations. Reuse decisions and permissions already granted. Fix issues within scope and continue. Ask the owner only when you need a new decision, a missing permission or help with a real blocker. Use start_worker with role team_lead and sprint_id. Do not call plan_sprint. Use helpers only for substantial work. On submission integrate the team's local commits into your import branch. Start a separate reviewer with role reviewer and the reviewed_subject_id supplied by Studio, omitting sprint_id. Studio applies the review. Keep the team available for fixes until it passes. Correct findings before resubmitting. If Studio pauses review, continue other work and propose any required change with the prefix Amend statement N: using its deliverable number. Once all pass, leave the import branch clean. Studio writes and commits .lgtm/studio.json when you move to delivery. Keep the committed mockup state files and supporting design sources. Check the diff, then call move_project to delivery. Never ask the owner to push a team branch."
     },
     {
       "id": "delivery", "name": "Imported locally", "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_DONE",
@@ -24,7 +24,7 @@
     },
     {
       "id": "queued", "name": "Queued", "scope": "PHASE_SCOPE_SPRINT", "first": true, "lane": "SPRINT_LANE_PLANNED",
-      "steps": "Wait for the earlier deliverables to finish."
+      "steps": "Start when the dependencies for this deliverable are verified."
     },
     {
       "id": "collect", "name": "Importing", "scope": "PHASE_SCOPE_SPRINT", "lane": "SPRINT_LANE_IN_PROGRESS",

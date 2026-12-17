@@ -169,3 +169,28 @@ func idleRegistryTeamLead(t *testing.T) (*workersFixture, StartedWorker, reportL
 	})
 	return f, worker, report, started
 }
+
+func TestReviewWakeSurvivesPendingRenewal(t *testing.T) {
+	f, lead, report, _ := idleRegistryTeamLead(t)
+	storetest.Exec(t, f.observer, "UPDATE sign_ins SET document_revision=8")
+	const text = "Deliverable 1 returned to its team for fixes."
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.SendNotice(ctx, tx, f.connected, lead.ID, lead.ID, text)
+	})
+	waiting := func() int {
+		return storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM agent_waiting_notices WHERE lead_id=$1 AND text=$2", lead.ID, text)
+	}
+	if waiting() != 1 || len(f.agentCommands(t, report, link.CommandPrompt)) != 0 {
+		t.Fatal("Unverified renewal lost or sent the wake")
+	}
+	storetest.Exec(t, f.observer, "UPDATE sign_in_machines SET session_revision=8,description_revision=8")
+	for range 2 {
+		f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+			return f.service.sendWaitingNotices(ctx, tx, f.connected, lead.ID)
+		})
+	}
+	prompts := f.agentCommands(t, report, link.CommandPrompt)
+	if waiting() != 0 || len(prompts) != 1 || prompts[0].GetPrompt().Text != text || prompts[0].GetPrompt().StartId != lead.StartID {
+		t.Fatal("Verified renewal did not deliver exactly one board notice to the original lead")
+	}
+}

@@ -168,6 +168,13 @@ func (b *Board) CheckTeamStart(ctx context.Context, tx *store.Tx, leadID, sprint
 		return invalid("Sprint " + sprint.label() + " is done, so it gets no team lead.")
 	}
 	if p.Import {
+		if w, err := workflow.Kept(ctx, tx, sprint.Workflow); err != nil {
+			return err
+		} else if paused, err := importReviewPause(ctx, tx, sprint.ID, w, ""); err != nil {
+			return err
+		} else if paused {
+			return invalid(importPaused + "Wait for the owner to decide the amendment.")
+		}
 		if sprint.PhaseID == "verify" {
 			return invalid("This deliverable is awaiting an independent reviewer.")
 		}
@@ -215,7 +222,7 @@ func TeamBrief(ctx context.Context, q querier, sprintID, words string) (string, 
 		if workflow.Phase(w, "verify") != nil {
 			targetPhase = "verify"
 		}
-		head.WriteString("You are the import lead for one approved deliverable. Import records settings and assets. Never run tests, require test results, request test approvals, fix failing suites or add test checks to the import. The owner can run a separate repository health check under Tests. Work on this deliverable alone unless substantial work requires helpers. Do not create a plan, change product code or build architecture. For a design import, use record_design with the committed file and source_paths for supporting files and directories. Use record_mocks only for sample screens. Studio checks their paths at the local commit and opens them without a push. Leave the branch local for the project lead. Respect a decision to skip UI work. Reuse existing approvals. Ask only if required permission to run the website is missing. Fix issues within scope without asking the owner to do routine work. Verify each assigned check. For diagnostic work report the actual run identifiers, status and findings without changing product code or tests. A loading page with a connection error is a failure. Include desktop and server views with realistic fixtures where requested. Compare fields with the contract and resolve unchecked entries. Call move_sprint with to_phase_id " + targetPhase + " and output describing checks, scope and local commits. Stay available to fix any review findings.\n")
+		head.WriteString("You are the import lead for one approved deliverable. Import records settings and assets. Never run tests, require test results, request test approvals, fix failing suites or add test checks to the import. The owner can run a separate repository health check under Tests. Work on this deliverable alone unless substantial work requires helpers. Do not create a plan, change product code or build architecture. For a design import, use record_design with the committed file and source_paths for supporting files and directories. Use record_mocks only for sample screens. Studio checks their paths at the local commit and opens them without a push. Leave the branch local for the project lead. Respect a decision to skip UI work. Reuse existing approvals. Ask only if required permission to run the website is missing. Fix issues within scope without asking the owner to do routine work. Verify each assigned check. A loading page with a connection error is a failure. Include desktop and server views with realistic fixtures where requested. Compare fields with the contract and resolve unchecked entries. Call move_sprint with to_phase_id " + targetPhase + " and output describing checks, scope and local commits. Stay available to fix any review findings.\n")
 		sprint.PhaseID = "collect"
 	} else {
 		head.WriteString("You lead a team for one sprint of the project.\n")

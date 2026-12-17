@@ -358,7 +358,11 @@ ORDER BY n.id`, machineID, leadID)
 		return err
 	}
 	blocked := make(map[string]bool)
+	pendingAssignment := make(map[string]bool)
 	for _, notice := range waiting {
+		if pendingAssignment[notice.LeadID] && notice.AnsweredRequestID == "" {
+			continue
+		}
 		if blocked[notice.LeadID] {
 			continue
 		}
@@ -368,6 +372,12 @@ ORDER BY n.id`, machineID, leadID)
 			continue
 		}
 		done, err := s.deliverNotice(ctx, tx, machineID, notice, true)
+		if errors.Is(err, modelpolicy.ErrAssignment) {
+			// Keep the board event pending without holding up an owner answer,
+			// which has independent authority to open a turn.
+			pendingAssignment[notice.LeadID] = true
+			continue
+		}
 		if err != nil {
 			return err
 		}
@@ -390,6 +400,10 @@ func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID str
 	origin := MessageOrigin{Kind: threadMessageOrigins[notice.Origin], AgentID: notice.WorkerID, answeredRequestID: notice.AnsweredRequestID}
 	// An answer has the owner's authority, just like SendMessage. Posts and
 	// worker notices still need their own continuation checks.
+	// Board notifications are stored with the lead as both sender and recipient.
+	// A temporarily unavailable assignment must not consume a workflow transition.
+	// The next sweep still validates the current assignment before dispatch.
+	durable := queue && notice.PostID == "" && notice.WorkerID != "" && notice.WorkerID == notice.LeadID
 	if s.modelPolicy != nil && notice.AnsweredRequestID == "" {
 		if notice.PostID != "" {
 			out, err := s.modelPolicy.ValidateWake(ctx, tx, notice.PostID, notice.LeadID)
@@ -403,6 +417,9 @@ func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID str
 		} else {
 			b, err := s.modelPolicy.Binding(ctx, tx, notice.LeadID)
 			if errors.Is(err, modelpolicy.ErrAssignment) {
+				if durable {
+					return false, modelpolicy.ErrAssignment
+				}
 				return true, nil
 			}
 			if err != nil {
@@ -420,6 +437,9 @@ func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID str
 		// Never consume a saved answer on a failed delivery.
 		return false, err
 	case errors.Is(err, modelpolicy.ErrAssignment):
+		if durable {
+			return false, modelpolicy.ErrAssignment
+		}
 		return true, nil
 	case errors.Is(err, errActionNoAgent), errors.Is(err, errMessageInvalid):
 		// No lead can ever receive it, so it is dropped.

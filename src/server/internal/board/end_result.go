@@ -95,6 +95,11 @@ func (b *Board) WriteEndResult(ctx context.Context, tx *store.Tx, callerID strin
 	// Every number is checked before the first change, because a refused call commits.
 	named := append([]uint32{}, req.GetRemoveNumbers()...)
 	for _, spec := range req.GetStatements() {
+		if p.Import {
+			if err := checkImportAmendment(spec.Text, spec.Proposed, stage.Agreed, statements); err != nil {
+				return nil, err
+			}
+		}
 		if p.Import && !spec.Exclusion && importscope.TestExecution(spec.Text) {
 			return nil, invalid(importscope.HealthCorrection)
 		}

@@ -1049,7 +1049,7 @@ async function armArrival(page: Page, text: string): Promise<() => Promise<Arriv
   return () => page.evaluate(() => ({ ...(window as unknown as { transcriptArrival: Arrival }).transcriptArrival }));
 }
 
-transcriptTest('issue 1795: the reader follows within 60 pixels of the end, holds beyond them, and moves without animation',
+transcriptTest('issue 1795: the reader follows at the end and holds their place after a small scroll',
   async ({ page, rig }) => {
     const peer = await rig.freshPeer();
     const start = 'The growing answer starts.';
@@ -1060,33 +1060,19 @@ transcriptTest('issue 1795: the reader follows within 60 pixels of the end, hold
     const growth = ' It adds a sentence that makes the answer longer.'.repeat(8);
     let revision = 4n;
 
-    await test.step('A reader 30 pixels above the end follows the growth at once', async () => {
-      // The page may render late on a loaded host, and that render alone takes a reader within 60 pixels to
-      // the end. Only an attempt in which nothing moved the reader before the growth judges the follow; an
-      // attempt that a late render spoiled grows the answer again. The verdict does not depend on timing.
-      const deadline = Date.now() + 30_000;
-      let judged: Arrival | undefined;
-      for (let attempt = 1; !judged; attempt++) {
-        expect(Date.now(), 'An attempt kept the reader 30 pixels above the end until the growth arrived.')
-          .toBeLessThan(deadline);
-        await scrollAboveEnd(page, start, 30);
-        const marker = 'Near the end, attempt ' + attempt + '.';
-        const arrival = await armArrival(page, marker);
-        threadChange(peer, 0, answer(50n, 49n, start + growth + ' ' + marker, ++revision));
-        await expect(region(page).getByText(marker, { exact: false })).toBeVisible();
-        const seen = await arrival();
-        if (!seen.moved && seen.start > 20 && seen.arrival !== undefined) judged = seen;
-      }
-      expect(judged!.start, 'The reader was 30 pixels above the end when the growth arrived.').toBeLessThanOrEqual(32);
-      expect(judged!.arrival, 'The transcript reaches the end in the change that grows it, without an animation.')
-        .toBeLessThanOrEqual(2);
-      await atEnd(page, start, 'A reader near the end follows the growth.');
+    await test.step('The reader follows growth at the end without animation', async () => {
+      const marker = 'Following the live reply.';
+      const arrival = await armArrival(page, marker);
+      threadChange(peer, 0, answer(50n, 49n, start + growth + ' ' + marker, ++revision));
+      await expect(region(page).getByText(marker, { exact: false })).toBeVisible();
+      expect((await arrival()).arrival).toBeLessThanOrEqual(2);
+      await atEnd(page, start, 'A reader at the end follows the growth.');
     });
 
-    await test.step('A reader 100 pixels above the end keeps their position', async () => {
-      await scrollAboveEnd(page, start, 100);
+    await test.step('A reader 30 pixels above the end keeps their position', async () => {
+      await scrollAboveEnd(page, start, 30);
       const away = await reading(page, start);
-      expect(away.fromEnd).toBeGreaterThan(90);
+      expect(away.fromEnd).toBeGreaterThan(20);
       threadChange(peer, 0, answer(50n, 49n, start + growth + ' Near the end.' + growth + ' Above the follow distance.', ++revision));
       await expect(region(page).getByText('Above the follow distance.', { exact: false })).toBeVisible();
       await frames(page, 8);

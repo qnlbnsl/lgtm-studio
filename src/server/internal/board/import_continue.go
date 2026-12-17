@@ -48,10 +48,19 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 	var id, phase string
 	var number, revision int
 	err = tx.QueryRow(ctx, `SELECT s.id,s.phase_id,s.number,(SELECT count(*) FROM sprint_outputs o WHERE o.sprint_id=s.id)
- FROM sprints s WHERE s.project_id=$1 AND s.phase_id<>'done' ORDER BY s.number LIMIT 1`, p.ID).Scan(&id, &phase, &number, &revision)
+ FROM sprints s WHERE s.project_id=$1 AND s.phase_id<>'done'
+ AND NOT EXISTS(SELECT 1 FROM sprints d WHERE d.id=ANY(s.depends_on) AND d.phase_id<>'done')
+ AND NOT EXISTS(SELECT 1 FROM sprint_outputs v WHERE v.sprint_id=s.id AND v.phase_id='verify'
+ AND v.number=(SELECT max(last_output.number) FROM sprint_outputs last_output WHERE last_output.sprint_id=s.id)
+ AND v.text LIKE $2)
+ ORDER BY CASE s.phase_id WHEN 'verify' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,s.number LIMIT 1`, p.ID, importPaused+"%").Scan(&id, &phase, &number, &revision)
 	var next string
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
+		var unfinished bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM sprints WHERE project_id=$1 AND phase_id<>'done')", p.ID).Scan(&unfinished); err != nil || unfinished {
+			return err
+		}
 		if workflow.Phase(w, "verify") != nil {
 			stale, problem, err := staleImport(ctx, tx, p.ID)
 			if err != nil {
@@ -80,6 +89,9 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 		}
 		next = "Integrate the team's work locally and start a read-only reviewer with reviewed_subject_id " + team + "."
 	case phase == "collect":
+		if paused, err := importReviewPause(ctx, tx, id, w, ""); err != nil || paused {
+			return err
+		}
 		next = "Check the team for sprint_id " + id + ". Resolve any blocker and have it submit its evidence with move_sprint to verify."
 	default:
 		return nil

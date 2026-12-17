@@ -162,6 +162,20 @@ func (b *Board) UpdateSprint(ctx context.Context, tx *store.Tx, callerID string,
 	if !found {
 		return nil, errSprintUnkown
 	}
+	if p.Import && req.DependsOn != nil {
+		if sprint.PhaseID != "queued" {
+			return nil, invalid("Set import dependencies before starting the team.")
+		}
+		for _, id := range req.DependsOn.GetIds() {
+			d, found, err := readSprint(ctx, tx, p.ID, id)
+			if err != nil {
+				return nil, err
+			}
+			if !found || d.Number >= sprint.Number {
+				return nil, invalid("Import dependencies must name earlier deliverables.")
+			}
+		}
+	}
 	if p.Import && (req.Goal != nil || req.Statements != nil) {
 		return nil, invalid("Import deliverables come from the agreed requirements. Change the draft in Define before starting work.")
 	}
@@ -519,6 +533,13 @@ func (b *Board) moveSprint(ctx context.Context, tx *store.Tx, p project, sprint 
 	phase *webv1.WorkflowPhase, out output, heading string,
 ) error {
 	if p.Import {
+		if phase.GetId() == "verify" {
+			if paused, err := importReviewPause(ctx, tx, sprint.ID, w, ""); err != nil {
+				return err
+			} else if paused {
+				return invalid(importPaused + "Wait for the owner to approve an amendment to this requirement. Continue independent deliverables.")
+			}
+		}
 		if phase.GetId() == "verify" || phase.GetId() == "done" {
 			var open bool
 			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM tasks WHERE sprint_id=$1 AND state NOT IN ('done','dropped'))", sprint.ID).Scan(&open); err != nil {
@@ -580,6 +601,9 @@ SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs 
 		return b.tellProjectLead(ctx, tx, p, "Deliverable "+sprint.label()+" is awaiting independent review. Integrate its commits into your local import branch first. Then call start_worker with role reviewer, reviewed_subject_id "+team+", permission_level read_only, the appropriate work_area, complexity and complexity_reason. Omit sprint_id, task_id and branch. The review runs read-only in the import checkout. Studio supplies the review brief and applies the verdict. Keep the team available for fixes. Team evidence:\n"+out.text)
 	}
 	if p.Import && out.reviewed && phase.GetId() == "collect" {
+		if strings.HasPrefix(out.text, importPaused) {
+			return b.tellProjectLead(ctx, tx, p, "Deliverable "+sprint.label()+": "+out.text+" Do not retry or replace the team. Continue independent deliverables. Explain the blocker and use write_end_result with one proposal beginning Amend statement "+sprint.label()+": followed by the complete revised requirement. The owner decides in End result. Do not ask again in chat.")
+		}
 		team, err := sprintTeam(ctx, tx, sprint.ID)
 		if err != nil {
 			return err
@@ -592,7 +616,7 @@ SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs 
 			if err = b.tellSprintLead(ctx, tx, p, sprint.ID, "Fix the findings and resubmit with move_sprint to verify. "+out.text); err != nil {
 				return err
 			}
-			return b.tellProjectLead(ctx, tx, p, "Deliverable "+sprint.label()+" returned to its team for fixes. Wait for resubmission. "+out.text)
+			return b.tellProjectLead(ctx, tx, p, "Deliverable "+sprint.label()+" returned to its team for fixes. Continue independent assignments while the team repairs this one. "+out.text)
 		}
 		return b.tellProjectLead(ctx, tx, p, "Restart the team for sprint_id "+sprint.ID+" to fix and resubmit. "+out.text)
 	}
