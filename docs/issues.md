@@ -4674,3 +4674,21 @@ The server checks that the named suites ran on one tree with the current test se
 It cannot establish from those records alone that the tree matches the final integrated checkout.
 The client should report the final tree so Studio can compare it with the tested tree and repeat affected checks after changes.
 The open check belongs in the import handoff and in `verifyRun` in `src/server/internal/board/acceptance.go`.
+
+## 2338. The import lead can mistake a chat answer for an approved test definition
+
+On 17 December 2026, an import in Connect mode ran three times with a preset.
+The repository had a valid pending proposal for its test file and no approved definition.
+The preset omitted one suite and ran browser tests from another folder.
+The run notice said that Studio had used an approved definition.
+The lead took the answer to a question as proof of approval and started another run.
+A team lead reported the mismatch in a post that needed a reply.
+The import stayed idle with no open owner question.
+
+Personal and Connect share this path in the test runner.
+The notice in `src/server/internal/testruns/notices.go` should identify the actual source of the definition.
+An import that must verify the configured suites should check the definition before scheduling them.
+Studio should offer the exact proposal in the decision and apply it through `DecideTestProposal`.
+After approval, Studio should verify the digest and resume the waiting lead once.
+A chat answer alone must never authorize execution of a proposed command.
+Test a missing definition, a stale definition, a changed proposal, a refusal and a restart while waiting.
