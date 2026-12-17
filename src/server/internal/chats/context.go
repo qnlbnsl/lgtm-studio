@@ -51,6 +51,12 @@ ON CONFLICT (repository_id) DO NOTHING`, req.RepositoryId, body)
 				}
 			}
 		}
+		if req.StudioWorkspace {
+			return "Repository read-up (background only)\n" + body + `
+
+The owner opened this working conversation from Studio chat. Work in the selected repository on the selected client. Treat earlier summaries as background. Check the actual checkout and preserve unrelated edits.
+For a question, answer directly. For a requested fix, inspect, edit, test and report what you verified. Use the available commands and tools within the granted permissions. Ask only for missing decisions or access. Do not claim a deployment or push without verifying it.`, nil
+		}
 		return "Repository read-up (background only)\n" + body + `
 
 This is a new repository chat. Treat the read-up as historical context. Follow the owner's current request.

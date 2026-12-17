@@ -351,8 +351,11 @@ type ListChatsRequest struct {
 	// With the global scope, list only the dedicated Architecture conversations of this repository.
 	// A global list without it leaves every Architecture conversation out.
 	ArchitectureRepositoryId string `protobuf:"bytes,4,opt,name=architecture_repository_id,json=architectureRepositoryId,proto3" json:"architecture_repository_id,omitempty"`
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	// The floating Studio history can also open repository conversations.
+	// Only valid for global history without an Architecture filter.
+	IncludeRepositoryChats bool `protobuf:"varint,5,opt,name=include_repository_chats,json=includeRepositoryChats,proto3" json:"include_repository_chats,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *ListChatsRequest) Reset() {
@@ -411,6 +414,13 @@ func (x *ListChatsRequest) GetArchitectureRepositoryId() string {
 		return x.ArchitectureRepositoryId
 	}
 	return ""
+}
+
+func (x *ListChatsRequest) GetIncludeRepositoryChats() bool {
+	if x != nil {
+		return x.IncludeRepositoryChats
+	}
+	return false
 }
 
 type ListChatsResponse struct {
@@ -474,7 +484,7 @@ type CreateChatRequest struct {
 	// The complete first message. A missing title is derived from this text.
 	Text  string `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
 	Title string `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
-	// The following choices are for global chats. Scoped chats inherit from their parent.
+	// Global and explicit Studio workspace chats choose an account. Other chats inherit.
 	ClientId string `protobuf:"bytes,6,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
 	Harness  string `protobuf:"bytes,7,opt,name=harness,proto3" json:"harness,omitempty"`
 	SignInId string `protobuf:"bytes,8,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
@@ -484,9 +494,12 @@ type CreateChatRequest struct {
 	// The owner sends the selected skill excerpts in text. No workspace is opened.
 	SkillsLevel string `protobuf:"bytes,11,opt,name=skills_level,json=skillsLevel,proto3" json:"skills_level,omitempty"`
 	// A read-only pull review label. It grants no repository access.
-	PullReview    string `protobuf:"bytes,12,opt,name=pull_review,json=pullReview,proto3" json:"pull_review,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	PullReview string `protobuf:"bytes,12,opt,name=pull_review,json=pullReview,proto3" json:"pull_review,omitempty"`
+	// The owner selected a repository in Studio chat. Require a writable
+	// repository lead on the named client and enforce its permission ceiling.
+	StudioWorkspace bool `protobuf:"varint,13,opt,name=studio_workspace,json=studioWorkspace,proto3" json:"studio_workspace,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *CreateChatRequest) Reset() {
@@ -601,6 +614,13 @@ func (x *CreateChatRequest) GetPullReview() string {
 		return x.PullReview
 	}
 	return ""
+}
+
+func (x *CreateChatRequest) GetStudioWorkspace() bool {
+	if x != nil {
+		return x.StudioWorkspace
+	}
+	return false
 }
 
 type CreateChatResponse struct {
@@ -1166,16 +1186,17 @@ const file_lgtm_v1_chats_proto_rawDesc = "" +
 	"\x1aarchitecture_repository_id\x18\x14 \x01(\tR\x18architectureRepositoryId\"3\n" +
 	"\rChatPromotion\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
-	"\x04goal\x18\x02 \x01(\tR\x04goal\"\xbe\x01\n" +
+	"\x04goal\x18\x02 \x01(\tR\x04goal\"\xf8\x01\n" +
 	"\x10ListChatsRequest\x12(\n" +
 	"\x05scope\x18\x01 \x01(\x0e2\x12.lgtm.v1.ChatScopeR\x05scope\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1d\n" +
 	"\n" +
 	"project_id\x18\x03 \x01(\tR\tprojectId\x12<\n" +
-	"\x1aarchitecture_repository_id\x18\x04 \x01(\tR\x18architectureRepositoryId\"a\n" +
+	"\x1aarchitecture_repository_id\x18\x04 \x01(\tR\x18architectureRepositoryId\x128\n" +
+	"\x18include_repository_chats\x18\x05 \x01(\bR\x16includeRepositoryChats\"a\n" +
 	"\x11ListChatsResponse\x12#\n" +
 	"\x05chats\x18\x01 \x03(\v2\r.lgtm.v1.ChatR\x05chats\x12'\n" +
-	"\x0fsupports_skills\x18\x02 \x01(\bR\x0esupportsSkills\"\xfc\x02\n" +
+	"\x0fsupports_skills\x18\x02 \x01(\bR\x0esupportsSkills\"\xa7\x03\n" +
 	"\x11CreateChatRequest\x12(\n" +
 	"\x05scope\x18\x01 \x01(\x0e2\x12.lgtm.v1.ChatScopeR\x05scope\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1d\n" +
@@ -1192,7 +1213,8 @@ const file_lgtm_v1_chats_proto_rawDesc = "" +
 	" \x01(\tR\beffortId\x12!\n" +
 	"\fskills_level\x18\v \x01(\tR\vskillsLevel\x12\x1f\n" +
 	"\vpull_review\x18\f \x01(\tR\n" +
-	"pullReview\"7\n" +
+	"pullReview\x12)\n" +
+	"\x10studio_workspace\x18\r \x01(\bR\x0fstudioWorkspace\"7\n" +
 	"\x12CreateChatResponse\x12!\n" +
 	"\x04chat\x18\x01 \x01(\v2\r.lgtm.v1.ChatR\x04chat\"B\n" +
 	"\x11RenameChatRequest\x12\x17\n" +

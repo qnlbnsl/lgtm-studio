@@ -14,15 +14,15 @@ import { currentLead, projectReady, repositoryAgentOf, retainedAgent } from './a
 import { offers } from './api';
 import { captureSession, expireSession, observeWatchUpdates, reason, refreshAgents, type SessionScope } from './sync';
 
-export type ChatParent = { scope: ChatScope; repositoryId?: string; projectId?: string };
-export type ChatChoices = Pick<MessageInitShape<typeof CreateChatRequestSchema>, 'clientId' | 'harness' | 'signInId' | 'modelId' | 'effortId' | 'skillsLevel' | 'pullReview' | 'title'>;
+export type ChatParent = { scope: ChatScope; repositoryId?: string; projectId?: string; includeRepositoryChats?: boolean };
+export type ChatChoices = Pick<MessageInitShape<typeof CreateChatRequestSchema>, 'clientId' | 'harness' | 'signInId' | 'modelId' | 'effortId' | 'skillsLevel' | 'pullReview' | 'title' | 'studioWorkspace'>;
 export const chatsOffered = () => offers(ChatService.typeName);
 
 // A Chat is also a ChatParent. Send only the identifier that belongs to the requested scope.
-function target({ scope, repositoryId, projectId }: ChatParent): ChatParent {
+function target({ scope, repositoryId, projectId, includeRepositoryChats }: ChatParent): ChatParent {
   if (scope === ChatScope.REPOSITORY) return { scope, repositoryId };
   if (scope === ChatScope.PROJECT) return { scope, projectId };
-  return { scope };
+  return includeRepositoryChats ? { scope, includeRepositoryChats } : { scope };
 }
 const listKey = (parent: ChatParent) => JSON.stringify(target(parent));
 
@@ -195,7 +195,7 @@ function openList(records: Records, parent: ChatParent) {
     // A chat created in another window can reach WatchAgents before the next ListChats.
     const project = parent.scope === ChatScope.GLOBAL ? '' : parent.projectId ?? (canonical && canonical.project);
     for (const agent of store.state.chatAgents?.values() ?? []) {
-      if (agent.project === project) ids.add(agent.id);
+      if (agent.project === project || parent.includeRepositoryChats) ids.add(agent.id);
     }
     return new Map([...ids].map((id) => [id, currentLead(session, id)]));
   }
@@ -298,15 +298,17 @@ async function write<T>(
 }
 
 function changeChat(records: Records, chat: Chat, change: (current: Chat) => Chat | undefined) {
+  records.lists.get(listKey({ scope: ChatScope.GLOBAL, includeRepositoryChats: true }))?.invalidate();
   const list = records.lists.get(listKey(chat));
   if (list?.value) list.replace(list.value.flatMap((item) => item.id === chat.id ? change(item) ?? [] : item));
   else list?.invalidate();
 }
 
 export async function createChat(parent: ChatParent, text: string, choices?: ChatChoices): Promise<Chat | undefined> {
-  const body = { ...target(parent), text, ...(parent.scope === ChatScope.GLOBAL && choices) };
+  const body = { ...target(parent), text, ...((parent.scope === ChatScope.GLOBAL || choices?.studioWorkspace) && choices) };
   const reply = await write('CreateChat', body, (client, options) => client.createChat(body, options), (records, { chat }) => {
     if (!chat) return;
+    records.lists.get(listKey({ scope: ChatScope.GLOBAL, includeRepositoryChats: true }))?.invalidate();
     const list = records.lists.get(listKey(parent));
     list?.replace([chat, ...(list.value ?? []).filter((item) => item.id !== chat.id)]);
     if (!retainedAgent(records.session, chat.agentId)?.agent) refreshAgents(records.session);

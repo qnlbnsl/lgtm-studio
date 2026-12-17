@@ -3287,3 +3287,24 @@ Studio compares these targets with its stored records.
 A diagnostic assignment can report a test failure if the suite actually ran.
 The reviewer still checks the quality of the result and the agreed exclusions.
 Older records without evidence and workflows with review disabled do not earn a verified result.
+
+## Studio chat and Super chat on 17 December 2026
+
+The owner decided that the floating chat should support repository fixes and deployment work.
+In Personal mode the local client runs the session.
+In Connect mode the selected client runs it.
+Closing the panel leaves a running session on that machine.
+
+Choose a repository in Workspace to edit its checkout with a managed account.
+The repository agent sets the permission limit.
+A chat without a repository still starts in a read-only folder.
+
+Choose Super chat to start or resume Codex or Claude Code on the selected machine.
+The machine must have the chosen assistant installed.
+The assistant uses the machine account's files, tools, sign-in and approval settings.
+Any signed-in Studio user with machine terminal access can operate that shell.
+Super chat respects the server's Project terminal switch.
+A session identifier selects a saved conversation on the machine.
+Leaving it empty under Resume opens the assistant's own picker.
+Open sessions reconnects to a running process.
+Close session and End process stop it.

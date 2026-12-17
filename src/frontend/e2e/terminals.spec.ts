@@ -8,6 +8,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, ThreadItemKind } from '@lgtm/api/agents';
+import { ChatService } from '@lgtm/api/chats';
 import { CheckoutKind, FileService } from '@lgtm/api/checkouts';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectService } from '@lgtm/api/projects';
@@ -118,7 +119,7 @@ function fixture() {
   function routes(router: ConnectRouter) {
     router.rpc(SessionService.method.getServer, () => ({
       product: 'lgtm-studio', contract: 1, signedIn: true,
-      services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, FileService.typeName, SettingsService.typeName, TerminalService.typeName],
+      services: [ChatService.typeName, ProjectService.typeName, AgentService.typeName, WorkService.typeName, FileService.typeName, SettingsService.typeName, TerminalService.typeName],
     }));
     router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
       yield { change: { case: 'all', value: { clients: [machine] } } };
@@ -259,7 +260,7 @@ async function allow(context: BrowserContext, origins: string[], serverOrigin: s
 }
 terminalTest.use({ ignoreHTTPSErrors: true });
 terminalTest.beforeEach(({}, info) => {
-  terminalTest.skip(info.project.name === 'phone', 'The phone draws the same panel; the desktop run checks the extra keys at a narrow width.');
+  terminalTest.skip(info.project.name === 'phone' && !info.title.startsWith('Super chat'), 'The phone draws the same panel; the desktop run checks the extra keys at a narrow width.');
 });
 
 const panel = (page: Page) => page.getByRole('region', { name: 'Terminal', ...exact });
@@ -473,4 +474,55 @@ terminalTest('Owner terminal context comes from the shell stream and is replayed
     await expect(status(view)).toContainText('feature/confirmed');
   }
   await other.close();
+});
+
+terminalTest('Super chat resumes only the requested session in a fresh machine terminal and reconnects without replaying the command', async ({ page, site }) => {
+  turnOn(site.server);
+  await page.goto(`${site.origin}/#${root}/conversation`);
+  const launcher = page.getByRole('button', { name: 'Open Studio chat' });
+  await launcher.click();
+  const chat = page.getByRole('dialog', { name: 'Studio chat' });
+  await chat.getByRole('button', { name: 'Super chat' }).click();
+  const start = chat.getByRole('button', { name: 'Open on Terminal machine' });
+  const session = chat.getByLabel('Session ID (optional)');
+  await session.fill('id && echo injected');
+  await expect(start).toBeDisabled();
+  expect(site.server.callsOf('openTerminal')).toHaveLength(0);
+  const id = '11111111-2222-3333-4444-555555555555';
+  await session.fill(id);
+  await start.click();
+  await expect.poll(() => written(site.server, 'tt-term-1').map((c) => c.body.data).join('')).toBe('codex resume ' + id + '\r');
+  expect(site.server.callsOf('openTerminal')[0]!.body).toMatchObject({ place: { place: { case: 'clientId', value: machine.id } } });
+  await expect(chat.locator('.xterm-rows')).toBeVisible();
+  await chat.getByRole('button', { name: 'Close Studio chat' }).click();
+  await launcher.click();
+  await expect.poll(() => site.server.callsOf('attachTerminal').length).toBe(2);
+  await expect(chat.locator('.xterm-rows')).toBeVisible();
+  expect(written(site.server, 'tt-term-1')).toHaveLength(1);
+  expect(site.server.callsOf('closeTerminal')).toHaveLength(0);
+  await chat.getByRole('button', { name: 'Close session' }).click();
+  await chat.getByRole('button', { name: 'End process' }).click();
+  await expect(start).toBeVisible();
+  expect(site.server.callsOf('closeTerminal')).toHaveLength(1);
+});
+
+terminalTest('Super chat respects the terminal switch', async ({ page, site }) => {
+  await page.goto(`${site.origin}/#${root}/conversation`);
+  await page.getByRole('button', { name: 'Open Studio chat' }).click();
+  const chat = page.getByRole('dialog', { name: 'Studio chat' });
+  await chat.getByRole('button', { name: 'Super chat' }).click();
+  await expect(chat).toContainText('This server has terminals turned off.');
+  await expect(chat.getByRole('button', { name: /Open on/ })).toHaveCount(0);
+  expect(site.server.callsOf('openTerminal')).toHaveLength(0);
+});
+
+terminalTest('Super chat opens the native Claude picker without a session ID', async ({ page, site }) => {
+  turnOn(site.server);
+  await page.goto(`${site.origin}/#${root}/conversation`);
+  await page.getByRole('button', { name: 'Open Studio chat' }).click();
+  const chat = page.getByRole('dialog', { name: 'Studio chat' });
+  await chat.getByRole('button', { name: 'Super chat' }).click();
+  await chat.locator('select').filter({ has: page.locator('option[value="claude"]') }).selectOption('claude');
+  await chat.getByRole('button', { name: 'Open on Terminal machine' }).click();
+  await expect.poll(() => written(site.server, 'tt-term-1').map((c) => c.body.data).join('')).toBe('claude --resume\r');
 });

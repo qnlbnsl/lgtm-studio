@@ -157,12 +157,16 @@ func TestChatCapacityAndIsolation(t *testing.T) {
 // data here is a synthetic harness description. No token material is needed.
 func TestChatManagedAccountDispatch(t *testing.T) {
 	for _, scope := range []webv1.ChatScope{webv1.ChatScope_CHAT_SCOPE_GLOBAL, webv1.ChatScope_CHAT_SCOPE_PROJECT, webv1.ChatScope_CHAT_SCOPE_REPOSITORY} {
-		t.Run(scope.String(), func(t *testing.T) { testOwnerDefaultChat(t, scope, false) })
-		t.Run(scope.String()+"_explicit", func(t *testing.T) { testOwnerDefaultChat(t, scope, true) })
+		t.Run(scope.String(), func(t *testing.T) { testOwnerDefaultChat(t, scope, false, false) })
+		t.Run(scope.String()+"_explicit", func(t *testing.T) { testOwnerDefaultChat(t, scope, true, false) })
 	}
 }
 
-func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, explicit bool) {
+func TestStudioWorkspaceChat(t *testing.T) {
+	testOwnerDefaultChat(t, webv1.ChatScope_CHAT_SCOPE_REPOSITORY, true, true)
+}
+
+func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, explicit, workspace bool) {
 	t.Helper()
 	f, account := chatFixture(t, 8)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(), projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations(), roles.Migrations()); err != nil {
@@ -194,11 +198,24 @@ func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, explicit bool) {
 		storetest.Exec(t, f.observer, "UPDATE projects SET kind='repository' WHERE id=$1", f.leadReport.project)
 		req.RepositoryId = f.leadReport.repository
 	}
+	if workspace {
+		req.StudioWorkspace, req.Harness, req.SignInId = true, "claude", account
+		req.ClientId = recordsID(t)
+		if _, err := f.chatStart(t, req, recordsID(t), ""); !errors.Is(err, errChatParent) {
+			t.Fatalf("wrong machine: %v", err)
+		}
+		req.ClientId = f.connected
+		storetest.Exec(t, f.observer, "UPDATE agents SET permission_level=1 WHERE id=$1", f.leadReport.agent)
+		if _, err := f.chatStart(t, req, recordsID(t), ""); !errors.Is(err, errChatParent) {
+			t.Fatalf("read-only lead: %v", err)
+		}
+		storetest.Exec(t, f.observer, "UPDATE agents SET permission_level=4, harness='codex' WHERE id=$1", f.leadReport.agent)
+	}
 	var model, effort string
 	if explicit {
 		model, effort = "live", "high"
 		storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=3 WHERE machine_id=$1", f.connected)
-		if scope == webv1.ChatScope_CHAT_SCOPE_GLOBAL {
+		if workspace || scope == webv1.ChatScope_CHAT_SCOPE_GLOBAL {
 			req.ModelId, req.EffortId = model, effort
 		} else {
 			storetest.Exec(t, f.observer, "UPDATE agents SET owner_model_id=$2, owner_effort_id=$3 WHERE id=$1", f.leadReport.agent, model, effort)
@@ -210,6 +227,9 @@ func testOwnerDefaultChat(t *testing.T, scope webv1.ChatScope, explicit bool) {
 		t.Fatal(err)
 	}
 	start := f.lastStart(t)
+	if workspace && (start.GlobalChat || start.Harness != "claude" || start.GetPermissionLevel() != linkv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW || start.GetResolvedPath() == "") {
+		t.Fatal("wrong workspace start", start)
+	}
 	check := func(allowed bool) {
 		t.Helper()
 		// The owner selected the harness default. Neither a first start nor a
