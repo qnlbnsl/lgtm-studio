@@ -55,6 +55,7 @@ message lgtm.v1.Agent
   38 has_usage_held_messages bool
   39 model_selection lgtm.v1.AgentModelSelection
   40 chat_id string
+  48 context_target lgtm.v1.ContextTarget
   reserved 32-32
   reserved 33-33
   reserved control

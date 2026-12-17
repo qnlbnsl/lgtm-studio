@@ -1,3 +1,4 @@
+import { ContextSettings, contextSummary } from './models/context';
 import { TeamReview } from './models/team-review';
 import { create } from '@bufbuild/protobuf';
 import { useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
@@ -23,6 +24,7 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
   const [previewProject, setPreviewProject] = useState('');
   const target = useMemo(() => modelScope(projectId, repositoryId), [projectId, repositoryId]);
   const model = useModelDefaults(target, machineId, previewProject);
+  const [contextOpen, setContextOpen] = useState(false);
   const [guide, setGuide] = useState(false);
   const [guideHarness, setGuideHarness] = useState('');
   const [filter, setFilter] = useState('all');
@@ -175,10 +177,11 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
     </> : <>
       <div class="seg model-filters" role="group" aria-label="Filter work">{[['all', 'All work', allCells.length], ['changed', scoped ? `Set for this ${scopeKind}` : 'Changed by you', changedCount], ['fallback', 'Falling back today', fallbackCount]].map(([value, label, count]) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => { setFilter(String(value)); clearSelection(); }}>{label} <span>{count}</span></button>)}</div>
     </>}
+    {!guide && !model.readOnly && !onContinue && <button type="button" class="btn sm" disabled={disabled || !view} onClick={() => setContextOpen(true)}>Context management</button>}
     <div class="model-matrix-options"><label class="model-check"><input type="checkbox" checked={leadAreas} onChange={(e) => { setLeadAreas(e.currentTarget.checked); clearSelection(); }} />Show lead work areas</label>
       {oneColumn && <div class="seg" role="group" aria-label="Complexity">{[[C.LOW, 'Low'], [C.MEDIUM, 'Medium'], [C.HIGH, 'High']].map(([value, label]) => <button key={value} type="button" aria-pressed={complexity === value} onClick={() => { setComplexity(Number(value)); clearSelection(); }}>{label}</button>)}</div>}
     </div>
-    {!guide && !model.readOnly && <button type="button" class="model-text-action model-reset-all" disabled={disabled || !view} onClick={() => setReset(true)}>{scoped ? 'Inherit everything' : 'Use all of Studio’s picks'}</button>}
+    {!guide && !model.readOnly && <button type="button" class="model-text-action model-reset-all" disabled={disabled || !view} onClick={() => setReset(true)}>{scoped ? 'Inherit model choices' : 'Use all of Studio’s picks'}</button>}
     </div>
     <div class="model-workspace">
       <div class="model-matrix-column">
@@ -198,6 +201,7 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
     </div>
     {sheet && guide && <aside aria-label="Selected work">{panel}</aside>}
     {(sheet || onContinue) && footer}
+    {contextOpen && view && <ContextSettings s={s} view={view} label={scopeLabel} stage={stage} close={() => setContextOpen(false)} />}
     {sheet && !guide && cells.length > 0 && <Dialog title={panelTitle(cells)} context={panelContext(cells)} size="model-sheet" onClose={clearSelection} foot={<button class="btn primary" type="button" onClick={clearSelection}>Done</button>}>{panel}</Dialog>}
     {compare && view && <Dialog title="Compare Studio’s suggestions" size="model-editor" onClose={() => setCompare(false)} foot={<>
       <button class="btn" type="button" onClick={() => setCompare(false)}>Cancel</button><button class="btn primary" type="button" disabled={!accepted.length || disabled} onClick={() => {
@@ -215,11 +219,16 @@ export function ModelsPage({ s, projectId, repositoryId, onBack, onContinue }: {
       <button type="button" class="btn primary" onClick={() => { model.rebase(); setConflicts(false); }}>Keep draft with latest revisions</button>
     </>}>
       {model.pending && <p>The save outcome is unknown. Keeping the draft preserves the original request so the next save recovers its outcome.</p>}
-      <p>Review each changed group or work override before saving against the latest settings.</p>
+      <p>Review each change before saving against the latest settings.</p>
+      {contextSummary(view.local?.contextPolicy) !== contextSummary(model.latest.local?.contextPolicy) &&
+        <div class="model-comparison"><h3>Context management</h3>
+          <h4>Your draft</h4><p>{contextSummary(view.local?.contextPolicy)}</p>
+          <h4>Latest saved settings</h4><p>{contextSummary(model.latest.local?.contextPolicy)}</p>
+        </div>}
       {slots.filter((slot) => !sameLadder(configuredGroup(view, slot).ladder, configuredGroup(model.latest!, slot).ladder)).map((slot) => <div class="model-comparison" key={slotId(slot)}><h3>{slotLabel(slot)}</h3><h4>Your draft</h4><ReadOnlyOrder ladder={configuredGroup(view, slot).ladder} /><h4>Latest saved order</h4><ReadOnlyOrder ladder={configuredGroup(model.latest!, slot).ladder} /></div>)}
       {live?.previews.flatMap((p) => p.key ? [p.key] : []).filter((key) => !sameLadder(configuredLadder(view, key).ladder, configuredLadder(model.latest!, key).ladder)).map((key) => <div class="model-comparison" key={keyId(key)}><h3>{workLabel(key)}</h3><h4>Your draft</h4><ReadOnlyOrder ladder={configuredLadder(view, key).ladder} /><h4>Latest saved order</h4><ReadOnlyOrder ladder={configuredLadder(model.latest!, key).ladder} /></div>)}
     </Dialog>}
-    {reset && view && <Dialog title={scoped ? 'Inherit everything' : 'Use all of Studio’s picks'} onClose={() => setReset(false)} foot={<>
+    {reset && view && <Dialog title={scoped ? 'Inherit model choices' : 'Use all of Studio’s picks'} onClose={() => setReset(false)} foot={<>
       <button class="btn" type="button" onClick={() => setReset(false)}>Cancel</button><button class="btn primary" type="button" disabled={disabled} onClick={() => {
         const edits = [create(ModelDefaultsEditSchema, { change: { case: 'resetAll', value: true } })];
         if (!scoped) edits.push(...slots.map((slot) => create(ModelDefaultsEditSchema, { change: { case: 'groupSlot', value: slot } })));

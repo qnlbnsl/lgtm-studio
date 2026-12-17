@@ -365,6 +365,89 @@ export declare type ModelDefaultsScope = Message<"lgtm.v1.ModelDefaultsScope"> &
 export declare const ModelDefaultsScopeSchema: GenMessage<ModelDefaultsScope>;
 
 /**
+ * A missing threshold inherits. Zero lets the harness use its own settings.
+ * Positive values are compaction targets in tokens, never a larger model window.
+ *
+ * @generated from message lgtm.v1.ContextPolicy
+ */
+export declare type ContextPolicy = Message<"lgtm.v1.ContextPolicy"> & {
+  /**
+   * @generated from field: optional uint32 tokens = 1;
+   */
+  tokens?: number | undefined;
+
+  /**
+   * @generated from field: repeated lgtm.v1.ModelContextOverride models = 2;
+   */
+  models: ModelContextOverride[];
+};
+
+/**
+ * Describes the message lgtm.v1.ContextPolicy.
+ * Use `create(ContextPolicySchema)` to create a new message.
+ */
+export declare const ContextPolicySchema: GenMessage<ContextPolicy>;
+
+/**
+ * @generated from message lgtm.v1.ModelContextOverride
+ */
+export declare type ModelContextOverride = Message<"lgtm.v1.ModelContextOverride"> & {
+  /**
+   * @generated from field: string harness = 1;
+   */
+  harness: string;
+
+  /**
+   * @generated from field: string model_id = 2;
+   */
+  modelId: string;
+
+  /**
+   * @generated from field: uint32 tokens = 3;
+   */
+  tokens: number;
+};
+
+/**
+ * Describes the message lgtm.v1.ModelContextOverride.
+ * Use `create(ModelContextOverrideSchema)` to create a new message.
+ */
+export declare const ModelContextOverrideSchema: GenMessage<ModelContextOverride>;
+
+/**
+ * A receipt for the settings Studio sent at the last start.
+ *
+ * @generated from message lgtm.v1.ContextTarget
+ */
+export declare type ContextTarget = Message<"lgtm.v1.ContextTarget"> & {
+  /**
+   * @generated from field: uint32 tokens = 1;
+   */
+  tokens: number;
+
+  /**
+   * @generated from field: string source = 2;
+   */
+  source: string;
+
+  /**
+   * @generated from field: string model_id = 3;
+   */
+  modelId: string;
+
+  /**
+   * @generated from field: bool model_override = 4;
+   */
+  modelOverride: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ContextTarget.
+ * Use `create(ContextTargetSchema)` to create a new message.
+ */
+export declare const ContextTargetSchema: GenMessage<ContextTarget>;
+
+/**
  * ScopedModelOverrides is a bounded model-policy record.
  *
  * @generated from message lgtm.v1.ScopedModelOverrides
@@ -418,6 +501,11 @@ export declare type ScopedModelOverrides = Message<"lgtm.v1.ScopedModelOverrides
    * @generated from field: google.protobuf.Timestamp saved_at = 7;
    */
   savedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: lgtm.v1.ContextPolicy context_policy = 8;
+   */
+  contextPolicy?: ContextPolicy | undefined;
 };
 
 /**
@@ -459,6 +547,11 @@ export declare type ModelDefaults = Message<"lgtm.v1.ModelDefaults"> & {
    * @generated from field: string initial_sign_in_snapshot_id = 4;
    */
   initialSignInSnapshotId: string;
+
+  /**
+   * @generated from field: lgtm.v1.ContextPolicy context_policy = 5;
+   */
+  contextPolicy?: ContextPolicy | undefined;
 };
 
 /**
@@ -2133,6 +2226,14 @@ export declare type ModelDefaultsEdit = Message<"lgtm.v1.ModelDefaultsEdit"> & {
      */
     value: boolean;
     case: "resetAll";
+  } | {
+    /**
+     * An empty policy resets this level to inherited values.
+     *
+     * @generated from field: lgtm.v1.ContextPolicy context_policy = 6;
+     */
+    value: ContextPolicy;
+    case: "contextPolicy";
   } | { case: undefined; value?: undefined };
 };
 

@@ -25,6 +25,8 @@ import (
 // repository file that the owner approved (rules 17, 18, 21 and 34a). A plan is made in the write
 // that stores the start, so a later change does not reach it (rule 37).
 type StartPlan struct {
+	target      *lgtmv1.ContextTarget
+	repository  string
 	harness     string
 	guardrail   string
 	files       []*linkv1.AgentFile
@@ -61,7 +63,7 @@ func PlanStart(ctx context.Context, q machines.Querier, projectID, harness strin
 			delete(composition.Skills, name)
 		}
 	}
-	plan := &StartPlan{harness: harness, guardrail: composition.Text}
+	plan := &StartPlan{repository: repositoryID, harness: harness, guardrail: composition.Text}
 	plan.files, plan.secrets = composition.files(harness)
 	if plan.files != nil {
 		plan.filesHash = FilesHash(plan.files)
@@ -97,7 +99,10 @@ func (p *StartPlan) Apply(start *linkv1.StartAgent, instructions roles.Instructi
 
 // Starts serves the role library's starts (roles.StartSetup): it plans a start's files, and
 // records their hash with Record when the start is saved.
-type Starts struct{ Record FilesRecorder }
+type Starts struct {
+	Record        FilesRecorder
+	ContextScopes func(context.Context, roles.Querier, string, string) ([]*lgtmv1.ScopedModelOverrides, error)
+}
 
 var _ roles.StartSetup = Starts{}
 
@@ -107,7 +112,15 @@ func (s Starts) PlanStart(ctx context.Context, q roles.Querier, projectID, harne
 	if err != nil {
 		return nil, err
 	}
-	return recordedPlan{StartPlan: plan, record: s.Record}, nil
+	p := recordedPlan{StartPlan: plan, record: s.Record}
+	if s.ContextScopes != nil && (harness == HarnessClaude || harness == HarnessCodex) {
+		p.managed = true
+		p.scopes, err = s.ContextScopes(ctx, q, projectID, plan.repository)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return p, nil
 }
 
 // SetupRenewed reports and forgets the mark of "Restart changed agents".
@@ -118,7 +131,9 @@ func (Starts) SetupRenewed(ctx context.Context, tx *store.Tx, agentID string) (b
 // recordedPlan is a plan that records its hash with the link when it is saved.
 type recordedPlan struct {
 	*StartPlan
-	record FilesRecorder
+	managed bool
+	scopes  []*lgtmv1.ScopedModelOverrides
+	record  FilesRecorder
 }
 
 func (p recordedPlan) Save(ctx context.Context, tx *store.Tx, machineID, agentID, startID string) error {
@@ -139,18 +154,25 @@ func (p *StartPlan) Save(ctx context.Context, tx *store.Tx, record FilesRecorder
 	if err != nil {
 		return err
 	}
+	var target []byte
+	if p.target != nil {
+		target, err = proto.Marshal(p.target)
+		if err != nil {
+			return err
+		}
+	}
 	names := make([]string, 0, len(p.secrets))
 	for _, secret := range p.secrets {
 		names = append(names, secret.Name)
 	}
 	if _, err := tx.Exec(ctx, `
-INSERT INTO agent_start_setups (agent_id, machine_id, start_id, harness, files, files_sha256, composition_sha256, secrets, composed_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, clock_timestamp())
+INSERT INTO agent_start_setups (agent_id, machine_id, start_id, harness, files, files_sha256, composition_sha256, secrets, composed_at, context_target)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, clock_timestamp(), $9)
 ON CONFLICT (agent_id) DO UPDATE SET machine_id = EXCLUDED.machine_id, start_id = EXCLUDED.start_id,
     harness = EXCLUDED.harness, files = EXCLUDED.files, files_sha256 = EXCLUDED.files_sha256,
-    composition_sha256 = EXCLUDED.composition_sha256, secrets = EXCLUDED.secrets,
+    composition_sha256 = EXCLUDED.composition_sha256, secrets = EXCLUDED.secrets, context_target = EXCLUDED.context_target,
     composed_at = EXCLUDED.composed_at, repository_file = NULL, files_applied = false`,
-		agentID, machineID, startID, p.harness, data, p.filesHash, p.composition, names); err != nil {
+		agentID, machineID, startID, p.harness, data, p.filesHash, p.composition, names, target); err != nil {
 		return err
 	}
 	if record != nil {

@@ -44,6 +44,7 @@ export function applyEdits(view: ResolvedModelDefaults, edits: readonly ModelDef
   const local = next.local;
   if (!local) return next;
   for (const { change: c } of edits) {
+    if (c.case === 'contextPolicy') local.contextPolicy = c.value;
     if (c.case === 'resetAll') { local.groupSlots = []; local.workOverrides = []; }
     if (c.case === 'groupSlot' || c.case === 'resetGroup') {
       local.groupSlots = local.groupSlots.filter((s) => slotId(s) !== slotId(c.value));
@@ -99,7 +100,12 @@ export function compactEdits(edits: readonly ModelDefaultsEdit[]) {
   const result = new Map<string, ModelDefaultsEdit>();
   for (const edit of edits) {
     const c = edit.change;
-    if (c.case === 'resetAll') { result.clear(); result.set('all', edit); }
+    if (c.case === 'resetAll') {
+      const context = result.get('context');
+      result.clear(); result.set('all', edit);
+      if (context) result.set('context', context);
+    }
+    else if (c.case === 'contextPolicy') result.set('context', edit);
     else if (c.case === 'groupSlot' || c.case === 'resetGroup') result.set(`group/${slotId(c.value)}`, edit);
     else if (c.case === 'workOverride' || c.case === 'resetWork') result.set(`work/${keyId(c.case === 'workOverride' ? c.value.key : c.value)}`, edit);
   }

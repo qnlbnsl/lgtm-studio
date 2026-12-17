@@ -47,7 +47,8 @@ type Limits struct {
 
 // Service owns lead, thread, and harness choice records.
 type Service struct {
-	modelPolicy *modelpolicy.Service
+	modelPolicy       *modelpolicy.Service
+	LoadContextTarget func(context.Context, *store.ReadTx, *webv1.Agent) error
 	// Calls of the contract that no part answers yet answer unimplemented, until their items of sprints 6 and 7 land.
 	lgtmv1connect.UnimplementedAgentServiceHandler
 	store         *store.Store

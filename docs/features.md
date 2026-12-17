@@ -3244,3 +3244,20 @@ If the interface is missing or unclear, the agent asks whether the owner wants d
 The owner can also say “No UI” in the first message.
 The agent then skips design files, screens, browser work and mockups.
 A separate question starts the import project if any setup remains.
+
+## Context management in Models on 2026-12-16
+
+The owner can set an automatic compaction target in Models for the whole service, a repository or a project.
+The nearest scope with a matching rule wins.
+Within a scope, the exact model takes precedence over the general threshold.
+Selecting “Use harness settings” stops Studio from inserting a threshold at that scope.
+Resetting context restores inheritance and keeps the model choices.
+
+In Personal and Connect, the server sends the resolved settings with each new agent start.
+Claude Code and Codex receive a default target of 400,000 tokens unless the managed harness document already supplies one.
+Studio leaves each model's native context window intact.
+Other harnesses control their own compaction.
+The chat meter shows current usage against the smaller of the reported window and the launch target.
+The details show the source of the target and the reported window.
+An idle agent with a supported harness can compact from this menu.
+The harness can compact earlier to reserve space for its response.
