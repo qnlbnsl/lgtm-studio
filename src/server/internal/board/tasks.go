@@ -223,6 +223,9 @@ func checkSpec(ctx context.Context, q querier, projectID string, spec *linkv1.Ta
 		return checked, invalid("A task's section of the plan must be at most 256 bytes.")
 	}
 	if subject := spec.ReviewedSubjectId; subject != "" {
+		if slices.Contains(spec.DependsOn, subject) {
+			return checked, invalid("A review waits for submission automatically. Remove the dependency on its subject.")
+		}
 		if spec.Kind != linkv1.TaskKind_TASK_KIND_REVIEW {
 			return checked, invalid("Only a review task names a reviewed subject.")
 		}
@@ -345,6 +348,26 @@ func checkFiles(files []string) error {
 
 // insertTask stores a new task in a sprint and returns its identifier and number.
 func insertTask(ctx context.Context, tx *store.Tx, projectID, sprintID string, spec *linkv1.TaskSpec, dependsOn []string, byOwner bool) (string, int, error) {
+	if subject := spec.GetReviewedSubjectId(); subject != "" {
+		// A lead may schedule the review early. A second outstanding review
+		// could apply a delayed verdict after the author has made repairs.
+		var eligible bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM tasks t
+            WHERE t.id=$1 AND t.sprint_id=$2 AND t.kind<>$3 AND t.state IN ('queued','claimed','blocked')
+            AND NOT EXISTS (SELECT 1 FROM tasks r WHERE r.subject_task_id=t.id AND r.state NOT IN ('done','dropped')))`, subject, sprintID, int32(linkv1.TaskKind_TASK_KIND_REVIEW)).Scan(&eligible); err != nil {
+			return "", 0, err
+		}
+		if !eligible || slices.Contains(dependsOn, subject) {
+			return "", 0, invalid("Schedule one review in the same sprint before submission. It waits for the submission automatically.")
+		}
+	}
+	var reviewing bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sprints s JOIN projects p ON p.id=s.project_id WHERE s.id=$1 AND p.import_request_id IS NOT NULL AND s.phase_id IN ('verify','done'))`, sprintID).Scan(&reviewing); err != nil {
+		return "", 0, err
+	}
+	if reviewing {
+		return "", 0, invalid("This import is already submitted for verification. Return it for changes before adding tasks.")
+	}
 	id, err := store.NewID()
 	if err != nil {
 		return "", 0, err
@@ -1279,7 +1302,7 @@ ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
 		}
 	}
 	if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW && state == stateDone {
-		checks := taskChecks(task.ID, task.Title, task.DoneWhen)
+		checks := verdictCheck(task.ID)
 		acceptance.Set(checks, "verified", worker.ID, task.ID)
 		for _, c := range checks {
 			c.Evidence = cut(req.GetSummary(), 1024)

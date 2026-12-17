@@ -59,7 +59,7 @@ func importExclusions(ctx context.Context, q querier, project string) (string, e
 	}
 	var ns []int
 	for n, s := range items {
-		if s.Exclusion && !s.Dropped && !s.Removed && !s.Pending {
+		if s.Exclusion && !s.Removed && !s.Pending {
 			ns = append(ns, n)
 		}
 	}
@@ -117,10 +117,16 @@ func validateImportRecords(ctx context.Context, q querier, project string, check
 				return "Record the approved mockup screens before completion.", nil
 			}
 			screens = make(map[string]bool, len(record.Screens))
+			views := make(map[string]bool)
 			for _, s := range record.Screens {
 				if s.Id == "" || screens[s.Id] {
 					return "Give each recorded screen its own identifier.", nil
 				}
+				view := fmt.Sprintf("%d/%s", s.Kind, s.Path)
+				if views[view] {
+					return "Give each screen a distinct page or device layout. Record alternative states on that screen.", nil
+				}
+				views[view] = true
 				screens[s.Id] = true
 			}
 			for _, f := range record.Fields {

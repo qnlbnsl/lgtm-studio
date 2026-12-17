@@ -336,7 +336,7 @@ SELECT EXISTS (
 		return "", err
 	}
 	if manual {
-		return "", nil
+		return "", invalid("Start a team lead with an assigned model for this sprint. Have that lead open the review round.")
 	}
 	return "", err
 }
@@ -379,6 +379,10 @@ func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string,
 			return nil, err
 		}
 	}
+	authorID, err := r.roundAuthorID(ctx, tx, caller)
+	if err != nil {
+		return nil, err
+	}
 	scoped := req.ScopeChange != nil
 	if scoped && (!validText(req.GetScopeChange(), maxScopeChangeBytes) || strings.TrimSpace(req.GetScopeChange()) == "") {
 		return nil, invalid("The change of scope must be nonblank text of at most 1,024 bytes.")
@@ -399,6 +403,30 @@ func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string,
 			return nil, err
 		}
 		if open {
+			// A previous version let a manual lead open a round that could
+			// never receive review tasks. An assigned lead may adopt it only
+			// while it has no work or verdicts. Keep the original limits.
+			if authorID != "" {
+				var mode int32
+				var candidate []byte
+				if kind == kindProduct {
+					candidate, err = board.ProductCandidate(ctx, tx, sprintID)
+					if err != nil {
+						return nil, err
+					}
+				}
+				err = tx.QueryRow(ctx, `UPDATE review_rounds SET author_assignment_id=$3,candidate_sha256=$4
+WHERE series_id=$1 AND number=$2 AND author_assignment_id IS NULL AND closed_at IS NULL
+AND NOT EXISTS (SELECT 1 FROM tasks WHERE series_id=$1 AND round=$2)
+AND NOT EXISTS (SELECT 1 FROM review_findings WHERE series_id=$1 AND round=$2)
+RETURNING mode`, s.ID, last, authorID, candidate).Scan(&mode)
+				if err == nil {
+					return &linkv1.StartReviewRoundResult{SeriesId: s.ID, Round: uint32(last), Mode: linkv1.ReviewRoundMode(mode)}, nil
+				}
+				if !errors.Is(err, pgx.ErrNoRows) {
+					return nil, err
+				}
+			}
 			return nil, invalid(fmt.Sprintf("Round %d of this review is open. Close it with close_review_round first.", last))
 		}
 	}
@@ -514,10 +542,6 @@ func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string,
 		if size != nil {
 			result.PlanBytes, result.PlanGrowthWarning = size, &grew
 		}
-	}
-	authorID, err := r.roundAuthorID(ctx, tx, caller)
-	if err != nil {
-		return nil, err
 	}
 	var candidate []byte
 	if kind == kindProduct {
@@ -1009,6 +1033,17 @@ SELECT EXISTS (SELECT 1 FROM tasks WHERE sprint_id=$1 AND kind<>3 AND completed_
 			return nil, invalid("A round verdict must come from an independent reviewer of this sprint.")
 		}
 		if s.Kind == kindProduct && req.GetVerdict() == linkv1.ReviewVerdict_REVIEW_VERDICT_PASS {
+			var atStart []byte
+			if err := tx.QueryRow(ctx, "SELECT candidate_sha256 FROM review_rounds WHERE series_id=$1 AND number=$2", s.ID, *round).Scan(&atStart); err != nil {
+				return nil, err
+			}
+			current, err := board.ProductCandidate(ctx, tx, sprintID)
+			if err != nil {
+				return nil, err
+			}
+			if !bytes.Equal(atStart, current) {
+				return nil, invalid("The candidate changed after this review started. Request changes and review the current candidate in a new round.")
+			}
 			if err := board.CheckProductPass(ctx, tx, sprintID, req.GetSummary()); err != nil {
 				return nil, err
 			}

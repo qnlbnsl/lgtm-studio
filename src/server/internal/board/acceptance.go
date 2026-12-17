@@ -17,11 +17,20 @@ func taskChecks(id, title, doneWhen string) []*acceptance.Check {
 	return acceptance.Checks("task/"+id, doneWhen, title)
 }
 
+// A review is complete when it produces a verdict. Its subject owns the
+// individual checks, which can remain in repair after the review finishes.
+func verdictCheck(id string) []*acceptance.Check {
+	return taskChecks(id, "Record an independent verdict", "")
+}
+
 func displayTaskChecks(t *webv1.Task, state, saved string) {
 	if state == "dropped" {
 		return
 	}
 	checks := taskChecks(t.Id, t.Title, t.DoneWhen)
+	if t.Kind == webv1.TaskKind_TASK_KIND_REVIEW {
+		checks = verdictCheck(t.Id)
+	}
 	switch state {
 	case stateReview:
 		acceptance.Set(checks, "verifying", "", t.GetCommit())

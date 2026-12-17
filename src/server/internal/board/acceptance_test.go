@@ -95,7 +95,7 @@ func TestImportIndependentInventory(t *testing.T) {
 		}
 		assert("[design:file.fig] Import", true)
 		assert("[design:other.fig] Import", false)
-		mock := &linkv1.RecordMocksRequest{Screens: []*linkv1.MockScreenRecord{{Id: "home"}}, Fields: []*linkv1.MockFieldRecord{{Match: linkv1.FieldMatch_FIELD_MATCH_UNCHECKED}}}
+		mock := &linkv1.RecordMocksRequest{Screens: []*linkv1.MockScreenRecord{{Id: "home", Path: "home.html"}}, Fields: []*linkv1.MockFieldRecord{{Match: linkv1.FieldMatch_FIELD_MATCH_UNCHECKED}}}
 		save := func(rev int) {
 			raw, _ := proto.Marshal(mock)
 			if _, err := tx.Exec(ctx, "INSERT INTO mockup_revisions VALUES('project:p1',$1,$2)", rev, raw); err != nil {
@@ -109,6 +109,35 @@ func TestImportIndependentInventory(t *testing.T) {
 		assert("[screen:home] Capture", true)
 		assert("[screen:settings] Capture", false)
 		assert("[screens:37] Capture", false)
+		mock.Screens = append(mock.Screens, &linkv1.MockScreenRecord{Id: "copy", Path: "home.html"})
+		save(3)
+		assert("[screens:2] Capture", false)
 		return nil
 	})
+}
+
+func TestScheduledReviewWaitsForOneSubmission(t *testing.T) {
+	f := newReviewFixture(t)
+	sprint := f.plan(lead, "Scheduled review").GetSprintId()
+	id := f.add(sprint, build("Save", []string{"store.go"}))[0].TaskId
+	spec := &linkv1.TaskSpec{Title: "Inspect", Brief: "Check a real write.", Kind: linkv1.TaskKind_TASK_KIND_REVIEW, Complexity: linkv1.WorkerComplexity_WORKER_COMPLEXITY_MEDIUM, ReviewedSubjectId: id}
+	review := f.add(sprint, spec)[0].TaskId
+	if _, err := f.claim("reviewer-1", &review); err == nil {
+		t.Fatal("review started before submission")
+	}
+	if _, err := f.claim("builder-1", &id); err != nil {
+		t.Fatal(err)
+	}
+	f.finish("builder-1", &linkv1.FinishTaskRequest{TaskId: id, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Wrote a record.", Commit: proto.String(buildCommit)})
+	if got := f.task(id).GetReviewTaskIds(); len(got) != 1 || got[0] != review {
+		t.Fatal(got)
+	}
+	if _, err := call(f, func(ctx context.Context, tx *store.Tx) (*linkv1.AddTasksResult, error) {
+		return f.board.AddTasks(ctx, tx, lead, &linkv1.AddTasksRequest{SprintId: sprint, Tasks: []*linkv1.TaskSpec{spec}})
+	}); err == nil {
+		t.Fatal("scheduled a second verdict for the same submission")
+	}
+	if _, err := f.claim("reviewer-1", &review); err != nil {
+		t.Fatal(err)
+	}
 }

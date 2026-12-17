@@ -196,3 +196,14 @@ func TestSQLiteProductReviewRequiresEveryCurrentStatement(t *testing.T) {
 		t.Fatal("The old review carried over to new scope.")
 	}
 }
+
+func TestProductPassRequiresOriginalCandidate(t *testing.T) {
+	f := newFixture(t)
+	sprint := f.productSprint()
+	f.start(sprint, prodK)
+	task := f.addReview(sprint, reviewers[0])
+	f.updatePlan(sprint, "Changed during review.", "")
+	refused(f, "pass an obsolete submission", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, func(ctx context.Context, tx *store.Tx) (*Finish, error) {
+		return CheckFinish(ctx, tx, reviewers[0], &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_PASS, Summary: "I checked every item."})
+	})
+}

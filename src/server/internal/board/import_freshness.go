@@ -110,6 +110,19 @@ func (b *Board) reopenImportReview(ctx context.Context, tx *store.Tx, p project,
 	if err != nil || !ok {
 		return err
 	}
+	team, err := sprintTeam(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if team == "" || team == p.LeadID {
+		if _, err = tx.Exec(ctx, `UPDATE sprints SET phase_id='collect',lane=$2,phase_entered_at=transaction_timestamp(),accepted_sha256=NULL,acceptance_result=NULL WHERE id=$1`, id, int32(webv1.SprintLane_SPRINT_LANE_IN_PROGRESS)); err != nil {
+			return err
+		}
+		if err = recordSprint(tx, p, id); err != nil {
+			return err
+		}
+		return b.tellProjectLead(ctx, tx, p, reason+" Start a replacement team lead for sprint_id "+id+" to check the existing work and resubmit.")
+	}
 	var text string
 	err = tx.QueryRow(ctx, "SELECT text FROM sprint_outputs WHERE sprint_id=$1 AND phase_id='collect' ORDER BY number DESC LIMIT 1", id).Scan(&text)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {

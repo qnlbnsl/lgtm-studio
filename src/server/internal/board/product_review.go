@@ -89,6 +89,9 @@ func ProductReviewCurrent(ctx context.Context, q Querier, sprintID string) (bool
 // A new agreement can supersede completed work. Keep that history, but
 // credit only sprints that still match their work and the agreed statements.
 func projectCompletionHold(ctx context.Context, q querier, stage stageRow) (string, error) {
+	if !stage.Agreed {
+		return "Agree the end result before completing the project.", nil
+	}
 	statements, err := readStatements(ctx, q, stage.ProjectID)
 	if err != nil {
 		return "", err
@@ -96,7 +99,7 @@ func projectCompletionHold(ctx context.Context, q querier, stage stageRow) (stri
 	required := map[int]bool{}
 	for _, s := range statements {
 		if !s.Removed && !s.Exclusion && !s.Dropped {
-			if s.Pending || !stage.Agreed {
+			if s.Pending {
 				return "Agree the end result and resolve pending proposals before completing the project.", nil
 			}
 			required[s.Number] = true

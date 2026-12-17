@@ -15,6 +15,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -380,7 +381,7 @@ func (h reviewHold) needsReview(w *webv1.Workflow) bool {
 // it names in its project's end result. Exclusions describe work outside that result.
 func reviewHolds(ctx context.Context, q querier, sprintIDs []string) (map[string]reviewHold, error) {
 	rows, err := q.Query(ctx, `
-SELECT s.id,
+SELECT s.id, s.goal, product.id IS NULL,
        product.id IS NULL AND EXISTS (
            SELECT FROM end_result_statements e
            WHERE e.project_id = s.project_id AND e.number = ANY(s.statements)
@@ -411,10 +412,15 @@ WHERE s.id = ANY($1)`, sprintIDs)
 	for rows.Next() {
 		var id string
 		var hold reviewHold
-		var closed bool
+		var closed, missing bool
+		var goal string
 		var candidate []byte
-		if err := rows.Scan(&id, &hold.productMissing, &hold.productOpen, &hold.stuck, &hold.planOpen, &hold.workDone, &closed, &candidate); err != nil {
+		if err := rows.Scan(&id, &goal, &missing, &hold.productMissing, &hold.productOpen, &hold.stuck, &hold.planOpen, &hold.workDone, &closed, &candidate); err != nil {
 			return nil, err
+		}
+		// Explicit checklists in an unlinked sprint are also acceptance work.
+		if missing && len(acceptance.Checks("sprint/"+id, goal, "")) > 1 {
+			hold.productMissing = true
 		}
 		if closed {
 			candidates[id] = candidate
@@ -513,6 +519,15 @@ func (b *Board) moveSprint(ctx context.Context, tx *store.Tx, p project, sprint 
 	phase *webv1.WorkflowPhase, out output, heading string,
 ) error {
 	if p.Import {
+		if phase.GetId() == "verify" || phase.GetId() == "done" {
+			var open bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM tasks WHERE sprint_id=$1 AND state NOT IN ('done','dropped'))", sprint.ID).Scan(&open); err != nil {
+				return err
+			}
+			if open {
+				return invalid("Finish the outstanding tasks before submitting this deliverable.")
+			}
+		}
 		if workflow.Phase(w, "verify") != nil {
 			if phase.GetId() == "verify" && (sprint.PhaseID != "collect" || strings.TrimSpace(out.text) == "" || out.byOwner) {
 				return invalid("Submit the team’s evidence before requesting independent review.")

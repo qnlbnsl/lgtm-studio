@@ -149,7 +149,20 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
+				child, _, err := insertTask(ctx, tx, "p1", sprint, build("Check sample", []string{"sample.go"}), nil, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err = b.MoveSprint(ctx, tx, "builder-1", &linkv1.MoveSprintRequest{SprintId: sprint, ToPhaseId: "verify", Output: "Ready"}); err == nil {
+					t.Fatal("submitted an import with unfinished work")
+				}
+				if _, err = tx.Exec(ctx, "UPDATE tasks SET state='dropped' WHERE id=$1", child); err != nil {
+					t.Fatal(err)
+				}
 				submit()
+				if _, _, err := insertTask(ctx, tx, "p1", sprint, build("Late work", []string{"late.go"}), nil, false); err == nil {
+					t.Fatal("added work during verification")
+				}
 				good := fmt.Sprintf(`{"pass":true,"checks":[{"id":"%s","evidence":"Examined every requested sample state."}],"findings":[]}`, acceptance.Checks("sprint/"+sprint, "Capture the app", "")[0].Id)
 				if handled, err := b.ApplyImportReview(ctx, tx, "builder-1", good); err != nil || handled {
 					t.Fatal("the author was able to review their own work", err)
