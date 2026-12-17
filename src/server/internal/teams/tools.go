@@ -141,7 +141,11 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 		return err
 	})
 	if modelpolicy.Refusal(err) {
-		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: err.Error()}}}, nil
+		sentence := err.Error()
+		if req.GetMessageWorker() != nil && errors.Is(err, modelpolicy.ErrAssignment) {
+			sentence = "The worker's assignment could not be verified. Use read_worker to check its state and current assignment. Do not stop or replace a live worker because of this refusal."
+		}
+		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: sentence}}}, nil
 	}
 	var refusal *agents.WorkerRefusal
 	if errors.As(err, &refusal) {

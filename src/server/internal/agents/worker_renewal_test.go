@@ -1,0 +1,171 @@
+package agents
+
+import (
+	"context"
+	"errors"
+	"os"
+	"testing"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	v1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/harnesssettings"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
+	"google.golang.org/protobuf/proto"
+)
+
+func TestTeamLeadCredentialRenewal(t *testing.T) {
+	for _, scenario := range []string{"message", "resume", "restart", "new login", "login then refresh", "unverified", "old profile", "stale delivery", "disabled"} {
+		t.Run(scenario, func(t *testing.T) {
+			f, worker, report, started := idleRegistryTeamLead(t)
+			revision := uint64(7)
+			binding := f.record(t, worker.ID).ModelSelection.ContinuationBinding
+			rotate := func() {
+				revision++
+				storetest.Exec(t, f.observer, "UPDATE sign_ins SET document_revision=$1", revision)
+				storetest.Exec(t, f.observer, "UPDATE sign_in_machines SET session_revision=$1,description_revision=$1", revision)
+			}
+			rotate()
+			switch scenario {
+			case "new login":
+				storetest.Exec(t, f.observer, "UPDATE sign_ins SET revision=document_revision")
+			case "login then refresh":
+				storetest.Exec(t, f.observer, "UPDATE sign_ins SET revision=document_revision")
+				rotate()
+			case "unverified":
+				storetest.Exec(t, f.observer, "UPDATE sign_in_machines SET state='not_checked'")
+			case "old profile":
+				storetest.Exec(t, f.observer, "UPDATE sign_in_machines SET description_revision=7")
+			case "stale delivery":
+				storetest.Exec(t, f.observer, "UPDATE sign_in_machines SET session_revision=7")
+			case "disabled":
+				storetest.Exec(t, f.observer, "UPDATE sign_ins SET enabled=false")
+			case "resume", "restart":
+				f.endAgent(t, report, false)
+				if scenario == "resume" {
+					if _, err := f.resume(t, worker.ID, "Continue the import."); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+						_, err := f.service.resumeLocked(ctx, tx, f.connected, worker.ID, resumeRequest{automatic: true, withoutTurn: true})
+						return err
+					})
+				}
+				next := f.lastStart(t)
+				if next.GetAgentId() != worker.ID || next.GetResumeSessionId() != started.SessionId ||
+					next.GetResolvedPath() != started.GetWorktreePath() || storetest.Scalar[string](t, f.observer, "SELECT branch FROM agents WHERE id=$1", worker.ID) != *worker.Branch ||
+					next.GetLaunchPolicy().GetPlacement().GetCredentialRevision() != revision {
+					t.Fatal("The restart lost the team lead, conversation, worktree or renewed credential.")
+				}
+				return
+			}
+			err := f.write(t, f.connected, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
+				_, err := f.service.MessageWorker(WithModelContinuation(ctx, binding), tx, f.connected, f.leadReport.agent, worker.ID, "Continue the import.")
+				return err
+			})
+			if scenario != "message" {
+				if !errors.Is(err, modelpolicy.ErrAssignment) {
+					t.Fatalf("Expected refusal, got %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			prompts := f.agentCommands(t, report, link.CommandPrompt)
+			if len(prompts) != 1 || prompts[0].GetPrompt().StartId != worker.StartID {
+				t.Fatal("Did not wake the original start exactly once.")
+			}
+			// The outbox rechecks even if another renewal arrived after the message was saved.
+			rotate()
+			checkDispatch := func(want bool) {
+				t.Helper()
+				f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+					ok, err := f.service.CheckCommandModel(ctx, tx, f.connected, prompts[0])
+					if err == nil && ok != want {
+						t.Fatalf("Dispatch allowed=%t, want %t", ok, want)
+					}
+					return err
+				})
+			}
+			checkDispatch(true)
+			f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+				return f.service.modelPolicy.CheckCompletion(ctx, tx, worker.ID, "")
+			})
+			if !proto.Equal(f.record(t, worker.ID).ModelSelection.ContinuationBinding, binding) {
+				t.Fatal("A refresh replaced the original assignment.")
+			}
+			storetest.Exec(t, f.observer, "UPDATE sign_ins SET revision=document_revision")
+			checkDispatch(false)
+		})
+	}
+}
+
+// Use the production inventory and real assignment, sign-in and outbox tables.
+func idleRegistryTeamLead(t *testing.T) (*workersFixture, StartedWorker, reportLead, *linkv1.AgentStarted) {
+	t.Helper()
+	f := newWorkersFixture(t, 8)
+	// Load the sign-in schema without importing the package that depends on agents.
+	signIns := store.Migrations{Part: "signins", Files: os.DirFS("../signins/migrations")}
+	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
+		projects.Migrations(), Migrations(), settings.Migrations(), modelpolicy.Migrations(),
+		signIns, harnesssettings.Migrations(), usage.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	const model = "claude-opus-5-5"
+	f.selectionDescription(t, "claude", map[string][]string{model: {"medium", "high"}}, model)
+	storetest.Exec(t, f.observer, "UPDATE link_connections SET start_agent_policy_version=1 WHERE machine_id=$1", f.connected)
+	id := recordsID(t)
+	profile, err := proto.Marshal(&v1.HarnessDescription{
+		SignedIn: true, Levels: []v1.PermissionLevel{1, 2, 3, 4, 5},
+		Models: []*v1.HarnessModel{{
+			Id: model, CanonicalModel: proto.String(model),
+			LaunchTiers: []v1.ModelLaunchTier{v1.ModelLaunchTier_MODEL_LAUNCH_TIER_STANDARD},
+			Efforts:     []*v1.HarnessOption{{Id: "medium"}},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	storetest.Exec(t, f.observer, `INSERT INTO sign_ins(id,harness,name,position,has_token,revision,added_at,secret_changed_at,registry_id,sync_session,document_revision)
+                VALUES($1,'claude','Account',0,true,5,now(),now(),'claude-acp',true,7)`, id)
+	storetest.Exec(t, f.observer, `INSERT INTO sign_in_machines(sign_in_id,harness,machine_id,state,session_revision,description_revision,harness_description)
+                VALUES($1,'claude',$2,'works',7,7,$3)`, id, f.connected, profile)
+
+	p := modelpolicy.New(modelpolicy.Options{
+		Store: f.db, RequireClientPolicy: true,
+		Online: func(machine string) bool { return machine == f.connected },
+		ReadUsage: func(context.Context, modelpolicy.Querier, string, string, string) (modelpolicy.UsageState, bool, error) {
+			return modelpolicy.UsageState{}, false, nil
+		},
+	})
+	f.service.SetModelPolicy(p)
+	worker, err := f.start(t, WorkerStart{LeadID: f.leadReport.agent, Role: v1.AgentRole_AGENT_ROLE_TEAM_LEAD, Task: workerTestTask})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := f.workerReport(t, worker)
+	started := report.started(report.run)
+	started.ModelId, started.EffortId = &worker.ModelID, &worker.EffortID
+	started.WorktreePath = proto.String("/workspace/worktrees/" + worker.ID)
+	r := worker.Resolution
+	started.ObservedSelection = &v1.ModelObservedSelection{ResolutionId: r.Id, Selection: r.Selection, Placement: r.Placement}
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		if err := f.service.ApplyAgentStarted(ctx, tx, f.connected, started); err != nil {
+			return err
+		}
+		return f.service.ApplyTurnEnded(ctx, tx, f.connected, &linkv1.TurnEnded{
+			AgentId: worker.ID, StartId: worker.StartID, RunId: report.run, Turn: 1,
+			Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED, ObservedSelection: started.ObservedSelection,
+		})
+	})
+	return f, worker, report, started
+}

@@ -2,6 +2,7 @@ package teams_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams"
@@ -231,6 +233,13 @@ func TestToolResults(t *testing.T) {
 		began.GetMessageWorker().GetTurn() != 11 {
 		t.Fatalf("message_worker to an idle worker returned %v, %v; want a new turn 11.", began, err)
 	}
+
+	workers.messageErr = modelpolicy.ErrAssignment
+	blocked, err := f.call(t, toolCall(testStart, callID(90), &linkv1.MessageWorkerRequest{WorkerId: testWorker, Text: "Continue."}))
+	if text := blocked.GetRefusal().GetSentence(); err != nil || !strings.Contains(text, "read_worker") || strings.Contains(text, "Start a newly resolved worker") {
+		t.Fatalf("A message refusal must prompt a status check: %v, %v", blocked, err)
+	}
+	workers.messageErr = nil
 
 	read, err := f.call(t, toolCall(testStart, callID(3), &linkv1.ReadWorkerRequest{WorkerId: testWorker}))
 	result := read.GetReadWorker()

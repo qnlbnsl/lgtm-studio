@@ -4744,3 +4744,13 @@ An import reviewer could not check the remaining failures.
 State: Fixed on 17 December 2026 in the test run service.
 A completed report links to pages of the saved, screened output.
 Each page checks that the caller belongs to the same repository.
+
+## 2344. A background sign-in refresh can strand an idle team lead
+
+Studio kept the worker alive when its harness renewed the session.
+The next message required the old credential revision.
+The refusal told the project lead to replace the worker.
+A manual resume could also discard the saved conversation.
+State: Fixed on 17 December 2026 in message delivery, resume and the lead instructions.
+Studio checks the renewed session on the same machine and keeps the original assignment.
+A new login still requires a fresh check of who can use it.
