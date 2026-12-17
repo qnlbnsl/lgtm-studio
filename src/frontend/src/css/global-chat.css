@@ -104,8 +104,8 @@
   .studio-setup .select { min-height: 40px; }
 }
 .studio-chat.super-session {
-  width: min(920px, calc(100vw - var(--space-8)));
-  height: min(780px, calc(100dvh - var(--space-8)));
+  width: min(max(400px, var(--super-width, 920px)), calc(100vw - var(--space-8)));
+  height: min(max(320px, var(--super-height, 780px)), calc(100dvh - var(--space-8)));
 }
 .super-session .studio-workspace { flex-wrap: wrap; }
 .super-session .studio-setup { width: min(100%, 560px); align-self: center; }
@@ -114,3 +114,25 @@
 @media (max-width: 500px) {
   .studio-chat.super-session { width: 100%; height: 100dvh; }
 }
+
+.studio-launch.super-restore {
+  display: flex;
+  width: auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-4);
+  font-weight: var(--weight-medium);
+}
+.super-grip { position: absolute; z-index: 2; touch-action: none; padding: 0; }
+.super-grip.top { inset: 0 0 auto 24px; height: 6px; cursor: ns-resize; }
+.super-grip.left { inset: 24px auto 0 0; width: 6px; cursor: ew-resize; }
+.super-grip.corner {
+  top: 0; left: 0; width: 24px; height: 24px;
+  cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 36%, currentColor 37% 41%, transparent 42% 49%, currentColor 50% 54%, transparent 55%);
+  color: var(--color-muted);
+}
+.super-grip.corner:is(:hover, :focus-visible) { color: var(--color-primary); }
+.super-grip:focus-visible { outline-offset: -2px; }
+.super-session:has(.super-grip) .studio-bar { padding-left: var(--space-6); }
+.super-session .term-host { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }

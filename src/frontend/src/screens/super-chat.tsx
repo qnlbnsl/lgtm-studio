@@ -18,7 +18,7 @@ function launchCommand(claude: boolean, resume: boolean, id: string) {
   return id ? 'codex resume ' + id : 'codex resume --all';
 }
 
-export function SuperChat({ s, active }: { s: State; active: boolean }) {
+export function SuperChat({ s, active, visible }: { s: State; active: boolean; visible: boolean }) {
   const [client, choose] = useState('');
   const [claude, setClaude] = useState(false);
   const [resume, setResume] = useState(true);
@@ -88,7 +88,7 @@ export function SuperChat({ s, active }: { s: State; active: boolean }) {
       </> : <button class="btn sm" onClick={() => confirmEnd(current.id)}>{t('terminal.terminal_tab.close_session')}</button>}
     </div>
     {failure && <p role="alert">{failure}</p>}
-    {active && <OwnerChatTerminal key={current.id} terminal={current} s={s} takeCommand={() => {
+    {active && <OwnerChatTerminal visible={visible} key={current.id} terminal={current} s={s} takeCommand={() => {
       const next = starting.current;
       starting.current = undefined;
       return next?.id === current.id ? next.command : undefined;

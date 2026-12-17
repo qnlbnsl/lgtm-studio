@@ -1213,7 +1213,8 @@ export async function endOwnerChat(id: string) {
 
 // An owner session uses the same input lease, output replay and terminal
 // renderer as the Terminal panel. Detaching never stops the owner's process.
-export function OwnerChatTerminal({ terminal, s, takeCommand }: {
+export function OwnerChatTerminal({ terminal, s, visible, takeCommand }: {
+  visible: boolean;
   terminal: srv.Terminal; s: State; takeCommand: () => string | undefined;
 }) {
   const id = terminal.id;
@@ -1241,7 +1242,7 @@ export function OwnerChatTerminal({ terminal, s, takeCommand }: {
     {!live && <div class="term-bar" role="status">{attachment.state === 'attached'
       ? <button class="btn sm" onClick={() => void attachment.takeOver()}>{t('terminal.terminal_tab.take_over')}</button>
       : t('terminal.terminal_tab.reconnecting')}</div>}
-    <ServerScreen terminal={terminal} attachment={attachment} active onSize={() => redraw((n) => n + 1)}
+    <ServerScreen terminal={terminal} attachment={attachment} active={visible} onSize={() => redraw((n) => n + 1)}
       fontFamily={terminalFontStack(s.prefs.terminalFontName)} fontSize={s.prefs.termFont} />
     <div class="term-keys only-phone-keys">
       {PHONE_KEYS.map(([label, text]) => <button key={label} disabled={!live} onClick={() => {

@@ -3308,3 +3308,11 @@ A session identifier selects a saved conversation on the machine.
 Leaving it empty under Resume opens the assistant's own picker.
 Open sessions reconnects to a running process.
 Close session and End process stop it.
+
+## Super chat window controls on 17 December 2026
+
+In Personal and Connect, use the top edge, left edge or top left corner to resize Super chat.
+The window remembers the size on this device.
+Double-click a handle to reset the size.
+On a phone the window fills the available screen.
+Minimize keeps the terminal attached and replaces the panel with a restore button.

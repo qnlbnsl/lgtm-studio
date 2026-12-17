@@ -1,4 +1,10 @@
 {
+  "super.minimize": "Minimize Super chat",
+  "super.restore": "Restore Super chat",
+  "super.resize.corner": "Resize Super chat",
+  "super.resize.top": "Resize Super chat height",
+  "super.resize.left": "Resize Super chat width",
+  "super.resize.hint": "Drag or use the arrow keys to resize. Double-click to reset.",
   "super.stop": "End process",
   "super.disabled": "Super chat requires Project terminal in Settings. This server has terminals turned off.",
   "super.title": "Super chat",
