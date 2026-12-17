@@ -79,18 +79,16 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, change agents
 	var answer string
 	var cut bool
 	if change.Kind == agents.WorkerTurnEnded && change.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
-		answer, cut, err = agents.LastAnswer(ctx, tx, change.WorkerID, noticeAnswerBytes)
+		full, err := agents.LastTurnText(ctx, tx, change.WorkerID)
 		if err != nil {
 			return err
 		}
-	}
-	if n.importBoard != nil && worker.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER && change.Kind == agents.WorkerTurnEnded && change.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED {
-		if cut {
-			answer = ""
+		if n.importBoard != nil && worker.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER {
+			if handled, err := n.importBoard.ApplyImportReview(ctx, tx, worker.ID, full); err != nil || handled {
+				return err
+			}
 		}
-		if handled, err := n.importBoard.ApplyImportReview(ctx, tx, worker.ID, answer); err != nil || handled {
-			return err
-		}
+		answer, cut = agents.AnswerPreview(full, noticeAnswerBytes)
 	}
 	text := noticeText(change, worker.Name, worker.Role, answer, cut, n.stall.WorkerStall())
 	if text == "" {

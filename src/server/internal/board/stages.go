@@ -293,6 +293,18 @@ func (b *Board) MoveProject(ctx context.Context, tx *store.Tx, callerID string, 
 func (b *Board) moveProject(ctx context.Context, tx *store.Tx, p project, stage stageRow, w *webv1.Workflow,
 	to *webv1.WorkflowPhase, out output, heading string,
 ) error {
+	if !p.Import && to.GetLane() == webv1.SprintLane_SPRINT_LANE_DONE {
+		reason, err := projectCompletionHold(ctx, tx, stage)
+		if err != nil {
+			return err
+		}
+		if reason != "" {
+			if out.byOwner {
+				return ownerError{code: codeFailedPrecondition, sentence: reason}
+			}
+			return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET, reason)
+		}
+	}
 	if p.Import && (to.GetId() == "delivery" || to.GetId() == "publishing" || to.GetId() == "handover") {
 		var pending bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sprints WHERE project_id=$1 AND phase_id<>'done')`, p.ID).Scan(&pending); err != nil {

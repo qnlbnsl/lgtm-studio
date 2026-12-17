@@ -15,7 +15,7 @@ const repository = { id: 'team-repo', name: 'Team repository', folders: [folder]
 const project = { id: 'team-project', name: 'Team project', leadAgentId: 'team-lead', repositoryId: repository.id, folderId: folder.id, clientId: machine.id };
 const lead = { id: project.leadAgentId, name: 'Team lead', projectId: project.id, clientId: machine.id, role: AgentRole.PROJECT_LEAD, harness: 'claude', state: AgentState.IDLE, threadRevision: 2n };
 const worker = { ...lead, id: 'team-worker', name: 'Builder 1', role: AgentRole.BUILDER, startedByAgentId: lead.id, state: AgentState.WORKING,
-  activeTurn: 1n, threadRevision: 1n, task: 'Build the file view.', branch: 'build/file-view' };
+  activeTurn: 1n, threadRevision: 1n, assignmentLabel: 'Build the file view', task: 'Apply the operating rules.\n\nBuild the file view.', branch: 'build/file-view' };
 const reviewer = { ...lead, id: 'team-reviewer', name: 'Reviewer 1', role: AgentRole.REVIEWER, startedByAgentId: lead.id, state: AgentState.STOPPED, task: 'Review the file view.' };
 const root = `/p/${project.id}`;
 const workerPath = `${root}/conversation/${worker.id}`;
@@ -92,11 +92,14 @@ workerTest('workers appear under their lead and in the command center and answer
   await openProject(page, rig, 'center');
   const workers = page.getByRole('region', { name: 'Workers', ...exact });
   await expect(workers).toBeVisible();
-  const builder = workers.getByRole('link', { name: /Builder 1/ });
-  await expect(builder).toHaveAttribute('href', `#${workerPath}`);
-  for (const word of ['Builder', 'Working', worker.task, worker.branch]) await expect(builder.getByText(word, exact)).toBeVisible();
+  const builder = workers.getByRole('listitem').filter({ hasText: worker.name });
+  await expect(builder.getByRole('link', { name: /Builder 1/ })).toHaveAttribute('href', `#${workerPath}`);
+  for (const word of ['Builder', 'Working', worker.assignmentLabel, worker.branch]) await expect(builder.getByText(word, exact)).toBeVisible();
+  await expect(builder.locator('.work-label')).toHaveAttribute('title', worker.assignmentLabel);
   const review = workers.getByRole('link', { name: /Reviewer 1/ });
-  for (const word of ['Reviewer', 'Stopped', reviewer.task]) await expect(review.getByText(word, exact)).toBeVisible();
+  for (const word of ['Reviewer', 'Stopped']) await expect(review.getByText(word, exact)).toBeVisible();
+  expect(await workers.innerHTML()).not.toContain('Apply the operating rules');
+  expect(await workers.innerHTML()).not.toContain(reviewer.task);
 
   const navigation = page.getByRole('button', { name: 'Open navigation', ...exact });
   if (await navigation.isVisible()) await navigation.click();
@@ -119,7 +122,10 @@ workerTest('workers appear under their lead and in the command center and answer
   workerWatch.send({ change: { case: 'all', value: { threadRevision: 1n, items: [message(1n, ThreadItemKind.USER, worker.task, MessageOrigin.AGENT, lead.id)] } } });
   const conversation = page.getByRole('region', { name: worker.name, ...exact });
   await expect(conversation.getByText(lead.name, exact)).toBeVisible();
-  await expect(conversation.getByText(worker.task, exact)).toBeVisible();
+  await expect(conversation.getByText('Apply the operating rules.', exact)).toBeVisible();
+  await expect(conversation.getByText('Build the file view.', exact)).toBeVisible();
+  const current = page.locator('.agp-now');
+  if (await current.isVisible()) await expect(current).toHaveText(worker.assignmentLabel);
   const box = conversation.getByRole('textbox', { name: 'Message', ...exact });
   const sender = conversation.getByRole('button', { name: 'Send', ...exact });
   const cancelReply = conversation.getByRole('button', { name: 'Stop this reply', ...exact });

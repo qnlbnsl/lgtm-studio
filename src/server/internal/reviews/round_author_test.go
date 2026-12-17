@@ -99,10 +99,13 @@ VALUES ('other-lead', 'p1', 'm1', 'Other lead', 'lead', 'claude', 'working', tru
 					return f.work.MoveSprint(ctx, tx, lead, &linkv1.MoveSprintRequest{SprintId: sprint, ToPhaseId: "handover"})
 				})
 		}
-		f.close(opened.SeriesId, opened.Round)
+		refused(f, "Close an empty round", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_STATE,
+			func(ctx context.Context, tx *store.Tx) (*linkv1.CloseReviewRoundResult, error) {
+				return f.reviews.CloseRound(ctx, tx, lead, &linkv1.CloseReviewRoundRequest{SeriesId: opened.SeriesId, Round: opened.Round})
+			})
 	}
-	if err := f.moveSprint(sprint, "handover"); err != nil {
-		t.Fatal(err)
+	if err := f.moveSprint(sprint, "handover"); err == nil {
+		t.Fatal("An empty round allowed handover.")
 	}
 }
 

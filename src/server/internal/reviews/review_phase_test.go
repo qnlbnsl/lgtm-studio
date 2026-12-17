@@ -14,7 +14,9 @@ func TestReviewSeriesFollowItsPhase(t *testing.T) {
 	sprintID := f.plan()
 	other := linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER
 	f.startRefused(sprintID, prodK, nil, other, "A product review in 3 Plan")
-	f.close(f.start(sprintID, planK).GetSeriesId(), 1)
+	opened := f.start(sprintID, planK)
+	f.round(sprintID, nil)
+	f.close(opened.GetSeriesId(), 1)
 	for _, to := range []string{"build", "verify"} {
 		if err := f.moveSprint(sprintID, to); err != nil {
 			t.Fatalf("The move to %s was refused: %v", to, err)

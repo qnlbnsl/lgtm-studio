@@ -186,6 +186,15 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 	if next != "delivery" && (!out.byOwner || stage.PhaseID != "delivery") {
 		return refuse("The owner chooses how to deliver the verified import.")
 	}
+	if next == "delivery" {
+		_, problem, err := staleImport(ctx, tx, p.ID)
+		if err != nil {
+			return err
+		}
+		if problem != "" {
+			return refuse(problem)
+		}
+	}
 	if b.checkImport == nil {
 		return refuse("Studio cannot check the import on this machine.")
 	}

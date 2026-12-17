@@ -1285,9 +1285,13 @@ type Agent struct {
 	// The durable requested selection, observations and blocking discrepancy state.
 	ModelSelection *AgentModelSelection `protobuf:"bytes,39,opt,name=model_selection,json=modelSelection,proto3" json:"model_selection,omitempty"`
 	// The chat this session belongs to. Empty for agents outside chats.
-	ChatId        string `protobuf:"bytes,40,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ChatId string `protobuf:"bytes,40,opt,name=chat_id,json=chatId,proto3" json:"chat_id,omitempty"`
+	// The short subject of the worker assignment, independent of its opening instructions.
+	AssignmentLabel *string `protobuf:"bytes,41,opt,name=assignment_label,json=assignmentLabel,proto3,oneof" json:"assignment_label,omitempty"`
+	// The sprint of the worker assignment when known.
+	AssignmentSprintId *string `protobuf:"bytes,42,opt,name=assignment_sprint_id,json=assignmentSprintId,proto3,oneof" json:"assignment_sprint_id,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *Agent) Reset() {
@@ -1582,6 +1586,20 @@ func (x *Agent) GetModelSelection() *AgentModelSelection {
 func (x *Agent) GetChatId() string {
 	if x != nil {
 		return x.ChatId
+	}
+	return ""
+}
+
+func (x *Agent) GetAssignmentLabel() string {
+	if x != nil && x.AssignmentLabel != nil {
+		return *x.AssignmentLabel
+	}
+	return ""
+}
+
+func (x *Agent) GetAssignmentSprintId() string {
+	if x != nil && x.AssignmentSprintId != nil {
+		return *x.AssignmentSprintId
 	}
 	return ""
 }
@@ -4324,7 +4342,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\"3\n" +
 	"\tAgentList\x12&\n" +
-	"\x06agents\x18\x01 \x03(\v2\x0e.lgtm.v1.AgentR\x06agents\"\xc4\x0f\n" +
+	"\x06agents\x18\x01 \x03(\v2\x0e.lgtm.v1.AgentR\x06agents\"\xd9\x10\n" +
 	"\x05Agent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -4370,7 +4388,9 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x15terminal_dialog_since\x18% \x01(\v2\x1a.google.protobuf.TimestampR\x13terminalDialogSince\x125\n" +
 	"\x17has_usage_held_messages\x18& \x01(\bR\x14hasUsageHeldMessages\x12E\n" +
 	"\x0fmodel_selection\x18' \x01(\v2\x1c.lgtm.v1.AgentModelSelectionR\x0emodelSelection\x12\x17\n" +
-	"\achat_id\x18( \x01(\tR\x06chatIdB\v\n" +
+	"\achat_id\x18( \x01(\tR\x06chatId\x12.\n" +
+	"\x10assignment_label\x18) \x01(\tH\x0fR\x0fassignmentLabel\x88\x01\x01\x125\n" +
+	"\x14assignment_sprint_id\x18* \x01(\tH\x10R\x12assignmentSprintId\x88\x01\x01B\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x0e\n" +
@@ -4388,7 +4408,9 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x13_requested_model_idB\x16\n" +
 	"\x14_requested_effort_idB\x18\n" +
 	"\x16_run_mode_change_causeB\x12\n" +
-	"\x10_terminal_dialogJ\x04\b \x10!J\x04\b!\x10\"R\acontrolR\x10control_revision\"\x8f\x01\n" +
+	"\x10_terminal_dialogB\x13\n" +
+	"\x11_assignment_labelB\x17\n" +
+	"\x15_assignment_sprint_idJ\x04\b \x10!J\x04\b!\x10\"R\acontrolR\x10control_revision\"\x8f\x01\n" +
 	"\n" +
 	"ContextUse\x12\x1f\n" +
 	"\vused_tokens\x18\x01 \x01(\x04R\n" +

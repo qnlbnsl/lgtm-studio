@@ -83,12 +83,12 @@ func TestPlanRepeatGroupsKeepTheStrongestFindingOnOneStatement(t *testing.T) {
 		{ID: "e", Settled: severityMinor},
 	}
 	for _, ids := range [][]string{{"a", "c"}, {"b", "a"}, {"d", "e"}} {
-		if _, err := checkRepeats(findings, []*linkv1.FindingGroup{{FindingIds: ids}}, 1, kindPlan); err == nil {
+		if _, err := checkRepeats(findings, []*linkv1.FindingGroup{{FindingIds: ids}}, 1); err == nil {
 			t.Errorf("The unsafe repeat group %v was accepted.", ids)
 		}
 	}
 	groups := []*linkv1.FindingGroup{{FindingIds: []string{"a", "b"}}}
-	if repeats, err := checkRepeats(findings, groups, 1, kindPlan); err != nil || len(repeats) != 1 || repeats["b"] != "a" {
+	if repeats, err := checkRepeats(findings, groups, 1); err != nil || len(repeats) != 1 || repeats["b"] != "a" {
 		t.Fatalf("The valid repeat group gave %v, %v.", repeats, err)
 	}
 }

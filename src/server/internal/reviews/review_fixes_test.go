@@ -104,6 +104,8 @@ func TestApprovedRoundAfterScopeChangeOpens(t *testing.T) {
 		seriesID = opened.GetSeriesId()
 		if round == 3 {
 			f.round(sprintID, []*linkv1.Finding{product("E1", 200)})
+		} else {
+			f.round(sprintID, nil)
 		}
 		f.close(seriesID, round)
 	}
@@ -120,6 +122,7 @@ func TestApprovedRoundAfterScopeChangeOpens(t *testing.T) {
 	if !f.series(seriesID).GetRounds()[4].GetApprovedByOwner() {
 		t.Error("Round 5 does not show the owner's approval.")
 	}
+	f.round(sprintID, nil)
 	if state := f.close(seriesID, 5).GetState(); state != linkv1.ReviewSeriesState_REVIEW_SERIES_STATE_CLEAN {
 		t.Errorf("The approved round closed as %s, want clean.", state)
 	}
@@ -188,6 +191,7 @@ func TestUsageHooks(t *testing.T) {
 	}
 
 	// A failed usage write fails the close, which leaves the round open.
+	f.round(sprintID, nil)
 	failClose = true
 	err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := f.reviews.CloseRound(ctx, tx, lead, &linkv1.CloseReviewRoundRequest{SeriesId: seriesID, Round: 2})
@@ -213,6 +217,7 @@ func TestUsageHooks(t *testing.T) {
 		if product.GetRound() != round {
 			t.Fatalf("Product round %d opened as %d.", round, product.GetRound())
 		}
+		f.round(sprintID, nil)
 		f.close(product.GetSeriesId(), round)
 	}
 }

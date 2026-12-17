@@ -3244,3 +3244,26 @@ If the interface is missing or unclear, the agent asks whether the owner wants d
 The owner can also say “No UI” in the first message.
 The agent then skips design files, screens, browser work and mockups.
 A separate question starts the import project if any setup remains.
+
+## Acceptance and assignment labels on 16 December 2026
+
+In Personal and Connect, the project Command Center shows an Acceptance section.
+The board links to the checks on each sprint and task.
+An import deliverable keeps its checks even when it has no child tasks.
+Expand a check to see the expected outcome, reviewer, submission and evidence.
+The team list shows a short assignment label on a single line.
+
+During Define, the lead writes each check on its own line starting with a dash and a space.
+The same convention applies to a task's completion conditions.
+A paragraph without a list counts as one check.
+An independent reviewer supplies a result for each assigned check.
+The server rejects missing, repeated or obsolete check identifiers.
+A review assignment ends when it supplies a valid verdict.
+A request for changes keeps the original work open.
+
+An import can name a test suite with `[suite:go]`, a design path with `[design:design/app.fig]`, a minimum inventory with `[screens:37]` or a required screen with `[screen:settings]`.
+Put one target at the beginning of each applicable check.
+Studio compares these targets with its stored records.
+A diagnostic assignment can report a test failure if the suite actually ran.
+The reviewer still checks the quality of the result and the agreed exclusions.
+Older records without evidence and workflows with review disabled do not earn a verified result.

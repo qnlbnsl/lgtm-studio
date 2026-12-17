@@ -18,7 +18,7 @@ import {
 } from './lib';
 import {
   seed, emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, agentStatus, projectStatus,
-  KIND_LABEL, routeForRequest, routeForAgent, legacyChatPath, byId, agentLabel, machineOf, HARNESSES, selectHarnessCatalog, questionsView, MAIN, isMain,
+  KIND_LABEL, requestLabel, routeForRequest, routeForAgent, legacyChatPath, byId, agentLabel, machineOf, HARNESSES, selectHarnessCatalog, questionsView, MAIN, isMain,
   agentTerminalPlace, stageWord,
 } from './data';
 import * as act from './actions';
@@ -504,7 +504,7 @@ function Bell({ s }: { s: State }) {
   // first. It opens the agent's terminal in the place that shows it. An agent with an open request shows by the request
   // (issue 1931). The requests keep their cap and Home lists the rest; every dialog stays selectable here, because Home
   // has no row for it.
-  const requestWaits = open.map((r) => ({ at: r.createdAt, entry: { id: `open:${r.id}`, label: <><span class={cx('kind', r.kind)} style="margin-right:6px">{KIND_LABEL[r.kind]}</span>{r.title}</>, sub: <span class={now - r.createdAt >= HOUR ? 'warn-text' : ''}>{ago(r.createdAt, now)}</span>, onSelect: () => go(routeForRequest(s, r)) } }))
+  const requestWaits = open.map((r) => ({ at: r.createdAt, entry: { id: `open:${r.id}`, label: <><span class={cx('kind', r.kind)} style="margin-right:6px">{KIND_LABEL[r.kind]}</span>{requestLabel(r)}</>, sub: <span class={now - r.createdAt >= HOUR ? 'warn-text' : ''}>{ago(r.createdAt, now)}</span>, onSelect: () => go(routeForRequest(s, r)) } }))
     .sort((x, y) => x.at - y.at);
   const dialogWaits = s.agents.filter((a) => a.dialog !== undefined && a.state !== 'stopped' && a.state !== 'failed' && !open.some((r) => r.agent === a.id)).map((a) => {
     const at = a.dialogSince ?? now;
@@ -657,7 +657,7 @@ const REAL_VIEWS: Record<string, { name: string; subs: string[][] }> = {
   files: { name: tx('app.command_center_navigation.files'), subs: [[]] }, git: { name: tx('app.command_center_navigation.git'), subs: [[]] },
   settings: { name: tx('app.command_center_navigation.settings'), subs: [[], ['general'], ['agents'], ['models'], ['workflow'], ['previews'], ['agent-files']] },
   board: { name: '', subs: [[], ['table'], ['roadmap']] },
-  sprint: { name: '', subs: [[ANY], [ANY, 'requests'], [ANY, 'tasks'], [ANY, 'plan'], [ANY, 'tasks', ANY]] },
+  sprint: { name: '', subs: [[ANY], [ANY, 'requests'], [ANY, 'tasks'], [ANY, 'acceptance'], [ANY, 'plan'], [ANY, 'tasks', ANY]] },
   task: { name: tx('app.command_center_navigation.task'), subs: [[ANY]] }, team: { name: '', subs: [[], [ANY]] }, agents: { name: tx('app.command_center_navigation.agents'), subs: [[]] },
   chats: { name: tx('chats.tab'), subs: [[], [ANY]] },
   conversation: { name: tx('app.command_center_navigation.conversation'), subs: [[], [ANY]] },

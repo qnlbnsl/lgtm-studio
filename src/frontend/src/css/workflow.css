@@ -198,7 +198,7 @@ button.wf-round:hover { border-color: var(--color-line-strong); }
 .wf-two h3 { font-size: var(--text-xs); font-weight: var(--weight-strong); color: var(--color-faint); letter-spacing: .04em; text-transform: uppercase; margin-bottom: 6px; }
 .wf-built { display: grid; gap: var(--space-3); }
 .wf-built li { display: grid; gap: 1px; line-height: 1.5; }
-.wf-built li span { color: var(--color-muted); }
+.wf-built li, .wf-open li { min-width: 0; }
 .wf-ev { display: grid; gap: 2px; }
 .wf-ev li { display: flex; align-items: center; gap: 8px; min-height: 24px; }
 .wf-ev li span { flex: 1; min-width: 0; }

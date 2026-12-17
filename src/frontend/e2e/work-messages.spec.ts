@@ -109,8 +109,9 @@ async function peer(pageOrigin: string) {
         yield { change: { case: 'all', value: { agents: [lead, builder] } } };
         await untilAborted(signal);
       });
-      router.rpc(AgentService.method.watchHarnessChoices, async function* () {
+      router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { choices: [] } } };
+        await untilAborted(signal);
       });
       router.rpc(WorkService.method.getWorkflow, () => ({ workflow }));
       for (const endpoint of [sprints, taskWatch, channels, posts, create, answered, read, thread, send]) endpoint.register(router);

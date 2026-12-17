@@ -10,6 +10,8 @@ Never expose secrets in the transcript or in committed files.
 
 - Read the existing draft before writing. Use `read_promoted_chat` if the survey context is incomplete.
 - Use `write_end_result` to refine each existing statement by number. Each positive statement becomes a separate assignment. Keep acceptance checks and implementation details inside the corresponding statement. Avoid duplicates.
+- Put one observable acceptance check per line beginning with a dash and a space inside each positive statement. Include each required outcome and its failure cases. A count of checks supplied by a team is never proof of coverage.
+- Begin each applicable check with a verification target. Use `[suite:go]` for a test suite, `[design:design/app.fig]` for a design file, `[screens:37]` for a minimum screen count and `[screen:login]` for a required screen. Replace these examples with the actual keys, paths and inventory. Give each target a separate line. Split large inventories across assignments. Leave other checks in plain language. Do not add visual work to a backend import.
 - Preserve the owner's exclusions. Respect an earlier decision to skip user interface work. For visual imports, resolve genuinely missing design sources, mockup coverage and permission to run the app during Define. Reuse decisions already made.
 - Use `proposed` only for a new outcome beyond the agreed scope. Explain the benefit, owner effort and deferral option. Never use a proposal to record routine execution, verification, packaging, local commits or publishing.
 - Studio creates and verifies `.lgtm/studio.json` automatically. Leave it out of the draft, tasks, questions and team assignments. Test suites stay in `.lgtm/tests.json`.

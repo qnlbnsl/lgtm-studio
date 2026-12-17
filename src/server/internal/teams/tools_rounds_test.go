@@ -71,7 +71,7 @@ INSERT INTO agents VALUES ($1, 'p1', $2, 'Reviewer 1', 'reviewer', $3, 'codex', 
 	}})).GetAddTasks().GetTasks()
 	mustSend(reviewer, boardCall(reviewer, "", &linkv1.ClaimTaskRequest{TaskId: &added[0].TaskId}))
 	finish := &linkv1.FinishTaskRequest{TaskId: added[0].GetTaskId(), Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE,
-		Summary: "Two findings.", Findings: []*linkv1.Finding{
+		Summary: "Two findings.", Verdict: linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES, Findings: []*linkv1.Finding{
 			{Statement: "P1", Severity: linkv1.FindingSeverity_FINDING_SEVERITY_BLOCKER, Text: "The plan builds no rounds."},
 			{Statement: "P1", Severity: linkv1.FindingSeverity_FINDING_SEVERITY_MAJOR, Text: "The plan names no table."},
 		}}

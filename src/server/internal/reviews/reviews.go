@@ -12,6 +12,7 @@
 package reviews
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -184,9 +185,22 @@ func needsFollowup(ctx context.Context, q board.Querier, s series, round int) (b
 	err := q.QueryRow(ctx, `
 SELECT EXISTS (
     SELECT 1 FROM review_findings f
-    WHERE f.series_id = $1 AND f.round = $2 AND f.repeats_finding_id IS NULL AND f.settled >= $3)`,
+    WHERE f.series_id = $1 AND f.round = $2 AND f.repeats_finding_id IS NULL AND f.settled >= $3)
+ OR EXISTS (
+    SELECT 1 FROM tasks t WHERE t.series_id=$1 AND t.round=$2
+      AND (t.state<>'done' OR t.verdict IS DISTINCT FROM 1 OR t.completed_by_agent_id IS NULL))`,
 		s.ID, round, minimum).Scan(&open)
-	return open, err
+	if err != nil || open || s.Kind != kindProduct {
+		return open, err
+	}
+	// If work changed during the review, close this attempt and allow a
+	// fresh round. A stale pass never moves the series to clean.
+	var candidate []byte
+	if err := q.QueryRow(ctx, "SELECT candidate_sha256 FROM review_rounds WHERE series_id=$1 AND number=$2", s.ID, round).Scan(&candidate); err != nil {
+		return false, err
+	}
+	current, err := board.ProductCandidate(ctx, q, s.SprintID)
+	return !bytes.Equal(current, candidate), err
 }
 
 // approved reports whether the owner approved a round of a series.
@@ -360,6 +374,11 @@ func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string,
 	if err := checkSeriesPhase(ctx, tx, sprintID, kind); err != nil {
 		return nil, err
 	}
+	if kind == kindProduct {
+		if err := board.CheckProductCapacity(ctx, tx, sprintID); err != nil {
+			return nil, err
+		}
+	}
 	scoped := req.ScopeChange != nil
 	if scoped && (!validText(req.GetScopeChange(), maxScopeChangeBytes) || strings.TrimSpace(req.GetScopeChange()) == "") {
 		return nil, invalid("The change of scope must be nonblank text of at most 1,024 bytes.")
@@ -500,10 +519,17 @@ func (r *Reviews) StartRound(ctx context.Context, tx *store.Tx, callerID string,
 	if err != nil {
 		return nil, err
 	}
+	var candidate []byte
+	if kind == kindProduct {
+		candidate, err = board.ProductCandidate(ctx, tx, sprintID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if _, err := tx.Exec(ctx, `
-INSERT INTO review_rounds (series_id, number, mode, approved_by_owner, scope_change, plan_bytes, author_assignment_id)
-VALUES ($1, $2, $3, $4, $5, $6, nullif($7, ''))`,
-		s.ID, round, mode, ownerApproved, req.ScopeChange, result.PlanBytes, authorID); err != nil {
+INSERT INTO review_rounds (series_id, number, mode, approved_by_owner, scope_change, plan_bytes, author_assignment_id, candidate_sha256)
+VALUES ($1, $2, $3, $4, $5, $6, nullif($7, ''), $8)`,
+		s.ID, round, mode, ownerApproved, req.ScopeChange, result.PlanBytes, authorID, candidate); err != nil {
 		return nil, err
 	}
 	if err := setState(ctx, tx, &s, stateOpen); err != nil {
@@ -618,7 +644,7 @@ func (r *Reviews) CloseRound(ctx context.Context, tx *store.Tx, callerID string,
 	var unfinished []string
 	rows, err := tx.Query(ctx, `
 SELECT s.number || '.' || t.number FROM tasks t JOIN sprints s ON s.id = t.sprint_id
-WHERE t.series_id = $1 AND t.round = $2 AND t.state IN ('queued', 'claimed') ORDER BY t.number`, s.ID, round)
+WHERE t.series_id = $1 AND t.round = $2 AND t.state NOT IN ('done','dropped') ORDER BY t.number`, s.ID, round)
 	if err != nil {
 		return nil, err
 	}
@@ -627,8 +653,21 @@ WHERE t.series_id = $1 AND t.round = $2 AND t.state IN ('queued', 'claimed') ORD
 	}
 	if len(unfinished) > 0 {
 		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_STATE, fmt.Sprintf(
-			"The review %s of round %d is not finished. Close the round after its review tasks finish, or drop them.",
+			"The review %s of round %d is not finished. Finish all review assignments before closing the round.",
 			taskWords(unfinished), round))
+	}
+	// An empty round, or one in which every assignment was dropped,
+	// supplies no evidence even when no reviewer reported a finding.
+	var reviewed bool
+	if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT 1 FROM tasks t JOIN agents a ON a.id=t.completed_by_agent_id
+    WHERE t.series_id=$1 AND t.round=$2 AND t.kind=3 AND t.subject_task_id IS NULL
+      AND t.state='done' AND t.verdict IN (1,2) AND a.role='reviewer')`, s.ID, round).Scan(&reviewed); err != nil {
+		return nil, err
+	}
+	if !reviewed {
+		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_STATE, fmt.Sprintf(
+			"Round %d needs a completed independent review. Assign a review task and record a pass or changes verdict.", round))
 	}
 	rows, err = tx.Query(ctx, `
 SELECT id, statement, settled, repeats_finding_id FROM review_findings WHERE series_id = $1 AND round = $2 ORDER BY number`,
@@ -640,7 +679,7 @@ SELECT id, statement, settled, repeats_finding_id FROM review_findings WHERE ser
 	if err != nil {
 		return nil, err
 	}
-	repeats, err := checkRepeats(findings, req.GetRepeats(), round, s.Kind)
+	repeats, err := checkRepeats(findings, req.GetRepeats(), round)
 	if err != nil {
 		return nil, err
 	}
@@ -701,8 +740,8 @@ func taskWords(labels []string) string {
 
 // checkRepeats returns, for each finding that repeats another, the finding that is kept. A group
 // names at least two findings of the round, and a finding is named at most once.
-// A plan group must identify one statement and keep its strongest finding.
-func checkRepeats(findings []finding, groups []*linkv1.FindingGroup, round int, kind int32) (map[string]string, error) {
+// A group must identify one statement and keep its strongest finding.
+func checkRepeats(findings []finding, groups []*linkv1.FindingGroup, round int) (map[string]string, error) {
 	ofRound := make(map[string]finding, len(findings))
 	for _, f := range findings {
 		ofRound[f.ID] = f
@@ -722,10 +761,10 @@ func checkRepeats(findings []finding, groups []*linkv1.FindingGroup, round int, 
 				return nil, invalid(fmt.Sprintf("%q is not a finding of round %d.", cutText(id, maxIDBytes), round))
 			case named[id]:
 				return nil, invalid(fmt.Sprintf("The finding %q is named in more than one place of the repeats.", id))
-			case kind == kindPlan && (f.Statement == "" || f.Statement != kept.Statement):
-				return nil, invalid("Repeated plan findings must name the same statement.")
-			case kind == kindPlan && f.Settled > kept.Settled:
-				return nil, invalid("Put the most severe plan finding first so the group keeps its severity.")
+			case f.Statement == "" || f.Statement != kept.Statement:
+				return nil, invalid("Repeated findings must name the same statement.")
+			case f.Settled > kept.Settled:
+				return nil, invalid("Put the most severe finding first so the group keeps its severity.")
 			}
 			named[id] = true
 			if i > 0 {
@@ -953,9 +992,27 @@ WHERE s.sprint_id = $1 ORDER BY r.opened_at DESC LIMIT 1`, sprintID).Scan(&id, &
 		s.ID, *round).Scan(&closed, &mode); err != nil {
 		return nil, err
 	}
-	if closed && len(found) > 0 {
+	if closed {
 		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_STATE,
 			fmt.Sprintf("Round %d of the review is closed, so it takes no more findings.", *round))
+	}
+	if req.GetOutcome() == linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE {
+		if req.GetVerdict() != linkv1.ReviewVerdict_REVIEW_VERDICT_PASS && req.GetVerdict() != linkv1.ReviewVerdict_REVIEW_VERDICT_CHANGES {
+			return nil, invalid("A review round task needs an explicit pass or changes verdict.")
+		}
+		var author bool
+		if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT 1 FROM tasks WHERE sprint_id=$1 AND kind<>3 AND completed_by_agent_id=$2)`, sprintID, callerID).Scan(&author); err != nil {
+			return nil, err
+		}
+		if author || caller.Role != "reviewer" {
+			return nil, invalid("A round verdict must come from an independent reviewer of this sprint.")
+		}
+		if s.Kind == kindProduct && req.GetVerdict() == linkv1.ReviewVerdict_REVIEW_VERDICT_PASS {
+			if err := board.CheckProductPass(ctx, tx, sprintID, req.GetSummary()); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if err := checkFindings(ctx, tx, s, found); err != nil {
 		return nil, err

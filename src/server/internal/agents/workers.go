@@ -99,7 +99,8 @@ type WorkerStart struct {
 	// Role is builder, test writer or reviewer.
 	Role webv1.AgentRole
 	// Task is the worker's first message, at most 32,768 bytes.
-	Task string
+	Task                                string
+	AssignmentLabel, AssignmentSprintID string
 	// Harness is the harness slug, claude or codex. It may differ from the lead's.
 	Harness string
 	// FallbackHarnesses are the harnesses to try in order when every choice of Harness is close to
@@ -594,11 +595,11 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 INSERT INTO agents (
     id, project_id, machine_id, name, harness, model_id, effort_id, permission_level,
     state, holds_folder, last_turn, last_item_number, thread_revision, state_thread_revision,
-    role, started_by_agent_id, task, branch, sign_in_id, sign_in_revision, checkout_folder_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17)`,
+    role, started_by_agent_id, task, branch, sign_in_id, sign_in_revision, checkout_folder_id, assignment_label, assignment_sprint_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'starting', true, $9, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17, nullif($18, ''), nullif($19, ''))`,
 		workerID, lead.projectID, machineID, worker.Name, launch.Harness, modelID, effortID,
 		int32(permission), firstTurn, firstRevision, roleText, request.LeadID, request.Task, worker.Branch,
-		signInID, signInRevision, folderID); err != nil {
+		signInID, signInRevision, folderID, request.AssignmentLabel, request.AssignmentSprintID); err != nil {
 		return StartedWorker{}, err
 	}
 	// A new worker starts in the ACP mode, also under an interactive lead (rule 7 of the
@@ -1234,22 +1235,34 @@ WHERE w.started_by_agent_id = $1 ORDER BY w.id LIMIT $2`, leadID, maxWorkersList
 // LastAnswer returns the text of the agent's last finished turn, cut at a complete character to
 // at most limit bytes, and whether it was cut. It is empty when no turn finished.
 func LastAnswer(ctx context.Context, q machines.Querier, agentID string, limit int) (string, bool, error) {
+	answer, err := LastTurnText(ctx, q, agentID)
+	if err != nil {
+		return "", false, err
+	}
+	preview, cut := AnswerPreview(answer, limit)
+	return preview, cut, nil
+}
+
+// LastTurnText retains the final structured verdict even when a lead notice is clipped.
+func LastTurnText(ctx context.Context, q machines.Querier, agentID string) (string, error) {
 	var answer string
 	err := q.QueryRow(ctx, `
 SELECT coalesce(string_agg(i.text, E'\n\n' ORDER BY i.number), '')
 FROM agents a JOIN thread_items i ON i.agent_id = a.id AND i.turn = a.last_answer_turn AND i.kind = 'agent'
 WHERE a.id = $1`, agentID).Scan(&answer)
-	if err != nil {
-		return "", false, err
-	}
+	return answer, err
+}
+
+// AnswerPreview limits a notification without splitting a Unicode character.
+func AnswerPreview(answer string, limit int) (string, bool) {
 	if len(answer) <= limit {
-		return answer, false, nil
+		return answer, false
 	}
 	cut := max(limit, 0)
 	for cut > 0 && !utf8.RuneStart(answer[cut]) {
 		cut--
 	}
-	return answer[:cut], true, nil
+	return answer[:cut], true
 }
 
 // StopWorker asks one of the lead's workers to stop, as the owner's StopAgent does. The caller

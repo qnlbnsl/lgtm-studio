@@ -15,9 +15,9 @@
   .tabrow .tab-word { display: none; }
   .tabrow .tab { padding-inline: 8px; }
 }
-/* Text in a widget wraps and is never cut. A long name makes its row taller, so nothing is
-   lost when a reader widens the spacing of letters and words. */
+/* Widget text wraps except for a work title, whose full text is available on focus. */
 .cc .truncate { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+.cc .work-label > .truncate { white-space: nowrap; overflow: hidden; }
 
 .cc-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); grid-auto-flow: dense; }
 @container (min-width: 560px) {
@@ -55,7 +55,8 @@
 .cc-row { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: var(--row); padding: 3px 0; line-height: 1.3; }
 a.cc-row:hover .what { text-decoration: underline; text-underline-offset: 2px; }
 .cc-row .who { flex: 0 0 150px; font-weight: var(--weight-medium); }
-.cc-row .what { flex: 1 1 0; }
+.cc-row .what { flex: 1 1 0; min-width: 0; }
+.cc-rows > li > .work-label { max-width: 48%; }
 .cc-row .kind { flex: 0 1 auto; max-width: 38%; font-size: var(--text-sm); font-weight: var(--weight-body); color: var(--color-muted); }
 .cc-row .age { flex: none; min-width: 30px; text-align: right; font-size: var(--text-sm); color: var(--color-muted); white-space: nowrap; }
 .cc-row .tag, .cc-row .meter, .cc-row > .icon, .cc-row > .dot { flex: none; }

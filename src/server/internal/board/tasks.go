@@ -16,6 +16,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -213,6 +214,8 @@ func checkSpec(ctx context.Context, q querier, projectID string, spec *linkv1.Ta
 		return checked, invalid("A task's kind must be build, tests, review or other.")
 	case !validText(spec.GetDoneWhen(), maxDoneWhenBytes):
 		return checked, invalid("A task's \"done when\" checks must be text of at most 4,096 bytes.")
+	case len(taskChecks("", spec.GetTitle(), spec.GetDoneWhen())) > 128:
+		return checked, invalid("Split more than 128 acceptance checks across smaller tasks before assigning work.")
 	case spec.GetComplexity() == linkv1.WorkerComplexity_WORKER_COMPLEXITY_UNSPECIFIED ||
 		linkv1.WorkerComplexity_name[int32(spec.GetComplexity())] == "":
 		return checked, invalid("A task's complexity must be low, medium or high.")
@@ -454,6 +457,9 @@ func (b *Board) UpdateTask(ctx context.Context, tx *store.Tx, callerID string, r
 	}
 	if !found {
 		return nil, errTaskUnknown
+	}
+	if task.State == stateReview || (task.State != stateQueued && req.DoneWhen != nil && *req.DoneWhen != task.DoneWhen) {
+		return nil, invalid("Keep the submitted work and its acceptance checks intact. Add a separate task for new scope.")
 	}
 	if task.State == stateDone || task.State == stateDropped {
 		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_STATE, "The task is "+task.State+", so it does not change.")
@@ -1060,6 +1066,11 @@ func Brief(ctx context.Context, q querier, taskID string) (string, error) {
 	b.WriteString("Kind: " + kindWord(task.Kind) + "\n")
 	b.WriteString("Task identifier: " + task.ID + "\n")
 	if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW {
+		instructions, err := productReviewInstructions(ctx, q, task.ID)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(instructions)
 		page, err := scopePage(ctx, q, task.ProjectID, 0)
 		if err != nil {
 			return "", err
@@ -1182,6 +1193,10 @@ func (b *Board) FinishTask(ctx context.Context, tx *store.Tx, callerID string, r
 	default:
 		return nil, invalid("The outcome must be complete, blocked or handoff.")
 	}
+	verified, err := reviewedChecks(ctx, tx, task, worker.ID, req)
+	if err != nil {
+		return nil, err
+	}
 	var tested *taskTestEvidence
 	if state == stateDone {
 		// Tool refusals commit. Check the run before giving the assignment completion credit.
@@ -1263,7 +1278,20 @@ ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
 			return nil, err
 		}
 	}
+	if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW && state == stateDone {
+		checks := taskChecks(task.ID, task.Title, task.DoneWhen)
+		acceptance.Set(checks, "verified", worker.ID, task.ID)
+		for _, c := range checks {
+			c.Evidence = cut(req.GetSummary(), 1024)
+		}
+		if err := saveChecks(ctx, tx, task.ID, checks, false); err != nil {
+			return nil, err
+		}
+	}
 	if task.SubjectID != nil && verdict != nil {
+		if err := saveChecks(ctx, tx, *task.SubjectID, verified, false); err != nil {
+			return nil, err
+		}
 		if err := b.settleSubject(ctx, tx, task, worker, req); err != nil {
 			return nil, err
 		}
@@ -1380,7 +1408,7 @@ SELECT t.id, t.project_id, t.sprint_id, t.number, s.number, t.title, t.brief, t.
     array(SELECT r.id FROM tasks r WHERE r.subject_task_id = t.id ORDER BY r.created_at, r.number),
     t.verdict, t.grade, t.flags, t.same_vendor, coalesce(a.harness, ''), coalesce(a.model_id, ''), t.series_id, t.round,
     p.code, r.letters, t.work_area, t.complexity_reason, t.required_capabilities, t.classification_revision,
-    coalesce(t.tests_task_id,t.paired_build_task_id,''), coalesce(t.subject_task_id,'')
+    coalesce(t.tests_task_id,t.paired_build_task_id,''), coalesce(t.subject_task_id,''), coalesce(t.acceptance_result,'')
 FROM tasks t JOIN sprints s ON s.id = t.sprint_id
 JOIN projects p ON p.id = t.project_id AND NOT p.deleted
 JOIN repositories r ON r.id = p.repository_id
@@ -1395,14 +1423,14 @@ func listTasks(ctx context.Context, q querier, where string, args ...any) ([]*we
 	tasks, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.Task, error) {
 		var t webv1.Task
 		var number, sprintNumber, kind, complexity int32
-		var state, harness, model string
+		var state, harness, model, savedChecks string
 		var outcome, verdict, grade, round *int32
 		var flags, capabilities []int32
 		err := row.Scan(&t.Id, &t.ProjectId, &t.SprintId, &number, &sprintNumber, &t.Title, &t.Brief, &kind, &t.Files,
 			&t.DependsOnTaskIds, &t.DoneWhen, &complexity, &t.PlanSection, &state, &t.HolderAgentId,
 			&t.HolderEnded, &outcome, &t.Summary, &t.Commit, &t.FilesChanged, &t.HandoffNote, &t.AddedByOwner,
 			&t.TestsTaskId, &t.SubjectTaskId, &t.ReviewTaskIds, &verdict, &grade, &flags, &t.SameVendor, &harness, &model,
-			&t.SeriesId, &round, &t.ProjectCode, &t.RepositoryLetters, &t.WorkArea, &t.ComplexityReason, &capabilities, &t.ClassificationRevision, &t.PairedAssignmentId, &t.ReviewedSubjectId)
+			&t.SeriesId, &round, &t.ProjectCode, &t.RepositoryLetters, &t.WorkArea, &t.ComplexityReason, &capabilities, &t.ClassificationRevision, &t.PairedAssignmentId, &t.ReviewedSubjectId, &savedChecks)
 		for _, c := range capabilities {
 			t.RequiredCapabilities = append(t.RequiredCapabilities, webv1.ModelCapability(c))
 		}
@@ -1429,6 +1457,7 @@ func listTasks(ctx context.Context, q querier, where string, args ...any) ([]*we
 			value := webv1.TaskOutcome(*outcome)
 			t.Outcome = &value
 		}
+		displayTaskChecks(&t, state, savedChecks)
 		return &t, err
 	})
 	if err != nil || len(tasks) == 0 {

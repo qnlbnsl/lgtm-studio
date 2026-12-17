@@ -2,11 +2,13 @@ package board
 
 import (
 	"context"
-	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"fmt"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -148,11 +150,11 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 					}
 				}
 				submit()
-				const good = `{"pass":true,"required":37,"passed":37,"findings":[],"evidence":"Examined every requested sample state."}`
+				good := fmt.Sprintf(`{"pass":true,"checks":[{"id":"%s","evidence":"Examined every requested sample state."}],"findings":[]}`, acceptance.Checks("sprint/"+sprint, "Capture the app", "")[0].Id)
 				if handled, err := b.ApplyImportReview(ctx, tx, "builder-1", good); err != nil || handled {
 					t.Fatal("the author was able to review their own work", err)
 				}
-				if handled, err := b.ApplyImportReview(ctx, tx, "builder-2", `{"pass":true,"required":37,"passed":33,"findings":["4 error pages"],"evidence":"4 failures"}`); err != nil || !handled {
+				if handled, err := b.ApplyImportReview(ctx, tx, "builder-2", `{"pass":false,"checks":[],"findings":["4 error pages"]}`); err != nil || !handled {
 					t.Fatal("review not processed", err)
 				}
 				if _, err := b.MoveProject(ctx, tx, "lead-1", &linkv1.MoveProjectRequest{ToPhaseId: "delivery"}); err == nil {
@@ -164,6 +166,30 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				submit()
 				if handled, err := b.ApplyImportReview(ctx, tx, "builder-2", good); err != nil || !handled {
 					t.Fatal("review not applied", err)
+				}
+				if _, err = b.UpdateSprint(ctx, tx, "lead-1", &linkv1.UpdateSprintRequest{SprintId: sprint, Goal: new("Just open the site")}); err == nil {
+					t.Fatal("a lead replaced an agreed requirement")
+				}
+				if delivery == "local" {
+					if _, err = tx.Exec(ctx, "UPDATE sprints SET accepted_sha256=NULL WHERE id=$1", sprint); err != nil {
+						return err
+					}
+					if _, err = b.MoveProject(ctx, tx, "lead-1", &linkv1.MoveProjectRequest{ToPhaseId: "delivery"}); err == nil || !strings.Contains(err.Error(), "independent review") {
+						t.Fatal("invalidated result did not block delivery", err)
+					}
+					if err = b.ContinueImport(ctx, tx, "lead-1"); err != nil {
+						return err
+					}
+					r, err := PrepareImportReview(ctx, tx, "lead-1", "builder-1")
+					if err != nil || r.Sprint != sprint || !strings.Contains(r.Brief, "Local mockup commit") {
+						t.Fatal("submission unavailable for recheck", err)
+					}
+					if err = r.Bind(ctx, tx, "builder-2"); err != nil {
+						return err
+					}
+					if handled, err := b.ApplyImportReview(ctx, tx, "builder-2", good); !handled || err != nil {
+						t.Fatal("recheck failed", err)
+					}
 				}
 				head := strings.Repeat("a", 40)
 				published := false
@@ -217,7 +243,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 
 func TestImportVerdictRejectsMissingEvidence(t *testing.T) {
 	for _, s := range []string{"all good", `{"pass":true}`, `{"pass":true,"evidence":"yes","findings":[]}`, `{"pass":true,"required":1,"passed":1,"findings":["missing"],"evidence":"oops"}`, `{"pass":true,"required":1,"passed":1,"findings":[],"evidence":"checked","unchecked":4}`} {
-		if pass, _ := importVerdict(s); pass {
+		if pass, _, _ := reviewVerdict(acceptance.Checks("s", "Check all", ""), s); pass {
 			t.Errorf("accepted %q", s)
 		}
 	}

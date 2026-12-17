@@ -32,6 +32,10 @@ svg.icon { flex: none; display: block; }
 .faint { color: var(--color-faint); }
 .num { font-variant-numeric: tabular-nums; }
 .grow { flex: 1 1 auto; min-width: 0; }
+.work-label { display: inline-flex; min-width: 0; max-width: 100%; gap: 6px; vertical-align: middle; align-items: center; }
+.work-label > .tag { flex: none; }
+.work-cell, .board-table .work-label { max-width: min(420px, 48vw); }
+.work-cell .agent-name { display: block; font-weight: var(--weight-medium); max-width: 20ch; }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .truncate-start { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; min-width: 0; }
 .row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
@@ -327,6 +331,7 @@ pre.md-code[data-language]::before { content: attr(data-language); display: bloc
   position: fixed; z-index: 80; background: var(--color-text); color: var(--color-bg); font-size: var(--text-xs); font-weight: var(--weight-medium);
   padding: 3px 7px; border-radius: 4px; white-space: nowrap; pointer-events: none; letter-spacing: 0; animation: fade var(--motion-fast) var(--ease);
 }
+.row-tip.work-tip { white-space: normal; overflow-wrap: anywhere; max-width: min(48ch, 90vw); }
 .row-tip[hidden] { display: none; }
 
 /* ---- the application shell ---------------------------------------------- */

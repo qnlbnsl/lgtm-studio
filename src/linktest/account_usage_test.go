@@ -553,9 +553,7 @@ func testAccountUsageLedger(t *testing.T) {
 // repository wait for the owner. Applied for all repositories, it makes a project on a second
 // repository wait as well.
 //
-// The case runs on the fixture of sprint C of part 3, whose product review closes rounds without a
-// reviewer. It starts a server, a client and three leads, so it takes longer than 20 seconds on a
-// loaded host; it waits for no limit of the product.
+// The case runs on the fixture of sprint C of part 3, with one reviewer per lead.
 func TestAccountUsageFindings(t *testing.T) {
 	f := newPartThreeCFixture(t)
 	usage := lgtmv1connect.NewUsageServiceClient(copyProjectHTTPClient(f.server.HTTPClient), f.server.URL)
@@ -566,6 +564,12 @@ func TestAccountUsageFindings(t *testing.T) {
 	// two later leads close two rounds and then try round 3.
 	f.plan7 = func(n int, id string, _ *linkv1.StartAgent) sprintSevenConfig {
 		config := f.config(id)
+		if n%2 == 1 {
+			for round := 1; round <= 3; round++ {
+				config.Turns = append(config.Turns, []sprintSevenAction{call("finish_task", fmt.Sprintf("p%d-pass", round)), sevenText("Reviewed.")})
+			}
+			return config
+		}
 		closes := 3
 		if n > 0 {
 			closes = 2
@@ -578,7 +582,12 @@ func TestAccountUsageFindings(t *testing.T) {
 			turn = append(turn, call("move_sprint", phase))
 		}
 		for round := 1; round <= closes; round++ {
+			worker := "assign_task"
+			if round == 1 {
+				worker = "start_worker"
+			}
 			turn = append(turn, call("start_review_round", fmt.Sprintf("p%d", round)),
+				call("add_tasks", fmt.Sprintf("p%d-added", round)), call(worker, fmt.Sprintf("p%d-worker", round)),
 				call("close_review_round", fmt.Sprintf("p%d-closed", round)))
 		}
 		if n > 0 {
@@ -596,15 +605,19 @@ func TestAccountUsageFindings(t *testing.T) {
 			f.writeArguments(t, leadStart, phase+"-args", map[string]any{"sprint_id": sprintID, "to_phase_id": phase})
 			f.succeeded(t, leadStart, phase)
 		}
+		reviewer := passingReviewer{}
 		for round := 1; round <= closes; round++ {
 			name := fmt.Sprintf("p%d", round)
 			f.writeArguments(t, leadStart, name+"-args", map[string]any{"sprint_id": sprintID, "kind": "product"})
 			seriesID = partThreeAText(f.succeeded(t, leadStart, name), "series_id")
+			reviewer.pass(t, f, leadStart, sprintID, name, round, false)
 			f.writeArguments(t, leadStart, name+"-closed-args", map[string]any{"series_id": seriesID, "round": round})
 			if state := partThreeAText(f.succeeded(t, leadStart, name+"-closed"), "state"); state != "clean" {
 				t.Fatalf("close_review_round %s returned the state %q, want clean.", name, state)
 			}
 		}
+		f.stopAgent(t, reviewer.id)
+		f.log.wait(t, sprintSixWait, "the independent reviewer to stop", reviewer.id, lifecycleStopped)
 		return sprintID, seriesID
 	}
 	// waits checks that round 3 of a product review waits, with the guardrail's reason, and that

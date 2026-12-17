@@ -12,6 +12,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/modelpolicy"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
@@ -112,7 +113,7 @@ func checkTaker(ctx context.Context, q querier, task taskRow, workerID string) e
 }
 
 // checkReviewFinish checks the verdict, the grade and the flags of a finish. Only a review task
-// has them, and only with the outcome complete. A review task that the server added for a subject
+// has them, and only with the outcome complete. A review task
 // finishes as complete only with a verdict.
 func checkReviewFinish(task taskRow, req *linkv1.FinishTaskRequest) error {
 	verdict := req.GetVerdict()
@@ -125,7 +126,7 @@ func checkReviewFinish(task taskRow, req *linkv1.FinishTaskRequest) error {
 		return invalid("A review gives its verdict, grade and flags only when it finishes as complete.")
 	case verdict != linkv1.ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED && linkv1.ReviewVerdict_name[int32(verdict)] == "":
 		return invalid("The verdict must be pass or changes.")
-	case task.SubjectID != nil && complete && verdict == linkv1.ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED:
+	case task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW && complete && verdict == linkv1.ReviewVerdict_REVIEW_VERDICT_UNSPECIFIED:
 		return invalid("A review finishes as complete with the verdict pass or changes.")
 	case req.Grade != nil && req.GetGrade() > maxGrade:
 		return invalid("The grade of a review is from 0 to 10.")
@@ -170,6 +171,7 @@ func addReviewTask(ctx context.Context, tx *store.Tx, subject taskRow, summary s
 		fmt.Fprintf(&head, "Test time was %s. Wall time was %s.\n",
 			time.Duration(tested.TestMS)*time.Millisecond, time.Duration(tested.WallMS)*time.Millisecond)
 	}
+	head.WriteString(acceptance.Instructions(taskChecks(subject.ID, subject.Title, subject.DoneWhen)))
 	head.WriteString("\nIts brief:\n" + subject.Brief + "\n")
 	if subject.DoneWhen != "" {
 		head.WriteString("\nIts \"done when\" checks:\n" + subject.DoneWhen + "\n")

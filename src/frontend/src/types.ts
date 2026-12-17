@@ -93,7 +93,7 @@ export interface Project {
 /** Which harness, model and effort each kind of work uses in a project. */
 export interface ProjectAssignment { state: string; rows: Record<string, { harness: string; model: string; effort: string | null }>; changed?: string[] }
 export interface Team {
-  id: Id; project: Id; stage: Stage; area: string | null; branch: string; needToKnow?: boolean; name?: string; forSprint?: Id; [more: string]: unknown;
+  id: Id; project: Id; stage: Stage; area: string | null; branch: string; needToKnow?: boolean; name?: string; forSprint?: Id; sprintIds?: Id[]; [more: string]: unknown;
 }
 export type Role = 'project-lead' | 'team-lead' | 'builder' | 'reviewer' | 'tester' | 'test-writer' | 'designer' | 'planner' | string;
 export interface AgentFailure { reason: string; fix?: string; machine?: Id; subscription?: Id; [more: string]: unknown }
@@ -102,6 +102,8 @@ export interface Agent {
   harness: HarnessId; subscription: Id | null; model: string; effort: string | null; permission: string;
   state: 'working' | 'waiting' | 'idle' | 'stopped' | 'failed' | 'starting' | 'paused' | string;
   activity: string; task: string | null; context: number; turns: number; tokens: number;
+  /** Current work references are distinct from the opening message in the agent thread. */
+  assignmentLabel?: string; assignmentSprintId?: Id; assignmentTaskId?: Id; reviewedSubjectId?: Id;
   workState: string; stalled?: boolean; startedAt: Ms; lastOutputAt?: Ms; crashed?: boolean; failure?: AgentFailure | null;
   prevState?: string; prevActivity?: string;
   /** Live mode: the model and effort change the engine is applying, and the choices it offers. */

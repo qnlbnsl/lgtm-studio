@@ -25,6 +25,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/reviews"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/titles"
 )
 
 // lastAnswerLimit is the most bytes of a worker's last answer that read_worker returns.
@@ -298,11 +299,33 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		if err != nil {
 			return nil, err
 		}
+		// Use the assignment's subject before composing the private worker instructions.
+		var assignment, sprint string
+		switch {
+		case request.GetTaskId() != "":
+			// The current board claim owns the display title across reassignments.
+		case verification.Sprint != "" || request.GetSprintId() != "":
+			sprint = request.GetSprintId()
+			if verification.Sprint != "" {
+				sprint = verification.Sprint
+			}
+			if err := tx.QueryRow(ctx, "SELECT name FROM sprints WHERE id=$1", sprint).Scan(&assignment); err != nil {
+				return nil, err
+			}
+			if verification.Sprint != "" {
+				assignment = "Review " + assignment
+			}
+		default:
+			line, _, _ := strings.Cut(request.GetTask(), "\n")
+			if subject, ok := strings.CutPrefix(line, "Subject: "); ok {
+				assignment = subject
+			}
+		}
 		started, err := p.workers.StartWorker(ctx, tx, machineID, agents.WorkerStart{
 			ReadOnlyBoundary: request.ReadOnlyBoundary, TaskID: request.GetTaskId(), WorkArea: request.GetWorkArea(), ComplexityReason: request.GetComplexityReason(), RequiredCapabilities: request.GetRequiredCapabilities(), PairedAssignmentID: request.GetPairedAssignmentId(), ReviewedSubjectID: request.GetReviewedSubjectId(), UserModelGrantID: request.GetUserModelGrantId(),
-			LeadID:  leadID,
-			Role:    agentRole(request.GetRole()),
-			Task:    task,
+			LeadID: leadID,
+			Role:   agentRole(request.GetRole()),
+			Task:   task, AssignmentLabel: titles.FromText(assignment), AssignmentSprintID: sprint,
 			Harness: request.GetHarness(),
 			// The fallbacks are passed as the lead ordered them. The Agents part checks the list.
 			FallbackHarnesses: request.GetFallbackHarnesses(),

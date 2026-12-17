@@ -10,7 +10,7 @@ import {
 } from '../lib';
 import {
   agentOf, teamOf, teamName, agentsOfProject, agentStatus, openRequests, byId, routeForAgent, routeForRequest,
-  taskByLabel, HARNESSES, permissionModesOf, machineOf, agentLabel, KIND_LABEL, subLabel,
+  requestLabel, taskByLabel, HARNESSES, permissionModesOf, machineOf, agentLabel, KIND_LABEL, subLabel,
   taskPath, CONTEXT_WARN_PERCENT, USAGE_WARN_PERCENT,
 } from '../data';
 import * as act from '../actions';
@@ -26,6 +26,7 @@ import type { ComponentChildren, VNode } from 'preact';
 import type { Agent, Channel, Id, Post as BoardPost, Project, Request, Route, State } from '../types';
 import { t as tx } from '../texts';
 import { LABEL_IN_TEXT } from '../labels';
+import { AssignmentLabel, heldTask, WorkLabel } from '../work-label';
 
 // ---- vocabulary -------------------------------------------------------------------
 const POST_KINDS: Record<string, { label: string; icon: string }> = {
@@ -355,7 +356,7 @@ function PostComposer({ s, ch, replyTo, placeholder }: { s: State; ch: Channel; 
         <span class="truncate">{chosen ? chosen.label : tx('board.messages.no_task')}</span>
         <Icon name="chevron-down" size={12} />
       </>} items={[{ heading: tx('board.messages.task_of_the_post') }, { label: tx('board.messages.no_task'), checked: !taskId, onSelect: () => setTask(null) }, { sep: true },
-          ...tasks.map((t) => ({ label: `${t.label} ${t.title}`, checked: t.id === taskId, onSelect: () => setTask(t.id) }))]} />}
+          ...tasks.map((t) => ({ label: <WorkLabel number={t.label} title={t.title} />, checked: t.id === taskId, onSelect: () => setTask(t.id) }))]} />}
       <button type="button" class="pick" aria-pressed={action === 'needs-reply'} onClick={() => setAction(action === 'fyi' ? 'needs-reply' : 'fyi')} data-tip={action === 'fyi' ? tx('messages.post_composer.for_reading_only') : tx('messages.post_composer.stays_open_until_someone_answers')} data-tip-side="top">
         <Icon name={action === 'fyi' ? 'eye' : 'reply'} size={13} />
         <span>{action === 'fyi' ? tx('messages.board.fyi') : tx('messages.post_composer.needs_reply')}</span>
@@ -592,11 +593,9 @@ const LANES: { id: string; name: string; tone: string | null; none: string }[] =
 export interface Situation { lane: string; why: string; tone?: string; req?: Request; stalled?: boolean; quiet?: number }
 const unavailable = '—';
 
+// The Done lane can explain a past outcome. It cannot supply the current assignment.
 function rosterTask(s: State, a: Agent) {
-  if (!fromServer(s)) return a.task ? taskByLabel(s, a.project, a.task) : undefined;
-  const held = s.tasks.filter((task) => task.project === a.project && task.owner === a.id);
-  return held.find((task) => task.state === 'blocked') ?? held.find((task) => task.state === 'active' || task.state === 'review')
-    ?? s.tasks.find((task) => task.project === a.project && task.state === 'done' &&
+  return heldTask(s, a) ?? s.tasks.find((task) => task.project === a.project && task.state === 'done' &&
       work.wireTask(task.id)?.history.findLast((event) =>
         event.kind === work.TaskEventKind.FINISHED && event.outcome === work.TaskOutcome.COMPLETE)?.agentId === a.id);
 }
@@ -610,7 +609,7 @@ export function situation(s: State, a: Agent, now: number): Situation {
       const record = scope && retainedAgent(scope, a.id)?.agent;
       return { lane: 'blocked', why: record ? agentFailure(record) : a.failure?.reason || workerStateWord(a), tone: 'error' };
     }
-    if (req) return { lane: 'needs', why: req.title, tone: 'warn', req };
+    if (req) return { lane: 'needs', why: requestLabel(req), tone: 'warn', req };
     if (a.dialog !== undefined) return { lane: 'needs', why: a.dialog, tone: 'warn' };
     if (a.state === 'stopped') return { lane: 'idle', why: workerStateWord(a) };
     if (task?.state === 'blocked') return { lane: 'blocked', why: task.title, tone: 'error' };
@@ -707,11 +706,6 @@ function Context({ a, real }: { a: Agent; real: boolean }) {
     <span class="num">{live.on && a.context == null ? '—' : a.context + '%'}</span>
   </span>;
 }
-function TaskLink({ s, a }: { s: State; a: Agent }) {
-  const task = rosterTask(s, a);
-  return task ? <a class="tag" href={href(taskPath(task))} title={task.title} onClick={(e) => e.stopPropagation()}>{task.label}</a> : null;
-}
-
 function RosterTeam({ s, a }: { s: State; a: Agent }) {
   const team = a.team ? byId(s.teams, a.team) : undefined;
   if (!fromServer(s)) return team ? teamName(team) : tx('messages.agent_table.project');
@@ -735,7 +729,7 @@ function RosterPending({ a }: { a: Agent }) {
 }
 
 function LaneRow({ s, a, sit, now, send }: { s: State; a: Agent; sit: Situation; now: number; send: Nudge }) {
-  const real = fromServer(s); const ws = real ? sit.lane : workState(a); const task = rosterTask(s, a);
+  const real = fromServer(s); const ws = real ? sit.lane : workState(a);
   return <li id={'ag-' + a.id} class={cx('ag-row', sit.tone)} onClick={() => go(sit.req ? routeForRequest(s, sit.req) : routeForAgent(s, a))}>
     <Avatar agent={a} s={s} />
     <div class="ag-who">
@@ -745,9 +739,7 @@ function LaneRow({ s, a, sit, now, send }: { s: State; a: Agent; sit: Situation;
     <span class={cx('ws', ws === 'needs' ? 'waiting' : ws)}>{real ? rosterStateWords[ws] : WORK_STATES[ws]}</span>
     <div class="ag-now">
       <span class="line1">
-        <TaskLink s={s} a={a} />
-        {task && <span class="truncate task-title">{task.title}</span>}
-        {!task && <span class="faint">{real && a.task ? unavailable : tx('messages.lane_row.no_task')}</span>}
+        <AssignmentLabel s={s} agent={a} empty={tx('messages.lane_row.no_task')} />
       </span>
       {real && <RosterPending a={a} />}
       <span class={cx('line2 truncate', sit.tone === 'warn' && 'warn-text', sit.tone === 'error' && 'error-text')}>
@@ -816,7 +808,7 @@ function AgentTable({ s, agents, now, sits, send }: { s: State; agents: Agent[];
         </td>
         <td class="muted"><RosterTeam s={s} a={a} /></td>
         <td><span class={cx('ws', ws === 'needs' ? 'waiting' : ws)}>{real ? rosterStateWords[ws] : WORK_STATES[ws]}</span></td>
-        <td><TaskLink s={s} a={a} />{!(real ? rosterTask(s, a) : a.task) && <span class="faint">—</span>}</td>
+        <td class="work-cell"><AssignmentLabel s={s} agent={a} empty={tx('messages.lane_row.no_task')} /></td>
         <td class={cx('truncate', sit.tone === 'warn' ? 'warn-text' : sit.tone === 'error' ? 'error-text' : 'muted')} style="max-width:300px">
           {sit.why || '—'}
           {real && <div><RosterPending a={a} /></div>}

@@ -627,3 +627,19 @@ for (const choice of ['Start import project', 'Not now', 'Only import mockups.']
       index < 0 ? [[[], choice]] : [[[index], undefined]]);
   });
 }
+
+cardTest('a long question stays in the answer form and has one short navigation line', async ({ page, rig }) => {
+  const text = 'Which branch should receive the remaining changes after all tests pass on the current checkout?';
+  const choice = request({
+    id: 'req-long', agentId: builder.id, askedAt: timestampFromMs(now - minute),
+    body: { case: 'question', value: { questions: [{ text, options: [{ label: 'Release branch' }] }] } },
+  });
+  await open(page, rig, `/p/${project.id}/center`, [choice]);
+  const link = page.locator('.cc-grid').getByRole('link', { name: /Which branch should receive/ });
+  await expect(link).toBeVisible();
+  expect(await link.innerHTML()).not.toContain('current checkout');
+  await page.goto(`${rig.web}/#/p/${project.id}/questions/${choice.id}`);
+  const doc = page.locator('article.qd');
+  await expect(doc).toContainText(text);
+  await expect(doc).toContainText('Release branch');
+});

@@ -213,7 +213,7 @@ rosterTest('G2 opens a legacy Chat bookmark and applies one team filter to both 
   const row = roster.getByRole('row', { name: /Waiting worker/ });
   await expect(row).toContainText('Worker machine');
   await expect(row.getByRole('link', { name: 'Open chat with Waiting worker' })).toHaveAttribute('href', `#${root}/conversation/${worker.id}`);
-  await row.getByRole('link', { name: '1.1', ...exact }).click();
+  await row.getByRole('link', { name: '1.1 Draw the roster', ...exact }).click();
   await expect(page).toHaveURL(new RegExp(`#${taskPath}$`));
   await page.goBack();
   await roster.getByRole('row', { name: /Waiting worker/ }).getByRole('link', { name: 'Alpha', ...exact }).click();

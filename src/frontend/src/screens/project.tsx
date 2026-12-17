@@ -12,11 +12,13 @@ import * as act from '../actions';
 import * as board from '../live/board';
 import { Avatar, Back, RequestBlock, Empty, StateWord, AgentLine, Menu } from '../ui';
 import { isServerRequest, ServerRequestCard } from '../thread';
+import { AcceptanceLink, AcceptanceList } from './acceptance';
 import { ProjectTable } from './home';
 import { AgentChanges } from './git';
 import type { ComponentChildren, JSX, TargetedDragEvent, TargetedKeyboardEvent } from 'preact';
 import type { LaneNeed } from '../data';
 import { taskPath } from '../data';
+import { AssignmentLabel, currentAssignment, WorkLabel } from '../work-label';
 import type { Agent, Id, Project, Repo, Route, Sprint, State, Task, TaskEvent, TaskSize, Team } from '../types';
 import { t as tx } from '../texts';
 import * as work from '../server/work-records';
@@ -61,14 +63,14 @@ function SprintCard({ s, sp, hover, dnd, inRepo }: { s: State; sp: Sprint; hover
   const pr = sprintProgress(s, sp); const reqs = requestsOfSprint(s, sp.id);
   const t = sp.team ? teamOf(s, sp.team) : undefined; const ep = sp.epic ? byId(s.epics, sp.epic) : undefined;
   const failed = reqs.some((r) => r.kind === 'failed');
-  return <a class={cx('sprint-card', reqs.length && (failed ? 'error' : 'warn'), sp.column === 'Done' && 'done', dnd && dnd.cls)} href={href(`/p/${sp.project}/sprint/${sp.id}`)} data-card={sp.id} draggable={(dnd && dnd.can ? 'true' : 'false') as unknown as boolean} onDragStart={dnd && dnd.can ? dnd.start : undefined} onDragEnd={dnd && dnd.can ? dnd.end : undefined} onMouseEnter={hover ? ((e) => hover.show(sp, e.currentTarget)) : undefined} onMouseLeave={hover ? hover.hide : undefined} onFocus={hover ? ((e) => hover.show(sp, e.currentTarget, true)) : undefined} onBlur={hover ? hover.hide : undefined}>
+  return <div class={cx('sprint-card', reqs.length && (failed ? 'error' : 'warn'), sp.column === 'Done' && 'done', dnd && dnd.cls)} data-card={sp.id} draggable={(dnd && dnd.can ? 'true' : 'false') as unknown as boolean} onDragStart={dnd && dnd.can ? dnd.start : undefined} onDragEnd={dnd && dnd.can ? dnd.end : undefined} onMouseEnter={hover ? ((e) => hover.show(sp, e.currentTarget)) : undefined} onMouseLeave={hover ? hover.hide : undefined} onFocusIn={hover ? ((e) => hover.show(sp, e.currentTarget, true)) : undefined} onFocusOut={hover ? hover.hide : undefined}>
     <div class="card-top">
       <span class="tag">{sp.label}</span>
       {inRepo ? <span class="epic-chip truncate">{byId(s.projects, sp.project)?.name}</span> : s.server.agentMode ? sp.epic && <span class="epic-chip truncate">{sp.epic}</span> : ep && <span class="epic-chip truncate">{ep.name}</span>}
       <span class="grow" />
       <Priority p={sp.priority || 'Medium'} />
     </div>
-    <h3>{sp.name}</h3>
+    <h3><a class="sprint-open" href={href(`/p/${sp.project}/sprint/${sp.id}`)} draggable={false}>{sp.name}</a></h3>
     {reqs.length > 0 && <div class={cx('need', failed && 'error')}>
       <Icon name={failed ? 'circle-alert' : 'bell'} size={13} />
       {reqs.length === 1 ? ({ question: tx('project.sprint_card.question'), approval: tx('project.sprint_card.approval'), merge: tx('project.sprint_card.merge'), failed: tx('project.sprint_card.failed') } as Record<string, string>)[reqs[0]!.kind] : tx('project.sprint_card.reqs_open_requests', { reqs: reqs.length })}
@@ -79,7 +81,8 @@ function SprintCard({ s, sp, hover, dnd, inRepo }: { s: State; sp: Sprint; hover
       <span class="grow" />
       {pr.total > 0 && <span class="faint num">{pr.done}/{pr.total}</span>}
     </div>}
-  </a>;
+    {s.server.agentMode && <AcceptanceLink item={work.wireSprint(sp.id)} />}
+  </div>;
 }
 // A card of the server's Board names its phase and its team, and counts its tasks.
 function ServerCardFoot({ sp, team }: { sp: Sprint; team: Team | undefined }) {
@@ -232,9 +235,8 @@ function TableView({ s, items, inRepo }: { s: State; items: Sprint[]; inRepo?: b
         <td class="state-cell">
           <span class="tag">{x.label}</span>
           {' '}
-          <a href={href(`/p/${x.project}/sprint/${x.id}`)} onClick={(e) => e.stopPropagation()} style="font-weight:var(--weight-medium)">
-            {x.name}
-          </a>
+          <WorkLabel title={x.name} to={`/p/${x.project}/sprint/${x.id}`} />
+          {real && <AcceptanceLink item={work.wireSprint(x.id)} />}
           {reqs.length > 0 && <> <Icon name="bell" size={12} class="warn-text" /></>}
         </td>
         <td class="muted">{inRepo ? <a href={href(`/p/${x.project}`)} onClick={(e) => e.stopPropagation()}>{byId(s.projects, x.project)?.name}</a> : (real ? x.epic : byId(s.epics, x.epic)?.name) || '—'}</td>
@@ -280,13 +282,13 @@ function RoadmapView({ s, project, items, repo }: { s: State; project?: Project;
     for (const sp of [...list].sort((a, b) => (a.start ?? 0) - (b.start ?? 0))) rows.push({ k: 'sprint', id: sp.id, sp });
   }
   const sprintHref = (sp: Sprint) => href(`/p/${sp.project}/sprint/${sp.id}`);
-  const name = (r: RoadmapRow) => r.k === 'goal' ? <div class="rm-cell rm-goal" key="goal"><Icon name="target" size={13} class="faint" /><span class="truncate">{project?.goal}</span></div>
+  const name = (r: RoadmapRow) => r.k === 'goal' ? <div class="rm-cell rm-goal" key="goal"><Icon name="target" size={13} class="faint" /><span class="truncate">{project?.name}</span></div>
     : r.k === 'epic' ? <div class="rm-cell epic" key={r.id}>
       <Icon name="layers" size={13} class="faint" />
       {r.e?.to ? <a class="truncate" href={href(r.e.to)}><b>{r.e.name}</b></a> : <b class="truncate">{r.e ? r.e.name : tx('project.roadmap_view.no_epic')}</b>}
       <span class="count">{r.n}</span>
     </div>
-    : <div class="rm-cell" key={r.id}><span class="tag">{r.sp!.label}</span><a class="truncate" href={sprintHref(r.sp!)}>{r.sp!.name}</a></div>;
+    : <div class="rm-cell" key={r.id}><span class="tag">{r.sp!.label}</span><a class="truncate" href={sprintHref(r.sp!)}>{r.sp!.name}</a>{s.server.agentMode && <AcceptanceLink item={work.wireSprint(r.sp!.id)} />}</div>;
   const track = (r: RoadmapRow) => <div class={cx('rm-cell rm-track', r.k === 'epic' && 'epic')} key={r.k + (r.id || '')}>
     {r.k === 'epic' && !live.on && r.st != null && <span class="rm-bar epic" style={{ left: x(r.st) + 'px', width: (r.en! - r.st) * DAYPX + 'px' }} />}
     {r.k === 'sprint' && (!live.on || (r.sp!.start != null && r.sp!.end != null)) && <a class={cx('rm-bar', 'st-' + r.sp!.column.replace(' ', '-').toLowerCase())} href={sprintHref(r.sp!)} style={{ left: x(r.sp!.start ?? 0) + 'px', width: Math.max(0.3, (r.sp!.end ?? 1) - (r.sp!.start ?? 0)) * DAYPX + 'px' }} title={`${r.sp!.label} ${r.sp!.name} · ${laneWord(r.sp!.column)}`}>
@@ -406,8 +408,8 @@ export function TaskTable({ s, tasks, showSprint = false, wrap = false }: { s: S
         <td class="state-cell">
           <a class="mono" href={href(taskPath(t))} onClick={(e) => e.stopPropagation()}>{t.label}</a>
         </td>
-        <td class={wrap ? "wrap" : "truncate"} style={wrap ? { overflowWrap: "anywhere" } : { maxWidth: "420px" }}>{t.title}</td>
-        <td><TaskState t={t} /></td>
+        <td class="work-cell"><WorkLabel title={t.title} to={taskPath(t)} /></td>
+        <td><TaskState t={t} />{s.server.agentMode && <AcceptanceLink item={work.wireTask(t.id)} />}</td>
         <td class={wrap ? "wrap" : undefined}>
           {o ? <span class="row" style="gap:6px"><Avatar agent={o} s={s} size="sm" /><span style={wrap ? { minWidth: 0, overflowWrap: "anywhere" } : undefined}>{o.name}</span></span> : <span class="faint">{tx('project.task_table.unassigned')}</span>}
         </td>
@@ -495,7 +497,7 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
       st.tasks.push({ id: uid('t'), project: project.id, label, title: title.trim(), sprint: sp.id, team: sp.team, owner: null, state: 'queue', size: 'medium', files: [], history: [{ ts: Date.now(), who: 'owner', text: 'You added this task. The project lead was told.' }] }); });
     act.toast(tx('project.sprint_page.task_added_the_project_lead_was')); setTitle(''); setAdding(false); };
   // The tabs. Requests is there only while a request waits, and it opens first. Otherwise Tasks opens, or Plan when there is a plan and no task.
-  const tabs = ([reqs.length > 0 && ['requests', tx('project.sprint_tabs.requests'), reqs.length], ['tasks', tx('project.sprint_tabs.tasks'), null], ['plan', tx('project.sprint_tabs.plan'), null]] as (false | [string, string, number | null])[]).filter((x): x is [string, string, number | null] => !!x);
+  const tabs = ([reqs.length > 0 && ['requests', tx('project.sprint_tabs.requests'), reqs.length], ['tasks', tx('project.sprint_tabs.tasks'), null], !!wire?.acceptance.length && ['acceptance', tx('acceptance.title'), null], ['plan', tx('project.sprint_tabs.plan'), null]] as (false | [string, string, number | null])[]).filter((x): x is [string, string, number | null] => !!x);
   const hasPlan = real ? !!(wire?.plan || wire?.planPath) : !!sp.plan;
   const first = reqs.length ? 'requests' : tasks.length || !hasPlan ? 'tasks' : 'plan';
   const cur = tabs.some(([id]) => id === tab) ? tab : first;
@@ -629,6 +631,7 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
               : <RequestBlock key={r.id} s={s} request={r} openThread={() => act.openSidePanel(r.agent, r.id)} />)}
           </div>
         </div>}
+        {cur === 'acceptance' && wire && <div class="tk-pad"><AcceptanceList s={s} item={wire} /></div>}
         {open && <div class="tk-pad">{real ? <ServerTaskDoc s={s} project={project} t={open} onClose={() => setTab('tasks')} /> : <TaskDoc s={s} project={project} t={open} onClose={() => setTab('tasks')} />}</div>}
         {cur === 'tasks' && !open && <div class="tk-pad tasks">
           {adding && real && <AddTaskForm sprintId={sp.id} onDone={() => setAdding(false)} />}
@@ -655,8 +658,8 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
               <td class="mono tk-t-label">
                 <a class="link" href={href(taskPath(k))} onClick={(e) => e.stopPropagation()}>{k.label}</a>
               </td>
-              <td class="tk-t-title" title={k.title}>{k.title}</td>
-              <td class="tk-t-status">{real ? <ServerTaskWord t={k} /> : <TaskWord t={k} />}</td>
+              <td class="tk-t-title"><WorkLabel title={k.title} to={taskPath(k)} /></td>
+              <td class="tk-t-status">{real ? <><ServerTaskWord t={k} /><AcceptanceLink item={work.wireTask(k.id)} /></> : <TaskWord t={k} />}</td>
               <td class="tk-t-owner">
                 {o ? <span class="row tk-owner" title={o.name}>
                 <Avatar agent={o} s={s} size="sm" />
@@ -690,7 +693,7 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
       <ul>
         {tasks.map((k) => <li key={k.id}>
           <a class="qv-row" aria-current={k.id === open.id ? 'page' : undefined} href={href(taskPath(k))}>
-            <span class="qv-t">{k.title}</span>
+            <WorkLabel title={k.title} />
             <span class="qv-m"><span class="mono">{k.label}</span><span class={cx('truncate', k.state === 'blocked' && 'warn-text')}>{real ? serverTaskWord(k.state) : k.state === 'blocked' ? BLOCKED_BY[k.blockedBy!] || tx('project.sprint_page.blocked') : TASK_STATES[k.state]}</span></span>
           </a>
         </li>)}
@@ -885,6 +888,7 @@ function ServerTaskDoc({ s, project, t, onClose }: { s: State; project: Project;
       <dd style="white-space:pre-wrap">{w.doneWhen || none}</dd>
       {w.planSection && <><dt>{tx('board.task.plan_section')}</dt><dd>{w.planSection}</dd></>}
     </dl>
+    <AcceptanceList s={s} item={w} />
     <div class="section-head" style="margin-top:var(--gap-group)"><h2>{tx('board.task.files')}</h2></div>
     {list(w.files)}
     {w.outcome != null && w.outcome !== TaskOutcome.UNSPECIFIED && <>
@@ -962,9 +966,8 @@ export function AgentPage({ s, project, agent: a }: { s: State; project: Project
   work.useBoard(s, server ? { projectId: project.id } : null);
   work.useTeams(s, server ? project.id : null);
   const team = a.team ? teamOf(s, a.team) as ReturnType<typeof teamOf> | undefined : undefined; const lead = a.role === 'team-lead';
-  const task = s.server.agentMode
-    ? s.tasks.find((x) => x.owner === a.id && x.project === a.project && x.state === 'active')
-    : a.task ? s.tasks.find((x) => x.label === a.task && x.project === a.project) : undefined;
+  const assignment = currentAssignment(s, a);
+  const task = assignment?.task;
   const sprint = task && byId(s.sprints, task.sprint);
   const teamSprints = server && lead && team ? new Set(work.sprintsOfProject(project.id).filter((sp) => sp.teamId === team.id).map((sp) => sp.id)) : null;
   const tasks = teamSprints ? s.tasks.filter((t) => teamSprints.has(t.sprint)) : lead && team ? tasksOfTeam(s, team.id) : s.tasks.filter((t) => t.owner === a.id);
@@ -983,15 +986,11 @@ export function AgentPage({ s, project, agent: a }: { s: State; project: Project
       {team && <span class="mono">{team.branch}</span>}
     </p>
     <div class="section-head"><h2>{tx('project.agent_page.working_on')}</h2></div>
-    {task ? <a class="agp-now" href={href(taskPath(task))}>
-      <span class="tag">{task.label}</span>
-      <span class="what">
-        <b>{task.title}</b>
-        <small class="muted">{a.activity}</small>
-      </span>
-      {sprint && <span class="muted where">{sprint.label} {sprint.name}</span>}
-      <Icon name="chevron-right" size={14} />
-    </a> : <p class="muted agp-none" data-empty>{a.activity || (s.server.agentMode && a.task) || tx('project.agent_page.no_task')}</p>}
+    {assignment ? <div class="agp-now">
+      <span class="what"><WorkLabel {...assignment} /></span>
+      {sprint && <span class="muted where truncate">{sprint.label} {sprint.name}</span>}
+    </div> : <p class="muted agp-none" data-empty>{tx('project.agent_page.no_task')}</p>}
+    {a.activity && <p class="muted truncate">{a.activity}</p>}
     {(!lead || s.server.agentMode) && <AgentChanges s={s} agent={a} taskFiles={task ? task.files : []} project={project} />}
     {members.length > 0 && <>
       <div class="section-head">
@@ -1044,7 +1043,7 @@ export function TeamPage({ s, project, teamId }: { s: State; project: Project; t
           <tr><th>{tx('project.team_page.role')}</th><th>{tx('project.team_page.status')}</th><th>{tx('project.team_page.doing_now')}</th><th>{tx('project.team_page.task')}</th><th>{tx('project.team_page.harness_and_model')}</th><th class="num">{tx('project.team_page.context')}</th></tr>
         </thead>
         <tbody>
-          {ags.map((a) => { const st = agentStatus(s, a); const task = a.task ? s.tasks.find((x) => x.label === a.task && x.project === a.project) : undefined;
+          {ags.map((a) => { const st = agentStatus(s, a);
         return <tr key={a.id} class={cx('click', st.tone === 'warn' && 's-warn', st.tone === 'error' && 's-error')} onClick={() => go(routeForAgent(s, a))}>
           <td class="state-cell">
             <span class="row" style="gap:8px">
@@ -1054,9 +1053,7 @@ export function TeamPage({ s, project, teamId }: { s: State; project: Project; t
           </td>
           <td><StateWord status={st} /></td>
           <td class="muted truncate" style="max-width:340px">{a.activity || '—'}</td>
-          <td>
-            {task ? <a class="mono" href={href(taskPath(task))} onClick={(e) => e.stopPropagation()}>{task.label}</a> : <span class="faint">—</span>}
-          </td>
+          <td class="work-cell"><AssignmentLabel s={s} agent={a} /></td>
           <td class="muted">
             {HARNESSES[a.harness]?.name || a.harness}
             {' · '}
@@ -1188,10 +1185,10 @@ export function ServerTeamPage({ s, project, teamId }: { s: State; project: Proj
         <tbody>
           {members.length === 0 ? <tr><td colspan={4} class="muted" data-empty>{tx('board.team.no_agents')}</td></tr>
           : members.map((a) => <tr key={a.id}>
-            <td class="wrap"><a href={href(routeForAgent(s, a))} style="font-weight:var(--weight-medium)">{a.name}</a></td>
+            <td class="work-cell"><a class="truncate agent-name" title={a.name} href={href(routeForAgent(s, a))}>{a.name}</a></td>
             {/* An open request, or else a dialog of the program in the terminal, shows as the roster shows it (issue 1931). */}
             {(() => { const wait = agentWaitWord(s, a); return <td class={wait ? 'warn-text' : a.state === 'failed' ? 'error-text' : 'muted'}>{wait ?? workerStateWord(a)}</td>; })()}
-            <td class="wrap muted">{a.task || '—'}</td>
+            <td class="work-cell"><AssignmentLabel s={s} agent={a} /></td>
             <td class="muted">{HARNESSES[a.harness]?.name || a.harness}{a.model ? ' · ' + a.model : ''}</td>
           </tr>)}
         </tbody>
@@ -1205,8 +1202,8 @@ export function ServerTeamPage({ s, project, teamId }: { s: State; project: Proj
           {tasks.length === 0 ? <tr><td colspan={5} class="muted" data-empty>{tx('project.task_table.no_tasks')}</td></tr>
           : tasks.map((t) => <tr key={t.id}>
             <td><a class="mono" href={href(`/p/${project.id}/sprint/${t.sprintId}/tasks/${t.id}`)}>{t.label}</a></td>
-            <td class="wrap">{t.title}</td>
-            <td class="muted">{serverTaskWord(TASK_STATE_WORD_OF[t.state] ?? '')}</td>
+            <td class="work-cell"><WorkLabel title={t.title} to={`/p/${project.id}/sprint/${t.sprintId}/tasks/${t.id}`} /></td>
+            <td class="muted">{serverTaskWord(TASK_STATE_WORD_OF[t.state] ?? '')}<AcceptanceLink item={t} /></td>
             <td class="muted">{holder(t.holderAgentId) || (t.holderAgentId ? tx('board.team.agent_gone') : '—')}</td>
             <td class="muted">{COMPLEXITY_WORD[t.complexity] ?? '—'}</td>
           </tr>)}

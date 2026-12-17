@@ -388,6 +388,20 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
    * @generated from field: string chat_id = 40;
    */
   chatId: string;
+
+  /**
+   * The short subject of the worker assignment, independent of its opening instructions.
+   *
+   * @generated from field: optional string assignment_label = 41;
+   */
+  assignmentLabel?: string | undefined;
+
+  /**
+   * The sprint of the worker assignment when known.
+   *
+   * @generated from field: optional string assignment_sprint_id = 42;
+   */
+  assignmentSprintId?: string | undefined;
 };
 
 /**

@@ -4634,3 +4634,19 @@ In Personal and Connect, the survey and the draft now return a misplaced setup t
 After the approved work passes verification, Studio commits the settings on the clean import branch and reads them back.
 Test suites stay in their existing file.
 Publication remains a separate decision.
+
+## 2333. A single passing check could hide unfinished work
+
+On 16 December 2026, the import reviewer could choose how many checks to report.
+A verdict for one check could therefore pass a larger assignment.
+Studio now derives the checks from the agreed statements and task conditions.
+In Personal and Connect, an incomplete verdict leaves the work under review.
+A failed check returns the work to the team for repair.
+A later change to an explicitly checked design or mockup record requires another review before local delivery.
+
+## 2334. An agent row displayed the entire assignment
+
+On 16 December 2026, a team lead with no child task showed its opening instructions in the Task column.
+One row could occupy the whole window.
+In Personal and Connect, the row now links to the current task or sprint by its short title.
+The conversation keeps the full instructions.

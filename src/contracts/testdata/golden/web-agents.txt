@@ -55,6 +55,8 @@ message lgtm.v1.Agent
   38 has_usage_held_messages bool
   39 model_selection lgtm.v1.AgentModelSelection
   40 chat_id string
+  41 assignment_label string optional
+  42 assignment_sprint_id string optional
   reserved 32-32
   reserved 33-33
   reserved control

@@ -45,7 +45,7 @@ function PullList({ s, repo, scope }: { s: State; repo: Repo; scope: SessionScop
         : <ul class="cc-rows pull-rows">{items.map((pr) => pr.target && <li key={pr.target.number}>
           <div class="cc-row"><div class="what">
             <a class="link" href={pullUrl(pr.target)} target="_blank" rel="noreferrer">#{pr.target.number} {pr.title}</a>
-            <p class="muted">{pr.draft && t('pulls.draft')}{pr.author} → {pr.baseBranch}</p>
+            <p class="muted">{pr.draft && <>{t('pulls.draft')} · </>}{pr.author} → {pr.baseBranch}</p>
           </div></div>
           <button type="button" class="btn sm" onClick={() => setSelected(pr)}>{t('pulls.review')}</button>
         </li>)}</ul>}

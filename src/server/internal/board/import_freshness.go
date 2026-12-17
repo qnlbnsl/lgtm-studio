@@ -1,0 +1,124 @@
+package board
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+)
+
+// Bind each review only to the records its assignment names. Importing a
+// mockup later must not invalidate an earlier review of the design file.
+func importSnapshot(ctx context.Context, q querier, project string, checks []*acceptance.Check, exclusions string) ([32]byte, error) {
+	var design, mockups bool
+	var scope bytes.Buffer
+	scope.WriteString(exclusions)
+	for _, c := range checks {
+		fmt.Fprintf(&scope, "\x00%s", c.Id)
+		design = design || acceptance.Tag(c, "design") != ""
+		mockups = mockups || acceptance.Tag(c, "screen") != "" || acceptance.Tag(c, "screens") != ""
+	}
+	for _, record := range []struct {
+		required bool
+		query    string
+	}{
+		{design, "SELECT record FROM design_file_revisions WHERE repository_id=(SELECT repository_id FROM projects WHERE id=$1) ORDER BY revision DESC LIMIT 1"},
+		{mockups, "SELECT record FROM mockup_revisions WHERE scope='project:' || $1 ORDER BY revision DESC LIMIT 1"},
+	} {
+		if !record.required {
+			continue
+		}
+		var raw []byte
+		if err := q.QueryRow(ctx, record.query, project).Scan(&raw); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return [32]byte{}, err
+		}
+		fmt.Fprintf(&scope, "\x00%x", sha256.Sum256(raw))
+	}
+	return sha256.Sum256(scope.Bytes()), nil
+}
+
+// Check the entire agreed inventory again, including work with no board tasks.
+func staleImport(ctx context.Context, q querier, project string) (string, string, error) {
+	items, err := readStatements(ctx, q, project)
+	if err != nil {
+		return "", "", err
+	}
+	exclusions, err := importExclusions(ctx, q, project)
+	if err != nil {
+		return "", "", err
+	}
+	rows, err := q.Query(ctx, "SELECT id,number,goal,coalesce(acceptance_result,''),accepted_sha256 FROM sprints WHERE project_id=$1 ORDER BY number", project)
+	if err != nil {
+		return "", "", err
+	}
+	type result struct {
+		ID           string
+		Number       int
+		Goal, Result string
+		Snapshot     []byte
+	}
+	all, err := pgx.CollectRows(rows, pgx.RowToStructByPos[result])
+	if err != nil {
+		return "", "", err
+	}
+	for _, r := range all {
+		item, found := items[r.Number]
+		if !found || item.Pending || item.Exclusion || item.Dropped || item.Removed || item.Text != r.Goal {
+			return "", "The import differs from the agreed requirements. Restore the agreed scope in Define.", nil
+		}
+		delete(items, r.Number)
+		checks := acceptance.Checks("sprint/"+r.ID, r.Goal, "")
+		snapshot, err := importSnapshot(ctx, q, project, checks, exclusions)
+		if err != nil {
+			return "", "", err
+		}
+		problem := fmt.Sprintf("Deliverable %d needs an independent review of the current scope and records.", r.Number)
+		if !bytes.Equal(snapshot[:], r.Snapshot) || !acceptance.Restore(checks, r.Result) {
+			return r.ID, problem, nil
+		}
+		for _, c := range checks {
+			if c.State != "verified" || c.VerifierAgentId == "" || c.Evidence == "" {
+				return r.ID, problem, nil
+			}
+		}
+		if reason, err := validateImportRecords(ctx, q, project, checks); reason != "" || err != nil {
+			return r.ID, reason, err
+		}
+	}
+	for _, item := range items {
+		if !item.Pending && !item.Exclusion && !item.Dropped && !item.Removed {
+			return "", "Assign all approved requirements before delivery.", nil
+		}
+	}
+	if len(all) == 0 {
+		return "", "An import needs at least one verified deliverable.", nil
+	}
+	return "", "", nil
+}
+
+// On the next idle turn recheck the existing submission. Preserve its original
+// evidence and history. The team only redoes work if the new review finds a gap.
+func (b *Board) reopenImportReview(ctx context.Context, tx *store.Tx, p project, id string, w *webv1.Workflow, reason string) error {
+	s, ok, err := readSprint(ctx, tx, p.ID, id)
+	if err != nil || !ok {
+		return err
+	}
+	var text string
+	err = tx.QueryRow(ctx, "SELECT text FROM sprint_outputs WHERE sprint_id=$1 AND phase_id='collect' ORDER BY number DESC LIMIT 1", id).Scan(&text)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if text == "" {
+		text = reason
+	}
+	// Resubmit the original collect output through the normal notification path.
+	s.PhaseID = "collect"
+	return b.moveSprint(ctx, tx, p, s, w, workflow.Phase(w, "verify"), output{text: text}, "")
+}

@@ -291,10 +291,29 @@ func TestReviewClosedNeedsThisSprintsProductReview(t *testing.T) {
 	f.write("Record a product review and a plan review", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO review_series (id, project_id, sprint_id, kind, state)
 VALUES ('clean', 'p1', $1, 2, 2), ('plan', 'p1', $2, 1, 2)`, clean, waiting)
+		if err != nil {
+			return err
+		}
+		candidate, err := ProductCandidate(ctx, tx, clean)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO review_rounds (series_id, number, mode, candidate_sha256, closed_at)
+VALUES ('clean',1,1,$1,transaction_timestamp())`, candidate)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `
+INSERT INTO tasks (id,project_id,sprint_id,number,title,brief,kind,files,depends_on,done_when,complexity,state,added_by_owner,series_id,round,verdict,completed_by_agent_id,summary)
+VALUES ('verdict','p1',$1,1,'Review','Review reports.',3,'{}','{}','',1,'done',false,'clean',1,1,'reviewer-1','I opened the report.')`, clean)
 		return err
 	})
 	if err := f.leadMove(clean, "handover", false); err != nil {
 		t.Fatal(err)
+	}
+	checks := f.sprint("p1", clean).GetAcceptance()
+	if len(checks) != 1 || checks[0].GetVerifierAgentId() != "reviewer-1" || checks[0].GetState() != "verified" || checks[0].GetEvidence() != "I opened the report." {
+		t.Fatalf("The product review lost its evidence on the sprint: %v", checks)
 	}
 	sentence := gateRefusal(f.leadMove(waiting, "handover", true))
 	if !strings.Contains(sentence, "product review") {
@@ -312,9 +331,176 @@ VALUES ('clean', 'p1', $1, 2, 2), ('plan', 'p1', $2, 1, 2)`, clean, waiting)
 	f.write("Accept the product review", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO review_series (id, project_id, sprint_id, kind, state)
 VALUES ('accepted', 'p1', $1, 2, 5)`, waiting)
+		if err != nil {
+			return err
+		}
+		candidate, err := ProductCandidate(ctx, tx, waiting)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO review_rounds (series_id, number, mode, candidate_sha256, closed_at)
+VALUES ('accepted',1,1,$1,transaction_timestamp())`, candidate)
 		return err
 	})
 	if err := f.leadMove(waiting, "handover", false); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestProjectCompletionNeedsCurrentDelivery(t *testing.T) {
+	f := newFixture(t)
+	f.board.SetProjectValues(func(context.Context, *store.Tx, string) (*webv1.ProjectSettings, error) {
+		return &webv1.ProjectSettings{AgentReview: proto.Bool(false)}, nil
+	})
+	written, err := f.writeEndResult(lead, &linkv1.WriteEndResultRequest{Statements: []*linkv1.StatementSpec{
+		{Text: "Index every report."}, {Text: "Exclude exports.", Exclusion: true},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write("Agree to the statements", func(ctx context.Context, tx *store.Tx) error {
+		return f.board.AgreeEndResult(ctx, tx, "p1", written.GetRevision())
+	})
+	f.leaveDefine(lead)
+	move := func(to string) error {
+		_, err := call(f, func(ctx context.Context, tx *store.Tx) (*linkv1.MoveProjectResult, error) {
+			return f.board.MoveProject(ctx, tx, lead, &linkv1.MoveProjectRequest{ToPhaseId: to})
+		})
+		return err
+	}
+	if reason := gateRefusal(move("running")); !strings.Contains(reason, "E1") {
+		t.Fatalf("An uncovered requirement returned %q.", reason)
+	}
+	_, err = call(f, func(ctx context.Context, tx *store.Tx) (string, error) {
+		return f.board.ownerMoveProject(ctx, tx, "p1", "running")
+	})
+	var owner ownerError
+	if !errors.As(err, &owner) || owner.code != codeFailedPrecondition || !strings.Contains(owner.sentence, "E1") {
+		t.Fatalf("An owner move past an uncovered requirement returned %v.", err)
+	}
+	id := must(f, "Plan the sprint", func(ctx context.Context, tx *store.Tx) (*linkv1.PlanSprintResult, error) {
+		return f.board.PlanSprint(ctx, tx, lead, &linkv1.PlanSprintRequest{Name: "Reports", Goal: "Index reports.", Statements: []uint32{1}})
+	}).GetSprintId()
+	if reason := gateRefusal(move("running")); !strings.Contains(reason, "sprint 1") {
+		t.Fatalf("An unfinished sprint returned %q.", reason)
+	}
+	spec := build("index", []string{"index.go"})
+	spec.Kind = linkv1.TaskKind_TASK_KIND_OTHER
+	task := f.add(id, spec)[0].GetTaskId()
+	if _, err := f.claim(builder1, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.finish(builder1, &linkv1.FinishTaskRequest{TaskId: task, Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Indexed every report."})
+	for _, to := range []string{"build", "verify", "review", "handover"} {
+		if err := f.leadMove(id, to, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(f, "Complete the sprint", func(ctx context.Context, tx *store.Tx) (string, error) {
+		if current, err := ProductReviewCurrent(ctx, tx, id); err != nil || current {
+			t.Fatalf("The disabled review showed as verified (%t, %v).", current, err)
+		}
+		return f.board.ownerMoveSprint(ctx, tx, id, "done", false)
+	})
+	if err := move("running"); err != nil {
+		t.Fatal(err)
+	}
+	if err := move("design"); err != nil {
+		t.Fatal(err)
+	}
+	f.write("Change the requirement", func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE end_result_statements SET revision=revision+1 WHERE project_id='p1' AND number=1")
+		return err
+	})
+	if reason := gateRefusal(move("running")); !strings.Contains(reason, "E1") {
+		t.Fatalf("A changed requirement reused the previous delivery (%q).", reason)
+	}
+}
+
+func TestHandoverAndDoneBothRecheckTasks(t *testing.T) {
+	for _, to := range []string{"handover", "done"} {
+		t.Run(to, func(t *testing.T) {
+			f := newFixture(t)
+			id := f.plan(lead, "Late task").GetSprintId()
+			for _, phase := range []string{"build", "verify", "review", "handover"} {
+				if phase == to {
+					break
+				}
+				if err := f.leadMove(id, phase, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.add(id, build("late change", []string{"late.go"}))
+			for _, m := range f.sprint("p1", id).GetNextMoves() {
+				if m.ToPhaseId == to && m.GetMet() {
+					t.Fatal("The board offered completion with a queued task.")
+				}
+			}
+			_, err := call(f, func(ctx context.Context, tx *store.Tx) (string, error) {
+				return f.board.ownerMoveSprint(ctx, tx, id, to, true)
+			})
+			var refusal ownerError
+			if !errors.As(err, &refusal) || refusal.code != codeFailedPrecondition || !strings.Contains(refusal.sentence, "not done") {
+				t.Fatalf("The owner's move past a queued task returned %v.", err)
+			}
+			if to == "handover" && !strings.Contains(gateRefusal(f.leadMove(id, to, false)), "not done") {
+				t.Fatal("The lead bypassed the late task.")
+			}
+		})
+	}
+}
+
+func TestProductEvidenceRejectsStaleIdentifiers(t *testing.T) {
+	checks := productChecks(&webv1.Sprint{Id: "sprint", Goal: "Find every report."}, nil, nil)
+	if err := productEvidence(checks, "0123456789abcdef-1: The previous result passed."); err == nil {
+		t.Fatal("A stale product check counted as a single prose summary.")
+	}
+	if err := productEvidence(checks, "I confirmed the search returned every report."); err != nil {
+		t.Fatalf("The single prose check was rejected. %v", err)
+	}
+}
+
+func TestLongProductReviewBriefKeepsAllKeys(t *testing.T) {
+	f := newFixture(t)
+	var statements []*linkv1.StatementSpec
+	var numbers []uint32
+	for i := 1; i <= 20; i++ {
+		statements = append(statements, &linkv1.StatementSpec{Text: strings.Repeat("Search the current project. ", 60)})
+		numbers = append(numbers, uint32(i))
+	}
+	written, err := f.writeEndResult(lead, &linkv1.WriteEndResultRequest{Statements: statements})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write("Agree to the statements", func(ctx context.Context, tx *store.Tx) error {
+		return f.board.AgreeEndResult(ctx, tx, "p1", written.Revision)
+	})
+	f.leaveDefine(lead)
+	sprint := must(f, "Plan the sprint", func(ctx context.Context, tx *store.Tx) (*linkv1.PlanSprintResult, error) {
+		return f.board.PlanSprint(ctx, tx, lead, &linkv1.PlanSprintRequest{Name: "Search", Goal: "Search reports.", Statements: numbers})
+	}).GetSprintId()
+	spec := build("review", nil)
+	spec.Kind = linkv1.TaskKind_TASK_KIND_REVIEW
+	task := f.add(sprint, spec)[0].GetTaskId()
+	f.write("Link the product review", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "INSERT INTO review_series (id,project_id,sprint_id,kind,state) VALUES ('product','p1',$1,2,1)", sprint); err != nil {
+			return err
+		}
+		return JoinRound(ctx, tx, task, "product", 1)
+	})
+	brief := must(f, "Read the product review", func(ctx context.Context, tx *store.Tx) (string, error) {
+		return Brief(ctx, tx, task)
+	})
+	if !strings.Contains(brief, "scope_after 0") {
+		t.Fatal("The reviewer did not receive paging instructions for long statements.")
+	}
+	checks := f.sprint("p1", sprint).GetAcceptance()
+	if len(checks) != len(numbers) {
+		t.Fatalf("The sprint displayed %d checks for %d statements.", len(checks), len(numbers))
+	}
+	for _, c := range checks {
+		if !strings.Contains(brief, c.Id) {
+			t.Fatalf("The brief omitted product check %q.", c.Id)
+		}
 	}
 }

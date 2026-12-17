@@ -1,0 +1,108 @@
+// A repository survey proposes one diagnostic assignment. The import lead turns
+// it into three checks. The leads and the two reviewers use the scripted adapter.
+import { expect, test, type APIRequestContext } from '@playwright/test';
+import { exact, machine, plan, record, signIn, text } from './support';
+
+// Each call holds until the previous board update supplies its real identifier.
+const startWorker = (name: string) => ({ call: { tool: 'start_worker', result: name, arguments_file: name + '-arguments' } });
+
+async function startAgent(request: APIRequestContext, name: string, args: Record<string, unknown>) {
+  expect((await request.post('/.harness/arguments?name=' + name + '-arguments', { data: args })).status()).toBe(204);
+  const call = await record(request, name) as { result?: { isError?: boolean; content: { text: string }[] } };
+  expect(call.result?.isError, JSON.stringify(call)).toBeFalsy();
+  const worker = JSON.parse(call.result!.content[0]!.text);
+  expect(worker.worker_id).toBeTruthy();
+  expect(worker.harness).toBe(args.role === 'reviewer' ? 'codex' : 'claude');
+  return worker.worker_id as string;
+}
+
+test('an approved import requires all three checks even without child tasks', async ({ page, request }) => {
+  await signIn(page);
+  const tree = page.getByRole('navigation', { name: 'Repositories', ...exact });
+  const repo = tree.getByRole('link', { name: 'browser-repository', ...exact });
+  await expect(repo).toBeVisible();
+  const repositoryId = /\/r\/([^/?#]+)/.exec((await repo.getAttribute('href'))!)![1];
+  const title = 'Verify the source inventory';
+  await plan(page.request, { turns: [[
+    { call: { tool: 'set_read_up', result: 'summary', arguments: { text: 'The repository has one tracked source file.' } } },
+    { call: { tool: 'ask_owner', result: 'proposal', arguments: { question: 'Verify the source inventory?', import_deliverables: [title] } } },
+  ]] });
+  const created = await page.request.post('/lgtm.v1.ProjectService/CreateProject', {
+    headers: { 'Lgtm-Request-Key': crypto.randomUUID(), 'Connect-Protocol-Version': '1' },
+    data: { clientId: (await machine(page.request)).id, repositoryId, goal: 'Survey the repository.', importRepository: true,
+      kind: 'PROJECT_KIND_REPOSITORY', permissionLevel: 'PERMISSION_LEVEL_EDIT_WITHOUT_ASKING' },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  await page.goto('/#/r/' + repositoryId);
+  const dock = page.locator('[data-waiting-dock]');
+  const start = dock.getByRole('radio', { name: /Start import project/ });
+  await expect(start).toBeVisible();
+  const exclusion = 'Leave the source files untouched.';
+  const checks = ['Identify the tracked file.', 'Report its contents.', 'Preserve the checkout.'];
+  await plan(page.request, { turns: [[
+    { call: { tool: 'write_end_result', result: 'requirements', arguments: {
+      statements: [{ number: 1, text: checks.map(check => '- ' + check).join('\n') }, { text: exclusion, exclusion: true }],
+    } } },
+    text('The three checks are ready.'),
+    startWorker('team'), startWorker('partial'), startWorker('complete'),
+  ], [text('Waiting for verification.')]] });
+  await start.check();
+  await dock.getByRole('button', { name: 'Send answer', ...exact }).click();
+  const requirements = page.getByRole('complementary', { name: 'Import requirements' });
+  await expect(requirements).toContainText(checks[2]!);
+  await requirements.getByRole('button', { name: 'Approve requirements and start import' }).click();
+  await expect(page.getByRole('heading', { name: 'Import deliverables', ...exact })).toBeVisible();
+  const project = /#\/p\/([^/?]+)/.exec(page.url())![1];
+  await page.goto('/#/p/' + project + '/center');
+  const acceptance = page.getByRole('region', { name: 'Acceptance' });
+  await expect(acceptance).toContainText('0 of 3 verified');
+  await page.goto('/#/p/' + project + '/board');
+  const card = page.locator('.sprint-card');
+  await expect(card.getByRole('heading')).toHaveText(title);
+  await card.getByRole('link', { name: '0 of 3 verified' }).click();
+  const panel = page.getByRole('tabpanel', { name: 'Acceptance' });
+  await expect(panel.getByText('Waiting for evidence', exact)).toHaveCount(3);
+  for (const check of checks) await expect(panel).toContainText(check);
+  const sprint = /\/sprint\/([^/?]+)/.exec(page.url())![1];
+  const ids = await panel.locator('[data-check-id]').evaluateAll(rows => rows.map(row => row.getAttribute('data-check-id')));
+  expect(new Set(ids).size).toBe(3);
+  await page.getByRole('tab', { name: 'Tasks', ...exact }).click();
+  await expect(page.getByText('No tasks', exact)).toBeVisible();
+  await page.getByRole('tab', { name: 'Acceptance', ...exact }).click();
+
+  await plan(request, { turns: [[{ call: { tool: 'move_sprint', result: 'submitted', arguments: {
+    sprint_id: sprint, to_phase_id: 'verify', output: 'The original tracked file contains fixture. No edits.',
+  } } }]] });
+  const team = await startAgent(request, 'team', { role: 'team_lead', sprint_id: sprint, work_area: 'backend', task: title });
+  await expect(panel.getByText('Under review', exact)).toHaveCount(3);
+  const evidence = ['One tracked file, src/tracked.', 'The only line reads fixture.', 'The tracked file is unchanged.'];
+  // The complete verdict comes after the notice preview's 4,096-byte limit.
+  const verdict = (n: number) => text((n === ids.length ? 'x'.repeat(4097) + '\n' : '') + JSON.stringify({
+    pass: true, findings: [], checks: ids.slice(0, n).map((id, i) => ({ id, evidence: evidence[i] })),
+  }));
+  const review = { role: 'reviewer', reviewed_subject_id: team, work_area: 'backend', task: 'Verify the inventory.',
+    complexity: 'medium', complexity_reason: 'Inspect the checkout and all three requirements.', permission_level: 'read_only' };
+  await plan(request, { codex: true, turns: [[verdict(1)]] });
+  const first = await startAgent(request, 'partial', review);
+  // A newly launched reviewer may appear idle before it receives its opening turn.
+  await page.goto('/#/p/' + project + '/conversation/' + first);
+  await expect(page.getByText(/One tracked file, src\/tracked/).first()).toBeVisible({ timeout: 15000 });
+  await page.goto('/#/p/' + project + '/agents');
+  const idle = page.getByRole('region', { name: 'Idle', ...exact });
+  await expect(idle.locator('a.name[href$="/conversation/' + first + '"]')).toBeVisible();
+  const journal = await (await request.get('/.harness/record?name=reviewer-journal')).text();
+  await page.goto('/#/p/' + project + '/sprint/' + sprint + '/acceptance');
+  await expect(panel.getByText('Under review', exact)).toHaveCount(3);
+  await expect(panel).toContainText('0 of 3 verified');
+  await plan(request, { codex: true, turns: [[verdict(3)]] });
+  const next = await startAgent(request, 'complete', review);
+  expect(next).not.toBe(first);
+  await expect(panel).toContainText('3 of 3 verified');
+  for (const proof of evidence) await expect(panel).toContainText(proof);
+  await page.reload();
+  await expect(panel).toContainText('3 of 3 verified');
+  await expect(panel).toContainText('Submission 1');
+  for (const proof of evidence) await expect(panel).toContainText(proof);
+  expect(journal.includes(exclusion), 'The reviewer received the exclusion').toBe(true);
+  for (const id of ids) expect(journal.includes(id!), 'The reviewer received ' + id).toBe(true);
+});

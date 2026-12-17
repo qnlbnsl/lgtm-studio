@@ -1,6 +1,7 @@
 package linktest
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -36,13 +37,13 @@ func TestPartThreeCRounds(t *testing.T) {
 				sevenCall(sprintSevenCall{Tool: "plan_sprint", Result: "plan", Arguments: map[string]any{
 					"name": "Parser", "goal": "Parse the language."}}),
 			}
-			turn = append(turn, call("start_review_round", "p1"), call("close_review_round", "p1-closed"),
+			turn = append(turn, call("start_review_round", "p1"), call("add_tasks", "p1-added"), call("start_worker", "p1-worker"), call("close_review_round", "p1-closed"),
 				call("start_review_round", "p2"),
 				call("move_sprint", "built"), call("move_sprint", "verified"), call("move_sprint", "reviewed"),
-				call("start_review_round", "r1"), call("close_review_round", "r1-closed"),
-				call("start_review_round", "r2"), call("close_review_round", "r2-closed"),
+				call("start_review_round", "r1"), call("add_tasks", "r1-added"), call("assign_task", "r1-worker"), call("close_review_round", "r1-closed"),
+				call("start_review_round", "r2"), call("add_tasks", "r2-added"), call("assign_task", "r2-worker"), call("close_review_round", "r2-closed"),
 				call("start_review_round", "r3"), call("add_tasks", "r3-added"), call("read_task", "lead-scope"),
-				call("start_worker", "r3-reviewer"),
+				call("assign_task", "r3-assigned"),
 				call("close_review_round", "r3-closed"),
 				call("move_sprint", "early"),
 				call("start_review_round", "r4"), call("add_tasks", "r4-added"), call("assign_task", "r4-assigned"),
@@ -55,10 +56,12 @@ func TestPartThreeCRounds(t *testing.T) {
 				sevenText("the lead ran the reviews"))
 			config.Turns = [][]sprintSevenAction{turn}
 		case 1:
-			// The reviewer reviews round 3 on its start, and rounds 4 and 5 when the lead gives it
-			// their review tasks.
+			// One independent reviewer receives each assignment in a separate turn.
 			config.Turns = [][]sprintSevenAction{
-				{call("read_task", "scope"), call("finish_task", "r3-found"), sevenText("the reviewer reviewed round 3")},
+				{call("read_task", "scope"), call("finish_task", "p1-pass"), sevenText("plan reviewed")},
+				{call("finish_task", "r1-pass"), sevenText("first product review")},
+				{call("finish_task", "r2-pass"), sevenText("second product review")},
+				{call("finish_task", "r3-found"), sevenText("the reviewer reviewed round 3")},
 				{call("finish_task", "r4-found"), sevenText("the reviewer reviewed round 4")},
 				{call("finish_task", "r5-found"), sevenText("the reviewer reviewed round 5")},
 			}
@@ -118,6 +121,9 @@ func TestPartThreeCRounds(t *testing.T) {
 	}
 
 	plan := open("p1", "plan", 1, "full")
+	reviews := passingReviewer{}
+	reviews.pass(t, f, leadStart, sprintID, "p1", 1, true)
+	reviewer, reviewerStart := reviews.id, reviews.start
 	closeRound("p1-closed", plan, 1, "clean")
 	f.writeArguments(t, leadStart, "p2-args", map[string]any{"sprint_id": sprintID, "kind": "plan", "scope_change": "Correct wording."})
 	f.refusedWith(t, leadStart, lead, "p2", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_REVIEW_CLEAN,
@@ -131,8 +137,10 @@ func TestPartThreeCRounds(t *testing.T) {
 		}
 	}
 	product := open("r1", "product", 1, "full")
+	reviews.pass(t, f, leadStart, sprintID, "r1", 2, false)
 	closeRound("r1-closed", product, 1, "clean")
 	open("r2", "product", 2, "full")
+	reviews.pass(t, f, leadStart, sprintID, "r2", 3, false)
 	closeRound("r2-closed", product, 2, "clean")
 
 	// LC1. Round 3 is a full review. Its reviewer's finding of risk 200 is a major, which stays
@@ -140,7 +148,7 @@ func TestPartThreeCRounds(t *testing.T) {
 	open("r3", "product", 3, "full")
 	f.writeArguments(t, leadStart, "r3-added-args", map[string]any{"sprint_id": sprintID,
 		"tasks": []any{partThreeCReviewTask("correctness")}})
-	first := partThreeATaskIDs(t, f.succeeded(t, leadStart, "r3-added"))["1.1"]
+	first := partThreeATaskIDs(t, f.succeeded(t, leadStart, "r3-added"))["1.4"]
 	f.waitThread(t, lead, "the lead's completed compaction", func(items []*webv1.ThreadItem) bool {
 		return len(stageTwoNotes(items, webv1.ThreadNoteKind_THREAD_NOTE_KIND_COMPACTED)) > 0
 	})
@@ -148,24 +156,19 @@ func TestPartThreeCRounds(t *testing.T) {
 	if scope := partThreeAText(f.succeeded(t, leadStart, "lead-scope"), "scope"); !strings.Contains(scope, "E3 (excluded by owner)") {
 		t.Fatalf("After compaction the lead read %q.", scope)
 	}
-	f.writeArguments(t, leadStart, "r3-reviewer-args", partThreeCStartReviewer(first))
-	reviewer := partThreeAText(f.succeeded(t, leadStart, "r3-reviewer"), "worker_id")
-	reviewerStart, _ := f.startAgentOf(t, reviewer)
-	f.writeArguments(t, reviewerStart, "scope-args", map[string]any{"task_id": first, "scope_after": 0})
-	if scope := partThreeAText(f.succeeded(t, reviewerStart, "scope"), "scope"); !strings.Contains(scope, "E3 (excluded by owner)") {
-		t.Fatalf("The new reviewer read %q.", scope)
-	}
+	f.writeArguments(t, leadStart, "r3-assigned-args", map[string]any{"task_id": first, "worker_id": reviewer})
+	f.succeeded(t, leadStart, "r3-assigned")
 	review := func(name, taskID string, finding map[string]any) {
 		t.Helper()
 		f.writeArguments(t, reviewerStart, name+"-args", map[string]any{"task_id": taskID, "outcome": "complete",
-			"summary": "The review of " + name + ".", "grade": 7, "findings": []any{finding}})
+			"summary": "The review of " + name + ".", "verdict": "changes", "grade": 7, "findings": []any{finding}})
 		if state := partThreeAText(f.succeeded(t, reviewerStart, name), "state"); state != "done" {
 			t.Fatalf("The reviewer's finish_task %s returned the state %q, want done.", name, state)
 		}
 	}
 	review("r3-found", first, partThreeCProductFinding("E1", 200, "The lexer drops the last token."))
-	if task := partThreeALabel(f.tasks(t, project), "1.1"); task.GetSeriesId() != product || task.GetRound() != 3 {
-		t.Fatalf("WatchTasks showed review task 1.1 in series %q round %d, want round 3 of the product review.",
+	if task := partThreeALabel(f.tasks(t, project), "1.4"); task.GetSeriesId() != product || task.GetRound() != 3 {
+		t.Fatalf("WatchTasks showed review task 1.4 in series %q round %d, want round 3 of the product review.",
 			task.GetSeriesId(), task.GetRound())
 	}
 	closeRound("r3-closed", product, 3, "open")
@@ -194,7 +197,7 @@ func TestPartThreeCRounds(t *testing.T) {
 		f.succeeded(t, leadStart, name+"-assigned")
 		return taskID
 	}
-	second := assignReview("r4", "1.2", "errors")
+	second := assignReview("r4", "1.5", "errors")
 	review("r4-found", second, partThreeCProductFinding("E2", 250, "The parser stops at the first error."))
 	closeRound("r4-closed", product, 4, "waiting_for_approval")
 
@@ -214,7 +217,7 @@ func TestPartThreeCRounds(t *testing.T) {
 	}), 5); !round.GetApprovedByOwner() {
 		t.Fatal("WatchReviews did not show round 5 as approved by the owner.")
 	}
-	third := assignReview("r5", "1.3", "errors again")
+	third := assignReview("r5", "1.6", "errors again")
 	review("r5-found", third, partThreeCProductFinding("E1", 450, "The lexer still drops the last token."))
 	closeRound("r5-closed", product, 5, "waiting_for_approval")
 	if finding := partThreeCFindingOf(partThreeCRound(f.series(t, project, product, "round 5 closed",
@@ -244,4 +247,31 @@ func TestPartThreeCRounds(t *testing.T) {
 		t.Fatalf("WatchReviews showed %d rounds of the product review, want 5, with round 3 full and round 4 for blockers and majors.",
 			len(accepted.GetRounds()))
 	}
+}
+
+// A passing round uses the same assignment path as a round with findings.
+type passingReviewer struct{ id, start string }
+
+func (r *passingReviewer) pass(t *testing.T, f *partThreeCFixture, leadStart, sprintID, name string, taskNumber int, checkScope bool) {
+	t.Helper()
+	f.writeArguments(t, leadStart, name+"-added-args", map[string]any{"sprint_id": sprintID,
+		"tasks": []any{partThreeCReviewTask("correctness")}})
+	task := partThreeATaskIDs(t, f.succeeded(t, leadStart, name+"-added"))[fmt.Sprintf("1.%d", taskNumber)]
+	if r.id == "" {
+		f.writeArguments(t, leadStart, name+"-worker-args", partThreeCStartReviewer(task))
+		r.id = partThreeAText(f.succeeded(t, leadStart, name+"-worker"), "worker_id")
+		r.start, _ = f.startAgentOf(t, r.id)
+	} else {
+		f.writeArguments(t, leadStart, name+"-worker-args", map[string]any{"task_id": task, "worker_id": r.id})
+		f.succeeded(t, leadStart, name+"-worker")
+	}
+	if checkScope {
+		f.writeArguments(t, r.start, "scope-args", map[string]any{"task_id": task, "scope_after": 0})
+		if scope := partThreeAText(f.succeeded(t, r.start, "scope"), "scope"); !strings.Contains(scope, "E3 (excluded by owner)") {
+			t.Fatalf("The new reviewer read %q.", scope)
+		}
+	}
+	f.writeArguments(t, r.start, name+"-pass-args", map[string]any{"task_id": task, "outcome": "complete",
+		"verdict": "pass", "summary": "Reviewed the agreed behavior.", "grade": 9})
+	f.succeeded(t, r.start, name+"-pass")
 }

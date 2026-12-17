@@ -192,3 +192,13 @@ A task is the only context the worker has. Write it so that it stands alone.
 - At the end of a piece of work or a pause, report what was planned, built, tested and merged, each with its evidence.
 - List the open risks and the questions still unanswered.
 - Stop every worker that is no longer needed.
+
+
+## Give each assignment a subject and checks
+
+Use short titles that describe the outcome. Put instructions in the brief.
+For a worker without a task or sprint, begin the opening message with `Subject: ` and a short title on its own line.
+Write each acceptance check on a separate line starting with a dash and a space in the requirement or in `done_when`.
+Keep the agreed exclusions. Split a task before assignment if it needs more than 128 checks.
+When a worker needs a commit for review, inspect and commit the tested candidate on its branch and send the identifier back while the worker holds the task.
+Wait for an independent review before integrating the candidate.

@@ -1,6 +1,7 @@
 package board
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -159,6 +160,9 @@ func (b *Board) UpdateSprint(ctx context.Context, tx *store.Tx, callerID string,
 	}
 	if !found {
 		return nil, errSprintUnkown
+	}
+	if p.Import && (req.Goal != nil || req.Statements != nil) {
+		return nil, invalid("Import deliverables come from the agreed requirements. Change the draft in Define before starting work.")
 	}
 	fields := sprintFields{
 		name: req.Name, goal: req.Goal, epic: req.Epic, plan: req.Plan, planPath: req.PlanPath,
@@ -346,7 +350,7 @@ func sprintFixReason(ctx context.Context, q querier, sprintID string) (*string, 
 
 // sprintFacts reads what the gates of a sprint's moves need: the counts of its open tasks and of
 // its tasks in review, and whether it is a fix sprint.
-func sprintFacts(ctx context.Context, q querier, sprint sprintRow, usersCannotSee bool) (workflow.Facts, error) {
+func sprintFacts(ctx context.Context, q querier, sprint sprintRow, w *webv1.Workflow, usersCannotSee bool) (workflow.Facts, error) {
 	facts := workflow.Facts{Fix: sprint.Fix, UsersCannotSee: usersCannotSee}
 	err := q.QueryRow(ctx, `
 SELECT count(*) FILTER (WHERE state NOT IN ('done', 'dropped')), count(*) FILTER (WHERE state = 'review')
@@ -356,13 +360,21 @@ FROM tasks WHERE sprint_id = $1`, sprint.ID).Scan(&facts.OpenTasks, &facts.Tasks
 	}
 	holds, err := reviewHolds(ctx, q, []string{sprint.ID})
 	hold := holds[sprint.ID]
-	facts.ProductReviewMissing = hold.productMissing
+	facts.ProductReviewMissing = hold.needsReview(w)
+	facts.ProductReviewStale = hold.stale
+	facts.PlanReviewOpen = hold.planOpen
 	facts.ProductReviewOpen, facts.StuckWaiting = hold.productOpen, hold.stuck
 	return facts, err
 }
 
 // reviewHold is what the review series of a sprint add to the gate review_closed from sprint C.
-type reviewHold struct{ productMissing, productOpen, stuck bool }
+type reviewHold struct{ productMissing, productOpen, stuck, planOpen, stale, workDone bool }
+
+// Review can be disabled for a sprint that delivered work. An empty
+// sprint needs a real verdict even when the outcome already existed.
+func (h reviewHold) needsReview(w *webv1.Workflow) bool {
+	return h.productMissing && workflow.Phase(w, "import") == nil && (w.GetSettings().GetAgentReview() || !h.workDone)
+}
 
 // reviewHolds serves both the move and its preview. A sprint delivers the active statements
 // it names in its project's end result. Exclusions describe work outside that result.
@@ -375,7 +387,19 @@ SELECT s.id,
              AND NOT e.removed AND NOT e.exclusion
        ),
        product.id IS NOT NULL AND product.state NOT IN (2, 5),
-       EXISTS (SELECT FROM review_series r WHERE r.sprint_id = s.id AND r.state = 3)
+       EXISTS (SELECT FROM review_series r WHERE r.sprint_id = s.id AND r.state = 3),
+       EXISTS (SELECT 1 FROM review_series r WHERE r.sprint_id=s.id AND r.kind=1 AND r.state NOT IN (2,5)),
+       EXISTS (SELECT 1 FROM tasks t WHERE t.sprint_id=s.id AND t.kind<>3 AND t.state='done'),
+       product.id IS NOT NULL AND product.state IN (2,5),
+       (SELECT r.candidate_sha256 FROM review_rounds r
+         WHERE r.series_id=product.id AND r.closed_at IS NOT NULL
+           AND r.number=(SELECT max(latest.number) FROM review_rounds latest WHERE latest.series_id=product.id)
+           AND (product.state=5 OR (EXISTS (
+                SELECT 1 FROM tasks t WHERE t.series_id=r.series_id AND t.round=r.number
+                  AND t.state='done' AND t.verdict=1 AND t.completed_by_agent_id IS NOT NULL)
+             AND NOT EXISTS (
+                SELECT 1 FROM tasks t WHERE t.series_id=r.series_id AND t.round=r.number
+                  AND (t.state<>'done' OR t.verdict IS DISTINCT FROM 1 OR t.completed_by_agent_id IS NULL)))))
 FROM sprints s LEFT JOIN review_series product ON product.sprint_id = s.id AND product.kind = 2
 WHERE s.id = ANY($1)`, sprintIDs)
 	if err != nil {
@@ -383,15 +407,33 @@ WHERE s.id = ANY($1)`, sprintIDs)
 	}
 	defer rows.Close()
 	holds := map[string]reviewHold{}
+	candidates := map[string][]byte{}
 	for rows.Next() {
 		var id string
 		var hold reviewHold
-		if err := rows.Scan(&id, &hold.productMissing, &hold.productOpen, &hold.stuck); err != nil {
+		var closed bool
+		var candidate []byte
+		if err := rows.Scan(&id, &hold.productMissing, &hold.productOpen, &hold.stuck, &hold.planOpen, &hold.workDone, &closed, &candidate); err != nil {
 			return nil, err
+		}
+		if closed {
+			candidates[id] = candidate
 		}
 		holds[id] = hold
 	}
-	return holds, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for id, candidate := range candidates {
+		current, err := ProductCandidate(ctx, q, id)
+		if err != nil {
+			return nil, err
+		}
+		h := holds[id]
+		h.stale = !bytes.Equal(current, candidate)
+		holds[id] = h
+	}
+	return holds, nil
 }
 
 // MoveSprint is the lead's tool move_sprint. The lead makes the moves that the sprint's workflow
@@ -421,12 +463,15 @@ func (b *Board) MoveSprint(ctx context.Context, tx *store.Tx, callerID string, r
 	if err != nil {
 		return nil, err
 	}
-	facts, err := sprintFacts(ctx, tx, sprint, req.GetUsersCannotSee())
+	facts, err := sprintFacts(ctx, tx, sprint, w, req.GetUsersCannotSee())
 	if err != nil {
 		return nil, err
 	}
 	if err := checkLeadGate(move, facts); err != nil {
 		return nil, err
+	}
+	if reason := completionHold(w, sprint.PhaseID, move.GetToPhaseId(), facts); reason != "" {
+		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GATE_NOT_MET, reason)
 	}
 	if evidenceMove(w, sprint.PhaseID, move.GetToPhaseId()) {
 		if reason, err := sprintEvidence(ctx, tx, w, sprint.ID); err != nil {
@@ -485,11 +530,18 @@ func (b *Board) moveSprint(ctx context.Context, tx *store.Tx, p project, sprint 
 			return invalid("Provide the verified result of this import deliverable.")
 		}
 	}
+	var accepted []byte
+	if !p.Import && phase.GetLane() == webv1.SprintLane_SPRINT_LANE_DONE {
+		var err error
+		if accepted, err = ProductCandidate(ctx, tx, sprint.ID); err != nil {
+			return err
+		}
+	}
 	_, err := tx.Exec(ctx, `
-UPDATE sprints SET phase_id = $2, lane = $3, phase_entered_at = transaction_timestamp(),
+UPDATE sprints SET phase_id = $2, lane = $3, phase_entered_at = transaction_timestamp(), accepted_sha256 = $6,
     rank = CASE WHEN lane = $3 THEN rank
         ELSE coalesce((SELECT max(rank) FROM sprints WHERE project_id = $4 AND lane = $3), 0) + $5 END
-WHERE id = $1`, sprint.ID, phase.GetId(), int32(phase.GetLane()), p.ID, rankStep)
+WHERE id = $1`, sprint.ID, phase.GetId(), int32(phase.GetLane()), p.ID, rankStep, accepted)
 	if err != nil {
 		return err
 	}
@@ -573,7 +625,7 @@ func (b *Board) ownerMoveSprint(ctx context.Context, tx *store.Tx, sprintID, toP
 	if err != nil {
 		return "", err
 	}
-	facts, err := sprintFacts(ctx, tx, sprint, false)
+	facts, err := sprintFacts(ctx, tx, sprint, w, false)
 	if err != nil {
 		return "", err
 	}
@@ -583,6 +635,9 @@ func (b *Board) ownerMoveSprint(ctx context.Context, tx *store.Tx, sprintID, toP
 		return "", errOwnerNoMove
 	case !met && !override:
 		return "", ownerError{code: codeFailedPrecondition, sentence: sentence}
+	}
+	if reason := completionHold(w, sprint.PhaseID, toPhaseID, facts); reason != "" {
+		return "", ownerError{code: codeFailedPrecondition, sentence: reason}
 	}
 	if evidenceMove(w, sprint.PhaseID, toPhaseID) {
 		if reason, err := sprintEvidence(ctx, tx, w, sprint.ID); err != nil {
@@ -689,7 +744,7 @@ func (b *Board) ownerRankSprint(ctx context.Context, tx *store.Tx, sprintID stri
 const sprintSelect = `
 SELECT s.id, s.project_id, s.number, s.name, s.goal, s.epic, s.priority, s.phase_id, s.lane, s.rank,
     s.depends_on, s.plan, s.plan_path, s.workflow_sha256, s.created_at, s.phase_entered_at, s.fix, s.fix_reason,
-    s.statements, p.code, r.letters,
+    s.statements, p.code, r.letters, coalesce(s.acceptance_result,''),
     count(t.id) FILTER (WHERE t.state = 'queued'), count(t.id) FILTER (WHERE t.state = 'claimed'),
     count(t.id) FILTER (WHERE t.state = 'review'), count(t.id) FILTER (WHERE t.state = 'blocked'),
     count(t.id) FILTER (WHERE t.state = 'done'), count(t.id) FILTER (WHERE t.state = 'dropped')
@@ -703,7 +758,10 @@ func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*
 	if err != nil {
 		return nil, err
 	}
+	results := map[string]string{}
+	imports := map[string]bool{}
 	sprints, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.Sprint, error) {
+		var savedChecks string
 		var s webv1.Sprint
 		var counts webv1.TaskCounts
 		var number, priority, lane int32
@@ -711,7 +769,8 @@ func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*
 		var statements []int32
 		err := row.Scan(&s.Id, &s.ProjectId, &number, &s.Name, &s.Goal, &s.Epic, &priority, &s.PhaseId, &lane, &s.Rank,
 			&s.DependsOnSprintIds, &s.Plan, &s.PlanPath, &s.WorkflowSha256, &created, &entered, &s.Fix, &s.FixReason,
-			&statements, &s.ProjectCode, &s.RepositoryLetters, &counts.Queued, &counts.Claimed, &counts.Review, &counts.Blocked, &counts.Done, &counts.Dropped)
+			&statements, &s.ProjectCode, &s.RepositoryLetters, &savedChecks, &counts.Queued, &counts.Claimed, &counts.Review, &counts.Blocked, &counts.Done, &counts.Dropped)
+		results[s.Id] = savedChecks
 		s.Number, s.Label = uint32(number), strconv.Itoa(int(number))
 		s.Priority, s.Lane = webv1.SprintPriority(priority), webv1.SprintLane(lane)
 		s.TaskCounts, s.CreatedAt, s.PhaseEnteredAt = &counts, timestamppb.New(created), timestamppb.New(entered)
@@ -745,6 +804,7 @@ func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*
 			}
 			kept[key] = w
 		}
+		imports[s.Id] = w != nil && workflow.Phase(w, "import") != nil
 		counts := s.GetTaskCounts()
 		s.NextMoves = nextMoves(w, s.PhaseId, workflow.Facts{
 			OpenTasks:     int(counts.GetQueued() + counts.GetClaimed() + counts.GetReview() + counts.GetBlocked()),
@@ -752,7 +812,9 @@ func listSprints(ctx context.Context, q querier, where string, args ...any) ([]*
 			Fix:           s.GetFix(),
 			// The lead states it with the move, so a fix sprint shows the move as open.
 			UsersCannotSee:       true,
-			ProductReviewMissing: holds[s.Id].productMissing,
+			ProductReviewMissing: holds[s.Id].needsReview(w),
+			ProductReviewStale:   holds[s.Id].stale,
+			PlanReviewOpen:       holds[s.Id].planOpen,
 			ProductReviewOpen:    holds[s.Id].productOpen,
 			StuckWaiting:         holds[s.Id].stuck,
 		})
@@ -785,16 +847,37 @@ ORDER BY sprint_id, number`, ids)
 		output.At = timestamppb.New(at)
 		byID[sprintID].Outputs = append(byID[sprintID].Outputs, &output)
 	}
-	return sprints, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return sprints, sprintChecks(ctx, q, sprints, results, imports)
 }
 
-// nextMoves lists each move out of a phase, with whether its gate is met and the server's
-// sentence.
+// The completion checks apply to the owner's moves too, even when the
+// workflow permits overriding an earlier scheduling gate.
+func completionHold(w *webv1.Workflow, from, to string, facts workflow.Facts) string {
+	final := workflow.Phase(w, to).GetLane() == webv1.SprintLane_SPRINT_LANE_DONE
+	for _, move := range workflow.Moves(w, from, to) {
+		if move.GetGate() == workflow.GateReviewClosed {
+			final = true
+		}
+	}
+	if final {
+		if met, sentence := workflow.Evaluate(workflow.GateReviewClosed, facts); !met {
+			return sentence
+		}
+	}
+	return ""
+}
+
 func nextMoves(w *webv1.Workflow, phaseID string, facts workflow.Facts) []*webv1.GateState {
 	var moves []*webv1.GateState
 	for _, move := range w.GetMoves() {
 		if move.GetFromPhaseId() == phaseID {
 			met, sentence := workflow.Evaluate(move.GetGate(), facts)
+			if reason := completionHold(w, phaseID, move.GetToPhaseId(), facts); met && reason != "" {
+				met, sentence = false, reason
+			}
 			moves = append(moves, &webv1.GateState{
 				ToPhaseId: move.GetToPhaseId(), By: move.GetBy(), Gate: move.GetGate(), Met: met, Sentence: sentence,
 			})

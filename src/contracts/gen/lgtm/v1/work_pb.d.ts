@@ -311,6 +311,13 @@ export declare type Sprint = Message<"lgtm.v1.Sprint"> & {
    * @generated from field: string repository_letters = 28;
    */
   repositoryLetters: string;
+
+  /**
+   * The acceptance checks on the current scope.
+   *
+   * @generated from field: repeated lgtm.v1.AcceptanceCheck acceptance = 29;
+   */
+  acceptance: AcceptanceCheck[];
 };
 
 /**
@@ -874,6 +881,13 @@ export declare type Task = Message<"lgtm.v1.Task"> & {
    * @generated from field: lgtm.v1.ModelResolution model_resolution = 44;
    */
   modelResolution?: ModelResolution | undefined;
+
+  /**
+   * The acceptance checks on the current task.
+   *
+   * @generated from field: repeated lgtm.v1.AcceptanceCheck acceptance = 45;
+   */
+  acceptance: AcceptanceCheck[];
 };
 
 /**
@@ -3634,6 +3648,68 @@ export declare type ApproveReviewRoundResponse = Message<"lgtm.v1.ApproveReviewR
  * Use `create(ApproveReviewRoundResponseSchema)` to create a new message.
  */
 export declare const ApproveReviewRoundResponseSchema: GenMessage<ApproveReviewRoundResponse>;
+
+/**
+ * AcceptanceCheck describes a required outcome and the current verification attempt.
+ *
+ * @generated from message lgtm.v1.AcceptanceCheck
+ */
+export declare type AcceptanceCheck = Message<"lgtm.v1.AcceptanceCheck"> & {
+  /**
+   * Stable within this version of the scope.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * A short subject for the list.
+   *
+   * @generated from field: string label = 2;
+   */
+  label: string;
+
+  /**
+   * One of pending, verifying, verified, repairing, blocked or legacy.
+   *
+   * @generated from field: string state = 3;
+   */
+  state: string;
+
+  /**
+   * A result or a reason for another attempt.
+   *
+   * @generated from field: string evidence = 4;
+   */
+  evidence: string;
+
+  /**
+   * The independent verifier, when assigned.
+   *
+   * @generated from field: string verifier_agent_id = 5;
+   */
+  verifierAgentId: string;
+
+  /**
+   * The reviewed revision or submission.
+   *
+   * @generated from field: string candidate = 6;
+   */
+  candidate: string;
+
+  /**
+   * The full expectation for the detail view.
+   *
+   * @generated from field: string expected_result = 7;
+   */
+  expectedResult: string;
+};
+
+/**
+ * Describes the message lgtm.v1.AcceptanceCheck.
+ * Use `create(AcceptanceCheckSchema)` to create a new message.
+ */
+export declare const AcceptanceCheckSchema: GenMessage<AcceptanceCheck>;
 
 /**
  * TaskEventKind is what happened to a task.
