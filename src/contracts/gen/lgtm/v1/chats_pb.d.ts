@@ -158,6 +158,14 @@ export declare type ListChatsRequest = Message<"lgtm.v1.ListChatsRequest"> & {
    * @generated from field: string architecture_repository_id = 4;
    */
   architectureRepositoryId: string;
+
+  /**
+   * The floating Studio history can also open repository conversations.
+   * Only valid for global history without an Architecture filter.
+   *
+   * @generated from field: bool include_repository_chats = 5;
+   */
+  includeRepositoryChats: boolean;
 };
 
 /**
@@ -221,7 +229,7 @@ export declare type CreateChatRequest = Message<"lgtm.v1.CreateChatRequest"> & {
   title: string;
 
   /**
-   * The following choices are for global chats. Scoped chats inherit from their parent.
+   * Global and explicit Studio workspace chats choose an account. Other chats inherit.
    *
    * @generated from field: string client_id = 6;
    */
@@ -261,6 +269,14 @@ export declare type CreateChatRequest = Message<"lgtm.v1.CreateChatRequest"> & {
    * @generated from field: string pull_review = 12;
    */
   pullReview: string;
+
+  /**
+   * The owner selected a repository in Studio chat. Require a writable
+   * repository lead on the named client and enforce its permission ceiling.
+   *
+   * @generated from field: bool studio_workspace = 13;
+   */
+  studioWorkspace: boolean;
 };
 
 /**

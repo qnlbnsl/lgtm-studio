@@ -46,7 +46,11 @@ func validChoices(m *webv1.CreateChatRequest) bool {
 	if m.PullReview != "" && (m.Scope != webv1.ChatScope_CHAT_SCOPE_GLOBAL || m.SkillsLevel != "" || !reviewLabel.MatchString(m.PullReview)) {
 		return false
 	}
-	if m.Scope != webv1.ChatScope_CHAT_SCOPE_GLOBAL {
+	if m.StudioWorkspace {
+		if m.Scope != webv1.ChatScope_CHAT_SCOPE_REPOSITORY || m.SkillsLevel != "" || m.PullReview != "" || (m.Harness != "codex" && m.Harness != "claude") {
+			return false
+		}
+	} else if m.Scope != webv1.ChatScope_CHAT_SCOPE_GLOBAL {
 		return m.SkillsLevel == "" && m.ClientId == "" && m.SignInId == "" && m.ModelId == "" && m.EffortId == "" && m.Harness == ""
 	}
 	if level := m.SkillsLevel; level != "" && level != "global" {

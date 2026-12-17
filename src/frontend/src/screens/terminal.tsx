@@ -907,7 +907,7 @@ function ServerTerminals({ s, place }: { s: State; place: srv.Place }) {
   // Repository agents use their project's terminal record even on the repository page.
   const repoProjectId = 'repositoryId' in place ? byId(s.agents, byId(s.repos, place.repositoryId)?.agent)?.project : undefined;
   const repositoryAgentTerminals = repoProjectId ? srv.terminalsOf({ projectId: repoProjectId })?.filter((x) => x.agentId) : undefined;
-  const list = all && [...all, ...(repositoryAgentTerminals ?? [])].filter((x) => !dismissed.has(x.id));
+  const list = all && [...all, ...(repositoryAgentTerminals ?? [])].filter((x) => !dismissed.has(x.id) && !isOwnerChat(x));
   const now = useNow(15_000);
   const phone = useMedia('(max-width: 860px)');
   const [opening, setOpening] = useState(false);
@@ -1196,3 +1196,59 @@ function ServerTerminalWhere({ s }: { s: State }) {
   </Dialog>;
 }
 registerDialog('server-terminal-where', ServerTerminalWhere);
+
+// Only one panel can mount the same xterm. Keep named host sessions in Super chat.
+export const ownerChatPrefix = 'Super chat · ';
+export function isOwnerChat(x: srv.Terminal) {
+  return !x.agentId && x.place?.place.case === 'clientId' && x.place.place.value === x.clientId &&
+    x.name.startsWith(ownerChatPrefix) && /^(Codex|Claude) · [0-9a-f]{1,8}$/.test(x.name.slice(ownerChatPrefix.length));
+}
+
+export async function endOwnerChat(id: string) {
+  await srv.closeTerminal(id);
+  srv.attachmentOf(id)?.stop();
+  screens.get(id)?.xterm?.dispose();
+  screens.delete(id);
+}
+
+// An owner session uses the same input lease, output replay and terminal
+// renderer as the Terminal panel. Detaching never stops the owner's process.
+export function OwnerChatTerminal({ terminal, s, takeCommand }: {
+  terminal: srv.Terminal; s: State; takeCommand: () => string | undefined;
+}) {
+  const id = terminal.id;
+  const [attachment, setAttachment] = useState<srv.Attachment>();
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    if (srv.attachmentOf(id)) return;
+    const screen = screenOf(id);
+    const mine = srv.attach(id, screen.offset, {
+      output: (bytes) => { screen.offset += BigInt(bytes.length); draw(screen, bytes); },
+      lost: () => draw(screen, t('terminals.output_lost')),
+    });
+    setAttachment(mine);
+    return () => { mine.stop(); };
+  }, [id]);
+  const live = !!attachment?.acceptsInput();
+  useEffect(() => {
+    if (!attachment || !live || !attachment.acceptsInput()) return;
+    const command = takeCommand();
+    if (command && !attachment.ownerShellContext?.command) attachment.write(command + '\r');
+  }, [attachment, attachment?.state, live]);
+  if (!attachment || srv.attachmentOf(id) !== attachment) return <p role="status" class="studio-setup">{t('super.attached')}</p>;
+  return <div class="term">
+    {attachment.error && <span role="alert" class="term-bar error">{attachment.error}</span>}
+    {!live && <div class="term-bar" role="status">{attachment.state === 'attached'
+      ? <button class="btn sm" onClick={() => void attachment.takeOver()}>{t('terminal.terminal_tab.take_over')}</button>
+      : t('terminal.terminal_tab.reconnecting')}</div>}
+    <ServerScreen terminal={terminal} attachment={attachment} active onSize={() => redraw((n) => n + 1)}
+      fontFamily={terminalFontStack(s.prefs.terminalFontName)} fontSize={s.prefs.termFont} />
+    <div class="term-keys only-phone-keys">
+      {PHONE_KEYS.map(([label, text]) => <button key={label} disabled={!live} onClick={() => {
+        const screen = screenOf(id);
+        if (text === null) { screen.ctrl = !screen.ctrl; redraw((n) => n+1); return; }
+        attachment.write(screen.ctrl ? withCtrl(text) : text); screen.ctrl = false;
+      }}>{label}</button>)}
+    </div>
+  </div>;
+}

@@ -266,6 +266,15 @@ VALUES ('task', $1, 'sprint', 1, 'Sort by year', 'Order the results', 1, $2, $2,
 		t.Fatalf("The global chat received scoped context: %q", opening)
 	}
 	f.list(global, "", "", overall.Id)
+	mixed, err := s.ListChats(t.Context(), connect.NewRequest(&webv1.ListChatsRequest{Scope: global, IncludeRepositoryChats: true}))
+	if err != nil || len(mixed.Msg.Chats) != 4 {
+		t.Fatalf("Expected the global and three repository chats, got %v, %v", mixed, err)
+	}
+	for _, chat := range mixed.Msg.Chats {
+		if chat.Scope == project {
+			t.Fatal("A project chat appeared in the floating history.")
+		}
+	}
 	f.list(project, "", projectID, side.Id)
 	f.list(repository, repoID, "", ids[2], ids[1], ids[0])
 	f.list(repository, otherRepoID, "")
@@ -310,6 +319,8 @@ func TestChatCreationRollbackAndReplay(t *testing.T) {
 	}
 	for _, bad := range []*webv1.CreateChatRequest{
 		{Text: "Missing scope"},
+		{Scope: global, StudioWorkspace: true, Text: "No repository", ClientId: clientID, SignInId: signInID, Harness: "codex"},
+		{Scope: repository, RepositoryId: repoID, StudioWorkspace: true, Text: "No account"},
 		{Scope: repository, RepositoryId: repoID, SkillsLevel: "global", Text: "Wrong scope"},
 		{Scope: global, Text: "Bad level", ClientId: clientID, SignInId: signInID, Harness: "codex", SkillsLevel: "p:bad"},
 		{Scope: global, RepositoryId: repoID, Text: "Unexpected checkout", ClientId: clientID, SignInId: signInID, Harness: "codex"},

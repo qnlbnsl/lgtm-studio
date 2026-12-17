@@ -1,9 +1,9 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { AgentService, AgentState, ThreadItemKind, type WatchAgentsResponseSchema } from '@lgtm/api/agents';
+import { AgentRole, PermissionLevel, AgentService, AgentState, ThreadItemKind, type WatchAgentsResponseSchema } from '@lgtm/api/agents';
 import { ChatScope, ChatService, ChatState } from '@lgtm/api/chats';
 import { ClientService, ClientState } from '@lgtm/api/clients';
-import { ProjectService } from '@lgtm/api/projects';
+import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { RequestService, RequestState } from '@lgtm/api/requests';
 import { SessionService } from '@lgtm/api/session';
 import { SignInMachineState, SignInService, type SignInSchema } from '@lgtm/api/signins';
@@ -25,7 +25,7 @@ const accounts = [
 const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => signal.addEventListener('abort', () => done(), { once: true }));
 
 test.use({ ignoreHTTPSErrors: true });
-async function studioPeer(pageOrigin: string, signIns: MessageInitShape<typeof SignInSchema>[]) {
+async function studioPeer(pageOrigin: string, signIns: MessageInitShape<typeof SignInSchema>[], workspace = false) {
   const create = controlledAgentUnary(ChatService.method.createChat);
   const lists: { scope: ChatScope; repositoryId: string; projectId: string }[] = [];
   const chats = [older];
@@ -53,16 +53,22 @@ async function studioPeer(pageOrigin: string, signIns: MessageInitShape<typeof S
       });
       router.rpc(ProjectService.method.watchRepositories, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { repositories: [{ id: 'repo', name: 'Fixture repository',
-          folders: [{ id: 'folder', clientId: 'desk', resolvedPath: '/fixture/repo' }] }] } } };
+          folders: [{ id: 'folder', clientId: workspace ? clientId : 'desk', resolvedPath: '/fixture/repo' }] }] } } };
         await untilAborted(signal);
       });
       router.rpc(ProjectService.method.watchProjects, async function* (_, { signal }) {
-        yield { change: { case: 'all', value: { projects: [] } } };
+        yield { change: { case: 'all', value: { projects: workspace ? [{
+          id: 'canonical-project', kind: ProjectKind.REPOSITORY, leadAgentId: 'canonical', repositoryId: 'repo',
+          clientId, folderId: 'folder', name: 'Fixture repository',
+        }] : [] } } };
         await untilAborted(signal);
       });
       router.rpc(AgentService.method.watchAgents, (_, { signal }) => {
         const stream = agents.read(signal);
-        agents.attempts.at(-1)!.send({ change: { case: 'all', value: { agents: rows } } });
+        agents.attempts.at(-1)!.send({ change: { case: 'all', value: { agents: workspace ? [{
+          id: 'canonical', name: 'Repository agent', role: AgentRole.REPOSITORY_AGENT, permissionLevel: PermissionLevel.AUTOMATIC_REVIEW,
+          state: AgentState.IDLE, projectId: 'canonical-project', clientId, harness: 'claude', threadRevision: 1n,
+        }, ...rows] : rows } } });
         return stream;
       });
       router.rpc(AgentService.method.watchHarnessChoices, async function* (_, { signal }) {
@@ -255,6 +261,34 @@ test('Studio chat preserves an opening draft and switches between independent th
     await page.goto(site.origin + '/#/r/repo?studioChat=earlier');
     await expect(panel.getByText('Earlier answer')).toBeVisible();
     await expect(page).toHaveURL(site.origin + '/#/r/repo');
+  } finally {
+    await peer.stop();
+    await site.stop();
+  }
+});
+
+test('Studio chat pins a writable checkout to its machine and sends the chosen account', async ({ page, website }) => {
+  const site = await serveWebsite(website);
+  const { peer, create } = await studioPeer(site.origin, accounts, true);
+  try {
+    const allowed = new Set([site.origin, peer.origin]);
+    await page.route((url) => !allowed.has(url.origin), (route) => route.abort());
+    await page.addInitScript((origin) => localStorage.setItem('lgtm:server', origin), peer.origin);
+    await page.goto(site.origin + '/#/r/repo');
+    await page.getByRole('button', { name: 'Open Studio chat' }).click();
+    const panel = page.getByRole('dialog', { name: 'Studio chat' });
+    const workspace = panel.getByRole('combobox', { name: 'Workspace' });
+    await expect(workspace).toHaveValue('');
+    await workspace.selectOption('repo');
+    await expect(panel.getByRole('combobox', { name: 'Machine' })).toHaveCount(0);
+    await panel.getByRole('textbox', { name: 'Message' }).fill('Fix the build.');
+    await panel.getByRole('button', { name: 'Send', exact: true }).click();
+    await expect.poll(() => create.calls.length).toBe(1);
+    expect(create.calls[0]!.body).toMatchObject({
+      clientId, harness: 'codex', signInId: 'work', scope: ChatScope.REPOSITORY, repositoryId: 'repo', studioWorkspace: true,
+    });
+    create.calls[0]!.commitReply({ chat: { ...current, scope: ChatScope.REPOSITORY, repositoryId: 'repo' } });
+    await expect(panel.locator('.studio-workspace')).toContainText('Fixture repository');
   } finally {
     await peer.stop();
     await site.stop();

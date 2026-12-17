@@ -58,6 +58,9 @@ func (s *Service) StartChat(ctx context.Context, tx *store.Tx, chatID string, re
 // startChat starts a chat. architecture is true for the dedicated Architecture agent, which is a
 // global chat with the Architecture tool set (architecture_chat.go).
 func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, req *webv1.CreateChatRequest, opening string, architecture bool) (string, error) {
+	if req.StudioWorkspace && (architecture || req.Scope != webv1.ChatScope_CHAT_SCOPE_REPOSITORY || req.SkillsLevel != "" || req.PullReview != "" || !validSignInID(req.SignInId) || (req.Harness != "claude" && req.Harness != "codex")) {
+		return "", errChatParent
+	}
 	if !leadReportID.MatchString(chatID) || !validMessageText(req.GetText()) {
 		return "", errMessageInvalid
 	}
@@ -151,6 +154,23 @@ func (s *Service) startChat(ctx context.Context, tx *store.Tx, chatID string, re
 		if err != nil {
 			return "", err
 		}
+	}
+	if req.StudioWorkspace {
+		// The owner picks the account, never a path or a permission override.
+		// Bind the checkout to its canonical lead even when it uses a different harness.
+		if agent.ClientId != req.ClientId || agent.PermissionLevel < webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING {
+			return "", errChatParent
+		}
+		var portable bool
+		if err = tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM sign_ins WHERE id=$1 AND harness=$2 AND enabled AND sync_session)", req.SignInId, req.Harness).Scan(&portable); err != nil {
+			return "", err
+		}
+		if !portable {
+			return "", errChoiceUnavailable
+		}
+		agent.Harness, agent.SignInId, agent.RunMode = req.Harness, &req.SignInId, modeACP
+		agent.ModelId, agent.EffortId = optionalChoice(req.ModelId), optionalChoice(req.EffortId)
+		c.ownerDefault = true
 	}
 	if err = s.checkChatMachine(ctx, tx, machine, agent.Harness, agent.PermissionLevel); err != nil {
 		return "", err

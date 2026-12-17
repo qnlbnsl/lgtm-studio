@@ -74,15 +74,16 @@ func (s *Service) ListChats(ctx context.Context, req *connect.Request[webv1.List
 	// The conversation of a dedicated Architecture agent is a global chat that belongs to the
 	// Architecture page of its repository (decision of 2026-12-15). The list of the overall chats
 	// leaves those out. A list that names the repository returns only that repository's.
-	if scope == "" || m.ArchitectureRepositoryId != "" && (scope != "global" || !identifier.MatchString(m.ArchitectureRepositoryId)) {
+	if scope == "" || m.IncludeRepositoryChats && (scope != "global" || m.ArchitectureRepositoryId != "") || m.ArchitectureRepositoryId != "" && (scope != "global" || !identifier.MatchString(m.ArchitectureRepositoryId)) {
 		return nil, publicError(errInvalid)
 	}
 	res := &webv1.ListChatsResponse{SupportsSkills: true}
 	err := s.db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		rows, err := tx.Query(ctx, chatQuery+`
-AND c.scope = $1 AND coalesce(c.repository_id,'') = $2 AND coalesce(c.project_id,'') = $3
+AND ((c.scope = $1 AND coalesce(c.repository_id,'') = $2 AND coalesce(c.project_id,'') = $3)
+     OR ($5 AND c.scope='repository'))
 AND coalesce(c.architecture_repository_id,'') = $4`,
-			scope, m.RepositoryId, m.ProjectId, m.ArchitectureRepositoryId)
+			scope, m.RepositoryId, m.ProjectId, m.ArchitectureRepositoryId, m.IncludeRepositoryChats)
 		if err != nil {
 			return err
 		}

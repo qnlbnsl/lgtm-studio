@@ -2,7 +2,8 @@ import { modelOptions } from '../model-options';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { ChatScope, type Chat } from '@lgtm/api/chats';
-import { HARNESSES } from '../data';
+import { placeOf, repositoryAgentOf } from '../server/agent-records';
+import { HARNESSES, PERMISSION_MODES } from '../data';
 import { ago, href, Icon, swap, useMedia, useNow, useRoute } from '../lib';
 import { realLeadChoiceOptions, resolveRealLeadChoice } from '../project-lead';
 import { useChats, type ChatChoices } from '../server/chats';
@@ -12,6 +13,8 @@ import { runsAgents } from '../server/tests';
 import { t } from '../texts';
 import type { State } from '../types';
 import { ChatConversation, chatStatus, NewChat, useNewChatFocus, type ChatOpening } from './scoped-chat';
+import { terminalsOffered } from '../server/terminals';
+import { SuperChat } from './super-chat';
 import '../css/global-chat.css';
 
 // The floating chat never takes a parent, machine or account from the page behind it.
@@ -41,6 +44,22 @@ export function StudioSetup({ s, active, pending, onPending, onCreated, close, o
   const { rows, ready } = useSignIns(scope);
   const [pick, setPick] = useState<ChatChoices>({});
   const machines = s.machines.filter(runsAgents);
+  const [selectedRepo, selectRepo] = useState('');
+  // Skills and pull review openings always retain their read-only isolation.
+  const repositoryId = opening ? '' : selectedRepo;
+  const workspaces = s.repos.flatMap((repo) => {
+    const agent = repositoryAgentOf(s, repo.id);
+    if (!agent) return [];
+    const id = placeOf(agent).clientId;
+    const machine = machines.find((m) => m.id === id);
+    const writable = PERMISSION_MODES.indexOf(agent.permission) >= 2;
+    return [{ id: repo.id, client: id, permission: agent.permission, label: repo.name + ' · ' +
+      (machine?.name || t('chats.global.missing')) + (writable ? '' : ' · ' + agent.permission),
+      disabled: !writable || machine?.status !== 'online' }];
+  });
+  const workspace = workspaces.find((item) => item.id === repositoryId);
+  const parentScope = repositoryId ? { scope: ChatScope.REPOSITORY, repositoryId } : parent;
+  const workspaceValid = !repositoryId || (!!workspace && !workspace.disabled && workspace.client === pick.clientId);
   const available = (id: string) => {
     if (!scope) return [];
     const verified = new Set(verifiedAccountChoices(scope, id).map((a) => a.account));
@@ -64,7 +83,7 @@ export function StudioSetup({ s, active, pending, onPending, onCreated, close, o
   const efforts = pick.modelId ? models.find((m) => m.id === pick.modelId)?.efforts ?? [] : description?.defaultModelEfforts ?? [];
   const choices = { ...pick, clientId, harness, signInId };
   const machine = machines.find((m) => m.id === clientId);
-  const valid = scope && ready && machine?.status === 'online' && harnesses.some((c) => c.harness === harness)
+  const valid = workspaceValid && scope && ready && machine?.status === 'online' && harnesses.some((c) => c.harness === harness)
     && accounts.some((a) => a.id === signInId)
     && resolveRealLeadChoice(scope, clientId, choices);
 
@@ -83,12 +102,18 @@ export function StudioSetup({ s, active, pending, onPending, onCreated, close, o
     <div class="studio-setup">
       {!opening && <>
         <h3>{t('chats.new')}</h3>
-        <p class="muted">{t('chats.global.hint')}</p>
+        <p class="muted">{workspace ? t('chats.global.write_hint', { permission: workspace.permission }) : t('chats.global.hint')}</p>
       </>}
       <fieldset disabled={pending}>
-        <StudioChoice label={t('chat.aside.machine')} value={clientId} onPick={(id) => setPick({ clientId: id })}
+        {!opening && <StudioChoice label={t('chats.global.workspace')} value={repositoryId}
+          options={workspaces} fallback={t('chats.global.scratch')} onPick={(id) => {
+            selectRepo(id);
+            const client = workspaces.find((item) => item.id === id)?.client;
+            if (client && client !== pick.clientId) setPick({ clientId: client });
+          }} />}
+        {!repositoryId && <StudioChoice label={t('chat.aside.machine')} value={clientId} onPick={(id) => setPick({ clientId: id })}
           options={machines.map((m) => ({ id: m.id, label: m.status === 'online' ? m.name : m.name + ' ' + t('dialogs.real_new_project.offline'),
-            disabled: m.status !== 'online' }))} />
+            disabled: m.status !== 'online' }))} />}
         <StudioChoice label={t('repositories.page.harness')} value={harness} onPick={(id) => setPick({ clientId, harness: id })}
           options={harnesses.map((c) => ({ id: c.harness, label: HARNESSES[c.harness]?.name ?? c.harness }))} />
         <StudioChoice label={t('signins.lead_account')} value={signInId} onPick={(id) => setPick({ clientId, harness, signInId: id })}
@@ -103,14 +128,18 @@ export function StudioSetup({ s, active, pending, onPending, onCreated, close, o
           : (!signInsOffered() || ready) && !harnesses.length && <a class="link" href={href('/harnesses')} onClick={close}>{t('ui.page_names.harnesses')}</a>}
       </p>}
     </div>
-    <NewChat parent={parent} opening={opening} choices={choices} disabled={!valid} onCreated={onCreated} onPending={onPending} />
+    <NewChat parent={parentScope} opening={opening} choices={repositoryId ? { ...choices, studioWorkspace: true } : choices} disabled={!valid} onCreated={onCreated} onPending={onPending} />
   </>;
 }
 
 function StudioChats({ s, selected, history, choose, requested, focusId }: {
   s: State; selected?: Chat; history: boolean; choose: (chat: Chat) => void; requested: string | null; focusId?: string;
 }) {
-  const { chats: all, loading, error, refresh } = useChats(parent);
+  const { chats: all, loading, error, refresh } = useChats({ ...parent, includeRepositoryChats: true });
+  const locationLabel = (chat: Chat) => chat.scope === ChatScope.REPOSITORY
+    ? [s.repos.find((r) => r.id === chat.repositoryId)?.name ?? t('chats.global.missing'),
+      s.machines.find((m) => m.id === chat.clientId)?.name, s.chatAgents?.get(chat.agentId)?.permission].filter(Boolean).join(' · ')
+    : '';
   const chats = all.filter((chat) => !chat.skillsLevel);
   const now = useNow();
   const linked = requested && all.find((chat) => chat.id === requested);
@@ -122,7 +151,10 @@ function StudioChats({ s, selected, history, choose, requested, focusId }: {
   </div>;
   // The creation response can arrive before the list knows about the new conversation.
   const current = selected && (chats.find((chat) => chat.id === selected.id) ?? selected);
-  if (!history && current) return <ChatConversation key={current.id} s={s} chat={current} focusId={focusId} compact />;
+  if (!history && current) return <>
+    {current.scope === ChatScope.REPOSITORY && <div class="studio-workspace truncate" title={locationLabel(current)}>{locationLabel(current)}</div>}
+    <ChatConversation key={current.id} s={s} chat={current} focusId={focusId} compact />
+  </>;
   return <div class="studio-history">
     {error && <div class="row error-text" role="alert"><span class="grow">{error}</span>
       <button type="button" class="btn sm" onClick={refresh}>{t('action_runs.retry')}</button></div>}
@@ -132,7 +164,7 @@ function StudioChats({ s, selected, history, choose, requested, focusId }: {
       <Icon name="message-square" size={15} class="muted" />
       <span class="grow col">
         <span class="truncate" title={chat.title}>{chat.title}</span>
-        <span class="muted truncate">{chatStatus(s, chat)}</span>
+        <span class="muted truncate">{[locationLabel(chat), chatStatus(s, chat)].filter(Boolean).join(' · ')}</span>
       </span>
       {chat.updatedAt && <span class="faint">{ago(timestampMs(chat.updatedAt), now)}</span>}
     </button>)}
@@ -141,6 +173,7 @@ function StudioChats({ s, selected, history, choose, requested, focusId }: {
 
 export function GlobalChat({ s }: { s: State }) {
   const route = useRoute();
+  const [hostMode, setHostMode] = useState(false);
   const phone = useMedia('(max-width: 500px)');
   const [view, setView] = useState<'chat' | 'history' | 'closed'>();
   const [selected, setSelected] = useState<Chat>();
@@ -150,6 +183,7 @@ export function GlobalChat({ s }: { s: State }) {
   const panel = useRef<HTMLDivElement>(null);
   const requested = pending ? null : route.query.get('studioChat');
   const open = !!requested || view === 'chat' || view === 'history';
+  const host = hostMode && !requested && terminalsOffered();
   const history = !requested && view === 'history';
   const leaveLink = () => {
     if (!requested) return;
@@ -163,6 +197,7 @@ export function GlobalChat({ s }: { s: State }) {
   const choose = (chat?: Chat) => {
     const request = requested && route.query.get('req');
     setFocusId(request ? 'req-' + request : undefined);
+    setHostMode(false);
     setSelected(chat);
     setView((current) => !requested && current === 'closed' ? current : 'chat');
     leaveLink();
@@ -198,36 +233,41 @@ export function GlobalChat({ s }: { s: State }) {
       title={t('chats.global.open')} aria-haspopup="dialog" onClick={() => setView('chat')}>
       <Icon name="message-square" size={22} />
     </button>}
-    {(view || requested) && <div role="dialog" class="studio-chat" aria-modal={phone} aria-label={t('chats.global.title')} tabIndex={-1} ref={panel} hidden={!open}
+    {(view || requested) && <div role="dialog" class={host ? "studio-chat super-session" : "studio-chat"} aria-modal={phone} aria-label={t('chats.global.title')} tabIndex={-1} ref={panel} hidden={!open}
       onKeyDown={(e) => {
-        if (phone && e.key === 'Tab') {
+        if (phone && e.key === 'Tab' && !host) {
           const fields = [...e.currentTarget.querySelectorAll<HTMLElement>('button, a[href], textarea, input, select, summary, [tabindex="0"]')]
             .filter((el) => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length);
           const first = fields[0], last = fields.at(-1);
           if (e.shiftKey && (e.target === first || e.target === e.currentTarget)) { e.preventDefault(); last?.focus(); }
           if (!e.shiftKey && e.target === last) { e.preventDefault(); first?.focus(); }
         }
+        if (host && (e.target as HTMLElement).closest('.term')) return;
         if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
         e.stopPropagation();
         if (history) setView('chat'); else close();
       }}>
       <header class="row studio-bar">
-        {history ? <button type="button" class="icon-btn" aria-label={t('chats.global.back')} title={t('chats.global.back')}
+        {host ? <button type="button" class="icon-btn" aria-label={t('chats.global.back')} onClick={() => setHostMode(false)}>
+          <Icon name="arrow-left" size={18} /></button> : history ? <button type="button" class="icon-btn" aria-label={t('chats.global.back')} title={t('chats.global.back')}
           onClick={() => setView('chat')}><Icon name="arrow-left" size={18} /></button> : <Icon name="message-square" size={17} />}
-        <h2 class="grow truncate">{history ? t('chats.global.history') : t('chats.global.title')}</h2>
-        {!history && <button type="button" class="icon-btn" aria-label={t('chats.global.history')} title={t('chats.global.history')}
+        <h2 class="grow truncate">{host ? t('super.title') : history ? t('chats.global.history') : t('chats.global.title')}</h2>
+        {!host && !history && !requested && terminalsOffered() && <button type="button" class="btn sm" disabled={pending}
+          onClick={() => setHostMode(true)}><Icon name="square-terminal" size={15} />{t('super.title')}</button>}
+        {!host && !history && <button type="button" class="icon-btn" aria-label={t('chats.global.history')} title={t('chats.global.history')}
           disabled={pending} onClick={() => { leaveLink(); setView('history'); }}><Icon name="history" size={18} /></button>}
-        {(history || selected) && <button type="button" class="icon-btn" aria-label={t('chats.new')} title={t('chats.new')}
+        {!host && (history || selected) && <button type="button" class="icon-btn" aria-label={t('chats.new')} title={t('chats.new')}
           onClick={() => choose()}><Icon name="plus" size={18} /></button>}
         <button type="button" class="icon-btn" aria-label={t('chats.global.close')} title={t('chats.global.close')}
           onClick={close}><Icon name="x" size={18} /></button>
       </header>
       {/* Keep the opening draft while browsing history or minimizing the widget. */}
-      {!selected && <div class="studio-new" hidden={history || !!requested}>
-        <StudioSetup s={s} active={!requested && view === 'chat' || pending} pending={pending} onPending={setPending}
+      {host && <SuperChat s={s} active={open} />}
+      {!selected && <div class="studio-new" hidden={host || history || !!requested}>
+        <StudioSetup s={s} active={!host && !requested && view === 'chat' || pending} pending={pending} onPending={setPending}
           onCreated={(chat) => { focusCreated(chat); choose(chat); }} close={close} />
       </div>}
-      {open && (history || selected || requested) && <StudioChats s={s} history={history} selected={selected} choose={choose}
+      {!host && open && (history || selected || requested) && <StudioChats s={s} history={history} selected={selected} choose={choose}
         requested={requested} focusId={focusId} />}
     </div>}
   </>;
