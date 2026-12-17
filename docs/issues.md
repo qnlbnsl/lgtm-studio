@@ -4634,3 +4634,11 @@ In Personal and Connect, the survey and the draft now return a misplaced setup t
 After the approved work passes verification, Studio commits the settings on the clean import branch and reads them back.
 Test suites stay in their existing file.
 Publication remains a separate decision.
+
+## 2333. Isolated agents missed the owner's context preferences
+
+On 2026-12-16, the owner requested a shared compaction threshold with model, repository and project overrides.
+The separate agent homes did not inherit the terminal's settings.
+In Personal and Connect, Studio now resolves the threshold when preparing the agent files.
+A later edit takes effect at the next agent start.
+The chat shows the launch target separately from the window reported by the harness.

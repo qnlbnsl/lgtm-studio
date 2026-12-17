@@ -9,7 +9,7 @@ import type { Message } from "@bufbuild/protobuf";
 import type { FeedPosition } from "./common_pb.js";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import type { InteractiveSupport, RunMode } from "./harness_settings_pb.js";
-import type { AgentModelSelection, CreateModelProjectIntentRequestSchema, CreateModelProjectIntentResponseSchema, GrantModelOverrideRequestSchema, GrantModelOverrideResponseSchema, ModelContinuationValidation, ModelEffort, ModelLaunchTier, ModelOverrideGrant, ModelResolution, RevokeModelOverrideRequestSchema, RevokeModelOverrideResponseSchema } from "./model_defaults_pb.js";
+import type { AgentModelSelection, ContextTarget, CreateModelProjectIntentRequestSchema, CreateModelProjectIntentResponseSchema, GrantModelOverrideRequestSchema, GrantModelOverrideResponseSchema, ModelContinuationValidation, ModelEffort, ModelLaunchTier, ModelOverrideGrant, ModelResolution, RevokeModelOverrideRequestSchema, RevokeModelOverrideResponseSchema } from "./model_defaults_pb.js";
 
 /**
  * Describes the file lgtm/v1/agents.proto.
@@ -388,6 +388,11 @@ export declare type Agent = Message<"lgtm.v1.Agent"> & {
    * @generated from field: string chat_id = 40;
    */
   chatId: string;
+
+  /**
+   * @generated from field: lgtm.v1.ContextTarget context_target = 48;
+   */
+  contextTarget?: ContextTarget | undefined;
 };
 
 /**

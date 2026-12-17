@@ -1461,9 +1461,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
   const account = signIns.rows.find((x) => x.id === nextAccount && x.enabled && x.harness === a.harness &&
     machineId && usableOn(x, machineId));
   const menus = choiceScope ? agentChoiceMenus(choiceScope, agentId, account?.id) : leadActions?.choices;
-  const share = <span class={cx('ctxuse', a.context >= CONTEXT_WARN_PERCENT && 'warn-text')} data-tip={tx('ui.composer.share_of_the_context_window_in')} data-tip-side="top">
-    {a.context == null ? '—' : a.context + '%'}
-  </span>;
+  const share = <ContextMeter key={a.id} a={a} actions={leadActions} />;
   const choiceTip = menus?.pending ? tx('ui.composer.model_and_effort_apply_from_the') : undefined;
   const signInMenu = leadActions && choiceScope && menus && machineId && signInsOffered() && SIGN_IN_HARNESSES.includes(a.harness) && (() => {
     const current = account ?? signIns.rows.find((x) => x.id === leadActions.signInId);
@@ -1606,7 +1604,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
         </button>}
         {leadActions ? <>
           {choiceMenus}
-          {choiceMenus && share}
+          {(choiceMenus || a.contextReading || a.contextTarget) && share}
           {cancelTurn !== undefined && <button type="button" class="send stop" disabled={!leadActions.canCancel} aria-label={tx('ui.composer.stop_this_reply')} data-tip={tx('ui.composer.stop_this_reply')} data-tip-side="left" onClick={() => leadActions.cancel(cancelTurn)}>
             <Icon name="square" size={12} />
           </button>}
@@ -1738,4 +1736,41 @@ export function useRealLeadActions(scope: SessionScope, agentId: string, thread:
   }, [scope, agentId, thread]);
   useLayoutEffect(() => () => { binding.lifetime.visible = false; }, [binding]);
   return binding.read();
+}
+
+function ContextMeter({ a, actions }: { a: Agent; actions: LeadActions | undefined }) {
+  const [open, setOpen] = useState(false);
+  const reading = a.contextReading;
+  const target = a.contextTarget;
+  const supported = a.harness === 'claude' || a.harness === 'codex';
+  const limit = reading && Math.min(reading.window, target?.tokens || reading.window);
+  const percent = a.context;
+  const origin = ({ service: 'Global settings', repository: 'Repository', project: 'Project',
+    default: 'Studio default', document: 'Harness settings' } as Record<string, string>)[target?.source ?? ''];
+  const short = (n: number) => n < 1000 ? String(n) : Number((n / 1000).toFixed(1)) + 'K';
+  return <>
+    <button type="button" class="context-meter" aria-label="Context usage" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      {reading && !!limit && <span class="context-values">{short(reading.used)} / {short(limit)} · </span>}
+      <span class={cx('ctxuse', percent >= CONTEXT_WARN_PERCENT && 'warn-text')}>{percent == null ? '—' : percent + '%'}</span>
+    </button>
+    {open && <Dialog title="Context usage" context={a.name} closeOnNavigation onClose={() => setOpen(false)} foot={<>
+      {supported && actions && <button type="button" class="btn" disabled={!actions.canCompact}
+        onClick={() => { setOpen(false); actions.compact(); }}>Compact now</button>}
+      <button type="button" class="btn primary" onClick={() => setOpen(false)}>Close</button>
+    </>}>
+      {reading && !!limit ? <>
+        <p><strong>{reading.used.toLocaleString()} / {limit.toLocaleString()} tokens · {percent}%</strong></p>
+        <progress aria-label="Context used" max={limit} value={Math.min(limit, reading.used)} />
+        <p>Model window · {reading.window.toLocaleString()} tokens</p>
+      </> : <p>Waiting for the harness to report its context window.</p>}
+      {target?.tokens ? <>
+        <p>Compaction target · {target.tokens.toLocaleString()} tokens</p>
+        <p>{origin}{target.modelOverride && ' · Model override'} · Applied at start</p>
+        {reading && target.tokens > reading.window && <p>The model’s smaller window applies.</p>}
+        {target.modelId && target.modelId !== a.model && <p>This session started on {target.modelId}. Restart the agent to apply a different model override.</p>}
+        <p>The harness may compact earlier to leave room for its response.</p>
+      </> : <p>{target && origin && <>{origin} · </>}The harness manages automatic compaction.</p>}
+      {supported && actions && !actions.canCompact && <p>Manual compaction needs an idle, connected agent.</p>}
+    </Dialog>}
+  </>;
 }

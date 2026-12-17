@@ -479,7 +479,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	library := &roles.Library{}
 	// Every start carries the owner's text of its role, the guardrail text of its project and the
 	// agent files of its harness. Stage 2, part 10.
-	library.UseStartSetup(agentfiles.Starts{Record: link.RecordStartFiles})
+	library.UseStartSetup(agentfiles.Starts{Record: link.RecordStartFiles, ContextScopes: modelPolicy.ContextScopes})
+	agentService.LoadContextTarget = agentfiles.ReadContextTarget
 	projectService.SetRoles(library)
 	agentService.SetRoles(library)
 

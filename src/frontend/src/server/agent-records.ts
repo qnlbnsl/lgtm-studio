@@ -118,12 +118,13 @@ export interface AgentPlace { clientId: string; branch?: string; worktreePath?: 
 export const placeOf = (agent: DisplayAgent): AgentPlace => agent as DisplayAgent & AgentPlace;
 
 /**
- * The share of the context window that a conversation uses, as a whole percent capped at 100. It is null without a
+ * The share of the launch target or smaller context window in use, as a whole percent capped at 100. It is null without a
  * reading, and the screens then show "—". Stage 2, part 8.
  */
-export function contextPercent(use: ContextUse | undefined): number | null {
+export function contextPercent(use: ContextUse | undefined, target?: number): number | null {
   if (!use || use.windowTokens <= 0n) return null;
-  return Math.min(100, Math.round(Number(use.usedTokens) * 100 / Number(use.windowTokens)));
+  const window = Number(use.windowTokens);
+  return Math.min(100, Math.round(Number(use.usedTokens) * 100 / Math.min(window, target || window)));
 }
 
 function displayAgent(agent: Agent, role: DisplayAgent['role']): DisplayAgent {
@@ -132,7 +133,9 @@ function displayAgent(agent: Agent, role: DisplayAgent['role']): DisplayAgent {
     harness: agent.harness, subscription: JSON.stringify([agent.clientId, agent.harness]),
     model: agent.modelId ?? '', effort: agent.effortId ?? null, permission: PERMISSION_MODES[agent.permissionLevel - 1] ?? '',
     // The screens read a null share as no reading, as they do in the live mode.
-    state: displayStates[agent.state] ?? 'unknown', activity: '', task: null, context: contextPercent(agent.context) as number,
+    state: displayStates[agent.state] ?? 'unknown', activity: '', task: null, context: contextPercent(agent.context, agent.contextTarget?.tokens) as number,
+    ...(agent.context && { contextReading: { used: Number(agent.context.usedTokens), window: Number(agent.context.windowTokens) } }),
+    ...(agent.contextTarget && { contextTarget: agent.contextTarget }),
     turns: 0, tokens: 0,
     workState: '', startedAt: agent.startedAt ? timestampMs(agent.startedAt) : 0,
     ...(agent.lastOutputAt && { lastOutputAt: timestampMs(agent.lastOutputAt) }),

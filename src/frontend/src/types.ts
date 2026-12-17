@@ -101,6 +101,8 @@ export interface Agent {
   id: Id; project: Id; team: Id | null; role: Role; name: string;
   harness: HarnessId; subscription: Id | null; model: string; effort: string | null; permission: string;
   state: 'working' | 'waiting' | 'idle' | 'stopped' | 'failed' | 'starting' | 'paused' | string;
+  contextReading?: { used: number; window: number };
+  contextTarget?: { tokens: number; source: string; modelId: string; modelOverride: boolean };
   activity: string; task: string | null; context: number; turns: number; tokens: number;
   workState: string; stalled?: boolean; startedAt: Ms; lastOutputAt?: Ms; crashed?: boolean; failure?: AgentFailure | null;
   prevState?: string; prevActivity?: string;
