@@ -3340,3 +3340,12 @@ On 2026-12-17, the owner chose these behaviors for both personal installations a
   The Components view links a demo to its source and the screens that use it.
   An independent reviewer checks that controls work in the saved pages.
   A repository without a user interface can skip this work.
+
+## Moving the chat window and its launcher
+
+On 2026-12-17, the owner requested movable chat controls in personal and shared installations.
+Drag the title bar to move the chat window.
+Drag the chat icon or the minimized Super chat button to move the launcher.
+The browser remembers the two positions separately.
+Focus either control and use the arrow keys to move it or Home to restore its default position.
+On phones, the launcher moves and the open chat fills the screen.
