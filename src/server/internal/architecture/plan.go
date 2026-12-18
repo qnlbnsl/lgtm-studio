@@ -394,6 +394,7 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 			}
 			now := s.now()
 			j.planningStartedAt, j.costOpen, j.turnsEnded, j.nudged = &now, true, 0, false
+			j.turnOutcome, j.toolsRefused, j.refusedTool = linkv1.TurnOutcome_TURN_OUTCOME_UNSPECIFIED, 0, ""
 			j.activity = activityPlanning
 			started = true
 			return nil
@@ -439,6 +440,9 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 			return err
 		case current.turnsEnded == 0 && s.agentEnded(ctx, chats, current):
 			return s.advance(ctx, current, kept(current, warnNoStart, warnKeptPlanStart))
+		case current.turnsEnded > 0 && failedTurn(current.turnOutcome):
+			// A reminder cannot help an agent whose harness refused the turn or whose account cannot answer.
+			return s.advance(ctx, current, kept(current, warnTurnFailed, warnKeptTurn))
 		case current.turnsEnded > 0 && current.nudged:
 			return s.advance(ctx, current, kept(current, warnNoPlan, warnKeptPlan))
 		case current.turnsEnded > 0:
@@ -457,7 +461,7 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 					return nil
 				})
 				if err != nil {
-					j.warn(kept(*j, warnNoPlan, warnKeptPlan))
+					j.warn(kept(*j, warnNoReminder, warnKeptReminder))
 					j.stage, j.activity = lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_BUILDING, activityBuilding
 					return nil
 				}

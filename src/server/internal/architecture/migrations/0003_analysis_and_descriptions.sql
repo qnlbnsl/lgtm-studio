@@ -22,6 +22,11 @@ ALTER TABLE architecture_jobs ADD COLUMN describe_rounds bigint NOT NULL DEFAULT
 ALTER TABLE architecture_jobs ADD COLUMN describe_stalls bigint NOT NULL DEFAULT 0;
 ALTER TABLE architecture_jobs ADD COLUMN describe_done_at_round bigint NOT NULL DEFAULT 0;
 ALTER TABLE architecture_jobs ADD COLUMN describing_started_at timestamptz;
+-- How the agent's turns went: the outcome of the last turn that did not finish, the calls of tools
+-- that the client refused, and the last such call, so that the job says why the agent stopped.
+ALTER TABLE architecture_jobs ADD COLUMN turn_outcome smallint NOT NULL DEFAULT 0;
+ALTER TABLE architecture_jobs ADD COLUMN tools_refused bigint NOT NULL DEFAULT 0;
+ALTER TABLE architecture_jobs ADD COLUMN refused_tool text NOT NULL DEFAULT '';
 
 ALTER TABLE architecture_graphs ADD COLUMN analysis smallint NOT NULL DEFAULT 0;
 ALTER TABLE architecture_graphs ADD COLUMN incomplete_sentence text NOT NULL DEFAULT '';

@@ -231,7 +231,7 @@ test('an agent without boundaries never replaces a good map', async ({ page, sit
   await expect(page.locator('.arch-fresh')).toContainText('The agent reviewed the boundaries.');
   await expect(page.getByRole('status', { name: /Analysis incomplete|Descriptions incomplete/ })).toHaveCount(0);
   const before = site.control.state(repository).graph!.id;
-  site.control.failNext(FailureKind.AGENT, 'The agent ended its turn twice without submitting boundaries.');
+  site.control.failNext(FailureKind.AGENT, 'The agent ended two turns without submitting boundaries, also after a reminder.');
   await page.evaluate(async ({ server, repositoryId, account }) => fetch(server + '/lgtm.v1.ArchitectureService/StartArchitectureAnalysis', {
     method: 'POST', credentials: 'include',
     headers: { 'Content-Type': 'application/json', 'Lgtm-Request-Key': crypto.randomUUID().replaceAll('-', '') },

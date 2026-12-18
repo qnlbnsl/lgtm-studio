@@ -492,6 +492,37 @@ func (s *Service) toolAnswer(ctx context.Context, tx *store.Tx, repo repoRow, dr
 	return toolText(reply, true)
 }
 
+// ThreadOutput hears the notes of the dedicated agent's output, inside the link's write. A call of
+// a tool that the client refused by itself counts for the running job, so that the job can say why
+// the agent stopped. Every other output returns before it reads anything.
+func (s *Service) ThreadOutput(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+	out := event.GetThreadOutput()
+	if out.GetNote().GetKind() != linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED || !validIdentifier(out.GetAgentId()) {
+		return nil
+	}
+	repo, known, err := repoOfAgent(ctx, tx, out.GetAgentId())
+	if err != nil || !known || repo.clientID != machineID {
+		return err
+	}
+	var jobID string
+	err = tx.QueryRow(ctx, `
+SELECT id FROM architecture_jobs WHERE repository_id = $1 AND cost_open ORDER BY started_at DESC, id DESC LIMIT 1`,
+		repo.repositoryID).Scan(&jobID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	job, err := readJob(ctx, tx, jobID, true)
+	if err != nil || !job.planning() && !job.describing() {
+		return err
+	}
+	job.toolsRefused++
+	job.refusedTool = cleanSentence(out.GetNote().GetSubject(), 160)
+	return saveJob(ctx, tx, job)
+}
+
 // TurnEnded hears the end of each turn of every agent, inside the link's write. For the dedicated
 // agent of a repository it does three things. It tells a job that waits for a plan that the agent
 // stopped. It copies the cost of the agent since the job started to the job. It clears the cancellation
@@ -525,8 +556,13 @@ SELECT id FROM architecture_jobs WHERE repository_id = $1 AND cost_open ORDER BY
 		switch {
 		case job.planning() || job.describing() || job.running() && job.planAccepted:
 			// A describing job asks for more after a turn ends, and a turn that ends while the
-			// graph is saved counts for the describing step that follows.
+			// graph is saved counts for the describing step that follows. A turn that did not
+			// finish says why; a finished turn clears it.
 			job.turnsEnded++
+			job.turnOutcome = linkv1.TurnOutcome_TURN_OUTCOME_UNSPECIFIED
+			if outcome := event.GetTurnEnded().GetOutcome(); failedTurn(outcome) {
+				job.turnOutcome = outcome
+			}
 			tx.AfterCommit(func() { s.wake(jobID) })
 		default:
 			// A plan may already be accepted while the graph is still building.

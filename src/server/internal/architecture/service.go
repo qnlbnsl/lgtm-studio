@@ -199,6 +199,7 @@ func (s *Service) Register(parts Parts) error {
 	return parts.RegisterPart(link.PartHooks{
 		ReportObserved: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
 			link.ReportTurnEnded:        s.TurnEnded,
+			link.ReportThreadOutput:     s.ThreadOutput,
 			link.ReportAgentEnded:       s.agentExited,
 			link.ReportAgentStartFailed: s.agentExited,
 		},

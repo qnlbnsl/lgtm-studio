@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/architecture/graph"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -206,6 +207,12 @@ type jobRow struct {
 	describeRounds, describeStalls       int64
 	describeDoneAtRound                  int64
 	describingStartedAt                  *time.Time
+	// turnOutcome is the outcome of the agent's last turn that did not finish: refused, out of
+	// usage, signed out or errored. toolsRefused counts the calls of tools that the client refused
+	// during the job, and refusedTool names the last one.
+	turnOutcome  linkv1.TurnOutcome
+	toolsRefused int64
+	refusedTool  string
 	// keepScan, which is not stored, keeps the scan of a job that ends, so that a retry can run
 	// the agent on it again.
 	keepScan bool
@@ -255,11 +262,12 @@ const jobColumns = `id, repository_id, state, stage, folder_id, machine_id, mach
     revision, owner, lease_until, scan_owner, scan_started, result_bytes, result_sha256, scan IS NOT NULL,
     plan_accepted, planning_started_at, turns_ended, nudged, base_graph_id, analysis, incomplete_sentence, retry,
     plan_refusals, last_refusal, descriptions_done, descriptions_required, describe_rounds,
-    describe_stalls, describe_done_at_round, describing_started_at, describing`
+    describe_stalls, describe_done_at_round, describing_started_at, describing, turn_outcome, tools_refused,
+    refused_tool`
 
 func scanJob(row pgx.Row) (jobRow, error) {
 	var j jobRow
-	var state, stage, failure, analysis int32
+	var state, stage, failure, analysis, outcome int32
 	var warnings string
 	var describing bool
 	err := row.Scan(&j.id, &j.repositoryID, &state, &stage, &j.folderID, &j.machineID, &j.machineName, &j.checkoutPath,
@@ -269,10 +277,12 @@ func scanJob(row pgx.Row) (jobRow, error) {
 		&j.scanOwner, &j.scanStarted, &j.resultBytes, &j.resultSHA, &j.hasScan, &j.planAccepted, &j.planningStartedAt,
 		&j.turnsEnded, &j.nudged, &j.baseGraphID, &analysis, &j.incompleteSentence, &j.retry,
 		&j.planRefusals, &j.lastRefusal, &j.descriptionsDone, &j.descriptionsNeeded, &j.describeRounds,
-		&j.describeStalls, &j.describeDoneAtRound, &j.describingStartedAt, &describing)
+		&j.describeStalls, &j.describeDoneAtRound, &j.describingStartedAt, &describing, &outcome, &j.toolsRefused,
+		&j.refusedTool)
 	if err != nil {
 		return jobRow{}, err
 	}
+	j.turnOutcome = linkv1.TurnOutcome(outcome)
 	j.analysis = lgtmv1.ArchitectureAnalysis(analysis)
 	j.state = lgtmv1.ArchitectureJobState(state)
 	j.stage = lgtmv1.ArchitectureJobStage(stage)
@@ -343,7 +353,7 @@ UPDATE architecture_jobs SET state = $2, stage = $3, files_done = $4, files_tota
     planning_started_at = $26, turns_ended = $27, nudged = $28, analysis = $29, incomplete_sentence = $30,
     plan_refusals = $31, last_refusal = $32, descriptions_done = $33, descriptions_required = $34,
     describe_rounds = $35, describe_stalls = $36, describe_done_at_round = $37, describing_started_at = $38,
-    describing = $39, retry = $40
+    describing = $39, retry = $40, turn_outcome = $41, tools_refused = $42, refused_tool = $43
 WHERE id = $1`,
 		j.id, int32(j.state), storedStage(j.stage), j.filesDone, j.filesTotal, j.filesReused, j.activity, j.updatedAt,
 		j.finishedAt, j.tokens, j.costMicros, j.priced, j.costOpen, int32(j.failure), j.failureSentence, j.graphID,
@@ -351,7 +361,8 @@ WHERE id = $1`,
 		blobArg(j.resultSHA), j.planAccepted, j.planningStartedAt, j.turnsEnded, j.nudged, int32(j.analysis),
 		j.incompleteSentence, j.planRefusals, j.lastRefusal, j.descriptionsDone, j.descriptionsNeeded,
 		j.describeRounds, j.describeStalls, j.describeDoneAtRound, j.describingStartedAt,
-		j.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING, j.retry)
+		j.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING, j.retry, int32(j.turnOutcome),
+		j.toolsRefused, j.refusedTool)
 	return err
 }
 

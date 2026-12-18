@@ -49,7 +49,9 @@ const (
 	incompleteNoAgents    = "This server runs no agents."
 	incompleteNotPrepared = "The scan could not be prepared for the agent."
 	incompleteLate        = "The agent did not submit boundaries within the time limit."
-	incompleteNoPlan      = "The agent ended its turn twice without submitting boundaries."
+	incompleteNoPlan      = "The agent ended two turns without submitting boundaries, also after a reminder."
+	incompleteNoReminder  = "The agent ended its turn without boundaries, and the reminder could not reach it."
+	incompleteToolRefused = "The client refused %d of the agent's tool calls, the last one %q."
 	incompleteRefused     = "The server refused the agent's boundaries %d times. The last problems: %s"
 	incompleteDescribe    = "%d of %d files and routes still have no accepted description."
 	incompleteStopped     = "The agent stopped describing before it finished."
@@ -245,20 +247,63 @@ Call architecture_describe with no descriptions to read the next items and their
 
 // incompleteReason says in one sentence why the agent gave no accepted boundaries.
 func incompleteReason(job jobRow, warning string) string {
+	var reason string
 	switch {
 	case job.planRefusals > 0:
-		return cleanSentence(fmt.Sprintf(incompleteRefused, job.planRefusals, job.lastRefusal), 400)
+		reason = fmt.Sprintf(incompleteRefused, job.planRefusals, job.lastRefusal)
 	case warning == warnNoAgents:
-		return incompleteNoAgents
+		reason = incompleteNoAgents
 	case warning == warnNotPrepared:
-		return incompleteNotPrepared
+		reason = incompleteNotPrepared
 	case warning == warnNoStart || warning == warnKeptPlanStart:
-		return incompleteNoStart
+		reason = incompleteNoStart
 	case warning == warnLate || warning == warnKeptPlanLate:
-		return incompleteLate
+		reason = incompleteLate
+	case warning == warnNoReminder || warning == warnKeptReminder:
+		reason = incompleteNoReminder
+	case warning == warnTurnFailed || warning == warnKeptTurn:
+		reason = turnSentence(job.turnOutcome)
 	default:
-		return incompleteNoPlan
+		reason = incompleteNoPlan
 	}
+	return cleanSentence(reason+toolSentence(job), 400)
+}
+
+// failedTurn reports whether a turn's outcome leaves the agent unable to go on by itself, so that
+// a reminder cannot help.
+func failedTurn(outcome linkv1.TurnOutcome) bool {
+	switch outcome {
+	case linkv1.TurnOutcome_TURN_OUTCOME_REFUSED, linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT,
+		linkv1.TurnOutcome_TURN_OUTCOME_SIGNED_OUT, linkv1.TurnOutcome_TURN_OUTCOME_FAILED:
+		return true
+	}
+	return false
+}
+
+// turnSentence says how a turn of the agent did not finish.
+func turnSentence(outcome linkv1.TurnOutcome) string {
+	switch outcome {
+	case linkv1.TurnOutcome_TURN_OUTCOME_REFUSED:
+		return "The harness refused the agent's turn."
+	case linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT:
+		return "The agent's account has no usage left."
+	case linkv1.TurnOutcome_TURN_OUTCOME_SIGNED_OUT:
+		return "The agent's account is signed out of its harness."
+	default:
+		return "The agent's turn errored."
+	}
+}
+
+// toolSentence says, after a space, how many tool calls of the agent the client refused, or nothing.
+func toolSentence(job jobRow) string {
+	if job.toolsRefused == 0 {
+		return ""
+	}
+	name := job.refusedTool
+	if name == "" {
+		name = "unnamed"
+	}
+	return " " + fmt.Sprintf(incompleteToolRefused, job.toolsRefused, name)
 }
 
 // refusalLine sums up the first problems of a refused plan in one line.
@@ -274,7 +319,8 @@ func refusalLine(problems []graph.Problem) string {
 func agentWarning(job jobRow) string {
 	for i := len(job.warnings) - 1; i >= 0; i-- {
 		switch job.warnings[i] {
-		case warnNoAgents, warnNoStart, warnNoPlan, warnLate, warnNotPrepared, warnKeptPlan, warnKeptPlanLate, warnKeptPlanStart:
+		case warnNoAgents, warnNoStart, warnNoPlan, warnLate, warnNotPrepared, warnKeptPlan, warnKeptPlanLate, warnKeptPlanStart,
+			warnNoReminder, warnKeptReminder, warnTurnFailed, warnKeptTurn:
 			return job.warnings[i]
 		}
 	}
@@ -312,7 +358,7 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 			if done >= required {
 				return nil
 			}
-			j.describeDoneAtRound, j.turnsEnded = j.descriptionsDone, 0
+			j.describeDoneAtRound, j.turnsEnded, j.turnOutcome = j.descriptionsDone, 0, linkv1.TurnOutcome_TURN_OUTCOME_UNSPECIFIED
 			if err := s.reachDescriber(ctx, tx, chats, j, repo); err != nil {
 				outcome = incompleteNoStart
 				return nil
@@ -350,6 +396,8 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 			return s.finishDescribing(ctx, current, "")
 		case !time.Now().Before(deadline):
 			return s.finishDescribing(ctx, current, incompleteOutOfTime)
+		case current.turnsEnded > 0 && failedTurn(current.turnOutcome):
+			return s.finishDescribing(ctx, current, turnSentence(current.turnOutcome)+toolSentence(current))
 		case current.turnsEnded > 0:
 			progress := current.descriptionsDone > current.describeDoneAtRound
 			stalls := current.describeStalls + 1
@@ -361,7 +409,7 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 				stalls = 0
 			}
 			if stalls >= describeStalls || current.describeRounds >= maxDescribeRounds {
-				return s.finishDescribing(ctx, current, incompleteStopped)
+				return s.finishDescribing(ctx, current, incompleteStopped+toolSentence(current))
 			}
 			var unreachable bool
 			_, err := s.mutate(ctx, current.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
