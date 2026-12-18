@@ -52,6 +52,9 @@ type Input struct {
 	AgentReviewed bool
 	// Previous is the scan of the graph before this one, for the recent changes. It may be nil.
 	Previous *linkv1.ArchitectureScan
+	// Descriptions are the saved descriptions of single files and routes (descriptions.go). They
+	// apply over the plan and under the corrections.
+	Descriptions []Description
 	// Corrections are the corrections of the person. One whose item is gone is kept and not applied.
 	Corrections []*lgtmv1.ArchitectureCorrection
 	// Checkout, ClientID and ClientName say what was scanned.
@@ -96,6 +99,14 @@ type Reader interface {
 	Answer(draft *linkv1.ArchitectureAnswerDraft) ([]*lgtmv1.ArchitectureAnswerItem, []string)
 	// Export writes the graph as one file.
 	Export(format lgtmv1.ArchitectureExportFormat) (fileName, mediaType string, data []byte, err error)
+	// DescriptionTarget resolves a reference to a file or route that the agent may describe.
+	DescriptionTarget(reference string) (DescriptionTarget, bool)
+	// DescriptionProgress counts the items that need a description, those that have an accepted
+	// one, and those whose description no longer fits their changed interface.
+	DescriptionProgress() (done, required, review int)
+	// PendingDescriptions lists up to limit items that still need a description, with their facts,
+	// and how many there are in all.
+	PendingDescriptions(limit int) ([]PendingItem, int)
 }
 
 var _ Reader = (*Graph)(nil)

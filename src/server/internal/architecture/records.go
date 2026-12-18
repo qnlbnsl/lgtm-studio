@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/architecture/graph"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -196,6 +197,18 @@ type jobRow struct {
 	turnsEnded                           int64
 	nudged                               bool
 	baseGraphID                          string
+	analysis                             lgtmv1.ArchitectureAnalysis
+	incompleteSentence                   string
+	retry                                bool
+	planRefusals                         int64
+	lastRefusal                          string
+	descriptionsDone, descriptionsNeeded int64
+	describeRounds, describeStalls       int64
+	describeDoneAtRound                  int64
+	describingStartedAt                  *time.Time
+	// keepScan, which is not stored, keeps the scan of a job that ends, so that a retry can run
+	// the agent on it again.
+	keepScan bool
 }
 
 func (j jobRow) running() bool {
@@ -206,6 +219,20 @@ func (j jobRow) running() bool {
 func (j jobRow) planning() bool {
 	return j.running() && j.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_PLANNING &&
 		j.planningStartedAt != nil && !j.planAccepted
+}
+
+// storedStage is the stage as the database holds it: the describing step is stored as building
+// with the flag describing.
+func storedStage(stage lgtmv1.ArchitectureJobStage) int32 {
+	if stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING {
+		return int32(lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_BUILDING)
+	}
+	return int32(stage)
+}
+
+// describing reports whether the job's agent describes files and routes of its saved graph.
+func (j jobRow) describing() bool {
+	return j.running() && j.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING
 }
 
 // warn adds a warning to the job, once, within the bound.
@@ -226,23 +253,32 @@ const jobColumns = `id, repository_id, state, stage, folder_id, machine_id, mach
     refresh, harness, sign_in_id, model_id, effort_id, files_done, files_total, files_reused, activity, started_at,
     updated_at, finished_at, tokens, cost_micros, priced, cost_open, failure, failure_sentence, graph_id, warnings,
     revision, owner, lease_until, scan_owner, scan_started, result_bytes, result_sha256, scan IS NOT NULL,
-    plan_accepted, planning_started_at, turns_ended, nudged, base_graph_id`
+    plan_accepted, planning_started_at, turns_ended, nudged, base_graph_id, analysis, incomplete_sentence, retry,
+    plan_refusals, last_refusal, descriptions_done, descriptions_required, describe_rounds,
+    describe_stalls, describe_done_at_round, describing_started_at, describing`
 
 func scanJob(row pgx.Row) (jobRow, error) {
 	var j jobRow
-	var state, stage, failure int32
+	var state, stage, failure, analysis int32
 	var warnings string
+	var describing bool
 	err := row.Scan(&j.id, &j.repositoryID, &state, &stage, &j.folderID, &j.machineID, &j.machineName, &j.checkoutPath,
 		&j.useAgent, &j.refresh, &j.harness, &j.signInID, &j.modelID, &j.effortID, &j.filesDone, &j.filesTotal,
 		&j.filesReused, &j.activity, &j.startedAt, &j.updatedAt, &j.finishedAt, &j.tokens, &j.costMicros, &j.priced,
 		&j.costOpen, &failure, &j.failureSentence, &j.graphID, &warnings, &j.revision, &j.owner, &j.leaseUntil,
 		&j.scanOwner, &j.scanStarted, &j.resultBytes, &j.resultSHA, &j.hasScan, &j.planAccepted, &j.planningStartedAt,
-		&j.turnsEnded, &j.nudged, &j.baseGraphID)
+		&j.turnsEnded, &j.nudged, &j.baseGraphID, &analysis, &j.incompleteSentence, &j.retry,
+		&j.planRefusals, &j.lastRefusal, &j.descriptionsDone, &j.descriptionsNeeded, &j.describeRounds,
+		&j.describeStalls, &j.describeDoneAtRound, &j.describingStartedAt, &describing)
 	if err != nil {
 		return jobRow{}, err
 	}
+	j.analysis = lgtmv1.ArchitectureAnalysis(analysis)
 	j.state = lgtmv1.ArchitectureJobState(state)
 	j.stage = lgtmv1.ArchitectureJobStage(stage)
+	if describing {
+		j.stage = lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING
+	}
 	j.failure = lgtmv1.ArchitectureFailureKind(failure)
 	if warnings != "" {
 		j.warnings = strings.Split(warnings, "\n")
@@ -286,11 +322,13 @@ func insertJob(ctx context.Context, tx *store.Tx, j jobRow) error {
 	_, err := tx.Exec(ctx, `
 INSERT INTO architecture_jobs (id, repository_id, state, stage, folder_id, machine_id, machine_name, checkout_path,
     use_agent, refresh, harness, sign_in_id, model_id, effort_id, activity, started_at, updated_at, owner, lease_until,
-    base_graph_id, cost_open)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
-		j.id, j.repositoryID, int32(j.state), int32(j.stage), j.folderID, j.machineID, j.machineName, j.checkoutPath,
+    base_graph_id, cost_open, retry, revision, files_done, files_total, files_reused, graph_id, scan_started, describing)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23,
+    $24, $25, $26, $27, $28, $29)`,
+		j.id, j.repositoryID, int32(j.state), storedStage(j.stage), j.folderID, j.machineID, j.machineName, j.checkoutPath,
 		j.useAgent, j.refresh, j.harness, j.signInID, j.modelID, j.effortID, j.activity, j.startedAt, j.updatedAt,
-		j.owner, j.leaseUntil, j.baseGraphID, j.costOpen)
+		j.owner, j.leaseUntil, j.baseGraphID, j.costOpen, j.retry, j.revision, j.filesDone, j.filesTotal, j.filesReused,
+		j.graphID, j.scanStarted, j.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING)
 	return err
 }
 
@@ -301,12 +339,18 @@ UPDATE architecture_jobs SET state = $2, stage = $3, files_done = $4, files_tota
     updated_at = $8, finished_at = $9, tokens = $10, cost_micros = $11, priced = $12, cost_open = $13, failure = $14,
     failure_sentence = $15, graph_id = $16, warnings = $17, revision = $18, owner = $19, lease_until = $20,
     scan_owner = $21, scan_started = $22, result_bytes = $23, result_sha256 = $24, plan_accepted = $25,
-    planning_started_at = $26, turns_ended = $27, nudged = $28
+    planning_started_at = $26, turns_ended = $27, nudged = $28, analysis = $29, incomplete_sentence = $30,
+    plan_refusals = $31, last_refusal = $32, descriptions_done = $33, descriptions_required = $34,
+    describe_rounds = $35, describe_stalls = $36, describe_done_at_round = $37, describing_started_at = $38,
+    describing = $39
 WHERE id = $1`,
-		j.id, int32(j.state), int32(j.stage), j.filesDone, j.filesTotal, j.filesReused, j.activity, j.updatedAt,
+		j.id, int32(j.state), storedStage(j.stage), j.filesDone, j.filesTotal, j.filesReused, j.activity, j.updatedAt,
 		j.finishedAt, j.tokens, j.costMicros, j.priced, j.costOpen, int32(j.failure), j.failureSentence, j.graphID,
 		strings.Join(j.warnings, "\n"), j.revision, j.owner, j.leaseUntil, j.scanOwner, j.scanStarted, j.resultBytes,
-		blobArg(j.resultSHA), j.planAccepted, j.planningStartedAt, j.turnsEnded, j.nudged)
+		blobArg(j.resultSHA), j.planAccepted, j.planningStartedAt, j.turnsEnded, j.nudged, int32(j.analysis),
+		j.incompleteSentence, j.planRefusals, j.lastRefusal, j.descriptionsDone, j.descriptionsNeeded,
+		j.describeRounds, j.describeStalls, j.describeDoneAtRound, j.describingStartedAt,
+		j.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING)
 	return err
 }
 
@@ -330,7 +374,11 @@ func jobView(j jobRow) *lgtmv1.ArchitectureJob {
 		Activity: j.activity, StartedAt: timestamppb.New(j.startedAt), UpdatedAt: timestamppb.New(j.updatedAt),
 		Tokens: uint64(max(j.tokens, 0)), EstimatedUsdMicros: uint64(max(j.costMicros, 0)), Priced: j.priced,
 		Failure: j.failure, FailureSentence: j.failureSentence, GraphId: j.graphID, Warnings: j.warnings,
-		Revision: j.revision,
+		Revision: j.revision, Analysis: j.analysis, IncompleteSentence: j.incompleteSentence,
+		DescriptionsDone: clamp32(j.descriptionsDone), DescriptionsRequired: clamp32(j.descriptionsNeeded), Retry: j.retry,
+		// An ended job that kept its scan, or whose graph lacks descriptions, can run its agent again.
+		RetryAvailable: !j.running() && j.useAgent && (j.hasScan ||
+			j.analysis == lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL && j.graphID != ""),
 	}
 	if j.running() {
 		view.Stage = j.stage
@@ -364,15 +412,19 @@ type graphRow struct {
 	checkoutPath          string
 	info                  []byte
 	hasPlan, hasScan      bool
+	analysis              lgtmv1.ArchitectureAnalysis
+	incompleteSentence    string
 }
 
 const graphColumns = `id, repository_id, seq, job_id, revision, fingerprint, created_at, agent_reviewed, folder_id,
-    machine_id, machine_name, checkout_path, info, plan IS NOT NULL, scan IS NOT NULL`
+    machine_id, machine_name, checkout_path, info, plan IS NOT NULL, scan IS NOT NULL, analysis, incomplete_sentence`
 
 func scanGraph(row pgx.Row) (graphRow, error) {
 	var g graphRow
+	var analysis int32
 	err := row.Scan(&g.id, &g.repositoryID, &g.seq, &g.jobID, &g.revision, &g.fingerprint, &g.createdAt, &g.agentReviewed,
-		&g.folderID, &g.machineID, &g.machineName, &g.checkoutPath, &g.info, &g.hasPlan, &g.hasScan)
+		&g.folderID, &g.machineID, &g.machineName, &g.checkoutPath, &g.info, &g.hasPlan, &g.hasScan, &analysis, &g.incompleteSentence)
+	g.analysis = lgtmv1.ArchitectureAnalysis(analysis)
 	return g, err
 }
 
@@ -466,11 +518,57 @@ func nextGraphSeq(ctx context.Context, tx *store.Tx, repositoryID string) (int64
 func insertGraph(ctx context.Context, tx *store.Tx, g graphRow, plan, scan []byte) error {
 	_, err := tx.Exec(ctx, `
 INSERT INTO architecture_graphs (id, repository_id, seq, job_id, revision, fingerprint, created_at, agent_reviewed,
-    folder_id, machine_id, machine_name, checkout_path, info, plan, scan)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+    folder_id, machine_id, machine_name, checkout_path, info, plan, scan, analysis, incomplete_sentence)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
 		g.id, g.repositoryID, g.seq, g.jobID, g.revision, g.fingerprint, g.createdAt, g.agentReviewed, g.folderID,
-		g.machineID, g.machineName, g.checkoutPath, g.info, blobArg(plan), blobArg(scan))
+		g.machineID, g.machineName, g.checkoutPath, g.info, blobArg(plan), blobArg(scan), int32(g.analysis), g.incompleteSentence)
 	return err
+}
+
+// updateGraphAnalysis stores how far the agent got with a graph, and its new description.
+func updateGraphAnalysis(ctx context.Context, tx *store.Tx, g graphRow) error {
+	_, err := tx.Exec(ctx, `UPDATE architecture_graphs SET analysis = $2, incomplete_sentence = $3, info = $4 WHERE id = $1`,
+		g.id, int32(g.analysis), g.incompleteSentence, g.info)
+	return err
+}
+
+// listDescriptions reads the saved descriptions of a repository's files and routes.
+func listDescriptions(ctx context.Context, q querier, repositoryID string) ([]graph.Description, error) {
+	rows, err := q.Query(ctx, `
+SELECT item, fingerprint, signature, label, summary FROM architecture_descriptions WHERE repository_id = $1 ORDER BY item`, repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []graph.Description
+	for rows.Next() {
+		var d graph.Description
+		if err := rows.Scan(&d.Item, &d.Fingerprint, &d.Signature, &d.Label, &d.Summary); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// saveDescription saves one description in place of the earlier one of the same item.
+func saveDescription(ctx context.Context, tx *store.Tx, repositoryID, jobID string, d graph.Description, at time.Time) error {
+	_, err := tx.Exec(ctx, `
+INSERT INTO architecture_descriptions (repository_id, item, fingerprint, signature, label, summary, job_id, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT (repository_id, item) DO UPDATE SET fingerprint = EXCLUDED.fingerprint, signature = EXCLUDED.signature,
+    label = EXCLUDED.label, summary = EXCLUDED.summary, job_id = EXCLUDED.job_id, updated_at = EXCLUDED.updated_at`,
+		repositoryID, d.Item, d.Fingerprint, d.Signature, d.Label, d.Summary, jobID, at)
+	return err
+}
+
+// sharedSummaries counts the other items of a repository that carry the same sentence.
+func sharedSummaries(ctx context.Context, q querier, repositoryID, item, summary string) (int, error) {
+	var n int
+	err := q.QueryRow(ctx, `
+SELECT count(*) FROM architecture_descriptions WHERE repository_id = $1 AND item <> $2 AND lower(summary) = lower($3)`,
+		repositoryID, item, summary).Scan(&n)
+	return n, err
 }
 
 // moveScan gives the scan of one graph to another graph of the same scan, so that one scan is

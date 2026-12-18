@@ -1,0 +1,428 @@
+package graph
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+	"unicode"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+// The descriptions of single files and routes. The dedicated agent writes them in bounded batches
+// with architecture_describe after its boundaries were accepted, and the server saves each one
+// apart from the plan, with the fingerprint of what it describes. A graph applies them like the
+// corrections of the person: over the plan, under the corrections. So a new plan keeps them, a
+// refresh keeps them for files that did not change, and an interrupted job resumes with the items
+// that are still missing.
+//
+// A file needs a description when it holds code, belongs to an area of the plan and ships, is
+// legacy or is an experiment. Tests, generated and vendored code, documentation and tooling do not,
+// and neither does a file that no area claims: the gap "unmapped" already reports those. A route
+// needs one when its file does. The owner's brief of 2026-12-18 asks for a plain name and a useful
+// sentence for every mapped source file and route, and the sentence that the scan derives from a
+// file's definitions never counts.
+
+// Description is one saved description of a file or a route.
+type Description struct {
+	// Item is the identifier of the item when it was described, such as `f:web/app.ts` or `e:...`.
+	Item string
+	// Fingerprint is the hash of the file's content when it was described. Signature is the hash of
+	// what the description depends on: the file's exported names, its routes and its leading
+	// comment, or the method, address and handler of a route.
+	Fingerprint, Signature string
+	Label, Summary         string
+}
+
+// The state of a required item's description.
+const (
+	describedNone = iota
+	// describedYes is a description that matches the item as it is.
+	describedYes
+	// describedReview is a description whose item changed what it offers: it is shown, and it
+	// needs a new look before the item counts as described.
+	describedReview
+)
+
+// requiresDescription reports whether a node of a file or a route needs a description of its own.
+func (g *Graph) requiresDescription(i int32) bool {
+	n := &g.n[i]
+	switch n.kind {
+	case kindFile:
+	case kindEndpoint:
+		if n.file < 0 {
+			return false
+		}
+	default:
+		return false
+	}
+	if n.file < 0 || g.scan.GetFiles()[n.file].GetCategory() != linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE {
+		return false
+	}
+	switch n.status {
+	case statusNone, statusShipped, statusLegacy, statusExperiment:
+	default:
+		return false
+	}
+	if um, ok := g.byID["a:"+unmappedID]; ok && g.holds(um, i) {
+		return false
+	}
+	return true
+}
+
+// fingerprintOf returns the fingerprint and the signature of a file or a route as it is now.
+func (g *Graph) fingerprintOf(i int32) (fingerprint, signature string) {
+	n := &g.n[i]
+	if n.file < 0 {
+		return "", ""
+	}
+	f := g.scan.GetFiles()[n.file]
+	if n.kind == kindEndpoint {
+		ep := g.scan.GetEndpoints()[n.ref]
+		return f.GetHash(), ep.GetMethod() + " " + ep.GetAddress() + " " + ep.GetSymbol()
+	}
+	signature = f.GetSignature()
+	if signature == "" {
+		// A scan without signatures falls back to the content, so any change asks for a new look.
+		signature = f.GetHash()
+	}
+	return f.GetHash(), signature
+}
+
+// applyDescriptions gives the required items their saved descriptions. A description whose file
+// moved with the same content follows it to its new path, once and only when exactly one file
+// has that content.
+func (b *builder) applyDescriptions() {
+	g := b.g
+	g.described = map[int32]uint8{}
+	byItem := make(map[string]*Description, len(b.in.Descriptions))
+	byContent := map[string][]*Description{}
+	for i := range b.in.Descriptions {
+		d := &b.in.Descriptions[i]
+		byItem[d.Item] = d
+		if strings.HasPrefix(d.Item, "f:") && d.Fingerprint != "" {
+			byContent[d.Fingerprint] = append(byContent[d.Fingerprint], d)
+		}
+	}
+	// The files of the scan by their content, to tell a moved file from a copy.
+	sameContent := map[string]int{}
+	for _, f := range b.scan.GetFiles() {
+		if f.GetHash() != "" {
+			sameContent[f.GetHash()]++
+		}
+	}
+	moved := map[*Description]bool{}
+	for i := range g.n {
+		at := int32(i)
+		kind := g.n[at].kind
+		if kind != kindFile && kind != kindEndpoint {
+			continue
+		}
+		required := g.requiresDescription(at)
+		fingerprint, signature := g.fingerprintOf(at)
+		d := byItem[g.n[at].id]
+		if d == nil && kind == kindFile && fingerprint != "" && sameContent[fingerprint] == 1 {
+			// The file may have moved: a saved description of a path that the scan no longer lists,
+			// for the same content.
+			for _, candidate := range byContent[fingerprint] {
+				if _, still := g.byID[candidate.Item]; !still && !moved[candidate] {
+					d, moved[candidate] = candidate, true
+					break
+				}
+			}
+		}
+		if d == nil {
+			if required {
+				g.described[at] = describedNone
+			}
+			continue
+		}
+		if label := strings.TrimSpace(d.Label); label != "" {
+			g.n[at].label = label
+		}
+		if summary := strings.TrimSpace(d.Summary); summary != "" {
+			g.n[at].summary = summary
+		}
+		g.n[at].by = byAgent
+		state := uint8(describedYes)
+		if d.Fingerprint != fingerprint && d.Signature != signature {
+			state = describedReview
+		}
+		if required {
+			g.described[at] = state
+		}
+	}
+}
+
+// DescriptionProgress counts the items that need a description, those that have one that matches
+// them, and those whose description needs a new look.
+func (g *Graph) DescriptionProgress() (done, required, review int) {
+	for _, state := range g.described {
+		required++
+		switch state {
+		case describedYes:
+			done++
+		case describedReview:
+			review++
+		}
+	}
+	return done, required, review
+}
+
+// DescriptionTarget is what the server needs to check and save one description.
+type DescriptionTarget struct {
+	// Item is the identifier of the item, Path its file and Kind "file" or "route".
+	Item, Path, Kind string
+	// Required says that the item counts toward a complete analysis.
+	Required               bool
+	Fingerprint, Signature string
+	// names are the words that only repeat what the scan knows: the parts of the path and the
+	// names that the file defines.
+	names map[string]bool
+	base  string
+}
+
+// DescriptionTarget resolves a reference of the agent to a file or a route that can be described.
+func (g *Graph) DescriptionTarget(reference string) (DescriptionTarget, bool) {
+	at := g.resolve(reference)
+	if at < 0 || (g.n[at].kind != kindFile && g.n[at].kind != kindEndpoint) {
+		return DescriptionTarget{}, false
+	}
+	n := &g.n[at]
+	t := DescriptionTarget{Item: n.id, Path: n.path, Kind: "file", Required: g.requiresDescription(at), names: map[string]bool{}}
+	if n.kind == kindEndpoint {
+		t.Kind = "route"
+	}
+	t.Fingerprint, t.Signature = g.fingerprintOf(at)
+	t.base = strings.ToLower(baseOf(n.path))
+	for _, word := range words(n.path) {
+		t.names[word] = true
+	}
+	if n.file >= 0 {
+		for _, s := range g.scan.GetFiles()[n.file].GetSymbols() {
+			for _, word := range words(s.GetName()) {
+				t.names[word] = true
+			}
+		}
+	}
+	if n.kind == kindEndpoint {
+		ep := g.scan.GetEndpoints()[n.ref]
+		for _, word := range words(ep.GetAddress() + " " + ep.GetSymbol() + " " + ep.GetMethod()) {
+			t.names[word] = true
+		}
+	}
+	return t, true
+}
+
+// words splits a name or a path into lower-case words: by separators and by the humps of camel
+// case.
+func words(text string) []string {
+	var out []string
+	var current []rune
+	flush := func() {
+		if len(current) > 0 {
+			out = append(out, strings.ToLower(string(current)))
+			current = current[:0]
+		}
+	}
+	runes := []rune(text)
+	for i, r := range runes {
+		switch {
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			if i > 0 && unicode.IsUpper(r) && len(current) > 0 && unicode.IsLower(runes[i-1]) {
+				flush()
+			}
+			current = append(current, r)
+		default:
+			flush()
+		}
+	}
+	flush()
+	return out
+}
+
+// fillerWords add nothing to what the scan already says about an item.
+var fillerWords = map[string]bool{
+	"a": true, "an": true, "the": true, "and": true, "or": true, "of": true, "to": true, "in": true, "for": true,
+	"on": true, "with": true, "by": true, "from": true, "as": true, "at": true, "is": true, "are": true, "it": true,
+	"its": true, "this": true, "that": true, "these": true, "file": true, "files": true, "module": true, "code": true,
+	"defines": true, "define": true, "contains": true, "contain": true, "exports": true, "export": true,
+	"implements": true, "implementation": true, "includes": true, "holds": true, "has": true, "provides": true,
+	"function": true, "functions": true, "class": true, "classes": true, "type": true, "types": true,
+	"helper": true, "helpers": true, "utility": true, "utilities": true, "util": true, "utils": true, "logic": true,
+	"handles": true, "handler": true, "related": true, "stuff": true, "various": true, "some": true, "misc": true,
+	"go": true, "ts": true, "tsx": true, "js": true, "py": true, "rs": true, "more": true, "main": true,
+}
+
+// CheckDescription returns why a description is not useful, or "" when it is. It refuses a name
+// that only repeats the file's name, a sentence that only restates the path and the defined names,
+// and texts that are too short or too long to read. The caller refuses a sentence that many items
+// share.
+func CheckDescription(t DescriptionTarget, label, summary string) string {
+	label, summary = strings.TrimSpace(label), strings.TrimSpace(summary)
+	labelWords := strings.Fields(label)
+	switch {
+	case label == "":
+		return "The name is empty. Give a plain name of two to six words."
+	case len(labelWords) > 8 || len(label) > 80:
+		return "The name is too long. Use two to six words."
+	case strings.ContainsAny(label, "/\\"):
+		return "The name is a path. Give a plain name, such as Order store."
+	}
+	stem := strings.TrimSuffix(t.base, extensionOf(t.base))
+	if norm := strings.ToLower(strings.Join(words(label), "")); norm == strings.Join(words(stem), "") || norm == strings.Join(words(t.base), "") {
+		return fmt.Sprintf("The name only repeats the file name %q. Say what the item is for, in plain words.", t.base)
+	}
+	if len(labelWords) == 1 && strings.IndexFunc(label[1:], unicode.IsUpper) >= 0 || strings.Contains(label, "_") {
+		return "The name is an identifier. Give a plain name of two to six words."
+	}
+	summaryWords := strings.Fields(summary)
+	switch {
+	case summary == "":
+		return "The sentence is empty. Say in one sentence what the item does for the product."
+	case len(summaryWords) < 5:
+		return "The sentence is too short. Say in one sentence of at least five words what the item does for the product."
+	case len(summary) > 400:
+		return "The sentence is too long. Keep it to one sentence of at most 400 bytes."
+	case strings.EqualFold(summary, label):
+		return "The sentence repeats the name. Say what the item does for the product."
+	case t.Path != "" && strings.Contains(summary, t.Path):
+		return "The sentence restates the path. Say what the item does for the product."
+	}
+	fresh := 0
+	for _, word := range words(summary) {
+		if !fillerWords[word] && !t.names[word] && len(word) > 1 {
+			fresh++
+		}
+	}
+	if fresh < 2 {
+		return "The sentence only restates the path and the defined names. Say what the item does for the product, in words that a newcomer understands."
+	}
+	return ""
+}
+
+// extensionOf returns the extension of a file name with its dot, or "".
+func extensionOf(name string) string {
+	if dot := strings.LastIndexByte(name, '.'); dot > 0 {
+		return name[dot:]
+	}
+	return ""
+}
+
+// PendingItem is one item that still needs a description, with the facts of the scan that the
+// agent needs to describe it without reading the whole file.
+type PendingItem struct {
+	Item, Path, Kind, Area string
+	// Review says that the item had a description and changed what it offers since.
+	Review bool
+	// Facts are short lines: the leading comment, the definitions, the routes and the users.
+	Facts []string
+}
+
+// PendingDescriptions lists the required items without a matching description, in the order of
+// the tree, so that one batch covers the files of one area. It lists at most limit items and
+// returns how many there are in all.
+func (g *Graph) PendingDescriptions(limit int) ([]PendingItem, int) {
+	var waiting []int32
+	for at, state := range g.described {
+		if state != describedYes {
+			waiting = append(waiting, at)
+		}
+	}
+	sort.Slice(waiting, func(x, y int) bool { return g.pre[waiting[x]] < g.pre[waiting[y]] })
+	total := len(waiting)
+	if len(waiting) > limit {
+		waiting = waiting[:limit]
+	}
+	out := make([]PendingItem, 0, len(waiting))
+	for _, at := range waiting {
+		n := &g.n[at]
+		item := PendingItem{Item: n.id, Path: n.path, Kind: "file", Review: g.described[at] == describedReview}
+		if area := g.areaNodeOf(at); area > 0 {
+			item.Area = g.n[area].label
+		}
+		files := g.scan.GetFiles()
+		if n.kind == kindEndpoint {
+			item.Kind = "route"
+			ep := g.scan.GetEndpoints()[n.ref]
+			item.Facts = append(item.Facts, clipFact("route: "+strings.TrimSpace(ep.GetMethod()+" "+ep.GetAddress())))
+			if ep.GetSymbol() != "" {
+				item.Facts = append(item.Facts, clipFact(fmt.Sprintf("handler: %s at line %d", ep.GetSymbol(), ep.GetLine())))
+			}
+			if ep.GetDoc() != "" {
+				item.Facts = append(item.Facts, clipFact("comment: "+ep.GetDoc()))
+			}
+		} else if n.file >= 0 {
+			f := files[n.file]
+			item.Facts = append(item.Facts, fmt.Sprintf("%d lines of %s", f.GetLines(), nonEmpty(f.GetLanguage(), "code")))
+			if f.GetDoc() != "" {
+				item.Facts = append(item.Facts, clipFact("comment: "+f.GetDoc()))
+			}
+			var defined []string
+			for _, s := range f.GetSymbols() {
+				if len(defined) == 10 {
+					break
+				}
+				if s.GetReceiver() == "" && s.GetName() != "" && (s.GetExported() || len(f.GetSymbols()) <= 10) {
+					defined = append(defined, s.GetName())
+				}
+			}
+			if len(defined) > 0 {
+				item.Facts = append(item.Facts, clipFact("defines: "+strings.Join(defined, ", ")))
+			}
+			var routes []string
+			for _, kid := range g.kids[at] {
+				if g.n[kid].kind == kindEndpoint && len(routes) < 6 {
+					routes = append(routes, g.n[kid].label)
+				}
+			}
+			if len(routes) > 0 {
+				item.Facts = append(item.Facts, clipFact("routes: "+strings.Join(routes, "; ")))
+			}
+			if users := g.usersOf(at, 4); len(users) > 0 {
+				item.Facts = append(item.Facts, clipFact("used by: "+strings.Join(users, ", ")))
+			}
+		}
+		out = append(out, item)
+	}
+	return out, total
+}
+
+// usersOf names up to limit files outside an item that connect to something inside it.
+func (g *Graph) usersOf(at int32, limit int) []string {
+	var out []string
+	seen := map[string]bool{}
+	a, b := g.edgeRangeIn(at)
+	for _, ei := range g.ein[a:b] {
+		from := g.n[g.level[g.edges[ei].from]]
+		if from.path != "" && from.path != g.n[at].path && !seen[from.path] {
+			seen[from.path] = true
+			out = append(out, from.path)
+			if len(out) == limit {
+				break
+			}
+		}
+	}
+	return out
+}
+
+func clipFact(text string) string {
+	text = strings.Join(strings.Fields(text), " ")
+	if len(text) > 240 {
+		cut := 237
+		for cut > 0 && !utf8Start(text[cut]) {
+			cut--
+		}
+		text = text[:cut] + "..."
+	}
+	return text
+}
+
+func utf8Start(b byte) bool { return b&0xC0 != 0x80 }
+
+func nonEmpty(text, fallback string) string {
+	if strings.TrimSpace(text) == "" {
+		return fallback
+	}
+	return text
+}

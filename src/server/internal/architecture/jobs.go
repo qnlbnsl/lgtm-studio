@@ -193,6 +193,15 @@ func (s *Service) StartArchitectureAnalysis(ctx context.Context, req *connect.Re
 			if err != nil {
 				return nil, err
 			}
+			var source retrySource
+			if msg.GetRetry() {
+				if !msg.GetUseAgent() {
+					return nil, errInvalid
+				}
+				if source, err = findRetry(ctx, tx, repositoryID, place.id, newest, hasGraph); err != nil {
+					return nil, err
+				}
+			}
 			id, err := store.NewID()
 			if err != nil {
 				return nil, err
@@ -215,11 +224,23 @@ func (s *Service) StartArchitectureAnalysis(ctx context.Context, req *connect.Re
 			if msg.GetRefresh() && hasGraph {
 				job.refresh, job.baseGraphID = true, newest.id
 			}
+			if msg.GetRetry() {
+				source.apply(&job)
+			}
 			// A later end of a turn belongs to the new job, so the books of earlier jobs close.
 			if _, err := tx.Exec(ctx, `UPDATE architecture_jobs SET cost_open = false WHERE repository_id = $1 AND cost_open`, repositoryID); err != nil {
 				return nil, err
 			}
 			if err := insertJob(ctx, tx, job); err != nil {
+				return nil, err
+			}
+			if err := source.moveScan(ctx, tx, job.id); err != nil {
+				return nil, err
+			}
+			// A new job scans or plans anew, so the scans that ended jobs kept for a retry go.
+			if _, err := tx.Exec(ctx, `
+UPDATE architecture_jobs SET scan = NULL WHERE repository_id = $1 AND id <> $2 AND state <> 1 AND scan IS NOT NULL`,
+				repositoryID, job.id); err != nil {
 				return nil, err
 			}
 			if err := pruneJobs(ctx, tx, repositoryID); err != nil {
@@ -287,10 +308,18 @@ func (s *Service) CancelArchitectureAnalysis(ctx context.Context, req *connect.R
 				}
 			}
 			now := s.now()
-			job.state = lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_CANCELLED
-			job.activity, job.finishedAt, job.updatedAt = activityCancelled, &now, now
-			if err := s.closeJob(ctx, tx, &job, repo); err != nil {
-				return nil, err
+			if job.describing() && job.graphID != "" {
+				// The saved graph keeps the descriptions so far and says that it is incomplete.
+				job.updatedAt = now
+				if err := s.closeDescribing(ctx, tx, &job, repo, incompleteCancelled, lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_CANCELLED); err != nil {
+					return nil, err
+				}
+			} else {
+				job.state = lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_CANCELLED
+				job.activity, job.finishedAt, job.updatedAt = activityCancelled, &now, now
+				if err := s.closeJob(ctx, tx, &job, repo); err != nil {
+					return nil, err
+				}
 			}
 			if err := saveJob(ctx, tx, job); err != nil {
 				return nil, err
@@ -318,7 +347,11 @@ func (s *Service) CancelArchitectureAnalysis(ctx context.Context, req *connect.R
 // held, ends the claim of its driver and reads the cost of its agent so far. The caller holds the
 // repository's lock and saves the job.
 func (s *Service) closeJob(ctx context.Context, tx *store.Tx, job *jobRow, repo repoRow) error {
-	if _, err := tx.Exec(ctx, `UPDATE architecture_jobs SET scan = NULL, plan = NULL WHERE id = $1`, job.id); err != nil {
+	query := `UPDATE architecture_jobs SET scan = NULL, plan = NULL WHERE id = $1`
+	if job.keepScan {
+		query = `UPDATE architecture_jobs SET plan = NULL WHERE id = $1`
+	}
+	if _, err := tx.Exec(ctx, query, job.id); err != nil {
 		return err
 	}
 	job.leaseUntil = nil

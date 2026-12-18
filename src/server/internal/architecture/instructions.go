@@ -26,6 +26,7 @@ Use only these tools:
 - architecture_files: the files under a folder or inside an area, with their definitions.
 - architecture_read_source: up to 400 lines of one tracked file. Use it when names and connections do not tell you what a part does.
 - architecture_submit_plan: hand in the boundaries of the repository and their explanation.
+- architecture_describe: after the boundaries are accepted, name and describe the mapped source files and routes, up to 40 at a time.
 - architecture_answer: show an answer on the person's graph.
 
 Do not run shell commands, do not edit files, and do not use any other tool. Do not ask the person questions while you plan. Private files and assets cannot be read, and you never need them.`
@@ -49,11 +50,17 @@ Then call architecture_submit_plan once with all of this:
 3. Links, only for connections that the scan cannot see, such as a queue that two programs agree on by name or a file that one program writes and another reads. Give each link the reason why you believe it exists. Do not repeat what the scan already found.
 4. A tour of up to 10 stops that introduces the repository in the order in which a newcomer should meet it.
 5. A few flows, each of 2 to 16 steps, that follow one thing a user or a caller does from where it starts to where it ends. Prefer flows that cross from one program to another, such as from the website to the server to a worker.
-6. Descriptions in plain language for the files, endpoints, stores and outside services that matter most.
+6. Optionally, descriptions of the stores and outside services that matter most. Leave the single files and routes for later.
 
 Keep what was observed apart from what you conclude. The scan observed the files, definitions and connections that it lists. A purpose, a status and a stated link are your conclusions, so word them as such and base them on something that you read.
 
-The server checks every reference of your plan against the scan. When it refuses the plan, it names each problem by its field. Repair those fields and submit the whole plan again. Your turn is done when the plan is accepted. After that, answer in one short paragraph what you found.`
+The server checks every reference of your plan against the scan. When it refuses the plan, it names each problem by its field. Repair those fields and submit the whole plan again.
+
+When the plan is accepted, the server saves the graph at once, so the person can read it. Then describe the mapped source files and routes:
+- Call architecture_describe with no descriptions. The answer lists the next items that need one, with their facts.
+- For each item, write a plain name of two to six words and one sentence on what it does for the product today. Do not repeat the file name or a code identifier, and do not restate the facts.
+- Send up to 40 descriptions in each call. The answer says which were refused and why, and lists the next items. Each accepted description is saved at once, so nothing is lost when your turn ends.
+- Keep going until the answer says that nothing is missing. Then answer in one short paragraph what you found.`
 
 // answerText says how the agent answers questions.
 const answerText = `When the person asks a question about the repository:

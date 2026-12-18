@@ -220,6 +220,8 @@ func (s *Service) runJob(ctx context.Context, jobID string, d *driver) {
 				err = s.stepTransfer(ctx, job)
 			case lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_PLANNING:
 				err = s.stepPlan(ctx, job, d)
+			case lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING:
+				err = s.stepDescribe(ctx, job, d)
 			default:
 				err = s.stepBuild(ctx, job)
 			}

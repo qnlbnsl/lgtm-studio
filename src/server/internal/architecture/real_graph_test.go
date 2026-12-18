@@ -184,14 +184,57 @@ func TestRealGraphTakesTheAgentsPlanAndAnswersItsTools(t *testing.T) {
 	if result.GetAccepted() || !strings.Contains(result.GetText(), "areas[1].paths[0]") {
 		t.Fatalf("The real check did not refuse a pattern without files by its field: %v", result)
 	}
-	if result := f.submit("agent-1", realPlan()); !result.GetAccepted() {
+	if result := f.submit("agent-1", realPlan()); !result.GetAccepted() || !strings.Contains(result.GetText(), "architecture_describe") {
 		t.Fatalf("The real check refused a good plan: %v", result.GetText())
 	}
+	// The graph is saved at once and the job goes on while the agent describes the files.
+	f.until("the job describes", func() bool { return f.job(started.GetId()).describing() })
+	early := f.state(f.repo).GetGraph()
+	if early.GetAnalysis() != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL || early.GetDescriptionsRequired() != 4 ||
+		early.GetDescriptionsDone() != 0 || !strings.Contains(early.GetIncompleteSentence(), "4 of 4") {
+		t.Fatalf("The early graph does not say that it lacks descriptions: %v", early)
+	}
+	pending := f.describe("agent-1").GetArchitecture()
+	for _, path := range []string{"web/src/main.tsx", "web/src/api/client.ts", "server/main.go", "server/orders/store.go"} {
+		if !strings.Contains(pending.GetText(), "f:"+path) {
+			t.Fatalf("The pending list misses %s: %q", path, pending.GetText())
+		}
+	}
+	if strings.Contains(pending.GetText(), ".env") || strings.Contains(pending.GetText(), "logo.png") {
+		t.Fatalf("The pending list holds a private file or an asset: %q", pending.GetText())
+	}
+	// A description that only repeats the file name is refused, and the good ones are saved.
+	first := f.describe("agent-1",
+		description("web/src/main.tsx", "Website start", "Opens the shop page and wires the order form to the server."),
+		description("server/orders/store.go", "store.go", "Keeps each placed order so the shop can show it later."))
+	if first.GetArchitecture().GetAccepted() || !strings.Contains(first.GetArchitecture().GetText(), "Saved 1 descriptions") ||
+		!strings.Contains(first.GetArchitecture().GetText(), "file name") {
+		t.Fatalf("The batch was not checked item by item: %q", first.GetArchitecture().GetText())
+	}
+	// The same batch again saves nothing twice.
+	f.describe("agent-1", description("web/src/main.tsx", "Website start", "Opens the shop page and wires the order form to the server."))
+	if job := f.job(started.GetId()); job.descriptionsDone != 1 || !job.describing() {
+		t.Fatalf("A repeated batch counted twice: %+v", job)
+	}
+	last := f.describe("agent-1",
+		description("server/orders/store.go", "Order storage", "Keeps each placed order so the shop can show it later."),
+		description("web/src/api/client.ts", "Order requests", "Sends the customer's order from the website to the server."),
+		description("server/main.go", "Server start", "Starts the order service and hands each request to its handler."))
+	if !last.GetArchitecture().GetAccepted() || !strings.Contains(last.GetArchitecture().GetText(), "Nothing is missing") {
+		t.Fatalf("The last batch did not complete the descriptions: %q", last.GetArchitecture().GetText())
+	}
 	job := f.ended(started.GetId())
-	if job.state != jobSucceeded {
-		t.Fatalf("The job with the real graph ended as %v: %s", job.state, job.failureSentence)
+	if job.state != jobSucceeded || job.analysis != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE {
+		t.Fatalf("The job with the real graph ended as %v, %v: %s", job.state, job.analysis, job.failureSentence)
 	}
 	info := f.state(f.repo).GetGraph()
+	if info.GetAnalysis() != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE || info.GetDescriptionsDone() != 4 || info.GetIncompleteSentence() != "" {
+		t.Fatalf("The finished graph does not say that it is complete: %v", info)
+	}
+	if item, err := f.svc.GetArchitectureItem(t.Context(), connect.NewRequest(&lgtmv1.GetArchitectureItemRequest{GraphId: job.graphID, ItemId: "f:server/orders/store.go"})); err != nil ||
+		item.Msg.GetItem().GetCard().GetLabel() != "Order storage" {
+		t.Fatalf("The card does not carry the agent's name: %v %v", item, err)
+	}
 	if !info.GetAgentReviewed() || info.GetTitle() != "Shop" || info.GetCounts().GetAreas() < 2 || info.GetCounts().GetFlows() != 1 {
 		t.Fatalf("The saved real graph is not the agent's: %v", info)
 	}
@@ -243,4 +286,14 @@ func TestRealGraphTakesTheAgentsPlanAndAnswersItsTools(t *testing.T) {
 	if info := f.state(f.repo).GetGraph(); info.GetId() != refreshed.graphID || !info.GetAgentReviewed() || info.GetTitle() != "Shop" {
 		t.Fatalf("The refresh did not keep the agent's plan: %v", info)
 	}
+	// Every file changed its content, so the descriptions wait for a new look, and the graph says
+	// so instead of claiming to be complete.
+	if info := f.state(f.repo).GetGraph(); info.GetDescriptionsDone() != 0 || info.GetDescriptionsRequired() != 4 {
+		t.Fatalf("A refresh with changed files kept descriptions it cannot vouch for: %v", info)
+	}
+}
+
+// description is one item of a batch of architecture_describe.
+func description(item, label, summary string) *lgtmv1.ArchitecturePlanDescription {
+	return &lgtmv1.ArchitecturePlanDescription{Item: item, Label: label, Summary: summary}
 }

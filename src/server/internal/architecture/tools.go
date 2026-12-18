@@ -98,7 +98,7 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 			return toolRefusal(toolNotYours)
 		}
 	}
-	if request.GetReadSource() != nil || request.GetSubmitPlan() != nil {
+	if request.GetReadSource() != nil || request.GetSubmitPlan() != nil || request.GetDescribe() != nil {
 		if historical, err := repo.historical(ctx, tx); err != nil {
 			return nil, err
 		} else if historical {
@@ -114,6 +114,8 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		return s.toolSubmitPlan(ctx, tx, repo, action.SubmitPlan)
 	case *linkv1.ArchitectureToolRequest_Answer:
 		return s.toolAnswer(ctx, tx, repo, action.Answer)
+	case *linkv1.ArchitectureToolRequest_Describe:
+		return s.toolDescribe(ctx, tx, repo, action.Describe)
 	}
 	return toolRefusal(toolNoTool)
 }
@@ -293,6 +295,12 @@ func (s *Service) toolSubmitPlan(ctx context.Context, tx *store.Tx, repo repoRow
 		}
 		problems, advice := s.engine.CheckPlan(entry.scan, plan)
 		if len(problems) > 0 {
+			// The count and the first problems say why a job ended without boundaries.
+			job.planRefusals++
+			job.lastRefusal = refusalLine(problems)
+			if err := saveJob(ctx, tx, job); err != nil {
+				return nil, err
+			}
 			return toolText(planProblems(problems), false)
 		}
 		encoded, err := proto.Marshal(plan)
@@ -311,7 +319,7 @@ func (s *Service) toolSubmitPlan(ctx context.Context, tx *store.Tx, repo repoRow
 		}
 		jobID := job.id
 		tx.AfterCommit(func() { s.wake(jobID) })
-		return toolText(planAccepted("The plan was accepted. The server is saving the graph with your boundaries.", advice), true)
+		return toolText(planAccepted("The plan was accepted. The server is saving the graph with your boundaries. Next, call architecture_describe with no descriptions to read the files and routes that need a plain name and a description, and describe them in batches of up to 40.", advice), true)
 	}
 	return s.redrawWithPlan(ctx, tx, repo, plan)
 }
@@ -355,7 +363,11 @@ func (s *Service) redrawWithPlan(ctx context.Context, tx *store.Tx, repo repoRow
 	if err != nil {
 		return nil, err
 	}
-	reader, err := s.engine.Build(s.input(row, entry.scan, entry.previous, plan, corrections))
+	descriptions, err := listDescriptions(ctx, tx, repo.repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	reader, err := s.engine.Build(s.input(row, entry.scan, entry.previous, plan, corrections, descriptions))
 	if err != nil || reader == nil {
 		return toolText("The plan was checked, but the graph could not be built from it. The earlier graph stays.", false)
 	}
@@ -483,7 +495,9 @@ SELECT id FROM architecture_jobs WHERE repository_id = $1 AND cost_open ORDER BY
 			return err
 		}
 		switch {
-		case job.planning():
+		case job.planning() || job.describing() || job.running() && job.planAccepted:
+			// A describing job asks for more after a turn ends, and a turn that ends while the
+			// graph is saved counts for the describing step that follows.
 			job.turnsEnded++
 			tx.AfterCommit(func() { s.wake(jobID) })
 		default:

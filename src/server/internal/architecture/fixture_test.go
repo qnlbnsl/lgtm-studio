@@ -372,6 +372,8 @@ type fakeEngine struct {
 	// gate, when set, blocks every build until it is closed.
 	gate chan struct{}
 	fail bool
+	// described lists the files that need a description. Empty, a graph needs none.
+	described []string
 }
 
 func (e *fakeEngine) engine() Engine {
@@ -393,7 +395,13 @@ func (e *fakeEngine) build(in graph.Input) (graph.Reader, error) {
 	if plan == nil {
 		plan = defaultTestPlan(in.Scan)
 	}
-	return &fakeReader{in: in, plan: plan}, nil
+	e.mu.Lock()
+	described := slices.Clone(e.described)
+	e.mu.Unlock()
+	if !in.AgentReviewed {
+		described = nil
+	}
+	return &fakeReader{in: in, plan: plan, described: described}, nil
 }
 
 func (e *fakeEngine) count() int {
@@ -441,8 +449,61 @@ func checkTestPlan(scan *linkv1.ArchitectureScan, plan *lgtmv1.ArchitecturePlan)
 
 // fakeReader is a graph of the fake engine. Its items are `sys`, `a:<area>` and `f:<path>`.
 type fakeReader struct {
-	in   graph.Input
-	plan *lgtmv1.ArchitecturePlan
+	in        graph.Input
+	plan      *lgtmv1.ArchitecturePlan
+	described []string
+}
+
+// has reports whether a saved description of the item matches the file's content in the scan.
+func (r *fakeReader) has(path string) bool {
+	for _, d := range r.in.Descriptions {
+		if d.Item == "f:"+path && d.Fingerprint == r.hash(path) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *fakeReader) hash(path string) string {
+	for _, file := range r.in.Scan.GetFiles() {
+		if file.GetPath() == path {
+			return file.GetHash()
+		}
+	}
+	return ""
+}
+
+func (r *fakeReader) DescriptionTarget(reference string) (graph.DescriptionTarget, bool) {
+	path := strings.TrimPrefix(reference, "f:")
+	if !r.file(path) {
+		return graph.DescriptionTarget{}, false
+	}
+	return graph.DescriptionTarget{Item: "f:" + path, Kind: "file", Path: path, Fingerprint: r.hash(path),
+		Required: slices.Contains(r.described, path)}, true
+}
+
+func (r *fakeReader) DescriptionProgress() (done, required, review int) {
+	for _, path := range r.described {
+		if r.has(path) {
+			done++
+		}
+	}
+	return done, len(r.described), 0
+}
+
+func (r *fakeReader) PendingDescriptions(limit int) ([]graph.PendingItem, int) {
+	var out []graph.PendingItem
+	total := 0
+	for _, path := range r.described {
+		if r.has(path) {
+			continue
+		}
+		total++
+		if len(out) < limit {
+			out = append(out, graph.PendingItem{Item: "f:" + path, Path: path, Kind: "file", Facts: []string{"lines: 10"}})
+		}
+	}
+	return out, total
 }
 
 func (r *fakeReader) file(path string) bool {
@@ -470,7 +531,9 @@ func (r *fakeReader) Resolve(reference string) (string, bool) {
 }
 
 func (r *fakeReader) Info() *lgtmv1.ArchitectureGraphInfo {
+	done, required, _ := r.DescriptionProgress()
 	return &lgtmv1.ArchitectureGraphInfo{
+		DescriptionsDone: uint32(done), DescriptionsRequired: uint32(required),
 		Title: r.plan.GetName(), RootId: "sys", Corrections: uint32(len(r.in.Corrections)),
 		Counts: &lgtmv1.ArchitectureCounts{Files: uint32(len(r.in.Scan.GetFiles())), Areas: uint32(len(r.plan.GetAreas()))},
 	}
@@ -861,6 +924,14 @@ func (f *fixture) submit(agentID string, plan *lgtmv1.ArchitecturePlan) *linkv1.
 }
 
 // turnEnds reports the end of a turn of an agent on a machine, inside a write as Link does.
+// describe calls architecture_describe as the agent on the checkout's client.
+func (f *fixture) describe(agentID string, descriptions ...*lgtmv1.ArchitecturePlanDescription) *linkv1.CallToolResponse {
+	f.t.Helper()
+	return f.tool(agentID, f.machine, &linkv1.ArchitectureToolRequest{Action: &linkv1.ArchitectureToolRequest_Describe{
+		Describe: &linkv1.ArchitectureDescriptionBatch{Descriptions: descriptions},
+	}})
+}
+
 func (f *fixture) turnEnds(agentID, machineID string) {
 	f.t.Helper()
 	f.write(func(ctx context.Context, tx *store.Tx) error {

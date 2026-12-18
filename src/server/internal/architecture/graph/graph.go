@@ -139,7 +139,9 @@ type Graph struct {
 	fcount []int32
 	stated []stated
 
-	details     map[int32]string
+	details map[int32]string
+	// described is the state of the description of every item that needs one (descriptions.go).
+	described   map[int32]uint8
 	notes       map[int32][]string
 	corrections []*lgtmv1.ArchitectureCorrection
 	corrNodes   [][2]int32

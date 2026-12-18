@@ -187,14 +187,15 @@ func provisionalKey(jobID string) string { return "job:" + jobID }
 
 // materials is what a saved graph is built from, read in one read or one write.
 type materials struct {
-	row         graphRow
-	version     int64
-	scan        *linkv1.ArchitectureScan
-	previous    *linkv1.ArchitectureScan
-	scanData    []byte
-	previousGz  []byte
-	plan        *lgtmv1.ArchitecturePlan
-	corrections []*lgtmv1.ArchitectureCorrection
+	row          graphRow
+	version      int64
+	scan         *linkv1.ArchitectureScan
+	previous     *linkv1.ArchitectureScan
+	scanData     []byte
+	previousGz   []byte
+	plan         *lgtmv1.ArchitecturePlan
+	corrections  []*lgtmv1.ArchitectureCorrection
+	descriptions []graph.Description
 }
 
 // gather reads what the build of a saved graph needs. It reuses the decoded scans of an entry
@@ -227,6 +228,9 @@ func (s *Service) gather(ctx context.Context, q querier, row graphRow) (*materia
 	if m.corrections, err = listCorrections(ctx, q, row.repositoryID); err != nil {
 		return nil, err
 	}
+	if m.descriptions, err = listDescriptions(ctx, q, row.repositoryID); err != nil {
+		return nil, err
+	}
 	return m, nil
 }
 
@@ -246,7 +250,7 @@ func (s *Service) assemble(m *materials) (*built, error) {
 		}
 		m.scanData, m.previousGz = nil, nil
 	}
-	reader, err := s.engine.Build(s.input(m.row, m.scan, m.previous, m.plan, m.corrections))
+	reader, err := s.engine.Build(s.input(m.row, m.scan, m.previous, m.plan, m.corrections, m.descriptions))
 	if err != nil || reader == nil {
 		return nil, errBuild
 	}
@@ -257,12 +261,13 @@ func (s *Service) assemble(m *materials) (*built, error) {
 
 // input is the input of the build of one saved graph.
 func (s *Service) input(row graphRow, scan, previous *linkv1.ArchitectureScan, plan *lgtmv1.ArchitecturePlan,
-	corrections []*lgtmv1.ArchitectureCorrection) graph.Input {
+	corrections []*lgtmv1.ArchitectureCorrection, descriptions []graph.Description) graph.Input {
 	return graph.Input{
 		ID: row.id, RepositoryID: row.repositoryID, JobID: row.jobID, CreatedAt: row.createdAt,
 		Scan: scan, Plan: plan, AgentReviewed: row.agentReviewed, Previous: previous, Corrections: corrections,
-		Checkout: &lgtmv1.CheckoutRef{Place: &lgtmv1.CheckoutRef_FolderId{FolderId: row.folderID}},
-		ClientID: row.machineID, ClientName: row.machineName,
+		Descriptions: descriptions,
+		Checkout:     &lgtmv1.CheckoutRef{Place: &lgtmv1.CheckoutRef_FolderId{FolderId: row.folderID}},
+		ClientID:     row.machineID, ClientName: row.machineName,
 	}
 }
 
@@ -346,6 +351,7 @@ func infoOf(reader graph.Reader, row graphRow, scan *linkv1.ArchitectureScan) *l
 	info.Id, info.RepositoryId, info.JobId = row.id, row.repositoryID, row.jobID
 	info.CreatedAt = timestamppb.New(row.createdAt)
 	info.AgentReviewed = row.agentReviewed
+	info.Analysis, info.IncompleteSentence = row.analysis, row.incompleteSentence
 	info.Checkout = &lgtmv1.CheckoutRef{Place: &lgtmv1.CheckoutRef_FolderId{FolderId: row.folderID}}
 	info.ClientId, info.ClientName = row.machineID, row.machineName
 	if scan != nil {

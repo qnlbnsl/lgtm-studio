@@ -195,6 +195,7 @@ func (b *builder) describe() {
 			g.n[at].by = byAgent
 		}
 	}
+	b.applyDescriptions()
 }
 
 // rootPackageName returns the name of the package that the root of the checkout declares.

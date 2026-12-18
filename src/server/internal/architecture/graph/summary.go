@@ -726,6 +726,34 @@ func (b *builder) finish() {
 	for _, sg := range b.scan.GetGaps() {
 		gap(sg.GetKind(), sg.GetSentence(), max(int(sg.GetCount()), 1), sg.GetPaths())
 	}
+	// The files and routes that still need a description, and those whose description needs a new
+	// look because they changed what they offer.
+	if !g.derived {
+		var missing, review []string
+		pending, _ := g.PendingDescriptions(maxGapPaths * 50)
+		for _, p := range pending {
+			name := p.Path
+			if p.Kind == "route" {
+				name = p.Item
+			}
+			if p.Review {
+				review = append(review, name)
+			} else {
+				missing = append(missing, name)
+			}
+		}
+		_, required, reviewCount := g.DescriptionProgress()
+		missingCount := 0
+		for _, state := range g.described {
+			if state == describedNone {
+				missingCount++
+			}
+		}
+		gap("undescribed", fmt.Sprintf("%d of %d files and routes that need a plain name and a description have none yet.",
+			missingCount, required), missingCount, missing)
+		gap("description_review", fmt.Sprintf("%d files and routes changed what they offer since their description was written, so it needs a new look.",
+			reviewCount), reviewCount, review)
+	}
 
 	// Counts.
 	counts := &lgtmv1.ArchitectureCounts{Screens: uint32(len(sum.Screens)), Flows: uint32(len(g.flows)), Findings: uint32(len(g.findings))}
@@ -767,6 +795,10 @@ func (b *builder) finish() {
 		Dirty: b.scan.GetDirty(), DirtyFiles: uint32(len(b.scan.GetDirtyPaths())), JobId: g.jobID,
 		AgentReviewed: b.in.AgentReviewed && !g.derived, Title: g.n[0].label, Summary: g.n[0].summary,
 		Counts: counts, Coverage: cov, ClientId: b.in.ClientID, ClientName: b.in.ClientName, RootId: "sys", Corrections: applied,
+	}
+	if !g.derived {
+		done, required, _ := g.DescriptionProgress()
+		g.info.DescriptionsDone, g.info.DescriptionsRequired = uint32(done), uint32(required)
 	}
 	if !b.in.CreatedAt.IsZero() {
 		g.info.CreatedAt = timestamppb.New(b.in.CreatedAt)
