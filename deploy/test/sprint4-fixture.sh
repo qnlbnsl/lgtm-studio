@@ -128,17 +128,17 @@ s4_same_paths() {
 s4_overlay() {
     local service network
     printf 'services:\n'
-    for service in postgres openbao openbao-init prepare server web editor website-port; do
+    for service in postgres openbao openbao-init prepare server web editor review-browser website-port; do
         printf '  %s:\n    labels:\n      lgtm.sprint4.run: "%s"\n' "$service" "$s4_run"
         case $service in
-            server|web|editor) printf '    build:\n      labels:\n        lgtm.sprint4.run: "%s"\n' "$s4_run" ;;
+            server|web|editor|review-browser) printf '    build:\n      labels:\n        lgtm.sprint4.run: "%s"\n' "$s4_run" ;;
             # The moved website listener defaults to the installed stack's port 8787. The private
             # model publishes nothing for it, and the guard never starts it.
             website-port) printf '    ports: !reset []\n' ;;
         esac
     done
     printf 'networks:\n'
-    for network in app data display edge vault; do
+    for network in app data display edge outbound review vault; do
         printf '  %s:\n    labels:\n      lgtm.sprint4.run: "%s"\n' "$network" "$s4_run"
     done
     printf 'volumes:\n  pgdata:\n    labels:\n      lgtm.sprint4.run: "%s"\n' "$s4_run"
@@ -155,14 +155,14 @@ s4_valid_model() {
         def labeled: .labels["lgtm.sprint4.run"] == $run;
         def display_ports: ($display, $plain) | split("-") | map(tonumber) | range(.[0]; .[-1] + 1);
         .name == $project
-        and (.services | keys == ["editor","openbao","openbao-init","postgres","prepare","server","web",
+        and (.services | keys == ["editor","openbao","openbao-init","postgres","prepare","review-browser","server","web",
             "website-port"])
         and .services["website-port"].profiles == ["website-port"]
         and (.services | all(.[]; labeled and .container_name == null))
         and (.volumes | keys == ["pgdata"])
         and (.volumes.pgdata | labeled and .name == ($project + "_pgdata")
             and .external != true and (.driver_opts // {} | length) == 0)
-        and (.networks | keys == ["app","data","display","edge","vault"])
+        and (.networks | keys == ["app","data","display","edge","outbound","review","vault"])
         and (.networks | to_entries | all(.[]; .key as $key |
             .value | labeled and .name == ($project + "_" + $key) and .external != true))
         # The web server publishes both website ports, the display range and the plain display
@@ -186,6 +186,8 @@ s4_valid_model() {
                 integration: ($tree + "/deploy/editor"), openpencil_adapter: ($tree + "/deploy/openpencil-tools")})
         and .services.server.image == ("lgtm-server:" + $tag)
         and .services.web.image == ("lgtm-web:" + $tag)
+        and (.services["review-browser"].build | labeled and .context == ($tree + "/deploy/review-browser"))
+        and .services["review-browser"].image == ("lgtm-review-browser:" + $tag)
         and .services.editor.image == ("lgtm-editor:" + $tag)
         and .services["website-port"].image == .services.web.image
         and (.services.postgres.volumes | any(.type == "volume" and .source == "pgdata"
@@ -276,7 +278,7 @@ s4_scan() {
         [[ $project == "$s4_project" || $name == "$s4_project"-* || $name == "$s4_project"_* ]] || continue
         [[ $mode != fresh ]] || return 1
         case $service in
-            postgres|openbao|openbao-init|prepare|server|web|editor) ;;
+            postgres|openbao|openbao-init|prepare|server|web|editor|review-browser) ;;
             *) [[ $mode == cleanup ]] && continue; return 1 ;;
         esac
         if model=$("$s4_docker" container inspect "$id" 2>/dev/null) &&
@@ -295,7 +297,7 @@ s4_scan() {
         [[ $mode != fresh ]] || return 1
         network=${name#"$s4_project"_}
         case $network in
-            app|data|display|edge|vault) ;;
+            app|data|display|edge|outbound|review|vault) ;;
             *) [[ $mode == cleanup ]] && continue; return 1 ;;
         esac
         if model=$("$s4_docker" network inspect "$id" 2>/dev/null) &&
@@ -323,7 +325,7 @@ s4_scan() {
     done <<<"$rows"
 
     rows=$("$s4_docker" image ls --format '{{.Repository}}:{{.Tag}}' 2>/dev/null) || return 1
-    for image in lgtm-server lgtm-web lgtm-editor; do
+    for image in lgtm-server lgtm-web lgtm-editor lgtm-review-browser; do
         for ref in "$image:$s4_project-4"; do
             [[ $'\n'$rows$'\n' == *$'\n'"$ref"$'\n'* ]] || continue
             [[ $mode != fresh ]] || return 1

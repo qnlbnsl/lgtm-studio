@@ -31,14 +31,14 @@ echo "$*" >>"$FIXTURE/log"
 case "$*" in
     'compose version --short') echo 5.5.0 ;;
     'compose -f '*' config '*) shift; exec "$FIXTURE_COMPOSE" "$@" ;;
-    'compose -f '*' build server web editor')
+    'compose -f '*' build server web editor review-browser')
         [[ $LGTM_BUILD_REVISION == "$REVISION" && $DOCKER_DEFAULT_PLATFORM == linux/amd64 ]] ;;
     'pull --platform=linux/amd64 '*@sha256:*|'image tag '*@sha256:*' lgtm-'*) ;;
     'image inspect '*)
         [[ ${LGTM_BUILD_REVISION:-} || -f $FIXTURE/loaded ]] || exit 1
         printf 'sha256:%064d linux/%s\n' "${IMAGE_ID:-1}" "${ARCH:-amd64}" ;;
     'image save --platform=linux/amd64 -o '*)
-        [[ ${6} == "lgtm-server:$LGTM_IMAGE_TAG" && ${10} == "lgtm-openbao:$LGTM_IMAGE_TAG" ]]
+        [[ ${6} == "lgtm-server:$LGTM_IMAGE_TAG" && ${11} == "lgtm-openbao:$LGTM_IMAGE_TAG" ]]
         echo archive >"$5" ;;
     'image load -i images.tar') touch "$FIXTURE/loaded" ;;
     'context inspect --format '*) echo "${ENDPOINT:-unix://fixture}" ;;
@@ -107,12 +107,12 @@ new=$FIXTURE/lgtm-server-v1.2.1
 data=$FIXTURE/lgtm-data
 cd "$app"
 sha256sum --check --status SHA256SUMS
-[[ $(<VERSION) == v1.2.0 && $(<REVISION) == "$REVISION" && $(wc -l <images.txt) == 5 ]]
+[[ $(<VERSION) == v1.2.0 && $(<REVISION) == "$REVISION" && $(wc -l <images.txt) == 6 ]]
 [[ ! -e .env && ! -e .state && ! -e stack.env && ! -e server.Dockerfile ]]
 if grep -q fixture-canary compose.yaml; then exit 1; fi
 jq -e '
     .services.server.environment.LGTM_SERVER_PROFILE == "dedicated" and
-    ([.services[].image] | unique | length == 5) and
+    ([.services[].image] | unique | length == 6) and
     all(.services[]; .build == null and .pull_policy == "never" and (.image | endswith(":v1.2.0")))
 ' compose.yaml >/dev/null
 reject ./server.sh start

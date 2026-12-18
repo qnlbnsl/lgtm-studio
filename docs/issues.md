@@ -4827,3 +4827,13 @@ New mockup assignments require links between the screens, component sources and 
 Independent review checks real component reuse and the observed result of using each control under review.
 Existing captures need rebuilding to regain their behavior.
 These changes apply to personal installations and shared servers.
+
+## 2353. Saved mockups opened blank and reviewers could not run them
+
+On 2026-12-17, a bundled screen and its component demos opened without their shared scripts.
+The frame accepted shared styles but refused the JavaScript modules.
+The sandbox also gave those modules an opaque origin.
+The frame now serves the bundle assets and shared fonts under its temporary key.
+It allows local form handlers while its content policy blocks form submissions.
+A read-only reviewer could not create a browser profile in the agent sandbox.
+The server now runs saved previews in disposable Chromium sessions on an isolated network.

@@ -26,6 +26,8 @@ func (s *Service) readDesignRecord(ctx context.Context, q querier, t target, req
 	var record proto.Message
 	var err error
 	switch req.GetKind() {
+	case "preview":
+		return s.reviewPreview(ctx, q, t, req)
 	case "design", "verify_design":
 		var saved designRevision
 		saved, err = selectDesign(ctx, q, t.repositoryID)

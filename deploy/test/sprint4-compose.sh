@@ -24,21 +24,22 @@ compose_model() {
 assert_compose_model() {
     local model=$1
     jq -e '
-        (.services | keys) == ["editor", "openbao", "openbao-init", "postgres", "prepare", "server", "web",
+        (.services | keys) == ["editor", "openbao", "openbao-init", "postgres", "prepare", "review-browser", "server", "web",
             "website-port"]
         and (.services | to_entries | all(.[]; (.value.profiles // []) ==
             (if .key == "openbao-init" or .key == "prepare" then ["setup"]
             elif .key == "website-port" then ["website-port"] else [] end)))
     ' <<<"$model" >/dev/null 2>&1 ||
-        fail 'Compose did not retain exactly the five running services, two setup services and the moved website listener.'
+        fail 'Compose did not retain exactly the six running services, two setup services and the moved website listener.'
 
     jq -e --arg tag "$LGTM_IMAGE_TAG" '
         .services.server.image == ("lgtm-server:" + $tag)
         and .services.web.image == ("lgtm-web:" + $tag)
+        and .services["review-browser"].image == ("lgtm-review-browser:" + $tag)
         and .services.editor.image == ("lgtm-editor:" + $tag)
         and .services["website-port"].image == .services.web.image
     ' <<<"$model" >/dev/null 2>&1 ||
-        fail 'Compose did not use the selected private tag for the three images.'
+        fail 'Compose did not use the selected private tag for the four images.'
 
     # The plain website and the website over HTTPS each have one private loopback port. The web
     # server also publishes the fixture's own display ports and plain display ports on loopback,
@@ -82,17 +83,18 @@ assert_compose_model() {
             (if .key == "postgres" or .key == "prepare" then
                 [["pgdata", "/var/lib/postgresql/data"]] else [] end)))
         and .services.postgres.environment.PGDATA == "/var/lib/postgresql/data/pgdata"
-        and (.networks | keys) == ["app", "data", "display", "edge", "vault"]
+        and (.networks | keys) == ["app", "data", "display", "edge", "outbound", "review", "vault"]
         and (.networks | to_entries | all(.[];
             .value.name == ($project + "_" + .key) and .value.external != true
             and (.value.driver // "bridge") == "bridge"
-            and (.value.internal // false) == (.key != "edge" and .key != "display")))
+            and (.value.internal // false) == (.key != "edge" and .key != "display" and .key != "outbound")))
         and .networks.display.driver_opts == {"com.docker.network.bridge.enable_ip_masquerade": "false"}
         and (.services.postgres | names) == ["data"]
         and (.services.openbao | names) == ["data", "vault"]
         and (.services["openbao-init"] | names) == ["vault"]
         and (.services.prepare | names) == [] and .services.prepare.network_mode == "none"
-        and (.services.server | names) == ["app", "data", "vault"]
+        and (.services.server | names) == ["app", "data", "outbound", "review", "vault"]
+        and (.services["review-browser"] | names) == ["review"]
         and (.services.web | names) == ["app", "display", "edge"]
         and (.services.editor | names) == ["app"]
         and (.services["website-port"] | names) == ["app", "edge"]

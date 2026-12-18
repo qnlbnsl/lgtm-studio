@@ -24,7 +24,7 @@ cd "$fixture/package"
 echo "$1" >VERSION
 echo "$2" >REVISION
 if [[ $fault == revision ]]; then echo dev >REVISION; fi
-printf 'lgtm-%s:v1.2.3\n' server web editor postgres openbao >images.txt
+printf 'lgtm-%s:v1.2.3\n' server web editor review-browser postgres openbao >images.txt
 if [[ $fault == archive ]]; then echo lgtm-missing:v1.2.3 >>images.txt; fi
 jq -Rn '[inputs | {RepoTags:[.]}]' <images.txt >manifest.json
 tar -cf images.tar manifest.json

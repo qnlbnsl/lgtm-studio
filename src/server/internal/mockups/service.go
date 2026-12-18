@@ -56,16 +56,17 @@ type Machines interface {
 }
 
 type Options struct {
-	Store          *store.Store
-	Sessions       *auth.Sessions
-	Follower       *store.Follower
-	Shutdown       context.Context
-	Display        *display.Listener
-	Agents         *agents.Service
-	Machines       Machines
-	Held           func(context.Context, *store.Tx, string) (bool, error)
-	EditorURL      string
-	EditorToolsURL string
+	Store            *store.Store
+	Sessions         *auth.Sessions
+	Follower         *store.Follower
+	Shutdown         context.Context
+	Display          *display.Listener
+	Agents           *agents.Service
+	Machines         Machines
+	Held             func(context.Context, *store.Tx, string) (bool, error)
+	EditorURL        string
+	EditorToolsURL   string
+	ReviewBrowserURL string
 }
 
 type Service struct {

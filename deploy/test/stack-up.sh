@@ -410,7 +410,7 @@ file_only_project_and_port() {
     ) || return 1
     cp -- "$web_root"/deploy/{server.Dockerfile,server.Dockerfile.dockerignore,website.Dockerfile,website.Dockerfile.dockerignore,compose.yaml,up.sh,web-address.sh,Caddyfile,web-start.sh,editor.Dockerfile} \
         "$checkout/deploy/" &&
-        cp -R -- "$web_root/deploy/editor" "$web_root/deploy/openpencil-tools" "$checkout/deploy/" || return 1
+        cp -R -- "$web_root/deploy/editor" "$web_root/deploy/openpencil-tools" "$web_root/deploy/review-browser" "$checkout/deploy/" || return 1
     # Generate a different project and ports for the decoy settings file.
     (umask 077; printf 'LGTM_WEB_PORT=%s\nLGTM_WEB_HTTPS_PORT=%s\nCOMPOSE_PROJECT_NAME=%s\n' \
             "$other_port" "$other_https_port" "$other_project" >"$checkout/.env" &&

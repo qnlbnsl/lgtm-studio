@@ -330,13 +330,13 @@ start_vault() {
 build_images() {
     local revision
     revision=$(git -C "$here/.." rev-parse HEAD 2>/dev/null) || revision=${LGTM_BUILD_REVISION:-dev}
-    LGTM_BUILD_REVISION=${revision:0:12} compose build server web editor
+    LGTM_BUILD_REVISION=${revision:0:12} compose build server web editor review-browser
 }
 
-# Without a build, the three local images must already exist on this computer.
+# Without a build, the four local images must already exist on this computer.
 check_images() {
     local image
-    for image in $(compose config --format json | jq -r '.services.server.image, .services.web.image, .services.editor.image'); do
+    for image in $(compose config --format json | jq -r '.services.server.image, .services.web.image, .services.editor.image, .services["review-browser"].image'); do
         if ! docker image inspect "$image" >/dev/null 2>&1; then
             printf 'The image %s is missing; build it before a start with --no-build.\n' "$image" >&2
             return 1
@@ -345,9 +345,9 @@ check_images() {
 }
 
 start_editor() {
-    if ! compose up -d --wait --wait-timeout 90 --no-deps "${no_build_flags[@]}" editor; then
-        compose logs --no-log-prefix --tail 20 editor || true
-        compose stop editor || true
+    if ! compose up -d --wait --wait-timeout 90 --no-deps "${no_build_flags[@]}" editor review-browser; then
+        compose logs --no-log-prefix --tail 20 editor review-browser || true
+        compose stop editor review-browser || true
         exit 1
     fi
 }

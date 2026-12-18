@@ -149,6 +149,11 @@ message lgtm.link.v1.CallToolResponse
 message lgtm.link.v1.ReadDesignRecordRequest
   1 kind string
   2 cursor string optional
+  3 screen_id string optional
+  4 component_id string optional
+  5 state string optional
+  6 clicks string repeated
+  7 viewport string optional
 message lgtm.link.v1.ReadDesignRecordResult
   1 revision uint64
   2 fragment string

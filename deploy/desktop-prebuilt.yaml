@@ -16,6 +16,9 @@ services:
     pull_policy: never
   website-port:
     pull_policy: never
+  review-browser:
+    build: !reset null
+    pull_policy: never
   editor:
     build: !reset null
     pull_policy: never

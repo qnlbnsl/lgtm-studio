@@ -644,7 +644,7 @@ export function ServerDesignFrame({ place, page, flow, title, width = '100%', he
     : <p class="muted" role="status">{tx('app.app.loading')}</p>;
   return <iframe
     title={title} src={url} referrerPolicy="no-referrer"
-    sandbox={page || flow ? 'allow-scripts allow-popups' : 'allow-scripts allow-popups allow-forms allow-same-origin allow-downloads'}
+    sandbox={page ? 'allow-scripts allow-popups allow-forms' : flow ? 'allow-scripts allow-popups' : 'allow-scripts allow-popups allow-forms allow-same-origin allow-downloads'}
     tabindex={interactive ? 0 : -1}
     style={{
       width: typeof width === 'number' ? `${width}px` : width,

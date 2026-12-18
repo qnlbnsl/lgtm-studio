@@ -225,7 +225,9 @@ web_address_publishes_on_the_network() {
 
 server_reaches_out_only_through_outbound() {
     config | jq -e '
-        ((.services.server.networks // {}) | keys) == ["app", "data", "outbound", "vault"]
+        ((.services.server.networks // {}) | keys) == ["app", "data", "outbound", "review", "vault"]
+        and (.services["review-browser"].networks | keys) == ["review"]
+        and .networks.review.internal == true
         # Only the server joins the network outbound, which is an ordinary bridge.
         and ([.services | to_entries[] | select((.value.networks // {}) | has("outbound")) | .key] == ["server"])
         and (.networks.outbound | type == "object" and .internal != true and (.driver // "bridge") == "bridge")
@@ -362,7 +364,7 @@ server_waits_for_database_and_vault() {
         def dependency_conditions: (. // {}) | map_values(.condition);
         .services as $s |
         ($s.server.depends_on | dependency_conditions) ==
-            {postgres:"service_healthy", openbao:"service_healthy", editor:"service_healthy"}
+            {postgres:"service_healthy", openbao:"service_healthy", editor:"service_healthy", "review-browser":"service_started"}
         and (($s.editor.depends_on // {}) | length) == 0
         and ($s.editor.healthcheck | .test[0:3] == ["CMD", "bun", "-e"] and .retries == 3)
         and ($s.web.depends_on | dependency_conditions) == {server:"service_healthy"}
@@ -396,7 +398,7 @@ images_are_built_from_the_pinned_files() {
                 openpencil: "https://github.com/open-pencil/open-pencil.git#cb717376a6252b0387f95d1e8bf33a0b196eb9bf",
                 integration: ($root + "/deploy/editor"), openpencil_adapter: ($root + "/deploy/openpencil-tools")}
             and $s.editor.image == ("lgtm-editor:" + $tag)
-            and ($s | del(.server, .web, .["website-port"], .editor) | all(.[]; .image | test("@sha256:[0-9a-f]{64}$")))
+            and ($s | del(.server, .web, .["website-port"], .editor, .["review-browser"]) | all(.[]; .image | test("@sha256:[0-9a-f]{64}$")))
         ' >/dev/null || return 1
     done
 }
