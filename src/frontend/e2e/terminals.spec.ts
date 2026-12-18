@@ -525,6 +525,30 @@ terminalTest('Super chat resumes only the requested session in a fresh machine t
   expect(site.server.callsOf('closeTerminal')).toHaveLength(1);
 });
 
+terminalTest('Super chat keeps the replay gap notice outside the prompt and resumes at the next byte', async ({ page, site }) => {
+  turnOn(site.server);
+  await page.goto(`${site.origin}/#${root}/conversation`);
+  const launcher = page.getByRole('button', { name: 'Open Studio chat' });
+  await launcher.click();
+  const chat = page.getByRole('dialog', { name: 'Studio chat' });
+  await chat.getByRole('button', { name: 'Super chat' }).click();
+  await chat.getByRole('button', { name: 'Open on Terminal machine' }).click();
+  const rows = chat.locator('.xterm-rows');
+  await expect(rows).toBeVisible();
+  const shell = site.server.shells.get('tt-term-1')!;
+  // The client skipped a range while the program had the cursor in its input area.
+  shell.output = new Uint8Array(shell.output.length + 500);
+  site.server.print(shell, 'live prompt');
+  await expect(rows).toContainText('live prompt');
+  const notice = 'Earlier output is no longer kept.';
+  await expect(chat.getByRole('img', { name: notice, exact: true })).toBeVisible();
+  await expect(rows).not.toContainText(notice);
+  await chat.getByRole('button', { name: 'Close Studio chat' }).click();
+  await launcher.click();
+  await expect.poll(() => site.server.callsOf('attachTerminal')[1]?.body.offset).toBe(BigInt(shell.output.length));
+  await expect(rows).not.toContainText('live promptlive prompt');
+});
+
 terminalTest('Super chat respects the terminal switch', async ({ page, site }) => {
   await page.goto(`${site.origin}/#${root}/conversation`);
   await page.getByRole('button', { name: 'Open Studio chat' }).click();

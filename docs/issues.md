@@ -4930,3 +4930,25 @@ Personal and connected projects use the same controls.
 On 2026-12-17, the large repository list test waited for every animation before taking a screenshot.
 The activity indicator repeats while a team is working.
 The desktop and phone checks now wait only for animations that finish.
+
+## 2363. The Usage page showed token shares beside missing subscription limits
+
+On 2026-12-17, the Usage page showed a token count for both Claude and Codex.
+Codex had an old reading with no limits.
+Claude reported a reset time without a percentage.
+A status event could erase an earlier measurement of that same window.
+The client now checks a named account after a successful turn, at most once every five minutes.
+A recovered agent retains its account binding.
+A sparse status update keeps the prior measurement only for the same unexpired window.
+The owner can also request a fresh reading from the account row.
+The page labels token share separately and refreshes the totals every thirty seconds.
+Personal and connected machines read the limits through the signed-in harness.
+A missing provider percentage stays unknown.
+
+## 2364. A reconnect notice overwrote the Super chat prompt
+
+On 2026-12-17, a gap in saved terminal output put a notice at the cursor of the running program.
+The terminal also remembered too few bytes, so reconnecting could replay text.
+Super chat now marks a gap with a history icon beside the session name.
+The terminal resumes at the first byte still available.
+The same behavior applies to a local terminal and a connected machine.
