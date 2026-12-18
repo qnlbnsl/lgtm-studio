@@ -62,6 +62,7 @@ var (
 	errWorkerBranchHeld      = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_BRANCH_HELD, "A living worker's worktree already holds this branch.")
 	errWorkerBranchBeside    = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A worker in the lead's checkout cannot have a branch.")
 	errWorkerRole            = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The role must be builder, test writer or reviewer.")
+	errWorkerBoundary        = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "Use read_only_boundary only for a scouting builder with read_only_scouting and no writes_code. For a reviewer, omit read_only_boundary and use permission_level read_only.")
 	errWorkerComplexity      = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The complexity must be low, medium or high.")
 	errWorkerTask            = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The task is blank, is not valid text, or is longer than 32,768 bytes.")
 	errWorkerUnknown         = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_WORKER, "The worker does not exist, or this lead did not start it.")
@@ -153,6 +154,18 @@ type StartedWorker struct {
 	Harness string
 	// SameVendor is true when a reviewer runs on the vendor of its subject's holder.
 	SameVendor bool
+}
+
+// A read-only reviewer already has the requested restriction. The extra flag
+// must not classify it as a scouting builder or change the review policy.
+func (r WorkerStart) scoutingBoundary() (bool, error) {
+	if !r.ReadOnlyBoundary || (r.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER && r.PermissionLevel == webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY) {
+		return false, nil
+	}
+	if r.Role != webv1.AgentRole_AGENT_ROLE_BUILDER || !slices.Contains(r.RequiredCapabilities, webv1.ModelCapability_MODEL_CAPABILITY_READ_ONLY_SCOUTING) || slices.Contains(r.RequiredCapabilities, webv1.ModelCapability_MODEL_CAPABILITY_WRITES_CODE) {
+		return false, errWorkerBoundary
+	}
+	return true, nil
 }
 
 // StartWorker stores a worker, its first item, its start, its hold, its role instructions and the
@@ -390,11 +403,11 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 				return StartedWorker{}, err
 			}
 		}
-		if request.TaskID == "" && request.ReadOnlyBoundary {
-			if request.Role != webv1.AgentRole_AGENT_ROLE_BUILDER || !slices.Contains(request.RequiredCapabilities, webv1.ModelCapability_MODEL_CAPABILITY_READ_ONLY_SCOUTING) || slices.Contains(request.RequiredCapabilities, webv1.ModelCapability_MODEL_CAPABILITY_WRITES_CODE) {
-				return StartedWorker{}, errWorkerChoice
+		if request.TaskID == "" {
+			r.Request.ReadOnly, err = request.scoutingBoundary()
+			if err != nil {
+				return StartedWorker{}, err
 			}
-			r.Request.ReadOnly = true
 		}
 		if r.Request.ReadOnly && permission != webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
 			return StartedWorker{}, errWorkerLevelTooHigh
