@@ -335,7 +335,9 @@ func graphsSavedBeforeTheAnalysisStillWork(t *testing.T, f *fixture) {
 	}
 }
 
-func TestScanWithoutTheAgentIsAScanOnlyMap(t *testing.T) { onBothStores(t, scanWithoutTheAgentIsAScanOnlyMap) }
+func TestScanWithoutTheAgentIsAScanOnlyMap(t *testing.T) {
+	onBothStores(t, scanWithoutTheAgentIsAScanOnlyMap)
+}
 
 // scanWithoutTheAgentIsAScanOnlyMap draws a repository without the agent. The map claims no
 // analysis, needs no descriptions and offers no Retry.
