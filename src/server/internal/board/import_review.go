@@ -34,7 +34,25 @@ func PrepareImportReview(ctx context.Context, tx *store.Tx, lead, subject string
  WHERE p.lead_agent_id=$1 AND p.import_request_id IS NOT NULL AND t.id=$2 AND NOT t.deleted
  AND s.phase_id='verify' AND o.phase_id='collect' AND NOT p.deleted AND NOT p.archived`, lead, subject).Scan(&r.Sprint, &project, &goal, &r.Submission, &evidence, &busy)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ImportReview{}, nil
+		// A generic reviewer cannot apply an import verdict. Do not spend a
+		// review turn on a team whose assigned deliverable already passed.
+		var completedProject string
+		err = tx.QueryRow(ctx, `SELECT p.id FROM projects p JOIN teams t ON t.project_id=p.id
+ JOIN project_stages ps ON ps.project_id=p.id AND ps.phase_id='import'
+ JOIN sprints s ON s.project_id=p.id AND s.id=ANY(t.sprint_ids)
+ WHERE p.lead_agent_id=$1 AND p.import_request_id IS NOT NULL AND t.id=$2 AND NOT t.deleted
+ AND s.phase_id='done' AND NOT p.deleted AND NOT p.archived LIMIT 1`, lead, subject).Scan(&completedProject)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ImportReview{}, nil
+		}
+		if err != nil {
+			return ImportReview{}, err
+		}
+		next, err := pendingImportStep(ctx, tx, completedProject)
+		if err != nil {
+			return ImportReview{}, err
+		}
+		return ImportReview{}, invalid(strings.TrimSpace("This import deliverable is already complete. " + next))
 	}
 	if err != nil {
 		return ImportReview{}, err

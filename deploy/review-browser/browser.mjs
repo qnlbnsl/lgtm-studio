@@ -7,7 +7,6 @@ const serverHost = process.env.STUDIO_FRAME_HOST || 'server'
 let active = 0
 
 async function snapshot(frame) {
-  await frame.waitForTimeout(200)
   return frame.evaluate(() => {
     const root = document.body
     const css = getComputedStyle(root)
@@ -68,9 +67,23 @@ async function inspect({ port, path, clicks = [], viewport }, res) {
     await page.locator('iframe').evaluate((el, src) => { el.src = src }, url.href)
     const frame = await loaded
     await frame.waitForLoadState('load')
+    // Named mockup states may drive several controls after the page loads.
+    // Keep ordinary previews fast and never click through an unfinished state.
+    await frame.waitForTimeout(200)
+    const ready = await frame.waitForFunction(() => {
+      const data = document.body?.dataset
+      if (!data) return false
+      const scripted = data.state && data.stateHow
+      return data.stateReady === 'true' || (!scripted && data.stateReady !== 'false')
+    }, null, { timeout: 4000 }).catch(error => {
+      if (error.name !== 'TimeoutError') throw error
+      if (errors.size >= 6) errors.delete(errors.values().next().value)
+      issue('The requested preview state did not finish loading. This snapshot is incomplete. No controls were clicked.')
+      return null
+    })
     const before = await snapshot(frame)
     let completed = 0
-    for (const click of clicks) {
+    for (const click of ready ? clicks : []) {
       try {
         await frame.locator('css=' + click).click({ timeout: 1600 })
         completed++
@@ -79,7 +92,8 @@ async function inspect({ port, path, clicks = [], viewport }, res) {
         break
       }
     }
-    const after = clicks.length ? await snapshot(frame) : undefined
+    if (completed) await frame.waitForTimeout(200)
+    const after = completed ? await snapshot(frame) : undefined
     // Bound the result even for multibyte content and hostile documents.
     const report = { before, completed, after, errors: [...errors] }
     const encode = () => JSON.stringify(report).replaceAll(key.split('/')[2], '[frame]')

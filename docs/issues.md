@@ -4872,3 +4872,25 @@ It still checks the reviewed subject, model policy, capabilities and permissions
 An incompatible boundary now returns an argument error.
 The initial handoff and later reminders give the lead the same reviewer instructions.
 The fix applies to both personal and shared servers.
+
+## 2357. The import lead lost the next deliverable after a review passed
+
+On 2026-12-17, two approved deliverables had the same short name.
+The lead tried delivery while a dependent sprint was still queued.
+The refusal gave no indication of which sprint remained.
+Starting a reviewer for an earlier completed team opened a generic review that could not advance the import.
+
+The server now identifies the next unfinished sprint in the review handoff and the delivery refusal.
+It supplies the team start instruction when the dependencies are complete.
+It refuses a redundant review of a completed import team.
+An invalidated review can still reopen through the usual verification step.
+This applies to personal and shared installations.
+
+## 2358. The review browser captured a setup step before a mockup was ready
+
+On 2026-12-17, the review browser returned the model selection step for the saved empty folder scan.
+The mockup had several interactions left when the browser read the page.
+The isolated browser now waits up to four seconds for a declared mockup state to finish.
+It reports an incomplete snapshot and skips clicks if the state never becomes ready.
+Ordinary pages keep the existing delay.
+This applies wherever the isolated review browser is configured.
