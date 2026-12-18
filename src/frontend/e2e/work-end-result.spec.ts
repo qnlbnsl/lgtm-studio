@@ -372,8 +372,11 @@ endResultTest('a long replacement keeps the decision visible and discloses every
   const card = view.locator('.mc-proposals');
   await expect(card.getByRole('heading', { name: 'Allow one more fix and review?' })).toBeVisible();
   await expect(card).toContainText('Replaces statement 2');
-  await expect(card.locator('.mc-examples li')).toHaveText(checks.slice(2, 4));
-  const details = card.locator('details');
+  await expect(card.getByText(amendment.failurePrevented)).toBeVisible();
+  await expect(card.getByText(amendment.ownerWork)).toBeVisible();
+  await expect(card.locator('.mc-lines.del li')).toHaveText(['A phone shows one lane at a time.']);
+  await expect(card.locator('.mc-lines.add summary')).toContainText('Added lines 10');
+  const details = card.locator('.mc-disclosure');
   await expect(details.locator('p')).toBeHidden();
   const accept = card.getByRole('radio', { name: 'Accept' });
   await expect(accept).not.toBeChecked();
@@ -382,7 +385,9 @@ endResultTest('a long replacement keeps the decision visible and discloses every
   await details.locator('summary').click();
   await expect(details.locator('p')).toHaveText(intro);
   await expect(details.locator('li')).toHaveText(checks);
-  await expect(details.locator('dd')).toHaveText(['Two controls do nothing.', 'One decision.', 'Yes']);
+  await expect(card.locator('dd')).toHaveText(['Two controls do nothing.', 'One decision.', 'Yes']);
+  await card.locator('.mc-lines.add summary').click();
+  await expect(card.locator('.mc-lines.add li')).toHaveCount(10);
   expect(await card.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await details.locator('summary').click();
   await expect(accept).toBeChecked();
@@ -397,8 +402,49 @@ endResultTest('long proposals keep the original terms and do not assume a review
   rig.stages.save({ ...draft, endResult: { ...draft.endResult, revision: 3, statements: [proposal] } });
   const card = view.locator('.mc-proposals');
   await expect(card.locator('h4')).toHaveText('Publish a report, but only on the first weekday.');
-  await card.getByText('Full proposal and impact').click();
+  await card.getByText('Read the full proposal').click();
   await expect(card.locator('details p')).toHaveText(text);
   await expect(card.getByText(proposal.ownerWork)).toBeVisible();
   await expect(card.getByRole('radio', { checked: true })).toHaveCount(0);
+});
+
+endResultTest('a replacement compares the last accepted wording and keeps the impact visible', async ({ page, rig }) => {
+  const view = await openEndResult(page, rig);
+  await expect(view.locator('.mc-doc-head .badge')).toHaveText('Draft 2');
+  const statements = [
+    { number: 1, text: 'Original' },
+    { number: 2, proposed: true, text: 'Amend statement 1: Responsive page\n- Keep keyboard support\n- Fit two panes' },
+    { number: 3, proposed: true, text: 'Amend statement 1: Discarded', droppedByOwner: true, exclusion: true },
+    { number: 4, proposed: true, pending: true, text: 'Amend statement 1: Responsive page\n- Keep keyboard support\n- Fit three panes',
+      failurePrevented: 'The sidebar covers the text.', ownerWork: 'Check the new layout.', canDefer: false },
+  ];
+  rig.stages.save({ ...agreedStage, endResult: { ...agreedStage.endResult, revision: 5, statements } });
+  const card = view.locator('.mc-proposals');
+  await expect(card.getByText('Wording compared with statement 2')).toBeVisible();
+  await expect(card.locator('.mc-lines.del li')).toHaveText(['- Fit two panes']);
+  await expect(card.locator('.mc-lines.add li')).toHaveText(['- Fit three panes']);
+  await expect(card.locator('.mc-lines.same li').first()).toBeHidden();
+  await card.locator('.mc-lines.same summary').click();
+  await expect(card.locator('.mc-lines.same li')).toHaveText(['Responsive page', '- Keep keyboard support']);
+  await expect(card.getByText('The sidebar covers the text.')).toBeVisible();
+  await expect(card.getByText('Check the new layout.')).toBeVisible();
+  await expect(card.getByRole('radio', { checked: true })).toHaveCount(0);
+  await card.getByRole('radio', { name: 'Accept' }).check();
+  await view.getByRole('button', { name: 'Save decisions' }).click();
+  await expect.poll(() => rig.agree.calls.length).toBe(1);
+  expect(rig.agree.calls[0]!.body).toMatchObject({ revision: 5, acceptNumbers: [4] });
+});
+
+endResultTest('the goal, requirements and next steps render headings, lists and code', async ({ page, rig }) => {
+  const view = await openEndResult(page, rig);
+  await expect(view.locator('.mc-doc-head .badge')).toHaveText('Draft 2');
+  const goal = '## Make the board readable\n\nKeep **both** layouts.\n\n- Phone\n- Desktop';
+  const statements = [{ number: 1, text: 'Check the pages\n- First page\n- Second page' }];
+  rig.stages.save({ ...draft, endResult: { ...draft.endResult, revision: 3, goal, statements, nextSteps: '1. Open `Board`\n2. Check both tabs' } });
+  const section = view.locator('.mc-goal');
+  await expect(section.getByRole('heading', { name: 'Make the board readable' })).toBeVisible();
+  await expect(section.locator('b')).toHaveText('both');
+  await expect(section.locator('li')).toHaveText(['Phone', 'Desktop']);
+  await expect(view.locator('.mc-st .mc-prose li')).toHaveText(['First page', 'Second page']);
+  await expect(view.locator('.mc-prose ol li code')).toHaveText('Board');
 });
