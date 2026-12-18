@@ -8,7 +8,7 @@ import { compact, busy, watchThread } from '../live/chat';
 import { Icon, cx, dayLabel, href, useMedia, ago, useNow } from '../lib';
 import {
   agentOf, teamOf, teamName, agentStatus, HARNESSES, subLabel, machineOf, sprintsOf, sprintProgress, agentsOfTeam, agentsOfProject, routeForAgent,
-  pendingProposals, proposalRoute, openRequests, permissionModesOf, roleLabel,
+  pendingProposals, importRetries, proposalRoute, openRequests, permissionModesOf, roleLabel,
   taskPath, CONTEXT_WARN_PERCENT, agentWaitWord, agentTerminalPlace,
 } from '../data';
 import { toolKindLabel } from '../tool-output';
@@ -431,6 +431,7 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
     target.scrollIntoView({ block: 'center' });
     target.focus({ preventScroll: true });
   };
+  const retry = importProject?.lead === agent.id ? importRetries(s, importProject)[0] : undefined;
   const proposals = importProject?.lead === agent.id ? pendingProposals(s, importProject) : [];
   const [selected, selectProposal] = useState<number>();
   const index = selected === undefined ? 0 : Math.max(0, proposals.indexOf(selected));
@@ -438,7 +439,7 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
   const statements = importProject && proposal !== undefined ? projectStage(importProject.id)?.endResult?.statements : undefined;
   const pending = statements?.find(x => x.number === proposal && x.pending);
   const summary = pending && statements ? proposalSummary(pending, amendmentOf(pending, statements)) : undefined;
-  const awaitingDecision = proposal !== undefined && !wait && !working && !starting && !actions.sending && !stopping && !disconnected && record?.state === AgentState.IDLE;
+  const awaitingDecision = (retry || proposal !== undefined) && !wait && !working && !starting && !actions.sending && !stopping && !disconnected && record?.state === AgentState.IDLE;
   const word = awaitingDecision ? tx('chats.waiting') : disconnected ? tx('terminal.terminal_tab.disconnected')
     : stopping ? progress
     : starting ? tx('mission.state_word.starting')
@@ -523,6 +524,12 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
     <ThreadView viewport={viewport} activity={activityBar} layout={project ? 'page' : 'column'} center={!!project} real rows={realRows(s, scope, view, shown, now, progress)} resetKey={agent.id} history={thread} focusId={focusId}
       label={tx('mission.lead_rows.conversation_with_the_name', { name: agent.name.toLowerCase() })}
       empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
+    {!readOnly && !hideComposer && retry && importProject &&
+      <section class="chat-decision" aria-label="Import review paused" aria-live="polite">
+        <div class="row"><strong class="grow">Review paused · {retry.name}</strong>
+          <a class="btn sm" href={href(`/p/${importProject.id}/end-result`)}>Details</a></div>
+        Allow one more fix and review under the same requirements?
+      </section>}
     {!readOnly && !hideComposer && summary && pending && importProject &&
       <section class="chat-decision" aria-label={`Proposal ${pending.number}`} aria-live="polite">
         <div class="row">

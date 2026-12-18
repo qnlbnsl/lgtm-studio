@@ -110,6 +110,8 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 			return err
 		}
 		next = "Integrate the team's work locally. " + importReviewerStart(team)
+	case phase == "inventory" || phase == "decompose" || phase == "execute":
+		next = "Check the assigned team for sprint_id " + id + ". Resume its " + phase + " phase. " + workflow.Phase(w, phase).GetSteps()
 	case phase == "collect":
 		if paused, err := importReviewPause(ctx, tx, id, w, ""); err != nil || paused {
 			return err

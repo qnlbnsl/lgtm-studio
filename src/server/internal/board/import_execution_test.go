@@ -1,0 +1,125 @@
+package board
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"google.golang.org/protobuf/proto"
+)
+
+func TestImportWorkersAndCompleteness(t *testing.T) {
+	f := newFixture(t)
+	b := f.board
+	var id string
+	var tasks []string
+	f.write("split the import", func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `
+ ALTER TABLE projects ADD COLUMN import_deliverables text;
+ ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
+ UPDATE projects SET import_request_id='import',import_deliverables='["Record workspace pages"]' WHERE id='p1';
+ DELETE FROM project_stages WHERE project_id='p1';
+ UPDATE agents SET role='team_lead' WHERE id='builder-1';
+ UPDATE agents SET started_by_agent_id='builder-1' WHERE id='builder-2';
+ INSERT INTO agents VALUES
+ ('builder-3','p1','m1','Third builder','builder','builder-1','claude-code','sonnet','medium','idle'),
+ ('reviewer-1','p1','m1','Task reviewer','reviewer','builder-1','codex','gpt','high','idle'),
+ ('reviewer-2','p1','m1','Import reviewer','reviewer','lead-1','codex','gpt','high','idle');
+ CREATE TABLE mockup_revisions(scope text,revision bigint,record bytea);`)
+		if err != nil {
+			return err
+		}
+		if _, err = b.EnterFirstPhase(ctx, tx, "p1"); err != nil {
+			return err
+		}
+		if err = b.AgreeEndResult(ctx, tx, "p1", 1); err != nil {
+			return err
+		}
+		if err = tx.QueryRow(ctx, `UPDATE sprints SET goal='- [screens:2] Save both pages.' WHERE project_id='p1' RETURNING id`).Scan(&id); err != nil {
+			return err
+		}
+		if err = b.StartTeam(ctx, tx, lead, builder1, id); err != nil {
+			return err
+		}
+		move := func(to, text string) error {
+			_, e := b.MoveSprint(ctx, tx, builder1, &linkv1.MoveSprintRequest{SprintId: id, ToPhaseId: to, Output: text})
+			return e
+		}
+		if err = move("decompose", "Screens: home, home"); err == nil {
+			t.Fatal("duplicate inventory accepted")
+		}
+		advanceImport(t, b, ctx, tx, id, "decompose", "Screens: home, settings")
+		if err = move("execute", "I will handle this myself."); err == nil {
+			t.Fatal("unexplained solo work")
+		}
+		if err = move("verify", "Already done."); err == nil {
+			t.Fatal("skipped task split")
+		}
+		for _, name := range []string{"home", "settings"} {
+			spec := build(name, []string{name + ".html"})
+			spec.DoneWhen = "The " + name + " page responds."
+			result, err := b.AddTasks(ctx, tx, builder1, &linkv1.AddTasksRequest{SprintId: id, Tasks: []*linkv1.TaskSpec{spec}})
+			if err != nil {
+				return err
+			}
+			tasks = append(tasks, result.Tasks[0].TaskId)
+			if len(tasks) == 1 && move("execute", "Only one task.") == nil {
+				t.Fatal("one task for multiple screens")
+			}
+		}
+		advanceImport(t, b, ctx, tx, id, "execute", "Two workers, one per page.")
+		return nil
+	})
+	for i, worker := range []string{"builder-2", "builder-3"} {
+		if _, err := f.claim(worker, &tasks[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, worker := range []string{"builder-2", "builder-3"} {
+		f.finish(worker, &linkv1.FinishTaskRequest{TaskId: tasks[i], Outcome: linkv1.TaskOutcome_TASK_OUTCOME_COMPLETE, Summary: "Opened the page and clicked its control."})
+		f.passReview(tasks[i])
+	}
+	f.write("check the integrated inventory", func(ctx context.Context, tx *store.Tx) error {
+		var posts int
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM posts WHERE task_id IS NOT NULL").Scan(&posts); err != nil || posts != 8 {
+			t.Fatal("missing task channel activity", posts, err)
+		}
+		advanceImport(t, b, ctx, tx, id, "collect", "Integrated both pages.")
+		advanceImport(t, b, ctx, tx, id, "verify", "Checked both states.")
+		pages, err := proto.Marshal(&linkv1.RecordMocksRequest{Screens: []*linkv1.MockScreenRecord{{Id: "home", Path: "home.html"}, {Id: "other", Path: "other.html"}}})
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, "INSERT INTO mockup_revisions VALUES ('project:p1',1,$1)", pages); err != nil {
+			return err
+		}
+		r, err := PrepareImportReview(ctx, tx, lead, builder1)
+		if err != nil || !strings.Contains(r.Brief, "Screens: home, settings") || strings.Count(r.Brief, "verified by review task") != 2 {
+			t.Fatal("missing inventory", err)
+		}
+		if err := r.Bind(ctx, tx, "reviewer-2"); err != nil {
+			return err
+		}
+		if gap, err := inventoryGap(ctx, tx, "p1", id); err != nil || !strings.Contains(gap, "settings") {
+			t.Fatal("substituted screen passed", gap, err)
+		}
+		check := acceptance.Checks("sprint/"+id, "- [screens:2] Save both pages.", "")[0]
+		verdict := fmt.Sprintf(`{"pass":true,"checks":[{"id":"%s","evidence":"Both pages open."}],"findings":[]}`, check.Id)
+		if ok, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		var stage string
+		if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", id).Scan(&stage); err != nil || stage != "execute" {
+			t.Fatal("false pass did not return to team", stage, err)
+		}
+		if !strings.Contains(strings.Join(f.told, " "), "missing inventory screen settings") {
+			t.Fatal("team did not receive the specific missing screen")
+		}
+
+		return nil
+	})
+}

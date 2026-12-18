@@ -5067,3 +5067,15 @@ The comparison shows the previous and proposed wording in order.
 On 2026-12-18, the harness field displayed a generic default while the subscription field already showed accounts for one harness.
 In both personal and connected installations, the repository agent and import forms show the resolved harness name.
 Changing the harness updates the subscription choices for the selected machine.
+
+## 2376. Import work was invisible and a retry looked like a new requirement
+
+On 2026-12-18, a team lead ran a large interaction audit through private helpers.
+The board had no worker tasks or handoffs for that work.
+A failed review could require an amendment even when the agreed result stayed the same.
+
+New imports keep an inventory and a division of work for each deliverable.
+Studio checks worker results and the integrated screen identifiers before completion.
+A paused review offers one more attempt under the existing requirements.
+The same decision appears at home, in the lead conversation and in the deliverables.
+Existing projects keep their saved workflow.

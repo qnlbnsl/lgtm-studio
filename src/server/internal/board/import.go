@@ -209,8 +209,12 @@ VALUES($1,$2,$3,$4,$5,$6,$7,'queued',$8,$9,$10,'',$11,$12)`,
 					return "", err
 				}
 				if current.Phase != "queued" {
-					current.Phase = "collect"
-					if _, err := tx.Exec(ctx, "UPDATE sprints SET phase_id='collect',lane=$2,phase_entered_at=transaction_timestamp() WHERE id=$1", current.ID, int32(webv1.SprintLane_SPRINT_LANE_IN_PROGRESS)); err != nil {
+					w, err := workflow.Kept(ctx, tx, stage.Workflow)
+					if err != nil {
+						return "", err
+					}
+					current.Phase = importStartPhase(w)
+					if _, err := tx.Exec(ctx, "UPDATE sprints SET phase_id=$3,lane=$2,phase_entered_at=transaction_timestamp() WHERE id=$1", current.ID, int32(webv1.SprintLane_SPRINT_LANE_IN_PROGRESS), current.Phase); err != nil {
 						return "", err
 					}
 				}

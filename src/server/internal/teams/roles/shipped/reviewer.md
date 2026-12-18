@@ -1,5 +1,7 @@
 # Reviewer
 
+For an import board task, work only on its approved assets. Skip the ordinary product build and test loop. Use the assigned acceptance checks, local fixtures and reproducible observations. Post blockers to your team lead with a reply needed. Use finish_task with evidence and local commit details. Do not write shared design records or publish branches. An independent import review without a board task uses its supplied verdict instructions instead.
+
 For an import review without a board task, follow the assigned checklist and end with the requested single line of structured results. Skip the board task steps.
 For a board review with assigned check identifiers, return one line per identifier in the `finish_task` summary on a pass. Use the supplied identifier, a colon and the observed result. Omit headings and placeholders.
 Reject missing coverage, stale candidates and unverified claims. Give the team a specific correction for each failure.

@@ -362,11 +362,11 @@ func insertTask(ctx context.Context, tx *store.Tx, projectID, sprintID string, s
 		}
 	}
 	var reviewing bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sprints s JOIN projects p ON p.id=s.project_id WHERE s.id=$1 AND p.import_request_id IS NOT NULL AND s.phase_id IN ('verify','done'))`, sprintID).Scan(&reviewing); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sprints s JOIN projects p ON p.id=s.project_id WHERE s.id=$1 AND p.import_request_id IS NOT NULL AND s.phase_id IN ('verify','done','paused','inventory'))`, sprintID).Scan(&reviewing); err != nil {
 		return "", 0, err
 	}
 	if reviewing {
-		return "", 0, invalid("This import is already submitted for verification. Return it for changes before adding tasks.")
+		return "", 0, invalid("Add tasks during the split or execution phase of the import.")
 	}
 	id, err := store.NewID()
 	if err != nil {
@@ -760,6 +760,15 @@ var errRoleMismatch = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_ROLE_
 // queued task must be ready. A claimed task may move only when its holder ended, and a blocked
 // task only by its lead's choice.
 func checkTakeable(ctx context.Context, q querier, task taskRow, role string, byLead bool) error {
+	if blank(task.DoneWhen) {
+		var importing bool
+		if err := q.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id=$1", task.ProjectID).Scan(&importing); err != nil {
+			return err
+		}
+		if importing {
+			return invalid("Set done_when before assigning an import task.")
+		}
+	}
 	if !roleTakes(role, task.Kind) {
 		return errRoleMismatch
 	}
@@ -812,7 +821,7 @@ var errHoldsTask = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_ALREADY_
 
 // hold gives a task to a worker and records the claim or the assignment with the worker's
 // harness, model and effort.
-func hold(ctx context.Context, tx *store.Tx, task taskRow, worker Agent, kind webv1.TaskEventKind, byLead *Agent) error {
+func (b *Board) hold(ctx context.Context, tx *store.Tx, task taskRow, worker Agent, kind webv1.TaskEventKind, byLead *Agent) error {
 	if _, err := tx.Exec(ctx, "UPDATE tasks SET state = 'claimed', holder_agent_id = $2 WHERE id = $1", task.ID, worker.ID); err != nil {
 		return err
 	}
@@ -823,7 +832,10 @@ func hold(ctx context.Context, tx *store.Tx, task taskRow, worker Agent, kind we
 	if byLead != nil {
 		e.note = "Given by " + byLead.Name + "."
 	}
-	return addEvent(ctx, tx, task.ID, e)
+	if err := addEvent(ctx, tx, task.ID, e); err != nil {
+		return err
+	}
+	return b.importTaskPost(ctx, tx, task, worker, linkv1.PostKind_POST_KIND_NOTE, "Started.")
 }
 
 // ClaimTask is the worker's tool claim_task. Without a named task, it takes the oldest ready task
@@ -927,7 +939,7 @@ ORDER BY t.created_at, s.number, t.number LIMIT $4`, worker.ProjectID, kindsOf(w
 			return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NO_TASK_READY, "No ready task matches the worker's role.")
 		}
 	}
-	if err := hold(ctx, tx, task, worker, webv1.TaskEventKind_TASK_EVENT_KIND_CLAIMED, nil); err != nil {
+	if err := b.hold(ctx, tx, task, worker, webv1.TaskEventKind_TASK_EVENT_KIND_CLAIMED, nil); err != nil {
 		return nil, err
 	}
 	task, _, err = readTask(ctx, tx, worker.ProjectID, task.ID)
@@ -1048,7 +1060,7 @@ func (b *Board) AssignTask(ctx context.Context, tx *store.Tx, leadID string, req
 			return Assigned{}, err
 		}
 	}
-	if err := hold(ctx, tx, a.task, worker, webv1.TaskEventKind_TASK_EVENT_KIND_ASSIGNED, &a.lead); err != nil {
+	if err := b.hold(ctx, tx, a.task, worker, webv1.TaskEventKind_TASK_EVENT_KIND_ASSIGNED, &a.lead); err != nil {
 		return Assigned{}, err
 	}
 	brief, err := Brief(ctx, tx, a.task.ID)
@@ -1084,6 +1096,13 @@ func Brief(ctx context.Context, q querier, taskID string) (string, error) {
 		return "", err
 	}
 	var b strings.Builder
+	p, _, err := readProject(ctx, q, task.ProjectID)
+	if err != nil {
+		return "", err
+	}
+	if p.Import {
+		b.WriteString("Import board task. Work only on the assigned assets and acceptance checks. Use local fixtures, no product changes or test suites. Report blockers to your team lead via post. Finish with finish_task and evidence. Leave shared records and integration to the team lead.\n")
+	}
 	b.WriteString("Your task is " + task.label() + ": " + task.Title + "\n")
 	b.WriteString("Sprint " + strconv.Itoa(task.SprintNumber) + ": " + task.SprintName + "\n")
 	b.WriteString("Kind: " + kindWord(task.Kind) + "\n")
@@ -1323,6 +1342,16 @@ ON CONFLICT (task_id) DO UPDATE SET run_id = EXCLUDED.run_id,
 		if err := recordTaskProperties(ctx, tx, task, tested, req); err != nil {
 			return nil, err
 		}
+	}
+	kind := linkv1.PostKind_POST_KIND_HANDOFF
+	if state == stateBlocked {
+		kind = linkv1.PostKind_POST_KIND_BLOCKED
+	}
+	if state == stateDone {
+		kind = linkv1.PostKind_POST_KIND_DONE
+	}
+	if err := b.importTaskPost(ctx, tx, task, worker, kind, req.GetSummary()); err != nil {
+		return nil, err
 	}
 	return &linkv1.FinishTaskResult{State: stateValues[state]}, nil
 }

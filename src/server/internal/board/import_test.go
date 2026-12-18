@@ -137,7 +137,10 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				if err = b.StartTeam(ctx, tx, "lead-1", "builder-1", sprint); err != nil {
 					t.Fatal(err)
 				}
+				advanceImport(t, b, ctx, tx, sprint, "decompose", "One app view")
+				advanceImport(t, b, ctx, tx, sprint, "execute", "Solo: A single existing page needs registration.")
 				submit := func() {
+					advanceImport(t, b, ctx, tx, sprint, "collect", "Checked the single page.")
 					if _, err := b.MoveSprint(ctx, tx, "builder-1", &linkv1.MoveSprintRequest{SprintId: sprint, ToPhaseId: "verify", Output: "Local mockup commit"}); err != nil {
 						t.Fatal(err)
 					}
@@ -165,7 +168,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err = b.MoveSprint(ctx, tx, "builder-1", &linkv1.MoveSprintRequest{SprintId: sprint, ToPhaseId: "verify", Output: "Ready"}); err == nil {
+				if _, err = b.MoveSprint(ctx, tx, "builder-1", &linkv1.MoveSprintRequest{SprintId: sprint, ToPhaseId: "collect", Output: "Ready"}); err == nil {
 					t.Fatal("submitted an import with unfinished work")
 				}
 				if _, err = tx.Exec(ctx, "UPDATE tasks SET state='dropped' WHERE id=$1", child); err != nil {
@@ -349,6 +352,9 @@ func TestImportProgressIdentifiesDependentSprint(t *testing.T) {
 		if msg, err := pendingImportStep(ctx, tx, "p1"); err != nil || strings.Contains(msg, second) {
 			t.Fatal("premature handoff", msg, err)
 		}
+		advanceImport(t, b, ctx, tx, first, "decompose", "One workspace")
+		advanceImport(t, b, ctx, tx, first, "execute", "Solo: A single workspace is indivisible.")
+		advanceImport(t, b, ctx, tx, first, "collect", "Checked workspace.")
 		if _, err = b.MoveSprint(ctx, tx, "builder-1", &linkv1.MoveSprintRequest{SprintId: first, ToPhaseId: "verify", Output: "Recorded workspace pages."}); err != nil {
 			return err
 		}
@@ -375,4 +381,11 @@ func TestImportProgressIdentifiesDependentSprint(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+func advanceImport(t *testing.T, b *Board, ctx context.Context, tx *store.Tx, id, to, output string) {
+	t.Helper()
+	if _, err := b.MoveSprint(ctx, tx, "builder-1", &linkv1.MoveSprintRequest{SprintId: id, ToPhaseId: to, Output: output}); err != nil {
+		t.Fatalf("moving to %s: %v", to, err)
+	}
 }
