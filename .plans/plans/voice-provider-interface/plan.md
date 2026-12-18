@@ -1,6 +1,6 @@
 ---
 topic: voice-provider-interface
-status: attack
+status: done
 tier: M
 created: 2026-12-18
 updated: 2026-12-18
@@ -32,6 +32,14 @@ The provider can request a handoff but cannot certify that the owner approved it
 The adapter protocol evolves independently of the existing client connection.
 
 See the [decision log](decisions.md).
+
+## What passed on 2026-12-18
+
+Commit `796901e6e` added the [protocol and offline examples](../../../src/contracts/voice.md).
+The example tests for both translation styles passed.
+The contract check regenerated the bindings without a change.
+The following commit, `e8aacfbf4`, added the separate website messages for the first call.
+The [voice project](../../epics/lead-voice/epic.md) tracks the runtime checks that remain.
 
 ## Workstreams
 
