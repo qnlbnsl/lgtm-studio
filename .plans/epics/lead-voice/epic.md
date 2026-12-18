@@ -29,17 +29,21 @@ The call ends cleanly when the owner revokes microphone access or disables the a
 | Order | Plan slug | What it delivers | State | Commit |
 |---|---|---|---|---|
 | 1 | [voice-provider-interface](../../plans/voice-provider-interface/plan.md) | An author can translate two different provider event formats into one tested contract. | linked | |
-| 2 | voice-adapter-host | Studio installs and runs an adapter with limited access to audio, network destinations and credentials. | planned | |
+| 2 | voice-addon-host | Studio lists the built-in voice add-ons and handles provider selection, keys and session controls without the catalog. | planned | |
 | 3 | voice-lead-tools | Studio checks scope, finds evidence, tracks work and routes handoffs through one set of tools. | planned | |
-| 4 | voice-call | The owner can talk to the current lead on the website or desktop through the first live adapter. | planned | |
+| 4 | voice-call | The owner can talk to the current lead on the website or desktop through a built-in voice add-on. | planned | |
 | 5 | voice-handoffs | Leads retain distinct voices across transfers and restarts, with a second provider comparison. | planned | |
 
 ## Out of scope
 
 The separate Grok automation bot and terminal control have different permission requirements.
+Installing outside voice add-ons comes after the built-in release.
 The [lead voice design](../../../docs/specs/2026-12-18-lead-voice-design.md) describes the tools for this work.
 
 ## Choices
 
 On 2026-12-18, the owner chose a common tool interface before provider-specific work.
 The first proof uses synthetic audio and transcripts so that it requires no provider account.
+On 2026-12-18, the owner chose built-in voice add-ons first.
+Later, the existing Add-ons page will accept an outside voice add-on through a public Git link or the catalog.
+One add-on includes both the manifest and its translation code.

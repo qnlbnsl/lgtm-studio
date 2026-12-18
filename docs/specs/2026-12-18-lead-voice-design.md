@@ -87,9 +87,25 @@ The owner hears A for Studio, B for the repository and C for the project.
 Going back restores B and then A.
 Starting a new call directly with the project uses its saved voice B.
 
+## How people get a voice add-on
+
+On 2026-12-18, the owner chose to ship the first voice providers with Studio.
+In personal and shared installations, the Add-ons page labels these providers **Built in**.
+The owner chooses a provider, supplies its key if needed and enables Voice in a lead chat.
+This path needs no Git link and works when the public catalog is disabled.
+Starting a call still requires microphone consent and a connection to the selected provider.
+
+Later, the same page will accept a public Git link through **Add from a folder or Git link**.
+The owner can install an unlisted voice add-on this way.
+Listing it in the public catalog lets people find it without knowing its Git link.
+Both routes install one add-on and use the same voice interface as the built-in providers.
+
 ## What a voice plugin author supplies
 
-A provider author supplies a manifest and an adapter that translates between the provider's events and the Studio voice protocol.
+The author puts the manifest (`addon.json`) and the translation code in one plugin repository.
+The manifest declares the voice capability, the supported interface version and where Studio can find the code in that release.
+The translation code is called the adapter.
+It translates between the provider's events and the Studio voice protocol.
 The adapter lists available voices by stable identifier, translates audio and session controls, and reports transcripts, speech, interruptions and failures.
 It translates the tool descriptions that Studio supplies into the format the provider understands.
 It returns the provider's requests to Studio and delivers the results back to the provider.
@@ -103,17 +119,24 @@ The adapter never has to interpret which lead owns a project.
 A provider that can only transcribe can offer dictation separately.
 It cannot present itself as a conversational partner.
 
-### How an outside author adds a provider
+### How the later Git and catalog paths share a release
 
-The proposed installation path uses a separate adapter package in Add-ons.
-The [older package design](2026-12-14-addon-interface.md#voice) reserves Voice for built-in packages.
-A new package version must explicitly opt into the voice protocol.
+The public `lgtm-studio-plugins` repository holds the catalog in `addons.json`.
+Each listing records the source repository, release tag, commit, digest and a copy of the manifest.
+Studio verifies the selected release against the listing.
+For a pasted Git link, Studio resolves the release and shows the source and version before installation.
+Studio binds permission to the reviewed code and manifest in either case.
+Built-in providers need no entry in the public catalog.
+
+The [original package rules](2026-12-14-addon-interface.md#voice) reserve Voice for built-in packages.
+The first release keeps those rules.
+The later extension must verify the outside package and isolate its code before Studio can run it.
 The existing widget and dashboard package rules stay in force.
 An incompatible package fails before it can receive audio or conversation data.
 
 Studio shows the publisher, provider, recipients of call data and requested capabilities before activation.
 An update that changes these disclosures or the code being trusted requires a new decision.
-Enabling an adapter makes it available for selection.
+Enabling a voice add-on makes it available for selection.
 It never starts the microphone on its own.
 
 An outside adapter runs in isolation from the website, the server process, the checkout and the lead's tools.
@@ -123,7 +146,7 @@ Isolation cannot prevent that provider from processing data that the user chose 
 When the installation cannot enforce isolation, Studio explains why the adapter is unavailable.
 
 The first example adapters use synthetic events and require no provider credentials.
-The [delivery sequence](../../.plans/epics/lead-voice/epic.md) separates the wire format from installation and live voice calls.
+The [delivery sequence](../../.plans/epics/lead-voice/epic.md) puts built-in voice calls before support for outside packages.
 
 ## The tools a voice agent can use
 
@@ -218,3 +241,12 @@ Embedded previews and unrelated pages keep their existing restrictions.
 7. Connect two test adapters with different event formats through the published interface.
    Run the same conversation through both without editing the Studio tools.
    Check that a stale request, a fabricated reference and a repeated instruction cannot change another conversation or start work twice.
+8. Disable the catalog and start a call with a built-in provider.
+   Check that the Add-ons page requires no Git link and that the microphone stays off until the call starts.
+
+## What the later installation extension must prove
+
+Install a new voice add-on from its public Git link before it appears in the catalog.
+Then install the same release from a catalog listing on another installation.
+Both installations must offer the same voices and tools without an extra download step for the translation code.
+Reject an altered release before the add-on can receive call data.

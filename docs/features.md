@@ -27,7 +27,9 @@ The Studio lead has one voice.
 Repositories and projects each receive a persistent voice in round-robin order within their level.
 A handoff uses a different voice whenever one is available.
 Studio supplies the tools for reading progress, opening evidence, consulting leads and handing off the call.
-A voice provider author writes one adapter that translates the provider's events and tool requests.
+The first voice add-ons ship with Studio and appear as Built in on the Add-ons page.
+Later, people can add a voice from the public catalog or paste a Git link on that same page.
+The add-on includes its provider's translation code.
 
 ## Add-ons and Home
 

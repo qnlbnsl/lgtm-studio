@@ -19,13 +19,15 @@ Both must be able to receive a result and continue speaking.
 
 This step uses synthetic conversations.
 It adds no live microphone access, provider calls or installation rights.
-The later [voice project](../../epics/lead-voice/epic.md) supplies those parts.
+The [voice project](../../epics/lead-voice/epic.md) connects the built-in providers first.
+Support for outside voice add-ons through the existing Git and catalog paths follows that release.
 The main risk here is publishing a contract that makes providers responsible for permissions or assumes they all work like the first one.
 
 ## Key decisions
 
 Studio chooses the speaker, supplies the available tools and checks every action.
-The adapter translates audio, transcripts, session events and tool calls.
+The adapter is the code inside the add-on that translates audio, transcripts, session events and tool calls.
+The owner selects one voice add-on in Studio.
 The provider can request a handoff but cannot certify that the owner approved it.
 The adapter protocol evolves independently of the existing client connection.
 
