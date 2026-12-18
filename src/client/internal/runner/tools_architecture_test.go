@@ -2,6 +2,7 @@ package runner
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -11,14 +12,15 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// wantArchitectureTools are the eight tools of the dedicated Architecture agent, in the order of
+// wantArchitectureTools are the nine tools of the dedicated Architecture agent, in the order of
 // the list that the agent reads.
 var wantArchitectureTools = []string{
 	"architecture_overview", "architecture_find", "architecture_show", "architecture_path",
-	"architecture_files", "architecture_read_source", "architecture_submit_plan", "architecture_answer",
+	"architecture_files", "architecture_read_source", "architecture_submit_plan", "architecture_describe",
+	"architecture_answer",
 }
 
-// TestArchitectureToolSet checks that the Architecture set has exactly its eight tools and that no
+// TestArchitectureToolSet checks that the Architecture set has exactly its nine tools and that no
 // other set, and no repository chat, lists one of them.
 func TestArchitectureToolSet(t *testing.T) {
 	scope := toolScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE}
@@ -425,5 +427,32 @@ func TestArchitectureToolResults(t *testing.T) {
 	if text, isError := read(toolResult(&linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Architecture{
 		Architecture: &linkv1.ArchitectureToolResult{Text: "one\ntwo"}}})); text != "one\ntwo" || isError {
 		t.Errorf("the general result path reads %q", text)
+	}
+}
+
+// TestArchitectureDescribeRequest checks how a batch of descriptions reaches the server: an empty
+// call asks for the next items, a batch keeps every field, and a batch above the bound or with an
+// unknown field is refused before the server sees it.
+func TestArchitectureDescribeRequest(t *testing.T) {
+	request, refusal := architectureToolRequest(architectureDescribeTool, json.RawMessage(`{}`))
+	if refusal != "" || request.GetArchitecture().GetDescribe() == nil || len(request.GetArchitecture().GetDescribe().GetDescriptions()) != 0 {
+		t.Fatalf("an empty call was read as %v, %q", request, refusal)
+	}
+	request, refusal = architectureToolRequest(architectureDescribeTool, json.RawMessage(
+		`{"descriptions":[{"item":"server/orders/store.go","label":"Order store","summary":"Reads and writes the saved orders."}]}`))
+	got := request.GetArchitecture().GetDescribe().GetDescriptions()
+	if refusal != "" || len(got) != 1 || got[0].GetItem() != "server/orders/store.go" || got[0].GetLabel() != "Order store" ||
+		got[0].GetSummary() != "Reads and writes the saved orders." {
+		t.Fatalf("a batch was read as %v, %q", got, refusal)
+	}
+	var many []string
+	for i := range architectureDescribeBatch + 1 {
+		many = append(many, fmt.Sprintf(`{"item":"f%d.go","label":"File %d","summary":"Does one thing."}`, i, i))
+	}
+	if _, refusal = architectureToolRequest(architectureDescribeTool, json.RawMessage(`{"descriptions":[`+strings.Join(many, ",")+`]}`)); refusal == "" {
+		t.Error("a batch above the bound was accepted")
+	}
+	if _, refusal = architectureToolRequest(architectureDescribeTool, json.RawMessage(`{"descriptions":[{"item":"a.go","label":"A","colour":"red"}]}`)); refusal == "" {
+		t.Error("a description with an unknown field was accepted")
 	}
 }

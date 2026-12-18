@@ -14,6 +14,8 @@ message lgtm.link.v1.ArchitectureCallReply
   3 poll lgtm.link.v1.ArchitectureScanStatus oneof=result
   4 read lgtm.link.v1.ArchitectureScanPart oneof=result
   5 cancel lgtm.link.v1.ArchitectureScanStatus oneof=result
+message lgtm.link.v1.ArchitectureDescriptionBatch
+  1 descriptions lgtm.v1.ArchitecturePlanDescription repeated
 enum lgtm.link.v1.ArchitectureEndpointKind
   0 ARCHITECTURE_ENDPOINT_KIND_UNSPECIFIED
   1 ARCHITECTURE_ENDPOINT_KIND_HTTP
@@ -244,6 +246,7 @@ message lgtm.link.v1.ArchitectureToolRequest
   2 read_source lgtm.link.v1.ArchitectureSourceRead oneof=action
   3 submit_plan lgtm.v1.ArchitecturePlan oneof=action
   4 answer lgtm.link.v1.ArchitectureAnswerDraft oneof=action
+  5 describe lgtm.link.v1.ArchitectureDescriptionBatch oneof=action
 message lgtm.link.v1.ArchitectureToolResult
   1 text string
   2 source lgtm.link.v1.ArchitectureSourceGrant

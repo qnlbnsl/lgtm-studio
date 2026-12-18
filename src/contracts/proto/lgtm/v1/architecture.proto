@@ -84,6 +84,28 @@ enum ArchitectureJobStage {
   ARCHITECTURE_JOB_STAGE_PLANNING = 3;
   // The server checks the boundaries against the scan and saves the graph.
   ARCHITECTURE_JOB_STAGE_BUILDING = 4;
+  // The graph is saved with the accepted boundaries, and the dedicated agent names and describes
+  // the files and routes in bounded batches. The graph can be read during this step.
+  ARCHITECTURE_JOB_STAGE_DESCRIBING = 5;
+}
+
+// ArchitectureAnalysis says how far the dedicated agent got with a graph. A graph that the scan
+// alone drew is never complete.
+enum ArchitectureAnalysis {
+  // A graph saved before this field existed. Its agent_reviewed field says whether an agent chose
+  // its boundaries.
+  ARCHITECTURE_ANALYSIS_UNSPECIFIED = 0;
+  // The agent's boundaries were accepted, and every mapped source file and route has a plain name
+  // and a description that the server accepted.
+  ARCHITECTURE_ANALYSIS_COMPLETE = 1;
+  // The agent's boundaries were accepted, and some mapped source files or routes still lack a
+  // description. The counts on the graph say how many.
+  ARCHITECTURE_ANALYSIS_PARTIAL = 2;
+  // The agent gave no accepted boundaries, so the boundaries follow the folders. The sentence on
+  // the graph says why.
+  ARCHITECTURE_ANALYSIS_FOLDERS = 3;
+  // The person asked for a scan without the agent. The boundaries follow the folders.
+  ARCHITECTURE_ANALYSIS_SCAN_ONLY = 4;
 }
 
 // ArchitectureFailureKind is why a job failed.
@@ -258,6 +280,19 @@ message ArchitectureJob {
   string revision = 27;
   // The files of the scan that the client took from its cache without reading them again.
   uint32 files_reused = 28;
+  // How far the agent got. Unspecified while the job scans or plans.
+  ArchitectureAnalysis analysis = 29;
+  // One sentence for the page on why the analysis is incomplete, such as the agent's tools that
+  // could not be reached. Empty for a complete analysis.
+  string incomplete_sentence = 30;
+  // True when the job ended without a complete analysis and kept its scan, so that the agent's
+  // step can run again on the same scan without scanning the checkout again.
+  bool retry_available = 31;
+  // The mapped source files and routes that have an accepted description, and those that need one.
+  uint32 descriptions_done = 32;
+  uint32 descriptions_required = 33;
+  // True when the job runs the agent again on the scan that an earlier job kept.
+  bool retry = 34;
 }
 
 // ArchitectureCounts are the sizes of a graph.
@@ -347,6 +382,12 @@ message ArchitectureGraphInfo {
   string root_id = 17;
   // How many corrections of the person the graph applies.
   uint32 corrections = 18;
+  // How far the agent got with this graph, and why it is incomplete.
+  ArchitectureAnalysis analysis = 19;
+  string incomplete_sentence = 20;
+  // The mapped source files and routes that have an accepted description, and those that need one.
+  uint32 descriptions_done = 21;
+  uint32 descriptions_required = 22;
 }
 
 // ArchitectureFreshness compares the newest graph with its checkout now.
@@ -469,6 +510,10 @@ message StartArchitectureAnalysisRequest {
   string sign_in_id = 6;
   string model_id = 7;
   string effort_id = 8;
+  // True to run the agent's step again on the scan that the last incomplete job kept, without
+  // scanning the checkout again. The account fields are then required, and the checkout must be
+  // the one of that job. A repository without such a scan refuses the request.
+  bool retry = 9;
 }
 
 message StartArchitectureAnalysisResponse {

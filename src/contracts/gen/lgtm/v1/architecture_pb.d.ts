@@ -209,6 +209,48 @@ export declare type ArchitectureJob = Message<"lgtm.v1.ArchitectureJob"> & {
    * @generated from field: uint32 files_reused = 28;
    */
   filesReused: number;
+
+  /**
+   * How far the agent got. Unspecified while the job scans or plans.
+   *
+   * @generated from field: lgtm.v1.ArchitectureAnalysis analysis = 29;
+   */
+  analysis: ArchitectureAnalysis;
+
+  /**
+   * One sentence for the page on why the analysis is incomplete, such as the agent's tools that
+   * could not be reached. Empty for a complete analysis.
+   *
+   * @generated from field: string incomplete_sentence = 30;
+   */
+  incompleteSentence: string;
+
+  /**
+   * True when the job ended without a complete analysis and kept its scan, so that the agent's
+   * step can run again on the same scan without scanning the checkout again.
+   *
+   * @generated from field: bool retry_available = 31;
+   */
+  retryAvailable: boolean;
+
+  /**
+   * The mapped source files and routes that have an accepted description, and those that need one.
+   *
+   * @generated from field: uint32 descriptions_done = 32;
+   */
+  descriptionsDone: number;
+
+  /**
+   * @generated from field: uint32 descriptions_required = 33;
+   */
+  descriptionsRequired: number;
+
+  /**
+   * True when the job runs the agent again on the scan that an earlier job kept.
+   *
+   * @generated from field: bool retry = 34;
+   */
+  retry: boolean;
 };
 
 /**
@@ -545,6 +587,30 @@ export declare type ArchitectureGraphInfo = Message<"lgtm.v1.ArchitectureGraphIn
    * @generated from field: uint32 corrections = 18;
    */
   corrections: number;
+
+  /**
+   * How far the agent got with this graph, and why it is incomplete.
+   *
+   * @generated from field: lgtm.v1.ArchitectureAnalysis analysis = 19;
+   */
+  analysis: ArchitectureAnalysis;
+
+  /**
+   * @generated from field: string incomplete_sentence = 20;
+   */
+  incompleteSentence: string;
+
+  /**
+   * The mapped source files and routes that have an accepted description, and those that need one.
+   *
+   * @generated from field: uint32 descriptions_done = 21;
+   */
+  descriptionsDone: number;
+
+  /**
+   * @generated from field: uint32 descriptions_required = 22;
+   */
+  descriptionsRequired: number;
 };
 
 /**
@@ -997,6 +1063,15 @@ export declare type StartArchitectureAnalysisRequest = Message<"lgtm.v1.StartArc
    * @generated from field: string effort_id = 8;
    */
   effortId: string;
+
+  /**
+   * True to run the agent's step again on the scan that the last incomplete job kept, without
+   * scanning the checkout again. The account fields are then required, and the checkout must be
+   * the one of that job. A repository without such a scan refuses the request.
+   *
+   * @generated from field: bool retry = 9;
+   */
+  retry: boolean;
 };
 
 /**
@@ -3018,12 +3093,72 @@ export enum ArchitectureJobStage {
    * @generated from enum value: ARCHITECTURE_JOB_STAGE_BUILDING = 4;
    */
   BUILDING = 4,
+
+  /**
+   * The graph is saved with the accepted boundaries, and the dedicated agent names and describes
+   * the files and routes in bounded batches. The graph can be read during this step.
+   *
+   * @generated from enum value: ARCHITECTURE_JOB_STAGE_DESCRIBING = 5;
+   */
+  DESCRIBING = 5,
 }
 
 /**
  * Describes the enum lgtm.v1.ArchitectureJobStage.
  */
 export declare const ArchitectureJobStageSchema: GenEnum<ArchitectureJobStage>;
+
+/**
+ * ArchitectureAnalysis says how far the dedicated agent got with a graph. A graph that the scan
+ * alone drew is never complete.
+ *
+ * @generated from enum lgtm.v1.ArchitectureAnalysis
+ */
+export enum ArchitectureAnalysis {
+  /**
+   * A graph saved before this field existed. Its agent_reviewed field says whether an agent chose
+   * its boundaries.
+   *
+   * @generated from enum value: ARCHITECTURE_ANALYSIS_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The agent's boundaries were accepted, and every mapped source file and route has a plain name
+   * and a description that the server accepted.
+   *
+   * @generated from enum value: ARCHITECTURE_ANALYSIS_COMPLETE = 1;
+   */
+  COMPLETE = 1,
+
+  /**
+   * The agent's boundaries were accepted, and some mapped source files or routes still lack a
+   * description. The counts on the graph say how many.
+   *
+   * @generated from enum value: ARCHITECTURE_ANALYSIS_PARTIAL = 2;
+   */
+  PARTIAL = 2,
+
+  /**
+   * The agent gave no accepted boundaries, so the boundaries follow the folders. The sentence on
+   * the graph says why.
+   *
+   * @generated from enum value: ARCHITECTURE_ANALYSIS_FOLDERS = 3;
+   */
+  FOLDERS = 3,
+
+  /**
+   * The person asked for a scan without the agent. The boundaries follow the folders.
+   *
+   * @generated from enum value: ARCHITECTURE_ANALYSIS_SCAN_ONLY = 4;
+   */
+  SCAN_ONLY = 4,
+}
+
+/**
+ * Describes the enum lgtm.v1.ArchitectureAnalysis.
+ */
+export declare const ArchitectureAnalysisSchema: GenEnum<ArchitectureAnalysis>;
 
 /**
  * ArchitectureFailureKind is why a job failed.

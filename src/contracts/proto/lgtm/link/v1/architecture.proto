@@ -545,7 +545,19 @@ message ArchitectureToolRequest {
     lgtm.v1.ArchitecturePlan submit_plan = 3;
     // Show an answer on the graph. The tool architecture_answer.
     ArchitectureAnswerDraft answer = 4;
+    // Name and describe files and routes in one bounded batch, and read which items still need
+    // a description. The tool architecture_describe.
+    ArchitectureDescriptionBatch describe = 5;
   }
+}
+
+// ArchitectureDescriptionBatch is one batch of plain names and sentences for single files and
+// routes, after the boundaries were accepted. The server checks and saves each description on
+// its own, so a batch that is sent twice saves nothing twice, and an interrupted job resumes with
+// the items that are still missing. An empty batch only asks which items are still missing.
+message ArchitectureDescriptionBatch {
+  // At most 40 descriptions.
+  repeated lgtm.v1.ArchitecturePlanDescription descriptions = 1;
 }
 
 // ArchitectureToolResult is the result of an Architecture tool.

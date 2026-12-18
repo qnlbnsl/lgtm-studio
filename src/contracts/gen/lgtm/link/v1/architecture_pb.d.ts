@@ -22,7 +22,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import type { ArchitectureAnswerItem, ArchitecturePlan } from "../../v1/architecture_pb.js";
+import type { ArchitectureAnswerItem, ArchitecturePlan, ArchitecturePlanDescription } from "../../v1/architecture_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/architecture.proto.
@@ -1597,6 +1597,15 @@ export declare type ArchitectureToolRequest = Message<"lgtm.link.v1.Architecture
      */
     value: ArchitectureAnswerDraft;
     case: "answer";
+  } | {
+    /**
+     * Name and describe files and routes in one bounded batch, and read which items still need
+     * a description. The tool architecture_describe.
+     *
+     * @generated from field: lgtm.link.v1.ArchitectureDescriptionBatch describe = 5;
+     */
+    value: ArchitectureDescriptionBatch;
+    case: "describe";
   } | { case: undefined; value?: undefined };
 };
 
@@ -1605,6 +1614,29 @@ export declare type ArchitectureToolRequest = Message<"lgtm.link.v1.Architecture
  * Use `create(ArchitectureToolRequestSchema)` to create a new message.
  */
 export declare const ArchitectureToolRequestSchema: GenMessage<ArchitectureToolRequest>;
+
+/**
+ * ArchitectureDescriptionBatch is one batch of plain names and sentences for single files and
+ * routes, after the boundaries were accepted. The server checks and saves each description on
+ * its own, so a batch that is sent twice saves nothing twice, and an interrupted job resumes with
+ * the items that are still missing. An empty batch only asks which items are still missing.
+ *
+ * @generated from message lgtm.link.v1.ArchitectureDescriptionBatch
+ */
+export declare type ArchitectureDescriptionBatch = Message<"lgtm.link.v1.ArchitectureDescriptionBatch"> & {
+  /**
+   * At most 40 descriptions.
+   *
+   * @generated from field: repeated lgtm.v1.ArchitecturePlanDescription descriptions = 1;
+   */
+  descriptions: ArchitecturePlanDescription[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.ArchitectureDescriptionBatch.
+ * Use `create(ArchitectureDescriptionBatchSchema)` to create a new message.
+ */
+export declare const ArchitectureDescriptionBatchSchema: GenMessage<ArchitectureDescriptionBatch>;
 
 /**
  * ArchitectureToolResult is the result of an Architecture tool.

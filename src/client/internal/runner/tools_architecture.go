@@ -24,7 +24,7 @@ import (
 // The modes do not differ here. In every mode the agent runs on the client that holds the
 // checkout, and that client reads the source lines.
 
-// The names of the eight tools of the dedicated Architecture agent.
+// The names of the nine tools of the dedicated Architecture agent.
 const (
 	architectureOverviewTool   = "architecture_overview"
 	architectureFindTool       = "architecture_find"
@@ -34,13 +34,18 @@ const (
 	architectureReadSourceTool = "architecture_read_source"
 	architectureSubmitPlanTool = "architecture_submit_plan"
 	architectureAnswerTool     = "architecture_answer"
+	architectureDescribeTool   = "architecture_describe"
 )
+
+// architectureDescribeBatch bounds one call of architecture_describe. The server checks it again.
+const architectureDescribeBatch = 40
 
 // architectureToolNames is the whole tool set of the dedicated Architecture agent. No other set
 // lists any of these tools.
 var architectureToolNames = []string{
 	architectureOverviewTool, architectureFindTool, architectureShowTool, architecturePathTool,
-	architectureFilesTool, architectureReadSourceTool, architectureSubmitPlanTool, architectureAnswerTool,
+	architectureFilesTool, architectureReadSourceTool, architectureSubmitPlanTool, architectureDescribeTool,
+	architectureAnswerTool,
 }
 
 // architectureLookups maps the five reading tools to the kind of their lookup.
@@ -94,7 +99,7 @@ func architectureEnumWords(enum protoreflect.EnumDescriptor) []string {
 	return words
 }
 
-// architectureToolDefinitions returns the schemas of the eight tools. str and object are the
+// architectureToolDefinitions returns the schemas of the nine tools. str and object are the
 // helpers of toolDefinitions. The model reads the descriptions, so each says what the tool
 // returns and where its limits are.
 func architectureToolDefinitions(str func(string) map[string]any,
@@ -221,7 +226,8 @@ func architectureToolDefinitions(str func(string) map[string]any,
 			"experiment, documentation or tooling. links, at most 80, are connections that the scan cannot see, and each "+
 			"needs a reason. flows, at most 12, walk through the product in 2 to 16 steps. tour, at most 10 stops, "+
 			"introduces the repository to a newcomer. ignore names files to leave off the graph, such as fixtures. "+
-			"descriptions, at most 400, give a file, an endpoint, a store or an outside service a plain label. "+
+			"descriptions may stay empty: after the boundaries are accepted, describe the files and routes in batches "+
+			"with architecture_describe. "+
 			"An item is an area id, a path, or an identifier that another tool returned.\n\n"+
 			"Example: "+architecturePlanExample,
 			map[string]any{
@@ -234,6 +240,21 @@ func architectureToolDefinitions(str func(string) map[string]any,
 				"ignore":       list(200, pattern, "The patterns of files to leave off the graph."),
 				"descriptions": list(400, description, "Plain names for single files, endpoints, stores and outside services, at most 400."),
 			}, "name", "summary", "areas")},
+		{architectureDescribeTool, object("Name and describe files and routes in batches, after LGTM Studio accepted "+
+			"your boundaries. Every mapped source file and every route needs a plain name of two to six words and one "+
+			"sentence that says what it does for the product today. A name that repeats the file name, a sentence that "+
+			"only restates the path or the defined names, and one sentence used for many items are refused. Send at most "+
+			"40 descriptions per call. The server checks and saves each one on its own, so sending an item again only "+
+			"replaces it. The answer lists the refused items with the reason, the progress, and the next items that still "+
+			"need a description, with the facts that the scan found for each. Call it with no descriptions to read the "+
+			"next items. Keep going until the answer says that nothing is missing.",
+			map[string]any{
+				"descriptions": list(architectureDescribeBatch, record(map[string]any{
+					"item":    item,
+					"label":   text(120, "A plain name of two to six words, such as Order store."),
+					"summary": text(400, "One sentence on what the item does for the product today."),
+				}, "item", "label", "summary"), "The descriptions of this batch, at most 40. Absent or empty to read the next items."),
+			})},
 		{architectureAnswerTool, object("Show your answer to the person's question on the graph. The text appears beside "+
 			"the graph, and the items that you name are highlighted. Call it once per question, after you have found the "+
 			"items with the reading tools. The answer returns a short confirmation, or the reason why an item is unknown.",
@@ -292,6 +313,25 @@ func architectureToolRequest(name string, raw json.RawMessage) (*linkv1.CallTool
 		}
 		return architectureRequest(&linkv1.ArchitectureToolRequest{
 			Action: &linkv1.ArchitectureToolRequest_SubmitPlan{SubmitPlan: plan}}), ""
+	}
+	if name == architectureDescribeTool {
+		batch := &linkv1.ArchitectureDescriptionBatch{}
+		normal, refusal := architectureMessageJSON(arguments, batch.ProtoReflect().Descriptor(), "")
+		if refusal != "" {
+			return nil, refusal
+		}
+		encoded, err := json.Marshal(normal)
+		if err != nil {
+			return nil, "The descriptions could not be read."
+		}
+		if err := protojson.Unmarshal(encoded, batch); err != nil {
+			return nil, "The descriptions could not be read: " + architectureDecodeError(err)
+		}
+		if len(batch.GetDescriptions()) > architectureDescribeBatch {
+			return nil, fmt.Sprintf("The batch holds %d descriptions. Send at most %d per call.", len(batch.GetDescriptions()), architectureDescribeBatch)
+		}
+		return architectureRequest(&linkv1.ArchitectureToolRequest{
+			Action: &linkv1.ArchitectureToolRequest_Describe{Describe: batch}}), ""
 	}
 	encoded, _ := json.Marshal(arguments)
 	if refusal := undeclaredToolArgument(name, encoded); refusal != "" {
