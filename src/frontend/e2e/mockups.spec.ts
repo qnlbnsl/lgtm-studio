@@ -204,7 +204,7 @@ check('mockups open on demand with states, revisions, components and field filte
   await expect(page.locator('iframe[title="Inbox preview"]')).toHaveCSS('width', '1180px');
   await page.getByRole('combobox', { name: 'State', ...exact }).selectOption('Empty');
   await expect(page.locator('iframe[title="Inbox preview"]')).toHaveAttribute('src', display + '/inbox/latest-2/Empty');
-  await expect(page.locator('iframe[title="Inbox preview"]')).toHaveAttribute('sandbox', 'allow-scripts allow-popups');
+  await expect(page.locator('iframe[title="Inbox preview"]')).toHaveAttribute('sandbox', 'allow-scripts allow-popups allow-forms');
   await page.getByRole('link', { name: 'Next screen', ...exact }).click();
   await expect(page.locator('iframe[title="Account settings preview"]')).toHaveAttribute('src', display + '/settings/latest-2/default');
 

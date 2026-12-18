@@ -452,7 +452,7 @@ func (f *frame) touch(now time.Time, idle time.Duration) {
 
 const mockPagePolicy = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; " +
-	"connect-src 'none'; form-action 'none'; base-uri 'none'; webrtc 'block'; sandbox allow-scripts allow-popups"
+	"connect-src 'none'; form-action 'none'; base-uri 'none'; webrtc 'block'; sandbox allow-scripts allow-popups allow-forms"
 
 // CommitPage serves an entry page and its assets from one folder at a fixed commit. Read returns
 // the contents of a file inside that commit.
@@ -487,6 +487,14 @@ func CommitPage(entry string, read func(context.Context, string) ([]byte, error)
 			media = http.DetectContentType(data)
 		}
 		w.Header().Set("Content-Type", media)
+		// Sandboxed modules, stylesheets and fonts are fetched from an
+		// opaque origin. Keep the frame keyed and omit credentials.
+		if ext := path.Ext(name); ext != ".html" && ext != ".htm" {
+			w.Header().Add("Vary", "Origin")
+			if r.Header.Get("Origin") == "null" {
+				w.Header().Set("Access-Control-Allow-Origin", "null")
+			}
+		}
 		w.Header().Set("Content-Security-Policy", mockPagePolicy)
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")

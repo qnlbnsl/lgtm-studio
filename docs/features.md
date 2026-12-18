@@ -3349,3 +3349,13 @@ Drag the chat icon or the minimized Super chat button to move the launcher.
 The browser remembers the two positions separately.
 Focus either control and use the arrow keys to move it or Home to restore its default position.
 On phones, the launcher moves and the open chat fills the screen.
+
+## Reviewing interactive mockups on 17 December 2026
+
+A reviewer can open a recorded screen, state or component demo with `read_design_record` and kind `preview`.
+The server chooses the checkout and the commit from the saved record.
+The browser reports visible text, controls, style information and errors.
+A reviewer can supply up to three selectors to click and compare the resulting view with the original.
+The browser cannot navigate to an arbitrary site or use an owner's session.
+The Compose stack supplies the browser on both a shared server and a local stack.
+A standalone server without the browser service reports that the check is unavailable.

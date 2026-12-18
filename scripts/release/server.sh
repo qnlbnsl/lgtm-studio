@@ -54,7 +54,7 @@ cmp server-setup.md "$root/deploy/server-setup.md"
 sha256sum --strict --check --quiet SHA256SUMS
 
 # A warm builder can hide a missing image. Check the saved tags before loading.
-images=(lgtm-{server,web,editor,postgres,openbao}:"$version")
+images=(lgtm-{server,web,editor,review-browser,postgres,openbao}:"$version")
 tar -xOf images.tar manifest.json | jq -e --args '
     [.[] | .RepoTags[]? | sub("^docker.io/library/"; "")] | sort == ($ARGS.positional | sort)
 ' "${images[@]}" >/dev/null || fail 'The saved images do not match the release tags.'

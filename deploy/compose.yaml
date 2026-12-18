@@ -192,12 +192,15 @@ services:
       LGTM_WORKFLOWS_FOLDER: /etc/lgtm/workflows
       # OpenPencil's web editor, the service editor below. The server passes it into a frame.
       LGTM_OPENPENCIL_URL: http://editor:8080
+      LGTM_REVIEW_BROWSER_URL: http://review-browser:8090
       LGTM_OPENPENCIL_TOOLS_URL: http://editor:8081
     depends_on:
       postgres:
         condition: service_healthy
       openbao:
         condition: service_healthy
+      review-browser:
+        condition: service_started
       editor:
         condition: service_healthy
     volumes:
@@ -223,7 +226,7 @@ services:
     # The network outbound is the server's only route out of the stack. The server reaches GitHub
     # through it, for the sign-in, the App and the pushes. PostgreSQL, OpenBao and the editor keep
     # no route out.
-    networks: [app, data, vault, outbound]
+    networks: [app, data, vault, outbound, review]
     # The start period covers a first start that migrates the database.
     healthcheck:
       test: ["CMD", "/usr/local/bin/lgtm-server", "health"]
@@ -329,6 +332,30 @@ services:
       timeout: 3s
       retries: 3
 
+  # No host port, outbound network, checkout, cookies or persistent profile.
+  review-browser:
+    build: ./review-browser
+    image: lgtm-review-browser:${LGTM_IMAGE_TAG:-local}
+    environment:
+      STUDIO_BROWSER_BIND: "0.0.0.0"
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:size=256m,mode=1777"]
+    shm_size: 256m
+    mem_limit: 2g
+    pids_limit: 256
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    networks: [review]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8090/health').then(r => process.exit(r.ok ? 0 : 1))"]
+      start_period: 10s
+      start_interval: 1s
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
 configs:
   prepare-script:
     file: ./stack-prepare.sh
@@ -339,6 +366,8 @@ networks:
   # The web server's network to the host's published port.
   edge: {}
   # The web server reaches the server here, with no route out.
+  review:
+    internal: true
   app:
     internal: true
   data:

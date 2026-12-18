@@ -7,7 +7,7 @@ desktop_images() {
     printf '%s %s\n' "$tag" "$editor"
     refs=$(docker compose -f compose.yaml -f compose.desktop.yaml -f compose.prebuilt.yaml \
         --profile setup config --images | LC_ALL=C sort -u) || return 1
-    for ref in "lgtm-server:$tag" "lgtm-web:$tag" "lgtm-editor:$editor"; do
+    for ref in "lgtm-server:$tag" "lgtm-web:$tag" "lgtm-review-browser:$tag" "lgtm-editor:$editor"; do
         grep -Fxq "$ref" <<< "$refs" || return 1
     done
     while IFS= read -r ref; do

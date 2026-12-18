@@ -52,11 +52,11 @@ jq -e --arg version "$version" '
     | .services.server.environment.LGTM_SERVER_PROFILE = "dedicated"
 ' "$work/model.json" >"$bundle/compose.yaml"
 docker compose -f "$bundle/compose.yaml" --profile '*' config --format json |
-    jq -e '(.services | length == 8) and all(.services[]; .pull_policy == "never" and (has("build") | not))' >/dev/null
+    jq -e '(.services | length == 9) and all(.services[]; .pull_policy == "never" and (has("build") | not))' >/dev/null
 
-"${compose[@]}" build server web editor
+"${compose[@]}" build server web editor review-browser
 images=()
-for service in server web editor postgres openbao; do
+for service in server web editor review-browser postgres openbao; do
     tag=lgtm-$service:$version
     pin=''
     if [[ $service == postgres || $service == openbao ]]; then

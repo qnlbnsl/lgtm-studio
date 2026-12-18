@@ -282,3 +282,7 @@ The website sends images only for an owner shell through UploadTerminalImage.
 A client without the call cannot store a paste.
 The website also receives a component's repository source path when available.
 These changes apply to personal and shared installations.
+
+On 2026-12-17, the development amendment to link revision 4 added optional preview selection to `ReadDesignRecordRequest`.
+A preview selects a screen or component in the caller's saved record.
+The response includes the revision, commit and browser observations.

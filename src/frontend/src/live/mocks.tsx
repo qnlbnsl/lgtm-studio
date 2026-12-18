@@ -128,7 +128,7 @@ export function Display({ selection, title = t('live.mocks.display.recorded_prev
   return <section aria-label={title} aria-busy={pending}>
     {frame ? <>
       <div inert={selection!._tag === 'component'}>
-        <iframe tabindex={selection!._tag === 'component' ? -1 : undefined} title={title} src={frame.url} sandbox={selection!._tag === 'editor' ? 'allow-scripts allow-same-origin' : 'allow-scripts'} referrerpolicy="same-origin" style={{ border: '0', width: viewport === 'phone' ? '390px' : '100%', maxWidth: '100%', height: '780px', background: 'white' }} />
+        <iframe tabindex={selection!._tag === 'component' ? -1 : undefined} title={title} src={frame.url} sandbox={selection!._tag === 'editor' ? 'allow-scripts allow-same-origin' : 'allow-scripts allow-forms'} referrerpolicy="same-origin" style={{ border: '0', width: viewport === 'phone' ? '390px' : '100%', maxWidth: '100%', height: '780px', background: 'white' }} />
       </div>
       <button ref={closeButton} type="button" class="btn sm" disabled={pending} onClick={close}>{t('live.mocks.display.close_display')}</button>
     </>

@@ -116,9 +116,7 @@ func (s *Service) OpenMockFrame(ctx context.Context, req *connect.Request[webv1.
 	if entry == "" {
 		return nil, publicError(errNotFound)
 	}
-	handler, suffix := mockPage(entry, func(ctx context.Context, name string) ([]byte, error) {
-		return s.readCommitted(ctx, m.place, m.record.Commit, name)
-	})
+	handler, suffix := s.previewPage(entry, m)
 	// The mockup's sandbox gives its page no origin, so its relative assets carry the key in their path.
 	frame, err := s.openFrame(ctx, t, handler, true)
 	if err != nil {
@@ -126,6 +124,12 @@ func (s *Service) OpenMockFrame(ctx context.Context, req *connect.Request[webv1.
 	}
 	frame.Url += suffix
 	return connect.NewResponse(&webv1.OpenMockFrameResponse{Frame: frame}), nil
+}
+
+func (s *Service) previewPage(entry string, m mockRevision) (http.Handler, string) {
+	return mockPage(entry, func(ctx context.Context, name string) ([]byte, error) {
+		return s.readCommitted(ctx, m.place, m.record.Commit, name)
+	})
 }
 
 func (s *Service) openFrame(ctx context.Context, t target, handler http.Handler, keyInPath bool) (*webv1.MapFrame, error) {
@@ -441,13 +445,16 @@ func publishDesignSave(tx *store.Tx, t target) error {
 
 // A recorded design may share styles between sibling screens. Give the
 // browser a nested URL so ../ keeps the frame key. Leave individual pages
-// rooted in their own directory. Only shared CSS inside a mockup bundle
-// gets a second route, never a parent document, script or repository root.
+// rooted in their own directory. Legacy folders share only styles.
+// Structured screen and component bundles have a separate asset allowlist.
 func mockPage(entry string, read func(context.Context, string) ([]byte, error)) (http.Handler, string) {
 	page := display.CommitPage(entry, read)
 	parent := path.Dir(path.Dir(entry))
 	if !strings.HasPrefix(parent+"/", "design/screens/") && !strings.HasPrefix(parent+"/", "design/mockups/") {
 		return page, ""
+	}
+	if parent == "design/mockups" && (path.Base(path.Dir(entry)) == "screens" || path.Base(path.Dir(entry)) == "components") {
+		return bundlePage(entry, read)
 	}
 	const mount = "screen/"
 	local := http.StripPrefix("/screen", page)
@@ -462,4 +469,42 @@ func mockPage(entry string, read func(context.Context, string) ([]byte, error)) 
 			http.NotFound(w, r)
 		}
 	}), mount
+}
+
+// Preserve the bundle's depth below the frame key. A shared stylesheet can
+// resolve its bundled fonts without exposing arbitrary repository files.
+func bundlePage(entry string, read func(context.Context, string) ([]byte, error)) (http.Handler, string) {
+	dir := path.Dir(entry)
+	local := http.StripPrefix("/"+dir, display.CommitPage(entry, read))
+	bundle := display.CommitPage("index.html", read)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := r.URL.Path
+		switch {
+		case strings.HasPrefix(name, "/"+dir+"/"):
+			local.ServeHTTP(w, r)
+		case path.Dir(name) == "/design/mockups" && strings.HasSuffix(name, ".css"):
+			bundle.ServeHTTP(w, r)
+		case !strings.Contains(name, "/.") && ((strings.HasPrefix(name, "/design/mockups/assets/") && bundleAsset(name)) ||
+			(strings.HasPrefix(name, "/third_party/") && bundleFont(name))):
+			bundle.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	}), dir + "/"
+}
+
+func bundleFont(name string) bool {
+	switch path.Ext(name) {
+	case ".woff", ".woff2", ".ttf", ".otf":
+		return true
+	}
+	return false
+}
+
+func bundleAsset(name string) bool {
+	switch path.Ext(name) {
+	case ".js", ".mjs", ".css", ".png", ".jpeg", ".jpg", ".svg", ".webp", ".avif", ".gif", ".ico":
+		return true
+	}
+	return bundleFont(name)
 }

@@ -3726,7 +3726,14 @@ type ReadDesignRecordRequest struct {
 	// Use design for the repository design or mockups for the current scope.
 	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
 	// Pass the previous page's next_cursor without modification.
-	Cursor        *string `protobuf:"bytes,2,opt,name=cursor,proto3,oneof" json:"cursor,omitempty"`
+	Cursor *string `protobuf:"bytes,2,opt,name=cursor,proto3,oneof" json:"cursor,omitempty"`
+	// Preview opens one saved screen or component in an isolated browser.
+	ScreenId    *string `protobuf:"bytes,3,opt,name=screen_id,json=screenId,proto3,oneof" json:"screen_id,omitempty"`
+	ComponentId *string `protobuf:"bytes,4,opt,name=component_id,json=componentId,proto3,oneof" json:"component_id,omitempty"`
+	State       *string `protobuf:"bytes,5,opt,name=state,proto3,oneof" json:"state,omitempty"`
+	// A short sequence of CSS selectors to click in that disposable page.
+	Clicks        []string `protobuf:"bytes,6,rep,name=clicks,proto3" json:"clicks,omitempty"`
+	Viewport      *string  `protobuf:"bytes,7,opt,name=viewport,proto3,oneof" json:"viewport,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3771,6 +3778,41 @@ func (x *ReadDesignRecordRequest) GetKind() string {
 func (x *ReadDesignRecordRequest) GetCursor() string {
 	if x != nil && x.Cursor != nil {
 		return *x.Cursor
+	}
+	return ""
+}
+
+func (x *ReadDesignRecordRequest) GetScreenId() string {
+	if x != nil && x.ScreenId != nil {
+		return *x.ScreenId
+	}
+	return ""
+}
+
+func (x *ReadDesignRecordRequest) GetComponentId() string {
+	if x != nil && x.ComponentId != nil {
+		return *x.ComponentId
+	}
+	return ""
+}
+
+func (x *ReadDesignRecordRequest) GetState() string {
+	if x != nil && x.State != nil {
+		return *x.State
+	}
+	return ""
+}
+
+func (x *ReadDesignRecordRequest) GetClicks() []string {
+	if x != nil {
+		return x.Clicks
+	}
+	return nil
+}
+
+func (x *ReadDesignRecordRequest) GetViewport() string {
+	if x != nil && x.Viewport != nil {
+		return *x.Viewport
 	}
 	return ""
 }
@@ -13070,11 +13112,21 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x12read_design_record\x18; \x01(\v2$.lgtm.link.v1.ReadDesignRecordResultH\x00R\x10readDesignRecord\x12J\n" +
 	"\farchitecture\x18F \x01(\v2$.lgtm.link.v1.ArchitectureToolResultH\x00R\farchitecture\x125\n" +
 	"\arefusal\x18\x14 \x01(\v2\x19.lgtm.link.v1.ToolRefusalH\x00R\arefusalB\b\n" +
-	"\x06result\"U\n" +
+	"\x06result\"\xa9\x02\n" +
 	"\x17ReadDesignRecordRequest\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x1b\n" +
-	"\x06cursor\x18\x02 \x01(\tH\x00R\x06cursor\x88\x01\x01B\t\n" +
-	"\a_cursor\"\x86\x01\n" +
+	"\x06cursor\x18\x02 \x01(\tH\x00R\x06cursor\x88\x01\x01\x12 \n" +
+	"\tscreen_id\x18\x03 \x01(\tH\x01R\bscreenId\x88\x01\x01\x12&\n" +
+	"\fcomponent_id\x18\x04 \x01(\tH\x02R\vcomponentId\x88\x01\x01\x12\x19\n" +
+	"\x05state\x18\x05 \x01(\tH\x03R\x05state\x88\x01\x01\x12\x16\n" +
+	"\x06clicks\x18\x06 \x03(\tR\x06clicks\x12\x1f\n" +
+	"\bviewport\x18\a \x01(\tH\x04R\bviewport\x88\x01\x01B\t\n" +
+	"\a_cursorB\f\n" +
+	"\n" +
+	"_screen_idB\x0f\n" +
+	"\r_component_idB\b\n" +
+	"\x06_stateB\v\n" +
+	"\t_viewport\"\x86\x01\n" +
 	"\x16ReadDesignRecordResult\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x12\x1a\n" +
 	"\bfragment\x18\x02 \x01(\tR\bfragment\x12$\n" +

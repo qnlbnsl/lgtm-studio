@@ -961,6 +961,35 @@ export declare type ReadDesignRecordRequest = Message<"lgtm.link.v1.ReadDesignRe
    * @generated from field: optional string cursor = 2;
    */
   cursor?: string | undefined;
+
+  /**
+   * Preview opens one saved screen or component in an isolated browser.
+   *
+   * @generated from field: optional string screen_id = 3;
+   */
+  screenId?: string | undefined;
+
+  /**
+   * @generated from field: optional string component_id = 4;
+   */
+  componentId?: string | undefined;
+
+  /**
+   * @generated from field: optional string state = 5;
+   */
+  state?: string | undefined;
+
+  /**
+   * A short sequence of CSS selectors to click in that disposable page.
+   *
+   * @generated from field: repeated string clicks = 6;
+   */
+  clicks: string[];
+
+  /**
+   * @generated from field: optional string viewport = 7;
+   */
+  viewport?: string | undefined;
 };
 
 /**

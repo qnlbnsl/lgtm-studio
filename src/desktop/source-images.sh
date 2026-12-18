@@ -46,7 +46,7 @@ prepare_source_images() {
         LGTM_DESKTOP_EDITOR_TAG="$LGTM_IMAGE_TAG-dirty"
     fi
     set --
-    for service in server web editor; do
+    for service in server web editor review-browser; do
         tag=$LGTM_IMAGE_TAG
         if [[ $service == editor ]]; then tag=$LGTM_DESKTOP_EDITOR_TAG; fi
         if [[ $service == editor && -n $editor_changes ]] || ! docker image inspect "lgtm-$service:$tag" >/dev/null 2>&1; then

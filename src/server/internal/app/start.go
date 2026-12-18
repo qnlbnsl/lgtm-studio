@@ -868,7 +868,8 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	mockupService := mockups.New(mockups.Options{
 		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Display: displays,
 		Agents: agentService, Machines: machineCalls, Held: machineHeld, EditorURL: os.Getenv("LGTM_OPENPENCIL_URL"),
-		EditorToolsURL: os.Getenv("LGTM_OPENPENCIL_TOOLS_URL"),
+		ReviewBrowserURL: os.Getenv("LGTM_REVIEW_BROWSER_URL"),
+		EditorToolsURL:   os.Getenv("LGTM_OPENPENCIL_TOOLS_URL"),
 	})
 	tools.SetMockups(mockupService.CallTool)
 	tools.WorkerStatus = machineCalls.Call
