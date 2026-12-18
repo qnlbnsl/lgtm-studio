@@ -1717,6 +1717,205 @@ func (x *UploadTerminalImageResponse) GetPath() string {
 	return ""
 }
 
+// Only Studio navigation labels and viewport size. No page content or query values.
+type StudioView struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Page          string                 `protobuf:"bytes,1,opt,name=page,proto3" json:"page,omitempty"`
+	Subpage       string                 `protobuf:"bytes,2,opt,name=subpage,proto3" json:"subpage,omitempty"`
+	RepositoryId  string                 `protobuf:"bytes,3,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	ProjectId     string                 `protobuf:"bytes,4,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	Width         uint32                 `protobuf:"varint,5,opt,name=width,proto3" json:"width,omitempty"`
+	Height        uint32                 `protobuf:"varint,6,opt,name=height,proto3" json:"height,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StudioView) Reset() {
+	*x = StudioView{}
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StudioView) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StudioView) ProtoMessage() {}
+
+func (x *StudioView) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StudioView.ProtoReflect.Descriptor instead.
+func (*StudioView) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *StudioView) GetPage() string {
+	if x != nil {
+		return x.Page
+	}
+	return ""
+}
+
+func (x *StudioView) GetSubpage() string {
+	if x != nil {
+		return x.Subpage
+	}
+	return ""
+}
+
+func (x *StudioView) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *StudioView) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *StudioView) GetWidth() uint32 {
+	if x != nil {
+		return x.Width
+	}
+	return 0
+}
+
+func (x *StudioView) GetHeight() uint32 {
+	if x != nil {
+		return x.Height
+	}
+	return 0
+}
+
+// An absent view clears the snapshot. Only the input holder can update it.
+type ReportTerminalViewRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TerminalId    string                 `protobuf:"bytes,1,opt,name=terminal_id,json=terminalId,proto3" json:"terminal_id,omitempty"`
+	AttachId      string                 `protobuf:"bytes,2,opt,name=attach_id,json=attachId,proto3" json:"attach_id,omitempty"`
+	View          *StudioView            `protobuf:"bytes,3,opt,name=view,proto3" json:"view,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportTerminalViewRequest) Reset() {
+	*x = ReportTerminalViewRequest{}
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportTerminalViewRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportTerminalViewRequest) ProtoMessage() {}
+
+func (x *ReportTerminalViewRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportTerminalViewRequest.ProtoReflect.Descriptor instead.
+func (*ReportTerminalViewRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ReportTerminalViewRequest) GetTerminalId() string {
+	if x != nil {
+		return x.TerminalId
+	}
+	return ""
+}
+
+func (x *ReportTerminalViewRequest) GetAttachId() string {
+	if x != nil {
+		return x.AttachId
+	}
+	return ""
+}
+
+func (x *ReportTerminalViewRequest) GetView() *StudioView {
+	if x != nil {
+		return x.View
+	}
+	return nil
+}
+
+type ReportTerminalViewResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The shell accepts a local tool configuration through its environment.
+	ToolReady     bool `protobuf:"varint,1,opt,name=tool_ready,json=toolReady,proto3" json:"tool_ready,omitempty"`
+	Windows       bool `protobuf:"varint,2,opt,name=windows,proto3" json:"windows,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportTerminalViewResponse) Reset() {
+	*x = ReportTerminalViewResponse{}
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportTerminalViewResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportTerminalViewResponse) ProtoMessage() {}
+
+func (x *ReportTerminalViewResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_terminals_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportTerminalViewResponse.ProtoReflect.Descriptor instead.
+func (*ReportTerminalViewResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_terminals_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *ReportTerminalViewResponse) GetToolReady() bool {
+	if x != nil {
+		return x.ToolReady
+	}
+	return false
+}
+
+func (x *ReportTerminalViewResponse) GetWindows() bool {
+	if x != nil {
+		return x.Windows
+	}
+	return false
+}
+
 var File_lgtm_v1_terminals_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_terminals_proto_rawDesc = "" +
@@ -1829,15 +2028,34 @@ const file_lgtm_v1_terminals_proto_rawDesc = "" +
 	"\tattach_id\x18\x02 \x01(\tR\battachId\x12\x14\n" +
 	"\x05image\x18\x03 \x01(\fR\x05image\"1\n" +
 	"\x1bUploadTerminalImageResponse\x12\x12\n" +
-	"\x04path\x18\x01 \x01(\tR\x04path*b\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\"\xac\x01\n" +
+	"\n" +
+	"StudioView\x12\x12\n" +
+	"\x04page\x18\x01 \x01(\tR\x04page\x12\x18\n" +
+	"\asubpage\x18\x02 \x01(\tR\asubpage\x12#\n" +
+	"\rrepository_id\x18\x03 \x01(\tR\frepositoryId\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x04 \x01(\tR\tprojectId\x12\x14\n" +
+	"\x05width\x18\x05 \x01(\rR\x05width\x12\x16\n" +
+	"\x06height\x18\x06 \x01(\rR\x06height\"\x82\x01\n" +
+	"\x19ReportTerminalViewRequest\x12\x1f\n" +
+	"\vterminal_id\x18\x01 \x01(\tR\n" +
+	"terminalId\x12\x1b\n" +
+	"\tattach_id\x18\x02 \x01(\tR\battachId\x12'\n" +
+	"\x04view\x18\x03 \x01(\v2\x13.lgtm.v1.StudioViewR\x04view\"U\n" +
+	"\x1aReportTerminalViewResponse\x12\x1d\n" +
+	"\n" +
+	"tool_ready\x18\x01 \x01(\bR\ttoolReady\x12\x18\n" +
+	"\awindows\x18\x02 \x01(\bR\awindows*b\n" +
 	"\rTerminalState\x12\x1e\n" +
 	"\x1aTERMINAL_STATE_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13TERMINAL_STATE_OPEN\x10\x01\x12\x18\n" +
-	"\x14TERMINAL_STATE_ENDED\x10\x022\x89\x06\n" +
+	"\x14TERMINAL_STATE_ENDED\x10\x022\xe8\x06\n" +
 	"\x0fTerminalService\x12S\n" +
 	"\x0eWatchTerminals\x12\x1e.lgtm.v1.WatchTerminalsRequest\x1a\x1f.lgtm.v1.WatchTerminalsResponse0\x01\x12K\n" +
 	"\fOpenTerminal\x12\x1c.lgtm.v1.OpenTerminalRequest\x1a\x1d.lgtm.v1.OpenTerminalResponse\x12S\n" +
-	"\x0eAttachTerminal\x12\x1e.lgtm.v1.AttachTerminalRequest\x1a\x1f.lgtm.v1.AttachTerminalResponse0\x01\x12`\n" +
+	"\x0eAttachTerminal\x12\x1e.lgtm.v1.AttachTerminalRequest\x1a\x1f.lgtm.v1.AttachTerminalResponse0\x01\x12]\n" +
+	"\x12ReportTerminalView\x12\".lgtm.v1.ReportTerminalViewRequest\x1a#.lgtm.v1.ReportTerminalViewResponse\x12`\n" +
 	"\x13UploadTerminalImage\x12#.lgtm.v1.UploadTerminalImageRequest\x1a$.lgtm.v1.UploadTerminalImageResponse\x12N\n" +
 	"\rWriteTerminal\x12\x1d.lgtm.v1.WriteTerminalRequest\x1a\x1e.lgtm.v1.WriteTerminalResponse\x12Q\n" +
 	"\x0eResizeTerminal\x12\x1e.lgtm.v1.ResizeTerminalRequest\x1a\x1f.lgtm.v1.ResizeTerminalResponse\x12W\n" +
@@ -1858,7 +2076,7 @@ func file_lgtm_v1_terminals_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_v1_terminals_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_lgtm_v1_terminals_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_lgtm_v1_terminals_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_lgtm_v1_terminals_proto_goTypes = []any{
 	(TerminalState)(0),                  // 0: lgtm.v1.TerminalState
 	(*Terminal)(nil),                    // 1: lgtm.v1.Terminal
@@ -1886,19 +2104,22 @@ var file_lgtm_v1_terminals_proto_goTypes = []any{
 	(*CloseTerminalResponse)(nil),       // 23: lgtm.v1.CloseTerminalResponse
 	(*UploadTerminalImageRequest)(nil),  // 24: lgtm.v1.UploadTerminalImageRequest
 	(*UploadTerminalImageResponse)(nil), // 25: lgtm.v1.UploadTerminalImageResponse
-	(*timestamppb.Timestamp)(nil),       // 26: google.protobuf.Timestamp
-	(*CheckoutRef)(nil),                 // 27: lgtm.v1.CheckoutRef
-	(*FeedPosition)(nil),                // 28: lgtm.v1.FeedPosition
+	(*StudioView)(nil),                  // 26: lgtm.v1.StudioView
+	(*ReportTerminalViewRequest)(nil),   // 27: lgtm.v1.ReportTerminalViewRequest
+	(*ReportTerminalViewResponse)(nil),  // 28: lgtm.v1.ReportTerminalViewResponse
+	(*timestamppb.Timestamp)(nil),       // 29: google.protobuf.Timestamp
+	(*CheckoutRef)(nil),                 // 30: lgtm.v1.CheckoutRef
+	(*FeedPosition)(nil),                // 31: lgtm.v1.FeedPosition
 }
 var file_lgtm_v1_terminals_proto_depIdxs = []int32{
 	3,  // 0: lgtm.v1.Terminal.place:type_name -> lgtm.v1.TerminalPlace
 	0,  // 1: lgtm.v1.Terminal.state:type_name -> lgtm.v1.TerminalState
-	26, // 2: lgtm.v1.Terminal.opened_at:type_name -> google.protobuf.Timestamp
+	29, // 2: lgtm.v1.Terminal.opened_at:type_name -> google.protobuf.Timestamp
 	2,  // 3: lgtm.v1.Terminal.owner_shell_context:type_name -> lgtm.v1.OwnerShellContext
-	27, // 4: lgtm.v1.TerminalPlace.checkout:type_name -> lgtm.v1.CheckoutRef
+	30, // 4: lgtm.v1.TerminalPlace.checkout:type_name -> lgtm.v1.CheckoutRef
 	6,  // 5: lgtm.v1.WatchTerminalsResponse.all:type_name -> lgtm.v1.TerminalList
 	1,  // 6: lgtm.v1.WatchTerminalsResponse.saved:type_name -> lgtm.v1.Terminal
-	28, // 7: lgtm.v1.WatchTerminalsResponse.position:type_name -> lgtm.v1.FeedPosition
+	31, // 7: lgtm.v1.WatchTerminalsResponse.position:type_name -> lgtm.v1.FeedPosition
 	1,  // 8: lgtm.v1.TerminalList.terminals:type_name -> lgtm.v1.Terminal
 	3,  // 9: lgtm.v1.OpenTerminalRequest.place:type_name -> lgtm.v1.TerminalPlace
 	1,  // 10: lgtm.v1.OpenTerminalResponse.terminal:type_name -> lgtm.v1.Terminal
@@ -1908,29 +2129,32 @@ var file_lgtm_v1_terminals_proto_depIdxs = []int32{
 	2,  // 14: lgtm.v1.AttachTerminalResponse.owner_shell_context:type_name -> lgtm.v1.OwnerShellContext
 	2,  // 15: lgtm.v1.TerminalAttached.owner_shell_context:type_name -> lgtm.v1.OwnerShellContext
 	1,  // 16: lgtm.v1.RenameTerminalResponse.terminal:type_name -> lgtm.v1.Terminal
-	4,  // 17: lgtm.v1.TerminalService.WatchTerminals:input_type -> lgtm.v1.WatchTerminalsRequest
-	7,  // 18: lgtm.v1.TerminalService.OpenTerminal:input_type -> lgtm.v1.OpenTerminalRequest
-	9,  // 19: lgtm.v1.TerminalService.AttachTerminal:input_type -> lgtm.v1.AttachTerminalRequest
-	24, // 20: lgtm.v1.TerminalService.UploadTerminalImage:input_type -> lgtm.v1.UploadTerminalImageRequest
-	14, // 21: lgtm.v1.TerminalService.WriteTerminal:input_type -> lgtm.v1.WriteTerminalRequest
-	16, // 22: lgtm.v1.TerminalService.ResizeTerminal:input_type -> lgtm.v1.ResizeTerminalRequest
-	18, // 23: lgtm.v1.TerminalService.TakeOverTerminal:input_type -> lgtm.v1.TakeOverTerminalRequest
-	20, // 24: lgtm.v1.TerminalService.RenameTerminal:input_type -> lgtm.v1.RenameTerminalRequest
-	22, // 25: lgtm.v1.TerminalService.CloseTerminal:input_type -> lgtm.v1.CloseTerminalRequest
-	5,  // 26: lgtm.v1.TerminalService.WatchTerminals:output_type -> lgtm.v1.WatchTerminalsResponse
-	8,  // 27: lgtm.v1.TerminalService.OpenTerminal:output_type -> lgtm.v1.OpenTerminalResponse
-	10, // 28: lgtm.v1.TerminalService.AttachTerminal:output_type -> lgtm.v1.AttachTerminalResponse
-	25, // 29: lgtm.v1.TerminalService.UploadTerminalImage:output_type -> lgtm.v1.UploadTerminalImageResponse
-	15, // 30: lgtm.v1.TerminalService.WriteTerminal:output_type -> lgtm.v1.WriteTerminalResponse
-	17, // 31: lgtm.v1.TerminalService.ResizeTerminal:output_type -> lgtm.v1.ResizeTerminalResponse
-	19, // 32: lgtm.v1.TerminalService.TakeOverTerminal:output_type -> lgtm.v1.TakeOverTerminalResponse
-	21, // 33: lgtm.v1.TerminalService.RenameTerminal:output_type -> lgtm.v1.RenameTerminalResponse
-	23, // 34: lgtm.v1.TerminalService.CloseTerminal:output_type -> lgtm.v1.CloseTerminalResponse
-	26, // [26:35] is the sub-list for method output_type
-	17, // [17:26] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	26, // 17: lgtm.v1.ReportTerminalViewRequest.view:type_name -> lgtm.v1.StudioView
+	4,  // 18: lgtm.v1.TerminalService.WatchTerminals:input_type -> lgtm.v1.WatchTerminalsRequest
+	7,  // 19: lgtm.v1.TerminalService.OpenTerminal:input_type -> lgtm.v1.OpenTerminalRequest
+	9,  // 20: lgtm.v1.TerminalService.AttachTerminal:input_type -> lgtm.v1.AttachTerminalRequest
+	27, // 21: lgtm.v1.TerminalService.ReportTerminalView:input_type -> lgtm.v1.ReportTerminalViewRequest
+	24, // 22: lgtm.v1.TerminalService.UploadTerminalImage:input_type -> lgtm.v1.UploadTerminalImageRequest
+	14, // 23: lgtm.v1.TerminalService.WriteTerminal:input_type -> lgtm.v1.WriteTerminalRequest
+	16, // 24: lgtm.v1.TerminalService.ResizeTerminal:input_type -> lgtm.v1.ResizeTerminalRequest
+	18, // 25: lgtm.v1.TerminalService.TakeOverTerminal:input_type -> lgtm.v1.TakeOverTerminalRequest
+	20, // 26: lgtm.v1.TerminalService.RenameTerminal:input_type -> lgtm.v1.RenameTerminalRequest
+	22, // 27: lgtm.v1.TerminalService.CloseTerminal:input_type -> lgtm.v1.CloseTerminalRequest
+	5,  // 28: lgtm.v1.TerminalService.WatchTerminals:output_type -> lgtm.v1.WatchTerminalsResponse
+	8,  // 29: lgtm.v1.TerminalService.OpenTerminal:output_type -> lgtm.v1.OpenTerminalResponse
+	10, // 30: lgtm.v1.TerminalService.AttachTerminal:output_type -> lgtm.v1.AttachTerminalResponse
+	28, // 31: lgtm.v1.TerminalService.ReportTerminalView:output_type -> lgtm.v1.ReportTerminalViewResponse
+	25, // 32: lgtm.v1.TerminalService.UploadTerminalImage:output_type -> lgtm.v1.UploadTerminalImageResponse
+	15, // 33: lgtm.v1.TerminalService.WriteTerminal:output_type -> lgtm.v1.WriteTerminalResponse
+	17, // 34: lgtm.v1.TerminalService.ResizeTerminal:output_type -> lgtm.v1.ResizeTerminalResponse
+	19, // 35: lgtm.v1.TerminalService.TakeOverTerminal:output_type -> lgtm.v1.TakeOverTerminalResponse
+	21, // 36: lgtm.v1.TerminalService.RenameTerminal:output_type -> lgtm.v1.RenameTerminalResponse
+	23, // 37: lgtm.v1.TerminalService.CloseTerminal:output_type -> lgtm.v1.CloseTerminalResponse
+	28, // [28:38] is the sub-list for method output_type
+	18, // [18:28] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_terminals_proto_init() }
@@ -1969,7 +2193,7 @@ func file_lgtm_v1_terminals_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_terminals_proto_rawDesc), len(file_lgtm_v1_terminals_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   25,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

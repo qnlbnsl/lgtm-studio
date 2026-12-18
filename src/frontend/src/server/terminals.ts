@@ -163,6 +163,7 @@ export async function closeTerminal(terminalId: string): Promise<void> {
 // ---- attachments -----------------------------------------------------------------------------
 /** What the page knows of its attachment to one terminal. */
 export interface Attachment {
+  inputStarted?: boolean;
   readonly terminalId: string;
   /** The identifier the server gave the attachment, empty while it is being made. */
   attachId: string;
@@ -304,6 +305,7 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
     },
     pasteImage(file) {
       if (!scope || !me.acceptsInput() || currentTerminal()?.place?.place.case !== 'clientId') return Promise.resolve();
+      me.inputStarted = true;
       clearTimeout(timer);
       flush();
       const attachId = me.attachId;
@@ -337,6 +339,7 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
       if (!me.acceptsInput()) return;
       const bytes = typeof data === 'string' ? encoder.encode(data) : data;
       if (!bytes.length) return;
+      me.inputStarted = true;
       gathered.push(bytes);
       timer ??= setTimeout(flush, GATHER_MS);
     },

@@ -14,6 +14,7 @@ import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2"
 import type { Message } from "@bufbuild/protobuf";
 import type { ArchitectureCall, ArchitectureCallReply } from "./architecture_pb.js";
 import type { RepositoryInventory } from "../../v1/checkouts_pb.js";
+import type { ReportTerminalViewResponse, StudioView } from "../../v1/terminals_pb.js";
 import type { Timestamp, Value } from "@bufbuild/protobuf/wkt";
 import type { ModelLaunchPolicy, ModelObservedSelection } from "../../v1/model_defaults_pb.js";
 
@@ -532,7 +533,13 @@ export declare type MachineCall = Message<"lgtm.link.v1.MachineCall"> & {
     case: "terminalImage";
   } | {
     /**
-     * Measure or scan the checkout for Architecture. It never changes the checkout. The numbers 50
+     * @generated from field: lgtm.link.v1.TerminalView terminal_view = 50;
+     */
+    value: TerminalView;
+    case: "terminalView";
+  } | {
+    /**
+     * Measure or scan the checkout for Architecture. It never changes the checkout. The numbers 51
      * to 59 stay free for other work.
      *
      * @generated from field: lgtm.link.v1.ArchitectureCall architecture = 60;
@@ -880,6 +887,12 @@ export declare type CallReply = Message<"lgtm.link.v1.CallReply"> & {
      */
     value: TerminalImageReply;
     case: "terminalImage";
+  } | {
+    /**
+     * @generated from field: lgtm.v1.ReportTerminalViewResponse terminal_view = 50;
+     */
+    value: ReportTerminalViewResponse;
+    case: "terminalView";
   } | {
     /**
      * The result of the Architecture call.
@@ -3916,6 +3929,29 @@ export declare type TerminalImageReply = Message<"lgtm.link.v1.TerminalImageRepl
  * Use `create(TerminalImageReplySchema)` to create a new message.
  */
 export declare const TerminalImageReplySchema: GenMessage<TerminalImageReply>;
+
+/**
+ * Replace or clear the owner shell's short-lived navigation snapshot.
+ *
+ * @generated from message lgtm.link.v1.TerminalView
+ */
+export declare type TerminalView = Message<"lgtm.link.v1.TerminalView"> & {
+  /**
+   * @generated from field: string terminal_id = 1;
+   */
+  terminalId: string;
+
+  /**
+   * @generated from field: lgtm.v1.StudioView view = 2;
+   */
+  view?: StudioView | undefined;
+};
+
+/**
+ * Describes the message lgtm.link.v1.TerminalView.
+ * Use `create(TerminalViewSchema)` to create a new message.
+ */
+export declare const TerminalViewSchema: GenMessage<TerminalView>;
 
 /**
  * CallErrorKind is the fixed kind of a failed call.

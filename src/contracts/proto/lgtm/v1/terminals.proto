@@ -21,6 +21,8 @@ service TerminalService {
   rpc OpenTerminal(OpenTerminalRequest) returns (OpenTerminalResponse);
   // AttachTerminal streams a terminal's output from an offset.
   rpc AttachTerminal(AttachTerminalRequest) returns (stream AttachTerminalResponse);
+  // ReportTerminalView replaces the page shared with a Super chat shell.
+  rpc ReportTerminalView(ReportTerminalViewRequest) returns (ReportTerminalViewResponse);
   // UploadTerminalImage saves one clipboard image for the current owner shell.
   rpc UploadTerminalImage(UploadTerminalImageRequest) returns (UploadTerminalImageResponse);
   // WriteTerminal sends input to a terminal. Its read limit is 8 KiB.
@@ -275,4 +277,27 @@ message UploadTerminalImageRequest {
 // The path lasts until the shell ends. The upload never submits terminal input.
 message UploadTerminalImageResponse {
   string path = 1;
+}
+
+// Only Studio navigation labels and viewport size. No page content or query values.
+message StudioView {
+  string page = 1;
+  string subpage = 2;
+  string repository_id = 3;
+  string project_id = 4;
+  uint32 width = 5;
+  uint32 height = 6;
+}
+
+// An absent view clears the snapshot. Only the input holder can update it.
+message ReportTerminalViewRequest {
+  string terminal_id = 1;
+  string attach_id = 2;
+  StudioView view = 3;
+}
+
+message ReportTerminalViewResponse {
+  // The shell accepts a local tool configuration through its environment.
+  bool tool_ready = 1;
+  bool windows = 2;
 }

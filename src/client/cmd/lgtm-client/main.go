@@ -99,6 +99,9 @@ func runContext(ctx context.Context, args []string, stdin io.Reader, stdout, std
 			return app.Run(ctx, opts)
 		}
 	case 2:
+		if args[0] == terminal.ViewRole {
+			return runner.ViewToolsMain(ctx, args[1], stdin, stdout)
+		}
 		if args[0] == "run" && args[1] == WaitForJoinFlag {
 			// The installed service starts before the join of a new machine: the client leaves the
 			// state folder to lgtm-client join and starts once the machine is enrolled (issue 1661).

@@ -206,3 +206,12 @@
 .mk-frame.flat:not([inert]) { pointer-events: auto; }
 .mk-source { display: block; max-width: 32ch; overflow-wrap: anywhere; white-space: normal; font-size: var(--text-sm); }
 .mk-related > div + div { margin-top: var(--space-2); }
+
+/* The project shell clips its panes. Keep the Design tabs still while the
+   recorded screen, data, component or change list scrolls below them. */
+.wf.mk-full > .wf-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  grid-auto-rows: max-content;
+}

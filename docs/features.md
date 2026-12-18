@@ -3359,3 +3359,17 @@ A reviewer can supply up to three selectors to click and compare the resulting v
 The browser cannot navigate to an arbitrary site or use an owner's session.
 The Compose stack supplies the browser on both a shared server and a local stack.
 A standalone server without the browser service reports that the check is unavailable.
+
+## Super chat can identify the current Studio tab
+
+On 2026-12-17, Super chat gained the read-only tool `current_studio_view` for Codex and Claude.
+The assistant can use it when the owner refers to the current page.
+It reports the Studio tab, subtab, repository and project identifiers and viewport dimensions.
+It excludes page contents, browser addresses, query parameters, file names and terminal input.
+The monitor button turns sharing off or on and remembers the choice on that device.
+
+The active page can keep sharing while Super chat is minimized.
+Hiding the website, disconnecting or giving another page control of the terminal clears the shared view.
+If the connection fails, the last view expires after 45 seconds.
+The same rules apply to a local machine and a connected server.
+To add the tool to an existing conversation, resume it from a new Super chat shell.

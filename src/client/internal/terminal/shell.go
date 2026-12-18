@@ -266,7 +266,7 @@ func removeSocket(path string) {
 			_ = os.Remove(filepath.Join(dir, e.Name()))
 		}
 	}
-	for _, file := range []string{"bashrc", ".zshenv", ".zprofile", ".zshrc", ".zlogin"} {
+	for _, file := range []string{viewFile, "bashrc", ".zshenv", ".zprofile", ".zshrc", ".zlogin"} {
 		_ = os.Remove(filepath.Join(dir, file))
 	}
 	_ = os.Remove(dir)
@@ -687,6 +687,7 @@ func startKeeper(h handoff, secret []byte) (*keeper, error) {
 		return nil, ErrStart
 	}
 	socket := filepath.Join(dir, socketName)
+	h.Env = viewEnv(h.Env, dir)
 	shell, metadata, err := startShell(h, dir)
 	if err != nil {
 		removeSocket(socket)

@@ -810,6 +810,100 @@ export declare type UploadTerminalImageResponse = Message<"lgtm.v1.UploadTermina
 export declare const UploadTerminalImageResponseSchema: GenMessage<UploadTerminalImageResponse>;
 
 /**
+ * Only Studio navigation labels and viewport size. No page content or query values.
+ *
+ * @generated from message lgtm.v1.StudioView
+ */
+export declare type StudioView = Message<"lgtm.v1.StudioView"> & {
+  /**
+   * @generated from field: string page = 1;
+   */
+  page: string;
+
+  /**
+   * @generated from field: string subpage = 2;
+   */
+  subpage: string;
+
+  /**
+   * @generated from field: string repository_id = 3;
+   */
+  repositoryId: string;
+
+  /**
+   * @generated from field: string project_id = 4;
+   */
+  projectId: string;
+
+  /**
+   * @generated from field: uint32 width = 5;
+   */
+  width: number;
+
+  /**
+   * @generated from field: uint32 height = 6;
+   */
+  height: number;
+};
+
+/**
+ * Describes the message lgtm.v1.StudioView.
+ * Use `create(StudioViewSchema)` to create a new message.
+ */
+export declare const StudioViewSchema: GenMessage<StudioView>;
+
+/**
+ * An absent view clears the snapshot. Only the input holder can update it.
+ *
+ * @generated from message lgtm.v1.ReportTerminalViewRequest
+ */
+export declare type ReportTerminalViewRequest = Message<"lgtm.v1.ReportTerminalViewRequest"> & {
+  /**
+   * @generated from field: string terminal_id = 1;
+   */
+  terminalId: string;
+
+  /**
+   * @generated from field: string attach_id = 2;
+   */
+  attachId: string;
+
+  /**
+   * @generated from field: lgtm.v1.StudioView view = 3;
+   */
+  view?: StudioView | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.ReportTerminalViewRequest.
+ * Use `create(ReportTerminalViewRequestSchema)` to create a new message.
+ */
+export declare const ReportTerminalViewRequestSchema: GenMessage<ReportTerminalViewRequest>;
+
+/**
+ * @generated from message lgtm.v1.ReportTerminalViewResponse
+ */
+export declare type ReportTerminalViewResponse = Message<"lgtm.v1.ReportTerminalViewResponse"> & {
+  /**
+   * The shell accepts a local tool configuration through its environment.
+   *
+   * @generated from field: bool tool_ready = 1;
+   */
+  toolReady: boolean;
+
+  /**
+   * @generated from field: bool windows = 2;
+   */
+  windows: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ReportTerminalViewResponse.
+ * Use `create(ReportTerminalViewResponseSchema)` to create a new message.
+ */
+export declare const ReportTerminalViewResponseSchema: GenMessage<ReportTerminalViewResponse>;
+
+/**
  * TerminalState is whether a terminal is open.
  *
  * @generated from enum lgtm.v1.TerminalState
@@ -879,6 +973,16 @@ export declare const TerminalService: GenService<{
     methodKind: "server_streaming";
     input: typeof AttachTerminalRequestSchema;
     output: typeof AttachTerminalResponseSchema;
+  },
+  /**
+   * ReportTerminalView replaces the page shared with a Super chat shell.
+   *
+   * @generated from rpc lgtm.v1.TerminalService.ReportTerminalView
+   */
+  reportTerminalView: {
+    methodKind: "unary";
+    input: typeof ReportTerminalViewRequestSchema;
+    output: typeof ReportTerminalViewResponseSchema;
   },
   /**
    * UploadTerminalImage saves one clipboard image for the current owner shell.

@@ -2,6 +2,7 @@
 // pretend one, with a file tree, a few commands that print believable output, a command
 // that streams, and a modal editor that takes over the whole grid.
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { useSuperChatView, type ViewTool } from './super-chat-view';
 import { superChatSelection } from './super-chat-selection';
 import { copyText } from '../secure-context';
 import { clampTerminalSize, maxTerminalSize, minTerminalSize, terminalFontStack } from '../font-preferences';
@@ -1218,11 +1219,11 @@ export async function endOwnerChat(id: string) {
 
 // An owner session uses the same input lease, output replay and terminal
 // renderer as the Terminal panel. Detaching never stops the owner's process.
-export function OwnerChatTerminal({ terminal, s, visible, takeCommand, onSelection, onGap }: {
+export function OwnerChatTerminal({ terminal, s, visible, share, takeCommand, onSelection, onGap }: {
   onGap: (id: string) => void;
   onSelection: (term?: XTerminal) => void;
   visible: boolean;
-  terminal: srv.Terminal; s: State; takeCommand: () => string | undefined;
+  terminal: srv.Terminal; s: State; share: boolean; takeCommand: (tool: ViewTool) => string | undefined;
 }) {
   const id = terminal.id;
   const [uploads, setUploads] = useState(0);
@@ -1241,11 +1242,7 @@ export function OwnerChatTerminal({ terminal, s, visible, takeCommand, onSelecti
     return () => { mine.stop(); };
   }, [id]);
   const live = !!attachment?.acceptsInput();
-  useEffect(() => {
-    if (!attachment || !live || !attachment.acceptsInput()) return;
-    const command = takeCommand();
-    if (command && !attachment.ownerShellContext?.command) attachment.write(command + '\r');
-  }, [attachment, attachment?.state, live]);
+  useSuperChatView(s, attachment, share, takeCommand);
   if (!attachment || srv.attachmentOf(id) !== attachment) return <p role="status" class="studio-setup">{t('super.attached')}</p>;
   function paste(e: ClipboardEvent) {
     const images = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/'));

@@ -570,3 +570,62 @@ func TestOpenNamesItsFolderTarget(t *testing.T) {
 		wantCode(t, err, connect.CodeFailedPrecondition, sentence)
 	}
 }
+
+func TestStudioViewFollowsMachineInputHolder(t *testing.T) {
+	f := newFixture(t, Limits{})
+	f.enable(true)
+	stream, _ := f.connect()
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.service.OpenTerminal(t.Context(), keyed(f, &lgtmv1.OpenTerminalRequest{
+			Place: &lgtmv1.TerminalPlace{Place: &lgtmv1.TerminalPlace_ClientId{ClientId: machine}},
+			Name:  "Owner shell", Cols: 80, Rows: 24}))
+		done <- err
+	}()
+	call := stream.call(t)
+	id := call.GetOpenTerminal().GetTerminalId()
+	stream.opened(call.GetCallId(), 0, 0)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	attach := func() string {
+		a, err := f.service.attach(t.Context(), id, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(a.leave)
+		return nextChange(t, a).GetAttached().GetAttachId()
+	}
+	first, second := attach(), attach()
+	report := func(page string) error {
+		res, err := f.service.ReportTerminalView(t.Context(), connect.NewRequest(&lgtmv1.ReportTerminalViewRequest{
+			TerminalId: id, AttachId: page, View: &lgtmv1.StudioView{Page: "design", Subpage: "data"}}))
+		if err == nil && !res.Msg.ToolReady {
+			t.Error("missing tool")
+		}
+		return err
+	}
+	if report(second) == nil {
+		t.Fatal("read-only attachment shared a view")
+	}
+	go func() { done <- report(first) }()
+	answer := func(want string) {
+		c := stream.call(t)
+		if c.GetTerminalView().GetTerminalId() != id || c.GetTerminalView().GetView().GetSubpage() != want {
+			t.Fatalf("unexpected view %v", c)
+		}
+		stream.send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Reply{Reply: &linkv1.CallReply{CallId: c.GetCallId(), Result: &linkv1.CallReply_TerminalView{TerminalView: &lgtmv1.ReportTerminalViewResponse{ToolReady: true}}}}})
+	}
+	answer("data")
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.service.TakeOverTerminal(t.Context(), connect.NewRequest(&lgtmv1.TakeOverTerminalRequest{TerminalId: id, AttachId: second}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer("")
+	if report(first) == nil {
+		t.Fatal("the previous holder could still share a view")
+	}
+}
