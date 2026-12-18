@@ -11,6 +11,28 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
+// Use the board, not a count of names in the original proposal. Two approved
+// deliverables can have the same title or become ready at different times.
+func pendingImportStep(ctx context.Context, q querier, project string) (string, error) {
+	var number int
+	var id, phase string
+	var blocked bool
+	err := q.QueryRow(ctx, `SELECT s.number,s.id,s.phase_id,
+ EXISTS(SELECT 1 FROM sprints d WHERE d.id=ANY(s.depends_on) AND d.phase_id<>'done') AS blocked
+ FROM sprints s WHERE s.project_id=$1 AND s.phase_id<>'done'
+ ORDER BY blocked, (s.phase_id='queued') DESC,s.number LIMIT 1`, project).Scan(&number, &id, &phase, &blocked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if phase == "queued" && !blocked {
+		return fmt.Sprintf("Deliverable %d is queued. Call start_worker with role team_lead and sprint_id %s. Use the approved goal for this sprint. Keep completed deliverables intact.", number, id), nil
+	}
+	return fmt.Sprintf("Deliverable %d is in %s (sprint_id %s). Check its team and any outstanding decisions before delivery.", number, phase, id), nil
+}
+
 // ContinueImport runs after a successful lead turn. A cancelled, paused or
 // failed turn is never a signal to restart work. One reminder per unfinished
 // step prevents a lead that cannot act from billing an endless loop of turns.

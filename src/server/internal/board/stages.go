@@ -306,12 +306,20 @@ func (b *Board) moveProject(ctx context.Context, tx *store.Tx, p project, stage 
 		}
 	}
 	if p.Import && (to.GetId() == "delivery" || to.GetId() == "publishing" || to.GetId() == "handover") {
+		if !stage.Agreed {
+			return invalid("Agree the import requirements before handover.")
+		}
+		if step, err := pendingImportStep(ctx, tx, p.ID); err != nil {
+			return err
+		} else if step != "" {
+			return invalid(step)
+		}
 		var pending bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sprints WHERE project_id=$1 AND phase_id<>'done') OR EXISTS(SELECT 1 FROM tasks WHERE project_id=$1 AND state NOT IN ('done','dropped'))`, p.ID).Scan(&pending); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE project_id=$1 AND state NOT IN ('done','dropped'))`, p.ID).Scan(&pending); err != nil {
 			return err
 		}
-		if !stage.Agreed || pending {
-			return invalid("Finish every approved import deliverable before handover.")
+		if pending {
+			return invalid("Finish the remaining open import tasks before handover.")
 		}
 		if workflow.Phase(w, "delivery") != nil {
 			if err := b.checkDelivery(ctx, tx, p, stage, to.GetId(), &out); err != nil {

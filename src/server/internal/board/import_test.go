@@ -314,3 +314,65 @@ func TestComponentCoverage(t *testing.T) {
 		t.Fatal("missing source passed")
 	}
 }
+
+func TestImportProgressIdentifiesDependentSprint(t *testing.T) {
+	f := newFixture(t)
+	f.write("import handoff", func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `
+ ALTER TABLE projects ADD COLUMN import_deliverables text;
+ ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
+ UPDATE projects SET import_request_id='import',import_deliverables='["Record pages: workspace","Record pages: project"]' WHERE id='p1';
+ DELETE FROM project_stages WHERE project_id='p1';
+ UPDATE agents SET role='team_lead' WHERE id='builder-1';
+ UPDATE agents SET role='reviewer' WHERE id='builder-2';`)
+		if err != nil {
+			return err
+		}
+		b := f.board
+		if _, err = b.EnterFirstPhase(ctx, tx, "p1"); err != nil {
+			return err
+		}
+		if err = b.AgreeEndResult(ctx, tx, "p1", 1); err != nil {
+			return err
+		}
+		var first, second, goal string
+		if err = tx.QueryRow(ctx, `SELECT a.id,b.id,a.goal FROM sprints a JOIN sprints b ON b.project_id=a.project_id
+		 WHERE a.project_id='p1' AND a.number=1 AND b.number=2 AND a.name=b.name`).Scan(&first, &second, &goal); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, "UPDATE sprints SET depends_on=ARRAY[$1::text] WHERE id=$2", first, second); err != nil {
+			return err
+		}
+		if err = b.StartTeam(ctx, tx, "lead-1", "builder-1", first); err != nil {
+			return err
+		}
+		if msg, err := pendingImportStep(ctx, tx, "p1"); err != nil || strings.Contains(msg, second) {
+			t.Fatal("premature handoff", msg, err)
+		}
+		if _, err = b.MoveSprint(ctx, tx, "builder-1", &linkv1.MoveSprintRequest{SprintId: first, ToPhaseId: "verify", Output: "Recorded workspace pages."}); err != nil {
+			return err
+		}
+		review, err := PrepareImportReview(ctx, tx, "lead-1", "builder-1")
+		if err != nil {
+			return err
+		}
+		if err = review.Bind(ctx, tx, "builder-2"); err != nil {
+			return err
+		}
+		answer := fmt.Sprintf(`{"pass":true,"checks":[{"id":"%s","evidence":"Opened each requested workspace page with its data."}],"findings":[]}`, acceptance.Checks("sprint/"+first, goal, "")[0].Id)
+		if handled, err := b.ApplyImportReview(ctx, tx, "builder-2", answer); !handled || err != nil {
+			t.Fatal("review not applied", err)
+		}
+		next := "sprint_id " + second
+		if msg := f.told[len(f.told)-1]; !strings.Contains(msg, next) {
+			t.Fatal("handoff omitted next assignment", msg)
+		}
+		if _, err = b.MoveProject(ctx, tx, "lead-1", &linkv1.MoveProjectRequest{ToPhaseId: "delivery"}); err == nil || !strings.Contains(err.Error(), next) {
+			t.Fatal("missing pending sprint", err)
+		}
+		if _, err = PrepareImportReview(ctx, tx, "lead-1", "builder-1"); err == nil || !strings.Contains(err.Error(), next) {
+			t.Fatal("allowed redundant review", err)
+		}
+		return nil
+	})
+}

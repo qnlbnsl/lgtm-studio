@@ -621,7 +621,11 @@ SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs 
 		return b.tellProjectLead(ctx, tx, p, "Restart the team for sprint_id "+sprint.ID+" to fix and resubmit. "+out.text)
 	}
 	if p.Import && phase.GetId() == "done" {
-		return b.tellProjectLead(ctx, tx, p, "Import deliverable "+sprint.label()+" is complete. Verify the result before proceeding.\n"+out.text)
+		next, err := pendingImportStep(ctx, tx, p.ID)
+		if err != nil {
+			return err
+		}
+		return b.tellProjectLead(ctx, tx, p, "Import deliverable "+sprint.label()+" is complete. Its independent review passed. "+next+"\n"+out.text)
 	}
 	return b.tellSprintLead(ctx, tx, p, sprint.ID, workflow.StepsMessage(w, phase.GetId(), heading))
 }
