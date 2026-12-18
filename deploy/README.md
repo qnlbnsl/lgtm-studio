@@ -124,10 +124,11 @@ deploy/stack-service.sh client
 - **update**: It builds new server and website images while the old stack
   still serves. It then stops the service, takes a backup and starts the
   service with the new images. Every project, machine, agent record and
-  sign-in stays. When the new server answers, it updates the client of this
-  computer, as `client` does. Pass `--no-backup` to skip the backup, and
-  `--no-client` to leave the client as it is. An update disables and removes
-  the nightly backup timer that an earlier version installed.
+  sign-in stays. A managed client gets its update from the server when
+  it connects. Older local installations use the client installer after the
+  server answers. Pass `--no-backup` to skip the backup. Pass `--no-client`
+  to skip the local installer. The server still manages enrolled clients.
+  An update removes the nightly backup timer that an earlier version installed.
 - **backup**: It stops the service for a moment, copies the volume and the
   state folder into a new folder under `backups/`, and starts the service
   again. The clients reconnect, and the agents keep running. The folder's
@@ -146,9 +147,8 @@ deploy/stack-service.sh client
 The update of the client restarts it, and the agents of this machine keep
 running. Each agent runs in a keeper process of its own, which outlives the
 client, and the new client attaches to it again. An agent moves onto the new
-client program when its current turn has ended. The command prints that the
-agents keep running before it updates the client. It updates only a client
-that joined this stack, so the update of a second stack on the same computer
+client program when its current turn has ended. The local installer updates only a
+client that joined this stack. Updating a second stack on the same computer
 leaves the client alone.
 
 The service starts the images that exist and builds nothing, so a change in

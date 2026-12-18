@@ -139,7 +139,7 @@ async function peer(pageOrigin: string) {
       for (const endpoint of [stages, sprints, taskWatch, teams, moveSprint, thread]) endpoint.register(router);
     },
   });
-  return { origin: server.origin, close: server.stop, agents, stages, sprints, tasks: taskWatch, teams, moveSprint };
+  return { origin: server.origin, close: server.stop, agents, stages, sprints, tasks: taskWatch, teams, thread, moveSprint };
 }
 
 type Rig = Awaited<ReturnType<typeof peer>> & { site: string };
@@ -284,10 +284,49 @@ gateTest('the End result and the tree name the teams of team leads, and the tree
   await expect(tree.locator('.tree-row.agent .label')).toHaveText(['Project lead', 'Builder 1']);
   const teamRow = tree.locator('.tree-row.team');
   await expect(teamRow.locator('.label')).toHaveText(['Team 1']);
-  await expect(teamRow.getByRole('link')).toHaveAttribute('href', `#${root}/team/${teamOne.id}`);
+  await expect(teamRow.getByRole('link')).toHaveAttribute('href', `#${root}/end-result?lead=${teamLead.id}`);
   await tree.getByRole('button', { name: 'Expand Team 1', ...exact }).click();
   await expect(tree.locator('.tree-row.agent .label')).toHaveText(['Project lead', 'Builder 1', 'Team lead 1', 'Builder 2']);
   await expect(tree.locator('.tree-row.agent', { hasText: 'Team lead 1' })).toHaveAttribute('style', /padding-left: 46px/);
+  const pick = page.getByRole('button', { name: /Switch lead/ });
+  const teamLink = teamRow.getByRole('link');
+  const main = tree.getByRole('link', { name: 'Project lead', ...exact });
+  await teamLink.click();
+  await expect(pick).toHaveAccessibleName(/Team lead 1/);
+  await expect(page).toHaveURL(`${rig.site}/#${root}/end-result?lead=${teamLead.id}`);
+  await main.click();
+  await expect(pick).toHaveAccessibleName(/Project lead/);
+  await expect(page).toHaveURL(`${rig.site}/#${root}/end-result`);
+
+  // A view and its filters must survive both directions of a switch.
+  await page.evaluate((hash) => { location.hash = hash; }, `${root}/status?filter=open`);
+  await tree.getByRole('link', { name: teamLead.name, ...exact }).click();
+  await expect(pick).toHaveAccessibleName(/Team lead 1/);
+  await expect(page).toHaveURL(`${rig.site}/#${root}/status?filter=open&lead=${teamLead.id}`);
+  await tree.locator('.tree-row.project').getByRole('link').click();
+  await expect(pick).toHaveAccessibleName(/Project lead/);
+  await expect(page).toHaveURL(`${rig.site}/#${root}/status?filter=open`);
+});
+
+gateTest('choosing a team opens its lead beside Questions and returns to the same project view', async ({ page, rig }, info) => {
+  await open(page, rig, 'questions');
+  await answer(rig, { board: false });
+  const navigation = page.getByRole('button', { name: 'Open navigation', ...exact });
+  const tree = page.getByRole('navigation', { name: 'Repositories', ...exact });
+  if (info.project.name === 'phone') await navigation.click();
+  await tree.getByRole('button', { name: 'Expand ' + repository.name, ...exact }).click();
+  await tree.getByRole('button', { name: 'Expand ' + project.name, ...exact }).click();
+  await tree.locator('.tree-row.team').getByRole('link').click();
+  await expect(page.locator('.mc-talk')).toHaveAccessibleName(teamLead.name);
+  await expect(page.locator('.mc .tab-start')).toContainText(teamLead.name);
+  await expect.poll(() => rig.thread.calls.some(({ body }) => body.agentId === teamLead.id)).toBe(true);
+  await expect(page).toHaveURL(`${rig.site}/#${root}/questions?lead=${teamLead.id}`);
+  if (info.project.name === 'phone') await navigation.click();
+  await tree.getByRole('link', { name: 'Project lead', ...exact }).click();
+  await expect(page.locator('.mc-talk')).toHaveAccessibleName(lead.name);
+  await expect(page).toHaveURL(`${rig.site}/#${root}/questions`);
+  if (info.project.name === 'phone') await page.locator('.mc .tab-start').click();
+  await expect(page.locator('.mc-pane')).toBeVisible();
 });
 
 const instructions = 'Act as team lead.\n\nsprint_id: tg-sprint-1\n\nRead fixtures/internal.txt.\n'.repeat(200);

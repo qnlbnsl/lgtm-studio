@@ -630,6 +630,15 @@ export function EndResultView({ s, project }: { s: State; project: Project }) {
   return <EndResult s={s} project={project} d={d} lead={leadOf(s, project)} />;
 }
 
+// Both the tree and the switcher open the same conversation, even when the
+// column was hidden or the owner picked the already selected lead again.
+export function showLead(s: State, teamLeadId: string | null) {
+  if (teamLeadId) act.openSidePanel(teamLeadId);
+  else act.closeSidePanel();
+  if (matchMedia('(max-width: 1100px)').matches) setPane('talk');
+  else if (!s.prefs.panelOpen) act.setPref('panelOpen', true);
+}
+
 // The button at the left end of the row of views. On a wide screen it shows or hides the conversation
 // beside the view. On a narrow screen one half shows at a time, and it switches between the two.
 // `locked` says another agent's thread holds the conversation's column, which then cannot be hidden.
@@ -686,11 +695,9 @@ export function TalkPick({ s, project, current }: { s: State; project: Project; 
 
   if (!leads.length) return null;
   const choose = (a: Agent) => {
-    setSelection(a.id === lead.id ? null : a.id);
-    if (a.id === lead.id) act.closeSidePanel();
-    else act.openSidePanel(a.id);
-    if (narrow) setPane('talk');
-    else if (!s.prefs.panelOpen) act.setPref('panelOpen', true);
+    const id = a.id === lead.id ? null : a.id;
+    setSelection(id);
+    showLead(s, id);
   };
   return <span ref={picker} style={narrow ? { position: 'sticky', zIndex: 2, alignSelf: 'center', flex: 'none', background: 'var(--color-bg)' } : { display: 'contents' }}>
     <Menu class="icon-btn tab-pick" align="start" width={250} label={tx('mission.talk_pick.switch_lead_current_agent_label', { agent_label: agentLabel(s, current, { withTeam: true }) })} trigger={<Icon name="chevron-down" size={14} />}

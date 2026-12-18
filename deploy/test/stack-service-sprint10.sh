@@ -145,6 +145,19 @@ update_updates_the_client_after_the_stack() {
         grep -Eiq 'agents keep running' <<<"$output" && ! grep -Eiq 'resume|ends every agent' <<<"$output"
 }
 
+update_leaves_a_managed_client_to_its_server() {
+    installed_stack && installed_client_unit || return 1
+    local bin=$case_dir/client/lgtm-client unit=$units/lgtm-client.service
+    cp /bin/true "$bin" &&
+        printf 'Environment=LGTM_MANAGED_CLIENT=%s\nExecStart=%s run --wait-for-join\n' "$bin" "$bin" >>"$unit" &&
+        touch "$FAKE_STATE/active-lgtm-client.service" && stack update || return 1
+    grep -q 'server manages this client' <<<"$output" &&
+        ! grep -Eq '^installer|^systemctl (restart|stop|start) lgtm-client' "$FAKE_LOG" || return 1
+    # A stale marker on a different executable does not enable server management.
+    sed -i 's|^ExecStart=.*|ExecStart=/other/client run --wait-for-join|' "$unit" &&
+        stack update && grep -q '^installer' "$FAKE_LOG"
+}
+
 update_no_client_leaves_the_client() {
     installed_stack && installed_client_unit && stack update --no-client || return 1
     ! grep -q '^installer' "$FAKE_LOG" && grep -q '^systemctl start lgtm-s10-proof\.service$' "$FAKE_LOG" &&
@@ -289,6 +302,7 @@ if ! setup; then
     exit 1
 fi
 check update_updates_the_client_after_the_stack
+check update_leaves_a_managed_client_to_its_server
 check update_no_client_leaves_the_client
 check update_without_an_installed_client_skips_it
 check update_reports_a_failed_client_update
