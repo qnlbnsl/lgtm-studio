@@ -4862,6 +4862,7 @@
   "terminal.terminal_tab.no_open_sessions": "No open sessions",
   "terminal.terminal_tab.open_machines": "Open Machines",
   "terminal.terminal_tab.ready": "Ready",
+  "terminal.terminal_tab.check_input": "Check the last line before pressing Enter. Some input may be missing.",
   "terminal.terminal_tab.reconnect": "Reconnect",
   "terminal.terminal_tab.reconnected_to_name_the_session_kept": "Reconnected to {name}. The session kept running while you were away.",
   "terminal.terminal_tab.reconnecting": "Reconnecting",

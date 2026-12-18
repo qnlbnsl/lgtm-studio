@@ -4952,3 +4952,12 @@ The terminal also remembered too few bytes, so reconnecting could replay text.
 Super chat now marks a gap with a history icon beside the session name.
 The terminal resumes at the first byte still available.
 The same behavior applies to a local terminal and a connected machine.
+
+## 2365. Super chat stopped accepting input after a failed write
+
+On 2026-12-17, the website counted a write before the server confirmed it.
+A single missing write could leave all later keystrokes out of order.
+The website now counts confirmed writes for both keys and image paths.
+If delivery is uncertain, it reconnects to the same terminal and asks the owner to check the line.
+It discards pending input because repeating a command could run it twice.
+The same behavior applies on a local machine and on a connected machine.
