@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -275,5 +276,46 @@ func cancelWhileDescribingKeepsThePartialGraph(t *testing.T, f *fixture) {
 	}
 	if len(f.chats.interrupted()) == 0 {
 		t.Fatal("The agent was not stopped")
+	}
+}
+
+func TestGraphsSavedBeforeTheAnalysisStillWork(t *testing.T) {
+	onBothStores(t, graphsSavedBeforeTheAnalysisStillWork)
+}
+
+// graphsSavedBeforeTheAnalysisStillWork turns a saved graph into one of an older server, which
+// recorded no analysis and no description counts, and reads, describes and refreshes it.
+func graphsSavedBeforeTheAnalysisStillWork(t *testing.T, f *fixture) {
+	started := f.startJob(true, false)
+	f.planning(started.GetId())
+	f.submit("agent-1", goodPlan())
+	job := f.ended(started.GetId())
+	old := f.state(f.repo).GetGraph()
+	old.Analysis, old.IncompleteSentence, old.DescriptionsDone, old.DescriptionsRequired = 0, "", 0, 0
+	blob, err := proto.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE architecture_graphs SET analysis = 0, incomplete_sentence = '', info = $2 WHERE id = $1`, job.graphID, blob)
+		return err
+	})
+	// A new process reads the graph from the database, as after an upgrade.
+	f.stop()
+	f.restart()
+	if info := f.state(f.repo).GetGraph(); info.GetAnalysis() != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_UNSPECIFIED || !info.GetAgentReviewed() {
+		t.Fatalf("The older graph does not read as it was saved: %v", info)
+	}
+	if board, err := f.board(job.graphID); err != nil || board.GetFocus() == nil {
+		t.Fatalf("The board of the older graph does not open: %v %v", board, err)
+	}
+	if result := f.describe("agent-1").GetArchitecture(); !strings.Contains(result.GetText(), "Progress:") {
+		t.Fatalf("The agent cannot describe the older graph: %q", result.GetText())
+	}
+	// A refresh without the agent keeps the agent's boundaries of the older graph.
+	refreshed := f.succeed(true)
+	if info := f.state(f.repo).GetGraph(); info.GetId() != refreshed.graphID || !info.GetAgentReviewed() ||
+		info.GetAnalysis() != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE {
+		t.Fatalf("The refresh of the older graph is wrong: %v", info)
 	}
 }

@@ -5079,3 +5079,62 @@ Studio checks worker results and the integrated screen identifiers before comple
 A paused review offers one more attempt under the existing requirements.
 The same decision appears at home, in the lead conversation and in the deliverables.
 Existing projects keep their saved workflow.
+
+## 2379. Codex refused every Architecture tool, and allowed calls showed a refusal
+
+On 2026-12-18, an Architecture analysis with Codex ended without boundaries.
+The client approved Codex calls of the Studio tool server from a hand-kept list.
+That list lacked all eight Architecture tools.
+A global chat refuses a request that the client does not approve, so every Architecture call failed.
+The note "permission refused" also followed allowed calls and requests that a cancellation answered.
+
+State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for review.
+In both personal and connected installations, the client now approves a Codex call only for a tool of the session's own tool set.
+That set is the list that the session's tool server offers, so a tool of another role is never approved.
+`TestToolInventoryHasNoDrift` keeps the tool sets, their definitions and the Codex approval together.
+The note is written only when the runner refused by itself.
+
+## 2380. A failed Architecture agent left a folder map that looked complete
+
+On 2026-12-18, an agent that gave no accepted boundaries ended the analysis with a map of the folders.
+The page showed that map like a finished analysis.
+A later run without boundaries could replace a map that an agent had drawn.
+A retry scanned the checkout again.
+
+State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for review.
+A first analysis now saves the folder map marked "Folder map available · Analysis incomplete", with the specific reason.
+The reason names refused plans and their first problems, an agent that could not start, or a turn that ended twice without boundaries.
+When the repository already has a map that an agent drew, the job fails with the reason, and that map stays.
+Either way the job keeps its scan, and Retry runs the agent again on that scan without a new scan.
+A second click on Retry returns the running job.
+The modes do not differ, because the server keeps the scan and the client runs the agent.
+
+## 2381. One plan limited and thinned the descriptions of a large repository
+
+On 2026-12-18, the agent had to hand in the boundaries and every description in one plan of at most 60 kibibytes (KiB) and 400 descriptions.
+A large repository could not be described in one call, and a thin plan passed.
+
+State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for review.
+The server now saves the graph as soon as the boundaries are accepted.
+The agent then describes the mapped source files and routes with `architecture_describe`, at most 40 in one call.
+The server refuses a name that repeats the file name, an identifier or a path, and a sentence that only restates the scan.
+Each description is saved once for each item, with the content hash and the interface signature of its file.
+A refresh keeps the descriptions of unchanged files and asks for a new look at a changed interface.
+An interrupted job ends as "Map available · Descriptions incomplete", and Retry continues with the missing items only.
+The message limit was not raised.
+
+## 2382. The Architecture board did not pan at Fit
+
+On 2026-12-18, an 80 by 60 pixel drag at the Fit zoom of 77 percent moved the board by 0 pixels.
+The board scrolled its window, and at Fit the picture was no larger than the window.
+
+State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for review.
+A camera now places and scales the picture, so a drag pans at every zoom, also from a card or an arrow.
+`src/frontend/e2e/architecture-pan.spec.ts` measures the movement at three zooms on desktop and phone widths.
+
+## 2383. A Codex sign-in renewal test fails on the base branch
+
+On 2026-12-18, `TestCodexRenewalReachesTheServer` in `src/client/internal/runner` failed on the base commit of the branch `feat/architecture-floorplan-parity`.
+It reports that the file revision holds revision 6 after the store.
+The failure does not depend on that branch, because it fails the same way on the unchanged base.
+In personal and connected installations alike, the test covers a renewal of the Codex sign-in that reaches the server.
