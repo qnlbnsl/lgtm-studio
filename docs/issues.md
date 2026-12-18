@@ -5030,3 +5030,19 @@ The team should stop a batch and report the problem after confirming a second pa
 Three consecutive load failures pause further previews for that agent, turn and revision.
 A fresh turn or a new saved revision can try again.
 The pause is held in server memory and ends on restart.
+
+## 2373. Agents and previews could read environment files in a checkout
+
+On 2026-12-18, a Linux test reproduced the read in a writable checkout, a read-only checkout, a job and a preview.
+A Personal file request could also copy an environment file under another name through a symbolic link.
+
+In all deployment modes, the client protects existing environment files at launch, including nested and ignored files.
+The client refuses ambiguous links and checks the filenames of new attachments.
+Previews use the job sandbox and a private home.
+
+State: Open for new paths on Linux.
+A Linux mount masks an existing name only.
+A new name introduced after the scan can be visible until the process restarts.
+A file watcher alone would leave time for a read before the notification arrives.
+The remaining work needs enforcement on each access or a separate filesystem view.
+Git history and explicitly supplied variable values remain separate sources of secrets.

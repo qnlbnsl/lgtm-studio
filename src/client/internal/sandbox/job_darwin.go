@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -9,7 +10,7 @@ import (
 // Unlike an agent, a test may use localhost for its own services. Files outside
 // the part and the system toolchain, including the shared temporary directory,
 // stay hidden. Only the part and standard devices are writable.
-func wrapJob(program, state string, writable, tools []string, socket string, loopback bool, argv []string) (Command, error) {
+func wrapJob(ctx context.Context, program, state string, writable, tools []string, socket string, loopback bool, argv []string) (Command, error) {
 	var profile strings.Builder
 	profile.WriteString(`(version 1)
 (allow default)
@@ -63,6 +64,14 @@ func wrapJob(program, state string, writable, tools []string, socket string, loo
 			}
 		}
 	}
+	var mounts []Row
+	for _, path := range slices.Concat(tools, writable) {
+		mounts = append(mounts, Row{Target: path})
+	}
+	if err := new(Plan).protectEnvironment(ctx, state, mounts); err != nil {
+		return Command{}, err
+	}
+	w.line(denyEnvironmentFiles)
 	if w.err != nil {
 		return Command{}, w.err
 	}

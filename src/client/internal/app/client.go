@@ -217,19 +217,19 @@ func Run(ctx context.Context, opts Options) (status int) {
 			return made, err
 		}
 	}
+	// The preview, test and action runners use the same verified sandbox executable
+	// as the agents, with a filesystem policy of their own.
+	linkOptions.Isolation = newIsolation(ctx, opts, paths.Dir, linkOptions.RunnerHelper)
 	// The previews of the machine (stage 2, part 9, sprint G). The runner stops the previews that an
 	// earlier client left running, the link reports them as stopped at its start, and this client's
 	// previews stop when it ends.
-	previewRunner, err := newPreviewRunner(opts, paths.Dir, settings, linkOptions.Calls, logger)
+	previewRunner, err := newPreviewRunner(opts, paths.Dir, settings, linkOptions.Isolation, logger)
 	if err != nil {
 		logger.Error("client_start_failed", "code", "preview_runner_failed", "message", err.Error())
 		return 1
 	}
 	defer previewRunner.Shutdown()
 	linkOptions.Previews = previewRunner
-	// The test and action runners use the same verified sandbox executable
-	// as the agents, with a filesystem policy of their own.
-	linkOptions.Isolation = newIsolation(ctx, opts, paths.Dir, linkOptions.RunnerHelper)
 	// The actions of the machine (stage 2, part 9, sprint F). The runner stops a run that an earlier
 	// client left, the link reports it as errored at its start, and this client's run stops when it
 	// ends. The logs of the steps live 7 days.
@@ -363,11 +363,13 @@ func sweepActionLogs(ctx context.Context, root string, logger *slog.Logger) {
 
 // newPreviewRunner makes the runner of the machine's previews. A preview runs with the agents'
 // environment, in a checkout that the client knows.
-func newPreviewRunner(opts Options, stateDir string, settings config.Settings, calls *link.Calls, logger *slog.Logger) (*previews.Runner, error) {
+func newPreviewRunner(opts Options, stateDir string, settings config.Settings, isolation *runner.Isolation, logger *slog.Logger) (*previews.Runner, error) {
 	locator := checkout.Locator{Workspace: filepath.Clean(settings.RepositoriesFolder), StateDir: stateDir}
 	return previews.New(previews.Options{
-		StateDir: stateDir,
-		Env:      runnerEnvironment(opts.Getenv, settings.AgentEnvironment),
+		SandboxProgram: isolation.JobSandboxProgram,
+		Scripted:       opts.Runner != nil && opts.Runner.Bubblewrap == "",
+		StateDir:       stateDir,
+		Env:            runnerEnvironment(opts.Getenv, settings.AgentEnvironment),
 		Check: func(ctx context.Context, path string) (string, error) {
 			opened, err := locator.Open(ctx, path)
 			if err != nil {

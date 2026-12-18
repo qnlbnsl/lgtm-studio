@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +12,11 @@ import (
 // WrapJob constructs one sandbox around a test or an action. A job supplies
 // only its own writable folders and installed tools. No agent mounts carry over.
 func WrapJob(program, state string, writable, tools []string, socket string, loopback bool, argv []string) (Command, error) {
+	return WrapJobContext(context.Background(), program, state, writable, tools, socket, loopback, argv)
+}
+
+// WrapJobContext lets a pending preview stop while inspecting project files.
+func WrapJobContext(ctx context.Context, program, state string, writable, tools []string, socket string, loopback bool, argv []string) (Command, error) {
 	if !cleanAbsolute(program) || !cleanAbsolute(state) || state == "/" || len(writable) == 0 || len(argv) == 0 {
 		return Command{}, errors.New("sandbox: incomplete job command")
 	}
@@ -27,7 +33,7 @@ func WrapJob(program, state string, writable, tools []string, socket string, loo
 			return Command{}, errors.New("sandbox: invalid writable job folder")
 		}
 	}
-	return wrapJob(program, state, writable, tools, socket, loopback, argv)
+	return wrapJob(ctx, program, state, writable, tools, socket, loopback, argv)
 }
 
 // JobToolFolders selects read-only tool installations under the owner's home.

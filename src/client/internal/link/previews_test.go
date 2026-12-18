@@ -19,9 +19,9 @@ type fakePreviewRunner struct {
 	stops []*linkv1.StopPreviewCommand
 }
 
-func (f *fakePreviewRunner) Run(run *linkv1.RunPreview, emit previews.Emit) linkv1.CommandOutcome {
+func (f *fakePreviewRunner) Admit(run *linkv1.RunPreview, emit previews.Emit, canStart func() bool) (func(context.Context) (linkv1.CommandOutcome, error), linkv1.CommandOutcome) {
 	f.runs = append(f.runs, run)
-	return outcomeDone
+	return nil, outcomeDone
 }
 
 func (f *fakePreviewRunner) Stop(stop *linkv1.StopPreviewCommand, emit previews.Emit) linkv1.CommandOutcome {
@@ -63,17 +63,21 @@ func TestPreviewCommandsReachTheRunner(t *testing.T) {
 
 	held := &fakePreviewRunner{}
 	h := &commandHandler{runner: runnerCommandOptions{previews: held}}
-	if outcome := h.previewOutcome(run(nil), runnerPreviewRun); outcome != outcomeUnsupported {
+	previewOutcome := func(msg *linkv1.Command, kind runnerKind) linkv1.CommandOutcome {
+		_, outcome := h.previewCommand(msg, kind, func() bool { return true })
+		return outcome
+	}
+	if outcome := previewOutcome(run(nil), runnerPreviewRun); outcome != outcomeUnsupported {
 		t.Fatalf("a handler without required reports answered %v", outcome)
 	}
 	h.required = func(context.Context, *linkv1.Event) (uint64, error) { return 1, nil }
-	if h.previewOutcome(run(nil), runnerPreviewRun) != outcomeDone || h.previewOutcome(stop, runnerPreviewStop) != outcomeDone ||
+	if previewOutcome(run(nil), runnerPreviewRun) != outcomeDone || previewOutcome(stop, runnerPreviewStop) != outcomeDone ||
 		len(held.runs) != 1 || len(held.stops) != 1 || held.runs[0].GetPort() != 5173 {
 		t.Fatalf("runs %v, stops %v", held.runs, held.stops)
 	}
 	var none *previews.Runner
 	h.runner.previews = none
-	if outcome := h.previewOutcome(run(nil), runnerPreviewRun); outcome != outcomeUnsupported {
+	if outcome := previewOutcome(run(nil), runnerPreviewRun); outcome != outcomeUnsupported {
 		t.Fatalf("a client without previews answered %v", outcome)
 	}
 }

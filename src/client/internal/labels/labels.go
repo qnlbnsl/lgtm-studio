@@ -484,6 +484,25 @@ func CopyPersonal(dir, checkout, path, callID string) (string, error) {
 		return "", notFound()
 	}
 	defer root.Close()
+	// An approved Personal file must not redirect the copy into a protected file.
+	var named os.FileInfo
+	var prefix string
+	for part := range strings.SplitSeq(path, "/") {
+		if PrivateEnvironmentName(part) {
+			return "", outside()
+		}
+		prefix = filepath.Join(prefix, part)
+		named, err = root.Lstat(prefix)
+		if err != nil {
+			return "", notFound()
+		}
+		if named.Mode()&os.ModeSymlink != 0 {
+			return "", outside()
+		}
+	}
+	if named == nil || !SingleFile(named) {
+		return "", notFound()
+	}
 	source, err := root.Open(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -493,7 +512,7 @@ func CopyPersonal(dir, checkout, path, callID string) (string, error) {
 	}
 	defer source.Close()
 	info, err := source.Stat()
-	if err != nil || !info.Mode().IsRegular() {
+	if err != nil || !SingleFile(info) || !os.SameFile(named, info) {
 		return "", notFound()
 	}
 	if info.Size() > personalCopyLimit {
