@@ -6,6 +6,8 @@
   "super.resize.top": "Resize Super chat height",
   "super.resize.left": "Resize Super chat width",
   "super.resize.hint": "Drag or use the arrow keys to resize. Double-click to reset.",
+  "super.copy": "Copy selection",
+  "super.copied": "Selection copied",
   "super.stop": "End process",
   "super.disabled": "Super chat requires Project terminal in Settings. This server has terminals turned off.",
   "super.image_size": "Paste a PNG or JPEG image up to 8 MiB.",

@@ -4894,3 +4894,14 @@ The isolated browser now waits up to four seconds for a declared mockup state to
 It reports an incomplete snapshot and skips clicks if the state never becomes ready.
 Ordinary pages keep the existing delay.
 This applies wherever the isolated review browser is configured.
+
+## 2359. Super chat could send a text drag to the running program
+
+On 2026-12-17, Super chat had no explicit action to copy a selection.
+A terminal program that tracked the mouse could receive the drag itself.
+The left resize handle also covered the first text column.
+The owner can now drag across an answer and choose Copy selection or use the keyboard.
+An ordinary click still reaches the running program.
+Control and C still interrupt the program when nothing is selected.
+The clipboard stays on the device that displays Studio.
+This works in personal mode and when connected to a shared server.

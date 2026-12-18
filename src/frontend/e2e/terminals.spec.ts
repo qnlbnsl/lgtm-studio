@@ -637,3 +637,64 @@ terminalTest('Super chat moves independently from the launcher and stays reachab
   await bar.press('Home');
   await expect.poll(() => chat.boundingBox()).toEqual(initial);
 });
+
+for (const platform of ['MacIntel', 'Linux x86_64']) {
+  terminalTest('Super chat copies just the selected lines while the program tracks the mouse on ' + platform, async ({ page, site }, info) => {
+    terminalTest.skip(info.project.name === 'phone', 'Uses a hardware mouse and keyboard.');
+    turnOn(site.server);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.addInitScript((name) => Object.defineProperty(navigator, 'platform', { value: name }), platform);
+    await page.goto(site.origin + '/#' + root + '/conversation');
+    await page.getByRole('button', { name: 'Open Studio chat' }).click();
+    const chat = page.getByRole('dialog', { name: 'Studio chat' });
+    await chat.getByRole('button', { name: 'Super chat' }).click();
+    await chat.getByRole('button', { name: 'Open on Terminal machine' }).click();
+    const writes = () => written(site.server, 'tt-term-1').map(c => c.body.data).join('');
+    await expect.poll(writes).toContain('codex resume --all\r');
+    const initial = writes();
+    const copy = chat.getByRole('button', { name: 'Copy selection' });
+    await expect(copy).toBeDisabled();
+    const shell = site.server.shells.get('tt-term-1')!;
+    site.server.print(shell, '\x1b[?1049h\x1b[?1002h\x1b[?1006h\x1b[2J\x1b[Hskip printf one\r\n  printf two skip');
+    const screen = chat.locator('.xterm-screen');
+    await expect(screen).toContainText('printf two');
+    const box = (await screen.boundingBox())!;
+    const row = (await screen.locator('.xterm-rows > div').first().boundingBox())!;
+    const cols = Number(site.server.callsOf('resizeTerminal').at(-1)?.body.cols ?? 80);
+    const x = (col: number) => box.x + (col + 0.1) * box.width / cols;
+    const y = (line: number) => box.y + (line + 0.5) * row.height;
+    await page.mouse.move(x(5), y(0));
+    await page.mouse.down();
+    await page.mouse.move(x(12), y(1), { steps: 8 });
+    await page.mouse.up();
+    await expect(copy).toBeEnabled();
+    const snippet = 'printf one\n  printf two';
+    for (const shortcut of [platform === 'MacIntel' ? 'Meta+c' : 'Control+c', 'Control+Shift+c', 'button']) {
+      await page.evaluate(() => navigator.clipboard.writeText('old'));
+      if (shortcut === 'button') await copy.click();
+      else await page.keyboard.press(shortcut);
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(snippet);
+    }
+    expect(writes()).toBe(initial);
+    await page.mouse.click(x(4), y(1));
+    await expect.poll(writes).toContain('\x1b[<0;5;2M\x1b[<0;5;2m');
+    site.server.print(shell, '\x1b[?1002l');
+    await expect(chat.locator('.xterm')).not.toHaveClass(/enable-mouse-events/);
+    // A plain connection over the local network may lack navigator.clipboard.
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }));
+    site.server.print(shell, '\x1b[2J\x1b[Hnormal prompt');
+    await expect(screen).toContainText('normal prompt');
+    await page.mouse.move(x(0), y(0));
+    await page.mouse.down();
+    await page.mouse.move(x(6), y(0), { steps: 3 });
+    await page.mouse.up();
+    await expect(copy).toBeEnabled();
+    await copy.click();
+    await page.evaluate(() => Reflect.deleteProperty(navigator, 'clipboard'));
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('normal');
+    await page.mouse.click(x(1), y(0));
+    await expect(copy).toBeDisabled();
+    await page.keyboard.press('Control+c');
+    await expect.poll(writes).toContain('\x03');
+  });
+}

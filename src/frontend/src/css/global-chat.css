@@ -136,6 +136,8 @@
 .super-grip:focus-visible { outline-offset: -2px; }
 .super-session:has(.super-grip) .studio-bar { padding-left: var(--space-6); }
 .super-session .term-host { flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+/* Leave the first column clear of the left resize handle. */
+.super-session:has(.super-grip) .term-host { padding-left: max(6px, var(--space-2)); }
 
 .studio-launch, .studio-bar[tabindex] {
   cursor: grab;

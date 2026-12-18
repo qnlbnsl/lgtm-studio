@@ -2,6 +2,7 @@
 // pretend one, with a file tree, a few commands that print believable output, a command
 // that streams, and a modal editor that takes over the whole grid.
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { superChatSelection } from './super-chat-selection';
 import { copyText } from '../secure-context';
 import { clampTerminalSize, maxTerminalSize, minTerminalSize, terminalFontStack } from '../font-preferences';
 import { Icon, cx, update, notify, href, ago, store, useNow, persist, remember, uid, clamp, useMedia } from '../lib';
@@ -844,7 +845,8 @@ function ownerContext(terminal: srv.Terminal, attachment: srv.Attachment | undef
 }
 
 /** One terminal's renderer. It fills its host, follows the host's size, and sends the keys of a page that holds the input. */
-function ServerScreen({ terminal, attachment, active, onSize, fontFamily, fontSize }: {
+function ServerScreen({ terminal, attachment, active, onSize, fontFamily, fontSize, onSelection }: {
+  onSelection?: (term?: XTerminal) => void;
   terminal: srv.Terminal; attachment: srv.Attachment | undefined; active: boolean; onSize: () => void; fontFamily: string; fontSize: number;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -855,7 +857,7 @@ function ServerScreen({ terminal, attachment, active, onSize, fontFamily, fontSi
   useEffect(() => {
     if (screen.xterm) return;
     let gone = false;
-    void newXterm({ cols: screen.size.cols, rows: screen.size.rows, fontFamily, fontSize, scrollback: 5000 }).then((xterm) => {
+    void newXterm({ cols: screen.size.cols, rows: screen.size.rows, fontFamily, fontSize, macOptionClickForcesSelection: !!onSelection, scrollback: 5000 }).then((xterm) => {
       if (gone || screen.xterm) { xterm.dispose(); return; }
       // Control and the backtick key belong to the page, and so do pasting and copying a selection.
       xterm.attachCustomKeyEventHandler((e) => !(e.ctrlKey && (e.code === 'Backquote' || (e.key.toLowerCase() === 'v' && !e.altKey) || (e.key.toLowerCase() === 'c' && (e.shiftKey || xterm.hasSelection())))));
@@ -893,6 +895,9 @@ function ServerScreen({ terminal, attachment, active, onSize, fontFamily, fontSi
   useLayoutEffect(() => {
     if (active && ready && !matchMedia('(max-width: 860px)').matches) screen.xterm?.focus();
   }, [terminal.id, active, ready, attachment, acceptsInput]);
+  useLayoutEffect(() => {
+    if (active && ready && onSelection && screen.xterm?.element) return superChatSelection(screen.xterm, onSelection);
+  }, [active, ready, terminal.id, onSelection]);
   // Disable keys while the attachment cannot write.
   useEffect(() => { if (screen.xterm) screen.xterm.options.disableStdin = !acceptsInput; });
   return <div ref={host} class="term-host" hidden={!active} aria-label={t('terminal.terminal_tab.terminal_input_for_session_label', { session_label: terminal.name })} />;
@@ -1213,7 +1218,8 @@ export async function endOwnerChat(id: string) {
 
 // An owner session uses the same input lease, output replay and terminal
 // renderer as the Terminal panel. Detaching never stops the owner's process.
-export function OwnerChatTerminal({ terminal, s, visible, takeCommand }: {
+export function OwnerChatTerminal({ terminal, s, visible, takeCommand, onSelection }: {
+  onSelection: (term?: XTerminal) => void;
   visible: boolean;
   terminal: srv.Terminal; s: State; takeCommand: () => string | undefined;
 }) {
@@ -1255,7 +1261,7 @@ export function OwnerChatTerminal({ terminal, s, visible, takeCommand }: {
     {!live && <div class="term-bar" role="status">{attachment.state === 'attached'
       ? <button class="btn sm" onClick={() => void attachment.takeOver()}>{t('terminal.terminal_tab.take_over')}</button>
       : t('terminal.terminal_tab.reconnecting')}</div>}
-    <ServerScreen terminal={terminal} attachment={attachment} active={visible} onSize={() => redraw((n) => n + 1)}
+    <ServerScreen terminal={terminal} attachment={attachment} active={visible} onSelection={onSelection} onSize={() => redraw((n) => n + 1)}
       fontFamily={terminalFontStack(s.prefs.terminalFontName)} fontSize={s.prefs.termFont} />
     <div class="term-keys only-phone-keys">
       {PHONE_KEYS.map(([label, text]) => <button key={label} disabled={!live} onClick={() => {
