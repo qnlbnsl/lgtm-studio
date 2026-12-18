@@ -61,6 +61,12 @@ test('adding an existing folder offers the repository agent on the selected mach
       });
       router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { signIns: [{
+          id: 'claude-personal', name: 'Claude Agent', harness: 'claude', enabled: true,
+          machines: [{ clientId: selected.id, state: SignInMachineState.WORKS, description: { signedIn: true } }],
+        }, {
+          id: 'codex-personal', name: 'Personal', harness: 'codex', enabled: true,
+          machines: [{ clientId: selected.id, state: SignInMachineState.WORKS, description: { signedIn: true } }],
+        }, {
           id: 'cursor-selected', name: 'Cursor remote', harness: 'cursor', registryId: 'cursor', enabled: true,
           machines: [{ clientId: selected.id, state: SignInMachineState.WORKS, description: { signedIn: true } }],
         }] } }, position: { value: 1n } };
@@ -98,7 +104,15 @@ test('adding an existing folder offers the repository agent on the selected mach
     await expect(offer.getByLabel('First message', { exact: true })).toHaveValue(/import_deliverables/);
     await expect(offer.getByText('Repository import', { exact: true })).toHaveCount(0);
     expect(starts).toHaveLength(0);
-    await offer.getByLabel('Harness', { exact: true }).selectOption('cursor');
+    const harness = offer.getByLabel('Harness', { exact: true });
+    const subscription = offer.getByLabel('Subscription', { exact: true });
+    await expect(harness.locator('option:checked')).toHaveText('Claude Code');
+    await expect(subscription.locator('option')).toHaveText(['Claude Agent']);
+    await harness.selectOption('codex');
+    await expect(harness.locator('option:checked')).toHaveText('Codex');
+    await expect(subscription.locator('option')).toHaveText(['Personal']);
+    await expect(subscription).toHaveValue('codex-personal');
+    await harness.selectOption('cursor');
     await offer.getByLabel('First message', { exact: true }).fill('Read the repository.');
     await offer.getByRole('button', { name: 'Start repository agent', exact: true }).click();
     await expect.poll(() => starts).toMatchObject([{

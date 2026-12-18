@@ -306,7 +306,10 @@ test('Start repository agent sends the run mode that its form shows', async ({ p
     const column = page.locator('section.mc-talk[aria-label="Repository agent"]');
     const mode = column.getByLabel('Run mode');
     await expect(mode).toHaveValue(String(RunMode.INTERACTIVE));
-    await column.getByLabel('Harness', { exact: true }).selectOption('codex');
+    const harness = column.getByLabel('Harness', { exact: true });
+    await expect(harness.locator('option:checked')).toHaveText('Claude Code');
+    await harness.selectOption('codex');
+    await expect(harness.locator('option:checked')).toHaveText('Codex');
     await expect(mode).toHaveValue(String(RunMode.ACP));
     await expect(mode).toHaveAccessibleDescription('Interactive has not been verified for this harness.');
     await column.getByLabel('Harness', { exact: true }).selectOption('claude');

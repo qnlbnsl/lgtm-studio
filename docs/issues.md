@@ -5061,3 +5061,9 @@ Saving the decision clears the reminder.
 An import lead must preserve the agreed checks when requesting a retry.
 The proposal opens with what changes.
 The comparison shows the previous and proposed wording in order.
+
+## 2375. The repository agent form hid the selected harness
+
+On 2026-12-18, the harness field displayed a generic default while the subscription field already showed accounts for one harness.
+In both personal and connected installations, the repository agent and import forms show the resolved harness name.
+Changing the harness updates the subscription choices for the selected machine.
