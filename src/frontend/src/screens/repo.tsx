@@ -39,6 +39,7 @@ import { LeadRunModeField, realLeadChoiceOptions, resolveRealLeadChoice } from '
 import { repositoryAgentOf } from '../server/agent-records';
 import { agentActionFailure, agentActionUnresolved } from '../server/agent-copy';
 import { RunMode } from '@lgtm/api/harness_settings';
+import { registrySignIn } from '../server/signins';
 import { useHarnessSettings } from '../server/harness-settings';
 import { leadRunMode } from '../server/interactive';
 import type { ProjectIntent } from '../server/agent-actions';
@@ -327,7 +328,11 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
   const edit = (apply: () => void) => { intent.current = null; setFeedback(''); apply(); };
 
   const options = scope ? realLeadChoiceOptions(scope, clientId) : [];
-  const harness = pick.harness ?? (options.some((c) => c.harness === DEFAULT_HARNESS) ? DEFAULT_HARNESS : options[0]?.harness);
+  const initial = options.find(c => c.harness === DEFAULT_HARNESS) ?? options[0];
+  const harness = pick.harness ?? initial?.harness;
+  // Registry accounts distinguish an explicit owner selection from the automatic model policy.
+  const separateDefault = scope && initial && registrySignIn(scope, initial.signInId);
+  const unavailable = harness && !options.some(c => c.harness === harness);
   const account = useLeadSignIn(harness ?? "", clientId, pick.signInId);
   const report = scope && realLeadChoiceOptions(scope, clientId, account.id).find((c) => c.harness === harness);
   const offered = report?.result;
@@ -406,9 +411,11 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
       onChange={(e) => { const value = e.currentTarget.value; edit(() => { setClientId(value); setPick({ permissionLevel: pick.permissionLevel }); }); }}>
       {machines.map((m) => <option key={m.id} value={m.id} disabled={m.status !== 'online'}>{m.name}</option>)}
     </select>)}
-    {field(prefix + '-harness', t('repositories.page.harness'), <select id={prefix + '-harness'} class="select" value={pick.harness ?? ''} disabled={!options.length}
+    {field(prefix + '-harness', t('repositories.page.harness'), <select id={prefix + '-harness'} class="select" value={(separateDefault ? pick.harness : harness) ?? ''} disabled={!options.length}
       onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ harness: value || undefined, permissionLevel: pick.permissionLevel })); }}>
-      <option value="">{t('repositories.page.server_default')}</option>
+      {!harness && <option value="" disabled>{t('auth.first_run.no_harness_signed_in')}</option>}
+      {unavailable && <option value={harness} disabled>{HARNESSES[harness]?.name ?? harness} (unavailable)</option>}
+      {initial && separateDefault && <option value="">{HARNESSES[initial.harness]?.name ?? initial.harness} (automatic)</option>}
       {options.map((c) => <option key={c.harness} value={c.harness}>{HARNESSES[c.harness]?.name ?? c.harness}</option>)}
     </select>)}
     <LeadRunModeField id={prefix + '-run-mode'} support={report?.interactiveSupport} value={runMode}
