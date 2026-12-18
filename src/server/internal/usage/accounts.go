@@ -679,11 +679,18 @@ SELECT signed_in, observed_at, ordinary_usage_allowed, denied FROM usage_account
 			value := limit.ResetsAt.AsTime()
 			resets = &value
 		}
+		// A sparse status event can omit utilization. Keep the last measurement
+		// and its original timestamp only within the same unexpired window.
 		_, err := tx.Exec(ctx, `
 INSERT INTO usage_limits (account_row, key, model_id, window_minutes, used_basis_points, observed_at, resets_at, signal)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (account_row, key, model_id) DO UPDATE SET window_minutes = EXCLUDED.window_minutes,
-    used_basis_points = EXCLUDED.used_basis_points, observed_at = EXCLUDED.observed_at,
+    used_basis_points = CASE WHEN EXCLUDED.used_basis_points IS NULL
+        AND usage_limits.resets_at = EXCLUDED.resets_at AND EXCLUDED.resets_at > EXCLUDED.observed_at
+        THEN usage_limits.used_basis_points ELSE EXCLUDED.used_basis_points END,
+    observed_at = CASE WHEN EXCLUDED.used_basis_points IS NULL AND usage_limits.used_basis_points IS NOT NULL
+        AND usage_limits.resets_at = EXCLUDED.resets_at AND EXCLUDED.resets_at > EXCLUDED.observed_at
+        THEN usage_limits.observed_at ELSE EXCLUDED.observed_at END,
     resets_at = EXCLUDED.resets_at, signal = EXCLUDED.signal, restriction_cleared = false`,
 			id, limit.GetKey(), limit.GetModelId(), signed(limit.WindowMinutes), signed(limit.UsedBasisPoints),
 			observedAt, resets, int16(limit.GetSignal()))

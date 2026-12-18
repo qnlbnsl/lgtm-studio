@@ -879,6 +879,7 @@ type runnerUsage struct {
 	// rejectedUntil maps a harness and account to the latest reset of a window that a live reading
 	// rejected.
 	rejectedUntil map[usageBinding]time.Time
+	nextRefresh   map[usageBinding]time.Time
 }
 
 type usageBinding struct {
@@ -982,6 +983,39 @@ func (r *Runner) signInLimitSink(harness, account, signIn string, revision uint6
 	}
 }
 
+// A turn may carry a token count but no plan percentages. Refresh outside the
+// turn, once per active account every five minutes, even across many workers.
+// An unexplained refusal still gets its immediate check.
+func (u *runnerUsage) refreshAfter(turn *linkv1.TurnEnded, now time.Time) (usageBinding, string, bool) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	start := turn.GetStartId()
+	binding, bound := u.starts[start]
+	signIn := u.signIns[start]
+	if !bound || now.Before(u.rejectedUntil[binding]) {
+		return usageBinding{}, "", false
+	}
+	switch turn.GetOutcome() {
+	case linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT:
+		return binding, signIn, true
+	case linkv1.TurnOutcome_TURN_OUTCOME_FINISHED:
+		if signIn == "" || (binding.harness != claudeHarness && binding.harness != codexHarness) || now.Before(u.nextRefresh[binding]) {
+			return usageBinding{}, "", false
+		}
+		if u.nextRefresh == nil {
+			u.nextRefresh = make(map[usageBinding]time.Time)
+		}
+		for key, until := range u.nextRefresh {
+			if !now.Before(until) {
+				delete(u.nextRefresh, key)
+			}
+		}
+		u.nextRefresh[binding] = now.Add(5 * time.Minute)
+		return binding, signIn, true
+	}
+	return usageBinding{}, "", false
+}
+
 // observeUsage watches the numbered reports of the client's runner. A live rejection records its
 // reset. A turn that ended with no usage left, without a rejection whose reset is still ahead,
 // asks for one bounded reread of its start's account.
@@ -1015,15 +1049,7 @@ func (r *Runner) usageReported(event *linkv1.Event) {
 			u.mu.Unlock()
 		}
 	case *linkv1.Event_TurnEnded:
-		if report.TurnEnded.GetOutcome() != linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT {
-			return
-		}
-		u.mu.Lock()
-		binding, bound := u.starts[report.TurnEnded.GetStartId()]
-		signIn := u.signIns[report.TurnEnded.GetStartId()]
-		explained := time.Now().Before(u.rejectedUntil[binding])
-		u.mu.Unlock()
-		if bound && !explained {
+		if binding, signIn, ok := u.refreshAfter(report.TurnEnded, time.Now()); ok {
 			r.rereadUsage(binding, signIn)
 		}
 	case *linkv1.Event_AgentEnded:
@@ -1033,8 +1059,7 @@ func (r *Runner) usageReported(event *linkv1.Event) {
 	}
 }
 
-// rereadUsage reads an account's limits once more after an exhaustion that no live reading
-// explained, and reports the complete reading while the harness is still signed in with it. A start
+// rereadUsage reports the limits while the harness is still signed in with the bound account. A start
 // with a sign-in reads its account with the sign-in's token, fetched again, in a new harness folder.
 func (r *Runner) rereadUsage(binding usageBinding, signIn string) {
 	r.mu.Lock()

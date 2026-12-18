@@ -18,7 +18,7 @@ import {
   useAccountUsage, usageOffered, windowState, type AccountView, type AccountWarning, type LimitView, type Period,
 } from '../server/usage';
 import type { Route, State } from '../types';
-import { useSignIns } from '../server/signins';
+import { checkSignIn, signInKind, SignInKind, useSignIns } from '../server/signins';
 import { t } from '../texts';
 
 // ---- names --------------------------------------------------------------------------------
@@ -96,6 +96,35 @@ function Limit({ l, now }: { l: LimitView; now: number }) {
   </div>;
 }
 
+// The check is asynchronous. An accepted command is not a provider reading.
+function RefreshLimits({ account }: { account: AccountView }) {
+  const [waiting, setWaiting] = useState<number | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (waiting === null) return;
+    if (account.observedAt > waiting) { setWaiting(null); return; }
+    const timer = setTimeout(() => {
+      setWaiting(null);
+      setError(t('usage.live.no_update'));
+    }, 45_000);
+    return () => clearTimeout(timer);
+  }, [waiting, account.observedAt]);
+  const refresh = async () => {
+    const scope = captureSession();
+    if (!scope || !account.signInId || waiting !== null) return;
+    setWaiting(account.observedAt);
+    setError('');
+    try { await checkSignIn(scope, account.signInId); }
+    catch (e) { if (!scope.signal.aborted) { setWaiting(null); setError(reason(e)); } }
+  };
+  return <>
+    <button type="button" class="link" disabled={waiting !== null} onClick={() => void refresh()}>
+      {waiting !== null ? t('usage.live.refreshing') : t('usage.live.refresh')}
+    </button>
+    {error && <small class="error-text" role="status">{error}</small>}
+  </>;
+}
+
 function Limits({ a, now }: { a: AccountView; now: number }) {
   if (!a.signedIn) return <span class="faint">{t('usage.limits.signed_out')}</span>;
   if (!a.observedAt) return <span class="faint">{t('usage.live.no_reading_yet')}</span>;
@@ -124,7 +153,7 @@ function Accounts({ s, rows, totals, target, now }: { s: State; rows: AccountVie
   if (!rows.length) return <Empty title={t('usage.live.no_accounts')} />;
   return <div class="table-wrap">
     <table class="table usg-acc">
-      <thead><tr><th>{t('usage.accounts.account')}</th><th>{t('usage.accounts.limits')}</th><th class="num">{t('usage.accounts.tokens')}</th><th>{t('usage.accounts.share')}</th><th class="num">{t('usage.accounts.api_price')}</th></tr></thead>
+      <thead><tr><th>{t('usage.accounts.account')}</th><th>{t('usage.live.plan_limits')}</th><th class="num">{t('usage.accounts.tokens')}</th><th>{t('usage.live.token_share')}</th><th class="num">{t('usage.accounts.api_price')}</th></tr></thead>
       <tbody>
         {harnesses.map((harness) => {
           const own = rows.filter((r) => r.harness === harness).sort((a, b) => machineName(s, a.clientId).localeCompare(machineName(s, b.clientId)));
@@ -139,12 +168,15 @@ function Accounts({ s, rows, totals, target, now }: { s: State; rows: AccountVie
           ...own.map((a) => {
             const amount = byAccount.get(a.accountId || a.id);
             const warns = !!accountWarning(a, now);
+            const signIn = signIns.find((x) => x.id === a.signInId && x.harness === a.harness);
+            const canRefresh = a.signedIn && signIn?.enabled && signInKind(signIn) === SignInKind.SUBSCRIPTION &&
+              (a.harness === 'claude' || a.harness === 'codex');
             return <tr key={a.id} id={'usg-acc-' + a.id} ref={a.id === target ? here : undefined} class={cx(a.id === target && 'usg-here', warns && 'usg-warns')}>
               <td class="wrap">
                 <b class="usg-name">{rowName(a)}</b>
                 {a.signedIn && !a.accountId && <small class="muted">{t('usage.live.account_not_known')}</small>}
               </td>
-              <td class="wrap"><Limits a={a} now={now} /></td>
+              <td class="wrap"><Limits a={a} now={now} />{canRefresh && <RefreshLimits account={a} />}</td>
               <td class="num">{amount ? formatTokens(amount.tokens) : '—'}</td>
               <td>{amount && <Share part={amount.tokens} whole={whole} />}</td>
               <td class="num"><Price amount={amount} /></td>
@@ -170,7 +202,7 @@ interface Scope { from: number; until: number; findingId?: string | undefined }
 type Filter = Pick<UsageFilter, 'dimension' | 'key'>;
 
 interface LevelData { reply: GetUsageResponse | null; groups: UsageGroup[]; next: string; error: string; loading: boolean }
-function useLevel(scope: SessionScope | null, range: Scope, groupBy: UsageDimension, filters: Filter[]) {
+function useLevel(scope: SessionScope | null, range: Scope, groupBy: UsageDimension, filters: Filter[], refresh = 0) {
   const [data, setData] = useState<LevelData>({ reply: null, groups: [], next: '', error: '', loading: true });
   const query = JSON.stringify([range, groupBy, filters]);
   const load = (pageToken: string, append: boolean) => {
@@ -182,7 +214,7 @@ function useLevel(scope: SessionScope | null, range: Scope, groupBy: UsageDimens
         (e) => { if (live) setData((d) => ({ ...d, error: reason(e), loading: false })); });
     return () => { live = false; };
   };
-  useEffect(() => load('', false), [scope, query]);
+  useEffect(() => load('', false), [scope, query, refresh]);
   return { ...data, more: () => { load(data.next, true); } };
 }
 
@@ -363,9 +395,9 @@ export function LiveUsage({ s, route }: { s: State; route: Route }) {
   const [period, setPeriod] = useState<Period>('week');
   const [start, setStart] = useState<Start>('project');
   const [focus, setFocus] = useState<UsageFinding | null>(null);
-  // The bounds follow the period, and stay fixed while it is shown.
-  const bounds = useMemo(() => periodBounds(period, Date.now()), [period]);
-  const totals = useLevel(scope, bounds, UsageDimension.ACCOUNT, []);
+  // Refresh the headline and per-account totals without resetting expanded breakdowns.
+  const bounds = useMemo(() => periodBounds(period, now), [period, now]);
+  const totals = useLevel(scope, bounds, UsageDimension.ACCOUNT, [], now);
   const range: Scope = focus
     ? { from: focus.from ? timestampMs(focus.from) : bounds.from, until: focus.until ? timestampMs(focus.until) : bounds.until, findingId: focus.id }
     : bounds;

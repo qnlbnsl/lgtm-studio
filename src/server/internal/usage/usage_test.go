@@ -657,3 +657,27 @@ func TestRestartBinding(t *testing.T) {
 		t.Errorf("A restart in a new session expected the account %q, want the slot's current account.", got)
 	}
 }
+
+func TestSparseStatusRetainsOnlySameWindowMeasurement(t *testing.T) {
+	f := newUsageFixture(t, "usage_sparse_status")
+	id := accountID()
+	f.describe(t, "claude", &linkv1.HarnessDescription{AdapterVersion: "1", SignedIn: true, AccountId: &id})
+	sampled := time.Now().Add(-time.Minute).UTC().Truncate(time.Second)
+	reset := sampled.Add(2 * time.Hour)
+	send := func(at time.Time, limit *linkv1.AccountLimitReading) {
+		limit.WindowMinutes = points(300)
+		f.observe(t, &linkv1.AccountUsageObserved{Harness: "claude", AccountId: id, ObservedAt: timestamppb.New(at), Limits: []*linkv1.AccountLimitReading{limit}})
+	}
+	send(sampled, window("five_hour", 2600, reset))
+	status := &linkv1.AccountLimitReading{Key: "five_hour", ResetsAt: timestamppb.New(reset), Signal: linkv1.LimitSignal_LIMIT_SIGNAL_ALLOWED}
+	send(sampled.Add(time.Second), status)
+	a := f.account(t, "claude")
+	if used, ok := usedOf(a, "five_hour"); !ok || used != 2600 || !a.Limits[0].ObservedAt.Equal(sampled) {
+		t.Fatalf("Lost or re-dated the last reading: %+v", a.Limits)
+	}
+	status.ResetsAt = timestamppb.New(reset.Add(5 * time.Hour))
+	send(sampled.Add(2*time.Second), status)
+	if _, ok := usedOf(f.account(t, "claude"), "five_hour"); ok {
+		t.Fatal("Carried a previous percentage into another window")
+	}
+}

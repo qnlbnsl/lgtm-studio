@@ -94,6 +94,7 @@ async function peer(pageOrigin: string) {
   };
   const agents = controlledAgentWatch(AgentService.method.watchAgents);
   const thread = controlledAgentWatch(AgentService.method.watchThread);
+  const checks: string[] = [];
   const usage: GetUsageRequest[] = [];
   const actions: { body: ActOnUsageFindingRequest; key: string | null }[] = [];
   const clears: { body: ClearAccountUsageRestrictionRequest; key: string | null }[] = [];
@@ -130,6 +131,7 @@ async function peer(pageOrigin: string) {
         if (accountRows) accounts.attempts.at(-1)!.send({ change: { case: 'all', value: { accounts: [...accountRows.values()] } } });
         return stream;
       });
+      router.rpc(SignInService.method.checkSignIn, (body) => { checks.push(body.signInId); return {}; });
       router.rpc(SignInService.method.watchSignIns, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { signIns: [{
           id: namedSignInId, name: 'Claude subscription', harness: 'claude', enabled: true, kind: SignInKind.SUBSCRIPTION,
@@ -175,7 +177,7 @@ async function peer(pageOrigin: string) {
       });
     },
   });
-  return { origin: server.origin, close: server.stop, clients, accounts: { ...accounts, send: sendAccountChange }, agents, usage, actions, clears, refusals,
+  return { origin: server.origin, close: server.stop, clients, accounts: { ...accounts, send: sendAccountChange }, agents, usage, actions, checks, clears, refusals,
     offerSignIns: () => { offersSignIns = true; } };
 }
 
@@ -408,4 +410,21 @@ usageTest('a refused action on a finding is sent again as a new request', async 
   await expect.poll(() => rig.actions.length).toBe(2);
   expect(rig.actions[1]!.body.action).toBe(UsageFindingAction.DISMISS);
   expect(rig.actions[1]!.key).not.toBe(rig.actions[0]!.key);
+});
+
+usageTest('a limit refresh waits for the signed-in account reading and leaves token share separate', async ({ page, rig }) => {
+  rig.offerSignIns();
+  const watch = await enter(page, rig, '/usage');
+  const account = { ...claude(3000), id: 'sign-in/' + namedSignInId, signInId: namedSignInId, clientId: '' };
+  watch.send({ change: { case: 'all', value: { accounts: [{ ...account, limits: [], observedAt: undefined }, codex] } } });
+  const accounts = page.getByRole('region', { name: 'Accounts', ...exact });
+  await expect(accounts).toContainText('Token share');
+  await expect(accounts).toContainText('Plan limits');
+  const refresh = accounts.getByRole('button', { name: 'Refresh limits', ...exact });
+  await refresh.click();
+  await expect.poll(() => rig.checks).toEqual([namedSignInId]);
+  await expect(accounts.getByRole('button', { name: 'Checking limits…' })).toBeDisabled();
+  watch.send({ change: { case: 'saved', value: account } });
+  await expect(accounts).toContainText('70% left');
+  await expect(refresh).toBeEnabled();
 });

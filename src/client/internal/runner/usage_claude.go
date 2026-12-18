@@ -106,7 +106,7 @@ func readClaudeAccount(ctx context.Context, process *guardProcess, withLimits bo
 		// A signed-in account without a reading keeps its identity.
 		return account, nil
 	}
-	if usage.Available == nil {
+	if usage.Available == nil || !*usage.Available {
 		return account, nil
 	}
 	account.read = true
