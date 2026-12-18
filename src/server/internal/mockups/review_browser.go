@@ -15,6 +15,7 @@ import (
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/display"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 )
 
 func previewSelection(req *linkv1.ReadDesignRecordRequest) (*webv1.OpenMockFrameRequest, error) {
@@ -52,6 +53,12 @@ func (s *Service) reviewPreview(ctx context.Context, q querier, t target, req *l
 	if err != nil {
 		return nil, err
 	}
+	return link.PreparePreview(ctx, func(ctx context.Context) (*linkv1.CallToolResponse, error) {
+		return s.inspectSavedPreview(ctx, t, req, entry, saved)
+	})
+}
+
+func (s *Service) inspectSavedPreview(ctx context.Context, t target, req *linkv1.ReadDesignRecordRequest, entry string, saved mockRevision) (*linkv1.CallToolResponse, error) {
 	handler, suffix := s.previewPage(entry, saved)
 	report, err := s.inspectFrame(ctx, t, handler, suffix, req)
 	if err != nil {

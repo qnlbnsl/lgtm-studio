@@ -184,9 +184,26 @@ func (s *Service) GetStartSecrets(ctx context.Context, req *connect.Request[link
 		})
 }
 
+type previewKey struct{}
+type inspectPreview func(context.Context) (*linkv1.CallToolResponse, error)
+
+// PreparePreview keeps authorization and revision selection inside the link
+// transaction. The browser gets the selected snapshot and the original request
+// context only after commit, so it cannot block the same machine's event stream.
+// The callback must never capture a transaction.
+func PreparePreview(ctx context.Context, inspect func(context.Context) (*linkv1.CallToolResponse, error)) (*linkv1.CallToolResponse, error) {
+	slot, ok := ctx.Value(previewKey{}).(*inspectPreview)
+	if !ok || *slot != nil || inspect == nil {
+		return nil, connect.NewError(connect.CodeInternal, errors.New("The preview request is unavailable."))
+	}
+	*slot = inspect
+	return &linkv1.CallToolResponse{}, nil
+}
+
 // CallTool routes a typed tool request from the authenticated producer of a current start.
 func (s *Service) CallTool(ctx context.Context, req *connect.Request[linkv1.CallToolRequest]) (*connect.Response[linkv1.CallToolResponse], error) {
 	msg := req.Msg
+	var preview inspectPreview
 	response, err := serveUnaryLink(ctx, s, req.Header().Values(linkTokenHeader), validCallTool(msg),
 		func(ctx context.Context, tx *store.Tx, state *State, machineID, admittedRun string) (*linkv1.CallToolResponse, error) {
 			agentState, run, err := readUnaryStart(ctx, tx, machineID, msg.GetAgentId(), msg.GetStartId())
@@ -224,12 +241,29 @@ SELECT agent_starts_received FROM link_connections WHERE machine_id = $1`, machi
 			if state.callTool == nil {
 				return nil, connect.NewError(connect.CodeUnimplemented, errors.New("No part answers tool calls."))
 			}
+			if msg.GetReadDesignRecord().GetKind() == "preview" {
+				preview = nil
+				ctx = context.WithValue(ctx, previewKey{}, &preview)
+			}
 			reply, err := state.callTool(ctx, tx, machineID, msg)
-			if err == nil && reply.GetResult() == nil {
+			if err == nil && preview == nil && reply.GetResult() == nil {
 				return nil, connect.NewError(connect.CodeInternal, errors.New("The tool returned no result or refusal."))
 			}
 			return reply, err
 		})
+	if err == nil && preview != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		result, err := preview(ctx)
+		if err != nil || result.GetResult() == nil {
+			return nil, connect.NewError(connect.CodeInternal, errors.New("The preview could not be inspected."))
+		}
+		if proto.Size(result) > unaryLinkLimit {
+			return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("The link reply is too large."))
+		}
+		return connect.NewResponse(result), nil
+	}
 	if err == nil && msg.GetBrowserTab() != nil {
 		response.Msg = s.browserTab(ctx, msg)
 	}

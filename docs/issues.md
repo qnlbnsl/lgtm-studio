@@ -4996,3 +4996,21 @@ On 2026-12-17, describing a problem on the current tab required the owner to rep
 New Super chat shells now offer a tool that reads the shared page and window size.
 The input holder controls sharing in every deployment mode.
 The client clears the page when sharing stops and rejects a stale snapshot after 45 seconds.
+
+## 2370. A slow preview blocked updates from the same machine
+
+On 2026-12-17, concurrent browser checks on saved mockups repeatedly delayed agent activity and caused the client to reconnect.
+The server held the machine row while waiting for each browser inspection.
+A batch of inspections could prevent the server from applying queued events for several minutes.
+
+In all deployment modes, the server now checks the caller and selects the saved revision inside the transaction.
+It starts the browser after that transaction commits.
+The inspection uses the original request deadline and the selected checkout.
+The reply still has the same size limit.
+A database test holds a browser inspection open while another connection takes the machine lock.
+
+## 2371. The link test missed the saved design reader
+
+On 2026-12-17, the link admission test still expected 49 tools.
+The existing `read_design_record` request at field 59 is the fiftieth tool.
+The test now includes it in all deployment modes.
