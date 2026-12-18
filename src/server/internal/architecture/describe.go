@@ -87,7 +87,8 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 	case running && job.useAgent && (job.planAccepted || job.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_BUILDING):
 		return toolText(toolDescribeLater, false)
 	case running:
-		return toolText(toolJobBusy, false)
+		// The running job has no accepted boundaries yet, so nothing can be described.
+		return toolText(toolDescribeNoPlan, false)
 	default:
 		newest, has, err := newestGraph(ctx, tx, repo.repositoryID)
 		if err != nil {
