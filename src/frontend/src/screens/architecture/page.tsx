@@ -36,7 +36,7 @@ import { AnswerStrip, FlowStrip, NoteStrip, TourStrip, WholeAnswer } from './gui
 import { LIST_ICONS, ListPanel, listCount, listTitle } from './lists';
 import { answerPointers, boardOf, cardsOn, chainOf, fallbacks, flowPointers, marksFor, pathAncestors, pathIn, phaseOf, plain, sharedBoard, stepIn, type Pointer } from './logic';
 import { goBack, guided, lead, LISTS, moveTo, placeAddress, readPlace, settle, TRACED, WHOLE_ANSWER, type PanelName, type Place } from './place';
-import { EndedPanel, FreshnessStrip, JobStrip, RunningPanel, StartPanel, type StartAnalysis } from './start';
+import { EndedPanel, FreshnessStrip, IncompleteStrip, JobStrip, RunningPanel, StartPanel, type StartAnalysis } from './start';
 import '../../css/architecture.css';
 
 const missing = (error: unknown): boolean => ConnectError.from(error).code === Code.NotFound;
@@ -654,6 +654,7 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
     </header>
     <FreshnessStrip s={s} scope={scope} repositoryId={repositoryId} graph={info} freshness={state.freshness} earlier={!!earlier}
       busy={starting} running={running} onStart={onStart} onNewest={() => setPlace((p) => ({ ...p, graph: '' }))} />
+    <IncompleteStrip graph={info} job={state.job} earlier={!!earlier} busy={starting || running} onStart={onStart} />
     <JobStrip job={state.job} busy={starting || running} cancelling={cancelling} error={jobError} notice={jobNotice} onCancel={onCancel} onStart={onStart} />
     {notice && <p class="arch-strip info" role="status">
       <Icon name="info" size={14} /><span class="arch-strip-text">{notice}</span>

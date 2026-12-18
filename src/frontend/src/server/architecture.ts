@@ -102,6 +102,8 @@ export interface AnalysisChoice {
   signInId: string;
   modelId: string;
   effortId: string;
+  /** True runs the agent again on what the ended job kept: its scan, or its graph with missing descriptions. */
+  retry?: boolean;
 }
 
 /** The choices of a job that ended, so that Retry asks for the same analysis. */
@@ -109,6 +111,7 @@ export function choiceOfJob(job: ArchitectureJob): AnalysisChoice {
   return {
     checkout: job.checkout, useAgent: job.useAgent, refresh: job.refresh,
     harness: job.harness, signInId: job.signInId, modelId: job.modelId, effortId: job.effortId,
+    retry: job.retryAvailable,
   };
 }
 
@@ -119,6 +122,7 @@ export function startRequest(repositoryId: string, choice: AnalysisChoice) {
     repositoryId, checkout, useAgent, refresh,
     harness: useAgent ? choice.harness : '', signInId: useAgent ? choice.signInId : '',
     modelId: useAgent ? choice.modelId : '', effortId: useAgent ? choice.effortId : '',
+    retry: useAgent && !!choice.retry,
   };
 }
 
@@ -128,7 +132,7 @@ export function startRequest(repositoryId: string, choice: AnalysisChoice) {
  */
 export function startAnalysis(scope: SessionScope, repositoryId: string, choice: AnalysisChoice): Promise<StartArchitectureAnalysisResponse> {
   const request = startRequest(repositoryId, choice);
-  const intent = 'start:' + JSON.stringify([repositoryId, refKey(choice.checkout), request.useAgent, request.refresh, request.harness, request.signInId, request.modelId, request.effortId]);
+  const intent = 'start:' + JSON.stringify([repositoryId, refKey(choice.checkout), request.useAgent, request.refresh, request.harness, request.signInId, request.modelId, request.effortId, request.retry]);
   return keyed(scope, intent, (options) => scope.clients.architecture.startArchitectureAnalysis(request, options));
 }
 

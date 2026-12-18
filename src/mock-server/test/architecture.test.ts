@@ -4,7 +4,7 @@ import { create, toJson } from '@bufbuild/protobuf';
 import { Code, ConnectError, createClient, createRouterTransport } from '@connectrpc/connect';
 import { AgentService } from '@lgtm/api/agents';
 import {
-  ArchitectureBasis as Basis, ArchitectureBoardSchema, ArchitectureCorrectionKind as CorrectionKind, ArchitectureExportFormat as ExportFormat,
+  ArchitectureAnalysis as Analysis, ArchitectureBasis as Basis, ArchitectureBoardSchema, ArchitectureCorrectionKind as CorrectionKind, ArchitectureExportFormat as ExportFormat,
   ArchitectureFailureKind as FailureKind, ArchitectureGraphSchema, ArchitectureItemKind as Kind, ArchitectureItemSchema, ArchitectureJobStage as Stage,
   ArchitectureJobState as JobState, ArchitectureLinkKind as LinkKind, ArchitectureService, ArchitectureStatus as Status,
   GetArchitectureConnectionResponseSchema, type ArchitectureState,
@@ -373,7 +373,7 @@ test('a job can be cancelled at any stage, and a failure leaves the repository r
     assert.deepEqual([control.state(repositoryId).job!.state, control.state(repositoryId).graph], [JobState.CANCELLED, undefined]);
   }
   await assert.rejects(api.cancelArchitectureAnalysis({ jobId: 'no-such-job' }, key()), refuses(Code.NotFound));
-  for (const [kind, stage] of [[FailureKind.SCAN, Stage.SCANNING], [FailureKind.TOO_LARGE, Stage.TRANSFERRING], [FailureKind.AGENT, Stage.PLANNING], [FailureKind.INTERRUPTED, Stage.BUILDING]] as const) {
+  for (const [kind, stage] of [[FailureKind.SCAN, Stage.SCANNING], [FailureKind.TOO_LARGE, Stage.TRANSFERRING], [FailureKind.INTERRUPTED, Stage.BUILDING]] as const) {
     control.failNext(kind);
     const { job } = await api.startArchitectureAnalysis(request, key());
     assert.equal(job!.failure, FailureKind.UNSPECIFIED);
@@ -384,7 +384,31 @@ test('a job can be cancelled at any stage, and a failure leaves the repository r
   // The retry is a new job, and it succeeds.
   const retry = await api.startArchitectureAnalysis(request, key());
   control.advance(20);
-  assert.deepEqual([retry.alreadyRunning, control.state(repositoryId).job!.state, control.jobs().length], [false, JobState.SUCCEEDED, 10]);
+  assert.deepEqual([retry.alreadyRunning, control.state(repositoryId).job!.state, control.jobs().length], [false, JobState.SUCCEEDED, 9]);
+});
+
+test('an agent without boundaries leaves an incomplete folder map or keeps the good map, and Retry skips the scan', async () => {
+  const { api, control, key } = open();
+  const repositoryId = sample.fresh.id;
+  const request = { repositoryId, checkout: checkout(repositoryId), useAgent: true, ...sample.account };
+  await assert.rejects(api.startArchitectureAnalysis({ ...request, retry: true }, key()), refuses(Code.FailedPrecondition));
+  control.failNext(FailureKind.AGENT, 'The agent ended its turn twice without submitting boundaries.');
+  await api.startArchitectureAnalysis(request, key());
+  control.advance(20);
+  const first = control.state(repositoryId);
+  assert.deepEqual([first.job!.state, first.job!.retryAvailable, first.graph?.analysis, first.graph?.incompleteSentence],
+    [JobState.SUCCEEDED, true, Analysis.FOLDERS, 'The agent ended its turn twice without submitting boundaries.']);
+  const retried = (await api.startArchitectureAnalysis({ ...request, retry: true }, key())).job!;
+  assert.deepEqual([retried.retry, retried.stage], [true, Stage.PLANNING]);
+  control.advance(20);
+  const good = control.state(repositoryId);
+  assert.deepEqual([good.job!.state, good.graph?.analysis], [JobState.SUCCEEDED, Analysis.COMPLETE]);
+  // With a good map, the next agent without boundaries fails and the map stays.
+  control.failNext(FailureKind.AGENT);
+  await api.startArchitectureAnalysis(request, key());
+  control.advance(20);
+  const kept = control.state(repositoryId);
+  assert.deepEqual([kept.job!.state, kept.job!.failure, kept.job!.retryAvailable, kept.graph?.id], [JobState.FAILED, FailureKind.AGENT, true, good.graph?.id]);
 });
 
 test('a refresh keeps the old graph readable, then saves a new revision with the changed files', async () => {

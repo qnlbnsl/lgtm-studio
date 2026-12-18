@@ -6940,6 +6940,8 @@
   "architecture.job.stage_transferring": "The server is receiving the scan",
   "architecture.job.stage_planning": "The agent is naming the parts",
   "architecture.job.stage_building": "The server is checking and saving the graph",
+  "architecture.job.stage_describing": "The agent is describing the files and routes",
+  "architecture.job.described_of": "{done} of {total} described",
   "architecture.job.progress": "Files read",
   "architecture.job.files_of": "{done} of {total} files",
   "architecture.job.reused": {
@@ -6980,6 +6982,10 @@
   },
   "architecture.fresh.agent_reviewed": "The agent reviewed the boundaries.",
   "architecture.fresh.folders_only": "The boundaries follow the folders, and no agent reviewed them.",
+  "architecture.fresh.partial": "The agent drew the boundaries, and its analysis is incomplete.",
+  "architecture.fresh.partial_counts": "The agent drew the boundaries and described {done} of {total} files and routes.",
+  "architecture.analysis.folders_title": "Folder map available · Analysis incomplete",
+  "architecture.analysis.partial_title": "Map available · Descriptions incomplete",
   "architecture.fresh.not_compared": "The checkout has not been compared with the graph yet.",
   "architecture.fresh.current": "The checkout has not changed since.",
   "architecture.fresh.stale": {

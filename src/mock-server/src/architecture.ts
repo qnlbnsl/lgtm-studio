@@ -13,6 +13,11 @@
 //   from a fixture file by architecture-fixture.ts, which documents the shape of that file.
 // - A refresh keeps the newest graph readable and then saves a graph with a new revision and the
 //   changed files as its recent changes.
+// - An agent that gives no boundaries leaves a folder map marked incomplete when the repository has
+//   no graph, and a failed job that keeps the good map otherwise. Either job keeps its scan, so
+//   Retry runs the agent again without the scanning steps.
+// - With the switch `describing`, an analysis with an agent saves its graph first and then
+//   describes the files in steps, as the Go server does.
 // - A question is answered a moment later with a made-up reply and an answer that names items.
 //
 // The switches for tests are the members of `control`. A spec holds the module in its own process
@@ -22,7 +27,7 @@
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import {
-  ArchitectureFailureKind as FailureKind, ArchitectureItemKind as Kind, ArchitectureJobStage as Stage, ArchitectureJobState as JobState,
+  ArchitectureAnalysis as Analysis, ArchitectureFailureKind as FailureKind, ArchitectureItemKind as Kind, ArchitectureJobStage as Stage, ArchitectureJobState as JobState,
   ArchitectureService, type ArchitectureCorrection,
 } from '@lgtm/api/architecture';
 import { fixtureGraph, type GraphFixture } from './architecture-fixture.ts';
@@ -36,6 +41,7 @@ export interface Job {
   refresh: boolean; harness: string; signInId: string; modelId: string; effortId: string; filesDone: number; filesTotal: number; activity: string;
   startedAt: Time; updatedAt: Time; finishedAt?: Time; tokens: bigint; estimatedUsdMicros: bigint; priced: boolean; failure: FailureKind;
   failureSentence: string; graphId: string; warnings: string[]; revision: string; filesReused: number;
+  analysis: Analysis; incompleteSentence: string; retryAvailable: boolean; retry: boolean; descriptionsDone: number; descriptionsRequired: number;
 }
 export interface Answer { id: string; chatId: string; graphId: string; text: string; items: { itemId: string; note: string }[]; walkthrough: boolean; createdAt: Time; unknownItems: string[] }
 export interface Account { harness: string; signInId: string; modelId: string; effortId: string; clientId: string }
@@ -67,15 +73,17 @@ export interface ArchitectureOptions {
   /** Told when a switch changed, so that the records around the module can follow. */
   onSwitch?: (switches: Switches) => void;
 }
-export interface Switches { stepMs: number; unpriced: boolean; clientOffline: boolean }
+export interface Switches { stepMs: number; unpriced: boolean; clientOffline: boolean; describing: boolean }
 
-interface Saved { id: string; reader(): GraphReader }
+/** How far the agent got with a saved graph. A graph without it is an older graph, which the page reads by its flag. */
+interface Analysed { analysis: Analysis; incompleteSentence: string; descriptionsDone: number; descriptionsRequired: number }
+interface Saved { id: string; reader(): GraphReader; analysed?: Analysed }
 interface Repo {
   id: string; name: string; checkout?: unknown; clientId: string; clientName: string; model: () => GraphModel; fixture?: GraphFixture;
   graphs: Saved[]; job?: Job; plan?: Step[]; corrections: Correction[]; version: number; answers: Answer[]; chatId: string; agentId: string;
   head: string; changed: string[]; checkedAt: number; watchers: Set<() => void>; built: number;
 }
-interface Step { stage: Stage; activity: string; files?: number; tokens?: number; fail?: { kind: FailureKind; sentence: string } }
+interface Step { stage: Stage; activity: string; files?: number; tokens?: number; fail?: { kind: FailureKind; sentence: string }; described?: number }
 
 const KEY = 'Lgtm-Request-Key';
 const FAILURES: Record<number, { at: Stage; sentence: string }> = {
@@ -101,7 +109,7 @@ const bytes = (text: string) => new TextEncoder().encode(text).length;
 
 /** The mock Architecture service. `register` has the shape of the other mock modules. */
 export function sampleArchitecture(options: ArchitectureOptions = {}) {
-  const switches: Switches = { stepMs: options.stepMs ?? 600, unpriced: false, clientOffline: false };
+  const switches: Switches = { stepMs: options.stepMs ?? 600, unpriced: false, clientOffline: false, describing: false };
   const repos = new Map<string, Repo>();
   const graphs = new Map<string, { repo: Repo; saved: Saved }>();
   const jobs: Job[] = [];
@@ -169,9 +177,10 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
     checked: !switches.clientOffline, checkedAt: timestampFromMs(switches.clientOffline ? repo.checkedAt : (repo.checkedAt = Date.now())),
     stale: repo.changed.length > 0, revision: repo.head, changedFiles: repo.changed.length, paths: repo.changed.slice(0, 20), clientOnline: !switches.clientOffline,
   };
+  const infoOf = (saved: Saved) => ({ ...saved.reader().info(), ...saved.analysed });
   const stateOf = (repo: Repo) => ({
-    repositoryId: repo.id, graph: repo.graphs[0]?.reader().info(), job: repo.job && { ...repo.job }, freshness: freshness(repo), chatId: repo.chatId, agentId: repo.agentId,
-    answers: repo.answers.slice(0, 8), history: repo.graphs.slice(1, 11).map((saved) => saved.reader().info()),
+    repositoryId: repo.id, graph: repo.graphs[0] && infoOf(repo.graphs[0]), job: repo.job && { ...repo.job }, freshness: freshness(repo), chatId: repo.chatId, agentId: repo.agentId,
+    answers: repo.answers.slice(0, 8), history: repo.graphs.slice(1, 11).map(infoOf),
   });
   const tell = (repo: Repo) => { for (const watcher of repo.watchers) watcher(); };
   const tellAll = () => { for (const repo of repos.values()) tell(repo); };
@@ -195,19 +204,65 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
     tell(repo);
   };
   const fail = (repo: Repo, job: Job, kind: FailureKind, sentence: string) => end(repo, job, JobState.FAILED, { failure: kind, failureSentence: sentence, activity: '' });
+  // An agent that gives no accepted boundaries never passes as an analysis. A first analysis keeps a folder map marked
+  // incomplete, and a repository with a map that an agent drew keeps that map. The job keeps its scan for Retry.
+  const noBoundaries = (repo: Repo, job: Job, sentence: string) => {
+    const newest = repo.graphs[0];
+    if (newest?.reader().info()['agentReviewed'] && newest.analysed?.analysis !== Analysis.FOLDERS) {
+      return end(repo, job, JobState.FAILED, {
+        failure: FailureKind.AGENT, failureSentence: `${sentence} The earlier map stays, and Retry runs the agent again on the same scan.`,
+        activity: '', analysis: Analysis.FOLDERS, incompleteSentence: sentence, retryAvailable: job.useAgent,
+      });
+    }
+    const saved = saveGraph(repo, { ...job, useAgent: false }, [], Date.now());
+    saved.analysed = { analysis: Analysis.FOLDERS, incompleteSentence: sentence, descriptionsDone: 0, descriptionsRequired: 0 };
+    return end(repo, job, JobState.SUCCEEDED, { graphId: saved.id, activity: '', filesDone: job.filesTotal, analysis: Analysis.FOLDERS, incompleteSentence: sentence, retryAvailable: job.useAgent });
+  };
   const tick = (repo: Repo, job: Job) => {
     if (repo.job !== job || job.state !== JobState.RUNNING) return;
     if (switches.clientOffline && job.stage === Stage.SCANNING) return fail(repo, job, FailureKind.CLIENT_OFFLINE, FAILURES[FailureKind.CLIENT_OFFLINE]!.sentence);
     const step = repo.plan!.shift();
+    if (!step && job.stage === Stage.DESCRIBING) {
+      const saved = repo.graphs.find((one) => one.id === job.graphId)!;
+      saved.analysed = { analysis: Analysis.COMPLETE, incompleteSentence: '', descriptionsDone: job.descriptionsRequired, descriptionsRequired: job.descriptionsRequired };
+      return end(repo, job, JobState.SUCCEEDED, { activity: '', analysis: Analysis.COMPLETE, descriptionsDone: job.descriptionsRequired, retryAvailable: false });
+    }
     if (!step) {
       // The job is done: the new graph takes the place of the old one, which stays in the history.
       const refresh = repo.graphs.length > 0;
       const changes = refresh ? (repo.changed.length ? repo.changed : repo.model().nodes.filter((node) => node.kind === Kind.FILE).slice(3, 5).map((node) => node.path!)) : [];
       repo.changed = [];
       const saved = saveGraph(repo, job, changes.map((path) => ({ path, change: 'changed' })), Date.now());
+      if (job.useAgent) {
+        const required = (saved.reader().info()['counts'] as { files?: number } | undefined)?.files ?? 0;
+        if (switches.describing && required > 0) {
+          // The graph is saved at once, and the agent describes its files in batches of 40.
+          const sentence = `${required} of ${required} files and routes still have no accepted description.`;
+          saved.analysed = { analysis: Analysis.PARTIAL, incompleteSentence: sentence, descriptionsDone: 0, descriptionsRequired: required };
+          Object.assign(job, { graphId: saved.id, stage: Stage.DESCRIBING, analysis: Analysis.PARTIAL, incompleteSentence: sentence, descriptionsDone: 0, descriptionsRequired: required });
+          for (let done = Math.min(40, required); ; done = Math.min(done + 40, required)) {
+            repo.plan!.push({ stage: Stage.DESCRIBING, activity: `The agent describes the files and routes: ${done} of ${required}.`, described: done });
+            if (done >= required) break;
+          }
+          job.activity = `The agent describes the files and routes: 0 of ${required}.`;
+          tell(repo);
+          soon(1, () => tick(repo, job));
+          return;
+        }
+        saved.analysed = { analysis: Analysis.COMPLETE, incompleteSentence: '', descriptionsDone: required, descriptionsRequired: required };
+        Object.assign(job, { analysis: Analysis.COMPLETE, descriptionsDone: required, descriptionsRequired: required });
+      } else Object.assign(job, { analysis: Analysis.SCAN_ONLY });
       return end(repo, job, JobState.SUCCEEDED, { graphId: saved.id, activity: '', filesDone: job.filesTotal, warnings: job.useAgent ? [] : ['No agent reviewed the boundaries. They follow the folders.'] });
     }
+    if (step.fail?.kind === FailureKind.AGENT) return noBoundaries(repo, job, step.fail.sentence);
     if (step.fail) return fail(repo, job, step.fail.kind, step.fail.sentence);
+    if (step.described !== undefined) {
+      const saved = repo.graphs.find((one) => one.id === job.graphId)!;
+      const left = job.descriptionsRequired - step.described;
+      job.descriptionsDone = step.described;
+      job.incompleteSentence = left > 0 ? `${left} of ${job.descriptionsRequired} files and routes still have no accepted description.` : '';
+      saved.analysed = { analysis: Analysis.PARTIAL, incompleteSentence: job.incompleteSentence, descriptionsDone: step.described, descriptionsRequired: job.descriptionsRequired };
+    }
     job.stage = step.stage; job.activity = step.activity; job.updatedAt = timestampFromMs(Date.now());
     if (step.files !== undefined) job.filesDone = step.files;
     if (step.tokens) {
@@ -352,9 +407,18 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
           effortId: req.useAgent ? req.effortId : '', filesDone: 0, filesTotal: files, activity: 'Waiting for the client to start the scan.', startedAt: now, updatedAt: now, tokens: 0n,
           estimatedUsdMicros: 0n, priced: !switches.unpriced, failure: FailureKind.UNSPECIFIED, failureSentence: '', graphId: '', warnings: [], revision: repo.head,
           filesReused: refresh ? Math.max(0, files - Math.max(repo.changed.length, 2)) : 0,
+          analysis: Analysis.UNSPECIFIED, incompleteSentence: '', retryAvailable: false, retry: false, descriptionsDone: 0, descriptionsRequired: 0,
         };
+        const kept = req.retry ? jobs.filter((one) => one.repositoryId === repo.id).at(-1) : undefined;
+        if (req.retry && !kept?.retryAvailable) throw new ConnectError('Nothing is kept to retry. Start a new analysis.', Code.FailedPrecondition);
+        if (kept) kept.retryAvailable = false;
         repo.job = job;
         repo.plan = stepsOf(repo, job);
+        if (kept) {
+          // A retry runs the agent again on the kept scan, so the scanning steps are left out.
+          Object.assign(job, { retry: true, filesDone: files, stage: Stage.PLANNING, activity: 'Preparing the scan for the agent.' });
+          repo.plan = repo.plan.filter((step) => step.stage !== Stage.SCANNING && step.stage !== Stage.TRANSFERRING);
+        }
         if (failNext) {
           // The job fails at the first step of the stage where such a failure happens, or at its last step.
           const planned = failNext;
@@ -515,6 +579,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
       if (query.step !== undefined) control.set({ stepMs: Math.max(0, Number(query.step) || 0) });
       if (query.unpriced !== undefined) control.set({ unpriced: query.unpriced === '1' });
       if (query.offline !== undefined) control.set({ clientOffline: query.offline === '1' });
+      if (query.describing !== undefined) control.set({ describing: query.describing === '1' });
       if (query.fail !== undefined) { if (kinds[query.fail]) control.failNext(kinds[query.fail]!); else failNext = undefined; }
       if (query.stale) control.stale(query.stale, query.paths ? query.paths.split(',') : undefined);
       if (query.advance !== undefined) control.advance(Number(query.advance) || 1);

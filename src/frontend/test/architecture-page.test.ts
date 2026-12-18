@@ -234,7 +234,7 @@ describe('the Architecture page', () => {
     await shown('Analysing the repository');
     expect(architecture.startArchitectureAnalysis).toHaveBeenCalledTimes(1);
     const [request, options] = architecture.startArchitectureAnalysis.mock.calls[0]!;
-    expect(request).toEqual({ repositoryId: 'repo', checkout: expect.objectContaining(folder('main')), useAgent: true, refresh: false, ...account });
+    expect(request).toEqual({ repositoryId: 'repo', checkout: expect.objectContaining(folder('main')), useAgent: true, refresh: false, ...account, retry: false });
     expect(options.headers['Lgtm-Request-Key']).toMatch(/^[0-9a-f]{32}$/);
     // The job that the answer named is shown, and the start panel is gone with its Start button.
     expect(root.querySelector('form.arch-start')).toBeNull();
@@ -308,7 +308,7 @@ describe('the Architecture page', () => {
     button('Retry').click();
     await shown('Analysing the repository');
     expect(architecture.startArchitectureAnalysis.mock.calls[0]![0]).toEqual({
-      repositoryId: 'repo', checkout: expect.objectContaining(folder('main')), useAgent: true, refresh: false, harness: 'codex', signInId: 'account-9', modelId: 'model-x', effortId: 'high',
+      repositoryId: 'repo', checkout: expect.objectContaining(folder('main')), useAgent: true, refresh: false, harness: 'codex', signInId: 'account-9', modelId: 'model-x', effortId: 'high', retry: false,
     });
   });
 

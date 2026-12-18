@@ -4,7 +4,7 @@
 // which view the page shows, what a failure says, where an item sits in the graph, and which cards a tour, a flow or
 // an answer marks on the board that is open.
 import {
-  ArchitectureBasis, ArchitectureFailureKind, ArchitectureJobStage, ArchitectureJobState, ArchitectureLinkKind,
+  ArchitectureAnalysis, ArchitectureBasis, ArchitectureFailureKind, ArchitectureJobStage, ArchitectureJobState, ArchitectureLinkKind,
   type ArchitectureAnswer, type ArchitectureBoard, type ArchitectureCrumb, type ArchitectureEstimate, type ArchitectureFlow,
   type ArchitectureFlowStep, type ArchitectureFreshness, type ArchitectureGraphInfo, type ArchitectureJob, type ArchitectureState,
 } from '@lgtm/api/architecture';
@@ -43,6 +43,7 @@ export function stageWord(stage: ArchitectureJobStage): string {
     case ArchitectureJobStage.TRANSFERRING: return t('architecture.job.stage_transferring');
     case ArchitectureJobStage.PLANNING: return t('architecture.job.stage_planning');
     case ArchitectureJobStage.BUILDING: return t('architecture.job.stage_building');
+    case ArchitectureJobStage.DESCRIBING: return t('architecture.job.stage_describing');
     default: return t('architecture.job.stage_starting');
   }
 }
@@ -98,6 +99,40 @@ export function agentTokensText(estimate: ArchitectureEstimate): string {
 /** A commit in the short form that the product shows. */
 export const shortRevision = (revision: string): string => revision.slice(0, 8);
 
+// ---- how far the agent got ------------------------------------------------------------------------------
+
+/**
+ * How far the agent got with a graph. A graph saved before the server recorded it has no analysis, and its flag of
+ * the agent's review decides, as it did then.
+ */
+export function analysisOf(graph: ArchitectureGraphInfo): ArchitectureAnalysis {
+  if (graph.analysis !== ArchitectureAnalysis.UNSPECIFIED) return graph.analysis;
+  return graph.agentReviewed ? ArchitectureAnalysis.COMPLETE : ArchitectureAnalysis.SCAN_ONLY;
+}
+
+/** The line of the freshness strip that says who drew the boundaries. */
+function analysisLine(graph: ArchitectureGraphInfo): string {
+  switch (analysisOf(graph)) {
+    case ArchitectureAnalysis.COMPLETE: return t('architecture.fresh.agent_reviewed');
+    case ArchitectureAnalysis.PARTIAL: return graph.descriptionsRequired
+      ? t('architecture.fresh.partial_counts', { done: graph.descriptionsDone, total: graph.descriptionsRequired })
+      : t('architecture.fresh.partial');
+    default: return t('architecture.fresh.folders_only');
+  }
+}
+
+/** The strip of a graph whose analysis is incomplete: what is there, and why the rest is missing. Null when nothing is missing. */
+export interface IncompleteView { title: string; sentence: string }
+
+export function incompleteView(graph: ArchitectureGraphInfo): IncompleteView | null {
+  const analysis = analysisOf(graph);
+  if (analysis !== ArchitectureAnalysis.PARTIAL && analysis !== ArchitectureAnalysis.FOLDERS) return null;
+  return {
+    title: analysis === ArchitectureAnalysis.FOLDERS ? t('architecture.analysis.folders_title') : t('architecture.analysis.partial_title'),
+    sentence: graph.incompleteSentence.trim(),
+  };
+}
+
 // ---- freshness -------------------------------------------------------------------------------------------
 
 /** What the strip above the board says about the graph and its checkout. */
@@ -117,7 +152,7 @@ export function freshnessView(graph: ArchitectureGraphInfo, freshness: Architect
     ? t('architecture.fresh.drawn_from_branch', { revision, branch: graph.branch })
     : t('architecture.fresh.drawn_from', { revision }));
   if (graph.dirty) lines.push(t('architecture.fresh.dirty', { count: graph.dirtyFiles }));
-  lines.push(graph.agentReviewed ? t('architecture.fresh.agent_reviewed') : t('architecture.fresh.folders_only'));
+  lines.push(analysisLine(graph));
   const client = graph.clientName || t('architecture.words.the_client');
   let tone: FreshnessView['tone'] = 'unknown';
   if (!freshness) lines.push(t('architecture.fresh.not_compared'));

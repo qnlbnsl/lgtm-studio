@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import {
-  ArchitectureAnswerSchema, ArchitectureBasis, ArchitectureBoardSchema, ArchitectureExportFormat, ArchitectureFailureKind, ArchitectureFlowSchema,
+  ArchitectureAnalysis, ArchitectureAnswerSchema, ArchitectureBasis, ArchitectureBoardSchema, ArchitectureExportFormat, ArchitectureFailureKind, ArchitectureFlowSchema,
   ArchitectureFreshnessSchema, ArchitectureGraphInfoSchema, ArchitectureGraphSchema, ArchitectureJobSchema, ArchitectureJobStage, ArchitectureJobState,
   ArchitectureLinkKind, ArchitectureStateSchema, ExportArchitectureResponseSchema, GetArchitectureBoardResponseSchema, GetArchitectureGraphResponseSchema,
   SaveArchitectureCorrectionResponseSchema, StartArchitectureAnalysisResponseSchema, WatchArchitectureResponseSchema, type WatchArchitectureResponse,
@@ -14,7 +14,7 @@ import {
 import type { SessionScope } from '../src/server/sync';
 import { linkKey } from '../src/screens/architecture/board/types';
 import {
-  answerPointers, boardOf, cardFor, chainOf, costText, crossingText, failureText, fallbacks, firstWords, flowPointers, freshnessView, marksFor, pathAncestors, pathIn,
+  analysisOf, answerPointers, boardOf, cardFor, incompleteView, chainOf, costText, crossingText, failureText, fallbacks, firstWords, flowPointers, freshnessView, marksFor, pathAncestors, pathIn,
   phaseOf, plain, sharedBoard, stepReach,
 } from '../src/screens/architecture/logic';
 import { goBack, guided, HOME, lead, moveTo, placeAddress, readPlace, settle, WHOLE_ANSWER, writePlace } from '../src/screens/architecture/place';
@@ -80,14 +80,17 @@ describe('starting an analysis', () => {
     const reply = await startAnalysis(scopeWith({ startArchitectureAnalysis: start }), 'repo', agentChoice);
     expect(reply.job?.id).toBe('job-1');
     const [request, options] = start.mock.calls[0]! as unknown as [Record<string, unknown>, { headers: Record<string, string> }];
-    expect(request).toEqual({ repositoryId: 'repo', checkout: folder('main'), useAgent: true, refresh: false, harness: 'claude', signInId: 'account-1', modelId: 'model-a', effortId: 'high' });
+    expect(request).toEqual({ repositoryId: 'repo', checkout: folder('main'), useAgent: true, refresh: false, harness: 'claude', signInId: 'account-1', modelId: 'model-a', effortId: 'high', retry: false });
     expect(options.headers['Lgtm-Request-Key']).toMatch(/^[0-9a-f]{32}$/);
   });
 
   it('names no account for a scan alone', () => {
     expect(startRequest('repo', { ...agentChoice, useAgent: false })).toEqual({
-      repositoryId: 'repo', checkout: folder('main'), useAgent: false, refresh: false, harness: '', signInId: '', modelId: '', effortId: '',
+      repositoryId: 'repo', checkout: folder('main'), useAgent: false, refresh: false, harness: '', signInId: '', modelId: '', effortId: '', retry: false,
     });
+    // A retry runs only an agent again.
+    expect(startRequest('repo', { ...agentChoice, useAgent: false, retry: true }).retry).toBe(false);
+    expect(startRequest('repo', { ...agentChoice, retry: true }).retry).toBe(true);
   });
 
   it('keeps the key of a call that got no answer, and takes a new key after an answer', async () => {
@@ -108,7 +111,9 @@ describe('starting an analysis', () => {
 
   it('retries with the choices of the job that ended', () => {
     const job = create(ArchitectureJobSchema, { checkout: folder('main'), useAgent: true, refresh: true, harness: 'codex', signInId: 'a', modelId: 'm', effortId: 'e' });
-    expect(choiceOfJob(job)).toEqual({ checkout: job.checkout, useAgent: true, refresh: true, harness: 'codex', signInId: 'a', modelId: 'm', effortId: 'e' });
+    expect(choiceOfJob(job)).toEqual({ checkout: job.checkout, useAgent: true, refresh: true, harness: 'codex', signInId: 'a', modelId: 'm', effortId: 'e', retry: false });
+    // A job that kept its scan or its partial graph retries on it.
+    expect(choiceOfJob({ ...job, retryAvailable: true }).retry).toBe(true);
   });
 });
 
@@ -410,5 +415,23 @@ describe('the list of Design pages', () => {
 
   it('reads a graph without its lists as a graph', () => {
     expect(create(ArchitectureGraphSchema, { info: { id: 'g1' } }).info?.id).toBe('g1');
+  });
+});
+
+describe('how far the agent got', () => {
+  const info = (fields: Parameters<typeof create<typeof ArchitectureGraphInfoSchema>>[1]) => create(ArchitectureGraphInfoSchema, fields);
+  it('reads an older saved graph by its flag, and never calls it incomplete', () => {
+    expect(analysisOf(info({ agentReviewed: true }))).toBe(ArchitectureAnalysis.COMPLETE);
+    expect(analysisOf(info({ agentReviewed: false }))).toBe(ArchitectureAnalysis.SCAN_ONLY);
+    expect(incompleteView(info({ agentReviewed: true }))).toBeNull();
+    expect(freshnessView(info({ agentReviewed: true }), undefined).lines).toContain('The agent reviewed the boundaries.');
+  });
+  it('names a folder map and a partial map with the reason of the server', () => {
+    const folders = info({ analysis: ArchitectureAnalysis.FOLDERS, incompleteSentence: 'The agent could not start on the chosen client and account.' });
+    expect(incompleteView(folders)).toEqual({ title: 'Folder map available · Analysis incomplete', sentence: 'The agent could not start on the chosen client and account.' });
+    const partial = info({ analysis: ArchitectureAnalysis.PARTIAL, agentReviewed: true, descriptionsDone: 120, descriptionsRequired: 450, incompleteSentence: '330 of 450 files and routes still have no accepted description.' });
+    expect(incompleteView(partial)?.title).toBe('Map available · Descriptions incomplete');
+    expect(freshnessView(partial, undefined).lines).toContain('The agent drew the boundaries and described 120 of 450 files and routes.');
+    expect(incompleteView(info({ analysis: ArchitectureAnalysis.COMPLETE, agentReviewed: true }))).toBeNull();
   });
 });
