@@ -4861,3 +4861,14 @@ On 2026-12-17, the client test `TestCodexRenewalReachesTheServer` failed on the 
 The test starts from revision 5.
 The simulated server returns the base revision plus one.
 The test still expects revision 1.
+
+## 2356. The import lead mistook a scouting flag for a missing reviewer model
+
+On 2026-12-17, an import lead retried a review with three complexities after its client restarted.
+Each attempt included the scouting flag `read_only_boundary`.
+Studio returned a model availability error before it tried to select a model.
+The server now accepts the redundant flag when it already enforces read-only reviewer permissions.
+It still checks the reviewed subject, model policy, capabilities and permissions.
+An incompatible boundary now returns an argument error.
+The initial handoff and later reminders give the lead the same reviewer instructions.
+The fix applies to both personal and shared servers.

@@ -87,7 +87,7 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 		if err != nil {
 			return err
 		}
-		next = "Integrate the team's work locally and start a read-only reviewer with reviewed_subject_id " + team + "."
+		next = "Integrate the team's work locally. " + importReviewerStart(team)
 	case phase == "collect":
 		if paused, err := importReviewPause(ctx, tx, id, w, ""); err != nil || paused {
 			return err

@@ -598,7 +598,7 @@ SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs 
 		if err != nil {
 			return err
 		}
-		return b.tellProjectLead(ctx, tx, p, "Deliverable "+sprint.label()+" is awaiting independent review. Integrate its commits into your local import branch first. Then call start_worker with role reviewer, reviewed_subject_id "+team+", permission_level read_only, the appropriate work_area, complexity and complexity_reason. Omit sprint_id, task_id and branch. The review runs read-only in the import checkout. Studio supplies the review brief and applies the verdict. Keep the team available for fixes. Team evidence:\n"+out.text)
+		return b.tellProjectLead(ctx, tx, p, "Deliverable "+sprint.label()+" is awaiting independent review. Integrate its commits into your local import branch first. "+importReviewerStart(team)+" Studio applies the verdict. Keep the team available for fixes. Team evidence:\n"+out.text)
 	}
 	if p.Import && out.reviewed && phase.GetId() == "collect" {
 		if strings.HasPrefix(out.text, importPaused) {

@@ -121,3 +121,37 @@ func TestStartWorkerSelection(t *testing.T) {
 		requireWorkerRefusal(t, err, linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE)
 	})
 }
+
+func TestWorkerScoutingBoundary(t *testing.T) {
+	const (
+		reviewer = webv1.AgentRole_AGENT_ROLE_REVIEWER
+		builder  = webv1.AgentRole_AGENT_ROLE_BUILDER
+		readOnly = webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
+		reviews  = webv1.ModelCapability_MODEL_CAPABILITY_REVIEWS
+		scouting = webv1.ModelCapability_MODEL_CAPABILITY_READ_ONLY_SCOUTING
+		writes   = webv1.ModelCapability_MODEL_CAPABILITY_WRITES_CODE
+	)
+	for _, tc := range []struct {
+		name    string
+		role    webv1.AgentRole
+		level   webv1.PermissionLevel
+		caps    []webv1.ModelCapability
+		want    bool
+		refusal error
+	}{
+		{"read only import reviewer", reviewer, readOnly, []webv1.ModelCapability{reviews}, false, nil},
+		{"reviewer without extra capabilities", reviewer, readOnly, nil, false, nil},
+		{"cannot drop requested restriction", reviewer, webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS, []webv1.ModelCapability{reviews}, false, errWorkerBoundary},
+		{"scout", builder, readOnly, []webv1.ModelCapability{scouting}, true, nil},
+		{"builder lacks scouting", builder, readOnly, nil, false, errWorkerBoundary},
+		{"builder writes", builder, readOnly, []webv1.ModelCapability{scouting, writes}, false, errWorkerBoundary},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			request := WorkerStart{Role: tc.role, PermissionLevel: tc.level, RequiredCapabilities: tc.caps, ReadOnlyBoundary: true}
+			got, err := request.scoutingBoundary()
+			if got != tc.want || err != tc.refusal {
+				t.Fatalf("scouting = %v, refusal = %v", got, err)
+			}
+		})
+	}
+}

@@ -922,7 +922,9 @@ func addModelToolFields(schema map[string]any, message protoreflect.MessageDescr
 			properties[name] = map[string]any{"type": "string", "maxLength": 128, "description": "The exact saved identifier."}
 		case "classification_revision":
 			properties[name] = map[string]any{"type": "integer", "minimum": 0, "description": "The saved classification revision."}
-		case "read_only_boundary", "whole_flow_review":
+		case "read_only_boundary":
+			properties[name] = map[string]any{"type": "boolean", "description": "Only for scouting builders with read_only_scouting and no writes_code. Omit for reviewers. Use permission_level read_only for a read-only review."}
+		case "whole_flow_review":
 			properties[name] = map[string]any{"type": "boolean", "description": "The classification boundary for this work."}
 		case "continuation", "author_continuation", "continuations":
 			node := modelBindingSchema()

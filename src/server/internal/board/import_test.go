@@ -141,6 +141,18 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 					if _, err := b.MoveSprint(ctx, tx, "builder-1", &linkv1.MoveSprintRequest{SprintId: sprint, ToPhaseId: "verify", Output: "Local mockup commit"}); err != nil {
 						t.Fatal(err)
 					}
+					if !strings.Contains(f.told[len(f.told)-1], importReviewerStart("builder-1")) {
+						t.Fatal("missing review instructions on submission")
+					}
+					if err := b.ContinueImport(ctx, tx, "lead-1"); err != nil {
+						t.Fatal(err)
+					}
+					reminder := f.told[len(f.told)-1]
+					for _, part := range []string{"Continue the approved import", "reviewed_subject_id builder-1", "permission_level read_only", "work_area", "complexity_reason", "Omit read_only_boundary"} {
+						if !strings.Contains(reminder, part) {
+							t.Fatalf("missing %q in review reminder %q", part, reminder)
+						}
+					}
 					r, err := PrepareImportReview(ctx, tx, "lead-1", "builder-1")
 					if err != nil || r.Sprint != sprint || !strings.Contains(r.Brief, "Capture the app") {
 						t.Fatalf("review missing %v %v", err, r)

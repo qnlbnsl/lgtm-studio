@@ -73,6 +73,11 @@ On failure use {"pass":false,"checks":[],"findings":["actionable failure and pro
 	return r, nil
 }
 
+// Initial handoff, recovery and retry must give the lead the same tool arguments.
+func importReviewerStart(team string) string {
+	return "Call start_worker with role reviewer, reviewed_subject_id " + team + ", permission_level read_only, work_area, complexity and complexity_reason. Omit read_only_boundary, sprint_id, task_id and branch. Studio chooses the model and supplies the review brief. The reviewer runs read-only in the import checkout."
+}
+
 func reviewRecordInstructions(records string) string {
 	if records == "" {
 		return ""
@@ -171,7 +176,7 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 		if err != nil {
 			return false, err
 		}
-		return true, b.tellProjectLead(ctx, tx, p, text+" The submission is still waiting for verification. Start a fresh reviewer with reviewed_subject_id "+team+". Do not redo the implementation.")
+		return true, b.tellProjectLead(ctx, tx, p, text+" The submission is still waiting for verification. Start a fresh reviewer. "+importReviewerStart(team)+" Do not redo the implementation.")
 	}
 	state := "verified"
 	if !pass {
