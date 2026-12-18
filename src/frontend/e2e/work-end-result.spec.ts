@@ -350,3 +350,55 @@ endResultTest('a project past Define opens on its Command center from a page tha
   rig.stages.start([agreedStage]);
   await expect.poll(() => new URL(page.url()).hash).toBe(`#${root}/center`);
 });
+
+endResultTest('a long replacement keeps the decision visible and discloses every check without changing a choice', async ({ page, rig }) => {
+  const view = await openEndResult(page, rig);
+  await expect(view.locator('.mc-doc-head .badge')).toHaveText('Draft 2');
+  const checks = [
+    '[screens:37] Keep both screen inventories.',
+    'Use the same dialog and panel hosts as the application.',
+    'In the questions demo, Discuss opens a thread.',
+    'In the changes demo, Discard opens a confirmation without changing files.',
+    'Keep the previous tab fixes.',
+    'Collect evidence for each control.',
+    'Run the local page check.',
+    'Record each field.',
+    'Keep changes inside the mockups folder. ' + 'a'.repeat(240),
+  ];
+  const intro = 'Amend statement 2: Record sample pages for the project screens, built from the real components. This allows one more fix-and-review round and adds these checks:';
+  const amendment = { number: 7, text: [intro, ...checks].join('\n- '), proposed: true, pending: true,
+    failurePrevented: 'Two controls do nothing.', ownerWork: 'One decision.', canDefer: true };
+  rig.stages.save({ ...agreedStage, endResult: { ...agreedStage.endResult, revision: 3, statements: [...draft.endResult.statements, amendment] } });
+  const card = view.locator('.mc-proposals');
+  await expect(card.getByRole('heading', { name: 'Allow one more fix and review?' })).toBeVisible();
+  await expect(card).toContainText('Replaces statement 2');
+  await expect(card.locator('.mc-examples li')).toHaveText(checks.slice(2, 4));
+  const details = card.locator('details');
+  await expect(details.locator('p')).toBeHidden();
+  const accept = card.getByRole('radio', { name: 'Accept' });
+  await expect(accept).not.toBeChecked();
+  await expect(accept).toBeInViewport();
+  await accept.check();
+  await details.locator('summary').click();
+  await expect(details.locator('p')).toHaveText(intro);
+  await expect(details.locator('li')).toHaveText(checks);
+  await expect(details.locator('dd')).toHaveText(['Two controls do nothing.', 'One decision.', 'Yes']);
+  expect(await card.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await details.locator('summary').click();
+  await expect(accept).toBeChecked();
+  expect(rig.agree.calls).toHaveLength(0);
+});
+
+endResultTest('long proposals keep the original terms and do not assume a review retry', async ({ page, rig }) => {
+  const view = await openEndResult(page, rig);
+  await expect(view.locator('.mc-doc-head .badge')).toHaveText('Draft 2');
+  const text = 'Publish a report, but only on the first weekday. ' + 'Keep all previous reports. '.repeat(8).trim();
+  const proposal = { number: 7, text, proposed: true, pending: true, ownerWork: 'Read it each month.', canDefer: false };
+  rig.stages.save({ ...draft, endResult: { ...draft.endResult, revision: 3, statements: [proposal] } });
+  const card = view.locator('.mc-proposals');
+  await expect(card.locator('h4')).toHaveText('Publish a report, but only on the first weekday.');
+  await card.getByText('Full proposal and impact').click();
+  await expect(card.locator('details p')).toHaveText(text);
+  await expect(card.getByText(proposal.ownerWork)).toBeVisible();
+  await expect(card.getByRole('radio', { checked: true })).toHaveCount(0);
+});
