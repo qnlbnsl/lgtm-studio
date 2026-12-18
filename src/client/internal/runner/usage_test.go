@@ -731,3 +731,40 @@ func TestOverlappingUsageReadsStayWithTheirAccountAndRevision(t *testing.T) {
 		t.Fatal("missing first probe")
 	}
 }
+
+func TestUsageRefreshAfterTurn(t *testing.T) {
+	var u runnerUsage
+	now := time.Now()
+	for _, harness := range []string{"claude", "codex"} {
+		account := strings.Repeat("a", 64)
+		u.bindSignIn("a", harness, account, "first")
+		u.bindSignIn("b", harness, account, "first")
+		turn := &linkv1.TurnEnded{StartId: "a", Outcome: linkv1.TurnOutcome_TURN_OUTCOME_FINISHED}
+		if binding, id, refresh := u.refreshAfter(turn, now); !refresh || binding.harness != harness || id != "first" {
+			t.Fatalf("Missing refresh for %s", harness)
+		}
+		turn.StartId = "b"
+		if _, _, refresh := u.refreshAfter(turn, now.Add(time.Minute)); refresh {
+			t.Fatal("Concurrent workers requested duplicate probes")
+		}
+		turn.Outcome = linkv1.TurnOutcome_TURN_OUTCOME_NO_USAGE_LEFT
+		if _, _, refresh := u.refreshAfter(turn, now.Add(time.Minute)); !refresh {
+			t.Fatal("An unexplained refusal must bypass the cooldown")
+		}
+		turn.Outcome = linkv1.TurnOutcome_TURN_OUTCOME_FINISHED
+		if _, _, refresh := u.refreshAfter(turn, now.Add(5*time.Minute)); !refresh {
+			t.Fatal("A new reading is due")
+		}
+		u.forget("b")
+		if _, _, refresh := u.refreshAfter(turn, now.Add(time.Hour)); refresh {
+			t.Fatal("A forgotten start must not read an account")
+		}
+	}
+}
+
+func TestCodexEmptyBucketsKeepDefaultWindow(t *testing.T) {
+	account, _ := runCodexProbe(t, `{"accountId":"fixture","rateLimitsByLimitId":{},"rateLimits":{"primary":{"usedPercent":17,"windowDurationMins":300}}}`)
+	if len(account.limits) != 1 || account.limits[0].GetUsedBasisPoints() != 1700 {
+		t.Fatalf("Missing fallback reading: %v", account.limits)
+	}
+}

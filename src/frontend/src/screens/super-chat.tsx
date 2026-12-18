@@ -26,6 +26,7 @@ export function SuperChat({ s, active, visible }: { s: State; active: boolean; v
   const [resume, setResume] = useState(true);
   const [session, setSession] = useState('');
   const [selected, select] = useState('');
+  const [gap, setGap] = useState('');
   const [selection, setSelection] = useState<Terminal>();
   const [ending, confirmEnd] = useState('');
   const [pending, wait] = useState(false);
@@ -80,6 +81,9 @@ export function SuperChat({ s, active, visible }: { s: State; active: boolean; v
       <button class="btn sm" onClick={() => { starting.current = undefined; confirmEnd(''); select(''); }}>{t('super.sessions')}</button>
       <span class="grow truncate">{current.name}</span>
       <strong class="truncate">{machines.find((m) => m.id === current.clientId)?.name}</strong>
+      {gap === current.id && <span role="img" class="faint" aria-label={t('terminals.output_lost')} title={t('terminals.output_lost')}>
+        <Icon name="history" size={15} />
+      </span>}
       <button type="button" class="icon-btn sm" disabled={!selection} aria-label={t('super.copy')} title={t('super.copy')}
         onMouseDown={e => e.preventDefault()} onClick={() => selection && copySelection(selection)}>
         <Icon name="copy" size={15} />
@@ -95,7 +99,7 @@ export function SuperChat({ s, active, visible }: { s: State; active: boolean; v
       </> : <button class="btn sm" onClick={() => confirmEnd(current.id)}>{t('terminal.terminal_tab.close_session')}</button>}
     </div>
     {failure && <p role="alert">{failure}</p>}
-    {active && <OwnerChatTerminal onSelection={setSelection} visible={visible} key={current.id} terminal={current} s={s} takeCommand={() => {
+    {active && <OwnerChatTerminal onGap={setGap} onSelection={setSelection} visible={visible} key={current.id} terminal={current} s={s} takeCommand={() => {
       const next = starting.current;
       starting.current = undefined;
       return next?.id === current.id ? next.command : undefined;

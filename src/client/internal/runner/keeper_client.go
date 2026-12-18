@@ -1397,6 +1397,10 @@ func (r *Runner) keeperRecovery(ctx context.Context, record guardJournal) (*lead
 			_ = checkout.Dir.Close()
 		}
 	}
+	// The original start bound this thread before the client restarted.
+	if request, err := r.readStartRequest(l.id); err == nil && request.AgentId == l.agent && record.matchesChatScope(request) {
+		r.usage.bindSignIn(l.id, request.GetHarness(), request.GetAccountId(), request.GetSignInId())
+	}
 	return l, 0
 }
 

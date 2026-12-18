@@ -1218,7 +1218,8 @@ export async function endOwnerChat(id: string) {
 
 // An owner session uses the same input lease, output replay and terminal
 // renderer as the Terminal panel. Detaching never stops the owner's process.
-export function OwnerChatTerminal({ terminal, s, visible, takeCommand, onSelection }: {
+export function OwnerChatTerminal({ terminal, s, visible, takeCommand, onSelection, onGap }: {
+  onGap: (id: string) => void;
   onSelection: (term?: XTerminal) => void;
   visible: boolean;
   terminal: srv.Terminal; s: State; takeCommand: () => string | undefined;
@@ -1232,7 +1233,9 @@ export function OwnerChatTerminal({ terminal, s, visible, takeCommand, onSelecti
     const screen = screenOf(id);
     const mine = srv.attach(id, screen.offset, {
       output: (bytes) => { screen.offset += BigInt(bytes.length); draw(screen, bytes); },
-      lost: () => draw(screen, t('terminals.output_lost')),
+      // Only terminal bytes belong in the emulator. Inserting a notice at the
+      // current cursor overwrites the running program's prompt and colors.
+      lost: (offset) => { screen.offset = offset; onGap(id); },
     });
     setAttachment(mine);
     return () => { mine.stop(); };

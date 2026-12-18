@@ -17,7 +17,7 @@ import (
 // probe under the guard initializes it, reads the account with account/read, then calls
 // account/rateLimits/read. The answer's accountId is the verified subject; without it the identity
 // is unknown. The client prefers rateLimitsByLimitId and uses rateLimits only when the map is
-// absent, and keeps each bucket's primary and secondary window apart, because two buckets can report
+// missing or supplies no usable windows, and keeps each bucket's primary and secondary window apart, because two buckets can report
 // windows of the same length. ordinaryUsageAllowed is read only from a snapshot tied to the verified
 // account. Pinned protocol, codex-rs/app-server-protocol/src/protocol/v2/account.rs.
 
@@ -98,11 +98,10 @@ func readCodexAccount(ctx context.Context, process *guardProcess, withLimits boo
 	account.read = true
 	account.sampledAt = sampledAt
 	account.ordinary = limits.OrdinaryUsageAllowed
-	if limits.RateLimitsByLimitID != nil {
-		for id, snapshot := range limits.RateLimitsByLimitID {
-			account.limits = append(account.limits, codexReadings(id, snapshot)...)
-		}
-	} else if limits.RateLimits != nil {
+	for id, snapshot := range limits.RateLimitsByLimitID {
+		account.limits = append(account.limits, codexReadings(id, snapshot)...)
+	}
+	if len(account.limits) == 0 && limits.RateLimits != nil {
 		id := "codex"
 		if limits.RateLimits.LimitID != nil {
 			id = *limits.RateLimits.LimitID

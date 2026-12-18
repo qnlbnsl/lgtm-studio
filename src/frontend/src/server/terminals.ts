@@ -196,7 +196,7 @@ export interface Sink {
   /** A piece of output, in order. */
   output(data: Uint8Array): void;
   /** Output between the page's offset and the next piece was no longer kept. */
-  lost(): void;
+  lost(nextOffset: bigint): void;
 }
 
 const attachments = new Map<string, Attachment>();
@@ -361,13 +361,13 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
             me.ownerShellContext = change.value.ownerShellContext;
             gathered = [];
             sequence = 0n; sentSize = ''; wait = 500;
-            if (change.value.oldestOffset > me.offset) { sink.lost(); me.offset = change.value.oldestOffset; }
+            if (change.value.oldestOffset > me.offset) { me.offset = change.value.oldestOffset; sink.lost(me.offset); }
             sendSize();
           } else if (change.case === 'output') {
             const { offset: at, data } = change.value;
             const end = at + BigInt(data.length);
             if (end <= me.offset) continue;
-            if (at > me.offset) sink.lost();
+            if (at > me.offset) sink.lost(at);
             sink.output(at < me.offset ? data.subarray(Number(me.offset - at)) : data);
             me.offset = end;
           } else if (change.case === 'holdsInput') {
