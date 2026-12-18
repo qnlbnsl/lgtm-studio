@@ -41,10 +41,18 @@ import '../../css/architecture.css';
 
 const missing = (error: unknown): boolean => ConnectError.from(error).code === Code.NotFound;
 
-/** Changes the place in the address. The change reads the address as it is now, so two changes in a row both count. */
-function setPlace(change: (place: Place) => Place): void {
+/**
+ * Changes the place in the address. The change reads the address as it is now, so two changes in a row both count.
+ * A move to another board that the person asked for adds an entry to the history, so the Back of the browser returns
+ * to the board before. Every other change replaces the entry, so that a correction of the page never needs two Backs.
+ */
+function setPlace(change: (place: Place) => Place, visit = false): void {
   const now = parseRoute();
-  swap(placeAddress(now.path, now.query, change(readPlace(now.query))));
+  const was = readPlace(now.query);
+  const next = change(was);
+  const address = placeAddress(now.path, now.query, next);
+  if (visit && (next.focus !== was.focus || next.graph !== was.graph)) go(address);
+  else swap(address);
 }
 
 /**
@@ -440,7 +448,7 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
     if (!chain) { setNotice(t('architecture.notice.selection_gone', { item: memory.names.get(target) ?? target })); return; }
     const boardId = boardOf(chain);
     const page = await pageOf(boardId, target);
-    if (alive.current) setPlace((p) => ({ ...moveTo(p, boardId, select ? target : ''), page, chat: select ? false : p.chat }));
+    if (alive.current) setPlace((p) => ({ ...moveTo(p, boardId, select ? target : ''), page, chat: select ? false : p.chat }), true);
   }, [locate, pageOf, rootId, memory]);
 
   // ---- what leads the board: the tour, a flow or an answer ----
@@ -592,14 +600,14 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
   const stepper = { index: current, total: pointers.length, onStep: step, onClose: close, onBack: back, compact: narrow };
   const up = () => {
     const above = board ? chainOf(plain(board.focus?.id ?? '', rootId), board.breadcrumbs, rootId) : memory.trails.get(place.focus) ?? [];
-    if (place.focus) setPlace((p) => moveTo(p, boardOf(above)));
+    if (place.focus) setPlace((p) => moveTo(p, boardOf(above)), true);
   };
 
   const running = jobRunning(state.job);
   const flows = useMemo(() => (graph?.flows ?? []).map((f) => ({ id: f.id, title: f.title })), [graph]);
   const toolbar = <>
     <SearchBox hits={found.hits} total={found.total} busy={searching} onQuery={onQuery}
-      onPick={(hit) => { if (hit.card) setPlace((p) => ({ ...moveTo(p, plain(hit.boardId, rootId), hit.card!.id), chat: false })); }} />
+      onPick={(hit) => { if (hit.card) setPlace((p) => ({ ...moveTo(p, plain(hit.boardId, rootId), hit.card!.id), chat: false }), true); }} />
     <FilterMenu hiddenKinds={place.hiddenKinds} hiddenStatuses={place.hiddenStatuses}
       onHiddenKinds={(next) => setPlace((p) => ({ ...p, page: 0, hiddenKinds: [...next].sort((a, b) => a - b) }))}
       onHiddenStatuses={(next) => setPlace((p) => ({ ...p, page: 0, hiddenStatuses: [...next].sort((a, b) => a - b) }))} />
@@ -682,11 +690,11 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
           marks={marked.marks} {...(marked.links && { markedLinks: marked.links })} dimUnmarked={!!kind} busy={boardBusy} toolbar={toolbar}
           empty={boardError ? <span role="alert">{boardError} <button type="button" class="link" onClick={() => setBoardTurn((n) => n + 1)}>{t('action_runs.retry')}</button></span> : undefined}
           onSelect={(id) => setPlace((p) => ({ ...p, item: id ? plain(id, rootId) : '', from: '', to: '', chat: id ? false : p.chat }))}
-          onOpen={(id) => setPlace((p) => moveTo(p, plain(id, rootId)))}
+          onOpen={(id) => setPlace((p) => moveTo(p, plain(id, rootId)), true)}
           onUp={up}
           onLink={(from, to) => setPlace((p) => ({ ...p, from, to, item: '', chat: false }))}
           onPage={(page) => setPlace((p) => ({ ...p, page }))}
-          onCrumb={(id) => setPlace((p) => moveTo(p, plain(id, rootId)))} />
+          onCrumb={(id) => setPlace((p) => moveTo(p, plain(id, rootId)), true)} />
       </BoardShell></div>
     </div>
     {boardError && board && <p class="arch-strip error" role="alert">{boardError}{' '}

@@ -288,7 +288,12 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
     if (e.key === 'Home' || e.key === 'End') { moveTo(layout.cards[e.key === 'Home' ? 0 : layout.cards.length - 1]?.id ?? null); return done(); }
     if (e.key === '+' || e.key === '=') { canvas.step(1); return done(); }
     if (e.key === '-' || e.key === '_') { canvas.step(-1); return done(); }
-    if (e.key === '0') { canvas.fit(); return done(); }
+    if (e.key === '0' || e.key === 'f' || e.key === 'F') { canvas.fit(); return done(); }
+    // P shows the details of the card with the focus, and hides the details that are open.
+    if (e.key === 'p' || e.key === 'P') {
+      if (selected !== null || selectedLink) onSelect(null); else if (focused) onSelect(focused); else return;
+      return done();
+    }
     if (e.key === 'Escape' || e.key === 'Backspace') {
       // A focused arrow gives the focus back to its card. Then the details close. Then the board goes up.
       if (linkFocus !== null) { moveTo(tabStop); return done(); }

@@ -208,6 +208,43 @@ test('the keyboard alone moves over the cards, opens them, shows details and goe
   expect(site.control.jobs()).toEqual([]);
 });
 
+test('F fits the board, P shows and hides the details, and the Back of the browser returns to the board before', async ({ page, site }) => {
+  await page.goto(site.page(repository));
+  await expect(card(page, 'a:web')).toBeVisible();
+  const zoom = page.locator('.archb-zoom .num');
+  // A phone opens at a readable zoom, so the zoom of Fit comes from its button.
+  await page.getByRole('button', { name: 'Fit', ...exact }).click();
+  const fit = (await zoom.textContent())!;
+  await page.getByRole('button', { name: 'Fit', ...exact }).focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('+');
+  await page.keyboard.press('+');
+  await expect(zoom).not.toHaveText(fit);
+  await page.keyboard.press('f');
+  await expect(zoom).toHaveText(fit);
+
+  // P shows the details of the card with the focus, and P again hides them.
+  await page.keyboard.press('p');
+  await expect(page.locator('.archb-panel[data-item]')).toHaveAttribute('data-item', 'a:web');
+  await page.locator('.archb-card-main[data-card="a:web"]').focus();
+  await page.keyboard.press('p');
+  await expect(page.locator('.archb-panel')).toHaveCount(0);
+
+  // Each board that the person opens is a step of the history. Selecting a card is not.
+  await page.keyboard.press('Enter');
+  await expect(crumbs(page).getByRole('listitem')).toHaveText(['Dockside', 'Website']);
+  await card(page, 'a:web.imports').locator('.archb-card-main').dblclick();
+  await expect(crumbs(page).getByRole('listitem')).toHaveText(['Dockside', 'Website', 'Import review']);
+  await page.goBack();
+  await expect(crumbs(page).getByRole('listitem')).toHaveText(['Dockside', 'Website']);
+  await page.goBack();
+  await expect(crumbs(page).getByRole('listitem')).toHaveText(['Dockside']);
+  await expect(card(page, 'a:server')).toBeVisible();
+  await page.goForward();
+  await expect(crumbs(page).getByRole('listitem')).toHaveText(['Dockside', 'Website']);
+  expect(site.control.jobs()).toEqual([]);
+});
+
 test('a flow is played step by step across a process boundary, and its evidence opens the Files page at the line', async ({ page, site }, info) => {
   await page.goto(site.page(repository));
   await expect(card(page, 'a:web')).toBeVisible();
