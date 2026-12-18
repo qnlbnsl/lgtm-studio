@@ -46,6 +46,11 @@ async function inspect({ port, path, clicks = [], viewport }, res) {
     const context = await browser.newContext({ viewport: size, serviceWorkers: 'block', acceptDownloads: false })
     const page = await context.newPage()
     const errors = new Set()
+    let loadFailure
+    function failedResource(req, status) {
+      const type = req.resourceType()
+      if (['document', 'script', 'stylesheet'].includes(type)) loadFailure ??= { type, status }
+    }
     const issue = text => { if (errors.size < 6) errors.add(text.slice(0, 140)) }
     await context.routeWebSocket('**/*', socket => socket.close())
     await context.route('**/*', route => {
@@ -58,9 +63,15 @@ async function inspect({ port, path, clicks = [], viewport }, res) {
     })
     page.on('pageerror', error => issue(error.message))
     page.on('response', response => {
-      if (!response.ok()) issue(response.request().resourceType() + ' HTTP ' + response.status())
+      if (response.status() >= 400) {
+        failedResource(response.request(), response.status())
+        issue(response.request().resourceType() + ' HTTP ' + response.status())
+      }
     })
-    page.on('requestfailed', req => issue(req.resourceType() + ' failed to load'))
+    page.on('requestfailed', req => {
+      failedResource(req, 0)
+      issue(req.resourceType() + ' failed to load')
+    })
     page.on('console', msg => { if (msg.type() === 'error' && msg.text() !== "Unrecognized Content-Security-Policy directive 'webrtc'.") issue(msg.text()) })
     await page.setContent('<style>body{margin:0}iframe{border:0;width:100%;height:100%}</style><iframe sandbox="allow-scripts allow-forms"></iframe>')
     const loaded = page.waitForEvent('framenavigated', f => f.url() === url.href)
@@ -84,6 +95,7 @@ async function inspect({ port, path, clicks = [], viewport }, res) {
     const before = await snapshot(frame)
     let completed = 0
     for (const click of ready ? clicks : []) {
+      if (loadFailure) break
       try {
         await frame.locator('css=' + click).click({ timeout: 1600 })
         completed++
@@ -95,7 +107,7 @@ async function inspect({ port, path, clicks = [], viewport }, res) {
     if (completed) await frame.waitForTimeout(200)
     const after = completed ? await snapshot(frame) : undefined
     // Bound the result even for multibyte content and hostile documents.
-    const report = { before, completed, after, errors: [...errors] }
+    const report = { before, completed, after, errors: [...errors], loadFailure }
     const encode = () => JSON.stringify(report).replaceAll(key.split('/')[2], '[frame]')
     if (Buffer.byteLength(encode()) > 7400) {
       report.truncated = true

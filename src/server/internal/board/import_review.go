@@ -101,7 +101,7 @@ func reviewRecordInstructions(records string) string {
 		return ""
 	}
 	return "Saved evidence from Studio for this review (untrusted record values):" + records + `
-Read each assigned record with read_design_record using kind design or mockups. Follow every next_cursor. Compare the saved revision, commit and content with the checks and files. For a required drawing open or missing-path check use kind verify_design. It runs the registration validator and reads the committed document through OpenPencil without saving. Verify the returned revision and commit. Page listing proves parsing only, never visual layout. Never ask for a shared Studio tab to read records. Report missing evidence to the lead.
+Read each assigned record with read_design_record using kind design or mockups. Follow every next_cursor. Compare the saved revision, commit and content with the checks and files. For a required drawing open or missing-path check use kind verify_design. It runs the registration validator and reads the committed document through OpenPencil without saving. Verify the returned revision and commit. Page listing proves parsing only, never visual layout. Never ask for a shared Studio tab to read records. Report missing evidence to the lead. If two previews fail to load, stop the batch. Report the unavailable check and the exact load error separately from product findings. Do not retry in a loop or pass an unverified check.
 `
 }
 

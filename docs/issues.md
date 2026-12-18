@@ -5014,3 +5014,19 @@ A database test holds a browser inspection open while another connection takes t
 On 2026-12-17, the link admission test still expected 49 tools.
 The existing `read_design_record` request at field 59 is the fiftieth tool.
 The test now includes it in all deployment modes.
+
+## 2372. An import team retried broken previews inside a single turn
+
+On 2026-12-18, one team spent hours alternating between a preview call and a delay.
+The review limit counts completed reviews.
+It did not limit the calls within that turn.
+A script that failed to load could leave an empty frame in a successful browser response.
+
+In all deployment modes, Studio retries an unavailable committed preview asset once.
+It never replays a click for that retry.
+The browser reports failures to load a document, script or stylesheet separately from page text.
+A failure leaves the page unverified.
+The team should stop a batch and report the problem after confirming a second page also fails.
+Three consecutive load failures pause further previews for that agent, turn and revision.
+A fresh turn or a new saved revision can try again.
+The pause is held in server memory and ends on restart.
