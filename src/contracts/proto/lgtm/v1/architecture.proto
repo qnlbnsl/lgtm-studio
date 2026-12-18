@@ -351,6 +351,21 @@ message ArchitectureCoverage {
   repeated ArchitectureGap gaps = 5;
   // True when the scan stopped at a limit.
   bool partial = 6;
+  // The files of product code that the map must place: the denominator of the coverage rule. Less
+  // than a tenth of them may belong to no area. Examples, fixtures, mocks, scripts and migrations
+  // that the plan left off the map are counted apart as excluded.
+  uint32 code_files = 7;
+  uint32 code_mapped = 8;
+  uint32 code_unassigned = 9;
+  uint32 code_excluded = 10;
+  // The folders that hold unassigned product code, the largest first.
+  repeated ArchitectureFolderCount unassigned_folders = 11;
+}
+
+// ArchitectureFolderCount is a folder and a number of its files.
+message ArchitectureFolderCount {
+  string folder = 1;
+  uint32 files = 2;
 }
 
 // ArchitectureGraphInfo describes one saved graph without its content.

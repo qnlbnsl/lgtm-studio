@@ -466,6 +466,37 @@ export declare type ArchitectureCoverage = Message<"lgtm.v1.ArchitectureCoverage
    * @generated from field: bool partial = 6;
    */
   partial: boolean;
+
+  /**
+   * The files of product code that the map must place: the denominator of the coverage rule. Less
+   * than a tenth of them may belong to no area. Examples, fixtures, mocks, scripts and migrations
+   * that the plan left off the map are counted apart as excluded.
+   *
+   * @generated from field: uint32 code_files = 7;
+   */
+  codeFiles: number;
+
+  /**
+   * @generated from field: uint32 code_mapped = 8;
+   */
+  codeMapped: number;
+
+  /**
+   * @generated from field: uint32 code_unassigned = 9;
+   */
+  codeUnassigned: number;
+
+  /**
+   * @generated from field: uint32 code_excluded = 10;
+   */
+  codeExcluded: number;
+
+  /**
+   * The folders that hold unassigned product code, the largest first.
+   *
+   * @generated from field: repeated lgtm.v1.ArchitectureFolderCount unassigned_folders = 11;
+   */
+  unassignedFolders: ArchitectureFolderCount[];
 };
 
 /**
@@ -473,6 +504,29 @@ export declare type ArchitectureCoverage = Message<"lgtm.v1.ArchitectureCoverage
  * Use `create(ArchitectureCoverageSchema)` to create a new message.
  */
 export declare const ArchitectureCoverageSchema: GenMessage<ArchitectureCoverage>;
+
+/**
+ * ArchitectureFolderCount is a folder and a number of its files.
+ *
+ * @generated from message lgtm.v1.ArchitectureFolderCount
+ */
+export declare type ArchitectureFolderCount = Message<"lgtm.v1.ArchitectureFolderCount"> & {
+  /**
+   * @generated from field: string folder = 1;
+   */
+  folder: string;
+
+  /**
+   * @generated from field: uint32 files = 2;
+   */
+  files: number;
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureFolderCount.
+ * Use `create(ArchitectureFolderCountSchema)` to create a new message.
+ */
+export declare const ArchitectureFolderCountSchema: GenMessage<ArchitectureFolderCount>;
 
 /**
  * ArchitectureGraphInfo describes one saved graph without its content.
