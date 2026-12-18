@@ -104,16 +104,18 @@ func (s *Service) redraw(ctx context.Context, repositoryID string) (*built, erro
 	if err != nil {
 		return nil, err
 	}
-	info, err := proto.Marshal(infoOf(entry.reader, entry.row, entry.scan))
-	if err != nil {
-		return nil, errBuild
+	// A correction can move files into areas or out of them, so the analysis is judged again.
+	row := entry.row
+	if err := settle(entry.reader, &row, entry.scan); err != nil {
+		return nil, err
 	}
 	err = s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		if err := updateGraphInfo(ctx, tx, entry.row.id, info); err != nil {
+		if err := updateGraphAnalysis(ctx, tx, row); err != nil {
 			return err
 		}
 		return changed(tx, repositoryID)
 	})
+	entry.row = row
 	return entry, err
 }
 

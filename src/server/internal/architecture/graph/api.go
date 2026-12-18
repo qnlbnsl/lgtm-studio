@@ -110,6 +110,8 @@ type Reader interface {
 	// PlanDescriptions returns the plan's descriptions that passed the check and that count for
 	// items without a saved description.
 	PlanDescriptions() []Description
+	// Completion says how far the analysis got, by the rule that decides whether it is complete.
+	Completion() Completion
 }
 
 var _ Reader = (*Graph)(nil)

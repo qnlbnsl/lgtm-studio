@@ -45,29 +45,15 @@ const (
 )
 
 // requiresDescription reports whether a node of a file or a route needs a description of its own.
+// Every file of product code needs one, and every route that such a file answers, whether an area
+// claims the file or not and whatever status the plan gives its area, as Floorplan describes every
+// included file. Only a map that no agent drew needs none, because no analysis ran.
 func (g *Graph) requiresDescription(i int32) bool {
 	n := &g.n[i]
-	switch n.kind {
-	case kindFile:
-	case kindEndpoint:
-		if n.file < 0 {
-			return false
-		}
-	default:
+	if g.derived || (n.kind != kindFile && n.kind != kindEndpoint) || n.file < 0 {
 		return false
 	}
-	if n.file < 0 || g.scan.GetFiles()[n.file].GetCategory() != linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE {
-		return false
-	}
-	switch n.status {
-	case statusNone, statusShipped, statusLegacy, statusExperiment:
-	default:
-		return false
-	}
-	if um, ok := g.byID["a:"+unmappedID]; ok && g.holds(um, i) {
-		return false
-	}
-	return true
+	return g.scan.GetFiles()[n.file].GetCategory() == linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE
 }
 
 // fingerprintOf returns the fingerprint and the signature of a file or a route as it is now.

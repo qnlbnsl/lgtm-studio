@@ -414,16 +414,18 @@ type graphRow struct {
 	hasPlan, hasScan      bool
 	analysis              lgtmv1.ArchitectureAnalysis
 	incompleteSentence    string
+	// cause says what stopped the analysis, without counts. See judge.
+	cause string
 }
 
 const graphColumns = `id, repository_id, seq, job_id, revision, fingerprint, created_at, agent_reviewed, folder_id,
-    machine_id, machine_name, checkout_path, info, plan IS NOT NULL, scan IS NOT NULL, analysis, incomplete_sentence`
+    machine_id, machine_name, checkout_path, info, plan IS NOT NULL, scan IS NOT NULL, analysis, incomplete_sentence, incomplete_cause`
 
 func scanGraph(row pgx.Row) (graphRow, error) {
 	var g graphRow
 	var analysis int32
 	err := row.Scan(&g.id, &g.repositoryID, &g.seq, &g.jobID, &g.revision, &g.fingerprint, &g.createdAt, &g.agentReviewed,
-		&g.folderID, &g.machineID, &g.machineName, &g.checkoutPath, &g.info, &g.hasPlan, &g.hasScan, &analysis, &g.incompleteSentence)
+		&g.folderID, &g.machineID, &g.machineName, &g.checkoutPath, &g.info, &g.hasPlan, &g.hasScan, &analysis, &g.incompleteSentence, &g.cause)
 	g.analysis = lgtmv1.ArchitectureAnalysis(analysis)
 	return g, err
 }
@@ -518,17 +520,17 @@ func nextGraphSeq(ctx context.Context, tx *store.Tx, repositoryID string) (int64
 func insertGraph(ctx context.Context, tx *store.Tx, g graphRow, plan, scan []byte) error {
 	_, err := tx.Exec(ctx, `
 INSERT INTO architecture_graphs (id, repository_id, seq, job_id, revision, fingerprint, created_at, agent_reviewed,
-    folder_id, machine_id, machine_name, checkout_path, info, plan, scan, analysis, incomplete_sentence)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+    folder_id, machine_id, machine_name, checkout_path, info, plan, scan, analysis, incomplete_sentence, incomplete_cause)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
 		g.id, g.repositoryID, g.seq, g.jobID, g.revision, g.fingerprint, g.createdAt, g.agentReviewed, g.folderID,
-		g.machineID, g.machineName, g.checkoutPath, g.info, blobArg(plan), blobArg(scan), int32(g.analysis), g.incompleteSentence)
+		g.machineID, g.machineName, g.checkoutPath, g.info, blobArg(plan), blobArg(scan), int32(g.analysis), g.incompleteSentence, g.cause)
 	return err
 }
 
 // updateGraphAnalysis stores how far the agent got with a graph, and its new description.
 func updateGraphAnalysis(ctx context.Context, tx *store.Tx, g graphRow) error {
-	_, err := tx.Exec(ctx, `UPDATE architecture_graphs SET analysis = $2, incomplete_sentence = $3, info = $4 WHERE id = $1`,
-		g.id, int32(g.analysis), g.incompleteSentence, g.info)
+	_, err := tx.Exec(ctx, `UPDATE architecture_graphs SET analysis = $2, incomplete_sentence = $3, info = $4, incomplete_cause = $5 WHERE id = $1`,
+		g.id, int32(g.analysis), g.incompleteSentence, g.info, g.cause)
 	return err
 }
 

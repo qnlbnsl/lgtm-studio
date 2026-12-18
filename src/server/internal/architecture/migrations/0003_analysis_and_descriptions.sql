@@ -25,6 +25,9 @@ ALTER TABLE architecture_jobs ADD COLUMN describing_started_at timestamptz;
 
 ALTER TABLE architecture_graphs ADD COLUMN analysis smallint NOT NULL DEFAULT 0;
 ALTER TABLE architecture_graphs ADD COLUMN incomplete_sentence text NOT NULL DEFAULT '';
+-- What stopped the analysis, such as a cancel or the end of the time. The counts of the sentence
+-- come from the graph each time, by one rule, so they never go stale.
+ALTER TABLE architecture_graphs ADD COLUMN incomplete_cause text NOT NULL DEFAULT '';
 
 -- The accepted descriptions of single files and routes. One row per item and repository, so a
 -- batch that arrives twice saves nothing twice. The fingerprint is the hash of the file's content

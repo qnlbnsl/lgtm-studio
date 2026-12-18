@@ -33,7 +33,9 @@ func (s *Service) GetArchitectureGraph(ctx context.Context, req *connect.Request
 	if summary == nil {
 		summary = &lgtmv1.ArchitectureGraph{}
 	}
-	summary.Info = infoOf(entry.reader, entry.row, entry.scan)
+	row := entry.row
+	row.analysis, row.incompleteSentence = judge(entry.reader, row)
+	summary.Info = infoOf(entry.reader, row, entry.scan)
 	return connect.NewResponse(&lgtmv1.GetArchitectureGraphResponse{Graph: summary}), nil
 }
 

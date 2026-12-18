@@ -224,7 +224,8 @@ func assignFiles(scan *linkv1.ArchitectureScan, areas []area, ignore []pattern) 
 		switch {
 		case !drawnCategory(f.GetCategory()):
 			out[i] = notDrawn
-		case matchAny(ignore, f.GetPath()) >= 0:
+		case excludable(f) && matchAny(ignore, f.GetPath()) >= 0:
+			// An ignore pattern leaves only what the scan marks as not product code off the map.
 			out[i] = ignored
 		default:
 			a := assignPath(areas, f.GetPath())

@@ -7132,6 +7132,16 @@
     "one": "{count} source file belongs to no part.",
     "other": "{count} source files belong to no part."
   },
+  "architecture.coverage.code": "Areas place {mapped} of {total} files of product code. {percent}% belong to no area, and less than 10% may.",
+  "architecture.coverage.excluded": {
+    "one": "1 example, fixture, mock, script or migration is left off the map.",
+    "other": "{count} examples, fixtures, mocks, scripts and migrations are left off the map."
+  },
+  "architecture.coverage.folders": "Folders with product code in no area",
+  "architecture.coverage.folder_files": {
+    "one": "1 file",
+    "other": "{count} files"
+  },
   "architecture.coverage.partial": "The scan stopped at a limit, so the graph is incomplete.",
   "architecture.coverage.connections": "{observed} connections were observed in the source, and {inferred} are inferred. {process} connections join two processes.",
   "architecture.coverage.category": "Kind of file",

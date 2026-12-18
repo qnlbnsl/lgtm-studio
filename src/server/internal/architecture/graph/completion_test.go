@@ -1,0 +1,162 @@
+package graph
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+)
+
+// coverageScan holds `covered` files of code under covered/ and the rest of 100 under rest/, plus
+// files that are not code: a document and a settings file.
+func coverageScan(covered int) *linkv1.ArchitectureScan {
+	scan := &linkv1.ArchitectureScan{Version: 1, Revision: "r1", Fingerprint: "fp"}
+	code := func(path string) *linkv1.ArchitectureScanFile {
+		return &linkv1.ArchitectureScanFile{Path: path, Category: linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE,
+			Language: "go", Lines: 20, Bytes: 400, Hash: "h-" + path, Signature: "s-" + path}
+	}
+	for i := 0; i < 100; i++ {
+		folder := "rest"
+		if i < covered {
+			folder = "covered"
+		}
+		scan.Files = append(scan.Files, code(fmt.Sprintf("%s/f%02d.go", folder, i)))
+	}
+	scan.Files = append(scan.Files,
+		&linkv1.ArchitectureScanFile{Path: "README.md", Category: linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_DOCUMENTATION, Hash: "doc"},
+		&linkv1.ArchitectureScanFile{Path: "go.mod", Category: linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CONFIGURATION, Hash: "mod"})
+	return scan
+}
+
+// coveragePlan claims the covered folder only.
+func coveragePlan() *lgtmv1.ArchitecturePlan {
+	return &lgtmv1.ArchitecturePlan{Name: "Probe", Summary: "A probe of the coverage rule.", Areas: []*lgtmv1.ArchitecturePlanArea{
+		{Id: "covered", Label: "Covered code", Summary: "The code that the plan places.", Paths: []string{"covered/**"}},
+	}}
+}
+
+// coverageProblem returns the refusal of a plan by its coverage.
+func coverageProblem(problems []Problem) *Problem {
+	for i := range problems {
+		if problems[i].Field == CoverageField && strings.Contains(problems[i].Message, "belong to no area") {
+			return &problems[i]
+		}
+	}
+	return nil
+}
+
+func buildReviewed(t *testing.T, scan *linkv1.ArchitectureScan, plan *lgtmv1.ArchitecturePlan) *Graph {
+	t.Helper()
+	g, err := Build(Input{ID: "g", RepositoryID: "r", CreatedAt: time.Unix(0, 0), Scan: scan, Plan: plan, AgentReviewed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+// TestCoverageDecidesThePlanAndTheCompletion follows Floorplan's rule: a plan that leaves 10
+// percent or more of the product code outside every area is refused, and a graph is complete only
+// when its code is placed and every file and route of code has a current description.
+func TestCoverageDecidesThePlanAndTheCompletion(t *testing.T) {
+	for _, c := range []struct {
+		covered    int
+		accepted   bool
+		unassigned int
+	}{{1, false, 99}, {90, false, 10}, {91, true, 9}, {100, true, 0}} {
+		scan, plan := coverageScan(c.covered), coveragePlan()
+		problems, _ := CheckPlan(scan, plan)
+		if got := coverageProblem(problems) == nil; got != c.accepted {
+			t.Errorf("%d of 100 placed: accepted=%v, want %v (%v)", c.covered, got, c.accepted, problems)
+		}
+		g := buildReviewed(t, scan, plan)
+		done := g.Completion()
+		if done.CodeFiles != 100 || done.Mapped != c.covered || done.Unassigned != c.unassigned || done.CoverageOK() != c.accepted {
+			t.Errorf("%d of 100 placed: completion %+v", c.covered, done)
+		}
+		// Every file of code needs a description, the unassigned ones too, so 1 of 100 is never 1 of 1.
+		if done.Required != 100 || done.Complete() {
+			t.Errorf("%d of 100 placed: %d descriptions required, complete=%v", c.covered, done.Required, done.Complete())
+		}
+		if !c.accepted && !strings.Contains(done.Sentence(), fmt.Sprintf("%d of 100 files of product code", c.unassigned)) {
+			t.Errorf("%d of 100 placed: the reason does not count the code: %q", c.covered, done.Sentence())
+		}
+	}
+	// The refusal names the folders that the next attempt must place.
+	problems, _ := CheckPlan(coverageScan(1), coveragePlan())
+	if p := coverageProblem(problems); p == nil || !strings.Contains(p.Message, "rest/ (99)") {
+		t.Errorf("the refusal does not name the unassigned folder: %v", p)
+	}
+}
+
+func TestCoverageWithoutCodeAndWithAPartialScan(t *testing.T) {
+	// A repository without product code has nothing to place and nothing to describe.
+	docs := &linkv1.ArchitectureScan{Version: 1, Revision: "r1", Files: []*linkv1.ArchitectureScanFile{
+		{Path: "docs/guide.md", Category: linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_DOCUMENTATION, Hash: "a"},
+		{Path: "docs/notes.md", Category: linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_DOCUMENTATION, Hash: "b"},
+	}}
+	plan := &lgtmv1.ArchitecturePlan{Name: "Docs", Summary: "Documents only.", Areas: []*lgtmv1.ArchitecturePlanArea{{Id: "docs", Label: "Guides", Summary: "The written guides.", Paths: []string{"docs/**"}}}}
+	if problems, _ := CheckPlan(docs, plan); coverageProblem(problems) != nil {
+		t.Errorf("a repository without code was refused: %v", problems)
+	}
+	if c := buildReviewed(t, docs, plan).Completion(); c.CodeFiles != 0 || c.Required != 0 || !c.Complete() {
+		t.Errorf("a repository without code is not complete: %+v", c)
+	}
+	// A scan that stopped at a limit is never complete, however well the plan places what it read.
+	partial := coverageScan(100)
+	partial.Partial = true
+	c := buildReviewed(t, partial, coveragePlan()).Completion()
+	if !c.CoverageOK() || c.Complete() || !strings.Contains(c.Sentence(), "stopped at a limit") {
+		t.Errorf("a partial scan reads as complete: %+v %q", c, c.Sentence())
+	}
+}
+
+func TestCoverageCountsUnsupportedCodeAndKeepsRealExclusions(t *testing.T) {
+	// A file of code that the scan could not parse is still code that the map must place.
+	scan := coverageScan(91)
+	for _, f := range scan.Files[91:] {
+		f.Skipped = "unsupported"
+	}
+	if c := buildReviewed(t, scan, coveragePlan()).Completion(); c.CodeFiles != 100 || c.Unassigned != 9 {
+		t.Errorf("unsupported code left the count: %+v", c)
+	}
+	// Examples, fixtures, mocks, scripts and migrations may be left off with an ignore pattern.
+	scan = coverageScan(80)
+	for i, f := range scan.Files[80:100] {
+		f.Hints = []string{[]string{"example", "fixture", "mock", "script", "migration"}[i%5]}
+	}
+	plan := coveragePlan()
+	plan.Ignore = []string{"rest/**"}
+	problems, warnings := CheckPlan(scan, plan)
+	if coverageProblem(problems) != nil || strings.Contains(strings.Join(warnings, " "), "cannot hide product code") {
+		t.Errorf("a real exclusion was refused: %v %v", problems, warnings)
+	}
+	c := buildReviewed(t, scan, plan).Completion()
+	if c.CodeFiles != 80 || c.Excluded != 20 || c.Unassigned != 0 || c.Required != 80 {
+		t.Errorf("the exclusions were not kept: %+v", c)
+	}
+}
+
+func TestCoverageCannotBeHiddenByIgnoreOrByStatus(t *testing.T) {
+	// A broad ignore pattern does not hide product code: it stays unassigned and the plan is refused.
+	scan := coverageScan(1)
+	plan := coveragePlan()
+	plan.Ignore = []string{"**"}
+	problems, warnings := CheckPlan(scan, plan)
+	if coverageProblem(problems) == nil || !strings.Contains(strings.Join(warnings, " "), "ignore[0] (\"**\") matches 100 files of product code") {
+		t.Errorf("a mass ignore hid the code: %v %v", problems, warnings)
+	}
+	if c := buildReviewed(t, scan, plan).Completion(); c.Unassigned != 99 || c.Excluded != 0 {
+		t.Errorf("a mass ignore changed the count: %+v", c)
+	}
+	// Calling product code a test, generated or vendored places it, but it still needs its descriptions.
+	plan = coveragePlan()
+	plan.Areas = append(plan.Areas, &lgtmv1.ArchitecturePlanArea{Id: "rest", Label: "Other code", Summary: "Code called generated to hide it.",
+		Paths: []string{"rest/**"}, Status: lgtmv1.ArchitectureStatus_ARCHITECTURE_STATUS_GENERATED})
+	c := buildReviewed(t, coverageScan(1), plan).Completion()
+	if !c.CoverageOK() || c.Required != 100 || c.Complete() {
+		t.Errorf("a status hid the descriptions: %+v", c)
+	}
+}

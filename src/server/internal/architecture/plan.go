@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -44,6 +45,9 @@ func (s *Service) repairPlan(scan *linkv1.ArchitectureScan, earlier *lgtmv1.Arch
 	shrunk := map[string]bool{}
 	for round := 0; round < 8; round++ {
 		problems, advice := s.engine.CheckPlan(scan, plan)
+		// Earlier boundaries that leave new code outside every area still fit: the graph keeps them
+		// and says that it is partial, until the agent places the new folders.
+		problems = slices.DeleteFunc(problems, func(p graph.Problem) bool { return p.Field == graph.CoverageField })
 		if len(problems) == 0 {
 			if lost > 0 {
 				notes = append(notes, fmt.Sprintf("%d stated connections, stops or descriptions no longer fit the checkout and were left out.", lost))
@@ -600,21 +604,18 @@ func (s *Service) stepBuild(ctx context.Context, job jobRow) error {
 	if err != nil || reader == nil {
 		return s.fail(ctx, job, lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_OTHER, sentenceNoBuild)
 	}
-	done, required, _ := reader.DescriptionProgress()
 	switch {
 	case agentFailed && reviewed:
-		row.analysis = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL
-		row.incompleteSentence = cleanSentence(reason+" "+incompleteKeptPlan, 400)
+		row.cause = cleanSentence(reason+" "+incompleteKeptPlan, 400)
 	case agentFailed:
-		row.analysis, row.incompleteSentence = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_FOLDERS, reason
-	case !reviewed:
-		row.analysis = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_SCAN_ONLY
-	case done < required:
-		row.analysis = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL
-		row.incompleteSentence = fmt.Sprintf(incompleteDescribe, required-done, required)
-	default:
-		row.analysis = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE
+		// The mark of a folder map: no agent drew it, although the person asked for one.
+		row.analysis, row.cause = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_FOLDERS, reason
 	}
+	if err := settle(reader, &row, m.scan); err != nil {
+		return s.fail(ctx, job, lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_OTHER, sentenceNoBuild)
+	}
+	completion := reader.Completion()
+	done, required := completion.Done, completion.Required
 	// The agent describes what is missing after its boundaries were accepted, while the person
 	// already reads the saved graph.
 	describe := !agentFailed && job.useAgent && reviewed && done < required && s.chats() != nil
@@ -624,12 +625,6 @@ func (s *Service) stepBuild(ctx context.Context, job jobRow) error {
 			return s.fail(ctx, job, lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_OTHER, sentenceNoBuild)
 		}
 	}
-	graphInfo := infoOf(reader, row, m.scan)
-	info, err := proto.Marshal(graphInfo)
-	if err != nil {
-		return s.fail(ctx, job, lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_OTHER, sentenceNoBuild)
-	}
-	row.info = info
 	saved := true
 	_, err = s.mutate(ctx, job.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
 		now := s.now()

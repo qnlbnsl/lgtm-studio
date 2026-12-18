@@ -454,7 +454,7 @@ func (b *builder) findFindings() {
 				unmapped++
 			}
 		}
-		if code > 0 && unmapped*10 > code {
+		if code > 0 && unmapped*100 >= MaxUnassignedPercent*code {
 			b.finding(&lgtmv1.ArchitectureFinding{
 				Id: findingID("unmapped_share"), Kind: "unmapped_share", Severity: 2,
 				Title:  plural(unmapped, "file") + " of code " + verb(unmapped, "belong") + " to no area",
@@ -665,6 +665,15 @@ func (b *builder) finish() {
 		} else {
 			cov.FilesMapped++
 		}
+	}
+	// The coverage rule's own counts, with the folders that hold unassigned product code.
+	code := tallyCode(files, func(i int) (bool, bool) {
+		fn := g.fileNode[i]
+		return fn >= 0, fn >= 0 && hasUnmapped && g.inside(um, fn)
+	})
+	cov.CodeFiles, cov.CodeMapped, cov.CodeUnassigned, cov.CodeExcluded = uint32(code.CodeFiles), uint32(code.Mapped), uint32(code.Unassigned), uint32(code.Excluded)
+	for _, f := range code.Folders {
+		cov.UnassignedFolders = append(cov.UnassignedFolders, &lgtmv1.ArchitectureFolderCount{Folder: f.Folder, Files: uint32(f.Files)})
 	}
 	for c, t := range byCategory {
 		if t.files == 0 {

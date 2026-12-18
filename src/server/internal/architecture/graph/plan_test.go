@@ -322,29 +322,36 @@ func TestCheckPlanNamesTheFieldAndTheNearestPath(t *testing.T) {
 	good.Tour = good.Tour[:2]
 	good.Descriptions = append(good.Descriptions, &lgtmv1.ArchitecturePlanDescription{Item: "nothing/here.go", Label: "Nothing"})
 	good.Ignore = []string{"vendor/**"}
-	good.Areas = append(good.Areas, &lgtmv1.ArchitecturePlanArea{Id: "empty", Label: "Empty"})
+	good.Areas = append(good.Areas, &lgtmv1.ArchitecturePlanArea{Id: "empty", Label: "Empty", Summary: "Holds nothing yet."})
 	problems, warnings = CheckPlan(scan, good)
 	if len(problems) != 0 {
 		t.Errorf("a sound plan has problems: %v", problems)
 	}
 	joined := strings.Join(warnings, "\n")
-	for _, want := range []string{"descriptions[2]", "ignore[0]", "(empty) has no path", "areas[11].summary is empty", "holds 34 of 48 files"} {
+	for _, want := range []string{"descriptions[2]", "ignore[0]", "(empty) has no path", "holds 34 of 48 files"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("warnings miss %q:\n%s", want, joined)
 		}
 	}
 
-	// A plan that claims little of the code is usable, and the agent is told what it left out.
+	// A plan that claims little of the code is refused, and the refusal names the folders to place.
 	thin := &lgtmv1.ArchitecturePlan{Areas: []*lgtmv1.ArchitecturePlanArea{{Id: "web", Label: "Website", Summary: "The website.", Paths: []string{"web/**"}}}}
 	problems, warnings = CheckPlan(scan, thin)
-	if len(problems) != 0 {
-		t.Errorf("a thin plan has problems: %v", problems)
+	if p := problem(problems, CoverageField); p == nil || !strings.Contains(p.Message, "belong to no area") || !strings.Contains(p.Message, "server/catalog/prices/ (10)") {
+		t.Errorf("a thin plan was not refused by its coverage: %v", problems)
 	}
 	joined = strings.Join(warnings, "\n")
-	for _, want := range []string{"belong to no area", "server/", "name is empty", "summary is empty", "The system view has 1 areas"} {
+	for _, want := range []string{"name is empty", "summary is empty", "The system view has 1 areas"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("warnings miss %q:\n%s", want, joined)
 		}
+	}
+	// An area without a summary or a label states no responsibility, and is refused.
+	vague := shopPlan()
+	vague.Areas[0].Summary, vague.Areas[1].Label = "", " "
+	problems, _ = CheckPlan(scan, vague)
+	if problem(problems, "areas[0].summary") == nil || problem(problems, "areas[1].label") == nil {
+		t.Errorf("areas without a responsibility were not refused: %v", problems)
 	}
 
 	// Limits.

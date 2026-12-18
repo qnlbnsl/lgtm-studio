@@ -4,12 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -21,7 +19,7 @@ import (
 // separates the checked boundaries from resumable batches of explanations: one whole plan was
 // limited to 60 KiB and 400 descriptions, and a thin plan could pass. After the boundaries are
 // accepted, the server saves the graph so that the person can read it at once, and the agent
-// describes the mapped source files and routes with architecture_describe, 40 at a time. The server
+// describes every file of product code and every route with architecture_describe, 40 at a time. The server
 // checks each description, saves it apart from the plan, and keeps the job open until every item
 // has one, the agent stops making progress, or the time runs out. The modes do not differ: the
 // agent runs on the client that holds the checkout, and the server saves the descriptions.
@@ -63,18 +61,6 @@ const (
 	incompleteKeptPlan    = "The earlier boundaries were kept for the new scan."
 	incompleteKeptGraph   = "The earlier map stays, and Retry runs the agent again on the same scan."
 )
-
-// missingCount is the sentence of incompleteDescribe, with any counts.
-var missingCount = regexp.MustCompile(`\d+ of \d+ files and routes still have no accepted description\.$`)
-
-// recount replaces the count of missing descriptions at the end of an incomplete sentence.
-func recount(sentence string, done, required int) string {
-	now := fmt.Sprintf(incompleteDescribe, required-done, required)
-	if missingCount.MatchString(sentence) {
-		return cleanSentence(missingCount.ReplaceAllString(sentence, now), 400)
-	}
-	return cleanSentence(strings.TrimSpace(sentence+" "+now), 400)
-}
 
 // describeLimit bounds the describing step of a job.
 func (s *Service) describeLimit() time.Duration {
@@ -174,29 +160,15 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 			}
 			return nil, err
 		}
-		info, err := proto.Marshal(infoOf(entry.reader, row, entry.scan))
-		if err != nil {
-			return nil, errBuild
-		}
-		row.info = info
-		if d, r, _ := entry.reader.DescriptionProgress(); row.analysis == lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL &&
-			!strings.Contains(row.incompleteSentence, incompleteKeptPlan) {
-			switch {
-			case !running && d >= r:
-				// Descriptions that arrive after the job complete the graph.
-				row.analysis, row.incompleteSentence = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE, ""
-			case d < r:
-				// The sentence counts what is still missing.
-				row.incompleteSentence = recount(row.incompleteSentence, d, r)
-			}
-			graphInfo := infoOf(entry.reader, row, entry.scan)
-			if row.info, err = proto.Marshal(graphInfo); err != nil {
-				return nil, errBuild
-			}
+		// The same rule judges the graph after each batch: descriptions that arrive after the job can
+		// complete it, and the sentence counts what is still missing.
+		if err := settle(entry.reader, &row, entry.scan); err != nil {
+			return nil, err
 		}
 		if err := updateGraphAnalysis(ctx, tx, row); err != nil {
 			return nil, err
 		}
+		s.keepJudged(tx, entry, row)
 	}
 	done, required, review := entry.reader.DescriptionProgress()
 	if running {
@@ -269,7 +241,7 @@ func describeMessage(done, required int, first bool) string {
 	if !first {
 		lead = "Your turn ended before the descriptions were complete."
 	}
-	return fit(fmt.Sprintf(`%s %d of %d mapped source files and routes have an accepted description.
+	return fit(fmt.Sprintf(`%s %d of %d files of product code and routes have an accepted description.
 Call architecture_describe with no descriptions to read the next items and their facts. Then describe them in batches of up to 40: a plain name of two to six words and one sentence on what each does for the product today. Keep going until the answer says that nothing is missing. Each accepted description is saved at once, so nothing is lost when your turn ends.`, lead, done, required))
 }
 
@@ -484,42 +456,31 @@ func (s *Service) closeDescribing(ctx context.Context, tx *store.Tx, j *jobRow, 
 		return err
 	}
 	done, required := j.descriptionsDone, j.descriptionsNeeded
-	if entry, err := s.graphFor(ctx, tx, row); err == nil {
-		d, r, _ := entry.reader.DescriptionProgress()
-		done, required = int64(d), int64(r)
-		if row.info, err = proto.Marshal(infoOf(entry.reader, row, entry.scan)); err != nil {
-			return errBuild
+	// Boundaries kept from an earlier graph keep their cause. Any other cause is what stopped this step.
+	if !strings.Contains(row.cause, incompleteKeptPlan) {
+		row.cause = reason
+	}
+	entry, err := s.graphFor(ctx, tx, row)
+	switch {
+	case err == nil:
+		completion := entry.reader.Completion()
+		done, required = int64(completion.Done), int64(completion.Required)
+		if err := settle(entry.reader, &row, entry.scan); err != nil {
+			return err
 		}
-	} else if !isDomain(err) {
+		s.keepJudged(tx, entry, row)
+	case isDomain(err):
+		// The graph cannot be built now, so it stays partial with the counts that the job knows.
+		row.analysis = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL
+		row.incompleteSentence = cleanSentence(strings.TrimSpace(row.cause+" "+fmt.Sprintf(incompleteDescribe, required-done, required)), 600)
+	default:
 		return err
-	}
-	analysis := lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE
-	sentence := ""
-	if done < required {
-		analysis = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL
-		sentence = fmt.Sprintf(incompleteDescribe, required-done, required)
-		if reason != "" {
-			sentence = reason + " " + sentence
-		}
-	}
-	if strings.Contains(row.incompleteSentence, incompleteKeptPlan) {
-		// Boundaries kept from an earlier graph stay incomplete until the agent plans again.
-		analysis, sentence = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL, row.incompleteSentence
-	}
-	row.analysis, row.incompleteSentence = analysis, cleanSentence(sentence, 400)
-	// The info carries the analysis too, so that the watch shows it without a build.
-	info := &lgtmv1.ArchitectureGraphInfo{}
-	if proto.Unmarshal(row.info, info) == nil {
-		info.Analysis, info.IncompleteSentence = row.analysis, row.incompleteSentence
-		if encoded, err := proto.Marshal(info); err == nil {
-			row.info = encoded
-		}
 	}
 	if err := updateGraphAnalysis(ctx, tx, row); err != nil {
 		return err
 	}
 	now := s.now()
-	j.state, j.analysis, j.incompleteSentence = state, analysis, row.incompleteSentence
+	j.state, j.analysis, j.incompleteSentence = state, row.analysis, row.incompleteSentence
 	j.descriptionsDone, j.descriptionsNeeded = done, required
 	j.activity, j.finishedAt = "", &now
 	if state == lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_CANCELLED {

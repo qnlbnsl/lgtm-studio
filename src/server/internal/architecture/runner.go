@@ -44,6 +44,8 @@ const (
 	warnKeptPlan      = "The agent ended without new boundaries, so the graph keeps the earlier ones."
 	warnKeptPlanLate  = "The agent did not submit new boundaries in time, so the graph keeps the earlier ones."
 	warnKeptPlanStart = "The agent could not start, so the graph keeps the earlier boundaries."
+	warnRefused       = "The server refused the agent's boundaries on every attempt, so they follow the folders."
+	warnKeptRefused   = "The server refused the agent's new boundaries on every attempt, so the graph keeps the earlier ones."
 )
 
 // driver is the goroutine of this process that drives one job.

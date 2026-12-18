@@ -27,6 +27,9 @@ const (
 	maxAnswerItems  = 24
 	maxAnswerNote   = 600
 	maxPlanProblems = 40
+	// maxPlanAttempts bounds the repairs of a plan in one job, as Floorplan gives the model four
+	// attempts at its boundaries.
+	maxPlanAttempts = 4
 )
 
 // The sentences that a tool answers when it cannot do what the agent asked.
@@ -298,10 +301,24 @@ func (s *Service) toolSubmitPlan(ctx context.Context, tx *store.Tx, repo repoRow
 			// The count and the first problems say why a job ended without boundaries.
 			job.planRefusals++
 			job.lastRefusal = refusalLine(problems)
+			text := planProblems(problems)
+			if job.planRefusals >= maxPlanAttempts {
+				// The last attempt ends the planning. The job keeps its scan, and the person sees why.
+				if err := s.interruptPlanning(ctx, tx, repo); err != nil {
+					return nil, err
+				}
+				job.warn(kept(job, warnRefused, warnKeptRefused))
+				job.stage, job.activity = lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_BUILDING, activityBuilding
+				text = fmt.Sprintf("%s\nThis was attempt %d of %d, so the analysis ends without your boundaries. Stop here; the person sees why.", text, job.planRefusals, maxPlanAttempts)
+				jobID := job.id
+				tx.AfterCommit(func() { s.wake(jobID) })
+			} else {
+				text = fmt.Sprintf("%s\nThis was attempt %d of %d.", text, job.planRefusals, maxPlanAttempts)
+			}
 			if err := saveJob(ctx, tx, job); err != nil {
 				return nil, err
 			}
-			return toolText(planProblems(problems), false)
+			return toolText(text, false)
 		}
 		encoded, err := proto.Marshal(plan)
 		if err != nil {
@@ -373,13 +390,9 @@ func (s *Service) redrawWithPlan(ctx context.Context, tx *store.Tx, repo repoRow
 	}
 	// The analysis belongs to the new graph: the agent drew its boundaries, and the descriptions say
 	// whether it is complete.
-	row.analysis, row.incompleteSentence = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE, ""
-	if done, required, _ := reader.DescriptionProgress(); done < required {
-		row.analysis = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL
-		row.incompleteSentence = fmt.Sprintf(incompleteDescribe, required-done, required)
-	}
-	if row.info, err = proto.Marshal(infoOf(reader, row, entry.scan)); err != nil {
-		return nil, errBuild
+	row.analysis, row.cause = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_UNSPECIFIED, ""
+	if err := settle(reader, &row, entry.scan); err != nil {
+		return nil, err
 	}
 	if err := insertGraph(ctx, tx, row, encoded, nil); err != nil {
 		return nil, err

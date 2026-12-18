@@ -735,3 +735,17 @@ test('a reload onto a file that the graph no longer holds shows the nearest boar
   await expect(arch(page).getByRole('status').filter({ hasText: 'is no longer in this graph' })).toContainText('The page shows Import rules instead.');
   expect(site.control.jobs()).toEqual([]);
 });
+
+test('the coverage list counts the product code that the areas place, and names the folders of the rest', async ({ page, site }, info) => {
+  await page.goto(site.page(repository));
+  await expect(card(page, 'a:web')).toBeVisible();
+  await toolbar(page).getByRole('button', { name: 'Lists', ...exact }).click();
+  await page.getByRole('menuitemradio', { name: /^Coverage/ }).click();
+  const list = page.getByRole('complementary', { name: 'Coverage', ...exact });
+  const code = list.locator('[data-coverage="code"]');
+  await expect(code).toHaveText(/^Areas place (\d+) of (\d+) files of product code\. [\d.]+% belong to no area, and less than 10% may\.$/);
+  const [, mapped, total] = /place (\d+) of (\d+)/.exec((await code.textContent())!)!;
+  expect(Number(total) - Number(mapped)).toBe(3);
+  await expect(list.locator('.arch-coverage-folders li')).toHaveText(['tools/bench/ 2 files', 'scratch/ 1 file']);
+  await shot(page, info, 'coverage-code');
+});

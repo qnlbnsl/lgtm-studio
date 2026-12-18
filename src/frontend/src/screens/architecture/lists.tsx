@@ -162,6 +162,11 @@ function correctionText(c: ArchitectureCorrection, nameOf: (id: string) => strin
   }
 }
 
+/** The unassigned share of the product code, with one decimal, as the server's rule counts it. */
+export function unassignedPercent(unassigned: number, total: number): string {
+  return total ? String(Math.round((unassigned * 1000) / total) / 10) : '0';
+}
+
 function Coverage({ graph }: { graph: ArchitectureGraph }) {
   const coverage = graph.info?.coverage;
   const counts = graph.info?.counts;
@@ -169,6 +174,13 @@ function Coverage({ graph }: { graph: ArchitectureGraph }) {
   return <div class="arch-coverage">
     <p>{t('architecture.coverage.summary', { mapped: coverage.filesMapped, tracked: coverage.filesTracked })}
       {coverage.filesUnassigned > 0 && ' ' + t('architecture.coverage.unassigned', { count: coverage.filesUnassigned })}</p>
+    {coverage.codeFiles > 0 && <p class={cx('arch-note', coverage.codeUnassigned * 100 >= 10 * coverage.codeFiles ? 'warn' : '')} data-coverage="code">
+      {t('architecture.coverage.code', { mapped: coverage.codeMapped, total: coverage.codeFiles, percent: unassignedPercent(coverage.codeUnassigned, coverage.codeFiles) })}
+      {coverage.codeExcluded > 0 && ' ' + t('architecture.coverage.excluded', { count: coverage.codeExcluded })}</p>}
+    {coverage.unassignedFolders.length > 0 && <>
+      <h4>{t('architecture.coverage.folders')}</h4>
+      <ul class="arch-coverage-folders">{coverage.unassignedFolders.map((f) => <li key={f.folder}><span class="mono">{f.folder}/</span> <span class="muted">{t('architecture.coverage.folder_files', { count: f.files })}</span></li>)}</ul>
+    </>}
     {coverage.partial && <p class="arch-note warn">{t('architecture.coverage.partial')}</p>}
     {counts && <p class="muted">{t('architecture.coverage.connections', { observed: counts.observedConnections, inferred: counts.inferredConnections, process: counts.processConnections })}</p>}
     {coverage.categories.length > 0 && <table class="arch-table">

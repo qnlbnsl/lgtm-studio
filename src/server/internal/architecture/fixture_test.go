@@ -493,6 +493,12 @@ func (r *fakeReader) DescriptionProgress() (done, required, review int) {
 	return done, len(r.described), 0
 }
 
+// Completion places every file of the fake scan, and counts its descriptions as the fake engine does.
+func (r *fakeReader) Completion() graph.Completion {
+	done, required, review := r.DescriptionProgress()
+	return graph.Completion{Done: done, Required: required, Review: review}
+}
+
 func (r *fakeReader) PendingDescriptions(limit int) ([]graph.PendingItem, int) {
 	var out []graph.PendingItem
 	total := 0

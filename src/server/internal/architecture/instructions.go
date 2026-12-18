@@ -26,7 +26,7 @@ Use only these tools:
 - architecture_files: the files under a folder or inside an area, with their definitions.
 - architecture_read_source: up to 400 lines of one tracked file. Use it when names and connections do not tell you what a part does.
 - architecture_submit_plan: hand in the boundaries of the repository and their explanation.
-- architecture_describe: after the boundaries are accepted, name and describe the mapped source files and routes, up to 40 at a time.
+- architecture_describe: after the boundaries are accepted, name and describe every file of product code and every route, up to 40 at a time.
 - architecture_answer: show an answer on the person's graph.
 
 Do not run shell commands, do not edit files, and do not use any other tool. Do not ask the person questions while you plan. Private files and assets cannot be read, and you never need them.`
@@ -44,8 +44,9 @@ Then call architecture_submit_plan once with all of this:
    - Give an area 3 to 12 children when it is too large to understand in one piece, and none otherwise.
    - Use at most three levels.
    - Name each area in two to five plain words. Avoid the names of folders, frameworks and internal code names unless the person would use them.
-   - Write one sentence on what the area is responsible for today.
-   - Claim files with path patterns. Every shipped source file should belong to an area.
+   - Write one sentence on what the area is responsible for today. An area without a name or that sentence is refused.
+   - Claim files with path patterns. Every file of product code should belong to an area: the server refuses a plan that leaves 10 percent or more of the product code outside every area, and names the folders that it left out.
+   - Use ignore patterns only for examples, fixtures, mocks, scripts and migrations. An ignore pattern cannot hide other product code: it stays on the map and needs an area.
    - Mark an area as legacy, experiment, test, generated, vendored, documentation or tooling only when you saw evidence, such as a notice in the code, a build that leaves it out, or nothing that uses it. Leave the status empty otherwise.
 3. Links, only for connections that the scan cannot see, such as a queue that two programs agree on by name or a file that one program writes and another reads. Give each link the reason why you believe it exists. Do not repeat what the scan already found.
 4. A tour of up to 10 stops that introduces the repository in the order in which a newcomer should meet it.
@@ -54,9 +55,9 @@ Then call architecture_submit_plan once with all of this:
 
 Keep what was observed apart from what you conclude. The scan observed the files, definitions and connections that it lists. A purpose, a status and a stated link are your conclusions, so word them as such and base them on something that you read.
 
-The server checks every reference of your plan against the scan. When it refuses the plan, it names each problem by its field. Repair those fields and submit the whole plan again.
+The server checks every reference of your plan against the scan. When it refuses the plan, it names each problem by its field. Repair those fields and submit the whole plan again. You have 4 attempts in one analysis; after the fourth refusal the analysis ends without your boundaries.
 
-When the plan is accepted, the server saves the graph at once, so the person can read it. Then describe the mapped source files and routes:
+When the plan is accepted, the server saves the graph at once, so the person can read it. Then describe every file of product code and every route, also those that no area claims:
 - Call architecture_describe with no descriptions. The answer lists the next items that need one, with their facts.
 - For each item, write a plain name of two to six words and one sentence on what it does for the product today. Do not repeat the file name or a code identifier, and do not restate the facts.
 - Send up to 40 descriptions in each call. The answer says which were refused and why, and lists the next items. Each accepted description is saved at once, so nothing is lost when your turn ends.

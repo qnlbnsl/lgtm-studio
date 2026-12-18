@@ -432,6 +432,9 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
     coverage: {
       filesTracked: fileNodes.length + unmappedFiles + model.unassigned, filesMapped: fileNodes.length, filesUnassigned: model.unassigned,
       categories: [...categories.values(), ...model.unmapped.map((row) => ({ ...row, mapped: false }))], gaps: model.gaps, partial: !!model.partial,
+      // The coverage rule of the server counts the files of product code: the drawn files and the unassigned ones.
+      codeFiles: fileNodes.length + model.unassigned, codeMapped: fileNodes.length, codeUnassigned: model.unassigned, codeExcluded: 0,
+      unassignedFolders: unassignedFolders(model),
     },
     checkout: meta.checkout, clientId: meta.clientId, clientName: meta.clientName, rootId: ROOT, corrections: applied.filter((c) => c.applied).length,
   };
@@ -614,4 +617,14 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
     },
   };
   return reader;
+}
+
+/** The folders of the unassigned files that a gap of the model names, the largest first. */
+function unassignedFolders(model: GraphModel): { folder: string; files: number }[] {
+  const counts = new Map<string, number>();
+  for (const path of model.gaps.find((gap) => gap.kind === 'unmapped')?.paths ?? []) {
+    const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '.';
+    counts.set(folder, (counts.get(folder) ?? 0) + 1);
+  }
+  return [...counts].map(([folder, files]) => ({ folder, files })).sort((a, b) => b.files - a.files || a.folder.localeCompare(b.folder));
 }
