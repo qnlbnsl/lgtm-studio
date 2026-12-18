@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
@@ -11,7 +12,7 @@ import (
 
 // Inspect names only, including ignored files. Linux needs a separate mount per
 // existing path. Seatbelt also denies matching names created after the scan.
-func (p *Plan) protectEnvironment(state string, mounts []Row) error {
+func (p *Plan) protectEnvironment(ctx context.Context, state string, mounts []Row) error {
 	hidden := make(map[string]bool, len(p.Hidden))
 	for _, path := range p.Hidden {
 		hidden[path] = true
@@ -19,7 +20,7 @@ func (p *Plan) protectEnvironment(state string, mounts []Row) error {
 	entry := HiddenEntry(state)
 	prepared := false
 	for _, mount := range mounts {
-		err := walkEnvironment(mount, func(path string) error {
+		err := walkEnvironment(ctx, mount, func(path string) error {
 			// Do not create mount points underneath a Personal folder.
 			for parent := path; parent != filepath.Dir(parent); parent = filepath.Dir(parent) {
 				if hidden[parent] {
@@ -49,7 +50,7 @@ func (p *Plan) protectEnvironment(state string, mounts []Row) error {
 	return nil
 }
 
-func walkEnvironment(mount Row, hide func(string) error) error {
+func walkEnvironment(ctx context.Context, mount Row, hide func(string) error) error {
 	source := mount.Source
 	if source == "" {
 		source = mount.Target
@@ -79,6 +80,9 @@ func walkEnvironment(mount Row, hide func(string) error) error {
 	return fs.WalkDir(root.FS(), ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 		if d.IsDir() || !labels.PrivateEnvironmentName(d.Name()) {
 			return nil

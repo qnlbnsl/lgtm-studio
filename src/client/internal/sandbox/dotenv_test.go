@@ -6,13 +6,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 )
 
 func TestDotenvSandbox(t *testing.T) {
 	program, ok := Choose("")
-	if !ok {
+	if runtime.GOOS == "linux" {
+		program = testBubblewrap(t)
+	} else if !ok {
 		t.Skip("no sandbox installed")
 	}
 	for _, kind := range []string{"agent", "read-only", "job"} {
@@ -39,6 +42,9 @@ for f in .env .env.local api/.env.production api/.ENV.STAGING .env.example.local
  if cat "$f" >/dev/null 2>&1 || (exec 3<"$f") 2>/dev/null; then echo "read $f"; exit 1; fi
  if (echo replaced >"$f") 2>/dev/null; then echo "wrote $f"; exit 1; fi
 done`
+			if runtime.GOOS == "darwin" {
+				script += "\nif cat api/.env.late >/dev/null 2>&1; then exit 1; fi"
+			}
 			argv := []string{"/bin/sh", "-c", script, "test", l.worktree, extra}
 			var cmd Command
 			var err error
@@ -54,6 +60,10 @@ done`
 			}
 			if err != nil {
 				t.Fatal(err)
+			}
+			// A rule in the macOS profile must cover paths absent when it was generated.
+			if runtime.GOOS == "darwin" {
+				writeFile(t, filepath.Join(l.worktree, "api/.env.late"), "private")
 			}
 			run := exec.CommandContext(t.Context(), cmd.Path, cmd.Args[1:]...)
 			run.ExtraFiles = cmd.ExtraFiles

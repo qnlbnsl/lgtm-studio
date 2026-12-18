@@ -1,6 +1,7 @@
 package previews
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"strings"
@@ -10,10 +11,10 @@ import (
 
 // A preview runs code the agent can edit. Give it a private home, the checkout
 // and its tools. Keep the host network so Studio can still reach its port.
-func (r *Runner) isolatePreview(cmd *exec.Cmd) (string, error) {
+func (r *Runner) isolatePreview(ctx context.Context, cmd *exec.Cmd) (string, error) {
 	var program string
 	if r.opts.SandboxProgram != nil {
-		selected, err := r.opts.SandboxProgram(r.ctx)
+		selected, err := r.opts.SandboxProgram(ctx)
 		if err != nil {
 			return "", err
 		}
@@ -45,7 +46,7 @@ func (r *Runner) isolatePreview(cmd *exec.Cmd) (string, error) {
 	}
 	tools := sandbox.JobToolFolders(path, home, r.opts.StateDir)
 	argv, variables := sandbox.JobCommand(cmd.Dir, cmd.Args, env)
-	wrapped, err := sandbox.WrapJob(program, r.opts.StateDir, []string{cmd.Dir, scratch}, tools, "", false, argv)
+	wrapped, err := sandbox.WrapJobContext(ctx, program, r.opts.StateDir, []string{cmd.Dir, scratch}, tools, "", false, argv)
 	if err != nil {
 		_ = os.RemoveAll(scratch)
 		return "", err

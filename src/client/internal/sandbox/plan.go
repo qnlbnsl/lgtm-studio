@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -357,7 +358,7 @@ func NewPlan(spec Spec) (*Plan, error) {
 		}
 	}
 	if !spec.GlobalChat {
-		if err := plan.protectEnvironment(spec.StateFolder, mounts); err != nil {
+		if err := plan.protectEnvironment(context.Background(), spec.StateFolder, mounts); err != nil {
 			return nil, err
 		}
 	}

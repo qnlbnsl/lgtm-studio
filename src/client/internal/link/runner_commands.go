@@ -99,10 +99,10 @@ const (
 	fileLabelsBudget = 20 * time.Second
 )
 
-// previewRunner is the runner of previews. Each call returns the outcome of its command at once,
-// and the preview reports its states through the emitter.
+// previewRunner is the runner of previews. A start can defer its outcome until the process starts.
+// Stops return at once and the preview reports its states through the emitter.
 type previewRunner interface {
-	Run(*linkv1.RunPreview, previews.Emit) linkv1.CommandOutcome
+	Admit(*linkv1.RunPreview, previews.Emit, func() bool) (func(context.Context) (linkv1.CommandOutcome, error), linkv1.CommandOutcome)
 	Stop(*linkv1.StopPreviewCommand, previews.Emit) linkv1.CommandOutcome
 }
 
@@ -611,7 +611,12 @@ func (h *commandHandler) startRunner(ctx context.Context, attempt commandAttempt
 		}
 		return h.finishCommand(ctx, attempt, cleaner.DeleteSignInCredentials(msg.GetDeleteSignInCredentials()))
 	case runnerPreviewRun, runnerPreviewStop:
-		return h.finishCommand(ctx, attempt, h.previewOutcome(msg, kind))
+		run, outcome := h.previewCommand(msg, kind, canStart)
+		if run == nil {
+			return h.finishCommand(ctx, attempt, outcome)
+		}
+		h.work[attempt.id] = work
+		go h.runAdmitted(ctx, attempt.id, run)
 	case runnerFileLabels:
 		return h.finishCommand(ctx, attempt, h.fileLabelsOutcome(ctx, msg.GetFileLabels()))
 	case runnerActionRun, runnerActionCancel:
@@ -639,17 +644,16 @@ func (h *commandHandler) signInOutcome(msg *linkv1.Command, kind runnerKind) lin
 	}
 }
 
-// previewOutcome hands a preview command to the runner of previews, which answers at once. A
-// preview reports its states through the fenced emitter of required reports.
-func (h *commandHandler) previewOutcome(msg *linkv1.Command, kind runnerKind) linkv1.CommandOutcome {
+// Reserve a start before returning to the link. Stop can interrupt its sandbox check.
+func (h *commandHandler) previewCommand(msg *linkv1.Command, kind runnerKind, canStart func() bool) (func(context.Context) (linkv1.CommandOutcome, error), linkv1.CommandOutcome) {
 	held := h.runner.previews
 	if held == nil || h.required == nil {
-		return outcomeUnsupported
+		return nil, outcomeUnsupported
 	}
 	if kind == runnerPreviewRun {
-		return held.Run(msg.GetRunPreview(), previews.Emit(h.required))
+		return held.Admit(msg.GetRunPreview(), previews.Emit(h.required), canStart)
 	}
-	return held.Stop(msg.GetStopPreview(), previews.Emit(h.required))
+	return nil, held.Stop(msg.GetStopPreview(), previews.Emit(h.required))
 }
 
 // actionOutcome hands an action command to the runner of actions, which answers at once. A run

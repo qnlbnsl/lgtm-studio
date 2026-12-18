@@ -130,6 +130,7 @@ type preview struct {
 	state         linkv1.PreviewRunState
 	stopped       chan struct{}
 	stopOne       sync.Once
+	cancelStart   context.CancelFunc
 	exited        chan struct{}
 }
 
@@ -206,65 +207,88 @@ func (r *Runner) Bind(ctx context.Context, emit Emit) {
 // Run starts a preview. Done means that the process started or is already running. A preview
 // whose stop is still in progress refuses another start.
 func (r *Runner) Run(request *linkv1.RunPreview, emit Emit) linkv1.CommandOutcome {
+	start, outcome := r.Admit(request, emit, func() bool { return true })
+	if start == nil {
+		return outcome
+	}
+	outcome, _ = start(r.ctx)
+	return outcome
+}
+
+// Admit reserves the identifier and port before the link handles a later stop.
+// The caller runs the returned work once outside the link command handler.
+func (r *Runner) Admit(request *linkv1.RunPreview, emit Emit, canStart func() bool) (func(context.Context) (linkv1.CommandOutcome, error), linkv1.CommandOutcome) {
 	if r == nil || emit == nil {
-		return linkv1.CommandOutcome_COMMAND_OUTCOME_UNSUPPORTED
+		return nil, linkv1.CommandOutcome_COMMAND_OUTCOME_UNSUPPORTED
 	}
 	id, port := request.GetPreviewId(), request.GetPort()
-	// The report of a refusal runs beside the caller, because emit waits until the link numbers it,
-	// and the caller is the link's command handler.
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if running := r.previews[id]; running != nil {
+		select {
+		case <-running.stopped:
+			return nil, linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
+		default:
+		}
+		if running.cancelStart != nil {
+			return nil, linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
+		}
+		return nil, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
+	}
+	for _, other := range r.previews {
+		if other.port == port {
+			r.endLocked(id, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED, detailPortTaken, nil)
+			return nil, linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
+		}
+	}
+	ctx, cancel := context.WithCancel(r.ctx)
+	p := &preview{id: id, port: port, cancelStart: cancel, stopped: make(chan struct{}), exited: make(chan struct{})}
+	r.previews[id] = p
+	r.wait.Add(1)
+	return func(link context.Context) (linkv1.CommandOutcome, error) {
+		defer r.wait.Done()
+		defer cancel()
+		detach := context.AfterFunc(link, cancel)
+		defer detach()
+		return r.start(ctx, p, request, emit, func() bool { return link.Err() == nil && canStart() }), nil
+	}, 0
+}
+
+func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPreview, emit Emit, canStart func() bool) linkv1.CommandOutcome {
+	id, port := p.id, p.port
 	fail := func(detail string) linkv1.CommandOutcome {
 		r.mu.Lock()
-		if r.previews[id] == nil {
+		defer r.mu.Unlock()
+		delete(r.previews, id)
+		select {
+		case <-p.stopped:
+			r.endLocked(id, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "", nil)
+		default:
 			r.endLocked(id, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED, detail, nil)
 		}
-		r.mu.Unlock()
 		return linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
 	}
 	dir := request.GetCheckoutPath()
-	// The preview starts only in the folder that the command names (issues 1718 and 2033).
-	if err := folders.CheckTarget(r.ctx, dir, request.GetFolderTarget()); err != nil {
+	if err := folders.CheckTarget(ctx, dir, request.GetFolderTarget()); err != nil {
 		return fail(err.Error())
 	}
 	if r.opts.Check != nil {
-		resolved, err := r.opts.Check(r.ctx, dir)
+		resolved, err := r.opts.Check(ctx, dir)
 		if err != nil {
 			return fail(detailUnknownCheckout)
 		}
 		dir = resolved
 	}
-	r.mu.Lock()
-	if running := r.previews[id]; running != nil {
-		defer r.mu.Unlock()
-		select {
-		case <-running.stopped:
-			return linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED
-		default:
-			return linkv1.CommandOutcome_COMMAND_OUTCOME_DONE
-		}
-	}
-	for _, other := range r.previews {
-		if other.port == port {
-			r.mu.Unlock()
-			return fail(detailPortTaken)
-		}
-	}
-	// A port on which something answers already would make the preview look running.
-	if answers(port) {
-		r.mu.Unlock()
-		return fail(detailPortTaken)
-	}
 	cmd, err := previewCommand(request.GetCommand())
 	if err != nil {
-		r.mu.Unlock()
 		return fail(detailNoStart)
 	}
 	cmd.Dir = dir
 	cmd.Env = previewEnvironment(r.opts.Env, port)
 	var scratch string
 	if !r.opts.Scripted {
-		scratch, err = r.isolatePreview(cmd)
+		scratch, err = r.isolatePreview(ctx, cmd)
 		if err != nil {
-			r.mu.Unlock()
 			return fail(detailNoStart)
 		}
 	}
@@ -272,6 +296,16 @@ func (r *Runner) Run(request *linkv1.RunPreview, emit Emit) linkv1.CommandOutcom
 		if scratch != "" {
 			_ = os.RemoveAll(scratch)
 		}
+	}
+	if answers(port) {
+		cleanup()
+		return fail(detailPortTaken)
+	}
+	r.mu.Lock()
+	if ctx.Err() != nil || !canStart() {
+		r.mu.Unlock()
+		cleanup()
+		return fail(detailNoStart)
 	}
 	read, write, err := os.Pipe()
 	if err != nil {
@@ -291,14 +325,12 @@ func (r *Runner) Run(request *linkv1.RunPreview, emit Emit) linkv1.CommandOutcom
 	}
 	// The pipe's write end now belongs to the group alone, so the reader ends when the last of it does.
 	_ = write.Close()
-	p := &preview{
-		id: id, port: port, group: cmd.Process.Pid, stopTree: stop, output: newRing(outputKept),
-		state: linkv1.PreviewRunState_PREVIEW_RUN_STATE_STARTING, stopped: make(chan struct{}), exited: make(chan struct{}),
-	}
+	p.group, p.stopTree, p.output = cmd.Process.Pid, stop, newRing(outputKept)
+	p.state = linkv1.PreviewRunState_PREVIEW_RUN_STATE_STARTING
+	p.cancelStart = nil
 	p.processRecord = p.runningRecord()
 	previous := r.ended[id].pending
 	delete(r.ended, id)
-	r.previews[id] = p
 	r.mu.Unlock()
 	if err := r.remember(p.processRecord); err != nil {
 		r.logger.Warn("previews_state_unwritable", "preview_id", id, "message", err.Error())
@@ -454,6 +486,9 @@ func (r *Runner) Stop(request *linkv1.StopPreviewCommand, emit Emit) linkv1.Comm
 	r.mu.Lock()
 	p := r.previews[id]
 	if p != nil {
+		if p.cancelStart != nil {
+			p.cancelStart()
+		}
 		p.stopOne.Do(func() { close(p.stopped) })
 	} else if last, ok := r.ended[id]; !ok || last.retry != nil {
 		r.endLocked(id, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED, "", last.retry)

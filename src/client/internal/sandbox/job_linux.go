@@ -1,8 +1,11 @@
 package sandbox
 
-import "slices"
+import (
+	"context"
+	"slices"
+)
 
-func wrapJob(program, state string, writable, tools []string, socket string, loopback bool, argv []string) (Command, error) {
+func wrapJob(ctx context.Context, program, state string, writable, tools []string, socket string, loopback bool, argv []string) (Command, error) {
 	plan := &Plan{Dir: "/"}
 	for _, path := range systemPaths {
 		plan.addHostPath(path)
@@ -24,7 +27,7 @@ func wrapJob(program, state string, writable, tools []string, socket string, loo
 	for _, path := range writable {
 		plan.bind(path, path, true)
 	}
-	if err := plan.protectEnvironment(state, plan.Rows[firstMount:]); err != nil {
+	if err := plan.protectEnvironment(ctx, state, plan.Rows[firstMount:]); err != nil {
 		return Command{}, err
 	}
 	plan.Rows = append(plan.Rows, Row{Kind: RowRemountRO, Target: state}, Row{Kind: RowRemountRO, Target: "/"})
