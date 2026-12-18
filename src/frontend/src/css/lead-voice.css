@@ -1,0 +1,15 @@
+.lead-voice { flex: none; min-width: 0; padding: var(--space-1) var(--space-3); font-size: var(--text-sm); }
+.lead-voice > section {
+  display: grid; gap: var(--space-2); padding: var(--space-3); max-height: 42dvh;
+  grid-template-columns: minmax(0, 1fr); overflow: auto; overflow-wrap: anywhere;
+  border-radius: var(--radius-md); background: var(--color-primary-soft);
+}
+.lead-voice .row { gap: var(--space-2); flex-wrap: wrap; }
+.lead-voice section > button { justify-self: start; }
+.lead-voice select { min-width: 0; flex: 1 1 8em; }
+.lead-voice [role="alert"] { color: var(--color-error); }
+.voice-caption, .voice-details { max-height: 6em; white-space: pre-wrap; overflow: auto; }
+.voice-proposal { display: grid; gap: var(--space-2); background: var(--color-surface); padding: var(--space-2); border-radius: var(--radius-sm); }
+.voice-evidence { max-height: 18dvh; overflow: auto; white-space: pre-wrap; }
+.voice-evidence > div { padding: var(--space-2); }
+.voice-evidence > div:last-child { border-left: 3px solid currentColor; }

@@ -63,6 +63,7 @@ export function buildMac({ work, artifact, input, version, publish, credentials,
   update(join(contents, 'Info.plist'), {
     CFBundleIdentifier: 'dev.lgtmstudio.desktop', CFBundleName: product, CFBundleDisplayName: product,
     CFBundleShortVersionString: version, CFBundleVersion: version,
+    NSMicrophoneUsageDescription: 'Studio uses the microphone when you start a voice call with a lead.',
   });
   for (const helper of readdirSync(frameworks).filter(name => name.endsWith('.app'))) {
     const name = helper.slice(0, -4).replace(/^Electron/, product);

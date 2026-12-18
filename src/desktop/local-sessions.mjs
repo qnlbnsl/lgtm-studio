@@ -171,7 +171,8 @@ export function localSessions({ url, data, password, cookies, registerSecret = (
 export function limitLocalCookie(webRequest, url) {
   webRequest.onBeforeSendHeaders(({ url: address, requestHeaders }, done) => {
     const target = new URL(address);
-    if (target.hostname === url.hostname && target.origin !== url.origin) {
+    const voice = url.protocol === 'http:' && target.href === 'ws://' + url.host + '/lgtm.v1.Voice/Call';
+    if (target.hostname === url.hostname && target.origin !== url.origin && !voice) {
       for (const key of Object.keys(requestHeaders)) {
         if (key.toLowerCase() !== 'cookie') continue;
         const other = requestHeaders[key].split(';').filter(pair => !/^\s*lgtm_session\s*=/.test(pair));

@@ -1,4 +1,4 @@
-import { ChatState, type Chat } from '@lgtm/api/chats';
+import { ChatScope, ChatState, type Chat } from '@lgtm/api/chats';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { agentWaitWord, agentStatus, routeForAgent, teamName, teamsOf } from '../data';
 import { cx, href, Icon, swap, useMedia } from '../lib';
@@ -32,11 +32,14 @@ export function ChatConversation({ s, chat, compact = false, focusId, hideCompos
   const scope = captureSession();
   const agent = chatAgent(s, chat);
   const [promoting, setPromoting] = useState(false);
+  const chatLevel = chat.state !== ChatState.OPEN || chat.promotion || chat.skillsLevel || chat.pullReview || chat.architectureRepositoryId
+    ? undefined : chat.scope === ChatScope.GLOBAL ? 'studio' : chat.scope === ChatScope.REPOSITORY ? 'repository' :
+      chat.scope === ChatScope.PROJECT ? 'project' : undefined;
   return <section class={cx('chat-conversation', compact && 'compact')} aria-label={chat.title}>
     <ChatHeader key={chat.id} chat={chat} compact={compact} onPromoting={setPromoting} />
     {agent && scope
       ? <RealAgentThread key={agent.id} s={{ ...s, agents: [...s.agents, agent] }} agent={agent} scope={scope}
-          focusId={focusId} hideComposer={hideComposer} readOnly={promoting || chat.state === ChatState.PROMOTING} />
+          focusId={focusId} hideComposer={hideComposer} chatLevel={chatLevel} readOnly={promoting || chat.state === ChatState.PROMOTING} />
       : <div class="empty" role="status">
         {t('mission.lead_rows.loading_thread')}
         {scope && <button type="button" class="btn" onClick={() => refreshAgents(scope)}>{t('action_runs.retry')}</button>}

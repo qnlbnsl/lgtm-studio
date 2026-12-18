@@ -408,6 +408,6 @@ guided('the approval shows new processes, what is sent and whether the key goes 
     await expect(approval.getByText('Send audio to Vendor (api.vendor.example) with your key', exact)).toBeVisible();
     await expect(approval.getByText('Send error counts to Logs (logs.example) without your key', exact)).toBeVisible();
     await expect(approval.getByText('Vendor key for Speaker add-on', exact)).toBeVisible();
-    await expect(approval.getByText('Hear the microphone while you hold the button', exact)).toBeVisible();
+    await expect(approval.getByText('Use the microphone during a voice call', exact)).toBeVisible();
   } finally { await server.stop(); }
 });
