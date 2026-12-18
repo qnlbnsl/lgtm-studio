@@ -8,7 +8,7 @@ import { compact, busy, watchThread } from '../live/chat';
 import { Icon, cx, dayLabel, href, useMedia, ago, useNow } from '../lib';
 import {
   agentOf, teamOf, teamName, agentStatus, HARNESSES, subLabel, machineOf, sprintsOf, sprintProgress, agentsOfTeam, agentsOfProject, routeForAgent,
-  openRequests, permissionModesOf, roleLabel,
+  pendingProposals, proposalRoute, openRequests, permissionModesOf, roleLabel,
   taskPath, CONTEXT_WARN_PERCENT, agentWaitWord, agentTerminalPlace,
 } from '../data';
 import { toolKindLabel } from '../tool-output';
@@ -27,7 +27,8 @@ import { BrowserTool } from './browser-tool';
 import { followLeadThread, messageReferences, type LeadThreadView } from '../server/agent-thread';
 import { refusedAgentSignIn, survivalFailureText, threadNote, threadToolStatus } from '../server/agent-copy';
 import { captureSession, reason, type SessionScope } from '../server/sync';
-import { useBoard, useTeams, workOffered } from '../server/work-records';
+import { amendmentOf, proposalSummary } from './requirement-text';
+import { useBoard, useTeams, projectStage, workOffered } from '../server/work-records';
 import { agentRunsLine, harnessName } from '../harnesses';
 import { RefusedStartNote } from '../signins';
 import { agentFilesOffered, openSetup } from '../agent-files';
@@ -430,7 +431,15 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
     target.scrollIntoView({ block: 'center' });
     target.focus({ preventScroll: true });
   };
-  const word = disconnected ? tx('terminal.terminal_tab.disconnected')
+  const proposals = importProject?.lead === agent.id ? pendingProposals(s, importProject) : [];
+  const [selected, selectProposal] = useState<number>();
+  const index = selected === undefined ? 0 : Math.max(0, proposals.indexOf(selected));
+  const proposal = proposals[index];
+  const statements = importProject && proposal !== undefined ? projectStage(importProject.id)?.endResult?.statements : undefined;
+  const pending = statements?.find(x => x.number === proposal && x.pending);
+  const summary = pending && statements ? proposalSummary(pending, amendmentOf(pending, statements)) : undefined;
+  const awaitingDecision = proposal !== undefined && !wait && !working && !starting && !actions.sending && !stopping && !disconnected && record?.state === AgentState.IDLE;
+  const word = awaitingDecision ? tx('chats.waiting') : disconnected ? tx('terminal.terminal_tab.disconnected')
     : stopping ? progress
     : starting ? tx('mission.state_word.starting')
     : actions.sending ? tx('messages.roster.sending')
@@ -470,7 +479,7 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
   const detail = starting ? [harnessName(shown.harness), machine?.name].filter(Boolean).join(' · ') : command && toolKindLabel(command.kind);
   const activityBar = word && <div class="chat-activity" data-agent-activity>
     {spinning && <Icon name="loader-circle" size={13} class="auth-spin" />}
-    <span role="status" class={cx('truncate', (wait || activity.quiet || disconnected) && 'warn-text')} title={word}>{word}</span>
+    <span role="status" class={cx('truncate', (awaitingDecision || wait || activity.quiet || disconnected) && 'warn-text')} title={word}>{word}</span>
     {!!detail && <span class="truncate muted grow" title={command?.title ?? detail}>{detail}</span>}
     {spinning && began && <Elapsed from={timestampMs(began)} />}
     {jumpLabel && <button type="button" class="link truncate" onClick={jump} aria-label={jumpLabel} title={command?.title ?? jumpLabel}>
@@ -514,6 +523,18 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
     <ThreadView viewport={viewport} activity={activityBar} layout={project ? 'page' : 'column'} center={!!project} real rows={realRows(s, scope, view, shown, now, progress)} resetKey={agent.id} history={thread} focusId={focusId}
       label={tx('mission.lead_rows.conversation_with_the_name', { name: agent.name.toLowerCase() })}
       empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
+    {!readOnly && !hideComposer && summary && pending && importProject &&
+      <section class="chat-decision" aria-label={`Proposal ${pending.number}`} aria-live="polite">
+        <div class="row">
+          <strong class="grow">Proposal {pending.number} · {tx('chats.waiting')}</strong>
+          {proposals.length > 1 && <button type="button" class="btn sm" onClick={() => selectProposal(proposals[(index + 1) % proposals.length])}>
+            Next ({index + 1}/{proposals.length})
+          </button>}
+          <a class="btn sm" href={href(proposalRoute(importProject.id, pending.number))}>Details</a>
+        </div>
+        <div>{summary.brief}</div>
+        {summary.condition && <div class="mc-condition">{summary.condition}</div>}
+      </section>}
     {!readOnly && !hideComposer && importProject?.importRequestId && importProject.lead === agent.id && testsOffered() &&
       <ImportTestDecision scope={scope} project={importProject} />}
     {!interactive && !readOnly && !hideComposer && (project ? <Composer s={composerState} agentId={agent.id} center leadActions={actions} /> : <div class="mc-box">

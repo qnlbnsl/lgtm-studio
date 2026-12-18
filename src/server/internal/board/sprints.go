@@ -602,7 +602,7 @@ SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs 
 	}
 	if p.Import && out.reviewed && phase.GetId() == "collect" {
 		if strings.HasPrefix(out.text, importPaused) {
-			return b.tellProjectLead(ctx, tx, p, "Deliverable "+sprint.label()+": "+out.text+" Do not retry or replace the team. Continue independent deliverables. Explain the blocker and use write_end_result with one proposal beginning Amend statement "+sprint.label()+": followed by the complete revised requirement. The owner decides in End result. Do not ask again in chat.")
+			return b.tellProjectLead(ctx, tx, p, "Deliverable "+sprint.label()+": "+out.text+" Do not retry or replace the team. Continue independent deliverables. Explain the blocker and use write_end_result with one proposal beginning Amend statement "+sprint.label()+": followed by the complete revised requirement. Keep all agreed checks for a retry. Fix failing states instead of redefining them. After the amendment prefix start with Change: and one short, neutral sentence naming what changes. Put the complete requirements on the next lines. Keep the blocker in failure_prevented and mention the retry separately. The owner decides in End result. Do not ask again in chat.")
 		}
 		team, err := sprintTeam(ctx, tx, sprint.ID)
 		if err != nil {

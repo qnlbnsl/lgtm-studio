@@ -132,6 +132,15 @@ button.mc-count:hover { text-decoration: underline; }
 .mc-unit > :first-child, .mc-unit > .composer-wrap:first-child > * { border-top-left-radius: var(--r); border-top-right-radius: var(--r); }
 .mc-unit .composer.drop { outline: 1px dashed var(--color-focus); outline-offset: -2px; }
 .mc-unit .mc-target { margin: 0; border-radius: 0; border-bottom: 1px solid var(--color-line); }
+.chat-decision {
+  flex: none; min-width: 0; max-height: min(25vh, 14rem); overflow: auto; overflow-wrap: anywhere;
+  margin: var(--space-1) var(--space-4) var(--space-2); padding: var(--space-2) var(--space-3);
+  border-inline-start: 3px solid var(--color-warn); border-radius: var(--radius-md);
+  background: var(--color-warn-soft); font-size: var(--text-sm); line-height: 1.45;
+}
+.chat-decision .row { gap: var(--space-2); margin-bottom: var(--space-1); }
+.chat-decision strong { color: var(--color-warn); }
+.chat-decision .btn { flex: none; }
 .chat-activity { display: flex; align-items: center; gap: var(--space-2); flex: none; min-width: 0; color: var(--color-muted); font-size: var(--text-sm); padding: var(--space-1) var(--space-3); }
 .chat-activity .icon, .chat-activity .num { flex: none; }
 .chat-activity .link { margin-left: auto; }
@@ -269,24 +278,18 @@ button.mc-count:hover { text-decoration: underline; }
 .mc-proposals .mc-rationale { border-block: 1px solid var(--color-line); padding-block: 10px; gap: 8px 15px; }
 .mc-proposals .mc-rationale dt { font-weight: var(--weight-medium); }
 .mc-disclosure, .mc-comparison { min-width: 0; font-size: var(--text-md); line-height: 1.5; }
-.mc-disclosure > summary { cursor: pointer; color: var(--color-primary); font-weight: var(--weight-medium); padding-block: 4px; }
-.mc-disclosure > summary:hover, .mc-lines summary:hover { text-decoration: underline; }
+.mc-disclosure > summary, .mc-comparison > summary { cursor: pointer; color: var(--color-primary); font-weight: var(--weight-medium); padding-block: 4px; }
+.mc-disclosure > summary:hover, .mc-comparison > summary:hover { text-decoration: underline; }
 .mc-disclosure > .mc-prose { margin-block: 6px; }
-.mc-comparison { display: grid; grid-template-columns: minmax(0,1fr); gap: 5px; margin-block-start: 8px; }
-.mc-comparison .mc-label { color: var(--color-muted); }
-.mc-lines { --mark: var(--color-muted); border-inline-start: 3px solid var(--mark); border-radius: var(--radius-sm); background: var(--color-raised); }
-.mc-lines.add { --mark: var(--color-success); background: var(--color-success-soft); }
-.mc-lines.del { --mark: var(--color-error); background: var(--color-error-soft); }
-.mc-lines summary, .mc-change-label { font-weight: var(--weight-medium); padding: 5px 10px; }
-.mc-lines summary { cursor: pointer; }
-.mc-lines b, .mc-lines summary::marker { color: var(--mark); }
-.mc-lines b { display: inline-block; min-width: 1.25em; font-weight: var(--weight-strong); }
-.mc-lines .num { padding-inline-start: 4px; }
-.mc-lines ul { padding: 0 10px 7px; list-style: none; }
-.mc-lines li { white-space: pre-wrap; overflow-wrap: anywhere; }
-.mc-lines li + li { margin-block-start: 6px; padding-block-start: 6px; border-top: 1px solid var(--color-line); }
-.mc-lines .mc-peek { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: normal; }
-.mc-lines details[open] .mc-peek { display: none; }
+.mc-comparison .num { margin-inline-start: 6px; white-space: nowrap; }
+.mc-comparison ol { list-style: none; padding: 0; margin: 4px 0; overflow-wrap: anywhere; }
+.mc-comparison li { display: grid; grid-template-columns: 1.6em minmax(0,1fr); padding: 4px 8px; white-space: pre-wrap; }
+.mc-comparison .same { color: var(--color-muted); }
+.mc-comparison .del { --accent: var(--color-error); background: var(--color-error-soft); }
+.mc-comparison .add { --accent: var(--color-success); background: var(--color-success-soft); }
+.mc-comparison b { color: var(--accent); }
+.mc-comparison mark { color: inherit; background: color-mix(in srgb, var(--accent) 26%, transparent); font-weight: var(--weight-strong); }
+.mc-condition { border-inline-start: 2px solid var(--color-warn); padding-inline-start: 8px; margin-block-start: 4px; }
 .mc-proposals .mc-decision { gap: 8px; }
 .mc-proposals .mc-decision label { padding: 4px 12px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-sm); }
 .mc-proposals .mc-decision label:hover { background: var(--color-raised); }

@@ -9,7 +9,7 @@ import { createContext, type ComponentChildren } from 'preact';
 import { useState, useContext, useEffect } from 'preact/hooks';
 import { Icon, cx, href, ago, useNow, update, DAY } from '../lib';
 import {
-  PHASES, KIND_LABEL, byId, agentOf, agentLabel, agentsOfProject, answerableRequests, sprintsOf, tasksOfSprint, machineOf,
+  PHASES, KIND_LABEL, byId, agentOf, agentLabel, agentsOfProject, answerableRequests, ownerDecisions, pendingProposals, proposalRoute, sprintsOf, tasksOfSprint, machineOf,
   projectStatus, roleLabel, requestLabel, routeForAgent, routeForRequest, subLabel, defineQuestions, leadOf, USAGE_WARN_PERCENT, agentWaitWord,
 } from '../data';
 import * as act from '../actions';
@@ -156,20 +156,21 @@ function NeedsYou({ s, p, f, now }: PW) {
 }
 /** The project's open requests, the longest wait first, each a link to where it is answered. */
 function OpenRequests({ s, p, reqs, now }: { s: State; p: Project; reqs: Request[]; now: number }) {
-  return <Widget title={t('center.needs_you.open_requests')} n={reqs.length} tone="warn" to={`/p/${p.id}/questions`} wide>
+  const rows = reqs.filter(r => r.proposalNumber !== undefined).concat(reqs.filter(r => r.proposalNumber === undefined).slice(0, 6));
+  return <Widget title={t('center.needs_you.open_requests')} n={reqs.length} tone="warn" to={reqs[0]?.proposalNumber !== undefined ? routeForRequest(s, reqs[0]) : `/p/${p.id}/questions`} wide>
     {reqs.length === 0 ? <None>{t('center.needs_you.nothing_waits_for_you')}</None> : <ul class="cc-rows">
-      {reqs.slice(0, 6).map((r) => { const a = agentOf(s, r.agent);
+      {rows.map((r) => { const a = agentOf(s, r.agent);
         return <li key={r.id}>
           <a class="cc-row" href={href(routeForRequest(s, r))}>
             <Avatar agent={a} s={s} size="sm" status={false} />
             <span class="who truncate">{agentLabel(s, a, { withTeam: true })}</span>
             <span class="what"><WorkLabel title={requestLabel(r)} /></span>
             <span class="kind">{KIND_LABEL[r.kind] || r.kind}</span>
-            <span class="age num">{ago(r.createdAt, now)}</span>
+            <span class="age num">{r.proposalNumber !== undefined ? t('chats.waiting') : ago(r.createdAt, now)}</span>
           </a>
         </li>; })}
     </ul>}
-    {reqs.length > 6 && <a class="cc-more link" href={href(`/p/${p.id}/questions`)}>{t('center.needs_you.reqs_more', { reqs: reqs.length - 6 })}</a>}
+    {reqs.length > rows.length && <a class="cc-more link" href={href(`/p/${p.id}/questions`)}>{t('center.needs_you.reqs_more', { reqs: reqs.length - rows.length })}</a>}
   </Widget>;
 }
 function Working({ s, p, f }: PW) {
@@ -504,7 +505,7 @@ function WorkerCenter({ s, project }: { s: State; project: Project }) {
   work.useBoard(s, offered ? { projectId: project.id } : null);
   return <div class="cc" data-main>
     <div class="cc-grid">
-      <OpenRequests s={s} p={project} reqs={answerableRequests(s, { project: project.id })} now={now} />
+      <OpenRequests s={s} p={project} reqs={ownerDecisions(s, project.id)} now={now} />
       {activity && <div class="cc-current"><ActivitySummary s={s} activity={activity} now={now} /></div>}
       {offered && <ServerPhase p={project} now={now} />}
       {offered && <Widget title={t('acceptance.title')} wide><ProjectAcceptance key={project.id} s={s} projectId={project.id} /></Widget>}
@@ -646,7 +647,7 @@ function RepoNeeds({ s, r, f, now }: RW) {
           <span class="who truncate">{byId(s.projects, q.project)?.name}</span>
           <span class="what"><WorkLabel title={requestLabel(q)} /></span>
           <span class="kind">{KIND_LABEL[q.kind] || q.kind}</span>
-          <span class="age num">{ago(q.createdAt, now)}</span>
+          <span class="age num">{q.proposalNumber !== undefined ? t('chats.waiting') : ago(q.createdAt, now)}</span>
         </a>
       </li>)}
       {defs.map(({ p, n: k }) => <li key={'define:' + p.id}>
@@ -799,12 +800,14 @@ function RealProjects({ s, r, now }: { s: State; r: Repo; now: number }) {
         const word = merge ? MERGE_WORDS[merge.state] : undefined;
         const activity = projects.get(p.id);
         const wait = lead && agentWaitWord(s, lead);
+        const proposal = pendingProposals(s, p)[0];
         return <li class="cc-project" key={p.id}>
           <div class="cc-row">
             {/* The link opens the End result itself, also on a phone where a project first shows its conversation. */}
             <a class="what truncate" href={href(`/p/${p.id}/end-result`)} onClick={showView} title={p.name}>{p.name}</a>
             {p.branch && <span class="kind mono truncate" title={p.branch}>{p.branch}</span>}
-            {lead && (!activity || wait || lead.state === 'failed') && <span class={cx('tag', lead.state === 'failed' && 'error-text', wait && 'warn-text')}>{wait ?? workerStateWord(lead)}</span>}
+            {proposal !== undefined && <a class="tag warn-text" href={href(proposalRoute(p.id, proposal))} onClick={showView}>{t('chats.waiting')}</a>}
+            {lead && ((!activity && proposal === undefined) || wait || lead.state === 'failed') && <span class={cx('tag', lead.state === 'failed' && 'error-text', wait && 'warn-text')}>{wait ?? workerStateWord(lead)}</span>}
             {word && <span class={cx('tag', merge?.state === ProjectMergeState.WAITING_FOR_OWNER && 'warn-text')}>{word}</span>}
           </div>
           {activity && <ActivitySummary s={s} activity={activity} now={now} />}
@@ -879,7 +882,7 @@ function RealNeeds({ s, r, now }: { s: State; r: Repo; now: number }) {
   });
   // The repository's own project is no project of the list, and the requests of its agents wait here too.
   const own = repositoryAgentOf(s, r.id)?.project;
-  const reqs = answerableRequests(s).filter((q) => q.project === own || projects.some((p) => p.id === q.project));
+  const reqs = ownerDecisions(s).filter((q) => q.project === own || projects.some((p) => p.id === q.project));
   const statementCounts = new Map<Id, number>();
   for (const q of reqs) {
     if (q.kind === 'question' && q.statement !== undefined) statementCounts.set(q.project, (statementCounts.get(q.project) ?? 0) + 1);
@@ -901,7 +904,7 @@ function RealNeeds({ s, r, now }: { s: State; r: Repo; now: number }) {
           <span class="who truncate">{byId(s.projects, q.project)?.name ?? agentOf(s, q.agent)?.name}</span>
           <span class="what"><WorkLabel title={requestLabel(q)} /></span>
           <span class="kind">{q.kind === 'question' && q.statement !== undefined ? t('mission.question.statement', { statement: q.statement }) : KIND_LABEL[q.kind] || q.kind}</span>
-          <span class="age num">{ago(q.createdAt, now)}</span>
+          <span class="age num">{q.proposalNumber !== undefined ? t('chats.waiting') : ago(q.createdAt, now)}</span>
         </a>
       </li>)}
     </ul>}

@@ -152,7 +152,7 @@ endResultTest.use({ ignoreHTTPSErrors: true });
 async function openEndResult(page: Page, rig: Rig) {
   await page.goto(`${rig.site}/#${root}/end-result`);
   await expect.poll(() => rig.stages.attempts.length).toBe(1);
-  expect(rig.stages.calls[0]!.projectId).toBe(project.id);
+  expect(rig.stages.calls[0]!.projectId).toBeUndefined();
   rig.stages.start([draft]);
   await expect.poll(() => rig.sprints.attempts.length).toBeGreaterThan(0);
   rig.sprints.start([sprint]);
@@ -272,7 +272,7 @@ endResultTest('an owner decides every proposal on the revision they read and see
   const opened = rig.stages.attempts.length;
   rig.stages.attempts.at(-1)!.send('end');
   await expect.poll(() => rig.stages.attempts.length).toBeGreaterThan(opened);
-  expect(rig.stages.calls.at(-1)!.projectId).toBe(project.id);
+  expect(rig.stages.calls.at(-1)!.projectId).toBeUndefined();
   await expect(save).toBeDisabled();
   await expect(view.locator('.mc-doc-head .badge')).toHaveText('Proposals in revision 5');
   await expect(view.locator('.mc-tally')).toContainText('1 not started');
@@ -338,13 +338,13 @@ endResultTest('a late reply to Agree does not replace the newer stage that the w
   await expect(view.getByText('Form the teams.', exact)).toBeVisible();
 });
 
-endResultTest('a project past Define opens on its Command center from a page that holds no stage', async ({ page, rig }, info) => {
+endResultTest('a project past Define reuses the decision watch when opened from Machines', async ({ page, rig }, info) => {
   await page.goto(`${rig.site}/#/machines`);
   if (info.project.name === 'phone') await page.getByRole('button', { name: 'Open navigation', ...exact }).click();
   await page.getByRole('button', { name: `Expand ${repository.name}`, ...exact }).click();
   const row = page.locator('.tree-row.project').filter({ hasText: project.name }).getByRole('link').first();
   await expect(row).toBeVisible();
-  expect(rig.stages.attempts).toHaveLength(0);
+  await expect.poll(() => rig.stages.attempts.length).toBe(1);
   await row.click();
   await expect.poll(() => rig.stages.attempts.length).toBe(1);
   rig.stages.start([agreedStage]);
@@ -370,12 +370,12 @@ endResultTest('a long replacement keeps the decision visible and discloses every
     failurePrevented: 'Two controls do nothing.', ownerWork: 'One decision.', canDefer: true };
   rig.stages.save({ ...agreedStage, endResult: { ...agreedStage.endResult, revision: 3, statements: [...draft.endResult.statements, amendment] } });
   const card = view.locator('.mc-proposals');
-  await expect(card.getByRole('heading', { name: 'Allow one more fix and review?' })).toBeVisible();
+  await expect(card.getByRole('heading', { name: 'Record sample pages for the project screens, built from the real components.' })).toBeVisible();
   await expect(card).toContainText('Replaces statement 2');
   await expect(card.getByText(amendment.failurePrevented)).toBeVisible();
   await expect(card.getByText(amendment.ownerWork)).toBeVisible();
-  await expect(card.locator('.mc-lines.del li')).toHaveText(['A phone shows one lane at a time.']);
-  await expect(card.locator('.mc-lines.add summary')).toContainText('Added lines 10');
+  await expect(card.locator('.mc-comparison summary')).toContainText('+10 −1');
+  await expect(card.getByText('Accepting also allows another fix and review.')).toBeVisible();
   const details = card.locator('.mc-disclosure');
   await expect(details.locator('p')).toBeHidden();
   const accept = card.getByRole('radio', { name: 'Accept' });
@@ -386,8 +386,9 @@ endResultTest('a long replacement keeps the decision visible and discloses every
   await expect(details.locator('p')).toHaveText(intro);
   await expect(details.locator('li')).toHaveText(checks);
   await expect(card.locator('dd')).toHaveText(['Two controls do nothing.', 'One decision.', 'Yes']);
-  await card.locator('.mc-lines.add summary').click();
-  await expect(card.locator('.mc-lines.add li')).toHaveCount(10);
+  await card.locator('.mc-comparison summary').click();
+  await expect(card.locator('.mc-comparison li.del span')).toHaveText(['A phone shows one lane at a time.']);
+  await expect(card.locator('.mc-comparison li.add')).toHaveCount(10);
   expect(await card.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   await details.locator('summary').click();
   await expect(accept).toBeChecked();
@@ -420,12 +421,10 @@ endResultTest('a replacement compares the last accepted wording and keeps the im
   ];
   rig.stages.save({ ...agreedStage, endResult: { ...agreedStage.endResult, revision: 5, statements } });
   const card = view.locator('.mc-proposals');
-  await expect(card.getByText('Wording compared with statement 2')).toBeVisible();
-  await expect(card.locator('.mc-lines.del li')).toHaveText(['- Fit two panes']);
-  await expect(card.locator('.mc-lines.add li')).toHaveText(['- Fit three panes']);
-  await expect(card.locator('.mc-lines.same li').first()).toBeHidden();
-  await card.locator('.mc-lines.same summary').click();
-  await expect(card.locator('.mc-lines.same li')).toHaveText(['Responsive page', '- Keep keyboard support']);
+  await card.locator('.mc-comparison summary').filter({ hasText: 'Changes from statement 2' }).click();
+  await expect(card.locator('.mc-comparison li span')).toHaveText(['Responsive page', '- Keep keyboard support', '- Fit two panes', '- Fit three panes']);
+  await expect(card.locator('.mc-comparison .del mark')).toHaveText('two');
+  await expect(card.locator('.mc-comparison .add mark')).toHaveText('three');
   await expect(card.getByText('The sidebar covers the text.')).toBeVisible();
   await expect(card.getByText('Check the new layout.')).toBeVisible();
   await expect(card.getByRole('radio', { checked: true })).toHaveCount(0);
@@ -447,4 +446,62 @@ endResultTest('the goal, requirements and next steps render headings, lists and 
   await expect(section.locator('li')).toHaveText(['Phone', 'Desktop']);
   await expect(view.locator('.mc-st .mc-prose li')).toHaveText(['First page', 'Second page']);
   await expect(view.locator('.mc-prose ol li code')).toHaveText('Board');
+});
+
+endResultTest('a proposal without a chat question reaches Home, the lead composer and the exact decision', async ({ page, rig }) => {
+  await page.goto(`${rig.site}/#/home`);
+  await expect.poll(() => rig.stages.attempts.length).toBe(1);
+  const proposal = { number: 8, text: 'Amend statement 1: Change: Check the board on phones and tablets.\nKeep the board. This allows one more fix-and-review round. A slow state can be redefined.',
+    pending: true, proposed: true, failurePrevented: 'The board stays paused.', ownerWork: 'One decision.', canDefer: true };
+  const result = { ...agreedStage.endResult, revision: 3, statements: [...agreedStage.endResult.statements, proposal] };
+  rig.stages.start([{ ...agreedStage, endResult: result }]);
+  const row = page.locator('.hc-attention .rq').filter({ hasText: 'Review proposal 8' });
+  await expect(row).toBeVisible();
+  await expect(page.locator('.bell').first()).toContainText('1');
+  await row.click();
+  await expect.poll(() => rig.sprints.attempts.length).toBeGreaterThan(0);
+  rig.sprints.start([sprint]);
+  const decision = page.locator(`#mc-st-${project.id}-8`);
+  await expect(decision).toBeInViewport();
+  await expect(decision.getByRole('radio', { checked: true })).toHaveCount(0);
+  await page.evaluate(path => { location.hash = path; }, root + '/conversation/' + lead.id);
+  const card = page.locator('.chat-decision:visible');
+  await expect(card).toContainText('Waiting for you');
+  await expect(card).toContainText('Check the board on phones and tablets.');
+  await expect(card).toContainText('A slow state can be redefined.');
+  await expect(card).not.toContainText('Keep the board');
+  await expect(card.getByRole('button')).toHaveCount(0);
+  await card.getByRole('link', { name: 'Details' }).click();
+  await expect(decision).toBeInViewport();
+  await expect(decision.getByRole('radio', { checked: true })).toHaveCount(0);
+  await decision.getByRole('radio', { name: 'Drop' }).check();
+  await page.getByRole('button', { name: 'Save decisions' }).click();
+  await expect.poll(() => rig.agree.calls.length).toBe(1);
+  rig.agree.calls[0]!.reply({ stage: rig.stages.remember({ ...agreedStage, endResult: { ...result, agreedRevision: 3,
+    statements: [...agreedStage.endResult.statements, { ...proposal, pending: false, droppedByOwner: true, exclusion: true }] } }) });
+  await expect(page.locator('.mc-proposals')).toHaveCount(0);
+  await expect(page.locator('.chat-decision')).toHaveCount(0);
+  await page.evaluate(() => { location.hash = '/home'; });
+  await expect(page.locator('.hc-attention').first()).toBeVisible();
+  await expect(row).toHaveCount(0);
+  expect(rig.stages.attempts).toHaveLength(1);
+});
+
+endResultTest('an older import names the changed checks and keeps any permission to replace a state visible', async ({ page, rig }) => {
+  const view = await openEndResult(page, rig);
+  await expect(view.locator('.mc-doc-head .badge')).toHaveText('Draft 2');
+  const text = [
+    'Amend statement 1: Record the existing mockups. This allows one more fix-and-review round.',
+    'Every recorded state finishes loading in a Studio saved preview. A broken state can be replaced.',
+    'The click audit follows every tab and nested control.',
+    'Every demo control fixed by the team is listed with its click path and result.',
+    'The localhost page check exits successfully against the final committed pages.',
+  ].join('\n- ');
+  const amendment = { number: 8, text, proposed: true, pending: true, failurePrevented: 'Two previews were blank.' };
+  rig.stages.save({ ...agreedStage, endResult: { ...agreedStage.endResult, revision: 4, statements: [...draft.endResult.statements, amendment] } });
+  const card = view.locator('.mc-proposals');
+  await expect(card.locator('h4')).toHaveText('Open every saved state in Studio, check every tab and its controls, show proof for each repaired control, and rerun the local page check on the final commit.');
+  await expect(card.locator('.mc-condition')).toHaveText('A broken state can be replaced.');
+  await expect(card.getByRole('button', { name: 'Discuss with the lead' })).toBeVisible();
+  await expect(card.getByRole('radio', { checked: true })).toHaveCount(0);
 });

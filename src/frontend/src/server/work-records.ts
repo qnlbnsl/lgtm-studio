@@ -140,7 +140,6 @@ export function projectBoardLoaded(projectId: Id): boolean {
 export function stopWorkRecords(): void {
   for (const board of [...boards.values()]) closeBoard(board);
   for (const room of [...rooms.values()]) closeRoom(room);
-  for (const watch of [...stages.values()]) closeStage(watch);
   if (everyStage) closeEveryStage(everyStage);
   for (const watch of [...teamWatches.values()]) closeTeams(watch);
   for (const watch of [...reviewWatches.values()]) closeReviews(watch);
@@ -679,62 +678,12 @@ export function sendWithReferences(agentId: Id, text: string, refs: MessageRef[]
 }
 
 // ---- the end result ----------------------------------------------------------------------
-// A project's stage is its phase and its end result. Its watch opens while a screen shows it, and
-// closes a short while after the last screen leaves, as a board does.
-interface StageWatch {
-  projectId: Id;
-  users: number;
-  linger: ReturnType<typeof setTimeout> | undefined;
-  feed: WatchFeed;
-  stage: ProjectStage | undefined;
-}
-const stages = new Map<Id, StageWatch>();
-
-/** Opens the stage of a project for one screen. The returned function releases it. */
-export function openStage(scope: SessionScope, projectId: Id): () => void {
-  if (workScope !== scope) stopWorkRecords();
-  workScope = scope;
-  let watch = stages.get(projectId);
-  if (!watch) {
-    watch = { projectId, users: 0, linger: undefined, feed: { controller: new AbortController() }, stage: undefined };
-    stages.set(projectId, watch);
-    followStage(scope, watch);
-    ensureWorkflow(scope, projectId);
-  }
-  watch.users++;
-  clearTimeout(watch.linger);
-  watch.linger = undefined;
-  const opened = watch;
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    opened.users--;
-    if (opened.users > 0 || stages.get(projectId) !== opened) return;
-    opened.linger = setTimeout(() => {
-      if (opened.users > 0 || stages.get(projectId) !== opened) return;
-      closeStage(opened);
-      update(() => {});
-    }, lingerMs);
-  };
-}
-
-function closeStage(watch: StageWatch): void {
-  clearTimeout(watch.linger);
-  watch.feed.controller.abort();
-  stages.delete(watch.projectId);
-}
-
-function followStage(scope: SessionScope, watch: StageWatch): void {
-  const { projectId } = watch;
-  void followWatch(scope, watch.feed, (signal) => workClient(scope).watchProjectStages({ projectId }, { signal }), (_, frame: WatchProjectStagesResponse) => {
-    if (stages.get(projectId) !== watch) return;
-    const { change } = frame;
-    markDelivered('stage:' + projectId);
-    if (change.case === 'all') watch.stage = change.value.stages.find((x) => x.id === projectId);
-    else if (change.case === 'saved' && change.value.id === projectId) watch.stage = change.value;
-    else if (change.case === 'removedId' && change.value === projectId) watch.stage = undefined;
-  });
+// The shell, the project and its owner decisions use one snapshot and one ordered stream.
+// An individual screen still loads only the workflow whose phase names it displays.
+function openStage(scope: SessionScope, projectId: Id): () => void {
+  const close = openEveryStage(scope);
+  ensureWorkflow(scope, projectId);
+  return close;
 }
 
 /** Whether the server offers the Board's service. A server without it has no sprints and no end result. */
@@ -747,10 +696,10 @@ export function useStage(s: State, projectId: Id | null): void {
 }
 
 /** Whether the open stage of a project holds the server's first snapshot. */
-export const stageLoaded = (projectId: Id): boolean => !!stages.get(projectId)?.feed.attempt?.initialized;
+export const stageLoaded = (_projectId: Id): boolean => !!everyStage?.feed.attempt?.initialized;
 
 /** The phase and end result of a project, once the server sent them. */
-export const projectStage = (projectId: Id): ProjectStage | undefined => stages.get(projectId)?.stage;
+export const projectStage = (projectId: Id): ProjectStage | undefined => everyStage?.stages.get(projectId);
 
 // ---- the phases of every project ---------------------------------------------------------
 // All projects shows the phase of each project. One watch of every project's stage is open while a list of projects
@@ -770,10 +719,18 @@ function openEveryStage(scope: SessionScope): () => void {
   if (!watch) {
     const created: EveryStageWatch = { users: 0, linger: undefined, feed: { controller: new AbortController() }, stages: new Map() };
     everyStage = watch = created;
-    void followWatch(scope, created.feed, (signal) => workClient(scope).watchProjectStages({}, { signal }), (_, frame: WatchProjectStagesResponse) => {
+    void followWatch(scope, created.feed, (signal) => workClient(scope).watchProjectStages({}, { signal }), (s, frame: WatchProjectStagesResponse) => {
       if (everyStage !== created) return;
+      noteDelivery('stage:', frame.change);
       applyChange(created.stages, frame.change, (x) => x.stages);
-      for (const id of created.stages.keys()) ensureWorkflow(scope, id);
+      // The shell follows this same feed for owner decisions. Only a project list needs
+      // the additional workflow lookups for phase names.
+      if (frame.change.case === 'all' || !s.pendingProposals) s.pendingProposals = new Map();
+      const pending = s.pendingProposals;
+      if (frame.change.case === 'removedId') pending.delete(frame.change.value);
+      const changed = frame.change.case === 'saved' ? [frame.change.value]
+        : frame.change.case === 'all' ? frame.change.value.stages : [];
+      for (const stage of changed) projectDecisions(pending, stage);
     });
   }
   watch.users++;
@@ -804,7 +761,7 @@ function closeEveryStage(watch: EveryStageWatch): void {
  * Keeps the stage of every project open while a list of projects is shown, and reads the workflow of each listed
  * project, which names its phases. A sample workspace, or a server without the service, opens nothing.
  */
-export function useEveryStage(s: State, projectIds: readonly Id[]): void {
+export function useEveryStage(s: State, projectIds: readonly Id[] = []): void {
   const scope = s.server.agentMode && workOffered() ? captureSession() : null;
   useEffect(() => (scope ? openEveryStage(scope) : undefined), [scope]);
   const key = projectIds.join(' ');
@@ -818,13 +775,21 @@ export function useEveryStage(s: State, projectIds: readonly Id[]): void {
  * write that created it, so a project without one has no phase of the project in its workflow.
  */
 export function projectPhaseName(projectId: Id): string | undefined {
-  const stage = projectStage(projectId) ?? everyStage?.stages.get(projectId);
+  const stage = projectStage(projectId);
   return stage ? phaseName(projectId, stage.phaseId) : undefined;
 }
 
+function projectDecisions(pending: Map<Id, number[]>, stage: ProjectStage): void {
+  const numbers = stage.endResult?.statements.filter(x => x.pending && !x.removed && !x.droppedByOwner)
+    .map(x => x.number).sort((a, b) => a - b);
+  if (numbers?.length) pending.set(stage.id, numbers);
+  else pending.delete(stage.id);
+}
+
 function saveStage(stage: ProjectStage | undefined, mark: number): void {
-  const watch = stage && stages.get(stage.id);
-  if (watch && replyIsNewest('stage:', stage.id, mark)) watch.stage = stage;
+  if (!everyStage || !stage || !replyIsNewest('stage:', stage.id, mark)) return;
+  everyStage.stages.set(stage.id, stage);
+  update(s => projectDecisions(s.pendingProposals ??= new Map(), stage));
 }
 
 /** Agrees the revision the owner read, or settles its new proposals after agreement. */

@@ -193,7 +193,7 @@ statusTest.use({ ignoreHTTPSErrors: true });
 /** Answers the watches that a screen of the project opens: its stage, its sprints, its tasks and its teams. */
 async function answer(rig: Rig, { teams = false } = {}) {
   await expect.poll(() => rig.stages.attempts.length).toBeGreaterThan(0);
-  expect(rig.stages.calls[0]!.body.projectId).toBe(project.id);
+  expect(rig.stages.calls[0]!.body.projectId).toBeUndefined();
   for (const attempt of rig.stages.attempts) attempt.send({ change: { case: 'all', value: { stages: [stage] } } });
   await expect.poll(() => rig.sprints.attempts.length).toBeGreaterThan(0);
   rig.sprints.attempts.at(-1)!.send({ change: { case: 'all', value: { sprints: [building, fixing, finished] } } });

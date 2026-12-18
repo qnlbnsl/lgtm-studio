@@ -8,7 +8,7 @@ import { loadRequest } from '../../live/chat';
 import { useState } from 'preact/hooks';
 import { Icon, cx, go, ago, clock, useNow, HOUR } from '../../lib';
 import {
-  answerableRequests, requestLabel, projectOf, repoOf, agentOf, teamOf, KIND_LABEL, byId, threadRouteForRequest, questionRoute,
+  ownerDecisions, routeForRequest, requestLabel, projectOf, repoOf, agentOf, teamOf, KIND_LABEL, byId, threadRouteForRequest,
   inQuestionsView, STAGES, stageWord,
 } from '../../data';
 import { RequestBlock, Avatar, Menu } from '../../ui';
@@ -47,7 +47,7 @@ const COLS: Col[] = [
 
 /** The open requests and repository files inside a command center's scope. The widget's count reads it. */
 export function useAttention(s: State, scope: ScopeLike | undefined) {
-  const all = answerableRequests(s).filter((r) => scopeHolds(scope, repositoryOf(s, r), r.kind));
+  const all = ownerDecisions(s).filter((r) => scopeHolds(scope, repositoryOf(s, r), r.kind));
   const files = useRepositoryFileBellEntries(s).filter((file) => !scope?.kinds.length && scopeHolds(scope, file.repositoryId, REPOSITORY_FILE));
   return { all, files };
 }
@@ -63,11 +63,12 @@ function RequestRow({ s, r, now, ex, onToggle: toggle }: { s: State; r: Request;
   const a = agentOf(s, r.agent); const p = projectOf(s, r.project); const t = a?.team ? teamOf(s, a.team) : undefined;
   const isOpen = r.status === 'open'; const waited = now - r.createdAt;
   // A question or an approval has a page in the Questions view, so its row opens that page. Another request opens in place.
-  if (inQuestionsView(r)) { const to = () => go(questionRoute(r)); toggle = to; ex = false; }
+  const linked = r.proposalNumber !== undefined || inQuestionsView(r);
+  if (linked) { const to = () => go(routeForRequest(s, r)); toggle = to; ex = false; }
   return <>
-    <tr class={cx('click rq', isOpen ? (r.kind === 'failed' ? 's-error' : 's-warn') : 'closed', ex && 'expanded')} aria-expanded={inQuestionsView(r) ? undefined : ex} onClick={toggle}>
+    <tr class={cx('click rq', isOpen ? (r.kind === 'failed' ? 's-error' : 's-warn') : 'closed', ex && 'expanded')} aria-expanded={linked ? undefined : ex} onClick={toggle}>
       <td class="state-cell rq-title">
-        <button type="button" class="rq-toggle" aria-expanded={inQuestionsView(r) ? undefined : ex} aria-label={tx('home.request_row.toggle_label', { action: inQuestionsView(r) ? tx('home.request_row.open') : ex ? tx('home.request_row.hide') : tx('home.request_row.show'), title: requestLabel(r) })} onClick={(e) => { e.stopPropagation(); toggle(); }}>
+        <button type="button" class="rq-toggle" aria-expanded={linked ? undefined : ex} aria-label={tx('home.request_row.toggle_label', { action: linked ? tx('home.request_row.open') : ex ? tx('home.request_row.hide') : tx('home.request_row.show'), title: requestLabel(r) })} onClick={(e) => { e.stopPropagation(); toggle(); }}>
           <Icon name="chevron-right" size={14} />
         </button>
         <span class="truncate">{requestLabel(r)}</span>
@@ -82,8 +83,8 @@ function RequestRow({ s, r, now, ex, onToggle: toggle }: { s: State; r: Request;
           <span class="truncate">{a?.name}{t?.area ? <span class="faint"> · {t.area}</span> : ''}</span>
         </span>
       </td>
-      <td data-col="waiting" class={cx('num rq-wait', isOpen && waited >= HOUR && 'long')}>
-        {isOpen ? ago(r.createdAt, now) : <span class="muted">{r.answer} · {clock(r.answeredAt!)}</span>}
+      <td data-col="waiting" class={cx('num rq-wait', isOpen && r.proposalNumber === undefined && waited >= HOUR && 'long')}>
+        {r.proposalNumber !== undefined ? tx('chats.waiting') : isOpen ? ago(r.createdAt, now) : <span class="muted">{r.answer} · {clock(r.answeredAt!)}</span>}
       </td>
     </tr>
     {ex && <tr class="rq-detail">
