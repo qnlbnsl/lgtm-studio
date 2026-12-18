@@ -349,3 +349,43 @@ func scanWithoutTheAgentIsAScanOnlyMap(t *testing.T, f *fixture) {
 		t.Fatalf("A scan without the agent claims an analysis: %v %v", info.GetGraph(), info.GetJob())
 	}
 }
+
+func TestRetryScansAgainWhenTheCheckoutChanged(t *testing.T) {
+	onBothStores(t, retryScansAgainWhenTheCheckoutChanged)
+}
+
+// retryScansAgainWhenTheCheckoutChanged keeps a retry honest: the kept scan is used only while the
+// checkout still holds what it read. A changed checkout, or a client that cannot say, is scanned
+// again, and the retry still runs the agent.
+func retryScansAgainWhenTheCheckoutChanged(t *testing.T, f *fixture) {
+	for _, change := range []string{"changed", "unanswered"} {
+		started := f.startJob(true, false)
+		f.planning(started.GetId())
+		agent := f.state(f.repo).GetAgentId()
+		f.turnEnds(agent, f.machine)
+		f.until("the reminder is recorded", func() bool { return f.job(started.GetId()).nudged })
+		f.turnEnds(agent, f.machine)
+		if ended := f.ended(started.GetId()); !jobView(ended).GetRetryAvailable() {
+			t.Fatalf("%s: the run kept no scan for a retry: %+v", change, jobView(ended))
+		}
+		scans := f.hub.count("start")
+		f.hub.set(func(h *fakeHub) {
+			if change == "changed" {
+				h.probeReply = &linkv1.ArchitectureProbeReply{Revision: "rev2", Files: 4, Bytes: 400, Fingerprint: "fp-rev2"}
+			} else {
+				h.refuseProbe = &linkv1.CallError{Kind: linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, Detail: "The checkout cannot be read."}
+			}
+		})
+		retried, err := f.retry()
+		if err != nil {
+			t.Fatalf("%s: the retry did not start: %v", change, err)
+		}
+		f.until("the retry scans again", func() bool { return f.hub.count("start") > scans })
+		f.hub.set(func(h *fakeHub) { h.probeReply, h.refuseProbe = nil, nil })
+		f.planning(retried.GetJob().GetId())
+		f.submit(f.state(f.repo).GetAgentId(), goodPlan())
+		if job := f.ended(retried.GetJob().GetId()); job.state != jobSucceeded || job.retry {
+			t.Fatalf("%s: the retry on a new scan did not finish: %v %s", change, job.state, job.failureSentence)
+		}
+	}
+}

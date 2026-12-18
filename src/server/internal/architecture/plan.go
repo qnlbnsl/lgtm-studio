@@ -377,6 +377,13 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 	if err != nil {
 		return s.advance(ctx, job, warnNotPrepared)
 	}
+	if job.retry && job.planningStartedAt == nil {
+		// A retry plans on the scan that an earlier job kept. It does only while the checkout still
+		// holds what that scan read; otherwise, or when the client cannot say, the checkout is scanned again.
+		if again, err := s.rescanIfChanged(ctx, job, entry.scan); err != nil || again {
+			return err
+		}
+	}
 	if job.planningStartedAt == nil {
 		started := false
 		_, err := s.mutate(ctx, job.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
@@ -477,6 +484,28 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 		case <-timer.C:
 		}
 	}
+}
+
+// rescanIfChanged compares the kept scan of a retry with the checkout. When the checkout changed,
+// or the client could not answer, the job goes back to scanning and the kept scan goes.
+func (s *Service) rescanIfChanged(ctx context.Context, job jobRow, scan *linkv1.ArchitectureScan) (bool, error) {
+	reply, err := s.probe(ctx, job.machineID, job.checkoutPath, scan.GetFingerprint(), scan.GetRevision())
+	if err == nil && reply.GetFingerprint() != "" && reply.GetFingerprint() == scan.GetFingerprint() && reply.GetRevision() == scan.GetRevision() {
+		return false, nil
+	}
+	if ctx.Err() != nil {
+		return false, ctx.Err()
+	}
+	_, err = s.mutate(ctx, job.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+		if _, err := tx.Exec(ctx, `UPDATE architecture_jobs SET scan = NULL WHERE id = $1`, j.id); err != nil {
+			return err
+		}
+		j.stage, j.scanStarted, j.retry = lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_SCANNING, false, false
+		j.filesDone, j.filesTotal, j.filesReused = 0, 0, 0
+		j.activity = activityRescan
+		return nil
+	})
+	return err == nil, err
 }
 
 // agentEnded reports whether the agent of a planning job failed or stopped before it ended a turn,

@@ -23,6 +23,7 @@ const (
 	activityPlanning  = "The agent reads the scan and chooses the boundaries."
 	activityNudged    = "The agent was reminded to submit its boundaries."
 	activityBuilding  = "Checking the boundaries and saving the graph."
+	activityRescan    = "The checkout changed since the kept scan, so it is scanned again."
 	activityCancelled = "The person cancelled the analysis."
 )
 

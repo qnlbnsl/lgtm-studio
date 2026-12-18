@@ -322,13 +322,14 @@ func insertJob(ctx context.Context, tx *store.Tx, j jobRow) error {
 	_, err := tx.Exec(ctx, `
 INSERT INTO architecture_jobs (id, repository_id, state, stage, folder_id, machine_id, machine_name, checkout_path,
     use_agent, refresh, harness, sign_in_id, model_id, effort_id, activity, started_at, updated_at, owner, lease_until,
-    base_graph_id, cost_open, retry, revision, files_done, files_total, files_reused, graph_id, scan_started, describing)
+    base_graph_id, cost_open, retry, revision, files_done, files_total, files_reused, graph_id, scan_started, describing,
+    plan_accepted)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23,
-    $24, $25, $26, $27, $28, $29)`,
+    $24, $25, $26, $27, $28, $29, $30)`,
 		j.id, j.repositoryID, int32(j.state), storedStage(j.stage), j.folderID, j.machineID, j.machineName, j.checkoutPath,
 		j.useAgent, j.refresh, j.harness, j.signInID, j.modelID, j.effortID, j.activity, j.startedAt, j.updatedAt,
 		j.owner, j.leaseUntil, j.baseGraphID, j.costOpen, j.retry, j.revision, j.filesDone, j.filesTotal, j.filesReused,
-		j.graphID, j.scanStarted, j.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING)
+		j.graphID, j.scanStarted, j.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING, j.planAccepted)
 	return err
 }
 
@@ -342,7 +343,7 @@ UPDATE architecture_jobs SET state = $2, stage = $3, files_done = $4, files_tota
     planning_started_at = $26, turns_ended = $27, nudged = $28, analysis = $29, incomplete_sentence = $30,
     plan_refusals = $31, last_refusal = $32, descriptions_done = $33, descriptions_required = $34,
     describe_rounds = $35, describe_stalls = $36, describe_done_at_round = $37, describing_started_at = $38,
-    describing = $39
+    describing = $39, retry = $40
 WHERE id = $1`,
 		j.id, int32(j.state), storedStage(j.stage), j.filesDone, j.filesTotal, j.filesReused, j.activity, j.updatedAt,
 		j.finishedAt, j.tokens, j.costMicros, j.priced, j.costOpen, int32(j.failure), j.failureSentence, j.graphID,
@@ -350,7 +351,7 @@ WHERE id = $1`,
 		blobArg(j.resultSHA), j.planAccepted, j.planningStartedAt, j.turnsEnded, j.nudged, int32(j.analysis),
 		j.incompleteSentence, j.planRefusals, j.lastRefusal, j.descriptionsDone, j.descriptionsNeeded,
 		j.describeRounds, j.describeStalls, j.describeDoneAtRound, j.describingStartedAt,
-		j.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING)
+		j.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING, j.retry)
 	return err
 }
 
