@@ -4970,3 +4970,15 @@ A long proposal now shows its subject and both choices above the full wording.
 The owner can expand the details to read each check separately and see the impact.
 Opening the details leaves the choice and the saved wording unchanged.
 The same view applies to a local project and a project on a connected server.
+
+## 2367. Proposals hid the impact and gave no comparison
+
+On 2026-12-17, a long replacement hid the reason for the decision inside its details.
+The owner had to find the original statement and compare the two versions by hand.
+The End result view now keeps the impact and the owner's work beside the decision.
+It compares wording against the latest accepted version of the named statement.
+The comparison groups added, removed and unchanged lines.
+A rewritten line alone does not establish a change to the scope.
+Goals and requirements preserve headings, lists and code.
+The original import instructions remain available below the requested deliverables.
+The same view applies on a local machine and on a connected server.

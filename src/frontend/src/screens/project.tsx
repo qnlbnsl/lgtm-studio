@@ -12,6 +12,7 @@ import * as act from '../actions';
 import * as board from '../live/board';
 import { Avatar, Back, RequestBlock, Empty, StateWord, AgentLine, Menu } from '../ui';
 import { isServerRequest, ServerRequestCard } from '../thread';
+import { RequirementText } from './requirement-text';
 import { AcceptanceLink, AcceptanceList } from './acceptance';
 import { ProjectTable } from './home';
 import { AgentChanges } from './git';
@@ -600,7 +601,7 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
           {teamLink()}
           {deps.length > 0 && <span>{tx('project.sprint_page.after_dep_links', { dep_links: depLinks() })}</span>}
         </div>
-        <p class="tk-narrow tk-goal">{sp.goal}</p>
+        <div class="tk-narrow tk-goal"><RequirementText text={sp.goal} /></div>
         {!live.on && <div class="tk-narrow tk-gate">{statusButton()}{needs.length > 0 && <div class="tk-gate-what">{nextFor()}{needList()}</div>}{gates.length > 0 && <div class="tk-gate-what">{gateList()}</div>}</div>}
         {real && sp.fix && wire?.fixReason && <p class="tk-narrow muted">{wire.fixReason}</p>}
       </header>
@@ -700,7 +701,7 @@ export function SprintPage({ s, project, sprintId, tab, task }: { s: State; proj
       </ul>
     </nav> : <aside class="tk-side" data-space-waive="empty-pane" aria-label={tx('project.sprint_page.about_this_sprint')}>
       {!live.on && <div class="tk-next">{statusButton()}{needs.length > 0 && nextFor()}{needList()}{gateList()}</div>}
-      <div class="tk-about"><span class="muted">{tx('project.sprint_page.goal')}</span><p>{sp.goal}</p></div>
+      <div class="tk-about"><span class="muted">{tx('project.sprint_page.goal')}</span><RequirementText text={sp.goal} /></div>
       {delivers.length > 0 && <div class="tk-about">
         <span class="muted">{tx('project.sprint_page.statements')}</span>
         <ul class="tk-states" aria-label={tx('project.sprint_page.statements_of_the_end_result_that')}>

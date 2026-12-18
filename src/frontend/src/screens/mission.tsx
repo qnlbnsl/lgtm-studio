@@ -7,6 +7,7 @@ import { Icon, cx, href, go, update, clock, ago, useNow, useMedia, useQuery } fr
 import { STAGES, ROLES, agentsOfProject, agentOf, leadOf, threadOf, byId, teamsOf, teamName, agentsOfTeam, agentStatus, agentLabel, answerableRequests, routeForRequest, questionRoute, questionsView, KIND_LABEL, agentWaitWord } from '../data';
 import { defineOf, openQuestions, answerQuestion, setAbout, agree } from '../define';
 import { Avatar, Paras, RequestBlock, Composer, Resizer, Menu, canMessage, ReadOnlyBar } from '../ui';
+import { GoalText, RequirementText, WordingDiff, amendmentOf } from './requirement-text';
 import { pasteCommand } from './terminal';
 import { RealAgentThread, shownAgent } from './chat';
 import { ThreadView, sampleRows } from '../thread';
@@ -351,7 +352,7 @@ function EndResult({ s, project, d, lead }: { s: State; project: Project; d: Def
       {d?.agreedAt && <span class="faint">{d.changes ? tx('mission.end_result.count_changes_asked_since_agreed_at', { count: d.changes, clock: clock(d.agreedAt) }) : tx('mission.end_result.agreed_at_clock', { clock: clock(d.agreedAt) })}</span>}
     </header>
     <div class="mc-doc-body">
-      {goal && <section><h3 class="mc-label">{tx('mission.end_result.goal')}</h3><p class="mc-goal">{goal}</p></section>}
+      {goal && <section><h3 class="mc-label">{tx('mission.end_result.goal')}</h3><GoalText text={goal} /></section>}
       <section>
         <h3 class="mc-label">{tx('mission.end_result.statements', { statements: <span class="num">{statements.length || ''}</span> })}</h3>
         <ol class="mc-sts">
@@ -409,61 +410,52 @@ function EndResult({ s, project, d, lead }: { s: State; project: Project; d: Def
 // A project of the server keeps its end result on the server. The lead writes it, and the owner agrees
 // it or reopens it here. Each statement shows its earlier wordings, the sprints that deliver it with
 // their phase, and the outputs of those sprints as its evidence.
-// A preview is only for reading. The decision always targets the original
-// numbered proposal and revision, including everything inside the disclosure.
-function Proposal({ x, children, rationale }: { x: WireStatement; children?: ComponentChildren; rationale: ComponentChildren }) {
-  const text = x.text.trim();
-  const amendment = /^Amend statement ([1-9]\d*):\s*(?=\S)/i.exec(text);
-  const [intro = '', ...checks] = text.split(/\r?\n[ \t]*[-*•][ \t]+/);
-  const body = intro.slice(amendment?.[0].length ?? 0);
-  // Only name a retry when the proposal explicitly requests one. Other
-  // amendments use the author's first sentence, just like new proposals.
+function Proposal({ x, amendment, children, rationale }: {
+  x: WireStatement; amendment: ReturnType<typeof amendmentOf>; children: ComponentChildren; rationale: ComponentChildren;
+}) {
+  const body = amendment?.after ?? x.text.trim();
   const retry = amendment && /(?:^|[.!?]\s+)(?:this allows|allow|authorize) (?:one more|another) (?:fix[- ]and[- ]review|repair and review) round\b/i.test(body);
-  const long = !!retry || !!checks.length || body.length > 140 || body.includes('\n');
+  const long = !!amendment || body.length > 140 || body.includes('\n');
   const first = long ? body.split(/\r?\n|(?<=[.!?])\s+/)[0] || body : body;
-  const subject = retry ? first.split(/,\s+/)[0] || first : first;
-  const title = long && subject.length > 110 ? subject.slice(0, 110).replace(/\s+\S*$/, '') + '…' : subject;
-  // Show up to two concrete examples from the author's checklist verbatim.
-  const examples = retry ? checks.filter(c => /^In [^,\n]{1,60}, /.test(c) && c.length <= 165).slice(0, 2) : [];
+  const title = long && first.length > 110 ? first.slice(0, 110).replace(/\s+\S*$/, '') + '…' : first;
   return <>
     <div class="mc-origin">
       {tx('board.end_result.proposed')}
-      {amendment && <> · {tx('board.end_result.replaces', { number: amendment[1]! })}</>}
+      {amendment && <> · {tx('board.end_result.replaces', { number: amendment.target })}</>}
     </div>
     <h4 class="mc-decision-title">{retry ? tx('board.end_result.another_round') : title}</h4>
-    {retry && <p class="mc-subject">{title}</p>}
-    {examples.length > 0 && <>
-      <span class="mc-label">{tx('board.end_result.examples')}</span>
-      <ul class="mc-examples">{examples.map((example, i) => <li key={i}>{example}</li>)}</ul>
-    </>}
-    {!examples.length && x.failurePrevented && long && <p class="mc-subject mc-reason">{x.failurePrevented}</p>}
+    {rationale}
     {children}
-    {long ? <details class="mc-proposal-details">
-      <summary>{checks.length ? tx('board.end_result.full_checks', { count: checks.length }) : tx('board.end_result.full_proposal')}</summary>
-      <p>{intro}</p>
-      {checks.length > 0 && <ul>{checks.map((item, i) => <li key={i}>{item}</li>)}</ul>}
-      {rationale}
-    </details> : rationale}
+    {amendment && <WordingDiff amendment={amendment} />}
+    {long && <details class="mc-disclosure">
+      <summary>{tx('board.end_result.full_proposal')}</summary>
+      <RequirementText text={x.text} />
+    </details>}
   </>;
 }
 
-function ServerStatement({ s, project, x, agreed, lead, questions, children }: { s: State; project: Project; x: WireStatement; agreed: boolean; lead: Agent; questions: Request[]; children?: ComponentChildren }) {
+function ServerStatement({ s, project, x, agreed, lead, questions, children, statements }: { statements: WireStatement[]; s: State; project: Project; x: WireStatement; agreed: boolean; lead: Agent; questions: Request[]; children?: ComponentChildren }) {
   const [was, setWas] = useState(false); const [proof, setProof] = useState(false);
   const sprints = work.sprintsOfStatement(project.id, x.number);
   const evidence = sprints.flatMap((sp) => sp.outputs.filter((o) => o.text || o.url).map((o) => ({ sp, o })));
   const state = x.removed ? 'dropped' : !agreed ? (x.earlier.length ? 'changed' : '') : work.statementDelivery(sprints);
   const [tone, word] = (x.removed ? RESULT_WORD.dropped : !agreed ? DRAFT_WORD[state] : RESULT_WORD[state]) || [];
   const ask = () => { work.askAboutStatement(lead.id, x.number); setPane('talk'); act.setPref('panelOpen', true); focusBox(lead.id); };
+  const amendment = amendmentOf(x, statements);
   const rationale = (x.proposed || x.failurePrevented || x.ownerWork || x.canDefer !== undefined) && <dl class="mc-rationale">
-    <dt>{tx('board.end_result.failure')}</dt><dd>{x.failurePrevented || tx('board.end_result.unspecified')}</dd>
-    <dt>{tx('board.end_result.owner_work')}</dt><dd>{x.ownerWork || tx('board.end_result.unspecified')}</dd>
+    <dt>{tx('board.end_result.failure')}</dt><dd><RequirementText text={x.failurePrevented || tx('board.end_result.unspecified')} /></dd>
+    <dt>{tx('board.end_result.owner_work')}</dt><dd><RequirementText text={x.ownerWork || tx('board.end_result.unspecified')} /></dd>
     <dt>{tx('board.end_result.defer')}</dt><dd>{x.canDefer === undefined ? tx('board.end_result.unspecified') : x.canDefer ? tx('board.end_result.yes') : tx('board.end_result.no')}</dd>
   </dl>;
   return <li id={`mc-st-${project.id}-${x.number}`} class={cx('mc-st', state)}>
     <span class="n num">{x.number}</span>
     <div class="t">
-      {x.pending ? <Proposal x={x} rationale={rationale}>{children}</Proposal> : <>
-        <p class="mc-st-text">{x.text}</p>
+      {x.pending ? <Proposal x={x} amendment={amendment} rationale={rationale}>{children}</Proposal> : <>
+        <RequirementText text={x.text} />
+        {amendment && <details class="mc-disclosure">
+          <summary>{tx('board.end_result.compare', { number: amendment.target })}</summary>
+          <WordingDiff amendment={amendment} />
+        </details>}
         <div class="mc-origin">
           {x.proposed ? tx('board.end_result.proposed') : tx('board.end_result.requested')}
           {x.droppedByOwner ? <> · <b>{tx('board.end_result.dropped')}</b></>
@@ -581,15 +573,14 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
           : phase === 'handover' ? 'Import complete. Open a deliverable to see its evidence.'
           : agreed ? 'An independent reviewer checks each deliverable. Failed checks return to the team for fixes.'
           : 'Refine these requirements with the import lead. After approval, independent deliverables can run together.'}</p>}
-        {!written && !!project.importDeliverables?.length && <><h3 class="mc-label">Proposed deliverables</h3>
+        {!written && !goal && !!project.importDeliverables?.length && <><h3 class="mc-label">Proposed deliverables</h3>
           <ol>{project.importDeliverables.map((item, index) => <li key={index}>{item}</li>)}</ol></>}
       </section>}
-      {goal && <section><h3 class="mc-label">{tx('mission.end_result.goal')}</h3><p class="mc-goal">{goal}</p></section>}
       {proposals.length > 0 && <section ref={pendingPane} class="mc-proposals">
         <h3 class="mc-label">{tx('board.end_result.pending', { count: proposals.length })}</h3>
         <p class="muted">{agreed ? tx('board.end_result.after_agreement') : tx('board.end_result.choose')}</p>
         <ol class="mc-sts">
-          {proposals.map((x) => <ServerStatement key={x.number} s={s} project={project} x={x} agreed={false} lead={lead} questions={questionsFor(x.number)}>
+          {proposals.map((x) => <ServerStatement statements={all} key={x.number} s={s} project={project} x={x} agreed={false} lead={lead} questions={questionsFor(x.number)}>
             <div class="mc-decision" data-unanswered={choices[x.number] ? undefined : ""} role="radiogroup" aria-label={tx('board.end_result.decision', { number: x.number })}>
               {(['accept', 'drop'] as const).map((choice) => <label key={choice}>
                 <input type="radio" name={'proposal-' + x.number} checked={choices[x.number] === choice} disabled={!loaded || busy}
@@ -600,21 +591,22 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
           </ServerStatement>)}
         </ol>
       </section>}
+      {goal && <section><h3 class="mc-label">{tx('mission.end_result.goal')}</h3><GoalText text={goal} deliverables={importing ? project.importDeliverables : undefined} /></section>}
       <section>
         <h3 class="mc-label">{importing ? 'Deliverables' : tx('mission.end_result.statements', { statements: <span class="num">{statements.length || ''}</span> })}</h3>
         <ol class="mc-sts">
           {loaded && statements.length === 0 && <li class="mc-st none" data-empty><span class="n" /><div class="t"><p class="muted">{tx('mission.end_result.no_statements')}</p></div></li>}
-          {statements.map((x) => <ServerStatement key={x.number} s={s} project={project} x={x} agreed={agreed} lead={lead} questions={questionsFor(x.number)} />)}
+          {statements.map((x) => <ServerStatement statements={all} key={x.number} s={s} project={project} x={x} agreed={agreed} lead={lead} questions={questionsFor(x.number)} />)}
         </ol>
       </section>
       {written && <section>
         <h3 class="mc-label">{tx('mission.end_result.out_of_scope')}</h3>
-        {exclusions.length ? <ol class="mc-sts">{exclusions.map((x) => <ServerStatement key={x.number} s={s} project={project} x={x} agreed={false} lead={lead} questions={questionsFor(x.number)} />)}</ol>
+        {exclusions.length ? <ol class="mc-sts">{exclusions.map((x) => <ServerStatement statements={all} key={x.number} s={s} project={project} x={x} agreed={false} lead={lead} questions={questionsFor(x.number)} />)}</ol>
           : <p class="muted">{tx('mission.end_result.none')}</p>}
       </section>}
       {er?.nextSteps && <section>
         <h3 class="mc-label">{tx('mission.end_result.next')}</h3>
-        <Paras list={er.nextSteps.split(/\n+/).filter(Boolean)} />
+        <RequirementText text={er.nextSteps} />
       </section>}
       <ServerResultTeams s={s} project={project} />
     </div>

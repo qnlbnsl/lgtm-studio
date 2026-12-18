@@ -1127,17 +1127,19 @@
   },
   "board.end_result.another_round": "Allow one more fix and review?",
   "board.end_result.replaces": "Replaces statement {number}",
-  "board.end_result.examples": "What should work",
-  "board.end_result.full_proposal": "Full proposal and impact",
-  "board.end_result.full_checks": {
-    "one": "Full proposal and 1 check",
-    "other": "Full proposal and {count} checks"
-  },
-  "board.end_result.failure": "Failure prevented",
+  "board.end_result.instructions": "Original instructions for the import lead",
+  "board.end_result.added": "Added lines",
+  "board.end_result.deleted": "Removed lines",
+  "board.end_result.same": "Unchanged lines",
+  "board.end_result.compared": "Wording compared with statement {number}",
+  "board.end_result.compare": "Compare with the previous wording of statement {number}",
+  "board.end_result.missing_original": "Statement {number} is unavailable for comparison.",
+  "board.end_result.full_proposal": "Read the full proposal",
+  "board.end_result.failure": "What this prevents",
   "board.end_result.no": "No",
   "board.end_result.open_link": "Open",
   "board.end_result.output_of": "Sprint {label}, {phase}:",
-  "board.end_result.owner_work": "Ongoing work for you",
+  "board.end_result.owner_work": "Your part",
   "board.end_result.pending": {
     "one": "1 proposal needs your decision",
     "other": "{count} proposals need your decision"

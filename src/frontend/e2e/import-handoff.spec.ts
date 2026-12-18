@@ -29,7 +29,7 @@ const items = ['Identify existing design sources', 'Create screens with sample d
 const project = {
   ...survey, id: 'import-work', name: 'Import Sample', kind: ProjectKind.WORK, leadAgentId: 'import-lead',
   importRequestId: 'owner-proposal', importSourceAgentId: source.id, importDeliverables: items,
-  goal: 'Import this repository into Studio.', branch: 'import-sample',
+  goal: 'The owner approved the import project. Continue the import conversation here as the import lead. Begin Define with these proposed deliverables:\n\n- ' + items.join('\n- '), branch: 'import-sample',
 };
 const lead = {
   ...source, id: project.leadAgentId, name: 'Import lead', role: AgentRole.PROJECT_LEAD,
@@ -163,7 +163,13 @@ for (const first of ['answer', 'project']) {
         await expect(doc.getByRole('heading', { name: 'Import requirements' })).toBeVisible();
         await expect(doc).toHaveAttribute('aria-busy', 'false');
         await expect(doc.getByRole('heading', { name: 'Deliverables', exact: true })).toBeVisible();
-        await expect(doc.getByRole('listitem')).toContainText(items);
+        await expect(doc.locator('.mc-sts > li')).toContainText(items);
+        await expect(doc.locator('.mc-goal .mc-scope li')).toHaveText(items);
+        const instructions = doc.locator('.mc-goal details');
+        await expect(instructions.locator('p')).toBeHidden();
+        await instructions.locator('summary').click();
+        await expect(instructions.locator('p')).toContainText('Continue the import conversation');
+        await expect(instructions.locator('li')).toHaveText(items);
         await expect(doc.getByRole('button', { name: 'Approve requirements and start import' })).toBeEnabled();
         // The survey is complete. A portable setup is still optional until a commit exists.
         await page.goto(web.origin + '/#/r/' + repo.id + '/settings/import');
