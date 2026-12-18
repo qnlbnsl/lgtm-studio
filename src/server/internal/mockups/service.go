@@ -70,6 +70,7 @@ type Options struct {
 }
 
 type Service struct {
+	previewLoads    previewFailures
 	options         Options
 	importGit       settings.GitReader
 	designSaveLocks [32]sync.Mutex

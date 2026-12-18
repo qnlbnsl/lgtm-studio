@@ -33,7 +33,8 @@ func previewSelection(req *linkv1.ReadDesignRecordRequest) (*webv1.OpenMockFrame
 	return &webv1.OpenMockFrameRequest{ScreenId: screen, ComponentId: component, State: req.State}, nil
 }
 
-func (s *Service) reviewPreview(ctx context.Context, q querier, t target, req *linkv1.ReadDesignRecordRequest) (*linkv1.CallToolResponse, error) {
+func (s *Service) reviewPreview(ctx context.Context, q querier, c caller, req *linkv1.ReadDesignRecordRequest) (*linkv1.CallToolResponse, error) {
+	t := c.target
 	selection, err := previewSelection(req)
 	if err != nil {
 		return toolRefusal(err)
@@ -53,19 +54,38 @@ func (s *Service) reviewPreview(ctx context.Context, q querier, t target, req *l
 	if err != nil {
 		return nil, err
 	}
+	var turn int64
+	if err := q.QueryRow(ctx, "SELECT coalesce(active_turn,0) FROM agents WHERE id=$1", c.agent).Scan(&turn); err != nil {
+		return nil, err
+	}
+	key := previewAttempt{c.agent, turn, saved.number}
 	return link.PreparePreview(ctx, func(ctx context.Context) (*linkv1.CallToolResponse, error) {
-		return s.inspectSavedPreview(ctx, t, req, entry, saved)
+		return s.inspectSavedPreview(ctx, key, t, req, entry, saved)
 	})
 }
 
-func (s *Service) inspectSavedPreview(ctx context.Context, t target, req *linkv1.ReadDesignRecordRequest, entry string, saved mockRevision) (*linkv1.CallToolResponse, error) {
+func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t target, req *linkv1.ReadDesignRecordRequest, entry string, saved mockRevision) (*linkv1.CallToolResponse, error) {
+	if s.previewLoads.paused(key) {
+		return previewUnavailable(pausedMessage), nil
+	}
 	handler, suffix := s.previewPage(entry, saved)
 	report, err := s.inspectFrame(ctx, t, handler, suffix, req)
-	if err != nil {
-		return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{
-			Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: err.Error(),
-		}}}, nil
+	if err == nil {
+		err = loadError(report)
 	}
+	if err != nil {
+		if errors.Is(err, errBusyBrowser) {
+			return previewUnavailable(err.Error()), nil
+		}
+		switch s.previewLoads.record(key, true) {
+		case 2:
+			return previewUnavailable(err.Error() + " Two previews failed to load. Stop the batch and report the blocker now. Do not sleep or retry."), nil
+		case maxLoadFailures:
+			return previewUnavailable(err.Error() + " " + pausedMessage), nil
+		}
+		return previewUnavailable(err.Error() + " This page is unverified. Do not sleep or retry the batch. Check one other page before reporting the blocker."), nil
+	}
+	s.previewLoads.record(key, false)
 	fragment, err := json.Marshal(struct {
 		Commit  string          `json:"commit"`
 		Entry   string          `json:"entry"`
@@ -109,7 +129,7 @@ func (s *Service) inspectFrame(ctx context.Context, t target, handler http.Handl
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusServiceUnavailable {
-		return nil, errors.New("The review browser is busy. Retry this preview shortly.")
+		return nil, errBusyBrowser
 	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, recordPageBytes+1))
 	if response.StatusCode != http.StatusOK || err != nil || len(raw) > recordPageBytes || !json.Valid(raw) || bytes.Contains(raw, []byte(address.Path)) {

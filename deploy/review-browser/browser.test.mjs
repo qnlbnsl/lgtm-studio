@@ -11,6 +11,9 @@ test('inspect waits for a named mockup state before observing or clicking', asyn
   const path = '/lgtm-frame/' + 'a'.repeat(52) + '/'
   const frames = createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html')
+    if (req.url.endsWith('/offline')) return res.writeHead(502).end()
+    if (req.url.endsWith('/broken')) return res.end('<button>Continue</button><script src="offline"></script>')
+    if (req.url.endsWith('/empty')) return res.end('<body></body>')
     if (req.url.endsWith('/plain')) return res.end('<body data-state="active">Ordinary screen</body>')
     res.end(`<body data-state="scan" data-state-how="controls">
       <button onclick="this.textContent='Wrong step'">Models</button>
@@ -48,6 +51,12 @@ test('inspect waits for a named mockup state before observing or clicking', asyn
   const plain = await inspect('plain', [])
   assert.equal(plain.before.text, 'Ordinary screen')
   assert.deepEqual(plain.errors, [])
+  const broken = await inspect('broken', ['button'])
+  assert.deepEqual(broken.loadFailure, { type: 'script', status: 502 })
+  assert.equal(broken.completed, 0)
+  const empty = await inspect('empty', [])
+  assert.equal(empty.loadFailure, undefined)
+  assert.equal(empty.before.elements, 0)
   const stuck = await inspect('stuck', ['button'])
   assert.equal(stuck.completed, 0)
   assert.equal(stuck.after, undefined)
