@@ -343,3 +343,9 @@ func TestAttachmentsReachTheAdapter(t *testing.T) {
 		AgentId: runnerAgent, StartId: runnerStart, Turn: 4, Text: "And this.", Attachments: []*linkv1.MessageAttachment{document},
 	}}}, nil).require(t, linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED)
 }
+
+func TestDotenvAttachments(t *testing.T) {
+	if validAttachmentName(".env") || validAttachmentName(".env.prod") || !validAttachmentName(".env.example") {
+		t.Fatal("wrong environment attachment policy")
+	}
+}

@@ -126,8 +126,8 @@ type Plan struct {
 	// Refused names each read-only folder that cannot be mounted without exposing a protected path.
 	Refused []string
 
-	// Hidden names each path of the agent's folder that the owner labelled "Personal" and that the
-	// plan hides (stage 2, part 9, sprint J). Seatbelt denies them, as bubblewrap mounts over them.
+	// Hidden includes Personal paths, harness restrictions and private environment files.
+	// Seatbelt denies them and bubblewrap mounts over them.
 	Hidden    []string
 	Protected []string
 
@@ -249,7 +249,9 @@ func NewPlan(spec Spec) (*Plan, error) {
 	}
 	// The read-only folders come right after the agent home, so that every later row lies over
 	// them: a read-only folder that holds the agent's folder still shows that folder writable.
+	var mounts []Row
 	if !spec.GlobalChat {
+		first := len(plan.Rows)
 		// A missing tool mount could silently fall back to the wrong version.
 		// Fail closed, keeping these separate from optional project folders.
 		tools := spec
@@ -259,6 +261,7 @@ func NewPlan(spec Spec) (*Plan, error) {
 			return nil, errors.New("sandbox: required development tool folder is unavailable")
 		}
 		plan.addReadOnlyFolders(spec, realHome, realState, checkouts, false)
+		mounts = append(mounts, plan.Rows[first:]...)
 		if exists(GitConfigFile(spec.StateFolder)) {
 			plan.bind(filepath.Join(spec.Home, ".gitconfig"), GitConfigFile(spec.StateFolder), false)
 		}
@@ -266,7 +269,9 @@ func NewPlan(spec Spec) (*Plan, error) {
 			!checkoutOverlap(checkouts, knownHosts, resolvePath(knownHosts)) {
 			plan.bind(knownHosts, knownHosts, false)
 		}
+		first = len(plan.Rows)
 		plan.addSearchPath(spec, realHome, realState, checkouts)
+		mounts = append(mounts, plan.Rows[first:]...)
 	}
 	for _, member := range spec.Members {
 		if !cleanAbsolute(member) {
@@ -306,11 +311,14 @@ func NewPlan(spec Spec) (*Plan, error) {
 		plan.opened = append(plan.opened, file)
 		agent = file
 	}
-	plan.Rows = append(plan.Rows, Row{Kind: RowBindFD, Target: spec.AgentFolder, File: agent, Writable: !spec.ReadOnlyCheckout})
+	checkout := Row{Kind: RowBindFD, Target: spec.AgentFolder, File: agent, Writable: !spec.ReadOnlyCheckout}
+	plan.Rows = append(plan.Rows, checkout)
+	mounts = append(mounts, checkout)
 	if spec.GitFolder != "" {
 		realGit := resolvePath(spec.GitFolder)
 		if !within(spec.GitFolder, spec.AgentFolder) {
 			plan.bind(spec.GitFolder, spec.GitFolder, !spec.ReadOnlyCheckout)
+			mounts = append(mounts, Row{Target: spec.GitFolder})
 		}
 		// The client and the owner run Git in this repository outside the sandbox (rule 14).
 		for _, name := range []string{"config", "hooks"} {
@@ -345,6 +353,12 @@ func NewPlan(spec Spec) (*Plan, error) {
 		}
 		if info, err := os.Lstat(folder); err == nil && info.IsDir() {
 			plan.bind(folder, folder, false)
+			mounts = append(mounts, Row{Target: folder})
+		}
+	}
+	if !spec.GlobalChat {
+		if err := plan.protectEnvironment(spec.StateFolder, mounts); err != nil {
+			return nil, err
 		}
 	}
 	ok = true

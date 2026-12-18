@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/labels"
 	"github.com/qnlbnsl/lgtm-studio/src/internal/platform"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -135,7 +136,7 @@ func validMessageFiles(list []*linkv1.MessageAttachment) bool {
 // validAttachmentName accepts the server's masked display name: 1 to 255 bytes of UTF-8 without a
 // slash, a backslash or a control character. It is display text and never a path.
 func validAttachmentName(name string) bool {
-	if name == "" || len(name) > attachmentNameLimit || !utf8.ValidString(name) {
+	if name == "" || len(name) > attachmentNameLimit || labels.PrivateEnvironmentName(name) || !utf8.ValidString(name) {
 		return false
 	}
 	for _, r := range name {

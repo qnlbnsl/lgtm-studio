@@ -63,6 +63,14 @@ func wrapJob(program, state string, writable, tools []string, socket string, loo
 			}
 		}
 	}
+	var mounts []Row
+	for _, path := range slices.Concat(tools, writable) {
+		mounts = append(mounts, Row{Target: path})
+	}
+	if err := new(Plan).protectEnvironment(state, mounts); err != nil {
+		return Command{}, err
+	}
+	w.line(denyEnvironmentFiles)
 	if w.err != nil {
 		return Command{}, w.err
 	}

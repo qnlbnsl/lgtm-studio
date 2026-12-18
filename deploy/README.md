@@ -402,6 +402,20 @@ whose sandbox does not work runs no agent. Its details on the Machines page
 show "Isolation" with "Missing" or "Refused", and New project on it is
 refused.
 
+On 2026-12-18, the owner decided to protect environment files at every agent permission level.
+In every deployment mode, keep real secrets outside the checkout.
+The client hides existing `.env` and `.env.*` files at every depth in the project when it starts an agent, a test job, an action or a sandboxed preview.
+Only `.env.example` and `.env.sample` are public templates.
+Keep placeholders in both.
+A symbolic link with a protected name or a protected file with multiple hard links prevents a start.
+A preview needs a working job sandbox and runs with a private home.
+
+On Linux, stop agents and previews before adding a new environment file.
+Start them again after the change so the client can mask the new name.
+Restarting the client alone leaves running agents in their original sandboxes.
+On macOS, the sandbox also checks filenames at access time.
+The rule cannot remove a secret from Git history, a copy under an unrelated name or a variable explicitly passed to an agent.
+
 On Linux, the sandbox is bubblewrap, and it needs user namespaces of the
 kernel for the user who runs the client. The client uses `/usr/bin/bwrap`
 when root owns it. Otherwise, the client installs the bubblewrap of the Codex

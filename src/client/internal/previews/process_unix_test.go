@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -80,4 +81,63 @@ func TestRestartStopsPreviewsAndReportsThem(t *testing.T) {
 	if groupAlive(crashedGroup) {
 		t.Fatal("the next client left the group of a crashed client's preview running")
 	}
+}
+
+func TestDotenvPreview(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("private"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := New(Options{StateDir: t.TempDir(), Env: []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Shutdown()
+	got := newReports()
+	command := `if cat .env 2>/dev/null; then echo exposed; else echo protected; fi; exit 1`
+	if outcome := r.Run(&linkv1.RunPreview{FolderTarget: inWorktree(), PreviewId: previewOne, CheckoutPath: dir, Command: command, Port: freePort(t)}, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
+		t.Fatal(outcome)
+	}
+	events := got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED)
+	if got := events[len(events)-1].GetError(); !strings.Contains(got, "protected") || strings.Contains(got, "private") {
+		t.Fatalf("preview returned %q", got)
+	}
+}
+
+func TestPreviewRequiresVerifiedSandbox(t *testing.T) {
+	r, err := New(Options{StateDir: t.TempDir(), SandboxProgram: func(context.Context) (string, error) { return "", errors.New("missing") }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Shutdown()
+	got := newReports()
+	if outcome := r.Run(&linkv1.RunPreview{FolderTarget: inWorktree(), PreviewId: previewOne, CheckoutPath: t.TempDir(), Command: "exit 0", Port: freePort(t)}, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_FAILED {
+		t.Fatal("started without the sandbox")
+	}
+}
+
+func TestSandboxedPreviewServes(t *testing.T) {
+	dir := t.TempDir()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "product"), binary, 0700); err != nil {
+		t.Fatal(err)
+	}
+	r, err := New(Options{StateDir: t.TempDir(), Env: []string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Shutdown()
+	got := newReports()
+	command := productVariable + "=serve exec ./product"
+	if outcome := r.Run(&linkv1.RunPreview{FolderTarget: inWorktree(), PreviewId: previewOne, CheckoutPath: dir, Command: command, Port: freePort(t)}, got.emit); outcome != linkv1.CommandOutcome_COMMAND_OUTCOME_DONE {
+		t.Fatal(outcome)
+	}
+	got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING)
 }

@@ -332,3 +332,16 @@ func TestCopyPersonalFile(t *testing.T) {
 		}
 	}
 }
+
+func TestDotenvCannotBeSharedAsPersonal(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "api/.env.local"), "private")
+	if err := os.Symlink(".env.local", filepath.Join(dir, "api/link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"api/.env.local", "api/link"} {
+		if _, err := labels.CopyPersonal(t.TempDir(), dir, path, "request"); err == nil {
+			t.Errorf("shared %s", path)
+		}
+	}
+}

@@ -226,6 +226,7 @@ func seatbeltProfile(plan *Plan) (string, error) {
 		}
 		w.line("(allow file-read-data (require-all (vnode-type DIRECTORY) (literal " + literal + ")))")
 	}
+	w.line(denyEnvironmentFiles)
 	// Sprint J of part 9: each path that the owner labelled "Personal" is denied last, so that no
 	// row of the agent's folder shows it again.
 	for _, path := range plan.Hidden {
@@ -363,3 +364,9 @@ func userFolder() string {
 	})
 	return userFolderValue
 }
+
+// Match new files too. Exclude templates from this deny without granting access
+// to templates inside a folder already denied by a different rule.
+const denyEnvironmentFiles = `(deny file-read* file-write*
+ (require-all (regex #"/[.][eE][nN][vV]([.][^/]*)?$")
+ (require-not (regex #"/[.][eE][nN][vV][.]([eE][xX][aA][mM][pP][lL][eE]|[sS][aA][mM][pP][lL][eE])$"))))`

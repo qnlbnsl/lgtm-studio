@@ -140,7 +140,7 @@ func states(events []*linkv1.PreviewObserved) []linkv1.PreviewRunState {
 
 func newRunner(t *testing.T, stateDir string) *Runner {
 	t.Helper()
-	runner, err := New(Options{StateDir: stateDir, Env: os.Environ(), ReadyLimit: 15 * time.Second, StopGrace: 2 * time.Second})
+	runner, err := New(Options{Scripted: true, StateDir: stateDir, Env: os.Environ(), ReadyLimit: 15 * time.Second, StopGrace: 2 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}

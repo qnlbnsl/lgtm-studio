@@ -65,6 +65,10 @@ type Emit func(context.Context, *linkv1.Event) (uint64, error)
 
 // Options configure a Runner.
 type Options struct {
+	// SandboxProgram selects the same verified launcher as test jobs.
+	SandboxProgram func(context.Context) (string, error)
+	// Scripted is for the fixture client whose product and records live outside the checkout.
+	Scripted bool
 	// StateDir is the client's state folder. The runner lists the previews that run in a file there.
 	StateDir string
 	// Env is the agents' environment. The runner adds PORT.
@@ -256,8 +260,22 @@ func (r *Runner) Run(request *linkv1.RunPreview, emit Emit) linkv1.CommandOutcom
 	}
 	cmd.Dir = dir
 	cmd.Env = previewEnvironment(r.opts.Env, port)
+	var scratch string
+	if !r.opts.Scripted {
+		scratch, err = r.isolatePreview(cmd)
+		if err != nil {
+			r.mu.Unlock()
+			return fail(detailNoStart)
+		}
+	}
+	cleanup := func() {
+		if scratch != "" {
+			_ = os.RemoveAll(scratch)
+		}
+	}
 	read, write, err := os.Pipe()
 	if err != nil {
+		cleanup()
 		r.mu.Unlock()
 		return fail(detailNoStart)
 	}
@@ -265,6 +283,7 @@ func (r *Runner) Run(request *linkv1.RunPreview, emit Emit) linkv1.CommandOutcom
 	cmd.Stdout, cmd.Stderr = write, write
 	stop, err := startTree(cmd)
 	if err != nil {
+		cleanup()
 		r.mu.Unlock()
 		_ = read.Close()
 		_ = write.Close()
@@ -293,6 +312,7 @@ func (r *Runner) Run(request *linkv1.RunPreview, emit Emit) linkv1.CommandOutcom
 	r.wait.Add(1)
 	go func() {
 		defer r.wait.Done()
+		defer cleanup()
 		if previous != nil {
 			<-previous
 		}

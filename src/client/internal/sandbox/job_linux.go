@@ -14,6 +14,7 @@ func wrapJob(program, state string, writable, tools []string, socket string, loo
 		Row{Kind: RowSymlink, Source: "/tmp", Target: "/var/tmp"},
 		Row{Kind: RowTmpfs, Target: state},
 	)
+	firstMount := len(plan.Rows)
 	for _, path := range tools {
 		plan.bind(path, path, false)
 	}
@@ -22,6 +23,9 @@ func wrapJob(program, state string, writable, tools []string, socket string, loo
 	}
 	for _, path := range writable {
 		plan.bind(path, path, true)
+	}
+	if err := plan.protectEnvironment(state, plan.Rows[firstMount:]); err != nil {
+		return Command{}, err
 	}
 	plan.Rows = append(plan.Rows, Row{Kind: RowRemountRO, Target: state}, Row{Kind: RowRemountRO, Target: "/"})
 	cmd, err := BubblewrapCommand(program, plan, argv)
