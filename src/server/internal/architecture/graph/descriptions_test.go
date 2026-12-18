@@ -35,14 +35,15 @@ func TestDescriptionsProgressAndReuse(t *testing.T) {
 	scan := shopScan()
 	g := buildShop(t, scan, nil)
 	done, required, review := g.DescriptionProgress()
-	if done != 0 || required == 0 || review != 0 {
-		t.Fatalf("a graph without descriptions has %d of %d done, %d to review", done, required, review)
+	// The plan describes one file well enough, and that description counts until a saved one replaces it.
+	if fromPlan := g.PlanDescriptions(); len(fromPlan) != 1 || done != 1 || required < 2 || review != 0 {
+		t.Fatalf("a graph without saved descriptions has %d of %d done, %d to review, %v from the plan", done, required, review, fromPlan)
 	}
-	if g.Info().GetDescriptionsRequired() != uint32(required) || g.Info().GetDescriptionsDone() != 0 {
+	if g.Info().GetDescriptionsRequired() != uint32(required) || g.Info().GetDescriptionsDone() != 1 {
 		t.Fatalf("the info counts %v", g.Info())
 	}
 	pending, total := g.PendingDescriptions(5)
-	if len(pending) != 5 || total != required {
+	if len(pending) != 5 || total != required-done {
 		t.Fatalf("pending lists %d of %d, want 5 of %d", len(pending), total, required)
 	}
 	for _, p := range pending {
@@ -53,7 +54,8 @@ func TestDescriptionsProgressAndReuse(t *testing.T) {
 			t.Errorf("%s is pending without facts", p.Item)
 		}
 	}
-	saved := describeAll(g)
+	// The server saves the plan's counted descriptions with their fingerprints, and the agent describes the rest.
+	saved := append(append([]Description{}, g.PlanDescriptions()...), describeAll(g)...)
 	g = buildShop(t, scan, saved)
 	if done, required, _ := g.DescriptionProgress(); done != required {
 		t.Fatalf("every item was described, yet %d of %d count", done, required)

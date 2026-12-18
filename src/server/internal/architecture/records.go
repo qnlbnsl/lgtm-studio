@@ -562,6 +562,17 @@ ON CONFLICT (repository_id, item) DO UPDATE SET fingerprint = EXCLUDED.fingerpri
 	return err
 }
 
+// savePlanDescriptions saves the plan's descriptions that a graph counted, with the fingerprints
+// of their items, so that a later refresh asks again for a file whose interface changed.
+func savePlanDescriptions(ctx context.Context, tx *store.Tx, repositoryID, jobID string, reader graph.Reader, at time.Time) error {
+	for _, d := range reader.PlanDescriptions() {
+		if err := saveDescription(ctx, tx, repositoryID, jobID, d, at); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // sharedSummaries counts the other items of a repository that carry the same sentence.
 func sharedSummaries(ctx context.Context, q querier, repositoryID, item, summary string) (int, error) {
 	var n int

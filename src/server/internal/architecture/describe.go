@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -63,6 +64,18 @@ const (
 	incompleteKeptGraph   = "The earlier map stays, and Retry runs the agent again on the same scan."
 )
 
+// missingCount is the sentence of incompleteDescribe, with any counts.
+var missingCount = regexp.MustCompile(`\d+ of \d+ files and routes still have no accepted description\.$`)
+
+// recount replaces the count of missing descriptions at the end of an incomplete sentence.
+func recount(sentence string, done, required int) string {
+	now := fmt.Sprintf(incompleteDescribe, required-done, required)
+	if missingCount.MatchString(sentence) {
+		return cleanSentence(missingCount.ReplaceAllString(sentence, now), 400)
+	}
+	return cleanSentence(strings.TrimSpace(sentence+" "+now), 400)
+}
+
 // describeLimit bounds the describing step of a job.
 func (s *Service) describeLimit() time.Duration {
 	return max(s.limits.PlanningLimit*3, time.Minute)
@@ -73,6 +86,11 @@ func (s *Service) describeLimit() time.Duration {
 func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, batch *linkv1.ArchitectureDescriptionBatch) (*linkv1.CallToolResponse, error) {
 	if len(batch.GetDescriptions()) > describeBatch {
 		return toolText(toolDescribeTooMany, false)
+	}
+	// The repository lock orders this batch with the end of the job and with a Cancel, which take
+	// the same lock first, so the batch never writes over the analysis that the end stored.
+	if _, err := lockRepo(ctx, tx, repo.repositoryID); err != nil {
+		return nil, err
 	}
 	job, running, err := runningJob(ctx, tx, repo.repositoryID)
 	if err != nil {
@@ -110,7 +128,7 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 	saved := 0
 	inBatch := map[string]int{}
 	for _, d := range batch.GetDescriptions() {
-		inBatch[strings.ToLower(strings.TrimSpace(d.GetSummary()))]++
+		inBatch[strings.ToLower(cleanSentence(d.GetSummary(), 400))]++
 	}
 	now := s.now()
 	for index, d := range batch.GetDescriptions() {
@@ -161,10 +179,16 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 			return nil, errBuild
 		}
 		row.info = info
-		if d, r, _ := entry.reader.DescriptionProgress(); !running && d >= r &&
-			row.analysis == lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL && !strings.Contains(row.incompleteSentence, incompleteKeptPlan) {
-			// Descriptions that arrive after the job complete the graph.
-			row.analysis, row.incompleteSentence = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE, ""
+		if d, r, _ := entry.reader.DescriptionProgress(); row.analysis == lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL &&
+			!strings.Contains(row.incompleteSentence, incompleteKeptPlan) {
+			switch {
+			case !running && d >= r:
+				// Descriptions that arrive after the job complete the graph.
+				row.analysis, row.incompleteSentence = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE, ""
+			case d < r:
+				// The sentence counts what is still missing.
+				row.incompleteSentence = recount(row.incompleteSentence, d, r)
+			}
 			graphInfo := infoOf(entry.reader, row, entry.scan)
 			if row.info, err = proto.Marshal(graphInfo); err != nil {
 				return nil, errBuild
@@ -351,7 +375,8 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 		}
 		deadline := current.describingStartedAt.Add(s.describeLimit())
 		switch {
-		case current.descriptionsNeeded > 0 && current.descriptionsDone >= current.descriptionsNeeded:
+		case current.descriptionsDone >= current.descriptionsNeeded:
+			// Also a retry on a graph that has nothing left to describe ends at once.
 			return s.finishDescribing(ctx, current, "")
 		case !time.Now().Before(deadline):
 			return s.finishDescribing(ctx, current, incompleteOutOfTime)
@@ -476,6 +501,10 @@ func (s *Service) closeDescribing(ctx context.Context, tx *store.Tx, j *jobRow, 
 		if reason != "" {
 			sentence = reason + " " + sentence
 		}
+	}
+	if strings.Contains(row.incompleteSentence, incompleteKeptPlan) {
+		// Boundaries kept from an earlier graph stay incomplete until the agent plans again.
+		analysis, sentence = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL, row.incompleteSentence
 	}
 	row.analysis, row.incompleteSentence = analysis, cleanSentence(sentence, 400)
 	// The info carries the analysis too, so that the watch shows it without a build.

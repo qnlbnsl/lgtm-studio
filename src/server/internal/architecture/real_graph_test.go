@@ -297,3 +297,34 @@ func TestRealGraphTakesTheAgentsPlanAndAnswersItsTools(t *testing.T) {
 func description(item, label, summary string) *lgtmv1.ArchitecturePlanDescription {
 	return &lgtmv1.ArchitecturePlanDescription{Item: item, Label: label, Summary: summary}
 }
+
+// TestPlanDescriptionsCountAndAreSaved shows that a description inside the plan counts like one of
+// architecture_describe when it passes the same check, and is saved with its fingerprint, so the
+// agent is not asked for it again.
+func TestPlanDescriptionsCountAndAreSaved(t *testing.T) {
+	f := newRealFixture(t)
+	started := f.startJob(true, false)
+	f.planning(started.GetId())
+	plan := realPlan()
+	plan.Descriptions = []*lgtmv1.ArchitecturePlanDescription{
+		description("server/main.go", "Server start", "Starts the order service and hands each request to its handler."),
+		description("web/src/main.tsx", "Website start", "Opens the shop page and wires the order form to the server."),
+		// A name that only repeats the file name does not count.
+		description("server/orders/store.go", "store.go", "Keeps each placed order so the shop can show it later."),
+	}
+	if result := f.submit("agent-1", plan); !result.GetAccepted() {
+		t.Fatalf("The plan was refused: %v", result.GetText())
+	}
+	f.until("the job describes", func() bool { return f.job(started.GetId()).describing() })
+	early := f.state(f.repo).GetGraph()
+	if early.GetDescriptionsDone() != 2 || early.GetDescriptionsRequired() != 4 || !strings.Contains(early.GetIncompleteSentence(), "2 of 4") {
+		t.Fatalf("The plan's descriptions do not count: %v", early)
+	}
+	if n := f.rows("architecture_descriptions", f.repo); n != 2 {
+		t.Fatalf("%d descriptions of the plan were saved, want 2", n)
+	}
+	pending := f.describe("agent-1").GetArchitecture().GetText()
+	if strings.Contains(pending, "f:server/main.go") || !strings.Contains(pending, "f:server/orders/store.go") {
+		t.Fatalf("The agent is asked again for a description of the plan: %q", pending)
+	}
+}

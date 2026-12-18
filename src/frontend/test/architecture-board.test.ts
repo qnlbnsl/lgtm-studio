@@ -507,7 +507,8 @@ describe('the board view of the Architecture map', () => {
     await settle();
     const scroll = root.querySelector<HTMLElement>('.archb-scroll')!;
     const pointer = (type: string, x: number, y: number, target: Element = scroll) => {
-      const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+      // A browser reports the held button while the mouse moves.
+      const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1 });
       Object.assign(e, { pointerId: 1, pointerType: 'mouse' });
       target.dispatchEvent(e);
     };
@@ -526,7 +527,8 @@ describe('the board view of the Architecture map', () => {
     await settle();
     const target = main('d:jobs');
     const pointer = (type: string, x: number, y: number) => {
-      const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+      // A browser reports the held button while the mouse moves.
+      const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1 });
       Object.assign(e, { pointerId: 2, pointerType: 'mouse' });
       target.dispatchEvent(e);
     };

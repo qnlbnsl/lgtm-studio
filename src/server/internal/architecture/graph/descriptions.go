@@ -134,6 +134,9 @@ func (b *builder) applyDescriptions() {
 		if d == nil {
 			if required {
 				g.described[at] = describedNone
+				if b.planDescribes(at, fingerprint, signature) {
+					g.described[at] = describedYes
+				}
 			}
 			continue
 		}
@@ -153,6 +156,28 @@ func (b *builder) applyDescriptions() {
 		}
 	}
 }
+
+// planDescribes says whether the plan of an agent-reviewed graph describes an item well enough to
+// count, by the same check as a description of architecture_describe. Such a description is kept
+// in PlanDescriptions, so that the server saves it with the fingerprint of the item.
+func (b *builder) planDescribes(at int32, fingerprint, signature string) bool {
+	index, ok := b.planned[at]
+	if !ok || !b.in.AgentReviewed || b.g.derived {
+		return false
+	}
+	g := b.g
+	d := g.plan.GetDescriptions()[index]
+	target, ok := g.DescriptionTarget(g.n[at].id)
+	label, summary := strings.TrimSpace(d.GetLabel()), strings.TrimSpace(d.GetSummary())
+	if !ok || CheckDescription(target, label, summary) != "" {
+		return false
+	}
+	g.fromPlan = append(g.fromPlan, Description{Item: g.n[at].id, Fingerprint: fingerprint, Signature: signature, Label: label, Summary: summary})
+	return true
+}
+
+// PlanDescriptions returns the plan's descriptions that count for items without a saved one.
+func (g *Graph) PlanDescriptions() []Description { return g.fromPlan }
 
 // DescriptionProgress counts the items that need a description, those that have one that matches
 // them, and those whose description needs a new look.

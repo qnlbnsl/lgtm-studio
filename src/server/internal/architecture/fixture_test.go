@@ -482,6 +482,8 @@ func (r *fakeReader) DescriptionTarget(reference string) (graph.DescriptionTarge
 		Required: slices.Contains(r.described, path)}, true
 }
 
+func (r *fakeReader) PlanDescriptions() []graph.Description { return nil }
+
 func (r *fakeReader) DescriptionProgress() (done, required, review int) {
 	for _, path := range r.described {
 		if r.has(path) {

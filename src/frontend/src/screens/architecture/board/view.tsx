@@ -171,6 +171,8 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
         pinchFrom(gesture);
         return;
       }
+      // A mouse that was released outside the board before the drag began left its press behind. A new press starts afresh.
+      if (gesture && !gesture.touch && e.pointerType === 'mouse') { gesture.moved = false; finish(); }
       if (gesture) return;
       const background = !(e.target as Element).closest('button, a, .archb-link-hit');
       gesture = { pointers: new Map([[e.pointerId, { x: e.clientX, y: e.clientY }]]), start: { x: e.clientX, y: e.clientY }, moved: false, background, touch: e.pointerType === 'touch', pinch: null };
@@ -178,6 +180,8 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
     const move = (e: PointerEvent) => {
       const g = gesture, was = g?.pointers.get(e.pointerId);
       if (!g || !was) return;
+      // The button went up outside the board, where the board heard no release. A hover never pans.
+      if (e.pointerType === 'mouse' && !(e.buttons & 1)) { finish(); return; }
       const at = { x: e.clientX, y: e.clientY };
       if (g.pinch && g.pointers.size === 2) {
         g.pointers.set(e.pointerId, at);

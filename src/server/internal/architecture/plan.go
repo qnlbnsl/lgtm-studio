@@ -661,6 +661,11 @@ func (s *Service) stepBuild(ctx context.Context, job jobRow) error {
 		if err := insertGraph(ctx, tx, row, encodedPlan, m.scanData); err != nil {
 			return err
 		}
+		if reviewed {
+			if err := savePlanDescriptions(ctx, tx, j.repositoryID, j.id, reader, now); err != nil {
+				return err
+			}
+		}
 		if err := pruneGraphs(ctx, tx, j.repositoryID); err != nil {
 			return err
 		}

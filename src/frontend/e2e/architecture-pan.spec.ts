@@ -240,6 +240,28 @@ test('a click without a move still chooses a card, the choice stays through a pa
   await expect(crumbs(page).getByRole('listitem')).toHaveText(['Dockside', 'Website']);
 });
 
+test('a press released outside the board before a drag leaves no drag behind', async ({ page, site }) => {
+  await open(page, site.page(repository));
+  const before = await fit(page);
+  // The press moves less than a drag inside the board, and the pointer leaves the board at once and lets go there.
+  const empty = await backgroundPoint(page, 0, 0);
+  await page.mouse.move(empty.x, empty.y);
+  await page.mouse.down();
+  await page.mouse.move(empty.x + 1, empty.y + 1);
+  await page.mouse.move(empty.x, 2);
+  await page.mouse.up();
+  // A hover over the board without a button does not pan.
+  const box = await windowBox(page);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.move(box.x + box.width / 2 - 60, box.y + box.height / 2 - 40, { steps: 8 });
+  const after = await settled(page);
+  expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(SLACK);
+  expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(SLACK);
+  // The next click still chooses a card.
+  await main(page, 'a:server').click();
+  await expect(main(page, 'a:server')).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('a wheel pans, and a wheel with the Control key zooms around the pointer', async ({ page, site }, info) => {
   await open(page, site.page(repository));
   await fit(page);

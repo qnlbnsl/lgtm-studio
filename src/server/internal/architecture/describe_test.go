@@ -245,9 +245,20 @@ func firstAnalysisWithoutBoundariesIsAnIncompleteFolderMap(t *testing.T, f *fixt
 		!strings.Contains(info.GetIncompleteSentence(), "without submitting boundaries") || !jobView(job).GetRetryAvailable() {
 		t.Fatalf("The fallback map does not say that the analysis is incomplete: %v %+v", info, jobView(job))
 	}
+	// The living agent redraws the folder map. The new graph is the agent's, and the kept scan can no
+	// longer draw a map over it.
+	if result := f.submit("agent-1", goodPlan()); !result.GetAccepted() {
+		t.Fatalf("The redraw was refused: %v", result)
+	}
+	redrawn := f.state(f.repo)
+	if redrawn.GetGraph().GetId() == job.graphID || redrawn.GetGraph().GetAnalysis() != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE ||
+		redrawn.GetGraph().GetIncompleteSentence() != "" || redrawn.GetJob().GetRetryAvailable() {
+		t.Fatalf("The redrawn graph keeps the folder map's analysis or its Retry: %v %v", redrawn.GetGraph(), redrawn.GetJob())
+	}
+	// A refresh without the agent keeps the boundaries that the agent drew.
 	without := f.succeed(true)
-	if without.analysis != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_SCAN_ONLY {
-		t.Fatalf("A run without the agent claims an analysis: %v", without.analysis)
+	if without.analysis != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE || !f.state(f.repo).GetGraph().GetAgentReviewed() {
+		t.Fatalf("A refresh after the redraw lost the agent's boundaries: %v", without.analysis)
 	}
 }
 
@@ -266,6 +277,10 @@ func cancelWhileDescribingKeepsThePartialGraph(t *testing.T, f *fixture) {
 	f.submit("agent-1", goodPlan())
 	f.until("the job describes", func() bool { return f.job(started.GetId()).describing() })
 	f.describe("agent-1", batch(paths[:3])...)
+	// The sentence of the graph counts what is still missing after each batch.
+	if sentence := f.state(f.repo).GetGraph().GetIncompleteSentence(); !strings.Contains(sentence, "7 of 10 files and routes") {
+		t.Fatalf("The sentence does not follow the batch: %q", sentence)
+	}
 	cancelled := f.cancel(started.GetId())
 	if cancelled.GetState() != jobCancelled || cancelled.GetAnalysis() != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL {
 		t.Fatalf("The cancel did not end the describing step as partial: %v", cancelled)
@@ -317,5 +332,18 @@ func graphsSavedBeforeTheAnalysisStillWork(t *testing.T, f *fixture) {
 	if info := f.state(f.repo).GetGraph(); info.GetId() != refreshed.graphID || !info.GetAgentReviewed() ||
 		info.GetAnalysis() != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE {
 		t.Fatalf("The refresh of the older graph is wrong: %v", info)
+	}
+}
+
+func TestScanWithoutTheAgentIsAScanOnlyMap(t *testing.T) { onBothStores(t, scanWithoutTheAgentIsAScanOnlyMap) }
+
+// scanWithoutTheAgentIsAScanOnlyMap draws a repository without the agent. The map claims no
+// analysis, needs no descriptions and offers no Retry.
+func scanWithoutTheAgentIsAScanOnlyMap(t *testing.T, f *fixture) {
+	job := f.succeed(false)
+	info := f.state(f.repo)
+	if job.analysis != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_SCAN_ONLY || info.GetGraph().GetAgentReviewed() ||
+		info.GetGraph().GetIncompleteSentence() != "" || info.GetJob().GetRetryAvailable() {
+		t.Fatalf("A scan without the agent claims an analysis: %v %v", info.GetGraph(), info.GetJob())
 	}
 }

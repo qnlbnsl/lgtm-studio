@@ -191,6 +191,10 @@ func (b *builder) describe() {
 		if summary := strings.TrimSpace(d.GetSummary()); summary != "" {
 			g.n[at].summary = summary
 		}
+		if b.planned == nil {
+			b.planned = map[int32]int{}
+		}
+		b.planned[at] = i
 		if b.in.AgentReviewed && !g.derived {
 			g.n[at].by = byAgent
 		}

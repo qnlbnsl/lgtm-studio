@@ -107,6 +107,9 @@ type Reader interface {
 	// PendingDescriptions lists up to limit items that still need a description, with their facts,
 	// and how many there are in all.
 	PendingDescriptions(limit int) ([]PendingItem, int)
+	// PlanDescriptions returns the plan's descriptions that passed the check and that count for
+	// items without a saved description.
+	PlanDescriptions() []Description
 }
 
 var _ Reader = (*Graph)(nil)

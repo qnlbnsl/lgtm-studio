@@ -5138,3 +5138,13 @@ On 2026-12-18, `TestCodexRenewalReachesTheServer` in `src/client/internal/runner
 It reports that the file revision holds revision 6 after the store.
 The failure does not depend on that branch, because it fails the same way on the unchanged base.
 In personal and connected installations alike, the test covers a renewal of the Codex sign-in that reaches the server.
+
+## 2384. Smaller faults of the Architecture describing step
+
+On 2026-12-18, an independent review of the branch `feat/architecture-floorplan-parity` found these smaller faults, which the branch leaves open.
+The modes do not differ, because all of them are on the server.
+
+- A folder map and a graph with kept boundaries store their scan in the graph, while the job keeps the same scan for Retry. The largest record of a repository is stored twice until the next start.
+- A job that a retry starts on a saved graph does not store that its plan was accepted. A plan that its agent submits then reads "busy" instead of "plan taken".
+- `GetArchitectureGraph` builds its answer from the cached graph. The end of a describing step changes the analysis without a new version of the cache, so that answer can show the earlier analysis until the cache entry goes.
+- The check for a sentence that other items already carry uses `lower()`, which folds only ASCII letters on SQLite. It also counts the descriptions of deleted files, and the table of descriptions is never pruned.

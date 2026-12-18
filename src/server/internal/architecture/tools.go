@@ -371,10 +371,25 @@ func (s *Service) redrawWithPlan(ctx context.Context, tx *store.Tx, repo repoRow
 	if err != nil || reader == nil {
 		return toolText("The plan was checked, but the graph could not be built from it. The earlier graph stays.", false)
 	}
+	// The analysis belongs to the new graph: the agent drew its boundaries, and the descriptions say
+	// whether it is complete.
+	row.analysis, row.incompleteSentence = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE, ""
+	if done, required, _ := reader.DescriptionProgress(); done < required {
+		row.analysis = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL
+		row.incompleteSentence = fmt.Sprintf(incompleteDescribe, required-done, required)
+	}
 	if row.info, err = proto.Marshal(infoOf(reader, row, entry.scan)); err != nil {
 		return nil, errBuild
 	}
 	if err := insertGraph(ctx, tx, row, encoded, nil); err != nil {
+		return nil, err
+	}
+	if err := savePlanDescriptions(ctx, tx, repo.repositoryID, "", reader, s.now()); err != nil {
+		return nil, err
+	}
+	// A scan that an ended job kept for Retry would draw the map again without these boundaries.
+	if _, err := tx.Exec(ctx, `
+UPDATE architecture_jobs SET scan = NULL WHERE repository_id = $1 AND state <> 1 AND scan IS NOT NULL`, repo.repositoryID); err != nil {
 		return nil, err
 	}
 	if err := moveScan(ctx, tx, old.id, row.id); err != nil {
