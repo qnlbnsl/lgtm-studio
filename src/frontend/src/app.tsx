@@ -18,7 +18,7 @@ import {
   Icon, cx, clamp, store, update, useStore, useRoute, useQuery, go, href, ago, useNow, useKey, useMedia, HOUR, isMac, live, guardStore, engineWrite, refusal, refuse, swap, parseRoute,
 } from './lib';
 import {
-  seed, emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, ownerDecisions, pendingProposals, agentStatus, projectStatus,
+  seed, emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, ownerDecisions, pendingProposals, importRetries, agentStatus, projectStatus,
   KIND_LABEL, requestLabel, routeForRequest, routeForAgent, legacyChatPath, byId, agentLabel, machineOf, HARNESSES, selectHarnessCatalog, questionsView, MAIN, isMain,
   agentTerminalPlace, stageWord,
 } from './data';
@@ -46,7 +46,7 @@ import { MachineWorktrees, ProjectCenter, ProjectWidgets } from './screens/cente
 import { MessagesTab, AgentsTab, seedBoard } from './screens/messages';
 import { WorkflowSettings, WorkflowTab, ActionsTab, StatusNav, actionsFailed, isFinishedPhase, seedWorkflow, ServerFinished, ServerStatusNav, ServerOverview, ServerReviews, useReviewBellEntries, useFailedFullRun } from './screens/workflow';
 import { actionsOffered } from './server/actions';
-import { inDefine, phaseName, projectStage, useStage, useEveryStage, useWorkspaceTeams, workOffered } from './server/work-records';
+import { inDefine, phaseName, projectStage, useStage, useEveryStage, useImportBoards, useWorkspaceTeams, workOffered } from './server/work-records';
 import { Machines, Harnesses, Notifications, ServiceSettings, SettingsShell, ProjectSettings, RealProjectSettings, ServerProjectGeneral, seedService, Saved, machineAction } from './screens/service';
 import { settingsOffered } from './server/settings';
 import { addonsOffered } from './server/addons';
@@ -547,9 +547,9 @@ function Bell({ s }: { s: State }) {
   // first. It opens the agent's terminal in the place that shows it. An agent with an open request shows by the request
   // (issue 1931). The requests keep their cap and Home lists the rest; every dialog stays selectable here, because Home
   // has no row for it.
-  const requestWaits = open.map((r) => ({ at: r.createdAt, entry: { id: `open:${r.id}`, label: <><span class={cx('kind', r.kind)} style="margin-right:6px">{KIND_LABEL[r.kind]}</span>{requestLabel(r)}</>, sub: r.proposalNumber !== undefined ? projectOf(s, r.project)?.name : <span class={now - r.createdAt >= HOUR ? 'warn-text' : ''}>{ago(r.createdAt, now)}</span>, onSelect: () => go(routeForRequest(s, r)) } }))
+  const requestWaits = open.map((r) => ({ at: r.createdAt, entry: { id: `open:${r.id}`, label: <><span class={cx('kind', r.kind)} style="margin-right:6px">{KIND_LABEL[r.kind]}</span>{requestLabel(r)}</>, sub: (r.proposalNumber !== undefined || r.importRetry) ? projectOf(s, r.project)?.name : <span class={now - r.createdAt >= HOUR ? 'warn-text' : ''}>{ago(r.createdAt, now)}</span>, onSelect: () => go(routeForRequest(s, r)) } }))
     .sort((x, y) => x.at - y.at);
-  const dialogWaits = s.agents.filter((a) => a.dialog !== undefined && a.state !== 'stopped' && a.state !== 'failed' && !open.some((r) => r.proposalNumber === undefined && r.agent === a.id)).map((a) => {
+  const dialogWaits = s.agents.filter((a) => a.dialog !== undefined && a.state !== 'stopped' && a.state !== 'failed' && !open.some((r) => r.proposalNumber === undefined && !r.importRetry && r.agent === a.id)).map((a) => {
     const at = a.dialogSince ?? now;
     const place: TerminalPlace = agentTerminalPlace(s, a);
     return { at, entry: { id: `dialog:${a.id}`, label: <><span class="kind question" style="margin-right:6px">{KIND_LABEL.question}</span>{a.name}: {a.dialog!.split('\n').map((line) => line.trim()).filter(Boolean).join(' · ')}</>,
@@ -864,7 +864,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const other = s.ui.panelAgent && agentOf(s, s.ui.panelAgent);
   const side = other && other.project === project.id && other.id !== chatAgent?.id ? other : null;
   const open = answerableRequests(s, { project: project.id }).length;
-  const proposals = pendingProposals(s, project).length;
+  const proposals = pendingProposals(s, project).length + importRetries(s, project).length;
   const tabs: TabItem[] = [
     // One place: the end result while the project is being defined, and the board from then on.
     // A defined project's end result opens from Status.
@@ -1159,6 +1159,7 @@ function App() {
   // Every screen that reads a team names it, so a server's teams stay open for every project.
   useWorkspaceTeams(s);
   useEveryStage(s);
+  useImportBoards(s);
   // A signed-in page reads the server's records before it shows a screen that needs them.
   useEffect(() => { if (!live.on && s.server.status === 'ready' && s.session.status === 'in' && !s.server.synced) server.ensureReading(); }, [s.server.status, s.session.status, s.server.synced]);
   // The website has no server until one answers at an address. Before the first address, the welcome asks how Studio runs.

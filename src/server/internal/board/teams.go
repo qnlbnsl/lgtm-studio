@@ -173,7 +173,7 @@ func (b *Board) CheckTeamStart(ctx context.Context, tx *store.Tx, leadID, sprint
 		} else if paused, err := importReviewPause(ctx, tx, sprint.ID, w, ""); err != nil {
 			return err
 		} else if paused {
-			return invalid(importPaused + "Wait for the owner to decide the amendment.")
+			return invalid(importPaused + "Wait for the owner’s review decision.")
 		}
 		if sprint.PhaseID == "verify" {
 			return invalid("This deliverable is awaiting an independent reviewer.")
@@ -222,8 +222,17 @@ func TeamBrief(ctx context.Context, q querier, sprintID, words string) (string, 
 		if workflow.Phase(w, "verify") != nil {
 			targetPhase = "verify"
 		}
-		head.WriteString("You are the import lead for one approved deliverable. Import records settings and assets. Never run tests, require test results, request test approvals, fix failing suites or add test checks to the import. The owner can run a separate repository health check under Tests. Work on this deliverable alone unless substantial work requires helpers. Do not create a plan, change product code or build architecture. For a design import, use record_design with the committed file and source_paths for supporting files and directories. Use record_mocks only for sample screens. For [components:linked] reuse real product components first with local fixture data. Build a separate demo per component, then compose interactive pages. Record components with source_path, demo_path, real and screen_ids. Preserve earlier screens and components. Bundle scripts and styles locally beside each page or inline. No live endpoints, DOM dumps, stripped scripts or screenshot wrappers. Exercise actual controls and state changes in a sandboxed browser and give reproducible evidence. Studio checks their paths at the local commit and opens them without a push. Leave the branch local for the project lead. Respect a decision to skip UI work. Reuse existing approvals. Check saved records with read_design_record (kind design or mockups). For opening a drawing and the missing-path check use kind verify_design. Never ask the owner to share Studio for these checks. Report unresolved blockers or missing permissions to the import lead, who alone asks the owner. Fix issues within scope without asking the owner to do routine work. Verify each assigned check. A loading page with a connection error is a failure. If a preview fails to load, check one other page. If both fail, stop the batch and report the blocker to the lead now. Never sleep between failed reads, copy results between screens or change a working app to mask a Studio outage. Include desktop and server views with realistic fixtures where requested. Compare fields with the contract and resolve unchecked entries. Call move_sprint with to_phase_id " + targetPhase + " and output describing checks, scope and local commits. Stay available to fix any review findings.\n")
-		sprint.PhaseID = "collect"
+		if sprint.PhaseID == "queued" {
+			sprint.PhaseID = importStartPhase(w)
+		}
+		if importStartPhase(w) == "inventory" {
+			history, err := executionBrief(ctx, q, sprint.ID)
+			if err != nil {
+				return "", err
+			}
+			head.WriteString("Follow the current phase. Use move_sprint in order: inventory to decompose to execute to collect to verify. Do not skip ahead. A reviewer checks any Solo: justification. Use the team channel for blockers and Leads for shared records. Reuse verified tasks and retest affected paths on repairs.\n" + workflow.Phase(w, sprint.PhaseID).GetSteps() + "\n" + cut(history, 8192) + "\n")
+		}
+		head.WriteString("You are the team lead for one approved import deliverable. Import records settings and assets. Never run tests, require test results, request test approvals, fix failing suites or add test checks to the import. The owner can run a separate repository health check under Tests. Do not create a plan, change product code or build architecture. For a design import, use record_design with the committed file and source_paths for supporting files and directories. Use record_mocks only for sample screens. For [components:linked] reuse real product components first with local fixture data. Build a separate demo per component, then compose interactive pages. Record components with source_path, demo_path, real and screen_ids. Preserve earlier screens and components. Bundle scripts and styles locally beside each page or inline. No live endpoints, DOM dumps, stripped scripts or screenshot wrappers. Exercise actual controls and state changes in a sandboxed browser and give reproducible evidence. Studio checks their paths at the local commit and opens them without a push. Leave the branch local for the project lead. Respect a decision to skip UI work. Reuse existing approvals. Check saved records with read_design_record (kind design or mockups). For opening a drawing and the missing-path check use kind verify_design. Never ask the owner to share Studio for these checks. Report unresolved blockers or missing permissions to the import lead, who alone asks the owner. Fix issues within scope without asking the owner to do routine work. Verify each assigned check. A loading page with a connection error is a failure. If a preview fails to load, check one other page. If both fail, stop the batch and report the blocker to the lead now. Never sleep between failed reads, copy results between screens or change a working app to mask a Studio outage. Include desktop and server views with realistic fixtures where requested. Compare fields with the contract and resolve unchecked entries. Only after integration call move_sprint with to_phase_id " + targetPhase + " and output describing checks, scope and local commits. Stay available to fix any review findings.\n")
 	} else {
 		head.WriteString("You lead a team for one sprint of the project.\n")
 	}
@@ -274,7 +283,11 @@ func (b *Board) StartTeam(ctx context.Context, tx *store.Tx, leadID, teamLeadID,
 		return errSprintUnkown
 	}
 	if p.Import && sprint.PhaseID == "queued" {
-		if _, err := tx.Exec(ctx, "UPDATE sprints SET phase_id='collect', lane=$2, phase_entered_at=transaction_timestamp() WHERE id=$1", sprint.ID, int32(webv1.SprintLane_SPRINT_LANE_IN_PROGRESS)); err != nil {
+		w, err := workflow.Kept(ctx, tx, sprint.Workflow)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE sprints SET phase_id=$3, lane=$2, phase_entered_at=transaction_timestamp() WHERE id=$1", sprint.ID, int32(webv1.SprintLane_SPRINT_LANE_IN_PROGRESS), importStartPhase(w)); err != nil {
 			return err
 		}
 		if err := recordSprint(tx, p, sprint.ID); err != nil {

@@ -125,6 +125,17 @@ export function useBoard(s: State, target: BoardTarget | null): void {
   useEffect(() => (scope && target ? openBoard(scope, target) : undefined), [scope, key]);
 }
 
+/** Keep retry decisions visible away from the import, sharing any existing watchers. */
+export function useImportBoards(s: State): void {
+  const scope = s.server.agentMode && workOffered() ? captureSession() : null;
+  const ids = s.projects.filter(p => p.importRequestId && !p.archived && !p.archiving && projectStage(p.id)?.phaseId === 'import').map(p => p.id);
+  useEffect(() => {
+    if (!scope || !ids.length) return;
+    const close = ids.map(projectId => openBoard(scope, { projectId }));
+    return () => close.forEach(release => release());
+  }, [scope, ids.join(' ')]);
+}
+
 /** Whether the open board of a project or a repository holds the server's first list of sprints. */
 export function boardLoaded(target: BoardTarget): boolean {
   return !!boards.get(boardKey(target))?.feeds[0]?.attempt?.initialized;
@@ -244,7 +255,7 @@ export function movesOf(sp: Sprint): SprintMove[] {
   const seen = new Set<string>();
   return listed.flatMap((m) => {
     const phase = phaseOf(m.toPhaseId);
-    if (seen.has(m.toPhaseId) || m.toPhaseId === wire.phaseId) return [];
+    if (!gates.has(m.toPhaseId) || seen.has(m.toPhaseId) || m.toPhaseId === wire.phaseId) return [];
     seen.add(m.toPhaseId);
     const gate = gates.get(m.toPhaseId);
     return [{
@@ -292,7 +303,7 @@ function toSprint(sp: WireSprint, day: (ms: number) => number): Sprint {
   return {
     id: sp.id, project: sp.projectId, label: sp.label, name: sp.name, goal: sp.goal,
     epic: sp.epic ?? '', priority: PRIORITY_VALUE[sp.priority] ?? 'Medium',
-    phase: phaseName(sp.projectId, sp.phaseId), column: laneColumn(sp.lane), rank: Number(sp.rank),
+    phaseId: sp.phaseId, phase: phaseName(sp.projectId, sp.phaseId), column: laneColumn(sp.lane), rank: Number(sp.rank),
     team: sp.teamId || null, dependsOn: [...sp.dependsOnSprintIds], statements: [...sp.statements], fix: sp.fix,
     start: day(created), end: Math.max(day(created) + 0.3, day(done ? entered : Date.now())),
   };
@@ -916,8 +927,11 @@ export function ownerMovesOf(sp: WireSprint): OwnerMove[] {
   const listed: Pick<GateState, 'toPhaseId' | 'by' | 'gate' | 'met' | 'sentence'>[] = sp.nextMoves.length ? sp.nextMoves
     : (workflowOf(sp.projectId)?.moves ?? []).filter((m) => m.fromPhaseId === sp.phaseId)
       .map((m) => ({ toPhaseId: m.toPhaseId, by: m.by, gate: m.gate, met: !m.gate, sentence: '' }));
+  // The team has to supply evidence on each import move. Only the retry belongs to the owner.
+  const workflow = workflowOf(sp.projectId);
+  const staged = workflow?.phases.some(p => p.id === 'import') && workflow.phases.some(p => p.id === 'inventory');
   for (const m of listed) {
-    if (m.toPhaseId === sp.phaseId) continue;
+    if (m.toPhaseId === sp.phaseId || (staged && m.by !== MoveActor.OWNER)) continue;
     const known = byPhase.get(m.toPhaseId) ?? { to: m.toPhaseId, name: phaseName(sp.projectId, m.toPhaseId), met: false, sentence: '' };
     known.met ||= m.met;
     // With no move met, the sentence of the owner's own move wins, as the server's refusal names it.

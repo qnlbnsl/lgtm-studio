@@ -623,6 +623,10 @@ export const answerableRequests = (s: State, filter: RequestFilter = {}): Reques
 export function proposalRoute(project: Id, number: number): string {
   return `/p/${project}/end-result?proposal=${number}`;
 }
+export function importRetries(s: State, p: Project): Sprint[] {
+  return s.server.agentMode && p.importRequestId && !p.archived && !p.archiving
+    ? s.sprints.filter(sp => sp.project === p.id && sp.phaseId === 'paused') : [];
+}
 export function pendingProposals(s: State, p: Project): number[] {
   return s.server.agentMode && !p.archived && !p.archiving ? s.pendingProposals?.get(p.id) ?? [] : [];
 }
@@ -630,12 +634,15 @@ export function pendingProposals(s: State, p: Project): number[] {
 // A proposal has no creation timestamp in the contract. Show its destination instead of an age.
 export function ownerDecisions(s: State, project?: Id): Request[] {
   const requests = answerableRequests(s, project ? { project } : {});
-  if (!s.pendingProposals?.size) return requests;
+  const retries = s.projects.flatMap(p => project && p.id !== project ? [] : importRetries(s, p).map((sp): Request => ({
+    id: `retry:${sp.id}`, project: p.id, agent: p.lead, kind: 'approval', status: 'open', sprint: sp.id,
+    title: `Retry review of ${sp.name}?`, importRetry: true, createdAt: 0,
+  })));
   const proposals = s.projects.flatMap(p => project && p.id !== project ? [] : pendingProposals(s, p).map((number): Request => ({
     id: `proposal:${p.id}:${number}`, project: p.id, agent: p.lead, kind: 'approval', status: 'open',
     title: `Review proposal ${number}`, proposalNumber: number, createdAt: 0,
   })));
-  return [...proposals, ...requests];
+  return [...retries, ...proposals, ...requests];
 }
 export const requestsOfTask = (s: State, tid: Id): Request[] => s.requests.filter((r) => r.task === tid && r.status === 'open');
 // ---- moving a sprint between lanes ---------------------------------------------
@@ -692,7 +699,7 @@ export function agentStatus(s: State, a: Agent): Status {
   if (need) return { dot: 'waiting', word: needWord!, tone: 'warn' };
   // A dialog of the program in the agent's terminal waits for the owner like a question (issue 1931).
   if (a.dialog !== undefined) return { dot: 'waiting', word: KIND_LABEL.question!, tone: 'warn' };
-  if (a.role === 'project-lead' && s.pendingProposals?.get(a.project)?.length) return { dot: 'waiting', word: tx('chats.waiting'), tone: 'warn' };
+  if (a.role === 'project-lead' && (s.pendingProposals?.get(a.project)?.length || s.sprints.some(sp => sp.project === a.project && sp.phaseId === 'paused' && projectOf(s, a.project)?.importRequestId))) return { dot: 'waiting', word: tx('chats.waiting'), tone: 'warn' };
   if (a.role === 'project-lead' && defineQuestions(s, a.project)) return { dot: 'waiting', word: 'Question', tone: 'warn' };
   if (a.role === 'project-lead' || a.role === 'team-lead') {
     const scope = a.role === 'project-lead' ? openRequests(s, { project: a.project }) : openRequests(s, { team: a.team });
@@ -707,7 +714,7 @@ export function projectStatus(s: State, p: Project): Status {
   if (p.archived) return { word: tx('data.project_status.archived'), tone: null };
   if (p.archiving) return { word: tx('data.project_status.archiving'), tone: 'warn' };
   const n = answerableRequests(s, { project: p.id }).length + defineQuestions(s, p.id);
-  const decisions = pendingProposals(s, p).length;
+  const decisions = pendingProposals(s, p).length + importRetries(s, p).length;
   if (decisions) return { word: tx('chats.waiting'), tone: 'warn', n: decisions + n };
   if (n) return { word: tx('data.project_status.open_requests', { count: n }), tone: 'warn', n };
   const working = agentsOfProject(s, p.id).some((a) => a.state === 'working');
@@ -777,9 +784,9 @@ export function requestLabel(r: Request): string {
 }
 export const questionRoute = (r: Request): string => `/p/${r.project}/questions/${r.id}`;
 // A question and an approval both have a page in the Questions view. Other requests do not.
-export const inQuestionsView = (r: Request): boolean => r.proposalNumber === undefined && questionsView.on && (r.kind === 'question' || r.kind === 'approval') && !(r.status === 'open' && r.heldBy);
+export const inQuestionsView = (r: Request): boolean => !r.importRetry && r.proposalNumber === undefined && questionsView.on && (r.kind === 'question' || r.kind === 'approval') && !(r.status === 'open' && r.heldBy);
 // Where a link to a request leads. A question or an approval opens in the Questions view,
 // wherever the link is. One that a lead holds for its team, and every other request, opens
 // in the asking agent's thread.
-export const routeForRequest = (s: State, r: Request): string => r.proposalNumber !== undefined ? proposalRoute(r.project, r.proposalNumber) : (inQuestionsView(r) ? questionRoute(r) : threadRouteForRequest(s, r));
+export const routeForRequest = (s: State, r: Request): string => r.importRetry ? `/p/${r.project}/end-result` : r.proposalNumber !== undefined ? proposalRoute(r.project, r.proposalNumber) : (inQuestionsView(r) ? questionRoute(r) : threadRouteForRequest(s, r));
 export const taskByLabel = (s: State, pid: Id, label: string): Task | undefined => s.tasks.find((t) => t.project === pid && t.label === label);

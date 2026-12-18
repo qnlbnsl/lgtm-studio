@@ -101,7 +101,7 @@ for (const first of ['answer', 'project']) {
             version: 1, name: 'Import', phases: [{ id: 'define', name: '1 Define', scope: PhaseScope.PROJECT, first: true }],
           } }));
           router.rpc(WorkService.method.watchProjectStages, async function* ({ projectId }, { signal }) {
-            yield { change: { case: 'all', value: { stages: projectId === project.id ? [{
+            yield { change: { case: 'all', value: { stages: !projectId || projectId === project.id ? [{
               id: project.id, phaseId: 'define', endResult: { revision: 1,
                 statements: items.map((text, index) => ({ number: index + 1, text })),
                 nextSteps: 'Review the requirements with the import lead, then approve the deliverables.',

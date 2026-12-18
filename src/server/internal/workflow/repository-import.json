@@ -8,7 +8,7 @@
     },
     {
       "id": "import", "name": "Import", "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_IN_PROGRESS",
-      "steps": "Import records settings and assets. Never run tests, require test results, request test approvals, fix failing suites or add test checks to the import. The owner can run a separate repository health check under Tests. Start independent approved assignments concurrently, respecting dependencies and serializing changes to shared records, without pausing for status reports, routine checks, or confirmations. Reuse decisions and permissions already granted. Fix issues within scope and continue. Ask the owner only when you need a new decision, a missing permission or help with a real blocker. Use start_worker with role team_lead and sprint_id. Do not call plan_sprint. Use helpers only for substantial work. On submission integrate the team's local commits into your import branch. Start a separate reviewer with role reviewer and the reviewed_subject_id supplied by Studio, omitting sprint_id. Studio applies the review. Keep the team available for fixes until it passes. Correct findings before resubmitting. If Studio pauses review, continue other work and propose any required change with the prefix Amend statement N: using its deliverable number. Once all pass, leave the import branch clean. Studio writes and commits .lgtm/studio.json when you move to delivery. Keep the committed mockup state files and supporting design sources. Check the diff, then call move_project to delivery. Never ask the owner to push a team branch."
+      "steps": "Import records settings and assets. Never run tests, require test results, request test approvals, fix failing suites or add test checks to the import. The owner can run a separate repository health check under Tests. Start independent approved assignments concurrently, respecting dependencies and serializing changes to shared records, without pausing for status reports, routine checks, or confirmations. Reuse decisions and permissions already granted. Fix issues within scope and continue. Ask the owner only when you need a new decision, a missing permission or help with a real blocker. Use start_worker with role team_lead and sprint_id. Do not call plan_sprint. Each team inventories its deliverable, decomposes it into board tasks, runs independent workers in parallel and integrates verified slices before submitting. Coordinate ownership of shared records through Leads. On submission integrate the team's local commits into your import branch. Start a separate reviewer with role reviewer and the reviewed_subject_id supplied by Studio, omitting sprint_id. Studio applies the review. Keep the team available for fixes until it passes. Correct findings before resubmitting. If Studio pauses review, continue independent work. The owner can allow one repair round in Import deliverables. Amend requirements only for actual scope changes. Once all pass, leave the import branch clean. Studio writes and commits .lgtm/studio.json when you move to delivery. Keep the committed mockup state files and supporting design sources. Check the diff, then call move_project to delivery. Never ask the owner to push a team branch."
     },
     {
       "id": "delivery", "name": "Imported locally", "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_DONE",
@@ -27,12 +27,28 @@
       "steps": "Start when the dependencies for this deliverable are verified."
     },
     {
-      "id": "collect", "name": "Importing", "scope": "PHASE_SCOPE_SPRINT", "lane": "SPRINT_LANE_IN_PROGRESS",
-      "steps": "Resolve the findings, verify the result and resubmit with move_sprint to verify including the evidence and local commit."
+      "id": "inventory", "name": "Inventory", "scope": "PHASE_SCOPE_SPRINT", "lane": "SPRINT_LANE_IN_PROGRESS",
+      "steps": "Inspect the checkout and approved scope. Move to decompose with an output listing required assets, states, sources, dependencies and exclusions. For mockups include a separate line beginning Screens: followed by the comma-separated screen IDs for this assignment. Keep those IDs through integration."
     },
     {
-      "id": "verify", "name": "Independent review", "scope": "PHASE_SCOPE_SPRINT", "lane": "SPRINT_LANE_IN_PROGRESS",
-      "steps": "Wait for the independent review. A failed check returns this assignment to the team."
+      "id": "decompose", "name": "Split into tasks", "scope": "PHASE_SCOPE_SPRINT", "lane": "SPRINT_LANE_IN_PROGRESS",
+      "steps": "Use add_tasks with the sprint_id. Work with multiple acceptance checks, multiple screens or linked components is substantial. Split substantial work into at least two build tasks with distinct files and observable done_when checks. Group screens by shared components and routes. Name dependencies and reserve shared record writes for integration. Move to execute with the division of work. Only for an indivisible task or unavailable workers, begin the output with Solo: and explain the constraint for independent review."
+    },
+    {
+      "id": "execute", "name": "Parallel import", "scope": "PHASE_SCOPE_SPRINT", "lane": "SPRINT_LANE_IN_PROGRESS",
+      "steps": "Use Studio workers, never private harness helpers. Start ready builders concurrently with start_worker and their task_id in separate worktrees. Respect capacity and dependencies. If no eligible worker can start, report the constraint and return to decompose to revise the split. Start a read-only reviewer on each generated review task as it appears. Repair only affected slices. Integrate verified commits locally. Move to collect with the commit and check results when tasks are complete."
+    },
+    {
+      "id": "collect", "name": "Integration", "scope": "PHASE_SCOPE_SPRINT", "lane": "SPRINT_LANE_IN_PROGRESS",
+      "steps": "Coordinate shared writes with the import lead. Preserve prior assets. Reconcile the combined records with the inventory and verify changed interactions and shared dependencies. Move to verify with the resulting local commits, checks and evidence. Return to execute for missing work."
+    },
+    {
+      "id": "verify", "name": "Independent completeness review", "scope": "PHASE_SCOPE_SPRINT", "lane": "SPRINT_LANE_REVIEW",
+      "steps": "Wait for the independent reviewer to reconcile the original inventory, agreed checks and integrated assets. Missing work returns to this team."
+    },
+    {
+      "id": "paused", "name": "Waiting for a retry decision", "scope": "PHASE_SCOPE_SPRINT", "lane": "SPRINT_LANE_IN_PROGRESS",
+      "steps": "Wait for an owner decision on one more repair round. Do not change requirements to obtain a retry."
     },
     {
       "id": "done", "name": "Verified", "scope": "PHASE_SCOPE_SPRINT", "lane": "SPRINT_LANE_DONE",
@@ -43,8 +59,13 @@
     {"from_phase_id":"define","to_phase_id":"import","by":"MOVE_ACTOR_OWNER","gate":"end_result_agreed","label":"Approve requirements"},
     {"from_phase_id":"import","to_phase_id":"delivery","by":"MOVE_ACTOR_LEAD","label":"Finish verified import"},
     {"from_phase_id":"delivery","to_phase_id":"publishing","by":"MOVE_ACTOR_OWNER","label":"Push and open pull request"},
-    {"from_phase_id":"queued","to_phase_id":"collect","by":"MOVE_ACTOR_LEAD","label":"Start import"},
+    {"from_phase_id":"inventory","to_phase_id":"decompose","by":"MOVE_ACTOR_LEAD","label":"Record inventory"},
+    {"from_phase_id":"decompose","to_phase_id":"execute","by":"MOVE_ACTOR_LEAD","label":"Start tasks"},
+    {"from_phase_id":"execute","to_phase_id":"decompose","by":"MOVE_ACTOR_LEAD","label":"Revise task split"},
+    {"from_phase_id":"execute","to_phase_id":"collect","by":"MOVE_ACTOR_LEAD","label":"Integrate verified work"},
+    {"from_phase_id":"collect","to_phase_id":"execute","by":"MOVE_ACTOR_LEAD","label":"Repair missing work"},
+    {"from_phase_id":"paused","to_phase_id":"execute","by":"MOVE_ACTOR_OWNER","label":"Allow one more fix and review"},
     {"from_phase_id":"collect","to_phase_id":"verify","by":"MOVE_ACTOR_LEAD","label":"Submit for review"}
   ],
-  "settings": {"tests": false, "review_vendor": "REVIEW_VENDOR_RULE_OTHER_PREFERRED", "stuck_points": 12, "stuck_share_percent": 30, "stuck_rounds": 3, "full_rounds": 3, "approval_from_round": 5}
+  "settings": {"tests": false, "agent_review": true, "review_vendor": "REVIEW_VENDOR_RULE_OTHER_PREFERRED", "stuck_points": 12, "stuck_share_percent": 30, "stuck_rounds": 3, "full_rounds": 3, "approval_from_round": 5}
 }

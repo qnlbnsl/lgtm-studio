@@ -345,8 +345,17 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		if _, err := work.PlanSprint(ctx, tx, lead.AgentId, &linkv1.PlanSprintRequest{}); err == nil {
 			t.Fatal("An implementation sprint was accepted.")
 		}
-		if _, err := tx.Exec(ctx, `UPDATE sprints SET phase_id='collect' WHERE id=$1`, first); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE sprints SET phase_id='inventory' WHERE id=$1`, first); err != nil {
 			return err
+		}
+		for _, step := range []struct{ phase, output string }{
+			{"decompose", "An existing workspace view."},
+			{"execute", "Solo: Only a single existing view needs registration."},
+			{"collect", "Checked the view."},
+		} {
+			if _, err := work.MoveSprint(ctx, tx, lead.AgentId, &linkv1.MoveSprintRequest{SprintId: first, ToPhaseId: step.phase, Output: step.output}); err != nil {
+				return err
+			}
 		}
 		if _, err := work.MoveSprint(ctx, tx, lead.AgentId, &linkv1.MoveSprintRequest{SprintId: first, ToPhaseId: "done", Output: "Verified the screens."}); err == nil {
 			t.Fatal("A self-report bypassed independent review.")

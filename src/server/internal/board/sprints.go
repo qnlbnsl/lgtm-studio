@@ -479,6 +479,9 @@ func (b *Board) MoveSprint(ctx context.Context, tx *store.Tx, callerID string, r
 	if err != nil {
 		return nil, err
 	}
+	if p.Import && sprint.PhaseID == "paused" {
+		return nil, invalid(importPaused + "Wait for the owner to allow one more repair round.")
+	}
 	move, err := leadMove(w, sprint.PhaseID, req.GetToPhaseId(), "sprint")
 	if err != nil {
 		return nil, err
@@ -533,6 +536,17 @@ func (b *Board) moveSprint(ctx context.Context, tx *store.Tx, p project, sprint 
 	phase *webv1.WorkflowPhase, out output, heading string,
 ) error {
 	if p.Import {
+		staged := importStartPhase(w) == "inventory"
+		if staged {
+			if out.byOwner && sprint.PhaseID != "paused" {
+				return importProblem("The assigned import team records this step with its evidence.")
+			}
+			if sprint.PhaseID == "paused" && phase.GetId() == "execute" && out.byOwner {
+				out.text = retryAuthorized
+			} else if err := checkImportStage(ctx, tx, sprint, phase.GetId(), out); err != nil {
+				return err
+			}
+		}
 		if phase.GetId() == "verify" {
 			if paused, err := importReviewPause(ctx, tx, sprint.ID, w, ""); err != nil {
 				return err
@@ -553,7 +567,7 @@ func (b *Board) moveSprint(ctx context.Context, tx *store.Tx, p project, sprint 
 			if phase.GetId() == "verify" && (sprint.PhaseID != "collect" || strings.TrimSpace(out.text) == "" || out.byOwner) {
 				return invalid("Submit the team’s evidence before requesting independent review.")
 			}
-			if (phase.GetId() == "done" || phase.GetId() == "collect") && (!out.reviewed || sprint.PhaseID != "verify") {
+			if (phase.GetId() == "done" || phase.GetId() == "paused" || (!staged && phase.GetId() == "collect")) && (!out.reviewed || sprint.PhaseID != "verify") {
 				return invalid("Only an assigned independent review can decide this deliverable.")
 			}
 		} else if phase.GetId() == "collect" {
@@ -600,7 +614,16 @@ SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs 
 		}
 		return b.tellProjectLead(ctx, tx, p, "Deliverable "+sprint.label()+" is awaiting independent review. Integrate its commits into your local import branch first. "+importReviewerStart(team)+" Studio applies the verdict. Keep the team available for fixes. Team evidence:\n"+out.text)
 	}
-	if p.Import && out.reviewed && phase.GetId() == "collect" {
+	if p.Import && phase.GetId() == "paused" {
+		return b.tellProjectLead(ctx, tx, p, "Deliverable "+sprint.label()+": "+out.text+" Continue independent work. The owner can allow one more fix and review in Import deliverables. Do not ask again, retry or amend requirements to authorize a repair.")
+	}
+	if p.Import && out.byOwner && out.text == retryAuthorized {
+		if _, err := tx.Exec(ctx, "UPDATE sprints SET acceptance_result=NULL WHERE id=$1", sprint.ID); err != nil {
+			return err
+		}
+		return b.tellProjectLead(ctx, tx, p, "Deliverable "+sprint.label()+": "+retryAuthorized+" Resume the assigned team or start its replacement for sprint_id "+sprint.ID+". Reuse verified tasks and address the last findings only.")
+	}
+	if p.Import && out.reviewed && (phase.GetId() == "collect" || phase.GetId() == "execute") {
 		if strings.HasPrefix(out.text, importPaused) {
 			return b.tellProjectLead(ctx, tx, p, "Deliverable "+sprint.label()+": "+out.text+" Do not retry or replace the team. Continue independent deliverables. Explain the blocker and use write_end_result with one proposal beginning Amend statement "+sprint.label()+": followed by the complete revised requirement. Keep all agreed checks for a retry. Fix failing states instead of redefining them. After the amendment prefix start with Change: and one short, neutral sentence naming what changes. Put the complete requirements on the next lines. Keep the blocker in failure_prevented and mention the retry separately. The owner decides in End result. Do not ask again in chat.")
 		}
@@ -613,7 +636,11 @@ SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs 
 			return err
 		}
 		if active && team != p.LeadID {
-			if err = b.tellSprintLead(ctx, tx, p, sprint.ID, "Fix the findings and resubmit with move_sprint to verify. "+out.text); err != nil {
+			message := "Fix the findings and resubmit with move_sprint to verify. "
+			if phase.GetId() == "execute" {
+				message = "Return affected slices to their workers. Keep verified work. Move to collect for integration, then verify. "
+			}
+			if err = b.tellSprintLead(ctx, tx, p, sprint.ID, message+out.text); err != nil {
 				return err
 			}
 			return b.tellProjectLead(ctx, tx, p, "Deliverable "+sprint.label()+" returned to its team for fixes. Continue independent assignments while the team repairs this one. "+out.text)

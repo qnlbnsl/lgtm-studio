@@ -63,7 +63,7 @@ function RequestRow({ s, r, now, ex, onToggle: toggle }: { s: State; r: Request;
   const a = agentOf(s, r.agent); const p = projectOf(s, r.project); const t = a?.team ? teamOf(s, a.team) : undefined;
   const isOpen = r.status === 'open'; const waited = now - r.createdAt;
   // A question or an approval has a page in the Questions view, so its row opens that page. Another request opens in place.
-  const linked = r.proposalNumber !== undefined || inQuestionsView(r);
+  const linked = (r.proposalNumber !== undefined || r.importRetry) || inQuestionsView(r);
   if (linked) { const to = () => go(routeForRequest(s, r)); toggle = to; ex = false; }
   return <>
     <tr class={cx('click rq', isOpen ? (r.kind === 'failed' ? 's-error' : 's-warn') : 'closed', ex && 'expanded')} aria-expanded={linked ? undefined : ex} onClick={toggle}>
@@ -83,8 +83,8 @@ function RequestRow({ s, r, now, ex, onToggle: toggle }: { s: State; r: Request;
           <span class="truncate">{a?.name}{t?.area ? <span class="faint"> · {t.area}</span> : ''}</span>
         </span>
       </td>
-      <td data-col="waiting" class={cx('num rq-wait', isOpen && r.proposalNumber === undefined && waited >= HOUR && 'long')}>
-        {r.proposalNumber !== undefined ? tx('chats.waiting') : isOpen ? ago(r.createdAt, now) : <span class="muted">{r.answer} · {clock(r.answeredAt!)}</span>}
+      <td data-col="waiting" class={cx('num rq-wait', isOpen && r.proposalNumber === undefined && !r.importRetry && waited >= HOUR && 'long')}>
+        {(r.proposalNumber !== undefined || r.importRetry) ? tx('chats.waiting') : isOpen ? ago(r.createdAt, now) : <span class="muted">{r.answer} · {clock(r.answeredAt!)}</span>}
       </td>
     </tr>
     {ex && <tr class="rq-detail">

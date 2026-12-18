@@ -12,7 +12,7 @@ import (
 )
 
 func TestImportReviewBoundAndAmendment(t *testing.T) {
-	for _, scenario := range []string{"different", "repeat", "malformed"} {
+	for _, scenario := range []string{"different", "repeat", "malformed", "retry"} {
 		t.Run(scenario, func(t *testing.T) {
 			f := newFixture(t)
 			f.write("review limits", func(ctx context.Context, tx *store.Tx) error {
@@ -55,12 +55,20 @@ func TestImportReviewBoundAndAmendment(t *testing.T) {
 				if _, err = tx.Exec(ctx, "UPDATE sprints SET depends_on='{}' WHERE id=$1", second); err != nil {
 					return err
 				}
+				split := func() {
+					advanceImport(t, b, ctx, tx, first, "decompose", "Single screen")
+					advanceImport(t, b, ctx, tx, first, "execute", "Solo: A single asset needs registration.")
+				}
+				split()
 				submit := func() error {
+					if _, err := b.MoveSprint(ctx, tx, builder1, &linkv1.MoveSprintRequest{SprintId: first, ToPhaseId: "collect", Output: "Verified the asset."}); err != nil {
+						return err
+					}
 					_, err := b.MoveSprint(ctx, tx, builder1, &linkv1.MoveSprintRequest{SprintId: first, ToPhaseId: "verify", Output: "Recorded the pages."})
 					return err
 				}
 				rounds := 3
-				if scenario != "different" {
+				if scenario != "different" && scenario != "retry" {
 					rounds = 2
 				}
 				for i := range rounds {
@@ -73,7 +81,7 @@ func TestImportReviewBoundAndAmendment(t *testing.T) {
 					if err != nil {
 						return err
 					}
-					if scenario == "malformed" && r.Submission != 1 {
+					if scenario == "malformed" && r.Submission != 4 {
 						t.Fatal("Retry replaced team evidence")
 					}
 					if err = r.Bind(ctx, tx, builder2); err != nil {
@@ -93,11 +101,40 @@ func TestImportReviewBoundAndAmendment(t *testing.T) {
 				if err = submit(); err == nil || !strings.Contains(err.Error(), importPaused) {
 					t.Fatalf("resubmission not blocked: %v", err)
 				}
-				if !strings.Contains(f.told[len(f.told)-1], "Amend statement 1:") {
+				if !strings.Contains(f.told[len(f.told)-1], "allow one more fix") {
 					t.Fatal("Lead missed blocker", f.told)
 				}
 				if err = b.CheckTeamStart(ctx, tx, lead, second); err != nil {
 					t.Fatal("Paused review blocked another team", err)
+				}
+				if scenario == "retry" {
+					if _, err := b.MoveSprint(ctx, tx, builder1, &linkv1.MoveSprintRequest{SprintId: first, ToPhaseId: "execute"}); err == nil {
+						t.Fatal("agent authorized its own retry")
+					}
+					if _, err := b.ownerMoveSprint(ctx, tx, first, "execute", false); err != nil {
+						return err
+					}
+					if _, err := b.ownerMoveSprint(ctx, tx, first, "execute", false); err == nil {
+						t.Fatal("replayed decision")
+					}
+					if err = submit(); err != nil {
+						return err
+					}
+					r, err := PrepareImportReview(ctx, tx, lead, builder1)
+					if err != nil {
+						return err
+					}
+					if err = r.Bind(ctx, tx, builder2); err != nil {
+						return err
+					}
+					if ok, err := b.ApplyImportReview(ctx, tx, builder2, `{"pass":false,"findings":["another gap"]}`); !ok || err != nil {
+						t.Fatal(ok, err)
+					}
+					var stage string
+					if err = tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", first).Scan(&stage); err != nil || stage != "paused" {
+						t.Fatal("retry did not stop", stage, err)
+					}
+					return nil
 				}
 				draft, err := b.WriteEndResult(ctx, tx, lead, &linkv1.WriteEndResultRequest{Statements: []*linkv1.StatementSpec{addition("Amend statement 1: Record only the existing pages.")}})
 				if err != nil {
@@ -109,6 +146,7 @@ func TestImportReviewBoundAndAmendment(t *testing.T) {
 				if err = b.agreeEndResult(ctx, tx, &webv1.AgreeEndResultRequest{ProjectId: "p1", Revision: draft.Revision, AcceptNumbers: []uint32{3}}); err != nil {
 					return err
 				}
+				split()
 				if err = submit(); err != nil {
 					return err
 				}

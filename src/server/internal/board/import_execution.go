@@ -1,0 +1,224 @@
+package board
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
+	"google.golang.org/protobuf/proto"
+)
+
+// A project's pinned workflow decides which transitions apply. Never require
+// a new phase of a team already working under the earlier import workflow.
+func importStartPhase(w *webv1.Workflow) string {
+	if workflow.Phase(w, "inventory") != nil {
+		return "inventory"
+	}
+	return "collect"
+}
+
+func importStageOutput(ctx context.Context, q querier, id, phase string) (string, error) {
+	var text string
+	err := q.QueryRow(ctx, `SELECT coalesce((SELECT text FROM sprint_outputs WHERE sprint_id=$1 AND phase_id=$2 AND NOT by_owner ORDER BY number DESC LIMIT 1),'')`, id, phase).Scan(&text)
+	return text, err
+}
+
+func inventoryScreens(text string) []string {
+	var ids []string
+	for line := range strings.SplitSeq(text, "\n") {
+		if list, ok := strings.CutPrefix(strings.TrimSpace(line), "Screens:"); ok {
+			ids = append(ids, strings.Fields(strings.ReplaceAll(list, ",", " "))...)
+		}
+	}
+	return ids
+}
+
+func checkInventory(goal, text string) error {
+	if strings.TrimSpace(text) == "" {
+		return invalid("List the assets, sources and boundaries of this deliverable in output.")
+	}
+	seen := map[string]bool{}
+	for _, id := range inventoryScreens(text) {
+		if seen[id] {
+			return invalid("Use each inventory screen identifier only once.")
+		}
+		seen[id] = true
+	}
+	for _, tag := range registrationTargets(goal) {
+		key, value, _ := strings.Cut(strings.Trim(tag, "[]"), ":")
+		n, _ := strconv.Atoi(value)
+		if key == "screens" && len(seen) < n || key == "screen" && !seen[value] || key == "components" && len(seen) == 0 {
+			return invalid("Add a line beginning Screens: with the comma-separated identifiers of all agreed screens, including any retained screens in a combined record.")
+		}
+	}
+	return nil
+}
+
+// A count alone would let a different page replace an agreed one.
+func inventoryGap(ctx context.Context, q querier, project, id string) (string, error) {
+	text, err := importStageOutput(ctx, q, id, "inventory")
+	if err != nil {
+		return "", err
+	}
+	ids := inventoryScreens(text)
+	if len(ids) == 0 {
+		return "", nil
+	}
+	var raw []byte
+	if err := q.QueryRow(ctx, `SELECT coalesce((SELECT record FROM mockup_revisions WHERE scope=$1 ORDER BY revision DESC LIMIT 1),''::bytea)`, "project:"+project).Scan(&raw); err != nil {
+		return "", err
+	}
+	var m linkv1.RecordMocksRequest
+	if err := proto.Unmarshal(raw, &m); err != nil {
+		return "Restore the saved mockup record.", nil
+	}
+	seen := map[string]bool{}
+	for _, s := range m.Screens {
+		seen[s.Id] = true
+	}
+	for _, key := range ids {
+		if !seen[key] {
+			return "The integrated record is missing inventory screen " + key + ". Restore it and verify its states.", nil
+		}
+	}
+	return "", nil
+}
+
+func substantialImport(goal string) bool {
+	var singles int
+	for _, tag := range registrationTargets(goal) {
+		key, value, _ := strings.Cut(strings.Trim(tag, "[]"), ":")
+		n, _ := strconv.Atoi(value)
+		if key == "components" || key == "screens" && n > 1 {
+			return true
+		}
+		if key == "screen" {
+			singles++
+		}
+	}
+	return singles > 1 || len(acceptance.Checks("scope", goal, "")) > 1
+}
+
+func checkImportStage(ctx context.Context, tx *store.Tx, s sprintRow, next string, out output) error {
+	var goal string
+	if err := tx.QueryRow(ctx, "SELECT goal FROM sprints WHERE id=$1", s.ID).Scan(&goal); err != nil {
+		return err
+	}
+	switch next {
+	case "decompose":
+		if s.PhaseID == "execute" {
+			if strings.TrimSpace(out.text) == "" {
+				return invalid("Explain why the original division of work needs to change.")
+			}
+			return nil
+		}
+		return checkInventory(goal, out.text)
+	case "execute", "collect", "verify":
+		if next == "execute" && s.PhaseID != "decompose" {
+			return nil
+		}
+	default:
+		return nil
+	}
+	if strings.TrimSpace(out.text) == "" {
+		return invalid("Record the division of work or the verified results of this phase in output.")
+	}
+	split := out.text
+	if next != "execute" {
+		var err error
+		split, err = importStageOutput(ctx, tx, s.ID, "decompose")
+		if err != nil {
+			return err
+		}
+	}
+	var total, verified, open, missing int
+	err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE kind<>$2 AND state<>'dropped' AND trim(done_when)<>''),
+ count(*) FILTER (WHERE kind<>$2 AND state='done' AND completed_by_agent_id IS NOT NULL AND trim(summary)<>'' AND trim(done_when)<>'' AND acceptance_result IS NOT NULL),
+ count(*) FILTER (WHERE state NOT IN ('done','dropped')),
+ count(*) FILTER (WHERE kind<>$2 AND state<>'dropped' AND trim(done_when)='') FROM tasks WHERE sprint_id=$1`, s.ID, int32(linkv1.TaskKind_TASK_KIND_REVIEW)).Scan(&total, &verified, &open, &missing)
+	if err != nil {
+		return err
+	}
+	if missing != 0 {
+		return invalid("Give each import task an observable done_when check before assigning it.")
+	}
+	if next != "execute" && open != 0 {
+		return invalid("Complete the outstanding tasks and their independent reviews before integration.")
+	}
+	reason, solo := strings.CutPrefix(strings.TrimSpace(split), "Solo:")
+	if solo && len(strings.Fields(reason)) < 4 {
+		return invalid("Explain why the work cannot be split or why workers are unavailable after Solo:.")
+	}
+	if !solo && (total == 0 || total < 2 && substantialImport(goal)) {
+		return invalid("Use add_tasks for at least two independent slices with done_when checks. For a small or indivisible assignment or unavailable workers, begin the split output with Solo: and give the reason.")
+	}
+	if next != "execute" && verified != total {
+		return invalid("Each worker task needs completion evidence and a passing review.")
+	}
+	return nil
+}
+
+func executionBrief(ctx context.Context, q querier, id string) (string, error) {
+	var text strings.Builder
+	for _, entry := range []struct{ phase, label string }{
+		{"inventory", "Original inventory"},
+		{"decompose", "Division of work"},
+		{"execute", "Integrated task evidence"},
+		{"verify", "Previous review"},
+	} {
+		value, err := importStageOutput(ctx, q, id, entry.phase)
+		if err != nil {
+			return "", err
+		}
+		if entry.phase == "inventory" && value == "" {
+			return "", nil
+		}
+		if value != "" {
+			fmt.Fprintf(&text, "\n%s:\n%s\n", entry.label, value)
+		}
+	}
+	// Include independent observations and their commits from Studio itself.
+	// Keep the original inventory first, even if the task index must be cut.
+	rows, err := q.Query(ctx, `SELECT t.number,t.title,coalesce(t.commit,''),r.number,r.summary
+ FROM tasks t JOIN tasks r ON r.subject_task_id=t.id
+ WHERE t.sprint_id=$1 AND t.state='done' AND r.state='done' AND r.verdict=$2
+ ORDER BY t.number`, id, int32(linkv1.ReviewVerdict_REVIEW_VERDICT_PASS))
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var task, review int
+		var title, commit, summary string
+		if err := rows.Scan(&task, &title, &commit, &review, &summary); err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&text, "Task %d, %s (%s), verified by review task %d: %s\n", task, title, commit, review, cut(summary, 240))
+		if text.Len() > 16384 {
+			text.WriteString("Read remaining evidence with read_task.\n")
+			break
+		}
+	}
+	return text.String(), rows.Err()
+}
+
+// Activity on the team channel mirrors task events without waking idle
+// workers for routine updates. Explicit requests still use the post tool.
+func (b *Board) importTaskPost(ctx context.Context, tx *store.Tx, t taskRow, a Agent, kind linkv1.PostKind, text string) error {
+	p, found, err := readProject(ctx, tx, t.ProjectID)
+	if err != nil || !found || !p.Import {
+		return err
+	}
+	channel, err := teamChannel(ctx, tx, p.ID, teamOf(a))
+	if err != nil {
+		return err
+	}
+	_, _, err = b.writePost(ctx, tx, draft{project: p, channel: channel, author: &a, kind: int32(kind), task: &t, text: cut(t.Title+" — "+text, maxPostBytes)})
+	return err
+}

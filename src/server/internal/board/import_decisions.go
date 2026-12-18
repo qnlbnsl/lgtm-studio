@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
 // An amendment is an explicit replacement, never an inference from arbitrary
@@ -70,6 +71,7 @@ func importItems(items map[int]statementRow) (map[int][]int32, error) {
 	return links, nil
 }
 
+const retryAuthorized = "The owner allowed one more fix and review with the existing requirements."
 const importPaused = "Independent review paused. "
 
 // Only the server records verify outputs. An approved change to this specific
@@ -87,6 +89,15 @@ func importReviewPause(ctx context.Context, q querier, id string, w *webv1.Workf
 	limit := int(w.GetSettings().GetStuckRounds())
 	if limit < 1 {
 		limit = 3
+	}
+	var single bool
+	if workflow.Phase(w, "paused") != nil {
+		if err := q.QueryRow(ctx, `SELECT coalesce((SELECT phase_id='paused' AND text=$2 FROM sprint_outputs WHERE sprint_id=$1 AND by_owner ORDER BY number DESC LIMIT 1),false)`, id, retryAuthorized).Scan(&single); err != nil {
+			return false, err
+		}
+		if single {
+			limit = 1
+		}
 	}
 	rounds := 0
 	if finding != "" {

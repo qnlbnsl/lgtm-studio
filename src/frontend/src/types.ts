@@ -121,7 +121,7 @@ export interface SprintPlan { file: string; src: string; state: string; by: stri
 export interface SprintEvidence { tests?: string; review?: string; merged?: string }
 export interface Sprint {
   id: Id; epic: Id; priority: string; start: number; end: number; project: Id; label: string; name: string; goal: string;
-  phase: string; column: string; team: Id | null; dependsOn: Id[]; evidence?: SprintEvidence; plan?: SprintPlan;
+  phaseId?: string; phase: string; column: string; team: Id | null; dependsOn: Id[]; evidence?: SprintEvidence; plan?: SprintPlan;
   fix?: boolean; auto?: boolean;
   /** The numbers of the end result's statements that this sprint delivers. */
   statements?: number[];
@@ -151,6 +151,7 @@ export interface MergeDelivery { mode: 'github' | string; url?: string; number?:
 export interface Request {
   /** Only on decision rows derived from the end result. Never sent as a request. */
   proposalNumber?: number;
+  importRetry?: boolean;
   id: Id; kind: RequestKind | string; agent: Id; project: Id; title: string; createdAt: Ms; status: 'open' | 'answered' | 'cancelled' | string;
   task?: Id; sprint?: Id; body?: string; blocks?: string; why?: string; statement?: number;
   brief?: string; summary?: string; recommendation?: string; recShort?: string; recWhy?: string; notice?: string | null;

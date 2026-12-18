@@ -3373,3 +3373,28 @@ Hiding the website, disconnecting or giving another page control of the terminal
 If the connection fails, the last view expires after 45 seconds.
 The same rules apply to a local machine and a connected server.
 To add the tool to an existing conversation, resume it from a new Super chat shell.
+
+## Import teams and independent checks
+
+On 2026-12-18, the owner chose a staged workflow for new repository imports.
+Personal installations and connected servers follow the same workflow.
+The import lead agrees the deliverables with the owner in Define.
+Independent teams can start together once their dependencies are complete.
+
+Each team inventories its assets and records how it will divide the work.
+Multiple acceptance checks, multiple screens or linked components call for at least two tasks.
+A lead working alone records the reason for the independent reviewer.
+Workers use the configured model choices and respect available capacity.
+A small installation can run the tasks in sequence.
+
+Studio posts starts, handoffs, blockers and results to the team channel.
+Each submitted task gets its own review.
+A local repair keeps earlier task evidence available.
+The team checks affected paths and shared dependencies during integration.
+The independent reviewer compares the integrated result with the inventory and the approved checks.
+Studio returns missing screens to the team even if the reviewer accepted the count.
+
+After repeated failures, the owner can authorize one more repair and review in Import deliverables.
+Only a change to the agreed result needs an amendment.
+Studio verifies the combined records before local delivery.
+Publishing remains a separate choice.
