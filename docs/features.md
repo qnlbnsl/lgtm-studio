@@ -26,6 +26,8 @@ The owner can enable Voice in an existing chat, ask for a plain-language summary
 The Studio lead has one voice.
 Repositories and projects each receive a persistent voice in round-robin order within their level.
 A handoff uses a different voice whenever one is available.
+Studio supplies the tools for reading progress, opening evidence, consulting leads and handing off the call.
+A voice provider author writes one adapter that translates the provider's events and tool requests.
 
 ## Add-ons and Home
 

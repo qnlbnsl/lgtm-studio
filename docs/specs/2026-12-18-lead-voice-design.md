@@ -2,7 +2,8 @@
 
 On 2026-12-18, the owner chose a conversational voice add-on for existing lead chats.
 The owner wants each lead to sound familiar and a handoff to sound like a different person.
-This design is ready for review.
+On the same day, the owner approved the design with one change.
+Studio supplies the tools that a voice agent uses, and a provider author writes the translation layer.
 It revises the hold-to-talk proposal in [the add-on design](2026-12-14-addon-interface.md#voice).
 
 ## What the owner hears
@@ -86,6 +87,79 @@ The owner hears A for Studio, B for the repository and C for the project.
 Going back restores B and then A.
 Starting a new call directly with the project uses its saved voice B.
 
+## What a voice plugin author supplies
+
+A provider author supplies a manifest and an adapter that translates between the provider's events and the Studio voice protocol.
+The adapter lists available voices by stable identifier, translates audio and session controls, and reports transcripts, speech, interruptions and failures.
+It translates the tool descriptions that Studio supplies into the format the provider understands.
+It returns the provider's requests to Studio and delivers the results back to the provider.
+Adding a compatible provider requires no change to the lead, the composer or the Studio tools.
+
+Studio negotiates the protocol version and capabilities before opening the microphone.
+The adapter declares its audio formats, interruption support, voice list and how it requests work.
+A provider can make named tool calls or signal a delegation tied to a transcript.
+For a delegation, Studio uses the finalized utterance and authorized conversation context to work out the request.
+The adapter never has to interpret which lead owns a project.
+A provider that can only transcribe can offer dictation separately.
+It cannot present itself as a conversational partner.
+
+### How an outside author adds a provider
+
+The proposed installation path uses a separate adapter package in Add-ons.
+The [older package design](2026-12-14-addon-interface.md#voice) reserves Voice for built-in packages.
+A new package version must explicitly opt into the voice protocol.
+The existing widget and dashboard package rules stay in force.
+An incompatible package fails before it can receive audio or conversation data.
+
+Studio shows the publisher, provider, recipients of call data and requested capabilities before activation.
+An update that changes these disclosures or the code being trusted requires a new decision.
+Enabling an adapter makes it available for selection.
+It never starts the microphone on its own.
+
+An outside adapter runs in isolation from the website, the server process, the checkout and the lead's tools.
+Studio mediates the connection to the declared provider and attaches the credential outside the adapter.
+A user who approves a provider is trusting it with the disclosed audio and excerpts.
+Isolation cannot prevent that provider from processing data that the user chose to share.
+When the installation cannot enforce isolation, Studio explains why the adapter is unavailable.
+
+The first example adapters use synthetic events and require no provider credentials.
+The [delivery sequence](../../.plans/epics/lead-voice/epic.md) separates the wire format from installation and live voice calls.
+
+## The tools a voice agent can use
+
+The server supplies descriptions and input shapes for the tools currently available to the speaker.
+Each tool result contains a status and only the data needed for that request.
+Studio gives the adapter short-lived references that are meaningful only within the authorized conversation.
+
+| Tool | What Studio does |
+|---|---|
+| `list_leads` | Lists the leads the owner can reach from the current conversation. |
+| `get_status` | Returns recent progress, outstanding decisions and references to the supporting messages. |
+| `read_messages` | Returns a bounded excerpt from an authorized thread for a follow-up question. |
+| `show_message` | Opens the referenced message on the owner's device and keeps the current speaker. |
+| `consult_lead` | Asks a permitted lead for information without transferring the call or assigning work. |
+| `send_instruction` | Sends an explicit owner instruction once and returns a receipt for the accepted message. |
+| `handoff` | Requests a change to a specific lead after Studio checks access and consent. |
+| `return_to_lead` | Requests the previous speaker and rechecks access before restoring the conversation. |
+
+Studio executes the tools.
+The server checks the speaker, the signed-in person, the current call and the operation again on each request.
+The provider's choice of a tool is a proposal.
+An ambiguous instruction requires clarification.
+Studio binds a consequential action to an explicit owner decision in the trusted interface.
+It never accepts an adapter's claim of approval.
+The adapter cannot invoke arbitrary Studio calls, read files or mint its own references.
+
+## What happens when a voice changes or a connection fails
+
+Studio assigns a new generation to each connection and handoff.
+It rejects audio, tool requests and delayed results from a previous generation.
+An interruption invalidates queued playback for that response while accepted work continues.
+Studio binds each accepted instruction to a durable request key so that retries cannot duplicate work.
+The server checks the receipt after an uncertain send before it offers a retry.
+A disconnect leaves the conversation available as text.
+Revoking a provider ends the stream and invalidates its references.
+
 ## How Studio connects the conversation
 
 Studio owns the microphone controls, permissions, lead selection, conversation records and navigation.
@@ -141,3 +215,6 @@ Embedded previews and unrelated pages keep their existing restrictions.
 5. Refuse a handoff after access is revoked and verify that no context reaches the destination.
    Check microphone denial, provider failure and a late reply from the old speaker.
 6. Compare the providers on the same conversation for interruption timing, accuracy of summaries, proper names, delay and cost before choosing a second provider.
+7. Connect two test adapters with different event formats through the published interface.
+   Run the same conversation through both without editing the Studio tools.
+   Check that a stale request, a fabricated reference and a repeated instruction cannot change another conversation or start work twice.
