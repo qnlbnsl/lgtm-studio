@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { ArchitectureBasis as Basis, ArchitectureItemKind as Kind, type ArchitectureBoard, type ArchitectureCard, type ArchitectureLink } from '@lgtm/api/architecture';
 import { Icon, clamp, cx, uid } from '../../../lib';
 import { t } from '../../../texts';
-import { PAD, READABLE_ZOOM, useBoardCanvas, useViewSize } from './canvas';
+import { MAX_ZOOM, MIN_ZOOM, PAD, READABLE_ZOOM, toWorld, useBoardCanvas, useViewSize } from './canvas';
 import { LAYOUT_DEFAULTS, layoutBoard, nearestCard, type BoardLayout, type Direction, type LaidCard, type LaidLink } from './layout';
 import { linkKey, type BoardMark, type BoardViewProps } from './types';
 import { badged, basisName, cardIcon, cardKind, cardTitle, partsText, sentence, statusName } from './words';
@@ -21,6 +21,25 @@ const TIP_HALF = 170;
 const detailAt = (zoom: number): 'full' | 'compact' | 'label' => (zoom >= 0.8 ? 'full' : zoom >= 0.62 ? 'compact' : 'label');
 /** The thickness of an arrow: one pixel for one connection, and slowly more for many. */
 const thickness = (connections: number): number => Math.round(Math.min(3.6, 1 + Math.log2(Math.max(1, connections)) * 0.4) * 10) / 10;
+/** A press that moves this far, in pixels of the screen, is a drag. A shorter one is a click. */
+const DRAG_START = 4;
+/** The pixels of one line of a wheel that counts in lines. */
+const LINE = 16;
+type Point = { x: number; y: number };
+/** A press on the canvas, from the first pointer down to the last pointer up. */
+interface Gesture {
+  /** Where each pointer of the gesture is, in pixels of the page. */
+  pointers: Map<number, Point>;
+  start: Point;
+  /** True once the gesture moved the picture. Its click then chooses nothing. */
+  moved: boolean;
+  /** True when the gesture started on the background and not on a card or an arrow. */
+  background: boolean;
+  touch: boolean;
+  /** The distance of two fingers, the zoom and the point of the picture between them when the pinch started. */
+  pinch: { distance: number; k: number; world: Point } | null;
+}
+
 const editable = (target: EventTarget | null): boolean => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 
 interface Counts { uses: number; usedBy: number }
@@ -75,7 +94,6 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
   const roomWidth = small ? kept.current.width : 0, roomHeight = small ? kept.current.height : 0;
   const layout = useMemo<BoardLayout>(() => layoutBoard(board ?? { cards: [], usedBy: [], uses: [], links: [] }, { room: roomWidth && roomHeight ? { width: roomWidth, height: roomHeight } : null }), [board, roomWidth, roomHeight]);
   const touch = () => { touched.current = key; };
-  const touchRef = useRef(touch); touchRef.current = touch;
   const cards = useMemo(() => {
     const map = new Map<string, ArchitectureCard>();
     // An arrow may start or end at the focus itself, so the focus has a name here too.
@@ -100,7 +118,6 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
   const [linkHover, hoverLink] = useState<number | null>(null);
   const [linkFocus, focusLink] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
-  const drag = useRef<{ x: number; y: number; left: number; top: number; moved: boolean; id: number } | null>(null);
 
   // The card that the Tab key reaches: the selected card, or the last card that had the focus, or the first card.
   const tabStop = (cursor && layout.byId.has(cursor) ? cursor : null) ?? (selected && layout.byId.has(selected) ? selected : null) ?? layout.cards[0]?.id ?? null;
@@ -113,35 +130,140 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
   useLayoutEffect(() => { const card = selected ? layout.byId.get(selected) : null; if (card) canvas.reveal(card); }, [selected, key, layout.width, layout.height]);
   useLayoutEffect(() => { const card = current ? layout.byId.get(current) : null; if (card) canvas.reveal(card); }, [current, key, layout.width, layout.height]);
 
-  // A wheel with the Control key and a pinch of two fingers zoom around the pointer. Both must be able to stop the page from zooming.
-  const zoomRef = useRef(canvas); zoomRef.current = canvas;
+  // The gestures of the canvas. The window does not scroll: every move goes through the camera.
+  // A drag pans from anywhere, also from a card or an arrow. A wheel pans, and a wheel with the Control key zooms around
+  // the pointer, which is also what a pinch on a trackpad sends. One finger pans, and two fingers pinch around their middle.
+  const live = useRef({ canvas, selected, selectedLink, onSelect, touch, ready: false });
+  live.current = { canvas, selected, selectedLink, onSelect, touch, ready: !!board && layout.cards.length > 0 };
   useLayoutEffect(() => {
     const el = canvas.view.current;
     if (!el) return;
-    const point = (x: number, y: number) => { const r = el.getBoundingClientRect(); return [x - r.left, y - r.top] as const; };
+    const point = (x: number, y: number) => { const r = el.getBoundingClientRect(); return { x: x - r.left - el.clientLeft, y: y - r.top - el.clientTop }; };
+    let gesture: Gesture | null = null;
+    // A drag ends with a click on what is under the pointer. That click is not a choice of the person, so it is dropped.
+    let swallow = false, swallowTimer = 0;
+    // The clicks that reached the page since the last click that a drag ended with.
+    let clicks = 2;
+    const stopSwallow = () => { swallow = false; clearTimeout(swallowTimer); };
+    const capture = (id: number) => { try { el.setPointerCapture(id); } catch { /* The pointer is gone, or a script made the event. */ } };
+    const two = (g: Gesture) => [...g.pointers.values()] as [Point, Point];
+    const pinchFrom = (g: Gesture) => {
+      const [a, b] = two(g);
+      const mid = point((a.x + b.x) / 2, (a.y + b.y) / 2), cam = live.current.canvas.current();
+      g.pinch = { distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, k: cam.k, world: toWorld(cam, mid.x, mid.y) };
+    };
+    const finish = () => {
+      const g = gesture;
+      gesture = null;
+      setDragging(false);
+      if (!g?.moved) return;
+      swallow = true;
+      clearTimeout(swallowTimer); swallowTimer = window.setTimeout(stopSwallow, 300);
+    };
+    const down = (e: PointerEvent) => {
+      stopSwallow();
+      if (!live.current.ready || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if (gesture && gesture.touch && e.pointerType === 'touch' && gesture.pointers.size === 1) {
+        // A second finger turns the drag into a pinch.
+        gesture.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (!gesture.moved) { gesture.moved = true; setDragging(true); live.current.touch(); }
+        for (const id of gesture.pointers.keys()) capture(id);
+        pinchFrom(gesture);
+        return;
+      }
+      if (gesture) return;
+      const background = !(e.target as Element).closest('button, a, .archb-link-hit');
+      gesture = { pointers: new Map([[e.pointerId, { x: e.clientX, y: e.clientY }]]), start: { x: e.clientX, y: e.clientY }, moved: false, background, touch: e.pointerType === 'touch', pinch: null };
+    };
+    const move = (e: PointerEvent) => {
+      const g = gesture, was = g?.pointers.get(e.pointerId);
+      if (!g || !was) return;
+      const at = { x: e.clientX, y: e.clientY };
+      if (g.pinch && g.pointers.size === 2) {
+        g.pointers.set(e.pointerId, at);
+        const [a, b] = two(g), p = g.pinch;
+        const mid = point((a.x + b.x) / 2, (a.y + b.y) / 2), k = clamp(p.k * Math.hypot(a.x - b.x, a.y - b.y) / p.distance, MIN_ZOOM, MAX_ZOOM);
+        live.current.canvas.place({ k, x: mid.x - p.world.x * k, y: mid.y - p.world.y * k });
+        return;
+      }
+      if (!g.moved) {
+        // A press that moves less than this is a click.
+        if (Math.hypot(at.x - g.start.x, at.y - g.start.y) < DRAG_START) return;
+        g.moved = true; setDragging(true); capture(e.pointerId);
+        live.current.touch();
+        live.current.canvas.pan(at.x - g.start.x, at.y - g.start.y);
+      } else live.current.canvas.pan(at.x - was.x, at.y - was.y);
+      g.pointers.set(e.pointerId, at);
+    };
+    const up = (e: PointerEvent) => {
+      const g = gesture;
+      if (!g || !g.pointers.has(e.pointerId)) return;
+      g.pointers.delete(e.pointerId);
+      // One finger of a pinch is still down. It pans from where it is.
+      if (g.pointers.size > 0) { g.pinch = null; return; }
+      finish();
+      // A click on the background that did not pan closes the details.
+      const { selected: chosen, selectedLink: link, onSelect: choose } = live.current;
+      if (!g.moved && g.background && (chosen !== null || link)) choose(null);
+    };
+    const cancel = (e: PointerEvent) => {
+      if (!gesture?.pointers.has(e.pointerId)) return;
+      // A cancelled gesture chooses nothing, also when it did not move.
+      gesture.moved = true;
+      finish();
+    };
+    const lost = (e: PointerEvent) => {
+      // Only the capture of the window counts. A button gives up the capture of a finger when the window takes it.
+      if (e.target !== el || !gesture?.pointers.has(e.pointerId)) return;
+      gesture.pointers.delete(e.pointerId);
+      if (gesture.pointers.size === 0) finish(); else gesture.pinch = null;
+    };
+    const click = (e: MouseEvent) => {
+      if (!swallow) { clicks++; return; }
+      stopSwallow();
+      clicks = 0;
+      e.preventDefault(); e.stopPropagation();
+    };
+    // A double click counts two clicks. When one of them ended a drag, it is not a double click of the person.
+    const dblclick = (e: MouseEvent) => {
+      if (clicks >= 2) return;
+      e.preventDefault(); e.stopPropagation();
+    };
     const wheel = (e: WheelEvent) => {
-      touchRef.current();
-      if (!e.ctrlKey && !e.metaKey) { zoomRef.current.hold(); return; }
+      const { canvas: c, ready, touch: mark } = live.current;
+      if (!ready) return;
+      mark();
       e.preventDefault();
-      const [x, y] = point(e.clientX, e.clientY);
-      zoomRef.current.zoomAt(zoomRef.current.now() * Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)), x, y);
+      if (e.ctrlKey || e.metaKey) {
+        const at = point(e.clientX, e.clientY);
+        c.zoomAt(c.now() * Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)), at.x, at.y);
+        return;
+      }
+      // A wheel counts in pixels, in lines or in pages.
+      const unitX = e.deltaMode === 1 ? LINE : e.deltaMode === 2 ? el.clientWidth : 1, unitY = e.deltaMode === 1 ? LINE : e.deltaMode === 2 ? el.clientHeight : 1;
+      let dx = e.deltaX * unitX, dy = e.deltaY * unitY;
+      // A mouse with one wheel moves sideways with the Shift key.
+      if (e.shiftKey && !dx) { dx = dy; dy = 0; }
+      c.pan(-dx, -dy);
     };
-    let pinch: { distance: number; zoom: number } | null = null;
-    const spread = (e: TouchEvent) => Math.hypot(e.touches[0]!.clientX - e.touches[1]!.clientX, e.touches[0]!.clientY - e.touches[1]!.clientY);
-    const start = (e: TouchEvent) => { touchRef.current(); pinch = e.touches.length === 2 ? { distance: spread(e) || 1, zoom: zoomRef.current.now() } : null; };
-    const move = (e: TouchEvent) => {
-      zoomRef.current.hold();
-      if (!pinch || e.touches.length !== 2) return;
-      e.preventDefault();
-      const [x, y] = point((e.touches[0]!.clientX + e.touches[1]!.clientX) / 2, (e.touches[0]!.clientY + e.touches[1]!.clientY) / 2);
-      zoomRef.current.zoomAt(pinch.zoom * spread(e) / pinch.distance, x, y);
+    // The browser still scrolls a hidden overflow to show an element that gets the focus, such as a card reached by the Tab key.
+    // That scroll becomes a move of the camera, so the window stays at its origin and the card is in sight.
+    const scrolled = () => {
+      const dx = el.scrollLeft, dy = el.scrollTop;
+      if (!dx && !dy) return;
+      el.scrollLeft = 0; el.scrollTop = 0;
+      live.current.canvas.pan(-dx, -dy);
     };
-    const end = () => { pinch = null; };
-    el.addEventListener('wheel', wheel, { passive: false });
-    el.addEventListener('touchstart', start, { passive: true });
-    el.addEventListener('touchmove', move, { passive: false });
-    el.addEventListener('touchend', end); el.addEventListener('touchcancel', end);
-    return () => { el.removeEventListener('wheel', wheel); el.removeEventListener('touchstart', start); el.removeEventListener('touchmove', move); el.removeEventListener('touchend', end); el.removeEventListener('touchcancel', end); };
+    const on: [string, (e: never) => void, AddEventListenerOptions | boolean][] = [
+      ['pointerdown', down, false], ['pointermove', move, false], ['pointerup', up, false], ['pointercancel', cancel, false],
+      ['lostpointercapture', lost, false], ['click', click, true], ['dblclick', dblclick, true], ['keydown', stopSwallow, true],
+      ['wheel', wheel, { passive: false }], ['scroll', scrolled, { passive: true }],
+    ];
+    for (const [type, listener, options] of on) el.addEventListener(type, listener as EventListener, options);
+    return () => {
+      clearTimeout(swallowTimer);
+      for (const [type, listener, options] of on) el.removeEventListener(type, listener as EventListener, options);
+    };
   }, []);
 
   const cardButton = (id: string) => [...(stage.current?.querySelectorAll<HTMLButtonElement>('.archb-card-main') ?? [])].find((el) => el.dataset.card === id) ?? null;
@@ -173,29 +295,6 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
       if (selected !== null || selectedLink) { onSelect(null); return done(); }
       if (parent) { onUp(); return done(); }
     }
-  };
-
-  // A drag of the mouse on the background pans. A touch pans by scrolling, which the browser does itself.
-  const onPointerDown = (e: PointerEvent) => {
-    const el = canvas.view.current;
-    // A press on the scroller itself is a press on its scroll bar.
-    if (el && e.target === el) canvas.hold();
-    if (!el || e.button !== 0 || e.pointerType === 'touch' || (e.target as Element).closest('button, a, .archb-link-hit')) return;
-    drag.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop, moved: false, id: e.pointerId };
-  };
-  const onPointerMove = (e: PointerEvent) => {
-    const d = drag.current, el = canvas.view.current;
-    if (!d || !el || d.id !== e.pointerId) return;
-    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return;
-    if (!d.moved) { d.moved = true; setDragging(true); canvas.hold(); try { el.setPointerCapture(e.pointerId); } catch { /* The pointer is gone. */ } }
-    el.scrollLeft = d.left - (e.clientX - d.x); el.scrollTop = d.top - (e.clientY - d.y);
-  };
-  const onPointerUp = (e: PointerEvent) => {
-    const d = drag.current;
-    if (!d || d.id !== e.pointerId) return;
-    drag.current = null; setDragging(false);
-    // A click on the background that did not pan closes the details.
-    if (!d.moved && e.type === 'pointerup' && (selected !== null || selectedLink)) onSelect(null);
   };
 
   // What is emphasised: the card under the pointer, else the card with the focus, else the selected card.
@@ -271,6 +370,8 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
     if (end && tipLink.label.x > end.x - reach && tipLink.label.x < end.x + end.width + reach) tipTop = Math.min(tipTop, end.y);
   }
   const zoomPercent = Math.round(canvas.zoom * 100);
+  // The picture is drawn on whole pixels of the screen, so that its texts stay sharp.
+  const camX = Math.round(canvas.camera.x), camY = Math.round(canvas.camera.y);
   // Below life size the texts of the cards grow in the picture by this factor, so that they keep their size on the screen.
   const seen = clamp(canvas.zoom, READABLE_ZOOM, 1), grow = Math.round(1000 / seen) / 1000;
   // The arrows grow by less, so that a small picture does not fill with ink.
@@ -298,11 +399,10 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
       </div>
     </header>
     <div class="archb-stage" ref={stage} aria-busy={busy ? 'true' : undefined} onKeyDown={onKeyDown}>
-      <div class={cx('archb-scroll', dragging && 'dragging')} ref={canvas.view} data-main
-        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
-        {state ?? <div class="archb-surface" style={{ width: canvas.surfaceWidth + 'px', height: canvas.surfaceHeight + 'px' }}>
+      <div class={cx('archb-scroll', dragging && 'dragging')} ref={canvas.view} data-main>
+        {state ?? <>
           <div class={cx('archb-world', (active || dim) && 'emphasis')} data-detail={detailAt(canvas.zoom)}
-            style={{ left: canvas.ox + 'px', top: canvas.oy + 'px', width: layout.width + 'px', height: layout.height + 'px', transform: `scale(${canvas.zoom})`, '--archb-k': String(grow) }}>
+            style={{ width: layout.width + 'px', height: layout.height + 'px', transform: `translate(${camX}px, ${camY}px) scale(${canvas.zoom})`, '--archb-k': String(grow) }}>
             <p class="archb-sr">{t('architecture.board.keys')}</p>
             {layout.frame && <div class="archb-frame" style={{ left: layout.frame.x + 'px', top: layout.frame.y + 'px', width: layout.frame.width + 'px', height: layout.frame.height + 'px' }}>
               <span class="archb-frame-title">{focusCard && <Icon name={cardIcon(focusCard)} size={12} />}{focusLabel}</span>
@@ -333,10 +433,10 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
               })}
             </ul>}
           </div>
-          {tip && tipLink && <div class="archb-tip" role="presentation" style={{ left: canvas.ox + tipLink.label.x * canvas.zoom + 'px', top: canvas.oy + tipTop * canvas.zoom + 'px' }}>
+          {tip && tipLink && <div class="archb-tip" role="presentation" style={{ left: camX + Math.round(tipLink.label.x * canvas.zoom) + 'px', top: camY + Math.round(tipTop * canvas.zoom) + 'px' }}>
             <b>{tip.title}</b><span>{tip.detail}</span>
           </div>}
-        </div>}
+        </>}
       </div>
       {busy && board && <div class="archb-busy" role="status"><Icon name="loader-circle" size={14} class="spin" /><span>{t('architecture.board.loading')}</span></div>}
     </div>
