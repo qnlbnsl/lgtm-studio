@@ -53,6 +53,11 @@
 				uri /internal/website-access
 			}
 
+			# Voice uses a WebSocket upgrade on the authenticated website.
+			handle /lgtm.v1.Voice/Call {
+				reverse_proxy server:8080
+			}
+
 			@server path /mcp /lgtm.v1.* /github/app/created /github/app/installed /github/app/authorized
 			handle @server {
 				reverse_proxy h2c://server:8080 {
