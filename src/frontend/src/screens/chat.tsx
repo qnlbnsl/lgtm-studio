@@ -1,3 +1,4 @@
+import { VoicePanel } from './lead-voice';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { AgentFailureReason, AgentState, MessageOrigin, ThreadItemKind, ThreadNoteKind, ToolStatus, type Agent as AgentRecord, type Attachment as AttachmentRecord, type ThreadItem as AgentItem } from '@lgtm/api/agents';
@@ -381,7 +382,9 @@ function ImportTestDecision({ scope, project }: { scope: SessionScope; project: 
   </section>;
 }
 
-export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, hideComposer }: { s: State; agent: Agent; scope: SessionScope; project?: Project; readOnly?: boolean; focusId?: string; hideComposer?: boolean }) {
+export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, hideComposer, chatLevel }: { chatLevel?: 'studio' | 'repository' | 'project' | undefined; s: State; agent: Agent; scope: SessionScope; project?: Project; readOnly?: boolean; focusId?: string; hideComposer?: boolean }) {
+  const voiceLevel = agent.role === 'chat' ? chatLevel : agent.role === 'repository-agent' ? 'repository' :
+    agent.role === 'project-lead' ? 'project' : undefined;
   const importProject = project ?? s.projects.find(p => p.id === agent.project);
   const projectId = project?.id;
   const hasWork = !!projectId && workOffered();
@@ -524,6 +527,9 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
     <ThreadView viewport={viewport} activity={activityBar} layout={project ? 'page' : 'column'} center={!!project} real rows={realRows(s, scope, view, shown, now, progress)} resetKey={agent.id} history={thread} focusId={focusId}
       label={tx('mission.lead_rows.conversation_with_the_name', { name: agent.name.toLowerCase() })}
       empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
+    {!readOnly && !hideComposer && !stopping && !disconnected && !starting && record && !isFinal(record) &&
+      voiceLevel &&
+      <VoicePanel level={voiceLevel} scope={scope} s={s} agent={agent} viewport={viewport} />}
     {!readOnly && !hideComposer && retry && importProject &&
       <section class="chat-decision" aria-label="Import review paused" aria-live="polite">
         <div class="row"><strong class="grow">Review paused · {retry.name}</strong>

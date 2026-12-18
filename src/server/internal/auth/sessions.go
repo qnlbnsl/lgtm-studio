@@ -191,18 +191,38 @@ func (s *Sessions) Check(ctx context.Context, verifier Verifier) error {
 // Inside the authorization of a watch frame it grants the frame a permit, which refuses once the session
 // is removed or expires.
 func (s *Sessions) CheckInRead(ctx context.Context, tx *store.ReadTx, verifier Verifier) error {
+	permit, err := s.readPermit(ctx, tx, verifier)
+	if err != nil {
+		return err
+	}
+	watch.Grant(ctx, permit)
+	return nil
+}
+
+// StreamPermit applies the same expiration and sign-out checks as a watch
+// to each frame of a bidirectional connection without a query per sample.
+func (s *Sessions) StreamPermit(ctx context.Context, verifier Verifier) (watch.Permit, error) {
+	var permit watch.Permit
+	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var err error
+		permit, err = s.readPermit(ctx, tx, verifier)
+		return err
+	})
+	return permit, err
+}
+
+func (s *Sessions) readPermit(ctx context.Context, tx *store.ReadTx, verifier Verifier) (watch.Permit, error) {
 	// The local clock is read before the database samples its own, so the permit never outlives the session.
 	checked := time.Now()
 	row, sample, err := s.lookupLiveSessionAt(ctx, tx, verifier)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := s.verifyBinding(ctx, row); err != nil {
-		return err
+		return nil, err
 	}
 	expires := checked.Add(row.createdAt.Add(SessionMaxAgeSeconds * time.Second).Sub(sample))
-	watch.Grant(ctx, &framePermit{sessions: s, verifier: verifier, expires: expires})
-	return nil
+	return &framePermit{sessions: s, verifier: verifier, expires: expires}, nil
 }
 
 // CheckInWrite serializes a settings action with session revocation and expiry.

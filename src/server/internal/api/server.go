@@ -60,6 +60,7 @@ type Options struct {
 	Projects    lgtmv1connect.ProjectServiceHandler
 	Agents      lgtmv1connect.AgentServiceHandler
 	MCP         http.Handler
+	Voice       http.Handler
 	Addons      lgtmv1connect.AddonServiceHandler
 	Home        lgtmv1connect.HomeServiceHandler
 	Chats       lgtmv1connect.ChatServiceHandler
@@ -622,6 +623,7 @@ type router struct {
 	unsupported http.Handler
 
 	mcp               http.Handler
+	voice             http.Handler
 	githubAppCallback http.Handler
 }
 
@@ -640,6 +642,7 @@ func NewHandler(options Options) http.Handler {
 		web:         make(map[string]http.Handler),
 
 		mcp:               options.MCP,
+		voice:             options.Voice,
 		githubAppCallback: options.GitHubAppCallback,
 	}
 	r.unsupported = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -1107,6 +1110,27 @@ func (r *router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	p := req.URL.Path
 	if req.URL.RawPath != "" || !strings.HasPrefix(p, "/") || path.Clean(p) != p {
 		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if p == "/lgtm.v1.Voice/Call" && r.voice != nil {
+		// A WebSocket upgrade bypasses Connect's request gate. Require both
+		// the browser origin and its matching session before upgrading.
+		w.Header().Set("Cache-Control", "no-store")
+		if req.Method != http.MethodGet || req.URL.RawQuery != "" || len(req.Header.Values("Origin")) != 1 || req.Header.Get("Origin") == "" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		mode, err := r.checkOrigin(req)
+		if err != nil {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		verifier, refusal := r.checkSession(req.Context(), req.Header, mode)
+		if refusal != nil {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		r.voice.ServeHTTP(w, req.WithContext(withVerifier(req.Context(), verifier)))
 		return
 	}
 	if p == "/mcp" && r.mcp != nil {

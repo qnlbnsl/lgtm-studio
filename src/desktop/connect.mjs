@@ -1,10 +1,11 @@
+import { limitPermissions } from './voice-permissions.mjs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { guardStudioNavigation } from './navigation.mjs';
 
 // A server's website and its session cookie must share an origin. Connected
 // windows get neither the Personal partition nor the Personal preload.
-export function attachConnect(win, { BrowserWindow, session, shell, attachBrowser }, ownAddress, signal) {
+export function attachConnect(win, { BrowserWindow, session, shell, dialog, attachBrowser }, ownAddress, signal) {
   const host = win.webContents;
   let remote, opening = false;
   host.ipc.handle('studio:connect', async (event, address) => {
@@ -19,8 +20,7 @@ export function attachConnect(win, { BrowserWindow, session, shell, attachBrowse
     opening = true;
     const matches = url => { try { return new URL(url).origin === target.origin; } catch { return false; } };
     const isolated = session.fromPartition('studio-connect-' + randomUUID(), { cache: false });
-    isolated.setPermissionCheckHandler(() => false);
-    isolated.setPermissionRequestHandler((_wc, _permission, answer) => answer(false));
+    limitPermissions(isolated, () => remote, matches, dialog);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
     let window;

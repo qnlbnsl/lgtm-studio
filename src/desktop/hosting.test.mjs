@@ -11,7 +11,7 @@ import { startHosting } from './hosting.mjs';
 const admission = '/internal/website-access';
 const login = '/lgtm.v1.SessionService/SignIn';
 
-async function fixture(t, handle = (_req, res) => res.writeHead(404).end()) {
+async function fixture(t, handle = (_req, res) => res.writeHead(404).end(), options = {}) {
   const resources = await mkdtemp(join(tmpdir(), 'studio assets '));
   const checks = [];
   const server = createServer((req, res) => {
@@ -33,7 +33,7 @@ async function fixture(t, handle = (_req, res) => res.writeHead(404).end()) {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const serverURL = new URL(`http://127.0.0.1:${server.address().port}`);
-  const hosts = await startHosting({ resources, serverURL });
+  const hosts = await startHosting({ resources, serverURL, ...options });
   t.after(hosts.close);
   return { ...hosts, resources, serverURL, server, checks };
 }
@@ -343,4 +343,46 @@ test('a verified watch survives silence beyond the handshake deadline and stops 
   const closed = once(stream, 'close');
   await host.close();
   await closed;
+});
+
+test('voice upgrades require website admission, same origin and normal session authorization', async t => {
+  const path = '/lgtm.v1.Voice/Call';
+  const { url, editorURL, server } = await fixture(t, undefined, {
+    authorize({ headers }, forward) {
+      assert.equal(headers.cookie, 'lgtm_session=handle');
+      headers.cookie = 'lgtm_session=swapped';
+      return forward();
+    },
+  });
+  let upgrades = 0;
+  server.on('upgrade', (req, socket) => {
+    upgrades++;
+    assert.equal(req.url, path);
+    assert.equal(req.headers.cookie, 'lgtm_session=swapped');
+    assert.equal(req.headers.origin, url.origin);
+    assert.equal(req.headers.host, url.host);
+    assert.equal(req.headers['x-forwarded-host'], url.host);
+    socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n');
+    socket.pipe(socket);
+  });
+  const upgrade = (origin, route = path) => new Promise(resolve => {
+    const req = request(url, { path: route, headers: {
+      origin, cookie: 'lgtm_session=handle', upgrade: 'websocket', connection: 'Upgrade',
+      'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==', 'x-forwarded-host': 'foreign.invalid',
+    } });
+    req.on('error', () => resolve(false));
+    req.on('response', res => { res.resume(); resolve(false); });
+    req.on('upgrade', (_res, socket) => {
+      socket.write('data');
+      socket.once('data', data => { socket.destroy(); resolve(data.toString()); });
+    });
+    req.end();
+  });
+  assert.equal(await upgrade(editorURL.origin), false);
+  assert.equal(await upgrade(url.origin, '/other'), false);
+  server.disabled = true;
+  assert.equal(await upgrade(url.origin), false);
+  server.disabled = false;
+  assert.equal(await upgrade(url.origin), 'data');
+  assert.equal(upgrades, 1);
 });

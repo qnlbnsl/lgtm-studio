@@ -1883,6 +1883,14 @@ export declare type ComposerContribution = Message<"lgtm.v1.ComposerContribution
    * @generated from field: bool speaks = 3;
    */
   speaks: boolean;
+
+  /**
+   * Stable identifiers in the provider's assignment order. The page also
+   * offers automatic selection, which leaves a saved choice unchanged.
+   *
+   * @generated from field: repeated string voices = 4;
+   */
+  voices: string[];
 };
 
 /**

@@ -57,6 +57,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/usage"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/voice"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
 
@@ -1070,6 +1071,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	st.workers.Go(func() { addonService.Run(st.life) })
 	handler := api.NewHandler(api.Options{
 		Addons: addonService, Home: addonService, MCP: addonService,
+		Voice:       voice.New(s, sessions, addonService, st.life),
 		Sessions:    sessions,
 		Origins:     origins,
 		CheckOrigin: func(r *http.Request) (auth.CookieMode, error) { return settingsService.CheckWebsiteOrigin(origins, r) },

@@ -1,3 +1,4 @@
+import { limitPermissions } from './voice-permissions.mjs';
 // Electron keeps one background owner of the configured services. Windows can
 // be hidden, reopened or recreated without launching a second set of children.
 import { app, BrowserWindow, WebContentsView, clipboard, dialog, Menu, MenuItem, nativeImage, net, powerMonitor, safeStorage, session, shell, Tray } from 'electron';
@@ -44,13 +45,6 @@ function trustOwnCertificate(ses, verifyLocal) {
   });
 }
 
-/** The window may write to the clipboard of the website's copy buttons, and nothing else. */
-function limitPermissions(ses) {
-  ses.setPermissionRequestHandler((contents, permission, callback) => {
-    callback(ownAddress(contents.getURL()) && permission === 'clipboard-sanitized-write');
-  });
-}
-
 /** The world that the sign-in runs in. The website's code runs in world 0 and cannot read this one. */
 const SIGN_IN_WORLD = 1001;
 
@@ -90,7 +84,7 @@ function createWindow(show) {
       additionalArguments: settings.profile === 'local' ? ['--studio-personal'] : [] },
   });
   const blocked = studioDestination({ ...settings, editorURL: service?.editorURL });
-  if (settings.profile === 'local') attachConnect(win, { BrowserWindow, session, shell,
+  if (settings.profile === 'local') attachConnect(win, { BrowserWindow, session, shell, dialog,
     attachBrowser(child, matches, target) {
       const connectedStudio = studioDestination({ url: target });
       attachBrowser(child, { WebContentsView, session, clipboard, access, connected: true },
@@ -225,7 +219,7 @@ async function start() {
   }
   stopping.signal.throwIfAborted();
   trustOwnCertificate(ses, verifyLocal);
-  limitPermissions(ses);
+  limitPermissions(ses, () => primary, ownAddress, dialog, true);
   ready = true;
   createWindow(!loading || loading.isVisible());
   loading?.destroy();

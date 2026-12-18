@@ -1,0 +1,187 @@
+// The conversation between Studio and a voice add-on. Version 1.
+// The host and the provider use disjoint payload numbers. A missing or unknown
+// payload never authorizes a tool. See src/contracts/voice.md for the lifecycle.
+syntax = "proto3";
+
+package lgtm.voice.v1;
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/voice/v1;voicev1";
+
+message HostFrame {
+  string call_id = 1;
+  uint64 generation = 2;
+  oneof payload {
+    Hello hello = 10;
+    Configure configure = 11;
+    InputAudio audio = 12;
+    Interrupt interrupt = 13;
+    ToolResult result = 14;
+    Close close = 15;
+  }
+}
+
+message ProviderFrame {
+  string call_id = 1;
+  uint64 generation = 2;
+  oneof payload {
+    Capabilities capabilities = 20;
+    OutputAudio audio = 21;
+    Transcript transcript = 22;
+    Interrupt interrupt = 23;
+    ToolCall tool_call = 24;
+    Delegation delegation = 25;
+    Failure failure = 26;
+    Ready ready = 27;
+  }
+}
+
+message Hello {
+  uint32 version = 1;
+  // The supported sample rates for signed, mono, little-endian 16-bit audio.
+  repeated uint32 sample_rates_hz = 2;
+}
+
+message Voice {
+  string id = 1;
+  string name = 2;
+}
+
+message Capabilities {
+  uint32 version = 1;
+  repeated uint32 sample_rates_hz = 2;
+  repeated Voice voices = 3;
+  bool interruptions = 4;
+  bool tool_calls = 5;
+  bool delegations = 6;
+}
+
+message Configure {
+  string voice_id = 1;
+  uint32 sample_rate_hz = 2;
+  repeated ToolDescription tools = 3;
+  // Only the scoped context and instructions selected for this speaker.
+  string instructions = 4;
+}
+
+// The provider has applied the voice and is ready for microphone input.
+message Ready {}
+
+message ToolDescription {
+  // The name must match an alternative of ToolCall.tool.
+  string name = 1;
+  string description = 2;
+  string input_schema_json = 3;
+}
+
+message InputAudio {
+  bytes pcm = 1;
+}
+
+message OutputAudio {
+  string response_id = 1;
+  bytes pcm = 2;
+}
+
+// Discard queued and future audio for this response only.
+message Interrupt {
+  string response_id = 1;
+}
+
+message Transcript {
+  string utterance_id = 1;
+  // A cumulative snapshot, including earlier fragments of this utterance.
+  string text = 2;
+  bool final = 3;
+  // Nonempty for the provider's speech. Only user speech may be delegated.
+  string response_id = 4;
+}
+
+// A provider that has no named tools can request help with a user utterance.
+message Delegation {
+  string request_id = 1;
+  string utterance_id = 2;
+}
+
+// A request is a proposal. Studio resolves opaque references in the active
+// scope and obtains any necessary owner decision outside this protocol.
+message ToolCall {
+  string request_id = 1;
+  oneof tool {
+    ListLeads list_leads = 2;
+    GetStatus get_status = 3;
+    ReadMessages read_messages = 4;
+    ShowMessage show_message = 5;
+    ConsultLead consult_lead = 6;
+    SendInstruction send_instruction = 7;
+    Handoff handoff = 8;
+    ReturnToLead return_to_lead = 9;
+  }
+}
+
+message ListLeads {}
+
+message GetStatus {
+  string lead_ref = 1;
+}
+
+message ReadMessages {
+  string thread_ref = 1;
+  uint32 limit = 2;
+}
+
+message ShowMessage {
+  string message_ref = 1;
+}
+
+message ConsultLead {
+  string lead_ref = 1;
+  string question = 2;
+}
+
+message SendInstruction {
+  string lead_ref = 1;
+  string text = 2;
+}
+
+message Handoff {
+  string lead_ref = 1;
+}
+
+message ReturnToLead {}
+
+message ToolResult {
+  // Echo the request identifier of the tool call or delegation.
+  string request_id = 1;
+  oneof outcome {
+    Answer answer = 2;
+    Receipt accepted = 3;
+    Failure failure = 4;
+  }
+}
+
+message Answer {
+  string text = 1;
+  repeated Reference references = 2;
+}
+
+message Reference {
+  string label = 1;
+  oneof target {
+    string lead_ref = 2;
+    string thread_ref = 3;
+    string message_ref = 4;
+  }
+}
+
+// Studio accepted the message. The work may still be pending.
+message Receipt {
+  string message_ref = 1;
+}
+
+message Failure {
+  // A public code and a safe explanation, never a raw provider error.
+  string code = 1;
+  string message = 2;
+}
+
+message Close {}

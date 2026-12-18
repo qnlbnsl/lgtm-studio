@@ -154,7 +154,62 @@ async function website(root, backend, authorize, path, req, res) {
   await serve(root, path, req, res);
 }
 
-async function listen(port, serverPort, handle) {
+// Only the Studio website can upgrade the single authenticated voice route.
+// Rebuild both handshakes to keep browser-supplied forwarding headers out.
+async function voice(backend, authorize, url, req, browser, head) {
+  const { host, origin } = url;
+  const key = req.headers['sec-websocket-key'];
+  if (req.method !== 'GET' || req.url !== '/lgtm.v1.Voice/Call' ||
+      req.headersDistinct.host?.length !== 1 || req.headers.host !== host ||
+      req.headers.origin !== origin || req.headers.upgrade?.toLowerCase() !== 'websocket' ||
+      req.headers['sec-websocket-version'] !== '13' || !/^[a-z0-9+/]{22}==$/i.test(key) ||
+      !req.headers.cookie || backend.signal.aborted || !backend.ready()) return browser.destroy();
+
+  const forwarded = { host, 'x-forwarded-host': host, 'x-forwarded-proto': 'http' };
+  const admission = await upstream(backend, browser, '/internal/website-access', forwarded);
+  admission.resume();
+  if (admission.statusCode !== 204 || browser.destroyed) return browser.destroy();
+
+  const headers = { ...forwarded, origin, cookie: req.headers.cookie, connection: 'Upgrade',
+    upgrade: 'websocket', 'sec-websocket-key': key, 'sec-websocket-version': '13' };
+  const forward = () => {
+    const { port, verify, signal } = backend;
+    signal.throwIfAborted();
+    const call = request({
+      hostname: loopback, port, signal, path: req.url, headers,
+      ...(verify ? { createConnection: verifiedConnection(port, verify, signal) } : { agent: false }),
+    });
+    call.once('error', () => browser.destroy());
+    call.once('response', reply => { reply.destroy(); browser.destroy(); });
+    call.once('upgrade', (reply, server, first) => {
+      const accept = reply.headers['sec-websocket-accept'];
+      if (browser.destroyed || signal.aborted || reply.statusCode !== 101 || !/^[a-z0-9+/]{27}=$/i.test(accept)) {
+        server.destroy();
+        return browser.destroy();
+      }
+      server.setTimeout(0);
+      const stop = () => { server.destroy(); browser.destroy(); };
+      signal.addEventListener('abort', stop, { once: true });
+      browser.once('close', () => {
+        signal.removeEventListener('abort', stop);
+        server.destroy();
+      });
+      server.once('error', stop);
+      server.once('close', () => browser.destroy());
+      browser.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
+      if (first.length) browser.write(first);
+      if (head.length) server.write(head);
+      server.pipe(browser).pipe(server);
+    });
+    browser.once('close', () => call.destroy());
+    call.setTimeout(10000, () => call.destroy());
+    call.end();
+    return true;
+  };
+  if (!(authorize ? await authorize({ path: req.url, method: req.method, headers }, forward) : forward())) browser.destroy();
+}
+
+async function listen(port, serverPort, handle, upgrade) {
   const server = createServer((req, res) => {
     if (req.headersDistinct.host?.length !== 1 || req.headers.host !== host) return res.writeHead(421).end();
     // A request cannot nominate Origin, Cookie or other credentials for removal by the proxy.
@@ -168,6 +223,13 @@ async function listen(port, serverPort, handle) {
       else if (!res.destroyed) res.writeHead(502).end();
     });
   });
+  const sockets = new Set();
+  if (upgrade) server.on('upgrade', (req, socket, head) => {
+    sockets.add(socket);
+    socket.once('close', () => sockets.delete(socket));
+    socket.once('error', () => socket.destroy());
+    upgrade(url, req, socket, head).catch(() => socket.destroy());
+  });
   server.listen(port, loopback);
   await once(server, 'listening');
   const url = new URL(`http://${loopback}:${server.address().port}`);
@@ -176,11 +238,12 @@ async function listen(port, serverPort, handle) {
     return new Promise(resolve => {
       server.close(() => resolve());
       server.closeAllConnections();
+      for (const socket of sockets) socket.destroy();
     });
   }
   // Go may still be starting. Hold its port while the OS chooses a different ephemeral port.
   if (server.address().port === serverPort) {
-    try { return await listen(0, serverPort, handle); }
+    try { return await listen(0, serverPort, handle, upgrade); }
     finally { await close(); }
   }
   return { url, close };
@@ -198,7 +261,8 @@ export async function startHosting({ resources, serverURL, webPort = 0, ready = 
   const editorRoot = await bundle(resources, 'editor');
   const offline = new AbortController();
   const backend = { port, signal: offline.signal, ready, verify };
-  const web = await listen(webPort, port, website.bind(null, webRoot, backend, authorize));
+  const web = await listen(webPort, port, website.bind(null, webRoot, backend, authorize),
+    voice.bind(null, backend, authorize));
   try {
     const editor = await listen(0, port, serve.bind(null, editorRoot));
     let closing;

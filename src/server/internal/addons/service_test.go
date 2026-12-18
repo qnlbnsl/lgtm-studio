@@ -71,10 +71,16 @@ func TestAddonPostgres(t *testing.T) {
 func exerciseAddons(t *testing.T, s *Service) {
 	ctx := t.Context()
 	d := catalogFor(t, s)
-	if len(d.catalog.Addons) != 9 {
+	if len(d.catalog.Addons) != 11 {
 		t.Fatal("missing shipped add-ons")
 	}
 	for _, a := range d.catalog.Addons {
+		if a.Id == "studio-chatgpt-voice" || a.Id == "studio-grok-voice" {
+			if !a.Shipped || !a.Listed || a.Installed != nil {
+				t.Fatal("voice providers must be available but opt-in", a.Id)
+			}
+			continue
+		}
 		if a.GetInstalled().GetEffective() != "on" || !a.Listed {
 			t.Fatal(a.Id)
 		}
