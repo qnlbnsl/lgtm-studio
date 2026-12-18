@@ -1,13 +1,17 @@
 package link
 
 import (
+	"context"
 	"net/http"
+	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1/linkv1connect"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
 
@@ -17,35 +21,14 @@ import (
 // answered as not yet possible, which the client tries again. After the inventory, a start that
 // still names another run is refused for good.
 func TestCallToolWaitsForInventoryAfterRestart(t *testing.T) {
-	f := newHandshakeFixture(t, handshakeFixtureOptions{})
-	unary := f.route()
-	client := f.wire(t, handshakeWireOptions{wrap: func(open http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			if req.URL.Path == linkv1connect.LinkServiceOpenProcedure {
-				open.ServeHTTP(w, req)
-				return
-			}
-			unary.ServeHTTP(w, req)
-		})
-	}})
-	machine, key := f.register(t, "restart fixture")
-	f.approve(t, machine.ID)
-	registerSprintFiveTestParts(t, f.state, PartHooks{})
-
-	peer := startHandshake(t, client, nil)
-	hello := helloFrame(machine.ID, LinkRevision, 1)
-	sendHandshake(t, peer, hello)
-	challenge := requireChallenge(t, peer, f.serverKey, hello.GetHello())
-	sendHandshake(t, peer, proofFrame(key, hello.GetHello(), challenge))
-	token := requireWelcome(t, peer).GetConnectionToken()
-	run := storetest.Scalar[string](t, f.obs, "SELECT admitted_run_id FROM link_machines WHERE machine_id = $1", machine.ID)
+	f, client, token, run, machineID := toolFixture(t, PartHooks{})
 	if run == revisionFourRun {
 		t.Fatal("The fixture's older run equals the admitted run.")
 	}
 
 	// The agent works under the run of the client before the restart.
 	storetest.Exec(t, f.obs, "CREATE TABLE agents (id text PRIMARY KEY, machine_id text, state text, start_id text, run_id text)")
-	storetest.Exec(t, f.obs, "INSERT INTO agents VALUES ($1, $2, 'working', $3, $4)", revisionFourAgent, machine.ID, revisionFourStart, revisionFourRun)
+	storetest.Exec(t, f.obs, "INSERT INTO agents VALUES ($1, $2, 'working', $3, $4)", revisionFourAgent, machineID, revisionFourStart, revisionFourRun)
 	tool := func() error {
 		req := connect.NewRequest(&linkv1.CallToolRequest{
 			AgentId: revisionFourAgent, StartId: revisionFourStart, RunId: run, CallId: revisionFourItem,
@@ -62,17 +45,102 @@ func TestCallToolWaitsForInventoryAfterRestart(t *testing.T) {
 		}
 	}
 
-	if storetest.Scalar[bool](t, f.obs, "SELECT agent_starts_received FROM link_connections WHERE machine_id = $1", machine.ID) {
+	if storetest.Scalar[bool](t, f.obs, "SELECT agent_starts_received FROM link_connections WHERE machine_id = $1", machineID) {
 		t.Fatal("The fresh connection already holds an inventory.")
 	}
 	requireCode(tool(), connect.CodeUnavailable, "Before the restarted client's inventory")
 
 	// The inventory adopted the start, so the call reaches the tools.
-	storetest.Exec(t, f.obs, "UPDATE link_connections SET agent_starts_received = true WHERE machine_id = $1", machine.ID)
+	storetest.Exec(t, f.obs, "UPDATE link_connections SET agent_starts_received = true WHERE machine_id = $1", machineID)
 	storetest.Exec(t, f.obs, "UPDATE agents SET run_id = $1", run)
 	requireCode(tool(), connect.CodeUnimplemented, "After the inventory adopted the start")
 
 	// A start that the inventory did not adopt is refused for good.
 	storetest.Exec(t, f.obs, "UPDATE agents SET run_id = $1", revisionFourRun)
 	requireCode(tool(), connect.CodeFailedPrecondition, "After an inventory that did not adopt the start")
+}
+
+func toolFixture(t *testing.T, hooks PartHooks) (*handshakeFixture, linkv1connect.LinkServiceClient, string, string, string) {
+	t.Helper()
+	f := newHandshakeFixture(t, handshakeFixtureOptions{})
+	unary := f.route()
+	client := f.wire(t, handshakeWireOptions{wrap: func(open http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == linkv1connect.LinkServiceOpenProcedure {
+				open.ServeHTTP(w, req)
+				return
+			}
+			unary.ServeHTTP(w, req)
+		})
+	}})
+	machine, key := f.register(t, "restart fixture")
+	f.approve(t, machine.ID)
+	registerSprintFiveTestParts(t, f.state, hooks)
+
+	peer := startHandshake(t, client, nil)
+	hello := helloFrame(machine.ID, LinkRevision, 1)
+	sendHandshake(t, peer, hello)
+	challenge := requireChallenge(t, peer, f.serverKey, hello.GetHello())
+	sendHandshake(t, peer, proofFrame(key, hello.GetHello(), challenge))
+	token := requireWelcome(t, peer).GetConnectionToken()
+	run := storetest.Scalar[string](t, f.obs, "SELECT admitted_run_id FROM link_machines WHERE machine_id = $1", machine.ID)
+
+	return f, client, token, run, machine.ID
+}
+
+func TestBrowserPreviewReleasesMachineBeforeInspection(t *testing.T) {
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	inspect := func(ctx context.Context, tx *store.Tx, id string, msg *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
+		return PreparePreview(ctx, func(ctx context.Context) (*linkv1.CallToolResponse, error) {
+			text := "Ready"
+			if msg.GetReadDesignRecord().GetScreenId() == "large" {
+				text = strings.Repeat("x", unaryLinkLimit+1)
+			} else {
+				entered <- struct{}{}
+				select {
+				case <-release:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
+			return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadDesignRecord{ReadDesignRecord: &linkv1.ReadDesignRecordResult{Fragment: text}}}, nil
+		})
+	}
+	f, client, token, run, machineID := toolFixture(t, PartHooks{CallTool: inspect})
+	storetest.Exec(t, f.obs, "CREATE TABLE agents (id text PRIMARY KEY, machine_id text, state text, start_id text, run_id text)")
+	storetest.Exec(t, f.obs, "INSERT INTO agents VALUES ($1, $2, 'working', $3, $4)", revisionFourAgent, machineID, revisionFourStart, run)
+	ctx, cancel := context.WithTimeout(t.Context(), 7*time.Second)
+	defer cancel()
+	call := func(id string) error {
+		req := connect.NewRequest(&linkv1.CallToolRequest{AgentId: revisionFourAgent, StartId: revisionFourStart, RunId: run, CallId: revisionFourItem,
+			Tool: &linkv1.CallToolRequest_ReadDesignRecord{ReadDesignRecord: &linkv1.ReadDesignRecordRequest{Kind: "preview", ScreenId: &id}}})
+		req.Header().Set("Lgtm-Link-Token", token)
+		res, err := client.CallTool(ctx, req)
+		if err == nil && res.Msg.GetReadDesignRecord().GetFragment() != "Ready" {
+			t.Error("wrong preview result")
+		}
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- call("inbox") }()
+	select {
+	case <-entered:
+	case err := <-done:
+		t.Fatal("no inspection", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	// A second connection must be able to lock this machine while the browser waits.
+	_, err := f.obs.Exec(ctx, "SELECT id FROM machines WHERE id=$1 FOR UPDATE NOWAIT", machineID)
+	close(release)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := call("large"); connect.CodeOf(err) != connect.CodeResourceExhausted {
+		t.Fatal("missing response limit", err)
+	}
 }
