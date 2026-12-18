@@ -82,7 +82,7 @@ function fixture() {
   const record = (method: string, context: HandlerContext, body: Record<string, unknown>) => {
     calls.push({ method, key: context.requestHeader.get('Lgtm-Request-Key'), body });
   };
-  const state = { settings: { revision: 1n, terminalsEnabled: false } as Record<string, unknown> & { revision: bigint }, thread: [] as object[] };
+  const state = { nextWrite: undefined as 'outOfOrder' | 'lostReply' | undefined, settings: { revision: 1n, terminalsEnabled: false } as Record<string, unknown> & { revision: bigint }, thread: [] as object[] };
   const shells = new Map<string, Shell>();
   const terminalFeed = stream<object>();
   const settingsFeed = stream<object>();
@@ -200,7 +200,11 @@ function fixture() {
         record('writeTerminal', context, { terminalId: request.terminalId, attachId: request.attachId, sequence: request.sequence, data: decoder.decode(request.data) });
         const shell = shellOf(request.terminalId);
         if (shell.holder !== request.attachId) throw new ConnectError('Another page holds this terminal.', Code.FailedPrecondition);
+        const fault = state.nextWrite;
+        state.nextWrite = undefined;
+        if (fault === 'outOfOrder') throw new ConnectError('The input arrived out of order.', Code.Aborted);
         print(shell, decoder.decode(request.data).replace(/\r/g, '\r\n'));
+        if (fault === 'lostReply') throw new ConnectError('Reply lost.', Code.Unavailable);
         return {};
       },
       resizeTerminal: (request, context) => {
@@ -523,6 +527,46 @@ terminalTest('Super chat resumes only the requested session in a fresh machine t
   await chat.getByRole('button', { name: 'End process' }).click();
   await expect(start).toBeVisible();
   expect(site.server.callsOf('closeTerminal')).toHaveLength(1);
+});
+
+terminalTest('Super chat recovers from rejected input and a lost image path reply without replay', async ({ page, site }) => {
+  turnOn(site.server);
+  await page.goto(`${site.origin}/#${root}/conversation`);
+  await page.getByRole('button', { name: 'Open Studio chat' }).click();
+  const chat = page.getByRole('dialog', { name: 'Studio chat' });
+  await chat.getByRole('button', { name: 'Super chat' }).click();
+  await chat.getByRole('button', { name: 'Open on Terminal machine' }).click();
+  const writes = () => written(site.server, 'tt-term-1').map((call) => call.body);
+  const area = chat.locator('.xterm-helper-textarea');
+  const warning = chat.getByText(/Check the last line before pressing Enter/);
+  await expect.poll(() => writes().length).toBe(1);
+  await area.focus();
+  site.server.state.nextWrite = 'outOfOrder';
+  await page.keyboard.insertText('a'.repeat(4100));
+  await expect(warning).toBeVisible();
+  await expect.poll(() => site.server.callsOf('resizeTerminal').at(-1)?.body.attachId).toBe('tt-attach-2');
+  await area.focus();
+  await page.keyboard.type('x');
+  await expect(warning).toBeHidden();
+  expect(writes()[2]).toMatchObject({ attachId: 'tt-attach-2', sequence: 1n, data: 'x' });
+
+  site.server.state.nextWrite = 'lostReply';
+  await area.evaluate((input) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([new Uint8Array([1, 2, 3])], 'ignored.png', { type: 'image/png' }));
+    input.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await expect(warning).toBeVisible();
+  await expect.poll(() => site.server.callsOf('resizeTerminal').at(-1)?.body.attachId).toBe('tt-attach-3');
+  await area.focus();
+  await page.keyboard.type('y');
+  await expect(warning).toBeHidden();
+  expect(writes()[3]).toMatchObject({ sequence: 2n, data: expect.stringContaining('clipboard-') });
+  expect(writes()[4]).toMatchObject({ attachId: 'tt-attach-3', sequence: 1n, data: 'y' });
+  expect(writes()).toHaveLength(5);
+  expect(site.server.callsOf('openTerminal')).toHaveLength(1);
+  expect(site.server.callsOf('closeTerminal')).toHaveLength(0);
+  expect(site.server.callsOf('takeOverTerminal')).toHaveLength(0);
 });
 
 terminalTest('Super chat keeps the replay gap notice outside the prompt and resumes at the next byte', async ({ page, site }) => {

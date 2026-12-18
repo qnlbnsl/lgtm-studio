@@ -228,6 +228,8 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
   if (existing) existing.stop();
   const scope = captureSession();
   const controller = new AbortController();
+  let stream = new AbortController();
+  let inputWarning = '';
   let sequence = 0n;
   let gathered: Uint8Array[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -247,6 +249,39 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
       if (!expireSession(scope, error)) sentSize = '';
     });
   };
+  // Keys and pasted image paths share one ordered queue. Only a confirmed
+  // write advances it. After an ambiguous failure even Enter may have arrived,
+  // so discard the rest of that attachment's input and never retry the bytes.
+  const sendInput = async (attachId: string, data: Uint8Array) => {
+    if (!scope || me.attachId !== attachId || !me.acceptsInput()) return;
+    const number = sequence + 1n;
+    const signal = AbortSignal.any([scope.signal, controller.signal, stream.signal]);
+    try {
+      await scope.clients.terminals.writeTerminal({ terminalId, attachId, sequence: number, data }, { signal, timeoutMs: 15000 });
+      if (signal.aborted || me.attachId !== attachId) return;
+      sequence = number;
+      inputWarning = '';
+      if (me.error) { me.error = ''; notify(); }
+    } catch (error) {
+      if (signal.aborted || me.attachId !== attachId || expireSession(scope, error)) return;
+      if (error instanceof ConnectError && error.code === Code.FailedPrecondition) {
+        // Losing input to another page must never trigger an automatic takeover.
+        if (currentTerminal()?.agentId) me.error = failure(error);
+        else { me.holdsInput = false; me.error = ''; gathered = []; }
+      } else {
+        inputWarning = t('terminal.terminal_tab.check_input');
+        me.error = inputWarning;
+        me.state = 'reconnecting';
+        me.holdsInput = false;
+        me.attachId = '';
+        gathered = [];
+        clearTimeout(timer);
+        timer = undefined;
+        stream.abort();
+      }
+      notify();
+    }
+  };
   const flush = () => {
     timer = undefined;
     if (!gathered.length || !scope) return;
@@ -257,23 +292,7 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
     gathered = [];
     const attachId = me.attachId;
     for (const part of chunks(bytes)) {
-      sending = sending.then(async () => {
-        if (me.attachId !== attachId || controller.signal.aborted || !me.acceptsInput()) return;
-        const number = ++sequence;
-        const agent = !!currentTerminal()?.agentId;
-        try {
-          await scope.clients.terminals.writeTerminal({ terminalId, attachId, sequence: number, data: part }, { signal: AbortSignal.any([scope.signal, controller.signal]) });
-          if (agent && me.attachId === attachId && me.error) { me.error = ''; notify(); }
-        } catch (error) {
-          if (expireSession(scope, error) || controller.signal.aborted || me.attachId !== attachId) return;
-          if (error instanceof ConnectError && error.code === Code.FailedPrecondition) {
-            if (!agent) { me.holdsInput = false; me.error = ''; gathered = []; notify(); return; }
-            // The agent refused these keys. A later write can reuse the sequence.
-            sequence--;
-          }
-          me.error = failure(error); notify();
-        }
-      });
+      sending = sending.then(() => sendInput(attachId, part));
     }
   };
 
@@ -307,8 +326,7 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
             me.error = t('super.image_failed'); notify(); return;
           }
           const data = encoder.encode(path.includes(' ') ? '"' + path + '" ' : path + ' ');
-          await scope.clients.terminals.writeTerminal({ terminalId, attachId, sequence: ++sequence, data }, { signal });
-          if (current()) { me.error = ''; notify(); }
+          await sendInput(attachId, data);
         } catch (error) {
           if (!expireSession(scope, error) && current()) { me.error = failure(error); notify(); }
         }
@@ -351,13 +369,16 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
   void (async () => {
     const signal = AbortSignal.any([scope.signal, controller.signal]);
     for (let wait = 500; !signal.aborted && scope.isCurrent(); wait = Math.min(wait * 2, 8000)) {
+      stream = new AbortController();
+      const streamSignal = AbortSignal.any([signal, stream.signal]);
       try {
-        for await (const frame of scope.clients.terminals.attachTerminal({ terminalId, offset: me.offset }, { signal })) {
+        for await (const frame of scope.clients.terminals.attachTerminal({ terminalId, offset: me.offset }, { signal: streamSignal })) {
           if (signal.aborted) return;
+          if (streamSignal.aborted) break;
           const { change } = frame;
           if (change.case === 'attached') {
             // A new attachment counts its input from 1 again.
-            me.attachId = change.value.attachId; me.holdsInput = change.value.holdsInput; me.state = 'attached'; me.error = '';
+            me.attachId = change.value.attachId; me.holdsInput = change.value.holdsInput; me.state = 'attached'; me.error = inputWarning;
             me.ownerShellContext = change.value.ownerShellContext;
             gathered = [];
             sequence = 0n; sentSize = ''; wait = 500;
@@ -385,12 +406,13 @@ export function attach(terminalId: string, offset: bigint, sink: Sink): Attachme
       } catch (error) {
         if (signal.aborted || expireSession(scope, error)) return;
         // A terminal that the server no longer holds, or that it refuses, has ended for this page.
-        if (error instanceof ConnectError && (error.code === Code.NotFound || error.code === Code.FailedPrecondition || error.code === Code.PermissionDenied)) {
+        if (!stream.signal.aborted && error instanceof ConnectError && (error.code === Code.NotFound || error.code === Code.FailedPrecondition || error.code === Code.PermissionDenied)) {
           me.state = 'ended'; me.holdsInput = false; me.error = failure(error);
           notify();
           return;
         }
       }
+      stream.abort();
       if (signal.aborted) return;
       me.state = 'reconnecting'; me.holdsInput = false;
       notify();
