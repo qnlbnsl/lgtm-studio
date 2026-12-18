@@ -5046,3 +5046,18 @@ A new name introduced after the scan can be visible until the process restarts.
 A file watcher alone would leave time for a read before the notification arrives.
 The remaining work needs enforcement on each access or a separate filesystem view.
 Git history and explicitly supplied variable values remain separate sources of secrets.
+
+## 2374. A pending proposal left an import looking idle
+
+On 2026-12-18, a review paused and the lead proposed a change to an agreed requirement.
+The team stopped after an hour without work.
+The proposal waited for the owner in Deliverables while the chat showed no question.
+
+In both personal and connected installations, the website follows the project stages across the workspace.
+The sidebar, bell and command centers count each pending proposal once.
+The lead conversation shows a short description above the message box.
+Details opens that proposal without selecting an answer.
+Saving the decision clears the reminder.
+An import lead must preserve the agreed checks when requesting a retry.
+The proposal opens with what changes.
+The comparison shows the previous and proposed wording in order.

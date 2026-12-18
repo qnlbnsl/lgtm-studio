@@ -7,7 +7,7 @@ import { Icon, cx, href, go, update, clock, ago, useNow, useMedia, useQuery } fr
 import { STAGES, ROLES, agentsOfProject, agentOf, leadOf, threadOf, byId, teamsOf, teamName, agentsOfTeam, agentStatus, agentLabel, answerableRequests, routeForRequest, questionRoute, questionsView, KIND_LABEL, agentWaitWord } from '../data';
 import { defineOf, openQuestions, answerQuestion, setAbout, agree } from '../define';
 import { Avatar, Paras, RequestBlock, Composer, Resizer, Menu, canMessage, ReadOnlyBar } from '../ui';
-import { GoalText, RequirementText, WordingDiff, amendmentOf } from './requirement-text';
+import { GoalText, RequirementText, WordingDiff, amendmentOf, proposalSummary } from './requirement-text';
 import { pasteCommand } from './terminal';
 import { RealAgentThread, shownAgent } from './chat';
 import { ThreadView, sampleRows } from '../thread';
@@ -413,17 +413,16 @@ function EndResult({ s, project, d, lead }: { s: State; project: Project; d: Def
 function Proposal({ x, amendment, children, rationale }: {
   x: WireStatement; amendment: ReturnType<typeof amendmentOf>; children: ComponentChildren; rationale: ComponentChildren;
 }) {
-  const body = amendment?.after ?? x.text.trim();
-  const retry = amendment && /(?:^|[.!?]\s+)(?:this allows|allow|authorize) (?:one more|another) (?:fix[- ]and[- ]review|repair and review) round\b/i.test(body);
-  const long = !!amendment || body.length > 140 || body.includes('\n');
-  const first = long ? body.split(/\r?\n|(?<=[.!?])\s+/)[0] || body : body;
-  const title = long && first.length > 110 ? first.slice(0, 110).replace(/\s+\S*$/, '') + '…' : first;
+  const { brief, condition, retry } = proposalSummary(x, amendment);
+  const long = !!amendment || x.text.trim() !== brief;
   return <>
     <div class="mc-origin">
       {tx('board.end_result.proposed')}
       {amendment && <> · {tx('board.end_result.replaces', { number: amendment.target })}</>}
     </div>
-    <h4 class="mc-decision-title">{retry ? tx('board.end_result.another_round') : title}</h4>
+    <h4 class="mc-decision-title">{brief}</h4>
+    {condition && <div class="mc-condition">{condition}</div>}
+    {retry && <small>{tx('board.end_result.another_round')}</small>}
     {rationale}
     {children}
     {amendment && <WordingDiff amendment={amendment} />}
@@ -482,7 +481,7 @@ function ServerStatement({ s, project, x, agreed, lead, questions, children, sta
         </button>}
         {!x.removed && <button type="button" class="mc-change" onClick={ask}>
           <Icon name="pencil" size={12} />
-          {tx('board.end_result.ask_the_lead')}
+          {x.pending ? 'Discuss with the lead' : tx('board.end_result.ask_the_lead')}
         </button>}
       </div>
       {was && x.earlier.map((e) => <p key={e.revision} class="mc-was">
@@ -520,11 +519,25 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
   const [choices, setChoices] = useState<Record<number, 'accept' | 'drop'>>({});
   const all = [...(er?.statements ?? [])].sort((a, b) => a.number - b.number);
   const statements = all.filter((x) => !x.exclusion && !x.pending);
-  const proposals = all.filter((x) => x.pending);
+  const proposals = all.filter((x) => x.pending && !x.removed && !x.droppedByOwner);
   const accept = proposals.filter((x) => choices[x.number] === 'accept').map((x) => x.number);
   const drop = proposals.filter((x) => choices[x.number] === 'drop').map((x) => x.number);
   const remaining = proposals.length - accept.length - drop.length;
   const pendingPane = useRef<HTMLElement>(null);
+  const [destination] = useQuery('proposal');
+  useEffect(() => {
+    if (!loaded || !destination || !proposals.some(x => String(x.number) === destination)) return;
+    showView();
+    const frame = requestAnimationFrame(() => {
+      const row = pendingPane.current?.querySelector<HTMLElement>(`[data-proposal="${destination}"]`)?.closest<HTMLElement>('.mc-st');
+      const pane = row?.closest<HTMLElement>('.mc-doc-body');
+      if (!row || !pane) return;
+      pane.scrollTop += row.getBoundingClientRect().top - pane.getBoundingClientRect().top - 16;
+      row.tabIndex = -1;
+      row.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [destination, loaded, er?.revision]);
   const jumpToDecision = () => {
     const group = pendingPane.current?.querySelector<HTMLElement>('.mc-decision[data-unanswered]');
     const pane = group?.closest<HTMLElement>('.mc-doc-body');
@@ -581,7 +594,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
         <p class="muted">{agreed ? tx('board.end_result.after_agreement') : tx('board.end_result.choose')}</p>
         <ol class="mc-sts">
           {proposals.map((x) => <ServerStatement statements={all} key={x.number} s={s} project={project} x={x} agreed={false} lead={lead} questions={questionsFor(x.number)}>
-            <div class="mc-decision" data-unanswered={choices[x.number] ? undefined : ""} role="radiogroup" aria-label={tx('board.end_result.decision', { number: x.number })}>
+            <div class="mc-decision" data-proposal={x.number} data-unanswered={choices[x.number] ? undefined : ""} role="radiogroup" aria-label={tx('board.end_result.decision', { number: x.number })}>
               {(['accept', 'drop'] as const).map((choice) => <label key={choice}>
                 <input type="radio" name={'proposal-' + x.number} checked={choices[x.number] === choice} disabled={!loaded || busy}
                   onChange={() => setChoices((old) => ({ ...old, [x.number]: choice }))} />

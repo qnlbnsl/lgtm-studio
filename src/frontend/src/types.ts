@@ -149,6 +149,8 @@ export interface MergeEvidence { tests: MergeCheck; review: MergeCheck; commits:
 /** How a merge reaches the base branch: a GitHub pull request, or the reason it is merged locally. */
 export interface MergeDelivery { mode: 'github' | string; url?: string; number?: number; state?: string; reason?: string; title?: string; body?: string }
 export interface Request {
+  /** Only on decision rows derived from the end result. Never sent as a request. */
+  proposalNumber?: number;
   id: Id; kind: RequestKind | string; agent: Id; project: Id; title: string; createdAt: Ms; status: 'open' | 'answered' | 'cancelled' | string;
   task?: Id; sprint?: Id; body?: string; blocks?: string; why?: string; statement?: number;
   brief?: string; summary?: string; recommendation?: string; recShort?: string; recWhy?: string; notice?: string | null;
@@ -287,6 +289,8 @@ export interface State {
   prefs: Prefs; drafts: Record<string, string>; pending: Record<string, any>; expanded: Record<string, boolean>;
   inspecting: Record<Id, string>; toasts: Toast[]; dialog: DialogState | null; phoneOffer: string | null;
   settings: Settings; ui: UiState; harnessCatalog: Record<string, Harness>;
+  // Only the numbers needed for navigation. The end result owns the wording and decisions.
+  pendingProposals?: Map<Id, number[]>;
   // The records.
   session: Session; conn: Connection;
   server: ServerState; joining: JoiningClient[];

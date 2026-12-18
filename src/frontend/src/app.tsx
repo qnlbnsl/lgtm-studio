@@ -18,7 +18,7 @@ import {
   Icon, cx, clamp, store, update, useStore, useRoute, useQuery, go, href, ago, useNow, useKey, useMedia, HOUR, isMac, live, guardStore, engineWrite, refusal, refuse, swap, parseRoute,
 } from './lib';
 import {
-  seed, emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, agentStatus, projectStatus,
+  seed, emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, ownerDecisions, pendingProposals, agentStatus, projectStatus,
   KIND_LABEL, requestLabel, routeForRequest, routeForAgent, legacyChatPath, byId, agentLabel, machineOf, HARNESSES, selectHarnessCatalog, questionsView, MAIN, isMain,
   agentTerminalPlace, stageWord,
 } from './data';
@@ -46,7 +46,7 @@ import { MachineWorktrees, ProjectCenter, ProjectWidgets } from './screens/cente
 import { MessagesTab, AgentsTab, seedBoard } from './screens/messages';
 import { WorkflowSettings, WorkflowTab, ActionsTab, StatusNav, actionsFailed, isFinishedPhase, seedWorkflow, ServerFinished, ServerStatusNav, ServerOverview, ServerReviews, useReviewBellEntries, useFailedFullRun } from './screens/workflow';
 import { actionsOffered } from './server/actions';
-import { inDefine, phaseName, projectStage, useStage, useWorkspaceTeams, workOffered } from './server/work-records';
+import { inDefine, phaseName, projectStage, useStage, useEveryStage, useWorkspaceTeams, workOffered } from './server/work-records';
 import { Machines, Harnesses, Notifications, ServiceSettings, SettingsShell, ProjectSettings, RealProjectSettings, ServerProjectGeneral, seedService, Saved, machineAction } from './screens/service';
 import { settingsOffered } from './server/settings';
 import { addonsOffered } from './server/addons';
@@ -169,7 +169,7 @@ function sidebarRepositories<T extends { r: Repo; projects: Project[] }>(s: Stat
   const seen = (id: Id, at: number | undefined) => { if (at && at > (latest.get(id) ?? 0)) latest.set(id, at); };
   for (const a of s.agents) seen(a.project, a.lastOutputAt ?? a.startedAt);
   const requests = new Map<Id, number>();
-  for (const q of answerableRequests(s)) { const repo = projectOf(s, q.project)?.repo; if (repo) requests.set(repo, (requests.get(repo) ?? 0) + 1); }
+  for (const q of ownerDecisions(s)) { const repo = projectOf(s, q.project)?.repo; if (repo) requests.set(repo, (requests.get(repo) ?? 0) + 1); }
   const ranked = rows.map((row, at) => {
     const agent = row.r.agent ? byId(s.agents, row.r.agent) : undefined;
     const working = !!agent && ['working', 'waiting', 'starting'].includes(agent.state);
@@ -191,7 +191,7 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
   const [everyRepository, setEveryRepository] = useState(false);
   // The filter keeps the projects with open requests, on the sample and on a server that runs agents.
   const only = (!repositoryMode || !!s.server.agentMode) && s.prefs.onlyNeedingYou;
-  const repos = s.repos.map((r) => ({ r, projects: s.projects.filter((p) => p.repo === r.id && !p.archived && (!only || answerableRequests(s, { project: p.id }).length)) })).filter((x) => !only || x.projects.length);
+  const repos = s.repos.map((r) => ({ r, projects: s.projects.filter((p) => p.repo === r.id && !p.archived && (!only || ownerDecisions(s, p.id).length)) })).filter((x) => !only || x.projects.length);
   if (!repos.length) return <div class="empty" data-empty style="padding:12px 8px">
     <strong>{tx('app.project_tree.no_open_requests')}</strong>
   </div>;
@@ -205,7 +205,7 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
   return <>{shown.map(({ r, projects }) => {
     const rk = 'repo:' + r.id; const ropen = s.expanded[rk] ?? false;
     const inChats = ropen && path.startsWith(`/r/${r.id}/chats`) && chatsOffered();
-    const rn = answerableRequests(s).filter((q) => projectOf(s, q.project)?.repo === r.id).length;
+    const rn = ownerDecisions(s).filter((q) => projectOf(s, q.project)?.repo === r.id).length;
     const hasFolders = repositoryMode ? !!r.folderRecords?.length : Object.keys(r.folders).length > 0;
     return <div key={r.id}>
       <TreeRow activity={activity.repos.get(r.id)} kind="repo" depth={0} open={ropen} onToggle={() => act.toggleExpanded(rk)} to={'/r/' + r.id} current={!inChats && (path === '/r/' + r.id || path.startsWith(`/r/${r.id}/`))} icon={<Icon name="folder-git-2" size={14} class="faint" />} label={r.name} state={!hasFolders && !repositoryMode ? <span class="faint">{tx('app.project_tree.not_set_up')}</span> : !ropen && rn ? rn : null} tone={hasFolders ? 'warn' : null} action={hasFolders && <button type="button" class="icon-btn sm hover-act" aria-label={tx('app.project_tree.new_project_in_name', { name: r.name })} data-tip={tx('app.project_tree.new_project_here')} data-tip-side="left" onClick={() => act.openDialog({ type: 'new-project', repo: r.id })}>
@@ -330,7 +330,7 @@ function MockControls({ s }: { s: State }) {
 const PEEK_DWELL = 1500;
 interface SidebarProps { s: State; route: Route; onNavigate?: () => void; peek: boolean; setPeek: (on: boolean) => void; terminalOpen: boolean; onTerminal: () => void; inactive: boolean }
 function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal, inactive }: SidebarProps) {
-  const n = answerableRequests(s).length; const failedNotes = (s.notifications || []).filter((x) => x.delivery === 'failed').length;
+  const n = ownerDecisions(s).length; const failedNotes = (s.notifications || []).filter((x) => x.delivery === 'failed').length;
   const is = (p: string) => route.path === p || route.path.startsWith(p + '/');
   const nav = (to: string, icon: string, label: string, extra?: ComponentChildren) => <a class="nav-item" href={href(to)} aria-current={is(to) ? 'page' : undefined}>
     <Icon name={icon} size={15} />
@@ -506,7 +506,7 @@ function openLeadColumn(s: State, projectId: string) {
 }
 function Bell({ s }: { s: State }) {
   const now = useNow();
-  const open = answerableRequests(s);
+  const open = ownerDecisions(s);
   const scope = server.captureSession();
   // Agents that a restart of the client ended, one entry for each project, above the failed requests.
   const lost = lostAgents(s, now).map(({ projectId, projectName, machineName, count, lostAt, repoId }) => {
@@ -547,9 +547,9 @@ function Bell({ s }: { s: State }) {
   // first. It opens the agent's terminal in the place that shows it. An agent with an open request shows by the request
   // (issue 1931). The requests keep their cap and Home lists the rest; every dialog stays selectable here, because Home
   // has no row for it.
-  const requestWaits = open.map((r) => ({ at: r.createdAt, entry: { id: `open:${r.id}`, label: <><span class={cx('kind', r.kind)} style="margin-right:6px">{KIND_LABEL[r.kind]}</span>{requestLabel(r)}</>, sub: <span class={now - r.createdAt >= HOUR ? 'warn-text' : ''}>{ago(r.createdAt, now)}</span>, onSelect: () => go(routeForRequest(s, r)) } }))
+  const requestWaits = open.map((r) => ({ at: r.createdAt, entry: { id: `open:${r.id}`, label: <><span class={cx('kind', r.kind)} style="margin-right:6px">{KIND_LABEL[r.kind]}</span>{requestLabel(r)}</>, sub: r.proposalNumber !== undefined ? projectOf(s, r.project)?.name : <span class={now - r.createdAt >= HOUR ? 'warn-text' : ''}>{ago(r.createdAt, now)}</span>, onSelect: () => go(routeForRequest(s, r)) } }))
     .sort((x, y) => x.at - y.at);
-  const dialogWaits = s.agents.filter((a) => a.dialog !== undefined && a.state !== 'stopped' && a.state !== 'failed' && !open.some((r) => r.agent === a.id)).map((a) => {
+  const dialogWaits = s.agents.filter((a) => a.dialog !== undefined && a.state !== 'stopped' && a.state !== 'failed' && !open.some((r) => r.proposalNumber === undefined && r.agent === a.id)).map((a) => {
     const at = a.dialogSince ?? now;
     const place: TerminalPlace = agentTerminalPlace(s, a);
     return { at, entry: { id: `dialog:${a.id}`, label: <><span class="kind question" style="margin-right:6px">{KIND_LABEL.question}</span>{a.name}: {a.dialog!.split('\n').map((line) => line.trim()).filter(Boolean).join(' · ')}</>,
@@ -864,6 +864,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
   const other = s.ui.panelAgent && agentOf(s, s.ui.panelAgent);
   const side = other && other.project === project.id && other.id !== chatAgent?.id ? other : null;
   const open = answerableRequests(s, { project: project.id }).length;
+  const proposals = pendingProposals(s, project).length;
   const tabs: TabItem[] = [
     // One place: the end result while the project is being defined, and the board from then on.
     // A defined project's end result opens from Status.
@@ -871,7 +872,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     !live.on && (real || homeTab(s, project) === 'center') && { id: 'center', label: tx('app.project_view.page_name.center'), icon: 'layout-dashboard', short: true },
     real && chatsOffered() && { id: 'chats', label: tx('chats.tab') },
     (live.on || real || homeTab(s, project) !== 'end-result') && { id: 'board', label: tx('app.project_navigation.board') },
-    !live.on && (project.importRequestId || homeTab(s, project) === 'end-result') && { id: 'end-result', label: project.importRequestId ? (realDefined ? 'Deliverables' : 'Requirements') : tx('app.project_navigation.end_result') },
+    !live.on && (proposals || project.importRequestId || homeTab(s, project) === 'end-result') && { id: 'end-result', count: proposals, tone: 'warn', label: project.importRequestId ? (realDefined ? 'Deliverables' : 'Requirements') : tx('app.project_navigation.end_result') },
     // The mock has a view for the questions of a project. The live website does not have it yet.
     !live.on && { id: 'questions', label: tx('app.project_navigation.questions'), count: waitingQuestions(s, project.id).length, tone: 'warn' },
     // The view says where the project is, so its tab carries the stage. The address keeps its old name.
@@ -1157,6 +1158,7 @@ function App() {
   useEffect(() => { if (live.on && s.session.status === 'in' && (route.parts[0] === 'login' || s.session.firstRun && route.parts[0] !== 'setup')) go(s.session.firstRun ? '/setup' : '/home'); }, [s.session.status, s.session.firstRun, route.path]);
   // Every screen that reads a team names it, so a server's teams stay open for every project.
   useWorkspaceTeams(s);
+  useEveryStage(s);
   // A signed-in page reads the server's records before it shows a screen that needs them.
   useEffect(() => { if (!live.on && s.server.status === 'ready' && s.session.status === 'in' && !s.server.synced) server.ensureReading(); }, [s.server.status, s.session.status, s.server.synced]);
   // The website has no server until one answers at an address. Before the first address, the welcome asks how Studio runs.
