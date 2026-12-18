@@ -568,13 +568,13 @@ func TestCodexApprovesBoardTools(t *testing.T) {
 	for _, tool := range append(slices.Clone(wantLeadTools), "claim_task", "finish_task") {
 		calls := &codexCalls{}
 		calls.observe(&toolFrame{id: "call-1", start: true, mcp: true, server: toolsServerName, tool: tool, status: "in_progress"})
-		if !calls.approves(acpPermission{mcpApproval: true, callID: "call-1"}) {
+		if !calls.approves(acpPermission{mcpApproval: true, callID: "call-1"}, slices.Concat(leadToolNames, workerToolNames)) {
 			t.Fatalf("a Codex call of %s was not approved", tool)
 		}
 	}
 	calls := &codexCalls{}
 	calls.observe(&toolFrame{id: "call-1", start: true, mcp: true, server: toolsServerName, tool: "decide_statement", status: "in_progress"})
-	if calls.approves(acpPermission{mcpApproval: true, callID: "call-1"}) {
+	if calls.approves(acpPermission{mcpApproval: true, callID: "call-1"}, slices.Concat(leadToolNames, workerToolNames)) {
 		t.Fatal("a Codex call of a tool that the server lgtm does not offer was approved")
 	}
 }

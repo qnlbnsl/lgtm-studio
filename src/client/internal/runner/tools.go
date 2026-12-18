@@ -1043,7 +1043,7 @@ func (s *acpSession) allowsTool(pending *acpPending, request acpPermission) bool
 	if profile.toolsMarkedByServer {
 		return request.server == toolsServerName
 	}
-	return pending != nil && pending.output != nil && pending.output.sink.calls.approves(request)
+	return pending != nil && pending.output != nil && pending.output.sink.calls.approves(request, s.setup.toolNames)
 }
 
 const proposeModelsTool = "propose_models"

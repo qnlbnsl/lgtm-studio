@@ -310,6 +310,31 @@ func TestSprint5PermissionRefusal(t *testing.T) {
 		})
 	}
 
+	// An allowed call of the start's own tool server leaves no note, as on Claude Code, where the
+	// adapter marks the server in the request. Before issue 2379 the runner allowed the call and
+	// still wrote the note "permission refused".
+	t.Run("allowed_tool_leaves_no_note", func(t *testing.T) {
+		script := acpAutoScript().turn(acpFixtureGoal).frame(acpFields{"id": 74, "method": "session/request_permission", "params": acpFields{
+			"sessionId": acpFixtureSession, "toolCall": acpFields{"toolCallId": "call-a", "title": "architecture_overview",
+				"_meta": acpFields{"claudeCode": acpFields{"mcpServer": acpFields{"name": "lgtm"}}}},
+			"options": []acpFields{acpPermissionOption("allow", "allow_once"), acpPermissionOption("deny", "reject_once")},
+		}}).permissionReply("allow").mark("permission-reply").reply(acpFields{"stopReason": "end_turn"})
+		f := build.start(t, script)
+		session := f.autoSession(t)
+		session.setup.Tools = &acpToolServer{Command: "lgtm-tools"}
+		session.setup.toolNames = architectureToolNames
+		recorded := new(outputEventRecorder)
+		outcome := requireACPPrompt(t, f, session, acpFixtureGoal, acpPermissionOutput(recorded))
+		f.requirePermissionReply(t, "74", "allow")
+		requireACPOutcome(t, f.ctx, outcome, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+		f.requireMarker(t, "permission-reply")
+		for _, event := range recorded.snapshot() {
+			if event.GetThreadOutput().GetNote() != nil {
+				t.Fatalf("an allowed call left the note %v", event.GetThreadOutput().GetNote())
+			}
+		}
+	})
+
 	t.Run("cancelled_turn_retires_request_and_reuses_session", func(t *testing.T) {
 		const nextPrompt = "Second prompt in the same session."
 		script := acpAutoScript().turn(acpFixtureGoal).mark("first-goal").
@@ -333,7 +358,13 @@ func TestSprint5PermissionRefusal(t *testing.T) {
 		terminal = requireACPPrompt(t, f, session, nextPrompt, output)
 		requireACPOutcome(t, f.ctx, terminal, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
 		f.requireMarker(t, "second-goal")
-		requireACPPermissionNote(t, recorded, true)
+		// The cancellation answered the request, and the runner refused nothing by itself, so the
+		// thread gets no note "permission refused" (issue 2379).
+		for _, event := range recorded.snapshot() {
+			if event.GetThreadOutput().GetNote() != nil {
+				t.Fatalf("a request that the cancellation answered left the note %v", event.GetThreadOutput().GetNote())
+			}
+		}
 		requireACPMethods(t, f.wire, "initialize", "session/new", "session/set_config_option", "session/prompt", "session/cancel", "session/prompt")
 	})
 }

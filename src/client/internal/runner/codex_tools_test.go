@@ -284,3 +284,101 @@ func TestCodexSteering(t *testing.T) {
 		requireSteerOrder(t, f.reports.snapshot(), steerEnded(1), steerDelivered(2, deliveryBeganTurn), steerEnded(2))
 	})
 }
+
+// TestCodexApprovesArchitectureTools reproduces the failed scan of 2026-12-18: Codex asked to
+// approve each Architecture call and the runner held it for the owner, because the eight tools were
+// missing from a hand-kept list. Approval now follows the start's own tool set. Codex asks about
+// one call by its identifier, or about the server when several calls wait.
+func TestCodexApprovesArchitectureTools(t *testing.T) {
+	offered := toolScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE}.names()
+	var calls codexCalls
+	for _, tool := range wantArchitectureTools {
+		calls.observe(&toolFrame{id: tool, start: true, mcp: true, server: toolsServerName, tool: tool, status: "in_progress"})
+		if !calls.approves(acpPermission{mcpApproval: true, callID: tool}, offered) {
+			t.Errorf("a Codex call of %s was not approved", tool)
+		}
+	}
+	// Eight calls wait together, and Codex asks about the server.
+	several := acpPermission{mcpApproval: true, serverName: toolsServerName}
+	if !calls.approves(several, offered) {
+		t.Error("the waiting Architecture calls were not approved together")
+	}
+	// The Architecture tools are not approved for any other role, and no other role's tool is
+	// approved for the Architecture agent.
+	for number := range linkv1.AgentToolSet_name {
+		set := linkv1.AgentToolSet(number)
+		if set == linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE {
+			continue
+		}
+		for _, other := range []toolScope{{toolSet: set}, {toolSet: set, repositoryChat: true}, {toolSet: set, importLead: true}} {
+			if calls.approves(acpPermission{mcpApproval: true, callID: "architecture_submit_plan"}, other.names()) {
+				t.Errorf("the set %s approved architecture_submit_plan", set)
+			}
+		}
+	}
+	for _, foreign := range []string{"start_worker", "post", "run_action", "openpencil"} {
+		var one codexCalls
+		one.observe(&toolFrame{id: "x", start: true, mcp: true, server: toolsServerName, tool: foreign, status: "in_progress"})
+		if one.approves(acpPermission{mcpApproval: true, callID: "x"}, offered) {
+			t.Errorf("the Architecture agent was approved %s", foreign)
+		}
+	}
+	// A tool with the Architecture prefix that the set does not offer is held, alone or among
+	// approved calls, and it does not make the earlier calls unapproved by their identifiers.
+	calls.observe(&toolFrame{id: "unknown", start: true, mcp: true, server: toolsServerName, tool: "architecture_unknown", status: "in_progress"})
+	if calls.approves(acpPermission{mcpApproval: true, callID: "unknown"}, offered) || calls.approves(several, offered) {
+		t.Error("Codex approved an unknown tool with the Architecture prefix")
+	}
+	if !calls.approves(acpPermission{mcpApproval: true, callID: "architecture_show"}, offered) {
+		t.Error("an unknown call made a known waiting call unapproved")
+	}
+	// Without the approval mark, or without an offered set, nothing is approved.
+	if calls.approves(acpPermission{callID: "architecture_show"}, offered) || calls.approves(acpPermission{mcpApproval: true, callID: "architecture_show"}, nil) {
+		t.Error("an unmarked request or a start without tools was approved")
+	}
+	// Another server's call with an Architecture name is not approved.
+	var elsewhere codexCalls
+	elsewhere.observe(&toolFrame{id: "o", start: true, mcp: true, server: "owner", tool: "architecture_overview", status: "in_progress"})
+	if elsewhere.approves(acpPermission{mcpApproval: true, callID: "o"}, offered) ||
+		elsewhere.approves(acpPermission{mcpApproval: true, serverName: "owner"}, offered) {
+		t.Error("a call of another server was approved")
+	}
+}
+
+// TestToolInventoryHasNoDrift keeps the three lists of a tool together: every tool that a set
+// offers has a definition that the tool server lists, every definition is offered by some set, and
+// Codex approves every offered tool of every set by its call. A new tool that misses one of them
+// fails here, not in an owner's session.
+func TestToolInventoryHasNoDrift(t *testing.T) {
+	defined := map[string]bool{}
+	for _, definition := range toolDefinitions() {
+		name, _ := definition["name"].(string)
+		defined[name] = true
+	}
+	offered := map[string]bool{}
+	for number := range linkv1.AgentToolSet_name {
+		set := linkv1.AgentToolSet(number)
+		for _, scope := range []toolScope{{toolSet: set}, {toolSet: set, repositoryChat: true}, {toolSet: set, importLead: true}} {
+			names := scope.names()
+			for _, name := range names {
+				offered[name] = true
+				if !defined[name] {
+					t.Errorf("the set %s offers %s, which has no definition", set, name)
+				}
+				var calls codexCalls
+				calls.observe(&toolFrame{id: "c", start: true, mcp: true, server: toolsServerName, tool: name, status: "in_progress"})
+				if !calls.approves(acpPermission{mcpApproval: true, callID: "c"}, names) {
+					t.Errorf("Codex does not approve %s for the set %s", name, set)
+				}
+			}
+			if len(scope.definitions()) != len(names) {
+				t.Errorf("the set %s lists %d definitions for %d names", set, len(scope.definitions()), len(names))
+			}
+		}
+	}
+	for name := range defined {
+		if !offered[name] {
+			t.Errorf("the definition %s is offered by no set", name)
+		}
+	}
+}
