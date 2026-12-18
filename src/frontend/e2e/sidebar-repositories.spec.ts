@@ -44,7 +44,10 @@ async function openNavigation(page: Page) {
 
 /** Takes a screenshot after the drawer and the rows stop moving. */
 async function shoot(page: Page, path: string) {
-  await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
+  // The activity dots keep pulsing for the entire time a team is working.
+  await page.evaluate(() => Promise.all(document.getAnimations()
+    .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+    .map((animation) => animation.finished)));
   await page.screenshot({ path });
 }
 

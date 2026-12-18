@@ -15,7 +15,7 @@ import { render, type ComponentChildren, type ComponentType } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { FailedClientRequestKind } from '@lgtm/api/clients';
 import {
-  Icon, cx, clamp, store, update, useStore, useRoute, go, href, ago, useNow, useKey, useMedia, HOUR, isMac, live, guardStore, engineWrite, refusal, refuse, swap, parseRoute,
+  Icon, cx, clamp, store, update, useStore, useRoute, useQuery, go, href, ago, useNow, useKey, useMedia, HOUR, isMac, live, guardStore, engineWrite, refusal, refuse, swap, parseRoute,
 } from './lib';
 import {
   seed, emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, agentStatus, projectStatus,
@@ -31,7 +31,7 @@ import { Home, AllProjects } from './screens/home';
 import { Board, SprintPage, TaskPage, TeamPage, AgentPage, RepoPage, ServerTeams, ServerTeamPage } from './screens/project';
 import { ChatTab, RealAgentThread } from './screens/chat';
 import { QuestionsTab, questionsOf, waitingQuestions } from './screens/questions';
-import { ProjectShell, StageMark, TalkToggle, TalkPick, showView, EndResultView, leadAsShown } from './screens/mission';
+import { ProjectShell, StageMark, TalkToggle, TalkPick, showLead, showView, EndResultView, leadAsShown } from './screens/mission';
 import { seedDefine, homeTab } from './define';
 import { GitTab, seedGit } from './screens/git';
 import { FilesTab, ServerFilesTab } from './screens/files';
@@ -98,10 +98,11 @@ function TreeActivity({ activity }: { activity: Activity }) {
 
 interface TreeRowProps {
   activity?: Activity | undefined;
+  onLeadClick?: () => boolean;
   kind: string; depth: number; open?: boolean; onToggle?: () => void; to: string; current: boolean; icon: ComponentChildren; label: string;
   state?: ComponentChildren; tone?: string | null; children?: ComponentChildren; title?: string; action?: ComponentChildren;
 }
-function TreeRow({ activity, kind, depth, open, onToggle, to, current, icon, label, state, tone, children, title, action }: TreeRowProps) {
+function TreeRow({ activity, onLeadClick, kind, depth, open, onToggle, to, current, icon, label, state, tone, children, title, action }: TreeRowProps) {
   // A single click on the row opens it. The arrow, or a double click on the row, folds it.
   return <div class={cx('tree-row', kind)} aria-current={current ? 'page' : undefined} style={{ paddingLeft: 4 + depth * 14 + 'px' }} onDblClick={onToggle ? (e) => { if (!(e.target as Element).closest('.twist, .hover-act')) { e.preventDefault(); onToggle(); } } : undefined}>
     {onToggle
@@ -109,7 +110,9 @@ function TreeRow({ activity, kind, depth, open, onToggle, to, current, icon, lab
         <Icon name="chevron-right" size={13} />
       </button>
       : <span class="twist none" />}
-    <a href={href(to)} title={title || label}>{icon}<span class="label" data-space-waive="clipped-value">{label}</span></a>
+    <a href={onLeadClick ? '#' + to : href(to)} title={title || label} onClick={onLeadClick && ((e) => {
+      if (!e.defaultPrevented && !e.button && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && onLeadClick()) e.preventDefault();
+    })}>{icon}<span class="label" data-space-waive="clipped-value">{label}</span></a>
     {activity && <TreeActivity activity={activity} />}
     {state && <span class={cx('state', tone, !!action && 'hover-hide')}>{state}</span>}
     {action}
@@ -146,8 +149,8 @@ function RepositoryChatRows({ s, repoId, path }: { s: State; repoId: string; pat
   </div>;
 }
 // An agent of a project on a server below its lead: a worker or a team lead.
-function ServerWorkerRow({ s, worker, depth, current }: { s: State; worker: ReturnType<typeof projectWorkers>[number]; depth: number; current: boolean }) {
-  return <TreeRow kind="agent" depth={depth} to={routeForAgent(s, worker)} current={current}
+function ServerWorkerRow({ s, worker, depth, current, link }: { link?: LeadLink | undefined; s: State; worker: ReturnType<typeof projectWorkers>[number]; depth: number; current: boolean }) {
+  return <TreeRow kind="agent" depth={depth} {...(link || { to: routeForAgent(s, worker) })} current={current}
     icon={<Avatar agent={worker} s={s} size="sm" status={false} />} label={worker.name} title={worker.name + ' · ' + agentRunsLine(s, worker)}
     {...workerTreeState(s, worker)} />;
 }
@@ -178,7 +181,11 @@ function sidebarRepositories<T extends { r: Repo; projects: Project[] }>(s: Stat
   const kept = new Set(ranked.slice(0, SIDEBAR_REPOSITORIES).map((x) => x.row));
   return rows.filter((row) => kept.has(row) || row.r.id === open);
 }
+type LeadLink = Pick<TreeRowProps, 'to' | 'onLeadClick'>;
+
 function ProjectTree({ s, route, activity }: { s: State; route: Route; activity: ReturnType<typeof projectActivity> }) {
+  const [, setLead] = useQuery('lead');
+  const panel = agentOf(s, s.ui.panelAgent);
   const path = route.path; const pinned = s.prefs.pinned || [];
   const repositoryMode = s.server.repositoryMode;
   const [everyRepository, setEveryRepository] = useState(false);
@@ -212,29 +219,54 @@ function ProjectTree({ s, route, activity }: { s: State; route: Route; activity:
           const pk = 'project:' + p.id; const popen = s.expanded[pk] ?? false;
           const ps = projectStatus(s, p); const lead = leadAsShown(leadOf(s, p)); const ls = agentStatus(s, lead);
           const inProject = route.parts[0] === 'p' && route.parts[1] === p.id;
-          const onLead = inProject && route.parts[2] === 'conversation' && (!route.parts[3] || route.parts[3] === lead.id);
+          // A conversation address owns the entire view. Other views can keep
+          // their tab, filters and scroll position while the conversation changes.
+          const beside = inProject && !!route.parts[2] && route.parts[2] !== 'conversation';
+          const home = `/p/${p.id}/${homeTab(s, p)}`;
+          const leadLink = (id: string | null): LeadLink => {
+            const query = new URLSearchParams(beside ? route.query : undefined);
+            if (id) query.set('lead', id); else query.delete('lead');
+            const base = beside ? '/' + route.parts.map(encodeURIComponent).join('/') : home;
+            return {
+              to: base + (query.size ? '?' + query : ''),
+              onLeadClick: () => {
+                if (beside) setLead(id);
+                else leadColumnArrival = home.replace(/\/$/, '');
+                showLead(s, id);
+                return beside;
+              },
+            };
+          };
+          const mainLink = live.on ? { to: home } : leadLink(null);
+          const thread = inProject && route.parts[2] === 'conversation';
+          const active = thread ? route.parts[3] || lead.id
+            : beside && !live.on ? (panel?.project === p.id ? panel.id : lead.id) : null;
+          const projectSelected = inProject && (!popen || !active) && !['chat', 'team'].includes(route.parts[2]!);
           // On a server the project lead's own team is the lead's row. Each team of a team lead has a row of its own,
           // with its lead and the lead's workers under it, and the project lead's workers stay beside the lead.
           const teams = teamsOf(s, p.id).filter((t) => !s.server.agentMode || t.lead !== p.lead);
           const inTeamRow = new Set(s.server.agentMode ? teams.map((t) => t.id) : []);
           return <div key={p.id}>
-            <TreeRow activity={activity.projects.get(p.id)} kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} to={`/p/${p.id}/${homeTab(s, p)}`} current={inProject && !['chat', 'team'].includes(route.parts[2]!) && !(s.server.agentMode && route.parts[2] === 'conversation')} label={p.name} icon={null} state={ps.n ? ps.n : <span class="faint">{stageWord(p.stage)}</span>} tone={ps.n ? 'warn' : null} action={!live.on && <button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={pinned.includes(p.id) ? tx('app.project_tree.unpin_label', { name: p.name }) : tx('app.project_tree.pin_label', { name: p.name })} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
+            <TreeRow activity={activity.projects.get(p.id)} kind={cx('project', p.naming && 'naming')} depth={1} open={popen} onToggle={() => act.toggleExpanded(pk)} {...mainLink} current={projectSelected} label={p.name} icon={null} state={ps.n ? ps.n : <span class="faint">{stageWord(p.stage)}</span>} tone={ps.n ? 'warn' : null} action={!live.on && <button type="button" class="icon-btn sm hover-act" aria-pressed={pinned.includes(p.id)} aria-label={pinned.includes(p.id) ? tx('app.project_tree.unpin_label', { name: p.name }) : tx('app.project_tree.pin_label', { name: p.name })} data-tip={pinned.includes(p.id) ? tx('app.project_tree.unpin') : tx('app.project_tree.pin')} data-tip-side="left" onClick={() => act.togglePin(p.id)}>
                 <Icon name={pinned.includes(p.id) ? 'pin-off' : 'pin'} size={13} />
               </button>} />
             {popen && <div class="tree-children" style="--guide:27px">
-              <TreeRow kind="agent" depth={2} to={`/p/${p.id}/conversation/${lead.id}`} current={onLead} icon={<Avatar agent={lead} s={s} size="sm" />} label={tx('app.project_tree.project_lead')} title={s.server.agentMode ? tx('app.project_tree.project_lead') + ' · ' + agentRunsLine(s, lead) : undefined} state={ls.tone ? ls.word.replace('Waiting on ', '') : null} tone={ls.tone} />
+              <TreeRow kind="agent" depth={2} {...(live.on ? { to: `/p/${p.id}/conversation/${lead.id}` } : mainLink)} current={active === lead.id} icon={<Avatar agent={lead} s={s} size="sm" />} label={tx('app.project_tree.project_lead')} title={s.server.agentMode ? tx('app.project_tree.project_lead') + ' · ' + agentRunsLine(s, lead) : undefined} state={ls.tone ? ls.word.replace('Waiting on ', '') : null} tone={ls.tone} />
               {s.server.agentMode && projectWorkers(s, p).filter((worker) => !inTeamRow.has(worker.team ?? '')).map((worker) => <ServerWorkerRow key={worker.id} s={s} worker={worker} depth={2}
                 current={inProject && route.parts[2] === 'conversation' && route.parts[3] === worker.id} />)}
               {teams.map((t) => {
+                const owner = t.lead ? agentOf(s, t.lead) : agentsOfTeam(s, t.id).find((a) => a.role === 'team-lead');
+                const link = !live.on && owner?.role === 'team-lead' && owner.project === p.id ? leadLink(owner.id) : undefined;
                 const tk = 'team:' + t.id; const topen = s.expanded[tk] ?? false; const tn = answerableRequests(s, { team: t.id }).length;
                 return <div key={t.id}>
-                  <TreeRow activity={activity.teams.get(t.id)} kind="team" depth={2} open={topen} onToggle={() => act.toggleExpanded(tk)} to={`/p/${p.id}/team/${t.id}`} current={inProject && route.parts[2] === 'team' && route.parts[3] === t.id} icon={<Icon name="users" size={13} class="faint" />} label={teamName(t)} state={!topen && tn ? tn : null} tone="warn" />
+                  <TreeRow activity={activity.teams.get(t.id)} kind="team" depth={2} open={topen} onToggle={() => act.toggleExpanded(tk)} {...(link || { to: `/p/${p.id}/team/${t.id}` })} current={link ? !topen && active === owner?.id : inProject && route.parts[2] === 'team' && route.parts[3] === t.id} icon={<Icon name="users" size={13} class="faint" />} label={teamName(t)} state={!topen && tn ? tn : null} tone="warn" />
                   {topen && <div class="tree-children" style="--guide:41px">
                     {agentsOfTeam(s, t.id).map((a) => {
-                    if (s.server.agentMode) return <ServerWorkerRow key={a.id} s={s} worker={a as ReturnType<typeof projectWorkers>[number]} depth={3}
-                      current={inProject && route.parts[2] === 'conversation' && route.parts[3] === a.id} />;
+                    const agentLink = a.role === 'team-lead' && !live.on ? leadLink(a.id) : undefined;
+                    if (s.server.agentMode) return <ServerWorkerRow link={agentLink} key={a.id} s={s} worker={a as ReturnType<typeof projectWorkers>[number]} depth={3}
+                      current={active === a.id} />;
                     const st = agentStatus(s, a);
-                    return <TreeRow key={a.id} kind="agent" depth={3} to={routeForAgent(s, a)} current={inProject && route.parts[2] === 'conversation' && route.parts[3] === a.id} icon={<Avatar agent={a} s={s} size="sm" />} label={a.name} title={a.activity || st.word} state={st.tone ? st.word.replace('Stopped · ', '') : null} tone={st.tone} />;
+                    return <TreeRow key={a.id} kind="agent" depth={3} {...(agentLink || { to: routeForAgent(s, a) })} current={active === a.id} icon={<Avatar agent={a} s={s} size="sm" />} label={a.name} title={a.activity || st.word} state={st.tone ? st.word.replace('Stopped · ', '') : null} tone={st.tone} />;
                   })}
                   </div>}
                 </div>;
@@ -459,7 +491,7 @@ function Sidebar({ s, route, onNavigate, peek, setPeek, terminalOpen, onTerminal
 }
 
 // ---- top bar ------------------------------------------------------------------
-// The project whose lead column the bell asked for. The real project's shell keeps the column open when it arrives
+// The project whose lead column the bell or sidebar asked for. The real project's shell keeps the column open when it arrives
 // there, instead of showing the view as a change of address on a narrow screen otherwise does.
 let leadColumnArrival: string | undefined;
 function openLeadColumn(s: State, projectId: string) {
@@ -1014,7 +1046,7 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
     return <div class="workspace"><div class="view">
       <RealProjectShell s={s} lead={talkTo} column={column} route={route} home={home} flush={fill || serverTerm} list={!!realPage && (tab === 'message-board' || tab === 'questions') || serverCode} tabrow={<nav class="tabrow"
         aria-label={tx('app.project_view.project_views')} onClick={(e) => { if ((e.target as Element).closest('.tab')) showView(); }}>
-        <TalkToggle s={s} home={home} locked={false} {...(serverAgentDetails && { who: talkTo.name, short: talkTo.name })} />
+        <TalkToggle s={s} home={home} locked={false} {...(talkTo.id !== lead.id && { who: talkTo.name, short: talkTo.name })} />
         {!serverAgentDetails && <TalkPick s={s} project={project} current={talkTo} />}
         <Tabs tabs={tabs} current={current} base={`/p/${project.id}/`} />
       </nav>}>

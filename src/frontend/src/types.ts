@@ -93,7 +93,7 @@ export interface Project {
 /** Which harness, model and effort each kind of work uses in a project. */
 export interface ProjectAssignment { state: string; rows: Record<string, { harness: string; model: string; effort: string | null }>; changed?: string[] }
 export interface Team {
-  id: Id; project: Id; stage: Stage; area: string | null; branch: string; needToKnow?: boolean; name?: string; forSprint?: Id; sprintIds?: Id[]; [more: string]: unknown;
+  id: Id; lead?: Id; project: Id; stage: Stage; area: string | null; branch: string; needToKnow?: boolean; name?: string; forSprint?: Id; sprintIds?: Id[]; [more: string]: unknown;
 }
 export type Role = 'project-lead' | 'team-lead' | 'builder' | 'reviewer' | 'tester' | 'test-writer' | 'designer' | 'planner' | string;
 export interface AgentFailure { reason: string; fix?: string; machine?: Id; subscription?: Id; [more: string]: unknown }

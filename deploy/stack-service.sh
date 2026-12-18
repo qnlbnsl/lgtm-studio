@@ -402,7 +402,7 @@ client_installer() {
 # of another.
 update_client() {
     local client_unit=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/lgtm-client.service
-    local client_state joined address
+    local client_state joined address managed
     if [[ ! -f $client_unit ]]; then
         printf 'no client is installed on this computer; the update left the client out\n'
         return 0
@@ -414,6 +414,14 @@ update_client() {
     if [[ -z $joined || ${joined%/} != "$address" ]]; then
         printf 'the client of this computer has not joined %s at %s; the update left the client out\n' \
             "$name" "${address:-its address}"
+        return 0
+    fi
+    # The managed client reconciles its binary on connection. Running the installer
+    # here can restart it a second time while it is reattaching to its agents.
+    managed=$(sed -n 's/^Environment=LGTM_MANAGED_CLIENT=//p' "$client_unit" | tail -n 1)
+    if [[ $managed == /* && -f $managed && -x $managed ]] &&
+        grep -Fqx -- "ExecStart=$managed run --wait-for-join" "$client_unit"; then
+        printf '%s\n' 'the server manages this client and updates it when it connects'
         return 0
     fi
     printf '%s\n' 'updating the client of this computer; its agents keep running'

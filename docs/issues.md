@@ -4905,3 +4905,28 @@ An ordinary click still reaches the running program.
 Control and C still interrupt the program when nothing is selected.
 The clipboard stays on the device that displays Studio.
 This works in personal mode and when connected to a shared server.
+
+## 2360. Two restarts interrupted the recovery of reviewer sessions
+
+On 2026-12-17, the local installer restarted a client while it was recovering sessions after a server update.
+The reviewers kept their recorded verdicts, but their sessions showed an error.
+On a shared server, the update now leaves a working managed client to the server.
+Older local installations still use the installer.
+Personal mode does not run this stack update.
+
+## 2361. Choosing a team in the sidebar left the project lead in the chat
+
+On 2026-12-17, choosing a team opened its details with the wrong conversation.
+Choosing the project lead opened a full conversation and hid the current view.
+The sidebar now uses the same conversation selection as the lead menu.
+The team and its lead open the team conversation.
+The project and its lead restore the project conversation.
+The current project view keeps its filters.
+On a phone, closing the conversation reveals that view again.
+Personal and connected projects use the same controls.
+
+## 2362. A sidebar test waited for an activity indicator to stop
+
+On 2026-12-17, the large repository list test waited for every animation before taking a screenshot.
+The activity indicator repeats while a team is working.
+The desktop and phone checks now wait only for animations that finish.
