@@ -286,3 +286,8 @@ These changes apply to personal and shared installations.
 On 2026-12-17, the development amendment to link revision 4 added optional preview selection to `ReadDesignRecordRequest`.
 A preview selects a screen or component in the caller's saved record.
 The response includes the revision, commit and browser observations.
+
+On 2026-12-17, the development amendment to link revision 4 added the optional TerminalView call at field 50.
+In every deployment mode, only the page holding input for the machine shell can replace or clear its current view.
+The assistant can read the latest page, subpage, project and repository identifiers and window size for up to 45 seconds.
+The older client can still run the shell without this tool.

@@ -82,7 +82,7 @@ function fixture() {
   const record = (method: string, context: HandlerContext, body: Record<string, unknown>) => {
     calls.push({ method, key: context.requestHeader.get('Lgtm-Request-Key'), body });
   };
-  const state = { nextWrite: undefined as 'outOfOrder' | 'lostReply' | undefined, settings: { revision: 1n, terminalsEnabled: false } as Record<string, unknown> & { revision: bigint }, thread: [] as object[] };
+  const state = { viewTool: false, nextWrite: undefined as 'outOfOrder' | 'lostReply' | undefined, settings: { revision: 1n, terminalsEnabled: false } as Record<string, unknown> & { revision: bigint }, thread: [] as object[] };
   const shells = new Map<string, Shell>();
   const terminalFeed = stream<object>();
   const settingsFeed = stream<object>();
@@ -191,6 +191,10 @@ function fixture() {
             else yield frame;
           }
         })();
+      },
+      reportTerminalView: (request, context) => {
+        record('reportTerminalView', context, { terminalId: request.terminalId, attachId: request.attachId, view: request.view });
+        return { toolReady: state.viewTool };
       },
       uploadTerminalImage: (request, context) => {
         record('uploadTerminalImage', context, { terminalId: request.terminalId, attachId: request.attachId, size: request.image.length });
@@ -605,13 +609,14 @@ terminalTest('Super chat respects the terminal switch', async ({ page, site }) =
 
 terminalTest('Super chat opens the native Claude picker without a session ID', async ({ page, site }) => {
   turnOn(site.server);
+  site.server.state.viewTool = true;
   await page.goto(`${site.origin}/#${root}/conversation`);
   await page.getByRole('button', { name: 'Open Studio chat' }).click();
   const chat = page.getByRole('dialog', { name: 'Studio chat' });
   await chat.getByRole('button', { name: 'Super chat' }).click();
   await chat.locator('select').filter({ has: page.locator('option[value="claude"]') }).selectOption('claude');
   await chat.getByRole('button', { name: 'Open on Terminal machine' }).click();
-  await expect.poll(() => written(site.server, 'tt-term-1').map((c) => c.body.data).join('')).toBe('claude --resume\r');
+  await expect.poll(() => written(site.server, 'tt-term-1').map((c) => c.body.data).join('')).toBe('claude --resume --mcp-config "$STUDIO_VIEW_CLAUDE"\r');
 });
 
 terminalTest('a resized Super chat fits its terminal and remembers its size across reloads', async ({ page, site }) => {
@@ -766,3 +771,27 @@ for (const platform of ['MacIntel', 'Linux x86_64']) {
     await expect.poll(writes).toContain('\x03');
   });
 }
+
+terminalTest('Super chat shares only the current Studio route and can stop sharing without restarting', async ({ page, site }) => {
+  turnOn(site.server);
+  site.server.state.viewTool = true;
+  await page.goto(site.origin + '/#' + root + '/conversation');
+  await page.getByRole('button', { name: 'Open Studio chat' }).click();
+  const chat = page.getByRole('dialog', { name: 'Studio chat' });
+  await chat.getByRole('button', { name: 'Super chat' }).click();
+  await chat.getByRole('button', { name: 'Open on Terminal machine' }).click();
+  const writes = () => written(site.server, 'tt-term-1').map(c => c.body.data).join('');
+  const command = 'codex -c "$STUDIO_VIEW_CODEX" resume --all\r';
+  await expect.poll(writes).toBe(command);
+  const latest = () => site.server.callsOf('reportTerminalView').at(-1)?.body.view;
+  await expect.poll(latest).toMatchObject({ page: 'conversation', projectId: project.id, repositoryId: repository.id });
+  await page.evaluate(target => { location.hash = target; }, root + '/design/data?filter=private-marker');
+  await expect.poll(latest).toMatchObject({ page: 'design', subpage: 'data' });
+  expect(JSON.stringify(site.server.callsOf('reportTerminalView').map(c => c.body))).not.toContain('private-marker');
+  const toggle = chat.getByRole('button', { name: 'Share current Studio page' });
+  await toggle.click();
+  await expect.poll(latest).toBeUndefined();
+  await toggle.click();
+  await expect.poll(latest).toMatchObject({ page: 'design', subpage: 'data' });
+  expect(writes()).toBe(command);
+});

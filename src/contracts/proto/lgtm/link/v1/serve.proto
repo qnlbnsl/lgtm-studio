@@ -15,6 +15,7 @@ import "lgtm/link/v1/architecture.proto";
 
 import "lgtm/v1/model_defaults.proto";
 import "lgtm/v1/checkouts.proto";
+import "lgtm/v1/terminals.proto";
 
 option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1;linkv1";
 
@@ -150,7 +151,8 @@ message MachineCall {
     RepositoryScan repository_scan = 47;
     CommitSetup commit_setup = 48;
     TerminalImage terminal_image = 49;
-    // Measure or scan the checkout for Architecture. It never changes the checkout. The numbers 50
+    TerminalView terminal_view = 50;
+    // Measure or scan the checkout for Architecture. It never changes the checkout. The numbers 51
     // to 59 stay free for other work.
     ArchitectureCall architecture = 60;
   }
@@ -239,6 +241,7 @@ message CallReply {
     lgtm.v1.RepositoryInventory repository_scan = 47;
     GitCommitReply commit_setup = 48;
     TerminalImageReply terminal_image = 49;
+    lgtm.v1.ReportTerminalViewResponse terminal_view = 50;
     // The result of the Architecture call.
     ArchitectureCallReply architecture = 60;
   }
@@ -1316,4 +1319,10 @@ message TerminalImage {
 // The machine assigns the file path and removes the image when the shell ends.
 message TerminalImageReply {
   string path = 1;
+}
+
+// Replace or clear the owner shell's short-lived navigation snapshot.
+message TerminalView {
+  string terminal_id = 1;
+  lgtm.v1.StudioView view = 2;
 }

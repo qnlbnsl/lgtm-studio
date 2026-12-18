@@ -935,3 +935,46 @@ func (s *Service) UploadTerminalImage(ctx context.Context, req *connect.Request[
 	}
 	return connect.NewResponse(&lgtmv1.UploadTerminalImageResponse{Path: name}), nil
 }
+
+// ReportTerminalView replaces an ephemeral navigation snapshot. The shell's
+// input owner alone can publish it. It never enters terminal input or output.
+func (s *Service) ReportTerminalView(ctx context.Context, req *connect.Request[lgtmv1.ReportTerminalViewRequest]) (*connect.Response[lgtmv1.ReportTerminalViewResponse], error) {
+	msg := req.Msg
+	if proto.Size(msg) > 1024 {
+		return nil, refuse(connect.CodeInvalidArgument, "The page description is too long.")
+	}
+	t, err := s.liveTerminal(ctx, msg.GetTerminalId())
+	if err != nil {
+		return nil, err
+	}
+	if !t.machineShell {
+		return nil, refuse(connect.CodeFailedPrecondition, "This terminal is not an owner shell.")
+	}
+	t.viewMu.Lock()
+	defer t.viewMu.Unlock()
+	t.mu.Lock()
+	_, err = t.inputPage(msg.GetAttachId())
+	t.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if msg.GetView() != nil {
+		t.viewOwner = msg.GetAttachId()
+	} else {
+		t.viewOwner = ""
+	}
+	return t.sendView(ctx, msg.GetView())
+}
+
+func (t *live) sendView(ctx context.Context, view *lgtmv1.StudioView) (*connect.Response[lgtmv1.ReportTerminalViewResponse], error) {
+	result, err := t.s.hub.Call(ctx, t.machineID, machinecalls.Request{Call: &linkv1.MachineCall{
+		Kind: &linkv1.MachineCall_TerminalView{TerminalView: &linkv1.TerminalView{TerminalId: t.id, View: view}},
+	}})
+	if err != nil {
+		return nil, err
+	}
+	if result.Reply.GetTerminalView() == nil {
+		return nil, refuse(connect.CodeFailedPrecondition, "This machine does not support sharing the Studio page.")
+	}
+	return connect.NewResponse(result.Reply.GetTerminalView()), nil
+}

@@ -4982,3 +4982,17 @@ A rewritten line alone does not establish a change to the scope.
 Goals and requirements preserve headings, lists and code.
 The original import instructions remain available below the requested deliverables.
 The same view applies on a local machine and on a connected server.
+
+## 2368. The Data list in Design stopped at the bottom of the visible pane
+
+On 2026-12-17, a project with 159 data fields showed only the first rows.
+The project layout clipped the table while the list had no scroll area.
+The list now scrolls below the Design tabs on both wide and narrow screens.
+The same layout applies to the component, screen and change lists in all deployment modes.
+
+## 2369. Super chat could not identify the current Studio page
+
+On 2026-12-17, describing a problem on the current tab required the owner to repeat the navigation path.
+New Super chat shells now offer a tool that reads the shared page and window size.
+The input holder controls sharing in every deployment mode.
+The client clears the page when sharing stops and rejects a stale snapshot after 45 seconds.

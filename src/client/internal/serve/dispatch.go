@@ -752,7 +752,7 @@ const (
 func (s *Server) terminalCall(c *call, machineCall *linkv1.MachineCall) bool {
 	id := machineCall.GetCallId()
 	switch machineCall.GetKind().(type) {
-	case *linkv1.MachineCall_TerminalImage, *linkv1.MachineCall_OpenTerminal, *linkv1.MachineCall_AttachTerminal,
+	case *linkv1.MachineCall_TerminalView, *linkv1.MachineCall_TerminalImage, *linkv1.MachineCall_OpenTerminal, *linkv1.MachineCall_AttachTerminal,
 		*linkv1.MachineCall_ResizeTerminal, *linkv1.MachineCall_CloseTerminal:
 	default:
 		return false
@@ -766,6 +766,14 @@ func (s *Server) terminalCall(c *call, machineCall *linkv1.MachineCall) bool {
 		_ = c.session.send(reply(&linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_Error{Error: refusal}}))
 	}
 	switch kind := machineCall.GetKind().(type) {
+	case *linkv1.MachineCall_TerminalView:
+		req := kind.TerminalView
+		result, err := terminals.SaveView(req.GetTerminalId(), req.GetView())
+		if err != nil {
+			_ = c.session.send(replyError(id, linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, "This terminal cannot share the Studio page."))
+			return true
+		}
+		_ = c.session.send(reply(&linkv1.CallReply{CallId: id, Result: &linkv1.CallReply_TerminalView{TerminalView: result}}))
 	case *linkv1.MachineCall_TerminalImage:
 		req := kind.TerminalImage
 		if req.GetSize() == 0 || req.GetSize() > terminal.MaxImageBytes {

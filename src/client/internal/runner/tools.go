@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/labels"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/terminal"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/browsercommand"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -90,8 +91,9 @@ func ToolsMain(ctx context.Context, socket string, input io.Reader, output io.Wr
 // mcpToolServer answers the harness's MCP requests. Calls run side by side, so that a slow call
 // does not hold up a ping.
 type mcpToolServer struct {
-	output io.Writer
-	relay  func(context.Context, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error)
+	readView func() (string, bool)
+	output   io.Writer
+	relay    func(context.Context, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error)
 	// toolSet asks the client which set of tools the start offers. The tool server lists only the
 	// tools of that set.
 	toolSet func(context.Context) (toolScope, error)
@@ -160,6 +162,15 @@ func (m *mcpToolServer) handle(ctx context.Context, line []byte) {
 	case "ping":
 		m.reply(message.ID, map[string]any{})
 	case "tools/list":
+		if m.readView != nil {
+			m.reply(message.ID, map[string]any{"tools": []any{map[string]any{
+				"name":        "current_studio_view",
+				"description": "Read the current LGTM Studio page, subpage, repository and project IDs and viewport size. Call when the user refers to this page or tab. No page contents or actions.",
+				"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
+				"annotations": map[string]bool{"readOnlyHint": true},
+			}}})
+			return
+		}
 		m.calls.Go(func() {
 			set, err := m.startToolSet(ctx)
 			if err != nil {
@@ -205,6 +216,17 @@ func (m *mcpToolServer) call(ctx context.Context, raw json.RawMessage) map[strin
 	}
 	if json.Unmarshal(raw, &params) != nil {
 		return toolError("The tool call could not be read.")
+	}
+	if m.readView != nil {
+		var args map[string]json.RawMessage
+		if params.Name != "current_studio_view" || (len(params.Arguments) > 0 && (json.Unmarshal(params.Arguments, &args) != nil || len(args) > 0)) {
+			return toolError("Only current_studio_view without arguments is available.")
+		}
+		text, ok := m.readView()
+		if !ok {
+			return toolError("Studio is not sharing a current page with this session.")
+		}
+		return map[string]any{"content": []map[string]string{{"type": "text", "text": text}}}
 	}
 	request, refusal := toolRequest(params.Name, params.Arguments)
 	if refusal != "" {
@@ -1913,4 +1935,10 @@ func toolFieldValue(field protoreflect.FieldDescriptor, value protoreflect.Value
 		return toolValue(value.Message())
 	}
 	return value.Interface()
+}
+
+// ViewToolsMain is separate from agent tools. It has no ticket or relay.
+func ViewToolsMain(ctx context.Context, path string, input io.Reader, output io.Writer) int {
+	server := &mcpToolServer{output: output, readView: func() (string, bool) { return terminal.ReadView(path) }}
+	return server.serve(ctx, input)
 }

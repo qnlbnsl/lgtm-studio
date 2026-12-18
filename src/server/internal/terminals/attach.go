@@ -30,6 +30,8 @@ const (
 // live is a terminal that the server holds in memory: the output that it keeps, the pages that
 // are attached, the input holder of an owner shell, and the open call of its machine.
 type live struct {
+	viewMu       sync.Mutex
+	viewOwner    string // protected by viewMu
 	s            *Service
 	id           string
 	machineID    string
@@ -445,6 +447,7 @@ func (a *attachment) leave() {
 	}
 	delete(t.pages, a.id)
 	if t.holder == a.id {
+		t.clearView(a.id)
 		t.holder = ""
 	}
 	if t.agentID == nil && len(t.pages) == 0 && !t.ended {
@@ -564,8 +567,28 @@ func (t *live) takeOver(attachID string) error {
 		return refuse(connect.CodeFailedPrecondition, "The agent's terminal takes keys from every attached page.")
 	}
 	if t.holder != attachID {
+		t.clearView(t.holder)
 		t.holder = attachID
 		t.changed()
 	}
 	return nil
+}
+
+// Called with mu held. Never wait on a machine while holding the input lock.
+// An arriving report from a new holder supersedes the old clear.
+func (t *live) clearView(holder string) {
+	if !t.machineShell || holder == "" {
+		return
+	}
+	go func() {
+		t.viewMu.Lock()
+		defer t.viewMu.Unlock()
+		if t.viewOwner != holder {
+			return
+		}
+		t.viewOwner = ""
+		ctx, cancel := context.WithTimeout(t.s.life, 3*time.Second)
+		defer cancel()
+		_, _ = t.sendView(ctx, nil)
+	}()
 }

@@ -137,3 +137,19 @@ designTest('repository refresh reopens a selected flow at the new recorded commi
   await expect(page.getByRole('dialog').locator('iframe')).toHaveAttribute('src', display + '/editor');
   expect(site.editorRequests).toEqual([{ projectId: '', repositoryId: repository.id }]);
 });
+
+designTest('Design Data scrolls to the last saved field while the tabs stay visible', async ({ page, site }) => {
+  await page.goto(site.web.origin + '/#' + projectRoot + '/design/data');
+  await expect.poll(() => site.mockups.attempts.length).toBe(1);
+  const fields = Array.from({ length: 159 }, (_, i) => ({ entity: 'Page', name: 'field' + i, sample: 'sample' }));
+  site.mockups.attempts[0]!.send({ change: { case: 'all', value: { states: [{ ...screen(2), fields }] } } });
+  const body = page.locator('.wf-body');
+  const rows = body.locator('tbody tr');
+  await expect(rows).toHaveCount(159);
+  await rows.nth(1).hover();
+  await page.mouse.wheel(0, 1000);
+  await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await expect(rows.last()).toBeInViewport();
+  await expect(page.locator('.mk-nav')).toBeInViewport();
+});

@@ -44,6 +44,9 @@ const (
 	// TerminalServiceAttachTerminalProcedure is the fully-qualified name of the TerminalService's
 	// AttachTerminal RPC.
 	TerminalServiceAttachTerminalProcedure = "/lgtm.v1.TerminalService/AttachTerminal"
+	// TerminalServiceReportTerminalViewProcedure is the fully-qualified name of the TerminalService's
+	// ReportTerminalView RPC.
+	TerminalServiceReportTerminalViewProcedure = "/lgtm.v1.TerminalService/ReportTerminalView"
 	// TerminalServiceUploadTerminalImageProcedure is the fully-qualified name of the TerminalService's
 	// UploadTerminalImage RPC.
 	TerminalServiceUploadTerminalImageProcedure = "/lgtm.v1.TerminalService/UploadTerminalImage"
@@ -73,6 +76,8 @@ type TerminalServiceClient interface {
 	OpenTerminal(context.Context, *connect.Request[v1.OpenTerminalRequest]) (*connect.Response[v1.OpenTerminalResponse], error)
 	// AttachTerminal streams a terminal's output from an offset.
 	AttachTerminal(context.Context, *connect.Request[v1.AttachTerminalRequest]) (*connect.ServerStreamForClient[v1.AttachTerminalResponse], error)
+	// ReportTerminalView replaces the page shared with a Super chat shell.
+	ReportTerminalView(context.Context, *connect.Request[v1.ReportTerminalViewRequest]) (*connect.Response[v1.ReportTerminalViewResponse], error)
 	// UploadTerminalImage saves one clipboard image for the current owner shell.
 	UploadTerminalImage(context.Context, *connect.Request[v1.UploadTerminalImageRequest]) (*connect.Response[v1.UploadTerminalImageResponse], error)
 	// WriteTerminal sends input to a terminal. Its read limit is 8 KiB.
@@ -121,6 +126,12 @@ func NewTerminalServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(terminalServiceMethods.ByName("AttachTerminal")),
 			connect.WithClientOptions(opts...),
 		),
+		reportTerminalView: connect.NewClient[v1.ReportTerminalViewRequest, v1.ReportTerminalViewResponse](
+			httpClient,
+			baseURL+TerminalServiceReportTerminalViewProcedure,
+			connect.WithSchema(terminalServiceMethods.ByName("ReportTerminalView")),
+			connect.WithClientOptions(opts...),
+		),
 		uploadTerminalImage: connect.NewClient[v1.UploadTerminalImageRequest, v1.UploadTerminalImageResponse](
 			httpClient,
 			baseURL+TerminalServiceUploadTerminalImageProcedure,
@@ -165,6 +176,7 @@ type terminalServiceClient struct {
 	watchTerminals      *connect.Client[v1.WatchTerminalsRequest, v1.WatchTerminalsResponse]
 	openTerminal        *connect.Client[v1.OpenTerminalRequest, v1.OpenTerminalResponse]
 	attachTerminal      *connect.Client[v1.AttachTerminalRequest, v1.AttachTerminalResponse]
+	reportTerminalView  *connect.Client[v1.ReportTerminalViewRequest, v1.ReportTerminalViewResponse]
 	uploadTerminalImage *connect.Client[v1.UploadTerminalImageRequest, v1.UploadTerminalImageResponse]
 	writeTerminal       *connect.Client[v1.WriteTerminalRequest, v1.WriteTerminalResponse]
 	resizeTerminal      *connect.Client[v1.ResizeTerminalRequest, v1.ResizeTerminalResponse]
@@ -186,6 +198,11 @@ func (c *terminalServiceClient) OpenTerminal(ctx context.Context, req *connect.R
 // AttachTerminal calls lgtm.v1.TerminalService.AttachTerminal.
 func (c *terminalServiceClient) AttachTerminal(ctx context.Context, req *connect.Request[v1.AttachTerminalRequest]) (*connect.ServerStreamForClient[v1.AttachTerminalResponse], error) {
 	return c.attachTerminal.CallServerStream(ctx, req)
+}
+
+// ReportTerminalView calls lgtm.v1.TerminalService.ReportTerminalView.
+func (c *terminalServiceClient) ReportTerminalView(ctx context.Context, req *connect.Request[v1.ReportTerminalViewRequest]) (*connect.Response[v1.ReportTerminalViewResponse], error) {
+	return c.reportTerminalView.CallUnary(ctx, req)
 }
 
 // UploadTerminalImage calls lgtm.v1.TerminalService.UploadTerminalImage.
@@ -227,6 +244,8 @@ type TerminalServiceHandler interface {
 	OpenTerminal(context.Context, *connect.Request[v1.OpenTerminalRequest]) (*connect.Response[v1.OpenTerminalResponse], error)
 	// AttachTerminal streams a terminal's output from an offset.
 	AttachTerminal(context.Context, *connect.Request[v1.AttachTerminalRequest], *connect.ServerStream[v1.AttachTerminalResponse]) error
+	// ReportTerminalView replaces the page shared with a Super chat shell.
+	ReportTerminalView(context.Context, *connect.Request[v1.ReportTerminalViewRequest]) (*connect.Response[v1.ReportTerminalViewResponse], error)
 	// UploadTerminalImage saves one clipboard image for the current owner shell.
 	UploadTerminalImage(context.Context, *connect.Request[v1.UploadTerminalImageRequest]) (*connect.Response[v1.UploadTerminalImageResponse], error)
 	// WriteTerminal sends input to a terminal. Its read limit is 8 KiB.
@@ -269,6 +288,12 @@ func NewTerminalServiceHandler(svc TerminalServiceHandler, opts ...connect.Handl
 		TerminalServiceAttachTerminalProcedure,
 		svc.AttachTerminal,
 		connect.WithSchema(terminalServiceMethods.ByName("AttachTerminal")),
+		connect.WithHandlerOptions(opts...),
+	)
+	terminalServiceReportTerminalViewHandler := connect.NewUnaryHandler(
+		TerminalServiceReportTerminalViewProcedure,
+		svc.ReportTerminalView,
+		connect.WithSchema(terminalServiceMethods.ByName("ReportTerminalView")),
 		connect.WithHandlerOptions(opts...),
 	)
 	terminalServiceUploadTerminalImageHandler := connect.NewUnaryHandler(
@@ -315,6 +340,8 @@ func NewTerminalServiceHandler(svc TerminalServiceHandler, opts ...connect.Handl
 			terminalServiceOpenTerminalHandler.ServeHTTP(w, r)
 		case TerminalServiceAttachTerminalProcedure:
 			terminalServiceAttachTerminalHandler.ServeHTTP(w, r)
+		case TerminalServiceReportTerminalViewProcedure:
+			terminalServiceReportTerminalViewHandler.ServeHTTP(w, r)
 		case TerminalServiceUploadTerminalImageProcedure:
 			terminalServiceUploadTerminalImageHandler.ServeHTTP(w, r)
 		case TerminalServiceWriteTerminalProcedure:
@@ -346,6 +373,10 @@ func (UnimplementedTerminalServiceHandler) OpenTerminal(context.Context, *connec
 
 func (UnimplementedTerminalServiceHandler) AttachTerminal(context.Context, *connect.Request[v1.AttachTerminalRequest], *connect.ServerStream[v1.AttachTerminalResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.TerminalService.AttachTerminal is not implemented"))
+}
+
+func (UnimplementedTerminalServiceHandler) ReportTerminalView(context.Context, *connect.Request[v1.ReportTerminalViewRequest]) (*connect.Response[v1.ReportTerminalViewResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.TerminalService.ReportTerminalView is not implemented"))
 }
 
 func (UnimplementedTerminalServiceHandler) UploadTerminalImage(context.Context, *connect.Request[v1.UploadTerminalImageRequest]) (*connect.Response[v1.UploadTerminalImageResponse], error) {

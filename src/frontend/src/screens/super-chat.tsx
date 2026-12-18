@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Terminal } from '@xterm/xterm';
+import type { ViewTool } from './super-chat-view';
 import { copySelection } from './super-chat-selection';
-import { Icon } from '../lib';
+import { Icon, persist, remember } from '../lib';
 import { captureSession } from '../server/sync';
 import { serviceSettings, settingsOffered } from '../server/settings';
 import * as terminals from '../server/terminals';
@@ -20,7 +21,16 @@ function launchCommand(claude: boolean, resume: boolean, id: string) {
   return id ? 'codex resume ' + id : 'codex resume --all';
 }
 
+// These variables are prepared by the local shell keeper. The server
+// supplies no executable, path, argument or command text.
+function withViewTool(command: string, tool: ViewTool): string {
+  if (!tool) return command;
+  if (command.startsWith('claude')) return command + (tool === 'cmd' ? ' --mcp-config "%STUDIO_VIEW_CLAUDE%"' : ' --mcp-config "$STUDIO_VIEW_CLAUDE"');
+  return (tool === 'cmd' ? 'codex -c "%STUDIO_VIEW_CODEX%"' : 'codex -c "$STUDIO_VIEW_CODEX"') + command.slice(5);
+}
+
 export function SuperChat({ s, active, visible }: { s: State; active: boolean; visible: boolean }) {
+  const [share, sharePage] = useState(() => persist('superChatSharePage', true) === true);
   const [client, choose] = useState('');
   const [claude, setClaude] = useState(false);
   const [resume, setResume] = useState(true);
@@ -84,6 +94,10 @@ export function SuperChat({ s, active, visible }: { s: State; active: boolean; v
       {gap === current.id && <span role="img" class="faint" aria-label={t('terminals.output_lost')} title={t('terminals.output_lost')}>
         <Icon name="history" size={15} />
       </span>}
+      <button type="button" class={share ? 'icon-btn sm primary-text' : 'icon-btn sm'} aria-pressed={share}
+        aria-label={t('super.share_page')} title={share ? t('super.page_on') : t('super.page_off')} onClick={() => { remember('superChatSharePage', !share); sharePage(!share); }}>
+        <Icon name="monitor" size={15} />
+      </button>
       <button type="button" class="icon-btn sm" disabled={!selection} aria-label={t('super.copy')} title={t('super.copy')}
         onMouseDown={e => e.preventDefault()} onClick={() => selection && copySelection(selection)}>
         <Icon name="copy" size={15} />
@@ -99,10 +113,10 @@ export function SuperChat({ s, active, visible }: { s: State; active: boolean; v
       </> : <button class="btn sm" onClick={() => confirmEnd(current.id)}>{t('terminal.terminal_tab.close_session')}</button>}
     </div>
     {failure && <p role="alert">{failure}</p>}
-    {active && <OwnerChatTerminal onGap={setGap} onSelection={setSelection} visible={visible} key={current.id} terminal={current} s={s} takeCommand={() => {
+    {active && <OwnerChatTerminal onGap={setGap} onSelection={setSelection} visible={visible} key={current.id} terminal={current} s={s} share={share} takeCommand={(tool) => {
       const next = starting.current;
       starting.current = undefined;
-      return next?.id === current.id ? next.command : undefined;
+      return next?.id === current.id ? withViewTool(next.command, tool) : undefined;
     }} />}
   </>;
   return <div class="studio-setup">
