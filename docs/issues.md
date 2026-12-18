@@ -4837,3 +4837,27 @@ The frame now serves the bundle assets and shared fonts under its temporary key.
 It allows local form handlers while its content policy blocks form submissions.
 A read-only reviewer could not create a browser profile in the agent sandbox.
 The server now runs saved previews in disposable Chromium sessions on an isolated network.
+
+## 2354. Claude can report a subfolder when the next turn begins
+
+On 2026-12-17, an import lead ran a preview check from a frontend subfolder.
+The team resubmitted its work after that check.
+The lead failed with `folder_changed` before it could start the next reviewer.
+The checkout root still existed and its branch was clean.
+The last recorded working directory of the session was the frontend subfolder.
+The client does not keep the rejected start report, so the exact reason for that rejection is uncertain.
+
+An offline replay used the same session and the same checkout on consecutive turns.
+The second turn succeeded when the adapter reported the root.
+It failed with the same reason when the adapter reported an existing subfolder.
+The comparison in `src/client/internal/runner/acp.go` requires the same directory identity.
+The start report handler in `src/client/internal/runner/acp_wire.go` also uses this error for a different session.
+A fix should restore the agent's working directory between turns and preserve the check for a replaced checkout.
+This affects the client in both personal and shared installations.
+
+## 2355. The Codex renewal test expects a stale revision
+
+On 2026-12-17, the client test `TestCodexRenewalReachesTheServer` failed on the revision before and after the reviewer browser change.
+The test starts from revision 5.
+The simulated server returns the base revision plus one.
+The test still expects revision 1.
