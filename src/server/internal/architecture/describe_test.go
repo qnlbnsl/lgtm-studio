@@ -66,7 +66,9 @@ func (f *fixture) retry() (*lgtmv1.StartArchitectureAnalysisResponse, error) {
 	return response.Msg, nil
 }
 
-func TestDescriptionsOfALargeRepositoryResumeWithoutDuplicateWork(t *testing.T) { onBothStores(t, descriptionsOfALargeRepositoryResumeWithoutDuplicateWork) }
+func TestDescriptionsOfALargeRepositoryResumeWithoutDuplicateWork(t *testing.T) {
+	onBothStores(t, descriptionsOfALargeRepositoryResumeWithoutDuplicateWork)
+}
 
 func descriptionsOfALargeRepositoryResumeWithoutDuplicateWork(t *testing.T, f *fixture) {
 	scan, paths := largeScan(450)
@@ -170,7 +172,9 @@ func descriptionsOfALargeRepositoryResumeWithoutDuplicateWork(t *testing.T, f *f
 	}
 }
 
-func TestAgentWithoutBoundariesNeverReplacesAGoodMap(t *testing.T) { onBothStores(t, agentWithoutBoundariesNeverReplacesAGoodMap) }
+func TestAgentWithoutBoundariesNeverReplacesAGoodMap(t *testing.T) {
+	onBothStores(t, agentWithoutBoundariesNeverReplacesAGoodMap)
+}
 
 func agentWithoutBoundariesNeverReplacesAGoodMap(t *testing.T, f *fixture) {
 	good := f.startJob(true, false)
@@ -224,7 +228,9 @@ func agentWithoutBoundariesNeverReplacesAGoodMap(t *testing.T, f *fixture) {
 	}
 }
 
-func TestFirstAnalysisWithoutBoundariesIsAnIncompleteFolderMap(t *testing.T) { onBothStores(t, firstAnalysisWithoutBoundariesIsAnIncompleteFolderMap) }
+func TestFirstAnalysisWithoutBoundariesIsAnIncompleteFolderMap(t *testing.T) {
+	onBothStores(t, firstAnalysisWithoutBoundariesIsAnIncompleteFolderMap)
+}
 
 func firstAnalysisWithoutBoundariesIsAnIncompleteFolderMap(t *testing.T, f *fixture) {
 	started := f.startJob(true, false)
@@ -244,7 +250,9 @@ func firstAnalysisWithoutBoundariesIsAnIncompleteFolderMap(t *testing.T, f *fixt
 	}
 }
 
-func TestCancelWhileDescribingKeepsThePartialGraph(t *testing.T) { onBothStores(t, cancelWhileDescribingKeepsThePartialGraph) }
+func TestCancelWhileDescribingKeepsThePartialGraph(t *testing.T) {
+	onBothStores(t, cancelWhileDescribingKeepsThePartialGraph)
+}
 
 func cancelWhileDescribingKeepsThePartialGraph(t *testing.T, f *fixture) {
 	scan, paths := largeScan(10)
