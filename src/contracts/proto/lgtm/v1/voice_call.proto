@@ -1,0 +1,65 @@
+// A signed-in page opens one binary WebSocket at /lgtm.v1.Voice/Call.
+// Each message holds one frame. Closing the socket also ends the call.
+syntax = "proto3";
+
+package lgtm.v1;
+
+option go_package = "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1";
+
+message VoiceInput {
+  oneof payload {
+    VoiceStart start = 1;
+    // 24 kHz mono signed 16-bit little-endian samples, only after ready.
+    bytes audio = 2;
+    bool end = 3;
+    VoiceReceipt receipt = 4;
+  }
+}
+
+message VoiceStart {
+  string agent_id = 1;
+  string provider = 2;
+  // Omit for the saved voice or first-use allocation.
+  string voice = 3;
+  string previous_voice = 4;
+  string previous_agent_id = 5;
+}
+
+// The page confirms a specific proposal. This may release scoped excerpts
+// to the provider. Only the normal SendMessage operation sends an instruction.
+message VoiceReceipt {
+  string proposal_id = 1;
+  bool accepted = 2;
+}
+
+message VoiceOutput {
+  oneof payload {
+    VoiceReady ready = 1;
+    bytes audio = 2;
+    bool interrupt = 3;
+    VoiceCaption caption = 4;
+    VoiceProposal proposal = 5;
+    string error = 6;
+  }
+}
+
+message VoiceReady {
+  string voice = 1;
+  repeated string voices = 2;
+}
+
+message VoiceCaption {
+  string text = 1;
+  bool owner = 2;
+  bool final = 3;
+}
+
+// Only the page can act on a proposal, using normal Studio permissions.
+message VoiceProposal {
+  string kind = 1;
+  string agent_id = 2;
+  string text = 3;
+  string message_number = 4;
+  string title = 5;
+  string proposal_id = 6;
+}

@@ -4248,8 +4248,11 @@ type ComposerContribution struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// dictate or talk.
-	Does          string `protobuf:"bytes,2,opt,name=does,proto3" json:"does,omitempty"`
-	Speaks        bool   `protobuf:"varint,3,opt,name=speaks,proto3" json:"speaks,omitempty"`
+	Does   string `protobuf:"bytes,2,opt,name=does,proto3" json:"does,omitempty"`
+	Speaks bool   `protobuf:"varint,3,opt,name=speaks,proto3" json:"speaks,omitempty"`
+	// Stable identifiers in the provider's assignment order. The page also
+	// offers automatic selection, which leaves a saved choice unchanged.
+	Voices        []string `protobuf:"bytes,4,rep,name=voices,proto3" json:"voices,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4303,6 +4306,13 @@ func (x *ComposerContribution) GetSpeaks() bool {
 		return x.Speaks
 	}
 	return false
+}
+
+func (x *ComposerContribution) GetVoices() []string {
+	if x != nil {
+		return x.Voices
+	}
+	return nil
 }
 
 type BotContribution struct {
@@ -5511,11 +5521,12 @@ const file_lgtm_v1_addons_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
 	"\x05sizes\x18\x03 \x03(\tR\x05sizes\x12\x12\n" +
 	"\x04size\x18\x04 \x01(\tR\x04size\x12!\n" +
-	"\x04view\x18\x05 \x01(\v2\r.lgtm.v1.ViewR\x04view\"R\n" +
+	"\x04view\x18\x05 \x01(\v2\r.lgtm.v1.ViewR\x04view\"j\n" +
 	"\x14ComposerContribution\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04does\x18\x02 \x01(\tR\x04does\x12\x16\n" +
-	"\x06speaks\x18\x03 \x01(\bR\x06speaks\"I\n" +
+	"\x06speaks\x18\x03 \x01(\bR\x06speaks\x12\x16\n" +
+	"\x06voices\x18\x04 \x03(\tR\x06voices\"I\n" +
 	"\x0fBotContribution\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
