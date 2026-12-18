@@ -1,4 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import type { Terminal } from '@xterm/xterm';
+import { copySelection } from './super-chat-selection';
 import { Icon } from '../lib';
 import { captureSession } from '../server/sync';
 import { serviceSettings, settingsOffered } from '../server/settings';
@@ -24,6 +26,7 @@ export function SuperChat({ s, active, visible }: { s: State; active: boolean; v
   const [resume, setResume] = useState(true);
   const [session, setSession] = useState('');
   const [selected, select] = useState('');
+  const [selection, setSelection] = useState<Terminal>();
   const [ending, confirmEnd] = useState('');
   const [pending, wait] = useState(false);
   const [failure, fail] = useState('');
@@ -77,6 +80,10 @@ export function SuperChat({ s, active, visible }: { s: State; active: boolean; v
       <button class="btn sm" onClick={() => { starting.current = undefined; confirmEnd(''); select(''); }}>{t('super.sessions')}</button>
       <span class="grow truncate">{current.name}</span>
       <strong class="truncate">{machines.find((m) => m.id === current.clientId)?.name}</strong>
+      <button type="button" class="icon-btn sm" disabled={!selection} aria-label={t('super.copy')} title={t('super.copy')}
+        onMouseDown={e => e.preventDefault()} onClick={() => selection && copySelection(selection)}>
+        <Icon name="copy" size={15} />
+      </button>
       {ending === current.id ? <>
         <button class="btn sm" onClick={() => confirmEnd('')}>{t('addons.page.cancel')}</button>
         <button class="btn sm" disabled={pending} onClick={async () => {
@@ -88,7 +95,7 @@ export function SuperChat({ s, active, visible }: { s: State; active: boolean; v
       </> : <button class="btn sm" onClick={() => confirmEnd(current.id)}>{t('terminal.terminal_tab.close_session')}</button>}
     </div>
     {failure && <p role="alert">{failure}</p>}
-    {active && <OwnerChatTerminal visible={visible} key={current.id} terminal={current} s={s} takeCommand={() => {
+    {active && <OwnerChatTerminal onSelection={setSelection} visible={visible} key={current.id} terminal={current} s={s} takeCommand={() => {
       const next = starting.current;
       starting.current = undefined;
       return next?.id === current.id ? next.command : undefined;
