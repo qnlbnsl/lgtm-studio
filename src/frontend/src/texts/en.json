@@ -1107,7 +1107,7 @@
   "board.composer.statements": "Statements",
   "board.end_result.accept": "Accept",
   "board.end_result.accepted": "Accepted by you",
-  "board.end_result.after_agreement": "Your agreement still stands. Accept or drop each new proposal to update the scope.",
+  "board.end_result.after_agreement": "Your current agreement stays in place until you save your decisions.",
   "board.end_result.agree": "Agree",
   "board.end_result.agree_and_enter": "Agree and enter {phase}",
   "board.end_result.ask_the_lead": "Write to the lead",
@@ -1124,6 +1124,14 @@
   "board.end_result.evidence": {
     "one": "Evidence",
     "other": "Evidence, {count} outputs"
+  },
+  "board.end_result.another_round": "Allow one more fix and review?",
+  "board.end_result.replaces": "Replaces statement {number}",
+  "board.end_result.examples": "What should work",
+  "board.end_result.full_proposal": "Full proposal and impact",
+  "board.end_result.full_checks": {
+    "one": "Full proposal and 1 check",
+    "other": "Full proposal and {count} checks"
   },
   "board.end_result.failure": "Failure prevented",
   "board.end_result.no": "No",

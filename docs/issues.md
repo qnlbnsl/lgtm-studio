@@ -4961,3 +4961,12 @@ The website now counts confirmed writes for both keys and image paths.
 If delivery is uncertain, it reconnects to the same terminal and asks the owner to check the line.
 It discards pending input because repeating a command could run it twice.
 The same behavior applies on a local machine and on a connected machine.
+
+## 2366. A long proposal buried the decision under its checklist
+
+On 2026-12-17, the End result view joined a proposal and all its checks into one paragraph.
+The owner had to scroll through the checks to find the decision.
+A long proposal now shows its subject and both choices above the full wording.
+The owner can expand the details to read each check separately and see the impact.
+Opening the details leaves the choice and the saved wording unchanged.
+The same view applies to a local project and a project on a connected server.

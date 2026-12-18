@@ -409,6 +409,44 @@ function EndResult({ s, project, d, lead }: { s: State; project: Project; d: Def
 // A project of the server keeps its end result on the server. The lead writes it, and the owner agrees
 // it or reopens it here. Each statement shows its earlier wordings, the sprints that deliver it with
 // their phase, and the outputs of those sprints as its evidence.
+// A preview is only for reading. The decision always targets the original
+// numbered proposal and revision, including everything inside the disclosure.
+function Proposal({ x, children, rationale }: { x: WireStatement; children?: ComponentChildren; rationale: ComponentChildren }) {
+  const text = x.text.trim();
+  const amendment = /^Amend statement ([1-9]\d*):\s*(?=\S)/i.exec(text);
+  const [intro = '', ...checks] = text.split(/\r?\n[ \t]*[-*•][ \t]+/);
+  const body = intro.slice(amendment?.[0].length ?? 0);
+  // Only name a retry when the proposal explicitly requests one. Other
+  // amendments use the author's first sentence, just like new proposals.
+  const retry = amendment && /(?:^|[.!?]\s+)(?:this allows|allow|authorize) (?:one more|another) (?:fix[- ]and[- ]review|repair and review) round\b/i.test(body);
+  const long = !!retry || !!checks.length || body.length > 140 || body.includes('\n');
+  const first = long ? body.split(/\r?\n|(?<=[.!?])\s+/)[0] || body : body;
+  const subject = retry ? first.split(/,\s+/)[0] || first : first;
+  const title = long && subject.length > 110 ? subject.slice(0, 110).replace(/\s+\S*$/, '') + '…' : subject;
+  // Show up to two concrete examples from the author's checklist verbatim.
+  const examples = retry ? checks.filter(c => /^In [^,\n]{1,60}, /.test(c) && c.length <= 165).slice(0, 2) : [];
+  return <>
+    <div class="mc-origin">
+      {tx('board.end_result.proposed')}
+      {amendment && <> · {tx('board.end_result.replaces', { number: amendment[1]! })}</>}
+    </div>
+    <h4 class="mc-decision-title">{retry ? tx('board.end_result.another_round') : title}</h4>
+    {retry && <p class="mc-subject">{title}</p>}
+    {examples.length > 0 && <>
+      <span class="mc-label">{tx('board.end_result.examples')}</span>
+      <ul class="mc-examples">{examples.map((example, i) => <li key={i}>{example}</li>)}</ul>
+    </>}
+    {!examples.length && x.failurePrevented && long && <p class="mc-subject mc-reason">{x.failurePrevented}</p>}
+    {children}
+    {long ? <details class="mc-proposal-details">
+      <summary>{checks.length ? tx('board.end_result.full_checks', { count: checks.length }) : tx('board.end_result.full_proposal')}</summary>
+      <p>{intro}</p>
+      {checks.length > 0 && <ul>{checks.map((item, i) => <li key={i}>{item}</li>)}</ul>}
+      {rationale}
+    </details> : rationale}
+  </>;
+}
+
 function ServerStatement({ s, project, x, agreed, lead, questions, children }: { s: State; project: Project; x: WireStatement; agreed: boolean; lead: Agent; questions: Request[]; children?: ComponentChildren }) {
   const [was, setWas] = useState(false); const [proof, setProof] = useState(false);
   const sprints = work.sprintsOfStatement(project.id, x.number);
@@ -416,21 +454,23 @@ function ServerStatement({ s, project, x, agreed, lead, questions, children }: {
   const state = x.removed ? 'dropped' : !agreed ? (x.earlier.length ? 'changed' : '') : work.statementDelivery(sprints);
   const [tone, word] = (x.removed ? RESULT_WORD.dropped : !agreed ? DRAFT_WORD[state] : RESULT_WORD[state]) || [];
   const ask = () => { work.askAboutStatement(lead.id, x.number); setPane('talk'); act.setPref('panelOpen', true); focusBox(lead.id); };
+  const rationale = (x.proposed || x.failurePrevented || x.ownerWork || x.canDefer !== undefined) && <dl class="mc-rationale">
+    <dt>{tx('board.end_result.failure')}</dt><dd>{x.failurePrevented || tx('board.end_result.unspecified')}</dd>
+    <dt>{tx('board.end_result.owner_work')}</dt><dd>{x.ownerWork || tx('board.end_result.unspecified')}</dd>
+    <dt>{tx('board.end_result.defer')}</dt><dd>{x.canDefer === undefined ? tx('board.end_result.unspecified') : x.canDefer ? tx('board.end_result.yes') : tx('board.end_result.no')}</dd>
+  </dl>;
   return <li id={`mc-st-${project.id}-${x.number}`} class={cx('mc-st', state)}>
     <span class="n num">{x.number}</span>
     <div class="t">
-      <p>{x.text}</p>
-      <div class="mc-origin">
-        {x.proposed ? tx('board.end_result.proposed') : tx('board.end_result.requested')}
-        {x.droppedByOwner ? <> · <b>{tx('board.end_result.dropped')}</b></>
-          : x.proposed && !x.pending && !x.removed && !x.exclusion && <> · <b>{tx('board.end_result.accepted')}</b></>}
-      </div>
-      {(x.proposed || x.failurePrevented || x.ownerWork || x.canDefer !== undefined) && <dl class="mc-rationale">
-        <dt>{tx('board.end_result.failure')}</dt><dd>{x.failurePrevented || tx('board.end_result.unspecified')}</dd>
-        <dt>{tx('board.end_result.owner_work')}</dt><dd>{x.ownerWork || tx('board.end_result.unspecified')}</dd>
-        <dt>{tx('board.end_result.defer')}</dt><dd>{x.canDefer === undefined ? tx('board.end_result.unspecified') : x.canDefer ? tx('board.end_result.yes') : tx('board.end_result.no')}</dd>
-      </dl>}
-      {children}
+      {x.pending ? <Proposal x={x} rationale={rationale}>{children}</Proposal> : <>
+        <p class="mc-st-text">{x.text}</p>
+        <div class="mc-origin">
+          {x.proposed ? tx('board.end_result.proposed') : tx('board.end_result.requested')}
+          {x.droppedByOwner ? <> · <b>{tx('board.end_result.dropped')}</b></>
+            : x.proposed && !x.removed && !x.exclusion && <> · <b>{tx('board.end_result.accepted')}</b></>}
+        </div>
+        {rationale}
+      </>}
       <div class="mc-st-foot">
         {questions.map((q) => <a key={q.id} class="mc-open-q" href={href(routeForRequest(s, q))}>
           <Icon name="circle-help" size={13} />
