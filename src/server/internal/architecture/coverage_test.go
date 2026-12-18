@@ -1,7 +1,9 @@
 package architecture
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -9,6 +11,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
 // realOnBothStores runs a test with the real graph engine on the local store and on PostgreSQL.
@@ -164,6 +167,18 @@ func fourRefusedPlansEndThePlanning(t *testing.T, f *fixture) {
 		!strings.Contains(info.GetIncompleteSentence(), "99 of 100 files of product code") || !jobView(job).GetRetryAvailable() {
 		t.Fatalf("Four refusals do not leave an incomplete folder map that says why: %v %+v", info, jobView(job))
 	}
+	// The folder map stores the scan that a retry reuses, so the job keeps no second copy.
+	var jobScans, graphScans int
+	f.write(func(ctx context.Context, tx *store.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM architecture_jobs WHERE repository_id = $1 AND scan IS NOT NULL`, f.repo).Scan(&jobScans); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT count(*) FROM architecture_graphs WHERE repository_id = $1 AND scan IS NOT NULL`, f.repo).Scan(&graphScans)
+	})
+	if jobScans != 0 || graphScans != 1 {
+		t.Fatalf("The scan is stored %d times in jobs and %d times in graphs, want once in the graph", jobScans, graphScans)
+	}
+
 	// The ended conversation can submit no more plans, so the repair ends here.
 	if result := f.submit("agent-1", thinPlan()); result.GetAccepted() {
 		t.Fatalf("A fifth plan was accepted after the planning ended: %s", result.GetText())
@@ -306,4 +321,113 @@ func earlierGraphKeepsItsOwnDescriptions(t *testing.T, f *fixture) {
 	if got := card(graphC).GetSummary(); got != "Keeps every placed order for later delivery." {
 		t.Fatalf("The rollback does not take the description of its content: %q", got)
 	}
+}
+
+func TestDescriptionsFollowARenameAndLeaveWithADeletedFile(t *testing.T) {
+	realOnBothStores(t, descriptionsFollowARenameAndLeaveWithADeletedFile)
+}
+
+// descriptionsFollowARenameAndLeaveWithADeletedFile keeps the table of descriptions to the files
+// that a rebuildable graph holds: the description of a renamed file moves to its new path and
+// survives the old path's pruning, and the description of a deleted file goes once no graph that
+// keeps its scan holds the file.
+func descriptionsFollowARenameAndLeaveWithADeletedFile(t *testing.T, f *fixture) {
+	const revA, revB, revC = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "cccccccccccccccccccccccccccccccccccccccc"
+	items := func() []string {
+		t.Helper()
+		var out []string
+		f.write(func(ctx context.Context, tx *store.Tx) error {
+			list, err := listDescriptions(ctx, tx, f.repo)
+			for _, d := range list {
+				out = append(out, d.Item)
+			}
+			return err
+		})
+		return out
+	}
+	f.hub.set(func(h *fakeHub) { h.next = realScan(revA) })
+	started := f.startJob(true, false)
+	f.planning(started.GetId())
+	if result := f.submit("agent-1", realPlan()); !result.GetAccepted() {
+		t.Fatalf("The plan was refused: %s", result.GetText())
+	}
+	f.until("the job describes", func() bool { return f.job(started.GetId()).describing() })
+	f.describe("agent-1", shopDescriptions()...)
+	if job := f.ended(started.GetId()); job.analysis != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE {
+		t.Fatalf("The first run is not complete: %s", job.incompleteSentence)
+	}
+
+	// B renames the order store with the same content and deletes nothing yet.
+	renamed := func(revision string) *linkv1.ArchitectureScan {
+		scan := realScan(revision)
+		for _, file := range scan.GetFiles() {
+			file.Hash = revA + file.GetPath()
+			if file.GetPath() == "server/orders/store.go" {
+				file.Path = "server/orders/keeper.go"
+			}
+			for _, imp := range file.GetImports() {
+				for i, path := range imp.GetFiles() {
+					if path == "server/orders/store.go" {
+						imp.Files[i] = "server/orders/keeper.go"
+					}
+				}
+			}
+		}
+		return scan
+	}
+	f.hub.set(func(h *fakeHub) { h.next = renamed(revB) })
+	f.succeed(true)
+	if info := f.state(f.repo).GetGraph(); info.GetAnalysis() != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE {
+		t.Fatalf("The rename lost a description: %s", info.GetIncompleteSentence())
+	}
+
+	// C deletes the website's client. Only B and C keep scans now, so the old path and the deleted
+	// file lose their descriptions, and the renamed file keeps its own.
+	deleted := renamed(revC)
+	deleted.Files = slices.DeleteFunc(deleted.Files, func(file *linkv1.ArchitectureScanFile) bool { return file.GetPath() == "web/src/api/client.ts" })
+	deleted.Files[0].Imports = nil
+	f.hub.set(func(h *fakeHub) { h.next = deleted })
+	job := f.succeed(true)
+	got := items()
+	if slices.Contains(got, "f:server/orders/store.go") || !slices.Contains(got, "f:server/orders/keeper.go") ||
+		!slices.Contains(got, "f:web/src/api/client.ts") {
+		t.Fatalf("After C, the descriptions are of %q; want the renamed file, and the deleted one while B holds it", got)
+	}
+	f.hub.set(func(h *fakeHub) { h.next = deleted })
+	f.succeed(true)
+	if got = items(); slices.Contains(got, "f:web/src/api/client.ts") {
+		t.Fatalf("The deleted file keeps its description after no kept scan holds it: %q", got)
+	}
+	f.stop()
+	f.restart()
+	if card, err := f.svc.GetArchitectureItem(t.Context(), connect.NewRequest(&lgtmv1.GetArchitectureItemRequest{GraphId: job.graphID, ItemId: "server/orders/keeper.go"})); err != nil ||
+		card.Msg.GetItem().GetCard().GetSummary() != "Keeps every placed order for later delivery." {
+		t.Fatalf("The renamed file lost its description after a rebuild: %v %v", card, err)
+	}
+}
+
+func TestTheSharedSentenceRuleFoldsCaseBeyondASCII(t *testing.T) {
+	realOnBothStores(t, func(t *testing.T, f *fixture) {
+		scan, _ := workerScan("1111111111111111111111111111111111111111")
+		f.hub.set(func(h *fakeHub) { h.next = scan })
+		started := f.startJob(true, false)
+		f.planning(started.GetId())
+		repaired := realPlan()
+		repaired.Areas = append(repaired.Areas, &lgtmv1.ArchitecturePlanArea{Id: "jobs", Parent: "orders", Label: "Background jobs",
+			Summary: "Runs the shop's work in the background.", Paths: []string{"server/jobs/**"}})
+		if result := f.submit("agent-1", repaired); !result.GetAccepted() {
+			t.Fatalf("The plan was refused: %s", result.GetText())
+		}
+		f.until("the job describes", func() bool { return f.job(started.GetId()).describing() })
+		first := f.describe("agent-1",
+			description("server/jobs/worker4.go", "Bestellung öffnen", "Öffnet die Bestellungen für Käufer."),
+			description("server/jobs/worker5.go", "Bestellung zeigen", "Öffnet die Bestellungen für Käufer.")).GetArchitecture().GetText()
+		if strings.Contains(first, "refused") {
+			t.Fatalf("Two items with one sentence were refused: %s", first)
+		}
+		third := f.describe("agent-1", description("server/jobs/worker6.go", "Bestellung laden", "ÖFFNET DIE BESTELLUNGEN FÜR KÄUFER.")).GetArchitecture().GetText()
+		if !strings.Contains(third, "Other items already carry the same sentence") {
+			t.Fatalf("A third item with the sentence in other case was accepted: %s", third)
+		}
+	})
 }

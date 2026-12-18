@@ -110,6 +110,28 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 	if err != nil {
 		return nil, err
 	}
+	// The sentences that the graph's items carry, folded by Unicode: the newest saved description of
+	// each item that the graph still has, so a deleted file counts for nothing.
+	stored, err := listDescriptions(ctx, tx, repo.repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	carriers := map[string]map[string]bool{}
+	carry := func(item, summary string) {
+		key := strings.ToLower(summary)
+		if carriers[key] == nil {
+			carriers[key] = map[string]bool{}
+		}
+		carriers[key][item] = true
+	}
+	for i, d := range stored {
+		if i > 0 && stored[i-1].Item == d.Item {
+			continue
+		}
+		if _, known := entry.reader.DescriptionTarget(d.Item); known {
+			carry(d.Item, d.Summary)
+		}
+	}
 	var refused []string
 	saved := 0
 	inBatch := map[string]int{}
@@ -130,11 +152,13 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 			reason = "Several items of this batch share the same sentence. Say what each one does on its own."
 		}
 		if reason == "" {
-			shared, err := sharedSummaries(ctx, tx, repo.repositoryID, target.Item, summary)
-			if err != nil {
-				return nil, err
+			others := 0
+			for item := range carriers[strings.ToLower(summary)] {
+				if item != target.Item {
+					others++
+				}
 			}
-			if shared >= graph.SharedSummaryLimit {
+			if others >= graph.SharedSummaryLimit {
 				reason = "Other items already carry the same sentence. Say what this one does on its own."
 			}
 		}
@@ -147,6 +171,10 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 		}, now); err != nil {
 			return nil, err
 		}
+		for _, items := range carriers {
+			delete(items, target.Item)
+		}
+		carry(target.Item, summary)
 		saved++
 	}
 	if saved > 0 {
@@ -551,7 +579,7 @@ type retrySource struct {
 func findRetry(ctx context.Context, tx *store.Tx, repositoryID, folderID string, newest graphRow, hasGraph bool) (retrySource, error) {
 	var jobID string
 	err := tx.QueryRow(ctx, `
-SELECT id FROM architecture_jobs WHERE repository_id = $1 AND folder_id = $2 AND state <> 1 AND scan IS NOT NULL
+SELECT id FROM architecture_jobs WHERE repository_id = $1 AND folder_id = $2 AND state <> 1 AND `+keptScanTest+`
 ORDER BY started_at DESC, id DESC LIMIT 1`, repositoryID, folderID).Scan(&jobID)
 	switch {
 	case err == nil:
@@ -591,6 +619,16 @@ func (r retrySource) apply(job *jobRow) {
 func (r retrySource) moveScan(ctx context.Context, tx *store.Tx, jobID string) error {
 	if r.scanJob.id == "" {
 		return nil
+	}
+	if r.scanJob.scanGraphID != "" {
+		// The scan is the graph's: the retry takes a copy, and the graph keeps its own.
+		_, err := tx.Exec(ctx, `
+UPDATE architecture_jobs SET scan = (SELECT scan FROM architecture_graphs WHERE id = $2) WHERE id = $1`, jobID, r.scanJob.scanGraphID)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE architecture_jobs SET scan_graph_id = '' WHERE id = $1`, r.scanJob.id)
+		return err
 	}
 	_, err := tx.Exec(ctx, `
 UPDATE architecture_jobs SET scan = (SELECT scan FROM architecture_jobs WHERE id = $2) WHERE id = $1`, jobID, r.scanJob.id)

@@ -26875,3 +26875,20 @@ The website needs the shipped workflow definition that the mock server imports.
 The server needs the browser command package from the shared contract.
 Each Docker build now includes its missing input.
 The image checks require the same narrow lists of files.
+
+## 2384. Smaller faults of the Architecture describing step
+
+On 2026-12-18, an independent review of the branch `feat/architecture-floorplan-parity` found these smaller faults, which the branch leaves open.
+The modes do not differ, because all of them are on the server.
+
+- A folder map and a graph with kept boundaries store their scan in the graph, while the job keeps the same scan for Retry. The largest record of a repository is stored twice until the next start.
+- A job that a retry starts on a saved graph does not store that its plan was accepted. A plan that its agent submits then reads "busy" instead of "plan taken".
+- `GetArchitectureGraph` builds its answer from the cached graph. The end of a describing step changes the analysis without a new version of the cache, so that answer can show the earlier analysis until the cache entry goes.
+- The check for a sentence that other items already carry uses `lower()`, which folds only ASCII letters on SQLite. It also counts the descriptions of deleted files, and the table of descriptions is never pruned.
+
+State: fixed on 2026-12-18 on the branch `feat/architecture-floorplan-parity`.
+A job whose graph stores the scan keeps no second copy, and a retry copies the scan from that graph.
+A job that a retry starts on a saved graph stores that its plan was accepted.
+Every read and every write judges the analysis by one rule, and the cache keeps the judged graph.
+The check for a shared sentence folds case in Go over the newest description of each item that the graph still has.
+The descriptions of files that no graph with a kept scan holds are deleted when a new graph is saved.

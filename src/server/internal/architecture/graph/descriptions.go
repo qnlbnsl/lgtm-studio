@@ -144,6 +144,10 @@ func (b *builder) applyDescriptions() {
 			for _, candidate := range byContent[fingerprint] {
 				if _, still := g.byID[candidate.Item]; !still && !moved[candidate] {
 					d, moved[candidate] = candidate, true
+					// The description is saved under the new path, so that it stays when the old
+					// path's descriptions go.
+					g.fromPlan = append(g.fromPlan, Description{Item: g.n[at].id, Fingerprint: fingerprint, Signature: signature,
+						Label: strings.TrimSpace(candidate.Label), Summary: strings.TrimSpace(candidate.Summary)})
 					break
 				}
 			}
@@ -231,7 +235,8 @@ func (b *builder) planDescribes(at int32, fingerprint, signature string) bool {
 	return true
 }
 
-// PlanDescriptions returns the plan's descriptions that count for items without a saved one.
+// PlanDescriptions returns the descriptions that count for items without a saved one of their
+// own: the plan's, and those that followed a file to its new path. The server saves them.
 func (g *Graph) PlanDescriptions() []Description { return g.fromPlan }
 
 // DescriptionProgress counts the items that need a description, those that have one that matches

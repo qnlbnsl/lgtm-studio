@@ -226,9 +226,12 @@ type jobMaterials struct {
 	basePlan     *lgtmv1.ArchitecturePlan
 	baseReviewed bool
 	previous     *linkv1.ArchitectureScan
-	corrections  []*lgtmv1.ArchitectureCorrection
-	descriptions []graph.Description
-	version      int64
+	// previousUnread is true when an earlier graph keeps a scan that could not be decoded, so no
+	// description may be pruned for want of its items.
+	previousUnread bool
+	corrections    []*lgtmv1.ArchitectureCorrection
+	descriptions   []graph.Description
+	version        int64
 }
 
 // gatherJob reads what the graphs of a job are built from, in one read or one write. withData
@@ -281,6 +284,7 @@ func (s *Service) gatherJob(ctx context.Context, q querier, job jobRow, withData
 		} else if previous, err := decodeScan(previousGz, s.limits.MaxScanBytes); err == nil {
 			m.previous = previous
 		}
+		m.previousUnread = m.previous == nil
 	}
 	if m.corrections, err = listCorrections(ctx, q, job.repositoryID); err != nil {
 		return nil, err
@@ -689,6 +693,10 @@ func (s *Service) stepBuild(ctx context.Context, job jobRow) error {
 		if err := insertGraph(ctx, tx, row, encodedPlan, m.scanData); err != nil {
 			return err
 		}
+		if j.keepScan {
+			// The graph stores the scan that a retry reuses, so the job keeps no second copy.
+			j.keepScan, j.scanGraphID = false, row.id
+		}
 		if reviewed {
 			if err := savePlanDescriptions(ctx, tx, j.repositoryID, j.id, reader, now); err != nil {
 				return err
@@ -696,6 +704,13 @@ func (s *Service) stepBuild(ctx context.Context, job jobRow) error {
 		}
 		if err := pruneGraphs(ctx, tx, j.repositoryID); err != nil {
 			return err
+		}
+		// The new graph and the one before it keep their scans; a description of an item that
+		// neither holds belongs to a deleted file.
+		if !m.previousUnread {
+			if err := pruneDescriptions(ctx, tx, j.repositoryID, m.scan, m.previous); err != nil {
+				return err
+			}
 		}
 		// The graph was scanned a moment ago, so it is known to match its checkout.
 		fresh := &lgtmv1.ArchitectureFreshness{

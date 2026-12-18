@@ -213,6 +213,9 @@ type jobRow struct {
 	turnOutcome  linkv1.TurnOutcome
 	toolsRefused int64
 	refusedTool  string
+	// scanGraphID names the graph that holds the scan that a retry of the job reuses, when the job
+	// keeps no copy of its own.
+	scanGraphID string
 	// keepScan, which is not stored, keeps the scan of a job that ends, so that a retry can run
 	// the agent on it again.
 	keepScan bool
@@ -259,11 +262,16 @@ func (j *jobRow) warn(sentence string) {
 const jobColumns = `id, repository_id, state, stage, folder_id, machine_id, machine_name, checkout_path, use_agent,
     refresh, harness, sign_in_id, model_id, effort_id, files_done, files_total, files_reused, activity, started_at,
     updated_at, finished_at, tokens, cost_micros, priced, cost_open, failure, failure_sentence, graph_id, warnings,
-    revision, owner, lease_until, scan_owner, scan_started, result_bytes, result_sha256, scan IS NOT NULL,
+    revision, owner, lease_until, scan_owner, scan_started, result_bytes, result_sha256, ` + keptScanTest + `,
     plan_accepted, planning_started_at, turns_ended, nudged, base_graph_id, analysis, incomplete_sentence, retry,
     plan_refusals, last_refusal, descriptions_done, descriptions_required, describe_rounds,
     describe_stalls, describe_done_at_round, describing_started_at, describing, turn_outcome, tools_refused,
-    refused_tool`
+    refused_tool, scan_graph_id`
+
+// keptScanTest is true for a job whose scan a retry can reuse: its own copy, or that of the graph
+// that holds the same scan, while that graph still keeps it.
+const keptScanTest = `(scan IS NOT NULL OR EXISTS (SELECT 1 FROM architecture_graphs g
+    WHERE g.id = architecture_jobs.scan_graph_id AND g.scan IS NOT NULL))`
 
 func scanJob(row pgx.Row) (jobRow, error) {
 	var j jobRow
@@ -278,7 +286,7 @@ func scanJob(row pgx.Row) (jobRow, error) {
 		&j.turnsEnded, &j.nudged, &j.baseGraphID, &analysis, &j.incompleteSentence, &j.retry,
 		&j.planRefusals, &j.lastRefusal, &j.descriptionsDone, &j.descriptionsNeeded, &j.describeRounds,
 		&j.describeStalls, &j.describeDoneAtRound, &j.describingStartedAt, &describing, &outcome, &j.toolsRefused,
-		&j.refusedTool)
+		&j.refusedTool, &j.scanGraphID)
 	if err != nil {
 		return jobRow{}, err
 	}
@@ -353,7 +361,8 @@ UPDATE architecture_jobs SET state = $2, stage = $3, files_done = $4, files_tota
     planning_started_at = $26, turns_ended = $27, nudged = $28, analysis = $29, incomplete_sentence = $30,
     plan_refusals = $31, last_refusal = $32, descriptions_done = $33, descriptions_required = $34,
     describe_rounds = $35, describe_stalls = $36, describe_done_at_round = $37, describing_started_at = $38,
-    describing = $39, retry = $40, turn_outcome = $41, tools_refused = $42, refused_tool = $43
+    describing = $39, retry = $40, turn_outcome = $41, tools_refused = $42, refused_tool = $43,
+    scan_graph_id = $44
 WHERE id = $1`,
 		j.id, int32(j.state), storedStage(j.stage), j.filesDone, j.filesTotal, j.filesReused, j.activity, j.updatedAt,
 		j.finishedAt, j.tokens, j.costMicros, j.priced, j.costOpen, int32(j.failure), j.failureSentence, j.graphID,
@@ -362,7 +371,7 @@ WHERE id = $1`,
 		j.incompleteSentence, j.planRefusals, j.lastRefusal, j.descriptionsDone, j.descriptionsNeeded,
 		j.describeRounds, j.describeStalls, j.describeDoneAtRound, j.describingStartedAt,
 		j.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING, j.retry, int32(j.turnOutcome),
-		j.toolsRefused, j.refusedTool)
+		j.toolsRefused, j.refusedTool, j.scanGraphID)
 	return err
 }
 
@@ -602,15 +611,43 @@ func savePlanDescriptions(ctx context.Context, tx *store.Tx, repositoryID, jobID
 	return nil
 }
 
-// sharedSummaries counts the other items of a repository whose newest description carries the
-// same sentence.
-func sharedSummaries(ctx context.Context, q querier, repositoryID, item, summary string) (int, error) {
-	var n int
-	err := q.QueryRow(ctx, `
-SELECT count(*) FROM architecture_descriptions d WHERE d.repository_id = $1 AND d.item <> $2 AND lower(d.summary) = lower($3)
-    AND d.seq = (SELECT max(seq) FROM architecture_descriptions n WHERE n.repository_id = d.repository_id AND n.item = d.item)`,
-		repositoryID, item, summary).Scan(&n)
-	return n, err
+// pruneDescriptions deletes the descriptions of the items that none of the given scans holds. The
+// caller passes the scans of the graphs that keep one, which are the graphs that can be rebuilt.
+func pruneDescriptions(ctx context.Context, tx *store.Tx, repositoryID string, scans ...*linkv1.ArchitectureScan) error {
+	held := map[string]bool{}
+	for _, scan := range scans {
+		for _, f := range scan.GetFiles() {
+			held["f:"+f.GetPath()] = true
+		}
+		for _, ep := range scan.GetEndpoints() {
+			held["e:"+ep.GetId()] = true
+		}
+	}
+	rows, err := tx.Query(ctx, `SELECT DISTINCT item FROM architecture_descriptions WHERE repository_id = $1`, repositoryID)
+	if err != nil {
+		return err
+	}
+	var gone []string
+	for rows.Next() {
+		var item string
+		if err := rows.Scan(&item); err != nil {
+			rows.Close()
+			return err
+		}
+		if !held[item] {
+			gone = append(gone, item)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, item := range gone {
+		if _, err := tx.Exec(ctx, `DELETE FROM architecture_descriptions WHERE repository_id = $1 AND item = $2`, repositoryID, item); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // moveScan gives the scan of one graph to another graph of the same scan, so that one scan is

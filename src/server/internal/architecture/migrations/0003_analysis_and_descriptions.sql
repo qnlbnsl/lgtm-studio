@@ -27,6 +27,9 @@ ALTER TABLE architecture_jobs ADD COLUMN describing_started_at timestamptz;
 ALTER TABLE architecture_jobs ADD COLUMN turn_outcome smallint NOT NULL DEFAULT 0;
 ALTER TABLE architecture_jobs ADD COLUMN tools_refused bigint NOT NULL DEFAULT 0;
 ALTER TABLE architecture_jobs ADD COLUMN refused_tool text NOT NULL DEFAULT '';
+-- The graph that holds the scan which a retry of the job reuses, when the job's own copy was
+-- dropped because that graph stores the same scan.
+ALTER TABLE architecture_jobs ADD COLUMN scan_graph_id text NOT NULL DEFAULT '';
 
 ALTER TABLE architecture_graphs ADD COLUMN analysis smallint NOT NULL DEFAULT 0;
 ALTER TABLE architecture_graphs ADD COLUMN incomplete_sentence text NOT NULL DEFAULT '';
