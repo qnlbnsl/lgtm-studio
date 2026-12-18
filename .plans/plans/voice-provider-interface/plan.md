@@ -1,6 +1,6 @@
 ---
 topic: voice-provider-interface
-status: self-check
+status: attack
 tier: M
 created: 2026-12-18
 updated: 2026-12-18
@@ -63,7 +63,7 @@ They show which requests Studio must reject before anything reaches a lead.
 
 Use a separate Protocol Buffers package called `lgtm.voice.v1`.
 The Go host writes host frames with the selected voice, capabilities, permitted tool descriptions, microphone audio, playback cancellation, tool results and call closure.
-The adapter writes provider frames with its version and capabilities, available voices, output audio, transcripts, typed requests, delegation signals and failures.
+The adapter writes provider frames with its version and capabilities, available voices, output audio, response-specific interruptions, transcripts, typed requests, delegation signals and failures.
 Generate Go and JavaScript with TypeScript declarations for both directions.
 The browser, mock server, client link and keeper gain no new service in this slice.
 
@@ -104,6 +104,10 @@ The fixture does not perform real authorization or dispatch.
 |---|---|---|
 | 4 | A direct status call and a delegation associated with a final utterance receive the same bounded status result through a shared host. | `TestVoiceTranslations` checks the correlated replies for both fixture inputs. |
 | 5 | A bad version, missing or unknown payload, partial transcript, replayed request, stale generation or interrupted audio yields no new action or playback. | `TestVoiceRefusals` counts delivered events for each negative case and checks the next valid event. |
+| 6 | A transcription-only offer or bad version blocks the microphone until a new negotiation succeeds. Interruptions discard queued and late audio for one response and preserve accepted work and later playback. | `TestVoiceRefusals` checks both directions. |
+| 7 | A delegation and its final text can arrive in either order for a known utterance. Unknown or expired pairs cannot dispatch. | `TestVoiceTranslations` checks both orders and exactly one result. |
+| 8 | Neither path can use a fabricated, revoked, wrong-call or cross-conversation reference. Both require a trusted owner decision tied to the exact instruction or transfer. | `TestVoiceRefusals` checks no disclosure or action. |
+| 9 | Reconnection under a new generation with fresh provider identifiers cannot repeat accepted work. | `TestVoiceRefusals` simulates a lost receipt and lookup by a durable, host-owned decision key. |
 
 **Tasks:**
 
@@ -162,6 +166,8 @@ The current session can build both units together and the scope check passes for
 
 <details><summary><b>Attack log (gate 7 — M/L only)</b></summary>
 
-The first independent review will check the boundary between provider requests and trusted Studio decisions.
+| Round | Findings and disposition |
+|---|---|
+| 1 | The four independent reviews added criteria 6 through 9 for interruption, negotiation, timing, trust and replay. The guide must distinguish generated voice files from website exports. |
 
 </details>
