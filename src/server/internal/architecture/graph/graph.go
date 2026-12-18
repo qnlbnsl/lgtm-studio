@@ -143,7 +143,9 @@ type Graph struct {
 	// described is the state of the description of every item that needs one (descriptions.go).
 	described map[int32]uint8
 	// fromPlan are the plan's descriptions that passed the check and that no saved description replaced.
-	fromPlan    []Description
+	fromPlan []Description
+	// planRefused gives the plan's descriptions that did not count the reason, by their index.
+	planRefused map[int]string
 	notes       map[int32][]string
 	corrections []*lgtmv1.ArchitectureCorrection
 	corrNodes   [][2]int32
@@ -174,7 +176,9 @@ type builder struct {
 	unresolvedImports []evidenceAt
 	unansweredCalls   []int32
 	// planned gives an item the index of the plan's description of it.
-	planned        map[int32]int
+	planned map[int32]int
+	// sentences gives each sentence that descriptions carry, in lower case, the items that carry it.
+	sentences      map[string]map[string]bool
 	lostReferences int
 	ignoredFiles   []string
 	// unmapped is the index, in Graph.areas, of the area of the files that no area claims.

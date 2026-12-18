@@ -33,8 +33,6 @@ const (
 	// ends of turns in a row without a new description, after which the job ends incomplete.
 	maxDescribeRounds = 80
 	describeStalls    = 2
-	// sharedSummaryLimit is how many other items may carry the same sentence.
-	sharedSummaryLimit = 2
 )
 
 const (
@@ -126,7 +124,7 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 		}
 		label, summary := cleanSentence(d.GetLabel(), 120), cleanSentence(d.GetSummary(), 400)
 		reason := graph.CheckDescription(target, label, summary)
-		if reason == "" && inBatch[strings.ToLower(summary)] > sharedSummaryLimit {
+		if reason == "" && inBatch[strings.ToLower(summary)] > graph.SharedSummaryLimit {
 			reason = "Several items of this batch share the same sentence. Say what each one does on its own."
 		}
 		if reason == "" {
@@ -134,7 +132,7 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 			if err != nil {
 				return nil, err
 			}
-			if shared >= sharedSummaryLimit {
+			if shared >= graph.SharedSummaryLimit {
 				reason = "Other items already carry the same sentence. Say what this one does on its own."
 			}
 		}

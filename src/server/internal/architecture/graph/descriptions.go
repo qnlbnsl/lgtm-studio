@@ -16,12 +16,19 @@ import (
 // refresh keeps them for files that did not change, and an interrupted job resumes with the items
 // that are still missing.
 //
-// A file needs a description when it holds code, belongs to an area of the plan and ships, is
-// legacy or is an experiment. Tests, generated and vendored code, documentation and tooling do not,
-// and neither does a file that no area claims: the gap "unmapped" already reports those. A route
-// needs one when its file does. The owner's brief of 2026-12-18 asks for a plain name and a useful
-// sentence for every mapped source file and route, and the sentence that the scan derives from a
-// file's definitions never counts.
+// Every file of product code needs a description, and every route that such a file answers,
+// whether an area claims the file or not and whatever status its area has. The owner's brief of
+// 2026-12-18 asks for a plain name and a useful sentence for each, and the sentence that the scan
+// derives from a file's definitions never counts.
+//
+// The server keeps a few descriptions of one item, one for each content that was described. A
+// graph takes the one of its own content, so an earlier graph keeps its descriptions after a later
+// graph described the changed file, and a checkout that returns to earlier content needs no new
+// description.
+
+// SharedSummaryLimit is how many other items may carry the same sentence as one description. It
+// applies to the descriptions of a plan and of architecture_describe alike.
+const SharedSummaryLimit = 2
 
 // Description is one saved description of a file or a route.
 type Description struct {
@@ -78,16 +85,40 @@ func (g *Graph) fingerprintOf(i int32) (fingerprint, signature string) {
 // applyDescriptions gives the required items their saved descriptions. A description whose file
 // moved with the same content follows it to its new path, once and only when exactly one file
 // has that content.
+//
+// Input.Descriptions may hold several descriptions of one item, the newest first. The item takes
+// the one of its content, else the one of its signature, else the newest, which then needs a new look.
 func (b *builder) applyDescriptions() {
 	g := b.g
 	g.described = map[int32]uint8{}
-	byItem := make(map[string]*Description, len(b.in.Descriptions))
+	byItem := make(map[string][]*Description, len(b.in.Descriptions))
 	byContent := map[string][]*Description{}
 	for i := range b.in.Descriptions {
 		d := &b.in.Descriptions[i]
-		byItem[d.Item] = d
+		byItem[d.Item] = append(byItem[d.Item], d)
 		if strings.HasPrefix(d.Item, "f:") && d.Fingerprint != "" {
 			byContent[d.Fingerprint] = append(byContent[d.Fingerprint], d)
+		}
+	}
+	// The sentences that items carry, for the rule that few items share one: the newest saved
+	// description of each item, and the plan's description of an item without a saved one.
+	b.sentences = map[string]map[string]bool{}
+	carry := func(item, summary string) {
+		key := strings.ToLower(strings.TrimSpace(summary))
+		if key == "" {
+			return
+		}
+		if b.sentences[key] == nil {
+			b.sentences[key] = map[string]bool{}
+		}
+		b.sentences[key][item] = true
+	}
+	for item, versions := range byItem {
+		carry(item, versions[0].Summary)
+	}
+	for at, index := range b.planned {
+		if id := g.n[at].id; byItem[id] == nil {
+			carry(id, g.plan.GetDescriptions()[index].GetSummary())
 		}
 	}
 	// The files of the scan by their content, to tell a moved file from a copy.
@@ -106,7 +137,7 @@ func (b *builder) applyDescriptions() {
 		}
 		required := g.requiresDescription(at)
 		fingerprint, signature := g.fingerprintOf(at)
-		d := byItem[g.n[at].id]
+		d := pickDescription(byItem[g.n[at].id], fingerprint, signature)
 		if d == nil && kind == kindFile && fingerprint != "" && sameContent[fingerprint] == 1 {
 			// The file may have moved: a saved description of a path that the scan no longer lists,
 			// for the same content.
@@ -143,6 +174,25 @@ func (b *builder) applyDescriptions() {
 	}
 }
 
+// pickDescription chooses among the saved descriptions of one item, the newest first: the one of
+// the item's content, else the one of its signature, else the newest.
+func pickDescription(versions []*Description, fingerprint, signature string) *Description {
+	for _, d := range versions {
+		if d.Fingerprint == fingerprint {
+			return d
+		}
+	}
+	for _, d := range versions {
+		if d.Signature == signature {
+			return d
+		}
+	}
+	if len(versions) > 0 {
+		return versions[0]
+	}
+	return nil
+}
+
 // planDescribes says whether the plan of an agent-reviewed graph describes an item well enough to
 // count, by the same check as a description of architecture_describe. Such a description is kept
 // in PlanDescriptions, so that the server saves it with the fingerprint of the item.
@@ -155,7 +205,26 @@ func (b *builder) planDescribes(at int32, fingerprint, signature string) bool {
 	d := g.plan.GetDescriptions()[index]
 	target, ok := g.DescriptionTarget(g.n[at].id)
 	label, summary := strings.TrimSpace(d.GetLabel()), strings.TrimSpace(d.GetSummary())
-	if !ok || CheckDescription(target, label, summary) != "" {
+	if !ok {
+		return false
+	}
+	reason := CheckDescription(target, label, summary)
+	if reason == "" {
+		others := 0
+		for item := range b.sentences[strings.ToLower(summary)] {
+			if item != g.n[at].id {
+				others++
+			}
+		}
+		if others >= SharedSummaryLimit {
+			reason = "Other items carry the same sentence. Say what this one does on its own."
+		}
+	}
+	if reason != "" {
+		if g.planRefused == nil {
+			g.planRefused = map[int]string{}
+		}
+		g.planRefused[index] = reason
 		return false
 	}
 	g.fromPlan = append(g.fromPlan, Description{Item: g.n[at].id, Fingerprint: fingerprint, Signature: signature, Label: label, Summary: summary})

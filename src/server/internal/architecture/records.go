@@ -535,10 +535,12 @@ func updateGraphAnalysis(ctx context.Context, tx *store.Tx, g graphRow) error {
 	return err
 }
 
-// listDescriptions reads the saved descriptions of a repository's files and routes.
+// listDescriptions reads the saved descriptions of a repository's files and routes, the newest of
+// each item first.
 func listDescriptions(ctx context.Context, q querier, repositoryID string) ([]graph.Description, error) {
 	rows, err := q.Query(ctx, `
-SELECT item, fingerprint, signature, label, summary FROM architecture_descriptions WHERE repository_id = $1 ORDER BY item`, repositoryID)
+SELECT item, fingerprint, signature, label, summary FROM architecture_descriptions WHERE repository_id = $1
+ORDER BY item, seq DESC`, repositoryID)
 	if err != nil {
 		return nil, err
 	}
@@ -554,14 +556,27 @@ SELECT item, fingerprint, signature, label, summary FROM architecture_descriptio
 	return out, rows.Err()
 }
 
-// saveDescription saves one description in place of the earlier one of the same item.
+// keptDescriptions is how many descriptions of one item the server keeps, each of another content.
+const keptDescriptions = 4
+
+// saveDescription saves one description of an item's content as the newest of the item, in place
+// of an earlier one of the same content, and keeps the newest keptDescriptions of the item.
 func saveDescription(ctx context.Context, tx *store.Tx, repositoryID, jobID string, d graph.Description, at time.Time) error {
 	_, err := tx.Exec(ctx, `
-INSERT INTO architecture_descriptions (repository_id, item, fingerprint, signature, label, summary, job_id, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-ON CONFLICT (repository_id, item) DO UPDATE SET fingerprint = EXCLUDED.fingerprint, signature = EXCLUDED.signature,
-    label = EXCLUDED.label, summary = EXCLUDED.summary, job_id = EXCLUDED.job_id, updated_at = EXCLUDED.updated_at`,
+INSERT INTO architecture_descriptions (repository_id, item, fingerprint, signature, label, summary, job_id, updated_at, seq)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+    (SELECT COALESCE(max(seq), 0) + 1 FROM architecture_descriptions WHERE repository_id = $1))
+ON CONFLICT (repository_id, item, fingerprint) DO UPDATE SET signature = EXCLUDED.signature,
+    label = EXCLUDED.label, summary = EXCLUDED.summary, job_id = EXCLUDED.job_id, updated_at = EXCLUDED.updated_at,
+    seq = EXCLUDED.seq`,
 		repositoryID, d.Item, d.Fingerprint, d.Signature, d.Label, d.Summary, jobID, at)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+DELETE FROM architecture_descriptions WHERE repository_id = $1 AND item = $2 AND fingerprint NOT IN (
+    SELECT fingerprint FROM architecture_descriptions WHERE repository_id = $1 AND item = $2 ORDER BY seq DESC LIMIT $3)`,
+		repositoryID, d.Item, keptDescriptions)
 	return err
 }
 
@@ -576,11 +591,13 @@ func savePlanDescriptions(ctx context.Context, tx *store.Tx, repositoryID, jobID
 	return nil
 }
 
-// sharedSummaries counts the other items of a repository that carry the same sentence.
+// sharedSummaries counts the other items of a repository whose newest description carries the
+// same sentence.
 func sharedSummaries(ctx context.Context, q querier, repositoryID, item, summary string) (int, error) {
 	var n int
 	err := q.QueryRow(ctx, `
-SELECT count(*) FROM architecture_descriptions WHERE repository_id = $1 AND item <> $2 AND lower(summary) = lower($3)`,
+SELECT count(*) FROM architecture_descriptions d WHERE d.repository_id = $1 AND d.item <> $2 AND lower(d.summary) = lower($3)
+    AND d.seq = (SELECT max(seq) FROM architecture_descriptions n WHERE n.repository_id = d.repository_id AND n.item = d.item)`,
 		repositoryID, item, summary).Scan(&n)
 	return n, err
 }

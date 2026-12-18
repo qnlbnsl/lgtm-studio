@@ -216,3 +216,94 @@ func fourRefusedPlansEndThePlanning(t *testing.T, f *fixture) {
 		t.Fatalf("A refused refresh does not keep the boundaries and say why: %v", info)
 	}
 }
+
+func TestAnEarlierGraphKeepsItsOwnDescriptionsAfterEvictionAndARollback(t *testing.T) {
+	realOnBothStores(t, earlierGraphKeepsItsOwnDescriptions)
+}
+
+// shopDescriptions describes the four files of code of the real fixture.
+func shopDescriptions() []*lgtmv1.ArchitecturePlanDescription {
+	return []*lgtmv1.ArchitecturePlanDescription{
+		description("web/src/main.tsx", "Shop entry point", "Starts the storefront that shoppers browse."),
+		description("web/src/api/client.ts", "Order sender", "Sends a shopper's order to the shop's backend."),
+		description("server/main.go", "Backend start", "Starts the backend that takes the shop's orders."),
+		description("server/orders/store.go", "Order keeper", "Keeps every placed order for later delivery."),
+	}
+}
+
+// earlierGraphKeepsItsOwnDescriptions covers the second review's finding: a later graph that
+// described a changed file replaced the only saved description of it, so the earlier graph, rebuilt
+// after the cache let it go, showed the later sentence and counted it for review, and a checkout
+// that returned to the earlier content asked for a new description.
+func earlierGraphKeepsItsOwnDescriptions(t *testing.T, f *fixture) {
+	const revA, revB, revC = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "cccccccccccccccccccccccccccccccccccccccc"
+	card := func(graphID string) *lgtmv1.ArchitectureCard {
+		t.Helper()
+		item, err := f.svc.GetArchitectureItem(t.Context(), connect.NewRequest(&lgtmv1.GetArchitectureItemRequest{GraphId: graphID, ItemId: "server/orders/store.go"}))
+		if err != nil {
+			t.Fatalf("The order store did not open on graph %s: %v", graphID, err)
+		}
+		return item.Msg.GetItem().GetCard()
+	}
+	run := func(scan *linkv1.ArchitectureScan, refresh bool, descriptions ...*lgtmv1.ArchitecturePlanDescription) string {
+		t.Helper()
+		f.hub.set(func(h *fakeHub) { h.next = scan })
+		started := f.startJob(true, refresh)
+		f.planning(started.GetId())
+		agent := f.state(f.repo).GetAgentId()
+		if result := f.submit(agent, realPlan()); !result.GetAccepted() {
+			t.Fatalf("The plan was refused: %s", result.GetText())
+		}
+		if len(descriptions) > 0 {
+			f.until("the job describes", func() bool { return f.job(started.GetId()).describing() })
+			if result := f.describe(agent, descriptions...).GetArchitecture(); !result.GetAccepted() || strings.Contains(result.GetText(), "refused") {
+				t.Fatalf("The descriptions were refused: %s", result.GetText())
+			}
+		}
+		job := f.ended(started.GetId())
+		if job.analysis != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE {
+			t.Fatalf("The run on %s is not complete: %v %s", scan.GetRevision()[:1], job.analysis, f.state(f.repo).GetGraph().GetIncompleteSentence())
+		}
+		return job.graphID
+	}
+
+	// signed gives each file the signature of what it offers, as the client's scan does, so that
+	// only a file that changed what it offers needs a new description.
+	signed := func(scan *linkv1.ArchitectureScan, changed string) *linkv1.ArchitectureScan {
+		for _, file := range scan.GetFiles() {
+			file.Signature = "offers " + file.GetPath()
+			if file.GetPath() == changed {
+				file.Signature += " and Cancel"
+				file.Symbols = append(file.Symbols, &linkv1.ArchitectureScanSymbol{Name: "Cancel", Kind: "function", Line: 40, EndLine: 50, Exported: true})
+			}
+		}
+		return scan
+	}
+	graphA := run(signed(realScan(revA), ""), false, shopDescriptions()...)
+
+	// B changes what the order store offers, so its description needs a new one.
+	changed := signed(realScan(revB), "server/orders/store.go")
+	graphB := run(changed, true, description("server/orders/store.go", "Order archive", "Keeps and withdraws the orders that buyers place."))
+	if got := card(graphB).GetSummary(); got != "Keeps and withdraws the orders that buyers place." {
+		t.Fatalf("Graph B does not carry its own description: %q", got)
+	}
+
+	// The cache lets A go; rebuilt, A still carries its own description and is still complete.
+	f.stop()
+	f.restart()
+	if got := card(graphA).GetSummary(); got != "Keeps every placed order for later delivery." {
+		t.Fatalf("Graph A, rebuilt, carries a later description: %q", got)
+	}
+	read, err := f.svc.GetArchitectureGraph(t.Context(), connect.NewRequest(&lgtmv1.GetArchitectureGraphRequest{RepositoryId: f.repo, GraphId: graphA}))
+	if err != nil || read.Msg.GetGraph().GetInfo().GetAnalysis() != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE {
+		t.Fatalf("Graph A, rebuilt, is no longer complete: %v %v", read.Msg.GetGraph().GetInfo(), err)
+	}
+
+	// The checkout returns to A's content: the run needs no new description.
+	back := signed(realScan(revA), "")
+	back.Revision, back.Fingerprint = revC, "fp-"+revC
+	graphC := run(back, true)
+	if got := card(graphC).GetSummary(); got != "Keeps every placed order for later delivery." {
+		t.Fatalf("The rollback does not take the description of its content: %q", got)
+	}
+}

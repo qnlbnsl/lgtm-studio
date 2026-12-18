@@ -29,10 +29,12 @@ ALTER TABLE architecture_graphs ADD COLUMN incomplete_sentence text NOT NULL DEF
 -- come from the graph each time, by one rule, so they never go stale.
 ALTER TABLE architecture_graphs ADD COLUMN incomplete_cause text NOT NULL DEFAULT '';
 
--- The accepted descriptions of single files and routes. One row per item and repository, so a
--- batch that arrives twice saves nothing twice. The fingerprint is the hash of the file's content
--- and the signature the hash of what the description depends on, so that a refresh keeps the
--- description of an unchanged file and asks for a new look at a changed interface.
+-- The accepted descriptions of single files and routes. One row per item and content of the item,
+-- so a batch that arrives twice saves nothing twice, and an earlier graph keeps the description of
+-- its own content after a later graph described the changed file. The fingerprint is the hash of
+-- the file's content and the signature the hash of what the description depends on, so that a
+-- refresh keeps the description of an unchanged file and asks for a new look at a changed
+-- interface. The server keeps the newest few rows of each item; seq orders them.
 CREATE TABLE architecture_descriptions (
     repository_id text NOT NULL REFERENCES repositories (id) ON DELETE CASCADE,
     item text NOT NULL,
@@ -42,5 +44,6 @@ CREATE TABLE architecture_descriptions (
     summary text NOT NULL,
     job_id text NOT NULL DEFAULT '',
     updated_at timestamptz NOT NULL,
-    PRIMARY KEY (repository_id, item)
+    seq bigint NOT NULL DEFAULT 0,
+    PRIMARY KEY (repository_id, item, fingerprint)
 );

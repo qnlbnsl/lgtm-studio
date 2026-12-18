@@ -160,3 +160,45 @@ func TestCoverageCannotBeHiddenByIgnoreOrByStatus(t *testing.T) {
 		t.Errorf("a status hid the descriptions: %+v", c)
 	}
 }
+
+// TestPlanDescriptionsPassTheSameChecksAsBatches gives the descriptions written inline in a plan
+// the duplicate rule of architecture_describe, and tells the agent which did not count and why.
+func TestPlanDescriptionsPassTheSameChecksAsBatches(t *testing.T) {
+	scan := coverageScan(100)
+	plan := coveragePlan()
+	same := "Handles one kind of background work for the shop."
+	for i := range 3 {
+		plan.Descriptions = append(plan.Descriptions, &lgtmv1.ArchitecturePlanDescription{
+			Item: fmt.Sprintf("covered/f%02d.go", i+10), Label: fmt.Sprintf("Background step %d", i+1), Summary: same})
+	}
+	plan.Descriptions = append(plan.Descriptions, &lgtmv1.ArchitecturePlanDescription{
+		Item: "covered/f20.go", Label: "Receipt mailer", Summary: "Mails each buyer a receipt after payment."})
+	g, err := Build(Input{Scan: scan, Plan: plan, AgentReviewed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counted := len(g.PlanDescriptions()); counted != 1 {
+		t.Fatalf("Three plan descriptions that share one sentence counted: %d counted", counted)
+	}
+	_, warnings := CheckPlan(scan, plan)
+	shared := 0
+	for _, w := range warnings {
+		if strings.Contains(w, "does not count") && strings.Contains(w, "same sentence") {
+			shared++
+		}
+	}
+	if shared != 3 {
+		t.Fatalf("The plan check does not name each description that does not count: %q", warnings)
+	}
+
+	// A saved description with the sentence counts against the plan as well.
+	saved := []Description{{Item: "f:covered/f30.go", Label: "Step", Summary: "Mails each buyer a receipt after payment."},
+		{Item: "f:covered/f31.go", Label: "Step", Summary: "Mails each buyer a receipt after payment."}}
+	g, err = Build(Input{Scan: scan, Plan: plan, AgentReviewed: true, Descriptions: saved})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counted := len(g.PlanDescriptions()); counted != 0 {
+		t.Fatalf("A plan description counted though two saved items carry its sentence: %d", counted)
+	}
+}

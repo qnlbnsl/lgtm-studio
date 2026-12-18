@@ -2,6 +2,7 @@ package graph
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -89,8 +90,19 @@ func CheckPlan(scan *linkv1.ArchitectureScan, plan *lgtmv1.ArchitecturePlan) (pr
 		}
 	}
 	if len(structural) == 0 {
-		g, err := Build(Input{Scan: scan, Plan: plan})
+		g, err := Build(Input{Scan: scan, Plan: plan, AgentReviewed: true})
 		if err == nil {
+			// The plan's descriptions pass the same checks as those of architecture_describe. One that
+			// fails does not count, and the item stays among those that still need a description.
+			refused := make([]int, 0, len(g.planRefused))
+			for index := range g.planRefused {
+				refused = append(refused, index)
+			}
+			sort.Ints(refused)
+			for _, index := range refused {
+				warnings = append(warnings, fmt.Sprintf("descriptions[%d] (%s) does not count: %s", index,
+					plan.GetDescriptions()[index].GetItem(), g.planRefused[index]))
+			}
 			for _, inv := range g.invalidReferences {
 				switch {
 				case strings.HasPrefix(inv.field, "descriptions["):
