@@ -56,6 +56,33 @@ The "Build this" button copies a request that names a planned part, its planned 
 
 A blueprint behaves the same in Personal and in Connect, and in all four topologies of [the deployment modes](../modes.md). In single node local mode (SNLM), the local client runs the agent and the local server keeps the versions. In multi node local mode (MNLM), single node remote mode (SNRM) and multi node remote mode (MNRM), the client of the chosen checkout runs the agent and the server keeps the versions. A blueprint stays readable while that client is offline, and a new version needs the client online.
 
+## A design review answers on a blueprint
+
+This section is a proposal from the Floorplan parity work of 2026-12-18. It is not an owner decision, and the owner can change any part of it.
+
+A design review is a check of the newest version of a blueprint by the dedicated agent. A review starts only when a person asks for one on the Architecture page, with the button Review beside the version of the blueprint. The person chooses the client and the account of the agent, as for a blueprint. The request names the version that the person sees, and the server refuses it when the blueprint has a newer version by then.
+
+The agent of a review reads two things: the plan of that version and the specification that the version was planned from. The server puts both in the agent's first message. The agent gets no checkout folder, no extra permission and no automatic approval, because the checkout may not exist yet. Its only tool in a review is `architecture_submit_review`. The server answers every other tool of the dedicated agent with a refusal while the review runs, so the agent cannot look up a scan or read a source file.
+
+The agent answers with a short summary and at most 40 findings. Each finding has one of four kinds:
+
+- A missing part is a responsibility that the specification needs and that no planned part holds.
+- An unclear responsibility is a planned part whose summary is vague, or that overlaps another part.
+- A risky dependency is a planned link, or a missing one, that couples two parts too tightly, makes one part a single point of failure, or reverses the direction of a call.
+- A gap against the specification is a requirement of the specification that the blueprint does not meet.
+
+Every finding names the planned part that it is about, by the identifier of an area of that version. A missing part names the planned part that would hold it or call it. A risky dependency also names the planned part on the other end. The server checks each finding against the areas of that version, and it refuses a finding that names no planned part, in the same way that it checks a blueprint. The agent has four attempts. A review with no findings is allowed, because a sound blueprint has nothing to report.
+
+The server saves the accepted review with the identifier and the number of the version that it reviewed. The review is kept apart from the scanned graphs and from the versions of the blueprint. The map tools of other agents, the corrections, the descriptions, the questions and the import never read a review, as they never read a blueprint. The server keeps the ten newest reviews of a repository.
+
+The board shows a current review on the planned cards. A card with findings carries a count, its detail panel lists the findings about that part, and a panel under the version of the blueprint lists the summary and every finding. A finding opens the part that it names.
+
+A review is stale when the blueprint has another newest version than the one that the review read. A change of the blueprint makes the review stale, and the page says which version the review read and which version the blueprint has now. A stale review stays readable in its panel, but its findings no longer mark the cards, because the parts may have changed. Undo back to the reviewed version makes the review current again. When the newest version has a review of its own, the page shows that review.
+
+A review runs as the one job of the repository, like an analysis and a blueprint. While another job runs, the server refuses a review. While a review runs, a new analysis or blueprint returns the running job and starts nothing, and Undo is refused. A cancelled or failed review saves nothing. A review works with every harness that the dedicated agent supports, such as Claude and Codex, through the same agent path as a blueprint.
+
+A review behaves the same in Personal and in Connect. In single node local mode (SNLM), the local client runs the agent and the local server saves the review. In multi node local mode (MNLM), single node remote mode (SNRM) and multi node remote mode (MNRM), the client of the chosen checkout runs the agent and the server saves the review. A saved review stays readable while that client is offline, and a new review needs the client online.
+
 ## Deployment and verification
 
 In Personal mode the local client scans and the local server saves the graph. In Connect mode the selected remote client scans its own checkout. The server owns job state and graph history across browser reloads and client disconnects. Both modes work with any eligible Studio harness. No standalone Claude installation or external map service is required.
