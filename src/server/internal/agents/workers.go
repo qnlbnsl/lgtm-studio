@@ -22,6 +22,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/settings"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/roles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/teams/selection"
 	md "github.com/qnlbnsl/lgtm-studio/src/server/modeldefaults"
 )
@@ -61,8 +62,9 @@ var (
 	errWorkerBranch          = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_BRANCH_INVALID, "The branch breaks Git's rules for a branch name or is longer than 255 bytes.")
 	errWorkerBranchHeld      = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_BRANCH_HELD, "A living worker's worktree already holds this branch.")
 	errWorkerBranchBeside    = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "A worker in the lead's checkout cannot have a branch.")
-	errWorkerRole            = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The role must be builder, test writer or reviewer.")
-	errWorkerBoundary        = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "Use read_only_boundary only for a scouting builder with read_only_scouting and no writes_code. For a reviewer, omit read_only_boundary and use permission_level read_only.")
+	errExplorerAssignment    = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "Use role explorer for discovery only, with read_only, read_only_boundary, in_lead_checkout and just read_only_scouting.")
+	errWorkerRole            = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "Choose explorer, builder, test writer, reviewer or team lead.")
+	errWorkerBoundary        = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "Use read_only_boundary only for an explorer or a scouting builder with read_only_scouting and no writes_code. For a reviewer, omit read_only_boundary and use permission_level read_only.")
 	errWorkerComplexity      = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The complexity must be low, medium or high.")
 	errWorkerTask            = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The task is blank, is not valid text, or is longer than 32,768 bytes.")
 	errWorkerUnknown         = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_WORKER, "The worker does not exist, or this lead did not start it.")
@@ -98,7 +100,7 @@ type WorkerStart struct {
 	RequiredCapabilities                                            []webv1.ModelCapability
 	// LeadID is the calling agent. StartWorker checks that it is a working lead of the machine.
 	LeadID string
-	// Role is builder, test writer or reviewer.
+	// Role is explorer, builder, test writer, reviewer or team lead.
 	Role webv1.AgentRole
 	// Task is the worker's first message, at most 32,768 bytes.
 	Task                                string
@@ -163,7 +165,7 @@ func (r WorkerStart) scoutingBoundary() (bool, error) {
 	if !r.ReadOnlyBoundary || (r.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER && r.PermissionLevel == webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY) {
 		return false, nil
 	}
-	if r.Role != webv1.AgentRole_AGENT_ROLE_BUILDER || !slices.Contains(r.RequiredCapabilities, webv1.ModelCapability_MODEL_CAPABILITY_READ_ONLY_SCOUTING) || slices.Contains(r.RequiredCapabilities, webv1.ModelCapability_MODEL_CAPABILITY_WRITES_CODE) {
+	if (r.Role != webv1.AgentRole_AGENT_ROLE_BUILDER && r.Role != webv1.AgentRole_AGENT_ROLE_EXPLORER) || !slices.Contains(r.RequiredCapabilities, webv1.ModelCapability_MODEL_CAPABILITY_READ_ONLY_SCOUTING) || slices.Contains(r.RequiredCapabilities, webv1.ModelCapability_MODEL_CAPABILITY_WRITES_CODE) {
 		return false, errWorkerBoundary
 	}
 	return true, nil
@@ -188,6 +190,19 @@ func (s *Service) startWorker(ctx context.Context, tx *store.Tx, machineID strin
 	roleText, label, ok := workerRole(request.Role)
 	if !ok {
 		return StartedWorker{}, errWorkerRole
+	}
+	// Check the role independently of model selection, including on installations
+	// without model defaults. An explorer cannot be repurposed as a board worker.
+	if request.Role == webv1.AgentRole_AGENT_ROLE_EXPLORER {
+		_, known := roles.DiscoveryTask(request.DiscoveryPart)
+		if !known || request.PermissionLevel != webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY ||
+			!request.InLeadCheckout || request.Branch != nil || request.TaskID != "" || request.AssignmentSprintID != "" ||
+			request.ReviewedSubjectID != "" || request.PairedAssignmentID != "" || !request.ReadOnlyBoundary ||
+			!slices.Equal(request.RequiredCapabilities, []webv1.ModelCapability{webv1.ModelCapability_MODEL_CAPABILITY_READ_ONLY_SCOUTING}) {
+			return StartedWorker{}, errExplorerAssignment
+		}
+	} else if request.DiscoveryPart != "" {
+		return StartedWorker{}, errExplorerAssignment
 	}
 	if !validMessageText(request.Task) {
 		return StartedWorker{}, errWorkerTask
@@ -247,6 +262,9 @@ SELECT role, state, project_id, harness, permission_level, branch, worktree_path
 	// A project lead and a team lead start workers. Only the project lead starts a team lead.
 	if lead.role != "lead" && lead.role != roleTeamLead {
 		return StartedWorker{}, errWorkerNotALead
+	}
+	if request.Role == webv1.AgentRole_AGENT_ROLE_EXPLORER && lead.role != "lead" {
+		return StartedWorker{}, errExplorerAssignment
 	}
 	if teamLead && lead.role != "lead" {
 		return StartedWorker{}, errWorkerTeamLead
@@ -340,6 +358,10 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	// the account of the harness must not be close to a usage limit.
 	// A team lead gets the choices of a lead.
 	choiceRole := roleText
+	if request.Role == webv1.AgentRole_AGENT_ROLE_EXPLORER {
+		// Reuse the read-only scouting model order without builder permissions.
+		choiceRole = "builder"
+	}
 	if teamLead {
 		choiceRole = "lead"
 	}
@@ -362,6 +384,10 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		r := modelpolicy.ResolveRequest{Request: req, TaskID: request.TaskID, AssignmentID: workerID, LaunchID: workerID, PairedAssignmentID: request.PairedAssignmentID, ReviewedSubjectID: request.ReviewedSubjectID, ComplexityReason: request.ComplexityReason, ClassificationRevision: 1}
 		if request.TaskID != "" {
 			saved, e := s.modelPolicy.TaskRequest(ctx, tx, request.TaskID)
+			if errors.Is(e, modelpolicy.ErrAssignment) && request.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER {
+				return StartedWorker{}, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
+					"Studio could not verify the review task or its author assignments. Check the submitted task and its worker history before retrying.")
+			}
 			if e != nil {
 				return StartedWorker{}, errWorkerChoice
 			}
@@ -540,6 +566,10 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		OpeningTurn: 1,
 		// From stage 1 a worker has the tools of a worker: the tasks of the board and the posts.
 		ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER,
+	}
+	if request.Role == webv1.AgentRole_AGENT_ROLE_EXPLORER {
+		// Explorers report through the turn, with no board or action tools.
+		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED
 	}
 	// Builders and team leads read the saved Architecture map with the owner's consent; test writers
 	// and reviewers do not (specification of 2026-12-18). The start offers the tools only when the
@@ -1009,6 +1039,8 @@ SELECT EXISTS (
 // workerRole returns the stored role and the name's label of a worker's role.
 func workerRole(role webv1.AgentRole) (stored, label string, ok bool) {
 	switch role {
+	case webv1.AgentRole_AGENT_ROLE_EXPLORER:
+		return "explorer", "Explorer", true
 	case webv1.AgentRole_AGENT_ROLE_BUILDER:
 		return "builder", "Builder", true
 	case webv1.AgentRole_AGENT_ROLE_TEST_WRITER:
@@ -1029,6 +1061,7 @@ var agentRoles = map[string]webv1.AgentRole{
 	roleRepositoryChat: webv1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT,
 	"lead":             webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD,
 	roleTeamLead:       webv1.AgentRole_AGENT_ROLE_TEAM_LEAD,
+	"explorer":         webv1.AgentRole_AGENT_ROLE_EXPLORER,
 	"builder":          webv1.AgentRole_AGENT_ROLE_BUILDER,
 	"test_writer":      webv1.AgentRole_AGENT_ROLE_TEST_WRITER,
 	"reviewer":         webv1.AgentRole_AGENT_ROLE_REVIEWER,
@@ -1239,7 +1272,7 @@ SELECT w.id, w.name, w.started_by_agent_id, w.machine_id, coalesce(w.start_id, '
             WHEN l.branch IS NOT NULL THEN coalesce(l.worktree_path, '')
             ELSE coalesce(f.resolved_path, '') END
 FROM agents w
-JOIN agents l ON l.id = w.started_by_agent_id AND w.role IN ('builder', 'test_writer', 'reviewer', 'team_lead')
+JOIN agents l ON l.id = w.started_by_agent_id AND w.role IN ('explorer', 'builder', 'test_writer', 'reviewer', 'team_lead')
 JOIN projects p ON p.id = w.project_id
 LEFT JOIN repository_folders f ON f.id = coalesce(w.checkout_folder_id, p.folder_id) AND f.machine_id = w.machine_id`
 

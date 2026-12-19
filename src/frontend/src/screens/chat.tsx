@@ -1,5 +1,5 @@
 import { SkippedImportLink } from './repository-import';
-import { VoicePanel } from './lead-voice';
+import { VoiceButton } from './lead-voice';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { AgentFailureReason, AgentState, MessageOrigin, ThreadItemKind, ThreadNoteKind, ToolStatus, type Agent as AgentRecord, type Attachment as AttachmentRecord, type ThreadItem as AgentItem } from '@lgtm/api/agents';
@@ -503,6 +503,9 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
     ...(setup ? [{ label: tx('agent_files.menu_setup'), icon: 'file-text', onSelect: () => openSetup(agent.id) }] : []),
   ]} />;
   const meter = <ContextMeter key={shown.id} a={shown} actions={interactive || readOnly ? undefined : actions} />;
+  // A lead that is starting, stopping or out of reach cannot take a call. Its button stays, greyed out.
+  const voice = voiceLevel && <VoiceButton level={voiceLevel} scope={scope} agent={agent} viewport={viewport}
+    ready={!stopping && !disconnected && !starting && !!record && !isFinal(record)} />;
   const content = <>
     {project ? <header class="chat-head">
       <Avatar agent={shown} size="lg" status={false} />
@@ -531,9 +534,6 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
     <ThreadView viewport={viewport} activity={activityBar} layout={project ? 'page' : 'column'} center={!!project} real rows={realRows(s, scope, view, shown, now, progress)} resetKey={agent.id} history={thread} focusId={focusId}
       label={tx('mission.lead_rows.conversation_with_the_name', { name: agent.name.toLowerCase() })}
       empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
-    {!readOnly && !hideComposer && !stopping && !disconnected && !starting && record && !isFinal(record) &&
-      voiceLevel &&
-      <VoicePanel level={voiceLevel} scope={scope} agent={agent} viewport={viewport} />}
     {!readOnly && !hideComposer && retry && importProject &&
       <section class="chat-decision" aria-label="Import review paused" aria-live="polite">
         <div class="row"><strong class="grow">Review paused · {retry.name}</strong>
@@ -554,8 +554,8 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
       </section>}
     {!readOnly && !hideComposer && importProject?.importRequestId && importProject.lead === agent.id && testsOffered() &&
       <ImportTestDecision scope={scope} project={importProject} />}
-    {!interactive && !readOnly && !hideComposer && (project ? <Composer s={composerState} agentId={agent.id} center leadActions={actions} /> : <div class="mc-box">
-      <div class="mc-unit"><Composer s={composerState} agentId={agent.id} bare leadActions={actions} /></div>
+    {!interactive && !readOnly && !hideComposer && (project ? <Composer s={composerState} agentId={agent.id} center leadActions={actions} voice={voice} /> : <div class="mc-box">
+      <div class="mc-unit"><Composer s={composerState} agentId={agent.id} bare leadActions={actions} voice={voice} /></div>
     </div>)}
   </>;
   return project ? <section class="chat-main" aria-label={agent.name}>{content}</section> : content;

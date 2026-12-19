@@ -19,6 +19,10 @@ export class VoiceCall {
   private capture?: AudioWorkletNode;
   private stream?: MediaStream;
   private playing = new Set<AudioBufferSourceNode>();
+  // Two meters for the call bar: the owner's microphone and the lead's voice.
+  private heard?: AnalyserNode;
+  private spoken?: AnalyserNode;
+  private samples = new Float32Array(512);
   private next = 0;
   private closed = false;
   private muted = false;
@@ -106,7 +110,10 @@ export class VoiceCall {
       if (!current || this.muted || this.pending || current.bufferedAmount > 24000) return;
       write(current, { case: 'audio', value: new Uint8Array(data) });
     };
-    context.createMediaStreamSource(stream).connect(capture);
+    const source = context.createMediaStreamSource(stream);
+    source.connect(capture);
+    this.heard = meter(context);
+    source.connect(this.heard);
     capture.connect(context.destination);
     this.update(ready);
   }
@@ -122,7 +129,11 @@ export class VoiceCall {
     const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     for (let i = 0; i < samples.length; i++) samples[i] = data.getInt16(i * 2, true) / 32768;
     source.buffer = buffer;
-    source.connect(context.destination);
+    if (!this.spoken) {
+      this.spoken = meter(context);
+      this.spoken.connect(context.destination);
+    }
+    source.connect(this.spoken);
     this.playing.add(source);
     source.onended = () => this.playing.delete(source);
     const when = Math.max(context.currentTime, this.next);
@@ -134,6 +145,19 @@ export class VoiceCall {
     for (const source of this.playing) source.stop();
     this.playing.clear();
     this.next = 0;
+  }
+
+  /** The loudness of the owner's microphone and of the lead's voice, each from 0 to 1. */
+  levels() {
+    return { owner: this.muted ? 0 : this.level(this.heard), lead: this.playing.size ? this.level(this.spoken) : 0 };
+  }
+
+  private level(node?: AnalyserNode) {
+    if (!node) return 0;
+    node.getFloatTimeDomainData(this.samples);
+    let sum = 0;
+    for (const v of this.samples) sum += v * v;
+    return Math.min(1, Math.sqrt(sum / this.samples.length) * 4);
   }
 
   receipt(proposalId: string, accepted: boolean, questionItem = 0n) {
@@ -161,6 +185,9 @@ export class VoiceCall {
     if (connection) write(connection, { case: 'end', value: true });
     connection?.close();
     pending?.close();
+    this.heard?.disconnect();
+    this.spoken?.disconnect();
+    this.heard = this.spoken = undefined;
     this.capture?.port.close();
     this.capture?.disconnect();
     this.stream?.getTracks().forEach(track => track.stop());
@@ -168,4 +195,10 @@ export class VoiceCall {
     void this.audio?.close();
     this.audio = this.stream = this.capture = undefined;
   };
+}
+
+function meter(context: AudioContext) {
+  const node = context.createAnalyser();
+  node.fftSize = 512;
+  return node;
 }

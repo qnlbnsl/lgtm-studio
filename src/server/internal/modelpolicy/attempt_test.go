@@ -108,3 +108,64 @@ func TestUncertainAttemptSurvivesServiceRestartAndNumberedCleanupReconciles(t *t
 		t.Fatal(err)
 	}
 }
+
+func TestUndispatchedRestartPreservesReviewAuthor(t *testing.T) {
+	s, db := fixture(t)
+	err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `CREATE TABLE tasks(id text PRIMARY KEY,project_id text,kind integer,complexity integer,work_area integer,required_capabilities integer[] DEFAULT '{}',complexity_reason text,classification_revision bigint DEFAULT 1,tests_task_id text,paired_build_task_id text,subject_task_id text,files text[] DEFAULT '{}',state text,holder_agent_id text,read_only_boundary boolean DEFAULT false);
+INSERT INTO tasks(id,project_id,kind,complexity,work_area,complexity_reason,state,holder_agent_id) VALUES('task','project',1,2,4,'Build the feature.','claimed','author')`); err != nil {
+			return err
+		}
+		if _, err := s.ResumeTaskRequest(ctx, tx, "different", "task"); err != ErrAssignment {
+			t.Fatalf("another worker could resume the claim: %v", err)
+		}
+		req, err := s.ResumeTaskRequest(ctx, tx, "author", "task")
+		if err != nil {
+			return err
+		}
+		for _, start := range []string{"original", "restart", "in-flight"} {
+			req.LaunchID, req.AssignmentID = start, start
+			r, err := s.ResolveInTx(ctx, tx, req)
+			if err != nil {
+				return err
+			}
+			if err = s.BindAssignment(ctx, tx, "author", start, r); err != nil {
+				return err
+			}
+			if start == "original" {
+				if err = s.DispatchAttempt(ctx, tx, r.Id); err != nil {
+					return err
+				}
+				if _, err = tx.Exec(ctx, "UPDATE tasks SET state='review'"); err != nil {
+					return err
+				}
+				if _, err = s.ResumeTaskRequest(ctx, tx, "author", "task"); err != ErrAssignment {
+					t.Fatalf("submitted task still eligible for restart: %v", err)
+				}
+				continue
+			}
+			// Simulate a reservation prepared before the task changed.
+			if start == "in-flight" {
+				if err = s.DispatchAttempt(ctx, tx, r.Id); err != nil {
+					return err
+				}
+			}
+			if err = s.CancelUndispatchedStart(ctx, tx, "author", start); err != nil {
+				return err
+			}
+		}
+		for id, want := range map[string]string{"original": "completed", "restart": "cancelled", "in-flight": "active"} {
+			var state string
+			if err := tx.QueryRow(ctx, "SELECT state FROM model_policy_assignments WHERE id=$1", id).Scan(&state); err != nil {
+				return err
+			}
+			if state != want {
+				t.Fatalf("%s assignment was %s, want %s", id, state, want)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

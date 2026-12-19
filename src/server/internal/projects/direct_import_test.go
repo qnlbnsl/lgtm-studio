@@ -39,6 +39,9 @@ INSERT INTO projects(id) VALUES('p')`); err != nil {
 				return err
 			}
 			goal := discoveryGoal(h.head, selected)
+			if !strings.Contains(goal, "role explorer") || strings.Contains(goal, "role builder") {
+				t.Fatal("discovery must require explorer workers")
+			}
 			for _, part := range []string{"products", "dependencies", "tests", "interface", "architecture"} {
 				var recorded bool
 				if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_discovery WHERE project_id='p' AND part=$1)", part).Scan(&recorded); err != nil {

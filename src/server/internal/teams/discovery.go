@@ -19,6 +19,9 @@ func discoveryRefusal(message string) error {
 // The assignment and worker start commit together. Architecture owns its own job.
 func prepareDiscovery(ctx context.Context, tx *store.Tx, lead string, r *linkv1.StartWorkerRequest) (string, error) {
 	if r.GetDiscoveryPart() == "" {
+		if r.GetRole() == linkv1.WorkerRole_WORKER_ROLE_EXPLORER {
+			return "", discoveryRefusal("An explorer needs a discovery_part during import Define.")
+		}
 		return "", nil
 	}
 	switch r.DiscoveryPart {
@@ -26,10 +29,10 @@ func prepareDiscovery(ctx context.Context, tx *store.Tx, lead string, r *linkv1.
 	default:
 		return "", discoveryRefusal("Choose products, dependencies, interface or tests for import discovery.")
 	}
-	if r.GetRole() != linkv1.WorkerRole_WORKER_ROLE_BUILDER || !r.GetInLeadCheckout() || !r.ReadOnlyBoundary ||
+	if r.GetRole() != linkv1.WorkerRole_WORKER_ROLE_EXPLORER || !r.GetInLeadCheckout() || !r.ReadOnlyBoundary ||
 		webv1.PermissionLevel(r.GetPermissionLevel()) != webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY ||
 		r.SprintId != nil || r.TaskId != nil || r.Branch != nil {
-		return "", discoveryRefusal("Start a read-only scouting builder in the import lead's checkout without a task, sprint or branch.")
+		return "", discoveryRefusal("Start a read-only explorer in the import lead's checkout without a task, sprint or branch.")
 	}
 	var project, state string
 	err := tx.QueryRow(ctx, `SELECT d.project_id,d.state FROM import_discovery d JOIN projects p ON p.id=d.project_id

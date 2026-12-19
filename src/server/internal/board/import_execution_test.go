@@ -47,7 +47,7 @@ func testImportInventory(t *testing.T, scenario string) {
 		if err = tx.QueryRow(ctx, `UPDATE sprints SET goal='- [screens:2] Save both pages.' WHERE project_id='p1' RETURNING id`).Scan(&id); err != nil {
 			return err
 		}
-		if err = b.StartTeam(ctx, tx, lead, builder1, id); err != nil {
+		if err = b.StartTeam(ctx, tx, lead, builder1, id, ""); err != nil {
 			return err
 		}
 		move := func(to, text string) error {
@@ -217,5 +217,26 @@ func TestImportCapacityBeforeApproval(t *testing.T) {
 	items[0] = statementRow{Text: "- [screens:65] Combined."}
 	if checkImportCapacity(items) == nil {
 		t.Fatal("accepted impossible combined count")
+	}
+}
+
+func TestInventoryWithoutScreens(t *testing.T) {
+	for _, line := range []string{"Screens: none", "Screens: None.", "Screens: none (this assignment records no screens)."} {
+		text := "Document the repository.\n" + line
+		if got := inventoryScreens(text); len(got) != 0 {
+			t.Fatalf("parsed %q as required identifiers %v", line, got)
+		}
+		if err := checkInventory("Write the repository guide.", text); err != nil {
+			t.Fatal(err)
+		}
+		if checkInventory("- [screens:1] Save a page.", text) == nil {
+			t.Fatal("an empty inventory satisfied an agreed screen count")
+		}
+	}
+	for _, text := range []string{"Screens: none\nScreens: home, settings", "Screens: none, settings", "Screens: nonetheless, settings"} {
+		ids := inventoryScreens(text)
+		if len(ids) != 2 || ids[1] != "settings" {
+			t.Fatalf("lost an identifier in %q: %v", text, ids)
+		}
 	}
 }

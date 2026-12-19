@@ -317,6 +317,12 @@ The website supplies the observed branch and commit for either choice.
 A start after a skip must also identify the saved basic commit.
 Older clients retain the survey handoff.
 
+On 2026-12-19, link revision 4 added the Explorer worker role and the optional team_name field to StartWorkerRequest.
+In Personal and Connect, import discovery requires an updated client that can request an explorer.
+The server assigns a read-only explorer to each discovery part and numbers explorers separately from builders.
+Only a team lead start accepts a team name.
+A replacement inherits the previous name.
+
 On 2026-12-18, link revision 4 added the optional `discovery_part` to `StartWorkerRequest` at field 20.
 In Personal and Connect, a direct import reports its assignments through `Project.import_discovery`.
 A scout's report never counts as independent verification.

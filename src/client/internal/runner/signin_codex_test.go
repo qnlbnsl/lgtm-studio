@@ -222,8 +222,8 @@ func TestCodexRenewalReachesTheServer(t *testing.T) {
 			t.Errorf("the filter did not learn %q: %v", secret, masked)
 		}
 	}
-	// The double answers revision 1 for a stored document.
-	if record, _ := readCodexSessionRecord(session); record.revision != 1 || record.digest != sha256.Sum256(renewed) {
+	storedRevision := want.BaseRevision + 1
+	if record, _ := readCodexSessionRecord(session); record.revision != storedRevision || record.digest != sha256.Sum256(renewed) {
 		t.Fatalf("the file revision holds %+v after the store", record)
 	}
 	r.sendRenewedCodexSessions(t.Context())
@@ -231,9 +231,9 @@ func TestCodexRenewalReachesTheServer(t *testing.T) {
 		t.Fatalf("a sent session was sent again: %d calls", len(puts))
 	}
 
-	// The server holds a newer revision and stores nothing. The client fetches the newer document.
+	// A refusal at the stored revision leaves the local session in place without a fetch.
 	store.mu.Lock()
-	store.stored = false
+	refusing.revision = storedRevision
 	store.mu.Unlock()
 	if err := os.WriteFile(filepath.Join(session, "auth.json"), codexTestSession("late"), 0o600); err != nil {
 		t.Fatal(err)
@@ -242,15 +242,25 @@ func TestCodexRenewalReachesTheServer(t *testing.T) {
 	fetcher.mu.Lock()
 	fetcher.reply = codexSessionReply(newest, 9)
 	fetcher.mu.Unlock()
-	// The double answers revision 1, which is not newer, so nothing is fetched yet.
 	r.sendRenewedCodexSessions(t.Context())
+	if _, puts, _ := store.state(); len(puts) != 2 || puts[1].GetBaseRevision() != storedRevision {
+		t.Fatalf("expected a second PutSignIn based on revision %d, got %v", storedRevision, puts)
+	}
+	if got := fetcher.requests(); !slices.Equal(got, []string{signInTestID}) {
+		t.Fatalf("expected only the initial fetch after the refusal, got %v", got)
+	}
 	if data, _ := os.ReadFile(filepath.Join(session, "auth.json")); string(data) != string(codexTestSession("late")) {
 		t.Fatalf("a refusal without a newer revision replaced the file with %q", data)
 	}
+
+	// A refusal at a newer revision makes the client fetch the server's document.
 	store.mu.Lock()
 	refusing.revision = 9
 	store.mu.Unlock()
 	r.sendRenewedCodexSessions(t.Context())
+	if got := fetcher.requests(); !slices.Equal(got, []string{signInTestID, signInTestID}) {
+		t.Fatalf("expected one more fetch for the newer revision, got %v", got)
+	}
 	if data, _ := os.ReadFile(filepath.Join(session, "auth.json")); string(data) != string(newest) {
 		t.Fatalf("the session holds %q, want the server's newer document", data)
 	}
@@ -259,8 +269,8 @@ func TestCodexRenewalReachesTheServer(t *testing.T) {
 	}
 }
 
-// refusingStore answers every PutSignIn with a newer revision of the server once revision is set,
-// under the double's lock.
+// refusingStore refuses PutSignIn with the configured server revision when it is nonzero.
+// The double's lock protects revision.
 type refusingStore struct {
 	*signInStoreDouble
 	revision uint64

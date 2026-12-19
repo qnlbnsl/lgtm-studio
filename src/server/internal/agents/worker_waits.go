@@ -245,7 +245,7 @@ func waitNoticeDue(first time.Time, told *time.Time, now time.Time, limits Limit
 const waitingWorkerRows = `
 SELECT l.machine_id, w.started_by_agent_id, w.id, w.name, w.role, w.state = 'working'
 FROM agents w JOIN agents l ON l.id = w.started_by_agent_id
-WHERE w.role IN ('builder', 'test_writer', 'reviewer', 'team_lead')
+WHERE w.role IN ('explorer', 'builder', 'test_writer', 'reviewer', 'team_lead')
     AND w.state IN ('starting', 'working', 'idle') AND l.state IN ('starting', 'working', 'idle')
     AND ($1 = '' OR l.machine_id = $1)
 ORDER BY w.started_by_agent_id, w.id`

@@ -338,6 +338,8 @@ enum AgentRole {
   AGENT_ROLE_TEAM_LEAD = 5;
   // The lead of a repository's own project, which coordinates the repository's work projects.
   AGENT_ROLE_REPOSITORY_AGENT = 6;
+  // An explorer inspects the lead's checkout without a branch or write permissions.
+  AGENT_ROLE_EXPLORER = 7;
 }
 
 // AgentState describes the lifecycle of an agent.

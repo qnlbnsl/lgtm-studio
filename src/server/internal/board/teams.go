@@ -15,6 +15,7 @@ import (
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/titles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/watch"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/workflow"
 )
@@ -262,10 +263,10 @@ func TeamBrief(ctx context.Context, q querier, sprintID, words string) (string, 
 }
 
 // StartTeam makes the team of a team lead that the project lead has just started for a sprint, in
-// the write of the start. The team is "Team <n>", where n is the team lead's number, and it holds
+// the write of the start. A team keeps its short display name across replacements. It holds
 // the sprint. A team whose lead ended gives the sprint up. The team lead joins the project's Leads
 // channel, and its team gets its channel.
-func (b *Board) StartTeam(ctx context.Context, tx *store.Tx, leadID, teamLeadID, sprintID string) error {
+func (b *Board) StartTeam(ctx context.Context, tx *store.Tx, leadID, teamLeadID, sprintID, teamName string) error {
 	teamLead, err := ReadAgent(ctx, tx, teamLeadID)
 	if err != nil {
 		return err
@@ -304,6 +305,24 @@ func (b *Board) StartTeam(ctx context.Context, tx *store.Tx, leadID, teamLeadID,
 		p.ID, roleTeamLead).Scan(&number); err != nil {
 		return err
 	}
+	// A replacement takes the name of the team that owned this sprint.
+	// The number still distinguishes earlier leads and their branches.
+	var priorName string
+	var priorNumber int
+	err = tx.QueryRow(ctx, "SELECT name, number FROM teams WHERE project_id=$1 AND $2 = ANY(sprint_ids) AND NOT deleted ORDER BY number DESC LIMIT 1", p.ID, sprint.ID).Scan(&priorName, &priorNumber)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if priorName != "" && priorName != "Team "+strconv.Itoa(priorNumber) {
+		teamName = priorName
+	}
+	teamName = titles.FromText(teamName)
+	if teamName == "" {
+		teamName = titles.FromText(sprint.Name)
+	}
+	if teamName == "" {
+		teamName = "Team " + strconv.Itoa(number)
+	}
 	rows, err := tx.Query(ctx, `
 UPDATE teams SET sprint_ids = array_remove(sprint_ids, $2) WHERE project_id = $1 AND $2 = ANY(sprint_ids) RETURNING id`,
 		p.ID, sprint.ID)
@@ -316,7 +335,7 @@ UPDATE teams SET sprint_ids = array_remove(sprint_ids, $2) WHERE project_id = $1
 	}
 	if _, err := tx.Exec(ctx, `
 INSERT INTO teams (id, project_id, number, name, sprint_ids) VALUES ($1, $2, $3, $4, ARRAY[$5::text])`,
-		teamLead.ID, p.ID, number, "Team "+strconv.Itoa(number), sprint.ID); err != nil {
+		teamLead.ID, p.ID, number, teamName, sprint.ID); err != nil {
 		return err
 	}
 	// The new team takes the default need-to-know of the service's settings. Stage 2, part 9.

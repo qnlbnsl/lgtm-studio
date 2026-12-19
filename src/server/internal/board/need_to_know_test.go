@@ -99,7 +99,7 @@ INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id,
 	sprint := f.plan(lead, "One").GetSprintId()
 	byDefault = false
 	must(f, "The team lead's team", func(ctx context.Context, tx *store.Tx) (bool, error) {
-		return true, f.board.StartTeam(ctx, tx, lead, "team-1", sprint)
+		return true, f.board.StartTeam(ctx, tx, lead, "team-1", sprint, "")
 	})
 	if teamOf("team-1").GetNeedToKnow() {
 		t.Error("Team 1 shows need-to-know, want the default off at its making.")

@@ -265,3 +265,16 @@ Install a new voice add-on from its public Git link before it appears in the cat
 Then install the same release from a catalog listing on another installation.
 Both installations must offer the same voices and tools without an extra download step for the translation code.
 Reject an altered release before the add-on can receive call data.
+
+## What changed on 2026-12-19
+
+On 2026-12-19, the owner chose a floating call bar for the voice call.
+The voice button sits in the lead's message box and stays there, greyed out, when no voice add-on is on.
+The button opens the bar with the lead's name, a Start button and an arrow that shows the provider and voice choices.
+During a call, the bar shows only the lead's name, a microphone button and an end button.
+Bars beside the name move with the lead's voice, and a ring round the microphone button shows that the call hears the owner.
+The bar shows no captions and no warning text.
+Spoken questions and instructions go to the lead without a card.
+A request to share messages from another chat waits as a question card among the waiting answers of the speaker's chat.
+When the speaker changes, Studio opens the new lead's chat.
+Issues 2471 and 2472 record the open questions about trust in voice add-ons and the removed warning.
