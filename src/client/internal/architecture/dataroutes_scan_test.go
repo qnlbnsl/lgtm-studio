@@ -767,3 +767,65 @@ export const ping = async () => ({ statusCode: 200 });
 		{"wrongMethod", "", "", ""},
 	})
 }
+
+// TestARequestMeetsServerlessFunctionsWithIncludedValues checks, at the scan, functions of the
+// Serverless Framework that take values from other files with ${file(...)}: the whole list of
+// events, an item of the list, the handler and the path of an event. Each route is placed at its
+// handler. A request of another method meets nothing, and an inclusion that leaves the checkout
+// gives nothing.
+func TestARequestMeetsServerlessFunctionsWithIncludedValues(t *testing.T) {
+	root := smallCheckout(t, map[string]string{
+		"web/package.json": `{"name": "shop-web", "private": true}`,
+		"web/src/api.ts": `export async function listOrders() { return fetch("/orders"); }
+export async function addOrder() { return fetch("/orders", { method: "POST" }); }
+export async function mixed() { return fetch("/mixed"); }
+export async function dropMixed(id: string) { return fetch(` + "`/mixed/${id}`" + `, { method: "DELETE" }); }
+export async function report(id: string) { return fetch(` + "`/reports/${id}`" + `); }
+export async function putOrder() { return fetch("/orders", { method: "PUT" }); }
+export async function outside() { return fetch("/outside"); }
+`,
+		"services/shop/package.json": `{"name": "shop", "private": true}`,
+		"services/shop/serverless.yml": `service: shop
+functions:
+  orders:
+    handler: src/orders.list
+    events: ${file(./config/events.yml):orders}
+  mixed:
+    handler: src/mixed.run
+    events:
+      - httpApi: GET /mixed
+      - ${file(./config/events.yml):single}
+  named:
+    handler: ${file(./config/handlers.yml):report}
+    events:
+      - http:
+          method: get
+          path: ${file(./config/paths.yml):report}
+  escape:
+    handler: src/orders.list
+    events: ${file(../../../outside.yml):events}
+`,
+		"services/shop/config/events.yml": `orders:
+  - httpApi: GET /orders
+  - httpApi: POST /orders
+single:
+  httpApi: DELETE /mixed/{id}
+`,
+		"services/shop/config/handlers.yml": "report: src/reports.show\n",
+		"services/shop/config/paths.yml":    "report: reports/{id}\n",
+		"services/shop/src/orders.ts":       "export async function list() { return []; }\n",
+		"services/shop/src/mixed.ts":        "export async function run() { return {}; }\n",
+		"services/shop/src/reports.ts":      "export async function show() { return {}; }\n",
+		"outside.yml":                       "events:\n  - httpApi: GET /outside\n",
+	})
+	scan := scanFixture(t, root, Options{})
+	wantJoins(t, scan, []struct{ symbol, id, path, match string }{
+		{"listOrders", "http GET /orders", "services/shop/src/orders.ts", matchExact},
+		{"addOrder", "http POST /orders", "services/shop/src/orders.ts", matchExact},
+		{"mixed", "http GET /mixed", "services/shop/src/mixed.ts", matchExact},
+		{"dropMixed", "http DELETE /mixed/:x", "services/shop/src/mixed.ts", matchPattern},
+		{"report", "http GET /reports/:x", "services/shop/src/reports.ts", matchPattern},
+		{"putOrder", "", "", ""},
+		{"outside", "", "", ""},
+	})
+}

@@ -238,14 +238,19 @@ const InheritedMount = "aspnet-base:"
 
 // The Serverless Framework names in mounts and in the Mount field of an endpoint. A route of a
 // function at the key path P of a YAML file, such as "functions.createOrder", carries
-// ServerlessFunction+P, and a file that is itself one function has the key path "". An inclusion ${file(x.yml):key} at the key path P is a mount named ServerlessInclude+P whose
-// Prefix is the included file as written, relative to the including file, and whose On is the
-// selected key. A configuration states a mount named ServerlessConfig. The join step starts from
-// each configuration at its key "functions" and follows the inclusions.
+// ServerlessFunction+P, and a file that is itself one function has the key path "". An inclusion
+// ${file(x.yml):key} at the key path P is a mount named ServerlessInclude+P whose Prefix is the
+// included file as written, relative to the including file, and whose On is the selected key. A
+// function at the key path P whose handler or events hold an inclusion, such as
+// `events: ${file(./events.yml):orders}`, gives no routes of its own and states a mount named
+// ServerlessDeferred+P, and the join step reads the file again with the included values in place.
+// A configuration states a mount named ServerlessConfig. The join step starts from each
+// configuration at its key "functions" and follows the inclusions.
 const (
 	ServerlessFunction = "serverless-fn:"
 	ServerlessInclude  = "serverless-include:"
 	ServerlessConfig   = "serverless-config"
+	ServerlessDeferred = "serverless-deferred:"
 )
 
 // FirebaseFunction is the mount name of the route of a Firebase function, at its exported name.
