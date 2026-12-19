@@ -150,9 +150,12 @@ func (b *Board) stageOrLateEntry(ctx context.Context, tx *store.Tx, p project) (
 // input. It is nil for any other agent and for a project without a stage.
 func (b *Board) OpeningSteps(ctx context.Context, tx *store.Tx, agentID string) (*webv1.PhaseSteps, error) {
 	var stage stageRow
+	var importing bool
+	var goal string
 	err := tx.QueryRow(ctx, `
-SELECT s.phase_id, s.workflow_sha256 FROM projects p JOIN project_stages s ON s.project_id = p.id
-WHERE p.lead_agent_id = $1`, agentID).Scan(&stage.PhaseID, &stage.Workflow)
+SELECT s.phase_id, s.workflow_sha256, p.id, p.import_request_id IS NOT NULL, p.goal
+FROM projects p JOIN project_stages s ON s.project_id = p.id
+WHERE p.lead_agent_id = $1`, agentID).Scan(&stage.PhaseID, &stage.Workflow, &stage.ProjectID, &importing, &goal)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -164,7 +167,15 @@ WHERE p.lead_agent_id = $1`, agentID).Scan(&stage.PhaseID, &stage.Workflow)
 		return nil, err
 	}
 	name := phaseName(workflow.Phase(w, stage.PhaseID), stage.PhaseID)
-	return &webv1.PhaseSteps{PhaseName: name, Text: workflow.StepsMessage(w, stage.PhaseID, "The project is in "+name+".")}, nil
+	text := workflow.StepsMessage(w, stage.PhaseID, "The project is in "+name+".")
+	if importing {
+		current, err := importOpening(ctx, tx, stage, goal)
+		if err != nil {
+			return nil, err
+		}
+		text = current + "\n" + text
+	}
+	return &webv1.PhaseSteps{PhaseName: name, Text: text}, nil
 }
 
 // recordStage records a change of a project's stage for both watches of stages.

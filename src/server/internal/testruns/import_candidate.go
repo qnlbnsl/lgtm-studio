@@ -67,7 +67,7 @@ func StageQuestion(ctx context.Context, tx *store.Tx, project string) (string, s
 func importBaseline(ctx context.Context, tx *store.Tx, project string, req *link.RunTestsRequest) (approvedDefinition, string, error) {
 	var def, head, run string
 	var preset bool
-	err := tx.QueryRow(ctx, `SELECT o.test_definition,o.test_preset,p.import_start_commit,o.run_id FROM import_options o JOIN projects p ON p.id=o.project_id WHERE p.id=$1 AND o.testing='baseline' AND NOT p.archived AND NOT p.deleted AND NOT o.promoted FOR UPDATE`, project).Scan(&def, &preset, &head, &run)
+	err := tx.QueryRow(ctx, `SELECT o.test_definition,o.test_preset,p.import_start_commit,o.run_id FROM import_options o JOIN projects p ON p.id=o.project_id WHERE p.id=$1 AND o.testing='baseline' AND NOT p.archived AND NOT p.deleted AND NOT o.promoted AND NOT o.baseline_deferred FOR UPDATE`, project).Scan(&def, &preset, &head, &run)
 	fail := func(reason string) (approvedDefinition, string, error) {
 		return approvedDefinition{}, "", refuse(link.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, reason)
 	}
@@ -92,8 +92,9 @@ func importBaseline(ctx context.Context, tx *store.Tx, project string, req *link
 // previously selected file. A preset may never silently replace a file.
 func CheckImportSettings(ctx context.Context, tx *store.Tx, project string, file *string, markers []string) (string, error) {
 	var def, mode, run string
-	var preset bool
-	err := tx.QueryRow(ctx, "SELECT testing,test_definition,test_preset,run_id FROM import_options WHERE project_id=$1 AND testing IN ('configure','baseline')", project).Scan(&mode, &def, &preset, &run)
+	var preset, deferred bool
+	var failed string
+	err := tx.QueryRow(ctx, "SELECT testing,test_definition,test_preset,run_id,failed_baseline_commit,baseline_deferred FROM import_options WHERE project_id=$1 AND testing IN ('configure','baseline')", project).Scan(&mode, &def, &preset, &run, &failed, &deferred)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -111,7 +112,10 @@ func CheckImportSettings(ctx context.Context, tx *store.Tx, project string, file
 	if !matches {
 		return "The selected test settings changed. Restore the reviewed settings before delivery.", nil
 	}
-	if mode == "baseline" {
+	if mode == "baseline" && !deferred {
+		if failed != "" && run == "" {
+			return "The baseline source could not be prepared. Retry run_tests after recovery or use defer_import_baseline with commit " + failed + " to record it as not run.", nil
+		}
 		if run == "" {
 			return "Start the selected baseline on the original commit with run_tests and scope all.", nil
 		}
@@ -229,8 +233,9 @@ func baselineSummary(ctx context.Context, tx *store.Tx, run string) (string, boo
 // PendingBaseline keeps incomplete platforms eligible for a targeted import.
 func PendingBaseline(ctx context.Context, tx *store.Tx, project string) (bool, error) {
 	var run string
-	if err := tx.QueryRow(ctx, "SELECT run_id FROM import_options WHERE project_id=$1", project).Scan(&run); err != nil || run == "" {
-		return false, err
+	var deferred bool
+	if err := tx.QueryRow(ctx, "SELECT run_id,baseline_deferred FROM import_options WHERE project_id=$1", project).Scan(&run, &deferred); err != nil || run == "" {
+		return deferred, err
 	}
 	_, complete, err := baselineSummary(ctx, tx, run)
 	return !complete, err

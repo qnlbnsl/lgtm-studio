@@ -5504,3 +5504,117 @@ The problem is the same in every mode, because it is in the tests of the website
 A later run on 2026-12-19 showed the same failure as "cancelAnimationFrame is not defined", from the cleanup of an effect that runs after the environment of the test is gone, so the cause is wider than `restoreScroll`.
 
 State: open.
+
+## 2448. A local import can deliver unrelated product changes
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+The local fast-forward now uses the same complete history check as publication.
+The checkout tests cover an unrelated file and its later removal.
+Where: `src/client/internal/checkout/local_import.go`.
+
+## 2449. A screen review can finish without opening a browser
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+Studio now checks the assigned reviewer's saved browser observations for the current submission, revision and scope before accepting a pass.
+A click must produce an observed change.
+Where: `src/server/internal/board/import_review.go`.
+
+## 2450. A failed screen inventory can return to review unchanged
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+A failed integration with completed tasks now requires a new independently reviewed repair before resubmission.
+Where: `src/server/internal/board/import_execution.go`.
+
+## 2451. A changed mock page hides an unchanged design during setup
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+The setup scan now keeps unaffected assets and removes stale entries and their dependents.
+Where: `src/client/internal/checkout/import_memory.go`.
+
+## 2452. The import workflow forbids an authorized baseline test run
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+The workflow and role now use the same three test choices.
+Only Configure and run requires a baseline.
+Where: `src/server/internal/teams/roles/shipped/import-lead.md`.
+
+## 2453. A baseline that fails before registration can block delivery
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+The client can report a snapshot failure and the lead can defer that failed baseline against its starting commit.
+Where: `src/client/internal/testsource/snapshot.go`.
+
+## 2454. An import lead cannot use the prescribed early summary tool
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+An active direct import lead can now save the summary before delivery.
+A new work project receives the guide as untrusted context.
+Where: `src/server/internal/teams/roles/shipped/import-lead.md`.
+
+## 2455. An import lead can restart discovery after losing a session
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+Fresh sessions now receive the current phase, saved choices, outstanding assignments and team identifiers.
+Where: `src/server/internal/agents/resume.go`.
+
+## 2456. An ordinary lead customization can replace the import instructions
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+The import role now survives an ordinary role replacement.
+Where: `src/server/internal/teams/roles/texts.go`.
+
+## 2457. Targeted import prompts omit the actual discovery assignments
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+The opening prompt now uses the server's expanded assignment list.
+Where: `src/server/internal/projects/direct_import.go`.
+
+## 2458. Read-only discovery workers inherit implementation instructions
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+Discovery has a read-only reporting role at start and resume.
+Where: `src/server/internal/teams/discovery.go`.
+
+## 2459. The repository agent cannot start a skipped import by request
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+The Start import link in repository chat now reopens setup with its destination checks.
+Where: `src/server/internal/teams/roles/shipped/repository.md`.
+
+## 2460. An approved preview recreation can conflict with review instructions
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+Team and reviewer briefs now carry the selected implementation strategy.
+Where: `src/server/internal/teams/roles/shipped/import-lead.md`.
+
+## 2461. Unavailable review infrastructure can consume repair rounds
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+The board now retains the submission and waits for browser recovery without spending a repair round.
+Where: `src/server/internal/mockups/review_browser.go`.
+
+## 2462. Splitting assignments cannot overcome the combined mockup limit
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+The draft and approval checks now flag excessive screen counts and combined identifiers.
+The existing record limits still apply.
+Where: `src/server/internal/teams/roles/shipped/import-lead.md`.
+
+## 2463. The lead cannot trigger the approved preview preparation path
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+The active lead can now request a managed preview on the authorized worktree after the owner chooses Prepare when needed.
+Where: `src/server/internal/requests/import_choice.go`.
+
+## 2464. A second checkout can remain tied to the first import folder
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+A completed import can transfer to another checkout after validation.
+Active work remains protected.
+Where: `src/server/internal/checkouts/import.go`.
+
+## 2465. A test writer receives conflicting instructions on an import task
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+Import test writers now receive scoped evidence instructions at start and resume.
+Where: `src/server/internal/board/tasks.go`.

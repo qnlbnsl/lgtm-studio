@@ -189,3 +189,14 @@ func TestExistingImportLeadLeavesSetupToStudio(t *testing.T) {
 		t.Fatal(text)
 	}
 }
+
+func TestKeptImportBaselinePolicy(t *testing.T) {
+	const old = "Never run tests, require test results, request test approvals, fix failing suites or add test checks to the import. The owner can run a separate repository health check under Tests."
+	for _, phase := range []string{"define", "import"} {
+		w := &webv1.Workflow{Name: "Repository import", Phases: []*webv1.WorkflowPhase{{Id: phase, Steps: old}}}
+		text := workflow.StepsMessage(w, phase, "Resume")
+		if strings.Contains(text, "Never run tests") || !strings.Contains(text, "Only Configure and run requires one baseline") || w.Phases[0].Steps != old {
+			t.Fatal(text)
+		}
+	}
+}

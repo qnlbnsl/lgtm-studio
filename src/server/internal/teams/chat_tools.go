@@ -42,14 +42,17 @@ WHERE a.id = $1 AND a.machine_id = $2
   AND c.scope = 'repository' AND c.promoted_project_id IS NULL`, req.GetAgentId(), machineID).
 		Scan(&chatID, &repositoryID, &state)
 	if errors.Is(err, pgx.ErrNoRows) && req.GetSetReadUp() != nil {
-		// The primary repository agent has no chat row. Only its own active
-		// repository project can grant it permission to save a summary.
+		// Neither the primary repository agent nor a direct import lead has a
+		// chat row. Resolve the repository from the caller's own active project.
 		err = tx.QueryRow(ctx, `
 SELECT p.repository_id, a.state
 FROM agents a JOIN projects p ON p.id = a.project_id AND p.lead_agent_id = a.id
 JOIN repositories r ON r.id = p.repository_id AND NOT r.removed
 WHERE a.id = $1 AND a.machine_id = $2 AND a.role = 'lead'
-  AND p.kind = 'repository' AND NOT p.archived AND NOT p.deleted
+  AND NOT p.archived AND NOT p.deleted
+  AND (p.kind = 'repository' OR (p.kind='work' AND p.machine_id=a.machine_id
+       AND p.import_start_commit IS NOT NULL AND p.import_request_id IS NOT NULL
+       AND EXISTS (SELECT 1 FROM project_stages ps WHERE ps.project_id=p.id AND ps.phase_id IN ('define','import'))))
   AND NOT EXISTS (SELECT 1 FROM chats c WHERE c.agent_id = a.id)`, req.GetAgentId(), machineID).
 			Scan(&repositoryID, &state)
 		if errors.Is(err, pgx.ErrNoRows) {

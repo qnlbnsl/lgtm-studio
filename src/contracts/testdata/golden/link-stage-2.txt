@@ -199,6 +199,7 @@ message lgtm.link.v1.RunTestsRequest
   2 suites string repeated
   3 commit string optional
   4 source lgtm.link.v1.TestSource
+  5 source_preparation_failure string
 message lgtm.link.v1.RunTestsResult
   1 run_id string
   2 legs lgtm.link.v1.TestLegStatus repeated

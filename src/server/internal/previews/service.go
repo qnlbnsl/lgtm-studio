@@ -348,19 +348,23 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 					return nil, err
 				}
 			}
-			if _, err := s.options.Commands.EnqueueCommand(ctx, tx, r.machineID, &linkv1.Command{
-				Action: &linkv1.Command_RunPreview{RunPreview: &linkv1.RunPreview{
-					PreparePackages: prepare, PreviewId: r.id, CheckoutPath: path, Command: r.command, Port: uint32(r.port), FolderTarget: target,
-				}},
-			}, commandLife); err != nil {
-				return nil, err
-			}
-			return []byte{}, setState(ctx, tx, r, stateStarting, "", true)
+			return []byte{}, s.enqueuePreview(ctx, tx, r, path, target, prepare)
 		})
 	if err != nil {
 		return nil, publicError(err)
 	}
 	return connect.NewResponse(&lgtmv1.StartPreviewResponse{}), nil
+}
+
+func (s *Service) enqueuePreview(ctx context.Context, tx *store.Tx, r record, path string, target *linkv1.FolderTarget, prepare bool) error {
+	if _, err := s.options.Commands.EnqueueCommand(ctx, tx, r.machineID, &linkv1.Command{
+		Action: &linkv1.Command_RunPreview{RunPreview: &linkv1.RunPreview{
+			PreparePackages: prepare, PreviewId: r.id, CheckoutPath: path, Command: r.command, Port: uint32(r.port), FolderTarget: target,
+		}},
+	}, commandLife); err != nil {
+		return err
+	}
+	return setState(ctx, tx, r, stateStarting, "", true)
 }
 
 // StopPreview asks the preview's machine to stop its command. An active preview stays active

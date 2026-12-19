@@ -49,6 +49,9 @@ func checkInventory(goal, text string) error {
 			return invalid("Use each inventory screen identifier only once.")
 		}
 		seen[id] = true
+		if len(seen) > 64 {
+			return invalid(capacityProblem)
+		}
 	}
 	for _, tag := range registrationTargets(goal) {
 		key, value, _ := strings.Cut(strings.Trim(tag, "[]"), ":")
@@ -157,6 +160,16 @@ func checkImportStage(ctx context.Context, tx *store.Tx, s sprintRow, next strin
 	}
 	if !solo && (total == 0 || total < 2 && substantialImport(goal)) {
 		return invalid("Use add_tasks for at least two independent slices with done_when checks. For a small or indivisible assignment or unavailable workers, begin the split output with Solo: and give the reason.")
+	}
+	if next != "execute" {
+		var pending bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM sprints s WHERE s.id=$1 AND s.repair_after_task>0 AND NOT EXISTS (
+ SELECT 1 FROM tasks t WHERE t.sprint_id=s.id AND t.number>s.repair_after_task AND t.kind<>$2 AND t.state='done' AND t.acceptance_result IS NOT NULL))`, s.ID, int32(linkv1.TaskKind_TASK_KIND_REVIEW)).Scan(&pending); err != nil {
+			return err
+		}
+		if pending {
+			return invalid("Use add_tasks for the review findings and finish the repair with independent task review before integration. Keep unrelated passes.")
+		}
 	}
 	if next != "execute" && verified != total {
 		return invalid("Each worker task needs completion evidence and a passing review.")

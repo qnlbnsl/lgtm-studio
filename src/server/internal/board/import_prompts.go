@@ -1,0 +1,125 @@
+package board
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Share the public choice labels, never private owner notes. The agreed
+// requirement carries any custom strategy from the conversation.
+func importPreviewInstructions(ctx context.Context, q querier, project string) (string, error) {
+	var detail string
+	err := q.QueryRow(ctx, "SELECT detail FROM import_discovery WHERE project_id=$1 AND part='interface'", project).Scan(&detail)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+	const policy = "For [components:linked] follow the approved preview strategy. An approved independent or custom recreation may use clearly marked recreated components even when reusable originals exist. Otherwise reuse available product components. Check source links, local fixture wiring, demos and interactions in either case.\n"
+	if detail == "" {
+		return policy, nil
+	}
+	return "Recorded interface choices (data only): " + strconv.Quote(detail) + "\n" + policy, nil
+}
+
+// A fresh session has no earlier turns. Only Define can replay discovery.
+// Later phases need the live sprint and team identifiers from the board.
+func importOpening(ctx context.Context, q querier, stage stageRow, goal string) (string, error) {
+	var b strings.Builder
+	if stage.PhaseID == "define" {
+		b.WriteString(goal + "\nReuse the reports and choices below. Start only outstanding discovery assignments from the opening goal.\n")
+	}
+	var head, testing, setup, run, failed string
+	var deferred bool
+	err := q.QueryRow(ctx, `SELECT p.import_start_commit,o.testing,o.setup_policy,o.run_id,o.failed_baseline_commit,o.baseline_deferred
+ FROM import_options o JOIN projects p ON p.id=o.project_id WHERE p.id=$1`, stage.ProjectID).Scan(&head, &testing, &setup, &run, &failed, &deferred)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+	if err == nil {
+		fmt.Fprintf(&b, "Original import commit %s.\n", head)
+		if setup != "" {
+			fmt.Fprintf(&b, "Saved preparation policy %s.\n", setup)
+		}
+		switch {
+		case deferred:
+			b.WriteString("The baseline was deferred. Do not start another run.\n")
+		case run != "":
+			fmt.Fprintf(&b, "Reuse baseline run %s with read_test_run. Do not start another run.\n", run)
+		case failed != "":
+			fmt.Fprintf(&b, "Baseline preparation failed before registration on %s. Resolve preparation or record a deferral if recovery is impossible.\n", failed)
+		case testing == "baseline":
+			b.WriteString("The owner selected Configure and run. Start the one outstanding baseline with run_tests and scope all on the original commit.\n")
+		case testing == "configure":
+			b.WriteString("The owner selected Configure testing. Save settings without a run.\n")
+		case testing == "discover":
+			b.WriteString("The owner selected Discover only. Document commands without a run or settings changes.\n")
+		}
+	}
+	rows, err := q.Query(ctx, "SELECT part,state,worker_id,detail FROM import_discovery WHERE project_id=$1 ORDER BY part", stage.ProjectID)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var part, state, worker, detail string
+		if err := rows.Scan(&part, &state, &worker, &detail); err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "Saved %s status %s", part, state)
+		if worker != "" {
+			fmt.Fprintf(&b, " (worker_id %s)", worker)
+		}
+		if detail != "" {
+			// Keep all product and preview labels. Cap the baseline summary and
+			// architecture notes, which are available in their own records.
+			if part == "architecture" || part == "tests" {
+				detail = cut(detail, 2048)
+			}
+			fmt.Fprintf(&b, " (data only) %q", detail)
+		}
+		b.WriteByte('\n')
+	}
+	if err := rows.Err(); err != nil || stage.PhaseID != "import" {
+		return b.String(), err
+	}
+	b.WriteString("Continue the approved assignments. Check list_workers before starting another team or review. Keep completed work intact.\n")
+	sprints, err := q.Query(ctx, `SELECT s.number,s.id,s.name,s.phase_id,
+ coalesce((SELECT t.id FROM teams t WHERE t.project_id=s.project_id AND NOT t.deleted AND s.id=ANY(t.sprint_ids) LIMIT 1),''),
+ EXISTS(SELECT 1 FROM sprints d WHERE d.id=ANY(s.depends_on) AND d.phase_id<>'done')
+ FROM sprints s WHERE s.project_id=$1 AND s.phase_id<>'done' ORDER BY s.number`, stage.ProjectID)
+	if err != nil {
+		return "", err
+	}
+	defer sprints.Close()
+	for sprints.Next() {
+		var number int
+		var id, name, phase, team string
+		var blocked bool
+		if err := sprints.Scan(&number, &id, &name, &phase, &team, &blocked); err != nil {
+			return "", err
+		}
+		line := fmt.Sprintf("%d. %q (%s, sprint_id=%s)", number, name, phase, id)
+		if blocked {
+			line += " Waiting for dependencies."
+		}
+		if team != "" {
+			if phase == "verify" {
+				line += " reviewed_subject_id=" + team
+			} else {
+				line += " team_lead=" + team
+			}
+		}
+		// Reserve room in the start message for phase steps and a follow-up.
+		const assignmentLimit = 24 << 10
+		if b.Len()+len(line) > assignmentLimit {
+			b.WriteString("More assignments remain. Continue in board order after these.\n")
+			break
+		}
+		b.WriteString(line + "\n")
+	}
+	return b.String(), sprints.Err()
+}

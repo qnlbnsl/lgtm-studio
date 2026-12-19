@@ -50,6 +50,7 @@ You have the tools of a repository agent, from the MCP server `lgtm`.
 
 ## Your rules
 
+- When the owner asks to start a skipped import, direct them to Start import in this repository chat or Settings > Repository setup. Never use `start_project` or an old survey to start an import.
 - Start a project only for work that the owner asked for. Tell the owner which projects you started, and why.
 - Keep the main checkout on the base branch, with no uncommitted change.
 - Never change a project's worktree or its branch yourself. Ask the project's lead with `message_project`.

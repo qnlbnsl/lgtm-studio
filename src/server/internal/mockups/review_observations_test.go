@@ -1,0 +1,91 @@
+package mockups
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/projects"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
+)
+
+func TestObservedOutcome(t *testing.T) {
+	for _, tc := range []struct {
+		raw    string
+		clicks int
+		want   string
+	}{
+		{`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":""},"changes":[true]}`, 1, "failed"},
+		{`{"before":{"elements":0}}`, 0, "failed"},
+		{`{"before":{"elements":2,"text":"Heading"}}`, 0, "viewed"},
+		{`{"before":{"elements":2,"controls":["button Save"]}}`, 0, "interactive"},
+		{`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Save"},"changes":[false]}`, 1, "unchanged"},
+		{`{"before":{"elements":2,"text":"Save"},"completed":2,"after":{"elements":2,"text":"Open"},"changes":[false,true]}`, 2, "unchanged"},
+		{`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Saved"},"changes":[true],"errors":["broken"]}`, 1, "failed"},
+		{`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Saved"},"changes":[true]}`, 1, "changed"},
+	} {
+		if got := observedOutcome([]byte(tc.raw), tc.clicks); got != tc.want {
+			t.Errorf("%s got %s want %s", tc.raw, got, tc.want)
+		}
+	}
+}
+
+func TestReviewObservations(t *testing.T) {
+	for _, mode := range []string{"postgres", "sqlite"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := t.Context()
+			var db *store.Store
+			var err error
+			if mode == "sqlite" {
+				db, err = store.OpenSQLite(ctx, filepath.Join(t.TempDir(), "reviews.sqlite"))
+			} else {
+				db, err = store.Open(ctx, storetest.NewDatabase(t, "reviewproof"), store.ConnectionPolicy{})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(db.Close)
+			if err := db.Migrate(ctx, projects.Migrations(), board.Migrations(), Migrations()); err != nil {
+				t.Fatal(err)
+			}
+			err = db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
+				for i, stmt := range []string{
+					`CREATE TABLE agents(id text PRIMARY KEY,project_id text,role text,active_turn bigint,state text)`,
+					`INSERT INTO agents VALUES ('review','p','reviewer',2,'working')`,
+					`INSERT INTO sprints(id,project_id,repository_id,number,name,goal,priority,phase_id,lane,rank,depends_on,plan,workflow_sha256)
+ VALUES ('s','p','r',1,'Views','Review',1,'verify',1,1,$1,'',$2)`,
+					`INSERT INTO sprint_outputs(sprint_id,number,phase_id,text,by_owner) VALUES ('s',3,'collect','Ready',false)`,
+					`INSERT INTO import_reviews(sprint_id,worker_id,submission,scope_sha256) VALUES ('s','review',3,$1)`,
+					`INSERT INTO mockup_revisions(scope,revision,agent_id,machine_id,checkout_path,record) VALUES ('project:p',2,'lead','machine','folder',$1)`,
+				} {
+					args := map[int][]any{2: {[]string{}, make([]byte, 32)}, 4: {[]byte("scope")}, 5: {[]byte("mock")}}
+					if _, err := tx.Exec(ctx, stmt, args[i]...); err != nil {
+						t.Log("fixture step", i)
+						return err
+					}
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := New(Options{Store: db})
+			req := &linkv1.ReadDesignRecordRequest{ScreenId: new("home"), Clicks: []string{"button"}}
+			for _, key := range []previewAttempt{{"review", 1, 2}, {"review", 2, 1}, {"lead", 2, 2}, {"review", 2, 2}, {"review", 2, 2}} {
+				if err := s.savePreviewObservation(ctx, key, target{projectID: "p"}, req, []byte(`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Saved"},"changes":[true]}`)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var count int
+			err = db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+				return q.QueryRow(ctx, "SELECT count(*) FROM import_preview_observations WHERE outcome='changed' AND submission=3").Scan(&count)
+			})
+			if err != nil || count != 1 {
+				t.Fatal(count, err)
+			}
+		})
+	}
+}

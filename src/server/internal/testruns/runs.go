@@ -234,7 +234,7 @@ VALUES ($1, $2, $3, $4, $5, 'check', $6, $7, $8, $9, $10, $11, $12, $13, $14, $1
 		return nil, err
 	}
 	if direct {
-		if _, err = tx.Exec(ctx, "UPDATE import_options SET run_id=$2 WHERE project_id=$1", projectID, runID); err != nil {
+		if _, err = tx.Exec(ctx, "UPDATE import_options SET run_id=$2,failed_baseline_commit='' WHERE project_id=$1", projectID, runID); err != nil {
 			return nil, err
 		}
 	}

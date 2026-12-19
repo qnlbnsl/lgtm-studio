@@ -358,7 +358,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	}
 	// Refuse unlisted calls before performing local work such as packing and
 	// sending a checkout for run_tests. The server checks the stored role too.
-	if call.GetRecordDesign() != nil || call.GetReadDesignRecord() != nil || scope.repositoryChat || scope.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT {
+	if call.GetStartImportPreview() != nil || call.GetDeferImportBaseline() != nil || call.GetSetReadUp() != nil || call.GetRecordDesign() != nil || call.GetReadDesignRecord() != nil || scope.repositoryChat || scope.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT {
 		msg := call.ProtoReflect()
 		field := msg.WhichOneof(msg.Descriptor().Oneofs().ByName("tool"))
 		if field == nil || !slices.Contains(scope.names(), string(field.Name())) {
@@ -429,15 +429,14 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 		// A keeper has no link of its own. It passes the call on without a source, and its client
 		// packs the source before the call leaves the machine (answerKeeperTool).
 		tests.Source = nil
+		tests.SourcePreparationFailure = ""
 		if _, linked := r.opts.Tools.(testsource.Sender); linked {
-			source, err := r.packTestSource(ctx, folder, agent, start, tests.GetCommit())
-			if err != nil {
+			if err := r.prepareTestSource(ctx, folder, agent, start, scope.importLead, tests); err != nil {
 				return nil, err
 			}
-			tests.Source = source
 		}
 		request.Tool = &linkv1.CallToolRequest_RunTests{RunTests: tests}
-	case *linkv1.CallToolRequest_ReadTestRun, *linkv1.CallToolRequest_RunAction, *linkv1.CallToolRequest_ReadActionRun:
+	case *linkv1.CallToolRequest_StartImportPreview, *linkv1.CallToolRequest_DeferImportBaseline, *linkv1.CallToolRequest_ReadTestRun, *linkv1.CallToolRequest_RunAction, *linkv1.CallToolRequest_ReadActionRun:
 		request.Tool = call.GetTool()
 	case *linkv1.CallToolRequest_ReadDesignRecord, *linkv1.CallToolRequest_RecordMocks, *linkv1.CallToolRequest_RecordDesign, *linkv1.CallToolRequest_ReplyOnMockup,
 		*linkv1.CallToolRequest_Openpencil:
@@ -528,6 +527,29 @@ func finishTree(ctx context.Context, folder, commit string) *string {
 // testSourceFolder names the runner's folder of packed sources. A source lives there only while
 // its call sends it.
 const testSourceFolder = "test-sources"
+
+// A failed snapshot never grants execution. Relay only a fixed reason for a
+// pinned import request so the server can record the attempt before returning.
+func (r *Runner) prepareTestSource(ctx context.Context, folder, agent, start string, importing bool, tests *linkv1.RunTestsRequest) error {
+	source, err := r.packTestSource(ctx, folder, agent, start, tests.GetCommit())
+	return attachTestSource(ctx, tests, importing, source, err)
+}
+
+func attachTestSource(ctx context.Context, tests *linkv1.RunTestsRequest, importing bool, source *linkv1.TestSource, err error) error {
+	tests.Source, tests.SourcePreparationFailure = source, ""
+	if err == nil || !importing || tests.GetCommit() == "" || tests.Scope != linkv1.TestScope_TEST_SCOPE_ALL || len(tests.Suites) != 0 || ctx.Err() != nil {
+		return err
+	}
+	switch {
+	case errors.Is(err, testsource.ErrTooLarge):
+		tests.SourcePreparationFailure = "too_large"
+	case errors.Is(err, testsource.ErrNotStored):
+		tests.SourcePreparationFailure = "upload_failed"
+	default:
+		tests.SourcePreparationFailure = "unreadable"
+	}
+	return nil
+}
 
 // packTestSource snapshots the agent's checkout, or the named commit of it, makes sure that the
 // server holds the source, and returns the source of the call. An error is the sentence that the

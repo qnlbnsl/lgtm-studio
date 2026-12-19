@@ -1129,11 +1129,13 @@ func (r *Runner) answerKeeperTool(l *lead, link *keeperLink, call *keeperv1.Tool
 				folder = l.checkout.Path
 			}
 			r.mu.Unlock()
-			var source *linkv1.TestSource
-			if source, err = r.packTestSource(ctx, folder, request.GetAgentId(), request.GetStartId(), tests.GetCommit()); err != nil {
+			// The parent may have reattached after restarting. The saved start
+			// still identifies the tool scope granted to the keeper.
+			start, _ := r.readStartRequest(request.GetStartId())
+			importing := startToolScope(start).importLead
+			if err = r.prepareTestSource(ctx, folder, request.GetAgentId(), request.GetStartId(), importing, tests); err != nil {
 				response, err = toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, err), nil
 			}
-			tests.Source = source
 		}
 		// A keeper runs with the agent's environment only, which names no Git, so the client adds
 		// the tree of a finish's commit that the keeper could not name (rule 57 of the testing client).

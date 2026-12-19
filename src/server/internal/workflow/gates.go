@@ -162,7 +162,8 @@ func StepsMessage(w *webv1.Workflow, phaseID, heading string) string {
 	if steps := strings.TrimRight(phase.GetSteps(), "\n"); steps != "" {
 		// Existing imports retain their original moves and gates. Do not
 		// tell a resumed lead to duplicate the server's setup commit.
-		if phaseID == "import" && w.GetName() == "Repository import" {
+		if (phaseID == "define" || phaseID == "import") && w.GetName() == "Repository import" {
+			steps = strings.Replace(steps, "Never run tests, require test results, request test approvals, fix failing suites or add test checks to the import. The owner can run a separate repository health check under Tests.", "For direct imports, Discover only documents commands and Configure testing saves settings without running tests. Only Configure and run requires one baseline by the import lead on the original commit. Reuse an existing run or recorded deferral. Never require passing suites, fix failures or add test checks to assignments.", 1)
 			steps = strings.Replace(steps, "Once all pass, commit .lgtm/studio.json in the project worktree. Use version 1, a short secret-free summary, source set to the full parent commit hash, optional design set to the recorded .fig or .pen path and screens listing every default HTML path.", "Studio automatically commits .lgtm/studio.json on delivery. Leave that file to Studio.", 1)
 		}
 		b.WriteString("\n\nThe steps of " + name + ":\n" + steps)
@@ -180,7 +181,11 @@ func StepsMessage(w *webv1.Workflow, phaseID, heading string) string {
 			b.WriteString(" It has no steps.")
 		}
 	}
-	b.WriteString("\n\nThe settings: " + settingsWords(w.GetSettings()))
+	settings := settingsWords(w.GetSettings())
+	if w.GetName() == "Repository import" {
+		settings = strings.Replace(settings, "Tests are off.", "Sprint tests are off.", 1)
+	}
+	b.WriteString("\n\nThe settings: " + settings)
 	var moves []string
 	for _, move := range w.GetMoves() {
 		if move.GetFromPhaseId() != phaseID {

@@ -163,8 +163,12 @@ message CallToolRequest {
     SubmitSessionReportRequest submit_session_report = 58;
     // Read a saved design or mockup record in the current scope.
     ReadDesignRecordRequest read_design_record = 59;
+    // Start an approved preview in the active import lead's checkout.
+    StartImportPreviewRequest start_import_preview = 60;
+    // Leave a failed baseline pending for a later import.
+    DeferImportBaselineRequest defer_import_baseline = 61;
     // Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
-    // dedicated Architecture agent of a repository. The numbers 60 to 69 stay free for other work.
+    // dedicated Architecture agent of a repository. The numbers 62 to 69 stay free for other work.
     ArchitectureToolRequest architecture = 70;
 
     // Leave 20 unassigned, because the result's refusal uses it.
@@ -276,12 +280,43 @@ message CallToolResponse {
     SubmitSessionReportResult submit_session_report = 58;
     // A page of the saved record, with its revision.
     ReadDesignRecordResult read_design_record = 59;
+    // The preview that was queued or is already running.
+    StartImportPreviewResult start_import_preview = 60;
+    // The failed baseline was deferred.
+    DeferImportBaselineResult defer_import_baseline = 61;
     // What the Architecture tool answered.
     ArchitectureToolResult architecture = 70;
     // The server refused the call.
     ToolRefusal refusal = 20;
   }
 }
+
+// StartImportPreviewRequest always uses the authenticated lead's project and machine.
+message StartImportPreviewRequest {
+  // A name for this project preview.
+  string name = 1;
+  // The application command. Studio supplies the package preparation steps.
+  string command = 2;
+  // The application's listening port.
+  uint32 port = 3;
+}
+
+// StartImportPreviewResult identifies the preview in the project.
+message StartImportPreviewResult {
+  // The saved preview.
+  string preview_id = 1;
+  // Its current state, such as starting or running.
+  string state = 2;
+}
+
+// DeferImportBaselineRequest is limited to a failed source preparation.
+message DeferImportBaselineRequest {
+  // The original commit of this import.
+  string commit = 1;
+}
+
+// DeferImportBaselineResult confirms the deferral.
+message DeferImportBaselineResult {}
 
 // ReadDesignRecordRequest takes its scope from the authenticated caller.
 message ReadDesignRecordRequest {
@@ -2141,6 +2176,9 @@ message RunTestsRequest {
   optional string commit = 3;
   // The source that the client packed.
   TestSource source = 4;
+  // Only the client can supply this instead of source for an import lead.
+  // Use too_large, unreadable or upload_failed. Never include local paths.
+  string source_preparation_failure = 5;
 }
 
 // RunTestsResult holds the test run that started. Stage 2, part 11.

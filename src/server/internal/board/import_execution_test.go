@@ -13,6 +13,11 @@ import (
 )
 
 func TestImportWorkersAndCompleteness(t *testing.T) {
+	for _, scenario := range []string{"missing", "browser", "outage"} {
+		t.Run(scenario, func(t *testing.T) { testImportInventory(t, scenario) })
+	}
+}
+func testImportInventory(t *testing.T, scenario string) {
 	f := newFixture(t)
 	b := f.board
 	var id string
@@ -90,7 +95,11 @@ func TestImportWorkersAndCompleteness(t *testing.T) {
 		}
 		advanceImport(t, b, ctx, tx, id, "collect", "Integrated both pages.")
 		advanceImport(t, b, ctx, tx, id, "verify", "Checked both states.")
-		pages, err := proto.Marshal(&linkv1.RecordMocksRequest{Screens: []*linkv1.MockScreenRecord{{Id: "home", Path: "home.html"}, {Id: "other", Path: "other.html"}}})
+		second := "other"
+		if scenario != "missing" {
+			second = "settings"
+		}
+		pages, err := proto.Marshal(&linkv1.RecordMocksRequest{Screens: []*linkv1.MockScreenRecord{{Id: "home", Path: "home.html"}, {Id: second, Path: "other.html"}}})
 		if err != nil {
 			return err
 		}
@@ -104,11 +113,48 @@ func TestImportWorkersAndCompleteness(t *testing.T) {
 		if err := r.Bind(ctx, tx, "reviewer-2"); err != nil {
 			return err
 		}
+		check := acceptance.Checks("sprint/"+id, "- [screens:2] Save both pages.", "")[0]
+		verdict := fmt.Sprintf(`{"pass":true,"checks":[{"id":"%s","evidence":"Both pages open."}],"findings":[]}`, check.Id)
+		if scenario == "outage" {
+			if _, err := tx.Exec(ctx, "UPDATE import_reviews SET browser_blocked=1"); err != nil {
+				return err
+			}
+			if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil {
+				return err
+			}
+			if _, err := PrepareImportReview(ctx, tx, lead, builder1); err == nil {
+				t.Fatal("started another reviewer during outage")
+			}
+			return nil
+		}
+		if scenario == "browser" {
+			if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil {
+				return err
+			}
+			r, err = PrepareImportReview(ctx, tx, lead, builder1)
+			if err != nil || r.Sprint != id {
+				t.Fatal("text-only pass left verify", err)
+			}
+			if err := r.Bind(ctx, tx, "reviewer-2"); err != nil {
+				return err
+			}
+			for _, target := range []string{"screen:home", "screen:settings"} {
+				if _, err := tx.Exec(ctx, `INSERT INTO import_preview_observations VALUES ($1,$2,$3,1,$4,'','desktop','reviewer-2','x','a','changed')`, id, r.Submission, r.Scope[:], target); err != nil {
+					return err
+				}
+			}
+			if _, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil {
+				return err
+			}
+			var phase string
+			if err := tx.QueryRow(ctx, "SELECT phase_id FROM sprints WHERE id=$1", id).Scan(&phase); err != nil || phase != "done" {
+				t.Fatal(phase, err)
+			}
+			return nil
+		}
 		if gap, err := inventoryGap(ctx, tx, "p1", id); err != nil || !strings.Contains(gap, "settings") {
 			t.Fatal("substituted screen passed", gap, err)
 		}
-		check := acceptance.Checks("sprint/"+id, "- [screens:2] Save both pages.", "")[0]
-		verdict := fmt.Sprintf(`{"pass":true,"checks":[{"id":"%s","evidence":"Both pages open."}],"findings":[]}`, check.Id)
 		if ok, err := b.ApplyImportReview(ctx, tx, "reviewer-2", verdict); err != nil || !ok {
 			t.Fatal(ok, err)
 		}
@@ -120,6 +166,56 @@ func TestImportWorkersAndCompleteness(t *testing.T) {
 			t.Fatal("team did not receive the specific missing screen")
 		}
 
+		if _, err := b.MoveSprint(ctx, tx, builder1, &linkv1.MoveSprintRequest{SprintId: id, ToPhaseId: "collect", Output: "No changes"}); err == nil || !strings.Contains(err.Error(), "repair") {
+			t.Fatal("unchanged resubmission", err)
+		}
 		return nil
 	})
+	if scenario != "outage" {
+		return
+	}
+	for i := 0; i < 2; i++ {
+		if err := b.resumeBrowserReview(t.Context(), func(context.Context) bool { return true }); err != nil {
+			t.Fatal(err)
+		}
+		f.write("resume the original review", func(ctx context.Context, tx *store.Tx) error {
+			r, err := PrepareImportReview(ctx, tx, lead, builder1)
+			if err != nil || r.Sprint != id {
+				t.Fatal("lost submission after outage", err)
+			}
+			var n int
+			if err := tx.QueryRow(ctx, "SELECT count(*) FROM sprint_outputs WHERE sprint_id=$1 AND phase_id='verify'", id).Scan(&n); err != nil || n != 0 {
+				t.Fatal("charged repair round", n, err)
+			}
+			if i == 1 {
+				return nil
+			}
+			if err := r.Bind(ctx, tx, "reviewer-2"); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, "UPDATE import_reviews SET browser_blocked=1"); err != nil {
+				return err
+			}
+			_, err = b.ApplyImportReview(ctx, tx, "reviewer-2", "cannot reach browser")
+			return err
+		})
+	}
+}
+
+func TestImportCapacityBeforeApproval(t *testing.T) {
+	items := map[int]statementRow{}
+	for i := range 65 {
+		items[i] = statementRow{Text: fmt.Sprintf("- [screen:screen%d] Verify.", i)}
+	}
+	if checkImportCapacity(items) == nil {
+		t.Fatal("accepted 65 distinct screens")
+	}
+	items[64] = items[0]
+	if err := checkImportCapacity(items); err != nil {
+		t.Fatal("counted shared screen twice", err)
+	}
+	items[0] = statementRow{Text: "- [screens:65] Combined."}
+	if checkImportCapacity(items) == nil {
+		t.Fatal("accepted impossible combined count")
+	}
 }

@@ -13,6 +13,7 @@ test('inspect waits for a named mockup state before observing or clicking', asyn
     res.setHeader('Content-Type', 'text/html')
     if (req.url.endsWith('/offline')) return res.writeHead(502).end()
     if (req.url.endsWith('/broken')) return res.end('<button>Continue</button><script src="offline"></script>')
+    if (req.url.endsWith('/dead')) return res.end('<button>Does nothing</button>')
     if (req.url.endsWith('/empty')) return res.end('<body></body>')
     if (req.url.endsWith('/plain')) return res.end('<body data-state="active">Ordinary screen</body>')
     res.end(`<body data-state="scan" data-state-how="controls">
@@ -24,7 +25,7 @@ test('inspect waits for a named mockup state before observing or clicking', asyn
         }, 750)
       </script></body>`)
   })
-  frames.listen(8829, host)
+  frames.listen(0, host)
   await once(frames, 'listening')
   t.after(() => frames.close())
   const server = spawn(process.execPath, ['browser.mjs'], {
@@ -38,7 +39,7 @@ test('inspect waits for a named mockup state before observing or clicking', asyn
   }
   async function inspect(entry, clicks) {
     const response = await fetch(base + '/inspect', {
-      method: 'POST', body: JSON.stringify({ path: path + entry, port: 8829, viewport: 'desktop', clicks }),
+      method: 'POST', body: JSON.stringify({ path: path + entry, port: frames.address().port, viewport: 'desktop', clicks }),
     })
     assert.equal(response.status, 200)
     return response.json()
@@ -47,6 +48,10 @@ test('inspect waits for a named mockup state before observing or clicking', asyn
   assert.equal(slow.before.text, 'Add folder')
   assert.equal(slow.after.text, '1')
   assert.equal(slow.completed, 1)
+  assert.deepEqual(slow.changes, [true])
+  const dead = await inspect('dead', ['button'])
+  assert.equal(dead.completed, 1)
+  assert.deepEqual(dead.changes, [false])
   assert.deepEqual(slow.errors, [])
   const plain = await inspect('plain', [])
   assert.equal(plain.before.text, 'Ordinary screen')

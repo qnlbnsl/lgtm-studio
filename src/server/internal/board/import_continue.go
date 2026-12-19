@@ -71,6 +71,7 @@ func (b *Board) ContinueImport(ctx context.Context, tx *store.Tx, lead string) e
 	var number, revision int
 	err = tx.QueryRow(ctx, `SELECT s.id,s.phase_id,s.number,(SELECT count(*) FROM sprint_outputs o WHERE o.sprint_id=s.id)
  FROM sprints s WHERE s.project_id=$1 AND s.phase_id<>'done'
+ AND NOT EXISTS(SELECT 1 FROM import_browser_waits bw WHERE bw.sprint_id=s.id AND bw.waiting>0 AND bw.submission=(SELECT max(o.number) FROM sprint_outputs o WHERE o.sprint_id=s.id AND o.phase_id='collect'))
  AND NOT EXISTS(SELECT 1 FROM sprints d WHERE d.id=ANY(s.depends_on) AND d.phase_id<>'done')
  AND NOT EXISTS(SELECT 1 FROM sprint_outputs v WHERE v.sprint_id=s.id AND v.phase_id='verify'
  AND v.number=(SELECT max(last_output.number) FROM sprint_outputs last_output WHERE last_output.sprint_id=s.id)

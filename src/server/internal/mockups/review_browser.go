@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -33,6 +34,8 @@ func previewSelection(req *linkv1.ReadDesignRecordRequest) (*webv1.OpenMockFrame
 	return &webv1.OpenMockFrameRequest{ScreenId: screen, ComponentId: component, State: req.State}, nil
 }
 
+var errReviewService = errors.New("The isolated review browser is unavailable.")
+
 func (s *Service) reviewPreview(ctx context.Context, q querier, c caller, req *linkv1.ReadDesignRecordRequest) (*linkv1.CallToolResponse, error) {
 	t := c.target
 	selection, err := previewSelection(req)
@@ -60,6 +63,7 @@ func (s *Service) reviewPreview(ctx context.Context, q querier, c caller, req *l
 	}
 	key := previewAttempt{c.agent, turn, saved.number}
 	return link.PreparePreview(ctx, func(ctx context.Context) (*linkv1.CallToolResponse, error) {
+		saved.reviewing = c.reviewing
 		return s.inspectSavedPreview(ctx, key, t, req, entry, saved)
 	})
 }
@@ -74,7 +78,12 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 		err = loadError(report)
 	}
 	if err != nil {
-		if errors.Is(err, errBusyBrowser) {
+		if errors.Is(err, errBusyBrowser) || errors.Is(err, errReviewService) {
+			if saved.reviewing {
+				if err := s.savePreviewObservation(ctx, key, t, req, nil); err != nil {
+					return nil, err
+				}
+			}
 			return previewUnavailable(err.Error()), nil
 		}
 		switch s.previewLoads.record(key, true) {
@@ -86,6 +95,11 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 		return previewUnavailable(err.Error() + " This page is unverified. Do not sleep or retry the batch. Check one other page before reporting the blocker."), nil
 	}
 	s.previewLoads.record(key, false)
+	if saved.reviewing {
+		if err := s.savePreviewObservation(ctx, key, t, req, report); err != nil {
+			return nil, err
+		}
+	}
 	fragment, err := json.Marshal(struct {
 		Commit  string          `json:"commit"`
 		Entry   string          `json:"entry"`
@@ -103,29 +117,29 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 // No owner session, arbitrary navigation or agent-supplied checkout enters Chromium.
 func (s *Service) inspectFrame(ctx context.Context, t target, handler http.Handler, suffix string, req *linkv1.ReadDesignRecordRequest) (json.RawMessage, error) {
 	if s.options.Display == nil || s.options.ReviewBrowserURL == "" {
-		return nil, errors.New("The isolated review browser is not configured on this server. Report this to the lead without requesting a shared tab.")
+		return nil, fmt.Errorf("%w The isolated review browser is not configured on this server. Report this to the lead without requesting a shared tab.", errReviewService)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
 	defer cancel()
 	frame, err := s.options.Display.Open(ctx, display.Spec{Kind: display.KindPage, Owner: frameOwner + t.key(), Handler: handler, KeyInPath: true})
 	if err != nil {
-		return nil, errors.New("A preview port is unavailable. Retry after another preview closes.")
+		return nil, fmt.Errorf("%w A preview port is unavailable. Retry after another preview closes.", errReviewService)
 	}
 	defer s.options.Display.Release(frame.ID)
 	address, err := url.Parse(frame.URL)
 	if err != nil {
-		return nil, errors.New("The preview address is invalid.")
+		return nil, fmt.Errorf("%w The preview address is invalid.", errReviewService)
 	}
 	payload, _ := json.Marshal(map[string]any{"port": frame.Port, "path": address.Path + suffix, "viewport": req.GetViewport(), "clicks": append([]string{}, req.Clicks...)})
 	call, err := http.NewRequestWithContext(ctx, http.MethodPost, s.options.ReviewBrowserURL+"/inspect", bytes.NewReader(payload))
 	if err != nil {
-		return nil, errors.New("The review browser address is invalid.")
+		return nil, fmt.Errorf("%w The review browser address is invalid.", errReviewService)
 	}
 	call.Header.Set("Content-Type", "application/json")
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(call)
 	if err != nil {
-		return nil, errors.New("The isolated review browser could not be reached. Report the infrastructure issue to the lead.")
+		return nil, fmt.Errorf("%w The isolated review browser could not be reached. Report the infrastructure issue to the lead.", errReviewService)
 	}
 	defer response.Body.Close()
 	if response.StatusCode == http.StatusServiceUnavailable {
@@ -136,4 +150,23 @@ func (s *Service) inspectFrame(ctx context.Context, t target, handler http.Handl
 		return nil, errors.New("The browser could not inspect this preview. Check the saved entry and its assets.")
 	}
 	return raw, nil
+}
+
+func (s *Service) ReviewBrowserHealthy(ctx context.Context) bool {
+	if s.options.ReviewBrowserURL == "" || s.options.Display == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.options.ReviewBrowserURL+"/health", nil)
+	if err != nil {
+		return false
+	}
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer response.Body.Close()
+	return response.StatusCode == http.StatusNoContent
 }

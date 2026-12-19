@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
@@ -74,6 +75,7 @@ func (c *Checkout) verifyMemory(ctx context.Context, inv *web.RepositoryInventor
 			inv.OutstandingParts = append(inv.OutstandingParts, part)
 		}
 	}
+	stale := make(map[string]bool)
 	for p, id := range d.Objects {
 		if p == guideFile {
 			if actual[p] != id {
@@ -89,20 +91,94 @@ func (c *Checkout) verifyMemory(ctx context.Context, inv *web.RepositoryInventor
 			continue
 		}
 		if actual[p] != id {
-			add("interface")
+			stale[p] = true
 		}
 	}
-	if !slices.Contains(inv.OutstandingParts, "interface") && len(d.Index) > 0 {
+	if len(stale) > 0 {
+		add("interface")
+		return retainFreshAssets(inv, d.Index, stale)
+	}
+	if len(d.Index) > 0 {
 		var compact bytes.Buffer
 		if json.Compact(&compact, d.Index) != nil {
 			return false
 		}
 		inv.AssetIndex = compact.Bytes()
 	}
-	if slices.Contains(inv.OutstandingParts, "interface") {
-		// Never restore the old record against a different application.
-		inv.Design = ""
+	return true
+}
+
+// A preview and the design are independent records. A changed component
+// invalidates only the screens that use it. Keep the portable metadata in
+// sync with the paths so the receiving server can validate it as usual.
+func retainFreshAssets(inv *web.RepositoryInventory, data []byte, stale map[string]bool) bool {
+	var index struct {
+		Version int                       `json:"version"`
+		Design  *link.RecordDesignRequest `json:"design,omitempty"`
+		Mockups *link.RecordMocksRequest  `json:"mockups,omitempty"`
+	}
+	if len(data) > 0 && (json.Unmarshal(data, &index) != nil || index.Version != 1) {
+		return false
+	}
+	d := index.Design
+	if stale[inv.Design] || slices.ContainsFunc(d.GetSourcePaths(), func(p string) bool { return stale[p] }) ||
+		slices.ContainsFunc(d.GetFlows(), func(f *link.DesignFlowRecord) bool { return stale[f.GetPath()] }) ||
+		slices.ContainsFunc(d.GetComponents(), func(c *link.DesignComponentRecord) bool { return stale[c.GetDemoPath()] }) {
+		inv.Design, index.Design = "", nil
+	}
+	if m := index.Mockups; m != nil {
+		// Never promote paths supplied only by the index to the inventory.
+		if len(m.Screens) != len(inv.Screens) {
+			return false
+		}
+		for _, screen := range m.Screens {
+			if !slices.Contains(inv.Screens, screen.GetPath()) {
+				return false
+			}
+		}
+		if stale[m.DesignFile] {
+			m.DesignFile = ""
+		}
+		drop := map[string]bool{}
+		for _, c := range m.Components {
+			if stale[c.GetSourcePath()] || stale[c.GetDemoPath()] {
+				for _, id := range c.GetScreenIds() {
+					drop[id] = true
+				}
+			}
+		}
 		inv.Screens = nil
+		m.Screens = slices.DeleteFunc(m.Screens, func(s *link.MockScreenRecord) bool {
+			if drop[s.GetId()] || stale[s.GetPath()] || slices.ContainsFunc(s.GetStates(), func(state *link.MockStateRecord) bool { return stale[state.GetPath()] }) {
+				drop[s.GetId()] = true
+				return true
+			}
+			inv.Screens = append(inv.Screens, s.GetPath())
+			return false
+		})
+		strip := func(ids *[]string) bool {
+			if len(*ids) == 0 {
+				return false
+			}
+			*ids = slices.DeleteFunc(*ids, func(id string) bool { return drop[id] })
+			return len(*ids) == 0
+		}
+		m.Components = slices.DeleteFunc(m.Components, func(c *link.MockComponentRecord) bool {
+			return c == nil || stale[c.SourcePath] || stale[c.DemoPath] || strip(&c.ScreenIds)
+		})
+		m.Fields = slices.DeleteFunc(m.Fields, func(f *link.MockFieldRecord) bool { return f == nil || strip(&f.ScreenIds) })
+		if len(m.Screens) == 0 {
+			index.Mockups = nil
+		}
+	} else {
+		inv.Screens = slices.DeleteFunc(inv.Screens, func(path string) bool { return stale[path] })
+	}
+	if index.Design != nil || index.Mockups != nil {
+		b, err := json.Marshal(index)
+		if err != nil {
+			return false
+		}
+		inv.AssetIndex = b
 	}
 	return true
 }

@@ -638,7 +638,7 @@ SELECT $1, coalesce(max(number), 0) + 1, $2, $3, $4, $5, $6 FROM sprint_outputs 
 		if active && team != p.LeadID {
 			message := "Fix the findings and resubmit with move_sprint to verify. "
 			if phase.GetId() == "execute" {
-				message = "Return affected slices to their workers. Keep verified work. Move to collect for integration, then verify. "
+				message = "For previously verified tasks use add_tasks to assign a new repair for the affected checks only. Complete its independent task review. Keep unrelated passes. Move to collect for integration, then verify. "
 			}
 			if err = b.tellSprintLead(ctx, tx, p, sprint.ID, message+out.text); err != nil {
 				return err

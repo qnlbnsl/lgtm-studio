@@ -1,0 +1,63 @@
+package runner
+
+import (
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
+	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+)
+
+func TestImportToolScopeAndResults(t *testing.T) {
+	importing := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true})
+	ordinary := startToolScope(&link.StartAgent{ToolSet: link.AgentToolSet_AGENT_TOOL_SET_LEAD})
+	for _, name := range []string{"start_import_preview", "defer_import_baseline", "set_read_up"} {
+		if !slices.Contains(importing.names(), name) || slices.Contains(ordinary.names(), name) {
+			t.Fatal(name)
+		}
+		requireToolDefinition(t, name)
+		calls := codexCalls{open: map[string]string{"action": name}}
+		if !calls.approves(acpPermission{callID: "action", mcpApproval: true}, importing.names()) || calls.approves(acpPermission{callID: "action", mcpApproval: true}, ordinary.names()) {
+			t.Fatal(name)
+		}
+	}
+	req, refusal := toolRequest("start_import_preview", json.RawMessage(`{"name":"UI","command":"npm start","port":5100}`))
+	if refusal != "" || req.GetStartImportPreview().GetPort() != 5100 {
+		t.Fatal(req, refusal)
+	}
+	if _, why := toolRequest("start_import_preview", json.RawMessage(`{"name":"UI","command":"npm start","port":5100,"machine_id":"other"}`)); why == "" {
+		t.Fatal("The agent selected a different machine.")
+	}
+	result := &link.CallToolResponse{Result: &link.CallToolResponse_StartImportPreview{StartImportPreview: &link.StartImportPreviewResult{PreviewId: "one", State: "starting"}}}
+	if got := toolResultText(t, result); got != `{"preview_id":"one","state":"starting"}` {
+		t.Fatal(got)
+	}
+	req, refusal = toolRequest("defer_import_baseline", json.RawMessage(`{"commit":"head"}`))
+	if refusal != "" || req.GetDeferImportBaseline().GetCommit() != "head" {
+		t.Fatal(req, refusal)
+	}
+	result.Result = &link.CallToolResponse_DeferImportBaseline{DeferImportBaseline: &link.DeferImportBaselineResult{}}
+	if got := toolResultText(t, result); got != `{"deferred":true}` {
+		t.Fatal(got)
+	}
+}
+
+func TestImportOversizedSnapshotReport(t *testing.T) {
+	if _, refusal := toolRequest("run_tests", json.RawMessage(`{"source_preparation_failure":"too_large"}`)); refusal == "" {
+		t.Fatal("An agent could inject a snapshot failure.")
+	}
+	head := strings.Repeat("a", 40)
+	req := &link.RunTestsRequest{Scope: link.TestScope_TEST_SCOPE_ALL, Commit: &head}
+	if err := attachTestSource(t.Context(), req, false, nil, testsource.ErrTooLarge); !errors.Is(err, testsource.ErrTooLarge) || req.SourcePreparationFailure != "" {
+		t.Fatal(err, req)
+	}
+	if err := attachTestSource(t.Context(), req, true, nil, testsource.ErrTooLarge); err != nil || req.SourcePreparationFailure != "too_large" || req.Source != nil {
+		t.Fatal(err, req)
+	}
+	if err := attachTestSource(t.Context(), req, true, &link.TestSource{Commit: &head}, nil); err != nil || req.SourcePreparationFailure != "" || req.Source == nil {
+		t.Fatal(err, req)
+	}
+}

@@ -83,28 +83,12 @@ func (i *importHandoff) save(ctx context.Context, tx *store.Tx, project string) 
 		if err != nil {
 			return err
 		}
-		if len(i.parts) > 0 {
-			selected := map[string]bool{"products": true}
-			for _, part := range i.parts {
-				if part != "guide" {
-					selected[part] = true
-				}
-				if part == "interface" || part == "tests" {
-					selected["dependencies"] = true
-				}
+		for _, part := range discoveryParts(i.parts) {
+			if _, err := tx.Exec(ctx, "INSERT INTO import_discovery(project_id,part) VALUES($1,$2)", project, part); err != nil {
+				return err
 			}
-			for _, part := range []string{"products", "dependencies", "interface", "tests", "architecture"} {
-				if selected[part] {
-					if _, err := tx.Exec(ctx, "INSERT INTO import_discovery(project_id,part) VALUES($1,$2)", project, part); err != nil {
-						return err
-					}
-				}
-			}
-			return nil
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO import_discovery (project_id, part) VALUES
-            ($1,'products'), ($1,'dependencies'), ($1,'interface'), ($1,'tests'), ($1,'architecture')`, project)
-		return err
+		return nil
 	}
 	_, err = tx.Exec(ctx, `UPDATE projects SET import_source_agent_id=$2, started_by_agent_id=$2, import_request_id=$3, import_deliverables=$4 WHERE id=$1`,
 		project, i.source, i.request, string(data))

@@ -37,7 +37,9 @@ async function inspect({ port, path, clicks = [], viewport }, res) {
   const origin = 'http://' + serverHost + ':' + port
   const url = new URL(path, origin)
   if (url.origin !== origin || !url.pathname.startsWith(key)) return res.writeHead(400).end()
-  const browser = await chromium.launch({ timeout: 4500 })
+  // Chromium startup is an infrastructure failure. No preview has run yet.
+  const browser = await chromium.launch({ timeout: 4500 }).catch(() => null)
+  if (!browser) return res.writeHead(503).end()
   const stop = () => browser.close().catch(() => {})
   res.once('close', stop)
   const timer = setTimeout(stop, 12000)
@@ -94,20 +96,24 @@ async function inspect({ port, path, clicks = [], viewport }, res) {
     })
     const before = await snapshot(frame)
     let completed = 0
+    let after
+    const changes = []
     for (const click of ready ? clicks : []) {
       if (loadFailure) break
       try {
         await frame.locator('css=' + click).click({ timeout: 1600 })
         completed++
+        await frame.waitForTimeout(200)
+        const previous = after ?? before
+        after = await snapshot(frame)
+        changes.push(JSON.stringify(previous) !== JSON.stringify(after))
       } catch {
         issue('Click ' + (completed + 1) + ' failed. Check that the selector matches one actionable control.')
         break
       }
     }
-    if (completed) await frame.waitForTimeout(200)
-    const after = completed ? await snapshot(frame) : undefined
     // Bound the result even for multibyte content and hostile documents.
-    const report = { before, completed, after, errors: [...errors], loadFailure }
+    const report = { before, completed, changes, after, errors: [...errors], loadFailure }
     const encode = () => JSON.stringify(report).replaceAll(key.split('/')[2], '[frame]')
     if (Buffer.byteLength(encode()) > 7400) {
       report.truncated = true

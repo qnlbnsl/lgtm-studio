@@ -15,7 +15,7 @@ import (
 // IsTool reports whether a call is run_tests or read_test_run.
 func IsTool(req *linkv1.CallToolRequest) bool {
 	switch req.GetTool().(type) {
-	case *linkv1.CallToolRequest_RunTests, *linkv1.CallToolRequest_ReadTestRun:
+	case *linkv1.CallToolRequest_RunTests, *linkv1.CallToolRequest_ReadTestRun, *linkv1.CallToolRequest_DeferImportBaseline:
 		return true
 	}
 	return false
@@ -25,7 +25,12 @@ func IsTool(req *linkv1.CallToolRequest) bool {
 // checked that the agent is a working agent of the machine. A broken rule is a *Refusal.
 func (p *Part) CallTool(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	switch tool := req.GetTool().(type) {
+	case *linkv1.CallToolRequest_DeferImportBaseline:
+		return baselinePreparation(ctx, tx, machineID, req)
 	case *linkv1.CallToolRequest_RunTests:
+		if tool.RunTests.GetSourcePreparationFailure() != "" {
+			return baselinePreparation(ctx, tx, machineID, req)
+		}
 		result, err := p.RunTests(ctx, tx, machineID, req.GetAgentId(), req.GetStartId(), tool.RunTests)
 		// A first submission proposes a definition even though it cannot start
 		// a run. Return the refusal as a completed tool response so the team's

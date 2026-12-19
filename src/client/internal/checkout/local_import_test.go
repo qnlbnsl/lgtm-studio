@@ -79,3 +79,42 @@ func TestImportDestination(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalImportChecksTheEntireHistory(t *testing.T) {
+	for _, scenario := range []string{"allowed assets", "product edit", "reverted product edit"} {
+		t.Run(scenario, func(t *testing.T) {
+			f := newFixture(t)
+			ctx := t.Context()
+			base := run(t, f.main, "rev-parse", "HEAD")
+			run(t, f.worktree, "switch", "-c", importBranch, base)
+			work := f.open(t, f.worktree)
+			if scenario != "allowed assets" {
+				write(t, filepath.Join(f.worktree, "src", "unrelated.go"), "package example")
+				run(t, f.worktree, "add", "src/unrelated.go")
+				run(t, f.worktree, "commit", "-m", "Product change")
+				if scenario == "reverted product edit" {
+					run(t, f.worktree, "revert", "--no-edit", "HEAD")
+				}
+			}
+			write(t, filepath.Join(f.worktree, guideFile), "Repository guide")
+			write(t, filepath.Join(f.worktree, "design", "demo.html"), "<button>Open</button>")
+			run(t, f.worktree, "add", guideFile, "design")
+			run(t, f.worktree, "commit", "-m", "Import assets")
+			head := run(t, f.worktree, "rev-parse", "HEAD")
+			full, err := work.CommitSetup(ctx, &link.CommitSetup{Head: head, ImportBranch: importBranch, Summary: "Imported", RequireGuide: true, Screens: []string{"design/demo.html"}, AssetPaths: []string{"design/demo.html"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			main := f.open(t, f.main)
+			_, err = main.CommitSetup(ctx, &link.CommitSetup{Head: base, ImportBranch: importBranch, LocalTargetBranch: "main", LocalImportCommit: full.Commit})
+			after := run(t, f.main, "rev-parse", "HEAD")
+			if scenario == "allowed assets" {
+				if err != nil || after != full.Commit {
+					t.Fatalf("allowed history: %v %s", err, after)
+				}
+			} else if err == nil || after != base {
+				t.Fatalf("unrelated history accepted: %v %s", err, after)
+			}
+		})
+	}
+}

@@ -135,6 +135,28 @@ func (b *Board) WriteEndResult(ctx context.Context, tx *store.Tx, callerID strin
 			}
 		}
 	}
+	if p.Import {
+		draft := make(map[int]statementRow, len(statements))
+		for n, item := range statements {
+			draft[n] = item
+		}
+		for _, n := range req.RemoveNumbers {
+			delete(draft, int(n))
+		}
+		for i, spec := range req.Statements {
+			n := int(spec.GetNumber())
+			if n == 0 {
+				n = -1 - i
+			}
+			if target := amendmentTarget(spec.Text); target > 0 {
+				n = target
+			}
+			draft[n] = statementRow{Text: spec.Text, Exclusion: spec.Exclusion}
+		}
+		if err := checkImportCapacity(draft); err != nil {
+			return nil, err
+		}
+	}
 	if err := checkScopeEdits(ctx, tx, p.ID, statements, req); err != nil {
 		return nil, err
 	}

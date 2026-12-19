@@ -510,6 +510,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// The repository agent's tools of projects and of the plan reach the Projects part.
 	tools.SetRepositories(teams.NewRepositories(projectService, agentService))
 	chatService := chats.New(s, agentService, projectService)
+	projectService.SetSavedReadUp(chats.SavedReadUp)
 	tools.SetRepositoryChats(chatService)
 	tools.SubmitReport = settings.SubmitAgentReport
 	if err := tools.Register(state); err != nil {
@@ -735,6 +736,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Commands: state,
 		Held: machineHeld, Display: displays,
 	})
+	tools.SetImportPreview(previewService.StartImportPreview)
 	if err := previewService.Register(state); err != nil {
 		return nil, []string{err.Error()}
 	}
@@ -879,6 +881,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		ReviewBrowserURL: os.Getenv("LGTM_REVIEW_BROWSER_URL"),
 		EditorToolsURL:   os.Getenv("LGTM_OPENPENCIL_TOOLS_URL"),
 	})
+	st.workers.Go(func() { work.WatchReviewBrowser(st.life, mockupService.ReviewBrowserHealthy) })
 	tools.SetMockups(mockupService.CallTool)
 	tools.WorkerStatus = machineCalls.Call
 	streamService.SetReadAttachment(attachmentService.ReadForMachine)

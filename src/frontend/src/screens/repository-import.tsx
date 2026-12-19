@@ -87,6 +87,17 @@ export function BasicPublication({ data, busy, act }: {
 }
 
 type Scan = ReturnType<typeof useInventory>;
+// The repository agent has no authority to start an import as a work
+// project. Let the owner review the current checkout and destination in
+// the same setup view used for a first import, without parsing chat text.
+export function SkippedImportLink({ repo, client }: { repo: Repo; client: string }) {
+  const folder = repo.folderRecords?.find(f => f.clientId === client);
+  const { data } = useInventory(folder?.id ?? '', true);
+  const entry = data && repositoryEntry(data);
+  if (entry?.kind !== 'basic' || entry.pending) return null;
+  return <a class="link" href={href(`/r/${repo.id}/settings/import`)}>Start import</a>;
+}
+
 export function RepositorySetupSettings({ s, repo }: { s: State; repo: Repo }) {
   const agent = repositoryAgentOf(s, repo.id);
   const client = agent && placeOf(agent).clientId;

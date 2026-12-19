@@ -48,6 +48,9 @@ func snapshotWithEvidence(ctx context.Context, q querier, project string, checks
 		if err := q.QueryRow(ctx, record.query, project).Scan(&revision, &raw); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return [32]byte{}, err
 		}
+		if record.kind == "mockups" {
+			fmt.Fprintf(&scope, "\x00%d", revision)
+		}
 		fmt.Fprintf(&scope, "\x00%x", sha256.Sum256(raw))
 		if brief != nil {
 			fmt.Fprintf(brief, "\nStudio %s revision %d", record.kind, revision)
