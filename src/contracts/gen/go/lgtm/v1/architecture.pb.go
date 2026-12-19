@@ -8235,7 +8235,15 @@ type ArchitectureSystemLink struct {
 	Calls []*ArchitectureSystemCall `protobuf:"bytes,8,rep,name=calls,proto3" json:"calls,omitempty"`
 	// ARCHITECTURE_LINK_KIND_HTTP for web requests, or ARCHITECTURE_LINK_KIND_RPC for remote
 	// procedure calls.
-	Kind          ArchitectureLinkKind `protobuf:"varint,9,opt,name=kind,proto3,enum=lgtm.v1.ArchitectureLinkKind" json:"kind,omitempty"`
+	Kind ArchitectureLinkKind `protobuf:"varint,9,opt,name=kind,proto3,enum=lgtm.v1.ArchitectureLinkKind" json:"kind,omitempty"`
+	// The deployable part of the calling repository that sends the calls: a card of its system view
+	// that is an area of the kind interface, service or worker, or an area of no kind whose files run
+	// in one process. It is the card `from` when that card is such an area, or else the one such area
+	// of the process of the calls. Empty when neither names one deployable part.
+	FromPart string `protobuf:"bytes,10,opt,name=from_part,json=fromPart,proto3" json:"from_part,omitempty"`
+	// The deployable part of the answering repository that answers the calls, by the same rule, from
+	// the card `to` and the process of the endpoint.
+	ToPart        string `protobuf:"bytes,11,opt,name=to_part,json=toPart,proto3" json:"to_part,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8331,6 +8339,20 @@ func (x *ArchitectureSystemLink) GetKind() ArchitectureLinkKind {
 		return x.Kind
 	}
 	return ArchitectureLinkKind_ARCHITECTURE_LINK_KIND_UNSPECIFIED
+}
+
+func (x *ArchitectureSystemLink) GetFromPart() string {
+	if x != nil {
+		return x.FromPart
+	}
+	return ""
+}
+
+func (x *ArchitectureSystemLink) GetToPart() string {
+	if x != nil {
+		return x.ToPart
+	}
+	return ""
 }
 
 // ArchitectureSystem is the combined view of several repositories.
@@ -9052,7 +9074,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\aaddress\x18\x04 \x01(\tR\aaddress\x12\x1a\n" +
 	"\bendpoint\x18\x05 \x01(\tR\bendpoint\x12\x14\n" +
 	"\x05match\x18\x06 \x01(\tR\x05match\x12\x1c\n" +
-	"\tprocedure\x18\a \x01(\tR\tprocedure\"\xe8\x02\n" +
+	"\tprocedure\x18\a \x01(\tR\tprocedure\"\x9e\x03\n" +
 	"\x16ArchitectureSystemLink\x12,\n" +
 	"\x12from_repository_id\x18\x01 \x01(\tR\x10fromRepositoryId\x12\x12\n" +
 	"\x04from\x18\x02 \x01(\tR\x04from\x12(\n" +
@@ -9062,7 +9084,10 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x05label\x18\x06 \x01(\tR\x05label\x12 \n" +
 	"\vconnections\x18\a \x01(\rR\vconnections\x125\n" +
 	"\x05calls\x18\b \x03(\v2\x1f.lgtm.v1.ArchitectureSystemCallR\x05calls\x121\n" +
-	"\x04kind\x18\t \x01(\x0e2\x1d.lgtm.v1.ArchitectureLinkKindR\x04kind\"\x82\x01\n" +
+	"\x04kind\x18\t \x01(\x0e2\x1d.lgtm.v1.ArchitectureLinkKindR\x04kind\x12\x1b\n" +
+	"\tfrom_part\x18\n" +
+	" \x01(\tR\bfromPart\x12\x17\n" +
+	"\ato_part\x18\v \x01(\tR\x06toPart\"\x82\x01\n" +
 	"\x12ArchitectureSystem\x125\n" +
 	"\x05parts\x18\x01 \x03(\v2\x1f.lgtm.v1.ArchitectureSystemPartR\x05parts\x125\n" +
 	"\x05links\x18\x02 \x03(\v2\x1f.lgtm.v1.ArchitectureSystemLinkR\x05links\"T\n" +

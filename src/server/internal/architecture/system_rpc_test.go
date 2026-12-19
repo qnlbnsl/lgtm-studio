@@ -92,7 +92,13 @@ func buildPart(t *testing.T, repositoryID string, scan *linkv1.ArchitectureScan)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &systemPart{part: &lgtmv1.ArchitectureSystemPart{RepositoryId: repositoryID, Name: repositoryID}, facts: g.SystemFacts()}, g
+	board, err := g.Board("", 0, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	part := &systemPart{part: &lgtmv1.ArchitectureSystemPart{RepositoryId: repositoryID, Name: repositoryID, Board: board}, facts: g.SystemFacts()}
+	part.readDeployables(board)
+	return part, g
 }
 
 func rpcLinks(links []*lgtmv1.ArchitectureSystemLink) []*lgtmv1.ArchitectureSystemLink {

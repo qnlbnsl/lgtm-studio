@@ -39,6 +39,65 @@ const (
 type systemPart struct {
 	part  *lgtmv1.ArchitectureSystemPart
 	facts graph.SystemFacts
+	// deployables are the deployable parts of the system view (see isDeployable). Each is a card
+	// that a combined view may draw on its own.
+	deployables map[string]bool
+	// byProcess is the one deployable part of each process label. A process that two deployable
+	// parts share has none.
+	byProcess map[string]string
+}
+
+// deployableKinds are the kinds of area that a person deploys or runs on their own: screens, a
+// process that answers requests, and background work.
+var deployableKinds = map[lgtmv1.ArchitectureAreaKind]bool{
+	lgtmv1.ArchitectureAreaKind_ARCHITECTURE_AREA_KIND_INTERFACE: true,
+	lgtmv1.ArchitectureAreaKind_ARCHITECTURE_AREA_KIND_SERVICE:   true,
+	lgtmv1.ArchitectureAreaKind_ARCHITECTURE_AREA_KIND_WORKER:    true,
+}
+
+// isDeployable reports whether a card of a system view is a deployable part: an area of the kind
+// interface, service or worker, or an area of no kind whose files run in one process. The default
+// map gives the folder of a program its kind, and a folder inside the program's folder keeps its
+// process without the kind.
+func isDeployable(card *lgtmv1.ArchitectureCard) bool {
+	if card.GetKind() != lgtmv1.ArchitectureItemKind_ARCHITECTURE_ITEM_KIND_AREA {
+		return false
+	}
+	kind := card.GetAreaKind()
+	return deployableKinds[kind] || (kind == lgtmv1.ArchitectureAreaKind_ARCHITECTURE_AREA_KIND_UNSPECIFIED && card.GetProcess() != "")
+}
+
+// readDeployables notes the deployable parts of a system view.
+func (p *systemPart) readDeployables(board *lgtmv1.ArchitectureBoard) {
+	p.deployables, p.byProcess = map[string]bool{}, map[string]string{}
+	shared := map[string]bool{}
+	for _, card := range board.GetCards() {
+		if !isDeployable(card) {
+			continue
+		}
+		p.deployables[card.GetId()] = true
+		if process := card.GetProcess(); process != "" {
+			if _, seen := p.byProcess[process]; seen {
+				shared[process] = true
+			}
+			p.byProcess[process] = card.GetId()
+		}
+	}
+	for process := range shared {
+		delete(p.byProcess, process)
+	}
+}
+
+// deployableOf is the deployable part that holds a fact: its card when the card is one, or else the
+// one deployable part of its process. It is empty when neither names one.
+func (p *systemPart) deployableOf(card, process string) string {
+	if p.deployables[card] {
+		return card
+	}
+	if process != "" {
+		return p.byProcess[process]
+	}
+	return ""
 }
 
 // GetArchitectureSystem composes the newest saved graphs of several repositories.
@@ -90,6 +149,7 @@ func (s *Service) GetArchitectureSystem(ctx context.Context, req *connect.Reques
 			board.GraphId = entry.row.id
 		}
 		part.part.Board = board
+		part.readDeployables(board)
 		part.facts = entry.reader.SystemFacts()
 	}
 
@@ -105,16 +165,20 @@ func (s *Service) GetArchitectureSystem(ctx context.Context, req *connect.Reques
 // procedure call goes to the one handler of the same full procedure among all other repositories.
 // A call that two handlers could answer is left unlinked, because nothing in the saved graphs says
 // which of them it reaches. A web request that no handler took goes to the endpoint of the highest
-// rank among all other repositories. Among equal ranks, the repository named first wins.
+// rank among all other repositories. Among equal ranks, the repository named first wins. Each end of
+// a link also names its deployable part, so that a view of the deployables of several repositories
+// draws the arrow from the part that sends the calls to the part that answers them.
 func systemLinks(parts []*systemPart) []*lgtmv1.ArchitectureSystemLink {
 	var links []*lgtmv1.ArchitectureSystemLink
-	index := map[[5]string]*lgtmv1.ArchitectureSystemLink{}
-	add := func(kind lgtmv1.ArchitectureLinkKind, fromID, fromCard, toID, toCard, label string, call *lgtmv1.ArchitectureSystemCall) {
-		key := [5]string{kind.String(), fromID, fromCard, toID, toCard}
+	index := map[[7]string]*lgtmv1.ArchitectureSystemLink{}
+	// An end names its repository, its card of the system view and its deployable part.
+	type end struct{ id, card, part string }
+	add := func(kind lgtmv1.ArchitectureLinkKind, from, to end, label string, call *lgtmv1.ArchitectureSystemCall) {
+		key := [7]string{kind.String(), from.id, from.card, from.part, to.id, to.card, to.part}
 		link := index[key]
 		if link == nil {
 			link = &lgtmv1.ArchitectureSystemLink{
-				FromRepositoryId: fromID, From: fromCard, ToRepositoryId: toID, To: toCard,
+				FromRepositoryId: from.id, From: from.card, FromPart: from.part, ToRepositoryId: to.id, To: to.card, ToPart: to.part,
 				Basis: lgtmv1.ArchitectureBasis_ARCHITECTURE_BASIS_INFERRED,
 				Label: label, Kind: kind,
 			}
@@ -155,7 +219,10 @@ func systemLinks(parts []*systemPart) []*lgtmv1.ArchitectureSystemLink {
 				sentAsCall[from] = map[place]bool{}
 			}
 			sentAsCall[from][place{call.Path, call.Line}] = true
-			add(lgtmv1.ArchitectureLinkKind_ARCHITECTURE_LINK_KIND_RPC, caller.part.GetRepositoryId(), call.Card, parts[foundPart].part.GetRepositoryId(), found.Card, found.Label,
+			answerer := parts[foundPart]
+			add(lgtmv1.ArchitectureLinkKind_ARCHITECTURE_LINK_KIND_RPC,
+				end{caller.part.GetRepositoryId(), call.Card, caller.deployableOf(call.Card, call.Process)},
+				end{answerer.part.GetRepositoryId(), found.Card, answerer.deployableOf(found.Card, found.Process)}, found.Label,
 				&lgtmv1.ArchitectureSystemCall{
 					Path: call.Path, Line: call.Line, Method: strings.ToUpper(call.Method), Address: call.Address, Endpoint: found.Item,
 					Match: webaddress.Exact, Procedure: call.Procedure,
@@ -188,7 +255,10 @@ func systemLinks(parts []*systemPart) []*lgtmv1.ArchitectureSystemLink {
 			if bestPart < 0 {
 				continue
 			}
-			add(lgtmv1.ArchitectureLinkKind_ARCHITECTURE_LINK_KIND_HTTP, caller.part.GetRepositoryId(), request.Card, parts[bestPart].part.GetRepositoryId(), best.Card, best.Label,
+			answerer := parts[bestPart]
+			add(lgtmv1.ArchitectureLinkKind_ARCHITECTURE_LINK_KIND_HTTP,
+				end{caller.part.GetRepositoryId(), request.Card, caller.deployableOf(request.Card, request.Process)},
+				end{answerer.part.GetRepositoryId(), best.Card, answerer.deployableOf(best.Card, best.Process)}, best.Label,
 				&lgtmv1.ArchitectureSystemCall{
 					Path: request.Path, Line: request.Line, Method: method, Address: request.Address, Endpoint: best.Item, Match: quality,
 				})

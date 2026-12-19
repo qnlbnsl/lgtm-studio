@@ -1442,6 +1442,14 @@ message ArchitectureSystemLink {
   // ARCHITECTURE_LINK_KIND_HTTP for web requests, or ARCHITECTURE_LINK_KIND_RPC for remote
   // procedure calls.
   ArchitectureLinkKind kind = 9;
+  // The deployable part of the calling repository that sends the calls: a card of its system view
+  // that is an area of the kind interface, service or worker, or an area of no kind whose files run
+  // in one process. It is the card `from` when that card is such an area, or else the one such area
+  // of the process of the calls. Empty when neither names one deployable part.
+  string from_part = 10;
+  // The deployable part of the answering repository that answers the calls, by the same rule, from
+  // the card `to` and the process of the endpoint.
+  string to_part = 11;
 }
 
 // ArchitectureSystem is the combined view of several repositories.
