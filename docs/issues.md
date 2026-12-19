@@ -5383,9 +5383,10 @@ A synthetic call verified the greeting, a status lookup and the explanation from
 ## 2406. The import tables differ between SQLite and PostgreSQL
 
 On 2026-12-18, `TestSQLiteSchemaParity` in `src/server/internal/store` failed on the base branch `dev` at commit 58465d183.
-The tables of the import work declare six columns differently in the two stores.
+The test reports six columns of the import tables that differ between the two stores.
 On PostgreSQL, `import_local_delivery.project_id`, `import_github_delivery.project_id`, `basic_import_delivery.repository_id` and `import_options.project_id` are required, and on SQLite they are not.
-On PostgreSQL, `import_options.test_preset` and `import_options.promoted` are integers, and on SQLite they are booleans.
-A personal installation uses SQLite, so it accepts an import row that a connected installation with PostgreSQL refuses.
+A personal installation uses SQLite, so it accepts an import row without these values that a connected installation with PostgreSQL refuses.
+The two other columns, `import_options.test_preset` and `import_options.promoted`, are booleans in both migrations named `0035_import_options.sql`.
+The test expects a boolean of PostgreSQL to be the type `INT` on SQLite, and the SQLite migration declares `BOOLEAN`, so the test reports a difference of type.
 
-State: open. The Architecture parity branch does not change these tables, so it leaves the test failing as it fails on `dev`.
+State: open. The fix belongs to the import work, and the bug was reported to its owner. The Architecture parity branch does not change these tables, so it leaves the test failing as it fails on `dev`.
