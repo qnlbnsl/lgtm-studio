@@ -632,6 +632,55 @@ test('a page for any browser opens offline, holds the chosen parts only, and nam
   assert.equal(none.data.items.length, all.data.items.length);
 });
 
+test('a page and a JSON file carry the recent work grouped by task only when it is chosen, and a task sentence with a path or code stays out', async () => {
+  const { api, control, key } = open();
+  const repositoryId = sample.saved.id;
+  const file = async (format: ExportFormat, recentWork: boolean, more: { flows?: boolean; notes?: boolean; health?: boolean } = {}) => {
+    const graphId = control.state(repositoryId).graph!.id;
+    const parts = await watch((signal) => api.exportArchitecture({ graphId, format, contents: { ...more, recentWork } }, { signal }), () => false);
+    const text = new TextDecoder().decode(Buffer.concat(parts.map((part) => part.data)));
+    return { text, data: format === ExportFormat.HTML ? JSON.parse(/<script type="application\/json" id="architecture-data">([^<]*)<\/script>/.exec(text)![1]!) : JSON.parse(text) };
+  };
+  // The saved sample names the task behind two of its three changes.
+  const page = (await file(ExportFormat.HTML, true)).data;
+  assert.deepEqual(page.work, [{ id: 'task-sample-approve', l: '4.2', t: 'Approve an import from the review screen',
+    a: 'A person approves or rejects an import after reading its rows.', d: 'The review screen sends the decision, and the server applies an approved import.' }]);
+  assert.deepEqual(Object.fromEntries(page.changes.map((c: { f: string; w?: number }) => [c.f, c.w ?? 0])),
+    { 'web/src/screens/import-review.tsx': 1, 'server/imports/approve.go': 1, 'store/migrations/0002_queue.sql': 0 });
+  const noted = (page.items as { id: string; w?: number; cn?: string }[]).filter((item) => item.w);
+  assert.deepEqual(noted.find((item) => item.id === 'f:server/imports/approve.go')?.cn, 'The review screen sends the decision, and the server applies an approved import.');
+  assert.ok(noted.some((item) => item.id === 'a:web') && !noted.some((item) => item.id === 'f:store/migrations/0002_queue.sql'));
+  const json = (await file(ExportFormat.JSON, true)).data;
+  assert.deepEqual(json.recentWork.map((w: { taskId: string; label: string; commits: string[] }) => [w.taskId, w.label, w.commits.length]), [['task-sample-approve', '4.2', 1]]);
+  assert.equal(json.items.find((item: { id: string }) => item.id === 'f:server/imports/approve.go').changeNote, 'The review screen sends the decision, and the server applies an approved import.');
+  assert.equal(json.recentChanges.find((c: { path: string }) => c.path === 'server/imports/approve.go').taskId, 'task-sample-approve');
+
+  // Without the recent work, no word of the task is anywhere in either file.
+  const words = ['task-sample-approve', '"4.2"', 'Approve an import from the review screen', 'A person approves or rejects', 'The review screen sends the decision',
+    '4f1c2d9e7b3a5c6d8e9f0a1b2c3d4e5f6a7b8c9d', 'changeNote', 'changeTaskId', 'taskId'];
+  for (const format of [ExportFormat.HTML, ExportFormat.JSON]) {
+    for (const more of [{}, { flows: true, notes: true, health: true }]) {
+      const { text } = await file(format, false, more);
+      for (const word of words) assert.ok(!text.includes(word), `${ExportFormat[format]} without the recent work holds ${word}`);
+    }
+  }
+
+  // A task whose title names a home path, whose goal is a line of a chat and whose summary is a line of code keeps only its label.
+  control.finishTask(repositoryId, { taskId: 'task-leaky', label: '6.1', title: 'Fix the loader in /home/someone/dockside', asked: 'Claude: make the queue work',
+    done: 'importQueue.enqueue(job); was missing.', commits: ['6'.repeat(40)], paths: ['web/src/api/imports.ts'] });
+  control.stale(repositoryId, ['web/src/api/imports.ts']);
+  await api.startArchitectureAnalysis({ repositoryId, checkout: checkout(repositoryId), refresh: true }, key());
+  control.advance(20);
+  const leaky = await file(ExportFormat.HTML, true);
+  assert.deepEqual(leaky.data.work, [{ id: 'task-leaky', l: '6.1' }]);
+  // An empty sentence and an empty change note stay out, and nothing takes their place.
+  assert.ok((leaky.data.items as { w?: number; cn?: string }[]).some((item) => item.w === 1));
+  assert.ok((leaky.data.items as { cn?: string }[]).every((item) => item.cn === undefined));
+  const leakyJson = await file(ExportFormat.JSON, true);
+  assert.deepEqual(leakyJson.data.recentWork.map((w: { label: string; title: string; asked: string; done: string }) => [w.label, w.title, w.asked, w.done]), [['6.1', '', '', '']]);
+  for (const text of [leaky.text, leakyJson.text]) for (const word of ['/home/someone', 'make the queue work', 'importQueue']) assert.ok(!text.includes(word), word);
+});
+
 test('a question goes to the dedicated conversation, which is listed only for its repository, and the answer names a walkthrough', async () => {
   const { api, control, chats, agents, key } = open();
   const repositoryId = sample.saved.id;

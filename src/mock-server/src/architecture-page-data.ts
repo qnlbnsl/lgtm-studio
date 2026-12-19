@@ -8,7 +8,7 @@ import {
   ArchitectureItemKind as Kind, ArchitectureLinkKind as LinkKind, ArchitectureStatus as Status,
   type ArchitectureExportContents,
 } from '@lgtm/api/architecture';
-import type { Change, Evidence, Finding, Flow } from './architecture-graph.ts';
+import type { Change, Evidence, Finding, Flow, Work } from './architecture-graph.ts';
 
 /** One item of a graph for a page. The root comes first, and a parent comes before its children. */
 export interface PageNode {
@@ -17,6 +17,8 @@ export interface PageNode {
   files?: number | undefined; notes?: string[] | undefined;
   /** The sentence in developer terms, and the kind of a definition, a store or an outside service. */
   technical?: string | undefined; detailKind?: string | undefined;
+  /** The card's own change note, and the task that it belongs to. */
+  changeNote?: string | undefined; changeTaskId?: string | undefined;
 }
 /** The single connections of one kind between two items. */
 export interface PageLink { from: string; to: string; kind: LinkKind; count: number; crosses: boolean; inferred: boolean }
@@ -27,6 +29,8 @@ export interface PageInput {
   flows: Flow[];
   screens: { itemId: string; label: string; route: string; path: string; walkthrough?: Flow | undefined }[];
   changes: Change[];
+  /** The tasks that explain the recent changes, the task of the newest commit first. */
+  work: Work[];
   /** The findings that the person did not dismiss. */
   findings: Finding[];
 }
@@ -36,12 +40,14 @@ interface Step { i: number; l: string; n?: string; p?: string; x?: boolean; k?: 
 export interface PageData {
   v: 2; title: string; summary?: string; revision: string; created?: string;
   contents: { flows: boolean; notes: boolean; recent: boolean; health: boolean };
-  items: { id: string; k: string; p: number; l: string; s?: string; t?: string; d?: string; f?: string; n?: number; m?: string; a?: string; st?: string; pr?: string; fc?: number; no?: string[] }[];
+  items: { id: string; k: string; p: number; l: string; s?: string; t?: string; d?: string; f?: string; n?: number; m?: string; a?: string; st?: string; pr?: string; fc?: number; no?: string[]; w?: number; cn?: string }[];
   links: [number, number, string, number, number, number][];
   tour: { i: number; t: string; n?: string }[];
   flows: { t: string; d?: string; steps: Step[] }[];
   screens: { i: number; l: string; r?: string; f?: string; w?: Step[] }[];
-  changes: { i: number; f: string; c?: string }[];
+  /** A change and a card name their task by 1 more than its number in `work`. */
+  changes: { i: number; f: string; c?: string; w?: number }[];
+  work: { id: string; l: string; t?: string; a?: string; d?: string }[];
   findings: { v: number; t: string; d?: string; items?: number[]; e?: string[] }[];
 }
 
@@ -57,12 +63,41 @@ export function safePath(path: string | undefined): string {
 
 const word = (name: string | undefined) => (name ?? '').toLowerCase();
 
+// The one rule of the sentences of a task, as exportSentence of the real server applies it
+// (src/server/internal/architecture/graph/export_words.go): a sentence that holds a path of the
+// computer, a link, a long span of code, or anything that looks like a pasted line of source or of a
+// chat is left out whole.
+const LEAKS: RegExp[] = [
+  /~\/|\/home\/|\/Users\/|\/root\/|\$HOME\b|%USERPROFILE%/,
+  /(^|[\s("'[=,:;])\/[A-Za-z0-9._~-]/,
+  /(^|[^A-Za-z0-9])[a-z]:[\\/]|\\\\[A-Za-z0-9]/i,
+  /\bfile:\S|\b[a-z][a-z0-9+.-]*:\/\//i,
+  /```|~~~/,
+  /^\s*(func|def|class|import|from|package|const|let|var|return|public|private|static|async|fn|use|#include|#!)\b/,
+  /:=|=>|===?|!==?|&&|\|\|/,
+  /[A-Za-z_][\w.]*\([^)]*\)\s*[{;]/,
+  /[;{}]\s*$/,
+  /<\/?[A-Za-z][\w-]*(\s[^>]*)?\/?>/,
+  /^\s*[$#>]\s/,
+  /(^|[.!?]\s+)(user|human|assistant|claude|codex|owner|ai|system|me|you|q|a)\s*:\s/i,
+  /^\s*\[?\d{1,2}:\d{2}(:\d{2})?\]?\s/,
+  /^\s*\[\d{4}-\d{2}-\d{2}/,
+];
+
+/** A sentence of a task that an export may hold, or the empty string. */
+export function exportSentence(text: string): string {
+  const s = text.trim();
+  if (!s || LEAKS.some((re) => re.test(s))) return '';
+  for (const m of s.matchAll(/`([^`]*)`/g)) if (m[1]!.length > 40 || !/^[A-Za-z0-9_.\-/:#]+$/.test(m[1]!)) return '';
+  return s;
+}
+
 /** The data of a page with the parts that the person chose. */
 export function pageData(input: PageInput, contents: ArchitectureExportContents | undefined): PageData {
   const data: PageData = {
     v: 2, title: input.title, revision: input.revision.slice(0, 12) || 'unknown',
     contents: { flows: false, notes: false, recent: false, health: false },
-    items: [], links: [], tour: [], flows: [], screens: [], changes: [], findings: [],
+    items: [], links: [], tour: [], flows: [], screens: [], changes: [], work: [], findings: [],
   };
   if (input.summary) data.summary = input.summary;
   if (input.createdAt) data.created = new Date(input.createdAt).toISOString().slice(0, 10);
@@ -127,9 +162,29 @@ export function pageData(input: PageInput, contents: ArchitectureExportContents 
     data.screens.push(out);
   }
   if (contents?.recentWork) {
-    for (const change of input.changes) {
-      const path = safePath(change.path);
-      if (path) data.changes.push({ i: change.itemId ? numberOf(change.itemId) : -1, f: path, ...(change.change && { c: change.change }) });
+    // A task is written only when a change that the page holds names it, in the order of the work.
+    const kept = input.changes.filter((change) => safePath(change.path));
+    const task = new Map<string, number>();
+    for (const w of input.work) {
+      if (!kept.some((change) => change.taskId === w.taskId)) continue;
+      const out: PageData['work'][number] = { id: w.taskId, l: w.label };
+      const [title, asked, done] = [exportSentence(w.title), exportSentence(w.asked), exportSentence(w.done)];
+      if (title) out.t = title;
+      if (asked) out.a = asked;
+      if (done) out.d = done;
+      data.work.push(out);
+      task.set(w.taskId, data.work.length);
+    }
+    for (const change of kept) {
+      const w = task.get(change.taskId);
+      data.changes.push({ i: change.itemId ? numberOf(change.itemId) : -1, f: safePath(change.path), ...(change.change && { c: change.change }), ...(w && { w }) });
+    }
+    for (const node of input.nodes) {
+      const at = number.get(node.id), w = node.changeTaskId ? task.get(node.changeTaskId) : undefined;
+      if (at === undefined || !w) continue;
+      data.items[at]!.w = w;
+      const note = exportSentence(node.changeNote ?? '');
+      if (note) data.items[at]!.cn = note;
     }
     data.contents.recent = data.changes.length > 0;
   }

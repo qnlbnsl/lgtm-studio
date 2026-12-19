@@ -868,7 +868,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         note('ExportArchitecture', graphs.get(req.graphId)?.repo.id ?? '');
         if (!req.format) throw new ConnectError('Choose the form of the file.', Code.InvalidArgument);
         const graph = graphOf(req.graphId);
-        let file = req.format === ArchitectureExportFormat.HTML ? undefined : graph.export(req.format);
+        let file = req.format === ArchitectureExportFormat.HTML ? undefined : graph.export(req.format, req.contents);
         if (!file) {
           // The page needs the viewer files of the real server, which only a module with Node reads.
           const { renderPage } = await import('./architecture-page.ts');

@@ -205,7 +205,7 @@ export function fixtureGraph(fixture: GraphFixture, repositoryId: string, correc
       const node = (card: Card, parent: string): PageNode => {
         const c = patch(card);
         const notes = [...(items.get(c.id)?.notes ?? []), ...listed.filter((x) => x.applied && x.kind === CorrectionKind.NOTE && x.itemId === c.id).map((x) => x.text)];
-        return { id: c.id, kind: c.kind, parent, label: c.label, summary: c.summary, path: c.path, line: c.line, method: c.method, address: c.address, status: c.status, process: c.process, files: c.files, notes, technical: c.technical, detailKind: c.detailKind };
+        return { id: c.id, kind: c.kind, parent, label: c.label, summary: c.summary, path: c.path, line: c.line, method: c.method, address: c.address, status: c.status, process: c.process, files: c.files, notes, technical: c.technical, detailKind: c.detailKind, changeNote: c.changeNote, changeTaskId: c.changeTaskId };
       };
       const linksOf = (board: Board, keep: Set<string>) => {
         for (const link of board.links) {
@@ -228,11 +228,11 @@ export function fixtureGraph(fixture: GraphFixture, repositoryId: string, correc
       return {
         title: String(info.title ?? ''), summary: String(info.summary ?? ''), revision: info.revision,
         createdAt: info.createdAt?.seconds ? Number(info.createdAt.seconds) * 1000 : undefined, nodes: out, links,
-        tour: graph.tour ?? [], flows: summary.flows, screens: graph.screens ?? [], changes: summary.recentChanges,
+        tour: graph.tour ?? [], flows: summary.flows, screens: graph.screens ?? [], changes: summary.recentChanges, work: summary.recentWork ?? [],
         findings: (graph.findings ?? []).filter((finding) => !finding.dismissed),
       };
     },
-    export(format) {
+    export(format, contents) {
       const encode = (value: string) => new TextEncoder().encode(value);
       const name = summary.info.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'architecture';
       if (format === ExportFormat.MARKDOWN) {
@@ -240,7 +240,10 @@ export function fixtureGraph(fixture: GraphFixture, repositoryId: string, correc
         for (const flow of summary.flows) lines.push(`### ${flow.title}`, '', flow.description, '', ...flow.steps.map((step, at) => `${at + 1}. ${step.label}: ${step.note}`), '');
         return { fileName: `${name}-architecture.md`, mediaType: 'text/markdown; charset=utf-8', data: encode(lines.join('\n') + '\n') };
       }
-      return { fileName: `${name}-architecture.json`, mediaType: 'application/json', data: encode(JSON.stringify({ schemaVersion: 1, ...fixture }, null, 1)) };
+      // Without the recent work, the file names no task: the fields of a task stay out wherever the fixture holds them.
+      const task = new Set(['recentWork', 'taskId', 'changeNote', 'changeTaskId']);
+      const keep = contents?.recentWork ? undefined : (key: string, value: unknown) => (task.has(key) ? undefined : value);
+      return { fileName: `${name}-architecture.json`, mediaType: 'application/json', data: encode(JSON.stringify({ schemaVersion: 1, ...fixture }, keep, 1)) };
     },
   };
 }
