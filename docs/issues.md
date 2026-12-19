@@ -5093,3 +5093,24 @@ The local key store needs no change.
 
 State: Fixed in the OpenBao server policy.
 Tests cover both voice providers and the permissions on a disposable OpenBao installation.
+
+## 2378. A voice call could fail before the microphone prompt in Connect mode
+
+On 2026-12-18, a desktop connected over plain Hypertext Transfer Protocol (HTTP) on the local network could type but could not request the microphone.
+The desktop needs a trusted secure website on another computer.
+On the same computer, the loopback address also works.
+
+The secure website had a second failure.
+The proxy copied the WebSocket upgrade into the HTTP/2 access check, which rejected it.
+The optional website relay also tried to send the upgrade over HTTP/2.
+
+State: The website explains how to reconnect when the page cannot request audio.
+The proxy checks access separately and passes the original upgrade to the voice service.
+The tests cover the direct website, the relay and a denied access check.
+
+## 2379. The website deployment test expected an outdated list of server settings
+
+On 2026-12-18, the test rejected the settings for the add-on catalog and the review browser.
+Both settings already belonged to the server configuration.
+
+State: The test checks both defaults and still rejects unexpected settings.

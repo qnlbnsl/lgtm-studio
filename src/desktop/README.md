@@ -138,6 +138,11 @@ If you signed out of Personal, use “Sign in to local Studio” in the desktop 
 Connecting the website does not enroll the laptop as a worker.
 Use Machines to add a worker.
 
+For voice in Connect mode, use the server’s secure website address (HTTPS) with a certificate this computer trusts.
+If the server runs on this computer, you can also use `http://localhost` with the website port.
+An ordinary network address over plain HTTP lets you type, but the desktop cannot ask for microphone access.
+Keep the connected window in focus when you start the call and approve the microphone prompt.
+
 ## Connect the desktop to a configured website
 
 The app installs on its own with npm, outside the pnpm workspace.

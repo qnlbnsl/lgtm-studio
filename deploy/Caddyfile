@@ -51,6 +51,9 @@
 		route {
 			forward_auth h2c://server:8080 {
 				uri /internal/website-access
+				# Only the original voice request can upgrade, never this HTTP/2 access check.
+				header_up -Connection
+				header_up -Upgrade
 			}
 
 			# Voice uses a WebSocket upgrade on the authenticated website.
