@@ -14,7 +14,7 @@ import (
 // a change that no listed commit of a task touched stays without a task, and that each card carries
 // the note of the newest task that changed something inside it.
 func TestRecentWorkGroupsChangesUnderTheirTask(t *testing.T) {
-	c0, c1, c2 := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)
+	c0, c1, c2, c3 := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40), strings.Repeat("8", 40)
 	build := func(since string) *Graph {
 		t.Helper()
 		previous := shopScan()
@@ -33,12 +33,13 @@ func TestRecentWorkGroupsChangesUnderTheirTask(t *testing.T) {
 			}
 			kept = append(kept, f)
 		}
-		scan.Files = append(kept, scanFile("worker/retry.go", catCode, "go", "worker", 10))
+		scan.Files = append(kept, scanFile("worker/retry.go", catCode, "go", "worker", 10), scanFile("web/src/new.tsx", catCode, "tsx", "web", 10))
 		scan.Dirty, scan.DirtyPaths = true, []string{"web/src/main.tsx"}
 		scan.CommitsSince = since
 		scan.Commits = []*linkv1.ArchitectureScanCommit{
+			{Hash: c3, Paths: []string{"web/src/new.tsx"}},
 			{Hash: c2, Paths: []string{"worker/retry.go", "server/orders/store.go"}},
-			{Hash: c1, Paths: []string{"server/orders/store.go", "docs/README.md", "web/src/main.tsx"}},
+			{Hash: c1, Paths: []string{"server/orders/store.go", "docs/README.md", "web/src/main.tsx", "web/src/new.tsx"}},
 			{Hash: c0, Paths: []string{"orphan/util.go", "orphan/moved.go"}},
 		}
 		work := []Work{
@@ -66,6 +67,8 @@ func TestRecentWorkGroupsChangesUnderTheirTask(t *testing.T) {
 		// No task recorded the commit of the rename, and an uncommitted change has no commit.
 		"orphan/moved.go":  "",
 		"web/src/main.tsx": "",
+		// The newest commit that touched it belongs to no task, although an older one of a task did.
+		"web/src/new.tsx": "",
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("the tasks of the changes = %v, want %v", got, want)

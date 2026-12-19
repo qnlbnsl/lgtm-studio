@@ -55,7 +55,7 @@ func (b *builder) findChanges() {
 		}
 		seen[path] = true
 		c := change{path: path, what: what, node: -1, area: -1, task: -1}
-		if e, ok := explains[path]; ok && what != "uncommitted" {
+		if e, ok := explains[path]; ok && e.task >= 0 && what != "uncommitted" {
 			c.task = e.task
 		}
 		if fi, ok := g.pathFile[path]; ok && what != "deleted" && g.fileNode[fi] >= 0 {
@@ -166,7 +166,8 @@ func (b *builder) findChanges() {
 	}
 }
 
-// explanation is the task that explains the change of one path.
+// explanation is the task that explains the change of one path, or -1 when the newest commit that
+// touched the path belongs to no task.
 type explanation struct{ task int32 }
 
 // explainers links each path that a listed commit touched to the task of the newest such commit.
@@ -203,13 +204,16 @@ func (b *builder) explainers() map[string]explanation {
 		}
 	}
 	explains := map[string]explanation{}
-	// The commits come newest first, so the first commit that touched a path names its task.
+	// The commits come newest first, so the newest commit that touched a path decides. A commit
+	// that no task recorded leaves the path without a task, although an older one of a task
+	// touched it too.
 	for _, commit := range scan.GetCommits() {
-		task, ok := owner[commit.GetHash()]
-		if !ok {
-			continue
+		task, owned := owner[commit.GetHash()]
+		if !owned {
+			task = -1
+		} else {
+			b.workCommits[task] = append(b.workCommits[task], commit.GetHash())
 		}
-		b.workCommits[task] = append(b.workCommits[task], commit.GetHash())
 		for _, path := range commit.GetPaths() {
 			if _, done := explains[path]; !done {
 				explains[path] = explanation{task: task}
