@@ -359,6 +359,8 @@ message StartWorkerRequest {
   optional string user_model_grant_id = 18;
   // An explicit boundary that permits inspection and forbids code changes.
   bool read_only_boundary = 19;
+  // Optional named assignment for a read-only scout during import discovery.
+  string discovery_part = 20;
 }
 
 // StartWorkerResult names the worker that the server stored and is starting.

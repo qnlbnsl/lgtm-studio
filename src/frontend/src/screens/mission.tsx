@@ -555,7 +555,8 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
   const agreed = !!er?.agreed;
   const busy = work.workBusy('end-result:' + project.id);
   const next = work.agreementPhase(project.id);
-  const goal = er?.goal || project.goal;
+  const discovering = !!project.importDiscovery?.length;
+  const goal = discovering && (!er?.goal || er.goal === project.goal) ? '' : er?.goal || project.goal;
   const badge = !written ? ['', tx('mission.end_result.badge.not_written')] : agreed && proposals.length ? ['warn', tx('board.end_result.proposal_revision', { revision: er!.revision })]
     : agreed ? ['success', tx('mission.end_result.agreed')] : ['', tx('board.end_result.draft', { revision: er!.revision })];
   // How far the agreed end result is, in the words its statements carry.
@@ -586,6 +587,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
           : phase === 'handover' ? 'Import complete. Open a deliverable to see its evidence.'
           : agreed ? 'An independent reviewer checks each deliverable. Failed checks return to the team for fixes.'
           : 'Refine these requirements with the import lead. After approval, independent deliverables can run together.'}</p>}
+        {discovering && !agreed && <ImportDiscovery project={project} />}
         {!written && !goal && !!project.importDeliverables?.length && <><h3 class="mc-label">Proposed deliverables</h3>
           <ol>{project.importDeliverables.map((item, index) => <li key={index}>{item}</li>)}</ol></>}
       </section>}
@@ -828,4 +830,30 @@ export function ProjectShell({ s, project, path, home, tabrow, other, flush, foc
       </div>}
     </div>
   </div>;
+}
+
+const discoveryNames: Record<string, string> = {
+  products: 'Products', dependencies: 'Dependencies', interface: 'Screens and design', tests: 'Test suites', architecture: 'Architecture',
+};
+const discoveryStatus: Record<string, string> = {
+  pending: 'Waiting', working: 'Working', reported: 'Report ready', interrupted: 'Interrupted',
+  reused: 'Map reused', partial: 'Partial map', failed: 'Failed', blocked: 'Blocked', mapped: 'Boundaries submitted',
+};
+
+function ImportDiscovery({ project }: { project: Project }) {
+  return <section aria-label="Repository discovery">
+    <h3 class="mc-label">Repository discovery</h3>
+    <ul class="mc-discovery">
+      {project.importDiscovery?.map(item => {
+        const path = item.workerId ? '/p/' + project.id + '/conversation/' + item.workerId
+          : item.part === 'architecture' ? '/r/' + project.repo + '/design/architecture' : '';
+        const title = discoveryNames[item.part] ?? item.part;
+        return <li key={item.part}>
+          {path ? <a href={href(path)}>{title}</a> : <span>{title}</span>}
+          <span class="muted">{discoveryStatus[item.state] ?? item.state}</span>
+          {item.detail && <small>{item.detail}</small>}
+        </li>;
+      })}
+    </ul>
+  </section>;
 }

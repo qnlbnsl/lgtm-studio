@@ -89,9 +89,11 @@ func (l Limits) withDefaults() Limits {
 
 // Options are what the part needs of the server around it.
 type Options struct {
-	Store    *store.Store
-	Sessions *auth.Sessions
-	Follower *store.Follower
+	ImportModels  ImportModels
+	ImportNotices ImportNotices
+	Store         *store.Store
+	Sessions      *auth.Sessions
+	Follower      *store.Follower
 	// Shutdown ends every watch and every driver of a job when it ends.
 	Shutdown context.Context
 	// Machines may be nil until SetMachines installs the hub.
@@ -106,6 +108,8 @@ type Options struct {
 
 // Service answers ArchitectureService, drives the jobs and answers the tools of the dedicated agent.
 type Service struct {
+	importModels  ImportModels
+	importNotices ImportNotices
 	lgtmv1connect.UnimplementedArchitectureServiceHandler
 	store    *store.Store
 	sessions *auth.Sessions
@@ -149,6 +153,7 @@ func New(options Options) (*Service, error) {
 		shutdown = context.Background()
 	}
 	s := &Service{
+		importModels: options.ImportModels, importNotices: options.ImportNotices,
 		store: options.Store, sessions: options.Sessions, follower: options.Follower, shutdown: shutdown,
 		engine: options.Engine.withDefaults(), limits: options.Limits.withDefaults(), log: logger, instance: instance,
 		machines: options.Machines, conversations: options.Conversations,
@@ -228,6 +233,11 @@ func (s *Service) Run(ctx context.Context) {
 	for {
 		if err := s.adopt(ctx); err != nil && ctx.Err() == nil {
 			s.log.WarnContext(ctx, "The Architecture jobs could not be read.", "error", err)
+		}
+		if s.importModels != nil {
+			if err := s.reconcileImports(ctx); err != nil && ctx.Err() == nil {
+				s.log.WarnContext(ctx, "Could not update import discovery.", "error", err)
+			}
 		}
 		s.sweepOnline(ctx)
 		select {

@@ -791,6 +791,13 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
    * @generated from field: repeated string import_deliverables = 23;
    */
   importDeliverables: string[];
+
+  /**
+   * Independent assignments made by the import project during Define.
+   *
+   * @generated from field: repeated lgtm.v1.ImportDiscoveryPart import_discovery = 24;
+   */
+  importDiscovery: ImportDiscoveryPart[];
 };
 
 /**
@@ -798,6 +805,54 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
  * Use `create(ProjectSchema)` to create a new message.
  */
 export declare const ProjectSchema: GenMessage<Project>;
+
+/**
+ * ImportDiscoveryPart records an assignment. A report does not verify a deliverable.
+ *
+ * @generated from message lgtm.v1.ImportDiscoveryPart
+ */
+export declare type ImportDiscoveryPart = Message<"lgtm.v1.ImportDiscoveryPart"> & {
+  /**
+   * The assignment name.
+   *
+   * @generated from field: string part = 1;
+   */
+  part: string;
+
+  /**
+   * The latest observed state.
+   *
+   * @generated from field: string state = 2;
+   */
+  state: string;
+
+  /**
+   * The current scout, if one has started.
+   *
+   * @generated from field: string worker_id = 3;
+   */
+  workerId: string;
+
+  /**
+   * A safe progress description.
+   *
+   * @generated from field: string detail = 4;
+   */
+  detail: string;
+
+  /**
+   * The Architecture analysis job, when applicable.
+   *
+   * @generated from field: string job_id = 5;
+   */
+  jobId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportDiscoveryPart.
+ * Use `create(ImportDiscoveryPartSchema)` to create a new message.
+ */
+export declare const ImportDiscoveryPartSchema: GenMessage<ImportDiscoveryPart>;
 
 /**
  * ProjectMerge is the merge of a project's branch into its merge target.

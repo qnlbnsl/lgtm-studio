@@ -305,3 +305,9 @@ Only the new client can create a basic setup on a separate branch from a read-on
 The website supplies the observed branch and commit for either choice.
 A start after a skip must also identify the saved basic commit.
 Older clients retain the survey handoff.
+
+On 2026-12-18, link revision 4 added the optional `discovery_part` to `StartWorkerRequest` at field 20.
+In Personal and Connect, a direct import reports its assignments through `Project.import_discovery`.
+A scout's report never counts as independent verification.
+An older client can omit the field.
+Existing survey handoffs keep their original workflow.

@@ -353,3 +353,7 @@ button.mc-count:hover { text-decoration: underline; }
 }
 /* A list has no drag handle where it is not beside its content. */
 @media (max-width: 860px) { .resizer.at-list { display: none; } }
+
+.mc-discovery { list-style: none; padding: 0; margin: 0; }
+.mc-discovery li { display: grid; grid-template-columns: 1fr auto; gap: var(--space-1) var(--space-3); padding-block: var(--space-1); }
+.mc-discovery small { grid-column: 1 / -1; overflow-wrap: anywhere; }

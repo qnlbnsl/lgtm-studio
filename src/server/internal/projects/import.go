@@ -80,6 +80,11 @@ func (i *importHandoff) save(ctx context.Context, tx *store.Tx, project string) 
 	}
 	if i.head != "" {
 		_, err = tx.Exec(ctx, `UPDATE projects SET import_request_id=$2, import_deliverables=$3, import_start_commit=$4 WHERE id=$1`, project, i.request, string(data), i.head)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO import_discovery (project_id, part) VALUES
+            ($1,'products'), ($1,'dependencies'), ($1,'interface'), ($1,'tests'), ($1,'architecture')`, project)
 		return err
 	}
 	_, err = tx.Exec(ctx, `UPDATE projects SET import_source_agent_id=$2, started_by_agent_id=$2, import_request_id=$3, import_deliverables=$4 WHERE id=$1`,

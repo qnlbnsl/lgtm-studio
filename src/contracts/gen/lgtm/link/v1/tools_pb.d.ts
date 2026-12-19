@@ -1185,6 +1185,13 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
    * @generated from field: bool read_only_boundary = 19;
    */
   readOnlyBoundary: boolean;
+
+  /**
+   * Optional named assignment for a read-only scout during import discovery.
+   *
+   * @generated from field: string discovery_part = 20;
+   */
+  discoveryPart: string;
 };
 
 /**

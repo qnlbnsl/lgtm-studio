@@ -737,8 +737,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	// The Architecture graph of a repository and its analysis, decided on 2026-12-15. The part hears
 	// the end of each turn after the usage part recorded it, so it registers after that part. Its
-	// loop picks up the jobs that were running when the server last stopped. It starts no analysis.
+	// loop picks up the jobs that were running when the server last stopped. A new import also schedules one analysis from its pinned worktree.
 	architectureService, err := architecture.New(architecture.Options{
+		ImportModels: modelPolicy, ImportNotices: agentService,
 		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls, Logger: log,
 	})
 	if err != nil {

@@ -178,6 +178,7 @@ message lgtm.link.v1.StartWorkerRequest
   17 reviewed_subject_id string
   18 user_model_grant_id string optional
   19 read_only_boundary bool
+  20 discovery_part string
 message lgtm.link.v1.StartWorkerResult
   1 worker_id string
   2 name string

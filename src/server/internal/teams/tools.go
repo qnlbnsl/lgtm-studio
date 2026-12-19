@@ -274,6 +274,10 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 
 	case *linkv1.CallToolRequest_StartWorker:
 		request := tool.StartWorker
+		discoveryProject, err := prepareDiscovery(ctx, tx, leadID, request)
+		if err != nil {
+			return nil, err
+		}
 		// The project's grant to plan or to start work. Stage 2, part 9, sprint I.
 		if err := p.checkLeadGrant(ctx, tx, leadID, startGrant(request)); err != nil {
 			return nil, err
@@ -343,6 +347,11 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		})
 		if err != nil {
 			return nil, err
+		}
+		if discoveryProject != "" {
+			if err = bindDiscovery(ctx, tx, discoveryProject, request.DiscoveryPart, started.ID); err != nil {
+				return nil, err
+			}
 		}
 		if verification.Sprint != "" {
 			if err = verification.Bind(ctx, tx, started.ID); err != nil {

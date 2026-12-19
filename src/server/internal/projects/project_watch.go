@@ -64,6 +64,9 @@ func listProjects(ctx context.Context, tx *store.ReadTx) ([]*webv1.Project, erro
 		return nil, err
 	}
 	for _, p := range projects {
+		if err := attachDiscovery(ctx, tx, p); err != nil {
+			return nil, err
+		}
 		if err := attachModelRevision(ctx, tx, p); err != nil {
 			return nil, err
 		}
@@ -79,6 +82,9 @@ func loadProject(ctx context.Context, tx *store.ReadTx, id string) (*webv1.Proje
 	}
 	if err == nil {
 		err = attachModelRevision(ctx, tx, project)
+	}
+	if err == nil {
+		err = attachDiscovery(ctx, tx, project)
 	}
 	if err == nil {
 		err = withProjectMerge(ctx, tx, project)
@@ -122,4 +128,19 @@ func scanProject(row pgx.Row) (*webv1.Project, error) {
 		project.Kind = webv1.ProjectKind_PROJECT_KIND_REPOSITORY
 	}
 	return &project, nil
+}
+
+func attachDiscovery(ctx context.Context, tx *store.ReadTx, p *webv1.Project) error {
+	if p.ImportRequestId == "" || p.ImportSourceAgentId != "" {
+		return nil
+	}
+	rows, err := tx.Query(ctx, "SELECT part,state,worker_id,detail,job_id FROM import_discovery WHERE project_id=$1 ORDER BY part", p.Id)
+	if err != nil {
+		return err
+	}
+	p.ImportDiscovery, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (*webv1.ImportDiscoveryPart, error) {
+		part := new(webv1.ImportDiscoveryPart)
+		return part, row.Scan(&part.Part, &part.State, &part.WorkerId, &part.Detail, &part.JobId)
+	})
+	return err
 }

@@ -3941,8 +3941,10 @@ type StartWorkerRequest struct {
 	UserModelGrantId *string `protobuf:"bytes,18,opt,name=user_model_grant_id,json=userModelGrantId,proto3,oneof" json:"user_model_grant_id,omitempty"`
 	// An explicit boundary that permits inspection and forbids code changes.
 	ReadOnlyBoundary bool `protobuf:"varint,19,opt,name=read_only_boundary,json=readOnlyBoundary,proto3" json:"read_only_boundary,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Optional named assignment for a read-only scout during import discovery.
+	DiscoveryPart string `protobuf:"bytes,20,opt,name=discovery_part,json=discoveryPart,proto3" json:"discovery_part,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *StartWorkerRequest) Reset() {
@@ -4110,6 +4112,13 @@ func (x *StartWorkerRequest) GetReadOnlyBoundary() bool {
 		return x.ReadOnlyBoundary
 	}
 	return false
+}
+
+func (x *StartWorkerRequest) GetDiscoveryPart() string {
+	if x != nil {
+		return x.DiscoveryPart
+	}
+	return ""
 }
 
 // StartWorkerResult names the worker that the server stored and is starting.
@@ -13132,7 +13141,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\bfragment\x18\x02 \x01(\tR\bfragment\x12$\n" +
 	"\vnext_cursor\x18\x03 \x01(\tH\x00R\n" +
 	"nextCursor\x88\x01\x01B\x0e\n" +
-	"\f_next_cursor\"\xe9\a\n" +
+	"\f_next_cursor\"\x90\b\n" +
 	"\x12StartWorkerRequest\x12,\n" +
 	"\x04role\x18\x01 \x01(\x0e2\x18.lgtm.link.v1.WorkerRoleR\x04role\x12\x12\n" +
 	"\x04task\x18\x02 \x01(\tR\x04task\x12\x1c\n" +
@@ -13155,7 +13164,8 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x14paired_assignment_id\x18\x10 \x01(\tR\x12pairedAssignmentId\x12.\n" +
 	"\x13reviewed_subject_id\x18\x11 \x01(\tR\x11reviewedSubjectId\x122\n" +
 	"\x13user_model_grant_id\x18\x12 \x01(\tH\x06R\x10userModelGrantId\x88\x01\x01\x12,\n" +
-	"\x12read_only_boundary\x18\x13 \x01(\bR\x10readOnlyBoundaryB\v\n" +
+	"\x12read_only_boundary\x18\x13 \x01(\bR\x10readOnlyBoundary\x12%\n" +
+	"\x0ediscovery_part\x18\x14 \x01(\tR\rdiscoveryPartB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x13\n" +

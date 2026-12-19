@@ -803,6 +803,8 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"role": map[string]any{"type": "string", "enum": []string{"builder", "test_writer", "reviewer", "team_lead"},
 				"description": "The worker's role. Only a project lead starts a team lead, with sprint_id. A team lead runs " +
 					"the workers of its sprints."},
+			"discovery_part": map[string]any{"type": "string", "enum": []string{"products", "dependencies", "interface", "tests"},
+				"description": "The assignment for a read-only import scout during Define. Omit on other work."},
 			"sprint_id": str("The sprint of a team lead. Absent for another role."),
 			"task": map[string]any{"type": "string", "maxLength": 32768, "description": "The worker's task. It is the worker's first message. " +
 				"With task_id it may be empty. When it is not empty, it follows the task's brief."},

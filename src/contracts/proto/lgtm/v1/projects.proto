@@ -601,6 +601,22 @@ message Project {
   string import_request_id = 22;
   // The deliverables as first proposed. WorkService holds the editable draft.
   repeated string import_deliverables = 23;
+  // Independent assignments made by the import project during Define.
+  repeated ImportDiscoveryPart import_discovery = 24;
+}
+
+// ImportDiscoveryPart records an assignment. A report does not verify a deliverable.
+message ImportDiscoveryPart {
+  // The assignment name.
+  string part = 1;
+  // The latest observed state.
+  string state = 2;
+  // The current scout, if one has started.
+  string worker_id = 3;
+  // A safe progress description.
+  string detail = 4;
+  // The Architecture analysis job, when applicable.
+  string job_id = 5;
 }
 
 // ProjectKind is whether a project is ordinary work or the repository's own project.
