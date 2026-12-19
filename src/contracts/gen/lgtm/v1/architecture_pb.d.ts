@@ -251,6 +251,13 @@ export declare type ArchitectureJob = Message<"lgtm.v1.ArchitectureJob"> & {
    * @generated from field: bool retry = 34;
    */
   retry: boolean;
+
+  /**
+   * True when the job plans a blueprint from a specification and scans nothing.
+   *
+   * @generated from field: bool blueprint = 35;
+   */
+  blueprint: boolean;
 };
 
 /**
@@ -665,6 +672,14 @@ export declare type ArchitectureGraphInfo = Message<"lgtm.v1.ArchitectureGraphIn
    * @generated from field: uint32 descriptions_required = 22;
    */
   descriptionsRequired: number;
+
+  /**
+   * True for a blueprint: a map planned from a specification before its code exists. Every card
+   * of a blueprint is planned, and it has no checkout, revision, files or coverage.
+   *
+   * @generated from field: bool blueprint = 23;
+   */
+  blueprint: boolean;
 };
 
 /**
@@ -896,6 +911,14 @@ export declare type ArchitectureState = Message<"lgtm.v1.ArchitectureState"> & {
    * @generated from field: bool map_for_agents = 9;
    */
   mapForAgents: boolean;
+
+  /**
+   * The newest version of the repository's blueprint. Absent when the repository has none. It is
+   * kept apart from the scanned graph and never replaces it.
+   *
+   * @generated from field: lgtm.v1.ArchitectureBlueprint blueprint = 10;
+   */
+  blueprint?: ArchitectureBlueprint | undefined;
 };
 
 /**
@@ -903,6 +926,182 @@ export declare type ArchitectureState = Message<"lgtm.v1.ArchitectureState"> & {
  * Use `create(ArchitectureStateSchema)` to create a new message.
  */
 export declare const ArchitectureStateSchema: GenMessage<ArchitectureState>;
+
+/**
+ * ArchitectureBlueprint is the newest version of the blueprint of a repository.
+ *
+ * @generated from message lgtm.v1.ArchitectureBlueprint
+ */
+export declare type ArchitectureBlueprint = Message<"lgtm.v1.ArchitectureBlueprint"> & {
+  /**
+   * The graph of the version. Its identifier reads with the same calls as a saved graph, and
+   * its info has blueprint set.
+   *
+   * @generated from field: lgtm.v1.ArchitectureGraphInfo graph = 1;
+   */
+  graph?: ArchitectureGraphInfo | undefined;
+
+  /**
+   * The number of the version, from 1.
+   *
+   * @generated from field: uint32 version = 2;
+   */
+  version: number;
+
+  /**
+   * The path of the specification in the checkout. Empty when the person pasted the text.
+   *
+   * @generated from field: string specification_path = 3;
+   */
+  specificationPath: string;
+
+  /**
+   * The change that the person asked for in this version. Empty for the first version.
+   *
+   * @generated from field: string change = 4;
+   */
+  change: string;
+
+  /**
+   * True when an earlier version is kept, so that Undo can go back to it.
+   *
+   * @generated from field: bool undo_available = 5;
+   */
+  undoAvailable: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureBlueprint.
+ * Use `create(ArchitectureBlueprintSchema)` to create a new message.
+ */
+export declare const ArchitectureBlueprintSchema: GenMessage<ArchitectureBlueprint>;
+
+/**
+ * @generated from message lgtm.v1.StartArchitectureBlueprintRequest
+ */
+export declare type StartArchitectureBlueprintRequest = Message<"lgtm.v1.StartArchitectureBlueprintRequest"> & {
+  /**
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+
+  /**
+   * A saved folder of the repository. Its client runs the dedicated agent, which reads the
+   * specification only and never the checkout.
+   *
+   * @generated from field: lgtm.v1.CheckoutRef checkout = 2;
+   */
+  checkout?: CheckoutRef | undefined;
+
+  /**
+   * The account of the agent, on the client of the checkout. Required.
+   *
+   * @generated from field: string harness = 3;
+   */
+  harness: string;
+
+  /**
+   * @generated from field: string sign_in_id = 4;
+   */
+  signInId: string;
+
+  /**
+   * @generated from field: string model_id = 5;
+   */
+  modelId: string;
+
+  /**
+   * @generated from field: string effort_id = 6;
+   */
+  effortId: string;
+
+  /**
+   * The specification of what to build, such as a product requirements document, at most 16,000
+   * bytes. Required for a first blueprint. Empty with a change, which keeps the specification of
+   * the newest version.
+   *
+   * @generated from field: string specification = 7;
+   */
+  specification: string;
+
+  /**
+   * The path in the checkout that the specification was read from. Empty for pasted text.
+   *
+   * @generated from field: string specification_path = 8;
+   */
+  specificationPath: string;
+
+  /**
+   * A change to the newest blueprint in plain words, at most 2,000 bytes. The agent redraws the
+   * blueprint with it, and the version before it stays for Undo.
+   *
+   * @generated from field: string change = 9;
+   */
+  change: string;
+};
+
+/**
+ * Describes the message lgtm.v1.StartArchitectureBlueprintRequest.
+ * Use `create(StartArchitectureBlueprintRequestSchema)` to create a new message.
+ */
+export declare const StartArchitectureBlueprintRequestSchema: GenMessage<StartArchitectureBlueprintRequest>;
+
+/**
+ * @generated from message lgtm.v1.StartArchitectureBlueprintResponse
+ */
+export declare type StartArchitectureBlueprintResponse = Message<"lgtm.v1.StartArchitectureBlueprintResponse"> & {
+  /**
+   * @generated from field: lgtm.v1.ArchitectureJob job = 1;
+   */
+  job?: ArchitectureJob | undefined;
+
+  /**
+   * True when a job was already running and the call started nothing.
+   *
+   * @generated from field: bool already_running = 2;
+   */
+  alreadyRunning: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.StartArchitectureBlueprintResponse.
+ * Use `create(StartArchitectureBlueprintResponseSchema)` to create a new message.
+ */
+export declare const StartArchitectureBlueprintResponseSchema: GenMessage<StartArchitectureBlueprintResponse>;
+
+/**
+ * @generated from message lgtm.v1.UndoArchitectureBlueprintRequest
+ */
+export declare type UndoArchitectureBlueprintRequest = Message<"lgtm.v1.UndoArchitectureBlueprintRequest"> & {
+  /**
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.UndoArchitectureBlueprintRequest.
+ * Use `create(UndoArchitectureBlueprintRequestSchema)` to create a new message.
+ */
+export declare const UndoArchitectureBlueprintRequestSchema: GenMessage<UndoArchitectureBlueprintRequest>;
+
+/**
+ * @generated from message lgtm.v1.UndoArchitectureBlueprintResponse
+ */
+export declare type UndoArchitectureBlueprintResponse = Message<"lgtm.v1.UndoArchitectureBlueprintResponse"> & {
+  /**
+   * The version that is the blueprint now.
+   *
+   * @generated from field: lgtm.v1.ArchitectureBlueprint blueprint = 1;
+   */
+  blueprint?: ArchitectureBlueprint | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.UndoArchitectureBlueprintResponse.
+ * Use `create(UndoArchitectureBlueprintResponseSchema)` to create a new message.
+ */
+export declare const UndoArchitectureBlueprintResponseSchema: GenMessage<UndoArchitectureBlueprintResponse>;
 
 /**
  * @generated from message lgtm.v1.SetArchitectureMapForAgentsRequest
@@ -1389,6 +1588,13 @@ export declare type ArchitectureCard = Message<"lgtm.v1.ArchitectureCard"> & {
    * @generated from field: string technical = 21;
    */
   technical: string;
+
+  /**
+   * True when the item is planned in a blueprint and no code for it exists.
+   *
+   * @generated from field: bool planned = 22;
+   */
+  planned: boolean;
 };
 
 /**
@@ -4156,6 +4362,29 @@ export declare const ArchitectureService: GenService<{
     methodKind: "unary";
     input: typeof SetArchitectureMapForAgentsRequestSchema;
     output: typeof SetArchitectureMapForAgentsResponseSchema;
+  },
+  /**
+   * StartArchitectureBlueprint starts the one job of a repository that plans a blueprint from a
+   * specification, or redraws the newest blueprint with a change. It never scans the checkout.
+   * While a job runs, the call returns that job and starts nothing.
+   *
+   * @generated from rpc lgtm.v1.ArchitectureService.StartArchitectureBlueprint
+   */
+  startArchitectureBlueprint: {
+    methodKind: "unary";
+    input: typeof StartArchitectureBlueprintRequestSchema;
+    output: typeof StartArchitectureBlueprintResponseSchema;
+  },
+  /**
+   * UndoArchitectureBlueprint removes the newest version of the blueprint, so that the version
+   * before it is the blueprint again. A blueprint with one version refuses the call.
+   *
+   * @generated from rpc lgtm.v1.ArchitectureService.UndoArchitectureBlueprint
+   */
+  undoArchitectureBlueprint: {
+    methodKind: "unary";
+    input: typeof UndoArchitectureBlueprintRequestSchema;
+    output: typeof UndoArchitectureBlueprintResponseSchema;
   },
 }>;
 

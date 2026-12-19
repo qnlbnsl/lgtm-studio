@@ -89,6 +89,8 @@ type Graph struct {
 	scan                    *linkv1.ArchitectureScan
 	plan                    *lgtmv1.ArchitecturePlan
 	derived                 bool
+	// blueprint marks a graph planned before its code exists. Every card of it is planned.
+	blueprint bool
 	// extClass is the class of every external of the scan, for the choice of outside cards.
 	extClass []uint8
 	areas    []area
@@ -211,7 +213,7 @@ func Build(in Input) (*Graph, error) {
 	}
 	g := &Graph{
 		id: in.ID, repositoryID: in.RepositoryID, jobID: in.JobID,
-		scan: in.Scan, plan: in.Plan, revision: in.Scan.GetRevision(),
+		scan: in.Scan, plan: in.Plan, revision: in.Scan.GetRevision(), blueprint: in.Blueprint,
 		details: map[int32]string{}, technical: map[int32]string{}, notes: map[int32][]string{},
 	}
 	// A plan that no agent submitted was derived from the folders, by this build or by an

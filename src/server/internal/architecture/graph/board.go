@@ -18,6 +18,7 @@ func (g *Graph) card(i int32) *lgtmv1.ArchitectureCard {
 		Children: uint32(len(g.kids[i])), Files: g.nfiles[i], Lines: g.nlines[i],
 		EntryPoint: n.flags&flagEntry != 0, Changed: g.nchanged[i], Findings: g.nfindings[i],
 		Corrected: n.flags&flagCorrected != 0, Line: n.line, Process: g.processLabel(i), Technical: g.technical[i],
+		Planned: g.blueprint,
 	}
 	switch n.kind {
 	case kindArea:

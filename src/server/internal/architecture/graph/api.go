@@ -60,6 +60,9 @@ type Input struct {
 	// Checkout, ClientID and ClientName say what was scanned.
 	Checkout             *lgtmv1.CheckoutRef
 	ClientID, ClientName string
+	// Blueprint marks a map planned from a specification before its code exists. Its scan is
+	// empty, every card is planned, and the plan is checked with CheckBlueprint.
+	Blueprint bool
 }
 
 // Problem is one fault of a plan, named by its field so that the agent can repair it.

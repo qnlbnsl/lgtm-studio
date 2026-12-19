@@ -62,6 +62,9 @@ func (s *Service) AskArchitecture(ctx context.Context, req *connect.Request[lgtm
 	if err != nil {
 		return nil, publicError(err)
 	}
+	if entry.row.blueprint {
+		return nil, blueprintError(errBlueprintNoAsk)
+	}
 	machineID := entry.row.machineID
 	if !s.online(machineID) {
 		return nil, publicError(errClientOffline)
