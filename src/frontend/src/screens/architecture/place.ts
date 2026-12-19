@@ -51,15 +51,20 @@ export interface Place {
   hiddenStatuses: number[];
   /** The place before a tour, a flow or an answer moved the board, as a query string. */
   was: string;
+  /** True when the board holds the changed files of the recent work together, as one focused board. */
+  recent: boolean;
+  /** False when the board leaves out the marks of recent changes and their notes. */
+  highlights: boolean;
 }
 
 export const HOME: Readonly<Place> = Object.freeze({
   graph: '', focus: '', page: 0, item: '', from: '', to: '', list: '', tour: -1, flow: '', step: 0,
   traceFrom: '', traceTo: '', answer: '', finding: '', one: false, chat: false, hiddenKinds: [], hiddenStatuses: [], was: '',
+  recent: false, highlights: true,
 });
 
 /** The keys of the address that belong to the place. Every other key is kept as it is. */
-const KEYS = ['graph', 'at', 'pg', 'item', 'from', 'to', 'list', 'tour', 'flow', 'step', 'tf', 'tt', 'answer', 'finding', 'one', 'ask', 'hk', 'hs', 'was'] as const;
+const KEYS = ['graph', 'at', 'pg', 'item', 'from', 'to', 'list', 'tour', 'flow', 'step', 'tf', 'tt', 'answer', 'finding', 'one', 'ask', 'hk', 'hs', 'was', 'rw', 'hc'] as const;
 
 const count = (text: string | null): number => {
   const n = Number(text);
@@ -95,6 +100,8 @@ export function readPlace(query: URLSearchParams): Place {
     hiddenKinds: numbers(query.get('hk')),
     hiddenStatuses: numbers(query.get('hs')),
     was: query.get('was') ?? '',
+    recent: !flow && !answer && !finding && !query.has('tour') && query.get('rw') === '1',
+    highlights: query.get('hc') !== '0',
   };
 }
 
@@ -120,6 +127,8 @@ export function writePlace(query: URLSearchParams, place: Place): URLSearchParam
   put('hk', place.hiddenKinds.join('.'));
   put('hs', place.hiddenStatuses.join('.'));
   put('was', place.was);
+  put('rw', place.recent ? '1' : '');
+  put('hc', place.highlights ? '' : '0');
   return next;
 }
 
@@ -145,14 +154,14 @@ const withoutAnswer = (list: PanelName | ''): ListName | '' => (list === WHOLE_A
 /** Starts a tour, a flow or an answer from a place. It keeps the place to return to, unless one is already kept. */
 export function lead(place: Place, change: Partial<Place>): Place {
   return {
-    ...place, tour: -1, flow: '', step: 0, answer: '', finding: '', one: false, traceFrom: '', traceTo: '', list: withoutAnswer(place.list),
+    ...place, tour: -1, flow: '', step: 0, answer: '', finding: '', one: false, recent: false, traceFrom: '', traceTo: '', list: withoutAnswer(place.list),
     was: place.was || remembered(place), ...change,
   };
 }
 
 /** Ends the tour, the flow or the answer. The board stays where it is. */
 export function settle(place: Place): Place {
-  return { ...place, tour: -1, flow: '', step: 0, answer: '', finding: '', one: false, traceFrom: '', traceTo: '', list: withoutAnswer(place.list), was: '' };
+  return { ...place, tour: -1, flow: '', step: 0, answer: '', finding: '', one: false, recent: false, traceFrom: '', traceTo: '', list: withoutAnswer(place.list), was: '' };
 }
 
 /** Ends the tour, the flow or the answer, and returns the board to the place that `was` keeps. */

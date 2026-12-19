@@ -36,7 +36,7 @@ import {
   ArchitectureExportFormat, ArchitectureService, type ArchitectureCorrection,
 } from '@lgtm/api/architecture';
 import { fixtureGraph, type GraphFixture } from './architecture-fixture.ts';
-import { buildGraph, graphBuilder, MAX_FOCUSED_CARDS, stepAt, type Correction, type Flow, type GraphInfo, type GraphModel, type GraphReader, type GraphSummary, type TourStop, type SystemFacts } from './architecture-graph.ts';
+import { buildGraph, graphBuilder, MAX_FOCUSED_CARDS, stepAt, type Correction, type Flow, type GraphInfo, type GraphModel, type GraphReader, type GraphSummary, type TourStop, type SystemFacts, type Work } from './architecture-graph.ts';
 import { pageData } from './architecture-page-data.ts';
 import { fieldnotesModel } from './architecture-sample.ts';
 import { requestSegments, route, score } from './web-address.ts';
@@ -87,11 +87,22 @@ export interface Switches { stepMs: number; unpriced: boolean; clientOffline: bo
 interface Analysed { analysis: Analysis; incompleteSentence: string; descriptionsDone: number; descriptionsRequired: number }
 interface Saved { id: string; reader(): GraphReader; analysed?: Analysed }
 /** One version of the blueprint of a repository, newest first in `Repo.blueprints`. */
+/** The task of a team behind the changes of the saved sample graph. */
+const SAMPLE_TASK: FinishedTask = {
+  taskId: 'task-sample-approve', label: '4.2', title: 'Approve an import from the review screen',
+  asked: 'A person approves or rejects an import after reading its rows.', done: 'The review screen sends the decision, and the server applies an approved import.',
+  commits: ['4f1c2d9e7b3a5c6d8e9f0a1b2c3d4e5f6a7b8c9d'], paths: ['web/src/screens/import-review.tsx', 'server/imports/approve.go'],
+};
+
+/** A task of a team that finished since the newest graph, with the paths that its recorded commits touched. */
+export interface FinishedTask { taskId: string; label: string; title: string; asked: string; done: string; commits: string[]; paths: string[] }
 interface Planned { id: string; version: number; specification: string; specificationPath: string; change: string; model: GraphModel; reader: GraphReader }
 interface Repo {
   id: string; name: string; checkout?: unknown; clientId: string; clientName: string; model: () => GraphModel; fixture?: GraphFixture;
   graphs: Saved[]; job?: Job; plan?: Step[]; corrections: Correction[]; version: number; answers: Answer[]; chatId: string; agentId: string;
   head: string; changed: string[]; checkedAt: number; watchers: Set<() => void>; built: number;
+  /** The tasks of the teams that finished since the newest graph, oldest first. */
+  finished: FinishedTask[];
   // The owner's consent that leads and builders read the saved map with map_find, map_show and map_path.
   mapForAgents: boolean;
   blueprints: Planned[];
@@ -177,14 +188,31 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
     graphs.set(id, { repo, saved });
     return saved;
   };
-  const saveGraph = (repo: Repo, job: { id: string; useAgent: boolean; checkout?: unknown } | undefined, changes: { path: string; change: string }[], at: number): Saved => {
+  /**
+   * The recent changes of a new graph, each under the newest finished task whose commits touched it, and those tasks
+   * newest first. A path that no task names stays without a task, as on the server.
+   */
+  const explain = (changes: { path: string; change: string }[], finished: readonly FinishedTask[]) => {
+    const newest = [...finished].reverse();
+    const work: Omit<Work, 'changes'>[] = newest.map(({ paths: _, ...task }) => task);
+    return {
+      work,
+      changes: changes.map((change) => {
+        const task = change.change === 'uncommitted' ? undefined : newest.find((one) => one.paths.includes(change.path));
+        return task ? { ...change, task: task.taskId } : change;
+      }),
+    };
+  };
+  const saveGraph = (repo: Repo, job: { id: string; useAgent: boolean; checkout?: unknown } | undefined, changed: { path: string; change: string }[], at: number,
+    finished: readonly FinishedTask[] = []): Saved => {
+    const { changes, work } = explain(changed, finished);
     const id = `graph-${repo.id}-${++repo.built}`;
     // A repository of a fixture file keeps the boards of the file. Only the identifier and the commit are new.
     if (repo.fixture) { const { fixture } = repo, revision = repo.head; return keep(repo, id, (corrections) => fixtureGraph(fixture, repo.id, corrections, { id, revision })); }
     const model = repo.model();
     const meta = {
       id, repositoryId: repo.id, jobId: job?.id ?? '', createdAt: at, revision: repo.head, agentReviewed: job?.useAgent ?? true,
-      checkout: job?.checkout ?? repo.checkout, clientId: repo.clientId, clientName: repo.clientName, changes,
+      checkout: job?.checkout ?? repo.checkout, clientId: repo.clientId, clientName: repo.clientName, changes, work,
     };
     return keep(repo, meta.id, (corrections) => buildGraph(model, meta, corrections));
   };
@@ -195,7 +223,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
     repo = {
       id, name: known?.name ?? id, checkout: known?.checkout, clientId: known?.clientId ?? '', clientName: known?.clientName ?? '',
       model: known?.model ?? fieldnotesModel, fixture: known?.fixture, graphs: [], corrections: [], version: 0, answers: [], chatId: '', agentId: '', mapForAgents: false, blueprints: [],
-      head: revisionOf(id + ':head:0'), changed: [], checkedAt: Date.now(), watchers: new Set(), built: 0,
+      head: revisionOf(id + ':head:0'), changed: [], finished: [], checkedAt: Date.now(), watchers: new Set(), built: 0,
     };
     repos.set(id, repo);
     return repo;
@@ -210,10 +238,11 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
       // The sample graph was saved two hours ago by a job with an agent, which also opened the conversation.
       // The recent changes name only files that the repository's model holds.
       const paths = new Set(repo.model().nodes.map((node) => node.path));
+      // A team's task changed the review screen and the approval. No task explains the migration.
       saveGraph(repo, undefined, [
         { path: 'web/src/screens/import-review.tsx', change: 'changed' }, { path: 'server/imports/approve.go', change: 'changed' },
         { path: 'store/migrations/0002_queue.sql', change: 'added' },
-      ].filter((change) => paths.has(change.path)), Date.now() - 2 * 3_600_000);
+      ].filter((change) => paths.has(change.path)), Date.now() - 2 * 3_600_000, [SAMPLE_TASK]);
     }
   }
 
@@ -301,7 +330,8 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
       const refresh = repo.graphs.length > 0;
       const changes = refresh ? (repo.changed.length ? repo.changed : repo.model().nodes.filter((node) => node.kind === Kind.FILE).slice(3, 5).map((node) => node.path!)) : [];
       repo.changed = [];
-      const saved = saveGraph(repo, job, changes.map((path) => ({ path, change: 'changed' })), Date.now());
+      const saved = saveGraph(repo, job, changes.map((path) => ({ path, change: 'changed' })), Date.now(), repo.finished);
+      repo.finished = [];
       if (job.useAgent) {
         const required = (saved.reader().info()['counts'] as { files?: number } | undefined)?.files ?? 0;
         if (switches.describing && required > 0) {
@@ -760,6 +790,17 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
       const repo = repoOf(repositoryId);
       const files = repo.model().nodes.filter((node) => node.kind === Kind.FILE).map((node) => node.path!);
       repo.changed = paths ?? [files[0]!, files[Math.min(7, files.length - 1)]!, 'docs/notes.md'];
+      repo.head = revisionOf(`${repo.id}:head:${++serial}`);
+      tell(repo);
+    },
+    /**
+     * Says that a team's task finished with commits that touched these paths. The paths become changes of the checkout,
+     * so the next refresh lists them under the task.
+     */
+    finishTask(repositoryId: string, task: FinishedTask) {
+      const repo = repoOf(repositoryId);
+      repo.finished.push(task);
+      repo.changed = [...new Set([...repo.changed, ...task.paths])];
       repo.head = revisionOf(`${repo.id}:head:${++serial}`);
       tell(repo);
     },

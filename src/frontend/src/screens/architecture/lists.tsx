@@ -12,7 +12,7 @@ import {
 import { ago, cx, Icon, useNow } from '../../lib';
 import { t } from '../../texts';
 import { EvidenceList } from './guide';
-import { originWord, screenFlow, shortRevision } from './logic';
+import { originWord, screenFlow, shortRevision, workGroups, type WorkGroup } from './logic';
 import type { ListName } from './place';
 
 /** The name of each list, as the menu and the head of its panel show it. */
@@ -259,12 +259,47 @@ export interface ListPanelProps {
   onDismiss: (finding: ArchitectureFinding) => void;
   /** Marks every item of a finding on the board. */
   onShowFinding?: (finding: ArchitectureFinding) => void;
+  /** Whether the board marks recent changes, and the switch that turns the marks on and off. */
+  highlights?: boolean;
+  onHighlights?: (on: boolean) => void;
+  /** Opens the Recent work board. */
+  onRecentBoard?: () => void;
   onRetry: () => void;
   onClose: () => void;
 }
 
 /** The server lists at most this many items behind a screen. */
 const SCREEN_BEHIND = 40;
+
+/** The recent changes, grouped under the task that explains them, with the switch of the highlights and the Recent work board. */
+function RecentWork({ groups, highlights, onPick, onHighlights, onBoard }: {
+  groups: WorkGroup[]; highlights: boolean; onPick: (id: string) => void;
+  onHighlights?: ((on: boolean) => void) | undefined; onBoard?: (() => void) | undefined;
+}) {
+  const row = (change: WorkGroup['changes'][number], i: number) => <Row key={change.path + i}
+    onPick={change.itemId || change.areaId ? () => onPick(change.itemId || change.areaId) : undefined}
+    lead={<span class={cx('tag', 'arch-change', change.change)}>{change.change}</span>} title={<span class="mono">{change.path}</span>} />;
+  const onBoardable = groups.some((group) => group.changes.some((change) => change.itemId));
+  return <>
+    {(onBoard || onHighlights) && groups.length > 0 && <div class="arch-recent-tools">
+      {onBoard && <button type="button" class="btn sm" disabled={!onBoardable} onClick={onBoard}><Icon name="layout-grid" size={12} />{t('architecture.changes.board')}</button>}
+      {onHighlights && <span class="arch-recent-switch">
+        <button type="button" class="switch" role="switch" aria-checked={highlights} aria-labelledby="arch-recent-highlight" onClick={() => onHighlights(!highlights)} />
+        <span id="arch-recent-highlight">{t('architecture.changes.highlight')}</span>
+      </span>}
+    </div>}
+    {groups.length === 0 && <p class="arch-list-empty muted">{t('architecture.changes.none')}</p>}
+    {groups.map((group) => {
+      const title = group.work ? t('architecture.changes.task', { label: group.work.label, title: group.work.title }) : t('architecture.changes.other');
+      return <section key={group.work?.taskId ?? 'other'} class="arch-work" aria-label={title} data-task={group.work?.taskId ?? ''}>
+        <h4 class="arch-work-title">{title}<span class="faint"> · {t('architecture.changes.files', { count: group.changes.length })}</span></h4>
+        {group.work?.asked && <p class="arch-work-line"><span class="arch-work-key">{t('architecture.changes.asked')}</span> {group.work.asked}</p>}
+        {group.work?.done && <p class="arch-work-line"><span class="arch-work-key">{t('architecture.changes.done')}</span> {group.work.done}</p>}
+        <Paged rows={group.changes} empty={t('architecture.changes.none')}>{row}</Paged>
+      </section>;
+    })}
+  </>;
+}
 
 export function ListPanel(props: ListPanelProps) {
   const { name, graph, error, onPick, onClose } = props;
@@ -310,9 +345,8 @@ export function ListPanel(props: ListPanelProps) {
       {entry.path && <button type="button" class="btn sm ghost icon" aria-label={t('architecture.lists.open_file', { path: entry.path })} onClick={() => props.onOpenSource(entry.path, entry.line)}><Icon name="file-code" size={13} /></button>}
     </Row>}</Paged>;
   } else if (name === 'changes') {
-    body = <Paged rows={graph.recentChanges} empty={t('architecture.changes.none')}>{(change, i) => <Row key={change.path + i}
-      onPick={change.itemId || change.areaId ? () => onPick(change.itemId || change.areaId) : undefined}
-      lead={<span class={cx('tag', 'arch-change', change.change)}>{change.change}</span>} title={<span class="mono">{change.path}</span>} />}</Paged>;
+    body = <RecentWork groups={workGroups(graph)} highlights={props.highlights ?? true} onPick={onPick}
+      onHighlights={props.onHighlights} onBoard={props.onRecentBoard} />;
   } else if (name === 'findings') {
     const rows = graph.findings.filter((f) => !f.dismissed).sort((a, b) => b.severity - a.severity);
     const dismissed = graph.findings.filter((f) => f.dismissed);

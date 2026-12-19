@@ -47,6 +47,10 @@ export interface BoardViewProps {
   markedLinks?: ReadonlySet<string>;
   /** True to draw every card and arrow without a mark quietly. It has no effect when nothing is marked. */
   dimUnmarked?: boolean;
+  /** False to leave out the marks of recent changes and their notes. True by default. */
+  highlights?: boolean;
+  /** True to show the note of a change in place of a card's summary, as the Recent work board does. */
+  changeNotes?: boolean;
   /** True while the page loads a board. A board that is already drawn stays readable. */
   busy?: boolean;
   /** Controls of the page, drawn in the bar of the view between the breadcrumbs and the zoom controls. */

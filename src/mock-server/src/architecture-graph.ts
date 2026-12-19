@@ -124,6 +124,8 @@ export interface Card {
   findings: number; corrected: boolean; detailKind: string; line: number; process: string; technical: string;
   /** True for every card of a blueprint: a part that is planned and that no code holds yet. */
   planned: boolean;
+  /** What the newest task that changed a file inside the item did, and that task. Empty when no task explains a change. */
+  changeNote: string; changeTaskId: string;
 }
 export interface LinkPart { kind: LinkKind; observed: number; inferred: number }
 export interface Link { from: string; to: string; parts: LinkPart[]; basis: Basis; label: string; crossesProcess: boolean; connections: number }
@@ -175,10 +177,12 @@ export interface Connection {
 }
 export interface ConnectionPage { connections: Connection[]; total: number; from: Card; to: Card }
 export interface Hit { card: Card; boardId: string; breadcrumbs: Crumb[] }
-export interface Change { itemId: string; path: string; change: string; areaId: string }
+export interface Change { itemId: string; path: string; change: string; areaId: string; taskId: string }
+/** A task of a team that explains recent changes, as the task's own record says. */
+export interface Work { taskId: string; label: string; title: string; asked: string; done: string; commits: string[]; changes: number }
 // The messages that only pass through are kept loose: a fixture file holds them in their JSON form.
 export type GraphInfo = Record<string, unknown> & { id: string; repositoryId: string; revision: string; rootId: string; title: string };
-export type GraphSummary = Record<string, unknown> & { info: GraphInfo; flows: Flow[]; recentChanges: Change[]; corrections: Correction[] };
+export type GraphSummary = Record<string, unknown> & { info: GraphInfo; flows: Flow[]; recentChanges: Change[]; recentWork: Work[]; corrections: Correction[] };
 export interface ExportFile { fileName: string; mediaType: string; data: Uint8Array }
 
 /** What the service reads from one saved graph. It mirrors the Reader of the real server. */
@@ -216,8 +220,10 @@ export interface SystemFacts {
 export interface GraphMeta {
   id: string; repositoryId: string; jobId: string; createdAt: number; revision: string; agentReviewed: boolean;
   dirty?: boolean; dirtyFiles?: number; checkout?: unknown; clientId: string; clientName: string;
-  /** The files that changed since the graph before this one. */
-  changes?: { path: string; change: string }[];
+  /** The files that changed since the graph before this one, each with the task whose recorded commit touched it. */
+  changes?: { path: string; change: string; task?: string }[];
+  /** The tasks of the teams that explain changes, newest first. */
+  work?: Omit<Work, 'changes'>[];
   /** The name of the product, when the model's own title does not fit the repository. */
   title?: string;
   /** True for a blueprint: a map planned from a specification, with no scan behind it. */
@@ -226,7 +232,7 @@ export interface GraphMeta {
 
 // ---- the computed graph ------------------------------------------------------------------------
 
-interface Node extends ModelNode { chain: string[]; kids: string[]; corrected: boolean; files: number; allLines: number; changed: number; found: number }
+interface Node extends ModelNode { chain: string[]; kids: string[]; corrected: boolean; files: number; allLines: number; changed: number; found: number; note: number }
 
 const dirOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 const commonDir = (paths: string[]): string => {
@@ -290,7 +296,7 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
   const nodes = new Map<string, Node>();
   // A store and an external are satellites, as on the real server: they hang on the system, they are never among
   // the cards of a board, and they appear beside a board as something that its cards use.
-  for (const node of withFolders(model.nodes)) nodes.set(node.id, { ...node, ...(isSatellite(node) && { parent: ROOT }), chain: [], kids: [], corrected: false, files: 0, allLines: 0, changed: 0, found: 0 });
+  for (const node of withFolders(model.nodes)) nodes.set(node.id, { ...node, ...(isSatellite(node) && { parent: ROOT }), chain: [], kids: [], corrected: false, files: 0, allLines: 0, changed: 0, found: 0, note: -1 });
   const title = meta.title ?? model.title;
   nodes.get(ROOT)!.label = title;
   let edges: ModelEdge[] = model.edges.filter((edge) => nodes.has(edge.from) && nodes.has(edge.to));
@@ -347,11 +353,26 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
   // A card and a step of a flow name their process by its label. The label is empty when the process is unknown or shared.
   const processLabel = (node: Node): string => { const id = processOf(node); return id ? model.processes.find((process) => process.id === id)?.label ?? id : ''; };
   const statusOf = (node: Node): Status => inherited(node, 'status') ?? Status.SHIPPED;
+  // A change belongs to a task only when the task is named, as the server links it through the task's own commits.
+  // An uncommitted change has no commit, so it never belongs to a task.
+  const work = meta.work ?? [];
+  const taskOf = (change: { change: string; task?: string }): number => change.change === 'uncommitted' ? -1 : work.findIndex((w) => w.taskId === change.task);
   const changes = (meta.changes ?? []).map((change): Change => {
     const file = nodes.get('f:' + change.path);
     const area = file?.chain.find((id) => nodes.get(id)!.kind === Kind.AREA) ?? '';
-    return { itemId: file?.id ?? '', path: change.path, change: change.change, areaId: area };
+    const task = taskOf(change);
+    return { itemId: file?.id ?? '', path: change.path, change: change.change, areaId: area, taskId: task >= 0 ? work[task]!.taskId : '' };
   });
+  // Each item carries the note of the newest task that changed a file inside it. The work comes newest first.
+  for (const change of changes) {
+    const task = work.findIndex((w) => w.taskId === change.taskId);
+    if (task < 0) continue;
+    for (const id of nodes.get(change.itemId || change.areaId)?.chain ?? []) {
+      const node = nodes.get(id)!;
+      if (node.note < 0 || task < node.note) node.note = task;
+    }
+  }
+  const recentWork: Work[] = work.map((w) => ({ ...w, changes: changes.filter((c) => c.taskId === w.taskId).length })).filter((w) => w.changes > 0).slice(0, 50);
   const findings = model.findings.map((finding): Finding => ({
     id: finding.id, kind: finding.kind, severity: finding.severity, title: finding.title, detail: finding.detail,
     itemIds: finding.items.filter((id) => nodes.has(id)),
@@ -385,6 +406,7 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
     files: node.files, lines: node.kind === Kind.FILE ? node.lines ?? 0 : node.allLines, entryPoint: !!node.entry, changed: node.changed,
     findings: node.found, corrected: node.corrected, detailKind: node.detailKind ?? '', line: node.line ?? 0, process: processLabel(node), technical: node.technical ?? '',
     planned: !!meta.blueprint,
+    changeNote: node.note >= 0 ? work[node.note]!.done : '', changeTaskId: node.note >= 0 ? work[node.note]!.taskId : '',
   });
   const crumbs = (node: Node): Crumb[] => [...node.chain].reverse().map((id) => { const at = nodes.get(id)!; return { id, label: at.label, kind: at.kind }; });
   const fileOf = (node: Node): Node | undefined => node.chain.map((id) => nodes.get(id)!).find((at) => at.kind === Kind.FILE);
@@ -666,7 +688,7 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
         return { itemId: node.id, kind: entry.kind, label: node.label, path: node.path ?? '', line: node.line ?? 0 };
       }),
       screens,
-      findings, recentChanges: changes.slice(0, 200), corrections: applied,
+      findings, recentChanges: changes.slice(0, 200), recentWork, corrections: applied,
       processes: model.processes, checks,
     }),
     board(itemId, page, hiddenKinds, hiddenStatuses) {

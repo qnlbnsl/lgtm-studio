@@ -142,7 +142,7 @@ test('an item has its evidence, neighbours, symbols, findings and flows', () => 
   assert.equal(reader.item('t:import_jobs')!.card.detailKind, 'queue');
   assert.equal(reader.item('f:nothing'), undefined);
   // The changed file is listed with its area.
-  assert.deepEqual(reader.summary().recentChanges, [{ itemId: 'f:web/src/screens/import-review.tsx', path: 'web/src/screens/import-review.tsx', change: 'changed', areaId: 'a:web.imports' }]);
+  assert.deepEqual(reader.summary().recentChanges, [{ itemId: 'f:web/src/screens/import-review.tsx', path: 'web/src/screens/import-review.tsx', change: 'changed', areaId: 'a:web.imports', taskId: '' }]);
 });
 
 test('a link opens into its single connections with evidence, and an inferred one names who stated it', () => {
@@ -434,6 +434,42 @@ test('a refresh keeps the old graph readable, then saves a new revision with the
   assert.equal((await api.getArchitectureBoard({ graphId: after.graph!.id, itemId: 'a:server' })).board!.focus!.changed, 1);
   // The earlier graph stays readable by its identifier.
   assert.equal((await api.getArchitectureGraph({ repositoryId, graphId: before.id })).graph!.info!.revision, before.revision);
+});
+
+test('a refresh after a team task groups its changed files under the task, and each changed card carries its note', async () => {
+  const { api, control, key } = open();
+  const repositoryId = sample.saved.id;
+  // The saved sample already names the task behind two of its three changes.
+  const sampled = (await api.getArchitectureGraph({ repositoryId })).graph!;
+  assert.deepEqual(Object.fromEntries(sampled.recentChanges.map((change) => [change.path, change.taskId])),
+    { 'server/imports/approve.go': 'task-sample-approve', 'store/migrations/0002_queue.sql': '', 'web/src/screens/import-review.tsx': 'task-sample-approve' });
+  assert.deepEqual(sampled.recentWork.map((work) => [work.taskId, work.changes]), [['task-sample-approve', 2]]);
+  const older = { taskId: 'task-older', label: '5.1', title: 'Queue approved imports', asked: 'Approved imports wait in a queue.', done: 'The approval puts the import in the queue.', commits: ['1'.repeat(40)], paths: ['server/imports/approve.go'] };
+  const newer = { taskId: 'task-newer', label: '5.2', title: 'Show the queue', asked: 'The page shows the queue.', done: 'The imports client reads the queue.', commits: ['2'.repeat(40)], paths: ['web/src/api/imports.ts', 'server/imports/approve.go'] };
+  control.finishTask(repositoryId, older);
+  control.finishTask(repositoryId, newer);
+  control.stale(repositoryId, ['server/imports/approve.go', 'web/src/api/imports.ts', 'docs/imports.md']);
+  await api.startArchitectureAnalysis({ repositoryId, checkout: checkout(repositoryId), refresh: true }, key());
+  control.advance(20);
+  const after = control.state(repositoryId).graph!;
+  const { graph: summary } = await api.getArchitectureGraph({ repositoryId });
+  // The newest task whose commit touched a file explains it. A file that no task names stays among the other changes.
+  assert.deepEqual(Object.fromEntries(summary!.recentChanges.map((change) => [change.path, change.taskId])),
+    { 'server/imports/approve.go': 'task-newer', 'web/src/api/imports.ts': 'task-newer', 'docs/imports.md': '' });
+  assert.deepEqual(summary!.recentWork.map((work) => [work.taskId, work.label, work.asked, work.done, work.changes]),
+    [['task-newer', '5.2', 'The page shows the queue.', 'The imports client reads the queue.', 2]]);
+  const board = (await api.getArchitectureBoard({ graphId: after.id, itemId: '' })).board!;
+  const notes = Object.fromEntries(board.cards.map((card) => [card.id, card.changeNote]));
+  assert.equal(notes['a:server'], 'The imports client reads the queue.');
+  assert.equal(notes['a:web'], 'The imports client reads the queue.');
+  // The Recent work board holds the changed files together, each with its note.
+  const focused = (await api.getArchitectureBoard({ graphId: after.id, itemIds: summary!.recentChanges.map((change) => change.itemId).filter(Boolean) })).board!;
+  assert.deepEqual(focused.cards.map((card) => [card.path, card.changeNote]),
+    [['server/imports/approve.go', 'The imports client reads the queue.'], ['web/src/api/imports.ts', 'The imports client reads the queue.']]);
+  // The tasks are used once: the next refresh names no task.
+  await api.startArchitectureAnalysis({ repositoryId, checkout: checkout(repositoryId), refresh: true }, key());
+  control.advance(20);
+  assert.deepEqual((await api.getArchitectureGraph({ repositoryId })).graph!.recentWork, []);
 });
 
 test('an offline client keeps the graph readable and refuses a start, and unpriced tokens carry no price', async () => {

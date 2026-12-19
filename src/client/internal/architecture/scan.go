@@ -110,6 +110,9 @@ type Options struct {
 	// Screen masks the sentences of comments that the scan holds, with the client's outgoing
 	// filter. Nil keeps them as they are.
 	Screen func(text []byte) ([]byte, error)
+	// Since is the commit of the scan before this one. The scan then lists the commits since it.
+	// Empty lists none.
+	Since string
 	// Now is the clock. Nil uses time.Now.
 	Now func() time.Time
 	// open opens one tracked file. Tests replace it.
@@ -326,6 +329,9 @@ func Scan(ctx context.Context, root string, opts Options) (*linkv1.ArchitectureS
 	}
 	scan.Version = ScanVersion
 	scan.ScannedAt = timestamppb.New(started)
+	if commits, partial := listCommits(ctx, resolved, opts.Since, inv.Revision); commits != nil || partial {
+		scan.Commits, scan.CommitsSince, scan.CommitsPartial = commits, opts.Since, partial
+	}
 	scan.FilesReused = reused.Load()
 	scan.Seconds = uint32(time.Since(wall).Round(time.Second) / time.Second)
 	if opts.Screen != nil {

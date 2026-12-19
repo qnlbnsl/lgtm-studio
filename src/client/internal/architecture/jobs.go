@@ -287,7 +287,7 @@ func (m *Manager) run(ctx context.Context, running *job, request *linkv1.Archite
 	}
 	bounds := resolveLimits(request.GetLimits())
 	scan, err := m.scan(ctx, running.root, Options{
-		Limits: request.GetLimits(), StateDir: m.stateDir, IgnoreCache: !request.GetUseCache(), Screen: m.Screen,
+		Limits: request.GetLimits(), StateDir: m.stateDir, IgnoreCache: !request.GetUseCache(), Screen: m.Screen, Since: request.GetSinceRevision(),
 		Progress: func(p Progress) {
 			running.mu.Lock()
 			if running.status.State == linkv1.ArchitectureScanState_ARCHITECTURE_SCAN_STATE_RUNNING {

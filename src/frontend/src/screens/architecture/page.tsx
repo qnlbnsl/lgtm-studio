@@ -41,7 +41,7 @@ import { ExportPageDialog } from './export-page';
 import { AnswerStrip, FindingStrip, FlowStrip, NoteStrip, TourStrip, WholeAnswer, type Editing } from './guide';
 import { copyText } from '../../secure-context';
 import { LIST_ICONS, ListPanel, listCount, listTitle } from './lists';
-import { answerPointers, boardOf, findingPointers, fixRequest, cardsOn, chainOf, fallbacks, flowPointers, marksFor, pathAncestors, pathIn, phaseOf, plain, screenFlow, screensOf, sharedBoard, stepIn, type Pointer } from './logic';
+import { answerPointers, boardOf, findingPointers, fixRequest, cardsOn, chainOf, fallbacks, flowPointers, marksFor, pathAncestors, pathIn, phaseOf, plain, recentBoardIds, screenFlow, screensOf, sharedBoard, stepIn, type Pointer } from './logic';
 import { BlueprintPanel, buildRequest, type StartBlueprint } from './blueprint';
 import { goBack, guided, HOME, lead, LISTS, moveTo, placeAddress, readPlace, settle, TRACED, WHOLE_ANSWER, type PanelName, type Place } from './place';
 import { EndedPanel, FreshnessStrip, IncompleteStrip, JobStrip, RunningPanel, StartPanel, type StartAnalysis } from './start';
@@ -383,13 +383,15 @@ function GraphView(props: GraphViewProps) {
     return [flow.id, { screen, flow }] as const;
   })), [graph]);
   const oneIds = useMemo(() => {
+    // The Recent work board holds the changed files together, grouped by the task that explains them.
+    if (place.recent && place.tour < 0 && !place.flow && !place.answer) return recentBoardIds(graph, FOCUSED_CARDS);
     if (!place.one || place.tour >= 0) return [];
     const screen = place.flow ? screenFlows.get(place.flow)?.screen : undefined;
     const playing = place.flow ? graph?.flows.find((f) => f.id === place.flow) ?? screenFlows.get(place.flow)?.flow : undefined;
     const answered = !place.flow && place.answer ? state.answers.find((a) => a.id === place.answer) : undefined;
     const ids = playing ? [...playing.steps.map((one) => one.itemId), ...(screen?.behind ?? [])] : answered ? answered.items.map((one) => one.itemId) : [];
     return [...new Set(ids.map((id) => plain(id, rootId)).filter(Boolean))].slice(0, FOCUSED_CARDS);
-  }, [place.one, place.tour, place.flow, place.answer, graph, screenFlows, state.answers, rootId]);
+  }, [place.one, place.recent, place.tour, place.flow, place.answer, graph, screenFlows, state.answers, rootId]);
   focusedCards.current = new Set(oneIds);
   const query: BoardQuery = useMemo(() => oneIds.length
     ? { itemId: '', page: 0, itemIds: oneIds, hiddenKinds: place.hiddenKinds, hiddenStatuses: place.hiddenStatuses }
@@ -916,6 +918,8 @@ function GraphView(props: GraphViewProps) {
       text={traced.busy || traced.key !== traceKey ? t('architecture.trace.tracing') : traced.error || t('architecture.trace.no_path', {
         from: memory.names.get(place.traceFrom) ?? place.traceFrom, to: memory.names.get(place.traceTo) ?? place.traceTo })} />}
     {!kind && guided(place) && place.flow !== TRACED && graph && <NoteStrip onClose={close} onBack={back} text={t('architecture.notice.guide_gone')} />}
+    {!kind && place.recent && graph && <NoteStrip icon="file-diff" label={t('architecture.changes.board')} onClose={close} onBack={back}
+      text={t('architecture.changes.on_board', { count: oneIds.length })} />}
     {choosingPage && <ExportPageDialog graph={graph} busy={exporting} onClose={() => setChoosingPage(false)}
       onExport={(contents) => exportAs(ArchitectureExportFormat.HTML, 'architecture.html', contents)} />}
     <div class="arch-body">
@@ -929,10 +933,13 @@ function GraphView(props: GraphViewProps) {
         onGraph={(id) => setPlace((p) => ({ ...settle(p), graph: id, list: tight ? '' : p.list }))} onOpenSource={openSource}
         onRemoveCorrection={uncorrect} onRetry={() => setGraphTurn((n) => n + 1)} onClose={() => openList('')}
         onDismiss={(finding) => correct({ kind: ArchitectureCorrectionKind.DISMISS, itemId: finding.itemIds[0]!, text: finding.id })}
-        onShowFinding={(finding) => setPlace((p) => ({ ...lead(p, { finding: finding.id }), list: tight ? '' : p.list }))} />}
+        onShowFinding={(finding) => setPlace((p) => ({ ...lead(p, { finding: finding.id }), list: tight ? '' : p.list }))}
+        highlights={place.highlights} onHighlights={(on) => setPlace((p) => ({ ...p, highlights: on }))}
+        onRecentBoard={() => setPlace((p) => ({ ...lead(p, { recent: true }), list: tight ? '' : p.list }))} />}
       <div class="arch-board"><BoardShell panel={side}>
         <BoardView board={board} selected={place.item || null} selectedLink={place.from && place.to ? { from: place.from, to: place.to } : null}
           marks={marked.marks} {...(marked.links && { markedLinks: marked.links })} dimUnmarked={!!kind} busy={boardBusy} toolbar={toolbar}
+          highlights={place.highlights} changeNotes={place.recent && oneIds.length > 0}
           empty={boardError ? <span role="alert">{boardError} <button type="button" class="link" onClick={() => setBoardTurn((n) => n + 1)}>{t('action_runs.retry')}</button></span> : undefined}
           onSelect={(id) => setPlace((p) => ({ ...p, item: id ? plain(id, rootId) : '', from: '', to: '', chat: id ? false : p.chat }))}
           onOpen={(id) => setPlace((p) => moveTo(p, plain(id, rootId)), true)}

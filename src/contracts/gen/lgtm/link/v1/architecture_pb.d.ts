@@ -323,6 +323,14 @@ export declare type ArchitectureScanStart = Message<"lgtm.link.v1.ArchitectureSc
    * @generated from field: bool use_cache = 3;
    */
   useCache: boolean;
+
+  /**
+   * The commit of the scan before this one, as a full hexadecimal object name. The scan then
+   * lists the commits that lead from it to the checkout's commit. Empty for none.
+   *
+   * @generated from field: string since_revision = 4;
+   */
+  sinceRevision: string;
 };
 
 /**
@@ -635,6 +643,29 @@ export declare type ArchitectureScan = Message<"lgtm.link.v1.ArchitectureScan"> 
    * @generated from field: uint32 files_reused = 20;
    */
   filesReused: number;
+
+  /**
+   * The commits that lead from since_revision of the start to revision, newest first, without
+   * merges, at most 500. Each names only its object name and the paths that it touched. Empty
+   * when the start named no revision, or when Git could not compare the two.
+   *
+   * @generated from field: repeated lgtm.link.v1.ArchitectureScanCommit commits = 21;
+   */
+  commits: ArchitectureScanCommit[];
+
+  /**
+   * The since_revision that the list of commits starts after. Empty when the scan made no list.
+   *
+   * @generated from field: string commits_since = 22;
+   */
+  commitsSince: string;
+
+  /**
+   * True when the list of commits or the paths of a commit stopped at a limit.
+   *
+   * @generated from field: bool commits_partial = 23;
+   */
+  commitsPartial: boolean;
 };
 
 /**
@@ -642,6 +673,34 @@ export declare type ArchitectureScan = Message<"lgtm.link.v1.ArchitectureScan"> 
  * Use `create(ArchitectureScanSchema)` to create a new message.
  */
 export declare const ArchitectureScanSchema: GenMessage<ArchitectureScan>;
+
+/**
+ * ArchitectureScanCommit is one commit between two scans. It holds no message and no author.
+ *
+ * @generated from message lgtm.link.v1.ArchitectureScanCommit
+ */
+export declare type ArchitectureScanCommit = Message<"lgtm.link.v1.ArchitectureScanCommit"> & {
+  /**
+   * The full hexadecimal object name.
+   *
+   * @generated from field: string hash = 1;
+   */
+  hash: string;
+
+  /**
+   * The paths relative to the checkout's root that the commit added, changed or deleted, at most
+   * 2,000. A rename names both paths.
+   *
+   * @generated from field: repeated string paths = 2;
+   */
+  paths: string[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.ArchitectureScanCommit.
+ * Use `create(ArchitectureScanCommitSchema)` to create a new message.
+ */
+export declare const ArchitectureScanCommitSchema: GenMessage<ArchitectureScanCommit>;
 
 /**
  * ArchitectureScanFile is one tracked file.

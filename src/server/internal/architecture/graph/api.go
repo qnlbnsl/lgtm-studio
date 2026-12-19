@@ -52,6 +52,10 @@ type Input struct {
 	AgentReviewed bool
 	// Previous is the scan of the graph before this one, for the recent changes. It may be nil.
 	Previous *linkv1.ArchitectureScan
+	// Work are the tasks of the repository's teams with the commits that their finishes recorded.
+	// A recent change belongs to a task only when the scan lists, between the two scans, a commit
+	// of the task that touched the file.
+	Work []Work
 	// Descriptions are the saved descriptions of single files and routes (descriptions.go). They
 	// apply over the plan and under the corrections.
 	Descriptions []Description
@@ -64,6 +68,18 @@ type Input struct {
 	// empty, every card is planned, and the plan is checked with CheckBlueprint.
 	Blueprint bool
 }
+
+// Work is one task of a team, as its record on the Board holds it. The caller cleans its words.
+type Work struct {
+	TaskID, Label, Title string
+	// Asked is what was asked for, and Done what was done, each one sentence.
+	Asked, Done string
+	// Commits are the commits that the task's finishes recorded.
+	Commits []string
+}
+
+// MaxRecentWork is the most tasks that the summary names.
+const MaxRecentWork = 50
 
 // Problem is one fault of a plan, named by its field so that the agent can repair it.
 type Problem struct {

@@ -93,6 +93,9 @@ message lgtm.link.v1.ArchitectureScan
   18 partial bool
   19 seconds uint32
   20 files_reused uint32
+  21 commits lgtm.link.v1.ArchitectureScanCommit repeated
+  22 commits_since string
+  23 commits_partial bool
 message lgtm.link.v1.ArchitectureScanAccess
   1 path string
   2 line uint32
@@ -100,6 +103,9 @@ message lgtm.link.v1.ArchitectureScanAccess
   4 write bool
 message lgtm.link.v1.ArchitectureScanCancel
   1 job_id string
+message lgtm.link.v1.ArchitectureScanCommit
+  1 hash string
+  2 paths string repeated
 message lgtm.link.v1.ArchitectureScanEndpoint
   1 id string
   2 kind lgtm.link.v1.ArchitectureEndpointKind
@@ -200,6 +206,7 @@ message lgtm.link.v1.ArchitectureScanStart
   1 job_id string
   2 limits lgtm.link.v1.ArchitectureLimits
   3 use_cache bool
+  4 since_revision string
 enum lgtm.link.v1.ArchitectureScanState
   0 ARCHITECTURE_SCAN_STATE_UNSPECIFIED
   1 ARCHITECTURE_SCAN_STATE_UNKNOWN

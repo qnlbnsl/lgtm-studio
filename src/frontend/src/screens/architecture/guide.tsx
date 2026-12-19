@@ -500,10 +500,12 @@ export function WholeAnswer({ answer, labels, index, onStep, onItem, onChat, onC
 }
 
 /** A strip that only says something, such as a path that is still traced or that does not exist. */
-export function NoteStrip({ text, busy, onClose, onBack }: { text: string; busy?: boolean; onClose: () => void; onBack?: (() => void) | undefined }) {
-  return <section class="arch-guide" aria-label={t('architecture.flow.trace')} aria-busy={busy}>
+export function NoteStrip({ text, busy, icon = 'route', label, onClose, onBack }: {
+  text: string; busy?: boolean; icon?: string; label?: string; onClose: () => void; onBack?: (() => void) | undefined;
+}) {
+  return <section class="arch-guide" aria-label={label ?? t('architecture.flow.trace')} aria-busy={busy}>
     <div class="arch-guide-top">
-      <Icon name={busy ? 'loader-circle' : 'route'} size={15} class={cx('faint', busy && 'spin')} />
+      <Icon name={busy ? 'loader-circle' : icon} size={15} class={cx('faint', busy && 'spin')} />
       <p class="arch-guide-note" role="status">{text}</p>
       <span class="arch-guide-gap" />
       <div class="arch-guide-steps">
