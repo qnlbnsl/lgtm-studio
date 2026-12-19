@@ -4015,7 +4015,8 @@ type ReadDesignRecordRequest struct {
 	Screenshot bool `protobuf:"varint,10,opt,name=screenshot,proto3" json:"screenshot,omitempty"`
 	// Read up to 16 computed CSS properties on one element after any clicks.
 	// The default element is the document root.
-	StyleSelector   *string  `protobuf:"bytes,11,opt,name=style_selector,json=styleSelector,proto3,oneof" json:"style_selector,omitempty"`
+	StyleSelector *string `protobuf:"bytes,11,opt,name=style_selector,json=styleSelector,proto3,oneof" json:"style_selector,omitempty"`
+	// A list of distinct property names, including custom properties.
 	StyleProperties []string `protobuf:"bytes,12,rep,name=style_properties,json=styleProperties,proto3" json:"style_properties,omitempty"`
 	// Apply up to four data-* attributes to the isolated document root.
 	StyleAttributes map[string]string `protobuf:"bytes,13,rep,name=style_attributes,json=styleAttributes,proto3" json:"style_attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`

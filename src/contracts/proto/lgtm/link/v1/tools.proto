@@ -339,6 +339,7 @@ message ReadDesignRecordRequest {
   // Read up to 16 computed CSS properties on one element after any clicks.
   // The default element is the document root.
   optional string style_selector = 11;
+  // A list of distinct property names, including custom properties.
   repeated string style_properties = 12;
   // Apply up to four data-* attributes to the isolated document root.
   map<string, string> style_attributes = 13;

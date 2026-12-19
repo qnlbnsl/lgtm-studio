@@ -1146,6 +1146,8 @@ export declare type ReadDesignRecordRequest = Message<"lgtm.link.v1.ReadDesignRe
   styleSelector?: string | undefined;
 
   /**
+   * A list of distinct property names, including custom properties.
+   *
    * @generated from field: repeated string style_properties = 12;
    */
   styleProperties: string[];
