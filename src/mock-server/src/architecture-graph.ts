@@ -177,7 +177,7 @@ export interface Connection {
 }
 export interface ConnectionPage { connections: Connection[]; total: number; from: Card; to: Card }
 export interface Hit { card: Card; boardId: string; breadcrumbs: Crumb[] }
-export interface Change { itemId: string; path: string; change: string; areaId: string; taskId: string; note: string }
+export interface Change { itemId: string; path: string; change: string; areaId: string; taskId: string; note: string; route: string }
 /** A task of a team that explains recent changes, as the task's own record says. */
 export interface Work { taskId: string; label: string; title: string; asked: string; done: string; commits: string[]; changes: number }
 // The messages that only pass through are kept loose: a fixture file holds them in their JSON form.
@@ -222,7 +222,7 @@ export interface GraphMeta {
   id: string; repositoryId: string; jobId: string; createdAt: number; revision: string; agentReviewed: boolean;
   dirty?: boolean; dirtyFiles?: number; checkout?: unknown; clientId: string; clientName: string;
   /** The files that changed since the graph before this one, each with the task whose recorded commit touched it. */
-  changes?: { path: string; change: string; task?: string; note?: string }[];
+  changes?: { path: string; change: string; task?: string; note?: string; route?: string }[];
   /** The tasks of the teams that explain changes, newest first. */
   work?: Omit<Work, 'changes'>[];
   /** The name of the product, when the model's own title does not fit the repository. */
@@ -358,25 +358,34 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
   // An uncommitted change has no commit, so it never belongs to a task.
   const work = meta.work ?? [];
   const taskOf = (change: { change: string; task?: string }): number => change.change === 'uncommitted' ? -1 : work.findIndex((w) => w.taskId === change.task);
-  const changes = (meta.changes ?? []).map((change): Change => {
+  const changes = (meta.changes ?? []).filter((change) => !change.route || (nodes.has(change.route) && taskOf(change) >= 0)).map((change): Change => {
+    if (change.route) {
+      // A changed route is listed with the file of its card and carries its own note, or none.
+      const route = nodes.get(change.route)!;
+      const task = taskOf(change);
+      route.changeNote = change.note ?? '';
+      route.note = task;
+      return { itemId: route.id, path: route.path ?? '', change: 'changed', areaId: route.chain.find((id) => nodes.get(id)!.kind === Kind.AREA) ?? '',
+        taskId: work[task]!.taskId, note: route.changeNote, route: route.label };
+    }
     const file = nodes.get('f:' + change.path);
     const area = file?.chain.find((id) => nodes.get(id)!.kind === Kind.AREA) ?? '';
     const task = taskOf(change);
     // Only a card that changed through a task carries a note, the one that the agent wrote for it. No other sentence takes its place.
     const note = task >= 0 && file ? change.note ?? '' : '';
     if (file && note) file.changeNote = note;
-    return { itemId: file?.id ?? '', path: change.path, change: change.change, areaId: area, taskId: task >= 0 ? work[task]!.taskId : '', note };
+    return { itemId: file?.id ?? '', path: change.path, change: change.change, areaId: area, taskId: task >= 0 ? work[task]!.taskId : '', note, route: '' };
   });
   // Each item names the newest task that changed a file inside it. The work comes newest first.
   for (const change of changes) {
     const task = work.findIndex((w) => w.taskId === change.taskId);
-    if (task < 0) continue;
+    if (task < 0 || change.route) continue;
     for (const id of nodes.get(change.itemId || change.areaId)?.chain ?? []) {
       const node = nodes.get(id)!;
       if (node.note < 0 || task < node.note) node.note = task;
     }
   }
-  const recentWork: Work[] = work.map((w) => ({ ...w, changes: changes.filter((c) => c.taskId === w.taskId).length })).filter((w) => w.changes > 0).slice(0, 50);
+  const recentWork: Work[] = work.map((w) => ({ ...w, changes: changes.filter((c) => c.taskId === w.taskId && !c.route).length })).filter((w) => w.changes > 0).slice(0, 50);
   const findings = model.findings.map((finding): Finding => ({
     id: finding.id, kind: finding.kind, severity: finding.severity, title: finding.title, detail: finding.detail,
     itemIds: finding.items.filter((id) => nodes.has(id)),
@@ -387,7 +396,8 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
     if (node.kind !== Kind.FILE) continue;
     for (const id of node.chain) { const up = nodes.get(id)!; up.files++; up.allLines += node.lines ?? 0; }
   }
-  for (const change of changes) for (const id of nodes.get(change.itemId)?.chain ?? []) nodes.get(id)!.changed++;
+  // A changed route counts on its own card only: its file already counts on the cards around it.
+  for (const change of changes) for (const id of change.route ? [change.itemId] : nodes.get(change.itemId)?.chain ?? []) nodes.get(id)!.changed++;
   for (const finding of findings) {
     if (finding.dismissed) continue;
     const touched = new Set(finding.itemIds.flatMap((id) => nodes.get(id)!.chain));
@@ -843,7 +853,7 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
         nodes: order.map((node) => ({
           id: node.id, kind: node.kind, parent: node.id === ROOT ? '' : node.parent, label: node.label, summary: node.summary, path: node.path, line: node.line,
           technical: node.technical, detailKind: node.detailKind, changeTaskId: node.note >= 0 ? work[node.note]!.taskId : '',
-          changeNote: node.note >= 0 ? work[node.note]!.done : '',
+          changeNote: node.changeNote,
           method: node.method, address: node.address, status: statusOf(node), process: processLabel(node), files: node.files,
           notes: [...(node.notes ?? []), ...(notes.get(node.id) ?? [])],
         })),
@@ -883,7 +893,10 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
       const document = {
         schemaVersion: 1, graph: { ...info, createdAt: new Date(meta.createdAt).toISOString() },
         items: all.map(itemOf),
-        recentChanges: changes.slice(0, 200).map(({ taskId, ...rest }) => (recent ? { ...rest, taskId } : rest)),
+        // Without the recent work, a change names no task and no note. With it, a note passes the same rule as a sentence.
+        // A route that changed through a task is left out without the recent work, since only the task says it changed.
+        recentChanges: changes.slice(0, 200).filter((change) => recent || !change.route)
+          .map(({ taskId, note, route, ...rest }) => (recent ? { ...rest, taskId, ...(route && { route }), ...(exportSentence(note) && { note: exportSentence(note) }) } : rest)),
         recentWork: recent ? recentWork.map((w) => ({ ...w, title: exportSentence(w.title), asked: exportSentence(w.asked), done: exportSentence(w.done) })) : [],
         connections: edges.map((edge) => ({ from: edge.from, to: edge.to, kind: LinkKind[edge.kind], basis: edge.inferred ? 'INFERRED' : 'OBSERVED', label: edge.label ?? '', evidence: evidenceOf(edge) })),
         flows, findings, tour, corrections: applied.map(({ createdAt: _, ...rest }) => rest),

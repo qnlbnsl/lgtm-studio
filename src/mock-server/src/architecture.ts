@@ -108,9 +108,13 @@ const SAMPLE_TASK: FinishedTask = {
 /**
  * A task of a team that finished since the newest graph, with the paths that its recorded commits touched. `asked` holds
  * the person's own words and stays empty for a task that a lead planned. `notes` are the notes that the agent writes for
- * the changed cards during the next analysis, by path; a path without one shows no note.
+ * the changed cards during the next analysis, by path; a path without one shows no note. `routes` are the routes whose
+ * handler lines the task's newest commit of their file changed, by the identifier of the route, each with its note or ''.
  */
-export interface FinishedTask { taskId: string; label: string; title: string; asked: string; done: string; commits: string[]; paths: string[]; notes?: Record<string, string> }
+export interface FinishedTask {
+  taskId: string; label: string; title: string; asked: string; done: string; commits: string[]; paths: string[];
+  notes?: Record<string, string>; routes?: Record<string, string>;
+}
 interface Planned { id: string; version: number; specification: string; specificationPath: string; change: string; model: GraphModel; reader: GraphReader }
 /** One finding of a design review, tied to a planned part by the identifier of its card. */
 interface ReviewFinding { kind: FindingKind; itemId: string; toItemId: string; title: string; detail: string; itemLabel: string; toItemLabel: string; withinItemIds: string[] }
@@ -254,15 +258,20 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
    */
   const explain = (changes: { path: string; change: string }[], finished: readonly FinishedTask[]) => {
     const newest = [...finished].reverse();
-    const work: Omit<Work, 'changes'>[] = newest.map(({ paths: _, notes: __, ...task }) => task);
+    const work: Omit<Work, 'changes'>[] = newest.map(({ paths: _, notes: __, routes: ___, ...task }) => task);
+    const listed = new Set(changes.map((change) => change.path));
+    // A changed route follows its file, and only a route of a task whose file changed counts.
+    const routes = newest.flatMap((task) => Object.entries(task.routes ?? {})
+      .filter(() => task.paths.some((path) => listed.has(path)))
+      .map(([route, note]) => ({ path: '', change: 'changed', task: task.taskId, route, ...(note && { note }) })));
     return {
       work,
-      changes: changes.map((change) => {
+      changes: [...changes.map((change) => {
         const task = change.change === 'uncommitted' ? undefined : newest.find((one) => one.paths.includes(change.path));
         if (!task) return change;
         const note = task.notes?.[change.path];
         return note ? { ...change, task: task.taskId, note } : { ...change, task: task.taskId };
-      }),
+      }), ...routes],
     };
   };
   const saveGraph = (repo: Repo, job: { id: string; useAgent: boolean; checkout?: unknown } | undefined, changed: { path: string; change: string }[], at: number,

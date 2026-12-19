@@ -7262,8 +7262,8 @@
     "other": "{count} changed files"
   },
   "architecture.changes.on_board": {
-    "one": "Recent work: {count} changed file, grouped by task.",
-    "other": "Recent work: {count} changed files, grouped by task."
+    "one": "Recent work: {count} changed card, grouped by task.",
+    "other": "Recent work: {count} changed cards, grouped by task."
   },
   "architecture.board.card.change_note": "Change: {note}",
   "architecture.findings.none": "No health findings.",

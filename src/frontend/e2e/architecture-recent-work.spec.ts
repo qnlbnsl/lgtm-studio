@@ -22,7 +22,9 @@ async function openRecentChanges(page: Page): Promise<void> {
   await expect(recentList(page)).toBeVisible();
 }
 
-// A lead planned this task, so nobody's request is recorded. The agent wrote a note for two of its three cards.
+// A lead planned this task, so nobody's request is recorded. The agent wrote a note for two of its three files and for
+// the route whose handler changed.
+const ROUTE_NOTE = 'Now answers once the import waits in the queue, instead of after it ran.';
 const NOTES = {
   'web/src/api/imports.ts': 'Now asks the server for the queue of approved imports, so that the page can list them.',
   'server/imports/approve.go': 'Puts each approved import at the end of the queue instead of running it at once.',
@@ -31,6 +33,7 @@ const QUEUE_TASK = {
   taskId: 'task-queue', label: '5.2', title: 'Show the import queue', asked: '',
   done: 'The imports client reads the queue.', commits: ['2'.repeat(40)], paths: ['web/src/api/imports.ts', 'server/imports/approve.go', 'server/http/imports.go'],
   notes: NOTES,
+  routes: { 'e:POST /api/imports/{id}/approve': ROUTE_NOTE },
 };
 
 test('a refresh after a team task groups its files under the task, and the Recent work board shows each card with its own note', async ({ page, site }, info) => {
@@ -58,8 +61,10 @@ test('a refresh after a team task groups its files under the task, and the Recen
   // Nobody's own words are recorded for this task, so it has no request line, and the sprint goal never stands in.
   await expect(task).not.toContainText('Asked for');
   await expect(task).toContainText('Done The imports client reads the queue.');
-  await expect(task.locator('.arch-row-title')).toHaveText(['server/http/imports.go', 'server/imports/approve.go', 'web/src/api/imports.ts']);
-  await expect(task.locator('[data-change-note]')).toHaveText([NOTES['server/imports/approve.go'], NOTES['web/src/api/imports.ts']]);
+  // The changed route is listed by its method and address with its own note, after the files.
+  await expect(task.locator('.arch-row-title')).toHaveText(['server/http/imports.go', 'server/imports/approve.go', 'web/src/api/imports.ts', 'POST /api/imports/{id}/approve']);
+  await expect(task.locator('[data-change-note]')).toHaveText([NOTES['server/imports/approve.go'], NOTES['web/src/api/imports.ts'], ROUTE_NOTE]);
+  await expect(task.locator('.arch-work-title')).toContainText('3 changed files');
   const other = recentList(page).getByRole('region', { name: 'Other changes', ...exact });
   await expect(other.locator('.arch-row-title')).toHaveText(['docs/imports.md']);
   expect(await overflow(page)).toBeLessThanOrEqual(0);
@@ -68,7 +73,7 @@ test('a refresh after a team task groups its files under the task, and the Recen
   // The Recent work board holds the changed files together. Each card with a note shows its own, and the card without
   // one shows none.
   await recentList(page).getByRole('button', { name: 'Recent work board', ...exact }).click();
-  await expect(page.getByRole('region', { name: 'Recent work board', ...exact })).toContainText('Recent work: 3 changed files, grouped by task.');
+  await expect(page.getByRole('region', { name: 'Recent work board', ...exact })).toContainText('Recent work: 4 changed cards, grouped by task.');
   expect(place(page).get('rw')).toBe('1');
   for (const [path, note] of Object.entries(NOTES)) {
     await expect(card(page, 'f:' + path).locator('[data-change-note]')).toHaveText(note);
@@ -76,7 +81,8 @@ test('a refresh after a team task groups its files under the task, and the Recen
   }
   await expect(card(page, 'f:server/http/imports.go')).toBeVisible();
   await expect(card(page, 'f:server/http/imports.go').locator('[data-change-note]')).toHaveCount(0);
-  await expect(page.locator('.archb-card.inside')).toHaveCount(3);
+  await expect(card(page, 'e:POST /api/imports/{id}/approve').locator('[data-change-note]')).toHaveText(ROUTE_NOTE);
+  await expect(page.locator('.archb-card.inside')).toHaveCount(4);
   // On a phone the list gives its room to the board.
   if (phone) await expect(recentList(page)).toHaveCount(0);
   expect(await overflow(page)).toBeLessThanOrEqual(0);

@@ -276,9 +276,10 @@ function RecentWork({ groups, highlights, onPick, onHighlights, onBoard }: {
   groups: WorkGroup[]; highlights: boolean; onPick: (id: string) => void;
   onHighlights?: ((on: boolean) => void) | undefined; onBoard?: (() => void) | undefined;
 }) {
-  const row = (change: WorkGroup['changes'][number], i: number) => <Row key={change.path + i}
+  const row = (change: WorkGroup['changes'][number], i: number) => <Row key={change.path + change.route + i}
     onPick={change.itemId || change.areaId ? () => onPick(change.itemId || change.areaId) : undefined}
-    lead={<span class={cx('tag', 'arch-change', change.change)}>{change.change}</span>} title={<span class="mono">{change.path}</span>}
+    lead={<span class={cx('tag', 'arch-change', change.change)}>{change.change}</span>}
+    title={<span class="mono" data-route={change.route || undefined}>{change.route || change.path}</span>}
     sub={highlights && change.note ? <span data-change-note="">{change.note}</span> : undefined} />;
   const onBoardable = groups.some((group) => group.changes.some((change) => change.itemId));
   return <>
@@ -293,7 +294,7 @@ function RecentWork({ groups, highlights, onPick, onHighlights, onBoard }: {
     {groups.map((group) => {
       const title = group.work ? t('architecture.changes.task', { label: group.work.label, title: group.work.title }) : t('architecture.changes.other');
       return <section key={group.work?.taskId ?? 'other'} class="arch-work" aria-label={title} data-task={group.work?.taskId ?? ''}>
-        <h4 class="arch-work-title">{title}<span class="faint"> · {t('architecture.changes.files', { count: group.changes.length })}</span></h4>
+        <h4 class="arch-work-title">{title}<span class="faint"> · {t('architecture.changes.files', { count: group.changes.filter((change) => !change.route).length })}</span></h4>
         {group.work?.asked && <p class="arch-work-line"><span class="arch-work-key">{t('architecture.changes.asked')}</span> {group.work.asked}</p>}
         {group.work?.done && <p class="arch-work-line"><span class="arch-work-key">{t('architecture.changes.done')}</span> {group.work.done}</p>}
         <Paged rows={group.changes} empty={t('architecture.changes.none')}>{row}</Paged>
