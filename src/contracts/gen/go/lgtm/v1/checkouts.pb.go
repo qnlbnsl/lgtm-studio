@@ -5327,8 +5327,12 @@ type RepositorySetupRequest struct {
 	MergeLocalImport bool `protobuf:"varint,11,opt,name=merge_local_import,json=mergeLocalImport,proto3" json:"merge_local_import,omitempty"`
 	// Set only when the owner started a full import with this destination shown.
 	ExpectedImportRepository string `protobuf:"bytes,12,opt,name=expected_import_repository,json=expectedImportRepository,proto3" json:"expected_import_repository,omitempty"`
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	// The invitation disclosed a basic push. Merging needs a separate decision.
+	BasicDestination string `protobuf:"bytes,13,opt,name=basic_destination,json=basicDestination,proto3" json:"basic_destination,omitempty"`
+	// The exact published tip shown for a basic merge or handoff.
+	ExpectedBasicRemote string `protobuf:"bytes,14,opt,name=expected_basic_remote,json=expectedBasicRemote,proto3" json:"expected_basic_remote,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *RepositorySetupRequest) Reset() {
@@ -5445,6 +5449,20 @@ func (x *RepositorySetupRequest) GetExpectedImportRepository() string {
 	return ""
 }
 
+func (x *RepositorySetupRequest) GetBasicDestination() string {
+	if x != nil {
+		return x.BasicDestination
+	}
+	return ""
+}
+
+func (x *RepositorySetupRequest) GetExpectedBasicRemote() string {
+	if x != nil {
+		return x.ExpectedBasicRemote
+	}
+	return ""
+}
+
 // The state follows a repository across reconnects.
 type RepositorySetupResponse struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
@@ -5462,8 +5480,13 @@ type RepositorySetupResponse struct {
 	DirectImport          bool   `protobuf:"varint,11,opt,name=direct_import,json=directImport,proto3" json:"direct_import,omitempty"`
 	BasicBase             string `protobuf:"bytes,12,opt,name=basic_base,json=basicBase,proto3" json:"basic_base,omitempty"`
 	BasicBranch           string `protobuf:"bytes,13,opt,name=basic_branch,json=basicBranch,proto3" json:"basic_branch,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// A basic setup can be pushing, blocked, published, manual, merging or merged.
+	BasicPublication string `protobuf:"bytes,14,opt,name=basic_publication,json=basicPublication,proto3" json:"basic_publication,omitempty"`
+	BasicRemote      string `protobuf:"bytes,15,opt,name=basic_remote,json=basicRemote,proto3" json:"basic_remote,omitempty"`
+	BasicProblem     string `protobuf:"bytes,16,opt,name=basic_problem,json=basicProblem,proto3" json:"basic_problem,omitempty"`
+	BasicDestination string `protobuf:"bytes,17,opt,name=basic_destination,json=basicDestination,proto3" json:"basic_destination,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *RepositorySetupResponse) Reset() {
@@ -5583,6 +5606,34 @@ func (x *RepositorySetupResponse) GetBasicBase() string {
 func (x *RepositorySetupResponse) GetBasicBranch() string {
 	if x != nil {
 		return x.BasicBranch
+	}
+	return ""
+}
+
+func (x *RepositorySetupResponse) GetBasicPublication() string {
+	if x != nil {
+		return x.BasicPublication
+	}
+	return ""
+}
+
+func (x *RepositorySetupResponse) GetBasicRemote() string {
+	if x != nil {
+		return x.BasicRemote
+	}
+	return ""
+}
+
+func (x *RepositorySetupResponse) GetBasicProblem() string {
+	if x != nil {
+		return x.BasicProblem
+	}
+	return ""
+}
+
+func (x *RepositorySetupResponse) GetBasicDestination() string {
+	if x != nil {
+		return x.BasicDestination
 	}
 	return ""
 }
@@ -5916,7 +5967,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\r\n" +
-	"\v_sign_in_id\"\xff\x03\n" +
+	"\v_sign_in_id\"\xe0\x04\n" +
 	"\x16RepositorySetupRequest\x120\n" +
 	"\bcheckout\x18\x01 \x01(\v2\x14.lgtm.v1.CheckoutRefR\bcheckout\x12\x16\n" +
 	"\x06action\x18\x02 \x01(\tR\x06action\x12\x12\n" +
@@ -5932,8 +5983,10 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x15expected_basic_commit\x18\n" +
 	" \x01(\tR\x13expectedBasicCommit\x12,\n" +
 	"\x12merge_local_import\x18\v \x01(\bR\x10mergeLocalImport\x12<\n" +
-	"\x1aexpected_import_repository\x18\f \x01(\tR\x18expectedImportRepositoryB\x12\n" +
-	"\x10_expected_branch\"\xd4\x03\n" +
+	"\x1aexpected_import_repository\x18\f \x01(\tR\x18expectedImportRepository\x12+\n" +
+	"\x11basic_destination\x18\r \x01(\tR\x10basicDestination\x122\n" +
+	"\x15expected_basic_remote\x18\x0e \x01(\tR\x13expectedBasicRemoteB\x12\n" +
+	"\x10_expected_branch\"\xf6\x04\n" +
 	"\x17RepositorySetupResponse\x12:\n" +
 	"\tinventory\x18\x01 \x01(\v2\x1c.lgtm.v1.RepositoryInventoryR\tinventory\x12\x14\n" +
 	"\x05state\x18\x02 \x01(\tR\x05state\x12\x18\n" +
@@ -5951,7 +6004,11 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\rdirect_import\x18\v \x01(\bR\fdirectImport\x12\x1d\n" +
 	"\n" +
 	"basic_base\x18\f \x01(\tR\tbasicBase\x12!\n" +
-	"\fbasic_branch\x18\r \x01(\tR\vbasicBranch*\x92\x01\n" +
+	"\fbasic_branch\x18\r \x01(\tR\vbasicBranch\x12+\n" +
+	"\x11basic_publication\x18\x0e \x01(\tR\x10basicPublication\x12!\n" +
+	"\fbasic_remote\x18\x0f \x01(\tR\vbasicRemote\x12#\n" +
+	"\rbasic_problem\x18\x10 \x01(\tR\fbasicProblem\x12+\n" +
+	"\x11basic_destination\x18\x11 \x01(\tR\x10basicDestination*\x92\x01\n" +
 	"\fCheckoutKind\x12\x1d\n" +
 	"\x19CHECKOUT_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12CHECKOUT_KIND_MAIN\x10\x01\x12\x19\n" +

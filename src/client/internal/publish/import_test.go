@@ -7,12 +7,13 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
 )
 
 func TestVerifiedImportPush(t *testing.T) {
-	for _, scenario := range []string{"publish", "base moved", "branch occupied", "unrelated history", "tip moved", "new remote", "invalid source"} {
+	for _, scenario := range []string{"publish", "basic", "invalid basic", "basic extra file", "base moved", "branch occupied", "unrelated history", "tip moved", "new remote", "invalid source"} {
 		t.Run(scenario, func(t *testing.T) {
 			dir, dst := pushFixture(t)
 			git := func(args ...string) string { return fixtureGit(t, dir, args...) }
@@ -32,7 +33,16 @@ func TestVerifiedImportPush(t *testing.T) {
 			if err := os.Mkdir(filepath.Join(dir, ".lgtm"), 0700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(dir, ".lgtm", "studio.json"), []byte("{}"), 0600); err != nil {
+			data := "{}"
+			if scenario == "basic" || scenario == "basic extra file" {
+				data, _ = checkout.BasicSetupJSON(base)
+				if scenario == "basic extra file" {
+					if err := os.WriteFile(filepath.Join(dir, ".lgtm", "repository.md"), []byte("extra"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if err := os.WriteFile(filepath.Join(dir, ".lgtm", "studio.json"), []byte(data), 0600); err != nil {
 				t.Fatal(err)
 			}
 			git("add", ".")
@@ -43,6 +53,8 @@ func TestVerifiedImportPush(t *testing.T) {
 			req := &link.PushBranch{RemoteBranch: branch, VerifiedImport: v}
 			creds := &link.GetPushTokenResponse{MachineCredentials: true}
 			switch scenario {
+			case "basic", "invalid basic", "basic extra file":
+				v.BasicOnly = true
 			case "base moved":
 				git("commit", "--allow-empty", "-m", "move")
 				git("push", "origin", "main")
@@ -70,7 +82,7 @@ func TestVerifiedImportPush(t *testing.T) {
 			before := git("ls-remote", "origin", "refs/heads/"+branch)
 			got, err := repo.publishImport(t.Context(), destination, v, creds, "machine")
 			after := git("ls-remote", "origin", "refs/heads/"+branch)
-			if scenario == "publish" {
+			if scenario == "publish" || scenario == "basic" {
 				if err != nil || got.GetRemoteCommit() != tip || after != tip+"\trefs/heads/"+branch {
 					t.Fatalf("publish: %v %s", err, after)
 				}

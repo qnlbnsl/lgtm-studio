@@ -15,6 +15,13 @@ import (
 const importBranch = "lgtm-studio-import"
 const basicSummary = "Basic Studio setup. Import is available on request."
 
+// BasicSetupJSON is the complete portable payload for a skipped wizard.
+// Use the same representation when checking the object before publication.
+func BasicSetupJSON(base string) (string, error) {
+	data, err := json.MarshalIndent(setupDocument{Version: 1, Basic: true, Summary: basicSummary, Source: base}, "", "  ")
+	return string(data), err
+}
+
 // Build a private detached worktree, check the exact delta, then create the
 // branch atomically. A crash before publication cannot leave half a setup
 // on the branch. The main checkout and its index are never written.
@@ -66,8 +73,8 @@ func (c *Checkout) basicImport(ctx context.Context, req *link.CommitSetup) (*lin
 	if _, err := work.gitRead(ctx, "read-tree", req.Head); err != nil {
 		return nil, gitFailed()
 	}
-	data, err := json.MarshalIndent(setupDocument{Version: 1, Basic: true, Summary: basicSummary, Source: req.Head}, "", "  ")
-	if err != nil || root.Mkdir(".lgtm", 0755) != nil || root.WriteFile(setupPath, append(data, '\n'), 0644) != nil {
+	data, err := BasicSetupJSON(req.Head)
+	if err != nil || root.Mkdir(".lgtm", 0755) != nil || root.WriteFile(setupPath, []byte(data+"\n"), 0644) != nil {
 		return nil, gitFailed()
 	}
 	if _, err := work.gitRead(ctx, "add", "-f", "--", setupPath); err != nil {

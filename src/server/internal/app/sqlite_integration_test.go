@@ -200,6 +200,7 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 		return calls.ServeForLink(ctx, machineID, streamID, stream, hub.Wake)
 	})
 	files := checkouts.New(db, calls, machinecalls.NewReceipts(db), leads)
+	files.SetRemoteCommands(state)
 	files.SetStartImport(repos.StartImport)
 	var workers sync.WaitGroup
 	workers.Go(func() { stream.Run(ctx, follower) })

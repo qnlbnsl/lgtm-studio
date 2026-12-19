@@ -125,7 +125,7 @@ func (s *Service) PrepareWaitingMerge(ctx context.Context, id string) error {
 
 func verifiedImport(ctx context.Context, tx *store.Tx, id string) (*linkv1.VerifiedImportPush, error) {
 	v := &linkv1.VerifiedImportPush{}
-	err := tx.QueryRow(ctx, "SELECT repository,base_branch,base_commit,verified_commit FROM import_github_delivery WHERE project_id=$1", id).Scan(&v.Repository, &v.BaseBranch, &v.BaseCommit, &v.VerifiedCommit)
+	err := tx.QueryRow(ctx, "SELECT repository,base_branch,base_commit,verified_commit,previous_basic FROM import_github_delivery WHERE project_id=$1", id).Scan(&v.Repository, &v.BaseBranch, &v.BaseCommit, &v.VerifiedCommit, &v.PreviousBasic)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

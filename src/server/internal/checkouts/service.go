@@ -38,6 +38,7 @@ type Notices interface {
 
 // Service is the shared part of FileService and GitService.
 type Service struct {
+	basicGitHub    basicGitHub
 	importAssets   importAssets
 	startImport    startImport
 	registerTests  registerTests

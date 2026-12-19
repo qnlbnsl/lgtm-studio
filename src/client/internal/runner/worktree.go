@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -120,6 +121,33 @@ func makeWorktreeFrom(ctx context.Context, workspace, agentID, branch string, st
 func prepareWorktree(ctx context.Context, workspace, agentID, branch string, startPoint *string, lead *folders.Reserved, fresh bool) (string, error) {
 	return preparePinnedWorktree(ctx, workspace, agentID, branch, startPoint, lead, fresh, false)
 }
+
+// A merge commit on GitHub can leave the local basic setup branch behind
+// the base. Only advance a single generated file still present in that base.
+func mergedBasicSetup(ctx context.Context, git, dir, tip, base string) bool {
+	read := func(args ...string) (string, error) { return worktreeGitOutput(ctx, git, dir, args...) }
+	if _, err := read("merge-base", "--is-ancestor", tip, base); err != nil {
+		return false
+	}
+	line, err := read("rev-list", "--parents", "-1", tip)
+	fields := strings.Fields(line)
+	if err != nil || len(fields) != 2 || fields[0] != tip {
+		return false
+	}
+	want, err := checkout.BasicSetupJSON(fields[1])
+	if err != nil {
+		return false
+	}
+	for _, commit := range []string{tip, base} {
+		data, err := read("cat-file", "blob", commit+":.lgtm/studio.json")
+		if err != nil || data != want {
+			return false
+		}
+	}
+	delta, err := read("diff-tree", "--no-commit-id", "--raw", "-r", "--no-renames", "-z", fields[1], tip)
+	return err == nil && strings.Count(delta, "\x00") == 2 && strings.HasPrefix(delta, ":000000 100644 ") && strings.HasSuffix(delta, " A\x00.lgtm/studio.json\x00")
+}
+
 func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch string, startPoint *string, lead *folders.Reserved, fresh, pinned bool) (string, error) {
 	git := worktreeGit()
 	if git == "" || lead == nil || lead.Unborn || !validWorktreeFolderName(agentID) ||
@@ -170,14 +198,17 @@ func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch strin
 	// The error of each Git command below lands in err, so a failed command refuses the start. A
 	// show-ref error other than "no result" refuses it as well.
 	ref := "refs/heads/" + branch
+	var basicTip string
 	if pinned {
 		if startPoint == nil || !fullCommitName(*startPoint) {
 			return "", worktreeFailure(ctx)
 		}
-		// An existing branch may only be the exact verified tip, e.g. a
-		// previously skipped setup. Never take over unrelated edits.
+		// Never take over an unrelated branch, even if it is an ancestor.
 		if tip, e := worktreeGitOutput(ctx, git, lead.Path, "show-ref", "--verify", "--hash", ref); e == nil && tip != *startPoint {
-			return "", worktreeFailure(ctx)
+			if !mergedBasicSetup(ctx, git, lead.Path, tip, *startPoint) {
+				return "", worktreeFailure(ctx)
+			}
+			basicTip = tip
 		}
 	}
 	var base string
@@ -188,6 +219,13 @@ func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch strin
 			return "", worktreeFailure(ctx)
 		}
 		_, err = worktreeGitOutput(ctx, git, lead.Path, "worktree", "add", "--quiet", target, branch)
+		if err == nil && basicTip != "" {
+			current, e := worktreeGitOutput(ctx, git, target, "rev-parse", "HEAD")
+			if e != nil || current != basicTip {
+				return "", worktreeFailure(ctx)
+			}
+			_, err = worktreeGitOutput(ctx, git, target, "merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", *startPoint)
+		}
 		if err == nil {
 			base = worktreeBranchBase(ctx, git, lead.Path, branch, startPoint)
 		}

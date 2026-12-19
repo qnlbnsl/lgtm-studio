@@ -20,6 +20,13 @@ func setupChanged() error {
 	return refuse(connect.CodeAborted, "The import changed. Refresh the setup check.")
 }
 
+func setupWriteError(err error) error {
+	if _, ok := err.(*connect.Error); ok {
+		return err
+	}
+	return publicerr.OrUnreachable(err)
+}
+
 func (s *fileService) directSetup(ctx context.Context, operation call, repo, request string, m *web.RepositorySetupRequest, out *web.RepositorySetupResponse) (*connect.Response[web.RepositorySetupResponse], error) {
 	inv := out.Inventory
 	folder := m.Checkout.GetFolderId()
@@ -44,6 +51,9 @@ func (s *fileService) directSetup(ctx context.Context, operation call, repo, req
 	}
 	if m.MergeLocalImport && !inv.LocalImportDelivery {
 		return nil, setupChanged()
+	}
+	if !skip && (out.BasicPublication == "pushing" || out.BasicPublication == "merging" || out.BasicPublication == "merged" && !inv.BasicSetup) {
+		return nil, refuse(connect.CodeFailedPrecondition, "Wait for basic setup delivery and refresh the checkout before starting an import.")
 	}
 	point := inv.Head
 	reserved := out.BasicBase != ""
@@ -70,7 +80,8 @@ func (s *fileService) directSetup(ctx context.Context, operation call, repo, req
 		return nil, setupChanged()
 	}
 	recoverSkip := skip && reserved
-	reuseSetup := !skip && (reserved || inv.BasicSetup) && inv.ImportTip == point
+	reuseSetup := !skip && ((reserved || inv.BasicSetup) && inv.ImportTip == point ||
+		reserved && inv.BasicSetup && inv.ImportTip == out.Commit && out.BasicBranch == inv.Branch)
 	if inv.ImportTip != "" && !recoverSkip && !reuseSetup {
 		return nil, refuse(connect.CodeAlreadyExists, "The import branch already contains other work.")
 	}
@@ -97,8 +108,29 @@ func (s *fileService) directSetup(ctx context.Context, operation call, repo, req
 				return nil
 			}
 			out.ActiveImportProjectId, err = s.startImport(ctx, tx, repo, folder, out.MachineId, request, inv.Branch, point, m.ImportLead)
+			var previous string
+			if err == nil && reserved {
+				// A late push result must not affect the new project.
+				tag, err := tx.Exec(ctx, "DELETE FROM basic_import_delivery WHERE repository_id=$1 AND state NOT IN ('pushing','merging') AND local_commit=$2", repo, out.Commit)
+				if err != nil {
+					return err
+				}
+				if tag.RowsAffected() == 0 && out.BasicPublication != "" {
+					return setupChanged()
+				}
+				var pending bool
+				if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM basic_import_delivery WHERE repository_id=$1)", repo).Scan(&pending); err != nil {
+					return err
+				}
+				if pending {
+					return setupChanged()
+				}
+				if out.BasicDestination == m.ExpectedImportRepository {
+					previous = out.BasicRemote
+				}
+			}
 			if err == nil && m.ExpectedImportRepository != "" {
-				_, err = tx.Exec(ctx, "INSERT INTO import_github_delivery(project_id,repository,base_commit,base_branch) VALUES($1,$2,$3,$4)", out.ActiveImportProjectId, m.ExpectedImportRepository, inv.Head, inv.Branch)
+				_, err = tx.Exec(ctx, "INSERT INTO import_github_delivery(project_id,repository,base_commit,base_branch,previous_basic) VALUES($1,$2,$3,$4,$5)", out.ActiveImportProjectId, m.ExpectedImportRepository, inv.Head, inv.Branch, previous)
 			}
 			if err == nil && m.MergeLocalImport {
 				_, err = tx.Exec(ctx, "INSERT INTO import_local_delivery(project_id,base_commit,base_branch) VALUES($1,$2,$3)", out.ActiveImportProjectId, inv.Head, inv.Branch)
@@ -106,7 +138,7 @@ func (s *fileService) directSetup(ctx context.Context, operation call, repo, req
 			return err
 		})
 		if err != nil {
-			return nil, publicerr.OrUnreachable(err)
+			return nil, setupWriteError(err)
 		}
 		out.State, out.BasicBase, out.BasicBranch, out.Commit = state, base, branch, ""
 	}
@@ -136,10 +168,13 @@ func (s *fileService) directSetup(ctx context.Context, operation call, repo, req
 		if tag.RowsAffected() != 1 {
 			return setupChanged()
 		}
+		if m.BasicDestination != "" {
+			return s.pushBasic(ctx, tx, repo, m, out)
+		}
 		return nil
 	})
 	if err != nil {
-		return nil, publicerr.OrUnreachable(err)
+		return nil, setupWriteError(err)
 	}
 	return connect.NewResponse(out), nil
 }

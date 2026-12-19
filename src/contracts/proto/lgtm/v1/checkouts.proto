@@ -912,6 +912,10 @@ message RepositorySetupRequest {
   bool merge_local_import = 11;
   // Set only when the owner started a full import with this destination shown.
   string expected_import_repository = 12;
+  // The invitation disclosed a basic push. Merging needs a separate decision.
+  string basic_destination = 13;
+  // The exact published tip shown for a basic merge or handoff.
+  string expected_basic_remote = 14;
 }
 
 // The state follows a repository across reconnects.
@@ -930,4 +934,9 @@ message RepositorySetupResponse {
   bool direct_import = 11;
   string basic_base = 12;
   string basic_branch = 13;
+  // A basic setup can be pushing, blocked, published, manual, merging or merged.
+  string basic_publication = 14;
+  string basic_remote = 15;
+  string basic_problem = 16;
+  string basic_destination = 17;
 }

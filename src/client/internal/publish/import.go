@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
 )
@@ -51,6 +52,24 @@ func (repo repository) publishImport(ctx context.Context, destination remote, v 
 	if err != nil || !importPaths(changes) {
 		return nil, errors.New("The import history includes changes outside Studio setup and design assets. Review the branch before publishing.")
 	}
+	if v.BasicOnly {
+		want, err := checkout.BasicSetupJSON(base)
+		if err != nil {
+			return nil, err
+		}
+		data, err := repo.output(ctx, "--no-replace-objects", "cat-file", "blob", v.VerifiedCommit+":.lgtm/studio.json")
+		if err != nil || data != want {
+			return nil, errImportChanged
+		}
+		parents, err := repo.output(ctx, "--no-replace-objects", "rev-list", "--parents", "-1", v.VerifiedCommit)
+		if err != nil || parents != v.VerifiedCommit+" "+base || changes != ".lgtm/studio.json\x00" {
+			return nil, errImportChanged
+		}
+		diff, err := repo.output(ctx, "--no-replace-objects", "diff-tree", "--no-commit-id", "--raw", "-r", "--no-renames", "-z", base, v.VerifiedCommit)
+		if err != nil || !strings.HasPrefix(diff, ":000000 100644 ") || !strings.HasSuffix(diff, " A\x00.lgtm/studio.json\x00") {
+			return nil, errImportChanged
+		}
+	}
 	target.branch = "refs/heads/" + importdestination.Branch
 	target.tracking = "refs/remotes/origin/" + importdestination.Branch
 	prior, err := target.remoteTip(ctx)
@@ -60,7 +79,7 @@ func (repo repository) publishImport(ctx context.Context, destination remote, v 
 	if prior == v.VerifiedCommit {
 		return &link.PushBranchResult{RemoteCommit: prior}, nil
 	}
-	if prior != "" {
+	if prior != "" && prior != v.PreviousBasic {
 		return nil, errors.New("The remote import branch is already in use. Its contents were left unchanged.")
 	}
 	result, err := repo.pushTo(ctx, target, v.VerifiedCommit, credentials, machine)

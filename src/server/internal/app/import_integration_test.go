@@ -32,6 +32,7 @@ func TestSQLiteImportProject(t *testing.T) {
 	}
 }
 func TestSQLiteDirectImport(t *testing.T) {
+	t.Run("GitHub skip", func(t *testing.T) { testSQLiteImportProject(t, 9) })
 	t.Run("GitHub destination", func(t *testing.T) { testSQLiteImportProject(t, 8) })
 	t.Run("fresh", func(t *testing.T) { testSQLiteImportProject(t, 6) })
 	t.Run("after skip", func(t *testing.T) { testSQLiteImportProject(t, 7) })
@@ -51,7 +52,7 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 	sqliteDescribeHarness(t, peer)
 	const folder = "/work/fixture"
 	address := "https://git.example.test/team/fixture"
-	if choice == 8 {
+	if choice == 8 || choice == 9 {
 		address = "https://github.com/team/fixture.git"
 	}
 	facts := projectFacts(folder, "fixture", address)
@@ -71,12 +72,15 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		files := lgtmv1connect.NewFileServiceClient(owner, f.cfg.PublicURL)
 
 		inv := &webv1.RepositoryInventory{Head: head, Branch: "main", IsolatedSetup: true, SetupRead: webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}
-		if choice == 8 {
+		if choice == 8 || choice == 9 {
 			inv.ImportGithubRepository = "team/fixture"
 		}
 		run := func(action, key string, save bool) *webv1.RepositorySetupResponse {
 			t.Helper()
 			msg := &webv1.RepositorySetupRequest{Checkout: &webv1.CheckoutRef{Place: &webv1.CheckoutRef_FolderId{FolderId: repo.Folders[0].Id}}, Head: head, ExpectedBranch: proto.String("main"), Action: action}
+			if choice == 9 && action == "skip_import" {
+				msg.BasicDestination = "team/fixture"
+			}
 			if choice == 8 && action == "start_import" {
 				msg.ExpectedImportRepository = "team/fixture"
 				if key == "stale-start" {
@@ -130,6 +134,18 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 				t.Fatal("Destination missing from invitation")
 			}
 			run("start_import", "stale-start", false)
+		}
+		if choice == 9 {
+			saved := run("skip_import", "save-basic-github", true)
+			if saved.BasicPublication != "pushing" || saved.Commit != commit || saved.ActiveImportProjectId != "" {
+				t.Fatalf("unexpected basic publication: %v", saved)
+			}
+			push := peer.receive(t).GetCommand().GetPushBranch()
+			proof := push.GetVerifiedImport()
+			if !proof.GetBasicOnly() || proof.GetVerifiedCommit() != commit || proof.GetBaseCommit() != head || proof.GetRepository() != "team/fixture" || push.GetBranch() != "" {
+				t.Fatalf("unexpected push command: %v", push)
+			}
+			return
 		}
 		point := head
 		if choice == 7 {

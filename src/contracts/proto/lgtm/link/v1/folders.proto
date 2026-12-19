@@ -473,6 +473,10 @@ message VerifiedImportPush {
   string base_commit = 3;
   // The verified tip of the local import branch to publish.
   string verified_commit = 4;
+  // A skip can publish only the one new setup file.
+  bool basic_only = 5;
+  // A full import may advance its own previously published basic setup.
+  string previous_basic = 6;
 }
 
 // PushCheckout publishes a worktree to its existing upstream through the queued publisher.

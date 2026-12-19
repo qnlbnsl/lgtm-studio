@@ -2064,8 +2064,12 @@ type VerifiedImportPush struct {
 	BaseCommit string `protobuf:"bytes,3,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
 	// The verified tip of the local import branch to publish.
 	VerifiedCommit string `protobuf:"bytes,4,opt,name=verified_commit,json=verifiedCommit,proto3" json:"verified_commit,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// A skip can publish only the one new setup file.
+	BasicOnly bool `protobuf:"varint,5,opt,name=basic_only,json=basicOnly,proto3" json:"basic_only,omitempty"`
+	// A full import may advance its own previously published basic setup.
+	PreviousBasic string `protobuf:"bytes,6,opt,name=previous_basic,json=previousBasic,proto3" json:"previous_basic,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *VerifiedImportPush) Reset() {
@@ -2122,6 +2126,20 @@ func (x *VerifiedImportPush) GetBaseCommit() string {
 func (x *VerifiedImportPush) GetVerifiedCommit() string {
 	if x != nil {
 		return x.VerifiedCommit
+	}
+	return ""
+}
+
+func (x *VerifiedImportPush) GetBasicOnly() bool {
+	if x != nil {
+		return x.BasicOnly
+	}
+	return false
+}
+
+func (x *VerifiedImportPush) GetPreviousBasic() string {
+	if x != nil {
+		return x.PreviousBasic
 	}
 	return ""
 }
@@ -3074,7 +3092,7 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"\ffirst_commit\x18\x05 \x01(\tH\x00R\vfirstCommit\x88\x01\x01\x12?\n" +
 	"\rfolder_target\x18\x06 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\x12I\n" +
 	"\x0fverified_import\x18\a \x01(\v2 .lgtm.link.v1.VerifiedImportPushR\x0everifiedImportB\x0f\n" +
-	"\r_first_commit\"\x9f\x01\n" +
+	"\r_first_commit\"\xe5\x01\n" +
 	"\x12VerifiedImportPush\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
@@ -3083,7 +3101,10 @@ const file_lgtm_link_v1_folders_proto_rawDesc = "" +
 	"baseBranch\x12\x1f\n" +
 	"\vbase_commit\x18\x03 \x01(\tR\n" +
 	"baseCommit\x12'\n" +
-	"\x0fverified_commit\x18\x04 \x01(\tR\x0everifiedCommit\"\xa4\x01\n" +
+	"\x0fverified_commit\x18\x04 \x01(\tR\x0everifiedCommit\x12\x1d\n" +
+	"\n" +
+	"basic_only\x18\x05 \x01(\bR\tbasicOnly\x12%\n" +
+	"\x0eprevious_basic\x18\x06 \x01(\tR\rpreviousBasic\"\xa4\x01\n" +
 	"\fPushCheckout\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12#\n" +
 	"\rresolved_path\x18\x02 \x01(\tR\fresolvedPath\x12/\n" +

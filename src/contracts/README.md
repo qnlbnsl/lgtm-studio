@@ -334,3 +334,11 @@ A new full import records the displayed branch and base commit before starting.
 The client can advance that branch only to the verified import tip.
 A basic setup requires a separate click and a single new setup file.
 An older invitation gives no permission to merge.
+
+On 2026-12-18, link revision 4 added basic setup delivery to `VerifiedImportPush`.
+In Personal and Connect, the website shows the GitHub destination before the owner skips an import.
+The client can push only the expected basic setup file on the import branch.
+The owner can ask Studio to merge the published commit or handle the merge on GitHub.
+A later verified import can advance that same branch from the recorded basic setup.
+A changed remote tip stops delivery.
+An older client receives no ordinary branch name to push.

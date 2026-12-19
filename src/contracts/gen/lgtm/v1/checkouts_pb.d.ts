@@ -2442,6 +2442,20 @@ export declare type RepositorySetupRequest = Message<"lgtm.v1.RepositorySetupReq
    * @generated from field: string expected_import_repository = 12;
    */
   expectedImportRepository: string;
+
+  /**
+   * The invitation disclosed a basic push. Merging needs a separate decision.
+   *
+   * @generated from field: string basic_destination = 13;
+   */
+  basicDestination: string;
+
+  /**
+   * The exact published tip shown for a basic merge or handoff.
+   *
+   * @generated from field: string expected_basic_remote = 14;
+   */
+  expectedBasicRemote: string;
 };
 
 /**
@@ -2522,6 +2536,28 @@ export declare type RepositorySetupResponse = Message<"lgtm.v1.RepositorySetupRe
    * @generated from field: string basic_branch = 13;
    */
   basicBranch: string;
+
+  /**
+   * A basic setup can be pushing, blocked, published, manual, merging or merged.
+   *
+   * @generated from field: string basic_publication = 14;
+   */
+  basicPublication: string;
+
+  /**
+   * @generated from field: string basic_remote = 15;
+   */
+  basicRemote: string;
+
+  /**
+   * @generated from field: string basic_problem = 16;
+   */
+  basicProblem: string;
+
+  /**
+   * @generated from field: string basic_destination = 17;
+   */
+  basicDestination: string;
 };
 
 /**

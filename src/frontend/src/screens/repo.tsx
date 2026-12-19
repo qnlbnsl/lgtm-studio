@@ -1,6 +1,6 @@
 import { actionOptions, requestKey } from '../server/agent-actions';
 import { repositoryEntry } from './repository-entry';
-import { RepositorySetupSettings, useInventory } from './repository-import';
+import { BasicPublication, basicFields, type BasicAction, RepositorySetupSettings, useInventory } from './repository-import';
 import { modelOptions } from '../model-options';
 import { ChatScope } from '@lgtm/api/chats';
 import { chatsOffered } from '../server/chats';
@@ -367,7 +367,7 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
   const setupFailure = setup?.state === 'failed'
     ? cloneFailure(setup.failure, r.name, byId(s.machines, setup.clientId)?.name ?? t('repositories.tracking.the_machine')) : '';
 
-  const decide = async (action: 'start_import' | 'skip_import' | 'merge_basic') => {
+  const decide = async (action: 'start_import' | 'skip_import' | 'merge_basic' | BasicAction) => {
     const inv = scan.data?.inventory;
     if (!scope || !direct || !inv || phase !== 'idle' || scan.loading || scan.error) return;
     const override = action === 'start_import' && manualLead;
@@ -378,6 +378,7 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
         checkout: { place: { case: 'folderId', value: scan.folder } },
         action, head: inv.head, expectedBranch: inv.branch,
         mergeLocalImport: action === 'start_import' && inv.localImportDelivery,
+        ...basicFields(action, scan.data),
         expectedImportRepository: action === 'start_import' ? inv.importGithubRepository : undefined,
         expectedBasicCommit: canChat ? scan.data?.commit : undefined,
         ...(override && harness && { importLead: { harness, modelId: pick.modelId, effortId: pick.effortId, signInId: account.id } }),
@@ -497,12 +498,13 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
     </select>)}
     {direct && !scan.loading && !scan.error && <div class="col" style="gap:var(--space-3);overflow-wrap:anywhere">
       <strong>{canChat ? 'Basic setup saved' : basic ? 'Finish basic setup' : 'Set up this repository'}</strong>
-      <span>{canChat ? scan.data?.inventory?.basicSetup ? 'Import when you need it, or send a message below.' :
+      <span>{canChat ? scan.data?.inventory?.basicSetup || scan.data?.basicPublication ? 'Import when you need it, or send a message below.' :
         'The setup commit is on lgtm-studio-import locally. You can import later or send a message below.' :
         basic ? 'Retry to recover the setup commit on lgtm-studio-import.' :
         <>Studio will map the code and write a repository guide. You choose what else to import. Skipping saves only the basic setup without running an agent.</>}</span>
       <span class="muted">Local branch · {scan.data?.inventory?.branch} at {scan.data?.inventory?.head.slice(0, 8)} → lgtm-studio-import</span>
       {scan.data?.inventory?.importGithubRepository && <span>After review, Studio will push the full import to {scan.data.inventory.importGithubRepository} on GitHub and merge a pull request into {scan.data.inventory.branch} when repository rules allow. Your local checkout stays unchanged.</span>}
+      {scan.data && <BasicPublication data={scan.data} busy={phase !== 'idle'} act={decide} />}
       {scan.data?.inventory?.localImportDelivery && <span>After review, Studio will merge a full import into {scan.data.inventory.branch} if the local branch is clean and unchanged.</span>}
       {choosing && <>
         <label class="row"><input type="checkbox" checked={manualLead} disabled={phase !== 'idle'}
@@ -510,7 +512,8 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
         {manualLead ? leadFields(prefix + '-import', false) : <span class="muted">Import lead · Planning · High complexity</span>}
       </>}
       <div class="row" style="flex-wrap:wrap;gap:var(--space-2)">
-        {choosing && <button type="button" class="btn primary" disabled={phase !== 'idle' || (manualLead && !choice)}
+        {choosing && <button type="button" class="btn primary" disabled={phase !== 'idle' || (manualLead && !choice) ||
+          (!!scan.data && !scan.data.inventory?.basicSetup && ['pushing', 'merging', 'merged'].includes(scan.data.basicPublication))}
           onClick={() => void decide('start_import')}>Start import</button>}
         {canChat && scan.data?.inventory?.localImportDelivery && !scan.data.inventory.basicSetup && <button type="button" class="btn" disabled={phase !== 'idle' || scan.data.inventory.changed}
           onClick={() => void decide('merge_basic')}>Merge basic setup into {scan.data.inventory.branch}</button>}
