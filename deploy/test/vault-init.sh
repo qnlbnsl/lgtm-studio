@@ -68,21 +68,14 @@ if check $V "the vault is up and uninitialized" vault_up; then
         | .secret_id_ttl == 0 and .secret_id_num_uses == 0 and .token_type == "batch" and .token_ttl == 900
           and .token_max_ttl == 900 and .token_no_default_policy == true and .token_policies == ["lgtm-server"]' "$WORK/role.json"
     bao_run "$tok" policy read lgtm-server >"$WORK/policy.hcl" 2>/dev/null
-    # The policy is fourteen blocks: the signing key, the data and metadata of the named secrets under
-    # github/ that the Connections part keeps, the data and metadata of a sign-in's token at
-    # sign-ins/<id> and of a machine's session at sign-ins/<id>/machines/<machine id>, which the
-    # Sign-ins part keeps, the data and metadata of the token of ntfy at notifications/ntfy-token
-    # and of the mail credentials at notifications/smtp-credentials, which the Notifications part
-    # keeps, and the data and metadata of a
-    # secret of tool servers at agent-secrets/<name>, which the Agent files part keeps. caps <path>
-    # prints the sorted capabilities of one block.
+    # Check every path and its exact capabilities, including single-use add-on key names.
     caps() { awk -v p="\"$1\"" '$1 == "path" && $2 == p { inside = 1; next } inside && /^}/ { exit }
         inside { while (match($0, /"[a-z]+"/)) { print substr($0, RSTART + 1, RLENGTH - 2); $0 = substr($0, RSTART + RLENGTH) } }' \
         "$WORK/policy.hcl" | sort | tr "\n" " "; }
-    check $V "the policy names fourteen paths" test "$(grep -c '^[[:space:]]*path[[:space:]]' "$WORK/policy.hcl")" = 14
+    check $V "the policy names sixteen paths" test "$(grep -c '^[[:space:]]*path[[:space:]]' "$WORK/policy.hcl")" = 16
     check $V "the policy paths are the signing key and the named secrets" test \
         "$(sed -n 's/^[[:space:]]*path[[:space:]]*"\([^"]*\)".*/\1/p' "$WORK/policy.hcl" | sort | tr "\n" " ")" = \
-        "lgtm/data/server/agent-secrets/+ lgtm/data/server/github/* lgtm/data/server/link/signing-key lgtm/data/server/notifications/ntfy-token lgtm/data/server/notifications/smtp-credentials lgtm/data/server/session-backup-keys/+ lgtm/data/server/sign-ins/+ lgtm/data/server/sign-ins/+/machines/+ lgtm/metadata/server/agent-secrets/+ lgtm/metadata/server/github/* lgtm/metadata/server/notifications/ntfy-token lgtm/metadata/server/notifications/smtp-credentials lgtm/metadata/server/sign-ins/+ lgtm/metadata/server/sign-ins/+/machines/+ "
+        "lgtm/data/server/addons/+ lgtm/data/server/agent-secrets/+ lgtm/data/server/github/* lgtm/data/server/link/signing-key lgtm/data/server/notifications/ntfy-token lgtm/data/server/notifications/smtp-credentials lgtm/data/server/session-backup-keys/+ lgtm/data/server/sign-ins/+ lgtm/data/server/sign-ins/+/machines/+ lgtm/metadata/server/addons/+ lgtm/metadata/server/agent-secrets/+ lgtm/metadata/server/github/* lgtm/metadata/server/notifications/ntfy-token lgtm/metadata/server/notifications/smtp-credentials lgtm/metadata/server/sign-ins/+ lgtm/metadata/server/sign-ins/+/machines/+ "
     check $V "session backup keys grant only read and create" test "$(caps 'lgtm/data/server/session-backup-keys/+')" = "create read "
     check $V "the signing key grants read, create and update only" test "$(caps lgtm/data/server/link/signing-key)" = "create read update "
     check $V "the named secrets grant read, create and update only" test "$(caps 'lgtm/data/server/github/*')" = "create read update "
@@ -97,9 +90,11 @@ if check $V "the vault is up and uninitialized" vault_up; then
     check $V "the metadata of the mail credentials grants delete only" test "$(caps lgtm/metadata/server/notifications/smtp-credentials)" = "delete "
     check $V "a secret of tool servers grants read, create and update only" test "$(caps 'lgtm/data/server/agent-secrets/+')" = "create read update "
     check $V "the metadata of a secret of tool servers grants delete only" test "$(caps 'lgtm/metadata/server/agent-secrets/+')" = "delete "
+    check $V "add-on data grants only read and create" test "$(caps 'lgtm/data/server/addons/+')" = "create read "
+    check $V "add-on metadata grants only delete" test "$(caps 'lgtm/metadata/server/addons/+')" = "delete "
     check $V "the policy holds no other wildcard" bash -c '
         ! sed -e "s#server/github/\*\"#server/github/\"#" -e "s#server/sign-ins/+/machines/+\"#server/sign-ins/x/machines/x\"#" \
-            -e "s#server/sign-ins/+\"#server/sign-ins/x\"#" -e "s#server/session-backup-keys/+\"#server/session-backup-keys/x\"#" -e "s#server/agent-secrets/+\"#server/agent-secrets/x\"#" "$1" \
+            -e "s#server/sign-ins/+\"#server/sign-ins/x\"#" -e "s#server/session-backup-keys/+\"#server/session-backup-keys/x\"#" -e "s#server/addons/+\"#server/addons/x\"#" -e "s#server/agent-secrets/+\"#server/agent-secrets/x\"#" "$1" \
             | grep -Eq "[*+]|sudo|list|deny"' _ "$WORK/policy.hcl"
     bao_run "$tok" secrets list -format=json >"$WORK/mounts.json" 2>/dev/null
     check $V "the engine at lgtm is key-value version 2" jq -e '.["lgtm/"].type == "kv" and .["lgtm/"].options.version == "2"' "$WORK/mounts.json"
@@ -185,6 +180,17 @@ if check $V "the vault is up and uninitialized" vault_up; then
     check $V "a path below a secret of tool servers cannot be written" forbidden "bao write $agent_secret/more v=1"
     check $V "a secret of tool servers cannot be soft-deleted" forbidden "bao delete $agent_secret"
     check $V "the server deletes a secret of tool servers" as_server "bao delete ${agent_secret/data/metadata}"
+
+    # Each rotation creates a new name. The server deletes retired values permanently.
+    addon=lgtm/data/server/addons/probe
+    check $V "the server creates a new add-on key" kv_put "$addon" dGVzdA==
+    check $V "the server reads the add-on key" as_server "bao read $addon"
+    check $V "the server cannot overwrite a stored add-on key" forbidden "bao write $addon v=1"
+    check $V "the server cannot list add-on keys" forbidden 'bao list lgtm/metadata/server/addons'
+    check $V "the server cannot read add-on metadata" forbidden "bao read ${addon/data/metadata}"
+    check $V "the server cannot write below an add-on key" forbidden "bao write $addon/nested v=1"
+    check $V "the server cannot soft-delete an add-on key" forbidden "bao delete $addon"
+    check $V "the server deletes an add-on key and its versions" as_server "bao delete ${addon/data/metadata}"
 
     check $V "the policy cannot be read" denied 'bao read sys/policies/acl/lgtm-server'
     check $V "policies cannot be listed" denied 'bao list sys/policies/acl'
