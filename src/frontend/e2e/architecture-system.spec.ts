@@ -1,7 +1,8 @@
 // Several repositories viewed together: a person chooses another repository on the Architecture page, and the page
 // draws the chosen repositories on the canvas of the board. The person pans and zooms it, reads the inferred arrow where
 // a call of one repository meets what another answers, opens the group of a repository, and goes on into the board of a
-// repository from there.
+// repository from there. The overview holds one card for each deployable part of a repository: Dockside's website,
+// server and worker, and the two parts of the Notices service.
 //
 // The website is the real build, and the server is the sample workspace of the mock server (see
 // support/architecture-site.ts). `dockside` and `notices` hold saved graphs from the start. Approval in Dockside sends
@@ -100,33 +101,43 @@ test('a person views two repositories on one canvas, reads the arrow between the
   await choose(page, sample.notices.name);
   expect(place(page).get('with')).toBe(sample.notices.id);
 
-  // One card for each repository, on the canvas of the board, and one inferred arrow from Dockside to Notices.
-  const dockside = card(page, repository(sample.saved.id)), notices = card(page, repository(sample.notices.id));
+  // One card for each deployable part, named with its repository, on the canvas of the board. The website of Dockside
+  // calls the remote procedure, and its server sends the web request, so two inferred arrows end on the Notices part
+  // that answers both.
+  const dockside = card(page, part(sample.saved.id, 'a:web')), notices = card(page, part(sample.notices.id, 'a:api'));
   await expect(dockside).toBeVisible();
   await expect(notices).toBeVisible();
-  await expect(dockside).toContainText(sample.saved.name);
-  await expect(notices).toContainText('Notice requests');
-  const between = arrow(page, repository(sample.saved.id), repository(sample.notices.id));
-  await expect(between).toHaveCount(1);
-  await expect(between).toHaveAttribute('data-basis', 'inferred');
-  await expect(page.locator('.archb-linklist button')).toHaveCount(1);
-  const named = page.locator('.archb-linklist button');
-  await expect(named).toHaveAttribute('aria-label', new RegExp(`^Link from ${sample.saved.name.replace(/[()]/g, '\\$&')} to ${sample.notices.name.replace(/[()]/g, '\\$&')}`));
-  for (const words of ['2 connections', 'Web requests 1', 'Remote calls 1', 'Inferred']) await expect(named).toHaveAttribute('aria-label', new RegExp(words));
+  await expect(dockside).toContainText(`Website · ${sample.saved.name}`);
+  await expect(notices).toContainText(`Notice requests · ${sample.notices.name}`);
+  await expect(card(page, part(sample.notices.id, 'a:mail'))).toContainText(`Mail sender · ${sample.notices.name}`);
+  await expect(card(page, repository(sample.saved.id))).toHaveCount(0);
+  const procedure = arrow(page, part(sample.saved.id, 'a:web'), part(sample.notices.id, 'a:api'));
+  const request = arrow(page, part(sample.saved.id, 'a:server'), part(sample.notices.id, 'a:api'));
+  await expect(procedure).toHaveAttribute('data-basis', 'inferred');
+  await expect(request).toHaveAttribute('data-basis', 'inferred');
+  const named = page.locator(`.archb-linklist button[aria-label^="Link from Server · ${sample.saved.name} to Notice requests · ${sample.notices.name}"]`);
+  await expect(named).toHaveCount(1);
+  for (const words of ['1 connection', 'Web requests 1', 'Inferred']) await expect(named).toHaveAttribute('aria-label', new RegExp(words));
   await shot(page, info, 'architecture-system-canvas');
 
-  // The arrow opens the calls that it gathers: the web request and the remote procedure call, each inferred, each with
-  // the place of the call in Dockside.
-  const at = await arrowPoint(page, repository(sample.saved.id), repository(sample.notices.id));
-  await page.mouse.click(at.x, at.y);
+  // An arrow opens the calls that it gathers, each inferred, each with the place of the call in Dockside.
   const panel = page.locator('.archb-panel.archb-connection');
-  await expect(panel).toBeVisible();
+  let at = await arrowPoint(page, part(sample.saved.id, 'a:web'), part(sample.notices.id, 'a:api'));
+  await page.mouse.click(at.x, at.y);
   await expect(panel).toContainText('/notices.v1.NoticeService/ListNotices');
   await expect(panel).toContainText('Both repositories name the procedure /notices.v1.NoticeService/ListNotices.');
-  await expect(panel).toContainText('POST ${NOTICES_URL}/notices');
   await expect(panel).toContainText('web/src/api/imports.ts');
+  await expect(panel.locator('.archb-one')).toHaveCount(1);
+  await panel.getByRole('button', { name: 'Close link', ...exact }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator('.archb-link.selected')).toHaveCount(0);
+  // The canvas takes back the width of the closed panel, so the arrow moves until the camera rests.
+  await settled(page);
+  at = await arrowPoint(page, part(sample.saved.id, 'a:server'), part(sample.notices.id, 'a:api'));
+  await page.mouse.click(at.x, at.y);
+  await expect(panel).toContainText('POST ${NOTICES_URL}/notices');
   await expect(panel).toContainText('server/imports/approve.go');
-  await expect(panel.locator('.archb-one')).toHaveCount(2);
+  await expect(panel.locator('.archb-one')).toHaveCount(1);
   await expect(page.locator('.archb-link.selected')).toHaveCount(1);
   await shot(page, info, 'architecture-system-arrow');
   await panel.getByRole('button', { name: 'Close link', ...exact }).click();
@@ -150,9 +161,10 @@ test('a person views two repositories on one canvas, reads the arrow between the
   expect(panned.k).toBe(zoomed.k);
   await expect(page.locator('.archb-panel')).toHaveCount(0);
 
-  // Opening the Notices repository shows its group: its own cards in its frame, and the cards of Dockside that call it.
+  // A part of Notices shows the group of its repository: its own cards in its frame, and the cards of Dockside that call it.
   await fit(page);
-  await notices.getByRole('button', { name: `Open ${sample.notices.name}`, ...exact }).click();
+  await notices.locator('.archb-card-main').click();
+  await page.locator('.archb-panel.arch-system-card').getByRole('button', { name: `Show ${sample.notices.name} with its neighbours`, ...exact }).click();
   expect(place(page).get('group')).toBe(sample.notices.id);
   await expect(page.locator('.archb-frame-title')).toHaveText(sample.notices.name);
   await expect(card(page, part(sample.notices.id, 'a:api'))).toHaveAttribute('data-group', 'inside');
@@ -167,6 +179,7 @@ test('a person views two repositories on one canvas, reads the arrow between the
   // Up returns to the overview.
   await arch(page).locator('.archb-up').click();
   await expect(dockside).toBeVisible();
+  expect(place(page).get('sel')).toBeNull();
   expect(place(page).get('group')).toBeNull();
 
   // A third repository without a graph is named as missing, and nothing is analysed for it.
@@ -199,14 +212,15 @@ test('a person views two repositories on one canvas, reads the arrow between the
 
 test('a card of the combined view shows what it is and opens the board of its repository', async ({ page, site }) => {
   await page.goto(site.page(sample.saved.id, `with=${sample.notices.id}`));
-  const notices = card(page, repository(sample.notices.id));
+  const notices = card(page, part(sample.notices.id, 'a:mail'));
   await notices.locator('.archb-card-main').click();
+  expect(place(page).get('sel')).toBe(part(sample.notices.id, 'a:mail'));
   const details = page.locator('.archb-panel.arch-system-card');
   await expect(details).toBeVisible();
-  await expect(details).toContainText('Notice requests, Mail sender');
+  await expect(details).toContainText('Sends each queued notice as an email.');
   await details.getByRole('button', { name: `Open the board of ${sample.notices.name}`, ...exact }).click();
-  await expect(page).toHaveURL(new RegExp(`/r/${sample.notices.id}/design/architecture\\?combined=${sample.saved.id}%2C${sample.notices.id}$`));
-  await expect(card(page, 'a:api')).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/r/${sample.notices.id}/design/architecture\\?at=a%3Amail&combined=${sample.saved.id}%2C${sample.notices.id}&csel=notices\\+a%3Amail$`));
+  await expect(page.locator('.archb-crumbs').getByText('Mail sender')).toBeVisible();
   await expect(page.locator('[data-combined-back]')).toHaveText(`Back to ${sample.saved.name} + ${sample.notices.name}`);
 });
 
@@ -215,7 +229,7 @@ test('a search of the combined view finds the same file in each chosen repositor
   site.control.saveSample(sample.fresh.id);
   const combined = `${sample.saved.id},${sample.notices.id}`;
   await page.goto(site.page(sample.saved.id, `with=${sample.notices.id}`));
-  await expect(card(page, repository(sample.notices.id))).toBeVisible();
+  await expect(card(page, part(sample.notices.id, 'a:api'))).toBeVisible();
   const before = site.control.calls.length;
 
   const box = arch(page).locator('[data-archb-search]');
@@ -253,7 +267,7 @@ test('a search of the combined view finds the same file in each chosen repositor
 
   // The browser's back returns to the combined view, and forward to the board of Notices again.
   await page.goBack();
-  await expect(card(page, repository(sample.notices.id))).toBeVisible();
+  await expect(card(page, part(sample.notices.id, 'a:api'))).toBeVisible();
   expect(place(page).get('with')).toBe(sample.notices.id);
   await page.goForward();
   await expect(card(page, 'f:store/db.go')).toHaveClass(/selected/);
@@ -261,7 +275,7 @@ test('a search of the combined view finds the same file in each chosen repositor
 
   // The visible way back opens the combined overview, and the hit of Dockside opens the board of Dockside at its own file.
   await back.click();
-  await expect(card(page, repository(sample.saved.id))).toBeVisible();
+  await expect(card(page, part(sample.saved.id, 'a:web'))).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/r/${sample.saved.id}/design/architecture\\?with=${sample.notices.id}$`));
   await search();
   await hits.filter({ hasText: sample.saved.name }).click();
@@ -294,7 +308,7 @@ test.describe('with a touch screen', () => {
 
   test('one finger pans the combined view and two fingers zoom it', async ({ page, site }) => {
     await page.goto(site.page(sample.saved.id, `with=${sample.notices.id}`));
-    await expect(card(page, repository(sample.notices.id))).toBeVisible();
+    await expect(card(page, part(sample.notices.id, 'a:api'))).toBeVisible();
     const before = await fit(page);
     const cdp = await page.context().newCDPSession(page);
 
@@ -315,5 +329,214 @@ test.describe('with a touch screen', () => {
     expect(pinched.k).toBeCloseTo(panned.k * 60 / 30, 1);
     await expect(page.locator('.archb-panel')).toHaveCount(0);
     expect(site.control.jobs()).toHaveLength(0);
+  });
+});
+
+// Storefront is a website that sends POST /orders. Billing holds an interface for programs and a worker, and answers the
+// request in its shared folder internal/orders, whose file runs in the interface. Ledger holds a worker named like the
+// worker of Billing, and a flow named like the flow of Storefront that no call joins. Storefront and Billing call the
+// same payment host under two labels. Ledger calls another host with the label Payments, and holds a table with the
+// label of Billing's table. Fieldnotes is chosen and holds no saved graph, and Dockside is not chosen.
+test.describe('with the repositories of deployable parts', () => {
+  test.use({ sample: { combined: true } });
+  const chosen = `with=${sample.billing.id},${sample.ledger.id},${sample.small.id}`;
+  const web = part(sample.storefront.id, 'a:web'), api = part(sample.billing.id, 'a:api');
+  const billingWorker = part(sample.billing.id, 'a:worker'), ledgerWorker = part(sample.ledger.id, 'a:worker');
+  const near = (a: Camera, b: Camera) => {
+    expect(Math.abs(a.x - b.x)).toBeLessThanOrEqual(2);
+    expect(Math.abs(a.y - b.y)).toBeLessThanOrEqual(2);
+    expect(a.k).toBeCloseTo(b.k, 2);
+  };
+  /** Pans the canvas by a drag over its background, and waits until the address keeps the new place. */
+  async function pan(page: Page): Promise<Camera> {
+    const from = await backgroundPoint(page, -40, -30);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x - 20, from.y - 15, { steps: 4 });
+    await page.mouse.move(from.x - 40, from.y - 30, { steps: 4 });
+    await page.mouse.up();
+    const moved = await settled(page);
+    await expect.poll(() => place(page).get('view')).not.toBeNull();
+    return moved;
+  }
+
+  test('the overview draws each deployable part named with its repository, and keeps its place in the address', async ({ page, site }, info) => {
+    await page.goto(site.page(sample.storefront.id, chosen));
+    // Every part names its repository, and the two workers of the same name are two cards.
+    await expect(card(page, web)).toContainText(`Website · ${sample.storefront.name}`);
+    await expect(card(page, api)).toContainText(`API · ${sample.billing.name}`);
+    await expect(card(page, billingWorker)).toContainText(`Worker · ${sample.billing.name}`);
+    await expect(card(page, ledgerWorker)).toContainText(`Worker · ${sample.ledger.name}`);
+    await expect(card(page, repository(sample.small.id))).toContainText('No saved graph');
+    await expect(page.locator(`.archb-card[data-id^="${sample.saved.id} "], .archb-card[data-id="${repository(sample.saved.id)}"]`)).toHaveCount(0);
+    // The request of the website ends on the interface that answers it, not on the worker, and the interface's own
+    // arrow to the worker of its repository is drawn too.
+    await expect(arrow(page, web, api)).toHaveAttribute('data-basis', 'inferred');
+    await expect(arrow(page, web, billingWorker)).toHaveCount(0);
+    await expect(arrow(page, api, billingWorker)).toHaveCount(1);
+    await shot(page, info, 'architecture-system-parts');
+
+    // Fit frames every card.
+    await fit(page);
+    const frame = (await page.locator('.archb-scroll').boundingBox())!;
+    for (const one of await page.locator('.archb-card').all()) {
+      const box = (await one.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(frame.x - 1);
+      expect(box.y).toBeGreaterThanOrEqual(frame.y - 1);
+      expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width + 1);
+      expect(box.y + box.height).toBeLessThanOrEqual(frame.y + frame.height + 1);
+    }
+    // A pan keeps the new place in the address, and a reload opens at it.
+    const panned = await pan(page);
+    await page.reload();
+    await expect(card(page, api)).toBeVisible();
+    near(await settled(page), panned);
+
+    // Each worker of the same name opens the board of its own repository, and the browser's back returns to the same
+    // place of the overview.
+    for (const [id, repositoryId] of [[ledgerWorker, sample.ledger.id], [billingWorker, sample.billing.id]] as const) {
+      await card(page, id).locator('.archb-card-open').click();
+      await expect(page).toHaveURL(new RegExp(`/r/${repositoryId}/design/architecture\\?at=a%3Aworker&`));
+      await expect(page.locator('.archb-crumbs').getByText('Worker', exact)).toBeVisible();
+      expect(place(page).get('combined')).toBe(`${sample.storefront.id},${sample.billing.id},${sample.ledger.id},${sample.small.id}`);
+      await page.goBack();
+      await expect(card(page, id)).toBeVisible();
+      near(await settled(page), panned);
+    }
+    await page.goForward();
+    await expect(page).toHaveURL(new RegExp(`/r/${sample.billing.id}/design/architecture\\?at=a%3Aworker&`));
+
+    // The selection travels too: the visible way back returns to the same place with the same card selected.
+    await page.goBack();
+    await expect(card(page, ledgerWorker)).toBeVisible();
+    await card(page, ledgerWorker).locator('.archb-card-main').click();
+    await expect.poll(() => place(page).get('sel')).toBe(ledgerWorker);
+    const details = page.locator('.archb-panel.arch-system-card');
+    const before = await settled(page);
+    await details.getByRole('button', { name: `Open the board of ${sample.ledger.name}`, ...exact }).click();
+    await expect(page).toHaveURL(new RegExp(`/r/${sample.ledger.id}/design/architecture\\?at=a%3Aworker&`));
+    expect([place(page).get('csel'), place(page).get('cview')]).toEqual([ledgerWorker, expect.any(String)]);
+    await page.locator('[data-combined-back]').click();
+    await expect(card(page, ledgerWorker)).toHaveClass(/selected/);
+    await expect(details).toBeVisible();
+    near(await settled(page), before);
+    expect(site.control.jobs()).toHaveLength(0);
+    expect(site.calls()).not.toContain('StartArchitectureAnalysis');
+  });
+
+  test('the overview joins the host that two repositories call into one card, keeps apart what only shares a label, and drops a card with its last caller', async ({ page, site }, info) => {
+    await page.goto(site.page(sample.ledger.id, `with=${sample.storefront.id},${sample.billing.id},${sample.small.id}`));
+    const shared = card(page, 'service x:host:api.payments.example'), other = card(page, 'service x:host:payments.ledger.example');
+    // Storefront and Billing call the same host under two labels, so it is one card that names both, with an arrow from each.
+    await expect(shared).toContainText(`Payments · ${sample.storefront.name} + ${sample.billing.name}`);
+    await expect(arrow(page, web, 'service x:host:api.payments.example')).toHaveCount(1);
+    await expect(arrow(page, api, 'service x:host:api.payments.example')).toHaveCount(1);
+    // Ledger calls another host with the same label, and holds a table with the label of Billing's table: four cards.
+    await expect(other).toContainText(`Payments · ${sample.ledger.name}`);
+    await expect(arrow(page, ledgerWorker, 'service x:host:payments.ledger.example')).toHaveCount(1);
+    await expect(card(page, part(sample.billing.id, 't:orders'))).toContainText(`Orders · ${sample.billing.name}`);
+    await expect(card(page, part(sample.ledger.id, 't:orders'))).toContainText(`Orders · ${sample.ledger.name}`);
+    // The shared libraries of each repository, named with it, and the repository without a saved graph adds nothing.
+    await expect(card(page, part(sample.storefront.id, 'a:ui'))).toContainText(`Shared components · ${sample.storefront.name}`);
+    await expect(card(page, part(sample.billing.id, 'a:orders'))).toContainText(`Order rules · ${sample.billing.name}`);
+    await expect(page.locator(`.archb-card[data-id^="${sample.small.id} "]`)).toHaveCount(0);
+    await shot(page, info, 'architecture-system-outside');
+
+    // Without Billing, the card stays for Storefront alone, and the arrow of Billing goes. A reload agrees.
+    await choose(page, sample.billing.name);
+    expect(place(page).get('with')).toBe(`${sample.storefront.id},${sample.small.id}`);
+    await expect(shared).toContainText(`Payments · ${sample.storefront.name}`);
+    await expect(shared).not.toContainText(sample.billing.name);
+    await expect(arrow(page, api, 'service x:host:api.payments.example')).toHaveCount(0);
+    await page.reload();
+    await expect(shared).toContainText(`Payments · ${sample.storefront.name}`);
+    await expect(card(page, part(sample.billing.id, 't:orders'))).toHaveCount(0);
+    // Without Storefront too, no chosen repository calls the host, and its card goes. Ledger's own card stays.
+    await choose(page, sample.storefront.name);
+    expect(place(page).get('with')).toBe(sample.small.id);
+    await expect(shared).toHaveCount(0);
+    await expect(other).toContainText(`Payments · ${sample.ledger.name}`);
+    await page.reload();
+    await expect(other).toBeVisible();
+    await expect(shared).toHaveCount(0);
+    // Back brings Storefront and the card back.
+    await page.goBack();
+    await expect(shared).toContainText(`Payments · ${sample.storefront.name}`);
+    expect(site.control.jobs()).toHaveLength(0);
+  });
+
+  test('the tour runs across the linked call into the other repository, names the repository of every step, and leaves with a deselected repository', async ({ page, site }, info) => {
+    await page.goto(site.page(sample.storefront.id, chosen));
+    await expect(card(page, api)).toBeVisible();
+    const tour = arch(page).locator('[data-combined-tour]');
+    await expect(tour).toBeEnabled();
+
+    // The list of flows is grouped by repository, and the crossing flow has its own group. The flow of Ledger has the
+    // name of the flow of Storefront, and no call joins them.
+    await arch(page).getByRole('button', { name: 'Flows', ...exact }).click();
+    const menu = page.locator('[role="menu"]');
+    await expect(menu.locator('.menu-label')).toHaveText([sample.storefront.name, sample.billing.name, sample.ledger.name, 'Across repositories']);
+    await expect(menu.getByRole('menuitem', { name: 'Place an order → Store an order', ...exact })).toHaveCount(1);
+    await expect(menu.getByRole('menuitem', { name: /→/ })).toHaveCount(1);
+    // A flow of one repository plays on the board of that repository, inside the combined view.
+    await menu.getByRole('menuitem', { name: 'Place an order', ...exact }).first().click();
+    await expect(page).toHaveURL(new RegExp(`/r/${sample.storefront.id}/design/architecture\\?flow=checkout&combined=`));
+    await expect(page.getByRole('region', { name: 'Flow: Place an order', ...exact })).toContainText('Step 1 of 2');
+    await page.goBack();
+    await expect(tour).toBeEnabled();
+
+    const strip = page.locator('.arch-system-tour');
+    const repo = strip.locator('[data-step-repository]'), label = strip.locator('[data-step-label]');
+    await tour.click();
+    expect([place(page).get('xflow'), place(page).get('xstep')]).toEqual([`${sample.storefront.id}/checkout>${sample.billing.id}/store-order`, '1']);
+    await expect(repo).toHaveText(sample.storefront.name);
+    await expect(label).toHaveText('submitOrder');
+    await expect(card(page, web)).toHaveAttribute('data-mark', 'current');
+    await strip.getByRole('button', { name: 'Next step', ...exact }).click();
+    await expect(label).toHaveText('placeOrder');
+    await strip.getByRole('button', { name: 'Next step', ...exact }).click();
+    // The crossing step: the endpoint of Billing that the call of the website reaches, on the interface.
+    await expect(repo).toHaveText(sample.billing.name);
+    await expect(label).toHaveText('POST /orders');
+    await expect(strip.locator('[data-step-crossing]')).toHaveText(`Crosses into ${sample.billing.name}`);
+    await expect(card(page, api)).toHaveAttribute('data-mark', 'current');
+    await expect(card(page, web)).not.toHaveAttribute('data-mark', 'current');
+    await shot(page, info, 'architecture-system-tour');
+
+    // A reload, back and forward return to the same step.
+    await page.reload();
+    await expect(label).toHaveText('POST /orders');
+    await page.goBack();
+    await expect(label).toHaveText('placeOrder');
+    await page.goForward();
+    await expect(label).toHaveText('POST /orders');
+
+    // The step opens in the board of its own repository, where the saved flow plays, and the way back returns to the step.
+    await strip.locator('[data-step-open]').click();
+    await expect(page).toHaveURL(new RegExp(`/r/${sample.billing.id}/design/architecture\\?flow=store-order&step=1&`));
+    expect(place(page).get('cxstep')).toBe('3');
+    await expect(page.getByRole('region', { name: 'Flow: Store an order', ...exact })).toContainText('Step 1 of 3');
+    await page.locator('[data-combined-back]').click();
+    await expect(label).toHaveText('POST /orders');
+
+    // Without Billing, its steps and the crossing flow go at once, and a reload agrees. Back brings them back.
+    await choose(page, sample.billing.name);
+    expect([place(page).get('with'), place(page).get('xflow'), place(page).get('xstep')]).toEqual([`${sample.ledger.id},${sample.small.id}`, null, null]);
+    await expect(strip).toHaveCount(0);
+    await expect(tour).toBeDisabled();
+    await expect(card(page, api)).toHaveCount(0);
+    await page.reload();
+    await expect(card(page, web)).toBeVisible();
+    await expect(strip).toHaveCount(0);
+    await arch(page).getByRole('button', { name: 'Flows', ...exact }).click();
+    await expect(page.locator('.menu-label')).toHaveText([sample.storefront.name, sample.ledger.name]);
+    await page.keyboard.press('Escape');
+    await page.goBack();
+    await expect(label).toHaveText('POST /orders');
+
+    // The tour only read: nothing was analysed, and no agent was asked.
+    expect(site.control.jobs()).toHaveLength(0);
+    expect(site.calls()).not.toContain('StartArchitectureAnalysis');
+    expect(site.calls()).not.toContain('AskArchitecture');
   });
 });

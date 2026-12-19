@@ -9,6 +9,7 @@ import type {
   ArchitectureBoard, ArchitectureCard, ArchitectureCorrectionKind, ArchitectureHit, ArchitectureItem,
   ArchitectureLinkKind, ArchitectureReviewFinding, ArchitectureScreen, ArchitectureStatus, GetArchitectureConnectionResponse,
 } from '@lgtm/api/architecture';
+import type { BoardPoint } from './canvas';
 
 /**
  * Why a card is highlighted.
@@ -82,6 +83,10 @@ export interface BoardViewProps {
   onAsk?(itemIds: string[]): void;
   /** The context menu of a card with a path asks to open its source. */
   onOpenSource?(path: string, line: number): void;
+  /** A place to open the board at instead of fitting it, such as a place that the address kept. */
+  view?: BoardPoint | null;
+  /** The place of the board after the person moved or zoomed it, or null while the board is fitted. */
+  onView?(view: BoardPoint | null): void;
 }
 
 /**

@@ -4108,6 +4108,24 @@ export declare type ArchitectureSystemLink = Message<"lgtm.v1.ArchitectureSystem
    * @generated from field: lgtm.v1.ArchitectureLinkKind kind = 9;
    */
   kind: ArchitectureLinkKind;
+
+  /**
+   * The deployable part of the calling repository that sends the calls: a card of its system view
+   * that is an area of the kind interface, service or worker, or an area of no kind whose files run
+   * in one process. It is the card `from` when that card is such an area, or else the one such area
+   * of the process of the calls. Empty when neither names one deployable part.
+   *
+   * @generated from field: string from_part = 10;
+   */
+  fromPart: string;
+
+  /**
+   * The deployable part of the answering repository that answers the calls, by the same rule, from
+   * the card `to` and the process of the endpoint.
+   *
+   * @generated from field: string to_part = 11;
+   */
+  toPart: string;
 };
 
 /**

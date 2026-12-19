@@ -948,3 +948,49 @@ test('a design review reads the newest blueprint, refuses a second job, and turn
   const undone = (await api.undoArchitectureBlueprint({ repositoryId }, key())).blueprint!;
   assert.deepEqual([undone.version, undone.review!.stale], [1, false]);
 });
+
+test('a combined view names the deployable part at each end of a link, and the part of a shared folder through its process', async () => {
+  const { api, control } = open({ stepMs: 0, combined: true });
+  const { system } = await api.getArchitectureSystem({ repositoryIds: [sample.storefront.id, sample.billing.id, sample.ledger.id, sample.small.id] });
+  const [storefront, billing, ledger, fieldnotes] = system!.parts;
+  assert.deepEqual(ids(billing!.board!.cards.filter((card) => card.kind === Kind.AREA)), ['a:api', 'a:worker', 'a:orders']);
+  assert.deepEqual(ids(ledger!.board!.cards.filter((card) => card.kind === Kind.AREA)), ['a:worker']);
+  // The interface wakes the worker: a link inside Billing between its own two parts, which the overview draws too.
+  assert.ok(billing!.board!.links.some((one) => one.from === 'a:api' && one.to === 'a:worker'));
+  assert.ok(storefront!.board && !storefront!.missing);
+  assert.deepEqual([fieldnotes!.missing, fieldnotes!.board], [true, undefined]);
+  // POST /orders of the website is answered in the shared folder internal/orders, whose file runs in the interface.
+  // The link ends on the folder's card, and its part is the interface, not the worker.
+  assert.equal(system!.links.length, 1);
+  const link = system!.links[0]!;
+  assert.deepEqual([link.fromRepositoryId, link.from, link.fromPart, link.toRepositoryId, link.to, link.toPart, link.label],
+    [sample.storefront.id, 'a:web', 'a:web', sample.billing.id, 'a:orders', 'a:api', 'POST /orders']);
+  assert.deepEqual(link.calls.map((one) => [one.path, one.endpoint]), [['web/src/api/orders.ts', 'e:POST /orders']]);
+  // The saved flows that the page joins across that call: the website's flow ends in the file of the call, and the
+  // interface's flow starts at the endpoint that the call reaches.
+  const flows = async (part: typeof storefront) => (await api.getArchitectureGraph({ repositoryId: part!.repositoryId, graphId: part!.board!.graphId })).graph!.flows;
+  const checkout = (await flows(storefront)).find((flow) => flow.id === 'checkout')!;
+  assert.equal(checkout.steps.at(-1)!.itemId, 's:web/src/api/orders.ts#placeOrder');
+  assert.equal((await flows(billing)).find((flow) => flow.id === 'store-order')!.steps[0]!.itemId, 'e:POST /orders');
+  assert.equal(control.jobs().length, 0);
+});
+
+test('a combined view carries the stores and the hosts of each system view with their identity, which the website joins only on the same host', async () => {
+  const { api, control } = open({ stepMs: 0, combined: true });
+  const outside = async (ids: string[]) => (await api.getArchitectureSystem({ repositoryIds: ids })).system!.parts.map((part) => [part.repositoryId,
+    (part.board?.uses ?? []).map((card) => [card.id, card.label, card.detailKind]),
+    (part.board?.links ?? []).filter((link) => /^(t|x):/.test(link.to)).map((link) => link.from + '>' + link.to)]);
+  // Storefront and Billing call the same host under two labels. Ledger calls another host with the label of Storefront's,
+  // and holds a table with the label of Billing's table. A repository without a saved graph carries nothing.
+  assert.deepEqual(await outside([sample.storefront.id, sample.billing.id, sample.ledger.id, sample.small.id]), [
+    [sample.storefront.id, [['x:host:api.payments.example', 'Payments', 'host']], ['a:web>x:host:api.payments.example']],
+    [sample.billing.id, [['t:orders', 'Orders', 'table'], ['x:host:api.payments.example', 'Payment provider', 'host']],
+      ['a:orders>t:orders', 'a:worker>t:orders', 'a:api>x:host:api.payments.example']],
+    [sample.ledger.id, [['t:orders', 'Orders', 'table'], ['x:host:payments.ledger.example', 'Payments', 'host']], ['a:worker>t:orders', 'a:worker>x:host:payments.ledger.example']],
+    [sample.small.id, [], []],
+  ]);
+  // Without Billing, only Storefront calls the payment host.
+  const fewer = await outside([sample.ledger.id, sample.storefront.id]);
+  assert.deepEqual(fewer.flatMap(([, uses]) => (uses as string[][]).filter(([id]) => id === 'x:host:api.payments.example')).length, 1);
+  assert.equal(control.jobs().length, 0);
+});

@@ -27,6 +27,8 @@ type WebRequest struct {
 	Line            uint32
 	// Card is the card of the system view that holds the file of the request.
 	Card string
+	// Process is the label of the process of the file, or empty when it is shared or unknown.
+	Process string
 }
 
 // WebEndpoint is one web endpoint of a graph.
@@ -39,6 +41,8 @@ type WebEndpoint struct {
 	// Label is the method and the address, such as POST /orders.
 	Label string
 	Route webaddress.Route
+	// Process is the label of the process of the endpoint, or empty when it is shared or unknown.
+	Process string
 }
 
 // ProcedureCall is one remote procedure call of a graph, named by its full procedure, that no
@@ -59,6 +63,8 @@ type ProcedureCall struct {
 	Line            uint32
 	// Card is the card of the system view that holds the file of the call.
 	Card string
+	// Process is the label of the process of the file, or empty when it is shared or unknown.
+	Process string
 }
 
 // ProcedureHandler is one remote procedure that code of the checkout handles.
@@ -71,6 +77,8 @@ type ProcedureHandler struct {
 	Card string
 	// Label is the short name, such as OrderService.PlaceOrder.
 	Label string
+	// Process is the label of the process of the endpoint, or empty when it is shared or unknown.
+	Process string
 }
 
 // SystemFacts lists the facts of the graph that a view of several repositories joins. It reads the
@@ -100,7 +108,7 @@ func (g *Graph) SystemFacts() SystemFacts {
 			if len(route.Segments) == 0 {
 				continue
 			}
-			facts.Endpoints = append(facts.Endpoints, WebEndpoint{Item: g.n[en].id, Card: g.n[g.topOf(en)].id, Label: g.n[en].label, Route: route})
+			facts.Endpoints = append(facts.Endpoints, WebEndpoint{Item: g.n[en].id, Card: g.n[g.topOf(en)].id, Label: g.n[en].label, Route: route, Process: g.processLabel(en)})
 		case rpc:
 			procedure := webaddress.ProcedurePath(ep.GetAddress())
 			if procedure == "" {
@@ -110,7 +118,7 @@ func (g *Graph) SystemFacts() SystemFacts {
 				declaredOnly[ep.GetId()] = procedure
 				continue
 			}
-			facts.Handlers = append(facts.Handlers, ProcedureHandler{Procedure: procedure, Item: g.n[en].id, Card: g.n[g.topOf(en)].id, Label: g.n[en].label})
+			facts.Handlers = append(facts.Handlers, ProcedureHandler{Procedure: procedure, Item: g.n[en].id, Card: g.n[g.topOf(en)].id, Label: g.n[en].label, Process: g.processLabel(en)})
 		}
 	}
 	for _, rc := range g.scan.GetRemoteCalls() {
@@ -121,8 +129,8 @@ func (g *Graph) SystemFacts() SystemFacts {
 		if !ok || g.fileNode[fi] < 0 {
 			continue
 		}
-		card := g.n[g.topOf(g.fileNode[fi])].id
-		call := ProcedureCall{Method: rc.GetMethod(), Address: rc.GetAddress(), Path: rc.GetPath(), Line: rc.GetLine(), Card: card}
+		card, process := g.n[g.topOf(g.fileNode[fi])].id, g.processLabel(g.fileNode[fi])
+		call := ProcedureCall{Method: rc.GetMethod(), Address: rc.GetAddress(), Path: rc.GetPath(), Line: rc.GetLine(), Card: card, Process: process}
 		if procedure, ok := declaredOnly[rc.GetEndpointId()]; ok {
 			// The scan joined the call with a declaration of the contract. Only an exact join names
 			// the procedure for certain.
@@ -139,7 +147,7 @@ func (g *Graph) SystemFacts() SystemFacts {
 			call.Procedure = procedure
 			facts.Calls = append(facts.Calls, call)
 		}
-		facts.Requests = append(facts.Requests, WebRequest{Method: rc.GetMethod(), Address: rc.GetAddress(), Path: rc.GetPath(), Line: rc.GetLine(), Card: card})
+		facts.Requests = append(facts.Requests, WebRequest{Method: rc.GetMethod(), Address: rc.GetAddress(), Path: rc.GetPath(), Line: rc.GetLine(), Card: card, Process: process})
 	}
 	return facts
 }

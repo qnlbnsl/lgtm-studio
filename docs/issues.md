@@ -5523,4 +5523,6 @@ The code is the same on `dev`, and more tests that keep a place in the address m
 A fix stops the loop when the document is gone, or cancels the frame when the test environment ends.
 The problem is the same in every mode, because it is in the tests of the website.
 
+A later run on 2026-12-19 showed the same failure as "cancelAnimationFrame is not defined", from the cleanup of an effect that runs after the environment of the test is gone, so the cause is wider than `restoreScroll`.
+
 State: open.

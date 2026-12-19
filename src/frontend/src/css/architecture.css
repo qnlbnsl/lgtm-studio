@@ -250,3 +250,10 @@ body:has(.studio-launch) .arch-ask {
 .arch-system-card .archb-panel-body { display: grid; align-content: start; gap: var(--space-2); }
 .arch-system-card .archb-panel-body p { margin: 0; overflow-wrap: anywhere; }
 .arch-system-card .archb-panel-body .btn { justify-self: start; }
+
+/* The tour across repositories: the flow, the step with the repository that holds it, and the buttons, which wrap on a phone. */
+.arch-strip.arch-system-tour { flex-wrap: wrap; background: var(--color-raised); }
+.arch-system-tour p { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.arch-system-tour-step { flex: 1 1 16rem; }
+.arch-system-tour [data-step-repository] { font-weight: 600; color: var(--color-muted); }
+.arch-system-tour-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-left: auto; }

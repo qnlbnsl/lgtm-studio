@@ -9,6 +9,9 @@
 //   Dockside itself does not answer, and handles the one remote procedure that Dockside calls through
 //   its copy of the Notices contract, for the combined view of several repositories.
 // A fixture file adds a fourth repository, `fixture`, which holds the graph of that file.
+// The option `combined` adds three repositories with saved graphs for the deployable parts of a combined view, and for
+// its flows across repositories: `storefront`, a website; `billing`, an interface for programs and a worker; and
+// `ledger`, with a worker named like the one of `billing`.
 //
 // The workspace also answers what the page needs beside the graph: the clients, the repositories,
 // the main checkout of each repository and its source files, the accounts of the agent, and the
@@ -31,13 +34,15 @@ import { SignInMachineState, SignInService } from '@lgtm/api/signins';
 import { sampleArchitecture, type Account, type ArchitectureRepository } from './architecture.ts';
 import type { GraphFixture } from './architecture-fixture.ts';
 import type { GraphModel } from './architecture-graph.ts';
-import { docksideModel, fieldnotesModel, noticesModel } from './architecture-sample.ts';
+import { billingModel, docksideModel, fieldnotesModel, ledgerModel, noticesModel, storefrontModel } from './architecture-sample.ts';
 
 export interface WorkspaceOptions {
   /** The milliseconds of one step of a job. 0 means that only `control.advance()` moves a job. */
   stepMs?: number;
   /** The parsed fixture file, when one is given. */
   fixture?: GraphFixture | undefined;
+  /** True adds the repositories of a combined view with deployable parts: `storefront`, `billing` and `ledger`. */
+  combined?: boolean | undefined;
 }
 
 /** The identifiers of the sample workspace, for tests and for the README. */
@@ -51,6 +56,12 @@ export const architectureSample = {
   small: { id: 'fieldnotes', name: 'Fieldnotes (no graph yet)' },
   /** A repository with a saved graph of a service that answers a request of `dockside`. */
   notices: { id: 'notices', name: 'Notices (saved graph)' },
+  /** A website that sends POST /orders. It exists only with the option `combined`. */
+  storefront: { id: 'storefront', name: 'Storefront' },
+  /** An interface for programs that answers POST /orders, and a worker. It exists only with the option `combined`. */
+  billing: { id: 'billing', name: 'Billing' },
+  /** A worker named like the worker of `billing`. It exists only with the option `combined`. */
+  ledger: { id: 'ledger', name: 'Ledger' },
   /** The repository of a fixture file. It exists only when a fixture is given. */
   fixture: { id: 'fixture', name: 'Fixture graph' },
   /** The account that the agent can use on the client. */
@@ -99,6 +110,11 @@ export function architectureWorkspace(options: WorkspaceOptions = {}) {
     { ...sample.fresh, model: docksideModel },
     { ...sample.small, model: fieldnotesModel },
     { ...sample.notices, model: noticesModel, saved: true },
+    ...(options.combined ? [
+      { ...sample.storefront, model: storefrontModel, saved: true },
+      { ...sample.billing, model: billingModel, saved: true },
+      { ...sample.ledger, model: ledgerModel, saved: true },
+    ] : []),
     ...(options.fixture ? [{ ...sample.fixture, fixture: options.fixture }] : []),
   ].map((repository) => ({ ...repository, checkout: { place: { case: 'folderId', value: 'folder-' + repository.id } }, clientId: sample.client.id, clientName: sample.client.name }));
   const models = new Map<string, GraphModel>();

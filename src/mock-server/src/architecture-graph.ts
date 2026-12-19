@@ -211,10 +211,10 @@ export interface GraphReader {
 
 /** What a combined view of several repositories reads from one graph. */
 export interface SystemFacts {
-  requests: { method: string; address: string; path: string; line: number; card: string }[];
-  endpoints: { item: string; card: string; label: string; method: string; address: string }[];
-  calls: { procedure: string; address: string; path: string; line: number; card: string }[];
-  handlers: { procedure: string; item: string; card: string; label: string }[];
+  requests: { method: string; address: string; path: string; line: number; card: string; process: string }[];
+  endpoints: { item: string; card: string; label: string; method: string; address: string; process: string }[];
+  calls: { procedure: string; address: string; path: string; line: number; card: string; process: string }[];
+  handlers: { procedure: string; item: string; card: string; label: string; process: string }[];
 }
 
 /** Where a graph belongs and what was scanned. */
@@ -668,16 +668,16 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
     systemFacts: () => ({
       requests: (model.requests ?? []).flatMap((request) => {
         const from = nodes.get(request.from);
-        return from ? [{ method: request.method, address: request.address, path: from.path ?? '', line: request.line, card: topCard(from) }] : [];
+        return from ? [{ method: request.method, address: request.address, path: from.path ?? '', line: request.line, card: topCard(from), process: processLabel(from) }] : [];
       }),
       endpoints: all.filter((node) => node.kind === Kind.ENDPOINT && node.method && node.address)
-        .map((node) => ({ item: node.id, card: topCard(node), label: node.label, method: node.method!, address: node.address! })),
+        .map((node) => ({ item: node.id, card: topCard(node), label: node.label, method: node.method!, address: node.address!, process: processLabel(node) })),
       calls: (model.procedureCalls ?? []).flatMap((call) => {
         const from = nodes.get(call.from);
-        return from ? [{ procedure: call.procedure, address: call.address, path: from.path ?? '', line: call.line, card: topCard(from) }] : [];
+        return from ? [{ procedure: call.procedure, address: call.address, path: from.path ?? '', line: call.line, card: topCard(from), process: processLabel(from) }] : [];
       }),
       handlers: all.filter((node) => node.kind === Kind.ENDPOINT && node.procedure)
-        .map((node) => ({ procedure: node.procedure!, item: node.id, card: topCard(node), label: node.label })),
+        .map((node) => ({ procedure: node.procedure!, item: node.id, card: topCard(node), label: node.label, process: processLabel(node) })),
     }),
     has: (itemId) => nodes.has(itemId),
     summary: () => ({

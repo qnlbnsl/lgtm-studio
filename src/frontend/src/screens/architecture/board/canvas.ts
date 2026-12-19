@@ -56,6 +56,16 @@ export function prefersReducedMotion(): boolean {
  */
 export interface Camera { x: number; y: number; k: number }
 
+/** A camera that does not depend on the size of the window: the point of the picture in the middle of it, and the zoom. */
+export interface BoardPoint { cx: number; cy: number; k: number }
+
+/** The point of the picture in the middle of a window, rounded so that an address keeps it short. */
+export const pointOf = (cam: Camera, view: { w: number; h: number }): BoardPoint =>
+  ({ cx: Math.round((view.w / 2 - cam.x) / cam.k), cy: Math.round((view.h / 2 - cam.y) / cam.k), k: Math.round(cam.k * 1000) / 1000 });
+/** The camera that puts a point of the picture in the middle of a window. */
+export const cameraAt = (point: BoardPoint, view: { w: number; h: number }): Camera =>
+  ({ k: point.k, x: Math.round(view.w / 2 - point.cx * point.k), y: Math.round(view.h / 2 - point.cy * point.k) });
+
 /** The point of the picture under a point of the window. */
 export const toWorld = (cam: Camera, sx: number, sy: number): { x: number; y: number } => ({ x: (sx - cam.x) / cam.k, y: (sy - cam.y) / cam.k });
 /** The point of the window over a point of the picture. */
@@ -128,6 +138,8 @@ export interface BoardCanvas {
   hold(): void;
   /** Move the picture by a part of the window towards the rest of it. */
   onward(): void;
+  /** True once the person moved or zoomed the open board, false while it is fitted, and null before it opened. */
+  held(): boolean | null;
 }
 
 export interface ViewSize { w: number; h: number }
@@ -156,8 +168,10 @@ export function useViewSize(): { view: RefObject<HTMLDivElement | null>; size: V
  * `key` names the board. A new key opens the board with every card in the window, or on `home` when the board is too large.
  * Until the person moves or zooms, the picture is fitted again whenever the window or the picture changes its size.
  * After that, a new size of the window keeps the point of the picture that was in the middle of the window in its middle.
+ * `start` is a place that a board opens at instead, such as the place that an address kept. The person then holds it.
  */
-export function useBoardCanvas(view: RefObject<HTMLDivElement | null>, size: ViewSize, width: number, height: number, key: string, home: Rect | null): BoardCanvas {
+export function useBoardCanvas(view: RefObject<HTMLDivElement | null>, size: ViewSize, width: number, height: number, key: string, home: Rect | null,
+  start: BoardPoint | null = null): BoardCanvas {
   const [camera, setCamera] = useState<Camera>({ x: 0, y: 0, k: 1 });
   const [part, setPart] = useState(false);
   // The camera that the last request asked for. Two requests can arrive between two draws, such as two turns of a wheel,
@@ -219,7 +233,15 @@ export function useBoardCanvas(view: RefObject<HTMLDivElement | null>, size: Vie
     const before = last.current;
     last.current = size;
     if (!width || !size.w || !size.h) return;
-    if (opened.current !== key) { opened.current = key; auto.current = 'open'; }
+    if (opened.current !== key) {
+      opened.current = key;
+      auto.current = 'open';
+      if (start) {
+        auto.current = null; setPart(false); placed.current = null;
+        jump(keepInside(cameraAt({ ...start, k: clamp(start.k, MIN_ZOOM, MAX_ZOOM) }, size), size, width, height));
+        return;
+      }
+    }
     if (auto.current) { place(auto.current); return; }
     // The person took over: the point in the middle of the window stays in its middle.
     if (before.w && before.h && (before.w !== size.w || before.h !== size.h)) {
@@ -258,6 +280,7 @@ export function useBoardCanvas(view: RefObject<HTMLDivElement | null>, size: Vie
   const beyond = !part ? null : wide ? 'right' : tall ? 'below' : null;
   return {
     view, camera, zoom: camera.k, beyond, now: () => asked.current.k, current: () => asked.current, hold, zoomAt, pan,
+    held: () => (opened.current === key && width && size.w && size.h ? auto.current === null : null),
     place(cam) {
       hold();
       jump(keepInside({ ...cam, k: clamp(cam.k, MIN_ZOOM, MAX_ZOOM) }, size, width, height));
