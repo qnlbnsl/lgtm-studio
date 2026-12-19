@@ -7251,6 +7251,21 @@
   },
   "architecture.entries.none": "The scan found no entry points.",
   "architecture.changes.none": "No files changed since the previous graph.",
+  "architecture.changes.board": "Recent work board",
+  "architecture.changes.highlight": "Highlight changes",
+  "architecture.changes.asked": "Asked for",
+  "architecture.changes.done": "Done",
+  "architecture.changes.other": "Other changes",
+  "architecture.changes.task": "Task {label}: {title}",
+  "architecture.changes.files": {
+    "one": "{count} changed file",
+    "other": "{count} changed files"
+  },
+  "architecture.changes.on_board": {
+    "one": "Recent work: {count} changed file, grouped by task.",
+    "other": "Recent work: {count} changed files, grouped by task."
+  },
+  "architecture.board.card.change_note": "Change: {note}",
   "architecture.findings.none": "No health findings.",
   "architecture.findings.dismiss": "Not a problem",
   "architecture.findings.restore": "Bring back",

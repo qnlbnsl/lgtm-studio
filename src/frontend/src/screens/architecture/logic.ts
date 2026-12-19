@@ -8,10 +8,34 @@ import {
   ArchitectureAnalysis, ArchitectureFlowSchema, ArchitectureBasis, ArchitectureFailureKind, ArchitectureJobStage, ArchitectureJobState, ArchitectureLinkKind,
   type ArchitectureAnswer, type ArchitectureBoard, type ArchitectureCrumb, type ArchitectureEstimate, type ArchitectureFlow,
   type ArchitectureFlowStep, type ArchitectureFreshness, type ArchitectureGraphInfo, type ArchitectureJob, type ArchitectureState, type ArchitectureEvidence, type ArchitectureFinding, type ArchitectureScreen,
+  type ArchitectureChange, type ArchitectureGraph, type ArchitectureWork,
 } from '@lgtm/api/architecture';
 import { formatTokens, formatUsd } from '../../server/usage';
 import { t } from '../../texts';
 import { linkKey, type BoardMark } from './board/types';
+
+// ---- recent work -------------------------------------------------------------------------------------------
+
+/** One group of the recent changes: the changes that one task explains, or the other changes when `work` is absent. */
+export interface WorkGroup { work?: ArchitectureWork; changes: ArchitectureChange[] }
+
+/**
+ * The recent changes grouped by the task that explains them, in the order of the recent work, which puts the task of the
+ * newest commit first. The changes that no task explains come last, as the other changes.
+ */
+export function workGroups(graph: ArchitectureGraph): WorkGroup[] {
+  const groups: WorkGroup[] = graph.recentWork.map((work) => ({ work, changes: graph.recentChanges.filter((c) => c.taskId === work.taskId) }));
+  const known = new Set(graph.recentWork.map((work) => work.taskId));
+  const other = graph.recentChanges.filter((c) => !c.taskId || !known.has(c.taskId));
+  return [...groups.filter((g) => g.changes.length > 0), ...(other.length ? [{ changes: other }] : [])];
+}
+
+/** The items of the Recent work board: the changed files that the graph holds, grouped by task, at most `limit`. */
+export function recentBoardIds(graph: ArchitectureGraph | undefined, limit: number): string[] {
+  if (!graph) return [];
+  const ids = workGroups(graph).flatMap((group) => group.changes.map((change) => change.itemId).filter(Boolean));
+  return [...new Set(ids)].slice(0, limit);
+}
 
 // ---- which view ------------------------------------------------------------------------------------------
 

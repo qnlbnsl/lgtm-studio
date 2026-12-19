@@ -15,7 +15,7 @@ import type { SessionScope } from '../src/server/sync';
 import { linkKey } from '../src/screens/architecture/board/types';
 import {
   analysisOf, answerPointers, boardOf, cardFor, incompleteView, chainOf, costText, crossingText, failureText, fallbacks, firstWords, flowPointers, freshnessView, marksFor, pathAncestors, pathIn,
-  phaseOf, plain, sharedBoard, stepReach,
+  phaseOf, plain, recentBoardIds, sharedBoard, stepReach, workGroups,
 } from '../src/screens/architecture/logic';
 import { goBack, guided, HOME, lead, moveTo, placeAddress, readPlace, settle, WHOLE_ANSWER, writePlace } from '../src/screens/architecture/place';
 
@@ -206,6 +206,23 @@ describe('the address of a source location', () => {
   });
 });
 
+describe('the recent work', () => {
+  it('groups the changes under their tasks in the order of the work, and puts the other changes last', () => {
+    const graph = create(ArchitectureGraphSchema, {
+      recentWork: [{ taskId: 'new', label: '2.1' }, { taskId: 'old', label: '1.1' }, { taskId: 'none', label: '3.1' }],
+      recentChanges: [
+        { path: 'a.go', itemId: 'f:a.go', taskId: 'old' }, { path: 'b.go', itemId: 'f:b.go', taskId: '' },
+        { path: 'c.go', itemId: 'f:c.go', taskId: 'new' }, { path: 'gone.go', itemId: '', taskId: 'new' }, { path: 'd.go', itemId: 'f:d.go', taskId: 'unknown' },
+      ],
+    });
+    expect(workGroups(graph).map((g) => [g.work?.taskId ?? 'other', g.changes.map((c) => c.path)]))
+      .toEqual([['new', ['c.go', 'gone.go']], ['old', ['a.go']], ['other', ['b.go', 'd.go']]]);
+    expect(recentBoardIds(graph, 48)).toEqual(['f:c.go', 'f:a.go', 'f:b.go', 'f:d.go']);
+    expect(recentBoardIds(graph, 2)).toEqual(['f:c.go', 'f:a.go']);
+    expect(recentBoardIds(undefined, 48)).toEqual([]);
+  });
+});
+
 describe('the place in the address', () => {
   it('keeps the one focused board only while a flow or an answer plays', () => {
     const one = readPlace(new URLSearchParams('flow=screen:f:a.tsx&one=1&step=3'));
@@ -217,6 +234,19 @@ describe('the place in the address', () => {
     expect(lead(one, { flow: 'other', one: true }).one).toBe(true);
     expect(settle(one).one).toBe(false);
     expect(goBack(one).one).toBe(false);
+  });
+
+  it('keeps the Recent work board and the switch of the highlights', () => {
+    const recent = readPlace(new URLSearchParams('rw=1&hc=0'));
+    expect([recent.recent, recent.highlights]).toEqual([true, false]);
+    expect(writePlace(new URLSearchParams(), recent).toString()).toBe('rw=1&hc=0');
+    expect(writePlace(new URLSearchParams(), HOME).toString()).toBe('');
+    expect(readPlace(new URLSearchParams('')).highlights).toBe(true);
+    // A flow, an answer or a tour leads the board instead.
+    expect(readPlace(new URLSearchParams('rw=1&flow=f1')).recent).toBe(false);
+    expect(lead(recent, { flow: 'f1' }).recent).toBe(false);
+    expect(settle(recent).recent).toBe(false);
+    expect(settle(recent).highlights).toBe(false);
   });
 
   it('reads and writes every part, and keeps the keys of other features', () => {
