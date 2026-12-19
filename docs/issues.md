@@ -5079,3 +5079,17 @@ Studio checks worker results and the integrated screen identifiers before comple
 A paused review offers one more attempt under the existing requirements.
 The same decision appears at home, in the lead conversation and in the deliverables.
 Existing projects keep their saved workflow.
+
+## 2377. A voice add-on could not save its provider key
+
+On 2026-12-18, the Add-ons page reported a failed save before Studio contacted the provider.
+The OpenBao policy omitted the names used for add-on keys.
+The original voice tests used an in-memory store that accepted every name.
+
+The policy now lets the server create each replacement under a fresh name.
+It can read an individual value and permanently remove a retired one.
+It cannot list keys or overwrite a stored value.
+The local key store needs no change.
+
+State: Fixed in the OpenBao server policy.
+Tests cover both voice providers and the permissions on a disposable OpenBao installation.
