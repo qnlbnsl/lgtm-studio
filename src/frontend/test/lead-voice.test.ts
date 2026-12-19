@@ -55,6 +55,18 @@ function setup() {
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
+it('explains how to reconnect for voice before contacting the provider on an insecure page', () => {
+  vi.stubGlobal('isSecureContext', false);
+  vi.stubGlobal('navigator', {});
+  const socket = vi.fn();
+  vi.stubGlobal('WebSocket', socket);
+  const change = vi.fn();
+  const call = new VoiceCall(location.origin, new AbortController().signal, change);
+  call.start({ agentId: 'a', provider: 'studio-chatgpt-voice' });
+  expect(change).toHaveBeenCalledWith({ case: 'error', value: expect.stringMatching(/HTTPS.*localhost/) });
+  expect(socket).not.toHaveBeenCalled();
+});
+
 it('opens the microphone only after ready, gates muted audio, interrupts playback, and closes on sign-out', async () => {
   const f = setup();
   expect(f.media).not.toHaveBeenCalled();

@@ -22,7 +22,7 @@ site_url=''
 
 cleanup() {
     docker rm -fv "$project-site" "$project-hardening" "$project-scan" "$project-rules" "$project-tools" \
-        "$project-server" >/dev/null 2>&1 || true
+        "$project-server" "$project-relay" >/dev/null 2>&1 || true
     docker network rm "$project-net" >/dev/null 2>&1 || true
     docker image rm "$web_image" "$site_image" >/dev/null 2>&1 || true
     rm -rf -- "$work"
@@ -84,8 +84,7 @@ request() {
 }
 
 # The web server asks the server whether the website is open before it serves a page. The
-# stand-in server allows every page and answers nothing else, so a request of the website's
-# contract finds no server, as on a stack whose server is down.
+# stand-in checks the voice handshake and leaves ordinary contract calls unanswered.
 start_upstream() {
     docker network inspect "$project-net" >/dev/null 2>&1 && return 0
     docker network create "$project-net" >/dev/null &&
@@ -94,7 +93,10 @@ start_upstream() {
             --tmpfs /tmp -e XDG_DATA_HOME=/tmp -e XDG_CONFIG_HOME=/tmp --entrypoint sh "$caddy" -ec '
                 printf "%s\n" "{" "admin off" "auto_https off" "persist_config off" \
                     "servers {" "protocols h1 h2c" "}" "}" "http://:8080 {" \
-                    "handle /internal/website-access {" "respond 200" "}" "handle {" "abort" "}" "}" \
+                    "handle /internal/website-access {" "@upgrade header Upgrade *" "respond @upgrade 400" \
+                    "@blocked header X-Test-Blocked true" "respond @blocked 403" "respond 200" "}" \
+                    "handle /lgtm.v1.Voice/Call {" "@voice header Upgrade websocket" "respond @voice 401" \
+                    "respond 400" "}" "handle {" "abort" "}" "}" \
                     >/tmp/upstream.Caddyfile
                 exec caddy run --config /tmp/upstream.Caddyfile --adapter caddyfile' >/dev/null
 }
@@ -169,7 +171,7 @@ web_image_leaves_out_state() {
 
 web_image_serves_the_built_site() {
     ((built)) || return 1
-    start_site "$project-site" && [[ $(request /) == 200 ]] &&
+    start_site "$project-site" --network-alias web && [[ $(request /) == 200 ]] &&
         grep -Fq 'id="app"' "$work/body" && grep -Eq '<script([[:space:]]|>)' "$work/body" || return 1
     local asset
     local -a assets=()
@@ -182,6 +184,22 @@ web_image_serves_the_built_site() {
         esac
         [[ $(request "$asset") == 200 ]] || { printf '  Asset did not return 200. %s\n' "$asset"; return 1; }
     done
+}
+
+voice_handshake() {
+    curl --noproxy '*' --silent --show-error --http1.1 --max-time 4 --output /dev/null \
+        --header 'Connection: Upgrade' --header 'Upgrade: websocket' --header "X-Test-Blocked: $1" \
+        --header 'Sec-WebSocket-Version: 13' --header 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
+        --write-out '%{http_code}' "$site_url/lgtm.v1.Voice/Call"
+}
+
+web_image_preserves_voice_upgrade() {
+    [[ -n $site_url && $(voice_handshake true) == 403 && $(voice_handshake false) == 401 ]]
+}
+
+web_relay_preserves_voice_upgrade() {
+    local site_url
+    ((built)) && start_site "$project-relay" -e LGTM_WEBSITE_RELAY=1 && web_image_preserves_voice_upgrade
 }
 
 web_image_fixes_the_server_address() {
@@ -260,6 +278,8 @@ else
 fi
 check web_image_leaves_out_state
 check web_image_serves_the_built_site
+check web_image_preserves_voice_upgrade
+check web_relay_preserves_voice_upgrade
 check web_image_fixes_the_server_address
 check web_image_carries_the_rules
 check web_image_runs_unprivileged

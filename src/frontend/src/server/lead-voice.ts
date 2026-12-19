@@ -31,6 +31,7 @@ export class VoiceCall {
 
   start(start: Start) {
     if (this.closed || this.pending) return;
+    if (window.isSecureContext === false) return this.fail(t('voice.insecure'));
     try {
       const url = new URL(this.url + '/lgtm.v1.Voice/Call');
       if (!navigator.mediaDevices?.getUserMedia || url.origin !== location.origin || this.signal.aborted) {
