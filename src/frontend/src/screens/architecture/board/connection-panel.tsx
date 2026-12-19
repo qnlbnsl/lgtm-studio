@@ -14,7 +14,7 @@ function basisSentence(c: ArchitectureConnection): string {
   return c.reason ? t('architecture.board.connection.reason', { who, reason: c.reason }) : who;
 }
 
-export function ConnectionPanel({ connection, loading, page = 0, pageSize = 50, saving = false, onOpenSource, onNavigate, onHide, onPage, onClose }: ConnectionPanelProps) {
+export function ConnectionPanel({ connection, loading, page = 0, pageSize = 50, saving = false, onOpenSource, onNavigate, onHide, onAsk, onPage, onClose }: ConnectionPanelProps) {
   const from = connection?.from ?? null, to = connection?.to ?? null;
   const end = (card: ArchitectureCard) => <button type="button" class="archb-end" onClick={() => onNavigate(card.id)}><Icon name={cardIcon(card)} size={14} /><span>{cardTitle(card)}</span></button>;
   if (!connection || !from || !to) return <aside class="archb-panel" aria-label={t('architecture.board.connection.region')} aria-busy={loading ? 'true' : undefined}>
@@ -43,6 +43,7 @@ export function ConnectionPanel({ connection, loading, page = 0, pageSize = 50, 
     <div class="archb-panel-body">
       <div class="archb-panel-lead">
         <p class="archb-ends">{end(from)}<Icon name="arrow-right" size={14} /><span class="archb-sr">{t('architecture.board.connection.uses')}</span>{end(to)}</p>
+        {onAsk && <button type="button" class="btn sm" onClick={() => onAsk([from.id, to.id])}><Icon name="message-square" size={14} />{t('architecture.board.menu.ask_link')}</button>}
         <p class="archb-summary">{sentence([
           t('architecture.board.link.connections', { count: total }),
           list.length > 0 && observed > 0 && t('architecture.board.connection.count_observed', { count: observed }),

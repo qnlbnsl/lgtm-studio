@@ -611,6 +611,11 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
     const query = here.query.toString();
     go(sourcePath(repositoryId, info.checkout, path, line, query ? `${here.path}?${query}` : here.path));
   };
+  // The question names the items, at most 12, and gets the focus. Without items it is about the open board.
+  const askAbout = (ids: readonly string[]) => {
+    if (ids.length) setNamed((list) => [...list, ...ids.filter((id) => !list.includes(id))].slice(-12));
+    document.getElementById('arch-ask-field')?.focus();
+  };
   const openList = (name: PanelName | '') => setPlace((p) => ({ ...p, list: p.list === name ? '' : name }));
   // A list stays beside the board on a wide page. On a tight page it gives its room to what the person asked to see.
   const pick = (id: string) => {
@@ -671,14 +676,14 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
   const side = chat && !narrow ? chat
     : place.from && place.to
       ? <ConnectionPanel connection={connection} loading={connectionBusy} page={connectionPage} pageSize={50} saving={saving}
-          onOpenSource={openSource} onNavigate={(id) => void showItem(id, true)} onPage={setConnectionPage}
+          onOpenSource={openSource} onNavigate={(id) => void showItem(id, true)} onPage={setConnectionPage} onAsk={askAbout}
           onHide={(from, to) => correct({ kind: ArchitectureCorrectionKind.HIDE_LINK, itemId: from, toItemId: to })}
           onClose={() => setPlace((p) => ({ ...p, from: '', to: '' }))} />
       : place.item
         ? <ItemPanel item={item && plain(item.card?.id ?? '', rootId) === place.item ? item : null} loading={itemBusy} flows={flows}
             targets={targets} onTargetQuery={onTargetQuery} saving={saving} error={correctError}
             onNavigate={(id) => void showItem(id, true)} onOpenSource={openSource}
-            onAsk={(id) => { setNamed((list) => list.includes(id) ? list : [...list, id].slice(-12)); document.getElementById('arch-ask-field')?.focus(); }}
+            onAsk={(id) => askAbout([id])}
             onTrace={trace} onCorrect={correct} onRemoveCorrection={uncorrect} onFlow={play}
             onClose={() => setPlace((p) => ({ ...p, item: '' }))} />
         : null;
@@ -726,7 +731,7 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
           onUp={up}
           onLink={(from, to) => setPlace((p) => ({ ...p, from, to, item: '', chat: false }))}
           onPage={(page) => setPlace((p) => ({ ...p, page }))}
-          onCrumb={(id) => setPlace((p) => moveTo(p, plain(id, rootId)), true)} />
+          onCrumb={(id) => setPlace((p) => moveTo(p, plain(id, rootId)), true)} onAsk={askAbout} onOpenSource={openSource} />
       </BoardShell></div>
     </div>
     {boardError && board && <p class="arch-strip error" role="alert">{boardError}{' '}

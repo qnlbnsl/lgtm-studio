@@ -6,6 +6,8 @@ import { t } from '../../../texts';
 import { MAX_ZOOM, MIN_ZOOM, PAD, READABLE_ZOOM, toWorld, useBoardCanvas, useViewSize } from './canvas';
 import { LAYOUT_DEFAULTS, layoutBoard, nearestCard, type BoardLayout, type Direction, type LaidCard, type LaidLink } from './layout';
 import { linkKey, type BoardMark, type BoardViewProps } from './types';
+import { ContextMenu, type ContextAction } from './context-menu';
+import { copyText } from '../../../secure-context';
 import { badged, basisName, cardIcon, cardKind, cardTitle, partsText, sentence, statusName } from './words';
 import '../../../css/architecture-board.css';
 
@@ -92,7 +94,15 @@ function linkWords(link: ArchitectureLink, from: string, to: string): { title: s
   return { title, detail, name: sentence([t('architecture.board.link.name', { from, to }), detail]) };
 }
 
-export function BoardView({ board, selected, selectedLink = null, marks, markedLinks, dimUnmarked = false, busy = false, toolbar, empty, onSelect, onOpen, onUp, onLink, onPage, onCrumb }: BoardViewProps) {
+/** A file opens at its top, and a symbol, an endpoint or a store at its line, as the server's details panel opens them. */
+const opensSource = (card: ArchitectureCard): boolean => !!card.path
+  && (card.kind === Kind.FILE || ((card.kind === Kind.SYMBOL || card.kind === Kind.ENDPOINT || card.kind === Kind.STORE) && card.line > 0));
+
+/** What a context menu is about. */
+type MenuTarget = { kind: 'card'; id: string } | { kind: 'link'; from: string; to: string } | { kind: 'board' };
+interface OpenMenu { x: number; y: number; target: MenuTarget; origin: HTMLElement | null }
+
+export function BoardView({ board, selected, selectedLink = null, marks, markedLinks, dimUnmarked = false, busy = false, toolbar, empty, onSelect, onOpen, onUp, onLink, onPage, onCrumb, onAsk, onOpenSource }: BoardViewProps) {
   const key = board ? board.graphId + '|' + (board.focus?.id ?? '') + '|' + board.page : '';
   const { view, size } = useViewSize();
   // A small board is arranged for the room of its window. The arrangement follows the window until the person touches
@@ -127,12 +137,15 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
   const [cursor, setCursor] = useState<string | null>(null);
   const [linkHover, hoverLink] = useState<number | null>(null);
   const [linkFocus, focusLink] = useState<number | null>(null);
+  const [menu, openMenu] = useState<OpenMenu | null>(null);
+  const [copied, setCopied] = useState('');
+  useEffect(() => { if (!copied) return; const timer = setTimeout(() => setCopied(''), 4000); return () => clearTimeout(timer); }, [copied]);
   const [dragging, setDragging] = useState(false);
 
   // The card that the Tab key reaches: the selected card, or the last card that had the focus, or the first card.
   const tabStop = (cursor && layout.byId.has(cursor) ? cursor : null) ?? (selected && layout.byId.has(selected) ? selected : null) ?? layout.cards[0]?.id ?? null;
   useEffect(() => { if (selected && layout.byId.has(selected)) setCursor(selected); }, [selected, key]);
-  useLayoutEffect(() => { hover(null); hoverLink(null); focusLink(null); }, [key]);
+  useLayoutEffect(() => { hover(null); hoverLink(null); focusLink(null); openMenu(null); }, [key]);
 
   // Keep the selected card and the current step of a flow in sight.
   const current = useMemo(() => { if (marks) for (const [id, m] of marks) if (m.tone === 'current') return id; return null; }, [marks]);
@@ -293,6 +306,15 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.defaultPrevented || editable(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
     const done = () => e.preventDefault();
+    // The context-menu key, or Shift and F10, opens the menu of the arrow or the card with the focus, or else of the board.
+    if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+      const origin = e.target instanceof HTMLElement ? e.target : null;
+      const link = linkFocus !== null ? layout.links.find((l) => l.index === linkFocus) : undefined;
+      const target: MenuTarget = link ? { kind: 'link', from: link.from, to: link.to } : focused ? { kind: 'card', id: focused } : { kind: 'board' };
+      const box = (target.kind === 'card' ? cardButton(target.id) : origin ?? stage.current)?.getBoundingClientRect();
+      if (box) openMenu({ x: box.left + 8, y: box.top + Math.min(box.height, 32), target, origin });
+      return done();
+    }
     const direction = ARROWS[e.key];
     if (direction) {
       const from = focused ?? null;
@@ -332,6 +354,48 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
   const focusLabel = focusCard ? cardTitle(focusCard) : '';
   const label = (id: string) => { const c = cards.get(id); return c ? cardTitle(c) : id; };
 
+  const fromMenu = (e: MouseEvent, target: MenuTarget) => {
+    if (e.shiftKey) return;
+    e.preventDefault(); e.stopPropagation();
+    // The focus returns to the card, or to the board for an arrow and the background.
+    const origin = target.kind === 'card' ? cardButton(target.id) : stage.current?.querySelector<HTMLElement>('[data-card][tabindex="0"]') ?? null;
+    openMenu({ x: e.clientX, y: e.clientY, target, origin });
+  };
+  const copy = (text: string) => void copyText(text).then(() => setCopied(t('architecture.board.menu.copied', { text })), () => setCopied(''));
+  const menuActions = (target: MenuTarget): ContextAction[] => {
+    const out: (ContextAction | false | undefined)[] = [];
+    const around: (ContextAction | false)[] = [
+      !!parent && { id: 'up', label: t('architecture.board.menu.up'), icon: 'arrow-up', run: () => onUp() },
+      { id: 'fit', label: t('architecture.board.fit'), icon: 'maximize-2', run: () => canvas.fit() },
+    ];
+    if (target.kind === 'card') {
+      const card = cards.get(target.id);
+      if (!card) return [];
+      out.push(
+        card.children > 0 && { id: 'open', label: t('architecture.board.menu.open'), icon: 'chevron-right', run: () => onOpen(card.id) },
+        { id: 'details', label: t('architecture.board.menu.details'), icon: 'info', run: () => onSelect(card.id) },
+        !!onAsk && { id: 'ask', label: t('architecture.board.menu.ask'), icon: 'message-square', run: () => onAsk([card.id]) },
+        { id: 'copy-name', label: t('architecture.board.menu.copy_name'), icon: 'copy', run: () => copy(cardTitle(card)) },
+        !!card.path && { id: 'copy-path', label: t('architecture.board.menu.copy_path'), icon: 'copy', run: () => copy(card.path) },
+        !!onOpenSource && opensSource(card) && { id: 'source', label: t('architecture.board.menu.source'), icon: 'file-code', run: () => onOpenSource(card.path, card.line) },
+      );
+    } else if (target.kind === 'link') {
+      out.push(
+        { id: 'connections', label: t('architecture.board.menu.connections'), icon: 'link', run: () => onLink(target.from, target.to) },
+        !!onAsk && { id: 'ask', label: t('architecture.board.menu.ask_link'), icon: 'message-square', run: () => onAsk([target.from, target.to]) },
+      );
+    } else {
+      out.push(
+        !!onAsk && { id: 'ask', label: t('architecture.board.menu.ask_board'), icon: 'message-square', run: () => onAsk([]) },
+        { id: 'search', label: t('architecture.board.menu.search'), icon: 'search', run: () => stage.current?.closest('.archb')?.querySelector<HTMLInputElement>('[data-archb-search]')?.focus() },
+      );
+    }
+    return [...out, ...around].filter((a): a is ContextAction => !!a);
+  };
+  const menuLabel = (target: MenuTarget) => target.kind === 'card' ? t('architecture.board.menu.of', { label: label(target.id) })
+    : target.kind === 'link' ? t('architecture.board.menu.of', { label: t('architecture.board.link.title', { from: label(target.from), to: label(target.to) }) })
+    : t('architecture.board.menu.of', { label: focusLabel });
+
   const drawCard = (place: LaidCard) => {
     const card = cards.get(place.id)!;
     const inside = place.group === 'inside', mark = marks?.get(card.id), isSelected = selected === card.id;
@@ -339,7 +403,7 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
     const title = cardTitle(card);
     return <div key={card.id} class={cx('archb-card', inside ? 'inside' : 'outside', isSelected && 'selected', quietCard(card.id) && 'quiet', mark && 'marked')} data-id={card.id} data-group={place.group}
       data-mark={mark?.tone} data-openable={card.children > 0} style={{ left: place.x + 'px', top: place.y + 'px', width: place.width + 'px', height: place.height + 'px' }}
-      onMouseEnter={() => hover(card.id)} onMouseLeave={() => hover((id) => (id === card.id ? null : id))}>
+      onMouseEnter={() => hover(card.id)} onMouseLeave={() => hover((id) => (id === card.id ? null : id))} onContextMenu={(e) => fromMenu(e, { kind: 'card', id: card.id })}>
       <button type="button" class="archb-card-main" data-card={card.id} tabindex={tabStop === card.id ? 0 : -1} aria-pressed={isSelected} aria-label={cardName(card, counts, mark)} title={mark?.note || card.summary || undefined}
         onClick={() => { setCursor(card.id); onSelect(card.id); }}
         onDblClick={() => { if (card.children > 0) onOpen(card.id); }}
@@ -418,7 +482,7 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
       </div>
     </header>
     <div class="archb-stage" ref={stage} aria-busy={busy ? 'true' : undefined} onKeyDown={onKeyDown}>
-      <div class={cx('archb-scroll', dragging && 'dragging')} ref={canvas.view} data-main>
+      <div class={cx('archb-scroll', dragging && 'dragging')} ref={canvas.view} data-main onContextMenu={(e) => { if (board) fromMenu(e, { kind: 'board' }); }}>
         {state ?? <>
           <div class={cx('archb-world', (active || dim) && 'emphasis')} data-detail={detailAt(canvas.zoom)}
             style={{ width: layout.width + 'px', height: layout.height + 'px', transform: `translate(${camX}px, ${camY}px) scale(${canvas.zoom})`, '--archb-k': String(grow) }}>
@@ -435,7 +499,7 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
                 return <g key={l.index} class={cx('archb-link', basis, strong && 'strong', !strong && (active || dim || shownLink !== null) && 'quiet', l.index === chosenLink && 'selected', l.index === linkFocus && 'focused')} data-from={l.from} data-to={l.to} data-basis={basis} data-crosses={data.crossesProcess}>
                   <path class="archb-link-line" d={l.path} stroke-width={Math.round(thickness(data.connections) * ink * 100) / 100} marker-end={`url(#${marker})`} />
                   {data.crossesProcess && <g class="archb-link-cross" transform={`translate(${l.label.x} ${l.label.y}) rotate(${l.angle}) scale(${ink})`}><rect x="-6" y="-7" width="12" height="14" /><path d="M -2.5 -6 V 6 M 2.5 -6 V 6" /></g>}
-                  <path class="archb-link-hit" d={l.path} onMouseEnter={() => hoverLink(l.index)} onMouseLeave={() => hoverLink((i) => (i === l.index ? null : i))} onClick={() => onLink(l.from, l.to)} />
+                  <path class="archb-link-hit" d={l.path} onContextMenu={(e) => fromMenu(e, { kind: 'link', from: l.from, to: l.to })} onMouseEnter={() => hoverLink(l.index)} onMouseLeave={() => hoverLink((i) => (i === l.index ? null : i))} onClick={() => onLink(l.from, l.to)} />
                 </g>;
               })}
             </svg>
@@ -457,6 +521,9 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
           </div>}
         </>}
       </div>
+      {menu && <ContextMenu x={menu.x} y={menu.y} label={menuLabel(menu.target)} actions={menuActions(menu.target)}
+        onClose={(back) => { const origin = menu.origin; openMenu(null); if (back) origin?.focus({ preventScroll: true }); }} />}
+      <span class="archb-sr" role="status">{copied}</span>
       {busy && board && <div class="archb-busy" role="status"><Icon name="loader-circle" size={14} class="spin" /><span>{t('architecture.board.loading')}</span></div>}
     </div>
     {/* The foot is outside the canvas, so the explanation of the lines and the pages never cover a card. */}

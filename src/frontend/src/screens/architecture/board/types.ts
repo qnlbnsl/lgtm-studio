@@ -69,6 +69,13 @@ export interface BoardViewProps {
   onPage(page: number): void;
   /** A breadcrumb asks for the board of that item. */
   onCrumb(id: string): void;
+  /**
+   * The context menu asks to name items in the question: a card, both ends of an arrow, or none for the open board.
+   * Without it the menus offer no question.
+   */
+  onAsk?(itemIds: string[]): void;
+  /** The context menu of a card with a path asks to open its source. */
+  onOpenSource?(path: string, line: number): void;
 }
 
 /**
@@ -136,6 +143,8 @@ export interface ConnectionPanelProps {
   onNavigate(id: string): void;
   /** Hide every connection from one card to another, as a correction. */
   onHide(from: string, to: string): void;
+  /** Names both ends of the arrow in the question. */
+  onAsk?(itemIds: string[]): void;
   onPage(page: number): void;
   onClose(): void;
 }

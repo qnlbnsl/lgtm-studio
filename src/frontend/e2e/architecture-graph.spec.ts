@@ -800,6 +800,97 @@ test('the coverage list counts the product code that the areas place, and names 
   await shot(page, info, 'coverage-code');
 });
 
+test('a right click or the context-menu key opens the actions of a card, an arrow or the board', async ({ page, site, context }, info) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto(site.page(repository));
+  await expect(card(page, 'a:web')).toBeVisible();
+  const menu = page.getByRole('menu');
+  const ask = page.getByRole('form', { name: 'Ask the Architecture agent', ...exact });
+  const names = () => menu.getByRole('menuitem').allTextContents();
+
+  // A card: the actions that the details panel offers, without opening it.
+  await card(page, 'a:web').click({ button: 'right' });
+  await expect(menu).toHaveAccessibleName('Actions for Website');
+  expect(await names()).toEqual(['Open', 'Show details', 'Ask about this', 'Copy name', 'Copy path', 'Fit']);
+  await shot(page, info, 'context-card');
+  await menu.getByRole('menuitem', { name: 'Ask about this', ...exact }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(ask.getByRole('button', { name: 'Ask without Website', ...exact })).toBeVisible();
+  await expect(page.locator('#arch-ask-field')).toBeFocused();
+
+  // The keyboard: Shift and F10 on the card with the focus, Escape gives the focus back, and Enter runs an action.
+  const server = card(page, 'a:server').locator('.archb-card-main');
+  await page.mouse.move(0, 0);
+  await server.focus();
+  await page.keyboard.press('Shift+F10');
+  await expect(menu).toHaveAccessibleName('Actions for Server');
+  await expect(menu.getByRole('menuitem').first()).toBeFocused();
+  await page.keyboard.press('f');
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(server).toBeFocused();
+  await page.keyboard.press('ContextMenu');
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: 'Show details', ...exact })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.archb-panel[data-item]')).toContainText('Server');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.archb-panel[data-item]')).toHaveCount(0);
+
+  // An arrow: its connections, or a question about both of its ends.
+  const link = page.locator('.archb-link[data-from="a:web"][data-to="a:server"] .archb-link-hit');
+  if (info.project.name === 'phone') {
+    // The arrow lies outside the narrow view, so its menu opens from the keyboard. The list of arrows for the keyboard keeps their order.
+    const index = await page.locator('.archb-link').evaluateAll((all) => all.findIndex((g) => g.getAttribute('data-from') === 'a:web' && g.getAttribute('data-to') === 'a:server'));
+    await page.locator('.archb-linklist button').nth(index).focus();
+    await page.keyboard.press('ContextMenu');
+  } else {
+    // A point a third of the way along the arrow, away from its ends and its mark.
+    const point = await link.evaluate((path: SVGPathElement) => {
+      const at = path.getPointAtLength(path.getTotalLength() / 3), m = path.getScreenCTM()!;
+      return { x: at.x * m.a + at.y * m.c + m.e, y: at.x * m.b + at.y * m.d + m.f };
+    });
+    await page.mouse.click(point.x, point.y, { button: 'right' });
+  }
+  await expect(menu).toHaveAccessibleName('Actions for Website → Server');
+  expect(await names()).toEqual(['Show the connections', 'Ask about this connection', 'Fit']);
+  await menu.getByRole('menuitem', { name: 'Ask about this connection', ...exact }).click();
+  await expect(ask.getByRole('button', { name: 'Ask without Server', ...exact })).toBeVisible();
+
+  // The background: a question about the board, search, and fit.
+  const stage = page.locator('.archb-scroll');
+  const room = (await stage.boundingBox())!;
+  await stage.click({ button: 'right', position: { x: 40, y: room.height - 24 } });
+  await expect(menu).toHaveAccessibleName('Actions for Dockside');
+  expect(await names()).toEqual(['Ask about this board', 'Search', 'Fit']);
+  await menu.getByRole('menuitem', { name: 'Search', ...exact }).click();
+  await expect(page.locator('[data-archb-search]')).toBeFocused();
+
+  // A file inside an area, from the keyboard: its path, its source and the way up.
+  const keyMenu = async (id: string) => {
+    await card(page, id).locator('.archb-card-main').focus();
+    await page.keyboard.press('ContextMenu');
+    await expect(menu).toBeVisible();
+  };
+  await card(page, 'a:web').locator('.archb-card-main').focus();
+  await page.keyboard.press('Enter');
+  const file = page.locator('.archb-card[data-id^="f:"]').first();
+  await expect(file).toBeAttached();
+  const fileId = (await file.getAttribute('data-id'))!;
+  await keyMenu(fileId);
+  expect(await names()).toEqual(expect.arrayContaining(['Copy path', 'Open source', 'Up one level']));
+  await menu.getByRole('menuitem', { name: 'Copy path', ...exact }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(fileId.slice(2));
+  await keyMenu(fileId);
+  await menu.getByRole('menuitem', { name: 'Up one level', ...exact }).click();
+  await expect(card(page, 'a:server')).toBeAttached();
+  // A press elsewhere closes a menu without running an action.
+  await keyMenu('a:web');
+  await page.mouse.click(page.viewportSize()!.width / 2, 12);
+  await expect(menu).toHaveCount(0);
+});
+
 test('the tour ends by playing a real request from start to end', async ({ page, site }, info) => {
   await page.goto(site.page(repository));
   await expect(card(page, 'a:web')).toBeVisible();
