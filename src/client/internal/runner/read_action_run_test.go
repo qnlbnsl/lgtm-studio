@@ -36,7 +36,7 @@ func TestReadActionRunToolArgumentsAndApproval(t *testing.T) {
 		t.Errorf("The tool relayed %v.", parsed)
 	}
 	codex := codexCalls{open: map[string]string{"read": name}}
-	if !codex.approves(acpPermission{callID: "read", mcpApproval: true}) {
+	if !codex.approves(acpPermission{callID: "read", mcpApproval: true}, workerToolNames) {
 		t.Error("Codex refused the tool.")
 	}
 }

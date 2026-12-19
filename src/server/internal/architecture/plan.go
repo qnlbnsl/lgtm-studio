@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -15,6 +16,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/architecture/graph"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -43,6 +45,9 @@ func (s *Service) repairPlan(scan *linkv1.ArchitectureScan, earlier *lgtmv1.Arch
 	shrunk := map[string]bool{}
 	for round := 0; round < 8; round++ {
 		problems, advice := s.engine.CheckPlan(scan, plan)
+		// Earlier boundaries that leave new code outside every area still fit: the graph keeps them
+		// and says that it is partial, until the agent places the new folders.
+		problems = slices.DeleteFunc(problems, func(p graph.Problem) bool { return p.Field == graph.CoverageField })
 		if len(problems) == 0 {
 			if lost > 0 {
 				notes = append(notes, fmt.Sprintf("%d stated connections, stops or descriptions no longer fit the checkout and were left out.", lost))
@@ -221,8 +226,13 @@ type jobMaterials struct {
 	basePlan     *lgtmv1.ArchitecturePlan
 	baseReviewed bool
 	previous     *linkv1.ArchitectureScan
-	corrections  []*lgtmv1.ArchitectureCorrection
-	version      int64
+	// previousUnread is true when an earlier graph keeps a scan that could not be decoded, so no
+	// description may be pruned for want of its items.
+	previousUnread bool
+	corrections    []*lgtmv1.ArchitectureCorrection
+	descriptions   []graph.Description
+	work           []graph.Work
+	version        int64
 }
 
 // gatherJob reads what the graphs of a job are built from, in one read or one write. withData
@@ -275,8 +285,15 @@ func (s *Service) gatherJob(ctx context.Context, q querier, job jobRow, withData
 		} else if previous, err := decodeScan(previousGz, s.limits.MaxScanBytes); err == nil {
 			m.previous = previous
 		}
+		m.previousUnread = m.previous == nil
+	}
+	if m.work, err = s.teamWorkOf(ctx, q, job.repositoryID); err != nil {
+		return nil, err
 	}
 	if m.corrections, err = listCorrections(ctx, q, job.repositoryID); err != nil {
+		return nil, err
+	}
+	if m.descriptions, err = listDescriptions(ctx, q, job.repositoryID); err != nil {
 		return nil, err
 	}
 	repo, err := readRepo(ctx, q, job.repositoryID)
@@ -311,7 +328,7 @@ func (s *Service) provisional(ctx context.Context, q querier, job jobRow) (*buil
 		repositoryID: job.repositoryID, jobID: job.id, createdAt: job.startedAt, folderID: job.folderID,
 		machineID: job.machineID, machineName: job.machineName, checkoutPath: job.checkoutPath,
 	}
-	reader, err := s.engine.Build(s.input(row, m.scan, m.previous, plan, m.corrections))
+	reader, err := s.engine.Build(s.input(row, m.scan, m.previous, plan, m.corrections, m.descriptions, m.work, nil))
 	if err != nil || reader == nil {
 		return nil, errBuild
 	}
@@ -368,6 +385,13 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 	if err != nil {
 		return s.advance(ctx, job, warnNotPrepared)
 	}
+	if job.retry && job.planningStartedAt == nil {
+		// A retry plans on the scan that an earlier job kept. It does only while the checkout still
+		// holds what that scan read; otherwise, or when the client cannot say, the checkout is scanned again.
+		if again, err := s.rescanIfChanged(ctx, job, entry.scan); err != nil || again {
+			return err
+		}
+	}
 	if job.planningStartedAt == nil {
 		started := false
 		_, err := s.mutate(ctx, job.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
@@ -378,6 +402,7 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 			}
 			now := s.now()
 			j.planningStartedAt, j.costOpen, j.turnsEnded, j.nudged = &now, true, 0, false
+			j.turnOutcome, j.toolsRefused, j.refusedTool = linkv1.TurnOutcome_TURN_OUTCOME_UNSPECIFIED, 0, ""
 			j.activity = activityPlanning
 			started = true
 			return nil
@@ -423,6 +448,9 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 			return err
 		case current.turnsEnded == 0 && s.agentEnded(ctx, chats, current):
 			return s.advance(ctx, current, kept(current, warnNoStart, warnKeptPlanStart))
+		case current.turnsEnded > 0 && failedTurn(current.turnOutcome):
+			// A reminder cannot help an agent whose harness refused the turn or whose account cannot answer.
+			return s.advance(ctx, current, kept(current, warnTurnFailed, warnKeptTurn))
 		case current.turnsEnded > 0 && current.nudged:
 			return s.advance(ctx, current, kept(current, warnNoPlan, warnKeptPlan))
 		case current.turnsEnded > 0:
@@ -441,7 +469,7 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 					return nil
 				})
 				if err != nil {
-					j.warn(kept(*j, warnNoPlan, warnKeptPlan))
+					j.warn(kept(*j, warnNoReminder, warnKeptReminder))
 					j.stage, j.activity = lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_BUILDING, activityBuilding
 					return nil
 				}
@@ -468,6 +496,28 @@ func (s *Service) stepPlan(ctx context.Context, job jobRow, d *driver) error {
 		case <-timer.C:
 		}
 	}
+}
+
+// rescanIfChanged compares the kept scan of a retry with the checkout. When the checkout changed,
+// or the client could not answer, the job goes back to scanning and the kept scan goes.
+func (s *Service) rescanIfChanged(ctx context.Context, job jobRow, scan *linkv1.ArchitectureScan) (bool, error) {
+	reply, err := s.probe(ctx, job.machineID, job.checkoutPath, scan.GetFingerprint(), scan.GetRevision())
+	if err == nil && reply.GetFingerprint() != "" && reply.GetFingerprint() == scan.GetFingerprint() && reply.GetRevision() == scan.GetRevision() {
+		return false, nil
+	}
+	if ctx.Err() != nil {
+		return false, ctx.Err()
+	}
+	_, err = s.mutate(ctx, job.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+		if _, err := tx.Exec(ctx, `UPDATE architecture_jobs SET scan = NULL WHERE id = $1`, j.id); err != nil {
+			return err
+		}
+		j.stage, j.scanStarted, j.retry = lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_SCANNING, false, false
+		j.filesDone, j.filesTotal, j.filesReused = 0, 0, 0
+		j.activity = activityRescan
+		return nil
+	})
+	return err == nil, err
 }
 
 // agentEnded reports whether the agent of a planning job failed or stopped before it ended a turn,
@@ -574,6 +624,13 @@ func (s *Service) stepBuild(ctx context.Context, job jobRow) error {
 	}
 	working := job
 	plan, reviewed := s.choosePlan(m, &working)
+	// An agent that gave no accepted boundaries leaves the analysis incomplete. The scan stays
+	// with the job, so that a retry runs the agent on the same scan.
+	agentFailed := job.useAgent && m.agentPlan == nil
+	reason := ""
+	if agentFailed {
+		reason = incompleteReason(working, agentWarning(working))
+	}
 	id, err := store.NewID()
 	if err != nil {
 		return err
@@ -584,22 +641,62 @@ func (s *Service) stepBuild(ctx context.Context, job jobRow) error {
 		folderID: job.folderID, machineID: job.machineID, machineName: job.machineName, checkoutPath: job.checkoutPath,
 		hasPlan: plan != nil, hasScan: true,
 	}
-	reader, err := s.engine.Build(s.input(row, m.scan, m.previous, plan, m.corrections))
+	reader, err := s.engine.Build(s.input(row, m.scan, m.previous, plan, m.corrections, m.descriptions, m.work, nil))
 	if err != nil || reader == nil {
 		return s.fail(ctx, job, lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_OTHER, sentenceNoBuild)
 	}
+	switch {
+	case agentFailed && reviewed:
+		row.cause = cleanSentence(reason+" "+incompleteKeptPlan, 400)
+	case agentFailed:
+		// The mark of a folder map: no agent drew it, although the person asked for one.
+		row.analysis, row.cause = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_FOLDERS, reason
+	}
+	if err := settle(reader, &row, m.scan); err != nil {
+		return s.fail(ctx, job, lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_OTHER, sentenceNoBuild)
+	}
+	completion := reader.Completion()
+	done, required := completion.Done, completion.Required
+	notesDone, notesNeeded := reader.ChangeNoteProgress()
+	imported, err := s.jobOfImport(ctx, job.id)
+	if err != nil {
+		return err
+	}
+	// The agent describes what is missing after its boundaries were accepted, while the person
+	// already reads the saved graph. It also writes the notes of the cards that changed through a
+	// task of a team, except for an import, which never waits for them.
+	describe := !agentFailed && job.useAgent && reviewed && (done < required || notesDone < notesNeeded && !imported) && s.chats() != nil
 	var encodedPlan []byte
 	if plan != nil {
 		if encodedPlan, err = proto.Marshal(plan); err != nil {
 			return s.fail(ctx, job, lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_OTHER, sentenceNoBuild)
 		}
 	}
-	info, err := proto.Marshal(infoOf(reader, row, m.scan))
-	if err != nil {
-		return s.fail(ctx, job, lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_OTHER, sentenceNoBuild)
-	}
-	row.info = info
+	saved := true
 	_, err = s.mutate(ctx, job.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
+		now := s.now()
+		j.warnings = working.warnings
+		j.descriptionsDone, j.descriptionsNeeded = int64(done), int64(required)
+		j.notesDone, j.notesNeeded = int64(notesDone), int64(notesNeeded)
+		if agentFailed {
+			j.keepScan, j.incompleteSentence = true, reason
+		}
+		if agentFailed && !reviewed {
+			// A folder map never replaces a graph whose boundaries an agent drew.
+			newest, has, err := newestGraph(ctx, tx, j.repositoryID)
+			if err != nil {
+				return err
+			}
+			if has && newest.agentReviewed {
+				saved = false
+				j.state = lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_FAILED
+				j.failure = lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_AGENT
+				j.failureSentence = cleanSentence(reason+" "+incompleteKeptGraph, 400)
+				j.analysis = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_FOLDERS
+				j.activity, j.finishedAt = "", &now
+				return s.closeJob(ctx, tx, j, repo)
+			}
+		}
 		var err error
 		if row.seq, err = nextGraphSeq(ctx, tx, j.repositoryID); err != nil {
 			return err
@@ -621,11 +718,26 @@ func (s *Service) stepBuild(ctx context.Context, job jobRow) error {
 		if err := insertGraph(ctx, tx, row, encodedPlan, m.scanData); err != nil {
 			return err
 		}
+		if j.keepScan {
+			// The graph stores the scan that a retry reuses, so the job keeps no second copy.
+			j.keepScan, j.scanGraphID = false, row.id
+		}
+		if reviewed {
+			if err := savePlanDescriptions(ctx, tx, j.repositoryID, j.id, reader, now); err != nil {
+				return err
+			}
+		}
 		if err := pruneGraphs(ctx, tx, j.repositoryID); err != nil {
 			return err
 		}
+		// The new graph and the one before it keep their scans; a description of an item that
+		// neither holds belongs to a deleted file.
+		if !m.previousUnread {
+			if err := pruneDescriptions(ctx, tx, j.repositoryID, m.scan, m.previous); err != nil {
+				return err
+			}
+		}
 		// The graph was scanned a moment ago, so it is known to match its checkout.
-		now := s.now()
 		fresh := &lgtmv1.ArchitectureFreshness{
 			Checked: true, CheckedAt: timestamppb.New(now), Revision: row.revision, ClientOnline: true,
 		}
@@ -635,16 +747,33 @@ func (s *Service) stepBuild(ctx context.Context, job jobRow) error {
 		if err := saveFreshness(ctx, tx, j.repositoryID, row.id, fresh); err != nil {
 			return err
 		}
-		j.warnings = working.warnings
+		j.graphID, j.revision = row.id, row.revision
+		j.analysis, j.incompleteSentence = row.analysis, row.incompleteSentence
+		if describe {
+			// The job goes on: the graph holds the scan now, and the agent describes the rest.
+			if _, err := tx.Exec(ctx, `UPDATE architecture_jobs SET scan = NULL, plan = NULL WHERE id = $1`, j.id); err != nil {
+				return err
+			}
+			j.stage = lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING
+			j.describingStartedAt, j.describeRounds, j.describeStalls, j.describeDoneAtRound = &now, 0, 0, int64(done+notesDone)
+			j.costOpen = true
+			j.activity = describeActivity(*j, false)
+			return nil
+		}
+		if reviewed && notesDone < notesNeeded {
+			j.warn(fmt.Sprintf(warnNotesMissing, notesDone, notesNeeded))
+		}
 		j.state = lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_SUCCEEDED
-		j.graphID, j.revision, j.activity, j.finishedAt = row.id, row.revision, "", &now
+		j.activity, j.finishedAt = "", &now
 		return s.closeJob(ctx, tx, j, repo)
 	})
 	if err != nil {
 		return err
 	}
-	s.cache.put(&built{key: row.id, version: m.version, reader: reader, scan: m.scan, previous: m.previous, row: row})
-	s.noteProbe(job.repositoryID)
+	if saved {
+		s.cache.put(&built{key: row.id, version: m.version, reader: reader, scan: m.scan, previous: m.previous, row: row})
+		s.noteProbe(job.repositoryID)
+	}
 	return nil
 }
 

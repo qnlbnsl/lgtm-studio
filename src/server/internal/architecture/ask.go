@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -62,9 +63,12 @@ func (s *Service) AskArchitecture(ctx context.Context, req *connect.Request[lgtm
 	if err != nil {
 		return nil, publicError(err)
 	}
+	if entry.row.blueprint {
+		return nil, blueprintError(errBlueprintNoAsk)
+	}
 	machineID := entry.row.machineID
 	if !s.online(machineID) {
-		return nil, publicError(errClientOffline)
+		return nil, s.offlineQuestion(ctx, entry.row)
 	}
 	var references []string
 	for _, itemID := range msg.GetItemIds() {
@@ -152,4 +156,39 @@ func (s *Service) AskArchitecture(ctx context.Context, req *connect.Request[lgtm
 		return nil, publicError(errInvalid)
 	}
 	return connect.NewResponse(response), nil
+}
+
+// offlineQuestion refuses a question while the client of the graph's checkout is offline, and
+// names that client. The dedicated agent runs on that client, and only that client may read the
+// checkout's source, so no other client answers in its place. The refusal reads the current name
+// of the client and falls back to the name that the graph recorded at its scan. It calls no client
+// and starts no conversation. The proposal of 2026-12-18 in the specification describes how an
+// answer from the saved graph alone could work instead.
+func (s *Service) offlineQuestion(ctx context.Context, row graphRow) error {
+	name := row.machineName
+	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		var current string
+		err := tx.QueryRow(ctx, `SELECT coalesce(nullif(name, ''), host_name, '') FROM machines WHERE id = $1`, row.machineID).Scan(&current)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err == nil && current != "" {
+			name = current
+		}
+		return err
+	})
+	if err != nil {
+		return publicError(errRead)
+	}
+	return refuse(connect.CodeUnavailable, offlineQuestionSentence(name))
+}
+
+// offlineQuestionSentence is the refusal of a question while the client is offline. A client
+// without a name is called the client that holds the checkout.
+func offlineQuestionSentence(clientName string) string {
+	name := cleanSentence(clientName, 120)
+	if name == "" {
+		return "The client that holds the checkout is offline, so the Architecture agent cannot answer."
+	}
+	return "The client " + name + " is offline, so the Architecture agent cannot answer."
 }

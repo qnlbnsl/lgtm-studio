@@ -3,14 +3,39 @@
 // The functions here take the state of the server and the place of the person, and answer one question each:
 // which view the page shows, what a failure says, where an item sits in the graph, and which cards a tour, a flow or
 // an answer marks on the board that is open.
+import { create } from '@bufbuild/protobuf';
 import {
-  ArchitectureBasis, ArchitectureFailureKind, ArchitectureJobStage, ArchitectureJobState, ArchitectureLinkKind,
+  ArchitectureAnalysis, ArchitectureFlowSchema, ArchitectureBasis, ArchitectureFailureKind, ArchitectureJobStage, ArchitectureJobState, ArchitectureLinkKind,
   type ArchitectureAnswer, type ArchitectureBoard, type ArchitectureCrumb, type ArchitectureEstimate, type ArchitectureFlow,
-  type ArchitectureFlowStep, type ArchitectureFreshness, type ArchitectureGraphInfo, type ArchitectureJob, type ArchitectureState,
+  type ArchitectureFlowStep, type ArchitectureFreshness, type ArchitectureGraphInfo, type ArchitectureJob, type ArchitectureState, type ArchitectureEvidence, type ArchitectureFinding, type ArchitectureScreen,
+  type ArchitectureChange, type ArchitectureGraph, type ArchitectureWork,
 } from '@lgtm/api/architecture';
 import { formatTokens, formatUsd } from '../../server/usage';
 import { t } from '../../texts';
 import { linkKey, type BoardMark } from './board/types';
+
+// ---- recent work -------------------------------------------------------------------------------------------
+
+/** One group of the recent changes: the changes that one task explains, or the other changes when `work` is absent. */
+export interface WorkGroup { work?: ArchitectureWork; changes: ArchitectureChange[] }
+
+/**
+ * The recent changes grouped by the task that explains them, in the order of the recent work, which puts the task of the
+ * newest commit first. The changes that no task explains come last, as the other changes.
+ */
+export function workGroups(graph: ArchitectureGraph): WorkGroup[] {
+  const groups: WorkGroup[] = graph.recentWork.map((work) => ({ work, changes: graph.recentChanges.filter((c) => c.taskId === work.taskId) }));
+  const known = new Set(graph.recentWork.map((work) => work.taskId));
+  const other = graph.recentChanges.filter((c) => !c.taskId || !known.has(c.taskId));
+  return [...groups.filter((g) => g.changes.length > 0), ...(other.length ? [{ changes: other }] : [])];
+}
+
+/** The items of the Recent work board: the changed files that the graph holds, grouped by task, at most `limit`. */
+export function recentBoardIds(graph: ArchitectureGraph | undefined, limit: number): string[] {
+  if (!graph) return [];
+  const ids = workGroups(graph).flatMap((group) => group.changes.map((change) => change.itemId).filter(Boolean));
+  return [...new Set(ids)].slice(0, limit);
+}
 
 // ---- which view ------------------------------------------------------------------------------------------
 
@@ -43,6 +68,7 @@ export function stageWord(stage: ArchitectureJobStage): string {
     case ArchitectureJobStage.TRANSFERRING: return t('architecture.job.stage_transferring');
     case ArchitectureJobStage.PLANNING: return t('architecture.job.stage_planning');
     case ArchitectureJobStage.BUILDING: return t('architecture.job.stage_building');
+    case ArchitectureJobStage.DESCRIBING: return t('architecture.job.stage_describing');
     default: return t('architecture.job.stage_starting');
   }
 }
@@ -98,6 +124,40 @@ export function agentTokensText(estimate: ArchitectureEstimate): string {
 /** A commit in the short form that the product shows. */
 export const shortRevision = (revision: string): string => revision.slice(0, 8);
 
+// ---- how far the agent got ------------------------------------------------------------------------------
+
+/**
+ * How far the agent got with a graph. A graph saved before the server recorded it has no analysis, and its flag of
+ * the agent's review decides, as it did then.
+ */
+export function analysisOf(graph: ArchitectureGraphInfo): ArchitectureAnalysis {
+  if (graph.analysis !== ArchitectureAnalysis.UNSPECIFIED) return graph.analysis;
+  return graph.agentReviewed ? ArchitectureAnalysis.COMPLETE : ArchitectureAnalysis.SCAN_ONLY;
+}
+
+/** The line of the freshness strip that says who drew the boundaries. */
+function analysisLine(graph: ArchitectureGraphInfo): string {
+  switch (analysisOf(graph)) {
+    case ArchitectureAnalysis.COMPLETE: return t('architecture.fresh.agent_reviewed');
+    case ArchitectureAnalysis.PARTIAL: return graph.descriptionsRequired
+      ? t('architecture.fresh.partial_counts', { done: graph.descriptionsDone, total: graph.descriptionsRequired })
+      : t('architecture.fresh.partial');
+    default: return t('architecture.fresh.folders_only');
+  }
+}
+
+/** The strip of a graph whose analysis is incomplete: what is there, and why the rest is missing. Null when nothing is missing. */
+export interface IncompleteView { title: string; sentence: string }
+
+export function incompleteView(graph: ArchitectureGraphInfo): IncompleteView | null {
+  const analysis = analysisOf(graph);
+  if (analysis !== ArchitectureAnalysis.PARTIAL && analysis !== ArchitectureAnalysis.FOLDERS) return null;
+  return {
+    title: analysis === ArchitectureAnalysis.FOLDERS ? t('architecture.analysis.folders_title') : t('architecture.analysis.partial_title'),
+    sentence: graph.incompleteSentence.trim(),
+  };
+}
+
 // ---- freshness -------------------------------------------------------------------------------------------
 
 /** What the strip above the board says about the graph and its checkout. */
@@ -117,7 +177,7 @@ export function freshnessView(graph: ArchitectureGraphInfo, freshness: Architect
     ? t('architecture.fresh.drawn_from_branch', { revision, branch: graph.branch })
     : t('architecture.fresh.drawn_from', { revision }));
   if (graph.dirty) lines.push(t('architecture.fresh.dirty', { count: graph.dirtyFiles }));
-  lines.push(graph.agentReviewed ? t('architecture.fresh.agent_reviewed') : t('architecture.fresh.folders_only'));
+  lines.push(analysisLine(graph));
   const client = graph.clientName || t('architecture.words.the_client');
   let tone: FreshnessView['tone'] = 'unknown';
   if (!freshness) lines.push(t('architecture.fresh.not_compared'));
@@ -255,7 +315,8 @@ export interface Pointer { itemId: string; note: string; joined: boolean }
 /**
  * The marks of a board for a numbered path.
  * A pointer that the board does not draw is marked on the card that holds it. When two pointers share a card,
- * the current one wins, and the earlier one otherwise. `ordered` is false for an answer that is a set and no path.
+ * the current one leads, and the earlier one otherwise; the card lists the numbers of the others too, so no step
+ * of the path disappears inside a shared parent. `ordered` is false for an answer that is a set and no path.
  */
 export function marksFor(
   pointers: readonly Pointer[], current: number, chains: ReadonlyMap<string, readonly string[]>, board: ArchitectureBoard | null | undefined,
@@ -265,13 +326,17 @@ export function marksFor(
   const links = ordered ? new Set<string>() : undefined;
   if (!board) return { marks, links };
   const cards = cardsOn(board);
+  const held = new Map<string, number[]>();
   let before = '';
   pointers.forEach((pointer, index) => {
     const card = cardFor(pointer.itemId, chains.get(pointer.itemId), cards);
     if (card) {
+      const orders = held.get(card) ?? [];
+      if (!orders.includes(index + 1)) orders.push(index + 1);
+      held.set(card, orders);
       const now = ordered && index === current;
-      const held = marks.get(card);
-      if (!held || (now && held.tone !== 'current')) {
+      const mark = marks.get(card);
+      if (!mark || (now && mark.tone !== 'current')) {
         marks.set(card, { tone: now ? 'current' : tone, order: index + 1, ...(pointer.note && { note: pointer.note }) });
       }
       // The arrow of a board points from the user to what it uses. A reply runs against it, so both directions count.
@@ -282,6 +347,11 @@ export function marksFor(
     }
     before = card;
   });
+  for (const [card, orders] of held) {
+    const mark = marks.get(card)!;
+    const also = orders.filter((order) => order !== mark.order);
+    if (also.length) marks.set(card, { ...mark, also });
+  }
   return { marks, links };
 }
 
@@ -290,6 +360,23 @@ export const flowPointers = (flow: ArchitectureFlow): Pointer[] =>
 
 export const answerPointers = (answer: ArchitectureAnswer): Pointer[] =>
   answer.items.map((item) => ({ itemId: item.itemId, note: item.note, joined: answer.walkthrough }));
+
+/** The evidence of a finding that lies in the file of an item. An area or a folder has none of its own. */
+export const findingEvidenceOf = (finding: ArchitectureFinding, itemId: string): ArchitectureEvidence[] =>
+  finding.evidence.filter((e) => itemId === 'f:' + e.path);
+
+/** The items of a finding, each with the notes of its evidence. A finding is a set: its items are marked together. */
+export const findingPointers = (finding: ArchitectureFinding): Pointer[] =>
+  finding.itemIds.map((itemId) => ({ itemId, note: findingEvidenceOf(finding, itemId).map((e) => e.note).filter(Boolean).join(' '), joined: false }));
+
+/** A request that a person can hand to a coding agent to fix a finding. It names the items, the files and the lines. */
+export function fixRequest(finding: ArchitectureFinding, nameOf: (id: string) => string): string {
+  const lines = [t('architecture.findings.request_intro'), '', finding.title, finding.detail];
+  if (finding.itemIds.length) lines.push('', t('architecture.findings.request_items'), ...finding.itemIds.map((id) => '- ' + nameOf(id) + (id.startsWith('f:') ? ` (${id.slice(2)})` : '')));
+  if (finding.evidence.length) lines.push('', t('architecture.findings.request_evidence'),
+    ...finding.evidence.map((e) => '- ' + e.path + (e.line ? ':' + e.line : '') + (e.note ? ' ' + e.note : '')));
+  return lines.join('\n');
+}
 
 // ---- the words of a flow ---------------------------------------------------------------------------------
 
@@ -344,3 +431,30 @@ export function originWord(origin: string): string {
 
 /** Keeps a step number inside its flow. */
 export const stepIn = (step: number, length: number): number => Math.max(0, Math.min(Math.max(0, length - 1), step));
+
+/**
+ * The walkthrough that the board of a screen plays. A static screen, which draws components and makes no request, has
+ * none, and plays the screen alone, so that its board still holds everything behind it, as Floorplan's board of a
+ * screen opens without a walkthrough. Its identifier is the one that the server gives the walkthrough of a screen.
+ */
+export function screenFlow(screen: ArchitectureScreen): ArchitectureFlow {
+  if (screen.walkthrough) return screen.walkthrough;
+  const label = screen.label || screen.route || screen.path;
+  return create(ArchitectureFlowSchema, {
+    id: 'screen:' + screen.itemId, origin: 'screen', title: t('architecture.screens.static_title', { label }),
+    description: t('architecture.screens.static_description', { label }), steps: [{ itemId: screen.itemId, label }],
+  });
+}
+
+/**
+ * The screens that an item shows up behind, as Floorplan's "Shown on these screens": every screen whose walkthrough or
+ * items behind it hold the item, or a definition of the file. The screen's own file is not behind itself.
+ */
+export function screensOf(screens: readonly ArchitectureScreen[], itemId: string, rootId: string): ArchitectureScreen[] {
+  const id = plain(itemId, rootId);
+  if (!id) return [];
+  const definitions = id.startsWith('f:') ? 's:' + id.slice(2) + '#' : '';
+  const holds = (one: string) => { const other = plain(one, rootId); return other === id || (!!definitions && other.startsWith(definitions)); };
+  return screens.filter((screen) => plain(screen.itemId, rootId) !== id
+    && (screen.behind.some(holds) || !!screen.walkthrough?.steps.some((one) => holds(one.itemId))));
+}

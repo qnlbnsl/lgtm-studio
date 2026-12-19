@@ -548,6 +548,12 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		// From stage 1 a worker has the tools of a worker: the tasks of the board and the posts.
 		ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER,
 	}
+	// Builders and team leads read the saved Architecture map with the owner's consent; test writers
+	// and reviewers do not (specification of 2026-12-18). The start offers the tools only when the
+	// project and the consent allow a call now (issue 2447).
+	if start.MapTools, err = s.MapToolsAtStart(ctx, tx, lead.projectID, roleText); err != nil {
+		return StartedWorker{}, err
+	}
 	if teamLead {
 		// A team lead has the tools of a lead, which the Teams part scopes to its team's sprints.
 		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
@@ -1333,12 +1339,12 @@ type resumedFolder struct {
 // lead and the lead's other workers. Any other hold refuses.
 func (s *Service) resumeFolder(ctx context.Context, tx *store.Tx, agentID, machineID string, start *linkv1.StartAgent) (resumedFolder, error) {
 	var folder resumedFolder
-	var role string
+	var role, projectID string
 	var startedBy, task, branch, worktree, leadBranch, leadWorktree, startPoint *string
 	var roots []string
 	if err := tx.QueryRow(ctx, `
 SELECT f.id, f.resolved_path, f.first_commit, f.root_commits, p.goal, coalesce(p.kind = 'repository', false), coalesce(p.import_start_commit, p.merge_target), p.import_request_id IS NOT NULL,
-       a.role, a.started_by_agent_id, coalesce(a.chat_opening, a.task), a.branch, a.worktree_path, l.branch, l.worktree_path
+       a.project_id, a.role, a.started_by_agent_id, coalesce(a.chat_opening, a.task), a.branch, a.worktree_path, l.branch, l.worktree_path
 FROM agents a
 JOIN projects p ON p.id = a.project_id
 JOIN repository_folders f ON f.id = coalesce(a.checkout_folder_id, p.folder_id) AND f.machine_id = a.machine_id AND f.repository_id = p.repository_id
@@ -1347,7 +1353,7 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
     (p.lead_agent_id=l.id AND l.machine_id=a.machine_id AND l.project_id=a.project_id
      AND NOT p.archived AND NOT p.deleted AND EXISTS (SELECT FROM repositories r WHERE r.id=p.repository_id AND NOT r.removed)))`, agentID, machineID).Scan(
 		&folder.id, &start.ResolvedPath, &start.FirstCommit, &roots, &folder.goal, &folder.repository, &startPoint, &start.ImportLead,
-		&role, &startedBy, &task, &branch, &worktree, &leadBranch, &leadWorktree); err != nil {
+		&projectID, &role, &startedBy, &task, &branch, &worktree, &leadBranch, &leadWorktree); err != nil {
 		return resumedFolder{}, err
 	}
 	start.FolderTarget = foldertarget.Attached(folder.id, roots)
@@ -1355,6 +1361,12 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
 	folder.worker = role != "lead" && role != roleTeamLead
 	start.ImportLead = start.ImportLead && !folder.worker
 	folder.repository = folder.repository && role == "lead"
+	// Leads, team leads and builders read the saved Architecture map with the owner's consent. A
+	// resume offers the tools by the project and the consent at this moment (issue 2447).
+	var err error
+	if start.MapTools, err = s.MapToolsAtStart(ctx, tx, projectID, role); err != nil {
+		return resumedFolder{}, err
+	}
 	group := agentID
 	if folder.worker {
 		folder.goal, group = valueOrBlank(task), *startedBy
@@ -1452,4 +1464,10 @@ func workerRejectedFor(r *webv1.ModelResolution, code webv1.ModelRejectionCode) 
 		}
 	}
 	return false
+}
+
+// mapToolRole reports whether an agent of the role gets map_find, map_show and map_path: a lead, a
+// team lead or a builder. The Architecture part checks the same roles on every call.
+func mapToolRole(role string) bool {
+	return role == "lead" || role == roleTeamLead || role == "builder"
 }

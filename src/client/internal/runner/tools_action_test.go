@@ -66,7 +66,7 @@ func TestRunActionRelaysOverRunnerSocket(t *testing.T) {
 		}
 	}
 	codex := codexCalls{open: map[string]string{"action": "run_action"}}
-	if !codex.approves(acpPermission{callID: "action", mcpApproval: true}) {
+	if !codex.approves(acpPermission{callID: "action", mcpApproval: true}, leadToolNames) {
 		t.Fatal("Codex refused run_action.")
 	}
 }

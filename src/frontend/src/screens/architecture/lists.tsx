@@ -12,7 +12,7 @@ import {
 import { ago, cx, Icon, useNow } from '../../lib';
 import { t } from '../../texts';
 import { EvidenceList } from './guide';
-import { originWord, shortRevision } from './logic';
+import { originWord, screenFlow, shortRevision, workGroups, type WorkGroup } from './logic';
 import type { ListName } from './place';
 
 /** The name of each list, as the menu and the head of its panel show it. */
@@ -42,7 +42,7 @@ export function listCount(name: ListName, graph: ArchitectureGraph | undefined, 
     case 'screens': return graph.screens.length;
     case 'entries': return graph.entryPoints.length;
     case 'changes': return graph.recentChanges.length;
-    case 'findings': return graph.findings.length;
+    case 'findings': return graph.findings.filter((f) => !f.dismissed).length;
     case 'coverage': return graph.info?.coverage?.gaps.length ?? 0;
     case 'corrections': return graph.corrections.length;
   }
@@ -132,11 +132,24 @@ const SEVERITY: Record<number, { tone: string; word: () => string }> = {
 /** An identifier without the letter of its kind. What stays is the path or the name, which a person can read. */
 const pathOf = (id: string) => id.replace(/^[a-z]{1,3}:/, '') || id;
 
-function Finding({ finding, nameOf, onPick, onOpenSource }: { finding: ArchitectureFinding; nameOf: (id: string) => string; onPick: (id: string) => void; onOpenSource: (path: string, line: number) => void }) {
+interface FindingProps {
+  finding: ArchitectureFinding;
+  nameOf: (id: string) => string;
+  saving: boolean;
+  onPick: (id: string) => void;
+  onOpenSource: (path: string, line: number) => void;
+  /** Marks the finding as not a problem, or brings a dismissed finding back. */
+  onDismiss: (finding: ArchitectureFinding) => void;
+  onRestore: (correctionId: string) => void;
+  /** Marks every item of the finding on the board. */
+  onShow: ((finding: ArchitectureFinding) => void) | undefined;
+}
+
+function Finding({ finding, nameOf, saving, onPick, onOpenSource, onDismiss, onRestore, onShow }: FindingProps) {
   const severity = SEVERITY[finding.severity] ?? SEVERITY[1]!;
   const first = finding.itemIds[0];
-  return <li class="arch-row arch-finding">
-    <button type="button" class="arch-row-main" disabled={!first} onClick={() => first && onPick(first)}>
+  return <li class={cx('arch-row arch-finding', finding.dismissed && 'dismissed')}>
+    <button type="button" class="arch-row-main" disabled={!first} onClick={() => first && (onShow ? onShow(finding) : onPick(first))}>
       <span class={cx('badge', severity.tone)}>{severity.word()}</span>
       <span class="arch-row-text"><span class="arch-row-title">{finding.title}</span><span class="arch-row-sub">{finding.detail}</span></span>
     </button>
@@ -144,12 +157,20 @@ function Finding({ finding, nameOf, onPick, onOpenSource }: { finding: Architect
       {finding.itemIds.map((id) => <button key={id} type="button" class="tag" title={id} onClick={() => onPick(id)}>{nameOf(id)}</button>)}
     </div>}
     <EvidenceList evidence={finding.evidence} onOpenSource={onOpenSource} />
+    {finding.dismissed
+      ? <button type="button" class="btn sm" disabled={saving || !finding.dismissalId} onClick={() => onRestore(finding.dismissalId)}>
+        <Icon name="rotate-ccw" size={12} />{t('architecture.findings.restore')}</button>
+      : first && <button type="button" class="btn sm" disabled={saving} onClick={() => onDismiss(finding)}>
+        <Icon name="check" size={12} />{t('architecture.findings.dismiss')}</button>}
   </li>;
 }
 
-function correctionText(c: ArchitectureCorrection, nameOf: (id: string) => string): string {
+function correctionText(c: ArchitectureCorrection, nameOf: (id: string) => string, flowTitle: (id: string) => string): string {
   const values = { item: nameOf(c.itemId), to: nameOf(c.toItemId), text: c.text };
   switch (c.kind) {
+    case ArchitectureCorrectionKind.EDIT_FLOW_STEP: return t(c.text ? 'architecture.corrections.edit_flow_step_note' : 'architecture.corrections.edit_flow_step',
+      { ...values, step: c.step + 1, flow: flowTitle(c.flowId) });
+    case ArchitectureCorrectionKind.EDIT_TOUR_STOP: return t('architecture.corrections.edit_tour_stop', { step: c.step + 1, title: c.title });
     // The item carries its new name already, so the sentence names it by its path.
     case ArchitectureCorrectionKind.RENAME: return t('architecture.corrections.rename', { ...values, item: pathOf(c.itemId) });
     case ArchitectureCorrectionKind.DESCRIBE: return t('architecture.corrections.describe', values);
@@ -158,9 +179,24 @@ function correctionText(c: ArchitectureCorrection, nameOf: (id: string) => strin
     case ArchitectureCorrectionKind.ADD_LINK: return t('architecture.corrections.add_link', values);
     case ArchitectureCorrectionKind.HIDE_LINK: return t('architecture.corrections.hide_link', values);
     case ArchitectureCorrectionKind.NOTE: return t('architecture.corrections.note', values);
+    case ArchitectureCorrectionKind.DISMISS: return t('architecture.corrections.dismiss', values);
+    case ArchitectureCorrectionKind.SAVE_FLOW: return t('architecture.corrections.save_flow', values);
     default: return t('architecture.corrections.other', values);
   }
 }
+
+/** The unassigned share of the product code, with one decimal, as the server's rule counts it. */
+export function unassignedPercent(unassigned: number, total: number): string {
+  return total ? String(Math.round((unassigned * 1000) / total) / 10) : '0';
+}
+
+const CHECKS = ['cycle', 'legacy_import', 'test_imported_by_product', 'unresolved_import', 'unanswered_call', 'uncalled_endpoint', 'large_file', 'unused_file', 'private_file', 'unmapped_share'];
+const UNITS = ['files', 'imports', 'calls', 'endpoints', 'connections'];
+/** The name of a health check. A check that this website does not know keeps the name the server gave it. */
+const checkName = (kind: string) => CHECKS.includes(kind) ? t(('architecture.checks.kind.' + kind) as 'architecture.checks.kind.cycle') : kind;
+const checkRead = (count: number, unit: string) => UNITS.includes(unit)
+  ? t(('architecture.checks.unit.' + unit) as 'architecture.checks.unit.files', { count, n: count.toLocaleString('en-US') })
+  : count.toLocaleString('en-US') + ' ' + unit;
 
 function Coverage({ graph }: { graph: ArchitectureGraph }) {
   const coverage = graph.info?.coverage;
@@ -169,6 +205,13 @@ function Coverage({ graph }: { graph: ArchitectureGraph }) {
   return <div class="arch-coverage">
     <p>{t('architecture.coverage.summary', { mapped: coverage.filesMapped, tracked: coverage.filesTracked })}
       {coverage.filesUnassigned > 0 && ' ' + t('architecture.coverage.unassigned', { count: coverage.filesUnassigned })}</p>
+    {coverage.codeFiles > 0 && <p class={cx('arch-note', coverage.codeUnassigned * 100 >= 10 * coverage.codeFiles ? 'warn' : '')} data-coverage="code">
+      {t('architecture.coverage.code', { mapped: coverage.codeMapped, total: coverage.codeFiles, percent: unassignedPercent(coverage.codeUnassigned, coverage.codeFiles) })}
+      {coverage.codeExcluded > 0 && ' ' + t('architecture.coverage.excluded', { count: coverage.codeExcluded })}</p>}
+    {coverage.unassignedFolders.length > 0 && <>
+      <h4>{t('architecture.coverage.folders')}</h4>
+      <ul class="arch-coverage-folders">{coverage.unassignedFolders.map((f) => <li key={f.folder}><span class="mono">{f.folder}/</span> <span class="muted">{t('architecture.coverage.folder_files', { count: f.files })}</span></li>)}</ul>
+    </>}
     {coverage.partial && <p class="arch-note warn">{t('architecture.coverage.partial')}</p>}
     {counts && <p class="muted">{t('architecture.coverage.connections', { observed: counts.observedConnections, inferred: counts.inferredConnections, process: counts.processConnections })}</p>}
     {coverage.categories.length > 0 && <table class="arch-table">
@@ -206,13 +249,58 @@ export interface ListPanelProps {
   /** The names of the items that the page has seen. An item without a name shows its path. */
   names?: ReadonlyMap<string, string> | undefined;
   onPick: (itemId: string) => void;
-  onFlow: (flowId: string) => void;
+  /** Plays a flow. `one` opens it on one focused board of its steps. */
+  onFlow: (flowId: string, one?: boolean) => void;
   onTrace: (from: string, to: string) => void;
   onGraph: (graphId: string) => void;
   onOpenSource: (path: string, line: number) => void;
   onRemoveCorrection: (id: string) => void;
+  /** Marks a finding as not a problem. */
+  onDismiss: (finding: ArchitectureFinding) => void;
+  /** Marks every item of a finding on the board. */
+  onShowFinding?: (finding: ArchitectureFinding) => void;
+  /** Whether the board marks recent changes, and the switch that turns the marks on and off. */
+  highlights?: boolean;
+  onHighlights?: (on: boolean) => void;
+  /** Opens the Recent work board. */
+  onRecentBoard?: () => void;
   onRetry: () => void;
   onClose: () => void;
+}
+
+/** The server lists at most this many items behind a screen. */
+const SCREEN_BEHIND = 40;
+
+/** The recent changes, grouped under the task that explains them, with the switch of the highlights and the Recent work board. */
+function RecentWork({ groups, highlights, onPick, onHighlights, onBoard }: {
+  groups: WorkGroup[]; highlights: boolean; onPick: (id: string) => void;
+  onHighlights?: ((on: boolean) => void) | undefined; onBoard?: (() => void) | undefined;
+}) {
+  const row = (change: WorkGroup['changes'][number], i: number) => <Row key={change.path + change.route + i}
+    onPick={change.itemId || change.areaId ? () => onPick(change.itemId || change.areaId) : undefined}
+    lead={<span class={cx('tag', 'arch-change', change.change)}>{change.change}</span>}
+    title={<span class="mono" data-route={change.route || undefined}>{change.route || change.path}</span>}
+    sub={highlights && change.note ? <span data-change-note="">{change.note}</span> : undefined} />;
+  const onBoardable = groups.some((group) => group.changes.some((change) => change.itemId));
+  return <>
+    {(onBoard || onHighlights) && groups.length > 0 && <div class="arch-recent-tools">
+      {onBoard && <button type="button" class="btn sm" disabled={!onBoardable} onClick={onBoard}><Icon name="layout-grid" size={12} />{t('architecture.changes.board')}</button>}
+      {onHighlights && <span class="arch-recent-switch">
+        <button type="button" class="switch" role="switch" aria-checked={highlights} aria-labelledby="arch-recent-highlight" onClick={() => onHighlights(!highlights)} />
+        <span id="arch-recent-highlight">{t('architecture.changes.highlight')}</span>
+      </span>}
+    </div>}
+    {groups.length === 0 && <p class="arch-list-empty muted">{t('architecture.changes.none')}</p>}
+    {groups.map((group) => {
+      const title = group.work ? t('architecture.changes.task', { label: group.work.label, title: group.work.title }) : t('architecture.changes.other');
+      return <section key={group.work?.taskId ?? 'other'} class="arch-work" aria-label={title} data-task={group.work?.taskId ?? ''}>
+        <h4 class="arch-work-title">{title}<span class="faint"> · {t('architecture.changes.files', { count: group.changes.filter((change) => !change.route).length })}</span></h4>
+        {group.work?.asked && <p class="arch-work-line"><span class="arch-work-key">{t('architecture.changes.asked')}</span> {group.work.asked}</p>}
+        {group.work?.done && <p class="arch-work-line"><span class="arch-work-key">{t('architecture.changes.done')}</span> {group.work.done}</p>}
+        <Paged rows={group.changes} empty={t('architecture.changes.none')}>{row}</Paged>
+      </section>;
+    })}
+  </>;
 }
 
 export function ListPanel(props: ListPanelProps) {
@@ -241,8 +329,17 @@ export function ListPanel(props: ListPanelProps) {
       <TraceForm search={props.search} onTrace={props.onTrace} />
     </>;
   } else if (name === 'screens') {
-    body = <Paged rows={graph.screens} empty={t('architecture.screens.none')}>{(screen, i) => <Row key={screen.itemId + i} onPick={() => onPick(screen.itemId)}
-      title={screen.label || screen.route || screen.path} sub={<>{screen.route && <span class="mono">{screen.route}</span>}{screen.route && screen.path && ' · '}<span class="mono">{screen.path}</span></>} />}</Paged>;
+    // Every screen opens the board of what lies behind it, also a static one without a walkthrough. Its file has its own button.
+    body = <Paged rows={graph.screens} empty={t('architecture.screens.none')}>{(screen, i) => <Row key={screen.itemId + i}
+      onPick={() => props.onFlow(screenFlow(screen).id, true)}
+      lead={<Icon name={props.playing === screenFlow(screen).id ? 'play' : 'monitor'} size={13} class="faint" />}
+      title={screen.label || screen.route || screen.path}
+      sub={<>{screen.route && <span class="mono">{screen.route}</span>}{screen.route && screen.path && ' · '}<span class="mono">{screen.path}</span>
+        {screen.walkthrough ? ' · ' + t('architecture.screens.steps', { count: screen.walkthrough.steps.length }) : ' · ' + t('architecture.screens.no_walk')}
+        {screen.behind.length > 0 && ' · ' + (screen.behind.length >= SCREEN_BEHIND
+          ? t('architecture.screens.behind_many', { count: SCREEN_BEHIND }) : t('architecture.screens.behind', { count: screen.behind.length }))}</>}>
+      {screen.path && <button type="button" class="btn sm ghost icon" aria-label={t('architecture.lists.open_file', { path: screen.path })} onClick={() => props.onOpenSource(screen.path, 0)}><Icon name="file-code" size={13} /></button>}
+    </Row>}</Paged>;
   } else if (name === 'entries') {
     body = <Paged rows={graph.entryPoints} empty={t('architecture.entries.none')}>{(entry, i) => <Row key={entry.itemId + i} onPick={() => onPick(entry.itemId)}
       lead={entry.kind && <span class="tag">{entry.kind}</span>} title={entry.label || entry.path}
@@ -250,19 +347,41 @@ export function ListPanel(props: ListPanelProps) {
       {entry.path && <button type="button" class="btn sm ghost icon" aria-label={t('architecture.lists.open_file', { path: entry.path })} onClick={() => props.onOpenSource(entry.path, entry.line)}><Icon name="file-code" size={13} /></button>}
     </Row>}</Paged>;
   } else if (name === 'changes') {
-    body = <Paged rows={graph.recentChanges} empty={t('architecture.changes.none')}>{(change, i) => <Row key={change.path + i}
-      onPick={change.itemId || change.areaId ? () => onPick(change.itemId || change.areaId) : undefined}
-      lead={<span class={cx('tag', 'arch-change', change.change)}>{change.change}</span>} title={<span class="mono">{change.path}</span>} />}</Paged>;
+    body = <RecentWork groups={workGroups(graph)} highlights={props.highlights ?? true} onPick={onPick}
+      onHighlights={props.onHighlights} onBoard={props.onRecentBoard} />;
   } else if (name === 'findings') {
-    const rows = [...graph.findings].sort((a, b) => b.severity - a.severity);
-    body = <Paged rows={rows} empty={t('architecture.findings.none')}>{(finding) => <Finding key={finding.id} finding={finding} nameOf={nameOf} onPick={onPick} onOpenSource={props.onOpenSource} />}</Paged>;
+    const rows = graph.findings.filter((f) => !f.dismissed).sort((a, b) => b.severity - a.severity);
+    const dismissed = graph.findings.filter((f) => f.dismissed);
+    const row = (finding: ArchitectureFinding) => <Finding key={finding.id} finding={finding} nameOf={nameOf} saving={props.saving} onPick={onPick}
+      onOpenSource={props.onOpenSource} onDismiss={props.onDismiss} onRestore={props.onRemoveCorrection} onShow={finding.dismissed ? undefined : props.onShowFinding} />;
+    body = <>
+      <Paged rows={rows} empty={t('architecture.findings.none')}>{row}</Paged>
+      {dismissed.length > 0 && <details class="arch-dismissed">
+        <summary>{t('architecture.findings.dismissed', { count: dismissed.length })}</summary>
+        <ul class="arch-rows">{dismissed.map(row)}</ul>
+      </details>}
+      {graph.checks.length > 0 && <details class="arch-checks">
+        <summary>{t('architecture.checks.title')}</summary>
+        <table class="arch-table">
+          <thead><tr><th>{t('architecture.checks.check')}</th><th class="num">{t('architecture.checks.read')}</th><th class="num">{t('architecture.checks.found')}</th></tr></thead>
+          <tbody>{graph.checks.map((c) => <tr key={c.kind}>
+            <td>{checkName(c.kind)}</td><td class="num">{checkRead(c.checked, c.unit)}</td><td class="num">{c.found.toLocaleString('en-US')}</td>
+          </tr>)}</tbody>
+        </table>
+      </details>}
+    </>;
   } else if (name === 'coverage') {
     body = <Coverage graph={graph} />;
   } else {
+    const flows = [...graph.flows, ...graph.screens.flatMap((screen) => (screen.walkthrough ? [screen.walkthrough] : []))];
+    const flowTitle = (id: string) => flows.find((f) => f.id === id)?.title ?? id;
+    const edit = (c: ArchitectureCorrection) => c.kind === ArchitectureCorrectionKind.EDIT_FLOW_STEP || c.kind === ArchitectureCorrectionKind.EDIT_TOUR_STOP;
     body = <>
       <p class="muted">{t('architecture.corrections.hint')}</p>
-      <Paged rows={graph.corrections} empty={t('architecture.corrections.none')}>{(c) => <Row key={c.id} onPick={c.applied ? () => onPick(c.itemId) : undefined}
-        title={correctionText(c, nameOf)} sub={c.applied ? undefined : t('architecture.corrections.not_applied')}>
+      <Paged rows={graph.corrections} empty={t('architecture.corrections.none')}>{(c) => <Row key={c.id}
+        onPick={c.applied ? () => onPick(c.kind === ArchitectureCorrectionKind.EDIT_FLOW_STEP ? c.toItemId : c.itemId) : undefined}
+        title={correctionText(c, nameOf, flowTitle)}
+        sub={!c.applied ? t(edit(c) ? 'architecture.corrections.not_applied_step' : 'architecture.corrections.not_applied') : c.needsReview ? t('architecture.corrections.review') : undefined}>
         <button type="button" class="btn sm" disabled={props.saving} onClick={() => props.onRemoveCorrection(c.id)}>{t('architecture.corrections.remove')}</button>
       </Row>}</Paged>
     </>;

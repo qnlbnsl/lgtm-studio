@@ -58,6 +58,15 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 	}
 	facts := projectFacts(folder, "fixture", address)
 	repo := requireProjectAdd(t, f.add(t, peer, machine.ID, folder, "add-import", nil, facts), machine.ID, folder).GetRepository()
+	// The consent for the map tools is on for the approved import and for the fresh direct import,
+	// and off for the others. An import lead lists the map tools only while it is on, and the
+	// survey's agent of the repository's own project never lists them (issue 2447).
+	mapShared := choice == 0 || choice == 6
+	if mapShared {
+		_, err := lgtmv1connect.NewArchitectureServiceClient(owner, f.cfg.PublicURL).SetArchitectureMapForAgents(ctx,
+			projectRequest(&webv1.SetArchitectureMapForAgentsRequest{RepositoryId: repo.GetId(), On: true}, "share-map"))
+		sqliteCheck(t, err)
+	}
 	if choice >= 6 {
 		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
@@ -176,6 +185,9 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		if !lead.GetImportLead() || lead.GetWorktreeBranch() != "lgtm-studio-import" || lead.GetWorktreeStartPoint() != point || !strings.Contains(lead.GetGoal(), "discovery workers") {
 			t.Fatalf("wrong lead: %v", lead)
 		}
+		if lead.GetMapTools() != mapShared {
+			t.Fatalf("The direct import lead lists the map tools %t with the consent %t.", lead.GetMapTools(), mapShared)
+		}
 		var pinned string
 		sqliteCheck(t, db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
 			return q.QueryRow(ctx, "SELECT import_start_commit FROM projects WHERE id=$1 AND import_source_agent_id IS NULL AND merge_target='main'", started.ActiveImportProjectId).Scan(&pinned)
@@ -246,6 +258,9 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 	sqliteCheck(t, err)
 	source := created.Msg.GetLeadAgentId()
 	start := peer.receive(t).GetCommand()
+	if start.GetStartAgent().GetMapTools() {
+		t.Fatalf("The survey's agent of the repository's own project lists the map tools with the consent %t.", mapShared)
+	}
 	resolution := created.Msg.GetModelResolution()
 	observed := &webv1.ModelObservedSelection{ResolutionId: resolution.Id, Selection: resolution.Selection, Placement: resolution.Placement}
 	peer.event(t, &linkv1.Event{Report: &linkv1.Event_AgentStarted{AgentStarted: &linkv1.AgentStarted{
@@ -453,6 +468,9 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		return
 	}
 	lead := peer.receive(t).GetCommand().GetStartAgent()
+	if lead.GetMapTools() != mapShared {
+		t.Fatalf("The approved import lead lists the map tools %t with the consent %t.", lead.GetMapTools(), mapShared)
+	}
 	kickoff := "The owner approved the import project. Continue the import conversation here as the import lead. Begin Define with these proposed deliverables:\n\n- Capture the screens.\n- Check the example data."
 	if inventoryCase {
 		if !strings.Contains(start.GetStartAgent().GetGoal(), "Studio checked its saved records") {

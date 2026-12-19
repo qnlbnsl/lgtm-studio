@@ -242,6 +242,9 @@ type acpSessionSetup struct {
 	agyTools                 []string
 	// Tools is the MCP server lgtm of a start that the server offers tools to, or nil.
 	Tools *acpToolServer
+	// toolNames are the tools that Tools lists for the start's set (toolScope.names). A Codex
+	// approval names a tool, which the runner allows only from this list (codex_tools.go).
+	toolNames []string
 	// Limits receives each rate-limit event that the adapter forwards, or is nil (usage.go).
 	Limits func(*linkv1.AccountLimitReading)
 	// Context receives each reading of the context that the adapter reports, or is nil

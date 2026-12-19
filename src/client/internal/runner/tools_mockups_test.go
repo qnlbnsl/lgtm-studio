@@ -47,7 +47,7 @@ func TestRecordingToolsUseTypedRequestsAndResults(t *testing.T) {
 				t.Fatalf("received %v, want %s", result, test.want)
 			}
 			calls := codexCalls{open: map[string]string{"recording": test.name}}
-			if !calls.approves(acpPermission{callID: "recording", mcpApproval: true}) {
+			if !calls.approves(acpPermission{callID: "recording", mcpApproval: true}, repositoryToolNames) {
 				t.Fatal("Codex refused the recording tool")
 			}
 		})

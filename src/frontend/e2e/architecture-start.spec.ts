@@ -4,7 +4,7 @@
 //
 // The website is the real build, and the server is the sample workspace of the mock server (see
 // support/architecture-site.ts). A job stands still until the check moves it with `site.control.advance()`.
-import { ArchitectureFailureKind as FailureKind, ArchitectureJobState as JobState } from '@lgtm/api/architecture';
+import { ArchitectureAnalysis as Analysis, ArchitectureFailureKind as FailureKind, ArchitectureJobStage as Stage, ArchitectureJobState as JobState } from '@lgtm/api/architecture';
 import { expect, type Page } from '@playwright/test';
 import { architectureSample as sample, architectureTest as test, shot, type ArchitectureSite } from './support/architecture-site';
 
@@ -73,7 +73,7 @@ test('opening the tab makes only the watch call, and the start panel says what t
   // Choosing the checkout measures it. The measurement reads no content and starts nothing.
   await chooseCheckout(page);
   const estimate = startPanel(page).getByLabel('Estimate', exact);
-  await expect(estimate).toContainText('592 files');
+  await expect(estimate).toContainText('593 files');
   await expect(estimate).toContainText(/\d+ to \d+ seconds/);
   await expect(estimate).toContainText(/\d+K to \d+K tokens/);
   await expect(startPanel(page).getByRole('combobox', { name: 'Account' })).toHaveValue(sample.account.signInId);
@@ -104,15 +104,15 @@ test('a deliberate start shows progress, survives a reload on the same job, and 
 
   site.control.advance(3);
   const bar = runningPanel(page).getByRole('progressbar', { name: 'Files read', ...exact });
-  await expect(bar).toHaveAttribute('aria-valuemax', '592');
-  await expect(bar).toHaveAttribute('aria-valuetext', /^\d+ of 592 files$/);
+  await expect(bar).toHaveAttribute('aria-valuemax', '593');
+  await expect(bar).toHaveAttribute('aria-valuetext', /^\d+ of 593 files$/);
   await expect(runningPanel(page)).toContainText('You can leave this page.');
   await shot(page, info, 'running-job');
 
   // A reload returns to the same job. It sends no Start.
   await page.reload();
   await expect(runningPanel(page)).toBeVisible();
-  await expect(runningPanel(page).getByRole('progressbar', { name: 'Files read', ...exact })).toHaveAttribute('aria-valuetext', /^\d+ of 592 files$/);
+  await expect(runningPanel(page).getByRole('progressbar', { name: 'Files read', ...exact })).toHaveAttribute('aria-valuetext', /^\d+ of 593 files$/);
   expect(site.control.jobs()).toHaveLength(1);
   expect(site.calls().filter((method) => method === 'StartArchitectureAnalysis')).toHaveLength(1);
 
@@ -144,7 +144,7 @@ test('a running analysis can be cancelled, and nothing is saved from it', async 
   await startPanel(page).getByRole('button', { name: 'Start the scan', ...exact }).click();
   await expect(runningPanel(page)).toBeVisible();
   site.control.advance(2);
-  await expect(runningPanel(page).getByRole('progressbar', { name: 'Files read', ...exact })).toHaveAttribute('aria-valuetext', /^\d+ of 592 files$/);
+  await expect(runningPanel(page).getByRole('progressbar', { name: 'Files read', ...exact })).toHaveAttribute('aria-valuetext', /^\d+ of 593 files$/);
   await runningPanel(page).getByRole('button', { name: 'Cancel', ...exact }).click();
 
   const ended = page.getByRole('region', { name: 'The analysis was cancelled', ...exact });
@@ -165,7 +165,7 @@ test('a running analysis can be cancelled, and nothing is saved from it', async 
 
 test('a failed analysis says why, and Retry starts one new job that succeeds', async ({ page, site }) => {
   const repository = sample.fresh.id;
-  site.control.failNext(FailureKind.AGENT);
+  site.control.failNext(FailureKind.SCAN);
   await page.goto(site.page(repository));
   await chooseCheckout(page);
   await startPanel(page).getByRole('button', { name: 'Start the analysis', ...exact }).click();
@@ -174,9 +174,9 @@ test('a failed analysis says why, and Retry starts one new job that succeeds', a
 
   const failed = page.getByRole('region', { name: 'The analysis failed', ...exact });
   await expect(failed).toBeVisible();
-  await expect(failed.getByRole('alert')).toContainText('The Architecture agent did not finish its answer.');
+  await expect(failed.getByRole('alert')).toContainText('The client could not read the checkout.');
   await expect(failed).toContainText('Retry uses the same checkout and the same account.');
-  expect(site.control.state(repository).job).toMatchObject({ state: JobState.FAILED, failure: FailureKind.AGENT });
+  expect(site.control.state(repository).job).toMatchObject({ state: JobState.FAILED, failure: FailureKind.SCAN });
   expect(site.control.state(repository).graph).toBeUndefined();
   // The choices can be changed before the retry.
   await failed.getByRole('button', { name: 'Change the choices', ...exact }).click();
@@ -192,6 +192,81 @@ test('a failed analysis says why, and Retry starts one new job that succeeds', a
   await expect(arch(page)).toHaveAttribute('data-phase', 'graph');
   await expect(page.locator('.archb-card[data-id="a:server"]')).toBeVisible();
   expect(site.control.jobs()).toHaveLength(2);
+});
+
+test('an agent without boundaries leaves a folder map marked incomplete, and Retry reuses the scan', async ({ page, site }) => {
+  const repository = sample.fresh.id;
+  site.control.failNext(FailureKind.AGENT, 'The server refused the agent\'s boundaries 2 times. The last problems: areas[1].paths[0]: No tracked file matches.');
+  await page.goto(site.page(repository));
+  await chooseCheckout(page);
+  await startPanel(page).getByRole('button', { name: 'Start the analysis', ...exact }).click();
+  await expect.poll(() => site.control.jobs().length).toBe(1);
+  site.control.advance(20);
+
+  const strip = page.getByRole('status', { name: 'Folder map available · Analysis incomplete', ...exact });
+  await expect(strip).toBeVisible();
+  await expect(strip).toContainText('refused the agent\'s boundaries 2 times');
+  await expect(arch(page)).toHaveAttribute('data-phase', 'graph');
+  await expect(page.locator('.arch-fresh')).toContainText('no agent reviewed them');
+  expect(site.control.state(repository).graph).toMatchObject({ analysis: Analysis.FOLDERS });
+  await shot(page, test.info(), 'analysis-incomplete-folders');
+
+  // Retry runs the agent again on the kept scan: the new job starts at the agent's step.
+  await strip.getByRole('button', { name: 'Retry', ...exact }).click();
+  await expect.poll(() => site.control.jobs().length).toBe(2);
+  expect(site.control.jobs()[1]).toMatchObject({ retry: true, stage: Stage.PLANNING, useAgent: true });
+  // The folder map stays incomplete while the retry runs, and offers no second Retry.
+  await expect(strip.getByRole('button', { name: 'Retry', ...exact })).toHaveCount(0);
+  site.control.advance(20);
+  await expect.poll(() => site.control.state(repository).job?.state).toBe(JobState.SUCCEEDED);
+  await expect(page.getByRole('status', { name: 'Folder map available · Analysis incomplete', ...exact })).toHaveCount(0);
+  await expect(page.locator('.arch-fresh')).toContainText('The agent reviewed the boundaries.');
+  expect(site.control.jobs()).toHaveLength(2);
+});
+
+test('an agent without boundaries never replaces a good map', async ({ page, site }) => {
+  const repository = sample.saved.id;
+  await page.goto(site.page(repository));
+  // An older saved graph has no analysis, and its flag decides: the agent reviewed it, and nothing says it is incomplete.
+  await expect(page.locator('.arch-fresh')).toContainText('The agent reviewed the boundaries.');
+  await expect(page.getByRole('status', { name: /Analysis incomplete|Descriptions incomplete/ })).toHaveCount(0);
+  const before = site.control.state(repository).graph!.id;
+  site.control.failNext(FailureKind.AGENT, 'The agent ended two turns without submitting boundaries, also after a reminder.');
+  await page.evaluate(async ({ server, repositoryId, account }) => fetch(server + '/lgtm.v1.ArchitectureService/StartArchitectureAnalysis', {
+    method: 'POST', credentials: 'include',
+    headers: { 'Content-Type': 'application/json', 'Lgtm-Request-Key': crypto.randomUUID().replaceAll('-', '') },
+    body: JSON.stringify({ repositoryId, checkout: { folderId: 'folder-' + repositoryId }, useAgent: true, refresh: true, ...account }),
+  }), { server: site.server, repositoryId: repository, account: sample.account });
+  site.control.advance(20);
+  const failed = page.locator('.arch-strip.error');
+  await expect(failed).toContainText('The earlier map stays');
+  expect(site.control.state(repository).graph!.id).toBe(before);
+  expect(site.control.state(repository).job).toMatchObject({ state: JobState.FAILED, failure: FailureKind.AGENT, retryAvailable: true });
+  await failed.getByRole('button', { name: 'Retry', ...exact }).click();
+  await expect.poll(() => site.control.jobs().at(-1)?.retry).toBe(true);
+});
+
+test('the graph is readable while the agent describes the files, and the progress is real', async ({ page, site }) => {
+  const repository = sample.fresh.id;
+  site.control.set({ describing: true });
+  await page.goto(site.page(repository));
+  await chooseCheckout(page);
+  await startPanel(page).getByRole('button', { name: 'Start the analysis', ...exact }).click();
+  await expect.poll(() => site.control.jobs().length).toBe(1);
+  // Scanning, sending and the agent's boundaries end with a saved graph and the describing step.
+  for (let n = 0; n < 40 && site.control.state(repository).job?.stage !== Stage.DESCRIBING; n++) site.control.advance(1);
+  const job = site.control.state(repository).job!;
+  expect(job.stage).toBe(Stage.DESCRIBING);
+  await expect(arch(page)).toHaveAttribute('data-phase', 'graph');
+  const strip = page.getByRole('status', { name: 'Map available · Descriptions incomplete', ...exact });
+  await expect(strip).toBeVisible();
+  await expect(page.locator('.arch-strip.run')).toContainText(`0 of ${job.descriptionsRequired} described`);
+  await shot(page, test.info(), 'analysis-describing');
+  site.control.advance(1);
+  await expect(page.locator('.arch-strip.run')).toContainText(`${Math.min(40, job.descriptionsRequired)} of ${job.descriptionsRequired} described`);
+  site.control.advance(40);
+  await expect(strip).toBeHidden();
+  expect(site.control.state(repository).graph).toMatchObject({ analysis: Analysis.COMPLETE, descriptionsDone: job.descriptionsRequired });
 });
 
 test('two repositories do not see the graph of each other', async ({ page, site }) => {

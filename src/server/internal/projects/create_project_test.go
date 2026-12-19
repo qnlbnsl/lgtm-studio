@@ -111,6 +111,24 @@ type createProjectAgentsDouble struct {
 	// steps keeps the steps that each lead's first item holds apart from its goal (issue 1967).
 	mu    sync.Mutex
 	steps map[string]*webv1.PhaseSteps
+	// noMapTools is the answer of the Agents part's decision on the map tools, turned around so
+	// that the zero value offers them. mapAsks are the projects and roles that it was asked for.
+	noMapTools bool
+	mapAsks    []string
+}
+
+func (d *createProjectAgentsDouble) MapToolsAtStart(_ context.Context, _ *store.Tx, projectID, role string) (bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.mapAsks = append(d.mapAsks, projectID+" "+role)
+	return !d.noMapTools, nil
+}
+
+// askedForMapTools reports whether the decision on the map tools was asked for the project and role.
+func (d *createProjectAgentsDouble) askedForMapTools(projectID, role string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Contains(d.mapAsks, projectID+" "+role)
 }
 
 func (d *createProjectAgentsDouble) OfferedLevels(_ context.Context, _ *store.Tx, _, harness string) (selection.Levels, error) {
@@ -401,11 +419,17 @@ WHERE c.action = 'start_agent' AND a.id = $1 AND c.machine_id = $2 AND c.outcome
 		OpeningTurn: 1,
 		// From sprint 7 a lead's start offers LGTM Studio's tools.
 		ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
+		// Since 2026-12-18 a lead may read the saved Architecture map with the owner's consent, and
+		// since 2026-12-19 the start carries the decision of the Agents part (issue 2447).
+		MapTools: !f.agents.noMapTools,
 		// From stage 1 a work project's lead starts in a new worktree on the project's branch.
 		WorktreeBranch: new(branch), WorktreeStartPoint: new(mergeTarget),
 	}
 	if proto.Unmarshal(payload, &command) != nil || !proto.Equal(command.GetStartAgent(), wantStart) {
 		t.Error("The bound start must carry the exact selected checkout, optional evidence, permission, choices and goal.")
+	}
+	if !f.agents.askedForMapTools(projectID, "lead") {
+		t.Error("The start of the lead did not ask the Agents part whether the new project's lead gets the map tools.")
 	}
 	if !proto.Equal(f.readCreateReceipt(t, key), reply) {
 		t.Error("The receipt and response must carry the same project and lead identifiers.")
@@ -418,6 +442,26 @@ WHERE change = 'saved' AND (topic, scope, key) IN (
 )`, projectID, leadID, msg.GetClientId()) || after[6] != before[6]+4 {
 		t.Error("The commit must publish one global project save with the lead, first item and outbox references.")
 	}
+}
+
+// TestCreateProjectStartsTheLeadWithTheMapToolsOfTheAgentsDecision checks that the start of a new
+// lead carries the Agents part's decision on the map tools, which follows the project and the
+// owner's consent, and not the tool set of a lead (issue 2447). The decision itself is tested in
+// the Agents part and through the assembled application.
+func TestCreateProjectStartsTheLeadWithTheMapToolsOfTheAgentsDecision(t *testing.T) {
+	base := newOperationFixture(t)
+	base.approve(t)
+	f := newCreateProjectFixture(t, base)
+	f.applyLimit(t, f.machine, 2)
+	f.agents.noMapTools = true
+	repo := seedSprintFiveRepository(t, f.observer)
+	folder := f.addFolder(t, f.machine, repo, "/work/no-map", new("saved-commit"))
+	s := f.projectService(t, f.db, f.commands)
+	msg := createProjectRequest(f.machine, repo)
+	const key = "project-without-map-tools"
+	before := f.snapshot(t)
+	reply := requireCreatedProject(t, runCreateProject(t.Context(), s, msg, key))
+	f.requireCommit(t, before, reply, msg, key, createName, folder)
 }
 
 func TestCreateProjectAtomicReplay(t *testing.T) {

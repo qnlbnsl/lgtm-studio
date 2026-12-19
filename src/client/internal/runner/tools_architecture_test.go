@@ -2,7 +2,11 @@ package runner
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -11,14 +15,15 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// wantArchitectureTools are the eight tools of the dedicated Architecture agent, in the order of
+// wantArchitectureTools are the ten tools of the dedicated Architecture agent, in the order of
 // the list that the agent reads.
 var wantArchitectureTools = []string{
 	"architecture_overview", "architecture_find", "architecture_show", "architecture_path",
-	"architecture_files", "architecture_read_source", "architecture_submit_plan", "architecture_answer",
+	"architecture_files", "architecture_read_source", "architecture_submit_plan", "architecture_describe",
+	"architecture_answer", "architecture_submit_review",
 }
 
-// TestArchitectureToolSet checks that the Architecture set has exactly its eight tools and that no
+// TestArchitectureToolSet checks that the Architecture set has exactly its ten tools and that no
 // other set, and no repository chat, lists one of them.
 func TestArchitectureToolSet(t *testing.T) {
 	scope := toolScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE}
@@ -104,7 +109,7 @@ func TestArchitectureToolSchemas(t *testing.T) {
 	for name, want := range map[string][]string{
 		"architecture_overview": nil, "architecture_find": {"query"}, "architecture_show": {"item"},
 		"architecture_path": {"from", "to"}, "architecture_files": nil, "architecture_read_source": {"path"},
-		"architecture_submit_plan": {"areas", "name", "summary"}, "architecture_answer": {"text"},
+		"architecture_submit_plan": {"areas", "name", "summary"}, "architecture_answer": {"follow_ups", "items", "text", "title"},
 	} {
 		if got := required(schemas[name]); !slices.Equal(got, want) {
 			t.Errorf("the tool %s requires %q, want %q", name, got, want)
@@ -241,8 +246,10 @@ func TestArchitectureToolRequests(t *testing.T) {
 		t.Errorf("a source read with a range became %v", got)
 	}
 	answer := convert("architecture_answer", `{"text":"The order is saved by the store.",
-		"items":[{"item_id":"f:server/orders/store.go","note":"Writes the row."},"a:api"],"walkthrough":true}`).GetAnswer()
+		"items":[{"item_id":"f:server/orders/store.go","note":"Writes the row."},"a:api"],"walkthrough":true,
+		"title":"Saving an order","follow_ups":["Who reads the row?","What fails?"]}`).GetAnswer()
 	if answer.GetText() != "The order is saved by the store." || !answer.GetWalkthrough() || len(answer.GetItems()) != 2 ||
+		answer.GetTitle() != "Saving an order" || !slices.Equal(answer.GetFollowUps(), []string{"Who reads the row?", "What fails?"}) ||
 		answer.GetItems()[0].GetItemId() != "f:server/orders/store.go" || answer.GetItems()[0].GetNote() != "Writes the row." ||
 		answer.GetItems()[1].GetItemId() != "a:api" {
 		t.Errorf("an answer became %v", answer)
@@ -280,6 +287,10 @@ func TestArchitectureToolRequests(t *testing.T) {
 		{"architecture_answer", `{"text":"x","items":[{"id":"a:api"}]}`, "items[1] has no field id. Its fields are item_id and note."},
 		{"architecture_answer", `{"text":"x","items":[{"note":"x"}]}`, "The field items[1].item_id is required."},
 		{"architecture_answer", `{"text":"x","items":[7]}`, "items[1] must be an object with item_id and note."},
+		{"architecture_answer", `{"text":"x","title":"` + strings.Repeat("t", 81) + `"}`, "The argument title is longer than 80 bytes."},
+		{"architecture_answer", `{"text":"x","follow_ups":"Why?"}`, "The argument follow_ups must be a list of texts."},
+		{"architecture_answer", `{"text":"x","follow_ups":["a","b","c","d"]}`, "The argument follow_ups holds more than 3 texts."},
+		{"architecture_answer", `{"text":"x","follow_ups":["a",2]}`, "follow_ups[2] must be a text of at most 200 bytes."},
 	}
 	for _, tc := range refusals {
 		if request, refusal := toolRequest(tc.name, json.RawMessage(tc.arguments)); request != nil || refusal != tc.want {
@@ -360,7 +371,7 @@ func TestArchitecturePlanConversion(t *testing.T) {
 		{head + `"areas":[` + area + `],"modules":[]}`,
 			"The plan has no field modules. Its fields are name, summary, areas, links, flows, tour, ignore and descriptions."},
 		{head + `"areas":[` + area + `,{"id":"web","title":"Browser app"}]}`,
-			"areas[2] has no field title. Its fields are id, parent, label, kind, status, summary, details, paths and exclude."},
+			"areas[2] has no field title. Its fields are id, parent, label, kind, status, summary, details, paths, exclude and technical."},
 		{head + `"areas":[{"id":"api","label":"A","kind":"microservice","summary":"x"}]}`,
 			`The field areas[1].kind is "microservice", which is not a known value. Use interface, service, worker, library, feature, data, contract, configuration, test, tooling, infrastructure or documentation.`},
 		{head + `"areas":[{"id":"api","label":"A","kind":"service","status":"dead","summary":"x"}]}`,
@@ -426,4 +437,123 @@ func TestArchitectureToolResults(t *testing.T) {
 		Architecture: &linkv1.ArchitectureToolResult{Text: "one\ntwo"}}})); text != "one\ntwo" || isError {
 		t.Errorf("the general result path reads %q", text)
 	}
+}
+
+// TestArchitectureDescribeRequest checks how a batch of descriptions reaches the server: an empty
+// call asks for the next items, a batch keeps every field, and a batch above the bound or with an
+// unknown field is refused before the server sees it.
+func TestArchitectureDescribeRequest(t *testing.T) {
+	request, refusal := architectureToolRequest(architectureDescribeTool, json.RawMessage(`{}`))
+	if refusal != "" || request.GetArchitecture().GetDescribe() == nil || len(request.GetArchitecture().GetDescribe().GetDescriptions()) != 0 {
+		t.Fatalf("an empty call was read as %v, %q", request, refusal)
+	}
+	request, refusal = architectureToolRequest(architectureDescribeTool, json.RawMessage(
+		`{"descriptions":[{"item":"server/orders/store.go","label":"Order store","summary":"Reads and writes the saved orders."}]}`))
+	got := request.GetArchitecture().GetDescribe().GetDescriptions()
+	if refusal != "" || len(got) != 1 || got[0].GetItem() != "server/orders/store.go" || got[0].GetLabel() != "Order store" ||
+		got[0].GetSummary() != "Reads and writes the saved orders." {
+		t.Fatalf("a batch was read as %v, %q", got, refusal)
+	}
+	var many []string
+	for i := range architectureDescribeBatch + 1 {
+		many = append(many, fmt.Sprintf(`{"item":"f%d.go","label":"File %d","summary":"Does one thing."}`, i, i))
+	}
+	if _, refusal = architectureToolRequest(architectureDescribeTool, json.RawMessage(`{"descriptions":[`+strings.Join(many, ",")+`]}`)); refusal == "" {
+		t.Error("a batch above the bound was accepted")
+	}
+	if _, refusal = architectureToolRequest(architectureDescribeTool, json.RawMessage(`{"descriptions":[{"item":"a.go","label":"A","colour":"red"}]}`)); refusal == "" {
+		t.Error("a description with an unknown field was accepted")
+	}
+	// Notes of changed cards travel in the same call, also without descriptions.
+	request, refusal = architectureToolRequest(architectureDescribeTool, json.RawMessage(
+		`{"notes":[{"item":"server/orders/store.go","note":"Keeps each refund beside its order."}]}`))
+	notes := request.GetArchitecture().GetDescribe().GetNotes()
+	if refusal != "" || len(notes) != 1 || notes[0].GetItem() != "server/orders/store.go" || notes[0].GetNote() != "Keeps each refund beside its order." {
+		t.Fatalf("a batch of notes was read as %v, %q", notes, refusal)
+	}
+	many = many[:0]
+	for i := range architectureNotes + 1 {
+		many = append(many, fmt.Sprintf(`{"item":"f%d.go","note":"Changed for the task."}`, i))
+	}
+	if _, refusal = architectureToolRequest(architectureDescribeTool, json.RawMessage(`{"notes":[`+strings.Join(many, ",")+`]}`)); refusal == "" {
+		t.Error("a batch of notes above the bound was accepted")
+	}
+	if _, refusal = architectureToolRequest(architectureDescribeTool, json.RawMessage(`{"notes":[{"item":"a.go","note":"A note.","why":"none"}]}`)); refusal == "" {
+		t.Error("a note with an unknown field was accepted")
+	}
+}
+
+// TestArchitectureReviewRequest checks how a design review of a blueprint reaches the server: the
+// kind of a finding is read from its short word, every field is kept, and a review without a
+// summary or with an unknown field is refused before the server sees it.
+func TestArchitectureReviewRequest(t *testing.T) {
+	request, refusal := architectureToolRequest(architectureReviewTool, json.RawMessage(
+		`{"summary":"Sound, but the day list is missing.","findings":[{"kind":"risky_dependency","item_id":"orders","to_item_id":"records",`+
+			`"title":"One store","detail":"A slow store stops the shop."},{"kind":"missing-part","item_id":"web","title":"No day list","detail":"The bakery sees nothing."}]}`))
+	review := request.GetArchitecture().GetSubmitReview()
+	if refusal != "" || review.GetSummary() != "Sound, but the day list is missing." || len(review.GetFindings()) != 2 {
+		t.Fatalf("a review was read as %v, %q", review, refusal)
+	}
+	first, second := review.GetFindings()[0], review.GetFindings()[1]
+	if first.GetKind() != webv1.ArchitectureReviewFindingKind_ARCHITECTURE_REVIEW_FINDING_KIND_RISKY_DEPENDENCY || first.GetItemId() != "orders" ||
+		first.GetToItemId() != "records" || first.GetDetail() != "A slow store stops the shop." ||
+		second.GetKind() != webv1.ArchitectureReviewFindingKind_ARCHITECTURE_REVIEW_FINDING_KIND_MISSING_PART {
+		t.Fatalf("the findings were read as %v", review.GetFindings())
+	}
+	if _, refusal = architectureToolRequest(architectureReviewTool, json.RawMessage(`{"findings":[]}`)); refusal == "" {
+		t.Error("a review without a summary was accepted")
+	}
+	if _, refusal = architectureToolRequest(architectureReviewTool, json.RawMessage(`{"summary":"Fine.","findings":[{"kind":"gap","item_id":"web","title":"T","detail":"D"}]}`)); !strings.Contains(refusal, "findings[1].kind") {
+		t.Errorf("a finding of an unknown kind was answered %q", refusal)
+	}
+	if _, refusal = architectureToolRequest(architectureReviewTool, json.RawMessage(`{"summary":"Fine.","colour":"red"}`)); !strings.Contains(refusal, "The review has no field colour") {
+		t.Errorf("a review with an unknown field was answered %q", refusal)
+	}
+	failed := architectureResult(request.GetArchitecture(), &linkv1.ArchitectureToolResult{})
+	if failed["isError"] != true {
+		t.Errorf("a refused review reached the agent as %v", failed)
+	}
+}
+
+// TestArchitectureDescribeLimitsMatchTheContract checks that the bounds of one architecture_describe
+// call are the ones that the link contract states, 40 descriptions and 15 notes, and that the text
+// the agent reads keeps the guidance for both the descriptions and the notes.
+func TestArchitectureDescribeLimitsMatchTheContract(t *testing.T) {
+	source, err := os.ReadFile("../../../contracts/proto/lgtm/link/v1/architecture.proto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound := func(pattern string) int {
+		match := regexp.MustCompile(pattern).FindSubmatch(source)
+		if match == nil {
+			t.Fatalf("The link contract states no bound for %q.", pattern)
+		}
+		n, _ := strconv.Atoi(string(match[1]))
+		return n
+	}
+	if got := bound(`// At most (\d+) descriptions\.`); got != architectureDescribeBatch {
+		t.Errorf("The contract allows %d descriptions in one call, the client %d.", got, architectureDescribeBatch)
+	}
+	if got := bound(`// At most (\d+) notes on changed cards`); got != architectureNotes {
+		t.Errorf("The contract allows %d notes in one call, the client %d.", got, architectureNotes)
+	}
+	for _, definition := range toolDefinitions() {
+		if name, _ := definition["name"].(string); name != architectureDescribeTool {
+			continue
+		}
+		encoded, _ := json.Marshal(definition)
+		text := string(encoded)
+		for _, want := range []string{
+			"Send at most 40 descriptions per call", "usually 3 to 15", "a sixteenth note",
+			`"maxItems":40`, `"maxItems":15`, "at most 15. Absent or empty when you write none",
+			// The explicit mark of a package as an outside service, which no name of a package replaces.
+			"marks that package as an outside service", "never for its name alone",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("The text of architecture_describe lost %q.", want)
+			}
+		}
+		return
+	}
+	t.Fatal("No architecture_describe tool is listed.")
 }

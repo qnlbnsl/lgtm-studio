@@ -223,7 +223,7 @@ func TestCodexApprovesSprintCTools(t *testing.T) {
 	for _, tool := range wantSprintCLeadTools {
 		calls := &codexCalls{}
 		calls.observe(&toolFrame{id: "call-1", start: true, mcp: true, server: toolsServerName, tool: tool, status: "in_progress"})
-		if !calls.approves(acpPermission{mcpApproval: true, callID: "call-1"}) {
+		if !calls.approves(acpPermission{mcpApproval: true, callID: "call-1"}, leadToolNames) {
 			t.Fatalf("a Codex call of %s was not approved", tool)
 		}
 	}

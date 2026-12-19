@@ -35,15 +35,24 @@ const (
 
 // The warnings of a job that succeeded without its agent.
 const (
-	warnNoAgents      = "This server runs no agents, so the boundaries follow the folders."
-	warnNoStart       = "The agent could not start, so the boundaries follow the folders."
-	warnNoPlan        = "The agent ended its turn without submitting boundaries, so they follow the folders."
-	warnLate          = "The agent did not submit boundaries in time, so they follow the folders."
-	warnNotPrepared   = "The scan could not be prepared for the agent, so the boundaries follow the folders."
-	warnEarlierPlan   = "The earlier boundaries no longer fit the checkout, so the boundaries follow the folders."
-	warnKeptPlan      = "The agent ended without new boundaries, so the graph keeps the earlier ones."
+	warnNoAgents     = "This server runs no agents, so the boundaries follow the folders."
+	warnNoStart      = "The agent could not start, so the boundaries follow the folders."
+	warnNoPlan       = "The agent ended two turns without submitting boundaries, also after a reminder, so they follow the folders."
+	warnNoReminder   = "The agent ended its turn without boundaries, and the reminder could not reach it, so they follow the folders."
+	warnTurnFailed   = "The agent's turn did not finish, so the boundaries follow the folders."
+	warnKeptReminder = "The agent ended its turn without new boundaries, and the reminder could not reach it, so the graph keeps the earlier ones."
+	warnKeptTurn     = "The agent's turn did not finish, so the graph keeps the earlier boundaries."
+	warnLate         = "The agent did not submit boundaries in time, so they follow the folders."
+	warnNotPrepared  = "The scan could not be prepared for the agent, so the boundaries follow the folders."
+	warnEarlierPlan  = "The earlier boundaries no longer fit the checkout, so the boundaries follow the folders."
+	// warnNotesMissing reports that the agent wrote fewer notes than the job asked for, apart from
+	// the coverage of the map.
+	warnNotesMissing  = "The changed cards carry %d notes, fewer than the %d asked for."
+	warnKeptPlan      = "The agent ended two turns without new boundaries, also after a reminder, so the graph keeps the earlier ones."
 	warnKeptPlanLate  = "The agent did not submit new boundaries in time, so the graph keeps the earlier ones."
 	warnKeptPlanStart = "The agent could not start, so the graph keeps the earlier boundaries."
+	warnRefused       = "The server refused the agent's boundaries on every attempt, so they follow the folders."
+	warnKeptRefused   = "The server refused the agent's new boundaries on every attempt, so the graph keeps the earlier ones."
 )
 
 // driver is the goroutine of this process that drives one job.
@@ -213,13 +222,18 @@ func (s *Service) runJob(ctx context.Context, jobID string, d *driver) {
 			if !job.running() || job.owner != s.instance {
 				return
 			}
-			switch job.stage {
-			case lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_SCANNING:
+			switch {
+			case job.blueprint:
+				// A blueprint scans nothing: its agent plans from the specification.
+				err = s.stepBlueprint(ctx, job, d)
+			case job.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_SCANNING:
 				err = s.stepScan(ctx, job)
-			case lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_TRANSFERRING:
+			case job.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_TRANSFERRING:
 				err = s.stepTransfer(ctx, job)
-			case lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_PLANNING:
+			case job.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_PLANNING:
 				err = s.stepPlan(ctx, job, d)
+			case job.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING:
+				err = s.stepDescribe(ctx, job, d)
 			default:
 				err = s.stepBuild(ctx, job)
 			}
@@ -312,7 +326,7 @@ func (s *Service) fail(ctx context.Context, job jobRow, kind lgtmv1.Architecture
 	if err != nil {
 		return err
 	}
-	if kind != lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_CLIENT_OFFLINE &&
+	if !job.blueprint && kind != lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_CLIENT_OFFLINE &&
 		kind != lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_INTERRUPTED {
 		// The client may still hold the scan of a job that failed on the server.
 		s.release(job)

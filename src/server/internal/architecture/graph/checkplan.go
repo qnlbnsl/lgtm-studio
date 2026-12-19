@@ -2,6 +2,7 @@ package graph
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -89,8 +90,19 @@ func CheckPlan(scan *linkv1.ArchitectureScan, plan *lgtmv1.ArchitecturePlan) (pr
 		}
 	}
 	if len(structural) == 0 {
-		g, err := Build(Input{Scan: scan, Plan: plan})
+		g, err := Build(Input{Scan: scan, Plan: plan, AgentReviewed: true})
 		if err == nil {
+			// The plan's descriptions pass the same checks as those of architecture_describe. One that
+			// fails does not count, and the item stays among those that still need a description.
+			refused := make([]int, 0, len(g.planRefused))
+			for index := range g.planRefused {
+				refused = append(refused, index)
+			}
+			sort.Ints(refused)
+			for _, index := range refused {
+				warnings = append(warnings, fmt.Sprintf("descriptions[%d] (%s) does not count: %s", index,
+					plan.GetDescriptions()[index].GetItem(), g.planRefused[index]))
+			}
 			for _, inv := range g.invalidReferences {
 				switch {
 				case strings.HasPrefix(inv.field, "descriptions["):
@@ -120,11 +132,15 @@ func CheckPlan(scan *linkv1.ArchitectureScan, plan *lgtmv1.ArchitecturePlan) (pr
 		} else {
 			children[areas[i].parent]++
 		}
+		// Every area states its responsibility in a name and a sentence, as Floorplan requires a label.
 		if areas[i].summary == "" {
-			warnings = append(warnings, fmt.Sprintf("areas[%d].summary is empty. Say in one sentence what the area %q is responsible for.", areas[i].index, areas[i].id))
+			problems = append(problems, Problem{Field: fmt.Sprintf("areas[%d].summary", areas[i].index), Message: fmt.Sprintf("The summary is empty. Say in one sentence what the area %q is responsible for.", areas[i].id)})
+		}
+		if reason := CheckTechnical(areas[i].summary, areas[i].technical); reason != "" {
+			problems = append(problems, Problem{Field: fmt.Sprintf("areas[%d].technical", areas[i].index), Message: reason})
 		}
 		if strings.TrimSpace(plan.GetAreas()[areas[i].index].GetLabel()) == "" {
-			warnings = append(warnings, fmt.Sprintf("areas[%d].label is empty. Give the area %q a plain name of two to five words.", areas[i].index, areas[i].id))
+			problems = append(problems, Problem{Field: fmt.Sprintf("areas[%d].label", areas[i].index), Message: fmt.Sprintf("The label is empty. Give the area %q a plain name of two to five words.", areas[i].id)})
 		}
 	}
 	for i := range areas {
@@ -163,9 +179,18 @@ func CheckPlan(scan *linkv1.ArchitectureScan, plan *lgtmv1.ArchitecturePlan) (pr
 		}
 		perTop[t]++
 	}
-	if code > 0 && unclaimed*10 > code {
-		warnings = append(warnings, fmt.Sprintf("%d of %d files of code belong to no area, which is more than ten percent. They will be drawn as Not mapped. Some of them: %s.",
-			unclaimed, code, strings.Join(examples, ", ")))
+	_ = examples
+	// Coverage is a condition of the plan, as in Floorplan: less than a tenth of the product code may
+	// stay outside every area. The refusal names the folders, so the next attempt can place them.
+	coverage := tallyCode(files, func(i int) (bool, bool) {
+		return assigned[i] >= 0, int(assigned[i]) == len(areas)
+	})
+	if !coverage.CoverageOK() {
+		problems = append(problems, Problem{Field: CoverageField, Message: fmt.Sprintf(
+			"%s At most %d%% may stay outside every area. Unassigned code by folder: %s. Add these folders to the paths of an area, or add an area for them. An ignore pattern leaves off only examples, fixtures, mocks, scripts and migrations.",
+			coverage.CoverageSentence(), MaxUnassignedPercent-1, coverage.FolderList(10))})
+	} else if coverage.Unassigned > 0 {
+		warnings = append(warnings, coverage.CoverageSentence()+" They will be drawn as Not mapped. By folder: "+coverage.FolderList(5)+".")
 	}
 	if drawn >= 20 {
 		if top > maxTopAreas {
@@ -196,6 +221,16 @@ func CheckPlan(scan *linkv1.ArchitectureScan, plan *lgtmv1.ArchitecturePlan) (pr
 		}
 		if !matched {
 			warnings = append(warnings, fmt.Sprintf("ignore[%d] (%q) matches no file of the scan.", i, raw))
+			continue
+		}
+		kept := 0
+		for _, f := range files {
+			if p.match(f.GetPath()) && !excludable(f) {
+				kept++
+			}
+		}
+		if kept > 0 {
+			warnings = append(warnings, fmt.Sprintf("ignore[%d] (%q) matches %d files of product code. An ignore pattern cannot hide product code, so they stay on the map and need an area.", i, raw, kept))
 		}
 	}
 	return problems, warnings

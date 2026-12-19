@@ -168,3 +168,28 @@ SELECT architecture_chat AND role = $3 AND NOT chat_retired, state FROM agents W
 	}
 	return marked, nil
 }
+
+// MapToolRepository returns the repository of a lead, a team lead or a builder that may call the
+// map tools, which read the saved Architecture map of the repository of the agent's own project
+// (2026-12-18). The agent must be live on this machine, outside a chat, in a work project that is
+// neither archived nor deleted. Test writers, reviewers, chats, the repository agent and the
+// dedicated Architecture agent get false.
+func MapToolRepository(ctx context.Context, q machines.Querier, machineID, agentID string) (string, bool, error) {
+	if machineID == "" || agentID == "" {
+		return "", false, nil
+	}
+	var repositoryID, role string
+	err := q.QueryRow(ctx, `
+SELECT p.repository_id, a.role FROM agents AS a JOIN projects AS p ON p.id = a.project_id
+WHERE a.id = $1 AND a.machine_id = $2 AND a.chat_id IS NULL AND NOT a.architecture_chat
+    AND a.state IN ('idle', 'working') AND NOT p.archived AND NOT p.deleted
+    AND coalesce(p.kind, '') <> 'repository' AND p.repository_id IS NOT NULL`,
+		agentID, machineID).Scan(&repositoryID, &role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return repositoryID, mapToolRole(role), nil
+}

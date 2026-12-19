@@ -3,6 +3,7 @@ package architecture
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -26,16 +27,76 @@ func importHead(ctx context.Context, q querier, job string) (string, error) {
 	return head, err
 }
 
+// jobOfImport reports whether a job is the analysis of an import. Such a job never waits for the
+// notes of changed cards.
+func (s *Service) jobOfImport(ctx context.Context, jobID string) (bool, error) {
+	if s.importModels == nil {
+		return false, nil
+	}
+	var imported bool
+	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM import_discovery WHERE part = 'architecture' AND job_id = $1)`, jobID).Scan(&imported)
+	})
+	return imported, err
+}
+
 func matchesImport(head string, scan *link.ArchitectureScan) bool {
 	return head == "" || (scan.GetRevision() == head && !scan.GetDirty() && len(scan.GetDirtyPaths()) == 0)
 }
 
+// reusableImportGraph says whether a graph completes the Architecture part of an import. Only a
+// complete analysis of the import's starting commit counts: a folder map after a failed agent, a
+// scan without an agent, a partial analysis, a graph of another revision or of a dirty checkout
+// never do. A planned blueprint is never a graph that newestGraph returns.
 func reusableImportGraph(g graphRow, head string) bool {
-	if head == "" || g.revision != head || !g.hasPlan || !g.hasScan || !g.agentReviewed {
+	if head == "" || g.revision != head || !g.hasPlan || !g.hasScan || !g.agentReviewed ||
+		g.analysis != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE {
 		return false
 	}
 	var info lgtmv1.ArchitectureGraphInfo
 	return proto.Unmarshal(g.info, &info) == nil && info.Revision == head && !info.Dirty && info.DirtyFiles == 0
+}
+
+// importJobOutcome judges a succeeded job of an import by the graph that this job saved. The
+// newest graph of the repository is not the evidence: a manual analysis that ended later, complete
+// or not, neither completes nor spoils the import. It returns "mapped" or "partial" and a sentence.
+func importJobOutcome(ctx context.Context, q querier, jobID, head string) (string, string, error) {
+	j, err := readJob(ctx, q, jobID, false)
+	if err != nil {
+		return "", "", err
+	}
+	if j.graphID == "" {
+		return "partial", "The analysis saved no map.", nil
+	}
+	g, err := readGraph(ctx, q, j.graphID)
+	if errors.Is(err, errNoGraph) {
+		return "partial", "The map of the analysis is no longer available.", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	if reusableImportGraph(g, head) {
+		return "mapped", "The Architecture agent submitted boundaries for the starting commit.", nil
+	}
+	return "partial", importShortfall(g, head), nil
+}
+
+// importShortfall says why a graph does not complete the Architecture part of an import. A partial
+// analysis may have good boundaries and lack descriptions, so it reports its own sentence.
+func importShortfall(g graphRow, head string) string {
+	var info lgtmv1.ArchitectureGraphInfo
+	_ = proto.Unmarshal(g.info, &info)
+	switch {
+	case g.revision != head || info.GetRevision() != head:
+		return "The map is of another revision than the starting commit."
+	case info.GetDirty() || info.GetDirtyFiles() > 0:
+		return "The map was made from a checkout with uncommitted changes."
+	case !g.agentReviewed || !g.hasPlan || !g.hasScan:
+		return "No reviewed boundaries are available for this commit."
+	case g.analysis == lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL && strings.TrimSpace(g.incompleteSentence) != "":
+		return strings.TrimSpace(g.incompleteSentence)
+	}
+	return "The analysis is not complete."
 }
 
 // The saved assignment survives server restarts. Only a project created by
@@ -109,14 +170,11 @@ func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project str
 		case lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_CANCELLED:
 			return save("interrupted", "The analysis was cancelled.")
 		case lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_SUCCEEDED:
-			g, ok, err := newestGraph(ctx, tx, repoID)
+			next, detail, err := importJobOutcome(ctx, tx, id, head)
 			if err != nil {
 				return err
 			}
-			if ok && reusableImportGraph(g, head) {
-				return save("mapped", "The Architecture agent submitted boundaries for the starting commit.")
-			}
-			return save("partial", "No reviewed boundaries are available for this commit.")
+			return save(next, detail)
 		default:
 			j, err := readJob(ctx, tx, id, false)
 			if err != nil {
@@ -176,7 +234,7 @@ func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project str
 		state: lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_RUNNING, stage: lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_SCANNING,
 		useAgent: true, harness: selection.GetHarness(), signInID: placement.GetSignInId(), modelID: selection.GetModelId(), effortID: selection.GetEffortId(),
 		activity: activityAsking, startedAt: now, updatedAt: now, owner: s.instance, leaseUntil: &lease}
-	if err = s.queueJob(ctx, tx, job); err != nil {
+	if err = s.queueJob(ctx, tx, job, retrySource{}); err != nil {
 		return err
 	}
 	return save("working", "")

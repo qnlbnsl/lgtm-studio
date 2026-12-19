@@ -1,5 +1,7 @@
 package runner
 
+import "slices"
+
 // How the runner approves LGTM Studio's tools on Codex.
 //
 // The pinned Codex adapter 2.12.1 sends no mark of the tool's server in a permission request.
@@ -30,27 +32,6 @@ package runner
 // not remembered, so its approval is refused.
 const codexCallLimit = 64
 
-// lgtmTools are the tools of the server lgtm, of every set: the five tools of a lead's workers,
-// the twelve tools of the board, the two tools of sprint B, the two tools of the review rounds of
-// sprint C, the tools of repository agents and chats, the two tools of test runs of stage 2,
-// part 11, and ask_owner, request_personal_file, record_mocks, reply_on_mockup, record_design and
-// run_action of stage 2, part 9, and answer_worker of issue 1904. A start's tool server lists only the tools of its set, and the
-// server refuses a tool of another set, so the approval does not depend on the set.
-var lgtmTools = map[string]bool{
-	proposeModelsTool: true, answerWorkerTool: true, readPromotedChatTool: true, browserTabTool: true,
-
-	"start_worker": true, "message_worker": true, "read_worker": true, "stop_worker": true, "list_workers": true,
-	"plan_sprint": true, "update_sprint": true, "move_sprint": true, "add_tasks": true, "update_task": true,
-	"assign_task": true, "list_tasks": true, "read_task": true, "claim_task": true, "finish_task": true,
-	"post": true, "read_posts": true, "write_end_result": true, "move_project": true,
-	"start_review_round": true, "close_review_round": true,
-	"start_project": true, "list_projects": true, "read_project": true, "message_project": true, "stop_project": true,
-	"merge_project": true, "archive_project": true, "list_plan": true, "set_plan_goal": true, "remove_plan_goal": true,
-	"propose_promotion": true, "set_read_up": true, "start_import_preview": true, "defer_import_baseline": true,
-	"run_tests": true, "read_test_run": true, "submit_session_report": true, "ask_owner": true, "request_personal_file": true,
-	"record_mocks": true, "read_design_record": true, "reply_on_mockup": true, "record_design": true, "run_action": true, "read_action_run": true, "openpencil": true,
-}
-
 // codexCalls are the calls of the server lgtm that run in a turn, by call identifier, with their
 // tool. Only the session's reading goroutine uses it: it decodes the tool updates and the
 // permission requests.
@@ -80,21 +61,24 @@ func (c *codexCalls) observe(f *toolFrame) {
 	c.open[f.id] = f.tool
 }
 
-// approves says whether a Codex approval request is for a tool of the server lgtm. A request that
-// names a call approves that call's tool. A request of the server lgtm that names no known call
-// approves only when every open call of lgtm is one of its tools.
-func (c *codexCalls) approves(request acpPermission) bool {
-	if !request.mcpApproval {
+// approves says whether a Codex approval request is for a tool that this session's server lgtm
+// offers. offered is the tool set of the session's start (toolScope.names), the same list that its
+// tool server lists, so a tool of another role, or a tool that no set offers, is never approved
+// here, and a new tool needs no second list. A request that names a call approves that call's
+// tool. A request of the server lgtm that names no known call approves only when every open call
+// of lgtm is one of the offered tools.
+func (c *codexCalls) approves(request acpPermission, offered []string) bool {
+	if !request.mcpApproval || len(offered) == 0 {
 		return false
 	}
 	if tool, open := c.open[request.callID]; open {
-		return lgtmTools[tool]
+		return slices.Contains(offered, tool)
 	}
 	if request.serverName != toolsServerName || len(c.open) == 0 {
 		return false
 	}
 	for _, tool := range c.open {
-		if !lgtmTools[tool] {
+		if !slices.Contains(offered, tool) {
 			return false
 		}
 	}

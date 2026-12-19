@@ -214,7 +214,7 @@ func TestWatchSendsEveryChangeOfJobGraphCorrectionsAnswersAndFreshness(t *testin
 		t.Fatal(err)
 	}
 	next("the correction", func(s *lgtmv1.ArchitectureState) bool { return s.GetGraph().GetCorrections() == 1 })
-	f.tool("agent-1", f.machine, answer("The cart is new.", false, "web/cart.ts"))
+	f.tool("agent-1", f.machine, answer("The cart is new.", false, "web/cart.ts", "web/app.ts", "server/main.go"))
 	state = next("the answer", func(s *lgtmv1.ArchitectureState) bool { return len(s.GetAnswers()) == 1 })
 	if state.GetAnswers()[0].GetText() != "The cart is new." || state.GetAnswers()[0].GetItems()[0].GetItemId() != "f:web/cart.ts" {
 		t.Fatalf("The state does not show the answer: %v", state.GetAnswers())
@@ -321,7 +321,7 @@ func TestPostgresRunsAJobAndKeepsRepositoriesApart(t *testing.T) {
 	if job = f.job(started.GetId()); job.tokens != 1000 || job.costMicros != 5000 || !job.priced {
 		t.Fatalf("The job does not show its cost on PostgreSQL: %+v", job)
 	}
-	f.tool("agent-1", f.machine, answer("An answer.", false, "web/app.ts"))
+	f.tool("agent-1", f.machine, answer("An answer.", false, "web/app.ts", "server/main.go", "legacy/old.go"))
 	if state := f.state(f.repo); state.GetGraph().GetId() != job.graphID || len(state.GetAnswers()) != 1 {
 		t.Fatalf("The state on PostgreSQL is incomplete: %v", state)
 	}

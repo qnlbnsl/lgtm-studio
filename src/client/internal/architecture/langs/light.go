@@ -61,6 +61,13 @@ type lightOwner struct {
 	end int
 	// group is true for a block that is not a type: a group of routes or the body of a function.
 	group bool
+	// area, csPrefixes and csRouted are the area and the route templates of a controller of C#,
+	// and csBase the mount of an abstract or generic controller, whose actions belong to the
+	// classes that derive from it.
+	area       string
+	csPrefixes []string
+	csRouted   bool
+	csBase     string
 }
 
 // lightPending is what the annotations above a definition declared.
@@ -71,6 +78,13 @@ type lightPending struct {
 	methods  []string
 	entry    string
 	consumer string
+	// cs are the route templates of C# attributes, csVerbs the verbs of bare verb attributes, area
+	// the area, action the name of the action, and nonAction marks a method that is no action.
+	cs        []csTemplate
+	csVerbs   []string
+	area      string
+	action    string
+	nonAction bool
 }
 
 type lightScan struct {
@@ -83,10 +97,20 @@ type lightScan struct {
 	// pending holds the annotations of the next definition.
 	pending lightPending
 	braces  bool
+	// csGroups are the route groups that a C# file names, by variable, and csMappers the extension
+	// methods of the file that map routes onto what they are called on.
+	csGroups  map[string]csGroup
+	csMappers []csMapper
+	// phRouted is set once a Laravel file declares a route. phAPIMount is the mount that withRouting
+	// gives the API routes, and phAPIPrefix the apiPrefix that it names, when phAPIPrefixSet.
+	phRouted       bool
+	phAPIMount     int
+	phAPIPrefix    string
+	phAPIPrefixSet bool
 }
 
 func analyzeLight(facts *architecture.FileFacts, file, language string, content []byte) {
-	s := &lightScan{file: file, lang: language, f: newFactSet(facts), braces: language != architecture.LangRuby}
+	s := &lightScan{file: file, lang: language, f: newFactSet(facts), braces: language != architecture.LangRuby, phAPIMount: -1}
 	s.m = maskCode(content, lightSpecs[language])
 	s.b = s.m.blocks()
 	pathHints(&s.f, file)
@@ -157,6 +181,9 @@ func analyzeLight(facts *architecture.FileFacts, file, language string, content 
 		}
 	}
 	s.texts()
+	if language == architecture.LangPHP {
+		s.phPage()
+	}
 	if s.f.onceSeen("hint", "test") {
 		// A test starts programs and servers of its own, which are not parts of the product.
 		facts.Entries = nil
@@ -291,10 +318,71 @@ var (
 	rsConst   = regexp.MustCompile(`^` + rsVisible + `(?:const|static)\s+(?:mut\s+)?([A-Z_][A-Z0-9_]*)\s*:`)
 	rsImpl    = regexp.MustCompile(`^(?:unsafe\s+)?impl(?:<[^>]*>)?\s+(?:!?[\w:<>, ']+\s+for\s+)?([\w:]+)`)
 	rsAttr    = regexp.MustCompile(`^#\[(?:\w+::)*(get|post|put|delete|patch|head|options)\(`)
-	rsRoute   = regexp.MustCompile(`^\.(route|nest)\(`)
+	rsRoute   = regexp.MustCompile(`\.(route|nest)\(`)
 	rsHandler = regexp.MustCompile(`\b(get|post|put|delete|patch|head|options)\(\s*([\w:]+)`)
 	rsServe   = regexp.MustCompile(`^(?:let\s+\w+\s*=\s*)?(?:axum::serve|HttpServer::new|warp::serve|rocket::build|Server::bind|actix_web::HttpServer::new)\b`)
 )
+
+// rsPath is a path of Rust, such as crate::orders::routes.
+var rsPath = regexp.MustCompile(`[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*`)
+
+// rsModuleImport returns the index of the module declaration that a path such as admin::routes
+// goes through, so that the join step finds the file of the nested router by its module. It
+// returns -1, a router of a file in the same folder, for a path of another shape.
+func (s *lightScan) rsModuleImport(path string) int {
+	parts := strings.Split(path, "::")
+	for len(parts) > 0 && (parts[0] == "crate" || parts[0] == "self") {
+		parts = parts[1:]
+	}
+	if len(parts) != 2 {
+		return -1
+	}
+	for at, imp := range s.f.Imports {
+		if imp.Spec == "mod "+parts[0] {
+			return at
+		}
+	}
+	return -1
+}
+
+// rustRoutes reads each .route("/path", get(handler)) and .nest("/prefix", router) of a line of
+// Rust. A line may hold several of them in a chain. The code starts at the offset at.
+func (s *lightScan) rustRoutes(line int, code []byte, at int) {
+	_, symbol := s.enclosing(line)
+	for from, steps := 0, 0; from < len(code) && steps < 16; steps++ {
+		match := rsRoute.FindSubmatchIndex(code[from:])
+		if match == nil {
+			return
+		}
+		open := from + match[1]
+		kind := string(code[from+match[2] : from+match[3]])
+		// The arguments of this call run to the next call of the chain on the line.
+		next := len(code)
+		if more := rsRoute.FindIndex(code[open:]); more != nil {
+			next = open + more[0]
+		}
+		from = next
+		route, ok := s.m.firstString(at+open, at+open+4)
+		if !ok || !strings.HasPrefix(route, "/") {
+			continue
+		}
+		args := code[open:next]
+		if kind == "nest" {
+			if comma := bytes.IndexByte(args, ','); comma >= 0 && len(s.f.Mounts) < maxMounts {
+				if path := string(rsPath.Find(args[comma:])); path != "" {
+					s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: lastSegment(path, "::"), Prefix: architecture.NormalAddress(route), Line: line, Import: s.rsModuleImport(path), On: symbol})
+				}
+			}
+			continue
+		}
+		for _, handler := range rsHandler.FindAllSubmatch(args, 8) {
+			s.f.endpoint(architecture.Endpoint{
+				Kind: architecture.KindHTTP, Method: verbWords[string(handler[1])], Address: architecture.NormalAddress(route),
+				Line: line, Symbol: lastSegment(string(handler[2]), "::"), Mount: symbol,
+			})
+		}
+	}
+}
 
 func (s *lightScan) rust(line int, code []byte, at, depth int) {
 	switch {
@@ -308,27 +396,12 @@ func (s *lightScan) rust(line int, code []byte, at, depth int) {
 		}
 		return
 	case code[0] == '.':
-		if match := rsRoute.FindSubmatch(code); match != nil {
-			texts := s.lineStrings(line)
-			if len(texts) == 0 || !strings.HasPrefix(texts[0], "/") {
-				return
-			}
-			if string(match[1]) == "nest" {
-				if comma := bytes.IndexByte(code, ','); comma >= 0 && len(s.f.Mounts) < maxMounts {
-					name := string(pyName.Find(code[comma:]))
-					s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: lastSegment(name, "::"), Prefix: architecture.NormalAddress(texts[0]), Line: line, Import: -1})
-				}
-				return
-			}
-			_, symbol := s.enclosing(line)
-			for _, handler := range rsHandler.FindAllSubmatch(code, 8) {
-				s.f.endpoint(architecture.Endpoint{
-					Kind: architecture.KindHTTP, Method: verbWords[string(handler[1])], Address: architecture.NormalAddress(texts[0]),
-					Line: line, Symbol: lastSegment(string(handler[2]), "::"), Mount: symbol,
-				})
-			}
-		}
+		s.rustRoutes(line, code, at)
 		return
+	}
+	if bytes.Contains(code, []byte(".route(")) || bytes.Contains(code, []byte(".nest(")) {
+		// Router::new().route("/health", get(health)) on one line.
+		s.rustRoutes(line, code, at)
 	}
 	owner := s.owner()
 	inside := owner != nil && depth == owner.depth+1
@@ -506,8 +579,8 @@ func (s *lightScan) annotation(name string, line int, code []byte) {
 		route = texts[0]
 	}
 	switch name {
-	case "GetMapping", "PostMapping", "PutMapping", "DeleteMapping", "PatchMapping", "HttpGet", "HttpPost", "HttpPut", "HttpDelete", "HttpPatch":
-		verb := strings.TrimPrefix(strings.TrimSuffix(name, "Mapping"), "Http")
+	case "GetMapping", "PostMapping", "PutMapping", "DeleteMapping", "PatchMapping":
+		verb := strings.TrimSuffix(name, "Mapping")
 		s.pending.route, s.pending.hasRoute = route, true
 		s.pending.methods = append(s.pending.methods, strings.ToUpper(verb))
 	case "RequestMapping", "Path", "Route":
@@ -544,13 +617,16 @@ func (s *lightScan) typeLine(name, word string, line, depth int, exported bool) 
 	s.pending = lightPending{}
 	prefix := s.prefix()
 	if pending.hasRoute {
-		route := strings.ReplaceAll(pending.route, "[controller]", strings.ToLower(strings.TrimSuffix(name, "Controller")))
-		prefix = joinRoute(prefix, "/"+strings.TrimPrefix(route, "/"))
+		prefix = joinRoute(prefix, "/"+strings.TrimPrefix(pending.route, "/"))
 	}
 	if pending.entry == "server" {
 		s.f.entry(architecture.Entry{Kind: "server", Line: line, Symbol: name, Label: name})
 	}
+	pushed := len(s.owners)
 	s.push(name, line, depth, index, prefix, false)
+	if s.lang == architecture.LangCSharp && len(s.owners) > pushed {
+		s.csClass(&s.owners[len(s.owners)-1], pending, s.m.lines.startOf(line))
+	}
 }
 
 func (s *lightScan) jvm(line int, code []byte, at, depth int) {
@@ -658,18 +734,16 @@ func (s *lightScan) jvm(line int, code []byte, at, depth int) {
 var (
 	csNamespace = regexp.MustCompile(`^namespace\s+([\w.]+)`)
 	csUsing     = regexp.MustCompile(`^(?:global\s+)?using\s+(?:static\s+)?(?:(\w+)\s*=\s*)?([\w.]+)\s*;`)
-	csAttr      = regexp.MustCompile(`^\[(?:\w+:\s*)?(\w+)`)
-	csMap       = regexp.MustCompile(`^\w+\.Map(Get|Post|Put|Delete|Patch)\(`)
 	csMain      = regexp.MustCompile(`^(?:(?:public|private|internal)\s+)?static\s+(?:async\s+)?[\w<>]+\s+Main\s*\(`)
 	csBuilder   = regexp.MustCompile(`^(?:var|[\w.]+)\s+\w+\s*=\s*(?:WebApplication\.CreateBuilder|Host\.CreateDefaultBuilder|WebHost\.CreateDefaultBuilder)\(`)
 )
 
 func (s *lightScan) csharp(line int, code []byte, at, depth int) {
 	if code[0] == '[' {
-		if match := csAttr.FindSubmatch(code); match != nil {
-			s.annotation(strings.TrimSuffix(string(match[1]), "Attribute"), line, code)
+		// Attributes may stand on the line of the definition itself.
+		if code = s.csAttributes(line, code, at); len(code) == 0 {
+			return
 		}
-		return
 	}
 	owner := s.owner()
 	switch {
@@ -684,11 +758,10 @@ func (s *lightScan) csharp(line int, code []byte, at, depth int) {
 		}
 		return
 	}
-	if match := csMap.FindSubmatch(code); match != nil {
-		if texts := s.lineStrings(line); len(texts) > 0 {
-			_, symbol := s.enclosing(line)
-			s.httpEndpoint(strings.ToUpper(string(match[1])), texts[0], line, symbol, "")
-		}
+	if bytes.Contains(code, []byte("ControllerRoute")) {
+		s.csConvention(line, code, at)
+	}
+	if bytes.Contains(code, []byte("Map")) && s.csRoutes(line, code) {
 		return
 	}
 	if csBuilder.Match(code) {
@@ -716,7 +789,12 @@ func (s *lightScan) csharp(line int, code []byte, at, depth int) {
 			return
 		}
 		s.symbol(name, "method", line, !bytes.HasPrefix(code, []byte("private")), owner.name)
+		pending := s.pending
 		s.settle(name, line)
+		s.csAction(name, line, pending)
+		if bytes.HasPrefix(code, []byte("public ")) && !csStatic.Match(code) {
+			s.csConventional(name, line, pending)
+		}
 	}
 }
 
@@ -811,7 +889,6 @@ var (
 	phInclude   = regexp.MustCompile(`^(?:require|include)(?:_once)?\s*\(?\s*(?:__DIR__\s*\.\s*)?["']`)
 	phType      = regexp.MustCompile(`^(?:(?:abstract|final|readonly)\s+)*(class|interface|trait|enum)\s+(\w+)`)
 	phFunc      = regexp.MustCompile(`^((?:(?:public|private|protected|static|abstract|final)\s+)*)function\s+&?(\w+)\s*\(`)
-	phRoute     = regexp.MustCompile(`^Route::(get|post|put|patch|delete|any|options|match)\(`)
 	phAttr      = regexp.MustCompile(`^#\[Route\(`)
 )
 
@@ -837,8 +914,13 @@ func (s *lightScan) php(line int, code []byte, at, depth int) {
 			if !strings.HasPrefix(spec, ".") {
 				spec = "./" + strings.TrimPrefix(spec, "/")
 			}
-			s.addImport(spec, line, "", nil)
+			// A file of routes required inside a group is mounted under the group's prefix.
+			s.phLoad(spec, s.phPrefix(), line)
 		}
+	case bytes.Contains(code, []byte("api:")) || bytes.Contains(code, []byte("apiPrefix:")):
+		s.phRouting(line)
+	case phGroupFile.Match(code):
+		s.phGroupFileLine(line)
 	case phAttr.Match(code):
 		s.note(line)
 		texts := s.lineStrings(line)
@@ -851,21 +933,9 @@ func (s *lightScan) php(line int, code []byte, at, depth int) {
 				s.pending.methods = append(s.pending.methods, strings.ToUpper(text))
 			}
 		}
-	case phRoute.Match(code):
-		match := phRoute.FindSubmatch(code)
-		texts := s.lineStrings(line)
-		if len(texts) == 0 {
-			return
-		}
-		symbol := ""
-		if last := texts[len(texts)-1]; len(texts) > 1 && (bytes.Contains(code, []byte("::class")) || strings.Contains(last, "@")) {
-			// The handler is [Controller::class, 'method'] or 'Controller@method'.
-			symbol = last[strings.LastIndexByte(last, '@')+1:]
-		}
-		if string(match[1]) == "match" {
-			return
-		}
-		s.httpEndpoint(verbWords[string(match[1])], texts[0], line, symbol, "")
+	case phGroup.Match(code):
+		s.phGroupLine(line, depth)
+	case bytes.HasPrefix(code, []byte("Route::")) && s.phRouteLine(line, at):
 	case owner != nil && depth > owner.depth+1 || owner == nil && depth > 0:
 	case phType.Match(code):
 		match := phType.FindSubmatch(code)

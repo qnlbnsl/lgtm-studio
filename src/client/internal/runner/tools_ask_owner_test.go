@@ -63,8 +63,11 @@ func TestAskOwnerInEverySet(t *testing.T) {
 	if len(none) != 0 {
 		t.Fatalf("a start without tools lists %d tools", len(none))
 	}
-	if !lgtmTools["ask_owner"] {
-		t.Fatal("Codex does not approve a call of ask_owner")
+	calls := codexCalls{open: map[string]string{"ask": "ask_owner"}}
+	for _, offered := range [][]string{leadToolNames, workerToolNames, repositoryToolNames} {
+		if !calls.approves(acpPermission{callID: "ask", mcpApproval: true}, offered) {
+			t.Fatal("Codex does not approve a call of ask_owner")
+		}
 	}
 }
 

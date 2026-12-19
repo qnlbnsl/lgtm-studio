@@ -2106,7 +2106,7 @@ The fix puts one quiet sentence above the GitHub repository list and the Git lin
 The Git link sentence follows the chosen destination folder.
 The GitHub sign-in and Git link cases in `guided-first-run.spec.ts` fail without the fix.
 On 2026-12-08, both clone tabs and the default folder selection use the saved service workspace before the machine workspace, covered by the server clone cases in `guided-first-run.spec.ts` with different saved and advertised folders.
-Where: `GitHubTab` and `LinkTab` in `src/frontend/src/screens/setup.tsx`; `src/frontend/src/texts/en.json`; `src/frontend/e2e/guided-first-run.spec.ts`.
+Where: `GitHubTab` and `LinkTab` in `src/frontend/src/screens/model-defaults.tsx`; `src/frontend/src/texts/en.json`; `src/frontend/e2e/guided-first-run.spec.ts`.
 It does not block the move.
 
 ## 2101. Cursor cannot be installed from the website
@@ -2268,7 +2268,7 @@ It covers inspection, scanning, and listing across server upgrades and rollbacks
 The browser cases cover the sample server, machine choice, navigation, refusal messages, a cut list, and a disconnect at desktop and phone widths.
 The Go browser cases in `real-server/folder-picker.spec.ts` passed on 2026-12-08 through the authorized disposable test wrapper.
 They cover navigation, adding a folder, missing paths, files, keyboard focus, and a disconnect at desktop and phone widths.
-Where: `src/frontend/src/folder-picker.tsx`; `src/frontend/src/screens/setup.tsx`; `src/frontend/src/screens/service.tsx`; `src/client/internal/folders/checkout.go`; `src/client/internal/folders/scan.go`; `src/server/internal/projects/folder_scans.go`.
+Where: `src/frontend/src/folder-picker.tsx`; `src/frontend/src/screens/model-defaults.tsx`; `src/frontend/src/screens/service.tsx`; `src/client/internal/folders/checkout.go`; `src/client/internal/folders/scan.go`; `src/server/internal/projects/folder_scans.go`.
 
 ### Deployment modes for issue 2112, added on 2026-12-08
 
@@ -2315,7 +2315,6 @@ The machine-only launch and resume regression tests fail without these guards.
 The positive fixtures now supply Studio accounts explicitly.
 
 Where: `src/server/internal/agents/collection_watch.go`, `lead.go`, `workers.go`, `resume.go`, and `src/server/internal/modelpolicy/inventory.go`.
-
 
 ## 2119. Login from the Terminal is disabled
 
@@ -4360,7 +4359,6 @@ An idle repository agent or project lead still receives the build message.
 The local and connected installations display an existing Floorplan page from the selected checkout.
 Neither installation bundles the generator.
 
-
 ## 2299. The Architecture viewer required an external command to ask questions
 
 On 2026-12-15, the owner reported that the embedded diagram asked for a specific harness.
@@ -5134,6 +5132,96 @@ The incoming browser connection still requires a valid origin and an authenticat
 The server distinguishes refused credentials, access restrictions, usage limits, network failures and certificate failures.
 The messages omit the key, headers and response body.
 
+## 2398. Three Projects migration tests expect version 27
+
+On 2026-12-18, three tests of `src/server/internal/projects` failed on PostgreSQL: `TestProjectMigration`, `TestMigrationDropsTheAttachmentMark` and `TestSprintFiveProjectSchema`.
+Each test expects the Projects part to record schema version 27.
+The part records version 28, because `migrations/0028_import_inventory.sql` exists.
+The same tests fail on the base branch `dev` and on the import branch, which has migrations up to 0033.
+The failure is in the tests, not in the migrations, and it is the same in every deployment mode.
+
+State: open. Pull request 160 updates the three tests to share one expected version, 34, so this branch leaves them unchanged.
+
+## 2399. Codex refused every Architecture tool, and allowed calls showed a refusal
+
+On 2026-12-18, an Architecture analysis with Codex ended without boundaries.
+The client approved Codex calls of the Studio tool server from a hand-kept list.
+That list lacked all eight Architecture tools.
+A global chat refuses a request that the client does not approve, so every Architecture call failed.
+The note "permission refused" also followed allowed calls and requests that a cancellation answered.
+
+State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for review.
+In both personal and connected installations, the client now approves a Codex call only for a tool of the session's own tool set.
+That set is the list that the session's tool server offers, so a tool of another role is never approved.
+`TestToolInventoryHasNoDrift` keeps the tool sets, their definitions and the Codex approval together.
+The note is written only when the runner refused by itself.
+
+## 2400. Four files of the website are used by nothing
+
+On 2026-12-18, the new unused-file check of Architecture scanned this repository and found four files of the website that no other file imports.
+The files are `src/frontend/src/live/files.tsx`, `src/frontend/src/live/mock-controls.tsx`, `src/frontend/src/live/service-settings.ts` and `src/frontend/src/workflow-contracts.ts`.
+A search of the source found no static or dynamic import of any of them.
+The workflow editor now asks the server to check a workflow, so `workflow-contracts.ts` and the script it exports look like leftovers.
+In every deployment mode, the files only add to the size of the source, because the build does not include a file that nothing imports.
+
+State: open. The files were left in place, because the Architecture work does not change the website outside its own screen.
+
+## 2401. An open Architecture page misses a correction saved elsewhere
+
+On 2026-12-18, a browser test of Architecture saved a correction through the server while the page was open.
+The page kept the graph that it had already read, so the correction showed only after a reload.
+The website keeps its reads of a graph until the page itself saves or removes a correction (`forgetGraphs` in `src/frontend/src/server/architecture.ts`).
+A correction redraws the graph under the same identifier, and the watched state does not say that the corrections changed.
+So a correction from a second tab or a second person reaches an open page only through a reload.
+The same holds in every deployment mode, because the behaviour lies between the server and the website.
+
+State: open. A fix would give the watched state a mark that changes with the corrections, and the website would forget its reads when the mark changes.
+
+## 2402. A failed Architecture agent left a folder map that looked complete
+
+On 2026-12-18, an agent that gave no accepted boundaries ended the analysis with a map of the folders.
+The page showed that map like a finished analysis.
+A later run without boundaries could replace a map that an agent had drawn.
+A retry scanned the checkout again.
+
+State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for review.
+A first analysis now saves the folder map marked "Folder map available · Analysis incomplete", with the specific reason.
+The reason names refused plans and their first problems, an agent that could not start, or a turn that ended twice without boundaries.
+When the repository already has a map that an agent drew, the job fails with the reason, and that map stays.
+Either way the job keeps its scan, and Retry runs the agent again on that scan without a new scan.
+A second click on Retry returns the running job.
+The modes do not differ, because the server keeps the scan and the client runs the agent.
+
+## 2403. One plan limited and thinned the descriptions of a large repository
+
+On 2026-12-18, the agent had to hand in the boundaries and every description in one plan of at most 60 kibibytes (KiB) and 400 descriptions.
+A large repository could not be described in one call, and a thin plan passed.
+
+State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for review.
+The server now saves the graph as soon as the boundaries are accepted.
+The agent then describes the mapped source files and routes with `architecture_describe`, at most 40 in one call.
+The server refuses a name that repeats the file name, an identifier or a path, and a sentence that only restates the scan.
+Each description is saved once for each item, with the content hash and the interface signature of its file.
+A refresh keeps the descriptions of unchanged files and asks for a new look at a changed interface.
+An interrupted job ends as "Map available · Descriptions incomplete", and Retry continues with the missing items only.
+The message limit was not raised.
+
+## 2404. The Architecture board did not pan at Fit
+
+On 2026-12-18, an 80 by 60 pixel drag at the Fit zoom of 77 percent moved the board by 0 pixels.
+The board scrolled its window, and at Fit the picture was no larger than the window.
+
+State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for review.
+A camera now places and scales the picture, so a drag pans at every zoom, also from a card or an arrow.
+`src/frontend/e2e/architecture-pan.spec.ts` measures the movement at three zooms on desktop and phone widths.
+
+## 2405. A Codex sign-in renewal test fails on the base branch
+
+On 2026-12-18, `TestCodexRenewalReachesTheServer` in `src/client/internal/runner` failed on the base commit of the branch `feat/architecture-floorplan-parity`.
+It reports that the file revision holds revision 6 after the store.
+The failure does not depend on that branch, because it fails the same way on the unchanged base.
+In personal and connected installations alike, the test covers a renewal of the Codex sign-in that reaches the server.
+
 ## 2381. The Mac app could stop after the owner allowed the microphone
 
 On 2026-12-18, the installed desktop showed a consent dialog but did not appear in the Mac microphone settings.
@@ -5289,3 +5377,244 @@ Both built-in providers now select named tools.
 The active lead receives a standard question and supplies the answer for speech.
 The owner chose immediate delivery for explicit spoken work instructions in a hands-free call.
 A synthetic call verified the greeting, a status lookup and the explanation from a simulated lead.
+
+## 2406. The import tables differ between SQLite and PostgreSQL
+
+On 2026-12-18, `TestSQLiteSchemaParity` in `src/server/internal/store` failed on the base branch `dev` at commit 58465d183.
+The test reports six columns of the import tables that differ between the two stores.
+On PostgreSQL, `import_local_delivery.project_id`, `import_github_delivery.project_id`, `basic_import_delivery.repository_id` and `import_options.project_id` are required, and on SQLite they are not.
+A personal installation uses SQLite, so it accepts an import row without these values that a connected installation with PostgreSQL refuses.
+The two other columns, `import_options.test_preset` and `import_options.promoted`, are booleans in both migrations named `0035_import_options.sql`.
+The test expects a boolean of PostgreSQL to be the type `INT` on SQLite, and the SQLite migration declares `BOOLEAN`, so the test reports a difference of type.
+
+State: open. The fix belongs to the import work, and the bug was reported to its owner. The Architecture parity branch does not change these tables, so it leaves the test failing as it fails on `dev`.
+
+## 2411. The arrows of the exported Architecture page are not routed around the cards
+
+On 2026-12-19, the read-only controls of the board reached the page for any browser (issue 2410), and these differences of looks remain.
+The page is a viewer of its own, so its arrows are curves between the sides of two cards.
+An arrow that spans several columns can pass under the cards between them, where the board of the website routes it through lanes.
+The arrows that leave one card started at one point until 2026-12-19, when they were spread along the side of the card (see below).
+The filters of the page offer only the kinds of link and the statuses that the map holds, where the board offers all of them.
+The page keeps technical detail in its address, where the board keeps it in the browser.
+The page behaves the same in Personal and in Connect, because the server writes it from the saved graph.
+What must hold: an arrow of the page does not cross a card, and the arrows that leave one card start apart.
+Where: `src/server/internal/architecture/graph/offline/viewer.js`, and `src/frontend/src/screens/architecture/board/layout.ts` for the routing of the board.
+It does not block the move.
+
+State: open.
+
+On 2026-12-19, the owner found a functional case: `arrowPath(a, c)` in `src/server/internal/architecture/graph/offline/viewer.js` gives a reciprocal pair, A to B and B to A, exactly the same cubic curve in opposite directions, also with the same bend inside one column.
+The hit stroke on top can then hide the other arrow along its whole length, so that arrow cannot be chosen on the map, and only the list of connections reaches it.
+What must hold: reciprocal arrows have their own lanes or end points, several departures from one card fan out, and an offline browser test chooses and right-clicks both directions and sees the right connection each time.
+
+On 2026-12-19, the functional case was fixed.
+`routeArrows` in `viewer.js` spreads the ends of the arrows on one side of a card along that side, in the order of the cards at their other ends, so the arrows that leave or reach one card fan out, for the drawn line and for the clickable stroke alike.
+The two arrows of a reciprocal pair bend to the two sides of the line between their cards, and inside one column one of them bends further out than the other.
+The browser test "reciprocal arrows of the exported page have their own lanes and the departures of a card fan out, offline" (`src/frontend/e2e/architecture-export-lanes.spec.ts`) checks it on desktop and phone, from the file without a network, and it fails with the former arrow paths.
+The camera, the address and the list of connections are unchanged.
+What stays open is cosmetic.
+An arrow is still not routed around the cards between its ends, so it can pass under a card, while its part between the columns can still be chosen.
+When more than four arrows meet on one side of a card, their clickable strokes can touch close to that card.
+The other differences of the first paragraph stay as they are.
+
+## 2415. The scan does not keep the service of a remote call, so most remote calls between repositories stay unlinked
+
+On 2026-12-18, the parity work for several repositories linked a remote procedure call of one repository to its handler in another (`systemLinks` in `src/server/internal/architecture/system.go`).
+A link needs the full name of the procedure on both sides, such as `/shop.v1.OrderService/PlaceOrder`.
+The saved scan keeps that name for a call in two cases only.
+In the first case, the call reached, by an exact match, a procedure that a copy of the contract in its own checkout declares and that no code of the checkout handles.
+In the second case, the call is a web request sent by hand to the path of a procedure.
+The client knows more when it scans: a Go call carries the type of its request, and a TypeScript client made with `createClient` carries its service.
+The client uses these keys to join calls inside one checkout, and the saved record of the call (`ArchitectureScanRemoteCall` in `src/contracts/proto/lgtm/link/v1/architecture.proto`) drops them.
+So a call through a generated client that another module provides keeps only its method name, such as `PlaceOrder` or `orders.placeOrder`, and the combined view leaves it unlinked, because a method name alone does not name its service.
+The combined view also leaves messages, queues and topics between repositories unlinked.
+The problem is the same in Personal and in Connect, because the server composes the view from saved scans in both.
+
+State: open. A fix adds the full procedure, or the service, to the saved record of a remote call, which changes the frozen link contract and needs a new revision of `src/contracts/testdata/link-frozen.json`.
+
+## 2425. A squash or a rebase merge hides which task changed a file
+
+On 2026-12-18, the Recent work of the Architecture page started to group a changed file under the task whose recorded commit touched it.
+The link holds only when that commit is in the history between the two scans.
+A squash merge or a rebase writes new commits, so the commit that the task's finish recorded is not in the history of the base branch.
+The files of such a task then stay under Other changes.
+The Board records the commit of a task's finish, and nothing records the commit that merged a team's branch.
+A proposal is that the merge of a team's branch records its merge commit beside the tasks that it carries, so that Architecture can follow it.
+That changes the Board part, which needs a decision of the owner.
+
+State: open.
+
+## 2427. A request that the person made in a chat does not appear as what the person asked for
+
+On 2026-12-19, the Recent work of the Architecture page started to show what the person asked for only from the brief of a task that the person added on the Board.
+A task that a lead planned from the person's request in a chat shows no request.
+Floorplan 0.11.0 fills its request from the person's own words in the conversation (its SKILL.md, line 112).
+The board reads no chats, so such a request stays blank, and nothing stands in for it: not the sprint goal, not a lead's words and not a chat.
+A proposal is that the lead records the person's request, in the person's words and shortened, on the sprint or the task when it plans from a chat, and that the person can see and change that record.
+That changes the Board part, so it needs a decision.
+
+State: open.
+
+## 2430. The real-server folder picker spec fails at the models step of the first run
+
+On 2026-12-18, the three cases of `src/frontend/e2e/real-server/folder-picker.spec.ts` failed through `deploy/test/browser-real-server.sh` on the base commit e3ccea49b of the branch `feat/architecture-floorplan-parity`.
+Each case times out after 30 seconds on a click of the button "Continue without changing models".
+Playwright finds the button, but the button is not stable and is then removed from the page, so the click never lands.
+The failure does not depend on the Architecture work, because the unchanged harness and spec fail the same way.
+The step belongs to the guided first run, which is the same in a personal and a connected installation.
+What must hold: the spec passes the models step and reaches the folder picker.
+Where: `src/frontend/e2e/real-server/folder-picker.spec.ts`, and the models step of the guided first run in `src/frontend/src/screens/model-defaults.tsx`.
+
+State: open.
+
+## 2435. A question to an offline client is not answered from the saved graph
+
+On 2026-12-18, the Floorplan parity work made a question to the Architecture agent refuse with the name of the client while the client of the checkout is offline.
+The dedicated agent runs on that client, and only that client may read the source, so no answer is given at all.
+Many questions could be answered from the saved graph alone, with a statement that the source was not read.
+The specification `docs/specs/2026-12-15-architecture-agent.md` holds a proposal of 2026-12-18 for that path, under "Questions while the client of the checkout is offline".
+The proposal runs the agent on another online client, with the tools of the saved graph only, and the server adds the statement to every answer.
+It needs decisions of the owner on the one live conversation of a repository, on the choice of the other client and its account, and a check of the sandbox on Linux and on macOS.
+The behaviour differs by mode: in single node local mode (SNLM) and single node remote mode (SNRM), no other client exists, so the question stays refused.
+
+On 2026-12-19, the owner ruled that this is a separate product proposal and not a gap of parity, because Floorplan 0.11.0 also refuses a question while no engine is connected.
+State: open. It waits for the owner.
+
+## 2445. The real-server models spec looks for an Architecture search box that does not exist
+
+Found on 2026-12-19 by the Floorplan parity work, in one run of every real-server browser spec.
+After the import of a repository, `src/frontend/e2e/real-server/models.spec.ts` opens the Architecture page and waits for a search box named "Find a component".
+No version of the website has that name: the search of the Architecture board is named "Search the map" (`architecture.board.search.label`).
+The spec is the same on `dev`, so it fails there too, after 30 seconds, and the cause is not the Architecture page.
+The fix belongs to the import work, which owns the spec.
+The problem is the same in Personal and in Connect, because the spec runs against the real server in one profile.
+
+State: open.
+
+## 2446. A restore of the scroll position can run after a website test has ended
+
+Found on 2026-12-19 by the Floorplan parity work: one run of Vitest on `src/frontend/test` passed all 228 tests and still exited with 1, because of an unhandled "removeEventListener is not defined".
+`restoreScroll` in `src/frontend/src/lib.tsx` runs for up to 60 animation frames after a change of the address, and then calls the global `removeEventListener`.
+When a test changes the address and ends within those frames, the frames run after the test environment is gone.
+The code is the same on `dev`, and more tests that keep a place in the address make the failure more frequent.
+A fix stops the loop when the document is gone, or cancels the frame when the test environment ends.
+The problem is the same in every mode, because it is in the tests of the website.
+
+A later run on 2026-12-19 showed the same failure as "cancelAnimationFrame is not defined", from the cleanup of an effect that runs after the environment of the test is gone, so the cause is wider than `restoreScroll`.
+
+State: open.
+
+## 2448. A local import can deliver unrelated product changes
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+The local fast-forward now uses the same complete history check as publication.
+The checkout tests cover an unrelated file and its later removal.
+Where: `src/client/internal/checkout/local_import.go`.
+
+## 2449. A screen review can finish without opening a browser
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+Studio now checks the assigned reviewer's saved browser observations for the current submission, revision and scope before accepting a pass.
+A click must produce an observed change.
+Where: `src/server/internal/board/import_review.go`.
+
+## 2450. A failed screen inventory can return to review unchanged
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+A failed integration with completed tasks now requires a new independently reviewed repair before resubmission.
+Where: `src/server/internal/board/import_execution.go`.
+
+## 2451. A changed mock page hides an unchanged design during setup
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+The setup scan now keeps unaffected assets and removes stale entries and their dependents.
+Where: `src/client/internal/checkout/import_memory.go`.
+
+## 2452. The import workflow forbids an authorized baseline test run
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+The workflow and role now use the same three test choices.
+Only Configure and run requires a baseline.
+Where: `src/server/internal/teams/roles/shipped/import-lead.md`.
+
+## 2453. A baseline that fails before registration can block delivery
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+The client can report a snapshot failure and the lead can defer that failed baseline against its starting commit.
+Where: `src/client/internal/testsource/snapshot.go`.
+
+## 2454. An import lead cannot use the prescribed early summary tool
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+An active direct import lead can now save the summary before delivery.
+A new work project receives the guide as untrusted context.
+Where: `src/server/internal/teams/roles/shipped/import-lead.md`.
+
+## 2455. An import lead can restart discovery after losing a session
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+Fresh sessions now receive the current phase, saved choices, outstanding assignments and team identifiers.
+Where: `src/server/internal/agents/resume.go`.
+
+## 2456. An ordinary lead customization can replace the import instructions
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+The import role now survives an ordinary role replacement.
+Where: `src/server/internal/teams/roles/texts.go`.
+
+## 2457. Targeted import prompts omit the actual discovery assignments
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+The opening prompt now uses the server's expanded assignment list.
+Where: `src/server/internal/projects/direct_import.go`.
+
+## 2458. Read-only discovery workers inherit implementation instructions
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+Discovery has a read-only reporting role at start and resume.
+Where: `src/server/internal/teams/discovery.go`.
+
+## 2459. The repository agent cannot start a skipped import by request
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+The Start import link in repository chat now reopens setup with its destination checks.
+Where: `src/server/internal/teams/roles/shipped/repository.md`.
+
+## 2460. An approved preview recreation can conflict with review instructions
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+Team and reviewer briefs now carry the selected implementation strategy.
+Where: `src/server/internal/teams/roles/shipped/import-lead.md`.
+
+## 2461. Unavailable review infrastructure can consume repair rounds
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+The board now retains the submission and waits for browser recovery without spending a repair round.
+Where: `src/server/internal/mockups/review_browser.go`.
+
+## 2462. Splitting assignments cannot overcome the combined mockup limit
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+The draft and approval checks now flag excessive screen counts and combined identifiers.
+The existing record limits still apply.
+Where: `src/server/internal/teams/roles/shipped/import-lead.md`.
+
+## 2463. The lead cannot trigger the approved preview preparation path
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+The active lead can now request a managed preview on the authorized worktree after the owner chooses Prepare when needed.
+Where: `src/server/internal/requests/import_choice.go`.
+
+## 2464. A second checkout can remain tied to the first import folder
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+A completed import can transfer to another checkout after validation.
+Active work remains protected.
+Where: `src/server/internal/checkouts/import.go`.
+
+## 2465. A test writer receives conflicting instructions on an import task
+
+Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
+Import test writers now receive scoped evidence instructions at start and resume.
+Where: `src/server/internal/board/tasks.go`.

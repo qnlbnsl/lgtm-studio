@@ -1003,6 +1003,7 @@ func (r *Runner) openStart(ctx context.Context, l *lead, request *linkv1.StartAg
 		if err != nil {
 			return nil, sessionChoices{}, err
 		}
+		setup.toolNames = scope.names()
 		if request.GetHarness() != antigravityHarness {
 			launch.Tools = setup.Tools
 		}

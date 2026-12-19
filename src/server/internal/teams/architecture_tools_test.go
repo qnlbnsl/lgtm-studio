@@ -20,12 +20,22 @@ const (
 	plainChatAgent    = "0190a000-0000-7000-8000-0000000000c2"
 	projectLeadAgent  = "0190a000-0000-7000-8000-0000000000c3"
 	idleArchitecture  = "0190a000-0000-7000-8000-0000000000c4"
+	builderAgent      = "0190a000-0000-7000-8000-0000000000c5"
+	reviewerAgent     = "0190a000-0000-7000-8000-0000000000c6"
 	architectureStart = "0190a000-0000-7000-8000-0000000000d1"
 )
 
 // architectureAnswers stands in for the Architecture part and records the calls that reach it.
 type architectureAnswers struct {
 	calls []*linkv1.CallToolRequest
+	// maps are the repositories of the map tools' calls, as the Agents part resolved them.
+	maps []string
+}
+
+func (a *architectureAnswers) MapLookup(_ context.Context, _ *store.Tx, repositoryID string, req *linkv1.ArchitectureToolRequest) (*linkv1.CallToolResponse, error) {
+	a.maps = append(a.maps, repositoryID)
+	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Architecture{Architecture: &linkv1.ArchitectureToolResult{
+		Text: "From the saved map of " + repositoryID + "."}}}, nil
 }
 
 func (a *architectureAnswers) CallTool(_ context.Context, _ *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
@@ -71,6 +81,7 @@ func newArchitectureToolsFixture(t *testing.T) (toolsFixture, *architectureAnswe
 	f := toolsFixture{db: db, part: teams.New(nil)}
 	answers := &architectureAnswers{}
 	f.part.SetArchitecture(answers.CallTool)
+	f.part.SetMapLookup(answers.MapLookup)
 	var inner error
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		// The lead needs its project, as the Agents part requires at the end of a write.
@@ -82,12 +93,15 @@ VALUES ('project', 'repo', 'folder', '`+testMachine+`', '`+projectLeadAgent+`', 
 		}
 		_, inner = tx.Exec(ctx, `
 INSERT INTO agents (id, project_id, machine_id, name, harness, permission_level, state, holds_folder, start_id, run_id,
-    active_turn, last_turn, last_item_number, thread_revision, state_thread_revision, role, chat_id, architecture_chat)
-VALUES ($1, '', $5, 'Architecture 1', 'claude', 1, 'working', false, $6, $7, 1, 1, 1, 1, 1, 'global_chat', 'chat-1', true),
-       ($2, '', $5, 'Chat 2', 'claude', 1, 'working', false, 'start-2', $7, 1, 1, 1, 1, 1, 'global_chat', 'chat-2', false),
-       ($3, 'project', $5, 'Lead', 'claude', 3, 'working', true, 'start-3', $7, 1, 1, 1, 1, 1, 'lead', NULL, false),
-       ($4, '', $5, 'Architecture 4', 'claude', 1, 'idle', false, 'start-4', $7, NULL, 1, 1, 1, 1, 'global_chat', 'chat-4', true)`,
-			architectureAgent, plainChatAgent, projectLeadAgent, idleArchitecture, testMachine, architectureStart, testRun)
+    active_turn, last_turn, last_item_number, thread_revision, state_thread_revision, role, chat_id, architecture_chat,
+    started_by_agent_id, task)
+VALUES ($1, '', $5, 'Architecture 1', 'claude', 1, 'working', false, $6, $7, 1, 1, 1, 1, 1, 'global_chat', 'chat-1', true, NULL, NULL),
+       ($2, '', $5, 'Chat 2', 'claude', 1, 'working', false, 'start-2', $7, 1, 1, 1, 1, 1, 'global_chat', 'chat-2', false, NULL, NULL),
+       ($3, 'project', $5, 'Lead', 'claude', 3, 'working', true, 'start-3', $7, 1, 1, 1, 1, 1, 'lead', NULL, false, NULL, NULL),
+       ($4, '', $5, 'Architecture 4', 'claude', 1, 'idle', false, 'start-4', $7, NULL, 1, 1, 1, 1, 'global_chat', 'chat-4', true, NULL, NULL),
+       ($8, 'project', $5, 'Builder', 'claude', 3, 'idle', false, 'start-5', $7, NULL, 1, 1, 1, 1, 'builder', NULL, false, $3, 'Build it.'),
+       ($9, 'project', $5, 'Reviewer', 'claude', 1, 'idle', false, 'start-6', $7, NULL, 1, 1, 1, 1, 'reviewer', NULL, false, $3, 'Review it.')`,
+			architectureAgent, plainChatAgent, projectLeadAgent, idleArchitecture, testMachine, architectureStart, testRun, builderAgent, reviewerAgent)
 		if inner != nil {
 			return inner
 		}
@@ -129,16 +143,38 @@ func TestArchitectureToolRoute(t *testing.T) {
 	}
 
 	// No other agent reaches the Architecture tools: not a global chat without the mark, not a
-	// lead, not an unknown agent, and not the Architecture agent of another machine.
-	for name, agentID := range map[string]string{
-		"an ordinary global chat": plainChatAgent,
-		"a project lead":          projectLeadAgent,
-		"an unknown agent":        "0190a000-0000-7000-8000-0000000000ff",
+	// lead or a builder beyond the map tools, not a reviewer, not an unknown agent, and not the
+	// Architecture agent of another machine.
+	overview := &linkv1.ArchitectureToolRequest{Action: &linkv1.ArchitectureToolRequest_Lookup{Lookup: &linkv1.ArchitectureLookup{
+		Kind: linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_OVERVIEW}}}
+	for name, call := range map[string]*linkv1.CallToolRequest{
+		"an ordinary global chat":   architectureCall(plainChatAgent, "find-chat", architectureLookup("orders")),
+		"a reviewer":                architectureCall(reviewerAgent, "find-reviewer", architectureLookup("orders")),
+		"an unknown agent":          architectureCall("0190a000-0000-7000-8000-0000000000ff", "find-unknown", architectureLookup("orders")),
+		"a project lead's overview": architectureCall(projectLeadAgent, "overview-lead", overview),
+		"a builder's source read": architectureCall(builderAgent, "read-builder", &linkv1.ArchitectureToolRequest{Action: &linkv1.ArchitectureToolRequest_ReadSource{
+			ReadSource: &linkv1.ArchitectureSourceRead{Path: "main.go", StartLine: 1, LineCount: 5}}}),
+		"a builder's plan": architectureCall(builderAgent, "plan-builder", &linkv1.ArchitectureToolRequest{Action: &linkv1.ArchitectureToolRequest_SubmitPlan{
+			SubmitPlan: &webv1.ArchitecturePlan{}}}),
 	} {
-		reply, err := f.call(t, architectureCall(agentID, "find-"+name, architectureLookup("orders")))
+		reply, err := f.call(t, call)
 		if err != nil || reply.GetRefusal() == nil {
-			t.Errorf("A lookup by %s returned %v, %v, want a refusal.", name, reply, err)
+			t.Errorf("A call by %s returned %v, %v, want a refusal.", name, reply, err)
 		}
+	}
+	if len(answers.maps) != 0 {
+		t.Fatalf("A refused call reached the map: %v.", answers.maps)
+	}
+	// A lead and a builder of a team reach the map tools of their project's repository, which the
+	// Agents part resolves from the caller, and nothing reaches the dedicated agent's tools.
+	for name, agentID := range map[string]string{"a project lead": projectLeadAgent, "a builder": builderAgent} {
+		reply, err := f.call(t, architectureCall(agentID, "map-"+name, architectureLookup("orders")))
+		if err != nil || reply.GetArchitecture().GetText() != "From the saved map of repo." {
+			t.Errorf("The map lookup of %s returned %v, %v.", name, reply, err)
+		}
+	}
+	if len(answers.maps) != 2 || answers.maps[0] != "repo" || answers.maps[1] != "repo" {
+		t.Fatalf("The map was asked for %v.", answers.maps)
 	}
 	var foreign *linkv1.CallToolResponse
 	if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
@@ -236,8 +272,12 @@ func TestArchitectureToolReceipts(t *testing.T) {
 func TestArchitectureToolsWithoutService(t *testing.T) {
 	f, answers := newArchitectureToolsFixture(t)
 	f.part.SetArchitecture(nil)
+	f.part.SetMapLookup(nil)
 	if _, err := f.call(t, architectureCall(architectureAgent, "find", architectureLookup("orders"))); connect.CodeOf(err) != connect.CodeUnimplemented {
 		t.Fatalf("A lookup without the Architecture part was answered %v.", err)
+	}
+	if _, err := f.call(t, architectureCall(builderAgent, "map", architectureLookup("orders"))); connect.CodeOf(err) != connect.CodeUnimplemented {
+		t.Fatalf("A map lookup without the Architecture part was answered %v.", err)
 	}
 	unknown := teams.NewWithWorkers(&fakeWorkers{})
 	unknown.SetArchitecture(answers.CallTool)

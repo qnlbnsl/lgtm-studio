@@ -312,3 +312,41 @@ func TestPythonResolver(t *testing.T) {
 		_ = python.Resolve(repo, "", architecture.Import{Spec: spec})
 	}
 }
+
+// TestPythonMountsNameTheRouterTheyAreMadeOn checks the router that each mount of Python is made on,
+// so that the join step can compose a chain: a FastAPI router included into another router, a
+// router included into the application, and a Django module that includes another module.
+func TestPythonMountsNameTheRouterTheyAreMadeOn(t *testing.T) {
+	api := analyze(t, "app/api/api.py", `from fastapi import APIRouter
+
+from app.api.endpoints import users
+
+api_router = APIRouter()
+api_router.include_router(users.router, prefix="/users")
+`)
+	wantMount(t, api, "router", "/users", importIndex(api, "app.api.endpoints"))
+	if len(api.Mounts) != 1 || api.Mounts[0].On != "api_router" {
+		t.Errorf("the mounts of the routers are %+v", api.Mounts)
+	}
+	main := analyze(t, "app/main.py", `from fastapi import FastAPI
+
+from app.api.api import api_router
+
+app = FastAPI()
+app.include_router(api_router, prefix="/api/v1")
+`)
+	wantMount(t, main, "api_router", "/api/v1", importIndex(main, "app.api.api"))
+	if len(main.Mounts) != 1 || main.Mounts[0].On != "" {
+		t.Errorf("the mounts of the application are %+v", main.Mounts)
+	}
+	shop := analyze(t, "shop/urls.py", `from django.urls import include, path
+
+urlpatterns = [
+    path("api/", include("orders.urls")),
+]
+`)
+	wantMount(t, shop, "urls:orders.urls", "/api", importIndex(shop, "orders.urls"))
+	if len(shop.Mounts) != 1 || shop.Mounts[0].On != "urls:shop.urls" {
+		t.Errorf("the mounts of the Django module are %+v", shop.Mounts)
+	}
+}

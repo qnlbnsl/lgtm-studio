@@ -11,7 +11,9 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/architecture/graph"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -93,6 +95,8 @@ type repoRow struct {
 	freshness          []byte
 	freshnessGraphID   string
 	discardPlans       bool
+	// mapForAgents is the owner's consent that team agents read the newest saved map.
+	mapForAgents bool
 }
 
 func (r repoRow) choice() AgentChoice {
@@ -108,12 +112,12 @@ func (r repoRow) historical(ctx context.Context, q querier) (bool, error) {
 }
 
 const repoColumns = `repository_id, chat_id, agent_id, client_id, harness, sign_in_id, model_id, effort_id,
-    corrections_version, freshness, freshness_graph_id, discard_plans, question_graph_id`
+    corrections_version, freshness, freshness_graph_id, discard_plans, question_graph_id, map_for_agents`
 
 func scanRepo(row pgx.Row) (repoRow, error) {
 	var r repoRow
 	err := row.Scan(&r.repositoryID, &r.chatID, &r.agentID, &r.clientID, &r.harness, &r.signInID, &r.modelID,
-		&r.effortID, &r.correctionsVersion, &r.freshness, &r.freshnessGraphID, &r.discardPlans, &r.questionGraphID)
+		&r.effortID, &r.correctionsVersion, &r.freshness, &r.freshnessGraphID, &r.discardPlans, &r.questionGraphID, &r.mapForAgents)
 	return r, err
 }
 
@@ -196,6 +200,40 @@ type jobRow struct {
 	turnsEnded                           int64
 	nudged                               bool
 	baseGraphID                          string
+	analysis                             lgtmv1.ArchitectureAnalysis
+	incompleteSentence                   string
+	retry                                bool
+	planRefusals                         int64
+	lastRefusal                          string
+	descriptionsDone, descriptionsNeeded int64
+	// notesDone and notesNeeded count the changed cards of the job's graph that have a note and
+	// those that need one.
+	notesDone, notesNeeded int64
+	// noteRounds counts the messages that asked for notes after the descriptions were complete.
+	noteRounds                     int64
+	describeRounds, describeStalls int64
+	describeDoneAtRound            int64
+	describingStartedAt            *time.Time
+	// turnOutcome is the outcome of the agent's last turn that did not finish: refused, out of
+	// usage, signed out or errored. toolsRefused counts the calls of tools that the client refused
+	// during the job, and refusedTool names the last one.
+	turnOutcome  linkv1.TurnOutcome
+	toolsRefused int64
+	refusedTool  string
+	// scanGraphID names the graph that holds the scan that a retry of the job reuses, when the job
+	// keeps no copy of its own.
+	scanGraphID string
+	// keepScan, which is not stored, keeps the scan of a job that ends, so that a retry can run
+	// the agent on it again.
+	keepScan bool
+	// blueprint marks a job that plans a blueprint from a specification and scans nothing. It
+	// carries the specification, the path it was read from, and the change to the newest blueprint.
+	blueprint                        bool
+	specification, specificationPath string
+	change                           string
+	// review marks a blueprint job that reviews the version reviewBlueprintID of the blueprint.
+	review            bool
+	reviewBlueprintID string
 }
 
 func (j jobRow) running() bool {
@@ -206,6 +244,20 @@ func (j jobRow) running() bool {
 func (j jobRow) planning() bool {
 	return j.running() && j.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_PLANNING &&
 		j.planningStartedAt != nil && !j.planAccepted
+}
+
+// storedStage is the stage as the database holds it: the describing step is stored as building
+// with the flag describing.
+func storedStage(stage lgtmv1.ArchitectureJobStage) int32 {
+	if stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING {
+		return int32(lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_BUILDING)
+	}
+	return int32(stage)
+}
+
+// describing reports whether the job's agent describes files and routes of its saved graph.
+func (j jobRow) describing() bool {
+	return j.running() && j.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING
 }
 
 // warn adds a warning to the job, once, within the bound.
@@ -225,24 +277,43 @@ func (j *jobRow) warn(sentence string) {
 const jobColumns = `id, repository_id, state, stage, folder_id, machine_id, machine_name, checkout_path, use_agent,
     refresh, harness, sign_in_id, model_id, effort_id, files_done, files_total, files_reused, activity, started_at,
     updated_at, finished_at, tokens, cost_micros, priced, cost_open, failure, failure_sentence, graph_id, warnings,
-    revision, owner, lease_until, scan_owner, scan_started, result_bytes, result_sha256, scan IS NOT NULL,
-    plan_accepted, planning_started_at, turns_ended, nudged, base_graph_id`
+    revision, owner, lease_until, scan_owner, scan_started, result_bytes, result_sha256, ` + keptScanTest + `,
+    plan_accepted, planning_started_at, turns_ended, nudged, base_graph_id, analysis, incomplete_sentence, retry,
+    plan_refusals, last_refusal, descriptions_done, descriptions_required, describe_rounds,
+    describe_stalls, describe_done_at_round, describing_started_at, describing, turn_outcome, tools_refused,
+    refused_tool, scan_graph_id, blueprint, specification, specification_path, change_request, review, review_blueprint_id,
+    notes_done, notes_required, note_rounds`
+
+// keptScanTest is true for a job whose scan a retry can reuse: its own copy, or that of the graph
+// that holds the same scan, while that graph still keeps it.
+const keptScanTest = `(scan IS NOT NULL OR EXISTS (SELECT 1 FROM architecture_graphs g
+    WHERE g.id = architecture_jobs.scan_graph_id AND g.scan IS NOT NULL))`
 
 func scanJob(row pgx.Row) (jobRow, error) {
 	var j jobRow
-	var state, stage, failure int32
+	var state, stage, failure, analysis, outcome int32
 	var warnings string
+	var describing bool
 	err := row.Scan(&j.id, &j.repositoryID, &state, &stage, &j.folderID, &j.machineID, &j.machineName, &j.checkoutPath,
 		&j.useAgent, &j.refresh, &j.harness, &j.signInID, &j.modelID, &j.effortID, &j.filesDone, &j.filesTotal,
 		&j.filesReused, &j.activity, &j.startedAt, &j.updatedAt, &j.finishedAt, &j.tokens, &j.costMicros, &j.priced,
 		&j.costOpen, &failure, &j.failureSentence, &j.graphID, &warnings, &j.revision, &j.owner, &j.leaseUntil,
 		&j.scanOwner, &j.scanStarted, &j.resultBytes, &j.resultSHA, &j.hasScan, &j.planAccepted, &j.planningStartedAt,
-		&j.turnsEnded, &j.nudged, &j.baseGraphID)
+		&j.turnsEnded, &j.nudged, &j.baseGraphID, &analysis, &j.incompleteSentence, &j.retry,
+		&j.planRefusals, &j.lastRefusal, &j.descriptionsDone, &j.descriptionsNeeded, &j.describeRounds,
+		&j.describeStalls, &j.describeDoneAtRound, &j.describingStartedAt, &describing, &outcome, &j.toolsRefused,
+		&j.refusedTool, &j.scanGraphID, &j.blueprint, &j.specification, &j.specificationPath, &j.change, &j.review, &j.reviewBlueprintID,
+		&j.notesDone, &j.notesNeeded, &j.noteRounds)
 	if err != nil {
 		return jobRow{}, err
 	}
+	j.turnOutcome = linkv1.TurnOutcome(outcome)
+	j.analysis = lgtmv1.ArchitectureAnalysis(analysis)
 	j.state = lgtmv1.ArchitectureJobState(state)
 	j.stage = lgtmv1.ArchitectureJobStage(stage)
+	if describing {
+		j.stage = lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING
+	}
 	j.failure = lgtmv1.ArchitectureFailureKind(failure)
 	if warnings != "" {
 		j.warnings = strings.Split(warnings, "\n")
@@ -286,11 +357,15 @@ func insertJob(ctx context.Context, tx *store.Tx, j jobRow) error {
 	_, err := tx.Exec(ctx, `
 INSERT INTO architecture_jobs (id, repository_id, state, stage, folder_id, machine_id, machine_name, checkout_path,
     use_agent, refresh, harness, sign_in_id, model_id, effort_id, activity, started_at, updated_at, owner, lease_until,
-    base_graph_id, cost_open)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
-		j.id, j.repositoryID, int32(j.state), int32(j.stage), j.folderID, j.machineID, j.machineName, j.checkoutPath,
+    base_graph_id, cost_open, retry, revision, files_done, files_total, files_reused, graph_id, scan_started, describing,
+    plan_accepted, blueprint, specification, specification_path, change_request, review, review_blueprint_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23,
+    $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36)`,
+		j.id, j.repositoryID, int32(j.state), storedStage(j.stage), j.folderID, j.machineID, j.machineName, j.checkoutPath,
 		j.useAgent, j.refresh, j.harness, j.signInID, j.modelID, j.effortID, j.activity, j.startedAt, j.updatedAt,
-		j.owner, j.leaseUntil, j.baseGraphID, j.costOpen)
+		j.owner, j.leaseUntil, j.baseGraphID, j.costOpen, j.retry, j.revision, j.filesDone, j.filesTotal, j.filesReused,
+		j.graphID, j.scanStarted, j.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING, j.planAccepted,
+		j.blueprint, j.specification, j.specificationPath, j.change, j.review, j.reviewBlueprintID)
 	return err
 }
 
@@ -301,12 +376,21 @@ UPDATE architecture_jobs SET state = $2, stage = $3, files_done = $4, files_tota
     updated_at = $8, finished_at = $9, tokens = $10, cost_micros = $11, priced = $12, cost_open = $13, failure = $14,
     failure_sentence = $15, graph_id = $16, warnings = $17, revision = $18, owner = $19, lease_until = $20,
     scan_owner = $21, scan_started = $22, result_bytes = $23, result_sha256 = $24, plan_accepted = $25,
-    planning_started_at = $26, turns_ended = $27, nudged = $28
+    planning_started_at = $26, turns_ended = $27, nudged = $28, analysis = $29, incomplete_sentence = $30,
+    plan_refusals = $31, last_refusal = $32, descriptions_done = $33, descriptions_required = $34,
+    describe_rounds = $35, describe_stalls = $36, describe_done_at_round = $37, describing_started_at = $38,
+    describing = $39, retry = $40, turn_outcome = $41, tools_refused = $42, refused_tool = $43,
+    scan_graph_id = $44, notes_done = $45, notes_required = $46,
+    note_rounds = $47
 WHERE id = $1`,
-		j.id, int32(j.state), int32(j.stage), j.filesDone, j.filesTotal, j.filesReused, j.activity, j.updatedAt,
+		j.id, int32(j.state), storedStage(j.stage), j.filesDone, j.filesTotal, j.filesReused, j.activity, j.updatedAt,
 		j.finishedAt, j.tokens, j.costMicros, j.priced, j.costOpen, int32(j.failure), j.failureSentence, j.graphID,
 		strings.Join(j.warnings, "\n"), j.revision, j.owner, j.leaseUntil, j.scanOwner, j.scanStarted, j.resultBytes,
-		blobArg(j.resultSHA), j.planAccepted, j.planningStartedAt, j.turnsEnded, j.nudged)
+		blobArg(j.resultSHA), j.planAccepted, j.planningStartedAt, j.turnsEnded, j.nudged, int32(j.analysis),
+		j.incompleteSentence, j.planRefusals, j.lastRefusal, j.descriptionsDone, j.descriptionsNeeded,
+		j.describeRounds, j.describeStalls, j.describeDoneAtRound, j.describingStartedAt,
+		j.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING, j.retry, int32(j.turnOutcome),
+		j.toolsRefused, j.refusedTool, j.scanGraphID, j.notesDone, j.notesNeeded, j.noteRounds)
 	return err
 }
 
@@ -330,7 +414,12 @@ func jobView(j jobRow) *lgtmv1.ArchitectureJob {
 		Activity: j.activity, StartedAt: timestamppb.New(j.startedAt), UpdatedAt: timestamppb.New(j.updatedAt),
 		Tokens: uint64(max(j.tokens, 0)), EstimatedUsdMicros: uint64(max(j.costMicros, 0)), Priced: j.priced,
 		Failure: j.failure, FailureSentence: j.failureSentence, GraphId: j.graphID, Warnings: j.warnings,
-		Revision: j.revision,
+		Revision: j.revision, Analysis: j.analysis, IncompleteSentence: j.incompleteSentence,
+		DescriptionsDone: clamp32(j.descriptionsDone), DescriptionsRequired: clamp32(j.descriptionsNeeded), Retry: j.retry,
+		Blueprint: j.blueprint, Review: j.review,
+		// An ended job that kept its scan, or whose graph lacks descriptions, can run its agent again.
+		RetryAvailable: !j.running() && j.useAgent && !j.blueprint && (j.hasScan ||
+			j.analysis == lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL && j.graphID != ""),
 	}
 	if j.running() {
 		view.Stage = j.stage
@@ -364,15 +453,23 @@ type graphRow struct {
 	checkoutPath          string
 	info                  []byte
 	hasPlan, hasScan      bool
+	analysis              lgtmv1.ArchitectureAnalysis
+	incompleteSentence    string
+	// cause says what stopped the analysis, without counts. See judge.
+	cause string
+	// blueprint marks a version of the blueprint, which is read like a graph and stored apart.
+	blueprint bool
 }
 
 const graphColumns = `id, repository_id, seq, job_id, revision, fingerprint, created_at, agent_reviewed, folder_id,
-    machine_id, machine_name, checkout_path, info, plan IS NOT NULL, scan IS NOT NULL`
+    machine_id, machine_name, checkout_path, info, plan IS NOT NULL, scan IS NOT NULL, analysis, incomplete_sentence, incomplete_cause`
 
 func scanGraph(row pgx.Row) (graphRow, error) {
 	var g graphRow
+	var analysis int32
 	err := row.Scan(&g.id, &g.repositoryID, &g.seq, &g.jobID, &g.revision, &g.fingerprint, &g.createdAt, &g.agentReviewed,
-		&g.folderID, &g.machineID, &g.machineName, &g.checkoutPath, &g.info, &g.hasPlan, &g.hasScan)
+		&g.folderID, &g.machineID, &g.machineName, &g.checkoutPath, &g.info, &g.hasPlan, &g.hasScan, &analysis, &g.incompleteSentence, &g.cause)
+	g.analysis = lgtmv1.ArchitectureAnalysis(analysis)
 	return g, err
 }
 
@@ -466,11 +563,120 @@ func nextGraphSeq(ctx context.Context, tx *store.Tx, repositoryID string) (int64
 func insertGraph(ctx context.Context, tx *store.Tx, g graphRow, plan, scan []byte) error {
 	_, err := tx.Exec(ctx, `
 INSERT INTO architecture_graphs (id, repository_id, seq, job_id, revision, fingerprint, created_at, agent_reviewed,
-    folder_id, machine_id, machine_name, checkout_path, info, plan, scan)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+    folder_id, machine_id, machine_name, checkout_path, info, plan, scan, analysis, incomplete_sentence, incomplete_cause)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
 		g.id, g.repositoryID, g.seq, g.jobID, g.revision, g.fingerprint, g.createdAt, g.agentReviewed, g.folderID,
-		g.machineID, g.machineName, g.checkoutPath, g.info, blobArg(plan), blobArg(scan))
+		g.machineID, g.machineName, g.checkoutPath, g.info, blobArg(plan), blobArg(scan), int32(g.analysis), g.incompleteSentence, g.cause)
 	return err
+}
+
+// updateGraphAnalysis stores how far the agent got with a graph, and its new description.
+func updateGraphAnalysis(ctx context.Context, tx *store.Tx, g graphRow) error {
+	_, err := tx.Exec(ctx, `UPDATE architecture_graphs SET analysis = $2, incomplete_sentence = $3, info = $4, incomplete_cause = $5 WHERE id = $1`,
+		g.id, int32(g.analysis), g.incompleteSentence, g.info, g.cause)
+	return err
+}
+
+// listDescriptions reads the saved descriptions of a repository's files and routes, the newest of
+// each item first.
+func listDescriptions(ctx context.Context, q querier, repositoryID string) ([]graph.Description, error) {
+	rows, err := q.Query(ctx, `
+SELECT item, fingerprint, signature, label, summary, technical, review FROM architecture_descriptions WHERE repository_id = $1
+ORDER BY item, seq DESC`, repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []graph.Description
+	for rows.Next() {
+		var d graph.Description
+		if err := rows.Scan(&d.Item, &d.Fingerprint, &d.Signature, &d.Label, &d.Summary, &d.Technical, &d.Review); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// keptDescriptions is how many descriptions of one item the server keeps, each of another content.
+const keptDescriptions = 4
+
+// saveDescription saves one description of an item's content as the newest of the item, in place
+// of an earlier one of the same content, and keeps the newest keptDescriptions of the item. A new
+// description of the agent clears the mark of one that followed a renamed item.
+func saveDescription(ctx context.Context, tx *store.Tx, repositoryID, jobID string, d graph.Description, at time.Time) error {
+	_, err := tx.Exec(ctx, `
+INSERT INTO architecture_descriptions (repository_id, item, fingerprint, signature, label, summary, technical, review, job_id, updated_at, seq)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+    (SELECT COALESCE(max(seq), 0) + 1 FROM architecture_descriptions WHERE repository_id = $1))
+ON CONFLICT (repository_id, item, fingerprint) DO UPDATE SET signature = EXCLUDED.signature,
+    label = EXCLUDED.label, summary = EXCLUDED.summary, technical = EXCLUDED.technical, review = EXCLUDED.review, job_id = EXCLUDED.job_id,
+    updated_at = EXCLUDED.updated_at, seq = EXCLUDED.seq`,
+		repositoryID, d.Item, d.Fingerprint, d.Signature, d.Label, d.Summary, d.Technical, d.Review, jobID, at)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+DELETE FROM architecture_descriptions WHERE repository_id = $1 AND item = $2 AND fingerprint NOT IN (
+    SELECT fingerprint FROM architecture_descriptions WHERE repository_id = $1 AND item = $2 ORDER BY seq DESC LIMIT $3)`,
+		repositoryID, d.Item, keptDescriptions)
+	return err
+}
+
+// savePlanDescriptions saves the plan's descriptions that a graph counted, with the fingerprints
+// of their items, so that a later refresh asks again for a file whose interface changed.
+func savePlanDescriptions(ctx context.Context, tx *store.Tx, repositoryID, jobID string, reader graph.Reader, at time.Time) error {
+	for _, d := range reader.PlanDescriptions() {
+		if err := saveDescription(ctx, tx, repositoryID, jobID, d, at); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// pruneDescriptions deletes the descriptions of the items that none of the given scans holds. The
+// caller passes the scans of the graphs that keep one, which are the graphs that can be rebuilt.
+func pruneDescriptions(ctx context.Context, tx *store.Tx, repositoryID string, scans ...*linkv1.ArchitectureScan) error {
+	held := map[string]bool{}
+	for _, scan := range scans {
+		for _, f := range scan.GetFiles() {
+			held["f:"+f.GetPath()] = true
+		}
+		for _, ep := range scan.GetEndpoints() {
+			held["e:"+ep.GetId()] = true
+		}
+		// The marks of packages as outside services, for the packages that a scan still records.
+		for _, x := range scan.GetExternals() {
+			if x.GetKind() == "package" {
+				held["x:"+x.GetId()] = true
+			}
+		}
+	}
+	rows, err := tx.Query(ctx, `SELECT DISTINCT item FROM architecture_descriptions WHERE repository_id = $1`, repositoryID)
+	if err != nil {
+		return err
+	}
+	var gone []string
+	for rows.Next() {
+		var item string
+		if err := rows.Scan(&item); err != nil {
+			rows.Close()
+			return err
+		}
+		if !held[item] {
+			gone = append(gone, item)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, item := range gone {
+		if _, err := tx.Exec(ctx, `DELETE FROM architecture_descriptions WHERE repository_id = $1 AND item = $2`, repositoryID, item); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // moveScan gives the scan of one graph to another graph of the same scan, so that one scan is
@@ -493,10 +699,46 @@ UPDATE architecture_graphs SET scan = NULL WHERE repository_id = $1 AND scan IS 
 		repositoryID, int64(keptScans)); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `
+	if _, err := tx.Exec(ctx, `
 DELETE FROM architecture_graphs WHERE repository_id = $1 AND seq NOT IN (
     SELECT seq FROM architecture_graphs WHERE repository_id = $1 ORDER BY seq DESC LIMIT $2)`,
-		repositoryID, int64(keptHistory+1))
+		repositoryID, int64(keptHistory+1)); err != nil {
+		return err
+	}
+	// The notes of a removed graph go with it.
+	_, err := tx.Exec(ctx, `
+DELETE FROM architecture_change_notes WHERE repository_id = $1 AND graph_id NOT IN (
+    SELECT id FROM architecture_graphs WHERE repository_id = $1)`, repositoryID)
+	return err
+}
+
+// listChangeNotes reads the accepted notes of the changed cards of one graph.
+func listChangeNotes(ctx context.Context, q querier, graphID string) ([]graph.ChangeNote, error) {
+	rows, err := q.Query(ctx, `
+SELECT item, task_id, note FROM architecture_change_notes WHERE graph_id = $1 ORDER BY item`, graphID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var notes []graph.ChangeNote
+	for rows.Next() {
+		var n graph.ChangeNote
+		if err := rows.Scan(&n.Item, &n.TaskID, &n.Note); err != nil {
+			return nil, err
+		}
+		notes = append(notes, n)
+	}
+	return notes, rows.Err()
+}
+
+// saveChangeNote stores the accepted note of one changed card of a graph, in place of an earlier one.
+func saveChangeNote(ctx context.Context, tx *store.Tx, repositoryID, graphID, jobID string, note graph.ChangeNote, now time.Time) error {
+	_, err := tx.Exec(ctx, `
+INSERT INTO architecture_change_notes (repository_id, graph_id, item, task_id, note, job_id, saved_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (graph_id, item) DO UPDATE SET task_id = EXCLUDED.task_id, note = EXCLUDED.note,
+    job_id = EXCLUDED.job_id, saved_at = EXCLUDED.saved_at`,
+		repositoryID, graphID, note.Item, note.TaskID, note.Note, jobID, now)
 	return err
 }
 

@@ -1202,13 +1202,13 @@ func (w *goWalk) call(call *ast.CallExpr, fn *goFn, prefixes map[string]string) 
 		}
 		if prefix != "" {
 			if mounted := handlerName(rest[0], ""); mounted != "" {
-				w.facts.Mounts = append(w.facts.Mounts, Mount{Name: mounted, Prefix: prefixes[receiver] + prefix, Line: line, Import: w.importOf(rest[0])})
+				w.facts.Mounts = append(w.facts.Mounts, Mount{Name: mounted, Prefix: prefixes[receiver] + prefix, Line: line, Import: w.importOf(rest[0]), On: fn.name})
 			}
 		}
 	case name == "Mount" && !pkg && len(call.Args) == 2:
 		if prefix, ok := w.text(call.Args[0]); ok && strings.HasPrefix(prefix, "/") {
 			if mounted := handlerName(call.Args[1], ""); mounted != "" && len(w.facts.Mounts) < 200 {
-				w.facts.Mounts = append(w.facts.Mounts, Mount{Name: mounted, Prefix: prefixes[receiver] + strings.TrimSuffix(prefix, "/"), Line: line, Import: w.importOf(call.Args[1])})
+				w.facts.Mounts = append(w.facts.Mounts, Mount{Name: mounted, Prefix: prefixes[receiver] + strings.TrimSuffix(prefix, "/"), Line: line, Import: w.importOf(call.Args[1]), On: fn.name})
 			}
 		}
 	}

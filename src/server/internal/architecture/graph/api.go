@@ -52,12 +52,41 @@ type Input struct {
 	AgentReviewed bool
 	// Previous is the scan of the graph before this one, for the recent changes. It may be nil.
 	Previous *linkv1.ArchitectureScan
+	// Work are the tasks of the repository's teams with the commits that their finishes recorded.
+	// A recent change belongs to a task only when the scan lists, between the two scans, a commit
+	// of the task that touched the file.
+	Work []Work
+	// Notes are the accepted notes of the changed cards of this graph (notes.go). A note applies
+	// only while its card changed through the task that it names.
+	Notes []ChangeNote
+	// Descriptions are the saved descriptions of single files and routes (descriptions.go). They
+	// apply over the plan and under the corrections.
+	Descriptions []Description
 	// Corrections are the corrections of the person. One whose item is gone is kept and not applied.
 	Corrections []*lgtmv1.ArchitectureCorrection
 	// Checkout, ClientID and ClientName say what was scanned.
 	Checkout             *lgtmv1.CheckoutRef
 	ClientID, ClientName string
+	// Blueprint marks a map planned from a specification before its code exists. Its scan is
+	// empty, every card is planned, and the plan is checked with CheckBlueprint.
+	Blueprint bool
 }
+
+// Work is one task of a team, as its record on the Board holds it. The caller cleans its words.
+type Work struct {
+	TaskID, Label, Title string
+	// Asked is what the person asked for in the person's own words, and empty when nobody asked.
+	// Done is what was done. Each is one sentence.
+	Asked, Done string
+	// Goal is the goal of the task's sprint and Summary the task's whole last summary. Neither is
+	// shown; a note that copies one of them is refused.
+	Goal, Summary string
+	// Commits are the commits that the task's finishes recorded.
+	Commits []string
+}
+
+// MaxRecentWork is the most tasks that the summary names.
+const MaxRecentWork = 50
 
 // Problem is one fault of a plan, named by its field so that the agent can repair it.
 type Problem struct {
@@ -75,6 +104,9 @@ type Reader interface {
 	Summary() *lgtmv1.ArchitectureGraph
 	// Board returns one board. An empty item is the system view.
 	Board(itemID string, page uint32, hiddenKinds []lgtmv1.ArchitectureLinkKind, hiddenStatuses []lgtmv1.ArchitectureStatus) (*lgtmv1.ArchitectureBoard, error)
+	// FocusedBoard returns one board of exactly some items and the connections among them, or nil
+	// when the graph holds none of them.
+	FocusedBoard(itemIDs []string, hiddenKinds []lgtmv1.ArchitectureLinkKind, hiddenStatuses []lgtmv1.ArchitectureStatus) *lgtmv1.ArchitectureBoard
 	// Item returns the details of one item.
 	Item(itemID string) (*lgtmv1.ArchitectureItem, error)
 	// Connection returns the single connections behind one link of a board.
@@ -94,8 +126,35 @@ type Reader interface {
 	// Answer checks the items of an agent's answer against the graph. It returns the items that
 	// the graph holds, with their identifiers resolved, and the references that it does not hold.
 	Answer(draft *linkv1.ArchitectureAnswerDraft) ([]*lgtmv1.ArchitectureAnswerItem, []string)
-	// Export writes the graph as one file.
-	Export(format lgtmv1.ArchitectureExportFormat) (fileName, mediaType string, data []byte, err error)
+	// Export writes the graph as one file. Only a page reads the contents, which name its optional parts.
+	Export(format lgtmv1.ArchitectureExportFormat, contents *lgtmv1.ArchitectureExportContents) (fileName, mediaType string, data []byte, err error)
+	// DescriptionTarget resolves a reference to a file or route that the agent may describe.
+	DescriptionTarget(reference string) (DescriptionTarget, bool)
+	// DescriptionProgress counts the items that need a description, those that have an accepted
+	// one, and those whose description no longer fits their changed interface.
+	DescriptionProgress() (done, required, review int)
+	// PendingDescriptions lists up to limit items that still need a description, with their facts,
+	// and how many there are in all.
+	PendingDescriptions(limit int) ([]PendingItem, int)
+	// PlanDescriptions returns the plan's descriptions that passed the check and that count for
+	// items without a saved description.
+	PlanDescriptions() []Description
+	// ChangeNoteTarget resolves a reference to a card that changed through a task and may carry a
+	// note, or says why the reference names none, such as for a test.
+	ChangeNoteTarget(reference string) (NoteTarget, string)
+	// ChangeNoteProgress counts the notes that the cards carry and how many the job asks for.
+	ChangeNoteProgress() (done, wanted int)
+	// PendingChangeNotes lists up to limit changed cards that the agent may note and that have no
+	// note yet, with the evidence of their task, and how many there are in all.
+	PendingChangeNotes(limit int) ([]PendingNote, int)
+	// ChangeNotes are the notes that the graph applied, by the identifier of their card.
+	ChangeNotes() map[string]string
+	// Completion says how far the analysis got, by the rule that decides whether it is complete.
+	Completion() Completion
+	// SystemFacts lists, for a view of several repositories, the web requests and the remote
+	// procedure calls that the checkout leaves unanswered, and the web endpoints and the procedure
+	// handlers that it offers, each with its card of the system view.
+	SystemFacts() SystemFacts
 }
 
 var _ Reader = (*Graph)(nil)

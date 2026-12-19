@@ -478,7 +478,7 @@ func TestBoardToolSchemas(t *testing.T) {
 		}
 	}
 	want := make(map[string]bool)
-	for _, names := range [][]string{wantLeadTools, wantWorkerTools, wantRepositoryTools, wantArchitectureTools, {"start_import_preview", "defer_import_baseline"}} {
+	for _, names := range [][]string{wantLeadTools, wantWorkerTools, wantRepositoryTools, wantArchitectureTools, mapToolNames, {"start_import_preview", "defer_import_baseline"}} {
 		for _, name := range names {
 			want[name] = true
 		}
@@ -491,7 +491,7 @@ func TestBoardToolSchemas(t *testing.T) {
 		delete(want, name)
 		// The eight Architecture tools share one arm of the contract, so no arm has their names.
 		// TestArchitectureToolSchemas checks their definitions.
-		if slices.Contains(wantProjectTools, name) || slices.Contains(wantArchitectureTools, name) {
+		if slices.Contains(wantProjectTools, name) || slices.Contains(wantArchitectureTools, name) || slices.Contains(mapToolNames, name) {
 			continue
 		}
 		field := request.Fields().ByName(protoreflect.Name(name))
@@ -568,13 +568,13 @@ func TestCodexApprovesBoardTools(t *testing.T) {
 	for _, tool := range append(slices.Clone(wantLeadTools), "claim_task", "finish_task") {
 		calls := &codexCalls{}
 		calls.observe(&toolFrame{id: "call-1", start: true, mcp: true, server: toolsServerName, tool: tool, status: "in_progress"})
-		if !calls.approves(acpPermission{mcpApproval: true, callID: "call-1"}) {
+		if !calls.approves(acpPermission{mcpApproval: true, callID: "call-1"}, slices.Concat(leadToolNames, workerToolNames)) {
 			t.Fatalf("a Codex call of %s was not approved", tool)
 		}
 	}
 	calls := &codexCalls{}
 	calls.observe(&toolFrame{id: "call-1", start: true, mcp: true, server: toolsServerName, tool: "decide_statement", status: "in_progress"})
-	if calls.approves(acpPermission{mcpApproval: true, callID: "call-1"}) {
+	if calls.approves(acpPermission{mcpApproval: true, callID: "call-1"}, slices.Concat(leadToolNames, workerToolNames)) {
 		t.Fatal("a Codex call of a tool that the server lgtm does not offer was approved")
 	}
 }

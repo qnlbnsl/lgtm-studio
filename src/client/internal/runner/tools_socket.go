@@ -103,6 +103,7 @@ type toolSocketReply struct {
 	ToolSet        string          `json:"tool_set,omitempty"`
 	RepositoryChat bool            `json:"repository_chat,omitempty"`
 	ImportLead     bool            `json:"import_lead,omitempty"`
+	MapTools       bool            `json:"map_tools,omitempty"`
 	Error          string          `json:"error,omitempty"`
 }
 
@@ -294,6 +295,7 @@ func (r *Runner) serveToolCall(conn net.Conn) {
 			reply.ToolSet = set.toolSet.String()
 			reply.RepositoryChat = set.repositoryChat
 			reply.ImportLead = set.importLead
+			reply.MapTools = set.mapTools
 		}
 	} else if !read || protojson.Unmarshal(request.Call, call) != nil {
 		reply.Error = "The tool call could not be read."
@@ -365,8 +367,10 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	}
 	// The dedicated Architecture agent reaches its own tools and no other, and no other start
 	// reaches them (decision of 2026-12-15). The server checks the same at its route.
+	// A lead or a builder with the map tools sends only their three lookups (2026-12-18).
 	architecture := scope.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE
-	if architecture != (call.GetArchitecture() != nil) {
+	mapLookup := !architecture && scope.mapTools && slices.Contains(scope.names(), mapFindTool) && mapToolLookup(call.GetArchitecture())
+	if architecture != (call.GetArchitecture() != nil) && !mapLookup {
 		return nil, errToolsRefused
 	}
 	if r.opts.Tools == nil {
@@ -679,7 +683,7 @@ func dialToolSet(ctx context.Context, socket, secret string) (toolScope, error) 
 			if !known {
 				return toolScope{}, errToolsRefused
 			}
-			return toolScope{toolSet: linkv1.AgentToolSet(set), repositoryChat: reply.RepositoryChat, importLead: reply.ImportLead}, nil
+			return toolScope{toolSet: linkv1.AgentToolSet(set), repositoryChat: reply.RepositoryChat, importLead: reply.ImportLead, mapTools: reply.MapTools}, nil
 		}
 		timer := time.NewTimer(delay)
 		select {

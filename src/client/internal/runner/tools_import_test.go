@@ -20,7 +20,7 @@ func TestImportToolScopeAndResults(t *testing.T) {
 		}
 		requireToolDefinition(t, name)
 		calls := codexCalls{open: map[string]string{"action": name}}
-		if !calls.approves(acpPermission{callID: "action", mcpApproval: true}) {
+		if !calls.approves(acpPermission{callID: "action", mcpApproval: true}, importing.names()) || calls.approves(acpPermission{callID: "action", mcpApproval: true}, ordinary.names()) {
 			t.Fatal(name)
 		}
 	}
