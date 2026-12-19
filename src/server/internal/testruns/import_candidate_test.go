@@ -2,6 +2,7 @@ package testruns
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -42,6 +43,15 @@ func TestImportBaselineIsPrivateAndPinned(t *testing.T) {
 		if _, err := tx.Exec(ctx, "UPDATE import_options SET testing='baseline' WHERE project_id=$1", f.project); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, "INSERT INTO import_discovery(project_id,part) VALUES($1,'tests')", f.project); err != nil {
+			return err
+		}
+		failure := &link.CallToolRequest{AgentId: f.agent, Tool: &link.CallToolRequest_RunTests{RunTests: &link.RunTestsRequest{
+			Scope: link.TestScope_TEST_SCOPE_ALL, Commit: &head, SourcePreparationFailure: "upload_failed",
+		}}}
+		if response, err := f.part.CallTool(ctx, tx, f.agentMachine, failure); err != nil || response.GetRefusal() == nil {
+			t.Fatal("Missing upload failure", err)
+		}
 		stale := definition + " "
 		source.Definition = &stale
 		if _, err := run(); err == nil {
@@ -51,6 +61,13 @@ func TestImportBaselineIsPrivateAndPinned(t *testing.T) {
 		result, err := run()
 		if err != nil {
 			return err
+		}
+		var failed string
+		if err := tx.QueryRow(ctx, "SELECT failed_baseline_commit FROM import_options WHERE project_id=$1", f.project).Scan(&failed); err != nil || failed != "" {
+			t.Fatal("Successful retry retained failure", failed, err)
+		}
+		if _, err := f.part.CallTool(ctx, tx, f.agentMachine, failure); err == nil {
+			t.Fatal("Late failure replaced a run")
 		}
 		again, err := run()
 		if err != nil || again.RunId != result.RunId {
@@ -85,5 +102,88 @@ func TestImportBaselineOutcomes(t *testing.T) {
 		baselineState("errored", 0, 0, 0, 0, 0) != "not run" ||
 		baselineState("passed", 2, 1, 0, 0, 0) != "partial" {
 		t.Fatal("baseline coverage misreported")
+	}
+}
+
+func TestImportBaselinePreparationRecovery(t *testing.T) {
+	for _, engine := range []string{"SQLite", "PostgreSQL"} {
+		t.Run(engine, func(t *testing.T) {
+			var f *fixture
+			if engine == "SQLite" {
+				db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "studio.sqlite"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				f = newFixtureFromStore(t, db)
+			} else {
+				f = newFixture(t, "baseline_failure")
+			}
+			head, def := strings.Repeat("a", 40), goDefinition
+			deferReq := &link.CallToolRequest{AgentId: f.agent, Tool: &link.CallToolRequest_DeferImportBaseline{DeferImportBaseline: &link.DeferImportBaselineRequest{Commit: head}}}
+			failedReq := &link.CallToolRequest{AgentId: f.agent, Tool: &link.CallToolRequest_RunTests{RunTests: &link.RunTestsRequest{Scope: link.TestScope_TEST_SCOPE_ALL, Commit: &head, SourcePreparationFailure: "too_large"}}}
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id=$2,import_start_commit=$3 WHERE id=$1", f.project, newID(t), head); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, "INSERT INTO import_discovery(project_id,part) VALUES($1,'tests')", f.project); err != nil {
+					return err
+				}
+				if err := StageImport(ctx, tx, f.project, &def, nil, nil, ""); err != nil {
+					return err
+				}
+				if _, err := f.part.CallTool(ctx, tx, f.agentMachine, failedReq); err == nil {
+					t.Fatal("Failure recorded without baseline authorization")
+				}
+				if _, err := tx.Exec(ctx, "UPDATE import_options SET testing='baseline' WHERE project_id=$1", f.project); err != nil {
+					return err
+				}
+				if _, err := f.part.CallTool(ctx, tx, f.agentMachine, deferReq); err == nil {
+					t.Fatal("Skipped baseline without an attempt")
+				}
+				if _, err := f.part.CallTool(ctx, tx, "another-machine", failedReq); err == nil {
+					t.Fatal("Accepted a report from another machine")
+				}
+				result, err := f.part.CallTool(ctx, tx, f.agentMachine, failedReq)
+				if err != nil || !strings.Contains(result.GetRefusal().GetSentence(), "256 MiB") {
+					t.Fatalf("snapshot failure: %v %v", result, err)
+				}
+				return nil
+			})
+			// Resume from durable state in a separate transaction.
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				if msg, err := CheckImportSettings(ctx, tx, f.project, &def, nil); err != nil || !strings.Contains(msg, "defer_import_baseline") {
+					t.Fatalf("recovery: %q %v", msg, err)
+				}
+				deferReq.GetDeferImportBaseline().Commit = strings.Repeat("b", 40)
+				if _, err := f.part.CallTool(ctx, tx, f.agentMachine, deferReq); err == nil {
+					t.Fatal("Deferred a different commit")
+				}
+				deferReq.GetDeferImportBaseline().Commit = head
+				result, err := f.part.CallTool(ctx, tx, f.agentMachine, deferReq)
+				if err != nil || result.GetDeferImportBaseline() == nil {
+					t.Fatalf("deferral: %v %v", result, err)
+				}
+				return nil
+			})
+			f.write(t, func(ctx context.Context, tx *store.Tx) error {
+				if msg, err := CheckImportSettings(ctx, tx, f.project, &def, nil); err != nil || msg != "" {
+					t.Fatalf("delivery blocked: %q %v", msg, err)
+				}
+				if pending, err := PendingBaseline(ctx, tx, f.project); err != nil || !pending {
+					t.Fatal("lost pending tests", err)
+				}
+				var detail string
+				if err := tx.QueryRow(ctx, "SELECT detail FROM import_discovery WHERE project_id=$1 AND part='tests'", f.project).Scan(&detail); err != nil {
+					return err
+				}
+				if !strings.Contains(detail, head+" · not run") || !strings.Contains(detail, "Deferred") || !strings.Contains(detail, "256 MiB") {
+					t.Fatal(detail)
+				}
+				if _, _, err := importBaseline(ctx, tx, f.project, &link.RunTestsRequest{Scope: link.TestScope_TEST_SCOPE_ALL, Source: &link.TestSource{Commit: &head, Definition: &def}}); err == nil {
+					t.Fatal("Deferred baseline started")
+				}
+				return PromoteImport(ctx, tx, f.project)
+			})
+		})
 	}
 }

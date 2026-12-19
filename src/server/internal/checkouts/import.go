@@ -119,7 +119,19 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	if m.ExpectedImportRepository != "" && (m.ExpectedImportRepository != inv.ImportGithubRepository || m.GetExpectedBranch() != mainBranch || m.MergeLocalImport) {
 		return nil, setupChanged()
 	}
+	// The repository lock covers active imports, not every future clone.
+	// Only a valid committed setup can transfer a completed import. Never
+	// carry a pending basic setup or its publication receipt to a new folder.
+	otherFolder := source != "" && source != folder
+	portable := otherFolder && out.State == "ready" && out.BasicBase == "" &&
+		out.ActiveImportProjectId == "" && !out.ProposalOpen && inv.Summary != "" &&
+		importscope.SetupProblem(inv) == ""
 	if m.Action == "" {
+		if portable {
+			// Offer restoration for this checkout even when the first one
+			// already restored the same commit.
+			out.State, out.Commit, out.Summary = "", "", ""
+		}
 		return connect.NewResponse(out), nil
 	}
 	if problem := importscope.SetupProblem(inv); problem != "" {
@@ -128,7 +140,8 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	if inv.Head != m.Head || m.ExpectedBranch != nil && inv.Branch != m.GetExpectedBranch() {
 		return nil, refuse(connect.CodeFailedPrecondition, "The checkout changed. Refresh the setup check.")
 	}
-	if source != "" && source != folder || out.AgentState == "starting" || out.AgentState == "working" {
+	move := portable && (m.Action == "restore" || m.Action == "start_import" && (len(m.ImportParts) > 0 || inv.BasicSetup))
+	if otherFolder && !move || out.AgentState == "starting" || out.AgentState == "working" || out.AgentState == "waiting" {
 		return nil, refuse(connect.CodeFailedPrecondition, "Wait for the import to stop, then refresh the original checkout.")
 	}
 	if m.Action == "start_import" && out.ActiveImportProjectId != "" {
@@ -144,12 +157,12 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		return s.basicDecision(ctx, repo, m, out)
 	}
 	if direct {
-		return s.directSetup(ctx, call{checkout: c, header: req.Header(), procedure: procedure, request: m}, repo, requestID, m, out, definition)
+		return s.directSetup(ctx, call{checkout: c, header: req.Header(), procedure: procedure, request: m}, repo, source, requestID, m, out, definition)
 	}
 	if out.BasicBase != "" && m.Action != "restore" {
 		return nil, readOnly()
 	}
-	prior := out.State
+	prior, priorCommit := out.State, out.Commit
 	// Finishing the survey releases the repository even when no portable
 	// configuration has been written. The owner may still save one later.
 	unsaved := prior == "importing" || prior == "ready" && out.Commit == ""
@@ -178,7 +191,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		}
 		out.Summary, out.Design, out.Screens, out.State = m.Summary, m.Design, m.Screens, "committed"
 	case "restore":
-		if inv.Summary == "" || prior != "" && !unsaved && out.BasicBase == "" {
+		if inv.Summary == "" || prior != "" && !unsaved && out.BasicBase == "" && !move {
 			return nil, readOnly()
 		}
 		out.BasicBase, out.BasicBranch = "", ""
@@ -199,8 +212,8 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 			return importscope.Capture(ctx, tx, repo, folder, inv)
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO repository_imports(repository_id,folder_id,state,commit_id)
- VALUES($1,$2,$3,$4) ON CONFLICT(repository_id) DO UPDATE SET state=excluded.state,commit_id=excluded.commit_id,basic_base='',basic_branch=''
- WHERE repository_imports.state=$5 AND repository_imports.folder_id=$2`, repo, folder, out.State, out.Commit, prior)
+ VALUES($1,$2,$3,$4) ON CONFLICT(repository_id) DO UPDATE SET folder_id=excluded.folder_id,state=excluded.state,commit_id=excluded.commit_id,basic_base='',basic_branch=''
+ WHERE repository_imports.state=$5 AND repository_imports.folder_id=$6 AND repository_imports.commit_id=$7`, repo, folder, out.State, out.Commit, prior, source, priorCommit)
 		if err != nil {
 			return err
 		}

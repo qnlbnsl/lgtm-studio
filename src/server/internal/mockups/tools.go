@@ -227,6 +227,7 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 	switch tool := req.GetTool().(type) {
 	case *linkv1.CallToolRequest_ReadDesignRecord:
 		if tool.ReadDesignRecord.GetKind() == "preview" {
+			caller.reviewing = role == "reviewer"
 			return s.reviewPreview(ctx, tx, caller, tool.ReadDesignRecord)
 		}
 		return s.readDesignRecord(ctx, tx, caller.target, tool.ReadDesignRecord)

@@ -7,6 +7,7 @@ import (
 
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -94,7 +95,7 @@ func seedImport(ctx context.Context, tx *store.Tx, projectID string) error {
 		case importscope.Design:
 			item += ".\n- [design:*] Record the existing design file and supporting sources in Studio."
 		case importscope.Screens:
-			item += ".\n- [screens:1] Inventory the actual screens and states, then record every agreed sample page in Studio and verify it opens with realistic data.\n- [components:linked] Reuse the product components with sample data. Link each component to its source, interactive demo and screens. Verify the controls in the recorded pages."
+			item += ".\n- [screens:1] Inventory the actual screens and states, then record every agreed sample page in Studio and verify it opens with realistic data.\n- [components:linked] Use the approved component strategy with sample data. Link each component to its source, interactive demo and screens. Verify the controls in the recorded pages."
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO end_result_statements (project_id, number, text, exclusion, revision)
 		VALUES($1,$2,$3,false,1)`, projectID, n+1, item); err != nil {
@@ -136,6 +137,9 @@ func prepareImportAssignments(ctx context.Context, tx *store.Tx, p project, stag
 	links, err := importItems(items)
 	if err != nil {
 		return "", err
+	}
+	if err := checkImportCapacity(items); err != nil {
+		return "", importProblem(capacityProblem)
 	}
 	var numbers []int
 	for n, item := range items {
@@ -402,4 +406,32 @@ func (b *Board) ImportPublished(ctx context.Context, tx *store.Tx, id, commit st
 		return b.moveProject(ctx, tx, p, stage, w, workflow.Phase(w, "handover"), output{confirmed: true, text: "GitHub merged the import at " + commit}, "GitHub merged the verified import. The original checkout was left alone.")
 	}
 	return b.moveProject(ctx, tx, p, stage, w, workflow.Phase(w, "handover"), output{confirmed: true, text: "Pull request opened for " + commit}, "Studio opened the import pull request. Merge approval remains separate.")
+}
+
+const capacityProblem = "A combined mockup record holds at most 64 screens, 128 components, 256 fields, 16 states per screen and 60 KiB total. Splitting assignments cannot raise these limits. Agree a smaller scope or explicitly defer overflow before starting work."
+
+// Each count describes the final combined record. Named screens from
+// different assignments all have to survive the last registration.
+func checkImportCapacity(items map[int]statementRow) error {
+	names := map[string]bool{}
+	for _, item := range items {
+		if item.Exclusion || item.Removed || item.Dropped {
+			continue
+		}
+		for _, tag := range registrationTargets(item.Text) {
+			key, value, _ := strings.Cut(strings.Trim(tag, "[]"), ":")
+			switch key {
+			case "screen":
+				names[value] = true
+			case "screens":
+				if n, err := strconv.Atoi(value); err != nil || n < 1 || n > 64 {
+					return invalid(capacityProblem)
+				}
+			}
+		}
+	}
+	if len(names) > 64 {
+		return invalid(capacityProblem)
+	}
+	return nil
 }

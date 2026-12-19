@@ -553,12 +553,17 @@ FROM agents a JOIN projects p ON p.id=a.project_id WHERE a.id=$1`, agentID).Scan
 		// A start that never began, or whose session is gone, opens a new session with the
 		// original goal, also when it resumes by itself. A project lead hears the steps of the
 		// phase that its project is in now after its goal, in the same input (issue 1894).
-		start.Goal = originalGoal
 		if chatID == "" && !folder.worker && !folder.repository {
 			if openingSteps, err = s.leadOpeningSteps(ctx, tx, agentID); err != nil {
 				return 0, err
 			}
 		}
+		if start.ImportLead && openingSteps != nil {
+			// The board reconstructs this import's active phase and assignments.
+			// Only a lead still in Define should hear the original discovery orders.
+			originalGoal = "Continue the existing repository import from its current phase. Reuse saved choices."
+		}
+		start.Goal = originalGoal
 		opening = originalGoal
 		if !unattended && lead.beforeStart && !hadSession && folder.repository && !folder.worker && message == "" && chatID == "" {
 			// A manual retry of an import that never ran replays the owner's
@@ -1074,7 +1079,13 @@ func (s *Service) composeResumeInstructions(ctx context.Context, tx *store.Tx, a
 	if err := tx.QueryRow(ctx, "SELECT name FROM agents WHERE id = $1", agentID).Scan(&name); err != nil {
 		return roles.Instructions{}, nil, err
 	}
-	return s.composeStart(ctx, tx, role, name, projectID, harness, start)
+	var part string
+	if role == webv1.AgentRole_AGENT_ROLE_BUILDER {
+		if err := tx.QueryRow(ctx, "SELECT coalesce((SELECT part FROM import_discovery WHERE project_id=$1 AND worker_id=$2), '')", projectID, agentID).Scan(&part); err != nil {
+			return roles.Instructions{}, nil, err
+		}
+	}
+	return s.composeWorkerStart(ctx, tx, role, name, projectID, harness, start, part)
 }
 
 // reportedIsolationUnavailable reports that the machine explicitly reported a failed probe.

@@ -90,6 +90,7 @@ const maxStartPointBytes = 255
 
 // WorkerStart is a lead's request for a worker, which StartWorker stores.
 type WorkerStart struct {
+	DiscoveryPart                                                   string
 	TaskID, PairedAssignmentID, ReviewedSubjectID, UserModelGrantID string
 	ReadOnlyBoundary                                                bool
 	WorkArea                                                        webv1.ModelWorkArea
@@ -574,7 +575,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	}
 	// The start's instructions carry the guardrail text of its project after its role's text, and
 	// the start carries the hash of its agent files. Stage 2, part 10.
-	instructions, plan, err := s.composeStart(ctx, tx, request.Role, worker.Name, lead.projectID, launch.Harness, start)
+	instructions, plan, err := s.composeWorkerStart(ctx, tx, request.Role, worker.Name, lead.projectID, launch.Harness, start, request.DiscoveryPart)
 	if err != nil {
 		return StartedWorker{}, err
 	}

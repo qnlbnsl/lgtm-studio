@@ -41,6 +41,7 @@ type caller struct {
 	place
 	kind         string
 	mainCheckout bool
+	reviewing    bool
 }
 
 func toolCaller(ctx context.Context, q querier, machine, agent string) (caller, error) {
@@ -133,7 +134,8 @@ func publishMocks(tx *store.Tx, t target) error {
 }
 
 type mockRevision struct {
-	number uint32
+	reviewing bool
+	number    uint32
 	place
 	record   *linkv1.RecordMocksRequest
 	approved *time.Time

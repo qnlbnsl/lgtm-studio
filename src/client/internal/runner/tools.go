@@ -362,6 +362,10 @@ func toolResult(response *linkv1.CallToolResponse) map[string]any {
 		value = map[string]any{"archived": true}
 	case *linkv1.CallToolResponse_RemovePlanGoal:
 		value = map[string]any{"removed": true}
+	case *linkv1.CallToolResponse_StartImportPreview:
+		value = toolValue(result.StartImportPreview.ProtoReflect())
+	case *linkv1.CallToolResponse_DeferImportBaseline:
+		value = map[string]any{"deferred": true}
 	case *linkv1.CallToolResponse_SetReadUp:
 		value = map[string]any{"saved": true}
 	case *linkv1.CallToolResponse_ProposeModels:
@@ -603,7 +607,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		}
 		return request, refusal
 	}
-	if boardTools[name] || mockupTools[name] || name == readPromotedChatTool {
+	if boardTools[name] || mockupTools[name] || name == readPromotedChatTool || name == "start_import_preview" || name == "defer_import_baseline" {
 		return boardToolRequest(name, raw)
 	}
 	if projectTools[name] || testTools[name] || askTools[name] || name == proposeModelsTool || name == answerWorkerTool {
@@ -851,6 +855,16 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 	definitions = append(definitions, projectToolDefinitions(str, object)...)
 	definitions = append(definitions, mockupToolDefinitions(str, object)...)
 	definitions = append(definitions, architectureToolDefinitions(str, object)...)
+	definitions = append(definitions, toolSchema{"start_import_preview", object(
+		"After Prepare when needed, start the application preview with managed package preparation in the import worktree. Use the project command without installation steps. A starting state does not prove the preview loaded.",
+		map[string]any{
+			"name":    str("The preview name."),
+			"command": str("The application start command."),
+			"port":    map[string]any{"type": "integer", "minimum": 1, "maximum": 65535, "description": "The listening port."},
+		}, "name", "command", "port")},
+		toolSchema{"defer_import_baseline", object(
+			"After Studio reports a failed baseline snapshot or upload that cannot be recovered, record the tests as not run and defer them to a later import. This keeps the selected configuration.",
+			map[string]any{"commit": str("The full original import commit.")}, "commit")})
 	definitions = append(definitions, toolSchema{"run_action", object(
 		"Queue a GitHub Actions workflow on a commit of your checkout. The receipt names the queued run. Use read_action_run for its current state. You will receive a notice when the run ends.",
 		map[string]any{
@@ -1359,7 +1373,7 @@ func (s toolScope) names() []string {
 	switch s.toolSet {
 	case linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD:
 		if s.importLead {
-			return append(slices.Clone(leadToolNames), "record_design")
+			return append(slices.Clone(leadToolNames), "record_design", "set_read_up", "start_import_preview", "defer_import_baseline")
 		}
 		return leadToolNames
 	case linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY:
@@ -1687,7 +1701,7 @@ func projectToolDefinitions(str func(string) map[string]any,
 			"The owner can edit the goal, accept it or decline it. The project starts only after approval.", map[string]any{
 			"goal": text(32768, "The complete proposed goal from this conversation, in at most 32,768 bytes."),
 		}, "goal")},
-		{"set_read_up", object("As the repository agent or a repository chat, replace the summary that future chats of this repository receive. "+
+		{"set_read_up", object("As the direct import lead, repository agent or a repository chat, replace the summary for future projects and chats in this repository. "+
 			"Keep the existing facts that still apply.", map[string]any{
 			"text": text(16384, "The complete summary of the repository, its setup and lasting decisions, in at most 16,384 bytes."),
 		}, "text")},

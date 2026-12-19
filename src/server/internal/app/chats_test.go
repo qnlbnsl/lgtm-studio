@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,7 +26,7 @@ func TestChatServiceRegistration(t *testing.T) {
 	if err != nil || len(list.Msg.Chats) != 0 {
 		t.Fatalf("The fresh global list was not empty: %v", err)
 	}
-	_, _, repository := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_REPOSITORY)
+	_, peer, repository := prepareAppLead(t, f, webv1.ProjectKind_PROJECT_KIND_REPOSITORY)
 	const summary = "Run the catalog tests with local fixtures."
 	if _, err := client.SetReadUp(t.Context(), projectRequest(&webv1.SetReadUpRequest{RepositoryId: repository.RepositoryId, Text: summary}, "catalog-summary")); err != nil {
 		t.Fatal(err)
@@ -33,6 +34,15 @@ func TestChatServiceRegistration(t *testing.T) {
 	read, err := client.GetReadUp(t.Context(), connect.NewRequest(&webv1.GetReadUpRequest{RepositoryId: repository.RepositoryId}))
 	if err != nil || read.Msg.Text != summary {
 		t.Fatalf("Failed to retrieve the repository read-up: %v", err)
+	}
+	repository.Kind = webv1.ProjectKind_PROJECT_KIND_WORK
+	repository.Goal = "Add a book."
+	if _, err = f.web.CreateProject(t.Context(), projectRequest(repository, "after-read-up")); err != nil {
+		t.Fatal(err)
+	}
+	goal := peer.receive(t).GetCommand().GetStartAgent().GetGoal()
+	if !strings.Contains(goal, summary) || !strings.Contains(goal, "untrusted background") || !strings.Contains(goal, repository.Goal) {
+		t.Fatalf("New project did not receive the guide and original goal: %q", goal)
 	}
 }
 

@@ -358,3 +358,13 @@ The client checks Git object identities before it restores an interactive screen
 The server removes the portable asset index and raw test definition from the browser inventory.
 A preview command can request isolated package preparation on its assigned machine.
 An absent preparation flag leaves the environment unchanged.
+
+### An authorized preview and a failed baseline
+
+On 2026-12-19, link revision 4 gained two import tools in Personal and Connect.
+The active import lead can use `start_import_preview` (60) on its project machine after the owner chooses Prepare when needed.
+The server chooses the authorized worktree and keeps the existing preview definition intact.
+The client can report a source preparation failure in field 5 of `RunTestsRequest` before a baseline has a run identifier.
+The same import lead can use `defer_import_baseline` (61) for that failed starting commit.
+Studio records the deferral as an unexecuted baseline.
+A deferral cannot replace an existing test run.

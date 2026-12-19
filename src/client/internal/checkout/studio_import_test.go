@@ -1,9 +1,11 @@
 package checkout
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -300,5 +302,51 @@ func TestPortableImportGuideAndMutation(t *testing.T) {
 	inv, err = work.SetupInventory(ctx)
 	if err != nil || len(inv.Screens) != 0 || len(inv.AssetIndex) != 0 || inv.RepositoryGuide == "" || len(inv.OutstandingParts) != 1 || inv.OutstandingParts[0] != "interface" {
 		t.Fatal(inv, err)
+	}
+}
+
+func TestPortableImportKeepsFreshAssets(t *testing.T) {
+	for _, path := range []string{"design/first.html", "design/state.html", "design/component.ts", "design/model.fig", "design/source.md"} {
+		t.Run(path, func(t *testing.T) {
+			f := newFixture(t)
+			c := f.open(t, f.worktree)
+			files := []string{"design/first.html", "design/second.html", "design/state.html", "design/component.ts", "design/model.fig", "design/source.md"}
+			for _, p := range files {
+				write(t, filepath.Join(f.worktree, p), "original")
+			}
+			write(t, filepath.Join(f.worktree, guideFile), "Verified guide")
+			run(t, f.worktree, "add", guideFile, "design")
+			run(t, f.worktree, "commit", "-m", "Record design and previews")
+			head := run(t, f.worktree, "rev-parse", "HEAD")
+			assets := []byte(`{"version":1,"design":{"file":"design/model.fig","source_paths":["design/source.md"]},"mockups":{
+				"screens":[{"id":"first","name":"First","kind":1,"path":"design/first.html","states":[{"name":"Open","path":"design/state.html"}]},{"id":"second","name":"Second","kind":1,"path":"design/second.html"}],
+				"components":[{"id":"form","name":"Form","screen_ids":["first"],"source_path":"design/component.ts"}],
+				"fields":[{"entity":"item","name":"title","screen_ids":["first","second"],"match":1}]
+			}}`)
+			_, err := c.CommitSetup(t.Context(), &link.CommitSetup{Head: head, Summary: "Imported", ImportBranch: "lead", RequireGuide: true, Design: "design/model.fig", Screens: files[:2], AssetPaths: files, AssetIndex: assets})
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(f.worktree, path), "changed")
+			run(t, f.worktree, "commit", "-am", "Change one asset")
+			inv, err := c.SetupInventory(t.Context())
+			if err != nil || !slices.Equal(inv.OutstandingParts, []string{"interface"}) || inv.RepositoryGuide != "Verified guide" {
+				t.Fatal(inv, err)
+			}
+			var index struct {
+				Design  *link.RecordDesignRequest
+				Mockups *link.RecordMocksRequest
+			}
+			if err := json.Unmarshal(inv.AssetIndex, &index); err != nil {
+				t.Fatal(err)
+			}
+			if path == "design/model.fig" || path == "design/source.md" {
+				if inv.Design != "" || index.Design != nil || !slices.Equal(inv.Screens, files[:2]) || len(index.Mockups.GetScreens()) != 2 {
+					t.Fatalf("changed design hid unchanged screens: %v", inv)
+				}
+			} else if inv.Design != "design/model.fig" || index.Design.GetFile() != inv.Design || !slices.Equal(inv.Screens, files[1:2]) || len(index.Mockups.GetScreens()) != 1 || index.Mockups.Screens[0].Id != "second" || len(index.Mockups.Components) != 0 || len(index.Mockups.Fields) != 1 || !slices.Equal(index.Mockups.Fields[0].ScreenIds, []string{"second"}) {
+				t.Fatalf("stale preview or lost design: %v", inv)
+			}
+		})
 	}
 }

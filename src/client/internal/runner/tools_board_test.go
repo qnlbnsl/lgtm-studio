@@ -478,7 +478,7 @@ func TestBoardToolSchemas(t *testing.T) {
 		}
 	}
 	want := make(map[string]bool)
-	for _, names := range [][]string{wantLeadTools, wantWorkerTools, wantRepositoryTools, wantArchitectureTools} {
+	for _, names := range [][]string{wantLeadTools, wantWorkerTools, wantRepositoryTools, wantArchitectureTools, {"start_import_preview", "defer_import_baseline"}} {
 		for _, name := range names {
 			want[name] = true
 		}

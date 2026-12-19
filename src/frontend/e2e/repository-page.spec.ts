@@ -481,3 +481,33 @@ pageTest('skip creates basic setup and later starts the project without a reposi
   await expect(page).toHaveURL(/end-result/);
   expect(peer.createProject.calls).toHaveLength(0);
 });
+
+pageTest('a skipped import can start from the repository conversation after checking the destination', async ({ page, peer }, info) => {
+  peer.setup.enabled = true;
+  const calls = peer.setup.read.calls;
+  const head = 'd'.repeat(40);
+  const saved = { directImport: true, state: 'ready', commit: 'b'.repeat(40), basicBase: head, basicBranch: 'main',
+    inventory: { head, branch: 'main', isolatedSetup: true, importGithubRepository: 'acme/shop', setupRead: RepositorySetupRead.MISSING } };
+  await open(page, peer, `/r/${repository.id}`);
+  const column = await agentColumn(page, info.project.name === 'phone');
+  await expect.poll(() => calls.some(c => c.body.setupOnly)).toBe(true);
+  for (const call of calls) call.reply(saved);
+  const link = column.getByRole('link', { name: 'Start import', ...exact });
+  await expect(link).toBeVisible();
+  const before = calls.length;
+  await link.click();
+  await expect(page).toHaveURL(/settings\/import/);
+  await expect.poll(() => calls.slice(before).some(c => !c.body.setupOnly)).toBe(true);
+  for (const call of calls.slice(before)) call.reply(saved);
+  const setup = page.getByRole('region', { name: 'Repository setup', ...exact });
+  await expect(setup.getByText(/push the full import to acme\/shop/)).toBeVisible();
+  expect(calls.filter(c => c.body.action)).toHaveLength(0);
+  await setup.getByRole('button', { name: 'Start import', ...exact }).click();
+  await expect.poll(() => calls.filter(c => c.body.action).length).toBe(1);
+  const start = calls.find(c => c.body.action)!;
+  expect(start.body).toMatchObject({ action: 'start_import', head, expectedBranch: 'main', expectedBasicCommit: saved.commit,
+    expectedImportRepository: 'acme/shop', checkout: { place: { case: 'folderId', value: mainFolder.id } } });
+  start.reply({ ...saved, activeImportProjectId: searchProject.id });
+  await expect(page).toHaveURL(/end-result/);
+  expect(peer.createProject.calls).toHaveLength(0);
+});

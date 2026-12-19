@@ -86,15 +86,22 @@ func (l *Library) compose(role webv1.AgentRole, name string, importing bool) (In
 	if importing && role == webv1.AgentRole_AGENT_ROLE_PROJECT_LEAD {
 		file = "import-lead.md"
 	}
-	if !ok || name == "" || len(name) > maxNameBytes || !utf8.ValidString(name) ||
-		strings.ContainsFunc(name, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+	if !ok {
 		return Instructions{}, errInvalidComposition
 	}
 	body, err := shipped.ReadFile("shipped/" + file)
 	if err != nil {
 		return Instructions{}, err
 	}
-	text := "LGTM Studio calls you " + name + ".\n\n" + string(body)
+	return composeText(role, name, string(body))
+}
+
+func composeText(role webv1.AgentRole, name, body string) (Instructions, error) {
+	if name == "" || len(name) > maxNameBytes || !utf8.ValidString(name) ||
+		strings.ContainsFunc(name, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return Instructions{}, errInvalidComposition
+	}
+	text := "LGTM Studio calls you " + name + ".\n\n" + body
 	if len(text) > MaxInstructionsBytes || !validText(text) {
 		return Instructions{}, errInvalidComposition
 	}
@@ -103,4 +110,20 @@ func (l *Library) compose(role webv1.AgentRole, name string, importing bool) (In
 
 func validText(text string) bool {
 	return utf8.ValidString(text) && !strings.ContainsRune(text, 0)
+}
+
+// DiscoveryTask supplies the same scope to the import lead and the scout.
+func DiscoveryTask(part string) (string, bool) {
+	switch part {
+	case "products":
+		return "Identify active products, entry points, instructions, shared code and retired examples.", true
+	case "dependencies":
+		return "Identify tools, lockfiles, versions and missing prerequisites.", true
+	case "interface":
+		return "Find actual screens, components, design sources and sample data.", true
+	case "tests":
+		return "Discover suites, commands, platforms and prerequisites without running them.", true
+	default:
+		return "", false
+	}
 }

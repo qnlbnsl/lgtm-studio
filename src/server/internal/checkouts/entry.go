@@ -31,7 +31,7 @@ func setupWriteError(err error) error {
 	return publicerr.OrUnreachable(err)
 }
 
-func (s *fileService) directSetup(ctx context.Context, operation call, repo, request string, m *web.RepositorySetupRequest, out *web.RepositorySetupResponse, definition *string) (*connect.Response[web.RepositorySetupResponse], error) {
+func (s *fileService) directSetup(ctx context.Context, operation call, repo, source, request string, m *web.RepositorySetupRequest, out *web.RepositorySetupResponse, definition *string) (*connect.Response[web.RepositorySetupResponse], error) {
 	inv := out.Inventory
 	folder := m.Checkout.GetFolderId()
 	skip := m.Action == "skip_import"
@@ -104,8 +104,8 @@ func (s *fileService) directSetup(ctx context.Context, operation call, repo, req
 		err := s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 			tag, err := tx.Exec(ctx, `INSERT INTO repository_imports(repository_id,folder_id,state,basic_base,basic_branch)
  VALUES($1,$2,$3,$4,$5) ON CONFLICT(repository_id) DO UPDATE SET
- state=excluded.state,commit_id='',basic_base=excluded.basic_base,basic_branch=excluded.basic_branch,proposal_id=NULL
- WHERE repository_imports.folder_id=$2 AND repository_imports.state=$6 AND repository_imports.commit_id=$7 AND repository_imports.basic_base=$8`, repo, folder, state, base, branch, out.State, out.Commit, out.BasicBase)
+ folder_id=excluded.folder_id,state=excluded.state,commit_id='',basic_base=excluded.basic_base,basic_branch=excluded.basic_branch,proposal_id=NULL
+ WHERE repository_imports.folder_id=$9 AND repository_imports.state=$6 AND repository_imports.commit_id=$7 AND repository_imports.basic_base=$8`, repo, folder, state, base, branch, out.State, out.Commit, out.BasicBase, source)
 			if err != nil {
 				return err
 			}

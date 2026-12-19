@@ -210,6 +210,11 @@ func (p *Part) call(ctx context.Context, tx *store.Tx, machineID string, req *li
 func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error) {
 	leadID := req.GetAgentId()
 	switch req.GetTool().(type) {
+	case *linkv1.CallToolRequest_StartImportPreview:
+		if preview := p.parts().importPreview; preview != nil {
+			return preview(ctx, tx, machineID, req)
+		}
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("The previews service is unavailable."))
 	case *linkv1.CallToolRequest_SubmitSessionReport:
 		if p.SubmitReport == nil {
 			return nil, connect.NewError(connect.CodeUnimplemented, errors.New("Session reporting is unavailable."))
@@ -330,6 +335,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 			}
 		}
 		started, err := p.workers.StartWorker(ctx, tx, machineID, agents.WorkerStart{
+			DiscoveryPart:    request.GetDiscoveryPart(),
 			ReadOnlyBoundary: request.ReadOnlyBoundary, TaskID: request.GetTaskId(), WorkArea: request.GetWorkArea(), ComplexityReason: request.GetComplexityReason(), RequiredCapabilities: request.GetRequiredCapabilities(), PairedAssignmentID: request.GetPairedAssignmentId(), ReviewedSubjectID: request.GetReviewedSubjectId(), UserModelGrantID: request.GetUserModelGrantId(),
 			LeadID: leadID,
 			Role:   agentRole(request.GetRole()),
@@ -587,13 +593,14 @@ const roleTeamLead = "team_lead"
 // record of workers.
 type withParts struct {
 	Workers
-	work         *board.Board
-	reviews      *reviews.Reviews
-	repositories Repositories
-	chats        RepositoryChats
-	tests        *testruns.Part
-	actions      *actions.Part
-	mockups      mockupTool
+	work          *board.Board
+	reviews       *reviews.Reviews
+	repositories  Repositories
+	chats         RepositoryChats
+	tests         *testruns.Part
+	actions       *actions.Part
+	mockups       mockupTool
+	importPreview func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error)
 	// architecture answers the tools of the dedicated Architecture agent (decision of 2026-12-15).
 	architecture architectureTool
 	// asks and grants are the Requests part's ask_owner and the Projects part's grants of a lead.
@@ -607,6 +614,13 @@ type withParts struct {
 }
 
 type mockupTool func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error)
+
+// SetImportPreview connects the lead's managed preview action to the preview service.
+func (p *Part) SetImportPreview(start func(context.Context, *store.Tx, string, *linkv1.CallToolRequest) (*linkv1.CallToolResponse, error)) {
+	parts := p.parts()
+	parts.importPreview = start
+	p.workers = parts
+}
 
 // SetMockups installs the handlers for mockups and OpenPencil.
 func (p *Part) SetMockups(record mockupTool) {

@@ -1101,6 +1101,11 @@ func Brief(ctx context.Context, q querier, taskID string) (string, error) {
 		return "", err
 	}
 	if p.Import {
+		preview, err := importPreviewInstructions(ctx, q, task.ProjectID)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(preview)
 		b.WriteString("Import board task. Work only on the assigned assets and acceptance checks. Use local fixtures, no product changes or test suites. Report blockers to your team lead via post. Finish with finish_task and evidence. Leave shared records and integration to the team lead.\n")
 	}
 	b.WriteString("Your task is " + task.label() + ": " + task.Title + "\n")

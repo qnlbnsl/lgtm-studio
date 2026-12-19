@@ -1,0 +1,113 @@
+package checkouts
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"connectrpc.com/connect"
+	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"google.golang.org/protobuf/proto"
+)
+
+func TestImportOnSecondCheckout(t *testing.T) {
+	const other = "0190a000-0000-7000-8000-0000000000bb"
+	for _, action := range []string{"restore", "start_import"} {
+		t.Run(action, func(t *testing.T) {
+			f := newFixture(t)
+			f.exec(`ALTER TABLE repositories ADD COLUMN remote text DEFAULT 'https://github.com/team/shop.git';
+ALTER TABLE projects ADD COLUMN import_request_id text;
+CREATE TABLE repository_imports (repository_id text PRIMARY KEY, folder_id text, state text, commit_id text DEFAULT '', basic_base text DEFAULT '', basic_branch text DEFAULT '',proposal_id text);
+CREATE TABLE basic_import_delivery (repository_id text,local_commit text,state text,remote_commit text,problem text,destination text);
+CREATE TABLE import_github_delivery (project_id text,repository text,base_commit text,base_branch text,previous_basic text);
+CREATE TABLE requests (id text,open boolean);
+CREATE TABLE project_stages (project_id text,phase_id text);
+CREATE TABLE chat_read_ups (repository_id text PRIMARY KEY,body text);
+INSERT INTO repository_imports(repository_id,folder_id,state,commit_id) VALUES ('r1','f1','importing','old')`)
+			f.exec(`INSERT INTO repository_folders VALUES ('f2','r1',$1,'/other/shop')`, other)
+			f.machines.online[other] = true
+			ctx := t.Context()
+			head, source := strings.Repeat("a", 40), strings.Repeat("b", 40)
+			inv := &web.RepositoryInventory{Head: head, Source: source, Branch: "main", TargetedImport: true, IsolatedSetup: true, Summary: "Current setup", SetupRead: web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID, ImportGithubRepository: "team/shop", Design: "design/app.fig"}
+			f.machines.answer = reply(&link.CallReply{Result: &link.CallReply_RepositoryScan{RepositoryScan: inv}})
+			var starts, restores int
+			f.files.SetStartImport(func(_ context.Context, _ *store.Tx, repo, folder, machine, request, branch, point string, _ *web.ImportLeadChoice, parts []string) (string, error) {
+				starts++
+				if repo != "r1" || folder != "f2" || machine != other || branch != "main" || point != head || len(parts) != 1 || parts[0] != "interface" {
+					t.Fatal("wrong import target")
+				}
+				return "update", nil
+			}, func(_ context.Context, _ *store.Tx, _ string, _ *string, _, _ []string, previous string) error {
+				if previous != source {
+					t.Fatal("wrong setup source")
+				}
+				return nil
+			})
+			f.files.SetImportAssets(func(_ context.Context, _ *store.Tx, repo, machine, path, tip, design string, _ []string, _ []byte) error {
+				restores++
+				if repo != "r1" || machine != other || path != "/other/shop" || tip != head || design != inv.Design {
+					t.Fatal("restored assets from the wrong checkout")
+				}
+				return nil
+			})
+			m := &web.RepositorySetupRequest{Checkout: folderRef("f2"), Head: head, ExpectedBranch: proto.String("main"), Action: action}
+			if action == "start_import" {
+				m.ImportParts = []string{"interface"}
+				m.ExpectedImportRepository = "team/shop"
+			}
+			run := func(want connect.Code) *web.RepositorySetupResponse {
+				t.Helper()
+				result, err := f.files.RepositorySetup(ctx, keyed(f, m))
+				if err != nil {
+					if want == 0 || connect.CodeOf(err) != want {
+						t.Fatalf("wanted %v, got %v", want, err)
+					}
+					return nil
+				}
+				if want != 0 {
+					t.Fatalf("unexpected success: %v", result.Msg)
+				}
+				return result.Msg
+			}
+			run(connect.CodeFailedPrecondition)
+			f.exec("UPDATE repository_imports SET state='ready'")
+			f.exec("UPDATE projects SET import_request_id='active'")
+			f.exec("INSERT INTO project_stages VALUES('p1','import')")
+			run(connect.CodeFailedPrecondition)
+			f.exec("UPDATE project_stages SET phase_id='handover'")
+			check, err := f.files.RepositorySetup(ctx, connect.NewRequest(&web.RepositorySetupRequest{Checkout: folderRef("f2")}))
+			if err != nil || check.Msg.Commit != "" || check.Msg.State != "" || check.Msg.Inventory.Summary != inv.Summary {
+				t.Fatal("new checkout did not offer setup", check, err)
+			}
+			m.Head = source
+			run(connect.CodeFailedPrecondition)
+			m.Head = head
+			if action == "start_import" {
+				m.ExpectedImportRepository = "other/shop"
+				run(connect.CodeAborted)
+				m.ExpectedImportRepository = "team/shop"
+			}
+			if starts != 0 || restores != 0 {
+				t.Fatal("started without valid checks")
+			}
+			got := run(0)
+			if action == "start_import" && (starts != 1 || got.ActiveImportProjectId != "update") || action == "restore" && (restores != 1 || got.Commit != head) {
+				t.Fatal(got)
+			}
+			var folder, state string
+			err = f.db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+				return tx.QueryRow(ctx, "SELECT folder_id,state FROM repository_imports WHERE repository_id='r1'").Scan(&folder, &state)
+			})
+			if err != nil || folder != "f2" || state != got.State {
+				t.Fatal(folder, state, err)
+			}
+			for _, call := range f.machines.took() {
+				if call.machineID != other || call.req.Call.GetCheckoutPath() != "/other/shop" {
+					t.Fatal("scanned the wrong checkout")
+				}
+			}
+		})
+	}
+}

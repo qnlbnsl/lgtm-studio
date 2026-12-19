@@ -53,6 +53,11 @@ INSERT INTO projects VALUES
     ('deleted', 'books', 'deleted', 'repository', false, true),
     ('gone', 'gone', 'gone-agent', 'repository', false, false),
     ('elsewhere', 'books', 'elsewhere', 'repository', false, false);
+ALTER TABLE projects ADD COLUMN import_start_commit text;
+ALTER TABLE projects ADD COLUMN import_request_id text;
+ALTER TABLE projects ADD COLUMN machine_id text;
+CREATE TABLE project_stages(project_id text PRIMARY KEY,phase_id text);
+INSERT INTO project_stages VALUES ('other','define');
 UPDATE agents SET role = 'lead', project_id = 'main' WHERE id = 'canonical';
 INSERT INTO agents VALUES
     ('work', 'machine-1', 'working', 'lead', 'other'),
@@ -134,6 +139,26 @@ INSERT INTO chats VALUES
 	}
 	writes.err = connect.NewError(connect.CodeFailedPrecondition, errors.New("A proposal is already waiting."))
 	refused(propose("own", "pending", "Another goal"), linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER)
+	writes.err = nil
+	// The same work lead can publish only for an active direct import.
+	setScope := func(sql string) {
+		t.Helper()
+		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			_, err := tx.Exec(ctx, sql)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setScope("UPDATE projects SET machine_id='machine-1',import_request_id='request' WHERE id='other'")
+	refused(save("work", "survey", "Not direct"), linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT)
+	setScope("UPDATE projects SET import_start_commit='head' WHERE id='other'")
+	if reply, err := f.call(t, save("work", "direct", "Verified entry points.")); err != nil || reply.GetSetReadUp() == nil || writes.repository != "books" || writes.text != "Verified entry points." {
+		t.Fatalf("Direct lead: %v %v %+v", reply, err, writes)
+	}
+	setScope("UPDATE project_stages SET phase_id='done' WHERE project_id='other'")
+	refused(save("work", "done", "Already delivered"), linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_NOT_A_REPOSITORY_AGENT)
+
 	writes.err = connect.NewError(connect.CodeInvalidArgument, errors.New("Invalid summary."))
 	refused(save("own", "bad", "Invalid"), invalid)
 	writes.err = connect.NewError(connect.CodeNotFound, errors.New("The repository is unavailable."))

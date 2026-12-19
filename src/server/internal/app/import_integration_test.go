@@ -171,7 +171,8 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		if started.ActiveImportProjectId == "" || started.State != "importing" {
 			t.Fatalf("start %v", started)
 		}
-		lead := peer.receive(t).GetCommand().GetStartAgent()
+		command := peer.receive(t).GetCommand()
+		lead := command.GetStartAgent()
 		if !lead.GetImportLead() || lead.GetWorktreeBranch() != "lgtm-studio-import" || lead.GetWorktreeStartPoint() != point || !strings.Contains(lead.GetGoal(), "discovery workers") {
 			t.Fatalf("wrong lead: %v", lead)
 		}
@@ -208,6 +209,29 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		}
 		if run("start_import", "repeat-start", false).ActiveImportProjectId != started.ActiveImportProjectId {
 			t.Fatal("duplicate import")
+		}
+		if choice == 6 {
+			policy := lead.GetLaunchPolicy()
+			observed := &webv1.ModelObservedSelection{ResolutionId: policy.GetResolutionId(), Selection: policy.GetApprovedModel().GetModel(), Placement: policy.GetPlacement()}
+			peer.event(t, &linkv1.Event{Report: &linkv1.Event_AgentStarted{AgentStarted: &linkv1.AgentStarted{
+				AgentId: lead.AgentId, StartId: command.Id, RunId: machine.RunID, SessionId: "import", WorktreePath: proto.String("/work/import"), ObservedSelection: observed,
+			}}})
+			peer.result(t, command, linkv1.CommandOutcome_COMMAND_OUTCOME_DONE, peer.mark)
+			const guide = "The entry point is cmd/catalog/main.go."
+			save := connect.NewRequest(&linkv1.CallToolRequest{AgentId: lead.AgentId, StartId: command.Id, RunId: machine.RunID, CallId: projectTestID(t), Tool: &linkv1.CallToolRequest_SetReadUp{SetReadUp: &linkv1.SetReadUpRequest{Text: guide}}})
+			save.Header().Set("Lgtm-Link-Token", peer.token)
+			saved, err := f.link.CallTool(ctx, save)
+			sqliteCheck(t, err)
+			if saved.Msg.GetSetReadUp() == nil {
+				t.Fatal(saved.Msg)
+			}
+			const goal = "Add a book."
+			_, err = f.web.CreateProject(ctx, projectRequest(&webv1.CreateProjectRequest{ClientId: machine.ID, RepositoryId: repo.Id, Harness: "codex", Kind: webv1.ProjectKind_PROJECT_KIND_WORK, Goal: goal}, "after-import-summary"))
+			sqliteCheck(t, err)
+			opening := peer.receive(t).GetCommand().GetStartAgent().GetGoal()
+			if !strings.Contains(opening, guide) || !strings.Contains(opening, "untrusted background") || !strings.Contains(opening, goal) {
+				t.Fatalf("New project lost the early guide or original goal: %q", opening)
+			}
 		}
 		return
 	}
@@ -503,6 +527,13 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		var first, second string
 		if err := tx.QueryRow(ctx, `SELECT a.id,b.id FROM sprints a JOIN sprints b ON a.project_id=b.project_id WHERE a.project_id=$1 AND a.number=1 AND b.number=2`, project).Scan(&first, &second); err != nil {
 			return err
+		}
+		recovered, err := work.OpeningSteps(ctx, tx, lead.AgentId)
+		if err != nil {
+			return err
+		}
+		if strings.Contains(recovered.GetText(), "Begin Define") || !strings.Contains(recovered.GetText(), "sprint_id="+first) || !strings.Contains(recovered.GetText(), "sprint_id="+second) {
+			t.Fatalf("missing approved assignments after recovery: %s", recovered.GetText())
 		}
 		var title, fullGoal string
 		if err := tx.QueryRow(ctx, "SELECT name,goal FROM sprints WHERE id=$1", first).Scan(&title, &fullGoal); err != nil {

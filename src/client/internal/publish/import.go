@@ -46,10 +46,10 @@ func (repo repository) publishImport(ctx context.Context, destination remote, v 
 	if _, err = repo.output(ctx, "--no-replace-objects", "merge-base", "--is-ancestor", base, v.VerifiedCommit); err != nil {
 		return nil, errImportChanged
 	}
-	// Include intermediate commits. A later revert cannot hide unrelated
-	// files from the history that Git would publish.
-	changes, err := repo.output(ctx, "--no-replace-objects", "log", "--format=", "-m", "--name-only", "--no-renames", "-z", base+".."+v.VerifiedCommit, "--")
-	if err != nil || !importPaths(changes) {
+	changes, ok := checkout.ImportHistory(base, v.VerifiedCommit, func(args ...string) (string, error) {
+		return repo.output(ctx, args...)
+	})
+	if !ok {
 		return nil, errors.New("The import history includes changes outside Studio setup and design assets. Review the branch before publishing.")
 	}
 	if v.BasicOnly {
@@ -93,19 +93,4 @@ func (repo repository) publishImport(ctx context.Context, destination remote, v 
 		return nil, errRemoteMoved
 	}
 	return result, nil
-}
-
-func importPaths(changes string) bool {
-	setup := false
-	for p := range strings.SplitSeq(changes, "\x00") {
-		switch {
-		case p == "":
-		case p == ".lgtm/studio.json":
-			setup = true
-		case p == ".lgtm/repository.md", p == ".lgtm/tests.json", strings.HasPrefix(p, "design/"), strings.HasPrefix(p, "src/frontend/mockups/"), strings.HasPrefix(p, "docs/import/"):
-		default:
-			return false
-		}
-	}
-	return setup
 }

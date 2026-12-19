@@ -70,6 +70,14 @@ For larger work, use propose_promotion(goal) with the full intended outcome and 
 	}
 }
 
+// SavedReadUp gives new projects only the saved guide. Never seed a project
+// from repository chat excerpts.
+func SavedReadUp(ctx context.Context, tx *store.Tx, repositoryID string) (string, error) {
+	var body string
+	err := tx.QueryRow(ctx, "SELECT coalesce((SELECT body FROM chat_read_ups WHERE repository_id=$1),'')", repositoryID).Scan(&body)
+	return body, err
+}
+
 func readUp(ctx context.Context, q machines.Querier, repositoryID string) (string, error) {
 	body, _, err := repositoryReadUp(ctx, q, repositoryID)
 	return body, err

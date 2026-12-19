@@ -490,8 +490,24 @@ export declare type CallToolRequest = Message<"lgtm.link.v1.CallToolRequest"> & 
     case: "readDesignRecord";
   } | {
     /**
+     * Start an approved preview in the active import lead's checkout.
+     *
+     * @generated from field: lgtm.link.v1.StartImportPreviewRequest start_import_preview = 60;
+     */
+    value: StartImportPreviewRequest;
+    case: "startImportPreview";
+  } | {
+    /**
+     * Leave a failed baseline pending for a later import.
+     *
+     * @generated from field: lgtm.link.v1.DeferImportBaselineRequest defer_import_baseline = 61;
+     */
+    value: DeferImportBaselineRequest;
+    case: "deferImportBaseline";
+  } | {
+    /**
      * Read the scan, read a part of a source file, submit boundaries or show an answer. Only the
-     * dedicated Architecture agent of a repository. The numbers 60 to 69 stay free for other work.
+     * dedicated Architecture agent of a repository. The numbers 62 to 69 stay free for other work.
      *
      * @generated from field: lgtm.link.v1.ArchitectureToolRequest architecture = 70;
      */
@@ -919,6 +935,22 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
     case: "readDesignRecord";
   } | {
     /**
+     * The preview that was queued or is already running.
+     *
+     * @generated from field: lgtm.link.v1.StartImportPreviewResult start_import_preview = 60;
+     */
+    value: StartImportPreviewResult;
+    case: "startImportPreview";
+  } | {
+    /**
+     * The failed baseline was deferred.
+     *
+     * @generated from field: lgtm.link.v1.DeferImportBaselineResult defer_import_baseline = 61;
+     */
+    value: DeferImportBaselineResult;
+    case: "deferImportBaseline";
+  } | {
+    /**
      * What the Architecture tool answered.
      *
      * @generated from field: lgtm.link.v1.ArchitectureToolResult architecture = 70;
@@ -941,6 +973,101 @@ export declare type CallToolResponse = Message<"lgtm.link.v1.CallToolResponse"> 
  * Use `create(CallToolResponseSchema)` to create a new message.
  */
 export declare const CallToolResponseSchema: GenMessage<CallToolResponse>;
+
+/**
+ * StartImportPreviewRequest always uses the authenticated lead's project and machine.
+ *
+ * @generated from message lgtm.link.v1.StartImportPreviewRequest
+ */
+export declare type StartImportPreviewRequest = Message<"lgtm.link.v1.StartImportPreviewRequest"> & {
+  /**
+   * A name for this project preview.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * The application command. Studio supplies the package preparation steps.
+   *
+   * @generated from field: string command = 2;
+   */
+  command: string;
+
+  /**
+   * The application's listening port.
+   *
+   * @generated from field: uint32 port = 3;
+   */
+  port: number;
+};
+
+/**
+ * Describes the message lgtm.link.v1.StartImportPreviewRequest.
+ * Use `create(StartImportPreviewRequestSchema)` to create a new message.
+ */
+export declare const StartImportPreviewRequestSchema: GenMessage<StartImportPreviewRequest>;
+
+/**
+ * StartImportPreviewResult identifies the preview in the project.
+ *
+ * @generated from message lgtm.link.v1.StartImportPreviewResult
+ */
+export declare type StartImportPreviewResult = Message<"lgtm.link.v1.StartImportPreviewResult"> & {
+  /**
+   * The saved preview.
+   *
+   * @generated from field: string preview_id = 1;
+   */
+  previewId: string;
+
+  /**
+   * Its current state, such as starting or running.
+   *
+   * @generated from field: string state = 2;
+   */
+  state: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.StartImportPreviewResult.
+ * Use `create(StartImportPreviewResultSchema)` to create a new message.
+ */
+export declare const StartImportPreviewResultSchema: GenMessage<StartImportPreviewResult>;
+
+/**
+ * DeferImportBaselineRequest is limited to a failed source preparation.
+ *
+ * @generated from message lgtm.link.v1.DeferImportBaselineRequest
+ */
+export declare type DeferImportBaselineRequest = Message<"lgtm.link.v1.DeferImportBaselineRequest"> & {
+  /**
+   * The original commit of this import.
+   *
+   * @generated from field: string commit = 1;
+   */
+  commit: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.DeferImportBaselineRequest.
+ * Use `create(DeferImportBaselineRequestSchema)` to create a new message.
+ */
+export declare const DeferImportBaselineRequestSchema: GenMessage<DeferImportBaselineRequest>;
+
+/**
+ * DeferImportBaselineResult confirms the deferral.
+ *
+ * @generated from message lgtm.link.v1.DeferImportBaselineResult
+ */
+export declare type DeferImportBaselineResult = Message<"lgtm.link.v1.DeferImportBaselineResult"> & {
+};
+
+/**
+ * Describes the message lgtm.link.v1.DeferImportBaselineResult.
+ * Use `create(DeferImportBaselineResultSchema)` to create a new message.
+ */
+export declare const DeferImportBaselineResultSchema: GenMessage<DeferImportBaselineResult>;
 
 /**
  * ReadDesignRecordRequest takes its scope from the authenticated caller.
@@ -5680,6 +5807,14 @@ export declare type RunTestsRequest = Message<"lgtm.link.v1.RunTestsRequest"> & 
    * @generated from field: lgtm.link.v1.TestSource source = 4;
    */
   source?: TestSource | undefined;
+
+  /**
+   * Only the client can supply this instead of source for an import lead.
+   * Use too_large, unreadable or upload_failed. Never include local paths.
+   *
+   * @generated from field: string source_preparation_failure = 5;
+   */
+  sourcePreparationFailure: string;
 };
 
 /**
