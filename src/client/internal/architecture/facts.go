@@ -21,7 +21,7 @@ import (
 
 // FactsVersion is the version of FileFacts. A cache entry of another version is ignored. Raise it
 // whenever an analyzer reports different facts for the same content.
-const FactsVersion = 2
+const FactsVersion = 3
 
 // Limits of one file's facts. An analyzer keeps the first entries and drops the rest.
 const (

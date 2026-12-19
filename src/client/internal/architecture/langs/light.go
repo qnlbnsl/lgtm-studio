@@ -816,7 +816,6 @@ var (
 	phInclude   = regexp.MustCompile(`^(?:require|include)(?:_once)?\s*\(?\s*(?:__DIR__\s*\.\s*)?["']`)
 	phType      = regexp.MustCompile(`^(?:(?:abstract|final|readonly)\s+)*(class|interface|trait|enum)\s+(\w+)`)
 	phFunc      = regexp.MustCompile(`^((?:(?:public|private|protected|static|abstract|final)\s+)*)function\s+&?(\w+)\s*\(`)
-	phRoute     = regexp.MustCompile(`^Route::(get|post|put|patch|delete|any|options|match)\(`)
 	phAttr      = regexp.MustCompile(`^#\[Route\(`)
 )
 
@@ -863,29 +862,7 @@ func (s *lightScan) php(line int, code []byte, at, depth int) {
 		}
 	case phGroup.Match(code):
 		s.phGroupLine(line, depth)
-	case phRoute.Match(code) || phChainRoute.Match(code):
-		s.phRoutes(line)
-		match := phRoute.FindSubmatch(code)
-		texts := s.lineStrings(line)
-		if len(texts) == 0 {
-			return
-		}
-		symbol := ""
-		if last := texts[len(texts)-1]; len(texts) > 1 && (bytes.Contains(code, []byte("::class")) || strings.Contains(last, "@")) {
-			// The handler is [Controller::class, 'method'] or 'Controller@method'.
-			symbol = last[strings.LastIndexByte(last, '@')+1:]
-		}
-		if match == nil {
-			// The chain in front of the route may name a prefix of its own.
-			if method, address, ok := s.phRouteOf(line); ok {
-				s.httpEndpoint(method, address, line, symbol, phMount(s.file))
-			}
-			return
-		}
-		if string(match[1]) == "match" {
-			return
-		}
-		s.httpEndpoint(verbWords[string(match[1])], joinRoute(s.phPrefix(), texts[0]), line, symbol, phMount(s.file))
+	case bytes.HasPrefix(code, []byte("Route::")) && s.phRouteLine(line, at):
 	case owner != nil && depth > owner.depth+1 || owner == nil && depth > 0:
 	case phType.Match(code):
 		match := phType.FindSubmatch(code)
