@@ -3,7 +3,7 @@
 // docs/specs/2026-12-02-rest-of-the-website-design.md, "Previews".
 //
 // RunPreview starts a preview's command with the system shell in its own process tree, with the
-// agents' environment and PORT. The preview is running when a connection to 127.0.0.1 on its port
+// agents' environment and PORT. The preview is running when an HTTP or HTTPS readiness probe on loopback
 // succeeds within 120 seconds; otherwise, or when its process ends, it has failed, with the last
 // 2 KiB of its output as the error. StopPreviewCommand ends the tree through a Windows
 // job or a Unix process group. A client restart stops its previews, and the next client reports each one
@@ -127,7 +127,7 @@ type preview struct {
 	processRecord record
 	stopTree      func(time.Duration)
 	output        *ring
-	state         linkv1.PreviewRunState
+	endpoint      *endpoint
 	stopped       chan struct{}
 	stopOne       sync.Once
 	cancelStart   context.CancelFunc
@@ -333,7 +333,6 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 	// The pipe's write end now belongs to the group alone, so the reader ends when the last of it does.
 	_ = write.Close()
 	p.group, p.stopTree, p.output = cmd.Process.Pid, stop, newRing(outputKept)
-	p.state = linkv1.PreviewRunState_PREVIEW_RUN_STATE_STARTING
 	p.cancelStart = nil
 	p.processRecord = p.runningRecord()
 	previous := r.ended[id].pending
@@ -368,10 +367,11 @@ func (r *Runner) follow(p *preview, cmd *exec.Cmd, drained <-chan struct{}, emit
 		close(p.exited)
 	}()
 	r.report(emit, p.id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STARTING, "")
-	ready := r.waitReady(p)
-	switch {
-	case ready:
-		r.setState(p, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING)
+	if ready := r.waitReady(p); ready != nil {
+		defer ready.transport.CloseIdleConnections()
+		r.mu.Lock()
+		p.endpoint = ready
+		r.mu.Unlock()
 		r.report(emit, p.id, linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING, "")
 		select {
 		case <-p.exited:
@@ -408,27 +408,31 @@ func (r *Runner) follow(p *preview, cmd *exec.Cmd, drained <-chan struct{}, emit
 	r.finish(p, emit, linkv1.PreviewRunState_PREVIEW_RUN_STATE_FAILED, text)
 }
 
-// waitReady tries the preview's port until it answers. It reports false when the process ended,
-// the preview was stopped, the client ends, or the limit passed.
-func (r *Runner) waitReady(p *preview) bool {
-	limit := time.NewTimer(r.opts.ReadyLimit)
-	defer limit.Stop()
-	tick := time.NewTicker(readyPoll)
-	defer tick.Stop()
-	for {
-		if answers(p.port) {
-			return true
-		}
+// waitReady selects one protocol for the process lifetime. A port accepting
+// connections alone is insufficient. Stop and process exit cancel a slow probe.
+func (r *Runner) waitReady(p *preview) *endpoint {
+	ctx, cancel := context.WithTimeout(r.ctx, r.opts.ReadyLimit)
+	defer cancel()
+	go func() {
 		select {
 		case <-p.exited:
-			return false
 		case <-p.stopped:
-			return false
-		case <-r.ctx.Done():
-			return false
-		case <-limit.C:
-			return false
-		case <-tick.C:
+		case <-ctx.Done():
+		}
+		cancel()
+	}()
+	for {
+		if ep := probe(ctx, p.port); ep != nil {
+			if ctx.Err() != nil {
+				ep.transport.CloseIdleConnections()
+				return nil
+			}
+			return ep
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(readyPoll):
 		}
 	}
 }
@@ -514,24 +518,25 @@ func (r *Runner) Shutdown() {
 	r.wait.Wait()
 }
 
-// port returns the port of a preview that runs.
-func (r *Runner) port(id string) (uint32, bool) {
+// endpoint returns the protocol and transport bound to a running preview.
+func (r *Runner) endpoint(id string) (*endpoint, bool) {
 	if r == nil {
-		return 0, false
+		return nil, false
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p := r.previews[id]
-	if p == nil || p.state != linkv1.PreviewRunState_PREVIEW_RUN_STATE_RUNNING {
-		return 0, false
+	if p == nil || p.endpoint == nil {
+		return nil, false
 	}
-	return p.port, true
-}
-
-func (r *Runner) setState(p *preview, state linkv1.PreviewRunState) {
-	r.mu.Lock()
-	p.state = state
-	r.mu.Unlock()
+	select {
+	case <-p.stopped:
+		return nil, false
+	case <-p.exited:
+		return nil, false
+	default:
+		return p.endpoint, true
+	}
 }
 
 // report emits one state of a preview. A report that the link refuses is written to the log.

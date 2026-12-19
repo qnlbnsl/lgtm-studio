@@ -2,10 +2,12 @@ package previews
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
@@ -136,6 +138,25 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture) {
 	if id == "" || start(lead) != nil || f.link.sent()[0].command.GetRunPreview().CheckoutPath != "/work/trees/team" {
 		t.Fatal("wrong preview scope")
 	}
+	var pending Launch
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		var err error
+		pending, err = ImportLaunch(ctx, tx, id, "builder")
+		if !errors.Is(err, ErrImportStarting) || pending.ID == "" {
+			t.Fatal("startup state not visible to authorized caller", err)
+		}
+		if _, err = ImportLaunch(ctx, tx, id, "unrelated"); err == nil || errors.Is(err, ErrImportStarting) {
+			t.Fatal("startup state exposed to another team")
+		}
+		return nil
+	})
+	// An intermediate read of a still-starting preview must survive the
+	// store's error sanitization and keep waiting until cancellation.
+	waitCtx, cancel := context.WithTimeout(t.Context(), 550*time.Millisecond)
+	defer cancel()
+	if err := WaitImportLaunch(waitCtx, f.db, id, "builder", pending); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal("startup wait ended before the next status", err)
+	}
 	f.apply(func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, "UPDATE previews SET state='running' WHERE id=$1", id); err != nil {
 			return err
@@ -152,6 +173,9 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture) {
 		return nil
 	})
 
+	if err := WaitImportLaunch(t.Context(), f.db, id, "builder", pending); err != nil {
+		t.Fatal("failed to observe ready event", err)
+	}
 	var active Launch
 	f.apply(func(ctx context.Context, tx *store.Tx) error {
 		var err error
@@ -180,6 +204,9 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture) {
 		_, err := tx.Exec(ctx, "UPDATE tasks SET last_event_number=2")
 		return err
 	})
+	if err := WaitImportLaunch(t.Context(), f.db, id, "builder", pending); err == nil {
+		t.Fatal("stale assignment survived startup")
+	}
 	if fetch(http.MethodGet) == 200 || calls != 1 {
 		t.Fatal("stale assignment still reached the client")
 	}

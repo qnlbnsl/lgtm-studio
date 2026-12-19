@@ -117,6 +117,13 @@ INSERT INTO import_options(project_id) VALUES('p1');`)
 			return err
 		}
 		checkPreview(review.Brief)
+		for role, text := range map[string]string{"team lead": team, "reviewer": review.Brief} {
+			for _, term := range []string{"preview_id", "route", "read_design_record", "style_properties", "browser.computedStyles", "Never use browser_tab"} {
+				if !strings.Contains(text, term) {
+					t.Errorf("%s brief lacks %q", role, term)
+				}
+			}
+		}
 		return nil
 	})
 }

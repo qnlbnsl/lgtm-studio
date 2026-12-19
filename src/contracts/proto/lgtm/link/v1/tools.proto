@@ -336,6 +336,14 @@ message ReadDesignRecordRequest {
   optional string route = 9;
   // Request a bounded JPEG of the viewport after the actions.
   bool screenshot = 10;
+  // Read up to 16 computed CSS properties on one element after any clicks.
+  // The default element is the document root.
+  optional string style_selector = 11;
+  repeated string style_properties = 12;
+  // Apply up to four data-* attributes to the isolated document root.
+  map<string, string> style_attributes = 13;
+  // Emulate a light or dark browser preference for this check.
+  optional string color_scheme = 14;
 }
 
 // ReadDesignRecordResult contains a bounded part of the saved record.

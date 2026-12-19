@@ -5850,3 +5850,27 @@ Personal and Connect now end the prepared attempt and cancel its matching assign
 A start that already reached dispatch remains active.
 
 The implementation is in `src/server/internal/modelpolicy/attempt.go`.
+
+## 2486. A managed preview can report ready before Studio can read the page
+
+Found on 2026-12-19.
+The client treated an open port as proof of readiness and sent plaintext to encrypted development servers.
+A team checking a starting preview received the same refusal as a team without access.
+
+In Personal and Connect, the client now checks for a web response and keeps the protocol for that launch.
+The server waits briefly for the same authorized launch outside the tool transaction.
+An agent can check a pending launch without opening another preview.
+
+The implementation is in `src/client/internal/previews/http.go` and `src/server/internal/previews/proxy.go`.
+
+## 2487. Import reviewers cannot verify the computed values of a running page
+
+Found on 2026-12-19.
+The browser reported only the page background and body font.
+Teams asked the owner to share a personal tab before a screen was recorded.
+
+In Personal and Connect, a team can now share a managed preview with its assigned reviewer.
+The reviewer can measure a specific element under the requested theme and variants.
+A review of the integrated saved revision remains separate.
+
+The implementation is in `deploy/review-browser/browser.mjs` and `src/server/internal/mockups/review_browser.go`.

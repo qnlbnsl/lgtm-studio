@@ -8,8 +8,10 @@ import (
 	"net/textproto"
 	"strconv"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/display"
@@ -215,11 +217,43 @@ type Launch struct {
 	ID, Assignment string
 }
 
+// ErrImportStarting is returned only after checking the caller's assignment.
+var ErrImportStarting = store.NewDomainError("The managed preview is still starting. Ask the launching lead to check its status with the same start_import_preview arguments. No shared tab is needed.")
+
+// WaitImportLaunch runs after the tool transaction has committed. Never hold
+// the machine lock while waiting for the client to publish its ready event.
+func WaitImportLaunch(ctx context.Context, db *store.Store, id, agent string, expected Launch) error {
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+	limit := time.NewTimer(8 * time.Second)
+	defer limit.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-limit.C:
+			return ErrImportStarting
+		case <-ticker.C:
+		}
+		err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+			current, err := ImportLaunch(ctx, tx, id, agent)
+			if (err == nil || errors.Is(err, ErrImportStarting)) && current != expected {
+				return pgx.ErrNoRows
+			}
+			return err
+		})
+		if !errors.Is(err, ErrImportStarting) {
+			return err
+		}
+	}
+}
+
 // ImportLaunch limits access to the lead, its assigned workers, and the
 // independent reviewer of the very same deliverable.
 func ImportLaunch(ctx context.Context, q querier, id, agent string) (Launch, error) {
 	var info Launch
-	err := q.QueryRow(ctx, `SELECT b.launch_id,a.start_id || '/' || coalesce(task.id,'') || '/' || coalesce(task.last_event_number,0)::text FROM import_preview_launches b
+	var state string
+	err := q.QueryRow(ctx, `SELECT v.state,b.launch_id,a.start_id || '/' || coalesce(task.id,'') || '/' || coalesce(task.last_event_number,0)::text FROM import_preview_launches b
     JOIN previews v ON v.id=b.preview_id
     JOIN projects p ON p.id=v.project_id
     JOIN import_options o ON o.project_id=p.id
@@ -229,7 +263,7 @@ func ImportLaunch(ctx context.Context, q querier, id, agent string) (Launch, err
     LEFT JOIN teams t ON t.id=owner.id AND t.project_id=p.id AND NOT t.deleted
     LEFT JOIN sprints sp ON sp.project_id=p.id AND sp.id=ANY(t.sprint_ids) AND sp.phase_id <> 'done'
     LEFT JOIN tasks task ON task.holder_agent_id=a.id AND task.sprint_id=sp.id AND task.state='claimed'
-    WHERE v.id=$1 AND a.id=$2 AND a.state='working' AND v.state='running'
+    WHERE v.id=$1 AND a.id=$2 AND a.state='working' AND v.state IN ('running','starting')
     AND owner.worktree_path=b.checkout AND owner.machine_id=v.machine_id
     AND (owner.id=p.lead_agent_id OR (owner.role='team_lead' AND owner.started_by_agent_id=p.lead_agent_id AND sp.id IS NOT NULL))
     AND owner.state NOT IN ('failed','stopped')
@@ -240,6 +274,9 @@ func ImportLaunch(ctx context.Context, q querier, id, agent string) (Launch, err
       OR (a.started_by_agent_id=owner.id AND a.role='team_lead' AND EXISTS (
           SELECT 1 FROM teams child WHERE child.id=a.id AND NOT child.deleted AND child.project_id=p.id AND cardinality(child.sprint_ids)>0))
       OR (a.role='reviewer' AND a.started_by_agent_id=p.lead_agent_id AND EXISTS(
-          SELECT 1 FROM import_reviews r WHERE r.worker_id=a.id AND r.sprint_id=sp.id AND sp.phase_id='verify')))`, id, agent).Scan(&info.ID, &info.Assignment)
+          SELECT 1 FROM import_reviews r WHERE r.worker_id=a.id AND r.sprint_id=sp.id AND sp.phase_id='verify')))`, id, agent).Scan(&state, &info.ID, &info.Assignment)
+	if err == nil && state == stateStarting {
+		return info, ErrImportStarting
+	}
 	return info, err
 }

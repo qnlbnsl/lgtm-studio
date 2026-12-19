@@ -3,6 +3,8 @@ package previews
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -50,30 +52,109 @@ var hopHeaders = []string{
 	"Te", "Trailer", "Transfer-Encoding", "Upgrade",
 }
 
-// transport sends every request of a preview to 127.0.0.1. It never follows a redirect, never asks
-// for a compressed body by itself, and keeps no proxy of the environment.
-var transport = &http.Transport{
-	Proxy:                 nil,
-	DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
-	DisableCompression:    true,
-	ResponseHeaderTimeout: answerLimit,
-	MaxIdleConnsPerHost:   8,
-	IdleConnTimeout:       30 * time.Second,
+// An endpoint and its connection pool belong to one run. A restarted
+// preview must discover its own protocol and certificate, even on the same port.
+type endpoint struct {
+	origin    string
+	transport *http.Transport
+}
+
+// A plain web server may close or ignore an unexpected ClientHello without
+// sending a single byte. Distinguish that from a failed TLS conversation.
+type probeConn struct {
+	net.Conn
+	replied bool
+}
+
+func (c *probeConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if n > 0 {
+		c.replied = true
+	}
+	return n, err
+}
+
+// probe sends only a fixed, credential-free HEAD to loopback. It never
+// replays a caller's request or tries HTTP after a TLS response.
+func probe(ctx context.Context, port uint32) *endpoint {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	address := net.JoinHostPort("127.0.0.1", strconv.FormatUint(uint64(port), 10))
+	tr := &http.Transport{
+		Proxy:                 nil,
+		DialContext:           (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		DisableCompression:    true,
+		ResponseHeaderTimeout: answerLimit,
+		TLSHandshakeTimeout:   5 * time.Second,
+		MaxIdleConnsPerHost:   8,
+		IdleConnTimeout:       30 * time.Second,
+	}
+	scheme := "http"
+	// Local development servers generate their own certificates. Discover
+	// the leaf over this fixed loopback socket without sending any app data,
+	// then require this exact certificate on every connection for the run.
+	raw, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
+	if err != nil {
+		return nil
+	}
+	socket := &probeConn{Conn: raw}
+	conn := tls.Client(socket, &tls.Config{InsecureSkipVerify: true})
+	hello, cancelHello := context.WithTimeout(ctx, time.Second)
+	err = conn.HandshakeContext(hello)
+	cancelHello()
+	_ = raw.Close()
+	if err == nil {
+		leaf := conn.ConnectionState().PeerCertificates[0].Raw
+		scheme = "https"
+		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true, VerifyConnection: func(state tls.ConnectionState) error {
+			if len(state.PeerCertificates) == 0 || !bytes.Equal(leaf, state.PeerCertificates[0].Raw) {
+				return errors.New("preview certificate changed")
+			}
+			return nil
+		}}
+	} else if socket.replied {
+		// Some HTTP servers answer malformed requests with a bare HTML
+		// page. A non-nil Conn identifies a non-TLS first record.
+		var h tls.RecordHeaderError
+		if !errors.As(err, &h) || h.Conn == nil {
+			return nil
+		}
+	}
+	ep := &endpoint{origin: scheme + "://" + address, transport: tr}
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, ep.origin+"/", nil)
+	if err != nil {
+		return nil
+	}
+	req.Close = true
+	resp, err := tr.RoundTrip(req)
+	if err != nil {
+		return nil
+	}
+	_ = resp.Body.Close()
+	// A preview may serve only a subpath or reject HEAD on the root.
+	// Some HTTPS listeners answer cleartext with a protocol error.
+	if scheme == "http" && (resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUpgradeRequired || resp.StatusCode == 497) {
+		return nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 500 {
+		return nil
+	}
+	return ep
 }
 
 // Exchange passes one request to a preview that runs, on 127.0.0.1 at the preview's port, and
 // returns the head of the response and its body. The caller closes the body. Headers that name a
 // hop are removed both ways, and a WebSocket upgrade is refused.
 func (r *Runner) Exchange(ctx context.Context, request *linkv1.HttpExchange, body []byte) (*linkv1.HttpResponseHead, io.ReadCloser, *linkv1.CallError) {
-	port, ok := r.port(request.GetPreviewId())
+	ep, ok := r.endpoint(request.GetPreviewId())
 	if !ok {
 		return nil, nil, refusal(linkv1.CallErrorKind_CALL_ERROR_KIND_NOT_FOUND, detailNotRunning)
 	}
-	outgoing, refused := buildRequest(ctx, request, body, port)
+	outgoing, refused := buildRequest(ctx, request, body, ep.origin)
 	if refused != nil {
 		return nil, nil, refused
 	}
-	response, err := transport.RoundTrip(outgoing)
+	response, err := ep.transport.RoundTrip(outgoing)
 	if err != nil {
 		return nil, nil, refusal(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detailNoResponse)
 	}
@@ -91,7 +172,7 @@ func ErrorTooLarge() *linkv1.CallError {
 
 // buildRequest checks an exchange and makes the request to the preview. The target must be a path
 // with its query; a request to another host is refused.
-func buildRequest(ctx context.Context, request *linkv1.HttpExchange, body []byte, port uint32) (*http.Request, *linkv1.CallError) {
+func buildRequest(ctx context.Context, request *linkv1.HttpExchange, body []byte, origin string) (*http.Request, *linkv1.CallError) {
 	bad := refusal(linkv1.CallErrorKind_CALL_ERROR_KIND_OTHER, detailBadRequest)
 	method, target := request.GetMethod(), request.GetTarget()
 	if method == "" || len(method) > 32 || !validToken(method) || method == http.MethodConnect {
@@ -115,8 +196,7 @@ func buildRequest(ctx context.Context, request *linkv1.HttpExchange, body []byte
 		return nil, refusal(linkv1.CallErrorKind_CALL_ERROR_KIND_UNSUPPORTED, detailUnsupported)
 	}
 	removeHopHeaders(header)
-	address := net.JoinHostPort("127.0.0.1", strconv.FormatUint(uint64(port), 10))
-	outgoing, err := http.NewRequestWithContext(ctx, method, "http://"+address+target, bytes.NewReader(body))
+	outgoing, err := http.NewRequestWithContext(ctx, method, origin+target, bytes.NewReader(body))
 	if err != nil {
 		return nil, bad
 	}
@@ -129,7 +209,6 @@ func buildRequest(ctx context.Context, request *linkv1.HttpExchange, body []byte
 		header.Del("Host")
 	}
 	outgoing.Header = header
-	outgoing.Host = address
 	outgoing.ContentLength = int64(len(body))
 	if len(body) == 0 {
 		outgoing.Body = http.NoBody

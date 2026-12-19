@@ -3739,3 +3739,7 @@ Each agent can request a page, up to three clicks and an optional screenshot.
 The service runs two checks concurrently and expires idle tabs after two minutes.
 Only the independent check of a saved revision contributes to the review record.
 The [browser proposal and import findings](research/2026-12-19-import-browser.md) distinguish this implementation from future batch work.
+
+On 2026-12-19, the shared browser gained computed style checks for live and saved pages.
+Each check can name one element, up to 16 properties, a light or dark preference and up to four root data attributes.
+The import lead can direct teams to verify their own running pages before recording any screens.

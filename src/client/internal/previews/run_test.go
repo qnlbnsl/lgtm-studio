@@ -379,7 +379,7 @@ func TestPreviewRunsAndStops(t *testing.T) {
 	if groupAlive(group) {
 		t.Fatal("a process of the preview's group still runs")
 	}
-	if _, ok := runner.port(previewOne); ok {
+	if _, ok := runner.endpoint(previewOne); ok {
 		t.Fatal("a stopped preview still takes requests")
 	}
 }

@@ -1136,6 +1136,33 @@ export declare type ReadDesignRecordRequest = Message<"lgtm.link.v1.ReadDesignRe
    * @generated from field: bool screenshot = 10;
    */
   screenshot: boolean;
+
+  /**
+   * Read up to 16 computed CSS properties on one element after any clicks.
+   * The default element is the document root.
+   *
+   * @generated from field: optional string style_selector = 11;
+   */
+  styleSelector?: string | undefined;
+
+  /**
+   * @generated from field: repeated string style_properties = 12;
+   */
+  styleProperties: string[];
+
+  /**
+   * Apply up to four data-* attributes to the isolated document root.
+   *
+   * @generated from field: map<string, string> style_attributes = 13;
+   */
+  styleAttributes: { [key: string]: string };
+
+  /**
+   * Emulate a light or dark browser preference for this check.
+   *
+   * @generated from field: optional string color_scheme = 14;
+   */
+  colorScheme?: string | undefined;
 };
 
 /**
