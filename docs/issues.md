@@ -5737,3 +5737,25 @@ The voice call moved into a floating bar on 2026-12-19, and the tests may still 
 What must hold: the voice call unit tests pass on `dev`.
 Where: `src/frontend/test/lead-voice.test.ts` and `src/frontend/src/screens/lead-voice.tsx`.
 It does not block the move.
+
+## 2476. A direct import cannot save a design before the repository chat exists
+
+Found on 2026-12-19.
+In Personal and Connect, a direct import can begin before the repository chat exists.
+The server looked up that chat before checking the design file.
+It refused even a valid file and left the design at revision zero.
+The import now resolves the durable folder through the active project, repository and machine.
+The regression test saves the first revision and reads it back through the agent link.
+
+Where: `src/server/internal/mockups/tools.go`.
+
+## 2477. An import team checks a simulated page when its sandbox lacks a browser
+
+Found on 2026-12-19.
+The sandbox can contain Playwright without a browser.
+A simulated page cannot establish that a control works in Chromium.
+The team instructions now explain how to prepare a private browser when allowed.
+They also cover checking the matching saved revision in Studio when local Chromium is unavailable.
+An unsaved page still needs local browser evidence or a later check of its saved version.
+
+Where: `src/server/internal/board/teams.go` and `src/server/internal/teams/roles/shipped/`.

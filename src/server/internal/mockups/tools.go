@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/proto"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -198,7 +199,7 @@ func toolRefusal(err error) (*linkv1.CallToolResponse, error) {
 		kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOCK_PATH_MISSING
 	case errUnknownComment:
 		kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_MOCK_COMMENT
-	case errInvalid, errNoCheckout:
+	case errInvalid, errNoCheckout, errMachineReply:
 	default:
 		return nil, publicError(err)
 	}
@@ -215,7 +216,7 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 	}
 	caller, err := toolCaller(ctx, tx, machineID, req.GetAgentId())
 	if err != nil {
-		return nil, publicError(err)
+		return toolRefusal(err)
 	}
 	if caller.kind == "repository" && role == "repository_chat" {
 		// Repository chats share the repository agent's design tools.
@@ -264,25 +265,27 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 			if role != "lead" && role != "team_lead" {
 				return toolRefusal(errInvalid)
 			}
-			var importing bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1 AND repository_id=$2
-				AND kind='work' AND import_request_id IS NOT NULL AND NOT deleted AND NOT archived)`, caller.projectID, caller.repositoryID).Scan(&importing); err != nil {
-				return nil, err
-			}
-			if !importing {
+			// The watch outlives the import worktree. A direct import can
+			// precede the repository chat, so use the project's linked folder.
+			var checkout string
+			err := tx.QueryRow(ctx, `SELECT coalesce(f.resolved_path, '')
+				FROM projects p LEFT JOIN repository_folders f
+				ON f.id=p.folder_id AND f.repository_id=p.repository_id
+				AND f.machine_id=p.machine_id AND f.machine_id=$3
+				WHERE p.id=$1 AND p.repository_id=$2 AND p.kind='work'
+				AND p.import_request_id IS NOT NULL AND NOT p.deleted AND NOT p.archived`,
+				caller.projectID, caller.repositoryID, machineID).Scan(&checkout)
+			if errors.Is(err, pgx.ErrNoRows) {
 				return toolRefusal(errInvalid)
 			}
-			// The design and its watch belong to the repository. Resolve it
-			// against the durable checkout, not a disposable import worktree.
-			main, err := repositoryAgent(ctx, tx, caller.repositoryID)
 			if err != nil {
-				return toolRefusal(err)
+				return nil, err
 			}
-			if main.checkout == "" || main.machine != machineID {
+			if checkout == "" {
 				return toolRefusal(errNoCheckout)
 			}
 			caller.projectID = ""
-			caller.checkout = main.checkout
+			caller.checkout = checkout
 		}
 		result, err := s.recordDesign(ctx, tx, caller, tool.RecordDesign)
 		if err != nil {
