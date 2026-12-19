@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -28,7 +29,41 @@ func previewSelection(req *linkv1.ReadDesignRecordRequest) (*webv1.OpenMockFrame
 	return &webv1.OpenMockFrameRequest{ScreenId: screen, ComponentId: component, State: req.State}, nil
 }
 
+var (
+	cssProperty   = regexp.MustCompile("^[a-zA-Z_-][a-zA-Z0-9_-]{0,99}$")
+	rootDataName  = regexp.MustCompile("^data-[a-z0-9-]{1,48}$")
+	rootDataValue = regexp.MustCompile("^[A-Za-z0-9_-]{1,48}$")
+)
+
+func hasStyleOptions(req *linkv1.ReadDesignRecordRequest) bool {
+	return req.StyleSelector != nil || len(req.StyleProperties) > 0 || req.ColorScheme != nil || len(req.StyleAttributes) > 0
+}
+
 func validBrowserOptions(req *linkv1.ReadDesignRecordRequest) bool {
+	if req.ColorScheme != nil && req.GetColorScheme() != "light" && req.GetColorScheme() != "dark" {
+		return false
+	}
+	if len(req.StyleAttributes) > 4 || len(req.StyleProperties) > 16 {
+		return false
+	}
+	for key, value := range req.StyleAttributes {
+		if !rootDataName.MatchString(key) || !rootDataValue.MatchString(value) {
+			return false
+		}
+	}
+	if req.StyleSelector != nil {
+		selector := req.GetStyleSelector()
+		if len(req.StyleProperties) == 0 || strings.TrimSpace(selector) == "" || len(selector) > 200 || strings.Contains(selector, ">>") {
+			return false
+		}
+	}
+	seen := map[string]bool{}
+	for _, name := range req.StyleProperties {
+		if seen[name] || !cssProperty.MatchString(name) {
+			return false
+		}
+		seen[name] = true
+	}
 	if req.Cursor != nil || len(req.Clicks) > 3 || (req.GetViewport() != "" && req.GetViewport() != "phone" && req.GetViewport() != "desktop") {
 		return false
 	}
@@ -154,6 +189,18 @@ func (s *Service) inspectBrowser(ctx context.Context, t target, handler http.Han
 	session["viewport"] = req.GetViewport()
 	session["clicks"] = append([]string{}, req.Clicks...)
 	session["screenshot"] = req.Screenshot
+	if req.StyleSelector != nil {
+		session["style_selector"] = req.GetStyleSelector()
+	}
+	if len(req.StyleProperties) > 0 {
+		session["style_properties"] = req.StyleProperties
+	}
+	if len(req.StyleAttributes) > 0 {
+		session["style_attributes"] = req.StyleAttributes
+	}
+	if req.ColorScheme != nil {
+		session["color_scheme"] = req.GetColorScheme()
+	}
 	payload, _ := json.Marshal(session)
 	call, err := http.NewRequestWithContext(ctx, http.MethodPost, s.options.ReviewBrowserURL+"/inspect", bytes.NewReader(payload))
 	if err != nil {

@@ -171,6 +171,10 @@ message lgtm.link.v1.ReadDesignRecordRequest
   8 preview_id string optional
   9 route string optional
   10 screenshot bool
+  11 style_selector string optional
+  12 style_properties string repeated
+  13 style_attributes lgtm.link.v1.ReadDesignRecordRequest.StyleAttributesEntry
+  14 color_scheme string optional
 message lgtm.link.v1.ReadDesignRecordResult
   1 revision uint64
   2 fragment string

@@ -71,10 +71,23 @@ func (s *Service) reviewLive(ctx context.Context, q querier, c caller, req *link
 	if errors.Is(err, pgx.ErrNoRows) {
 		return previewUnavailable("No running import preview with that ID is available to this assignment. Check the preview status with the lead. Do not retry in a loop."), nil
 	}
-	if err != nil {
+	starting := errors.Is(err, previews.ErrImportStarting)
+	if err != nil && !starting {
 		return nil, err
 	}
 	return link.PreparePreview(ctx, func(ctx context.Context) (*linkv1.CallToolResponse, error) {
+		if starting {
+			err := previews.WaitImportLaunch(ctx, s.options.Store, id, c.agent, launch)
+			if errors.Is(err, previews.ErrImportStarting) {
+				return previewUnavailable(err.Error()), nil
+			}
+			if errors.Is(err, pgx.ErrNoRows) {
+				return previewUnavailable("The preview stopped or the assignment changed during startup. Check with the launching lead."), nil
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
 		handler := s.options.ImportPage(id, launch.ID, c.agent, launch.Assignment)
 		scope := map[string]any{
 			"agent":   fmt.Sprintf("%x", sha256.Sum256([]byte(c.agent))),

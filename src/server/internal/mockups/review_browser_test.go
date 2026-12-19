@@ -181,7 +181,7 @@ func TestReviewBrowserLive(t *testing.T) {
 		switch r.URL.RequestURI() {
 		case "/demo/?theme=dark":
 			w.Header().Set("Content-Type", "text/html")
-			fmt.Fprint(w, `<button>Start</button><script type="module" src="/main.js"></script>`)
+			fmt.Fprint(w, `<style>:root[data-theme=dark]{--control:32px}</style><button>Start</button><script type="module" src="/main.js"></script>`)
 		case "/main.js":
 			w.Header().Set("Content-Type", "text/javascript")
 			fmt.Fprint(w, `document.querySelector('button').onclick=e=>e.target.textContent=location.hash`)
@@ -189,7 +189,7 @@ func TestReviewBrowserLive(t *testing.T) {
 			http.NotFound(w, r)
 		}
 	})
-	req := &linkv1.ReadDesignRecordRequest{Clicks: []string{"button"}, Screenshot: true, Viewport: proto.String("phone")}
+	req := &linkv1.ReadDesignRecordRequest{Clicks: []string{"button"}, Screenshot: true, Viewport: proto.String("phone"), StyleAttributes: map[string]string{"data-theme": "dark"}, StyleProperties: []string{"--control"}, ColorScheme: proto.String("dark")}
 	raw, err := service.inspectBrowser(t.Context(), target{}, page, "demo/?theme=dark#/icon", req, map[string]any{"agent": strings.Repeat("1", 64), "session": strings.Repeat("2", 64)})
 	if err != nil {
 		t.Fatal(err)
@@ -203,9 +203,33 @@ func TestReviewBrowserLive(t *testing.T) {
 			Text  string
 			Width int
 		}
-		Errors []string
+		ComputedStyles map[string]string
+		Errors         []string
 	}
-	if json.Unmarshal(report, &result) != nil || len(result.Errors) != 0 || result.Before.Width != 390 || result.After.Text != "#/icon" {
+	if json.Unmarshal(report, &result) != nil || len(result.Errors) != 0 || result.Before.Width != 390 || result.After.Text != "#/icon" || result.ComputedStyles["--control"] != "32px" {
 		t.Fatal(string(report))
+	}
+}
+
+func TestStyleBoundary(t *testing.T) {
+	for _, req := range []*linkv1.ReadDesignRecordRequest{
+		{StyleProperties: []string{"bad property"}},
+		{StyleProperties: []string{"width", "width"}},
+		{StyleProperties: strings.Fields(strings.Repeat("a ", 17))},
+		{StyleProperties: []string{strings.Repeat("x", 101)}},
+		{StyleSelector: proto.String(".unused")},
+		{StyleSelector: proto.String("html >> div"), StyleProperties: []string{"color"}},
+		{ColorScheme: proto.String("blue")},
+		{StyleAttributes: map[string]string{"onclick": "activate"}},
+		{StyleAttributes: map[string]string{"data-theme": "a b"}},
+		{StyleAttributes: map[string]string{"data-a": "1", "data-b": "2", "data-c": "3", "data-d": "4", "data-e": "5"}},
+	} {
+		if validBrowserOptions(req) {
+			t.Errorf("accepted %v", req)
+		}
+	}
+	req := &linkv1.ReadDesignRecordRequest{StyleProperties: []string{"--space-1", "background-color"}, StyleAttributes: map[string]string{"data-theme": "dark"}, ColorScheme: proto.String("dark")}
+	if !validBrowserOptions(req) {
+		t.Fatal("valid style request refused")
 	}
 }

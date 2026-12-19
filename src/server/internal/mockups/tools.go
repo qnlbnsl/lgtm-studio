@@ -231,7 +231,7 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 			caller.reviewing = role == "reviewer"
 			return s.reviewPreview(ctx, tx, caller, tool.ReadDesignRecord)
 		}
-		if tool.ReadDesignRecord.PreviewId != nil || tool.ReadDesignRecord.Route != nil || tool.ReadDesignRecord.Screenshot {
+		if tool.ReadDesignRecord.PreviewId != nil || tool.ReadDesignRecord.Route != nil || tool.ReadDesignRecord.Screenshot || hasStyleOptions(tool.ReadDesignRecord) {
 			return toolRefusal(errInvalid)
 		}
 		return s.readDesignRecord(ctx, tx, caller.target, tool.ReadDesignRecord)

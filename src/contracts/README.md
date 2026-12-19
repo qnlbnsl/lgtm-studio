@@ -387,3 +387,17 @@ Field 4 of `ReadDesignRecordResult` carries at most 32 kibibytes of image data.
 The harness receives an image block separately from the text.
 An older client omits the new fields and keeps the saved preview behavior.
 The frozen tool source also covers the Explorer role introduced earlier that day.
+
+### Rendered styles in a managed preview
+
+On 2026-12-19, Personal and Connect added four optional style inputs to the revision 4 preview tool.
+Field 11 of `ReadDesignRecordRequest` selects one element, with the root as the default.
+Field 12 names up to 16 Cascading Style Sheets (CSS) properties to measure after any clicks.
+Field 13 applies up to four explicit root data attributes to the isolated page before interaction.
+Field 14 selects a light or dark browser preference.
+The browser returns the values in `browser.computedStyles` and the observed font status in `browser.fontFaces`.
+A failed measurement reports `browser.styleError` and supplies no values.
+The client discovers the local web protocol once per launch.
+It pins the development certificate for an encrypted connection.
+Only a running launch can supply content.
+The server can wait briefly for the same authorized launch to finish starting.

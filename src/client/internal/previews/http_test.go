@@ -2,10 +2,17 @@ package previews
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
@@ -96,5 +103,153 @@ func TestExchangeRefusals(t *testing.T) {
 		if refusal.GetKind() != c.kind || head != nil {
 			t.Errorf("%s: head %v, refusal %v", c.name, head, refusal)
 		}
+	}
+}
+
+func TestHTTPSPreviewPinsTheLocalServerAndNeverReplaysARequest(t *testing.T) {
+	var probes, posts atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case "HEAD":
+			probes.Add(1)
+			if req.RequestURI != "/" || req.Header.Get("Authorization") != "" {
+				t.Errorf("unexpected probe %q", req.RequestURI)
+			}
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		case "POST":
+			posts.Add(1)
+			body, err := io.ReadAll(req.Body)
+			if err != nil || string(body) != "body" || req.TLS == nil || req.RequestURI != "/echo?demo=1" {
+				t.Error("the request changed")
+			}
+			w.Header().Set("Location", "http://example.invalid")
+			w.WriteHeader(http.StatusTemporaryRedirect)
+		default:
+			t.Errorf("unexpected request %v", req.Method)
+		}
+	}))
+	defer srv.Close()
+	port := uint32(srv.Listener.Addr().(*net.TCPAddr).Port)
+	ep := probe(t.Context(), port)
+	if ep == nil || ep.origin != srv.URL {
+		t.Fatalf("HTTPS discovery failed: %v", ep)
+	}
+	defer ep.transport.CloseIdleConnections()
+	runner := newRunner(t, t.TempDir())
+	defer runner.Shutdown()
+	runner.previews[previewOne] = &preview{port: port, endpoint: ep}
+	request := &linkv1.HttpExchange{PreviewId: previewOne, Method: "POST", Target: "/echo?demo=1"}
+	head, body, bad := runner.Exchange(t.Context(), request, []byte("body"))
+	if bad != nil {
+		t.Fatal(bad)
+	}
+	_ = body.Close()
+	if head.Status != http.StatusTemporaryRedirect || probes.Load() != 1 || posts.Load() != 1 {
+		t.Fatalf("status %d, %d probes, %d posts", head.Status, probes.Load(), posts.Load())
+	}
+	// A new server taking over a run's port cannot present another certificate.
+	if err := ep.transport.TLSClientConfig.VerifyConnection(tls.ConnectionState{PeerCertificates: []*x509.Certificate{{Raw: []byte("different")}}}); err == nil {
+		t.Fatal("accepted a different preview certificate")
+	}
+	srv.Close()
+	ln, err := net.Listen("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var downgraded atomic.Bool
+	replacement := &http.Server{Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { downgraded.Store(true) })}
+	defer replacement.Close()
+	go replacement.Serve(ln)
+	_, _, bad = runner.Exchange(t.Context(), request, []byte("body"))
+	if bad == nil || downgraded.Load() {
+		t.Fatalf("the exchange fell back to HTTP: %v", bad)
+	}
+}
+
+func TestPreviewReadinessRequiresAWebResponse(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	if probe(t.Context(), uint32(srv.Listener.Addr().(*net.TCPAddr).Port)) != nil {
+		t.Fatal("accepted unavailable server")
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	runner := newRunner(t, t.TempDir())
+	defer runner.Shutdown()
+	p := &preview{port: uint32(ln.Addr().(*net.TCPAddr).Port), exited: make(chan struct{}), stopped: make(chan struct{})}
+	result := make(chan *endpoint, 1)
+	go func() { result <- runner.waitReady(p) }()
+	_ = ln.(*net.TCPListener).SetDeadline(time.Now().Add(3 * time.Second))
+	conn, err := ln.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	close(p.stopped)
+	select {
+	case ep := <-result:
+		if ep != nil {
+			t.Fatal("accepted a silent listener")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("a slow handshake blocked stop")
+	}
+}
+
+func TestPreviewDiscoveryBeforeWebProbe(t *testing.T) {
+	for _, tc := range []struct {
+		name, reply string
+		ready       bool
+	}{
+		{"silent close", "", true},
+		{"Python legacy error", "<!DOCTYPE HTML>", true},
+		{"TLS alert", "\x15\x03\x03\x00\x02\x02\x28", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ln.Close()
+			server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if req.Method != "HEAD" || req.RequestURI != "/" || req.ContentLength != 0 {
+					t.Errorf("unexpected discovery request %v", req)
+				}
+				w.WriteHeader(http.StatusOK)
+			})}
+			defer server.Close()
+			go func() {
+				first, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				_ = first.SetReadDeadline(time.Now().Add(time.Second))
+				var hello [4096]byte
+				_, _ = first.Read(hello[:])
+				if tc.reply != "" {
+					_, _ = io.WriteString(first, tc.reply)
+				}
+				_ = first.Close()
+				_ = server.Serve(ln)
+			}()
+			ep := probe(t.Context(), uint32(ln.Addr().(*net.TCPAddr).Port))
+			if !tc.ready {
+				if ep != nil {
+					t.Fatal("fell back after TLS alert")
+				}
+				return
+			}
+			if ep == nil || ep.origin != "http://"+ln.Addr().String() {
+				t.Fatalf("plain discovery failed: %v", ep)
+			}
+			defer ep.transport.CloseIdleConnections()
+		})
 	}
 }

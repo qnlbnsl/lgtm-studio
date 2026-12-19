@@ -61,3 +61,16 @@ func TestImportOversizedSnapshotReport(t *testing.T) {
 		t.Fatal(err, req)
 	}
 }
+
+func TestPreviewStyleArguments(t *testing.T) {
+	req, why := toolRequest("read_design_record", json.RawMessage(`{"kind":"preview","preview_id":"demo","style_selector":":root","style_properties":["--control","color"],"color_scheme":"dark","style_attributes":{"data-density":"regular","data-theme":"dark"}}`))
+	p := req.GetReadDesignRecord()
+	if why != "" || p.GetStyleSelector() != ":root" || p.GetColorScheme() != "dark" || !slices.Equal(p.StyleProperties, []string{"--control", "color"}) || p.StyleAttributes["data-density"] != "regular" {
+		t.Fatalf("preview request %v refused %s", p, why)
+	}
+	for _, v := range []string{`"data-theme"`, `{"data-density":true}`, `{"data-density":null}`} {
+		if _, why := toolRequest("read_design_record", json.RawMessage(`{"kind":"preview","preview_id":"demo","style_attributes":`+v+`}`)); why == "" {
+			t.Fatalf("invalid attributes %s", v)
+		}
+	}
+}
