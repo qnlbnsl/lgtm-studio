@@ -5874,3 +5874,18 @@ The reviewer can measure a specific element under the requested theme and varian
 A review of the integrated saved revision remains separate.
 
 The implementation is in `deploy/review-browser/browser.mjs` and `src/server/internal/mockups/review_browser.go`.
+
+## 2488. Acknowledging a board reply starts an extra agent turn
+
+Found on 2026-12-19.
+Studio added the original author to the wake list whenever a recipient replied under model policy.
+Even an acknowledgement of an answer could start another turn.
+Chat also showed the entire delivery prompt, including the instructions meant for the agent.
+
+In Personal and Connect, a post that requests a reply wakes its recipients.
+The first answer from a recipient wakes the author of the open request.
+Later comments stay on the board unless they request another reply.
+The model policy checks the selected recipients and preserves the original assignment.
+Chat links to the discussion by sender and keeps direct messages in full.
+
+The implementation is in `src/server/internal/board/posts.go` and `src/frontend/src/screens/chat.tsx`.

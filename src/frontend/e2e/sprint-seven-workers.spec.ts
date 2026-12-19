@@ -172,6 +172,14 @@ workerTest('the lead conversation shows compact worker notices and opens an answ
     message(3n, ThreadItemKind.USER, asked, MessageOrigin.AGENT, worker.id),
   ] } } });
   const column = page.getByRole('region', { name: lead.name, ...exact });
+  rig.thread.attempts[0]!.send({ change: { case: 'saved', value: {
+    ...message(4n, ThreadItemKind.USER, 'Internal delivery instructions: reply_to_post_id', MessageOrigin.AGENT, worker.id),
+    postId: 'worker-post',
+  } } });
+  const boardMessage = column.getByRole('link', { name: 'Message from Builder 1', ...exact });
+  await expect(boardMessage).toBeVisible();
+  await expect(boardMessage).toHaveAttribute('href', `#${root}/message-board/post/worker-post`);
+  await expect(column).not.toContainText('reply_to_post_id');
   // The lead's column draws a notice and another agent's message with the agent page's rules, never as the owner's own message.
   await expect(column.getByText(asked, exact)).toBeVisible();
   await expect(column.locator('.mc-msg').filter({ hasText: asked }).getByText(worker.name, exact)).toBeVisible();

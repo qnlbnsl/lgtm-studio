@@ -429,7 +429,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 			return "", nil, err
 		}
 	}
-	// A reply from an addressee answers an open post, and wakes the agent that asked.
+	// A post can request a reply, answer an open request, or both. Only the
+	// first answer wakes the asker. Model policy validates those recipients
+	// below, without adding turns for acknowledgements or later comments.
 	wake := []string{}
 	if d.needsReply {
 		wake = append(wake, d.toAgents...)
@@ -446,9 +448,6 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 		if asker := d.replyTo.Author; asker != nil && *asker != authorID {
 			wake = addAgent(wake, *asker)
 		}
-	}
-	if b.modelPolicy != nil && d.replyTo != nil && d.replyTo.addressedTo(authorID) && d.replyTo.Author != nil && *d.replyTo.Author != authorID {
-		wake = addAgent(wake, *d.replyTo.Author)
 	}
 	if err := recordPost(tx, d.project.ID, id); err != nil {
 		return "", nil, err

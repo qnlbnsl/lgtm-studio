@@ -1600,8 +1600,9 @@ func boardToolDefinitions(str func(string) map[string]any,
 			"findings": list(48, finding, "For a review task of a review round: your findings, at most 48. Each names the "+
 				"statement of your brief that it concerns."),
 		}, "task_id", "outcome", "summary")},
-		{"post", object("Write a post on your project's Message board, to agents, your lead, your team or the owner. Only a "+
-			"post that needs a reply wakes the agents it is for. After a question to the owner, end your turn: the owner's "+
+		{"post", object("Write a post on your project's Message board, to agents, your lead, your team or the owner. Set needs_reply "+
+			"only when you need an answer. This wakes the recipients. The first reply from a recipient wakes the asker. "+
+			"Leave needs_reply off for acknowledgements and updates. After a question to the owner, end your turn: the owner's "+
 			"reply begins your next turn. Returns the post's identifier and the agents that it woke.", map[string]any{
 			"to_agent_ids": list(16, path, "The agents that the post is for."),
 			"to_lead":      flag("True for your lead."),

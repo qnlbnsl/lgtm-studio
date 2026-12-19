@@ -116,6 +116,11 @@ button.mc-count:hover { text-decoration: underline; }
 .mc-call[open] > summary .chev { transform: rotate(90deg); }
 
 .mc-note { display: flex; align-items: center; gap: 6px; color: var(--color-muted); font-size: var(--text-sm); margin-block: -4px; min-height: 24px; }
+.thread-post { min-width: 0; }
+.thread-post a { display: inline-flex; align-items: center; gap: 6px; min-width: 0; min-height: var(--control); color: inherit; }
+.thread-post a:hover, .thread-post a:focus-visible { color: var(--color-accent); text-decoration: underline; }
+.thread-post a > svg { flex: none; }
+.thread-post a > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mc-note.success { color: var(--color-success); font-weight: var(--weight-medium); }
 .mc-working { display: flex; align-items: center; gap: 8px; color: var(--color-muted); font-size: var(--text-sm); min-height: 24px; }
 
