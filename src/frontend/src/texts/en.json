@@ -7424,6 +7424,15 @@
   "architecture.blueprint.request_inside": "It belongs to {parts}.",
   "architecture.blueprint.request_uses": "It is planned to use:",
   "architecture.blueprint.request_used_by": "It is planned to be used by:",
+  "architecture.blueprint.request_dependencies": "Planned dependencies:",
+  "architecture.blueprint.request_children": "Planned parts inside it:",
+  "architecture.blueprint.request_more": {
+    "one": "and {count} more",
+    "other": "and {count} more"
+  },
+  "architecture.blueprint.request_review": "Findings and open questions of the design review of version {version} about this part or a part inside it:",
+  "architecture.blueprint.request_review_stale": "Findings and open questions of the design review of version {reviewed}, which is stale because the blueprint is now version {version}:",
+  "architecture.blueprint.request_check": "Before you start, check that the planned parts it uses exist and work, and that the open questions above are settled. If a prerequisite is missing, stop and say which one instead of building around it.",
   "architecture.board.card.review_findings": {
     "one": "{count} review finding",
     "other": "{count} review findings"
@@ -7448,5 +7457,7 @@
   "architecture.review.kind.missing_part": "Missing part",
   "architecture.review.kind.unclear_responsibility": "Unclear responsibility",
   "architecture.review.kind.risky_dependency": "Risky dependency",
-  "architecture.review.kind.specification_gap": "Gap against the specification"
+  "architecture.review.kind.specification_gap": "Gap against the specification",
+  "architecture.review.kind.open_question": "Open question",
+  "architecture.review.inside": "About the part inside it:"
 }

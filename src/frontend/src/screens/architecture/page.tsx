@@ -43,7 +43,7 @@ import { AnswerStrip, FindingStrip, FlowStrip, NoteStrip, TourStrip, WholeAnswer
 import { copyText } from '../../secure-context';
 import { LIST_ICONS, ListPanel, listCount, listTitle } from './lists';
 import { answerPointers, boardOf, findingPointers, fixRequest, cardsOn, chainOf, fallbacks, flowPointers, marksFor, pathAncestors, pathIn, phaseOf, plain, screenFlow, screensOf, sharedBoard, stepIn, type Pointer } from './logic';
-import { BlueprintPanel, ReviewPanel, buildRequest, reviewByCard, type StartBlueprint } from './blueprint';
+import { BlueprintPanel, ReviewPanel, buildRequest, findingsFor, reviewByCard, type StartBlueprint } from './blueprint';
 import { goBack, guided, HOME, lead, LISTS, moveTo, placeAddress, readPlace, settle, TRACED, WHOLE_ANSWER, type PanelName, type Place } from './place';
 import { EndedPanel, FreshnessStrip, IncompleteStrip, JobStrip, RunningPanel, StartPanel, type StartAnalysis } from './start';
 import { SystemView, ViewWithMenu, withAddress, withOf, type Choice } from './system';
@@ -813,7 +813,17 @@ function GraphView(props: GraphViewProps) {
     undoBlueprint(scope, repositoryId, blueprint.version).then(() => undefined, (e) => { if (alive.current) setNotice(reason(e)); })
       .finally(() => { if (alive.current) setUndoing(false); });
   };
-  const buildThis = (picked: ArchitectureItem) => copyText(buildRequest(info.title, picked)).then(() => true, () => false);
+  // The request names the planned parts inside the part, from the board of the part, and the findings of the review of the
+  // blueprint about it, marked as stale when the review read an older version.
+  const buildThis = async (picked: ArchitectureItem): Promise<boolean> => {
+    const card = picked.card;
+    if (!card) return false;
+    let children: ArchitectureCard[] = [];
+    if (card.children > 0) {
+      try { children = (await reader.board({ itemId: card.id, page: 0, hiddenKinds: [], hiddenStatuses: [] })).cards; } catch { /* The request is copied without them. */ }
+    }
+    return copyText(buildRequest(info.title, picked, children, blueprint?.review, blueprint?.version ?? 0)).then(() => true, () => false);
+  };
   const flows = useMemo(() => (graph?.flows ?? []).map((f) => ({ id: f.id, title: f.title })), [graph]);
   const toolbar = <>
     <SearchBox hits={found.hits} total={found.total} busy={searching} onQuery={onQuery}
@@ -876,7 +886,7 @@ function GraphView(props: GraphViewProps) {
             onAsk={(id) => askAbout([id])}
             onTrace={trace} onCorrect={correct} onRemoveCorrection={uncorrect} onFlow={play}
             onScreen={(screen) => play(screenFlow(screen).id, true)}
-            {...(planned && { onBuild: buildThis, review: reviewFindings.get(item?.card?.id ?? '') ?? [] })}
+            {...(planned && { onBuild: buildThis, review: blueprint?.review?.stale ? [] : findingsFor(blueprint?.review, item?.card?.id ?? '') })}
             onClose={() => setPlace((p) => ({ ...p, item: '' }))} />
         : null;
 

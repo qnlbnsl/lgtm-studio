@@ -25,7 +25,8 @@
 //   graphs: it is never the newest graph, never in the history, and never the graph of a question.
 // - A design review of the newest version of a blueprint runs as the one job of the repository, after the parity
 //   work of 2026-12-18. It saves made-up findings tied to the planned parts of that version: an unclear
-//   responsibility, a risky dependency and a missing part. A new version makes the review stale.
+//   responsibility, a risky dependency, a missing part and an open question about a nested part. A new version makes
+//   the review stale. A heading of the third level in a specification plans a part inside the part before it.
 //
 // The switches for tests are the members of `control`. A spec holds the module in its own process
 // and calls them. serve.ts also offers them at the address /architecture-control for a person.
@@ -94,7 +95,7 @@ interface Saved { id: string; reader(): GraphReader; analysed?: Analysed }
 /** One version of the blueprint of a repository, newest first in `Repo.blueprints`. */
 interface Planned { id: string; version: number; specification: string; specificationPath: string; change: string; model: GraphModel; reader: GraphReader }
 /** One finding of a design review, tied to a planned part by the identifier of its card. */
-interface ReviewFinding { kind: FindingKind; itemId: string; toItemId: string; title: string; detail: string; itemLabel: string; toItemLabel: string }
+interface ReviewFinding { kind: FindingKind; itemId: string; toItemId: string; title: string; detail: string; itemLabel: string; toItemLabel: string; withinItemIds: string[] }
 /** One saved design review, newest first in `Repo.reviews`. It names the version of the blueprint that it read. */
 interface Reviewed { blueprintId: string; version: number; summary: string; findings: ReviewFinding[]; createdAt: Time; jobId: string }
 interface Repo {
@@ -126,29 +127,49 @@ const BLUEPRINT_STEPS = ['Reading the specification.', 'Choosing the planned par
 const KEPT_BLUEPRINTS = 10;
 const REVIEW_STEPS = ['Reading the blueprint and its specification.', 'Checking each planned part.', 'Checking the planned links.', 'Writing the findings.'];
 
-// The findings of a made-up review: the first part is too broad, the first link is a single point of failure, and the
-// last part lacks a way to tell the person what happened.
+// The findings of a made-up review: the first part of the system view is too broad, the first link is a single point
+// of failure, the last part lacks a way to tell the person what happened, and the first part inside another part has an
+// open question. Each finding names the parts that enclose its part.
 function reviewFindings(model: GraphModel): ReviewFinding[] {
   const parts = model.nodes.filter((node) => node.kind === Kind.AREA);
-  const finding = (kind: FindingKind, at: number, title: string, detail: string, to?: number): ReviewFinding => ({
-    kind, itemId: parts[at]!.id, itemLabel: parts[at]!.label, toItemId: to === undefined ? '' : parts[to]!.id, toItemLabel: to === undefined ? '' : parts[to]!.label, title, detail,
+  const top = parts.filter((node) => node.parent === 'sys');
+  const within = (id: string): string[] => {
+    const chain: string[] = [];
+    for (let at = parts.find((one) => one.id === id)?.parent; at && at !== 'sys'; at = parts.find((one) => one.id === at)?.parent) chain.unshift(at);
+    return chain;
+  };
+  const finding = (kind: FindingKind, part: typeof parts[number], title: string, detail: string, to?: typeof parts[number]): ReviewFinding => ({
+    kind, itemId: part.id, itemLabel: part.label, toItemId: to?.id ?? '', toItemLabel: to?.label ?? '', title, detail,
+    withinItemIds: [...new Set([...within(part.id), ...(to ? within(to.id) : [])])],
   });
   const out: ReviewFinding[] = [];
-  if (!parts.length) return out;
-  out.push(finding(FindingKind.UNCLEAR_RESPONSIBILITY, 0, `${parts[0]!.label} does too much`, `${parts[0]!.label} both shows the product and decides what happens, so its responsibility is unclear.`));
-  if (parts.length > 1) out.push(finding(FindingKind.RISKY_DEPENDENCY, 0, 'One path for every request', `Every request of ${parts[0]!.label} waits for ${parts[1]!.label}, so a slow ${parts[1]!.label.toLowerCase()} stops the product.`, 1));
-  out.push(finding(FindingKind.MISSING_PART, parts.length - 1, 'No notices to the person', 'The specification expects the person to learn the outcome, and no planned part sends a notice.'));
+  if (!top.length) return out;
+  out.push(finding(FindingKind.UNCLEAR_RESPONSIBILITY, top[0]!, `${top[0]!.label} does too much`, `${top[0]!.label} both shows the product and decides what happens, so its responsibility is unclear.`));
+  if (top.length > 1) out.push(finding(FindingKind.RISKY_DEPENDENCY, top[0]!, 'One path for every request', `Every request of ${top[0]!.label} waits for ${top[1]!.label}, so a slow ${top[1]!.label.toLowerCase()} stops the product.`, top[1]));
+  out.push(finding(FindingKind.MISSING_PART, top.at(-1)!, 'No notices to the person', 'The specification expects the person to learn the outcome, and no planned part sends a notice.'));
+  const nested = parts.find((node) => node.parent !== 'sys');
+  if (nested) out.push(finding(FindingKind.OPEN_QUESTION, nested, `What ${nested.label.toLowerCase()} accepts`, `The specification names ${nested.label.toLowerCase()} and leaves open what it accepts.`));
   return out;
 }
 
 // The parts of a made-up blueprint: the headings and list lines of the specification, or three parts of any shop.
 function blueprintModel(title: string, specification: string, change: string, before?: GraphModel): GraphModel {
   const b = graphBuilder({ title, summary: specification.split('\n').find((line) => line.trim() && !/^[#*-]/.test(line.trim()))?.trim().slice(0, 200) ?? '', branch: '' });
-  const named = (before?.nodes ?? []).filter((node) => node.kind === Kind.AREA).map((node) => ({ label: node.label, summary: node.summary }));
+  // A part of the system view has no parent. A heading of the third level is a part inside the part of the heading before it.
+  const areas = (before?.nodes ?? []).filter((node) => node.kind === Kind.AREA);
+  const named: { label: string; summary: string; parent?: number }[] = areas.map((node) => {
+    const parent = areas.findIndex((one) => one.id === node.parent);
+    return { label: node.label, summary: node.summary, ...(parent >= 0 && { parent }) };
+  });
   if (!before) {
+    let top = -1;
     for (const line of specification.split('\n')) {
-      const label = line.trim().match(/^(?:#{2,3}|[-*])\s+(.{3,60}?)[.:]?$/)?.[1];
-      if (label && named.length < 7 && !named.some((one) => one.label === label)) named.push({ label, summary: `Will be responsible for ${label.toLowerCase()}.` });
+      const found = line.trim().match(/^(#{2,3}|[-*])\s+(.{3,60}?)[.:]?$/);
+      const label = found?.[2];
+      if (!label || named.length >= 7 || named.some((one) => one.label === label)) continue;
+      const inside = found![1] === '###' && top >= 0;
+      named.push({ label, summary: `Will be responsible for ${label.toLowerCase()}.`, ...(inside && { parent: top }) });
+      if (!inside) top = named.length - 1;
     }
     if (named.length < 2) named.splice(0, named.length, { label: 'Website', summary: 'Will show the product to the people who use it.' },
       { label: 'Service', summary: 'Will decide what happens and keep the records.' }, { label: 'Records', summary: 'Will keep every record of the product.' });
@@ -157,10 +178,12 @@ function blueprintModel(title: string, specification: string, change: string, be
     const label = change.replace(/^(add|plan)\s+(an?|the)\s+/i, '').split(/[.,;:]/)[0]!.trim().slice(0, 40) || 'New part';
     named.push({ label: label[0]!.toUpperCase() + label.slice(1), summary: change.trim().slice(0, 200) });
   }
-  const ids = named.map((one, at) => b.area('part-' + (at + 1), '', one.label, AreaKind.UNSPECIFIED, one.summary));
-  for (let at = 1; at < ids.length; at++) b.link(ids[at - 1]!, ids[at]!, LinkKind.CALL, { inferred: true, reason: `${named[at - 1]!.label} will ask ${named[at]!.label}.` });
-  if (ids.length >= 2) b.model.flows.push({ id: 'planned', title: `From ${named[0]!.label} to ${named.at(-1)!.label}`, description: 'The planned path of one request.', origin: 'agent',
-    steps: ids.map((item) => ({ item, note: '' })) });
+  const ids = named.map((one, at) => b.area('part-' + (at + 1), one.parent === undefined ? '' : 'part-' + (one.parent + 1), one.label, AreaKind.UNSPECIFIED, one.summary));
+  // The planned links and the flow join the parts of the system view in order.
+  const top = named.map((one, at) => ({ one, id: ids[at]! })).filter(({ one }) => one.parent === undefined);
+  for (let at = 1; at < top.length; at++) b.link(top[at - 1]!.id, top[at]!.id, LinkKind.CALL, { inferred: true, reason: `${top[at - 1]!.one.label} will ask ${top[at]!.one.label}.` });
+  if (top.length >= 2) b.model.flows.push({ id: 'planned', title: `From ${top[0]!.one.label} to ${top.at(-1)!.one.label}`, description: 'The planned path of one request.', origin: 'agent',
+    steps: top.map(({ id }) => ({ item: id, note: '' })) });
   return b.model;
 }
 
@@ -262,7 +285,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
   const reviewOf = (repo: Repo) => {
     const newest = repo.blueprints[0];
     const shown = repo.reviews.find((one) => one.blueprintId === newest?.id) ?? repo.reviews[0];
-    return shown && { ...shown, findings: shown.findings.map((one) => ({ ...one })), stale: shown.blueprintId !== newest?.id };
+    return shown && { ...shown, findings: shown.findings.map((one) => ({ ...one, withinItemIds: [...one.withinItemIds] })), stale: shown.blueprintId !== newest?.id };
   };
   const saveReview = (repo: Repo, job: Job) => {
     const planned = repo.blueprints.find((one) => one.id === repo.reviewing);

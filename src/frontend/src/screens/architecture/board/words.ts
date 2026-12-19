@@ -131,7 +131,7 @@ export const sourceText = (path: string, line: number, endLine = 0): string => (
 const FINDING = {
   [Finding.UNSPECIFIED]: 'architecture.review.kind.other', [Finding.MISSING_PART]: 'architecture.review.kind.missing_part',
   [Finding.UNCLEAR_RESPONSIBILITY]: 'architecture.review.kind.unclear_responsibility', [Finding.RISKY_DEPENDENCY]: 'architecture.review.kind.risky_dependency',
-  [Finding.SPECIFICATION_GAP]: 'architecture.review.kind.specification_gap',
+  [Finding.SPECIFICATION_GAP]: 'architecture.review.kind.specification_gap', [Finding.OPEN_QUESTION]: 'architecture.review.kind.open_question',
 } as const satisfies Record<Finding, TextKey>;
 
 /** The name of the kind of a finding of a design review. */

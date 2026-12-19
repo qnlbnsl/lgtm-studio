@@ -773,7 +773,7 @@ test('a design review reads the newest blueprint, refuses a second job, and turn
   const { api, control, key } = open();
   const repositoryId = sample.saved.id;
   const scanned = (await stateOf(api, repositoryId)).graph!;
-  const specification = '# Corner bakery\nSells bread online.\n\n## Shop website\n## Order service\n## Order records\n';
+  const specification = '# Corner bakery\nSells bread online.\n\n## Shop website\n## Order service\n### Card payments\n## Order records\n';
   const where = { repositoryId, checkout: checkout(repositoryId), ...sample.account };
   await assert.rejects(api.startArchitectureReview({ ...where, version: 0 }, key()), refuses(Code.NotFound));
   await api.startArchitectureBlueprint({ ...where, specification }, key('plan-1'));
@@ -795,10 +795,15 @@ test('a design review reads the newest blueprint, refuses a second job, and turn
   assert.deepEqual([review.version, review.blueprintId, review.stale, review.jobId], [1, version1.graph!.id, false, started.id]);
   assert.deepEqual(review.findings.map((one) => [one.kind, one.itemLabel, one.toItemLabel]), [
     [FindingKind.UNCLEAR_RESPONSIBILITY, 'Shop website', ''], [FindingKind.RISKY_DEPENDENCY, 'Shop website', 'Order service'], [FindingKind.MISSING_PART, 'Order records', ''],
+    [FindingKind.OPEN_QUESTION, 'Card payments', ''],
   ]);
-  // Each finding names a planned card of the reviewed version.
-  const cards = (await api.getArchitectureBoard({ graphId: version1.graph!.id })).board!.cards.map((card) => card.id);
-  assert.ok(review.findings.every((one) => cards.includes(one.itemId) && (!one.toItemId || cards.includes(one.toItemId))));
+  // Each finding names a planned card of the reviewed version. A finding about a nested part names the card of the
+  // part that encloses it on the system view.
+  const cards = (await api.getArchitectureBoard({ graphId: version1.graph!.id })).board!.cards;
+  const ids = cards.map((card) => card.id);
+  assert.ok(review.findings.every((one) => ids.includes(one.withinItemIds[0] ?? one.itemId) && (!one.toItemId || ids.includes(one.toItemId))));
+  const service = cards.find((card) => card.label === 'Order service')!;
+  assert.deepEqual([service.children, review.findings[3]!.withinItemIds], [1, [service.id]]);
   // The review is kept apart from the scanned map.
   assert.equal(state.graph!.id, scanned.id);
   assert.ok(!state.history.some((one) => one.id === version1.graph!.id));

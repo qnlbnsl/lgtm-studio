@@ -120,11 +120,13 @@ test('beside a scanned map the blueprint is planned apart, and the scanned map s
   expect(site.calls()).not.toContain('StartArchitectureAnalysis');
 });
 
-test('a design review answers on the blueprint with findings on the planned cards, and turns stale with a new version', async ({ page, site }, info) => {
+test('a design review answers on the blueprint with findings on the planned cards, and turns stale with a new version', async ({ page, site, context }, info) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const repository = sample.fresh.id;
   await page.goto(site.page(repository));
   await page.getByRole('button', { name: 'Plan a blueprint', ...exact }).click();
-  await planFrom(page, SPECIFICATION);
+  // Card payments is a planned part inside the order service.
+  await planFrom(page, '# Corner bakery\nSells bread online.\n\n## Shop website\n## Order service\n### Card payments\n## Order records\n');
   await expect(page.getByRole('region', { name: 'Planning the blueprint', ...exact })).toBeVisible();
   site.control.advance(10);
   await expect(planned(page)).toHaveCount(3);
@@ -151,11 +153,12 @@ test('a design review answers on the blueprint with findings on the planned card
   site.control.advance(10);
   const review = page.getByRole('group', { name: 'Design review', ...exact });
   await expect(review).toContainText('Design review of version 1');
-  await expect(review).toContainText('3 findings');
-  // The findings mark the planned cards that they name. A risky dependency marks both of its parts.
+  await expect(review).toContainText('4 findings');
+  // The findings mark the planned cards that they name. A risky dependency marks both of its parts, and the open question
+  // about Card payments marks the order service that holds it.
   const flag = (label: string) => planned(page).filter({ hasText: label }).locator('.archb-card-flag.review');
   await expect(flag('Shop website')).toHaveText('2');
-  await expect(flag('Order service')).toHaveText('1');
+  await expect(flag('Order service')).toHaveText('2');
   await expect(flag('Order records')).toHaveText('1');
   await shot(page, info, 'blueprint-review');
 
@@ -168,18 +171,51 @@ test('a design review answers on the blueprint with findings on the planned card
   await review.locator('summary').click();
   await expect(review.getByRole('list', { name: 'Findings', ...exact })).toContainText('Risky dependency');
   await review.getByRole('button', { name: 'Order service', ...exact }).click();
-  await expect(page.getByRole('complementary', { name: /Order service/ })).toBeVisible();
+  const service = page.getByRole('complementary', { name: /Order service/ });
+  await expect(service).toBeVisible();
+  // The card of the order service leads to the open question about the part inside it.
+  const onService = service.getByRole('list', { name: 'Design review', ...exact });
+  await expect(onService).toContainText('Open question');
+  await expect(onService).toContainText('What card payments accepts');
+  await expect(onService.getByRole('button', { name: 'Card payments', ...exact })).toBeVisible();
+
+  // The build request names the part, its planned dependencies, the part inside it, the review's findings about them,
+  // and the check of the prerequisites. It holds nothing of the findings about other parts.
+  await service.getByRole('button', { name: 'Copy build request', ...exact }).click();
+  await expect(service.getByRole('button', { name: 'Build request copied', ...exact })).toBeVisible();
+  const request = await page.evaluate(() => navigator.clipboard.readText());
+  expect(request).toContain('Build the planned part "Order service" of Corner bakery.');
+  expect(request).toContain('Planned dependencies:');
+  expect(request).toMatch(/It is planned to use:\n- Order records: /);
+  expect(request).toMatch(/It is planned to be used by:\n- Shop website: /);
+  expect(request).toMatch(/Planned parts inside it:\n- Card payments: Will be responsible for card payments\./);
+  expect(request).toContain('design review of version 1 about this part or a part inside it:');
+  expect(request).toContain('Risky dependency (Shop website → Order service): One path for every request.');
+  expect(request).toContain('Open question (Card payments): What card payments accepts.');
+  expect(request).toContain('Before you start, check that the planned parts it uses exist and work');
+  expect(request).not.toContain('does too much');
+  expect(request).not.toContain('No notices to the person');
+  expect(request).not.toContain('stale');
+  expect(request.length).toBeLessThan(4000);
+  expect(site.control.jobs()).toHaveLength(2);
 
   // A new version makes the review stale. It stays readable, says which version it read, and marks no card.
   await strip(page).getByRole('button', { name: 'Change', ...exact }).click();
   const change = form(page, 'Change the blueprint');
-  await change.getByLabel('Change', exact).fill('Add a card payments part.');
+  await change.getByLabel('Change', exact).fill('Add a delivery tracker.');
   await change.getByRole('button', { name: 'Plan the change', ...exact }).click();
   await expect(page.getByText('Planning the blueprint.', exact)).toBeVisible();
   site.control.advance(10);
   await expect(strip(page)).toContainText('Version 2');
   await expect(review).toContainText('This review read version 1. The blueprint is now version 2.');
   await expect(page.locator('.archb-card-flag.review')).toHaveCount(0);
+  // The build request of the open part still carries the findings of the older review, marked as stale.
+  const changed = page.getByRole('complementary', { name: /Order service/ });
+  await changed.getByRole('button', { name: 'Copy build request', ...exact }).click();
+  await expect(changed.getByRole('button', { name: 'Build request copied', ...exact })).toBeVisible();
+  const stale = await page.evaluate(() => navigator.clipboard.readText());
+  expect(stale).toContain('design review of version 1, which is stale because the blueprint is now version 2:');
+  expect(stale).toContain('One path for every request');
   // Undo back to the reviewed version makes the review current again.
   await strip(page).getByRole('button', { name: 'Undo', ...exact }).click();
   await expect(strip(page)).toContainText('Version 1');

@@ -126,6 +126,8 @@ export function ItemPanel({ item, loading, flows, screens = [], onScreen, target
       {review.length > 0 && <Section title={t('architecture.review.on_part')} count={review.length} class="archb-review">
         <ul class="archb-list" aria-label={t('architecture.review.on_part')}>{review.map((f, i) => <li key={i} class="archb-review-finding">
           <p><span class="badge warn">{findingKindName(f.kind)}</span> <strong>{f.title}</strong></p>
+          {f.itemId !== card.id && f.toItemId !== card.id && <p class="archb-hint">{t('architecture.review.inside')}{' '}
+            <button type="button" class="link" onClick={() => onNavigate(f.itemId)}>{f.itemLabel}</button></p>}
           <p class="archb-detail">{f.detail}</p>
           {f.toItemId && <p class="archb-hint">{t('architecture.review.depends', { from: f.itemLabel, to: f.toItemLabel })}</p>}
         </li>)}</ul>
