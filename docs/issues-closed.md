@@ -26922,3 +26922,30 @@ State: fixed on 2026-12-19 on the branch `wip/export-recent-work-controls`.
 When the person chooses Recent work, the page and the JSON export hold each task with its label, title, what was asked for and what was done, its changed files, the other changes, and each card's own change note.
 A sentence of a task that holds a path of the computer, a link, a long span of code, or a pasted line of source or of a chat is left out whole, and an empty one is not written.
 Without Recent work, neither file names a task, its sentences or its commits (`TestExportsWithoutRecentWorkNameNoTask`).
+
+## 2428. A changed route and an area carry no note of their own
+
+On 2026-12-19, each card of a file that changed through a task started to carry its own note.
+Floorplan 0.11.0 also notes a changed endpoint as an item of its own, written as `METHOD /path` (its SKILL.md, lines 112 and 114).
+In Studio, a changed route had no note, and an area that holds changed cards named their task without a note.
+
+State: fixed on 2026-12-19 on the branch `wip/row82-card-notes`.
+A scan now records the lines that each of the newest 100 listed commits changed in its files, from the hunk headers of Git's diff, within fixed bounds (`TestScanListsTheCommitsSinceTheScanBefore`).
+A route counts as changed only when the commit that decides its file's task changed a line inside its handler's definition.
+Such a route is listed after its file by its method and address, its card carries the change mark and the task, and the agent may write it a note of its own under the same checks as a file note.
+A route of the same file whose handler did not change, and a route without line evidence, are never marked (`TestAChangedRouteCarriesItsOwnNote`, and `TestARouteTakesANoteAndATestTakesNone` on SQLite and PostgreSQL).
+An area that holds changed cards shows their count and carries a note only when the agent writes one (`TestAnAreaCarriesANoteOnlyWhenTheAgentWritesOne`).
+The behaviour is the same in every deployment mode, because the client of the chosen checkout records the lines and the server decides from the saved scan.
+
+## 2429. The agent notes every changed card up to 40, and a refresh without the agent notes none
+
+On 2026-12-19, the dedicated agent started to write a note for each card that changed through a task, at most 40 for one graph.
+Floorplan 0.11.0 asks its agent to pick the 3 to 15 files and endpoints whose behaviour changed for the request, and to skip tests and drive-by edits (its SKILL.md, line 114).
+
+State: fixed on 2026-12-19 on the branch `wip/row82-card-notes`.
+The answer of `architecture_describe` lists the changed files and routes as candidates, and the agent chooses the ones whose behaviour changed for the task, usually 3 to 15.
+The server refuses a note on a test, a note on a card outside the changed set, and a note beyond the fifteenth of a graph.
+The job asks for notes until three cards carry one, or every candidate when fewer changed, and then ends; the other cards show no note (`TestTheAgentChoosesTheNotesOfALargeTask` in the graph package and on SQLite and PostgreSQL, and `TestARouteTakesANoteAndATestTakesNone`).
+The notes never change the coverage (`TestNotesNeverChangeTheCoverage`).
+A refresh without the agent, or an import, writes no notes, so its changed cards show none, and the map still counts as complete (`TestAnImportNeverWaitsForNotes`).
+This difference from Floorplan stays, because Floorplan always runs with its agent.
