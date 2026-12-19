@@ -828,6 +828,19 @@ message ArchitectureGraph {
   repeated ArchitectureCorrection corrections = 8;
   // The processes of the repository, such as website, server and client.
   repeated ArchitectureProcess processes = 9;
+  // What each health check read and how many findings it raised, in the order of the checks.
+  repeated ArchitectureHealthCheck checks = 10;
+}
+
+// ArchitectureHealthCheck says how much one health check had to look at.
+message ArchitectureHealthCheck {
+  // The kind of the findings that the check raises, such as `large_file`.
+  string kind = 1;
+  // How many things the check read, and what they are: `files`, `imports`, `calls`, `endpoints` or `connections`.
+  uint32 checked = 2;
+  string unit = 3;
+  // The findings of the check that are not dismissed.
+  uint32 found = 4;
 }
 
 // ArchitectureProcess is one program of the repository that runs on its own.

@@ -185,6 +185,14 @@ export function unassignedPercent(unassigned: number, total: number): string {
   return total ? String(Math.round((unassigned * 1000) / total) / 10) : '0';
 }
 
+const CHECKS = ['cycle', 'legacy_import', 'test_imported_by_product', 'unresolved_import', 'unanswered_call', 'uncalled_endpoint', 'large_file', 'unused_file', 'private_file', 'unmapped_share'];
+const UNITS = ['files', 'imports', 'calls', 'endpoints', 'connections'];
+/** The name of a health check. A check that this website does not know keeps the name the server gave it. */
+const checkName = (kind: string) => CHECKS.includes(kind) ? t(('architecture.checks.kind.' + kind) as 'architecture.checks.kind.cycle') : kind;
+const checkRead = (count: number, unit: string) => UNITS.includes(unit)
+  ? t(('architecture.checks.unit.' + unit) as 'architecture.checks.unit.files', { count, n: count.toLocaleString('en-US') })
+  : count.toLocaleString('en-US') + ' ' + unit;
+
 function Coverage({ graph }: { graph: ArchitectureGraph }) {
   const coverage = graph.info?.coverage;
   const counts = graph.info?.counts;
@@ -306,6 +314,15 @@ export function ListPanel(props: ListPanelProps) {
       {dismissed.length > 0 && <details class="arch-dismissed">
         <summary>{t('architecture.findings.dismissed', { count: dismissed.length })}</summary>
         <ul class="arch-rows">{dismissed.map(row)}</ul>
+      </details>}
+      {graph.checks.length > 0 && <details class="arch-dismissed arch-checks">
+        <summary>{t('architecture.checks.title')}</summary>
+        <table class="arch-table">
+          <thead><tr><th>{t('architecture.checks.check')}</th><th class="num">{t('architecture.checks.read')}</th><th class="num">{t('architecture.checks.found')}</th></tr></thead>
+          <tbody>{graph.checks.map((c) => <tr key={c.kind}>
+            <td>{checkName(c.kind)}</td><td class="num">{checkRead(c.checked, c.unit)}</td><td class="num">{c.found.toLocaleString('en-US')}</td>
+          </tr>)}</tbody>
+        </table>
       </details>}
     </>;
   } else if (name === 'coverage') {

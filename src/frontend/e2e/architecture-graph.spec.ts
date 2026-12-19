@@ -1103,6 +1103,21 @@ test('the tour ends by playing a real request from start to end', async ({ page,
   expect(place(page).toString()).toBe(before);
 });
 
+test('what was checked says how much each health check read and how many findings it raised', async ({ page, site }) => {
+  await page.goto(site.page(repository, query({ list: 'findings' })));
+  const list = page.getByRole('complementary', { name: 'Health findings', ...exact });
+  await list.getByText('What was checked', exact).click();
+  const rows = list.locator('.arch-checks tbody tr');
+  await expect(rows).toHaveCount(10);
+  const large = rows.filter({ hasText: 'Very large files' });
+  await expect(large.locator('td').nth(1)).toHaveText(/^[\d,]+ files$/);
+  await expect(large.locator('td').nth(2)).toHaveText('1');
+  await expect(rows.filter({ hasText: 'Endpoints that nothing calls' }).locator('td').nth(1)).toHaveText(/^[\d,]+ endpoints?$/);
+  // Every check with a finding counts it, and the counts add up to the findings of the list.
+  const found = (await rows.locator('td:nth-child(3)').allTextContents()).reduce((sum, n) => sum + Number(n), 0);
+  await expect(list.locator('.arch-finding:not(.dismissed)')).toHaveCount(found);
+});
+
 test('a finding marked as not a problem leaves the count and stays apart until it is brought back', async ({ page, site }, info) => {
   await page.goto(site.page(repository));
   await expect(card(page, 'a:web')).toBeVisible();

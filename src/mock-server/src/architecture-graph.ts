@@ -318,6 +318,16 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
     const touched = new Set(finding.itemIds.flatMap((id) => nodes.get(id)!.chain));
     for (const id of touched) nodes.get(id)!.found++;
   }
+  // What each health check read, in the order of the server's checks, and the findings that it raised.
+  const every = [...nodes.values()];
+  const files = every.filter((node) => node.kind === Kind.FILE).length;
+  const ofKind = (...kinds: LinkKind[]) => edges.filter((edge) => kinds.includes(edge.kind) && !edge.inferred).length;
+  const checks = ([
+    ['cycle', 'connections', ofKind(LinkKind.IMPORT, LinkKind.CALL)], ['legacy_import', 'connections', ofKind(LinkKind.IMPORT, LinkKind.CALL)],
+    ['test_imported_by_product', 'connections', ofKind(LinkKind.IMPORT, LinkKind.CALL)], ['unresolved_import', 'imports', ofKind(LinkKind.IMPORT)],
+    ['unanswered_call', 'calls', ofKind(LinkKind.HTTP, LinkKind.RPC)], ['uncalled_endpoint', 'endpoints', every.filter((node) => node.kind === Kind.ENDPOINT).length],
+    ['large_file', 'files', files], ['unused_file', 'files', files], ['private_file', 'files', files], ['unmapped_share', 'files', files],
+  ] as const).map(([kind, unit, checked]) => ({ kind, unit, checked, found: findings.filter((finding) => finding.kind === kind && !finding.dismissed).length }));
 
   const card = (node: Node): Card => ({
     id: node.id, kind: node.kind, label: node.label, summary: node.summary, path: node.path ?? '', areaKind: node.areaKind ?? AreaKind.UNSPECIFIED,
@@ -543,7 +553,7 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
         return { itemId: node.id, route: screen.route, label: node.label, path: node.path ?? '', walkthrough: screenWalk(node.id, node.label), behind: behindOf(node.id) };
       }),
       findings, recentChanges: changes.slice(0, 200), corrections: applied,
-      processes: model.processes,
+      processes: model.processes, checks,
     }),
     board(itemId, page, hiddenKinds, hiddenStatuses) {
       const focus = nodes.get(itemId || ROOT);

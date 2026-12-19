@@ -160,6 +160,9 @@ func (b *builder) connect() {
 		}
 		isTest := f.GetCategory() == linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_TEST
 		for ii, imp := range f.GetImports() {
+			if imp.GetExternal() == "" {
+				b.importsRead++
+			}
 			if imp.GetUnresolved() {
 				b.unresolvedImports = append(b.unresolvedImports, evidenceAt{file: int32(fi), line: imp.GetLine(), note: imp.GetSpec()})
 				continue

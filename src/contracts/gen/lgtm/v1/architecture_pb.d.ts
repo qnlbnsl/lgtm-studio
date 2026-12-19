@@ -2128,6 +2128,13 @@ export declare type ArchitectureGraph = Message<"lgtm.v1.ArchitectureGraph"> & {
    * @generated from field: repeated lgtm.v1.ArchitectureProcess processes = 9;
    */
   processes: ArchitectureProcess[];
+
+  /**
+   * What each health check read and how many findings it raised, in the order of the checks.
+   *
+   * @generated from field: repeated lgtm.v1.ArchitectureHealthCheck checks = 10;
+   */
+  checks: ArchitectureHealthCheck[];
 };
 
 /**
@@ -2135,6 +2142,45 @@ export declare type ArchitectureGraph = Message<"lgtm.v1.ArchitectureGraph"> & {
  * Use `create(ArchitectureGraphSchema)` to create a new message.
  */
 export declare const ArchitectureGraphSchema: GenMessage<ArchitectureGraph>;
+
+/**
+ * ArchitectureHealthCheck says how much one health check had to look at.
+ *
+ * @generated from message lgtm.v1.ArchitectureHealthCheck
+ */
+export declare type ArchitectureHealthCheck = Message<"lgtm.v1.ArchitectureHealthCheck"> & {
+  /**
+   * The kind of the findings that the check raises, such as `large_file`.
+   *
+   * @generated from field: string kind = 1;
+   */
+  kind: string;
+
+  /**
+   * How many things the check read, and what they are: `files`, `imports`, `calls`, `endpoints` or `connections`.
+   *
+   * @generated from field: uint32 checked = 2;
+   */
+  checked: number;
+
+  /**
+   * @generated from field: string unit = 3;
+   */
+  unit: string;
+
+  /**
+   * The findings of the check that are not dismissed.
+   *
+   * @generated from field: uint32 found = 4;
+   */
+  found: number;
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureHealthCheck.
+ * Use `create(ArchitectureHealthCheckSchema)` to create a new message.
+ */
+export declare const ArchitectureHealthCheckSchema: GenMessage<ArchitectureHealthCheck>;
 
 /**
  * ArchitectureProcess is one program of the repository that runs on its own.

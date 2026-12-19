@@ -198,6 +198,7 @@ func (b *builder) findFindings() {
 		status   lgtmv1.ArchitectureStatus
 	}
 	leans := map[lean][]int32{}
+	linksRead := 0
 	for i := range g.fedges {
 		fe := &g.fedges[i]
 		// A use that was matched by the spelling of its name alone is too weak for a finding.
@@ -207,6 +208,7 @@ func (b *builder) findFindings() {
 		if g.n[fe.from].status != statusShipped {
 			continue
 		}
+		linksRead++
 		switch s := g.n[fe.to].status; s {
 		case statusLegacy, statusExperiment, statusTest:
 			// Name the two items below the nearest common holder, so that the finding says
@@ -366,6 +368,7 @@ func (b *builder) findFindings() {
 	}
 	var quietFiles []quiet
 	quietAt := map[int32]int{}
+	endpointsRead := 0
 	for i, en := range g.epNode {
 		if en < 0 || g.n[en].status != statusShipped {
 			continue
@@ -378,6 +381,7 @@ func (b *builder) findFindings() {
 		default:
 			continue
 		}
+		endpointsRead++
 		if lo, hi := g.edgeRangeIn(en); hi > lo || ep.GetPath() == "" {
 			continue
 		}
@@ -529,6 +533,30 @@ func (b *builder) findFindings() {
 		}
 	}
 
+	// What each check read. Shipped code is the code that the product runs, without tests,
+	// experiments and legacy code.
+	codeFiles := 0
+	for fi, f := range files {
+		if g.fileNode[fi] >= 0 && f.GetCategory() == linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE {
+			codeFiles++
+		}
+	}
+	read := []struct {
+		kind, unit string
+		checked    int
+	}{
+		{"cycle", "connections", linksRead},
+		{"legacy_import", "connections", linksRead},
+		{"test_imported_by_product", "connections", linksRead},
+		{"unresolved_import", "imports", b.importsRead},
+		{"unanswered_call", "calls", len(b.scan.GetRemoteCalls())},
+		{"uncalled_endpoint", "endpoints", endpointsRead},
+		{"large_file", "files", codeFiles},
+		{"unused_file", "files", codeFiles},
+		{"private_file", "files", len(files)},
+		{"unmapped_share", "files", codeFiles},
+	}
+
 	// The findings that the person marked as not a problem stay apart while they say the same.
 	dismissals := map[string]*lgtmv1.ArchitectureCorrection{}
 	for _, c := range g.corrections {
@@ -536,10 +564,16 @@ func (b *builder) findFindings() {
 			dismissals[c.GetText()] = c
 		}
 	}
+	found := map[string]uint32{}
 	for _, f := range g.findings {
 		if c := dismissals[FindingKey(f)]; c != nil {
 			f.Dismissed, f.DismissalId, c.Applied = true, c.GetId(), true
+		} else {
+			found[f.GetKind()]++
 		}
+	}
+	for _, r := range read {
+		g.checks = append(g.checks, &lgtmv1.ArchitectureHealthCheck{Kind: r.kind, Unit: r.unit, Checked: uint32(r.checked), Found: found[r.kind]})
 	}
 
 	// Count the findings on every item that holds a named item.
@@ -653,7 +687,7 @@ func (b *builder) findCycles(each func(yield func(a, b, first int32))) {
 func (b *builder) finish() {
 	g := b.g
 	files := b.scan.GetFiles()
-	sum := &lgtmv1.ArchitectureGraph{Flows: g.flows, Findings: g.findings, RecentChanges: b.changes, Corrections: g.corrections, Processes: g.procs}
+	sum := &lgtmv1.ArchitectureGraph{Flows: g.flows, Findings: g.findings, RecentChanges: b.changes, Corrections: g.corrections, Processes: g.procs, Checks: g.checks}
 
 	// The tour of the plan, or a tour of the most important areas.
 	for i, stop := range g.plan.GetTour() {

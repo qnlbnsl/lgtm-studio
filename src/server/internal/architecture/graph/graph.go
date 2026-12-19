@@ -151,6 +151,7 @@ type Graph struct {
 	corrNodes   [][2]int32
 	findings    []*lgtmv1.ArchitectureFinding
 	findNodes   [][]int32
+	checks      []*lgtmv1.ArchitectureHealthCheck
 	flows       []*lgtmv1.ArchitectureFlow
 	flowNodes   [][]int32
 	info        *lgtmv1.ArchitectureGraphInfo
@@ -175,6 +176,8 @@ type builder struct {
 	// unresolvedImports, unansweredCalls and lostReferences are what the scan could not connect.
 	unresolvedImports []evidenceAt
 	unansweredCalls   []int32
+	// importsRead counts the imports of the repository's own files that the scan tried to resolve.
+	importsRead int
 	// planned gives an item the index of the plan's description of it.
 	planned map[int32]int
 	// sentences gives each sentence that descriptions carry, in lower case, the items that carry it.

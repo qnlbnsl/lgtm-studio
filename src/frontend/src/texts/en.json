@@ -7191,6 +7191,40 @@
   "architecture.findings.none": "No health findings.",
   "architecture.findings.dismiss": "Not a problem",
   "architecture.findings.restore": "Bring back",
+  "architecture.checks.title": "What was checked",
+  "architecture.checks.check": "Check",
+  "architecture.checks.read": "Read",
+  "architecture.checks.found": "Found",
+  "architecture.checks.kind.cycle": "Areas that depend on each other",
+  "architecture.checks.kind.legacy_import": "Shipped code that uses legacy code or an experiment",
+  "architecture.checks.kind.test_imported_by_product": "Shipped code that uses test code",
+  "architecture.checks.kind.unresolved_import": "Imports that name no file",
+  "architecture.checks.kind.unanswered_call": "Calls that nothing answers",
+  "architecture.checks.kind.uncalled_endpoint": "Endpoints that nothing calls",
+  "architecture.checks.kind.large_file": "Very large files",
+  "architecture.checks.kind.unused_file": "Files that nothing uses",
+  "architecture.checks.kind.private_file": "Private files",
+  "architecture.checks.kind.unmapped_share": "Code outside every area",
+  "architecture.checks.unit.files": {
+    "one": "{n} file",
+    "other": "{n} files"
+  },
+  "architecture.checks.unit.imports": {
+    "one": "{n} import",
+    "other": "{n} imports"
+  },
+  "architecture.checks.unit.calls": {
+    "one": "{n} call",
+    "other": "{n} calls"
+  },
+  "architecture.checks.unit.endpoints": {
+    "one": "{n} endpoint",
+    "other": "{n} endpoints"
+  },
+  "architecture.checks.unit.connections": {
+    "one": "{n} connection",
+    "other": "{n} connections"
+  },
   "architecture.findings.dismissed": {
     "one": "1 finding marked as not a problem",
     "other": "{count} findings marked as not a problem"
