@@ -126,3 +126,63 @@ func importIsJudgedByTheGraphOfItsOwnJob(t *testing.T, f *fixture) {
 		t.Errorf("A job without a graph was judged %s.", state)
 	}
 }
+
+// TestABlueprintNeverCountsAsTheMapOfAnImport checks on SQLite and PostgreSQL that a planned
+// blueprint never satisfies an import. A repository with only a blueprint has no newest graph, so an
+// import cannot reuse it. A succeeded blueprint job saved no graph, so an import that waited on it
+// stays partial. Beside a scanned graph, the newest graph is still the scanned one.
+func TestABlueprintNeverCountsAsTheMapOfAnImport(t *testing.T) {
+	t.Run("sqlite", func(t *testing.T) { blueprintNeverCountsAsTheMapOfAnImport(t, newFixture(t)) })
+	t.Run("postgres", func(t *testing.T) { blueprintNeverCountsAsTheMapOfAnImport(t, newPostgresFixture(t)) })
+}
+
+func blueprintNeverCountsAsTheMapOfAnImport(t *testing.T, f *fixture) {
+	const head = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	now := time.Now().UTC()
+	jobID := newID(t)
+	f.write(func(ctx context.Context, tx *store.Tx) error {
+		if err := insertJob(ctx, tx, jobRow{
+			id: jobID, repositoryID: f.repo, state: lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_SUCCEEDED,
+			stage: lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_PLANNING, folderID: f.folder, machineID: f.machine,
+			useAgent: true, blueprint: true, startedAt: now, updatedAt: now, revision: head,
+		}); err != nil {
+			return err
+		}
+		return insertBlueprint(ctx, tx, &blueprintRow{id: newID(t), repositoryID: f.repo, jobID: jobID, createdAt: now,
+			specification: "# Corner bakery\n## Shop website\n", plan: []byte("plan")})
+	})
+	newest := func() (graphRow, bool) {
+		t.Helper()
+		var g graphRow
+		var exists bool
+		f.write(func(ctx context.Context, tx *store.Tx) error {
+			var err error
+			g, exists, err = newestGraph(ctx, tx, f.repo)
+			return err
+		})
+		return g, exists
+	}
+	if g, exists := newest(); exists {
+		t.Fatalf("A repository with only a blueprint has a newest graph %s, which an import could reuse.", g.id)
+	}
+	var state, detail string
+	f.write(func(ctx context.Context, tx *store.Tx) error {
+		var err error
+		state, detail, err = importJobOutcome(ctx, tx, jobID, head)
+		return err
+	})
+	if state != "partial" {
+		t.Errorf("An import that waited on a blueprint job was judged %s (%q), want partial.", state, detail)
+	}
+
+	scanned := newID(t)
+	info, _ := proto.Marshal(&lgtmv1.ArchitectureGraphInfo{Revision: head, AgentReviewed: true})
+	f.write(func(ctx context.Context, tx *store.Tx) error {
+		return insertGraph(ctx, tx, graphRow{id: scanned, repositoryID: f.repo, seq: 1, jobID: newID(t), revision: head, fingerprint: "fp",
+			createdAt: now, agentReviewed: true, folderID: f.folder, machineID: f.machine, info: info,
+			analysis: lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE}, []byte("plan"), []byte("scan"))
+	})
+	if g, exists := newest(); !exists || g.id != scanned {
+		t.Errorf("Beside a blueprint, the newest graph is %q (exists %v), want the scanned graph %s.", g.id, exists, scanned)
+	}
+}

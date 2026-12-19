@@ -310,7 +310,10 @@ func (s *Service) CancelArchitectureAnalysis(ctx context.Context, req *connect.R
 			}
 			tx.AfterCommit(func() {
 				s.stopDriver(id)
-				s.release(job)
+				// A blueprint asked the client for no scan, so there is none to stop.
+				if !job.blueprint {
+					s.release(job)
+				}
 			})
 			return []byte{}, nil
 		})

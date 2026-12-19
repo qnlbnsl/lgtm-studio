@@ -110,6 +110,25 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 			return toolRefusal(toolNotYours)
 		}
 	}
+	// The agent of a blueprint reads the specification only, so it may submit its plan and nothing else.
+	if job, running, err := runningJob(ctx, tx, repo.repositoryID); err != nil {
+		return nil, err
+	} else if running && job.blueprint {
+		if request.GetSubmitPlan() == nil {
+			return toolText(toolBlueprintOnly, false)
+		}
+		plan := request.GetSubmitPlan()
+		if proto.Size(plan) == 0 || proto.Size(plan) > maxPlanBytes {
+			return toolText(toolBadPlan, false)
+		}
+		if repo.discardPlans {
+			return toolText(toolCancelled, false)
+		}
+		if job, err = readJob(ctx, tx, job.id, true); err != nil {
+			return nil, err
+		}
+		return s.toolSubmitBlueprint(ctx, tx, repo, job, plan)
+	}
 	if request.GetReadSource() != nil || request.GetSubmitPlan() != nil || request.GetDescribe() != nil {
 		if historical, err := repo.historical(ctx, tx); err != nil {
 			return nil, err

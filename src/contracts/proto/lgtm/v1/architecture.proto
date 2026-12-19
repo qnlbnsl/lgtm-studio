@@ -65,6 +65,13 @@ service ArchitectureService {
   // names a repository without a saved graph as missing. A link between two repositories is
   // computed at read time from the two graphs, and is always inferred.
   rpc GetArchitectureSystem(GetArchitectureSystemRequest) returns (GetArchitectureSystemResponse);
+  // StartArchitectureBlueprint starts the one job of a repository that plans a blueprint from a
+  // specification, or redraws the newest blueprint with a change. It never scans the checkout.
+  // While a job runs, the call returns that job and starts nothing.
+  rpc StartArchitectureBlueprint(StartArchitectureBlueprintRequest) returns (StartArchitectureBlueprintResponse);
+  // UndoArchitectureBlueprint removes the newest version of the blueprint, so that the version
+  // before it is the blueprint again. A blueprint with one version refuses the call.
+  rpc UndoArchitectureBlueprint(UndoArchitectureBlueprintRequest) returns (UndoArchitectureBlueprintResponse);
 }
 
 // ArchitectureJobState is where a job stands.
@@ -300,6 +307,8 @@ message ArchitectureJob {
   uint32 descriptions_required = 33;
   // True when the job runs the agent again on the scan that an earlier job kept.
   bool retry = 34;
+  // True when the job plans a blueprint from a specification and scans nothing.
+  bool blueprint = 35;
 }
 
 // ArchitectureCounts are the sizes of a graph.
@@ -410,6 +419,9 @@ message ArchitectureGraphInfo {
   // The mapped source files and routes that have an accepted description, and those that need one.
   uint32 descriptions_done = 21;
   uint32 descriptions_required = 22;
+  // True for a blueprint: a map planned from a specification before its code exists. Every card
+  // of a blueprint is planned, and it has no checkout, revision, files or coverage.
+  bool blueprint = 23;
 }
 
 // ArchitectureFreshness compares the newest graph with its checkout now.
@@ -474,6 +486,60 @@ message ArchitectureState {
   // True when the owner lets the leads and builders of the repository's teams read its newest saved
   // map with map_find, map_show and map_path. Off until the owner turns it on.
   bool map_for_agents = 9;
+  // The newest version of the repository's blueprint. Absent when the repository has none. It is
+  // kept apart from the scanned graph and never replaces it.
+  ArchitectureBlueprint blueprint = 10;
+}
+
+// ArchitectureBlueprint is the newest version of the blueprint of a repository.
+message ArchitectureBlueprint {
+  // The graph of the version. Its identifier reads with the same calls as a saved graph, and
+  // its info has blueprint set.
+  ArchitectureGraphInfo graph = 1;
+  // The number of the version, from 1.
+  uint32 version = 2;
+  // The path of the specification in the checkout. Empty when the person pasted the text.
+  string specification_path = 3;
+  // The change that the person asked for in this version. Empty for the first version.
+  string change = 4;
+  // True when an earlier version is kept, so that Undo can go back to it.
+  bool undo_available = 5;
+}
+
+message StartArchitectureBlueprintRequest {
+  string repository_id = 1;
+  // A saved folder of the repository. Its client runs the dedicated agent, which reads the
+  // specification only and never the checkout.
+  CheckoutRef checkout = 2;
+  // The account of the agent, on the client of the checkout. Required.
+  string harness = 3;
+  string sign_in_id = 4;
+  string model_id = 5;
+  string effort_id = 6;
+  // The specification of what to build, such as a product requirements document, at most 16,000
+  // bytes. Required for a first blueprint. Empty with a change, which keeps the specification of
+  // the newest version.
+  string specification = 7;
+  // The path in the checkout that the specification was read from. Empty for pasted text.
+  string specification_path = 8;
+  // A change to the newest blueprint in plain words, at most 2,000 bytes. The agent redraws the
+  // blueprint with it, and the version before it stays for Undo.
+  string change = 9;
+}
+
+message StartArchitectureBlueprintResponse {
+  ArchitectureJob job = 1;
+  // True when a job was already running and the call started nothing.
+  bool already_running = 2;
+}
+
+message UndoArchitectureBlueprintRequest {
+  string repository_id = 1;
+}
+
+message UndoArchitectureBlueprintResponse {
+  // The version that is the blueprint now.
+  ArchitectureBlueprint blueprint = 1;
 }
 
 message SetArchitectureMapForAgentsRequest {
@@ -608,6 +674,8 @@ message ArchitectureCard {
   // One sentence in developer terms: the mechanism, the protocol or the pattern. The page shows it
   // in place of the summary when a person asks for technical detail. Empty when the agent wrote none.
   string technical = 21;
+  // True when the item is planned in a blueprint and no code for it exists.
+  bool planned = 22;
 }
 
 // ArchitectureLinkPart counts the connections of one kind inside a link.

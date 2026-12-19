@@ -19,6 +19,10 @@
 // - With the switch `describing`, an analysis with an agent saves its graph first and then
 //   describes the files in steps, as the Go server does.
 // - A question is answered a moment later with a made-up reply and an answer that names items.
+// - A blueprint is planned from a specification after the parity work of 2026-12-18. Its job plans in steps
+//   and saves a version whose parts are the headings and list lines of the specification. A change adds a part
+//   named after the change, and Undo returns to the version before. A blueprint is kept apart from the scanned
+//   graphs: it is never the newest graph, never in the history, and never the graph of a question.
 //
 // The switches for tests are the members of `control`. A spec holds the module in its own process
 // and calls them. serve.ts also offers them at the address /architecture-control for a person.
@@ -28,11 +32,11 @@
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import {
-  ArchitectureAnalysis as Analysis, ArchitectureBasis as Basis, ArchitectureCorrectionKind as CorrectionKind, ArchitectureFailureKind as FailureKind, ArchitectureItemKind as Kind, ArchitectureJobStage as Stage, ArchitectureJobState as JobState,
+  ArchitectureAnalysis as Analysis, ArchitectureAreaKind as AreaKind, ArchitectureBasis as Basis, ArchitectureCorrectionKind as CorrectionKind, ArchitectureLinkKind as LinkKind, ArchitectureFailureKind as FailureKind, ArchitectureItemKind as Kind, ArchitectureJobStage as Stage, ArchitectureJobState as JobState,
   ArchitectureExportFormat, ArchitectureService, type ArchitectureCorrection,
 } from '@lgtm/api/architecture';
 import { fixtureGraph, type GraphFixture } from './architecture-fixture.ts';
-import { buildGraph, MAX_FOCUSED_CARDS, stepAt, type Correction, type Flow, type GraphInfo, type GraphModel, type GraphReader, type GraphSummary, type TourStop, type WebFacts } from './architecture-graph.ts';
+import { buildGraph, graphBuilder, MAX_FOCUSED_CARDS, stepAt, type Correction, type Flow, type GraphInfo, type GraphModel, type GraphReader, type GraphSummary, type TourStop, type WebFacts } from './architecture-graph.ts';
 import { pageData } from './architecture-page-data.ts';
 import { fieldnotesModel } from './architecture-sample.ts';
 import { requestSegments, route, score } from './web-address.ts';
@@ -45,6 +49,7 @@ export interface Job {
   startedAt: Time; updatedAt: Time; finishedAt?: Time; tokens: bigint; estimatedUsdMicros: bigint; priced: boolean; failure: FailureKind;
   failureSentence: string; graphId: string; warnings: string[]; revision: string; filesReused: number;
   analysis: Analysis; incompleteSentence: string; retryAvailable: boolean; retry: boolean; descriptionsDone: number; descriptionsRequired: number;
+  blueprint: boolean;
 }
 export interface Answer { id: string; chatId: string; graphId: string; text: string; items: { itemId: string; note: string }[]; walkthrough: boolean; createdAt: Time; unknownItems: string[]; title: string; followUps: string[] }
 export interface Account { harness: string; signInId: string; modelId: string; effortId: string; clientId: string }
@@ -81,12 +86,17 @@ export interface Switches { stepMs: number; unpriced: boolean; clientOffline: bo
 /** How far the agent got with a saved graph. A graph without it is an older graph, which the page reads by its flag. */
 interface Analysed { analysis: Analysis; incompleteSentence: string; descriptionsDone: number; descriptionsRequired: number }
 interface Saved { id: string; reader(): GraphReader; analysed?: Analysed }
+/** One version of the blueprint of a repository, newest first in `Repo.blueprints`. */
+interface Planned { id: string; version: number; specification: string; specificationPath: string; change: string; model: GraphModel; reader: GraphReader }
 interface Repo {
   id: string; name: string; checkout?: unknown; clientId: string; clientName: string; model: () => GraphModel; fixture?: GraphFixture;
   graphs: Saved[]; job?: Job; plan?: Step[]; corrections: Correction[]; version: number; answers: Answer[]; chatId: string; agentId: string;
   head: string; changed: string[]; checkedAt: number; watchers: Set<() => void>; built: number;
   // The owner's consent that leads and builders read the saved map with map_find, map_show and map_path.
   mapForAgents: boolean;
+  blueprints: Planned[];
+  /** What the running blueprint job plans: the specification of a new blueprint, or a change of the newest. */
+  planning?: { specification: string; specificationPath: string; change: string };
 }
 interface Step { stage: Stage; activity: string; files?: number; tokens?: number; fail?: { kind: FailureKind; sentence: string }; described?: number }
 
@@ -99,6 +109,33 @@ const FAILURES: Record<number, { at: Stage; sentence: string }> = {
   [FailureKind.INTERRUPTED]: { at: Stage.BUILDING, sentence: 'The server stopped while the job ran.' },
   [FailureKind.OTHER]: { at: Stage.BUILDING, sentence: 'The graph could not be saved.' },
 };
+const BLUEPRINT_STEPS = ['Reading the specification.', 'Choosing the planned parts.', 'Planning the links between the parts.', 'Checking the blueprint.'];
+/** The most versions of a blueprint that a repository keeps, as on the server. */
+const KEPT_BLUEPRINTS = 10;
+
+// The parts of a made-up blueprint: the headings and list lines of the specification, or three parts of any shop.
+function blueprintModel(title: string, specification: string, change: string, before?: GraphModel): GraphModel {
+  const b = graphBuilder({ title, summary: specification.split('\n').find((line) => line.trim() && !/^[#*-]/.test(line.trim()))?.trim().slice(0, 200) ?? '', branch: '' });
+  const named = (before?.nodes ?? []).filter((node) => node.kind === Kind.AREA).map((node) => ({ label: node.label, summary: node.summary }));
+  if (!before) {
+    for (const line of specification.split('\n')) {
+      const label = line.trim().match(/^(?:#{2,3}|[-*])\s+(.{3,60}?)[.:]?$/)?.[1];
+      if (label && named.length < 7 && !named.some((one) => one.label === label)) named.push({ label, summary: `Will be responsible for ${label.toLowerCase()}.` });
+    }
+    if (named.length < 2) named.splice(0, named.length, { label: 'Website', summary: 'Will show the product to the people who use it.' },
+      { label: 'Service', summary: 'Will decide what happens and keep the records.' }, { label: 'Records', summary: 'Will keep every record of the product.' });
+  }
+  if (change) {
+    const label = change.replace(/^(add|plan)\s+(an?|the)\s+/i, '').split(/[.,;:]/)[0]!.trim().slice(0, 40) || 'New part';
+    named.push({ label: label[0]!.toUpperCase() + label.slice(1), summary: change.trim().slice(0, 200) });
+  }
+  const ids = named.map((one, at) => b.area('part-' + (at + 1), '', one.label, AreaKind.UNSPECIFIED, one.summary));
+  for (let at = 1; at < ids.length; at++) b.link(ids[at - 1]!, ids[at]!, LinkKind.CALL, { inferred: true, reason: `${named[at - 1]!.label} will ask ${named[at]!.label}.` });
+  if (ids.length >= 2) b.model.flows.push({ id: 'planned', title: `From ${named[0]!.label} to ${named.at(-1)!.label}`, description: 'The planned path of one request.', origin: 'agent',
+    steps: ids.map((item) => ({ item, note: '' })) });
+  return b.model;
+}
+
 const PLANNING = ['Reading the entry points.', 'Choosing the boundaries of the areas.', 'Naming the areas in plain language.', 'Writing the flows and the tour.', 'Checking the plan against the scan.'];
 
 // A made-up commit: 40 hexadecimal characters that depend only on the text.
@@ -157,7 +194,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
     if (!id) throw new ConnectError('Name the repository.', Code.InvalidArgument);
     repo = {
       id, name: known?.name ?? id, checkout: known?.checkout, clientId: known?.clientId ?? '', clientName: known?.clientName ?? '',
-      model: known?.model ?? fieldnotesModel, fixture: known?.fixture, graphs: [], corrections: [], version: 0, answers: [], chatId: '', agentId: '', mapForAgents: false,
+      model: known?.model ?? fieldnotesModel, fixture: known?.fixture, graphs: [], corrections: [], version: 0, answers: [], chatId: '', agentId: '', mapForAgents: false, blueprints: [],
       head: revisionOf(id + ':head:0'), changed: [], checkedAt: Date.now(), watchers: new Set(), built: 0,
     };
     repos.set(id, repo);
@@ -188,7 +225,27 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
   const stateOf = (repo: Repo) => ({
     repositoryId: repo.id, graph: repo.graphs[0] && infoOf(repo.graphs[0]), job: repo.job && { ...repo.job }, freshness: freshness(repo), chatId: repo.chatId, agentId: repo.agentId,
     answers: repo.answers.slice(0, 8), history: repo.graphs.slice(1, 11).map(infoOf), mapForAgents: repo.mapForAgents,
+    blueprint: repo.blueprints[0] && {
+      graph: repo.blueprints[0].reader.info(), version: repo.blueprints[0].version, specificationPath: repo.blueprints[0].specificationPath,
+      change: repo.blueprints[0].change, undoAvailable: repo.blueprints.length > 1,
+    },
   });
+  // ---- the blueprint of a repository ----
+  const saveBlueprint = (repo: Repo, job: Job) => {
+    const asked = repo.planning!;
+    const before = asked.change ? repo.blueprints[0] : undefined;
+    const version = (repo.blueprints[0]?.version ?? 0) + 1;
+    const id = `blueprint-${repo.id}-${version}-${++serial}`;
+    const model = blueprintModel(before?.model.title ?? (asked.specification.match(/^#\s+(.+)$/m)?.[1]?.trim() || repo.name), before?.specification ?? asked.specification, asked.change, before?.model);
+    const reader = buildGraph(model, { id, repositoryId: repo.id, jobId: job.id, createdAt: Date.now(), revision: '', agentReviewed: true, clientId: '', clientName: '', blueprint: true });
+    repo.blueprints.unshift({ id, version, specification: before?.specification ?? asked.specification, specificationPath: before?.specificationPath ?? asked.specificationPath, change: asked.change, model, reader });
+    repo.blueprints.length = Math.min(repo.blueprints.length, KEPT_BLUEPRINTS);
+    repo.planning = undefined;
+  };
+  const blueprintOf = (graphId: string): { repo: Repo; planned: Planned } | undefined => {
+    for (const repo of repos.values()) { const planned = repo.blueprints.find((one) => one.id === graphId); if (planned) return { repo, planned }; }
+    return undefined;
+  };
   const tell = (repo: Repo) => { for (const watcher of repo.watchers) watcher(); };
   const tellAll = () => { for (const repo of repos.values()) tell(repo); };
 
@@ -208,6 +265,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
   const end = (repo: Repo, job: Job, state: JobState, more: Partial<Job> = {}) => {
     Object.assign(job, more, { state, updatedAt: timestampFromMs(Date.now()), finishedAt: timestampFromMs(Date.now()) });
     repo.plan = undefined;
+    if (job.blueprint) repo.planning = undefined;
     tell(repo);
   };
   const fail = (repo: Repo, job: Job, kind: FailureKind, sentence: string) => end(repo, job, JobState.FAILED, { failure: kind, failureSentence: sentence, activity: '' });
@@ -229,6 +287,10 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
     if (repo.job !== job || job.state !== JobState.RUNNING) return;
     if (switches.clientOffline && job.stage === Stage.SCANNING) return fail(repo, job, FailureKind.CLIENT_OFFLINE, FAILURES[FailureKind.CLIENT_OFFLINE]!.sentence);
     const step = repo.plan!.shift();
+    if (!step && job.blueprint) {
+      saveBlueprint(repo, job);
+      return end(repo, job, JobState.SUCCEEDED, { activity: '', graphId: '' });
+    }
     if (!step && job.stage === Stage.DESCRIBING) {
       const saved = repo.graphs.find((one) => one.id === job.graphId)!;
       saved.analysed = { analysis: Analysis.COMPLETE, incompleteSentence: '', descriptionsDone: job.descriptionsRequired, descriptionsRequired: job.descriptionsRequired };
@@ -261,7 +323,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
       } else Object.assign(job, { analysis: Analysis.SCAN_ONLY });
       return end(repo, job, JobState.SUCCEEDED, { graphId: saved.id, activity: '', filesDone: job.filesTotal, warnings: job.useAgent ? [] : ['No agent reviewed the boundaries. They follow the folders.'] });
     }
-    if (step.fail?.kind === FailureKind.AGENT) return noBoundaries(repo, job, step.fail.sentence);
+    if (step.fail?.kind === FailureKind.AGENT && !job.blueprint) return noBoundaries(repo, job, step.fail.sentence);
     if (step.fail) return fail(repo, job, step.fail.kind, step.fail.sentence);
     if (step.described !== undefined) {
       const saved = repo.graphs.find((one) => one.id === job.graphId)!;
@@ -278,7 +340,8 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
       job.estimatedUsdMicros = switches.unpriced ? 0n : job.tokens * 42n / 10n;
     }
     // The agent step opens the dedicated conversation of the repository.
-    if (step.stage === Stage.PLANNING && !repo.agentId) Object.assign(repo, openChat(repo, job));
+    // A blueprint plans in a conversation of its own, which ends with the job.
+    if (step.stage === Stage.PLANNING && !repo.agentId && !job.blueprint) Object.assign(repo, openChat(repo, job));
     tell(repo);
     soon(1, () => tick(repo, job));
   };
@@ -353,7 +416,11 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
   // ---- the calls ----
   const graphOf = (graphId: string): GraphReader => {
     const found = graphs.get(graphId);
-    if (!found) throw new ConnectError(`No graph has the id "${graphId}".`, Code.NotFound);
+    if (!found) {
+      const planned = blueprintOf(graphId);
+      if (planned) return planned.planned.reader;
+      throw new ConnectError(`No graph has the id "${graphId}".`, Code.NotFound);
+    }
     return found.saved.reader();
   };
   const noItem = (id: string) => new ConnectError(`The graph holds no item "${id}".`, Code.NotFound);
@@ -421,7 +488,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
           effortId: req.useAgent ? req.effortId : '', filesDone: 0, filesTotal: files, activity: 'Waiting for the client to start the scan.', startedAt: now, updatedAt: now, tokens: 0n,
           estimatedUsdMicros: 0n, priced: !switches.unpriced, failure: FailureKind.UNSPECIFIED, failureSentence: '', graphId: '', warnings: [], revision: repo.head,
           filesReused: refresh ? Math.max(0, files - Math.max(repo.changed.length, 2)) : 0,
-          analysis: Analysis.UNSPECIFIED, incompleteSentence: '', retryAvailable: false, retry: false, descriptionsDone: 0, descriptionsRequired: 0,
+          analysis: Analysis.UNSPECIFIED, incompleteSentence: '', retryAvailable: false, retry: false, descriptionsDone: 0, descriptionsRequired: 0, blueprint: false,
         };
         const kept = req.retry ? jobs.filter((one) => one.repositoryId === repo.id).at(-1) : undefined;
         if (req.retry && !kept?.retryAvailable) throw new ConnectError('Nothing is kept to retry. Start a new analysis.', Code.FailedPrecondition);
@@ -455,6 +522,56 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         if (job.state === JobState.RUNNING) end(repos.get(job.repositoryId)!, job, JobState.CANCELLED, { activity: '', failure: FailureKind.UNSPECIFIED, failureSentence: '' });
         return out({ job: { ...job } });
       },
+      startArchitectureBlueprint(req, ctx) {
+        needSession(ctx);
+        note('StartArchitectureBlueprint', req.repositoryId);
+        const key = needKey(ctx);
+        const repeated = startKeys.get(key);
+        if (repeated) return out({ job: { ...repeated }, alreadyRunning: false });
+        const repo = repoOf(req.repositoryId);
+        if (!req.checkout) throw new ConnectError('Choose the checkout whose client runs the agent.', Code.InvalidArgument);
+        if (!req.harness || !req.signInId) throw new ConnectError('Choose the account that the agent uses.', Code.InvalidArgument);
+        const specification = req.specification.trim(), change = req.change.trim(), specificationPath = req.specificationPath.trim().replace(/^\.\//, '');
+        if (bytes(req.change) > 2000 || (change && (specification || specificationPath))) throw new ConnectError('A change holds at most 2,000 bytes and comes without a specification.', Code.InvalidArgument);
+        if (!change && (!specification || bytes(req.specification) > 16_000)) throw new ConnectError('The specification is empty or longer than 16,000 bytes.', Code.InvalidArgument);
+        if (change && !repo.blueprints.length) throw new ConnectError('The repository has no blueprint to change.', Code.NotFound);
+        if (repo.job?.state === JobState.RUNNING) return out({ job: { id: repo.job.id }, alreadyRunning: true });
+        if (switches.clientOffline) throw new ConnectError('The client that holds this checkout is offline.', Code.FailedPrecondition);
+        const now = timestampFromMs(Date.now());
+        const job: Job = {
+          id: `architecture-job-${++serial}`, repositoryId: repo.id, state: JobState.RUNNING, stage: Stage.PLANNING, checkout: req.checkout, clientId: repo.clientId, clientName: repo.clientName,
+          useAgent: true, refresh: false, harness: req.harness, signInId: req.signInId, modelId: req.modelId, effortId: req.effortId, filesDone: 0, filesTotal: 0,
+          activity: 'Starting the agent.', startedAt: now, updatedAt: now, tokens: 0n, estimatedUsdMicros: 0n, priced: !switches.unpriced, failure: FailureKind.UNSPECIFIED,
+          failureSentence: '', graphId: '', warnings: [], revision: '', filesReused: 0, analysis: Analysis.UNSPECIFIED, incompleteSentence: '', retryAvailable: false, retry: false,
+          descriptionsDone: 0, descriptionsRequired: 0, blueprint: true,
+        };
+        repo.job = job;
+        repo.planning = { specification, specificationPath, change };
+        repo.plan = BLUEPRINT_STEPS.map((activity) => ({ stage: Stage.PLANNING, activity, tokens: 4_200 + activity.length * 97 }));
+        if (failNext) {
+          // A blueprint has only the agent's step, so any planned failure is the agent's.
+          const planned = failNext;
+          failNext = undefined;
+          repo.plan.splice(1, 0, { stage: Stage.PLANNING, activity: '', fail: { kind: FailureKind.AGENT, sentence: planned.kind === FailureKind.AGENT ? 'The agent ended its turn without a blueprint.' : planned.sentence } });
+        }
+        jobs.push(job);
+        startKeys.set(key, job);
+        tell(repo);
+        soon(1, () => tick(repo, job));
+        return out({ job: { ...job }, alreadyRunning: false });
+      },
+      undoArchitectureBlueprint(req, ctx) {
+        needSession(ctx);
+        needKey(ctx);
+        note('UndoArchitectureBlueprint', req.repositoryId);
+        const repo = repoOf(req.repositoryId);
+        if (repo.job?.state === JobState.RUNNING && repo.job.blueprint) throw new ConnectError('A blueprint is being planned. Undo waits for it.', Code.FailedPrecondition);
+        if (!repo.blueprints.length) throw new ConnectError('The repository has no blueprint.', Code.NotFound);
+        if (repo.blueprints.length < 2) throw new ConnectError('The blueprint has no earlier version.', Code.FailedPrecondition);
+        repo.blueprints.shift();
+        tell(repo);
+        return out({ blueprint: stateOf(repo).blueprint });
+      },
       setArchitectureMapForAgents(req, ctx) {
         needSession(ctx);
         needKey(ctx);
@@ -468,6 +585,8 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         needSession(ctx);
         note('GetArchitectureGraph', req.repositoryId);
         const repo = repoOf(req.repositoryId);
+        const planned = req.graphId ? repo.blueprints.find((one) => one.id === req.graphId) : undefined;
+        if (planned) return out({ graph: planned.reader.summary() });
         const saved = req.graphId ? repo.graphs.find((one) => one.id === req.graphId) : repo.graphs[0];
         if (!saved) throw new ConnectError(req.graphId ? `The repository has no graph "${req.graphId}".` : 'The repository has no saved graph.', Code.NotFound);
         return out({ graph: saved.reader().summary() });
@@ -591,6 +710,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         if (bytes(req.text) > 8000) throw new ConnectError('A question holds at most 8,000 bytes.', Code.InvalidArgument);
         if (req.itemIds.length > 12) throw new ConnectError('A question names at most 12 items.', Code.InvalidArgument);
         if (!repo.graphs.length) throw new ConnectError('The repository has no saved graph to ask about.', Code.FailedPrecondition);
+        if (req.graphId && repo.blueprints.some((one) => one.id === req.graphId)) throw new ConnectError('A blueprint has no code to ask about. Ask about the scanned map.', Code.FailedPrecondition);
         if (!repo.agentId) {
           if (!req.harness || !req.signInId) throw new ConnectError('Choose the account of the Architecture conversation.', Code.InvalidArgument);
           Object.assign(repo, openChat(repo, req));

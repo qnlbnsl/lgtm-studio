@@ -219,14 +219,17 @@ func (s *Service) runJob(ctx context.Context, jobID string, d *driver) {
 			if !job.running() || job.owner != s.instance {
 				return
 			}
-			switch job.stage {
-			case lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_SCANNING:
+			switch {
+			case job.blueprint:
+				// A blueprint scans nothing: its agent plans from the specification.
+				err = s.stepBlueprint(ctx, job, d)
+			case job.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_SCANNING:
 				err = s.stepScan(ctx, job)
-			case lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_TRANSFERRING:
+			case job.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_TRANSFERRING:
 				err = s.stepTransfer(ctx, job)
-			case lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_PLANNING:
+			case job.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_PLANNING:
 				err = s.stepPlan(ctx, job, d)
-			case lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING:
+			case job.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING:
 				err = s.stepDescribe(ctx, job, d)
 			default:
 				err = s.stepBuild(ctx, job)
@@ -320,7 +323,7 @@ func (s *Service) fail(ctx context.Context, job jobRow, kind lgtmv1.Architecture
 	if err != nil {
 		return err
 	}
-	if kind != lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_CLIENT_OFFLINE &&
+	if !job.blueprint && kind != lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_CLIENT_OFFLINE &&
 		kind != lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_INTERRUPTED {
 		// The client may still hold the scan of a job that failed on the server.
 		s.release(job)

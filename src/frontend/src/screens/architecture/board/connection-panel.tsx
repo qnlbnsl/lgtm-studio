@@ -68,10 +68,10 @@ export function ConnectionPanel({ connection, loading, page = 0, pageSize = 50, 
         <span class="num">{t('architecture.board.connection.range', { first, last: first + list.length - 1, total })}</span>
         <button type="button" class="btn sm" disabled={page >= pages - 1 || loading} onClick={() => onPage(page + 1)}>{t('architecture.board.connection.next')}<Icon name="chevron-right" size={14} /></button>
       </div>}
-      <div class="archb-section archb-hide">
+      {onHide && <div class="archb-section archb-hide">
         <button type="button" class="btn sm" disabled={saving} onClick={() => onHide(from.id, to.id)}><Icon name="eye-off" size={14} />{t('architecture.board.connection.hide')}</button>
         <p class="archb-hint">{t('architecture.board.connection.hide_hint')}</p>
-      </div>
+      </div>}
     </div>
   </aside>;
 }

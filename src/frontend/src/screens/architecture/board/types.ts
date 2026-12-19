@@ -134,6 +134,11 @@ export interface ItemPanelProps {
   onRemoveCorrection(id: string): void;
   /** Show a flow that passes through the item. Without it the flows are listed and cannot be opened. */
   onFlow?(id: string): void;
+  /**
+   * Copy the build request of a planned part. It resolves true when the text reached the clipboard.
+   * The request is only text: it starts no task and no team.
+   */
+  onBuild?(item: ArchitectureItem): Promise<boolean>;
   onClose(): void;
 }
 
@@ -149,8 +154,8 @@ export interface ConnectionPanelProps {
   saving?: boolean;
   onOpenSource(path: string, line: number): void;
   onNavigate(id: string): void;
-  /** Hide every connection from one card to another, as a correction. */
-  onHide(from: string, to: string): void;
+  /** Hide every connection from one card to another, as a correction. A blueprint takes no correction, so it leaves this out. */
+  onHide?(from: string, to: string): void;
   /** Names both ends of the arrow in the question. */
   onAsk?(itemIds: string[]): void;
   onPage(page: number): void;

@@ -732,3 +732,39 @@ test('a combined view shows saved graphs side by side with an inferred link betw
   await assert.rejects(api.getArchitectureSystem({ repositoryIds: [sample.saved.id] }), refuses(Code.InvalidArgument));
   await assert.rejects(api.getArchitectureSystem({ repositoryIds: [sample.saved.id, sample.saved.id] }), refuses(Code.InvalidArgument));
 });
+
+test('a blueprint is planned from a specification, kept apart from the scanned map, changed and undone', async () => {
+  const { api, control, key } = open();
+  const repositoryId = sample.saved.id;
+  const scanned = (await stateOf(api, repositoryId)).graph!;
+  const specification = '# Corner bakery\nSells bread online.\n\n## Shop website\n## Order service\n## Order records\n';
+  const request = { repositoryId, checkout: checkout(repositoryId), ...sample.account, specification, specificationPath: 'docs/bakery.md' };
+  await assert.rejects(api.startArchitectureBlueprint({ ...request, specification: '' }, key()), refuses(Code.InvalidArgument));
+  await assert.rejects(api.startArchitectureBlueprint({ ...request, specification: '', specificationPath: '', change: 'Add a card payments part.' }, key()), refuses(Code.NotFound));
+  assert.equal(control.jobs().length, 0);
+  const first = await api.startArchitectureBlueprint(request, key('plan-1'));
+  assert.deepEqual([first.alreadyRunning, first.job!.blueprint, first.job!.stage], [false, true, Stage.PLANNING]);
+  control.advance(10);
+  let state = await stateOf(api, repositoryId);
+  assert.deepEqual([state.job!.state, state.job!.graphId], [JobState.SUCCEEDED, '']);
+  // The scanned map stays the newest graph, and the blueprint is never in its history.
+  assert.equal(state.graph!.id, scanned.id);
+  assert.ok(!state.history.some((one) => one.id === state.blueprint!.graph!.id));
+  assert.deepEqual([state.blueprint!.version, state.blueprint!.undoAvailable, state.blueprint!.specificationPath, state.blueprint!.graph!.blueprint, state.blueprint!.graph!.title],
+    [1, false, 'docs/bakery.md', true, 'Corner bakery']);
+  const board = (await api.getArchitectureBoard({ graphId: state.blueprint!.graph!.id })).board!;
+  assert.deepEqual(board.cards.map((card) => card.label), ['Shop website', 'Order service', 'Order records']);
+  assert.ok(board.cards.every((card) => card.planned) && board.focus!.planned);
+  assert.ok((await api.getArchitectureBoard({ graphId: scanned.id })).board!.cards.every((card) => !card.planned));
+  await assert.rejects(api.askArchitecture({ repositoryId, text: 'What is planned?', itemIds: [], graphId: state.blueprint!.graph!.id }, key()), refuses(Code.FailedPrecondition));
+  await assert.rejects(api.undoArchitectureBlueprint({ repositoryId }, key()), refuses(Code.FailedPrecondition));
+
+  await api.startArchitectureBlueprint({ repositoryId, checkout: checkout(repositoryId), ...sample.account, change: 'Add a card payments part.' }, key('plan-2'));
+  control.advance(10);
+  state = await stateOf(api, repositoryId);
+  assert.deepEqual([state.blueprint!.version, state.blueprint!.undoAvailable, state.blueprint!.change], [2, true, 'Add a card payments part.']);
+  assert.equal((await api.getArchitectureBoard({ graphId: state.blueprint!.graph!.id })).board!.cards.length, 4);
+  const undone = (await api.undoArchitectureBlueprint({ repositoryId }, key())).blueprint!;
+  assert.deepEqual([undone.version, undone.undoAvailable, (await api.getArchitectureBoard({ graphId: undone.graph!.id })).board!.cards.length], [1, false, 3]);
+  assert.equal((await stateOf(api, repositoryId)).graph!.id, scanned.id);
+});

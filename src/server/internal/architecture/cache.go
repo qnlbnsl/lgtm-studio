@@ -305,9 +305,15 @@ func (s *Service) open(ctx context.Context, graphID string) (*built, error) {
 	}
 	var row graphRow
 	var version int64
+	var blueprint blueprintRow
 	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		var err error
-		if row, err = readGraph(ctx, tx, graphID); err != nil {
+		if row, err = readGraph(ctx, tx, graphID); errors.Is(err, errNoGraph) {
+			// A version of a blueprint is read like a graph, from its own table.
+			blueprint, err = readBlueprint(ctx, tx, graphID)
+			row.blueprint = err == nil
+			return err
+		} else if err != nil {
 			return err
 		}
 		repo, err := readRepo(ctx, tx, row.repositoryID)
@@ -316,6 +322,9 @@ func (s *Service) open(ctx context.Context, graphID string) (*built, error) {
 	})
 	if err != nil {
 		return nil, err
+	}
+	if row.blueprint {
+		return s.openBlueprint(blueprint)
 	}
 	if !row.hasScan {
 		s.cache.drop(row.id)
@@ -350,6 +359,12 @@ func infoOf(reader graph.Reader, row graphRow, scan *linkv1.ArchitectureScan) *l
 	}
 	info.Id, info.RepositoryId, info.JobId = row.id, row.repositoryID, row.jobID
 	info.CreatedAt = timestamppb.New(row.createdAt)
+	if row.blueprint {
+		// A blueprint has no checkout, no client and no revision.
+		info.Blueprint, info.AgentReviewed = true, true
+		info.Checkout, info.ClientId, info.ClientName, info.Revision = nil, "", "", ""
+		return info
+	}
 	info.AgentReviewed = row.agentReviewed
 	info.Analysis, info.IncompleteSentence = row.analysis, row.incompleteSentence
 	info.Checkout = &lgtmv1.CheckoutRef{Place: &lgtmv1.CheckoutRef_FolderId{FolderId: row.folderID}}

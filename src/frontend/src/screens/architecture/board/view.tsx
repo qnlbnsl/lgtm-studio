@@ -60,6 +60,7 @@ function cardName(card: ArchitectureCard, counts: Counts, mark: BoardMark | unde
     card.changed > 0 && t('architecture.board.card.changed', { count: card.changed }),
     card.findings > 0 && t('architecture.board.card.findings', { count: card.findings }),
     card.corrected && t('architecture.board.card.corrected'),
+    card.planned && t('architecture.board.card.planned'),
     card.process && t('architecture.board.card.process', { process: card.process }),
     mark && markName(mark),
     mark?.note,
@@ -403,7 +404,7 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
     const inside = place.group === 'inside', mark = marks?.get(card.id), isSelected = selected === card.id;
     const counts = near.get(card.id)?.counts ?? { uses: 0, usedBy: 0 };
     const title = cardTitle(card);
-    return <div key={card.id} class={cx('archb-card', inside ? 'inside' : 'outside', isSelected && 'selected', quietCard(card.id) && 'quiet', mark && 'marked')} data-id={card.id} data-group={place.group}
+    return <div key={card.id} class={cx('archb-card', inside ? 'inside' : 'outside', card.planned && 'planned', isSelected && 'selected', quietCard(card.id) && 'quiet', mark && 'marked')} data-id={card.id} data-group={place.group}
       data-mark={mark?.tone} data-openable={card.children > 0} style={{ left: place.x + 'px', top: place.y + 'px', width: place.width + 'px', height: place.height + 'px' }}
       onMouseEnter={() => hover(card.id)} onMouseLeave={() => hover((id) => (id === card.id ? null : id))} onContextMenu={(e) => fromMenu(e, { kind: 'card', id: card.id })}>
       <button type="button" class="archb-card-main" data-card={card.id} tabindex={tabStop === card.id ? 0 : -1} aria-pressed={isSelected} aria-label={cardName(card, counts, mark)} title={mark?.note || card.summary || undefined}
@@ -427,6 +428,7 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
         <span class="archb-card-meta">
           <span class="archb-card-kind">{sentence([cardKind(card), inside && card.files > 0 && t('architecture.board.card.files', { count: card.files })])}</span>
           {processes > 1 && card.process && <span class="tag archb-card-process">{card.process}</span>}
+          {card.planned && <span class="archb-card-planned">{t('architecture.board.card.planned')}</span>}
           {badged(card.status) && <span class="archb-card-status">{statusName(card.status)}</span>}
           {card.changed > 0 && <span class="archb-card-flag changed"><Icon name="file-diff" size={11} />{card.changed}</span>}
           {card.findings > 0 && <span class="archb-card-flag findings"><Icon name="triangle-alert" size={11} />{card.findings}</span>}

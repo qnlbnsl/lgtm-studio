@@ -34,7 +34,9 @@ func (s *Service) GetArchitectureGraph(ctx context.Context, req *connect.Request
 		summary = &lgtmv1.ArchitectureGraph{}
 	}
 	row := entry.row
-	row.analysis, row.incompleteSentence = judge(entry.reader, row)
+	if !row.blueprint {
+		row.analysis, row.incompleteSentence = judge(entry.reader, row)
+	}
 	summary.Info = infoOf(entry.reader, row, entry.scan)
 	return connect.NewResponse(&lgtmv1.GetArchitectureGraphResponse{Graph: summary}), nil
 }
@@ -57,7 +59,14 @@ func (s *Service) selectedGraph(ctx context.Context, repositoryID, graphID strin
 			}
 			return err
 		}
-		if row, err = readGraph(ctx, tx, graphID); err != nil {
+		if row, err = readGraph(ctx, tx, graphID); errors.Is(err, errNoGraph) {
+			// A version of a blueprint is read only by its identifier, never as the newest graph.
+			var blueprint blueprintRow
+			if blueprint, err = readBlueprint(ctx, tx, graphID); err == nil {
+				row = blueprintGraphRow(blueprint)
+			}
+		}
+		if err != nil {
 			return err
 		}
 		// A graph of another repository is not found, so that repositories never see each other.
