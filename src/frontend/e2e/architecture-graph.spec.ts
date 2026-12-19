@@ -6,7 +6,7 @@
 // support/architecture-site.ts). The repository `dockside` holds a saved graph from the start, so nothing here needs
 // an analysis, and every check ends by counting that none was started unless the person asked for a refresh.
 import { expect, type Locator, type Page } from '@playwright/test';
-import { architectureSample as sample, architectureTest as test, shot } from './support/architecture-site';
+import { architectureSample as sample, architectureTest as test, boardOnPhone, closeGraphDetails, graphDetails, openConversation, shot } from './support/architecture-site';
 
 const exact = { exact: true };
 const repository = sample.saved.id;
@@ -26,7 +26,8 @@ async function boardShare(page: Page): Promise<number> {
 }
 /**
  * On a phone a tour, a flow and an answer are one line, and a button opens the rest. This opens the rest, as a person
- * would who wants to read the note and the evidence. A wide window shows everything, and has no such button.
+ * would who wants to read the note and the evidence. A tight page folds an answer the same way. A wide window shows the
+ * rest, and has no such button.
  */
 async function unfold(player: Locator): Promise<void> {
   const more = player.getByRole('button', { name: 'Details of the step', ...exact });
@@ -34,22 +35,24 @@ async function unfold(player: Locator): Promise<void> {
 }
 type Box = { x: number; y: number; width: number; height: number };
 const apart = (a: Box, b: Box) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
-/** The floating chat button of the website covers no control of the question field, and it stays off the board. */
+/**
+ * The floating chat button of the website covers no control: not the zoom in the corner of the map, and not the question
+ * field while the Architecture conversation is open.
+ */
 async function expectChatButtonClear(page: Page): Promise<void> {
   const button = await page.locator('.studio-launch').boundingBox();
   expect(button, 'The floating chat button is shown.').not.toBeNull();
+  const zoom = page.getByRole('group', { name: 'Zoom', ...exact });
+  const controls: Record<string, Locator> = { 'zoom out': zoom.getByRole('button', { name: 'Zoom out', ...exact }), fit: zoom.getByRole('button', { name: 'Fit', ...exact }) };
   const form = page.getByRole('form', { name: 'Ask the Architecture agent', ...exact });
-  const controls = { field: form.getByRole('textbox', { name: 'Question', ...exact }), ask: form.getByRole('button', { name: 'Ask', ...exact }), conversation: form.locator('button[aria-pressed]') };
+  if (await form.count()) Object.assign(controls, { field: form.getByRole('textbox', { name: 'Question', ...exact }), ask: form.getByRole('button', { name: 'Ask', ...exact }) });
   for (const [name, control] of Object.entries(controls)) {
     const box = await control.boundingBox();
     expect(box, name).not.toBeNull();
     expect(apart(button!, box!), `The floating chat button does not cover the ${name} control.`).toBe(true);
-    // Every control keeps a size that a finger can press.
-    expect(box!.width, name).toBeGreaterThanOrEqual(24);
+    // The controls of the question keep a size that a finger can press.
+    if (name === 'field' || name === 'ask') expect(box!.width, name).toBeGreaterThanOrEqual(24);
   }
-  const band = await form.boundingBox();
-  expect(button!.y, 'The floating chat button stays below the board.').toBeGreaterThanOrEqual(band!.y);
-  expect(button!.x, 'The question field ends before the floating chat button.').toBeGreaterThanOrEqual((await controls.conversation.boundingBox())!.x + (await controls.conversation.boundingBox())!.width);
 }
 
 /** Opens the board inside a card with the small arrow of the card. */
@@ -80,7 +83,10 @@ test('a saved graph opens on its system view from the cache, without any job', a
   await expect(page.locator('.archb-link[data-from="a:server"][data-to="a:worker"]')).toHaveAttribute('data-basis', 'inferred');
   // A wide window explains the line styles under the board. A phone has no room for the legend.
   if (info.project.name !== 'phone') await expect(page.getByRole('group', { name: 'Line styles', ...exact })).toContainText('Crosses a process boundary');
-  await expect(arch(page)).toContainText('The agent reviewed the boundaries. The checkout has not changed since.');
+  // The path folds the summary and the commit. Its button opens them.
+  await expect(arch(page)).not.toContainText('The checkout has not changed since.');
+  await expect(await graphDetails(page)).toContainText('The agent reviewed the boundaries. The checkout has not changed since.');
+  await page.keyboard.press('Escape');
   await expectChatButtonClear(page);
   await shot(page, info, 'system-view');
 
@@ -199,8 +205,8 @@ test('the keyboard alone moves over the cards, opens them, shows details and goe
   await expect(crumbs(page).getByRole('listitem').last()).toHaveText('Import handlers');
   await expect(details(page, 'handleApprove')).toBeVisible();
 
-  // The question field takes a question from the keyboard.
-  await page.getByRole('textbox', { name: 'Question', ...exact }).focus();
+  // The question field of the conversation takes a question from the keyboard.
+  await (await openConversation(page)).getByRole('textbox', { name: 'Question', ...exact }).focus();
   await page.keyboard.type('What calls this?');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('complementary', { name: 'Architecture conversation', ...exact })).toBeVisible();
@@ -402,11 +408,13 @@ test('a definition in the details opens the Files page at its line', async ({ pa
 test('an answer has a short title and offers questions to ask next, and choosing one asks it', async ({ page, site }, info) => {
   await page.goto(site.page(repository));
   await expect(card(page, 'a:web')).toBeVisible();
-  await page.getByRole('textbox', { name: 'Question', ...exact }).fill('What happens after I approve an import?');
-  await page.getByRole('form', { name: 'Ask the Architecture agent', ...exact }).getByRole('button', { name: 'Ask', ...exact }).click();
+  const form = await openConversation(page);
+  await form.getByRole('textbox', { name: 'Question', ...exact }).fill('What happens after I approve an import?');
+  await form.getByRole('button', { name: 'Ask', ...exact }).click();
   const chat = page.getByRole('complementary', { name: 'Architecture conversation', ...exact });
   await expect(chat).toContainText('What happens after I approve an import?');
   site.control.advance();
+  await boardOnPhone(page, info);
   const answer = page.getByRole('region', { name: 'Answer of the agent', ...exact });
   await expect(answer).toContainText('Import review screen');
   await unfold(answer);
@@ -429,8 +437,8 @@ test('an answer has a short title and offers questions to ask next, and choosing
   await answer.getByRole('button', { name: 'Show on the map', ...exact }).click();
   await expect(page.locator('.archb-card')).not.toHaveCount(items.length);
 
-  // The whole answer is headed by its title and offers the same questions.
-  await chat.getByRole('button', { name: 'Hide the Architecture conversation', ...exact }).click();
+  // The whole answer is headed by its title and offers the same questions. A phone hid the conversation above.
+  if (info.project.name !== 'phone') await chat.getByRole('button', { name: 'Hide the Architecture conversation', ...exact }).click();
   await answer.getByRole('button', { name: 'Show the whole answer', ...exact }).click();
   const whole = page.getByRole('complementary', { name: 'The whole answer', ...exact });
   await expect(whole.getByRole('heading', { name: 'Approving an import', ...exact })).toBeVisible();
@@ -442,6 +450,7 @@ test('an answer has a short title and offers questions to ask next, and choosing
   await expect.poll(() => site.control.state(repository).answers.length).toBe(1);
   site.control.advance();
   await expect.poll(() => site.control.state(repository).answers.length).toBe(2);
+  await boardOnPhone(page, info);
   await expect(answer).toContainText('Import review');
   await unfold(answer);
   const pick = answer.getByRole('combobox', { name: 'Answer to show', ...exact });
@@ -452,16 +461,19 @@ test('an answer has a short title and offers questions to ask next, and choosing
 test('a question opens the dedicated conversation beside the graph, and the answer is marked on the board', async ({ page, site }, info) => {
   await page.goto(site.page(repository));
   await expect(card(page, 'a:web')).toBeVisible();
-  const field = page.getByRole('textbox', { name: 'Question', ...exact });
+  // The chat button of the rail opens the conversation. On a wide window it takes the column of the repository agent.
+  const form = await openConversation(page);
+  const field = form.getByRole('textbox', { name: 'Question', ...exact });
   await field.fill('What happens after I approve an import?');
-  await page.getByRole('form', { name: 'Ask the Architecture agent', ...exact }).getByRole('button', { name: 'Ask', ...exact }).click();
+  await form.getByRole('button', { name: 'Ask', ...exact }).click();
 
   // The conversation opens beside the board with the question in it. The board stays.
   const chat = page.getByRole('complementary', { name: 'Architecture conversation', ...exact });
   await expect(chat).toBeVisible();
   await expect(chat).toContainText('What happens after I approve an import?');
-  // Only the board's question field sends the selected graph and its item references.
-  await expect(chat.getByRole('textbox')).toHaveCount(0);
+  // Only the question field of this conversation sends the selected graph and its item references. The conversation has
+  // no other message field.
+  await expect(chat.getByRole('textbox')).toHaveCount(1);
   await expect(field).toHaveValue('');
   expect(place(page).get('ask')).toBe('1');
   expect(site.control.state(repository).answers).toHaveLength(0);
@@ -472,24 +484,21 @@ test('a question opens the dedicated conversation beside the graph, and the answ
   const answer = page.getByRole('region', { name: 'Answer of the agent', ...exact });
   await expect(answer).toBeVisible();
   await expect(answer).toContainText('Import review screen');
-  if (phone) {
-    // A phone shows the answer as one line, and the conversation covers the board until the person closes it.
-    expect((await answer.boundingBox())!.height).toBeLessThanOrEqual(56);
-  } else {
-    // The answer is a short player above the board, however many items it has. The board keeps most of the height.
-    expect((await answer.boundingBox())!.height).toBeLessThanOrEqual(160);
-    expect(await boardShare(page)).toBeGreaterThanOrEqual(0.6);
-    await expect(answer).toContainText('Approving an import starts in the website');
-  }
+  // The answer is a card over the foot of the map. Beside the conversation the map is tight, so the card is one line, and
+  // a phone shows it as one line too. The conversation covers the board of a phone until the person closes it.
+  expect((await answer.boundingBox())!.height).toBeLessThanOrEqual(56);
+  if (!phone) expect(await boardShare(page)).toBeGreaterThanOrEqual(0.6);
   // The floating chat button stays clear of the question field while the conversation is open.
   await expectChatButtonClear(page);
+  await expect(chat).toContainText('Import review screen');
+  await boardOnPhone(page, info);
   await unfold(answer);
+  if (!phone) await expect(answer).toContainText('Approving an import starts in the website');
   const items = answer.getByRole('list', { name: 'Items of the answer', ...exact }).getByRole('button');
   await expect(items.first()).toHaveAttribute('aria-current', 'step');
   expect(await items.count()).toBeGreaterThan(8);
   await expect(answer).toContainText(/Item 1 of \d+/);
   await expect(card(page, 'f:web/src/screens/import-review.tsx')).toHaveAttribute('data-mark', 'current');
-  await expect(chat).toContainText('Import review screen');
   await expect(card(page, 'f:web/src/screens/import-review.tsx')).toBeInViewport();
   await shot(page, info, 'answer-highlight');
 
@@ -510,8 +519,8 @@ test('a question opens the dedicated conversation beside the graph, and the answ
   }, { server: site.server, repositoryId: repository });
   expect(listed.ordinary).toEqual([]);
   expect(listed.dedicated.map((one) => one.id)).toEqual(['architecture-chat-' + repository]);
-  // Hiding the conversation keeps the answer on the board.
-  await chat.getByRole('button', { name: 'Hide the Architecture conversation', ...exact }).click();
+  // Hiding the conversation keeps the answer on the board. A phone hid it above, to reach the board.
+  if (!phone) await chat.getByRole('button', { name: 'Hide the Architecture conversation', ...exact }).click();
   await expect(chat).toHaveCount(0);
   await expect(answer).toBeVisible();
   await expectChatButtonClear(page);
@@ -596,7 +605,10 @@ test('a change in the checkout shows the stale strip, and a refresh keeps the gr
   const changed = ['server/imports/approve.go', 'web/src/api/imports.ts', 'docs/imports.md'];
   site.control.stale(repository, changed);
 
-  // The strip says how far the checkout moved, and names the files on request. It starts nothing.
+  // The path says the graph is out of date. Its details say how far the checkout moved, and name the files on request.
+  // It starts nothing.
+  await expect(page.locator('.archb-bar')).toContainText('Out of date');
+  await graphDetails(page);
   const strip = page.locator('.arch-fresh');
   await expect(strip).toHaveClass(/stale/);
   await expect(strip).toContainText(/The checkout is now at [0-9a-f]{8}, and 3 files have changed\./);
@@ -627,10 +639,13 @@ test('a change in the checkout shows the stale strip, and a refresh keeps the gr
   // The new graph takes its place, and the list of recent changes names the files.
   site.control.advance(20);
   await expect(job).toHaveCount(0);
+  await expect(page.locator('.archb-bar')).not.toContainText('Out of date');
+  await graphDetails(page);
   await expect(strip).not.toHaveClass(/stale/);
   await expect(strip).toContainText('The checkout has not changed since.');
   expect(site.control.state(repository).graph!.id).not.toBe(before);
   await expect(card(page, 'a:server.imports').locator('.archb-card-flag.changed')).toHaveText('1');
+  await closeGraphDetails(page);
   await toolbar(page).getByRole('button', { name: 'Lists', ...exact }).click();
   await page.getByRole('menuitemradio', { name: /^Recent changes/ }).click();
   const list = page.getByRole('complementary', { name: 'Recent changes', ...exact });
@@ -642,6 +657,8 @@ test('an offline client leaves the graph readable, and offers no refresh', async
   await page.goto(site.page(repository));
   await expect(card(page, 'a:web')).toBeVisible();
   site.control.set({ clientOffline: true });
+  await expect(page.locator('.archb-bar')).toContainText('Client offline');
+  await graphDetails(page);
   const strip = page.locator('.arch-fresh');
   await expect(strip).toHaveClass(/offline/);
   await expect(strip).toContainText('Workbench is offline, so the page cannot compare the checkout. The graph stays readable.');
@@ -654,6 +671,7 @@ test('an offline client leaves the graph readable, and offers no refresh', async
   // A reload while the client is offline shows the graph again.
   await page.reload();
   await expect(crumbs(page).getByRole('listitem')).toHaveText(['Dockside', 'Import worker']);
+  await graphDetails(page);
   await expect(page.locator('.arch-fresh')).toHaveClass(/offline/);
   // The refresh says why it cannot start.
   await page.locator('.arch-fresh').getByRole('button', { name: 'Refresh', ...exact }).click();
@@ -668,18 +686,21 @@ test('a question while the client is offline is refused with the name of the cli
   await page.goto(site.page(repository));
   await expect(card(page, 'a:web')).toBeVisible();
   site.control.set({ clientOffline: true });
-  await expect(page.locator('.arch-fresh')).toHaveClass(/offline/);
-  const field = page.getByRole('textbox', { name: 'Question', ...exact });
+  await expect(page.locator('.archb-bar')).toContainText('Client offline');
+  const form = await openConversation(page);
+  const field = form.getByRole('textbox', { name: 'Question', ...exact });
   await field.fill('What happens after I approve an import?');
-  const form = page.getByRole('form', { name: 'Ask the Architecture agent', ...exact });
   await form.getByRole('button', { name: 'Ask', ...exact }).click();
   await expect(form.getByRole('alert')).toHaveText('The client Workbench is offline, so the Architecture agent cannot answer.');
   // The question stays in the field, no answer arrives, and the board still opens.
   await expect(field).toHaveValue('What happens after I approve an import?');
   site.control.advance();
   expect(site.control.state(repository).answers).toHaveLength(0);
-  await open(page, 'a:worker');
-  await expect(crumbs(page).getByRole('listitem')).toHaveText(['Dockside', 'Import worker']);
+  // Beside the conversation the board still opens. A phone shows the conversation over the board.
+  if (info.project.name !== 'phone') {
+    await open(page, 'a:worker');
+    await expect(crumbs(page).getByRole('listitem')).toHaveText(['Dockside', 'Import worker']);
+  }
   await shot(page, info, 'offline-question');
   // Once the client is online again, the same question is answered.
   site.control.set({ clientOffline: false });
@@ -868,6 +889,8 @@ test('a person edits a step of a flow and a stop of the tour, and both edits out
   // A refresh builds a new graph, and the new graph draws both edits again.
   const graphBefore = site.control.state(repository).graph!.id;
   site.control.stale(repository, ['server/imports/approve.go']);
+  await expect(page.locator('.archb-bar')).toContainText('Out of date');
+  await graphDetails(page);
   const fresh = page.locator('.arch-fresh');
   await expect(fresh).toHaveClass(/stale/);
   await fresh.getByRole('button', { name: 'Refresh', ...exact }).click();
@@ -1155,10 +1178,20 @@ test('a right click or the context-menu key opens the actions of a card, an arro
   await menu.getByRole('menuitem', { name: 'Ask about this connection', ...exact }).click();
   await expect(ask.getByRole('button', { name: 'Ask without Server', ...exact })).toBeVisible();
 
-  // The background: a question about the board, search, and fit.
+  // The background: a question about the board, search, and fit. A phone shows the conversation over the board, so it
+  // closes the conversation first. The click lands on a free point of the canvas, clear of the islands over it.
+  if (info.project.name === 'phone') await page.getByRole('complementary', { name: 'Architecture conversation', ...exact }).getByRole('button', { name: 'Hide the Architecture conversation', ...exact }).click();
   const stage = page.locator('.archb-scroll');
-  const room = (await stage.boundingBox())!;
-  await stage.click({ button: 'right', position: { x: 40, y: room.height - 24 } });
+  const free = await stage.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    for (let y = r.bottom - 24; y > r.top + 24; y -= 16) for (let x = r.left + r.width / 2; x < r.right - 24; x += 16) {
+      const hit = document.elementFromPoint(x, y);
+      if (hit === el) return { x: Math.round(x - r.left), y: Math.round(y - r.top) };
+    }
+    return null;
+  });
+  expect(free, 'The canvas has a free point.').not.toBeNull();
+  await stage.click({ button: 'right', position: free! });
   await expect(menu).toHaveAccessibleName('Actions for Dockside');
   expect(await names()).toEqual(['Ask about this board', 'Search', 'Fit']);
   await menu.getByRole('menuitem', { name: 'Search', ...exact }).click();

@@ -30,7 +30,7 @@ vi.mock('../src/screens/architecture/board', async () => {
     linkKey: types.linkKey,
     BoardView: (props: BoardViewProps) => {
       seen.view = props;
-      return preact.h('div', { 'data-board': props.board?.focus?.id ?? '' }, props.toolbar, props.empty);
+      return preact.h('div', { 'data-board': props.board?.focus?.id ?? '' }, props.head, props.toolbar, props.dock, props.empty);
     },
     BoardShell: ({ children, panel }: { children: unknown; panel?: unknown }) => preact.h('div', null, children as never, panel as never),
     ItemPanel: (props: ItemPanelProps) => { seen.item = props; return preact.h('aside', { 'data-item': props.item?.card?.id ?? '' }); },
@@ -518,7 +518,11 @@ describe('the Architecture page', () => {
     await open();
     watch.all({ graph: info('g1'), freshness: { checked: true, clientOnline: true, stale: true, revision: 'fedcba9876543210', changedFiles: 3, paths: ['src/a.ts'] } });
     await boardShown('sys');
-    expect(text()).toContain('Drawn from commit 01234567 on main.');
+    // The path at the top of the map says the graph is out of date, and opens what it was drawn from.
+    expect(text()).toContain('Out of date');
+    expect(text()).not.toContain('Drawn from commit');
+    root.querySelector<HTMLButtonElement>('.arch-head-more > button[aria-expanded]')!.click();
+    await shown('Drawn from commit 01234567 on main.');
     expect(text()).toContain('The checkout is now at fedcba98, and 3 files have changed.');
     expect(root.querySelector('.arch-fresh')!.classList.contains('stale')).toBe(true);
     expect(architecture.estimateArchitectureAnalysis).not.toHaveBeenCalled();
@@ -567,6 +571,8 @@ describe('the Architecture page', () => {
     await boardShown('a:web');
     await vi.waitFor(() => expect((seen.item as ItemPanelProps)?.item?.card?.id).toBe('f:web/page.ts'));
     expect(view().selected).toBe('f:web/page.ts');
+    // The chat button of the rail opens the conversation, whose question is about the selected item.
+    root.querySelector<HTMLButtonElement>('[data-arch-ask]')!.click();
     await shown('page.ts');
     const field = root.querySelector<HTMLInputElement>('#arch-ask-field')!;
     field.value = 'What happens after I approve?';
@@ -641,15 +647,15 @@ describe('the Architecture page', () => {
     await open();
     watch.all({ graph: info('g1'), freshness: fresh });
     await boardShown('sys');
-    const field = root.querySelector<HTMLInputElement>('#arch-ask-field')!;
+    // The chat button of the rail opens the conversation, which asks for the account with the first question.
+    root.querySelector<HTMLButtonElement>('[data-arch-ask]')!.click();
+    await shown('A question uses tokens of the account that you choose.');
+    const first = root.querySelector<HTMLFormElement>('form.arch-first')!;
+    const field = first.querySelector<HTMLTextAreaElement>('#arch-ask-field')!;
     field.value = 'How does sign-in work?';
     field.dispatchEvent(new Event('input', { bubbles: true }));
-    await vi.waitFor(() => expect(button('Ask').disabled).toBe(false));
-    button('Ask').click();
-    await shown('A question uses tokens of the account that you choose.');
     expect(architecture.askArchitecture).not.toHaveBeenCalled();
-    const first = root.querySelector<HTMLFormElement>('form.arch-first')!;
-    expect(first.querySelector('textarea')!.value).toBe('How does sign-in work?');
+    await vi.waitFor(() => expect(first.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(false));
     first.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
     await vi.waitFor(() => expect(architecture.askArchitecture).toHaveBeenCalledTimes(1));
     expect(architecture.askArchitecture.mock.calls[0]![0]).toMatchObject({ repositoryId: 'repo', text: 'How does sign-in work?', graphId: 'g1', ...account });

@@ -22,7 +22,7 @@ export function FilterMenu({ hiddenKinds, hiddenStatuses, onHiddenKinds, onHidde
     </label>)}
   </fieldset>;
   return <div class="archb-filter" ref={root} onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); setOpen(false); button.current?.focus(); } }}>
-    <button ref={button} type="button" class="btn sm" aria-expanded={open} aria-controls={base} onClick={() => setOpen(!open)}>
+    <button ref={button} type="button" class="btn sm" aria-expanded={open} aria-controls={base} data-tip={open ? undefined : t('architecture.board.filter.button')} onClick={() => setOpen(!open)}>
       <Icon name="filter" size={14} /><span>{t('architecture.board.filter.button')}</span>
       {hidden > 0 && <span class="count" aria-label={t('architecture.board.filter.hidden', { count: hidden })}>{hidden}</span>}
     </button>

@@ -423,15 +423,16 @@ describe('the board view of the Architecture map', () => {
     expect(main('d:jobs').getAttribute('aria-label')).toBe(name);
   });
 
-  it('explains the line styles under the canvas, where no card can be covered', () => {
+  it('explains the line styles in an island in the corner, outside the picture, with the zoom under it', () => {
     draw();
-    const legend = root.querySelector('.archb-foot [role="group"][aria-label="Line styles"]')!;
+    const legend = root.querySelector('.archb-corner .archb-island[role="group"][aria-label="Line styles"]')!;
     expect(legend.textContent).toBe('ObservedInferredCrosses a process boundary');
-    expect(root.querySelector('.archb-stage .archb-legend')).toBeNull();
-    expect(root.querySelector('.archb-stage .archb-pager')).toBeNull();
-    expect(root.querySelector('.archb-foot')!.hasAttribute('data-more')).toBe(false);
+    expect(root.querySelector('.archb-scroll .archb-legend')).toBeNull();
+    expect(root.querySelector('.archb-corner .archb-zoom')).not.toBeNull();
+    // The way onward and the pages have an island only while there is more to show.
+    expect(root.querySelector('.archb-foot')).toBeNull();
     draw({ board: sample({ page: 0, pages: 3, moreCards: 96 }) });
-    expect(root.querySelector('.archb-foot[data-more] .archb-pager')).not.toBeNull();
+    expect(root.querySelector('.archb-corner .archb-foot[data-more] .archb-pager')).not.toBeNull();
   });
 
   it('pans on a plain wheel, in pixels, lines and pages, and zooms around the pointer on a wheel with the Control key', async () => {
@@ -497,9 +498,15 @@ describe('the board view of the Architecture map', () => {
     expect(root.querySelector('.archb-busy')!.textContent).toBe('Loading the map…');
   });
 
-  it('puts the controls of the page into its bar', () => {
-    draw({ toolbar: h('button', { type: 'button', id: 'page-control' }, 'Tour') });
-    expect(root.querySelector('.archb-bar .archb-tools #page-control')).not.toBeNull();
+  it('puts the controls of the page into a rail on the left, its state beside the path, and its guide into a card', () => {
+    draw({ toolbar: h('button', { type: 'button', id: 'page-control' }, 'Tour'), head: h('span', { id: 'page-head' }), dock: h('section', { id: 'page-guide' }) });
+    expect(root.querySelector('.archb-tools[data-island="left"] #page-control')).not.toBeNull();
+    expect(root.querySelector('.archb-bar[data-island="top"] #page-head')).not.toBeNull();
+    expect(root.querySelector('.archb-dock #page-guide')).not.toBeNull();
+    // The islands come before the picture, so the keyboard reaches the tools first.
+    const stage = root.querySelector('.archb-stage')!;
+    expect([...stage.children].map((el) => el.className.split(' ')[0])).toEqual(expect.arrayContaining(['archb-bar', 'archb-tools', 'archb-dock', 'archb-scroll', 'archb-corner']));
+    expect([...stage.children].findIndex((el) => el.classList.contains('archb-tools'))).toBeLessThan([...stage.children].findIndex((el) => el.classList.contains('archb-scroll')));
   });
 
   it('pans with a drag of the mouse on the background, and closes the details on a plain click there', async () => {

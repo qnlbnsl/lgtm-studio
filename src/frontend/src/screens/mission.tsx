@@ -714,8 +714,15 @@ export function showLead(s: State, teamLeadId: string | null) {
 // `locked` says another agent's thread holds the conversation's column, which then cannot be hidden.
 export function TalkToggle({ s, home, locked, who = tx('mission.talk_toggle.project_lead'), short = tx('mission.ask.lead') }: { s: State; home: boolean; locked: boolean; who?: string; short?: string }) {
   const narrow = useMedia('(max-width: 1100px)'); const pane = (s.ui as MissionUi).mcPane || (home ? 'talk' : 'doc');
-  const on = narrow ? pane === 'talk' : !!s.prefs.panelOpen || locked; const label = on ? tx('mission.talk_toggle.hide_the_conversation') : tx('mission.talk_toggle.show_the_conversation');
-  return <button type="button" class="btn sm ghost tab-start" aria-pressed={on} disabled={!narrow && locked} aria-label={tx('mission.talk_toggle.label_with_the_who', { label, who: who.toLowerCase() })} title={label} onClick={() => (narrow ? setPane(on ? 'doc' : 'talk') : act.setPref('panelOpen', !s.prefs.panelOpen))}>
+  // A view that holds the column with its own conversation hands it back when the agent is asked for.
+  const viewSide = !narrow && !!s.ui.sideView;
+  const on = narrow ? pane === 'talk' : (!!s.prefs.panelOpen && !viewSide) || locked; const label = on ? tx('mission.talk_toggle.hide_the_conversation') : tx('mission.talk_toggle.show_the_conversation');
+  const toggle = () => {
+    if (narrow) setPane(on ? 'doc' : 'talk');
+    else if (viewSide) { update((st) => { st.ui.sideView = null; }); act.setPref('panelOpen', true); }
+    else act.setPref('panelOpen', !s.prefs.panelOpen);
+  };
+  return <button type="button" class="btn sm ghost tab-start" aria-pressed={on} disabled={!narrow && locked} aria-label={tx('mission.talk_toggle.label_with_the_who', { label, who: who.toLowerCase() })} title={label} onClick={toggle}>
     <Icon name="message-square" size={15} />
     <span class="tab-start-k">{who}</span>
     {/* A narrow window has no room for the whole name, so the button says a short one. */}

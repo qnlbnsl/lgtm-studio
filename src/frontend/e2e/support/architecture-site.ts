@@ -10,7 +10,7 @@
 // saw it, and `site.control.calls` lists every call that the server received.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Page, TestInfo } from '@playwright/test';
+import type { Locator, Page, TestInfo } from '@playwright/test';
 import { architectureSample, architectureWorkspace, type ArchitectureWorkspace } from '../../../mock-server/src/architecture-workspace';
 import { serveAgentServer } from './agent-server';
 import { serveWebsite, test } from './repository-server';
@@ -87,6 +87,35 @@ export const isArchitectureCall = (address: string): boolean => new URL(address)
  * Saves a picture of a main state as an artefact of the test, and attaches it to the report.
  * LGTM_ARCHITECTURE_SHOTS names a folder that keeps the pictures after the run. Nothing is written into the repository.
  */
+/**
+ * Opens the summary, the commit and the analysis of the graph under the path at the top left of the map, and returns the
+ * card that holds them. A click elsewhere closes the card, so a test opens it again before it reads it again.
+ */
+export async function graphDetails(page: Page): Promise<Locator> {
+  const toggle = page.locator('.arch-head-more > button[aria-expanded]');
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  return page.locator('.arch-head-pop');
+}
+
+/** Closes the summary, the commit and the analysis under the path, if they are open, so the rail under them is free. */
+export async function closeGraphDetails(page: Page): Promise<void> {
+  const toggle = page.locator('.arch-head-more > button[aria-expanded]');
+  if ((await toggle.count()) && (await toggle.getAttribute('aria-expanded')) === 'true') await toggle.click();
+}
+
+/** A phone shows the conversation over the board. This closes it there, so the board and its cards can be used. */
+export async function boardOnPhone(page: Page, info: TestInfo): Promise<void> {
+  if (info.project.name !== 'phone') return;
+  await page.getByRole('complementary', { name: 'Architecture conversation', exact: true }).getByRole('button', { name: 'Hide the Architecture conversation', exact: true }).click();
+}
+
+/** Opens the Architecture conversation from the chat button of the rail, unless it is open, and returns its question form. */
+export async function openConversation(page: Page): Promise<Locator> {
+  const button = page.locator('[data-arch-ask]');
+  if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click();
+  return page.getByRole('form', { name: 'Ask the Architecture agent', exact: true });
+}
+
 export async function shot(page: Page, info: TestInfo, name: string): Promise<void> {
   const folder = process.env.LGTM_ARCHITECTURE_SHOTS;
   const file = `${info.project.name}-${name}.png`;
