@@ -5125,5 +5125,11 @@ The connection library discards the response status when the provider refuses a 
 The server then uses the same message for every connection failure.
 Both the desktop and the browser display that message before asking for the microphone.
 
-State: Open. The server should distinguish a refused connection from a timeout and a certificate failure.
-It should never expose a key, a request header or a provider response body.
+The original WebSocket client added an Origin header to the server request.
+OpenAI refused that request with status 403.
+The same key opened a connection when the server omitted the header.
+
+State: Fixed. The outgoing connection sends only the provider credential with the standard handshake.
+The incoming browser connection still requires a valid origin and an authenticated session.
+The server distinguishes refused credentials, access restrictions, usage limits, network failures and certificate failures.
+The messages omit the key, headers and response body.
