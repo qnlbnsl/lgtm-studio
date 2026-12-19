@@ -5114,3 +5114,16 @@ On 2026-12-18, the test rejected the settings for the add-on catalog and the rev
 Both settings already belonged to the server configuration.
 
 State: The test checks both defaults and still rejects unexpected settings.
+
+## 2380. Voice reports the same error for a rejected key and a network failure
+
+On 2026-12-18, a browser reached Studio and started a GPT Live call.
+Studio retrieved a saved key and failed to open the provider connection.
+The message asked the owner to check both the key and the network.
+
+The connection library discards the response status when the provider refuses a WebSocket upgrade.
+The server then uses the same message for every connection failure.
+Both the desktop and the browser display that message before asking for the microphone.
+
+State: Open. The server should distinguish a refused connection from a timeout and a certificate failure.
+It should never expose a key, a request header or a provider response body.
