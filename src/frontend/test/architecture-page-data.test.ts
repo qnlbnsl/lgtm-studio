@@ -366,6 +366,23 @@ describe('the marks of a board', () => {
     expect(cardFor('f:other.ts', undefined, new Set(['a:web']))).toBe('');
   });
 
+  it('keeps every step that lies inside a shared card: the card lists the numbers of all of them', () => {
+    const deeper = new Map([...chains, ['f:web/api.ts', ['', 'a:web']], ['f:web/store.ts', ['', 'a:web']]]);
+    const flow = create(ArchitectureFlowSchema, { id: 'screen', steps: [
+      { itemId: 'f:web/page.ts' },
+      { itemId: 'f:web/api.ts', basis: ArchitectureBasis.OBSERVED, linkKind: ArchitectureLinkKind.CALL },
+      { itemId: 'f:server/api.go', basis: ArchitectureBasis.OBSERVED, linkKind: ArchitectureLinkKind.HTTP },
+      { itemId: 'f:web/store.ts', basis: ArchitectureBasis.OBSERVED, linkKind: ArchitectureLinkKind.HTTP },
+    ] });
+    const first = marksFor(flowPointers(flow), 0, deeper, board, 'step', true);
+    expect(first.marks.get('a:web')).toEqual({ tone: 'current', order: 1, also: [2, 4] });
+    const second = marksFor(flowPointers(flow), 1, deeper, board, 'step', true);
+    expect(second.marks.get('a:web')).toEqual({ tone: 'current', order: 2, also: [1, 4] });
+    const third = marksFor(flowPointers(flow), 2, deeper, board, 'step', true);
+    expect(third.marks.get('a:web')).toEqual({ tone: 'step', order: 1, also: [2, 4] });
+    expect(third.marks.get('a:server')).toEqual({ tone: 'current', order: 3 });
+  });
+
   it('marks the items of an answer as a set, and as a path when the answer is a walkthrough', () => {
     const answer = create(ArchitectureAnswerSchema, { id: 'answer-1', items: [{ itemId: 'f:web/page.ts', note: 'starts here' }, { itemId: 't:orders' }] });
     const set = marksFor(answerPointers(answer), -1, chains, board, 'answer', false);

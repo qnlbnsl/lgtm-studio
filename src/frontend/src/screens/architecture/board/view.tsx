@@ -63,7 +63,17 @@ function cardName(card: ArchitectureCard, counts: Counts, mark: BoardMark | unde
   ]);
 }
 
+/** The numbers on a mark: its own, then the other steps that the card holds, shortened when there are many. */
+function markOrders(mark: BoardMark): string {
+  const all = [mark.order!, ...(mark.also ?? [])];
+  return all.length <= 3 ? all.join('·') : `${all[0]}·${all[1]}·+${all.length - 2}`;
+}
+
 function markName(mark: BoardMark): string {
+  if (mark.also?.length && mark.order && (mark.tone === 'current' || mark.tone === 'step')) {
+    const first = mark.tone === 'current' ? t('architecture.board.mark.current_step', { order: mark.order }) : t('architecture.board.mark.step', { order: mark.order });
+    return first + ', ' + t('architecture.board.mark.also', { orders: mark.also.join(', ') });
+  }
   if (mark.tone === 'current') return mark.order ? t('architecture.board.mark.current_step', { order: mark.order }) : t('architecture.board.mark.current');
   if (mark.tone === 'step') return mark.order ? t('architecture.board.mark.step', { order: mark.order }) : t('architecture.board.mark.on_path');
   return mark.tone === 'answer' ? t('architecture.board.mark.answer') : t('architecture.board.mark.hit');
@@ -356,7 +366,7 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
         </span>
       </button>
       {card.children > 0 && <button type="button" class="archb-card-open" tabindex={-1} aria-label={t('architecture.board.card.open', { label: title })} title={t('architecture.board.card.open', { label: title })} onClick={() => onOpen(card.id)}><Icon name="chevron-right" size={14} /></button>}
-      {mark && <span class="archb-mark" data-tone={mark.tone} aria-hidden="true">{mark.order ?? <Icon name={MARK_ICON[mark.tone]} size={11} />}</span>}
+      {mark && <span class="archb-mark" data-tone={mark.tone} aria-hidden="true">{mark.order ? markOrders(mark) : <Icon name={MARK_ICON[mark.tone]} size={11} />}</span>}
     </div>;
   };
   const group = (name: LaidCard['group'], title: string) => {

@@ -776,6 +776,9 @@ test('a screen plays what lies behind it: its request, the code that answers, an
   await expect(card(page, 'e:GET /api/imports/{id}')).toHaveAttribute('data-mark', 'current');
   // The board keeps the current step in sight.
   await expect(card(page, 'e:GET /api/imports/{id}')).toBeInViewport();
+  // The screen and its request client both lie in the website's card, which keeps both numbers.
+  await expect(card(page, 'a:web').locator('.archb-mark')).toHaveText('1·2');
+  await expect(card(page, 'a:web').locator('[aria-label*="step 1, also holds steps 2"]')).toHaveCount(1);
   await shot(page, info, 'screen-request');
 
   // The source line opens and the way back returns to the same step.

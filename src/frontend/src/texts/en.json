@@ -104,6 +104,7 @@
   "architecture.board.mark.current": "current step",
   "architecture.board.mark.step": "step {order}",
   "architecture.board.mark.on_path": "on the path",
+  "architecture.board.mark.also": "also holds steps {orders}",
   "architecture.board.mark.answer": "named in the answer",
   "architecture.board.mark.hit": "search result",
   "architecture.board.link.title": "{from} → {to}",

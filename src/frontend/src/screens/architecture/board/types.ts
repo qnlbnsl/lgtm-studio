@@ -19,7 +19,11 @@ import type {
 export type BoardMarkTone = 'answer' | 'step' | 'current' | 'hit';
 
 /** One highlight of a card. `order` is the number of a step, from 1. `note` is one sentence that the card shows as a tooltip. */
-export interface BoardMark { tone: BoardMarkTone; order?: number; note?: string }
+export interface BoardMark {
+  tone: BoardMarkTone; order?: number; note?: string;
+  /** The other steps that the card holds, in order, when several steps of a path lie inside one card. */
+  also?: number[];
+}
 
 /** The two ends of one arrow of a board. */
 export interface BoardLinkRef { from: string; to: string }

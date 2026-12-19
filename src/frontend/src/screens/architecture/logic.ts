@@ -290,7 +290,8 @@ export interface Pointer { itemId: string; note: string; joined: boolean }
 /**
  * The marks of a board for a numbered path.
  * A pointer that the board does not draw is marked on the card that holds it. When two pointers share a card,
- * the current one wins, and the earlier one otherwise. `ordered` is false for an answer that is a set and no path.
+ * the current one leads, and the earlier one otherwise; the card lists the numbers of the others too, so no step
+ * of the path disappears inside a shared parent. `ordered` is false for an answer that is a set and no path.
  */
 export function marksFor(
   pointers: readonly Pointer[], current: number, chains: ReadonlyMap<string, readonly string[]>, board: ArchitectureBoard | null | undefined,
@@ -300,13 +301,17 @@ export function marksFor(
   const links = ordered ? new Set<string>() : undefined;
   if (!board) return { marks, links };
   const cards = cardsOn(board);
+  const held = new Map<string, number[]>();
   let before = '';
   pointers.forEach((pointer, index) => {
     const card = cardFor(pointer.itemId, chains.get(pointer.itemId), cards);
     if (card) {
+      const orders = held.get(card) ?? [];
+      if (!orders.includes(index + 1)) orders.push(index + 1);
+      held.set(card, orders);
       const now = ordered && index === current;
-      const held = marks.get(card);
-      if (!held || (now && held.tone !== 'current')) {
+      const mark = marks.get(card);
+      if (!mark || (now && mark.tone !== 'current')) {
         marks.set(card, { tone: now ? 'current' : tone, order: index + 1, ...(pointer.note && { note: pointer.note }) });
       }
       // The arrow of a board points from the user to what it uses. A reply runs against it, so both directions count.
@@ -317,6 +322,11 @@ export function marksFor(
     }
     before = card;
   });
+  for (const [card, orders] of held) {
+    const mark = marks.get(card)!;
+    const also = orders.filter((order) => order !== mark.order);
+    if (also.length) marks.set(card, { ...mark, also });
+  }
   return { marks, links };
 }
 
