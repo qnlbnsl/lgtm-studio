@@ -1,6 +1,9 @@
 package architecture
 
 import (
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -456,5 +459,120 @@ public class StockController : CrudController<Stock>
 		{"order", "http GET /api/orders/:x", "Shop.Api/Controllers/OrdersController.cs", matchPattern},
 		{"stock", "http POST /api/stock", "Shop.Api/Controllers/StockController.cs", matchExact},
 		{"crud", "", "", ""},
+	})
+}
+
+// TestARequestMeetsServerlessFunctionsThatAConfigurationIncludes checks, at the scan, the
+// functions that a configuration of the Serverless Framework takes from other files with
+// ${file(...)}: a map of functions under a key, a list of inclusions, one function in a file of its
+// own, and a chain of inclusions. Each route is placed at its handler, relative to the folder of the
+// configuration. A path with a variable meets a request by pattern. A cycle of inclusions ends, a
+// chain longer than eight files stops, and an inclusion that leaves the checkout, that names an
+// absolute path, that is a symbolic link to a file outside the checkout or that names a missing
+// file gives nothing.
+func TestARequestMeetsServerlessFunctionsThatAConfigurationIncludes(t *testing.T) {
+	files := map[string]string{
+		"web/package.json": `{"name": "shop-web", "private": true}`,
+		"web/src/api.ts": `export async function users() { return fetch("/users"); }
+export async function items() { return fetch("/items"); }
+export async function single() { return fetch("/single"); }
+export async function report(id: string) { return fetch(` + "`/v1/reports/${id}`" + `); }
+export async function loopA() { return fetch("/loop-a"); }
+export async function loopB() { return fetch("/loop-b"); }
+export async function deep8() { return fetch("/depth-8"); }
+export async function deep9() { return fetch("/depth-9"); }
+export async function escaped() { return fetch("/escaped"); }
+export async function absolute() { return fetch("/absolute"); }
+export async function linked() { return fetch("/linked"); }
+`,
+		"services/orders/package.json": `{"name": "orders", "private": true}`,
+		"services/orders/serverless.yml": `service: orders
+custom:
+  version: v1
+functions:
+  - ${file(./config/functions.yml):functions}
+  - single: ${file(./config/single.yml)}
+    report:
+      handler: src/reports.show
+      events:
+        - httpApi: 'GET /${self:custom.version}/reports/{id}'
+  - ${file(./config/loop-a.yml)}
+  - ${file(./config/depth-1.yml)}
+  - ${file(../../../escaped.yml)}
+  - ${file(/tmp/absolute.yml)}
+  - ${file(./config/linked.yml)}
+  - ${file(./config/missing.yml)}
+`,
+		"services/orders/config/functions.yml": `functions:
+  - ${file(./users.yml):userFunctions}
+  - listItems:
+      handler: src/items.list
+      events:
+        - httpApi: GET /items
+`,
+		"services/orders/config/users.yml": `userFunctions:
+  listUsers:
+    handler: src/users.list
+    events:
+      - http:
+          path: users
+          method: get
+`,
+		"services/orders/config/single.yml": `handler: src/single.handle
+events:
+  - httpApi: GET /single
+`,
+		"services/orders/config/loop-a.yml": `- loopA:
+    handler: src/loop.a
+    events:
+      - httpApi: GET /loop-a
+- ${file(./loop-b.yml)}
+`,
+		"services/orders/config/loop-b.yml": `- loopB:
+    handler: src/loop.b
+    events:
+      - httpApi: GET /loop-b
+- ${file(./loop-a.yml)}
+`,
+		"services/orders/src/users.ts":   "export async function list() { return []; }\n",
+		"services/orders/src/items.ts":   "export async function list() { return []; }\n",
+		"services/orders/src/single.ts":  "export async function handle() { return {}; }\n",
+		"services/orders/src/reports.ts": "export async function show() { return {}; }\n",
+		"services/orders/src/loop.ts":    "export async function a() {}\n\nexport async function b() {}\n",
+	}
+	depth := ""
+	for n := 1; n <= 10; n++ {
+		number := strconv.Itoa(n)
+		next := ""
+		if n < 10 {
+			next = "- ${file(./depth-" + strconv.Itoa(n+1) + ".yml)}\n"
+		}
+		files["services/orders/config/depth-"+number+".yml"] = "- depth" + number + ":\n    handler: src/depth.f" + number +
+			"\n    events:\n      - httpApi: GET /depth-" + number + "\n" + next
+		depth += "export async function f" + number + "() {}\n"
+	}
+	files["services/orders/src/depth.ts"] = depth
+	root := smallCheckout(t, files)
+	// A file outside the checkout, and a link to it inside.
+	outside := t.TempDir()
+	writeFile(t, outside, "functions.yml", "linked:\n  handler: src/users.list\n  events:\n    - httpApi: GET /linked\n")
+	if err := os.Symlink(filepath.Join(outside, "functions.yml"), filepath.Join(root, "services", "orders", "config", "linked.yml")); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, root, "add", "-A")
+	gitIn(t, root, "commit", "-q", "-m", "A link")
+	scan := scanFixture(t, root, Options{})
+	wantJoins(t, scan, []struct{ symbol, id, path, match string }{
+		{"users", "http GET /users", "services/orders/src/users.ts", matchExact},
+		{"items", "http GET /items", "services/orders/src/items.ts", matchExact},
+		{"single", "http GET /single", "services/orders/src/single.ts", matchExact},
+		{"report", "http GET /:x/reports/:x", "services/orders/src/reports.ts", matchPattern},
+		{"loopA", "http GET /loop-a", "services/orders/src/loop.ts", matchExact},
+		{"loopB", "http GET /loop-b", "services/orders/src/loop.ts", matchExact},
+		{"deep8", "http GET /depth-8", "services/orders/src/depth.ts", matchExact},
+		{"deep9", "", "", ""},
+		{"escaped", "", "", ""},
+		{"absolute", "", "", ""},
+		{"linked", "", "", ""},
 	})
 }

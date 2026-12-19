@@ -424,8 +424,9 @@ Route::resources(['posts' => PostController::class, 'tags' => TagController::cla
 }
 
 // TestServerlessFunctionsGiveTheirRoutes checks the events of web requests of a configuration of
-// the Serverless Framework, in the block, flow and text forms of http and httpApi, and that other
-// events, other YAML files and a configuration in a test folder give nothing.
+// the Serverless Framework, in the block, flow and text forms of http and httpApi, with variables
+// and greedy parts in their paths, and the inclusions of other files. Other events, an event http
+// without a method, a YAML file without functions and a configuration in a test folder give nothing.
 func TestServerlessFunctionsGiveTheirRoutes(t *testing.T) {
 	facts := analyze(t, "services/orders/serverless.yml", `service: orders # the order service
 provider:
@@ -445,6 +446,9 @@ functions:
       - httpApi:
           method: DELETE
           path: /orders/{id}
+      - httpApi: 'GET /${self:custom.base}/orders/${opt:stage, "dev"}/report'
+      - http:
+          path: no-method
   everything:
     handler: handler.main
     events:
@@ -456,25 +460,56 @@ functions:
     handler: src/jobs.nightly
     events:
       - schedule: rate(1 day)
+  more: ${file(./more-functions.yml)}
+resources: ${file(./resources.yml)}
 `)
-	for _, want := range []struct{ method, address, symbol, owner string }{
-		{"POST", "/orders", "create", "./src/handlers/orders"},
-		{"PUT", "/orders/:x", "create", "./src/handlers/orders"},
-		{"GET", "/orders/:x", "show", "./src/handlers/orders"},
-		{"DELETE", "/orders/:x", "show", "./src/handlers/orders"},
-		{"", "/proxy/:x", "main", "./handler"},
+	for _, want := range []struct{ method, address, symbol, owner, mount string }{
+		{"POST", "/orders", "create", "./src/handlers/orders", "serverless-fn:functions.createOrder"},
+		{"PUT", "/orders/:x", "create", "./src/handlers/orders", "serverless-fn:functions.createOrder"},
+		{"GET", "/orders/:x", "show", "./src/handlers/orders", "serverless-fn:functions.showOrder"},
+		{"DELETE", "/orders/:x", "show", "./src/handlers/orders", "serverless-fn:functions.showOrder"},
+		{"GET", "/:x/orders/:x/report", "show", "./src/handlers/orders", "serverless-fn:functions.showOrder"},
+		{"", "/proxy/", "main", "./handler", "serverless-fn:functions.everything"},
+		{"", "/:x/", "main", "./handler", "serverless-fn:functions.everything"},
 	} {
 		endpoint := wantEndpoint(t, facts, "http", want.method, want.address)
-		if endpoint.Symbol != want.symbol || endpoint.Owner != want.owner {
-			t.Errorf("%s %s is answered by %q of %q", want.method, want.address, endpoint.Symbol, endpoint.Owner)
+		if endpoint.Symbol != want.symbol || endpoint.Owner != want.owner || endpoint.Mount != want.mount {
+			t.Errorf("%s %s is answered by %q of %q under %q", want.method, want.address, endpoint.Symbol, endpoint.Owner, endpoint.Mount)
 		}
 	}
-	if len(facts.Endpoints) != 5 {
+	if len(facts.Endpoints) != 7 {
 		t.Errorf("the endpoints are %+v", facts.Endpoints)
 	}
-	for _, name := range []string{"deploy/values.yaml", "test/fixtures/serverless.yml"} {
-		if other := analyze(t, name, "functions:\n  a:\n    handler: a.b\n    events:\n      - httpApi: 'GET /x'\n"); other != nil && len(other.Endpoints) != 0 {
-			t.Errorf("%s gave %+v", name, other.Endpoints)
+	wantMount(t, facts, "serverless-config", "", architecture.MountLocal)
+	wantMount(t, facts, "serverless-include:functions.more", "./more-functions.yml", architecture.MountLocal)
+	wantMount(t, facts, "serverless-include:resources", "./resources.yml", architecture.MountLocal)
+
+	included := analyze(t, "services/orders/config/functions.yml", `functions:
+  - ${file(./users.yml):userFunctions}
+  - listItems:
+      handler: src/items.list
+      events:
+        - httpApi: GET /items
+`)
+	if items := wantEndpoint(t, included, "http", "GET", "/items"); items.Mount != "serverless-fn:functions.listItems" {
+		t.Errorf("the included function carries %q", items.Mount)
+	}
+	for _, mount := range included.Mounts {
+		if mount.Name == "serverless-include:functions" && mount.On != "userFunctions" {
+			t.Errorf("the inclusion is %+v", mount)
+		}
+		if mount.Name == "serverless-config" {
+			t.Errorf("an included file states that it is a configuration")
+		}
+	}
+	wantMount(t, included, "serverless-include:functions", "./users.yml", architecture.MountLocal)
+
+	for name, content := range map[string]string{
+		"deploy/values.yaml":           "replicas: 2\nimage:\n  tag: latest\n",
+		"test/fixtures/serverless.yml": "functions:\n  a:\n    handler: a.b\n    events:\n      - httpApi: 'GET /x'\n",
+	} {
+		if other := analyze(t, name, content); other != nil && (len(other.Endpoints) != 0 || len(other.Mounts) != 0) {
+			t.Errorf("%s gave %+v and %+v", name, other.Endpoints, other.Mounts)
 		}
 	}
 }

@@ -346,7 +346,7 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 		return out, true
 	}
 
-	var declared, strong, weak, inherited []endpointAt
+	var declared, strong, weak, inherited, serverless []endpointAt
 	var pages phpPages
 	for at, file := range j.files {
 		if file.facts == nil {
@@ -361,6 +361,10 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 				continue
 			}
 			if endpoint.Kind == KindHTTP && endpoint.Mount == DocumentPage && pages.dropped(j, at) {
+				continue
+			}
+			if endpoint.Kind == KindHTTP && strings.HasPrefix(endpoint.Mount, ServerlessFunction) {
+				serverless = append(serverless, endpointAt{at, endpoint})
 				continue
 			}
 			placed := []Endpoint{endpoint}
@@ -395,6 +399,7 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 	}
 
 	strong = append(strong, j.inheritRoutes(inherited, mounts)...)
+	strong = append(strong, j.serverlessRoutes(serverless)...)
 
 	groupKey := func(endpoint Endpoint) string {
 		if endpoint.Kind == KindHTTP {

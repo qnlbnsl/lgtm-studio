@@ -236,6 +236,18 @@ const (
 // templates, and the join step copies the routes into that class's file under each template.
 const InheritedMount = "aspnet-base:"
 
+// The Serverless Framework names in mounts and in the Mount field of an endpoint. A route of a
+// function at the key path P of a YAML file, such as "functions.createOrder", carries
+// ServerlessFunction+P, and a file that is itself one function has the key path "". An inclusion ${file(x.yml):key} at the key path P is a mount named ServerlessInclude+P whose
+// Prefix is the included file as written, relative to the including file, and whose On is the
+// selected key. A configuration states a mount named ServerlessConfig. The join step starts from
+// each configuration at its key "functions" and follows the inclusions.
+const (
+	ServerlessFunction = "serverless-fn:"
+	ServerlessInclude  = "serverless-include:"
+	ServerlessConfig   = "serverless-config"
+)
+
 // BaseTemplateMount starts the mount name under which an abstract or generic ASP.NET Core
 // controller states each of its own route templates, followed by the class name. BaseTemplate
 // starts the prefix of an InheritedMount of a class that has no template of its own: the class

@@ -13,12 +13,24 @@ import (
 // of the file src/orders, and lists the events that reach it. An event `http` of an API Gateway REST
 // API names a path and a method, and an event `httpApi` of an HTTP API names both in one text, such
 // as 'GET /orders/{id}'. The reader below is a small reader of YAML by indentation: it knows block
-// maps, lists, quotes, comments and the flow map { path: x, method: y }, and keeps variables such
-// as ${self:custom.base} as text. The endpoint names the handler's file as its Owner, so the join
-// step places it there.
+// maps, lists, quotes, comments and the flow map { path: x, method: y }. A variable such as
+// ${self:custom.base} in an address stands for one part of it.
+//
+// A configuration may take its functions from other files with ${file(./functions.yml)} or
+// ${file(./functions.yml):functions}. The analyzer reads one file at a time, so it records what a
+// file holds and where, and the join step follows the inclusions from each configuration. Every
+// YAML file outside test folders that holds functions with web events, or an inclusion, records
+// them:
+//   - The routes of a function at the key path P carry the mount ServerlessFunction+P, such as
+//     "serverless-fn:functions.createOrder". A file that is itself one function has the key path "".
+//     A function in a list of maps of functions takes the key path of the list.
+//   - An inclusion at the key path P is a mount named ServerlessInclude+P, whose Prefix is the
+//     included file as written and whose On is the key that it selects.
+//   - A configuration states the mount ServerlessConfig.
+// Each route names the handler's file as its Owner, relative to the folder of the configuration.
 
-// serverlessAnalyzer reads the configuration files of the Serverless Framework. It gives no facts
-// for any other YAML file.
+// serverlessAnalyzer reads the configurations of the Serverless Framework and the YAML files that
+// they may include.
 type serverlessAnalyzer struct{}
 
 func (serverlessAnalyzer) Languages() []string { return []string{architecture.LangYAML} }
@@ -32,10 +44,24 @@ var sampleFolder = regexp.MustCompile(`(?i)(^|/)(tests?|__tests__|specs?|e2e|fix
 
 func (serverlessAnalyzer) Analyze(file, language string, content []byte) *architecture.FileFacts {
 	facts := &architecture.FileFacts{}
-	if !serverlessConfig.MatchString(path.Base(file)) || testPath(file) || sampleFolder.MatchString(file) || len(content) > maxContent {
+	if testPath(file) || sampleFolder.MatchString(file) || len(content) > maxContent {
 		return facts
 	}
-	guard(facts, func() { readServerless(newFactSet(facts), content) })
+	config := serverlessConfig.MatchString(path.Base(file))
+	// Most YAML files hold no functions: a cheap look decides before the file is read.
+	text := string(content)
+	if !config && !strings.Contains(text, "${file(") && !(strings.Contains(text, "handler") && strings.Contains(text, "http")) {
+		return facts
+	}
+	guard(facts, func() {
+		f := newFactSet(facts)
+		if config {
+			facts.Mounts = append(facts.Mounts, architecture.Mount{Name: architecture.ServerlessConfig, Import: architecture.MountLocal})
+		}
+		lines := yamlLines(content)
+		root, _ := yamlBlock(lines, 0, 0)
+		walkServerless(&f, root, "", 0)
+	})
 	return facts
 }
 
@@ -128,125 +154,299 @@ func yamlFlow(text string) map[string]string {
 	return out
 }
 
-// serverlessEvent is an event of a function that reaches it by a web request.
-type serverlessEvent struct {
-	kind, method, path string
-	line               int
+// yamlNode is a value of YAML: a text, a map or a list.
+type yamlNode struct {
+	line   int
+	text   string
+	keys   []string
+	values []*yamlNode
+	items  []*yamlNode
 }
 
-// readServerless reads the functions of a configuration and records an endpoint for each event of
-// a web request.
-func readServerless(f factSet, content []byte) {
-	lines := yamlLines(content)
-	// block returns the end of the block of children of the line at i.
-	block := func(i int) int {
-		end := i + 1
-		for end < len(lines) && lines[end].indent > lines[i].indent {
-			end++
-		}
-		return end
+// get returns the value of a key of a map, or nil.
+func (n *yamlNode) get(key string) *yamlNode {
+	if n == nil {
+		return nil
 	}
-	for i := 0; i < len(lines); i++ {
-		if lines[i].indent != 0 || lines[i].text != "functions:" {
+	for at, name := range n.keys {
+		if name == key {
+			return n.values[at]
+		}
+	}
+	return nil
+}
+
+// maxYAMLDepth bounds the nesting that the reader follows.
+const maxYAMLDepth = 40
+
+// yamlBlock reads the block of lines that starts at the line at and has its indentation, and
+// returns it with the index of the first line after it.
+func yamlBlock(lines []yamlLine, at, depth int) (*yamlNode, int) {
+	node := &yamlNode{}
+	if at >= len(lines) {
+		return node, at
+	}
+	indent := lines[at].indent
+	node.line = lines[at].line
+	if depth > maxYAMLDepth {
+		for at < len(lines) && lines[at].indent >= indent {
+			at++
+		}
+		return node, at
+	}
+	if _, _, pair := yamlPair(lines[at].text); !pair && lines[at].text != "-" {
+		// A text, such as an item of a list that is an inclusion.
+		node.text = yamlUnquote(lines[at].text)
+		for at++; at < len(lines) && lines[at].indent > indent; at++ {
+		}
+		return node, at
+	}
+	if lines[at].text == "-" {
+		for at < len(lines) && lines[at].indent == indent && lines[at].text == "-" {
+			item := &yamlNode{line: lines[at].line}
+			at++
+			if at < len(lines) && lines[at].indent > indent {
+				item, at = yamlBlock(lines, at, depth+1)
+			}
+			node.items = append(node.items, item)
+		}
+		return node, at
+	}
+	for at < len(lines) && lines[at].indent == indent && lines[at].text != "-" {
+		key, value, ok := yamlPair(lines[at].text)
+		line := lines[at].line
+		at++
+		if !ok {
+			// A text on a line of its own, which a map of functions does not hold.
 			continue
 		}
-		end := block(i)
-		for j := i + 1; j < end; {
-			fn := j
-			next := block(fn)
-			name, _, ok := yamlPair(lines[fn].text)
-			if ok {
-				readServerlessFunction(f, lines[fn+1:next], name)
+		var child *yamlNode
+		switch {
+		case value != "":
+			child = &yamlNode{line: line, text: value}
+			if flow := yamlFlow(value); flow != nil {
+				child.text = ""
+				for name, inner := range flow {
+					child.keys = append(child.keys, name)
+					child.values = append(child.values, &yamlNode{line: line, text: inner})
+				}
 			}
-			j = next
+		case at < len(lines) && (lines[at].indent > indent || lines[at].indent == indent && lines[at].text == "-"):
+			child, at = yamlBlock(lines, at, depth+1)
+		default:
+			child = &yamlNode{line: line}
 		}
-		i = end - 1
+		node.keys = append(node.keys, key)
+		node.values = append(node.values, child)
 	}
+	// Lines that are deeper than the map without a key above them belong to nothing.
+	for at < len(lines) && lines[at].indent > indent {
+		at++
+	}
+	return node, at
 }
 
-// readServerlessFunction reads the lines of one function.
-func readServerlessFunction(f factSet, lines []yamlLine, name string) {
-	if len(lines) == 0 {
+// serverlessFunctionLike reports whether a map is a function: it names a handler.
+func serverlessFunctionLike(node *yamlNode) bool {
+	handler := node.get("handler")
+	return handler != nil && handler.text != ""
+}
+
+// serverlessFileRef reads ${file(./other.yml)} or ${file(./other.yml):key}, with or without quotes
+// around the path, and an optional fallback after a comma. It returns the path and the key.
+func serverlessFileRef(text string) (target, key string, ok bool) {
+	text = strings.TrimSpace(text)
+	if !strings.HasPrefix(text, "${file(") || !strings.HasSuffix(text, "}") {
+		return "", "", false
+	}
+	inner := text[len("${file(") : len(text)-1]
+	closing := strings.IndexByte(inner, ')')
+	if closing < 0 {
+		return "", "", false
+	}
+	target = strings.Trim(strings.TrimSpace(inner[:closing]), `'"`)
+	rest := inner[closing+1:]
+	if comma := strings.IndexByte(rest, ','); comma >= 0 {
+		rest = rest[:comma]
+	}
+	rest = strings.TrimSpace(rest)
+	if rest != "" {
+		if rest[0] != ':' {
+			return "", "", false
+		}
+		key = rest[1:]
+		for _, c := range key {
+			if !(c == '.' || c == '-' || c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+				return "", "", false
+			}
+		}
+	}
+	lower := strings.ToLower(target)
+	if target == "" || !strings.HasSuffix(lower, ".yml") && !strings.HasSuffix(lower, ".yaml") {
+		return "", "", false
+	}
+	return target, key, true
+}
+
+// maxServerlessKeyDepth bounds the key paths at which functions and inclusions are recorded.
+const maxServerlessKeyDepth = 4
+
+// walkServerless records the functions and the inclusions of a value at a key path.
+func walkServerless(f *factSet, node *yamlNode, keyPath string, depth int) {
+	if node == nil || depth > maxServerlessKeyDepth {
 		return
 	}
-	own := lines[0].indent
-	handler := ""
-	var events []serverlessEvent
-	for k := 0; k < len(lines); k++ {
-		if lines[k].indent != own {
-			continue
-		}
-		key, value, ok := yamlPair(lines[k].text)
-		if !ok {
-			continue
-		}
-		switch key {
-		case "handler":
-			handler = value
-		case "events":
-			for e := k + 1; e < len(lines) && lines[e].indent > own; e++ {
-				if lines[e].text != "-" || e+1 >= len(lines) {
-					continue
-				}
-				item := lines[e+1]
-				kind, value, ok := yamlPair(item.text)
-				if !ok || kind != "http" && kind != "httpApi" {
-					continue
-				}
-				event := serverlessEvent{kind: kind, line: item.line}
-				switch {
-				case value == "":
-					for c := e + 2; c < len(lines) && lines[c].indent > item.indent; c++ {
-						if lines[c].indent != lines[e+2].indent {
-							continue
-						}
-						if key, value, ok := yamlPair(lines[c].text); ok {
-							switch key {
-							case "path":
-								event.path = value
-							case "method":
-								event.method = value
-							}
-						}
-					}
-				case strings.HasPrefix(value, "{"):
-					flow := yamlFlow(value)
-					event.path, event.method = flow["path"], flow["method"]
-				default:
-					// 'GET /orders/{id}', or a path alone, whose method the scan does not know.
-					if space := strings.IndexByte(value, ' '); space > 0 {
-						event.method, event.path = value[:space], strings.TrimSpace(value[space+1:])
-					} else {
-						event.path = value
-					}
-				}
-				events = append(events, event)
-			}
+	include := func(value *yamlNode, at string) {
+		if target, key, ok := serverlessFileRef(value.text); ok && len(f.Mounts) < maxMounts {
+			f.Mounts = append(f.Mounts, architecture.Mount{
+				Name: architecture.ServerlessInclude + at, Prefix: target, On: key, Line: value.line, Import: architecture.MountLocal,
+			})
 		}
 	}
-	module, export := handler, name
+	for _, item := range node.items {
+		// A list of maps of functions, or of inclusions, stands where one map would.
+		include(item, keyPath)
+		walkServerless(f, item, keyPath, depth+1)
+	}
+	if len(node.keys) == 0 {
+		return
+	}
+	if serverlessFunctionLike(node) {
+		serverlessFunction(f, node, architecture.ServerlessFunction+keyPath)
+		return
+	}
+	for at, key := range node.keys {
+		value := node.values[at]
+		inner := key
+		if keyPath != "" {
+			inner = keyPath + "." + key
+		}
+		include(value, inner)
+		walkServerless(f, value, inner, depth+1)
+	}
+}
+
+// serverlessFunction records a route for each web event of a function.
+func serverlessFunction(f *factSet, fn *yamlNode, mount string) {
+	handler := fn.get("handler").text
+	module, export := handler, ""
 	if dot := strings.LastIndexByte(handler, '.'); dot > 0 {
 		module, export = handler[:dot], handler[dot+1:]
 	}
 	owner := ""
-	if module != "" && !strings.Contains(module, "${") {
+	if module != "" && !strings.Contains(module, "${") && !path.IsAbs(module) {
 		owner = "./" + strings.TrimPrefix(path.Clean(module), "./")
 	}
-	for _, event := range events {
-		if event.path == "" || event.path == "*" || strings.HasPrefix(event.path, "${") && !strings.Contains(event.path, "/") {
+	events := fn.get("events")
+	if events == nil {
+		return
+	}
+	for _, event := range events.items {
+		for at, kind := range event.keys {
+			if kind != "http" && kind != "httpApi" {
+				continue
+			}
+			method, address, ok := serverlessEvent(kind, event.values[at])
+			if !ok {
+				continue
+			}
+			f.endpoint(architecture.Endpoint{
+				Kind: architecture.KindHTTP, Method: method, Address: address,
+				Line: event.values[at].line, Symbol: export, Owner: owner, Mount: mount,
+			})
+		}
+	}
+}
+
+// serverlessEvent reads the method and the address of an event http or httpApi. A method "ANY" or
+// "*" answers every method, and so does an event httpApi without a method. An event http without a
+// method, or with a method that is not a word, gives nothing.
+func serverlessEvent(kind string, spec *yamlNode) (method, address string, ok bool) {
+	hasPath := false
+	switch {
+	case spec.text != "":
+		// 'GET /orders/{id}', whose path may hold a variable with spaces, or '*'.
+		method, address, hasPath = strings.Cut(strings.TrimSpace(spec.text), " ")
+		address = strings.TrimSpace(address)
+		if !hasPath && method != "*" {
+			return "", "", false
+		}
+	case len(spec.keys) > 0:
+		method = spec.get("method").textOr("")
+		if value := spec.get("path"); value != nil {
+			address, hasPath = value.text, true
+		}
+	default:
+		return "", "", false
+	}
+	if method == "" && kind == "httpApi" {
+		method = "*"
+	}
+	method = strings.ToUpper(method)
+	switch {
+	case method == "":
+		return "", "", false
+	case method == "*" || method == "ANY":
+		method = ""
+	default:
+		for _, c := range method {
+			if c < 'A' || c > 'Z' {
+				return "", "", false
+			}
+		}
+	}
+	if !hasPath {
+		if kind != "httpApi" || method != "" {
+			return "", "", false
+		}
+		// An event httpApi '*' answers every address.
+		return "", serverlessAddress("/{proxy+}"), true
+	}
+	return method, serverlessAddress(address), true
+}
+
+// textOr returns the text of a value, or a default for a missing value.
+func (n *yamlNode) textOr(fallback string) string {
+	if n == nil {
+		return fallback
+	}
+	return n.text
+}
+
+// serverlessAddress turns the path of an event into an address. A variable such as
+// ${self:custom.base} stands for one part, and a last part such as {proxy+}, which API Gateway
+// matches against the rest of the path, makes the address answer everything below it.
+func serverlessAddress(raw string) string {
+	var out strings.Builder
+	for at := 0; at < len(raw); {
+		if strings.HasPrefix(raw[at:], "${") {
+			depth, end := 0, at
+			for ; end < len(raw); end++ {
+				if raw[end] == '{' {
+					depth++
+				} else if raw[end] == '}' {
+					depth--
+					if depth == 0 {
+						break
+					}
+				}
+			}
+			out.WriteString("{var}")
+			at = end + 1
 			continue
 		}
-		method := strings.ToUpper(event.method)
-		if method == "ANY" || method == "*" {
-			method = ""
-		}
-		address := event.path
-		if !strings.HasPrefix(address, "/") {
-			address = "/" + address
-		}
-		f.endpoint(architecture.Endpoint{
-			Kind: architecture.KindHTTP, Method: method, Address: architecture.NormalAddress(address),
-			Line: event.line, Symbol: export, Owner: owner,
-		})
+		out.WriteByte(raw[at])
+		at++
 	}
+	address := strings.TrimSpace(out.String())
+	last := address[strings.LastIndexByte(address, '/')+1:]
+	if !strings.HasPrefix(last, "{") || !strings.HasSuffix(last, "+}") {
+		return architecture.NormalAddress(address)
+	}
+	address = architecture.NormalAddress(strings.TrimSuffix(address, last))
+	if address == "/" {
+		// Everything below the root: one variable part and what follows it.
+		return architecture.NormalAddress("/{proxy}") + "/"
+	}
+	return address + "/"
 }
