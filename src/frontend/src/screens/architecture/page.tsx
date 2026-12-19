@@ -37,7 +37,7 @@ import { useAccount, type AccountChoice } from './account';
 import { AskBar, ChatPanel, type About } from './ask';
 import { BoardShell, BoardView, ConnectionPanel, FilterMenu, ItemPanel, SearchBox, type BoardMark, type CorrectionDraft } from './board';
 import { setTechnicalWords } from './board/words';
-import { ExportPageDialog } from './export-page';
+import { availableParts, ExportPageDialog, type ExportKind } from './export-page';
 import { AnswerStrip, FindingStrip, FlowStrip, NoteStrip, TourStrip, WholeAnswer, type Editing } from './guide';
 import { copyText } from '../../secure-context';
 import { LIST_ICONS, ListPanel, listCount, listTitle } from './lists';
@@ -748,10 +748,10 @@ function GraphView(props: GraphViewProps) {
         step: index, title, text: note }) };
   };
   const [exporting, setExporting] = useState(false);
-  const [choosingPage, setChoosingPage] = useState(false);
+  const [choosingPage, setChoosingPage] = useState<ExportKind | ''>('');
   const exportAs = (format: ArchitectureExportFormat, fallback: string, contents?: ExportContents) => {
     setExporting(true);
-    exportArchitecture(scope, graphId, format, undefined, contents).then((file) => { download(file, fallback); if (alive.current) setChoosingPage(false); }, (e) => { if (alive.current) setNotice(reason(e)); })
+    exportArchitecture(scope, graphId, format, undefined, contents).then((file) => { download(file, fallback); if (alive.current) setChoosingPage(''); }, (e) => { if (alive.current) setNotice(reason(e)); })
       .finally(() => { if (alive.current) setExporting(false); });
   };
 
@@ -827,9 +827,9 @@ function GraphView(props: GraphViewProps) {
         </button>}
     {!planned && <Menu class="btn arch-tool" label={t('architecture.export.menu')} disabled={exporting} trigger={<><Icon name="download" size={14} /><span>{t('architecture.export.menu')}</span></>}
       items={[
-        { id: 'json', icon: 'file-code', label: t('architecture.export.json'), hint: t('architecture.export.json_hint'), onSelect: () => exportAs(ArchitectureExportFormat.JSON, 'architecture.json') },
+        { id: 'json', icon: 'file-code', label: t('architecture.export.json'), hint: t('architecture.export.json_hint'), onSelect: () => (availableParts(graph).recentWork ? setChoosingPage('json') : exportAs(ArchitectureExportFormat.JSON, 'architecture.json')) },
         { id: 'markdown', icon: 'file-text', label: t('architecture.export.markdown'), hint: t('architecture.export.markdown_hint'), onSelect: () => exportAs(ArchitectureExportFormat.MARKDOWN, 'architecture.md') },
-        { id: 'page', icon: 'monitor', label: t('architecture.export.page'), hint: t('architecture.export.page_hint'), onSelect: () => setChoosingPage(true) },
+        { id: 'page', icon: 'monitor', label: t('architecture.export.page'), hint: t('architecture.export.page_hint'), onSelect: () => setChoosingPage('page') },
         { sep: true },
         { id: 'agents', icon: 'bot', label: t('architecture.export.agents'), hint: t('architecture.export.agents_hint'), checked: state.mapForAgents,
           onSelect: () => void setMapForAgents(scope, repositoryId, !state.mapForAgents).catch((e) => { if (alive.current) setNotice(reason(e)); }) },
@@ -920,8 +920,10 @@ function GraphView(props: GraphViewProps) {
     {!kind && guided(place) && place.flow !== TRACED && graph && <NoteStrip onClose={close} onBack={back} text={t('architecture.notice.guide_gone')} />}
     {!kind && place.recent && graph && <NoteStrip icon="file-diff" label={t('architecture.changes.board')} onClose={close} onBack={back}
       text={t('architecture.changes.on_board', { count: oneIds.length })} />}
-    {choosingPage && <ExportPageDialog graph={graph} busy={exporting} onClose={() => setChoosingPage(false)}
-      onExport={(contents) => exportAs(ArchitectureExportFormat.HTML, 'architecture.html', contents)} />}
+    {choosingPage && <ExportPageDialog key={choosingPage} kind={choosingPage} graph={graph} busy={exporting} onClose={() => setChoosingPage('')}
+      onExport={(contents) => (choosingPage === 'json'
+        ? exportAs(ArchitectureExportFormat.JSON, 'architecture.json', contents)
+        : exportAs(ArchitectureExportFormat.HTML, 'architecture.html', contents))} />}
     <div class="arch-body">
       {chat && narrow && <div class="arch-cover">{chat}</div>}
       {place.list === WHOLE_ANSWER && answer && !(chat && narrow) && <WholeAnswer answer={answer} labels={labels} index={answer.walkthrough ? current : -1}
