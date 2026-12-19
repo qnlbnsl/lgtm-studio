@@ -315,10 +315,49 @@ var (
 	rsConst   = regexp.MustCompile(`^` + rsVisible + `(?:const|static)\s+(?:mut\s+)?([A-Z_][A-Z0-9_]*)\s*:`)
 	rsImpl    = regexp.MustCompile(`^(?:unsafe\s+)?impl(?:<[^>]*>)?\s+(?:!?[\w:<>, ']+\s+for\s+)?([\w:]+)`)
 	rsAttr    = regexp.MustCompile(`^#\[(?:\w+::)*(get|post|put|delete|patch|head|options)\(`)
-	rsRoute   = regexp.MustCompile(`^\.(route|nest)\(`)
+	rsRoute   = regexp.MustCompile(`\.(route|nest)\(`)
 	rsHandler = regexp.MustCompile(`\b(get|post|put|delete|patch|head|options)\(\s*([\w:]+)`)
 	rsServe   = regexp.MustCompile(`^(?:let\s+\w+\s*=\s*)?(?:axum::serve|HttpServer::new|warp::serve|rocket::build|Server::bind|actix_web::HttpServer::new)\b`)
 )
+
+// rustRoutes reads each .route("/path", get(handler)) and .nest("/prefix", router) of a line of
+// Rust. A line may hold several of them in a chain. The code starts at the offset at.
+func (s *lightScan) rustRoutes(line int, code []byte, at int) {
+	_, symbol := s.enclosing(line)
+	for from, steps := 0, 0; from < len(code) && steps < 16; steps++ {
+		match := rsRoute.FindSubmatchIndex(code[from:])
+		if match == nil {
+			return
+		}
+		open := from + match[1]
+		kind := string(code[from+match[2] : from+match[3]])
+		// The arguments of this call run to the next call of the chain on the line.
+		next := len(code)
+		if more := rsRoute.FindIndex(code[open:]); more != nil {
+			next = open + more[0]
+		}
+		from = next
+		route, ok := s.m.firstString(at+open, at+open+4)
+		if !ok || !strings.HasPrefix(route, "/") {
+			continue
+		}
+		args := code[open:next]
+		if kind == "nest" {
+			if comma := bytes.IndexByte(args, ','); comma >= 0 && len(s.f.Mounts) < maxMounts {
+				if name := string(pyName.Find(args[comma:])); name != "" {
+					s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: lastSegment(name, "::"), Prefix: architecture.NormalAddress(route), Line: line, Import: -1})
+				}
+			}
+			continue
+		}
+		for _, handler := range rsHandler.FindAllSubmatch(args, 8) {
+			s.f.endpoint(architecture.Endpoint{
+				Kind: architecture.KindHTTP, Method: verbWords[string(handler[1])], Address: architecture.NormalAddress(route),
+				Line: line, Symbol: lastSegment(string(handler[2]), "::"), Mount: symbol,
+			})
+		}
+	}
+}
 
 func (s *lightScan) rust(line int, code []byte, at, depth int) {
 	switch {
@@ -332,27 +371,12 @@ func (s *lightScan) rust(line int, code []byte, at, depth int) {
 		}
 		return
 	case code[0] == '.':
-		if match := rsRoute.FindSubmatch(code); match != nil {
-			texts := s.lineStrings(line)
-			if len(texts) == 0 || !strings.HasPrefix(texts[0], "/") {
-				return
-			}
-			if string(match[1]) == "nest" {
-				if comma := bytes.IndexByte(code, ','); comma >= 0 && len(s.f.Mounts) < maxMounts {
-					name := string(pyName.Find(code[comma:]))
-					s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: lastSegment(name, "::"), Prefix: architecture.NormalAddress(texts[0]), Line: line, Import: -1})
-				}
-				return
-			}
-			_, symbol := s.enclosing(line)
-			for _, handler := range rsHandler.FindAllSubmatch(code, 8) {
-				s.f.endpoint(architecture.Endpoint{
-					Kind: architecture.KindHTTP, Method: verbWords[string(handler[1])], Address: architecture.NormalAddress(texts[0]),
-					Line: line, Symbol: lastSegment(string(handler[2]), "::"), Mount: symbol,
-				})
-			}
-		}
+		s.rustRoutes(line, code, at)
 		return
+	}
+	if bytes.Contains(code, []byte(".route(")) || bytes.Contains(code, []byte(".nest(")) {
+		// Router::new().route("/health", get(health)) on one line.
+		s.rustRoutes(line, code, at)
 	}
 	owner := s.owner()
 	inside := owner != nil && depth == owner.depth+1

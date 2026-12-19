@@ -2,6 +2,7 @@ package langs
 
 import (
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/architecture"
@@ -175,6 +176,8 @@ func (s *jsScan) ident(i int) {
 		if s.p(i+1) == ':' {
 			s.routeObject(i)
 		}
+	case "return":
+		s.returnRouter(i)
 	case "require":
 		if s.p(i+1) == '.' && s.is(i+2, "main") && s.p(i+3) == chCompare {
 			s.f.entry(architecture.Entry{Kind: "program", Line: s.line(i), Symbol: s.curName()})
@@ -473,7 +476,7 @@ func (s *jsScan) plainCall(i int, word string) {
 		if args, _ := s.args(i + 1); len(args) > 0 {
 			prefix = s.propText(args[0].start, "prefix")
 		}
-		s.routers[target] = prefix
+		s.newRouter(target, prefix)
 		return
 	case "WebSocket", "EventSource":
 		if s.is(i-1, "new") {
@@ -777,7 +780,7 @@ func (s *jsScan) methodCall(i int, word string) {
 		s.renderCall(i)
 	case "Router":
 		if target := s.assignTarget(i - 2); target != "" && (name == "express" || s.serverLib()) {
-			s.routers[target] = ""
+			s.newRouter(target, "")
 		}
 	case "open":
 		if name == "indexedDB" {
@@ -899,7 +902,7 @@ func (s *jsScan) routeCall(i int, name string) {
 		return
 	}
 	if len(args) == 2 {
-		s.mount(i, literal, args[1])
+		s.mount(i, name, literal, args[1])
 		return
 	}
 	k := int(s.match[i+1]) + 1
@@ -920,8 +923,40 @@ func (s *jsScan) routeCall(i int, name string) {
 	}
 }
 
-// mount records that the router that an argument names is registered under a prefix.
-func (s *jsScan) mount(i int, prefix string, arg jsArg) {
+// newRouter records a router that the file creates, with the prefix that the router gives its
+// routes and the definition that creates it.
+func (s *jsScan) newRouter(target, prefix string) {
+	s.routers[target] = prefix
+	if outer := s.outerName(); outer != "" {
+		s.routerScope[target] = outer
+	} else {
+		delete(s.routerScope, target)
+	}
+}
+
+// returnRouter reads `return router` in a function that creates the router. Whoever mounts what
+// the function returns mounts the router, so the routes of the router are the function's routes.
+func (s *jsScan) returnRouter(i int) {
+	if s.kind(i+1) != tkIdent || s.line(i+1) != s.line(i) {
+		return
+	}
+	switch s.p(i + 2) {
+	case ';', '}', ')':
+	default:
+		if s.line(i+2) == s.line(i) {
+			return
+		}
+	}
+	name := s.text(i + 1)
+	scope, ok := s.routerScope[name]
+	if _, router := s.routers[name]; router && ok && scope == s.outerName() {
+		s.returnedBy[name] = scope
+	}
+}
+
+// mount records that the router that an argument names is registered under a prefix, on the
+// router or the application that the receiver names.
+func (s *jsScan) mount(i int, receiver, prefix string, arg jsArg) {
 	first := arg.start
 	if s.is(first, "await") {
 		first++
@@ -961,8 +996,9 @@ func (s *jsScan) mount(i int, prefix string, arg jsArg) {
 			name = binding.orig
 		}
 	}
-	if len(s.f.Mounts) < maxMounts && s.f.once("mount", name, prefix) {
-		s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: name, Prefix: architecture.NormalAddress(prefix), Line: s.line(i), Import: imp})
+	on := s.mountOf(receiver)
+	if len(s.f.Mounts) < maxMounts && s.f.once("mount", name, prefix, on) {
+		s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: name, Prefix: architecture.NormalAddress(prefix), Line: s.line(i), Import: imp, On: on})
 	}
 }
 
@@ -980,7 +1016,7 @@ func (s *jsScan) useCall(i int, name string) {
 		return
 	}
 	if literal, ok := s.address(args[0]); ok && strings.HasPrefix(literal, "/") && s.kind(args[0].start) == tkString {
-		s.mount(i, literal, args[len(args)-1])
+		s.mount(i, name, literal, args[len(args)-1])
 	}
 }
 
@@ -993,7 +1029,7 @@ func (s *jsScan) registerCall(i int, name string) {
 		return
 	}
 	if prefix := s.propText(args[1].start, "prefix"); strings.HasPrefix(prefix, "/") {
-		s.mount(i, prefix, args[0])
+		s.mount(i, name, prefix, args[0])
 	}
 }
 
@@ -1521,11 +1557,32 @@ func (s *jsScan) finish(lx *jsLexer) {
 		}
 		facts.Symbols = append(facts.Symbols, sym.Symbol)
 	}
-	if _, router := s.routers[s.defaultName]; router && s.defaultName != "" {
-		// A file that mounts this router by its default export cannot know its name here.
+	if len(s.returnedBy) > 0 {
+		// The routes of a router that a function returns are mounted wherever the function's
+		// result is mounted.
+		for at := range facts.Endpoints {
+			if scope, ok := s.returnedBy[facts.Endpoints[at].Mount]; ok {
+				facts.Endpoints[at].Mount = scope
+			}
+		}
+		for at := range facts.Mounts {
+			if scope, ok := s.returnedBy[facts.Mounts[at].On]; ok {
+				facts.Mounts[at].On = scope
+			}
+		}
+	}
+	if s.defaultName != "" && s.defaultName != defaultMount {
+		// A file that mounts this router, or the plugin function that holds these routes, by its
+		// default export cannot know its name here. A name that is a mount of this file is a router
+		// or an outer definition of the file, so it is the default export itself.
 		for at := range facts.Endpoints {
 			if facts.Endpoints[at].Mount == s.defaultName {
 				facts.Endpoints[at].Mount = defaultMount
+			}
+		}
+		for at := range facts.Mounts {
+			if facts.Mounts[at].On == s.defaultName {
+				facts.Mounts[at].On = defaultMount
 			}
 		}
 	}
@@ -1565,14 +1622,27 @@ func routeSegments(segments []string) string {
 	return "/" + strings.Join(out, "/")
 }
 
+// endpointRoute turns the folders of a route of the file system into the normal address of an
+// endpoint. A route that catches every path below a folder, such as [...nextauth], answers the
+// whole subtree, which an address that ends with a slash says.
+func endpointRoute(segments []string) string {
+	if n := len(segments); n > 0 && (strings.HasPrefix(segments[n-1], "[...") || strings.HasPrefix(segments[n-1], "[[...")) {
+		return strings.TrimSuffix(architecture.NormalAddress(routeSegments(segments[:n-1])), "/") + "/"
+	}
+	return architecture.NormalAddress(routeSegments(segments))
+}
+
 // pathFacts adds the screens and the addresses that the place of the file declares.
 func (s *jsScan) pathFacts() {
 	segments := strings.Split(s.file, "/")
 	last := len(segments) - 1
 	base := segments[last]
+	// The name of a route such as [...slug].ts holds dots of its own, so the extension starts at
+	// the first dot after the last bracket.
 	stem := base
-	if dot := strings.IndexByte(stem, '.'); dot > 0 {
-		stem = stem[:dot]
+	from := strings.LastIndexByte(stem, ']') + 1
+	if dot := strings.IndexByte(stem[from:], '.'); dot >= 0 && from+dot > 0 {
+		stem = stem[:from+dot]
 	}
 	folder := func(name string) int {
 		for at := 0; at < last; at++ {
@@ -1610,13 +1680,32 @@ func (s *jsScan) pathFacts() {
 		s.f.screen(architecture.Screen{Line: line, Symbol: symbol, Route: route, Label: label})
 	}
 	methods := func(route string) {
+		answered := map[string]bool{}
 		for _, sym := range s.syms {
-			switch sym.Name {
-			case "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS":
-				if sym.Exported {
-					s.f.endpoint(architecture.Endpoint{Kind: architecture.KindHTTP, Method: sym.Name, Address: architecture.NormalAddress(route), Line: sym.Line, Symbol: sym.Name, Doc: sym.Doc})
+			if sym.Exported && slices.Contains(routeVerbs, sym.Name) && !answered[sym.Name] {
+				answered[sym.Name] = true
+				s.f.endpoint(architecture.Endpoint{Kind: architecture.KindHTTP, Method: sym.Name, Address: route, Line: sym.Line, Symbol: sym.Name, Doc: sym.Doc})
+			}
+		}
+		// A method that is exported by a renamed export, from another module or from a
+		// destructuring, such as the handlers of NextAuth.
+		for _, verb := range routeVerbs {
+			if export, ok := s.verbExports[verb]; ok && !answered[verb] {
+				answered[verb] = true
+				s.f.endpoint(architecture.Endpoint{Kind: architecture.KindHTTP, Method: verb, Address: route, Line: export.line, Symbol: export.symbol})
+			}
+		}
+		if len(answered) == 0 {
+			// A file of routes without a method of its own answers whatever its default export or
+			// its fallback answers.
+			line, symbol := 1, ""
+			for _, sym := range s.syms {
+				if sym.Exported && (sym.Name == s.defaultName || sym.Name == "fallback") {
+					line, symbol = sym.Line, sym.Name
+					break
 				}
 			}
+			s.f.endpoint(architecture.Endpoint{Kind: architecture.KindHTTP, Address: route, Line: line, Symbol: symbol})
 		}
 	}
 	app, pages, routes := folder("app"), folder("pages"), folder("routes")
@@ -1625,13 +1714,13 @@ func (s *jsScan) pathFacts() {
 		screen(routeSegments(segments[app+1 : last]))
 		return
 	case app >= 0 && stem == "route":
-		methods(routeSegments(segments[app+1 : last]))
+		methods(endpointRoute(segments[app+1 : last]))
 		return
 	case routes >= 0 && strings.HasPrefix(stem, "+page") && s.single:
 		screen(routeSegments(segments[routes+1 : last]))
 		return
 	case routes >= 0 && stem == "+server":
-		methods(routeSegments(segments[routes+1 : last]))
+		methods(endpointRoute(segments[routes+1 : last]))
 		return
 	case pages >= 0 && last > pages+1 && segments[pages+1] == "api" && s.defaultName != "":
 		symbol := s.defaultName
@@ -1642,7 +1731,7 @@ func (s *jsScan) pathFacts() {
 			}
 		}
 		rest := append(append([]string{}, segments[pages+1:last]...), stem)
-		s.f.endpoint(architecture.Endpoint{Kind: architecture.KindHTTP, Address: architecture.NormalAddress(routeSegments(rest)), Line: line, Symbol: symbol})
+		s.f.endpoint(architecture.Endpoint{Kind: architecture.KindHTTP, Address: endpointRoute(rest), Line: line, Symbol: symbol})
 		return
 	case pages >= 0 && !isUpper(stem) && !strings.HasPrefix(stem, "_") && (s.single || s.defaultName != "" && component != nil):
 		rest := append(append([]string{}, segments[pages+1:last]...), stem)
