@@ -1,23 +1,60 @@
-.lead-voice { flex: none; min-width: 0; padding: var(--space-1) var(--space-3); font-size: var(--text-sm); }
-.lead-voice > section {
-  display: grid; gap: var(--space-2); padding: var(--space-3); max-height: 42dvh;
-  grid-template-columns: minmax(0, 1fr); overflow: auto; overflow-wrap: anywhere;
-  border-radius: var(--radius-md); background: var(--color-primary-soft);
+/* The voice button in a lead's message box. */
+.composer .voice-pick { width: 26px; height: 26px; padding: 0; justify-content: center; margin-left: auto; }
+.composer .voice-pick ~ .send { margin-left: 2px; }
+.composer .voice-pick[aria-pressed="true"] { background: var(--color-primary-soft); color: var(--color-primary); }
+.composer .voice-pick[aria-disabled="true"] { cursor: not-allowed; }
+.composer .voice-pick[aria-disabled="true"]:not([aria-pressed="true"]) { color: var(--color-faint); background: transparent; opacity: .6; }
+
+/* The call bar floats centred above the message box, on every screen. */
+.voice-float {
+  position: fixed; z-index: 46; transform: translateX(-50%); width: max-content;
+  max-width: calc(100vw - 2 * var(--space-3)); display: grid; justify-items: center; gap: 6px; pointer-events: none;
 }
-.lead-voice .row { gap: var(--space-2); flex-wrap: wrap; }
-.lead-voice section > button { justify-self: start; }
-.lead-voice select { min-width: 0; flex: 1 1 8em; }
-.lead-voice [role="alert"] { color: var(--color-error); }
-.voice-caption, .voice-details { max-height: 6em; white-space: pre-wrap; overflow: auto; }
-.voice-proposal { display: grid; gap: var(--space-2); background: var(--color-surface); padding: var(--space-2); border-radius: var(--radius-sm); }
+.voice-float > * { pointer-events: auto; max-width: 100%; }
+.voice-bar {
+  display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: 4px 4px 4px 14px;
+  border: 1px solid var(--color-line-strong); border-radius: 999px; background: var(--color-surface);
+  box-shadow: var(--shadow-2); font-size: var(--text-sm);
+}
+.voice-bar > .voice-mark { color: var(--color-muted); flex: none; }
+.voice-who { min-width: 0; max-width: 16rem; font-weight: var(--weight-medium); color: var(--color-text); }
+button.voice-who:hover { text-decoration: underline; }
+.voice-bar .select { width: auto; min-width: 0; max-width: 11rem; height: 30px; min-height: 30px; }
+.voice-bar .btn.primary { height: 30px; min-height: 30px; padding: 0 14px; border-radius: 999px; flex: none; }
+.voice-bar .voice-more { width: 30px; height: 30px; min-height: 30px; border-radius: 999px; flex: none; }
+.voice-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.voice-round {
+  width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 999px;
+  border: 1px solid var(--color-line-strong); background: var(--color-surface); color: var(--color-text);
+  transition: box-shadow var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease);
+}
+.voice-round:hover { background: var(--color-raised); }
+.voice-round[disabled] { color: var(--color-faint); cursor: default; }
+.voice-round[aria-pressed="true"] { color: var(--color-error); background: var(--color-selected); }
+.voice-round.hears { border-color: var(--color-success); box-shadow: 0 0 0 2px var(--color-success); }
+.voice-round.end { border-color: var(--color-error); background: var(--color-error); color: var(--color-primary-contrast); }
+.voice-round.end:hover { border-color: var(--color-error); background: var(--color-error); opacity: .9; }
+/* The bars move with the lead's voice and lie flat while it is silent. */
+.voice-wave { display: inline-flex; align-items: center; gap: 2px; height: 16px; flex: none; color: var(--color-primary); }
+.voice-wave i { width: 2px; height: 16px; border-radius: 1px; background: currentColor; transform: scaleY(calc(.18 + var(--lead, 0) * var(--k))); transition: transform 90ms linear; }
+.voice-wave i:nth-child(1) { --k: .45; }
+.voice-wave i:nth-child(2) { --k: .8; }
+.voice-wave i:nth-child(3) { --k: 1; }
+.voice-wave i:nth-child(4) { --k: .7; }
+.voice-wave i:nth-child(5) { --k: .5; }
+.voice-bar.connecting .voice-wave { color: var(--color-faint); animation: voice-wait 1.2s ease-in-out infinite; }
+@keyframes voice-wait { 50% { opacity: .35; } }
+.voice-note {
+  width: min(28rem, calc(100vw - 2 * var(--space-3))); padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-line-strong); border-radius: var(--radius-md); background: var(--color-surface);
+  box-shadow: var(--shadow-2); font-size: var(--text-sm); overflow-wrap: anywhere;
+}
+.voice-note[role="alert"] { color: var(--color-error); }
+.voice-proposal { display: grid; gap: var(--space-2); }
+.voice-proposal .row { gap: var(--space-2); }
 .voice-evidence { max-height: 18dvh; overflow: auto; white-space: pre-wrap; }
 .voice-evidence > div { padding: var(--space-2); }
 .voice-evidence > div:last-child { border-left: 3px solid currentColor; }
-.voice-dock {
-  position: fixed; z-index: 46; padding: 0;
-  top: calc(4rem + env(safe-area-inset-top)); right: max(var(--space-3), env(safe-area-inset-right));
-  width: min(28rem, 94vw); background: var(--color-surface); box-shadow: var(--shadow-2);
-  border: 1px solid var(--color-border); border-radius: var(--radius-md);
-}
-.voice-dock > section { max-height: min(70dvh, 34rem); overscroll-behavior: contain; }
-.voice-dock section > .row:first-child { position: sticky; top: 0; background: var(--color-surface); border-radius: var(--radius-sm); padding: var(--space-1); }
+/* The end of a thread scrolls clear of the bar. */
+:root.voice-on .thread { padding-bottom: calc(var(--space-3) + 52px); }
+:root.voice-on .mc-thread { padding-bottom: calc(var(--space-4) + 52px); }
