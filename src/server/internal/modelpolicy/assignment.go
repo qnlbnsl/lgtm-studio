@@ -24,7 +24,7 @@ func WorkRequest(role v1.AgentRole, workArea v1.ModelWorkArea, c linkv1.WorkerCo
 			return md.Request{}, ErrAssignment
 		}
 	}
-	kind := map[v1.AgentRole]md.Kind{v1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT: md.RepositoryAgent, v1.AgentRole_AGENT_ROLE_PROJECT_LEAD: md.ProjectLead, v1.AgentRole_AGENT_ROLE_TEAM_LEAD: md.TeamLead, v1.AgentRole_AGENT_ROLE_BUILDER: md.Builder, v1.AgentRole_AGENT_ROLE_TEST_WRITER: md.TestWriter, v1.AgentRole_AGENT_ROLE_REVIEWER: md.Reviewer}[role]
+	kind := map[v1.AgentRole]md.Kind{v1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT: md.RepositoryAgent, v1.AgentRole_AGENT_ROLE_PROJECT_LEAD: md.ProjectLead, v1.AgentRole_AGENT_ROLE_TEAM_LEAD: md.TeamLead, v1.AgentRole_AGENT_ROLE_EXPLORER: md.Builder, v1.AgentRole_AGENT_ROLE_BUILDER: md.Builder, v1.AgentRole_AGENT_ROLE_TEST_WRITER: md.TestWriter, v1.AgentRole_AGENT_ROLE_REVIEWER: md.Reviewer}[role]
 	key := md.Key{Kind: kind, Area: area(workArea), Complexity: md.Complexity(strings.ToLower(strings.TrimPrefix(c.String(), "WORKER_COMPLEXITY_")))}
 	if key.Group() == md.Leads {
 		key.Complexity = md.ComplexityNone
@@ -40,6 +40,20 @@ func WorkRequest(role v1.AgentRole, workArea v1.ModelWorkArea, c linkv1.WorkerCo
 		return r, ErrAssignment
 	}
 	return r, nil
+}
+
+// ResumeTaskRequest rejects stale claims before a restart can bind a second
+// author to submitted work. Dispatch checks the claim again before transport.
+func (s *Service) ResumeTaskRequest(ctx context.Context, tx *store.Tx, agent, task string) (ResolveRequest, error) {
+	var claimed bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM tasks
+WHERE id=$1 AND state='claimed' AND holder_agent_id=$2)`, task, agent).Scan(&claimed); err != nil {
+		return ResolveRequest{}, err
+	}
+	if !claimed {
+		return ResolveRequest{}, ErrAssignment
+	}
+	return s.TaskRequest(ctx, tx, task)
 }
 
 // TaskRequest derives classification and relationships from saved board data.

@@ -733,6 +733,8 @@ WHERE t.id = ANY($1) ORDER BY s.number, t.number`, task.DependsOn)
 func kindsOf(role string) []int32 {
 	other := int32(linkv1.TaskKind_TASK_KIND_OTHER)
 	switch role {
+	case "explorer":
+		return nil
 	case "builder":
 		return []int32{int32(linkv1.TaskKind_TASK_KIND_BUILD), other}
 	case "test_writer":

@@ -469,6 +469,13 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
         {efforts.map((o) => <option key={o.id} value={o.id}>{o.label || o.id}</option>)}
       </select>)}
   </>;
+  const machineSelect = <select id={prefix + '-machine'} class="select" value={clientId} disabled={phase !== 'idle'}
+    onChange={(e) => { const value = e.currentTarget.value; edit(() => { if (scan.data) setGoal(undefined); setClientId(value); setPick({ permissionLevel: pick.permissionLevel }); }); }}>
+    {machines.map((m) => <option key={m.id} value={m.id} disabled={m.status !== 'online'}>{m.name}</option>)}
+  </select>;
+  // A direct import shows its choice as labelled facts, grouped under the button each group belongs to.
+  const setupShown = direct && !scan.loading && !scan.error;
+  const inventory = scan.data?.inventory;
   const firstMessage = field(prefix + '-goal', t('repositories.page.first_message'), <textarea id={prefix + '-goal'} class="textarea" rows={saved || canChat ? 3 : 9} style="max-height:36dvh;overflow-y:auto;resize:vertical" value={goal}
     onInput={(e) => { const value = e.currentTarget.value; edit(() => setGoal(value)); }} />);
   return <form class="col" style="gap:var(--space-3);padding:var(--space-4);overflow:auto;min-height:0" aria-busy={phase !== 'idle'}
@@ -492,25 +499,55 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
       <strong>Studio</strong>
       <span>No saved setup was found on {scan.data?.inventory?.branch} at {scan.data?.inventory?.head.slice(0, 8)}. Start an import to survey this repository.</span>
     </div>}
-    {field(prefix + '-machine', t('repositories.page.run_on'), <select id={prefix + '-machine'} class="select" value={clientId} disabled={phase !== 'idle'}
-      onChange={(e) => { const value = e.currentTarget.value; edit(() => { if (scan.data) setGoal(undefined); setClientId(value); setPick({ permissionLevel: pick.permissionLevel }); }); }}>
-      {machines.map((m) => <option key={m.id} value={m.id} disabled={m.status !== 'online'}>{m.name}</option>)}
-    </select>)}
-    {direct && !scan.loading && !scan.error && <div class="col" style="gap:var(--space-3);overflow-wrap:anywhere">
+    {!setupShown && field(prefix + '-machine', t('repositories.page.run_on'), machineSelect)}
+    {setupShown && <div class="col setup-recap">
       <strong>{canChat ? 'Basic setup saved' : basic ? 'Finish basic setup' : 'Set up this repository'}</strong>
-      <span>{canChat ? scan.data?.inventory?.basicSetup || scan.data?.basicPublication ? 'Import when you need it, or send a message below.' :
+      {basic && <span>{canChat ? inventory?.basicSetup || scan.data?.basicPublication ? 'Import when you need it, or send a message below.' :
         'The setup commit is on lgtm-studio-import locally. You can import later or send a message below.' :
-        basic ? 'Retry to recover the setup commit on lgtm-studio-import.' :
-        <>Studio will map the code and write a repository guide. You choose what else to import. Skipping saves only the basic setup without running an agent.</>}</span>
-      <span class="muted">Local branch · {scan.data?.inventory?.branch} at {scan.data?.inventory?.head.slice(0, 8)} → lgtm-studio-import</span>
-      {scan.data?.inventory?.importGithubRepository && <span>After review, Studio will push the full import to {scan.data.inventory.importGithubRepository} on GitHub and merge a pull request into {scan.data.inventory.branch} when repository rules allow. Your local checkout stays unchanged.</span>}
-      {scan.data && <BasicPublication data={scan.data} busy={phase !== 'idle'} act={decide} />}
-      {scan.data?.inventory?.localImportDelivery && <span>After review, Studio will merge a full import into {scan.data.inventory.branch} if the local branch is clean and unchanged.</span>}
-      {choosing && <>
-        <label class="row"><input type="checkbox" checked={manualLead} disabled={phase !== 'idle'}
-          onChange={e => setManualLead(e.currentTarget.checked)} /> Choose the import lead</label>
-        {manualLead ? leadFields(prefix + '-import', false) : <span class="muted">Import lead · Planning · High complexity</span>}
-      </>}
+        'Retry to recover the setup commit on lgtm-studio-import.'}</span>}
+      <dl class="dl">
+        <dt><label for={prefix + '-machine'}>{t('repositories.page.run_on')}</label></dt><dd>{machineSelect}</dd>
+        <dt>Local branch</dt>
+        <dd class="branch-route">
+          <span class="input mono"><span class="truncate">{inventory?.branch} · {inventory?.head.slice(0, 8)}</span></span>
+          <span class="branch-route-arrow" aria-label="to">→</span>
+          <span class="input mono"><span class="truncate">lgtm-studio-import</span></span>
+        </dd>
+      </dl>
+      {/* The skip consequence is the Skip for now group below, so the publication shows only once it has a state. */}
+      {scan.data && (basic || scan.data.basicPublication) && <BasicPublication data={scan.data} busy={phase !== 'idle'} act={decide} />}
+      {choosing && <section aria-label="Start import">
+        <span class="label">Start import</span>
+        <dl class="dl">
+          <dt>Agent</dt><dd>Maps the code and writes a repository guide. You choose what else to import.</dd>
+          {inventory?.importGithubRepository && <>
+            <dt>After review</dt><dd>Pushes the full import to {inventory.importGithubRepository} on GitHub and merges a pull request into {inventory.branch} when repository rules allow</dd>
+            <dt>Local checkout</dt><dd>Stays unchanged</dd>
+          </>}
+          {inventory?.localImportDelivery && <>
+            <dt>After review</dt><dd>Merges the full import into {inventory.branch} if the local branch is clean and unchanged</dd>
+          </>}
+          <dt>Import lead</dt>
+          <dd class="row" style="flex-wrap:wrap;gap:var(--space-3)">
+            {!manualLead && <span>Planning · High complexity</span>}
+            <button type="button" class="link" aria-pressed={manualLead} disabled={phase !== 'idle'}
+              onClick={() => setManualLead(on => !on)}>{manualLead ? 'Use the default lead' : 'Choose the import lead'}</button>
+          </dd>
+        </dl>
+        {manualLead && leadFields(prefix + '-import', false)}
+      </section>}
+      {!basic && <section aria-label="Skip for now">
+        <span class="label">Skip for now</span>
+        <dl class="dl">
+          <dt>Agent</dt><dd>None runs. Saves only the basic setup.</dd>
+          {inventory?.importGithubRepository ? <>
+            <dt>Pushes</dt><dd>Only .lgtm/studio.json to lgtm-studio-import on {inventory.importGithubRepository}</dd>
+            <dt>Merge</dt><dd>You decide who merges it</dd>
+          </> : <>
+            <dt>Setup commit</dt><dd>Stays on lgtm-studio-import locally</dd>
+          </>}
+        </dl>
+      </section>}
       <div class="row" style="flex-wrap:wrap;gap:var(--space-2)">
         {choosing && <button type="button" class="btn primary" disabled={phase !== 'idle' || (manualLead && !choice) ||
           (!!scan.data && !scan.data.inventory?.basicSetup && ['pushing', 'merging', 'merged'].includes(scan.data.basicPublication))}

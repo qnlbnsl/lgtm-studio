@@ -452,7 +452,7 @@ pageTest('skip creates basic setup and later starts the project without a reposi
   await expect.poll(() => calls.length).toBe(1);
   calls[0]!.reply({ directImport: true, inventory });
   await expect(column.getByLabel('First message', exact)).toHaveCount(0);
-  await expect(column.getByText(/push the full import to acme\/shop on GitHub/)).toBeVisible();
+  await expect(column.getByText(/Pushes the full import to acme\/shop on GitHub/)).toBeVisible();
   await column.getByRole('button', { name: 'Skip for now' }).click();
   await expect.poll(() => calls.length).toBe(2);
   expect(calls[1]!.body).toMatchObject({ action: 'skip_import', head, expectedBranch: 'main', basicDestination: 'acme/shop' });

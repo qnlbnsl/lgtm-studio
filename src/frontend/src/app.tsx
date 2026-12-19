@@ -18,6 +18,7 @@ import { FailedClientRequestKind } from '@lgtm/api/clients';
 import {
   Icon, cx, clamp, store, update, useStore, useRoute, useQuery, go, href, ago, useNow, useKey, useMedia, HOUR, isMac, live, guardStore, engineWrite, refusal, refuse, swap, parseRoute,
 } from './lib';
+import { holdSideSlot, setSideSlot } from './side-slot';
 import {
   seed, emptyState, projectOf, repoOf, agentOf, teamOf, teamName, teamsOf, agentsOfTeam, leadOf, answerableRequests, ownerDecisions, pendingProposals, importRetries, agentStatus, projectStatus,
   KIND_LABEL, requestLabel, routeForRequest, routeForAgent, legacyChatPath, byId, agentLabel, machineOf, HARNESSES, selectHarnessCatalog, questionsView, MAIN, isMain,
@@ -723,7 +724,11 @@ function RealProjectShell({ s, lead, column, label, route, home, tabrow, flush, 
   const scope = server.captureSession();
   const narrow = useMedia('(max-width: 1100px)');
   const pane = s.ui.mcPane || (home ? 'talk' : 'doc');
-  const talk = narrow ? pane === 'talk' : !!s.prefs.panelOpen;
+  // A view such as Architecture can draw its own conversation in the column of a wide window, in place of the agent.
+  // A narrow window shows one half at a time, so the view keeps its conversation over itself there.
+  const viewSide = !narrow && s.ui.sideView ? s.ui.sideView : null;
+  const talk = narrow ? pane === 'talk' : !!s.prefs.panelOpen || !!viewSide;
+  useEffect(() => (narrow ? undefined : holdSideSlot()), [narrow]);
   // The native browser closes its tabs on unmount. Keep it beside the chat
   // on both repository and project views so the owner can share an open tab.
   const { path } = route;
@@ -766,8 +771,9 @@ function RealProjectShell({ s, lead, column, label, route, home, tabrow, flush, 
   return <div ref={root} class={cx('mc', narrow && 'narrow', narrow && browser && talk && 'browser-split')}>
     {tabrow}
     <div ref={cols} class={cx('mc-cols', !both && 'solo')} style={resizable && s.prefs.talkWidth ? { '--talk-w': s.prefs.talkWidth + 'px' } : undefined}>
-      {talk && <section ref={talkEl} class="mc-talk" aria-label={label ?? lead?.name}>
-        {column ?? (scope && lead && <RealAgentThread key={lead.id} s={s} agent={lead} scope={scope} />)}
+      {talk && <section ref={talkEl} class="mc-talk" aria-label={viewSide ? viewSide.label : label ?? lead?.name}>
+        {viewSide ? <div key={viewSide.id} class="mc-side-slot" ref={setSideSlot} />
+          : column ?? (scope && lead && <RealAgentThread key={lead.id} s={s} agent={lead} scope={scope} />)}
         {resizable && <Resizer side="right" label={tx('mission.project_shell.resize_the_conversation')} tip={false}
           value={widths.talk} min={320} max={Math.max(320, widths.all - 360)} reset={null} onChange={(v) => act.setPref('talkWidth', v)} />}
       </section>}

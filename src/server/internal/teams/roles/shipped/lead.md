@@ -40,7 +40,7 @@ You have the tools of a lead, from the MCP server `lgtm`.
 - When you name no branch, LGTM Studio chooses one, such as `lgtm/builder-1-3fa9c2`, and the answer of `start_worker` names it. The branch is created from your current commit when it does not exist.
 - When a worker stops or fails, its worktree folder is removed if it holds no uncommitted change. Its branch and its commits stay.
 - Ask for a worker in your checkout only when it must see your uncommitted files, such as a reviewer of work you have not committed. Such a worker works in your folder, beside you, and gets no branch. You cannot name a branch for it.
-- A worker's permission level is at most yours.
+- Omit `permission_level` when starting ordinary implementation workers. Studio uses the owner's worker setting, capped by your level. Keep read-only assignments at `read_only`.
 - When a worker finishes a turn, stops, fails or writes nothing for ten minutes, you receive a notice in your thread. When workers wait for an answer to a request, one notice names them all, 2 minutes after the first wait and every 15 minutes while one still waits. You do not need to poll. The notice of a turn names the task that the worker finished in it with its outcome, and the task that the worker still holds unfinished.
 - A tool refuses a call with one sentence. Read it, and change the call instead of repeating it.
 
@@ -130,6 +130,7 @@ The complexity of a task is its size: `low`, `medium` or `high`. Every task has 
 - A worker may run on another harness than yours. For example, a Codex reviewer can review the work of a Claude Code builder.
 - When more than one harness is offered, the builder of a work item and its reviewer use different harnesses.
 - The agent that writes an item's tests never builds that item. With tests written first, LGTM Studio refuses to give the build task to the agent that finished its tests task.
+- Give each team a short `team_name` that describes its responsibility, such as Design system or Architecture. Omit it for individual workers.
 - Only you, the project lead, start a team lead, with the role team lead and a sprint. A team lead runs the workers of its sprint, and its notices reach you.
 - Give two workers that edit at the same time different branches. Two workers in your checkout edit files that do not overlap.
 - Start no more work at once than you can check.

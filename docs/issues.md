@@ -4850,7 +4850,11 @@ The second turn succeeded when the adapter reported the root.
 It failed with the same reason when the adapter reported an existing subfolder.
 The comparison in `src/client/internal/runner/acp.go` requires the same directory identity.
 The start report handler in `src/client/internal/runner/acp_wire.go` also uses this error for a different session.
-A fix should restore the agent's working directory between turns and preserve the check for a replaced checkout.
+On 2026-12-19, two more failures followed commands in frontend subfolders.
+The client now sets `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR` for Claude Code through the Agent Client Protocol.
+Claude returns to the original working directory after each command.
+The client still checks the directory identity on every turn.
+Interactive terminal sessions retain their own navigation.
 This affects the client in both personal and shared installations.
 
 ## 2355. The Codex renewal test expects a stale revision
@@ -5627,7 +5631,136 @@ The build now includes the web address package in its list of allowed files.
 The image test checks the same list.
 Where: `deploy/server.Dockerfile.dockerignore` and `deploy/test/server-image.sh`.
 
-## 2467. Voice could report a blocked microphone before the Mac showed a prompt
+## 2467. Team builders ask for routine commands during automatic review
+
+Found on 2026-12-19 during an import.
+A team lead could select the file editing mode for a builder and override the owner's automatic command review.
+This caused repeated prompts for commands that listed and read files.
+
+The server now applies the owner's worker setting to a team's builders and test writers.
+A request for file editing uses automatic review when the owner has selected it.
+The lead's effective permission remains the ceiling.
+Read-only assignments and explicit requests to ask before every change keep their restrictions.
+The owner can still change an individual agent's level while it runs.
+
+Where: `src/server/internal/agents/workers.go` and `src/server/internal/agents/levels_test.go`.
+
+## 2468. Repository discovery agents appear as builders
+
+Found on 2026-12-19 during an import.
+The opening assignment and server both required a builder for read-only discovery.
+The first four discovery workers took the names that belonged to the first four builders.
+
+The server now requires an explorer for each discovery assignment.
+An explorer cannot take a board task or receive permission to write.
+A team name describes its work and survives a change of lead.
+
+The role checks are in `src/server/internal/teams/discovery.go` and `src/server/internal/agents/workers.go`.
+
+## 2469. An import lead cannot resume after a client update removes its checkout
+
+Found on 2026-12-19 during an import.
+A client update removed the clean worktree after the lead integrated a team's commits.
+The server then forgot the worktree path.
+A new launch correctly refused the advanced branch because its tip differed from the original import commit.
+
+The client now keeps the checkout across both client updates and machine restarts.
+The server can resume the lead at the saved path with the existing folder checks.
+A fresh import still checks the original commit.
+
+Where: `src/client/internal/runner/worktree.go` and `src/client/internal/runner/worktree_start_point_test.go`.
+
+## 2470. A builder restart blocks the independent review of submitted work
+
+Found on 2026-12-19 during an import.
+A client update tried to restart a builder after its task entered review.
+Studio reserved the task again and refused the launch before dispatch.
+The reviewer then saw a second author whose model had never been observed.
+The refusal incorrectly blamed the machine's list of available models.
+
+A resume now requires the task to remain claimed by that worker.
+If a task launch fails validation before its first dispatch, Studio cancels only that reservation.
+An uncertain dispatch still requires reconciliation.
+The original author and the requirement for independent review stay intact.
+
+Where: `src/server/internal/agents/model_resume.go`, `src/server/internal/agents/model_dispatch.go` and `src/server/internal/modelpolicy/`.
+
+## 2471. A compromised voice add-on could send work without the owner
+
+Found on 2026-12-19 during the redesign of the voice call.
+On 2026-12-19, the owner chose a hands-free call with no approval card for spoken questions and instructions.
+The voice add-on decides which spoken words become a question or an instruction for a lead.
+An add-on with altered code could send work to a lead that nobody asked for.
+Today only the built-in voice add-ons can run, so the risk is limited to their own code and provider.
+Outside voice add-ons must stay unavailable until Studio verifies and isolates them, as the voice design requires.
+That work should also decide which tool requests still need a question card in the waiting answers.
+Sharing messages from another chat already needs one.
+Where: `src/server/internal/voice/call.go` and `src/frontend/src/screens/lead-voice.tsx`.
+
+## 2472. The call no longer shows its warning before it starts
+
+Found on 2026-12-19 during the redesign of the voice call.
+On 2026-12-19, the owner removed the warning text from the call bar and its settings.
+The voice design said that a hands-free call starts after a warning that nearby speech can send instructions.
+The Add-ons page still lists what the voice add-on may do and where it sends speech.
+A later change could show the warning once, when the owner turns on a voice add-on.
+Where: `src/frontend/src/screens/lead-voice.tsx` and `src/frontend/src/screens/addons-page.tsx`.
+
+## 2473. Two browser specs fail on the base branch
+
+Found on 2026-12-19 while checking the voice call bar.
+Both specs fail on `dev` without the voice change, on desktop and phone.
+`e2e/agent-views.spec.ts` "lead controls send the displayed turn and stop without the thread" waits for a Stopping state that never shows.
+`e2e/interactive-mode.spec.ts` "Start repository agent sends the run mode that its form shows" finds no run mode control on desktop.
+Where: `src/frontend/e2e/agent-views.spec.ts` and `src/frontend/e2e/interactive-mode.spec.ts`.
+
+## 2474. A repository guide fails review for a screen named none
+
+Found on 2026-12-19 during an import.
+A team recorded that its assignment had no screens.
+The inventory parser treated each word of the explanation as a screen identifier.
+Review kept demanding a mockup for the guide until the sprint paused.
+
+The inventory reader now recognizes an answer of none with an optional explanation in parentheses.
+This also applies to saved inventories.
+Explicit screen lists and approved screen counts still require evidence.
+
+Where: `src/server/internal/board/import_execution.go`.
+
+## 2475. Three voice call unit tests fail on the base branch
+
+Found on 2026-12-19 while merging the Architecture header redesign.
+All three fail on `dev` without that change.
+"opens the microphone only after ready" and "retains the old call on a refused handoff" wait for a live call that never starts.
+"keeps a hands-free call on its lead across screens" finds no button with the text it looks for.
+The voice call moved into a floating bar on 2026-12-19, and the tests may still expect the earlier controls.
+What must hold: the voice call unit tests pass on `dev`.
+Where: `src/frontend/test/lead-voice.test.ts` and `src/frontend/src/screens/lead-voice.tsx`.
+It does not block the move.
+
+## 2476. A direct import cannot save a design before the repository chat exists
+
+Found on 2026-12-19.
+In Personal and Connect, a direct import can begin before the repository chat exists.
+The server looked up that chat before checking the design file.
+It refused even a valid file and left the design at revision zero.
+The import now resolves the durable folder through the active project, repository and machine.
+The regression test saves the first revision and reads it back through the agent link.
+
+Where: `src/server/internal/mockups/tools.go`.
+
+## 2477. An import team checks a simulated page when its sandbox lacks a browser
+
+Found on 2026-12-19.
+The sandbox can contain Playwright without a browser.
+A simulated page cannot establish that a control works in Chromium.
+The team instructions now explain how to prepare a private browser when allowed.
+They also cover checking the matching saved revision in Studio when local Chromium is unavailable.
+An unsaved page still needs local browser evidence or a later check of its saved version.
+
+Where: `src/server/internal/board/teams.go` and `src/server/internal/teams/roles/shipped/`.
+
+## 2478. Voice could report a blocked microphone before the Mac showed a prompt
 
 On 2026-12-19, the connected Mac app showed a permission error without either consent prompt.
 Studio was missing from the microphone list in System Settings.

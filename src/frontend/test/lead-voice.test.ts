@@ -1,9 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { VoiceInputSchema, VoiceOutputSchema, type VoiceOutput } from '@lgtm/api/voice_call';
+import { store } from '../src/lib';
 import { VoiceCall } from '../src/server/lead-voice';
 import { h, render } from 'preact';
-import { VoiceHost, VoicePanel } from '../src/screens/lead-voice';
+import { VoiceButton, VoiceDecisionCard, VoiceHost, useVoiceDecisions } from '../src/screens/lead-voice';
 import { watchAddons } from '../src/server/addons';
 vi.mock('../src/server/addons', () => ({ watchAddons: vi.fn() }));
 
@@ -41,6 +42,7 @@ function setup() {
     sampleRate = 24000; currentTime = 0; audioWorklet = { addModule };
     close = close;
     resume = async () => {};
+    createAnalyser() { return { connect() {}, disconnect() {}, getFloatTimeDomainData(samples: Float32Array) { samples.fill(0); } }; }
     createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
     createBuffer() { return { getChannelData: () => new Float32Array(2), duration: 1 }; }
     createBufferSource() { return { connect() {}, start() {}, stop }; }
@@ -191,34 +193,40 @@ it('keeps a hands-free call on its lead across screens and respects requests for
   const listThreadItems = vi.fn(async () => ({ items: [{ number: 8n, content: { case: 'text', value: 'Full original message' } }] }));
   const scope = { url: location.origin, signal: new AbortController().signal, isCurrent: () => true, clients: { agents: { sendMessage, listThreadItems } } };
   const el = document.createElement('div');
+  const previous = store.state;
   const scroll = HTMLElement.prototype.scrollIntoView;
   HTMLElement.prototype.scrollIntoView = vi.fn();
   document.body.append(el);
   try {
-    const s = { agents: [] } as any;
-    const screen = (id?: string) => render(h(VoiceHost, { s }, id ?
-      h(VoicePanel, { scope, level: 'studio', agent: { id, name: 'Alice', role: 'chat' }, viewport: {current: null} } as any) : null), el);
+    const s = store.state = { agents: [] } as any;
+    function Composer({ id }: {id: string}) {
+      return h('div', {class: 'composer-wrap'},
+        useVoiceDecisions(id).map(d => h(VoiceDecisionCard, {d})),
+        h(VoiceButton, { ready: true, scope, level: 'studio', agent: { id, name: 'Alice', role: 'chat' }, viewport: {current: null} } as any));
+    }
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([new DOMRect()] as unknown as DOMRectList);
+    const screen = (id?: string) => render(h(VoiceHost, { s }, id ? h(Composer, {id}) : null), el);
     screen('a');
-    const button = (text: string) => [...el.querySelectorAll('button')].find(b => b.textContent?.includes(text))!;
-    button('Voice').click();
-    await vi.waitFor(() => expect(el.textContent).toContain('OpenAI'));
+    const button = (text: string) => [...el.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') || b.textContent) === text)!;
+    button('Voice call').click();
+    await vi.waitFor(() => expect(button('Voice settings')).toBeTruthy());
+    button('Voice settings').click();
+    await vi.waitFor(() => expect(el.textContent).toContain('GPT Live'));
     expect(el.textContent).not.toContain('Grok');
     expect(f.media).not.toHaveBeenCalled();
-    button('Start hands-free call').click();
+    button('Start').click();
     await vi.waitFor(() => expect(FakeSocket.connections.length).toBe(2));
     const ws = FakeSocket.connections[1]!;
     ws.onopen();
     expect(ws.sent[0]?.payload).toMatchObject({ case: 'start', value: { handsFree: true } });
     ws.receive(ready());
     await vi.waitFor(() => expect(el.textContent).toContain('Listening'));
-    ws.receive(create(VoiceOutputSchema, {payload: {case: 'proposal', value: {
-      proposalId: 'p', agentId: 'a', kind: 'send_instruction', text: 'Check the build', title: 'Alice',
-    }}}).payload);
-    await vi.waitFor(() => expect(el.textContent).toContain('Check the build'));
-    expect(sendMessage).not.toHaveBeenCalled();
-    const send = button('Send');
-    send.click();
-    send.click();
+    const dispatch = create(VoiceOutputSchema, {payload: {case: 'proposal', value: {
+      proposalId: 'p', agentId: 'a', kind: 'dispatch_work', text: 'Check the build', title: 'Alice',
+    }}}).payload;
+    ws.receive(dispatch);
+    ws.receive(dispatch);
     await vi.waitFor(() => expect(ws.sent.at(-1)?.payload).toMatchObject({ case: 'receipt', value: { accepted: true } }));
     expect(sendMessage).toHaveBeenCalledOnce();
     expect(sendMessage.mock.calls[0]?.[0]).toMatchObject({ agentId: 'a', text: 'Check the build' });
@@ -226,17 +234,15 @@ it('keeps a hands-free call on its lead across screens and respects requests for
       ws.receive(create(VoiceOutputSchema, {payload: {case: 'proposal', value: {
         proposalId, agentId, kind, text: 'Project status', title: 'Project 2', messageNumber: '8',
       }}}).payload);
-    proposal('p2', 'send_instruction', 'b');
-    await vi.waitFor(() => expect(el.textContent).toContain('Project 2'));
     sendMessage.mockRejectedValueOnce(new Error('timeout'));
-    button('Send').click();
+    proposal('p2', 'dispatch_work', 'b');
     await vi.waitFor(() => expect(el.textContent).toContain('Delivery is uncertain'));
     el.querySelector<HTMLButtonElement>('[role="alert"] button[aria-label="Dismiss error"]')!.click();
     await vi.waitFor(() => expect(el.querySelector('[role="alert"]')).toBeNull());
     expect(ws.readyState).toBe(1);
-    expect(ws.sent.at(-1)?.payload).toMatchObject({ case: 'receipt', value: { proposalId: 'p' } });
-    button('Send').click();
-    await vi.waitFor(() => expect(ws.sent.at(-1)?.payload).toMatchObject({ case: 'receipt', value: { proposalId: 'p2', accepted: true } }));
+    expect(ws.sent.at(-1)?.payload).toMatchObject({ case: 'receipt', value: { proposalId: 'p2', accepted: false } });
+    proposal('retry', 'dispatch_work', 'b');
+    await vi.waitFor(() => expect(ws.sent.at(-1)?.payload).toMatchObject({ case: 'receipt', value: { proposalId: 'retry', accepted: true } }));
     expect(sendMessage.mock.calls[2]?.[0]).toMatchObject({ agentId: 'b', text: 'Project status' });
     expect(sendMessage.mock.calls[1]?.[1].headers).toEqual(sendMessage.mock.calls[2]?.[1].headers);
     expect(sendMessage.mock.calls[0]?.[1].headers).not.toEqual(sendMessage.mock.calls[2]?.[1].headers);
@@ -246,8 +252,8 @@ it('keeps a hands-free call on its lead across screens and respects requests for
     expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledOnce();
     expect(listThreadItems.mock.calls[0]?.[0]).toMatchObject({ agentId: 'b', before: 9n });
     button('Dismiss').click();
-    await vi.waitFor(() => expect(button('Share excerpts once')).toBeTruthy());
-    button('Share excerpts once').click();
+    await vi.waitFor(() => expect(button('Allow')).toBeTruthy());
+    button('Allow').click();
     expect(ws.sent.at(-1)?.payload).toMatchObject({ case: 'receipt', value: { proposalId: 'read', accepted: true } });
     expect(sendMessage).toHaveBeenCalledTimes(3);
     proposal('p4', 'switch_handoff', 'b');
@@ -256,7 +262,7 @@ it('keeps a hands-free call on its lead across screens and respects requests for
     other.onopen();
     expect(other.sent[0]?.payload).toMatchObject({ case: 'start', value: { agentId: 'b', previousAgentId: 'a', previousVoice: 'marin' } });
     other.receive(ready('coral'));
-    await vi.waitFor(() => expect(el.textContent).toContain('coral'));
+    await vi.waitFor(() => expect(el.querySelector('.voice-who')?.textContent).toBe('Project 2'));
     other.receive(create(VoiceOutputSchema, {payload: {case: 'proposal', value: {
       proposalId: 'return', kind: 'switch_return_to_lead',
     }}}).payload);
@@ -265,7 +271,7 @@ it('keeps a hands-free call on its lead across screens and respects requests for
     back.onopen();
     expect(back.sent[0]?.payload).toMatchObject({ case: 'start', value: { agentId: 'a', previousAgentId: '', previousVoice: 'coral' } });
     back.receive(ready());
-    await vi.waitFor(() => expect(el.textContent).toContain('marin'));
+    await vi.waitFor(() => expect(el.querySelector('.voice-who')?.textContent).toBe('Alice'));
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
     document.dispatchEvent(new Event('visibilitychange'));
     hidden.mockRestore();
@@ -301,20 +307,22 @@ it('keeps a hands-free call on its lead across screens and respects requests for
     }}}).payload);
     expect(back.readyState).toBe(3);
     expect(f.track.stop).toHaveBeenCalledOnce();
-    await vi.waitFor(() => expect(button('Voice')).toBeTruthy());
+    await vi.waitFor(() => expect(button('Voice call')).toBeTruthy());
 
-    button('Voice').click();
-    await vi.waitFor(() => expect(button('Start hands-free call')).toBeTruthy());
+    button('Voice call').click();
+    await vi.waitFor(() => expect(button('Start')).toBeTruthy());
     vi.stubGlobal('studioVoice', { requestMicrophone: async () => 'denied' });
-    button('Start hands-free call').click();
+    button('Start').click();
     const retry = FakeSocket.connections.at(-1)!;
     retry.onopen();
     retry.receive(ready());
     await vi.waitFor(() => expect(el.querySelector('[role="alert"]')?.textContent).toContain('System Settings'));
     el.querySelector<HTMLButtonElement>('[role="alert"] button[aria-label="Dismiss error"]')!.click();
     await vi.waitFor(() => expect(el.querySelector('[role="alert"]')).toBeNull());
-    expect(button('Start hands-free call')).toBeTruthy();
+    expect(button('Start')).toBeTruthy();
   } finally {
+    store.state = previous;
+    vi.restoreAllMocks();
     HTMLElement.prototype.scrollIntoView = scroll;
     render(null, el);
     el.remove();

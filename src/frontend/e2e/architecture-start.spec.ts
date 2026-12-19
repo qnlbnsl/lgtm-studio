@@ -6,7 +6,7 @@
 // support/architecture-site.ts). A job stands still until the check moves it with `site.control.advance()`.
 import { ArchitectureAnalysis as Analysis, ArchitectureFailureKind as FailureKind, ArchitectureJobStage as Stage, ArchitectureJobState as JobState } from '@lgtm/api/architecture';
 import { expect, type Page } from '@playwright/test';
-import { architectureSample as sample, architectureTest as test, shot, type ArchitectureSite } from './support/architecture-site';
+import { architectureSample as sample, architectureTest as test, graphDetails, shot, type ArchitectureSite } from './support/architecture-site';
 
 const exact = { exact: true };
 const arch = (page: Page) => page.locator('section.arch');
@@ -203,6 +203,10 @@ test('an agent without boundaries leaves a folder map marked incomplete, and Ret
   await expect.poll(() => site.control.jobs().length).toBe(1);
   site.control.advance(20);
 
+  // The path at the top of the map marks the map incomplete and offers Retry. Its details say why.
+  await expect(page.locator('.archb-bar')).toContainText('Folder map available · Analysis incomplete');
+  await expect(page.locator('.archb-bar').getByRole('button', { name: 'Retry', ...exact })).toBeVisible();
+  await graphDetails(page);
   const strip = page.getByRole('status', { name: 'Folder map available · Analysis incomplete', ...exact });
   await expect(strip).toBeVisible();
   await expect(strip).toContainText('refused the agent\'s boundaries 2 times');
@@ -220,6 +224,8 @@ test('an agent without boundaries leaves a folder map marked incomplete, and Ret
   site.control.advance(20);
   await expect.poll(() => site.control.state(repository).job?.state).toBe(JobState.SUCCEEDED);
   await expect(page.getByRole('status', { name: 'Folder map available · Analysis incomplete', ...exact })).toHaveCount(0);
+  await expect(page.locator('.archb-bar')).not.toContainText('Analysis incomplete');
+  await graphDetails(page);
   await expect(page.locator('.arch-fresh')).toContainText('The agent reviewed the boundaries.');
   expect(site.control.jobs()).toHaveLength(2);
 });
@@ -228,6 +234,7 @@ test('an agent without boundaries never replaces a good map', async ({ page, sit
   const repository = sample.saved.id;
   await page.goto(site.page(repository));
   // An older saved graph has no analysis, and its flag decides: the agent reviewed it, and nothing says it is incomplete.
+  await graphDetails(page);
   await expect(page.locator('.arch-fresh')).toContainText('The agent reviewed the boundaries.');
   await expect(page.getByRole('status', { name: /Analysis incomplete|Descriptions incomplete/ })).toHaveCount(0);
   const before = site.control.state(repository).graph!.id;
@@ -258,7 +265,8 @@ test('the graph is readable while the agent describes the files, and the progres
   const job = site.control.state(repository).job!;
   expect(job.stage).toBe(Stage.DESCRIBING);
   await expect(arch(page)).toHaveAttribute('data-phase', 'graph');
-  const strip = page.getByRole('status', { name: 'Map available · Descriptions incomplete', ...exact });
+  // The path at the top of the map marks the descriptions incomplete while the agent writes them.
+  const strip = page.locator('.archb-bar .archb-head-badge').filter({ hasText: 'Map available · Descriptions incomplete' });
   await expect(strip).toBeVisible();
   await expect(page.locator('.arch-strip.run')).toContainText(`0 of ${job.descriptionsRequired} described`);
   await shot(page, test.info(), 'analysis-describing');
@@ -287,7 +295,7 @@ test('two repositories do not see the graph of each other', async ({ page, site 
   await expect(page.locator('.archb-card[data-id="a:cli"]')).toBeVisible();
   await expect(page.locator('.archb-card[data-id="a:web"]')).toHaveCount(0);
   // The scan alone says that no agent reviewed the boundaries.
-  await expect(arch(page)).toContainText('The boundaries follow the folders, and no agent reviewed them.');
+  await expect(await graphDetails(page)).toContainText('The boundaries follow the folders, and no agent reviewed them.');
 
   // The first repository still holds its own graph, and the third still has none.
   expect(site.control.state(sample.saved.id).graph!.id).toBe(saved);

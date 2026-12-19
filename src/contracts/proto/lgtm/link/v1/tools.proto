@@ -358,8 +358,9 @@ message StartWorkerRequest {
   optional string model_id = 4 [deprecated = true];
   // The effort identifier, at most 128 bytes. Absent for the adapter default.
   optional string effort_id = 5 [deprecated = true];
-  // The permission level, at most the lead's. Absent for automatic review, or for the lead's
-  // level when that is narrower.
+  // Omit for the owner's worker setting, capped by the lead's effective level.
+  // For builders and test writers started by a team lead, the owner chooses between
+  // edit without asking and automatic review. Read-only and ask restrictions still apply.
   optional PermissionLevel permission_level = 6;
   // A branch for a worktree of the worker's own, at most 255 bytes. Absent for a worker that
   // works in its lead's folder.
@@ -396,6 +397,8 @@ message StartWorkerRequest {
   bool read_only_boundary = 19;
   // Optional named assignment for a read-only scout during import discovery.
   string discovery_part = 20;
+  // Short name of the team when starting a team lead. A replacement inherits the existing name.
+  string team_name = 21;
 }
 
 // StartWorkerResult names the worker that the server stored and is starting.
@@ -630,6 +633,8 @@ enum WorkerRole {
   WORKER_ROLE_REVIEWER = 3;
   // The worker leads a team for one sprint, with workers of its own. Only a project lead starts it.
   WORKER_ROLE_TEAM_LEAD = 4;
+  // A read-only worker that investigates a discovery assignment and reports findings.
+  WORKER_ROLE_EXPLORER = 5;
 }
 
 // WorkerComplexity is how demanding a worker's task is. The server's selection registry turns it

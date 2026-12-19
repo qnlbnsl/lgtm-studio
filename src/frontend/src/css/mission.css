@@ -38,6 +38,8 @@ button.mc-count:hover { text-decoration: underline; }
 /* A dragged width replaces the picked one. The view on the right always keeps 360 pixels. */
 .mc-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: min(var(--talk-w, clamp(440px, 42%, 560px)), calc(100% - 360px)) minmax(0, 1fr); }
 .mc-talk { display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; }
+/* A view that draws its own conversation in the column, such as Architecture, draws it into this slot. */
+.mc-side-slot { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 /* A command an agent gave, with the button that pastes it into the terminal. */
 .mc-prose .cmd { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; justify-items: start; }
 .mc-prose .cmd > pre { justify-self: stretch; margin: 0; }

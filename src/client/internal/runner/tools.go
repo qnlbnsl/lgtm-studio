@@ -465,6 +465,7 @@ func enumWord(name, prefix string) string {
 }
 
 var workerRoles = map[string]linkv1.WorkerRole{
+	"explorer":    linkv1.WorkerRole_WORKER_ROLE_EXPLORER,
 	"builder":     linkv1.WorkerRole_WORKER_ROLE_BUILDER,
 	"test_writer": linkv1.WorkerRole_WORKER_ROLE_TEST_WRITER,
 	"reviewer":    linkv1.WorkerRole_WORKER_ROLE_REVIEWER,
@@ -555,7 +556,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 		if refusal == "" {
 			clearEmptyOptionalText(request.ProtoReflect())
 			if name == "start_worker" && request.GetStartWorker().Role == 0 {
-				return nil, "The argument role must be builder, test_writer, reviewer or team_lead."
+				return nil, "The argument role must be explorer, builder, test_writer, reviewer or team_lead."
 			}
 		}
 		return request, refusal
@@ -666,7 +667,7 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 	case "start_worker":
 		role, known := workerRoles[text(arguments.Role)]
 		if !known {
-			return nil, "The argument role must be builder, test_writer, reviewer or team_lead."
+			return nil, "The argument role must be explorer, builder, test_writer, reviewer or team_lead."
 		}
 		start := &linkv1.StartWorkerRequest{
 			Role: role, Task: text(arguments.Task), Harness: text(arguments.Harness),
@@ -807,11 +808,12 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"or in your checkout beside you. Returns its identifier, its name, the branch of its worktree, and the harness, "+
 			"model, effort and model resolution it starts with. Studio resolves the saved task classification or the "+
 			"explicit ad hoc classification. An exact user choice requires a structured grant.", map[string]any{
-			"role": map[string]any{"type": "string", "enum": []string{"builder", "test_writer", "reviewer", "team_lead"},
+			"role": map[string]any{"type": "string", "enum": []string{"explorer", "builder", "test_writer", "reviewer", "team_lead"},
 				"description": "The worker's role. Only a project lead starts a team lead, with sprint_id. A team lead runs " +
 					"the workers of its sprints."},
+			"team_name": str("For a team lead, a short name for the work, such as Design system. Omit on other roles."),
 			"discovery_part": map[string]any{"type": "string", "enum": []string{"products", "dependencies", "interface", "tests"},
-				"description": "The assignment for a read-only import scout during Define. Omit on other work."},
+				"description": "Required for role explorer during import Define. Use read_only, in_lead_checkout, read_only_boundary and read_only_scouting. Omit on other roles."},
 			"sprint_id": str("The sprint of a team lead. Absent for another role."),
 			"task": map[string]any{"type": "string", "maxLength": 32768, "description": "The worker's task. It is the worker's first message. " +
 				"With task_id it may be empty. When it is not empty, it follows the task's brief."},
@@ -829,7 +831,7 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"model_id":  str("The model. Absent for LGTM Studio's choice by complexity."),
 			"effort_id": str("The effort. Absent for LGTM Studio's choice by complexity."),
 			"permission_level": map[string]any{"type": "string", "enum": []string{"read_only", "ask_before_every_change",
-				"edit_without_asking", "automatic_review", "full_access"}, "description": "At most your own level. Absent for automatic_review, or your level when that is narrower."},
+				"edit_without_asking", "automatic_review", "full_access"}, "description": "Omit for normal work. Studio uses the owner's worker setting, capped by your level. Use read_only for discovery and read-only reviews. edit_without_asking covers file edits only and can prompt for commands."},
 			"branch": str("The branch of the worker's worktree. Absent for a branch that LGTM Studio chooses."),
 			"in_lead_checkout": map[string]any{"type": "boolean", "description": "True for a worker that works in your checkout " +
 				"beside you and makes no worktree. Not with branch."},
@@ -966,7 +968,7 @@ func addModelToolFields(schema map[string]any, message protoreflect.MessageDescr
 		case "classification_revision":
 			properties[name] = map[string]any{"type": "integer", "minimum": 0, "description": "The saved classification revision."}
 		case "read_only_boundary":
-			properties[name] = map[string]any{"type": "boolean", "description": "Only for scouting builders with read_only_scouting and no writes_code. Omit for reviewers. Use permission_level read_only for a read-only review."}
+			properties[name] = map[string]any{"type": "boolean", "description": "Required for explorers. Use read_only_scouting without writes_code. Omit for reviewers. Use permission_level read_only for a read-only review."}
 		case "whole_flow_review":
 			properties[name] = map[string]any{"type": "boolean", "description": "The classification boundary for this work."}
 		case "continuation", "author_continuation", "continuations":

@@ -38,9 +38,14 @@
 
 /* A graph: its head, the strips, what leads the board, the lists, the board and the question field. */
 .arch-graph { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
-.arch-head { display: flex; align-items: baseline; gap: var(--space-3); min-width: 0; padding: var(--space-2) var(--space-3) 0; }
-.arch-head h2 { flex: none; max-width: 100%; margin: 0; overflow: hidden; font-size: var(--text-lg); font-weight: var(--weight-strong); text-overflow: ellipsis; white-space: nowrap; }
-.arch-head p { min-width: 0; margin: 0; overflow: hidden; font-size: var(--text-sm); text-overflow: ellipsis; white-space: nowrap; }
+/* The state of the graph sits in the path at the top left of the map. Its button opens the summary, the commit and the
+   analysis in a card under the path. */
+.arch-head-more { display: flex; flex: none; }
+.arch-head-pop { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; display: grid; gap: var(--space-2); width: min(520px, calc(100vw - 2 * var(--space-4))); max-height: min(70vh, 520px); padding: var(--space-2); overflow: auto;
+  border: 1px solid var(--color-line-strong); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-2); }
+.arch-head-summary { margin: 0; padding: 0 var(--space-1); line-height: var(--leading-body); }
+.arch-head-pop .arch-fresh, .arch-head-pop .arch-strip { border: 0; border-radius: var(--radius-sm); }
+.archb-head-badge { flex: none; gap: 4px; }
 .arch-fresh { padding: var(--space-1) var(--space-3); border-bottom: 1px solid var(--color-line); font-size: var(--text-sm); color: var(--color-muted); }
 .arch-fresh.stale { background: var(--color-warn-soft); color: var(--color-warn); }
 .arch-fresh.offline { background: var(--color-raised); }
@@ -191,30 +196,32 @@ button.arch-row-main:hover:not([disabled]) { background: var(--color-raised); }
 .arch-ask-row .input { flex: 1; min-width: 0; }
 .arch-ask-about { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); font-size: var(--text-sm); }
 
-/* The floating chat button of the website stands in the corner under the board. While it is shown, the question
-   field ends before it and is at least as high as it, so the button covers neither a control nor the board.
-   The button stays in that corner when the conversation beside the board brings a second message field. */
-body:has(.studio-launch) .arch-ask {
+/* The floating chat button of the website stands in the bottom right corner. While the conversation is on the page,
+   beside the board or over it on a phone, its question field ends before the button and is at least as high as it.
+   In the column beside the views the field is far from the button. */
+body:has(.studio-launch) .arch .arch-ask {
   min-height: calc(var(--space-12) + var(--space-4) + var(--space-2));
   padding-right: calc(max(var(--space-4), env(safe-area-inset-right)) + var(--space-12) + var(--space-3));
   padding-bottom: max(var(--space-2), env(safe-area-inset-bottom));
 }
 .main:has(.arch .arch-ask) ~ .studio-launch { bottom: max(var(--space-4), env(safe-area-inset-bottom)); }
 
-/* Focus mode gives the room of the head and of the freshness strip to the board. */
-.arch.focus .arch-head, .arch.focus .arch-fresh { display: none; }
+/* The guide in the card over the map scrolls inside the card, which ends under the path. */
+.archb-dock > * { flex: 0 1 auto; min-height: 0; overflow: auto; }
+.archb-dock .arch-guide, .archb-dock .arch-guide:has(.arch-edit-step) { max-height: none; }
 
 /* A page that is tight, such as one beside another pane: the tools show their icons. */
 @container arch (max-width: 900px) {
   .arch-tool > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .arch-head p { display: none; }
   .arch-strip .arch-progress { display: none; }
   .arch-strip-row { flex-wrap: wrap; }
 }
 
 /* A phone: a list is a sheet over the lower part of the board, and it closes when a row is chosen. */
 @media (max-width: 860px) {
-  .arch-list { position: absolute; z-index: 7; right: 0; bottom: 0; left: 0; width: auto; max-height: 82%; border-top: 1px solid var(--color-line-strong); border-right: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-2); }
+  /* The sheet covers the islands of the board, and its last row stays clear of the floating chat button. */
+  body:has(.studio-launch) .arch-list-body { padding-bottom: calc(var(--space-4) + var(--space-12)); }
+  .arch-list { position: absolute; z-index: 12; right: 0; bottom: 0; left: 0; width: auto; max-height: 82%; border-top: 1px solid var(--color-line-strong); border-right: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; box-shadow: var(--shadow-2); }
   .arch-start { padding: var(--space-4) var(--space-4) 88px; }
   .arch-ask-row > svg { display: none; }
 }

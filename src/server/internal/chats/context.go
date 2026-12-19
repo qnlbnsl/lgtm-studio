@@ -158,7 +158,7 @@ ORDER BY t.state IN ('done', 'dropped'), s.number DESC, t.number`)
 		return "", err
 	}
 	workers, err := briefList(ctx, tx, projectID, 2*1024, `
-SELECT name FROM agents WHERE project_id = $1 AND role IN ('team_lead', 'builder', 'test_writer', 'reviewer')
+SELECT name FROM agents WHERE project_id = $1 AND role IN ('team_lead', 'explorer', 'builder', 'test_writer', 'reviewer')
 ORDER BY name, id`)
 	if err != nil {
 		return "", err

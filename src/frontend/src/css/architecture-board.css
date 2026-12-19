@@ -3,9 +3,17 @@
 
 /* ---- the view ------------------------------------------------------------ */
 .archb { container: archb / inline-size; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; height: 100%; background: var(--color-bg); }
-.archb-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-2); min-height: var(--tabrow); padding: var(--space-1) var(--inset); border-bottom: 1px solid var(--color-line); }
+
+/* ---- the islands over the canvas -------------------------------------------
+   The canvas takes the whole view. The path, the tools, the guide, the legend and the zoom float over it, so no row of
+   controls takes its height. The board fits its picture clear of the path and of the rail of tools. */
+.archb-island { position: absolute; z-index: 6; display: flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-1); }
+/* An island with an open menu or popover rises over the other islands and over the details sheet of a phone. */
+.archb-island:has(.menu, [aria-expanded="true"]) { z-index: 30; }
+.archb-bar { z-index: 8; top: var(--space-3); left: var(--space-3); flex-wrap: nowrap; max-width: calc(100% - 2 * var(--space-3) - 120px); min-height: 34px; padding: 2px 6px 2px 3px; }
+.archb-bar > .btn, .archb-bar > .badge { flex: none; }
 .archb-up .icon { flex: none; }
-.archb-crumbs { flex: 1 1 140px; min-width: 0; overflow: hidden; }
+.archb-crumbs { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .archb-crumbs ol { display: flex; align-items: center; gap: 2px; min-width: 0; margin: 0; padding: 0; list-style: none; }
 .archb-crumbs li { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; }
 .archb-crumbs li:last-child { flex-shrink: 0; max-width: 100%; }
@@ -13,9 +21,34 @@
 button.archb-crumb:hover { background: var(--color-raised); color: var(--color-text); }
 .archb-crumb.here { color: var(--color-text); font-weight: var(--weight-strong); }
 .archb-crumb-sep { flex: none; color: var(--color-line-strong); }
-/* The tools of the page stay in the row of the path while they fit there. The path takes the room that is left, and the zoom keeps its corner. */
-.archb-tools { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; flex: 0 1 auto; gap: var(--space-1) var(--space-2); min-width: 0; }
-.archb-zoom { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-left: auto; }
+/* The tools of the page are a rail of icons down the left edge. Each one says its name on hover, as a tooltip. */
+.archb-tools { top: calc(var(--space-3) + 34px + var(--space-2)); left: var(--space-3); flex-direction: column; padding: 3px; }
+.archb-tools .btn.btn { justify-content: center; width: 32px; height: 32px; padding: 0; }
+.archb-tools .btn:not(.primary) { border-color: transparent; background: transparent; color: var(--color-muted); }
+.archb-tools .btn:not(.primary):hover, .archb-tools .btn:not(.primary)[aria-expanded="true"] { background: var(--color-raised); color: var(--color-text); }
+.archb-tools .btn:not(.primary)[aria-pressed="true"] { background: var(--color-selected); color: var(--color-text); }
+.archb-tools .btn.primary[aria-pressed="true"] { background: var(--color-primary-hover); border-color: var(--color-primary-hover); }
+.archb-tools .btn > span:not(.count) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.archb-tools .btn .count { position: absolute; top: -3px; right: -3px; min-width: 15px; height: 15px; padding: 0 3px; font-size: 10px; line-height: 15px; }
+.archb-rail-sep { flex: none; width: 20px; height: 1px; margin: 3px 0; background: var(--color-line); }
+/* The search field and the filters open beside the rail. */
+.archb-search.compact { flex: none; min-width: 0; }
+.archb-search-fly { position: absolute; z-index: 20; top: -4px; left: calc(100% + 10px); width: min(300px, 70vw); padding: 3px; border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); box-shadow: var(--shadow-2); }
+.archb-search-fly .archb-search-pop { left: -4px; }
+@media (min-width: 861px) { .archb-tools .archb-filter-pop { top: -4px; left: calc(100% + 10px); right: auto; } }
+
+/* The guide of a tour, a flow, a finding or an answer is a card at the bottom left. */
+.archb-dock { position: absolute; z-index: 7; left: var(--space-3); bottom: var(--space-3); display: flex; flex-direction: column; width: min(460px, calc(100% - 2 * var(--space-3) - 200px)); min-width: min(300px, calc(100% - 2 * var(--space-3))); max-height: calc(100% - 2 * var(--space-3) - 48px); }
+.archb-dock:empty { display: none; }
+.archb-dock > * { max-height: 100%; border: 1px solid var(--color-line); border-radius: var(--radius-md); box-shadow: var(--shadow-2); }
+.archb-dock .arch-guide-top, .archb-dock .arch-strip-row { flex-wrap: wrap; }
+.archb-dock .arch-guide-steps { flex: 0 1 auto; flex-wrap: wrap; min-width: 0; }
+
+/* The corner holds the legend of the lines, the way onward and the zoom, above the floating chat button of the website. */
+.archb-corner { position: absolute; z-index: 6; right: var(--space-3); bottom: var(--space-3); display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-2); pointer-events: none; }
+body:has(.studio-launch) .archb-corner { bottom: calc(var(--space-4) + var(--space-12) + var(--space-2)); }
+.archb-corner > .archb-island { position: static; pointer-events: auto; }
+.archb-zoom { display: inline-flex; align-items: center; gap: 2px; flex: none; }
 .archb-zoom .num { min-width: 40px; text-align: center; font-size: var(--text-sm); color: var(--color-muted); }
 
 .archb-stage { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; }
@@ -128,8 +161,8 @@ button.archb-crumb:hover { background: var(--color-raised); color: var(--color-t
 
 /* ---- what lies over the canvas, and the foot under it ------------------------ */
 .archb-busy { position: absolute; z-index: 2; right: var(--space-3); top: var(--space-3); display: flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-surface); box-shadow: var(--shadow-1); font-size: var(--text-xs); color: var(--color-muted); }
-.archb-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-3); flex: none; min-height: 28px; padding: 2px var(--inset); border-top: 1px solid var(--color-line); font-size: var(--text-xs); color: var(--color-muted); }
-.archb-legend { display: flex; align-items: center; flex: 1 1 auto; gap: var(--space-3); min-width: 0; overflow: hidden; }
+.archb-foot { gap: var(--space-2); padding: 2px var(--space-2); font-size: var(--text-xs); color: var(--color-muted); }
+.archb-legend { flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--space-1) var(--space-2); font-size: var(--text-xs); color: var(--color-muted); }
 .archb-legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .archb-key-line { fill: none; stroke: var(--color-line-strong); stroke-width: 1.5px; }
 .archb-key-line.inferred { stroke-dasharray: 6 5; }
@@ -144,15 +177,28 @@ button.archb-crumb:hover { background: var(--color-raised); color: var(--color-t
 .archb-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); border: 0; white-space: nowrap; }
 ul.archb-sr { list-style: none; }
 
-/* A window that cannot hold the path, the tools and the zoom in one row gives the tools a row of their own. */
-@container archb (max-width: 1100px) {
-  .archb-tools { order: 3; flex: 1 1 100%; justify-content: flex-start; }
+/* A phone: the tools are a row under the path, the guide stands above the zoom, and the legend gives its room to the map. */
+@container archb (max-width: 620px) {
+  .archb-bar { max-width: calc(100% - 2 * var(--space-2)); }
+  .archb-bar, .archb-tools { left: var(--space-2); }
+  .archb-bar { top: var(--space-2); }
+  .archb-tools { top: calc(var(--space-2) + 34px + var(--space-2)); right: var(--space-2); flex-direction: row; flex-wrap: wrap; }
+  .archb-rail-sep { display: none; }
+  .archb-search-fly { top: calc(100% + 8px); left: 0; }
+  .archb-legend { display: none; }
+  .archb-zoom .num { display: none; }
+  .archb-corner { right: var(--space-2); }
+  .archb-dock { left: var(--space-2); right: var(--space-2); width: auto; min-width: 0; bottom: calc(var(--space-2) + 48px); }
+  body:has(.studio-launch) .archb-dock { bottom: calc(var(--space-4) + var(--space-12) + var(--space-2) + 48px); }
+}
+/* The rail's tooltips stand to the right of a button, and under it while the rail is a row. */
+@media (hover: hover) {
+  .archb-tools [data-tip]:hover::after, .archb-tools [data-tip]:focus-visible::after { top: 50%; left: calc(100% + 8px); transform: translateY(-50%); }
 }
 @container archb (max-width: 620px) {
-  .archb-legend { display: none; }
-  .archb-foot:not([data-more]) { display: none; }
-  .archb-up > span, .archb-zoom .num { display: none; }
-  .archb-tools .archb-search { flex: 1 1 160px; }
+  @media (hover: hover) {
+    .archb-tools [data-tip]:hover::after, .archb-tools [data-tip]:focus-visible::after { top: calc(100% + 6px); left: 50%; transform: translateX(-50%); }
+  }
 }
 
 /* ---- the shell: a panel beside the board, or a sheet at its foot on a phone ---- */

@@ -327,9 +327,11 @@ export function Menu({ trigger, items, align = 'start', side = 'bottom', class: 
   const activeIndex = list.findIndex((it, i) => (it.id ?? i) === active);
   const place = () => {
     const r = btn.current!.getBoundingClientRect(); const m = menu.current!.getBoundingClientRect();
-    let left = align === 'end' ? r.right - m.width : r.left;
+    // A menu of a rail of tools opens beside its button, on the side away from the rail.
+    const beside = side === 'right' && r.right + 4 + m.width <= innerWidth - 8;
+    let left = beside ? r.right + 6 : align === 'end' ? r.right - m.width : r.left;
     left = clamp(left, 8, innerWidth - m.width - 8);
-    let top = side === 'top' ? r.top - m.height - 4 : r.bottom + 4;
+    let top = beside ? r.top : side === 'top' ? r.top - m.height - 4 : r.bottom + 4;
     if (top + m.height > innerHeight - 8) top = Math.max(8, r.top - m.height - 4);
     if (top < 8) top = 8;
     setPos({ left, top });
@@ -1382,8 +1384,9 @@ export function Attachments({ files, onRemove, onOriginal, sent }: AttachmentsPr
   </div>;
 }
 // `bare` leaves out the status line above the box. The send button then stops a working agent.
-export interface ComposerProps { s: State; agentId: Id; center?: boolean | undefined; bare?: boolean; leadActions?: LeadActions }
-export function Composer({ s, agentId, center, bare = false, leadActions }: ComposerProps) {
+// `voice` is the voice button of a lead's message box. It sits just before the send buttons.
+export interface ComposerProps { s: State; agentId: Id; center?: boolean | undefined; bare?: boolean; leadActions?: LeadActions; voice?: ComponentChildren }
+export function Composer({ s, agentId, center, bare = false, leadActions, voice }: ComposerProps) {
   const a = agentOf(s, agentId); const key = 'thread:' + agentId;
   const [, bump] = useState(0); const [picking, setPicking] = useState(false); const [ctx, setCtx] = useState<ContextChoice[]>([]);
   const [files, setFiles] = useState<Attachment[]>([]); const [over, setOver] = useState(false); const fileIn = useRef<HTMLInputElement>(null);
@@ -1658,6 +1661,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
         </button>}
         {leadActions ? <>
           {choiceMenus}
+          {voice}
           {cancelTurn !== undefined && <button type="button" class="send stop" disabled={!leadActions.canCancel} aria-label={tx('ui.composer.stop_this_reply')} data-tip={tx('ui.composer.stop_this_reply')} data-tip-side="left" onClick={() => leadActions.cancel(cancelTurn)}>
             <Icon name="square" size={12} />
           </button>}
@@ -1670,6 +1674,7 @@ export function Composer({ s, agentId, center, bare = false, leadActions }: Comp
         <Menu class="pick" side="top" label={tx('ui.composer.model')} trigger={<><span>{a.model}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('ui.composer.model_from_the_next_turn') }, ...(liveMode.on ? a.models || [] : h.models).map((m: any) => ({ label: m.label || m.id || m, checked: (m.id || m) === a.model, disabled: chatLive.busy('agent:' + a.id), onSelect: () => act.setAgentConfig(a.id, { model: m.id || m }) }))]} />
         <Menu class="pick" side="top" label={tx('ui.composer.effort')} trigger={<><span>{a.effort}</span><Icon name="chevron-down" size={12} /></>} items={[{ heading: tx('ui.composer.effort_from_the_next_turn') }, ...(liveMode.on ? a.efforts || [] : h.efforts).map((m: any) => ({ label: m.label || m.id || m, checked: (m.id || m) === a.effort, disabled: chatLive.busy('agent:' + a.id), onSelect: () => act.setAgentConfig(a.id, { effort: m.id || m }) }))]} />
         <ContextMeter key={a.id} a={a} />
+        {voice}
         {pending
           ? <button type="button" class="send stop" disabled={chatLive.busy('agent:' + agentId)} aria-label={tx('ui.composer.stop_this_reply')} data-tip={tx('ui.composer.stop_this_reply')} data-tip-side="left" onClick={() => act.stopReply(agentId)}>
             <Icon name="square" size={12} />

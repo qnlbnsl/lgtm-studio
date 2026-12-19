@@ -87,7 +87,10 @@ INSERT INTO import_options(project_id) VALUES('p1');`)
 			return err
 		}
 		checkPreview(team)
-		if err = b.StartTeam(ctx, tx, lead, builder1, sprint); err != nil {
+		if !strings.Contains(team, "read_design_record kind preview with clicks") || !strings.Contains(team, "Check the commit matches") {
+			t.Fatal("missing browser fallback for teams without local Chromium")
+		}
+		if err = b.StartTeam(ctx, tx, lead, builder1, sprint, ""); err != nil {
 			return err
 		}
 		advanceImport(t, b, ctx, tx, sprint, "decompose", "One interactive preview with local fixtures.")

@@ -231,6 +231,8 @@ const (
 	WorkerRole_WORKER_ROLE_REVIEWER WorkerRole = 3
 	// The worker leads a team for one sprint, with workers of its own. Only a project lead starts it.
 	WorkerRole_WORKER_ROLE_TEAM_LEAD WorkerRole = 4
+	// A read-only worker that investigates a discovery assignment and reports findings.
+	WorkerRole_WORKER_ROLE_EXPLORER WorkerRole = 5
 )
 
 // Enum value maps for WorkerRole.
@@ -241,6 +243,7 @@ var (
 		2: "WORKER_ROLE_TEST_WRITER",
 		3: "WORKER_ROLE_REVIEWER",
 		4: "WORKER_ROLE_TEAM_LEAD",
+		5: "WORKER_ROLE_EXPLORER",
 	}
 	WorkerRole_value = map[string]int32{
 		"WORKER_ROLE_UNSPECIFIED": 0,
@@ -248,6 +251,7 @@ var (
 		"WORKER_ROLE_TEST_WRITER": 2,
 		"WORKER_ROLE_REVIEWER":    3,
 		"WORKER_ROLE_TEAM_LEAD":   4,
+		"WORKER_ROLE_EXPLORER":    5,
 	}
 )
 
@@ -4173,8 +4177,9 @@ type StartWorkerRequest struct {
 	//
 	// Deprecated: Marked as deprecated in lgtm/link/v1/tools.proto.
 	EffortId *string `protobuf:"bytes,5,opt,name=effort_id,json=effortId,proto3,oneof" json:"effort_id,omitempty"`
-	// The permission level, at most the lead's. Absent for automatic review, or for the lead's
-	// level when that is narrower.
+	// Omit for the owner's worker setting, capped by the lead's effective level.
+	// For builders and test writers started by a team lead, the owner chooses between
+	// edit without asking and automatic review. Read-only and ask restrictions still apply.
 	PermissionLevel *PermissionLevel `protobuf:"varint,6,opt,name=permission_level,json=permissionLevel,proto3,enum=lgtm.link.v1.PermissionLevel,oneof" json:"permission_level,omitempty"`
 	// A branch for a worktree of the worker's own, at most 255 bytes. Absent for a worker that
 	// works in its lead's folder.
@@ -4213,6 +4218,8 @@ type StartWorkerRequest struct {
 	ReadOnlyBoundary bool `protobuf:"varint,19,opt,name=read_only_boundary,json=readOnlyBoundary,proto3" json:"read_only_boundary,omitempty"`
 	// Optional named assignment for a read-only scout during import discovery.
 	DiscoveryPart string `protobuf:"bytes,20,opt,name=discovery_part,json=discoveryPart,proto3" json:"discovery_part,omitempty"`
+	// Short name of the team when starting a team lead. A replacement inherits the existing name.
+	TeamName      string `protobuf:"bytes,21,opt,name=team_name,json=teamName,proto3" json:"team_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4387,6 +4394,13 @@ func (x *StartWorkerRequest) GetReadOnlyBoundary() bool {
 func (x *StartWorkerRequest) GetDiscoveryPart() string {
 	if x != nil {
 		return x.DiscoveryPart
+	}
+	return ""
+}
+
+func (x *StartWorkerRequest) GetTeamName() string {
+	if x != nil {
+		return x.TeamName
 	}
 	return ""
 }
@@ -13454,7 +13468,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\bfragment\x18\x02 \x01(\tR\bfragment\x12$\n" +
 	"\vnext_cursor\x18\x03 \x01(\tH\x00R\n" +
 	"nextCursor\x88\x01\x01B\x0e\n" +
-	"\f_next_cursor\"\x90\b\n" +
+	"\f_next_cursor\"\xad\b\n" +
 	"\x12StartWorkerRequest\x12,\n" +
 	"\x04role\x18\x01 \x01(\x0e2\x18.lgtm.link.v1.WorkerRoleR\x04role\x12\x12\n" +
 	"\x04task\x18\x02 \x01(\tR\x04task\x12\x1c\n" +
@@ -13478,7 +13492,8 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x13reviewed_subject_id\x18\x11 \x01(\tR\x11reviewedSubjectId\x122\n" +
 	"\x13user_model_grant_id\x18\x12 \x01(\tH\x06R\x10userModelGrantId\x88\x01\x01\x12,\n" +
 	"\x12read_only_boundary\x18\x13 \x01(\bR\x10readOnlyBoundary\x12%\n" +
-	"\x0ediscovery_part\x18\x14 \x01(\tR\rdiscoveryPartB\v\n" +
+	"\x0ediscovery_part\x18\x14 \x01(\tR\rdiscoveryPart\x12\x1b\n" +
+	"\tteam_name\x18\x15 \x01(\tR\bteamNameB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\x13\n" +
@@ -14300,14 +14315,15 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x12WorkerWaitAnswerer\x12$\n" +
 	" WORKER_WAIT_ANSWERER_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aWORKER_WAIT_ANSWERER_OWNER\x10\x01\x12\x1d\n" +
-	"\x19WORKER_WAIT_ANSWERER_LEAD\x10\x02*\x94\x01\n" +
+	"\x19WORKER_WAIT_ANSWERER_LEAD\x10\x02*\xae\x01\n" +
 	"\n" +
 	"WorkerRole\x12\x1b\n" +
 	"\x17WORKER_ROLE_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13WORKER_ROLE_BUILDER\x10\x01\x12\x1b\n" +
 	"\x17WORKER_ROLE_TEST_WRITER\x10\x02\x12\x18\n" +
 	"\x14WORKER_ROLE_REVIEWER\x10\x03\x12\x19\n" +
-	"\x15WORKER_ROLE_TEAM_LEAD\x10\x04*\x8a\x01\n" +
+	"\x15WORKER_ROLE_TEAM_LEAD\x10\x04\x12\x18\n" +
+	"\x14WORKER_ROLE_EXPLORER\x10\x05*\x8a\x01\n" +
 	"\x10WorkerComplexity\x12!\n" +
 	"\x1dWORKER_COMPLEXITY_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15WORKER_COMPLEXITY_LOW\x10\x01\x12\x1c\n" +

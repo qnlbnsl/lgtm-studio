@@ -245,6 +245,54 @@ func TestWorkerDefaultLevel(t *testing.T) {
 	}
 }
 
+// A team lead used edit_without_asking for ordinary build tasks. Claude then
+// asked the owner to approve even simple commands. Check both persisted
+// permission and the actual command sent to the client.
+func TestTeamImplementationPermissions(t *testing.T) {
+	f := newWorkersFixture(t, 20)
+	team, err := f.start(t, WorkerStart{LeadID: f.leadReport.agent, Role: webv1.AgentRole_AGENT_ROLE_TEAM_LEAD, Task: workerTestTask, Harness: "claude"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lead := f.workerReport(t, team)
+	report := lead.started(lead.run)
+	report.WorktreePath = proto.String("/workspace/worktrees/" + lead.agent)
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.ApplyAgentStarted(ctx, tx, lead.machine, report)
+	})
+	const builder = webv1.AgentRole_AGENT_ROLE_BUILDER
+	start := func(role webv1.AgentRole, requested, want webv1.PermissionLevel) {
+		t.Helper()
+		worker, err := f.start(t, WorkerStart{LeadID: lead.agent, Role: role, Task: workerTestTask, Harness: "claude", PermissionLevel: requested})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent := f.lastStart(t)
+		if got := f.record(t, worker.ID).GetPermissionLevel(); got != want || sent.GetAgentId() != worker.ID || sent.GetPermissionLevel() != linkv1.PermissionLevel(want) {
+			t.Errorf("%v requested %v: stored %v, sent %v, want %v", role, requested, got, sent.GetPermissionLevel(), want)
+		}
+	}
+	start(builder, levelEdit, levelAutomatic)
+	start(builder, 0, levelAutomatic)
+	start(webv1.AgentRole_AGENT_ROLE_TEST_WRITER, levelEdit, levelAutomatic)
+	start(builder, levelReadOnly, levelReadOnly)
+	start(builder, levelAsk, levelAsk)
+	start(webv1.AgentRole_AGENT_ROLE_REVIEWER, levelReadOnly, levelReadOnly)
+	setting := levelEdit
+	f.service.RegisterRequestHooks(RequestHooks{WorkerLevel: func(context.Context, *store.Tx) (webv1.PermissionLevel, error) { return setting, nil }})
+	start(builder, levelAutomatic, levelEdit)
+	start(builder, levelEdit, levelEdit)
+	setting = levelReadOnly
+	start(builder, levelEdit, levelReadOnly)
+	setting = levelFull
+	start(builder, levelEdit, levelEdit)
+	setting = levelAutomatic
+	requireActionReply(t, f.write(t, f.connected, func(ctx context.Context, tx *store.Tx, _ projects.AgentLifecycle) error {
+		return f.service.setAgentLevel(ctx, tx, lead.agent, levelEdit)
+	}))
+	start(builder, levelEdit, levelEdit)
+}
+
 // TestSetAgentLevelRoute calls SetAgentLevel through the public router: a level that is not one
 // of the five is invalid, a worker's level above its lead's is refused, a key is required, and a
 // lowering is stored once for a repeated key.

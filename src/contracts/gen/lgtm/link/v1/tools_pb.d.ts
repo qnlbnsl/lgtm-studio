@@ -1207,8 +1207,9 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
   effortId?: string | undefined;
 
   /**
-   * The permission level, at most the lead's. Absent for automatic review, or for the lead's
-   * level when that is narrower.
+   * Omit for the owner's worker setting, capped by the lead's effective level.
+   * For builders and test writers started by a team lead, the owner chooses between
+   * edit without asking and automatic review. Read-only and ask restrictions still apply.
    *
    * @generated from field: optional lgtm.link.v1.PermissionLevel permission_level = 6;
    */
@@ -1319,6 +1320,13 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
    * @generated from field: string discovery_part = 20;
    */
   discoveryPart: string;
+
+  /**
+   * Short name of the team when starting a team lead. A replacement inherits the existing name.
+   *
+   * @generated from field: string team_name = 21;
+   */
+  teamName: string;
 };
 
 /**
@@ -6434,6 +6442,13 @@ export enum WorkerRole {
    * @generated from enum value: WORKER_ROLE_TEAM_LEAD = 4;
    */
   TEAM_LEAD = 4,
+
+  /**
+   * A read-only worker that investigates a discovery assignment and reports findings.
+   *
+   * @generated from enum value: WORKER_ROLE_EXPLORER = 5;
+   */
+  EXPLORER = 5,
 }
 
 /**

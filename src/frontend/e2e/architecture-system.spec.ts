@@ -236,6 +236,8 @@ test('a search of the combined view finds the same file in each chosen repositor
   // The hits of the file itself, whose title is its name. The symbols inside the file are hits of their own.
   const hits = page.locator('.archb-search-pop [role="option"]').filter({ has: page.locator('b').getByText('Database connection', exact) });
   const search = async () => {
+    // The search is a button of the rail that opens its field.
+    if (!await box.isVisible()) await arch(page).locator('.archb-search.compact > button').click();
     await box.fill('store/db.go');
     await expect(hits).toHaveCount(2);
   };

@@ -12,12 +12,27 @@ const typing = (target: EventTarget | null): boolean => target instanceof HTMLEl
 /** Where a hit is: the labels of the path from the system view, without the hit itself. */
 const trail = (hit: ArchitectureHit): string => hit.breadcrumbs.filter((c) => c.id !== hit.card?.id).map((c) => c.label).join(' / ');
 
-export function SearchBox({ hits, total, busy, onQuery, onPick, delay = 150, hotkey = true }: SearchBoxProps) {
+export function SearchBox({ hits, total, busy, onQuery, onPick, delay = 150, hotkey = true, compact = false }: SearchBoxProps) {
   const base = useMemo(() => uid('archb-search'), []);
   const input = useRef<HTMLInputElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [text, setText] = useState('');
   const [open, setOpen] = useState(false);
+  // A compact box is a button until it is used. Its field stays out while it holds a query.
+  const [out, setOut] = useState(false);
+  const focusOnShow = useRef(false);
+  const fieldOut = !compact || out;
+  const reveal = useRef(() => {});
+  reveal.current = () => {
+    if (fieldOut) { input.current?.focus(); input.current?.select(); return; }
+    focusOnShow.current = true;
+    setOut(true);
+  };
+  useLayoutEffect(() => {
+    if (!out || !focusOnShow.current) return;
+    focusOnShow.current = false;
+    input.current?.focus();
+  }, [out]);
   const shown = hits.filter((h) => h.card);
   const listed = open && text.trim() !== '';
 
@@ -41,22 +56,29 @@ export function SearchBox({ hits, total, busy, onQuery, onPick, delay = 150, hot
     if (!hotkey) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
-      e.preventDefault(); input.current?.focus(); input.current?.select();
+      e.preventDefault(); reveal.current();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [hotkey]);
 
-  return <div class="archb-search" role="search" aria-label={t('architecture.board.search.label')}>
-    <div class="search">
+  const label = t('architecture.board.search.label');
+  if (!fieldOut) return <div class="archb-search compact">
+    <button type="button" class="btn arch-tool" aria-label={label} data-tip={label} aria-keyshortcuts={hotkey ? '/' : undefined} onClick={() => reveal.current()}>
+      <Icon name="search" size={14} />
+    </button>
+  </div>;
+  const field = <div class="search">
       <Icon name="search" size={14} />
       <input ref={input} class="input" type="text" role="combobox" autocomplete="off" spellcheck={false} data-archb-search value={text}
         placeholder={t('architecture.board.search.placeholder')} aria-label={t('architecture.board.search.label')} aria-keyshortcuts={hotkey ? '/' : undefined}
         aria-expanded={listed} aria-controls={base + '-list'} aria-autocomplete="list" aria-activedescendant={keys.active >= 0 ? base + '-hit-' + keys.active : undefined} aria-busy={busy ? 'true' : undefined}
         onInput={(e) => { const next = e.currentTarget.value; setText(next); setOpen(true); keys.setActive(-1); ask(next); }}
-        onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onKeyDown={keys.onKeyDown} />
+        onFocus={() => setOpen(true)} onBlur={(e) => { setOpen(false); if (compact && !e.currentTarget.value) setOut(false); }} onKeyDown={keys.onKeyDown} />
       {busy ? <Icon name="loader-circle" size={14} class="spin archb-search-busy" /> : hotkey && !text && <kbd aria-hidden="true">/</kbd>}
-    </div>
+    </div>;
+  const box = <>
+    {field}
     {listed && <div class="archb-search-pop" onMouseDown={(e) => e.preventDefault()}>
       <ul class="archb-options" id={base + '-list'} role="listbox" aria-label={t('architecture.board.search.results')}>
         {shown.map((hit, i) => {
@@ -71,5 +93,10 @@ export function SearchBox({ hits, total, busy, onQuery, onPick, delay = 150, hot
         ? (busy ? t('architecture.board.search.searching') : t('architecture.board.search.none'))
         : total !== undefined && total > shown.length ? t('architecture.board.list.partial', { shown: shown.length, total }) : t('architecture.board.search.count', { count: shown.length })}</p>
     </div>}
+  </>;
+  if (!compact) return <div class="archb-search" role="search" aria-label={label}>{box}</div>;
+  return <div class="archb-search compact open">
+    <button type="button" class="btn arch-tool" aria-label={label} aria-pressed="true" onClick={() => reveal.current()}><Icon name="search" size={14} /></button>
+    <div class="archb-search-fly" role="search" aria-label={label}>{box}</div>
   </div>;
 }

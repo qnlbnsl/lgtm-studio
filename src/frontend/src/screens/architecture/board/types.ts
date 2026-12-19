@@ -56,8 +56,12 @@ export interface BoardViewProps {
   changeNotes?: boolean;
   /** True while the page loads a board. A board that is already drawn stays readable. */
   busy?: boolean;
-  /** Controls of the page, drawn in the bar of the view between the breadcrumbs and the zoom controls. */
+  /** Controls of the page, drawn as a rail of icons along the left edge of the canvas, or a row under the path on a phone. */
   toolbar?: ComponentChildren;
+  /** What the page adds to the path at the top left of the canvas, such as the state of the analysis. */
+  head?: ComponentChildren;
+  /** A card at the bottom left of the canvas, such as the current stop of a tour. */
+  dock?: ComponentChildren;
   /** What the empty state says instead of its own sentence, for example after a filter hid every card. */
   empty?: ComponentChildren;
   /**
@@ -191,6 +195,8 @@ export interface SearchBoxProps {
   delay?: number;
   /** False to leave the `/` key alone. By default `/` moves the focus into the box from anywhere outside a text field. */
   hotkey?: boolean;
+  /** True for a button in a rail of tools. The field opens beside the button, and closes when it loses the focus empty. */
+  compact?: boolean;
 }
 
 export interface FilterMenuProps {

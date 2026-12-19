@@ -35,6 +35,9 @@ LGTM Studio's own stylesheet sets the stroke width to 1.6 instead of Lucide's 2.
 | `server` | The server's address, at the foot of the sidebar. |
 | `target` | A goal in the roadmap, and "Pick an element" on the Browser page. |
 | `network` | The repository agent. |
+| `audio-lines` | Starting a voice call from the message box. |
+| `mic` and `mic-off` | The microphone of a voice call, on and muted. |
+| `phone-off` | Ending a voice call. |
 | `layout-dashboard` | The tab of a command center. |
 | `sliders-horizontal` | The "Widgets" menu of a command center. |
 | `chevrons-up-down` | "Arrange the widgets". |

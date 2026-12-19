@@ -135,7 +135,7 @@ export interface Choice { id: string; name: string }
 
 /** The menu that chooses other repositories to view together with this one. */
 export function ViewWithMenu({ others, chosen, onChange }: { others: readonly Choice[]; chosen: readonly string[]; onChange: (ids: string[]) => void }) {
-  return <Menu class="btn arch-tool" label={t('architecture.system.menu')} disabled={!others.length}
+  return <Menu class="btn arch-tool" label={t('architecture.system.menu')} tip={t('architecture.system.menu')} side="right" disabled={!others.length}
     trigger={<><Icon name="layers" size={14} /><span>{t('architecture.system.menu')}</span></>}
     items={others.map((other) => ({
       id: other.id, icon: 'folder-git-2', label: other.name, checked: chosen.includes(other.id),
@@ -283,8 +283,8 @@ export function SystemView({ scope, repositoryIds, others, onChange, onAlone, qu
     : null;
 
   const toolbar = <>
-    <SearchBox hits={found.hits} total={found.total} busy={searching} onQuery={onQuery} onPick={(hit) => { if (hit.card) pick(hit.card.id); }} />
-    <Menu class="btn arch-tool" label={t('architecture.system.flows')} disabled={!groups.length}
+    <SearchBox compact hits={found.hits} total={found.total} busy={searching} onQuery={onQuery} onPick={(hit) => { if (hit.card) pick(hit.card.id); }} />
+    <Menu class="btn arch-tool" label={t('architecture.system.flows')} tip={t('architecture.system.flows')} side="right" disabled={!groups.length}
       trigger={<><Icon name="route" size={14} /><span>{t('architecture.system.flows')}</span></>}
       items={groups.flatMap((one) => [
         { heading: one.name },
@@ -295,29 +295,29 @@ export function SystemView({ scope, repositoryIds, others, onChange, onAlone, qu
             : play(crossing.findIndex((each) => each.id === flow.id), 0)),
         })),
       ])} />
-    <button type="button" class="btn sm arch-tool" data-combined-tour aria-pressed={!!playing} disabled={!crossing.length} onClick={() => play(0, 0)}>
+    <button type="button" class="btn sm arch-tool" data-combined-tour data-tip={t('architecture.system.tour')} aria-pressed={!!playing} disabled={!crossing.length} onClick={() => play(0, 0)}>
       <Icon name="milestone" size={14} /><span>{t('architecture.system.tour')}</span>
     </button>
     <ViewWithMenu others={others} chosen={repositoryIds.slice(1)} onChange={onChange} />
-    <button type="button" class="btn sm arch-tool" onClick={onAlone}><Icon name="minimize-2" size={14} /><span>{t('architecture.system.alone', { name: own })}</span></button>
+    <button type="button" class="btn sm arch-tool" data-tip={t('architecture.system.alone', { name: own })} onClick={onAlone}><Icon name="minimize-2" size={14} /><span>{t('architecture.system.alone', { name: own })}</span></button>
   </>;
 
   return <div class="arch-graph arch-system">
-    <header class="arch-head">
-      <h2>{t('architecture.system.title', { names: (system && systemTitle(system)) || repositoryIds.join(' + ') })}</h2>
-    </header>
     {error && <p class="arch-strip error" role="alert">{error}{' '}
       <button type="button" class="link" onClick={() => setTurn((n) => n + 1)}>{t('action_runs.retry')}</button></p>}
     {searchError && <p class="arch-strip error" role="alert">{searchError}</p>}
     {system && system.links.length === 0 && <p class="arch-strip quiet" role="status"><Icon name="info" size={14} />{t('architecture.system.no_links')}</p>}
-    {playing && current && at && <TourStrip flow={playing} step={current} at={at.step} total={playing.steps.length}
-      onPrevious={() => { const to = tourStep(crossing, at, -1); if (to) play(to.flow, to.step); }}
-      onNext={() => { const to = tourStep(crossing, at, 1); if (to) play(to.flow, to.step); }}
-      first={!tourStep(crossing, at, -1)} last={!tourStep(crossing, at, 1)}
-      onOpen={() => go(boardAddress(current.repositoryId, null, { flow: current.flowId, step: String(current.index + 1) }, context))}
-      onClose={() => moveTo({ [XFLOW]: null, [XSTEP]: null }, false)} />}
     <div class="arch-body"><div class="arch-board"><BoardShell panel={panel}>
       <BoardView board={composed?.board ?? null} busy={!system && !error} selected={selected} selectedLink={link} toolbar={toolbar} marks={marks}
+        head={<h2 class="archb-sr">{t('architecture.system.title', { names: (system && systemTitle(system)) || repositoryIds.join(' + ') })}</h2>}
+        dock={<>
+          {playing && current && at && <TourStrip flow={playing} step={current} at={at.step} total={playing.steps.length}
+            onPrevious={() => { const to = tourStep(crossing, at, -1); if (to) play(to.flow, to.step); }}
+            onNext={() => { const to = tourStep(crossing, at, 1); if (to) play(to.flow, to.step); }}
+            first={!tourStep(crossing, at, -1)} last={!tourStep(crossing, at, 1)}
+            onOpen={() => go(boardAddress(current.repositoryId, null, { flow: current.flowId, step: String(current.index + 1) }, context))}
+            onClose={() => moveTo({ [XFLOW]: null, [XSTEP]: null }, false)} />}
+        </>}
         view={pointOfText(kept)} onView={(point) => moveTo({ [VIEW]: textOfPoint(point) || null }, true)}
         onSelect={(id) => { select(id); setLink(null); }}
         onOpen={(id) => {
