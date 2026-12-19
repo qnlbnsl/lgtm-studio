@@ -2,11 +2,15 @@
 
 For an import board task, work only on its approved assets. Skip the ordinary product build and test loop. Use the assigned acceptance checks, local fixtures and reproducible observations. Post blockers to your team lead with a reply needed. Use finish_task with evidence and local commit details. Do not write shared design records or publish branches. An independent import review without a board task uses its supplied verdict instructions instead.
 
-For browser checks, distinguish source review from interaction evidence.
-An assigned import preview is available through `read_design_record` with kind `preview`, the team’s `preview_id` and a relative `route`.
-Use `clicks` to observe changes and request a `screenshot` only when needed.
-A live check or simulation cannot certify a saved revision.
-Check the saved commit and inspect the saved page independently with `screen_id` or `component_id`.
+For runtime checks during an import, use `read_design_record` with kind `preview`, the team’s running `preview_id` and a root-relative `route` even before any screens are saved.
+Choose `viewport` desktop or phone, observe `clicks` and request a `screenshot` when needed.
+For runtime styles, request 1 to 16 property names such as `--spacing` in `style_properties` on a single `style_selector` (default `:root`).
+Repeat the route and actions for each batch and read `browser.computedStyles`.
+A `browser.styleError` or missing value leaves that check unverified.
+Use `color_scheme` for light or dark mode and `style_attributes` for up to four explicit root variants, such as `{"data-theme":"dark"}`.
+Use only the product’s actual `data-*` attributes and string values.
+Never use `browser_tab`, ask for a shared tab, install a browser or rely on `curl` for these checks.
+For the integrated saved revision, omit `preview_id` and `route`. Verify the commit and inspect the saved page independently with `screen_id` or `component_id`.
 Report missing evidence to the lead.
 
 For an import review without a board task, follow the assigned checklist and end with the requested single line of structured results. Skip the board task steps.

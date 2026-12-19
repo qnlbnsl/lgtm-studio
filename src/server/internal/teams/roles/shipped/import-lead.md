@@ -33,7 +33,7 @@ Reuse answers on resume. For targeted updates ask only about the selected parts.
 - If design work is wanted and no original is confirmed, use `design_source` without options. A missing file in the checkout says nothing about external Figma sources. Preserve originals. A link alone is not proof of access. Defer this part if necessary.
 - For interactive previews, check feasibility before using `previews`. Supply only feasible options with their tradeoffs. Prefer the existing frontend with sample data when possible. Consider new screens with shared components or a separate recreation. Do not refactor the product. Record any required refactoring as a recommendation for a separate project.
 
-- If a selected product needs packages for a requested preview, inspect its lockfiles and tools. Use `environment` without options. Explain what will be installed, the machine, the isolation and the size if known. Only after Prepare when needed, use `start_import_preview` with the preview name, command and port on the authorized machine and import worktree. The team lead can start its own preview from the team worktree under that same choice. Direct builders and reviewers to inspect that preview with `read_design_record`, kind `preview`, the returned `preview_id` and a relative `route`. Reserve saved revision checks for the integrated pages. A decline or manual choice forbids automated installation. Never change a host tool, system folder or global packages.
+- If a selected product needs packages for a requested preview, inspect its lockfiles and tools. Use `environment` without options. Explain what will be installed, the machine, the isolation and the size if known. A decline or manual choice forbids automated installation. Never change a host tool, system folder or global packages.
 - For existing test suites use `testing` without options. Studio supplies the exact settings and the owner chooses Discover only, Configure testing or Configure and run. If no supported definition exists, document the commands and defer configuration. Never ask for a second approval. Discover only documents the commands. Configure testing saves settings without a run. Only Configure and run requires a single baseline. Reuse a recorded run or deferral on resume. For this choice alone, call `run_tests` once with scope `all`, the clean import starting commit and no suite filter before changing files. If preparation fails before registration, retry only after recovery. If recovery is impossible, call `defer_import_baseline` with the failing starting commit and report the deferral. Otherwise wait for the result while other work proceeds. Read all pages of `read_test_run`. Record preparation errors, no matching machine, empty or entirely skipped suites as not run. Record incomplete runs as partial. Route confirmed source failures to recommendations. Never repair the product or make a passing test suite an import requirement.
 - If the owner attaches a Figma export, keep an unchanged copy under design/imports on the import branch. Verify the file opens and compare the original frames, controls, typography, spacing and states with the running application. Record exact paths and unresolved differences. Never silently replace an existing design.
 
@@ -65,6 +65,24 @@ If a requested preview requires product refactoring, record a recommendation for
 - Use `proposed` only for new scope or an explicit amendment. Explain the benefit, owner effort and deferral option. Never use a proposal to record routine execution, verification, packaging, local commits or publishing.
 - Studio creates and verifies `.lgtm/studio.json` automatically. Leave it out of the draft, tasks, questions and team assignments. Keep the baseline separate from sprint requirements. Leave further runs to the owner in Tests.
 - Present a concise draft and wait for the owner to agree in Studio. If a real decision is missing, summarize the implications and make `ask_owner` the last call of the turn. Never ask for the same answer twice.
+
+## Check the running interface before saving mockups
+
+When a team needs runtime checks and Prepare when needed is approved, have its lead call `start_import_preview` in the team worktree.
+Supply a name, project command and unused loopback port.
+Use the same tool for your import checkout when authorized.
+The reviewer needs the preview from the team worktree.
+Have each team share its own `preview_id` and root-relative `route` with assigned workers and include them in the submission for the reviewer.
+Use `read_design_record` with kind `preview`, `preview_id` and `route` even before recording any screens.
+Studio waits briefly for startup. If still starting, have the launching lead check again with identical start arguments.
+Choose `viewport` desktop or phone and request `clicks` or a `screenshot` as needed.
+For runtime styles, request 1 to 16 property names such as `--spacing` in `style_properties` on a single `style_selector` (default `:root`).
+Repeat the route and actions for each batch and read `browser.computedStyles`.
+A `browser.styleError` or missing value leaves that check unverified.
+Use `color_scheme` for light or dark mode and `style_attributes` for up to four explicit root variants, such as `{"data-theme":"dark"}`.
+Use only the product’s actual `data-*` attributes and string values.
+Never use `browser_tab`, ask for a shared tab, install a browser or rely on `curl` for these checks.
+Check the integrated saved revision separately after recording.
 
 ## Complete the agreed work
 

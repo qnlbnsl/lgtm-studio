@@ -64,7 +64,7 @@ function retire(tab) {
   return tab.context.close().catch(() => {})
 }
 
-async function acquire(browser, id, scope, size) {
+async function acquire(browser, id, scope, size, colorScheme) {
   const previous = tabs.get(id)
   if (previous) {
     clearTimeout(previous.timer)
@@ -75,7 +75,7 @@ async function acquire(browser, id, scope, size) {
     const oldest = [...tabs.values()].find(tab => !busy.has(tab.id))
     if (oldest) await retire(oldest)
   }
-  const context = await browser.newContext({ viewport: size, serviceWorkers: 'block', acceptDownloads: false })
+  const context = await browser.newContext({ viewport: size, colorScheme, serviceWorkers: 'block', acceptDownloads: false })
   try {
     const page = await context.newPage()
     const tab = { id, scope, context, page }
@@ -140,9 +140,63 @@ async function snapshot(frame) {
   })
 }
 
-async function inspect({ port, path, clicks = [], viewport, agent, session, screenshot }, res) {
+function validStyleOptions({ style_properties: properties, style_selector: selector, style_attributes: attributes, color_scheme: scheme }) {
+  if (scheme !== undefined && scheme !== 'dark' && scheme !== 'light') return false
+  if (attributes !== undefined && (!attributes || typeof attributes !== 'object' || Array.isArray(attributes) ||
+      Object.keys(attributes).length > 4 || Object.entries(attributes).some(([key, value]) =>
+        !/^data-[a-z0-9-]{1,48}$/.test(key) || typeof value !== 'string' || !/^[A-Za-z0-9_-]{1,48}$/.test(value)))) return false
+  if (properties === undefined) return selector === undefined
+  return Array.isArray(properties) && properties.length > 0 && properties.length <= 16 &&
+    new Set(properties).size === properties.length &&
+    properties.every(p => typeof p === 'string' && /^[a-zA-Z_-][a-zA-Z0-9_-]{0,99}$/.test(p)) &&
+    (selector === undefined || (typeof selector === 'string' && selector.trim() && Buffer.byteLength(selector) <= 200 && !selector.includes('>>')))
+}
+
+// Go re-encodes the report with HTML escapes when forwarding a screenshot.
+function reportBytes(encoded) {
+  return Buffer.byteLength(encoded.replace(/[<>&\u2028\u2029]/g, 'xxxxxx'))
+}
+
+// Read literal CSS names in the rendered frame. A later navigation or app update
+// must not silently substitute another profile for the one the reviewer requested.
+async function measureStyles(frame, options) {
+  const result = await frame.evaluate(({ attributes, selector, properties }) => {
+    for (const [key, value] of Object.entries(attributes)) {
+      if (document.documentElement.getAttribute(key) !== value) return { styleError: 'The preview changed the requested root attributes before inspection.' }
+    }
+    if (!properties) return {}
+    let matches
+    try { matches = document.querySelectorAll(selector) }
+    catch { return { styleError: 'The style selector is invalid. Use one CSS selector.' } }
+    if (!matches.length) return { styleError: 'The style selector matched no element.' }
+    if (matches.length !== 1) return { styleError: 'The style selector matched multiple elements. Select exactly one.' }
+    const css = getComputedStyle(matches[0])
+    const entries = properties.map(name => [name, css.getPropertyValue(name).trim()])
+    if (JSON.stringify(entries).length > 4096) return { styleError: 'Computed styles exceed the report limit. Request fewer properties.' }
+    // Observe font use without triggering a network fetch for unused faces.
+    const fontFaces = []
+    let fontFacesTruncated = false
+    for (const { family, status } of document.fonts) {
+      if (fontFaces.some(f => f.family === family && f.status === status)) continue
+      if (fontFaces.length === 8 || family.length > 96) {
+        fontFacesTruncated = true
+        continue
+      }
+      fontFaces.push({ family, status })
+    }
+    return { entries, fontFaces, fontFacesTruncated }
+  }, options)
+  if (!result.entries) return result
+  const computedStyles = Object.fromEntries(result.entries)
+  if (reportBytes(JSON.stringify(computedStyles)) > 4096) return { styleError: 'Computed styles exceed the report limit. Request fewer properties.' }
+  return { computedStyles, fontFaces: result.fontFaces, fontFacesTruncated: result.fontFacesTruncated }
+}
+
+async function inspect(options, res) {
+  const { port, path, clicks = [], viewport, agent, session, screenshot, color_scheme: colorScheme,
+    style_properties: properties, style_selector: selector = ':root', style_attributes: attributes = {} } = options
   const key = /^\/lgtm-frame\/[a-z2-7]{52}\//.exec(path)?.[0]
-  if (!Number.isInteger(port) || port < 1 || port > 65535 || !key ||
+  if (!validStyleOptions(options) || !Number.isInteger(port) || port < 1 || port > 65535 || !key ||
       !Array.isArray(clicks) || clicks.length > 3 ||
       clicks.some(s => typeof s !== 'string' || !s || s.length > 200 || s.includes('>>'))) {
     return res.writeHead(400).end()
@@ -165,7 +219,8 @@ async function inspect({ port, path, clicks = [], viewport, agent, session, scre
     const browser = await chromiumInstance().catch(() => null)
     if (!browser) return res.writeHead(503).end()
     const size = viewport === 'phone' ? { width: 390, height: 844 } : { width: 1440, height: 950 }
-    tab = await acquire(browser, id, session + ':' + viewport, size)
+    const scope = JSON.stringify([session, viewport, colorScheme, Object.entries(attributes).sort()])
+    tab = await acquire(browser, id, scope, size, colorScheme)
     if (res.destroyed) return
     timer = setTimeout(stop, 12000)
     const { page } = tab
@@ -237,6 +292,12 @@ async function inspect({ port, path, clicks = [], viewport, agent, session, scre
       issue('The requested preview state did not finish loading. This snapshot is incomplete. No controls were clicked.')
       return null
     })
+    if (ready && Object.keys(attributes).length) {
+      await frame.evaluate(values => {
+        for (const [key, value] of Object.entries(values)) document.documentElement.setAttribute(key, value)
+      }, attributes)
+      await frame.waitForTimeout(200)
+    }
     const before = await snapshot(frame)
     let completed = 0
     let after
@@ -257,14 +318,44 @@ async function inspect({ port, path, clicks = [], viewport, agent, session, scre
     }
     // Bound the result even for multibyte content and hostile documents.
     const report = { before, completed, changes, after, errors: [...errors], loadFailure }
+    if (colorScheme) report.colorScheme = colorScheme
+    if (properties || Object.keys(attributes).length) {
+      if (properties) report.styleSelector = selector
+      if (!ready || loadFailure || completed !== clicks.length) {
+        report.styleError = 'The preview or its clicks did not finish. No styles were verified.'
+      } else {
+        Object.assign(report, await measureStyles(frame, { attributes, selector, properties }))
+        if (!report.styleError && Object.keys(attributes).length) report.styleAttributes = attributes
+      }
+      if (report.styleError) report.errors.unshift(report.styleError)
+    }
     if (hotReloadBlocked) report.hotReload = 'Vite cannot reload automatically. Studio blocks WebSockets.'
     const encode = () => JSON.stringify(report).replaceAll(key.split('/')[2], '[frame]')
-    if (Buffer.byteLength(encode()) > 7400) {
+    if (reportBytes(encode()) > 7400) {
       report.truncated = true
       for (const view of [before, after].filter(Boolean)) {
         view.text = view.text.slice(0, 300)
         view.controls = view.controls.slice(0, 4)
       }
+    }
+    // Prefer the requested measurements over verbose page text and console
+    // messages. Keep the non-image report within the service's byte budget.
+    if (reportBytes(encode()) > 7400) {
+      for (const view of [before, after].filter(Boolean)) {
+        view.text = view.text.slice(0, 40)
+        view.controls = []
+        view.font = view.font.slice(0, 32)
+      }
+      report.errors = report.errors.slice(0, 2).map(message => message.slice(0, 80))
+    }
+    if (reportBytes(encode()) > 7400 && report.fontFaces?.length) {
+      report.fontFacesTruncated = true
+      while (report.fontFaces.length && reportBytes(encode()) > 7400) report.fontFaces.pop()
+    }
+    if (reportBytes(encode()) > 7400 && report.computedStyles) {
+      delete report.computedStyles
+      report.styleError = 'Computed styles exceed the report limit. Request fewer properties.'
+      report.errors.unshift(report.styleError)
     }
     if (screenshot === true) {
       for (const quality of [60, 30, 12]) {
@@ -307,7 +398,7 @@ const server = createServer({ requestTimeout: 5000 }, async (req, res) => {
     req.setEncoding('utf8')
     for await (const chunk of req) {
       data += chunk
-      if (data.length > 4096) return res.writeHead(413).end()
+      if (data.length > 16384) return res.writeHead(413).end()
     }
     await inspect(JSON.parse(data), res)
   } catch {

@@ -196,3 +196,67 @@ test('inspection rejects redirected scripts and requests outside the keyed frame
     assert.match(report.errors.join(' '), /Blocked request/)
   }
 })
+
+test('style checks measure one element after clicks and isolate root profiles and media', async t => {
+  const { inspect } = await fixture(t, (_req, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    res.end(`<style>
+      @font-face { font-family: Demo; src: url(demo.woff2) }
+      @font-face { font-family: Demo; font-weight: bold; src: url(demo-bold.woff2) }
+      :root { --scheme: light; --gap: 4px }
+      @media (prefers-color-scheme: dark) { :root { --scheme: dark } }
+      :root[data-density="regular"] { --gap: 12px }
+      :root[data-theme="dark"][data-terminal-ligatures="true"][data-interface-font="system"] { --profile: dark-system-ligatures }
+      button { padding: var(--gap); color: blue }
+      button.selected { color: green }
+    </style><button onclick="this.className='selected'">Select</button><button>Other</button>`)
+  })
+  const attrs = { 'data-theme': 'dark', 'data-density': 'regular', 'data-interface-font': 'system', 'data-terminal-ligatures': 'true' }
+  const options = { color_scheme: 'dark', style_attributes: attrs, style_properties: ['--profile', '--scheme', '--gap'] }
+  for (const target of [{}, first]) {
+    const root = await inspect('style', [], { ...target, ...options })
+    assert.deepEqual(root.computedStyles, { '--scheme': 'dark', '--gap': '12px', '--profile': 'dark-system-ligatures' })
+    assert.deepEqual(root.styleAttributes, attrs)
+    assert.deepEqual(root.fontFaces, [{ family: 'Demo', status: 'unloaded' }])
+    assert.equal(root.colorScheme, 'dark')
+    assert.equal(root.styleSelector, ':root')
+    assert.deepEqual(root.errors, [])
+    const clicked = await inspect('style', ['button:first-of-type'], { ...target, ...options,
+      style_selector: 'button.selected', style_properties: ['color', 'padding-left'] })
+    assert.deepEqual(clicked.computedStyles, { color: 'rgb(0, 128, 0)', 'padding-left': '12px' })
+    const plain = await inspect('style', [], { ...target, style_properties: options.style_properties })
+    assert.deepEqual(plain.computedStyles, { '--scheme': 'light', '--gap': '4px', '--profile': '' })
+  }
+})
+
+test('style reads reject unsafe options and explain incomplete measurements', async t => {
+  const { request, inspect } = await fixture(t, (_req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    res.end(`<style>:root { --long: ${'x'.repeat(4600)}; --wide: ${'漢'.repeat(1200)} }</style>
+      <b>One</b><b>Two</b><button onclick="document.documentElement.removeAttribute('data-theme')">Reset</button>
+      <p>${'漢'.repeat(1400)}</p>`)
+  })
+  for (const options of [
+    { style_selector: ':root' }, { style_properties: [] }, { style_properties: ['color;'] },
+    { style_properties: ['color', 'color'] }, { style_properties: ['c'.repeat(101)] }, { style_properties: Array(17).fill('color') },
+    { color_scheme: 'auto' }, { style_attributes: { onclick: 'bad' } },
+    { style_attributes: { 'data-theme': '<bad>' } }, { style_attributes: { 'data-theme': 1 } },
+    { style_attributes: Object.fromEntries([1, 2, 3, 4, 5].map(n => ['data-' + n, 'x'])) },
+  ]) assert.equal((await request('style', options)).status, 400)
+  for (const [selector, error] of [['b', /multiple/], ['.missing', /no element/], ['[', /invalid/]]) {
+    const result = await inspect('style', [], { style_selector: selector, style_properties: ['color'] })
+    assert.equal(result.computedStyles, undefined)
+    assert.match(result.styleError, error)
+    assert.ok(result.errors.includes(result.styleError))
+  }
+  const changed = await inspect('style', ['button'], { style_attributes: { 'data-theme': 'dark' }, style_properties: ['color'] })
+  assert.match(changed.styleError, /changed/)
+  assert.equal(changed.computedStyles, undefined)
+  const long = await inspect('style', [], { style_properties: ['--long'] })
+  assert.equal(long.computedStyles, undefined)
+  assert.match(long.styleError, /limit/)
+  const bounded = await inspect('style', ['button'], { style_properties: ['--wide'] })
+  assert.equal(bounded.truncated, true)
+  assert.equal(bounded.computedStyles['--wide'], '漢'.repeat(1200))
+  assert.ok(Buffer.byteLength(JSON.stringify(bounded)) <= 7400)
+})

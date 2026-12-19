@@ -50,7 +50,7 @@ func TestPreviewRunsOnlyInTheFolderThatItNames(t *testing.T) {
 		if last := failed[len(failed)-1]; last.GetError() != c.sentence {
 			t.Errorf("%s: the preview failed with %q, want %q", name, last.GetError(), c.sentence)
 		}
-		if _, ok := runner.port(previewOne); ok {
+		if _, ok := runner.endpoint(previewOne); ok {
 			t.Errorf("%s: the refused preview takes requests", name)
 		}
 	}

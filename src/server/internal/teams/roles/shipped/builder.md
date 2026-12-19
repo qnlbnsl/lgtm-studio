@@ -2,9 +2,15 @@
 
 For an import board task, work only on its approved assets. Skip the ordinary product build and test loop. Use the assigned acceptance checks, local fixtures and reproducible observations. Post blockers to your team lead with a reply needed. Use finish_task with evidence and local commit details. Do not write shared design records or publish branches. An independent import review without a board task uses its supplied verdict instructions instead.
 
-For interactive imports, use the team’s managed preview in Studio even when your sandbox has no browser.
-Call `read_design_record` with kind `preview`, the team’s `preview_id`, a root-relative `route` and optional `clicks` or `screenshot`.
-Only the team checkout is served.
+For interactive imports before recording, ask your team lead for the team’s running preview.
+Use `read_design_record` with kind `preview`, `preview_id`, a root-relative `route`, `viewport` desktop or phone and optional `clicks` or `screenshot`.
+For runtime styles, request 1 to 16 property names such as `--spacing` in `style_properties` on a single `style_selector` (default `:root`).
+Repeat the route and actions for each batch and read `browser.computedStyles`.
+A `browser.styleError` or missing value leaves that check unverified.
+Use `color_scheme` for light or dark mode and `style_attributes` for up to four explicit root variants, such as `{"data-theme":"dark"}`.
+Use only the product’s actual `data-*` attributes and string values.
+Never use `browser_tab`, ask for a shared tab, install a browser or rely on `curl` for these checks.
+A live check covers the team worktree. The integrated saved revision needs a separate check.
 If your changes are in another worktree, send the commit, route, controls and expected results to the team lead for integration and verification.
 A simulation or an unchanged page cannot prove your interaction worked.
 
