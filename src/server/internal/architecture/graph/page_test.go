@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"html"
 	"regexp"
 	"strings"
 	"testing"
@@ -236,7 +237,9 @@ func TestAnExportedPageCarriesTheControlsOfTheBoard(t *testing.T) {
 	// The policy allows the one script of the page by its hash, so the viewer runs and nothing else does.
 	script := page[strings.LastIndex(page, "<script>")+len("<script>") : strings.LastIndex(page, "</script>")]
 	sum := sha256.Sum256([]byte(script))
-	if !strings.Contains(page, "script-src &#39;sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"&#39;") {
+	// The policy is an attribute, so html/template writes a quote or a plus sign of the hash as a character reference.
+	policy := regexp.MustCompile(`http-equiv="Content-Security-Policy" content="([^"]*)"`).FindStringSubmatch(page)
+	if policy == nil || !strings.Contains(html.UnescapeString(policy[1]), "script-src 'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"';") {
 		t.Errorf("the policy does not allow the script of the page")
 	}
 	for _, control := range []string{"Zoom in", "Zoom out", "'Fit'", "Filters of the map", "Technical detail", "Kinds of link", "Cards by status",
