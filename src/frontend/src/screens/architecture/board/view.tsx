@@ -48,7 +48,7 @@ const editable = (target: EventTarget | null): boolean => target instanceof HTML
 interface Counts { uses: number; usedBy: number }
 
 /** The name that a screen reader says for a card. */
-function cardName(card: ArchitectureCard, counts: Counts, mark: BoardMark | undefined, highlights: boolean): string {
+function cardName(card: ArchitectureCard, counts: Counts, mark: BoardMark | undefined, highlights: boolean, reviewed = 0): string {
   return sentence([
     t('architecture.board.card.name', { kind: cardKind(card), label: cardTitle(card) }),
     card.files > 0 && t('architecture.board.card.files', { count: card.files }),
@@ -62,6 +62,7 @@ function cardName(card: ArchitectureCard, counts: Counts, mark: BoardMark | unde
     card.findings > 0 && t('architecture.board.card.findings', { count: card.findings }),
     card.corrected && t('architecture.board.card.corrected'),
     card.planned && t('architecture.board.card.planned'),
+    reviewed > 0 && t('architecture.board.card.review_findings', { count: reviewed }),
     card.process && t('architecture.board.card.process', { process: card.process }),
     mark && markName(mark),
     mark?.note,
@@ -105,7 +106,7 @@ const opensSource = (card: ArchitectureCard): boolean => !!card.path
 type MenuTarget = { kind: 'card'; id: string } | { kind: 'link'; from: string; to: string } | { kind: 'board' };
 interface OpenMenu { x: number; y: number; target: MenuTarget; origin: HTMLElement | null }
 
-export function BoardView({ board, selected, selectedLink = null, marks, markedLinks, dimUnmarked = false, highlights = true, changeNotes = false, busy = false, toolbar, empty, onSelect, onOpen, onUp, onLink, onPage, onCrumb, onAsk, onOpenSource }: BoardViewProps) {
+export function BoardView({ board, selected, selectedLink = null, marks, markedLinks, reviewed, dimUnmarked = false, highlights = true, changeNotes = false, busy = false, toolbar, empty, onSelect, onOpen, onUp, onLink, onPage, onCrumb, onAsk, onOpenSource }: BoardViewProps) {
   const key = board ? board.graphId + '|' + (board.focus?.id ?? '') + '|' + board.page : '';
   const { view, size } = useViewSize();
   // A small board is arranged for the room of its window. The arrangement follows the window until the person touches
@@ -409,7 +410,7 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
     return <div key={card.id} data-change-task={note ? card.changeTaskId : undefined} class={cx('archb-card', highlights && card.changed > 0 && 'changed', inside ? 'inside' : 'outside', card.planned && 'planned', isSelected && 'selected', quietCard(card.id) && 'quiet', mark && 'marked')} data-id={card.id} data-group={place.group}
       data-mark={mark?.tone} data-openable={card.children > 0} style={{ left: place.x + 'px', top: place.y + 'px', width: place.width + 'px', height: place.height + 'px' }}
       onMouseEnter={() => hover(card.id)} onMouseLeave={() => hover((id) => (id === card.id ? null : id))} onContextMenu={(e) => fromMenu(e, { kind: 'card', id: card.id })}>
-      <button type="button" class="archb-card-main" data-card={card.id} tabindex={tabStop === card.id ? 0 : -1} aria-pressed={isSelected} aria-label={cardName(card, counts, mark, highlights)} title={mark?.note || (note && t('architecture.board.card.change_note', { note })) || card.summary || undefined}
+      <button type="button" class="archb-card-main" data-card={card.id} tabindex={tabStop === card.id ? 0 : -1} aria-pressed={isSelected} aria-label={cardName(card, counts, mark, highlights, reviewed?.get(card.id))} title={mark?.note || (note && t('architecture.board.card.change_note', { note })) || card.summary || undefined}
         onClick={() => { setCursor(card.id); onSelect(card.id); }}
         onDblClick={() => { if (card.children > 0) onOpen(card.id); }}
         onKeyDown={(e) => {
@@ -436,6 +437,7 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
           {badged(card.status) && <span class="archb-card-status">{statusName(card.status)}</span>}
           {highlights && card.changed > 0 && <span class="archb-card-flag changed"><Icon name="file-diff" size={11} />{card.changed}</span>}
           {card.findings > 0 && <span class="archb-card-flag findings"><Icon name="triangle-alert" size={11} />{card.findings}</span>}
+          {(reviewed?.get(card.id) ?? 0) > 0 && <span class="archb-card-flag review"><Icon name="list-checks" size={11} />{reviewed!.get(card.id)}</span>}
           {card.corrected && <span class="archb-card-flag corrected"><Icon name="pencil" size={11} /></span>}
         </span>
       </button>

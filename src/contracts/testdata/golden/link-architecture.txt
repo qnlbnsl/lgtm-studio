@@ -256,6 +256,7 @@ message lgtm.link.v1.ArchitectureToolRequest
   3 submit_plan lgtm.v1.ArchitecturePlan oneof=action
   4 answer lgtm.link.v1.ArchitectureAnswerDraft oneof=action
   5 describe lgtm.link.v1.ArchitectureDescriptionBatch oneof=action
+  6 submit_review lgtm.v1.ArchitectureReviewDraft oneof=action
 message lgtm.link.v1.ArchitectureToolResult
   1 text string
   2 source lgtm.link.v1.ArchitectureSourceGrant

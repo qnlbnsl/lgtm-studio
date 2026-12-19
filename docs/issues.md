@@ -5435,6 +5435,21 @@ The problem is the same in Personal and in Connect, because the server composes 
 
 State: open. A fix adds the full procedure, or the service, to the saved record of a remote call, which changes the frozen link contract and needs a new revision of `src/contracts/testdata/link-frozen.json`.
 
+## 2420. A review finding about a nested planned part does not show on the system view
+
+On 2026-12-18, the design review of a blueprint was built on the branch `wip/row93-design-review`.
+The board marks a planned card with the number of findings of a current review that name that card.
+A finding about a nested planned part, such as a part inside the order service, names the nested part only.
+The system view shows the enclosing part and not the nested one, so the enclosing card carries no count for that finding.
+The panel of the review still lists the finding, and the finding opens the nested part on its own board.
+The behaviour is the same in Personal and in Connect, because the website computes the counts from the saved review.
+
+State: fixed on the branch `wip/row93-design-review`, waiting for review.
+The server now saves with each finding the planned parts that enclose the parts it names, in the field `within_item_ids`.
+The board counts a finding on those enclosing cards too, so the card of the order service carries the count of a finding about a part inside it.
+The panel of the enclosing part lists the finding and names the nested part as a link that opens it.
+The graph test `TestAReviewNamesPlannedPartsAndIsSavedWithTheirCardsAndNames` and the browser test of the design review in `architecture-blueprint.spec.ts` check this.
+
 ## 2425. A squash or a rebase merge hides which task changed a file
 
 On 2026-12-18, the Recent work of the Architecture page started to group a changed file under the task whose recorded commit touched it.

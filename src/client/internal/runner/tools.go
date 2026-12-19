@@ -1389,7 +1389,7 @@ func (s toolScope) setNames() []string {
 	case linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT:
 		return projectChatToolNames
 	case linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE:
-		// The dedicated Architecture agent has its eight tools and no other (tools_architecture.go).
+		// The dedicated Architecture agent has its ten tools and no other (tools_architecture.go).
 		return architectureToolNames
 	default:
 		return nil

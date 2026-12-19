@@ -1,7 +1,7 @@
 // The words and the icons that the Architecture board uses for the values of the contract.
 import {
   ArchitectureAreaKind as Area, ArchitectureBasis as Basis, ArchitectureCorrectionKind as Fix, ArchitectureItemKind as Kind,
-  ArchitectureLinkKind as LinkKind, ArchitectureStatus as Status,
+  ArchitectureLinkKind as LinkKind, ArchitectureReviewFindingKind as Finding, ArchitectureStatus as Status,
   type ArchitectureCard, type ArchitectureLinkPart,
 } from '@lgtm/api/architecture';
 import { t, type TextKey } from '../../../texts';
@@ -127,3 +127,14 @@ export const sentence = (parts: (string | false | null | undefined)[]): string =
 
 /** A path with a line, such as `src/main.go:12`. */
 export const sourceText = (path: string, line: number, endLine = 0): string => (line ? path + ':' + line + (endLine > line ? '-' + endLine : '') : path);
+
+const FINDING = {
+  [Finding.UNSPECIFIED]: 'architecture.review.kind.other', [Finding.MISSING_PART]: 'architecture.review.kind.missing_part',
+  [Finding.UNCLEAR_RESPONSIBILITY]: 'architecture.review.kind.unclear_responsibility', [Finding.RISKY_DEPENDENCY]: 'architecture.review.kind.risky_dependency',
+  [Finding.SPECIFICATION_GAP]: 'architecture.review.kind.specification_gap', [Finding.OPEN_QUESTION]: 'architecture.review.kind.open_question',
+} as const satisfies Record<Finding, TextKey>;
+
+/** The name of the kind of a finding of a design review. */
+export function findingKindName(kind: Finding): string {
+  return t(FINDING[kind] ?? FINDING[Finding.UNSPECIFIED]);
+}

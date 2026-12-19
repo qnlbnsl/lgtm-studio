@@ -67,7 +67,7 @@ var (
 	errBlueprintChange  = store.NewDomainError("The change is longer than 2,000 bytes, or it comes with a new specification.")
 	errBlueprintPath    = store.NewDomainError("The path of the specification is not a path in the checkout.")
 	errBlueprintNoAsk   = store.NewDomainError("Questions read the scanned map. A blueprint takes a change instead.")
-	errBlueprintRunning = store.NewDomainError("Wait for the running analysis or blueprint to end before undoing a change.")
+	errBlueprintRunning = store.NewDomainError("Wait for the running blueprint or review to end before undoing a change.")
 )
 
 // blueprintError gives the refusals of a blueprint their codes, and passes every other error on.
@@ -232,8 +232,9 @@ func (s *Service) openBlueprint(b blueprintRow) (*built, error) {
 	return entry, nil
 }
 
-// blueprintView is the newest version of a blueprint as the page receives it.
-func (s *Service) blueprintView(b blueprintRow, versions int64) *lgtmv1.ArchitectureBlueprint {
+// blueprintView is the newest version of a blueprint as the page receives it, with the design
+// review to show beside it.
+func (s *Service) blueprintView(ctx context.Context, q querier, b blueprintRow, versions int64) (*lgtmv1.ArchitectureBlueprint, error) {
 	view := &lgtmv1.ArchitectureBlueprint{
 		Version: clamp32(b.seq), SpecificationPath: b.specificationPath, Change: b.change, UndoAvailable: versions > 1,
 	}
@@ -242,7 +243,14 @@ func (s *Service) blueprintView(b blueprintRow, versions int64) *lgtmv1.Architec
 	} else {
 		view.Graph = &lgtmv1.ArchitectureGraphInfo{Id: b.id, RepositoryId: b.repositoryID, Blueprint: true, CreatedAt: timestamppb.New(b.createdAt)}
 	}
-	return view
+	review, has, err := reviewFor(ctx, q, b.repositoryID, b.id)
+	if err != nil {
+		return nil, err
+	}
+	if has {
+		view.Review = reviewView(review, b.id)
+	}
+	return view, nil
 }
 
 // StartArchitectureBlueprint starts the one job of a repository that plans a blueprint, or redraws
@@ -407,7 +415,7 @@ func (s *Service) UndoArchitectureBlueprint(ctx context.Context, req *connect.Re
 	err = s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 		b, versions, has, err := newestBlueprint(ctx, tx, repositoryID)
 		if err == nil && has {
-			view = s.blueprintView(b, versions)
+			view, err = s.blueprintView(ctx, tx, b, versions)
 		}
 		return err
 	})
@@ -459,25 +467,45 @@ func (s *Service) failPlanning(ctx context.Context, job jobRow, sentence string)
 	return err
 }
 
-// stepBlueprint drives a blueprint job: the agent plans, then the server saves the version.
+// stepBlueprint drives a blueprint job: the agent plans, then the server saves the version. A
+// review job takes the same steps, and saves the review.
 func (s *Service) stepBlueprint(ctx context.Context, job jobRow, d *driver) error {
-	if job.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_PLANNING {
+	switch {
+	case job.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_PLANNING:
 		return s.stepPlanBlueprint(ctx, job, d)
+	case job.review:
+		return s.stepSaveReview(ctx, job)
 	}
 	return s.stepSaveBlueprint(ctx, job)
 }
 
-// stepPlanBlueprint starts the agent with the specification and waits for an accepted blueprint.
-// It reminds the agent once. Unlike the planning of a scan, a blueprint has nothing to fall back
-// to, so every other end fails the job.
+// stepPlanBlueprint starts the agent with the specification and waits for an accepted blueprint,
+// or with the reviewed version and its specification for an accepted review. It reminds the agent
+// once. Unlike the planning of a scan, a blueprint has nothing to fall back to, so every other end
+// fails the job.
 func (s *Service) stepPlanBlueprint(ctx context.Context, job jobRow, d *driver) error {
 	chats := s.chats()
 	if chats == nil {
 		return s.failBlueprint(ctx, job, sentenceBlueprintNoAgents)
 	}
+	words := wordsOf(job)
 	if job.planningStartedAt == nil {
 		var current *lgtmv1.ArchitecturePlan
-		if job.change != "" {
+		if job.review {
+			// A review reads the version that it names, and nothing else.
+			gone := false
+			err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+				_, plan, has, err := reviewedPlan(ctx, tx, job)
+				current, gone = plan, !has
+				return err
+			})
+			if err != nil {
+				return err
+			}
+			if gone {
+				return s.failBlueprint(ctx, job, sentenceReviewGone)
+			}
+		} else if job.change != "" {
 			err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
 				newest, _, has, err := newestBlueprint(ctx, tx, job.repositoryID)
 				if err != nil || !has {
@@ -501,7 +529,11 @@ func (s *Service) stepPlanBlueprint(ctx context.Context, job jobRow, d *driver) 
 			if err == nil {
 				err = tx.Savepoint(ctx, func(child *store.Tx) error {
 					var err error
-					conversation, err = chats.Start(ctx, child, j.repositoryID, choice, conversationTitle, blueprintOpening(*j, current))
+					opening := blueprintOpening(*j, current)
+					if j.review {
+						opening = reviewOpening(*j, current)
+					}
+					conversation, err = chats.Start(ctx, child, j.repositoryID, choice, conversationTitle, opening)
 					return domainOnly(err)
 				})
 			}
@@ -515,7 +547,7 @@ func (s *Service) stepPlanBlueprint(ctx context.Context, job jobRow, d *driver) 
 				if !isDomainRefusal(err) {
 					return err
 				}
-				return s.endBlueprint(ctx, tx, j, repo, sentenceBlueprintNoStart)
+				return s.endBlueprint(ctx, tx, j, repo, words.noStart)
 			}
 			now := s.now()
 			j.planningStartedAt, j.costOpen, j.turnsEnded, j.nudged = &now, true, 0, false
@@ -542,33 +574,33 @@ func (s *Service) stepPlanBlueprint(ctx context.Context, job jobRow, d *driver) 
 		switch {
 		case current.planAccepted:
 			_, err := s.mutate(ctx, current.id, false, func(_ context.Context, _ *store.Tx, j *jobRow, _ repoRow) error {
-				j.stage, j.activity = lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_BUILDING, activityBlueprintSaving
+				j.stage, j.activity = lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_BUILDING, words.saving
 				return nil
 			})
 			return err
 		case !time.Now().Before(deadline):
-			return s.failPlanning(ctx, current, sentenceBlueprintLate)
+			return s.failPlanning(ctx, current, words.late)
 		case current.turnsEnded == 0 && s.agentEnded(ctx, chats, current):
-			return s.failPlanning(ctx, current, sentenceBlueprintNoStart)
+			return s.failPlanning(ctx, current, words.noStart)
 		case current.turnsEnded > 0 && failedTurn(current.turnOutcome):
-			return s.failPlanning(ctx, current, sentenceBlueprintTurn)
+			return s.failPlanning(ctx, current, words.turn)
 		case current.turnsEnded > 0 && current.nudged:
-			return s.failPlanning(ctx, current, sentenceBlueprintNoPlan)
+			return s.failPlanning(ctx, current, words.noPlan)
 		case current.turnsEnded > 0:
 			_, err := s.mutate(ctx, current.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
 				if j.planAccepted {
 					return nil
 				}
 				err := tx.Savepoint(ctx, func(child *store.Tx) error {
-					if repo.chatID == "" || chats.Send(ctx, child, repo.chatID, blueprintNudge) != nil {
+					if repo.chatID == "" || chats.Send(ctx, child, repo.chatID, words.nudge) != nil {
 						return errAgentStart
 					}
 					return nil
 				})
 				if err != nil {
-					return s.endBlueprint(ctx, tx, j, repo, sentenceBlueprintNoPlan)
+					return s.endBlueprint(ctx, tx, j, repo, words.noPlan)
 				}
-				j.nudged, j.turnsEnded, j.activity = true, 0, activityBlueprintNudged
+				j.nudged, j.turnsEnded, j.activity = true, 0, words.nudged
 				return nil
 			})
 			if err != nil {

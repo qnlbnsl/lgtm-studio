@@ -23,6 +23,10 @@
 //   and saves a version whose parts are the headings and list lines of the specification. A change adds a part
 //   named after the change, and Undo returns to the version before. A blueprint is kept apart from the scanned
 //   graphs: it is never the newest graph, never in the history, and never the graph of a question.
+// - A design review of the newest version of a blueprint runs as the one job of the repository, after the parity
+//   work of 2026-12-18. It saves made-up findings tied to the planned parts of that version: an unclear
+//   responsibility, a risky dependency, a missing part and an open question about a nested part. A new version makes
+//   the review stale. A heading of the third level in a specification plans a part inside the part before it.
 //
 // The switches for tests are the members of `control`. A spec holds the module in its own process
 // and calls them. serve.ts also offers them at the address /architecture-control for a person.
@@ -33,7 +37,7 @@ import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import {
   ArchitectureAnalysis as Analysis, ArchitectureAreaKind as AreaKind, ArchitectureBasis as Basis, ArchitectureCorrectionKind as CorrectionKind, ArchitectureLinkKind as LinkKind, ArchitectureFailureKind as FailureKind, ArchitectureItemKind as Kind, ArchitectureJobStage as Stage, ArchitectureJobState as JobState,
-  ArchitectureExportFormat, ArchitectureService, type ArchitectureCorrection,
+  ArchitectureReviewFindingKind as FindingKind, ArchitectureExportFormat, ArchitectureService, type ArchitectureCorrection,
 } from '@lgtm/api/architecture';
 import { fixtureGraph, type GraphFixture } from './architecture-fixture.ts';
 import { buildGraph, graphBuilder, MAX_FOCUSED_CARDS, stepAt, type Correction, type Flow, type GraphInfo, type GraphModel, type GraphReader, type GraphSummary, type TourStop, type SystemFacts, type Work } from './architecture-graph.ts';
@@ -50,6 +54,8 @@ export interface Job {
   failureSentence: string; graphId: string; warnings: string[]; revision: string; filesReused: number;
   analysis: Analysis; incompleteSentence: string; retryAvailable: boolean; retry: boolean; descriptionsDone: number; descriptionsRequired: number;
   blueprint: boolean;
+  /** True for a design review of a blueprint, which is also a blueprint job. */
+  review: boolean;
 }
 export interface Answer { id: string; chatId: string; graphId: string; text: string; items: { itemId: string; note: string }[]; walkthrough: boolean; createdAt: Time; unknownItems: string[]; title: string; followUps: string[] }
 export interface Account { harness: string; signInId: string; modelId: string; effortId: string; clientId: string }
@@ -97,6 +103,10 @@ const SAMPLE_TASK: FinishedTask = {
 /** A task of a team that finished since the newest graph, with the paths that its recorded commits touched. */
 export interface FinishedTask { taskId: string; label: string; title: string; asked: string; done: string; commits: string[]; paths: string[] }
 interface Planned { id: string; version: number; specification: string; specificationPath: string; change: string; model: GraphModel; reader: GraphReader }
+/** One finding of a design review, tied to a planned part by the identifier of its card. */
+interface ReviewFinding { kind: FindingKind; itemId: string; toItemId: string; title: string; detail: string; itemLabel: string; toItemLabel: string; withinItemIds: string[] }
+/** One saved design review, newest first in `Repo.reviews`. It names the version of the blueprint that it read. */
+interface Reviewed { blueprintId: string; version: number; summary: string; findings: ReviewFinding[]; createdAt: Time; jobId: string }
 interface Repo {
   id: string; name: string; checkout?: unknown; clientId: string; clientName: string; model: () => GraphModel; fixture?: GraphFixture;
   graphs: Saved[]; job?: Job; plan?: Step[]; corrections: Correction[]; version: number; answers: Answer[]; chatId: string; agentId: string;
@@ -106,6 +116,9 @@ interface Repo {
   // The owner's consent that leads and builders read the saved map with map_find, map_show and map_path.
   mapForAgents: boolean;
   blueprints: Planned[];
+  reviews: Reviewed[];
+  /** The version of the blueprint that the running review reads. */
+  reviewing?: string;
   /** What the running blueprint job plans: the specification of a new blueprint, or a change of the newest. */
   planning?: { specification: string; specificationPath: string; change: string };
 }
@@ -123,15 +136,51 @@ const FAILURES: Record<number, { at: Stage; sentence: string }> = {
 const BLUEPRINT_STEPS = ['Reading the specification.', 'Choosing the planned parts.', 'Planning the links between the parts.', 'Checking the blueprint.'];
 /** The most versions of a blueprint that a repository keeps, as on the server. */
 const KEPT_BLUEPRINTS = 10;
+const REVIEW_STEPS = ['Reading the blueprint and its specification.', 'Checking each planned part.', 'Checking the planned links.', 'Writing the findings.'];
+
+// The findings of a made-up review: the first part of the system view is too broad, the first link is a single point
+// of failure, the last part lacks a way to tell the person what happened, and the first part inside another part has an
+// open question. Each finding names the parts that enclose its part.
+function reviewFindings(model: GraphModel): ReviewFinding[] {
+  const parts = model.nodes.filter((node) => node.kind === Kind.AREA);
+  const top = parts.filter((node) => node.parent === 'sys');
+  const within = (id: string): string[] => {
+    const chain: string[] = [];
+    for (let at = parts.find((one) => one.id === id)?.parent; at && at !== 'sys'; at = parts.find((one) => one.id === at)?.parent) chain.unshift(at);
+    return chain;
+  };
+  const finding = (kind: FindingKind, part: typeof parts[number], title: string, detail: string, to?: typeof parts[number]): ReviewFinding => ({
+    kind, itemId: part.id, itemLabel: part.label, toItemId: to?.id ?? '', toItemLabel: to?.label ?? '', title, detail,
+    withinItemIds: [...new Set([...within(part.id), ...(to ? within(to.id) : [])])],
+  });
+  const out: ReviewFinding[] = [];
+  if (!top.length) return out;
+  out.push(finding(FindingKind.UNCLEAR_RESPONSIBILITY, top[0]!, `${top[0]!.label} does too much`, `${top[0]!.label} both shows the product and decides what happens, so its responsibility is unclear.`));
+  if (top.length > 1) out.push(finding(FindingKind.RISKY_DEPENDENCY, top[0]!, 'One path for every request', `Every request of ${top[0]!.label} waits for ${top[1]!.label}, so a slow ${top[1]!.label.toLowerCase()} stops the product.`, top[1]));
+  out.push(finding(FindingKind.MISSING_PART, top.at(-1)!, 'No notices to the person', 'The specification expects the person to learn the outcome, and no planned part sends a notice.'));
+  const nested = parts.find((node) => node.parent !== 'sys');
+  if (nested) out.push(finding(FindingKind.OPEN_QUESTION, nested, `What ${nested.label.toLowerCase()} accepts`, `The specification names ${nested.label.toLowerCase()} and leaves open what it accepts.`));
+  return out;
+}
 
 // The parts of a made-up blueprint: the headings and list lines of the specification, or three parts of any shop.
 function blueprintModel(title: string, specification: string, change: string, before?: GraphModel): GraphModel {
   const b = graphBuilder({ title, summary: specification.split('\n').find((line) => line.trim() && !/^[#*-]/.test(line.trim()))?.trim().slice(0, 200) ?? '', branch: '' });
-  const named = (before?.nodes ?? []).filter((node) => node.kind === Kind.AREA).map((node) => ({ label: node.label, summary: node.summary }));
+  // A part of the system view has no parent. A heading of the third level is a part inside the part of the heading before it.
+  const areas = (before?.nodes ?? []).filter((node) => node.kind === Kind.AREA);
+  const named: { label: string; summary: string; parent?: number }[] = areas.map((node) => {
+    const parent = areas.findIndex((one) => one.id === node.parent);
+    return { label: node.label, summary: node.summary, ...(parent >= 0 && { parent }) };
+  });
   if (!before) {
+    let top = -1;
     for (const line of specification.split('\n')) {
-      const label = line.trim().match(/^(?:#{2,3}|[-*])\s+(.{3,60}?)[.:]?$/)?.[1];
-      if (label && named.length < 7 && !named.some((one) => one.label === label)) named.push({ label, summary: `Will be responsible for ${label.toLowerCase()}.` });
+      const found = line.trim().match(/^(#{2,3}|[-*])\s+(.{3,60}?)[.:]?$/);
+      const label = found?.[2];
+      if (!label || named.length >= 7 || named.some((one) => one.label === label)) continue;
+      const inside = found![1] === '###' && top >= 0;
+      named.push({ label, summary: `Will be responsible for ${label.toLowerCase()}.`, ...(inside && { parent: top }) });
+      if (!inside) top = named.length - 1;
     }
     if (named.length < 2) named.splice(0, named.length, { label: 'Website', summary: 'Will show the product to the people who use it.' },
       { label: 'Service', summary: 'Will decide what happens and keep the records.' }, { label: 'Records', summary: 'Will keep every record of the product.' });
@@ -140,10 +189,12 @@ function blueprintModel(title: string, specification: string, change: string, be
     const label = change.replace(/^(add|plan)\s+(an?|the)\s+/i, '').split(/[.,;:]/)[0]!.trim().slice(0, 40) || 'New part';
     named.push({ label: label[0]!.toUpperCase() + label.slice(1), summary: change.trim().slice(0, 200) });
   }
-  const ids = named.map((one, at) => b.area('part-' + (at + 1), '', one.label, AreaKind.UNSPECIFIED, one.summary));
-  for (let at = 1; at < ids.length; at++) b.link(ids[at - 1]!, ids[at]!, LinkKind.CALL, { inferred: true, reason: `${named[at - 1]!.label} will ask ${named[at]!.label}.` });
-  if (ids.length >= 2) b.model.flows.push({ id: 'planned', title: `From ${named[0]!.label} to ${named.at(-1)!.label}`, description: 'The planned path of one request.', origin: 'agent',
-    steps: ids.map((item) => ({ item, note: '' })) });
+  const ids = named.map((one, at) => b.area('part-' + (at + 1), one.parent === undefined ? '' : 'part-' + (one.parent + 1), one.label, AreaKind.UNSPECIFIED, one.summary));
+  // The planned links and the flow join the parts of the system view in order.
+  const top = named.map((one, at) => ({ one, id: ids[at]! })).filter(({ one }) => one.parent === undefined);
+  for (let at = 1; at < top.length; at++) b.link(top[at - 1]!.id, top[at]!.id, LinkKind.CALL, { inferred: true, reason: `${top[at - 1]!.one.label} will ask ${top[at]!.one.label}.` });
+  if (top.length >= 2) b.model.flows.push({ id: 'planned', title: `From ${top[0]!.one.label} to ${top.at(-1)!.one.label}`, description: 'The planned path of one request.', origin: 'agent',
+    steps: top.map(({ id }) => ({ item: id, note: '' })) });
   return b.model;
 }
 
@@ -222,7 +273,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
     if (!id) throw new ConnectError('Name the repository.', Code.InvalidArgument);
     repo = {
       id, name: known?.name ?? id, checkout: known?.checkout, clientId: known?.clientId ?? '', clientName: known?.clientName ?? '',
-      model: known?.model ?? fieldnotesModel, fixture: known?.fixture, graphs: [], corrections: [], version: 0, answers: [], chatId: '', agentId: '', mapForAgents: false, blueprints: [],
+      model: known?.model ?? fieldnotesModel, fixture: known?.fixture, graphs: [], corrections: [], version: 0, answers: [], chatId: '', agentId: '', mapForAgents: false, blueprints: [], reviews: [],
       head: revisionOf(id + ':head:0'), changed: [], finished: [], checkedAt: Date.now(), watchers: new Set(), built: 0,
     };
     repos.set(id, repo);
@@ -256,9 +307,27 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
     answers: repo.answers.slice(0, 8), history: repo.graphs.slice(1, 11).map(infoOf), mapForAgents: repo.mapForAgents,
     blueprint: repo.blueprints[0] && {
       graph: repo.blueprints[0].reader.info(), version: repo.blueprints[0].version, specificationPath: repo.blueprints[0].specificationPath,
-      change: repo.blueprints[0].change, undoAvailable: repo.blueprints.length > 1,
+      change: repo.blueprints[0].change, undoAvailable: repo.blueprints.length > 1, review: reviewOf(repo),
     },
   });
+  // The review to show with the newest version: its own review when one exists, and the newest review otherwise.
+  const reviewOf = (repo: Repo) => {
+    const newest = repo.blueprints[0];
+    const shown = repo.reviews.find((one) => one.blueprintId === newest?.id) ?? repo.reviews[0];
+    return shown && { ...shown, findings: shown.findings.map((one) => ({ ...one, withinItemIds: [...one.withinItemIds] })), stale: shown.blueprintId !== newest?.id };
+  };
+  const saveReview = (repo: Repo, job: Job) => {
+    const planned = repo.blueprints.find((one) => one.id === repo.reviewing);
+    repo.reviewing = undefined;
+    if (!planned) return false;
+    const findings = reviewFindings(planned.model);
+    repo.reviews.unshift({
+      blueprintId: planned.id, version: planned.version, jobId: job.id, createdAt: timestampFromMs(Date.now()), findings,
+      summary: findings.length ? `The blueprint covers the specification, with ${findings.length} findings to settle before building.` : 'The blueprint is sound.',
+    });
+    repo.reviews.length = Math.min(repo.reviews.length, KEPT_BLUEPRINTS);
+    return true;
+  };
   // ---- the blueprint of a repository ----
   const saveBlueprint = (repo: Repo, job: Job) => {
     const asked = repo.planning!;
@@ -294,7 +363,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
   const end = (repo: Repo, job: Job, state: JobState, more: Partial<Job> = {}) => {
     Object.assign(job, more, { state, updatedAt: timestampFromMs(Date.now()), finishedAt: timestampFromMs(Date.now()) });
     repo.plan = undefined;
-    if (job.blueprint) repo.planning = undefined;
+    if (job.blueprint) { repo.planning = undefined; repo.reviewing = undefined; }
     tell(repo);
   };
   const fail = (repo: Repo, job: Job, kind: FailureKind, sentence: string) => end(repo, job, JobState.FAILED, { failure: kind, failureSentence: sentence, activity: '' });
@@ -316,6 +385,10 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
     if (repo.job !== job || job.state !== JobState.RUNNING) return;
     if (switches.clientOffline && job.stage === Stage.SCANNING) return fail(repo, job, FailureKind.CLIENT_OFFLINE, FAILURES[FailureKind.CLIENT_OFFLINE]!.sentence);
     const step = repo.plan!.shift();
+    if (!step && job.review) {
+      if (!saveReview(repo, job)) return fail(repo, job, FailureKind.AGENT, 'The reviewed version of the blueprint is no longer kept.');
+      return end(repo, job, JobState.SUCCEEDED, { activity: '', graphId: '' });
+    }
     if (!step && job.blueprint) {
       saveBlueprint(repo, job);
       return end(repo, job, JobState.SUCCEEDED, { activity: '', graphId: '' });
@@ -518,7 +591,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
           effortId: req.useAgent ? req.effortId : '', filesDone: 0, filesTotal: files, activity: 'Waiting for the client to start the scan.', startedAt: now, updatedAt: now, tokens: 0n,
           estimatedUsdMicros: 0n, priced: !switches.unpriced, failure: FailureKind.UNSPECIFIED, failureSentence: '', graphId: '', warnings: [], revision: repo.head,
           filesReused: refresh ? Math.max(0, files - Math.max(repo.changed.length, 2)) : 0,
-          analysis: Analysis.UNSPECIFIED, incompleteSentence: '', retryAvailable: false, retry: false, descriptionsDone: 0, descriptionsRequired: 0, blueprint: false,
+          analysis: Analysis.UNSPECIFIED, incompleteSentence: '', retryAvailable: false, retry: false, descriptionsDone: 0, descriptionsRequired: 0, blueprint: false, review: false,
         };
         const kept = req.retry ? jobs.filter((one) => one.repositoryId === repo.id).at(-1) : undefined;
         if (req.retry && !kept?.retryAvailable) throw new ConnectError('Nothing is kept to retry. Start a new analysis.', Code.FailedPrecondition);
@@ -573,7 +646,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
           useAgent: true, refresh: false, harness: req.harness, signInId: req.signInId, modelId: req.modelId, effortId: req.effortId, filesDone: 0, filesTotal: 0,
           activity: 'Starting the agent.', startedAt: now, updatedAt: now, tokens: 0n, estimatedUsdMicros: 0n, priced: !switches.unpriced, failure: FailureKind.UNSPECIFIED,
           failureSentence: '', graphId: '', warnings: [], revision: '', filesReused: 0, analysis: Analysis.UNSPECIFIED, incompleteSentence: '', retryAvailable: false, retry: false,
-          descriptionsDone: 0, descriptionsRequired: 0, blueprint: true,
+          descriptionsDone: 0, descriptionsRequired: 0, blueprint: true, review: false,
         };
         repo.job = job;
         repo.planning = { specification, specificationPath, change };
@@ -589,6 +662,42 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         tell(repo);
         soon(1, () => tick(repo, job));
         return out({ job: { ...job }, alreadyRunning: false });
+      },
+      startArchitectureReview(req, ctx) {
+        needSession(ctx);
+        note('StartArchitectureReview', req.repositoryId);
+        const key = needKey(ctx);
+        const repeated = startKeys.get(key);
+        if (repeated) return out({ job: { ...repeated } });
+        const repo = repoOf(req.repositoryId);
+        if (!req.checkout) throw new ConnectError('Choose the checkout whose client runs the agent.', Code.InvalidArgument);
+        if (!req.harness || !req.signInId) throw new ConnectError('Choose the account that the agent uses.', Code.InvalidArgument);
+        if (repo.job?.state === JobState.RUNNING) throw new ConnectError('Another analysis, blueprint or review is running. A review starts after it ends.', Code.FailedPrecondition);
+        const newest = repo.blueprints[0];
+        if (!newest) throw new ConnectError('The repository has no blueprint yet.', Code.NotFound);
+        if (req.version && req.version !== newest.version) throw new ConnectError('The blueprint has a newer version than the one shown. Review the newest version.', Code.FailedPrecondition);
+        if (switches.clientOffline) throw new ConnectError('The client that holds this checkout is offline.', Code.FailedPrecondition);
+        const now = timestampFromMs(Date.now());
+        const job: Job = {
+          id: `architecture-job-${++serial}`, repositoryId: repo.id, state: JobState.RUNNING, stage: Stage.PLANNING, checkout: req.checkout, clientId: repo.clientId, clientName: repo.clientName,
+          useAgent: true, refresh: false, harness: req.harness, signInId: req.signInId, modelId: req.modelId, effortId: req.effortId, filesDone: 0, filesTotal: 0,
+          activity: 'Starting the agent.', startedAt: now, updatedAt: now, tokens: 0n, estimatedUsdMicros: 0n, priced: !switches.unpriced, failure: FailureKind.UNSPECIFIED,
+          failureSentence: '', graphId: '', warnings: [], revision: '', filesReused: 0, analysis: Analysis.UNSPECIFIED, incompleteSentence: '', retryAvailable: false, retry: false,
+          descriptionsDone: 0, descriptionsRequired: 0, blueprint: true, review: true,
+        };
+        repo.job = job;
+        repo.reviewing = newest.id;
+        repo.plan = REVIEW_STEPS.map((activity) => ({ stage: Stage.PLANNING, activity, tokens: 3_100 + activity.length * 89 }));
+        if (failNext) {
+          const planned = failNext;
+          failNext = undefined;
+          repo.plan.splice(1, 0, { stage: Stage.PLANNING, activity: '', fail: { kind: FailureKind.AGENT, sentence: planned.kind === FailureKind.AGENT ? 'The agent ended two turns without submitting a review, also after a reminder.' : planned.sentence } });
+        }
+        jobs.push(job);
+        startKeys.set(key, job);
+        tell(repo);
+        soon(1, () => tick(repo, job));
+        return out({ job: { ...job } });
       },
       undoArchitectureBlueprint(req, ctx) {
         needSession(ctx);

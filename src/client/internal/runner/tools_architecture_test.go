@@ -12,15 +12,15 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// wantArchitectureTools are the nine tools of the dedicated Architecture agent, in the order of
+// wantArchitectureTools are the ten tools of the dedicated Architecture agent, in the order of
 // the list that the agent reads.
 var wantArchitectureTools = []string{
 	"architecture_overview", "architecture_find", "architecture_show", "architecture_path",
 	"architecture_files", "architecture_read_source", "architecture_submit_plan", "architecture_describe",
-	"architecture_answer",
+	"architecture_answer", "architecture_submit_review",
 }
 
-// TestArchitectureToolSet checks that the Architecture set has exactly its nine tools and that no
+// TestArchitectureToolSet checks that the Architecture set has exactly its ten tools and that no
 // other set, and no repository chat, lists one of them.
 func TestArchitectureToolSet(t *testing.T) {
 	scope := toolScope{toolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE}
@@ -460,5 +460,37 @@ func TestArchitectureDescribeRequest(t *testing.T) {
 	}
 	if _, refusal = architectureToolRequest(architectureDescribeTool, json.RawMessage(`{"descriptions":[{"item":"a.go","label":"A","colour":"red"}]}`)); refusal == "" {
 		t.Error("a description with an unknown field was accepted")
+	}
+}
+
+// TestArchitectureReviewRequest checks how a design review of a blueprint reaches the server: the
+// kind of a finding is read from its short word, every field is kept, and a review without a
+// summary or with an unknown field is refused before the server sees it.
+func TestArchitectureReviewRequest(t *testing.T) {
+	request, refusal := architectureToolRequest(architectureReviewTool, json.RawMessage(
+		`{"summary":"Sound, but the day list is missing.","findings":[{"kind":"risky_dependency","item_id":"orders","to_item_id":"records",`+
+			`"title":"One store","detail":"A slow store stops the shop."},{"kind":"missing-part","item_id":"web","title":"No day list","detail":"The bakery sees nothing."}]}`))
+	review := request.GetArchitecture().GetSubmitReview()
+	if refusal != "" || review.GetSummary() != "Sound, but the day list is missing." || len(review.GetFindings()) != 2 {
+		t.Fatalf("a review was read as %v, %q", review, refusal)
+	}
+	first, second := review.GetFindings()[0], review.GetFindings()[1]
+	if first.GetKind() != webv1.ArchitectureReviewFindingKind_ARCHITECTURE_REVIEW_FINDING_KIND_RISKY_DEPENDENCY || first.GetItemId() != "orders" ||
+		first.GetToItemId() != "records" || first.GetDetail() != "A slow store stops the shop." ||
+		second.GetKind() != webv1.ArchitectureReviewFindingKind_ARCHITECTURE_REVIEW_FINDING_KIND_MISSING_PART {
+		t.Fatalf("the findings were read as %v", review.GetFindings())
+	}
+	if _, refusal = architectureToolRequest(architectureReviewTool, json.RawMessage(`{"findings":[]}`)); refusal == "" {
+		t.Error("a review without a summary was accepted")
+	}
+	if _, refusal = architectureToolRequest(architectureReviewTool, json.RawMessage(`{"summary":"Fine.","findings":[{"kind":"gap","item_id":"web","title":"T","detail":"D"}]}`)); !strings.Contains(refusal, "findings[1].kind") {
+		t.Errorf("a finding of an unknown kind was answered %q", refusal)
+	}
+	if _, refusal = architectureToolRequest(architectureReviewTool, json.RawMessage(`{"summary":"Fine.","colour":"red"}`)); !strings.Contains(refusal, "The review has no field colour") {
+		t.Errorf("a review with an unknown field was answered %q", refusal)
+	}
+	failed := architectureResult(request.GetArchitecture(), &linkv1.ArchitectureToolResult{})
+	if failed["isError"] != true {
+		t.Errorf("a refused review reached the agent as %v", failed)
 	}
 }

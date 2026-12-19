@@ -7,7 +7,7 @@
 import type { ComponentChildren } from 'preact';
 import type {
   ArchitectureBoard, ArchitectureCard, ArchitectureCorrectionKind, ArchitectureHit, ArchitectureItem,
-  ArchitectureLinkKind, ArchitectureScreen, ArchitectureStatus, GetArchitectureConnectionResponse,
+  ArchitectureLinkKind, ArchitectureReviewFinding, ArchitectureScreen, ArchitectureStatus, GetArchitectureConnectionResponse,
 } from '@lgtm/api/architecture';
 
 /**
@@ -45,6 +45,8 @@ export interface BoardViewProps {
    * Without it, an arrow is highlighted when both of its cards are marked.
    */
   markedLinks?: ReadonlySet<string>;
+  /** The number of findings of a current design review on each planned card of a blueprint, by card identifier. */
+  reviewed?: ReadonlyMap<string, number>;
   /** True to draw every card and arrow without a mark quietly. It has no effect when nothing is marked. */
   dimUnmarked?: boolean;
   /** False to leave out the marks of recent changes and their notes. True by default. */
@@ -143,6 +145,8 @@ export interface ItemPanelProps {
    * The request is only text: it starts no task and no team.
    */
   onBuild?(item: ArchitectureItem): Promise<boolean>;
+  /** The findings of a current design review about the item, for a planned part of a blueprint. */
+  review?: readonly ArchitectureReviewFinding[];
   onClose(): void;
 }
 

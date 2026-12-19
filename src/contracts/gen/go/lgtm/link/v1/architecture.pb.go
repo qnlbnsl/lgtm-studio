@@ -3152,6 +3152,7 @@ type ArchitectureToolRequest struct {
 	//	*ArchitectureToolRequest_SubmitPlan
 	//	*ArchitectureToolRequest_Answer
 	//	*ArchitectureToolRequest_Describe
+	//	*ArchitectureToolRequest_SubmitReview
 	Action        isArchitectureToolRequest_Action `protobuf_oneof:"action"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3239,6 +3240,15 @@ func (x *ArchitectureToolRequest) GetDescribe() *ArchitectureDescriptionBatch {
 	return nil
 }
 
+func (x *ArchitectureToolRequest) GetSubmitReview() *v1.ArchitectureReviewDraft {
+	if x != nil {
+		if x, ok := x.Action.(*ArchitectureToolRequest_SubmitReview); ok {
+			return x.SubmitReview
+		}
+	}
+	return nil
+}
+
 type isArchitectureToolRequest_Action interface {
 	isArchitectureToolRequest_Action()
 }
@@ -3270,6 +3280,12 @@ type ArchitectureToolRequest_Describe struct {
 	Describe *ArchitectureDescriptionBatch `protobuf:"bytes,5,opt,name=describe,proto3,oneof"`
 }
 
+type ArchitectureToolRequest_SubmitReview struct {
+	// Submit the design review of a blueprint. The tool architecture_submit_review. The server
+	// takes it only from the agent of a running review.
+	SubmitReview *v1.ArchitectureReviewDraft `protobuf:"bytes,6,opt,name=submit_review,json=submitReview,proto3,oneof"`
+}
+
 func (*ArchitectureToolRequest_Lookup) isArchitectureToolRequest_Action() {}
 
 func (*ArchitectureToolRequest_ReadSource) isArchitectureToolRequest_Action() {}
@@ -3279,6 +3295,8 @@ func (*ArchitectureToolRequest_SubmitPlan) isArchitectureToolRequest_Action() {}
 func (*ArchitectureToolRequest_Answer) isArchitectureToolRequest_Action() {}
 
 func (*ArchitectureToolRequest_Describe) isArchitectureToolRequest_Action() {}
+
+func (*ArchitectureToolRequest_SubmitReview) isArchitectureToolRequest_Action() {}
 
 // ArchitectureDescriptionBatch is one batch of plain names and sentences for single files and
 // routes, after the boundaries were accepted. The server checks and saves each description on
@@ -3338,7 +3356,7 @@ type ArchitectureToolResult struct {
 	// checkout itself, screens them for secrets, and gives them to the agent in place of the text.
 	// The server allows only a tracked file that the scan lists and did not mark private.
 	Source *ArchitectureSourceGrant `protobuf:"bytes,2,opt,name=source,proto3" json:"source,omitempty"`
-	// True when a submitted plan was accepted. False with problems in the text otherwise.
+	// True when a submitted plan or review was accepted. False with problems in the text otherwise.
 	Accepted      bool `protobuf:"varint,3,opt,name=accepted,proto3" json:"accepted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3704,7 +3722,7 @@ const file_lgtm_link_v1_architecture_proto_rawDesc = "" +
 	"\vwalkthrough\x18\x03 \x01(\bR\vwalkthrough\x12\x14\n" +
 	"\x05title\x18\x04 \x01(\tR\x05title\x12\x1d\n" +
 	"\n" +
-	"follow_ups\x18\x05 \x03(\tR\tfollowUps\"\xf1\x02\n" +
+	"follow_ups\x18\x05 \x03(\tR\tfollowUps\"\xba\x03\n" +
 	"\x17ArchitectureToolRequest\x12:\n" +
 	"\x06lookup\x18\x01 \x01(\v2 .lgtm.link.v1.ArchitectureLookupH\x00R\x06lookup\x12G\n" +
 	"\vread_source\x18\x02 \x01(\v2$.lgtm.link.v1.ArchitectureSourceReadH\x00R\n" +
@@ -3712,7 +3730,8 @@ const file_lgtm_link_v1_architecture_proto_rawDesc = "" +
 	"\vsubmit_plan\x18\x03 \x01(\v2\x19.lgtm.v1.ArchitecturePlanH\x00R\n" +
 	"submitPlan\x12?\n" +
 	"\x06answer\x18\x04 \x01(\v2%.lgtm.link.v1.ArchitectureAnswerDraftH\x00R\x06answer\x12H\n" +
-	"\bdescribe\x18\x05 \x01(\v2*.lgtm.link.v1.ArchitectureDescriptionBatchH\x00R\bdescribeB\b\n" +
+	"\bdescribe\x18\x05 \x01(\v2*.lgtm.link.v1.ArchitectureDescriptionBatchH\x00R\bdescribe\x12G\n" +
+	"\rsubmit_review\x18\x06 \x01(\v2 .lgtm.v1.ArchitectureReviewDraftH\x00R\fsubmitReviewB\b\n" +
 	"\x06action\"h\n" +
 	"\x1cArchitectureDescriptionBatch\x12H\n" +
 	"\fdescriptions\x18\x01 \x03(\v2$.lgtm.v1.ArchitecturePlanDescriptionR\fdescriptions\"\x87\x01\n" +
@@ -3820,7 +3839,8 @@ var file_lgtm_link_v1_architecture_proto_goTypes = []any{
 	(*timestamppb.Timestamp)(nil),          // 38: google.protobuf.Timestamp
 	(*v1.ArchitectureAnswerItem)(nil),      // 39: lgtm.v1.ArchitectureAnswerItem
 	(*v1.ArchitecturePlan)(nil),            // 40: lgtm.v1.ArchitecturePlan
-	(*v1.ArchitecturePlanDescription)(nil), // 41: lgtm.v1.ArchitecturePlanDescription
+	(*v1.ArchitectureReviewDraft)(nil),     // 41: lgtm.v1.ArchitectureReviewDraft
+	(*v1.ArchitecturePlanDescription)(nil), // 42: lgtm.v1.ArchitecturePlanDescription
 }
 var file_lgtm_link_v1_architecture_proto_depIdxs = []int32{
 	6,  // 0: lgtm.link.v1.ArchitectureCall.probe:type_name -> lgtm.link.v1.ArchitectureProbe
@@ -3862,13 +3882,14 @@ var file_lgtm_link_v1_architecture_proto_depIdxs = []int32{
 	40, // 36: lgtm.link.v1.ArchitectureToolRequest.submit_plan:type_name -> lgtm.v1.ArchitecturePlan
 	33, // 37: lgtm.link.v1.ArchitectureToolRequest.answer:type_name -> lgtm.link.v1.ArchitectureAnswerDraft
 	35, // 38: lgtm.link.v1.ArchitectureToolRequest.describe:type_name -> lgtm.link.v1.ArchitectureDescriptionBatch
-	41, // 39: lgtm.link.v1.ArchitectureDescriptionBatch.descriptions:type_name -> lgtm.v1.ArchitecturePlanDescription
-	37, // 40: lgtm.link.v1.ArchitectureToolResult.source:type_name -> lgtm.link.v1.ArchitectureSourceGrant
-	41, // [41:41] is the sub-list for method output_type
-	41, // [41:41] is the sub-list for method input_type
-	41, // [41:41] is the sub-list for extension type_name
-	41, // [41:41] is the sub-list for extension extendee
-	0,  // [0:41] is the sub-list for field type_name
+	41, // 39: lgtm.link.v1.ArchitectureToolRequest.submit_review:type_name -> lgtm.v1.ArchitectureReviewDraft
+	42, // 40: lgtm.link.v1.ArchitectureDescriptionBatch.descriptions:type_name -> lgtm.v1.ArchitecturePlanDescription
+	37, // 41: lgtm.link.v1.ArchitectureToolResult.source:type_name -> lgtm.link.v1.ArchitectureSourceGrant
+	42, // [42:42] is the sub-list for method output_type
+	42, // [42:42] is the sub-list for method input_type
+	42, // [42:42] is the sub-list for extension type_name
+	42, // [42:42] is the sub-list for extension extendee
+	0,  // [0:42] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_architecture_proto_init() }
@@ -3897,6 +3918,7 @@ func file_lgtm_link_v1_architecture_proto_init() {
 		(*ArchitectureToolRequest_SubmitPlan)(nil),
 		(*ArchitectureToolRequest_Answer)(nil),
 		(*ArchitectureToolRequest_Describe)(nil),
+		(*ArchitectureToolRequest_SubmitReview)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

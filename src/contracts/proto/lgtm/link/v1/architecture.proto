@@ -573,6 +573,9 @@ message ArchitectureToolRequest {
     // Name and describe files and routes in one bounded batch, and read which items still need
     // a description. The tool architecture_describe.
     ArchitectureDescriptionBatch describe = 5;
+    // Submit the design review of a blueprint. The tool architecture_submit_review. The server
+    // takes it only from the agent of a running review.
+    lgtm.v1.ArchitectureReviewDraft submit_review = 6;
   }
 }
 
@@ -593,7 +596,7 @@ message ArchitectureToolResult {
   // checkout itself, screens them for secrets, and gives them to the agent in place of the text.
   // The server allows only a tracked file that the scan lists and did not mark private.
   ArchitectureSourceGrant source = 2;
-  // True when a submitted plan was accepted. False with problems in the text otherwise.
+  // True when a submitted plan or review was accepted. False with problems in the text otherwise.
   bool accepted = 3;
 }
 

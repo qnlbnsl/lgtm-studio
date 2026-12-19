@@ -430,7 +430,7 @@ func TestArchitectureSourceResult(t *testing.T) {
 }
 
 // TestArchitectureToolsRelay runs the tools end to end inside the client: the tool server of an
-// Architecture start lists the nine tools, a lookup relays the server's text, a source read
+// Architecture start lists the ten tools, a lookup relays the server's text, a source read
 // returns numbered lines in place of the grant, and the two scopes stay apart.
 func TestArchitectureToolsRelay(t *testing.T) {
 	f := newSourceFixture(t)

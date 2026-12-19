@@ -102,6 +102,9 @@ const (
 	// ArchitectureServiceUndoArchitectureBlueprintProcedure is the fully-qualified name of the
 	// ArchitectureService's UndoArchitectureBlueprint RPC.
 	ArchitectureServiceUndoArchitectureBlueprintProcedure = "/lgtm.v1.ArchitectureService/UndoArchitectureBlueprint"
+	// ArchitectureServiceStartArchitectureReviewProcedure is the fully-qualified name of the
+	// ArchitectureService's StartArchitectureReview RPC.
+	ArchitectureServiceStartArchitectureReviewProcedure = "/lgtm.v1.ArchitectureService/StartArchitectureReview"
 )
 
 // ArchitectureServiceClient is a client for the lgtm.v1.ArchitectureService service.
@@ -153,6 +156,10 @@ type ArchitectureServiceClient interface {
 	// UndoArchitectureBlueprint removes the newest version of the blueprint, so that the version
 	// before it is the blueprint again. A blueprint with one version refuses the call.
 	UndoArchitectureBlueprint(context.Context, *connect.Request[v1.UndoArchitectureBlueprintRequest]) (*connect.Response[v1.UndoArchitectureBlueprintResponse], error)
+	// StartArchitectureReview starts the one job of a repository that reviews the newest version of
+	// its blueprint. The agent reads that version and its specification, never the checkout. While
+	// another job runs, the call is refused.
+	StartArchitectureReview(context.Context, *connect.Request[v1.StartArchitectureReviewRequest]) (*connect.Response[v1.StartArchitectureReviewResponse], error)
 }
 
 // NewArchitectureServiceClient constructs a client for the lgtm.v1.ArchitectureService service. By
@@ -274,6 +281,12 @@ func NewArchitectureServiceClient(httpClient connect.HTTPClient, baseURL string,
 			connect.WithSchema(architectureServiceMethods.ByName("UndoArchitectureBlueprint")),
 			connect.WithClientOptions(opts...),
 		),
+		startArchitectureReview: connect.NewClient[v1.StartArchitectureReviewRequest, v1.StartArchitectureReviewResponse](
+			httpClient,
+			baseURL+ArchitectureServiceStartArchitectureReviewProcedure,
+			connect.WithSchema(architectureServiceMethods.ByName("StartArchitectureReview")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -297,6 +310,7 @@ type architectureServiceClient struct {
 	getArchitectureSystem        *connect.Client[v1.GetArchitectureSystemRequest, v1.GetArchitectureSystemResponse]
 	startArchitectureBlueprint   *connect.Client[v1.StartArchitectureBlueprintRequest, v1.StartArchitectureBlueprintResponse]
 	undoArchitectureBlueprint    *connect.Client[v1.UndoArchitectureBlueprintRequest, v1.UndoArchitectureBlueprintResponse]
+	startArchitectureReview      *connect.Client[v1.StartArchitectureReviewRequest, v1.StartArchitectureReviewResponse]
 }
 
 // WatchArchitecture calls lgtm.v1.ArchitectureService.WatchArchitecture.
@@ -389,6 +403,11 @@ func (c *architectureServiceClient) UndoArchitectureBlueprint(ctx context.Contex
 	return c.undoArchitectureBlueprint.CallUnary(ctx, req)
 }
 
+// StartArchitectureReview calls lgtm.v1.ArchitectureService.StartArchitectureReview.
+func (c *architectureServiceClient) StartArchitectureReview(ctx context.Context, req *connect.Request[v1.StartArchitectureReviewRequest]) (*connect.Response[v1.StartArchitectureReviewResponse], error) {
+	return c.startArchitectureReview.CallUnary(ctx, req)
+}
+
 // ArchitectureServiceHandler is an implementation of the lgtm.v1.ArchitectureService service.
 type ArchitectureServiceHandler interface {
 	// WatchArchitecture sends the state of one repository's Architecture, and again when it changes.
@@ -438,6 +457,10 @@ type ArchitectureServiceHandler interface {
 	// UndoArchitectureBlueprint removes the newest version of the blueprint, so that the version
 	// before it is the blueprint again. A blueprint with one version refuses the call.
 	UndoArchitectureBlueprint(context.Context, *connect.Request[v1.UndoArchitectureBlueprintRequest]) (*connect.Response[v1.UndoArchitectureBlueprintResponse], error)
+	// StartArchitectureReview starts the one job of a repository that reviews the newest version of
+	// its blueprint. The agent reads that version and its specification, never the checkout. While
+	// another job runs, the call is refused.
+	StartArchitectureReview(context.Context, *connect.Request[v1.StartArchitectureReviewRequest]) (*connect.Response[v1.StartArchitectureReviewResponse], error)
 }
 
 // NewArchitectureServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -555,6 +578,12 @@ func NewArchitectureServiceHandler(svc ArchitectureServiceHandler, opts ...conne
 		connect.WithSchema(architectureServiceMethods.ByName("UndoArchitectureBlueprint")),
 		connect.WithHandlerOptions(opts...),
 	)
+	architectureServiceStartArchitectureReviewHandler := connect.NewUnaryHandler(
+		ArchitectureServiceStartArchitectureReviewProcedure,
+		svc.StartArchitectureReview,
+		connect.WithSchema(architectureServiceMethods.ByName("StartArchitectureReview")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lgtm.v1.ArchitectureService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ArchitectureServiceWatchArchitectureProcedure:
@@ -593,6 +622,8 @@ func NewArchitectureServiceHandler(svc ArchitectureServiceHandler, opts ...conne
 			architectureServiceStartArchitectureBlueprintHandler.ServeHTTP(w, r)
 		case ArchitectureServiceUndoArchitectureBlueprintProcedure:
 			architectureServiceUndoArchitectureBlueprintHandler.ServeHTTP(w, r)
+		case ArchitectureServiceStartArchitectureReviewProcedure:
+			architectureServiceStartArchitectureReviewHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -672,4 +703,8 @@ func (UnimplementedArchitectureServiceHandler) StartArchitectureBlueprint(contex
 
 func (UnimplementedArchitectureServiceHandler) UndoArchitectureBlueprint(context.Context, *connect.Request[v1.UndoArchitectureBlueprintRequest]) (*connect.Response[v1.UndoArchitectureBlueprintResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ArchitectureService.UndoArchitectureBlueprint is not implemented"))
+}
+
+func (UnimplementedArchitectureServiceHandler) StartArchitectureReview(context.Context, *connect.Request[v1.StartArchitectureReviewRequest]) (*connect.Response[v1.StartArchitectureReviewResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ArchitectureService.StartArchitectureReview is not implemented"))
 }

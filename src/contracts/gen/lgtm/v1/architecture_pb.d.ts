@@ -258,6 +258,14 @@ export declare type ArchitectureJob = Message<"lgtm.v1.ArchitectureJob"> & {
    * @generated from field: bool blueprint = 35;
    */
   blueprint: boolean;
+
+  /**
+   * True when the job reviews a version of the blueprint. A review is also a blueprint job,
+   * because it scans nothing.
+   *
+   * @generated from field: bool review = 36;
+   */
+  review: boolean;
 };
 
 /**
@@ -968,6 +976,14 @@ export declare type ArchitectureBlueprint = Message<"lgtm.v1.ArchitectureBluepri
    * @generated from field: bool undo_available = 5;
    */
   undoAvailable: boolean;
+
+  /**
+   * The design review to show with the blueprint: the review of the newest version when one
+   * exists, and the newest review otherwise. Absent when the blueprint has none.
+   *
+   * @generated from field: lgtm.v1.ArchitectureReview review = 6;
+   */
+  review?: ArchitectureReview | undefined;
 };
 
 /**
@@ -975,6 +991,224 @@ export declare type ArchitectureBlueprint = Message<"lgtm.v1.ArchitectureBluepri
  * Use `create(ArchitectureBlueprintSchema)` to create a new message.
  */
 export declare const ArchitectureBlueprintSchema: GenMessage<ArchitectureBlueprint>;
+
+/**
+ * ArchitectureReviewFinding is one finding of a design review, tied to a planned part.
+ *
+ * @generated from message lgtm.v1.ArchitectureReviewFinding
+ */
+export declare type ArchitectureReviewFinding = Message<"lgtm.v1.ArchitectureReviewFinding"> & {
+  /**
+   * @generated from field: lgtm.v1.ArchitectureReviewFindingKind kind = 1;
+   */
+  kind: ArchitectureReviewFindingKind;
+
+  /**
+   * The planned part that the finding is about: the identifier of an area of the reviewed
+   * version. A missing part names the planned part that would hold it or call it. The server
+   * saves it as the identifier of the card, such as a:orders.
+   *
+   * @generated from field: string item_id = 2;
+   */
+  itemId: string;
+
+  /**
+   * The planned part on the other end of a risky dependency. Empty for the other kinds.
+   *
+   * @generated from field: string to_item_id = 3;
+   */
+  toItemId: string;
+
+  /**
+   * A short title of at most 120 bytes.
+   *
+   * @generated from field: string title = 4;
+   */
+  title: string;
+
+  /**
+   * Why it matters, in one or two sentences of at most 600 bytes.
+   *
+   * @generated from field: string detail = 5;
+   */
+  detail: string;
+
+  /**
+   * The names of the two parts in the reviewed version. The server fills them in.
+   *
+   * @generated from field: string item_label = 6;
+   */
+  itemLabel: string;
+
+  /**
+   * @generated from field: string to_item_label = 7;
+   */
+  toItemLabel: string;
+
+  /**
+   * The planned parts that enclose the parts that the finding names, as card identifiers, from the
+   * outermost. The server fills them in, so that the card of an enclosing part leads to a finding
+   * about a part inside it.
+   *
+   * @generated from field: repeated string within_item_ids = 8;
+   */
+  withinItemIds: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureReviewFinding.
+ * Use `create(ArchitectureReviewFindingSchema)` to create a new message.
+ */
+export declare const ArchitectureReviewFindingSchema: GenMessage<ArchitectureReviewFinding>;
+
+/**
+ * ArchitectureReviewDraft is what the agent of a review submits with architecture_submit_review.
+ *
+ * @generated from message lgtm.v1.ArchitectureReviewDraft
+ */
+export declare type ArchitectureReviewDraft = Message<"lgtm.v1.ArchitectureReviewDraft"> & {
+  /**
+   * The verdict on the blueprint in one to three sentences, at most 1,000 bytes.
+   *
+   * @generated from field: string summary = 1;
+   */
+  summary: string;
+
+  /**
+   * At most 40 findings, the most important first. None when the blueprint is sound.
+   *
+   * @generated from field: repeated lgtm.v1.ArchitectureReviewFinding findings = 2;
+   */
+  findings: ArchitectureReviewFinding[];
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureReviewDraft.
+ * Use `create(ArchitectureReviewDraftSchema)` to create a new message.
+ */
+export declare const ArchitectureReviewDraftSchema: GenMessage<ArchitectureReviewDraft>;
+
+/**
+ * ArchitectureReview is a saved design review of one version of a blueprint.
+ *
+ * @generated from message lgtm.v1.ArchitectureReview
+ */
+export declare type ArchitectureReview = Message<"lgtm.v1.ArchitectureReview"> & {
+  /**
+   * The version that the review read: its graph identifier and its number.
+   *
+   * @generated from field: string blueprint_id = 1;
+   */
+  blueprintId: string;
+
+  /**
+   * @generated from field: uint32 version = 2;
+   */
+  version: number;
+
+  /**
+   * True when the blueprint has another newest version than the one that the review read.
+   *
+   * @generated from field: bool stale = 3;
+   */
+  stale: boolean;
+
+  /**
+   * @generated from field: string summary = 4;
+   */
+  summary: string;
+
+  /**
+   * @generated from field: repeated lgtm.v1.ArchitectureReviewFinding findings = 5;
+   */
+  findings: ArchitectureReviewFinding[];
+
+  /**
+   * @generated from field: google.protobuf.Timestamp created_at = 6;
+   */
+  createdAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: string job_id = 7;
+   */
+  jobId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureReview.
+ * Use `create(ArchitectureReviewSchema)` to create a new message.
+ */
+export declare const ArchitectureReviewSchema: GenMessage<ArchitectureReview>;
+
+/**
+ * @generated from message lgtm.v1.StartArchitectureReviewRequest
+ */
+export declare type StartArchitectureReviewRequest = Message<"lgtm.v1.StartArchitectureReviewRequest"> & {
+  /**
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+
+  /**
+   * A saved folder of the repository. Its client runs the dedicated agent, which reads the
+   * blueprint and its specification only and never the checkout.
+   *
+   * @generated from field: lgtm.v1.CheckoutRef checkout = 2;
+   */
+  checkout?: CheckoutRef | undefined;
+
+  /**
+   * The account of the agent, on the client of the checkout. Required.
+   *
+   * @generated from field: string harness = 3;
+   */
+  harness: string;
+
+  /**
+   * @generated from field: string sign_in_id = 4;
+   */
+  signInId: string;
+
+  /**
+   * @generated from field: string model_id = 5;
+   */
+  modelId: string;
+
+  /**
+   * @generated from field: string effort_id = 6;
+   */
+  effortId: string;
+
+  /**
+   * The version of the blueprint that the person sees. The call is refused when the blueprint has
+   * another newest version.
+   *
+   * @generated from field: uint32 version = 7;
+   */
+  version: number;
+};
+
+/**
+ * Describes the message lgtm.v1.StartArchitectureReviewRequest.
+ * Use `create(StartArchitectureReviewRequestSchema)` to create a new message.
+ */
+export declare const StartArchitectureReviewRequestSchema: GenMessage<StartArchitectureReviewRequest>;
+
+/**
+ * @generated from message lgtm.v1.StartArchitectureReviewResponse
+ */
+export declare type StartArchitectureReviewResponse = Message<"lgtm.v1.StartArchitectureReviewResponse"> & {
+  /**
+   * @generated from field: lgtm.v1.ArchitectureJob job = 1;
+   */
+  job?: ArchitectureJob | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.StartArchitectureReviewResponse.
+ * Use `create(StartArchitectureReviewResponseSchema)` to create a new message.
+ */
+export declare const StartArchitectureReviewResponseSchema: GenMessage<StartArchitectureReviewResponse>;
 
 /**
  * @generated from message lgtm.v1.StartArchitectureBlueprintRequest
@@ -4501,6 +4735,59 @@ export enum ArchitectureBasis {
 export declare const ArchitectureBasisSchema: GenEnum<ArchitectureBasis>;
 
 /**
+ * ArchitectureReviewFindingKind is what a finding of a design review says about a blueprint.
+ *
+ * @generated from enum lgtm.v1.ArchitectureReviewFindingKind
+ */
+export enum ArchitectureReviewFindingKind {
+  /**
+   * @generated from enum value: ARCHITECTURE_REVIEW_FINDING_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * A responsibility that the specification needs and that no planned part holds.
+   *
+   * @generated from enum value: ARCHITECTURE_REVIEW_FINDING_KIND_MISSING_PART = 1;
+   */
+  MISSING_PART = 1,
+
+  /**
+   * A planned part whose responsibility is vague or overlaps another part.
+   *
+   * @generated from enum value: ARCHITECTURE_REVIEW_FINDING_KIND_UNCLEAR_RESPONSIBILITY = 2;
+   */
+  UNCLEAR_RESPONSIBILITY = 2,
+
+  /**
+   * A planned link, or a missing one, that couples two parts too tightly or fails as one point.
+   *
+   * @generated from enum value: ARCHITECTURE_REVIEW_FINDING_KIND_RISKY_DEPENDENCY = 3;
+   */
+  RISKY_DEPENDENCY = 3,
+
+  /**
+   * A requirement of the specification that the blueprint does not meet.
+   *
+   * @generated from enum value: ARCHITECTURE_REVIEW_FINDING_KIND_SPECIFICATION_GAP = 4;
+   */
+  SPECIFICATION_GAP = 4,
+
+  /**
+   * A question about a planned part that the specification leaves open and that must be settled
+   * before the part is built.
+   *
+   * @generated from enum value: ARCHITECTURE_REVIEW_FINDING_KIND_OPEN_QUESTION = 5;
+   */
+  OPEN_QUESTION = 5,
+}
+
+/**
+ * Describes the enum lgtm.v1.ArchitectureReviewFindingKind.
+ */
+export declare const ArchitectureReviewFindingKindSchema: GenEnum<ArchitectureReviewFindingKind>;
+
+/**
  * ArchitectureCorrectionKind is what a correction changes.
  *
  * @generated from enum lgtm.v1.ArchitectureCorrectionKind
@@ -4842,6 +5129,18 @@ export declare const ArchitectureService: GenService<{
     methodKind: "unary";
     input: typeof UndoArchitectureBlueprintRequestSchema;
     output: typeof UndoArchitectureBlueprintResponseSchema;
+  },
+  /**
+   * StartArchitectureReview starts the one job of a repository that reviews the newest version of
+   * its blueprint. The agent reads that version and its specification, never the checkout. While
+   * another job runs, the call is refused.
+   *
+   * @generated from rpc lgtm.v1.ArchitectureService.StartArchitectureReview
+   */
+  startArchitectureReview: {
+    methodKind: "unary";
+    input: typeof StartArchitectureReviewRequestSchema;
+    output: typeof StartArchitectureReviewResponseSchema;
   },
 }>;
 

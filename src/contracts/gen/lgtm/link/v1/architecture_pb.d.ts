@@ -22,7 +22,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import type { ArchitectureAnswerItem, ArchitecturePlan, ArchitecturePlanDescription } from "../../v1/architecture_pb.js";
+import type { ArchitectureAnswerItem, ArchitecturePlan, ArchitecturePlanDescription, ArchitectureReviewDraft } from "../../v1/architecture_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/architecture.proto.
@@ -1680,6 +1680,15 @@ export declare type ArchitectureToolRequest = Message<"lgtm.link.v1.Architecture
      */
     value: ArchitectureDescriptionBatch;
     case: "describe";
+  } | {
+    /**
+     * Submit the design review of a blueprint. The tool architecture_submit_review. The server
+     * takes it only from the agent of a running review.
+     *
+     * @generated from field: lgtm.v1.ArchitectureReviewDraft submit_review = 6;
+     */
+    value: ArchitectureReviewDraft;
+    case: "submitReview";
   } | { case: undefined; value?: undefined };
 };
 
@@ -1735,7 +1744,7 @@ export declare type ArchitectureToolResult = Message<"lgtm.link.v1.ArchitectureT
   source?: ArchitectureSourceGrant | undefined;
 
   /**
-   * True when a submitted plan was accepted. False with problems in the text otherwise.
+   * True when a submitted plan or review was accepted. False with problems in the text otherwise.
    *
    * @generated from field: bool accepted = 3;
    */
