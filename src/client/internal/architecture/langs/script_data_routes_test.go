@@ -583,3 +583,41 @@ def handler(event, context):
 		t.Errorf("a table of access levels gave %+v", access.Endpoints)
 	}
 }
+
+// TestServerlessAnchorsAliasesAndMergesGiveTheirRoutes checks a configuration of the Serverless
+// Framework that names its events through an alias and its handler through a merge with <<. A key
+// of the map itself wins over the merged one. A map that only an anchor names, and that is no
+// function, gives nothing.
+func TestServerlessAnchorsAliasesAndMergesGiveTheirRoutes(t *testing.T) {
+	facts := analyze(t, "serverless.yml", `custom:
+  apiEvents: &apiEvents
+    - httpApi: GET /anchored
+  base: &base
+    handler: src/base.handle
+functions:
+  anchored:
+    handler: src/anchored.handle
+    events: *apiEvents
+  merged:
+    <<: *base
+    events:
+      - httpApi: GET /merged
+  overridden:
+    <<: *base
+    handler: src/own.handle
+    events:
+      - httpApi: GET /own
+`)
+	for _, want := range []struct{ address, owner string }{
+		{"/anchored", "./src/anchored"},
+		{"/merged", "./src/base"},
+		{"/own", "./src/own"},
+	} {
+		if endpoint := wantEndpoint(t, facts, "http", "GET", want.address); endpoint.Owner != want.owner {
+			t.Errorf("GET %s is answered in %q, want %q", want.address, endpoint.Owner, want.owner)
+		}
+	}
+	if len(facts.Endpoints) != 3 {
+		t.Errorf("the endpoints are %+v", facts.Endpoints)
+	}
+}

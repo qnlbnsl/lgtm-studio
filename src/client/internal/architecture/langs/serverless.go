@@ -13,7 +13,8 @@ import (
 // of the file src/orders, and lists the events that reach it. An event `http` of an API Gateway REST
 // API names a path and a method, and an event `httpApi` of an HTTP API names both in one text, such
 // as 'GET /orders/{id}'. The reader below is a small reader of YAML by indentation: it knows block
-// maps, lists, quotes, comments and the flow map { path: x, method: y }. A variable such as
+// maps, lists, quotes, comments, the flow map { path: x, method: y }, anchors, aliases and merges
+// with <<. A tag such as !Ref stays text. A variable such as
 // ${self:custom.base} in an address stands for one part of it.
 //
 // A configuration may take its functions from other files with ${file(./functions.yml)} or
@@ -59,7 +60,8 @@ func (serverlessAnalyzer) Analyze(file, language string, content []byte) *archit
 			facts.Mounts = append(facts.Mounts, architecture.Mount{Name: architecture.ServerlessConfig, Import: architecture.MountLocal})
 		}
 		lines := yamlLines(content)
-		root, _ := yamlBlock(lines, 0, 0)
+		reader := &yamlReader{lines: lines, anchors: map[string]*yamlNode{}}
+		root, _ := reader.block(0, 0)
 		walkServerless(&f, root, "", 0)
 	})
 	return facts
@@ -179,9 +181,65 @@ func (n *yamlNode) get(key string) *yamlNode {
 // maxYAMLDepth bounds the nesting that the reader follows.
 const maxYAMLDepth = 40
 
-// yamlBlock reads the block of lines that starts at the line at and has its indentation, and
-// returns it with the index of the first line after it.
-func yamlBlock(lines []yamlLine, at, depth int) (*yamlNode, int) {
+// yamlReader reads blocks of YAML lines and remembers the anchors that they name, such as
+// `defaults: &defaults`, so that an alias such as `*defaults`, and a merge such as
+// `<<: *defaults`, stand for the value that the anchor names.
+type yamlReader struct {
+	lines   []yamlLine
+	anchors map[string]*yamlNode
+}
+
+// set gives a key of a map a value, in place of a value that the key has.
+func (n *yamlNode) set(key string, value *yamlNode) {
+	for at, name := range n.keys {
+		if name == key {
+			n.values[at] = value
+			return
+		}
+	}
+	n.keys = append(n.keys, key)
+	n.values = append(n.values, value)
+}
+
+// alias returns the value that an alias such as *defaults names, or nil for a text that is no alias.
+func (r *yamlReader) alias(text string, line int) *yamlNode {
+	if !strings.HasPrefix(text, "*") || len(text) < 2 || strings.ContainsAny(text, " ,") {
+		return nil
+	}
+	if found := r.anchors[text[1:]]; found != nil {
+		return found
+	}
+	return &yamlNode{line: line}
+}
+
+// anchor splits an anchor such as &defaults from the start of a value.
+func yamlAnchor(value string) (name, rest string) {
+	if !strings.HasPrefix(value, "&") {
+		return "", value
+	}
+	name, rest, _ = strings.Cut(value[1:], " ")
+	return name, strings.TrimSpace(rest)
+}
+
+// scalar reads the value of a key that stands on the key's line: an alias, a flow map or a text.
+func (r *yamlReader) scalar(value string, line int) *yamlNode {
+	if found := r.alias(value, line); found != nil {
+		return found
+	}
+	child := &yamlNode{line: line, text: value}
+	if flow := yamlFlow(value); flow != nil {
+		child.text = ""
+		for name, inner := range flow {
+			child.set(name, r.scalar(inner, line))
+		}
+	}
+	return child
+}
+
+// block reads the block of lines that starts at the line at and has its indentation, and returns
+// it with the index of the first line after it.
+func (r *yamlReader) block(at, depth int) (*yamlNode, int) {
+	lines := r.lines
 	node := &yamlNode{}
 	if at >= len(lines) {
 		return node, at
@@ -195,10 +253,14 @@ func yamlBlock(lines []yamlLine, at, depth int) (*yamlNode, int) {
 		return node, at
 	}
 	if _, _, pair := yamlPair(lines[at].text); !pair && lines[at].text != "-" {
-		// A text, such as an item of a list that is an inclusion.
-		node.text = yamlUnquote(lines[at].text)
+		// A text, such as an item of a list that is an inclusion or an alias.
+		text := yamlUnquote(lines[at].text)
 		for at++; at < len(lines) && lines[at].indent > indent; at++ {
 		}
+		if found := r.alias(text, node.line); found != nil {
+			return found, at
+		}
+		node.text = text
 		return node, at
 	}
 	if lines[at].text == "-" {
@@ -206,7 +268,7 @@ func yamlBlock(lines []yamlLine, at, depth int) (*yamlNode, int) {
 			item := &yamlNode{line: lines[at].line}
 			at++
 			if at < len(lines) && lines[at].indent > indent {
-				item, at = yamlBlock(lines, at, depth+1)
+				item, at = r.block(at, depth+1)
 			}
 			node.items = append(node.items, item)
 		}
@@ -220,24 +282,40 @@ func yamlBlock(lines []yamlLine, at, depth int) (*yamlNode, int) {
 			// A text on a line of its own, which a map of functions does not hold.
 			continue
 		}
+		anchor, value := yamlAnchor(value)
 		var child *yamlNode
 		switch {
 		case value != "":
-			child = &yamlNode{line: line, text: value}
-			if flow := yamlFlow(value); flow != nil {
-				child.text = ""
-				for name, inner := range flow {
-					child.keys = append(child.keys, name)
-					child.values = append(child.values, &yamlNode{line: line, text: inner})
-				}
-			}
+			child = r.scalar(value, line)
 		case at < len(lines) && (lines[at].indent > indent || lines[at].indent == indent && lines[at].text == "-"):
-			child, at = yamlBlock(lines, at, depth+1)
+			child, at = r.block(at, depth+1)
 		default:
 			child = &yamlNode{line: line}
 		}
-		node.keys = append(node.keys, key)
-		node.values = append(node.values, child)
+		if anchor != "" && len(r.anchors) < 1000 {
+			r.anchors[anchor] = child
+		}
+		if key == "<<" {
+			// A merge gives the map the keys of the named maps that it does not have yet.
+			sources := []*yamlNode{child}
+			if strings.HasPrefix(value, "[") && strings.HasSuffix(value, "]") {
+				sources = sources[:0]
+				for _, name := range strings.Split(value[1:len(value)-1], ",") {
+					if found := r.alias(strings.TrimSpace(name), line); found != nil {
+						sources = append(sources, found)
+					}
+				}
+			}
+			for _, source := range sources {
+				for k, name := range source.keys {
+					if node.get(name) == nil {
+						node.set(name, source.values[k])
+					}
+				}
+			}
+			continue
+		}
+		node.set(key, child)
 	}
 	// Lines that are deeper than the map without a key above them belong to nothing.
 	for at < len(lines) && lines[at].indent > indent {
