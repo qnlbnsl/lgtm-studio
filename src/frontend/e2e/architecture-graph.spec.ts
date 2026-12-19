@@ -1455,7 +1455,7 @@ test('a page for any browser is exported with the chosen parts, and opens offlin
   await expect(inside.locator('.card[data-id="a:web"]')).toBeVisible();
   await expect(inside.locator('.card')).toHaveCount(9);
   await expect(offline.getByRole('group', { name: 'Outside, used by Dockside', ...exact }).locator('.card[data-id="t:import_jobs"]')).toBeVisible();
-  await expect(offline.locator('line.link[data-from="a:web"][data-to="a:server"]')).toHaveAttribute('data-crosses', 'true');
+  await expect(offline.locator('.link[data-from="a:web"][data-to="a:server"]')).toHaveAttribute('data-crosses', 'true');
   const html = await offline.content();
   for (const banned of ['https://', 'http://']) expect(html.includes(banned), banned).toBe(false);
 

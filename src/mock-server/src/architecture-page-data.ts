@@ -15,6 +15,8 @@ export interface PageNode {
   id: string; kind: Kind; parent: string; label: string; summary: string; path?: string | undefined; line?: number | undefined;
   method?: string | undefined; address?: string | undefined; status?: Status | undefined; process?: string | undefined;
   files?: number | undefined; notes?: string[] | undefined;
+  /** The sentence in developer terms, and the kind of a definition, a store or an outside service. */
+  technical?: string | undefined; detailKind?: string | undefined;
 }
 /** The single connections of one kind between two items. */
 export interface PageLink { from: string; to: string; kind: LinkKind; count: number; crosses: boolean; inferred: boolean }
@@ -32,9 +34,9 @@ export interface PageInput {
 interface Step { i: number; l: string; n?: string; p?: string; x?: boolean; k?: string; e?: string[] }
 /** The data of a page. The fields have the short names of page.go. */
 export interface PageData {
-  v: 1; title: string; summary?: string; revision: string; created?: string;
+  v: 2; title: string; summary?: string; revision: string; created?: string;
   contents: { flows: boolean; notes: boolean; recent: boolean; health: boolean };
-  items: { id: string; k: string; p: number; l: string; s?: string; f?: string; n?: number; m?: string; a?: string; st?: string; pr?: string; fc?: number; no?: string[] }[];
+  items: { id: string; k: string; p: number; l: string; s?: string; t?: string; d?: string; f?: string; n?: number; m?: string; a?: string; st?: string; pr?: string; fc?: number; no?: string[] }[];
   links: [number, number, string, number, number, number][];
   tour: { i: number; t: string; n?: string }[];
   flows: { t: string; d?: string; steps: Step[] }[];
@@ -58,7 +60,7 @@ const word = (name: string | undefined) => (name ?? '').toLowerCase();
 /** The data of a page with the parts that the person chose. */
 export function pageData(input: PageInput, contents: ArchitectureExportContents | undefined): PageData {
   const data: PageData = {
-    v: 1, title: input.title, revision: input.revision.slice(0, 12) || 'unknown',
+    v: 2, title: input.title, revision: input.revision.slice(0, 12) || 'unknown',
     contents: { flows: false, notes: false, recent: false, health: false },
     items: [], links: [], tour: [], flows: [], screens: [], changes: [], findings: [],
   };
@@ -69,13 +71,15 @@ export function pageData(input: PageInput, contents: ArchitectureExportContents 
   const parentOf = new Map<string, string>();
   for (const node of input.nodes) {
     parentOf.set(node.id, node.parent);
-    if (node.kind === Kind.SYMBOL) continue;
+    // A file or a definition without a path that the page may hold stays out, and so does everything inside it.
     const path = safePath(node.path);
-    if (node.kind === Kind.FILE && !path) continue;
+    if ((node.kind === Kind.FILE || node.kind === Kind.SYMBOL) && !path) continue;
     const parent = node.parent ? number.get(node.parent) : -1;
     if (parent === undefined) continue;
     const item: PageData['items'][number] = { id: node.id, k: word(Kind[node.kind]), p: parent, l: node.label };
     if (node.summary) item.s = node.summary;
+    if (node.technical) item.t = node.technical;
+    if (node.detailKind && (node.kind === Kind.SYMBOL || node.kind === Kind.STORE || node.kind === Kind.EXTERNAL)) item.d = node.detailKind;
     if (path) { item.f = path; if (node.line) item.n = node.line; }
     if (node.method) item.m = node.method;
     if (node.address) item.a = node.address;
@@ -86,7 +90,7 @@ export function pageData(input: PageInput, contents: ArchitectureExportContents 
     number.set(node.id, data.items.length);
     data.items.push(item);
   }
-  // An item that the page leaves out, such as a definition, stands for its nearest ancestor on the page.
+  // An item that the page leaves out, such as a definition of a private file, stands for its nearest ancestor on the page.
   const numberOf = (id: string): number => {
     for (let at: string | undefined = id; at; at = parentOf.get(at)) { const n = number.get(at); if (n !== undefined) return n; }
     return -1;

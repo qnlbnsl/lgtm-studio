@@ -22,9 +22,10 @@ import (
 // the data cannot close that element. The policy of the page allows only its own script and its
 // own style, by their hashes, so the page cannot load anything from a network.
 //
-// The page holds repository-relative paths, labels and the short sentences of the graph. It never
-// holds the client, the checkout, the line text of a source file, or a file that the scan treats
-// as private.
+// The page holds repository-relative paths, labels, the definitions of files, and the short
+// sentences of the graph in plain words and in developer terms. It never holds the client, the
+// checkout, the line text of a source file, or a file that the scan treats as private, and a
+// definition of such a file stays out with its file.
 
 //go:embed offline/page.html
 var pageShell string
@@ -37,17 +38,23 @@ var pageScript string
 
 var pageTemplate = template.Must(template.New("page").Parse(pageShell))
 
-// pageVersion is the version of the shape of the data of the page.
-const pageVersion = 1
+// pageVersion is the version of the shape of the data of the page. Version 2 holds the definitions
+// of files, the kind of a definition, a store or an outside service, and the technical sentences.
+const pageVersion = 2
 
 // pageItem is one item of the page. Its position in the list is its number, and parent is the
 // number of its parent, or -1 for the system.
 type pageItem struct {
-	ID      string   `json:"id"`
-	Kind    string   `json:"k"`
-	Parent  int      `json:"p"`
-	Label   string   `json:"l"`
-	Summary string   `json:"s,omitempty"`
+	ID      string `json:"id"`
+	Kind    string `json:"k"`
+	Parent  int    `json:"p"`
+	Label   string `json:"l"`
+	Summary string `json:"s,omitempty"`
+	// Technical is the sentence of the item in developer terms, which the switch for technical
+	// detail shows.
+	Technical string `json:"t,omitempty"`
+	// Detail is the kind of a definition, a store or an outside service, such as function or table.
+	Detail  string   `json:"d,omitempty"`
 	Path    string   `json:"f,omitempty"`
 	Line    uint32   `json:"n,omitempty"`
 	Method  string   `json:"m,omitempty"`
@@ -171,23 +178,25 @@ func (g *Graph) exportPage(contents *lgtmv1.ArchitectureExportContents) ([]byte,
 		data.Created = t.AsTime().UTC().Format("2006-01-02")
 	}
 
-	// Items in the order of the tree. A definition stands for its file.
+	// Items in the order of the tree. A definition follows its file, and an item whose parent was
+	// left out is left out too.
 	number := make([]int, len(g.n))
 	for i := range number {
 		number[i] = -1
 	}
 	for _, at := range g.byPre {
 		n := &g.n[at]
-		if n.kind == kindSymbol {
-			continue
-		}
-		if n.kind == kindFile && g.safePath(n.path) == "" {
+		if (n.kind == kindFile || n.kind == kindSymbol) && g.safePath(n.path) == "" {
 			continue
 		}
 		number[at] = len(data.Items)
 		item := pageItem{
-			ID: n.id, Kind: kindWord(n.kind), Parent: -1, Label: n.label, Summary: n.summary,
+			ID: n.id, Kind: kindWord(n.kind), Parent: -1, Label: n.label, Summary: n.summary, Technical: g.technical[at],
 			Path: g.safePath(n.path), Process: g.processLabel(at), Files: g.nfiles[at],
+		}
+		switch n.kind {
+		case kindSymbol, kindStore, kindExternal:
+			item.Detail = g.card(at).GetDetailKind()
 		}
 		if item.Path != "" {
 			item.Line = n.line
@@ -228,20 +237,36 @@ func (g *Graph) exportPage(contents *lgtmv1.ArchitectureExportContents) ([]byte,
 		return -1
 	}
 
-	for i := range g.fedges {
-		fe := &g.fedges[i]
-		from, to := numberOf(fe.from), numberOf(fe.to)
+	// The single connections, gathered between the items of the page by kind and basis. A
+	// connection of a definition stays at the definition, so the board of a file draws it.
+	type linkKey struct {
+		from, to int
+		kind     uint8
+		inferred bool
+	}
+	gathered := map[linkKey]int{}
+	for i := range g.edges {
+		e := &g.edges[i]
+		from, to := numberOf(e.from), numberOf(e.to)
 		if from == to {
 			continue
 		}
-		crosses, inferred := 0, 0
-		if fe.flags&edgeCross != 0 {
-			crosses = 1
+		key := linkKey{from, to, e.kind, e.flags&edgeInferred != 0}
+		at, ok := gathered[key]
+		if !ok {
+			inferred := 0
+			if key.inferred {
+				inferred = 1
+			}
+			at = len(data.Links)
+			gathered[key] = at
+			data.Links = append(data.Links, [6]any{from, to, linkWord(lgtmv1.ArchitectureLinkKind(e.kind)), uint32(0), 0, inferred})
 		}
-		if fe.flags&edgeInferred != 0 {
-			inferred = 1
+		link := &data.Links[at]
+		link[3] = link[3].(uint32) + 1
+		if e.flags&edgeCross != 0 {
+			link[4] = 1
 		}
-		data.Links = append(data.Links, [6]any{from, to, linkWord(lgtmv1.ArchitectureLinkKind(fe.kind)), fe.count, crosses, inferred})
 	}
 
 	evidence := func(list []*lgtmv1.ArchitectureEvidence) []string {
