@@ -87,10 +87,16 @@ type lightScan struct {
 	// methods of the file that map routes onto what they are called on.
 	csGroups  map[string]csGroup
 	csMappers []csMapper
+	// phRouted is set once a Laravel file declares a route. phAPIMount is the mount that withRouting
+	// gives the API routes, and phAPIPrefix the apiPrefix that it names, when phAPIPrefixSet.
+	phRouted       bool
+	phAPIMount     int
+	phAPIPrefix    string
+	phAPIPrefixSet bool
 }
 
 func analyzeLight(facts *architecture.FileFacts, file, language string, content []byte) {
-	s := &lightScan{file: file, lang: language, f: newFactSet(facts), braces: language != architecture.LangRuby}
+	s := &lightScan{file: file, lang: language, f: newFactSet(facts), braces: language != architecture.LangRuby, phAPIMount: -1}
 	s.m = maskCode(content, lightSpecs[language])
 	s.b = s.m.blocks()
 	pathHints(&s.f, file)
@@ -836,8 +842,13 @@ func (s *lightScan) php(line int, code []byte, at, depth int) {
 			if !strings.HasPrefix(spec, ".") {
 				spec = "./" + strings.TrimPrefix(spec, "/")
 			}
-			s.addImport(spec, line, "", nil)
+			// A file of routes required inside a group is mounted under the group's prefix.
+			s.phLoad(spec, s.phPrefix(), line)
 		}
+	case bytes.Contains(code, []byte("api:")) || bytes.Contains(code, []byte("apiPrefix:")):
+		s.phRouting(line)
+	case phGroupFile.Match(code):
+		s.phGroupFileLine(line)
 	case phAttr.Match(code):
 		s.note(line)
 		texts := s.lineStrings(line)
@@ -853,6 +864,7 @@ func (s *lightScan) php(line int, code []byte, at, depth int) {
 	case phGroup.Match(code):
 		s.phGroupLine(line, depth)
 	case phRoute.Match(code) || phChainRoute.Match(code):
+		s.phRoutes(line)
 		match := phRoute.FindSubmatch(code)
 		texts := s.lineStrings(line)
 		if len(texts) == 0 {
@@ -866,14 +878,14 @@ func (s *lightScan) php(line int, code []byte, at, depth int) {
 		if match == nil {
 			// The chain in front of the route may name a prefix of its own.
 			if method, address, ok := s.phRouteOf(line); ok {
-				s.httpEndpoint(method, address, line, symbol, "")
+				s.httpEndpoint(method, address, line, symbol, phMount(s.file))
 			}
 			return
 		}
 		if string(match[1]) == "match" {
 			return
 		}
-		s.httpEndpoint(verbWords[string(match[1])], joinRoute(s.phPrefix(), texts[0]), line, symbol, "")
+		s.httpEndpoint(verbWords[string(match[1])], joinRoute(s.phPrefix(), texts[0]), line, symbol, phMount(s.file))
 	case owner != nil && depth > owner.depth+1 || owner == nil && depth > 0:
 	case phType.Match(code):
 		match := phType.FindSubmatch(code)

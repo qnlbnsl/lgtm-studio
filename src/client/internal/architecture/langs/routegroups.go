@@ -122,14 +122,16 @@ func (s *lightScan) csRoutes(line int, code []byte) bool {
 		s.csGroups[string(chain[1])] = group
 	}
 	// A mapper called on a group gets the group's prefix. The mapper may sit in any namespace that
-	// the file uses, so the file states the mount once for each using and once for its own folder.
+	// the file uses, so the file states the mount once for its own folder, once for each using, and
+	// once for any C# file, which a global using or the global namespace makes visible.
 	if group.prefix != "" && group.mount == "" {
 		for _, match := range csMapperCall.FindAllSubmatch(code, 4) {
 			name := string(match[1])
 			if csOwnMaps.MatchString(name) {
 				continue
 			}
-			s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: name, Prefix: group.prefix, Line: line, Import: -1})
+			s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: name, Prefix: group.prefix, Line: line, Import: architecture.MountLocal},
+				architecture.Mount{Name: name, Prefix: group.prefix, Line: line, Import: architecture.MountAnywhere})
 			for at, spec := range s.f.Imports {
 				if spec.Line < line && len(s.f.Mounts) < 200 {
 					s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: name, Prefix: group.prefix, Line: line, Import: at})
@@ -161,30 +163,51 @@ var (
 	// phGroup opens a group of routes with a closure: Route::prefix('v1')->group(function () {,
 	// Route::middleware('auth')->group(fn () ..., or Route::group(['prefix' => 'v1'], function () {.
 	phGroup = regexp.MustCompile(`^Route::(?:\w+\(.*\)\s*->\s*)*group\(.*\b(?:function|fn)\b`)
+	// phGroupFile loads a file of routes inside a group:
+	// Route::prefix('admin')->group(base_path('routes/admin.php')) or ->group(__DIR__.'/admin.php').
+	phGroupFile = regexp.MustCompile(`^Route::(?:\w+\(.*\)\s*->\s*)*group\(\s*(?:base_path\s*\(|__DIR__)`)
 	// phChainRoute is a route with a chain in front of it: Route::prefix('v1')->get('/orders', ...).
 	phChainRoute = regexp.MustCompile(`^Route::(?:\w+\(.*\)\s*->\s*)+(get|post|put|patch|delete|any|options)\(`)
-	phVerbs      = map[string]bool{"get": true, "post": true, "put": true, "patch": true, "delete": true, "any": true, "options": true}
+	// phRoutingAPI and phRoutingPrefix are the arguments of withRouting in bootstrap/app.php that
+	// load the API routes and name their prefix.
+	phRoutingAPI    = regexp.MustCompile(`\bapi:\s*__DIR__\s*\.\s*['"]([^'"]+\.php)['"]`)
+	phRoutingPrefix = regexp.MustCompile(`\bapiPrefix:\s*['"]([^'"]*)['"]`)
+	phVerbs         = map[string]bool{"get": true, "post": true, "put": true, "patch": true, "delete": true, "any": true, "options": true}
 )
 
-// phBase is the prefix that Laravel gives the routes of a file by convention: routes/api.php is
-// served under /api, in the default RouteServiceProvider and in withRouting alike.
-func phBase(file string) string {
-	if path.Base(file) == "api.php" && path.Base(path.Dir(file)) == "routes" {
-		return "/api"
-	}
-	return ""
+// A Laravel file of routes does not know the prefix of the group that loads it. Its routes carry a
+// mount named after the file, and the file that loads it inside a group states the prefix. The
+// routes of routes/api.php default to /api, as Laravel serves them, until a file states another
+// prefix, such as a custom apiPrefix in withRouting.
+
+// phMount is the name under which the routes of a file are mounted.
+func phMount(file string) string {
+	return "laravel:" + path.Base(file)
 }
 
-// phPrefix is the prefix of the routes on the current line.
+// phPrefix is the prefix of the routes on the current line, inside this file.
 func (s *lightScan) phPrefix() string {
-	if prefix := s.prefix(); prefix != "" {
-		return prefix
+	return s.prefix()
+}
+
+// phRoutes notes that the file holds routes: routes/api.php gives them its default prefix once.
+func (s *lightScan) phRoutes(line int) {
+	if s.phRouted {
+		return
 	}
-	return phBase(s.file)
+	s.phRouted = true
+	if path.Base(s.file) == "api.php" && path.Base(path.Dir(s.file)) == "routes" {
+		s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: phMount(s.file), Prefix: "/api", Line: line, Import: architecture.MountDefault})
+	}
 }
 
 // phGroupLine opens a group of routes, with the prefix that its chain or its attributes name.
 func (s *lightScan) phGroupLine(line, depth int) {
+	s.push("", line, depth, -1, s.phChainPrefix(line), true)
+}
+
+// phChainPrefix is the prefix of the current group joined with the prefixes that a line names.
+func (s *lightScan) phChainPrefix(line int) string {
 	prefix := s.phPrefix()
 	for _, call := range s.callStrings(line) {
 		if call.call == "prefix" {
@@ -199,7 +222,64 @@ func (s *lightScan) phGroupLine(line, depth int) {
 			}
 		}
 	}
-	s.push("", line, depth, -1, prefix, true)
+	return prefix
+}
+
+// phGroupFileLine loads a file of routes inside a group, and mounts its routes under the prefix.
+func (s *lightScan) phGroupFileLine(line int) {
+	spec := ""
+	for _, call := range s.callStrings(line) {
+		if call.call == "base_path" {
+			// base_path names a path from the root of the project.
+			spec = "./" + strings.TrimPrefix(call.text, "/")
+		}
+	}
+	if spec == "" {
+		if texts := s.lineStrings(line); len(texts) > 0 && strings.HasSuffix(texts[len(texts)-1], ".php") {
+			spec = "./" + strings.TrimPrefix(texts[len(texts)-1], "/")
+		}
+	}
+	if spec != "" {
+		s.phLoad(spec, s.phChainPrefix(line), line)
+	}
+}
+
+// phLoad records that the file loads a file of routes under a prefix.
+func (s *lightScan) phLoad(spec, prefix string, line int) {
+	s.addImport(spec, line, "", nil)
+	at := -1
+	for i, one := range s.f.Imports {
+		if one.Spec == spec {
+			at = i
+		}
+	}
+	if at >= 0 && prefix != "" {
+		s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: phMount(spec), Prefix: prefix, Line: line, Import: at})
+	}
+}
+
+// phRouting reads the arguments of withRouting in bootstrap/app.php, on one line or on several.
+func (s *lightScan) phRouting(line int) {
+	start := s.m.lines.startOf(line)
+	end := len(s.m.src)
+	if line < len(s.m.lines.starts) {
+		end = int(s.m.lines.starts[line])
+	}
+	source := s.m.src[start:end]
+	if match := phRoutingPrefix.FindSubmatch(source); match != nil {
+		s.phAPIPrefix, s.phAPIPrefixSet = "/"+strings.Trim(string(match[1]), "/"), true
+		if s.phAPIMount >= 0 && s.phAPIMount < len(s.f.Mounts) {
+			s.f.Mounts[s.phAPIMount].Prefix = s.phAPIPrefix
+		}
+	}
+	if match := phRoutingAPI.FindSubmatch(source); match != nil {
+		prefix := "/api"
+		if s.phAPIPrefixSet {
+			prefix = s.phAPIPrefix
+		}
+		s.phLoad("./"+strings.TrimPrefix(string(match[1]), "/"), prefix, line)
+		s.phAPIMount = len(s.f.Mounts) - 1
+	}
 }
 
 // phRouteOf returns the method and the address of a route with a chain in front of it.

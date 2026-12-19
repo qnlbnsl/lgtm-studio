@@ -1,6 +1,7 @@
 package langs
 
 import (
+	"maps"
 	"slices"
 	"testing"
 
@@ -39,8 +40,8 @@ app.Run();
 	if got := addresses(program); !slices.Equal(got, want) {
 		t.Errorf("the endpoints are %q, want %q", got, want)
 	}
-	// The mapper of another file gets the group's prefix through the join step, once for the
-	// file's own folder and once for each using. ASP.NET Core's own MapControllers mounts nothing.
+	// The mapper of another file gets the group's prefix through the join step: for the file's own
+	// folder, for any C# file, and for each using. ASP.NET Core's own MapControllers mounts nothing.
 	var mounts []architecture.Mount
 	for _, mount := range program.Mounts {
 		if mount.Name == "MapControllers" {
@@ -50,7 +51,8 @@ app.Run();
 			mounts = append(mounts, mount)
 		}
 	}
-	if len(mounts) != 2 || mounts[0].Prefix != "/v1" || mounts[0].Import != -1 || mounts[1].Import != 0 {
+	if len(mounts) != 3 || mounts[0].Prefix != "/v1" || mounts[0].Import != architecture.MountLocal ||
+		mounts[1].Import != architecture.MountAnywhere || mounts[2].Import != 0 {
 		t.Errorf("the mounts of MapOrders are %+v", mounts)
 	}
 
@@ -77,8 +79,8 @@ public static class OrderEndpoints
 
 // TestLaravelGroupsComposeTheirPrefixes follows Laravel's route groups: prefix()->group() with a
 // closure, a nested group with a chain in front of its prefix, the older Route::group with
-// attributes, a route with a prefix chained in front of it, and routes after the groups. The
-// routes of routes/api.php are served under /api.
+// attributes, a route with a prefix chained in front of it, and routes after the groups. Every
+// route carries the mount of its file, and routes/api.php gives its routes the default /api.
 func TestLaravelGroupsComposeTheirPrefixes(t *testing.T) {
 	source := `<?php
 use Illuminate\Support\Facades\Route;
@@ -104,9 +106,83 @@ Route::get('/health', fn () => 'ok');
 	if destroy := wantEndpoint(t, web, "http", "DELETE", "/v1/admin/orders/:x"); destroy.Symbol != "destroy" {
 		t.Errorf("the handler of the deletion is %q", destroy.Symbol)
 	}
+	for _, endpoint := range web.Endpoints {
+		if endpoint.Mount != "laravel:web.php" {
+			t.Errorf("%s %s is mounted on %q", endpoint.Method, endpoint.Address, endpoint.Mount)
+		}
+	}
+	if len(web.Mounts) != 0 {
+		t.Errorf("routes/web.php states the mounts %+v", web.Mounts)
+	}
 	api := analyze(t, "routes/api.php", source)
-	want = []string{"DELETE /api/v1/admin/orders/:x", "GET /api/health", "GET /api/v1/orders", "GET /api/v1/stock", "GET /api/v3/orders", "POST /api/v2/orders"}
 	if got := addresses(api); !slices.Equal(got, want) {
 		t.Errorf("the endpoints of routes/api.php are %q, want %q", got, want)
+	}
+	if len(api.Mounts) != 1 || api.Mounts[0] != (architecture.Mount{Name: "laravel:api.php", Prefix: "/api", Line: 5, Import: architecture.MountDefault}) {
+		t.Errorf("routes/api.php states the mounts %+v", api.Mounts)
+	}
+}
+
+// TestLaravelFilesOfRoutesAreMountedWhereTheyAreLoaded follows the places that load a file of
+// routes: a group that requires it, a group that loads it with base_path, the service provider of
+// older Laravel versions, and withRouting in bootstrap/app.php with an apiPrefix on a later line.
+func TestLaravelFilesOfRoutesAreMountedWhereTheyAreLoaded(t *testing.T) {
+	web := analyze(t, "routes/web.php", `<?php
+use Illuminate\Support\Facades\Route;
+
+Route::prefix('admin')->middleware('auth')->group(function () {
+    require __DIR__.'/admin.php';
+});
+Route::prefix('billing')->group(base_path('routes/billing.php'));
+require __DIR__.'/auth.php';
+`)
+	wantMounts(t, web, map[string]string{"laravel:admin.php": "/admin", "laravel:billing.php": "/billing"})
+	wantImport(t, web, "./admin.php", "")
+	wantImport(t, web, "./routes/billing.php", "")
+	wantImport(t, web, "./auth.php", "")
+
+	provider := analyze(t, "app/Providers/RouteServiceProvider.php", `<?php
+namespace App\Providers;
+
+class RouteServiceProvider extends ServiceProvider
+{
+    public function boot(): void
+    {
+        $this->routes(function () {
+            Route::middleware('api')->prefix('api')->group(base_path('routes/api.php'));
+            Route::middleware('web')->group(base_path('routes/web.php'));
+        });
+    }
+}
+`)
+	wantMounts(t, provider, map[string]string{"laravel:api.php": "/api"})
+
+	app := analyze(t, "bootstrap/app.php", `<?php
+return Application::configure(basePath: dirname(__DIR__))
+    ->withRouting(
+        web: __DIR__.'/../routes/web.php',
+        api: __DIR__.'/../routes/api.php',
+        commands: __DIR__.'/../routes/console.php',
+        health: '/up',
+        apiPrefix: 'api/v2',
+    )
+    ->create();
+`)
+	wantMounts(t, app, map[string]string{"laravel:api.php": "/api/v2"})
+	wantImport(t, app, "./../routes/api.php", "")
+}
+
+// wantMounts checks the mounts that a file states, by name.
+func wantMounts(t *testing.T, facts *architecture.FileFacts, want map[string]string) {
+	t.Helper()
+	got := map[string]string{}
+	for _, mount := range facts.Mounts {
+		if mount.Import < 0 || mount.Import >= len(facts.Imports) {
+			t.Errorf("the mount %+v names no import", mount)
+		}
+		got[mount.Name] = mount.Prefix
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("the mounts are %v, want %v", got, want)
 	}
 }

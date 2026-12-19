@@ -21,7 +21,7 @@ import (
 
 // FactsVersion is the version of FileFacts. A cache entry of another version is ignored. Raise it
 // whenever an analyzer reports different facts for the same content.
-const FactsVersion = 1
+const FactsVersion = 2
 
 // Limits of one file's facts. An analyzer keeps the first entries and drops the rest.
 const (
@@ -202,9 +202,22 @@ type Mount struct {
 	Name   string `json:"n"`
 	Prefix string `json:"p"`
 	Line   int    `json:"l"`
-	// Import is the index of the import that brought the router in, or -1 when it is local.
+	// Import is the index of the import that brought the router in, or one of the Mount kinds below.
 	Import int `json:"i"`
 }
+
+// The kinds of a mount that no single import names.
+const (
+	// MountLocal mounts a router of a file in the same folder and package.
+	MountLocal = -1
+	// MountAnywhere mounts the routers of that name in any file of the same language. The join step
+	// uses it only when no import, no file of the same folder and no file itself mounts the router.
+	// A C# extension mapper is visible through global usings that the scan does not follow.
+	MountAnywhere = -2
+	// MountDefault is the prefix that a file gives its own routes by convention, such as /api for
+	// Laravel's routes/api.php. A mount by any other file replaces it.
+	MountDefault = -3
+)
 
 // Analyzer reads the files of one language.
 type Analyzer interface {

@@ -1,6 +1,7 @@
 package architecture
 
 import (
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -283,9 +284,29 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 			mounts[mount.Name] = append(mounts[mount.Name], mountAt{at, mount})
 		}
 	}
+	// A mount that names the file wins. A mount that names no file comes next: first those of the
+	// file's own package, then those of any package of the same language, each only when all of
+	// them agree on one prefix, so that two applications of a repository that call a mapper of the
+	// same name under different prefixes leave its routes without a prefix rather than joined to
+	// the wrong application. The file's own default prefix comes last.
 	prefixOf := func(at int, name string) string {
+		var fallback string
+		var near, far []string
 		for _, candidate := range mounts[name] {
 			switch {
+			case candidate.mount.Import == MountDefault:
+				if candidate.file == at && fallback == "" {
+					fallback = candidate.mount.Prefix
+				}
+			case candidate.mount.Import == MountAnywhere:
+				if candidate.file == at || j.files[candidate.file].language != j.files[at].language {
+					continue
+				}
+				if j.files[candidate.file].pkg == j.files[at].pkg {
+					near = append(near, candidate.mount.Prefix)
+				} else {
+					far = append(far, candidate.mount.Prefix)
+				}
 			case candidate.file == at:
 				return candidate.mount.Prefix
 			case candidate.mount.Import >= 0 && candidate.mount.Import < len(j.imports[candidate.file]):
@@ -294,11 +315,21 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 						return candidate.mount.Prefix
 					}
 				}
-			case candidate.mount.Import < 0 && j.files[candidate.file].facts != nil && j.files[at].facts != nil && j.siblingKey(candidate.file) == j.siblingKey(at):
+			case candidate.mount.Import == MountLocal && j.files[candidate.file].facts != nil && j.files[at].facts != nil && j.siblingKey(candidate.file) == j.siblingKey(at):
 				return candidate.mount.Prefix
 			}
 		}
-		return ""
+		for _, prefixes := range [][]string{near, far} {
+			if len(prefixes) == 0 {
+				continue
+			}
+			if slices.ContainsFunc(prefixes, func(prefix string) bool { return prefix != prefixes[0] }) {
+				// The candidates disagree: the routes keep the address that their file gives them.
+				return fallback
+			}
+			return prefixes[0]
+		}
+		return fallback
 	}
 
 	var declared, strong, weak []endpointAt
