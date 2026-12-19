@@ -2,6 +2,8 @@ message lgtm.link.v1.ArchitectureAnswerDraft
   1 text string
   2 items lgtm.v1.ArchitectureAnswerItem repeated
   3 walkthrough bool
+  4 title string
+  5 follow_ups string repeated
 message lgtm.link.v1.ArchitectureCall
   1 probe lgtm.link.v1.ArchitectureProbe oneof=action
   2 start lgtm.link.v1.ArchitectureScanStart oneof=action
@@ -14,6 +16,12 @@ message lgtm.link.v1.ArchitectureCallReply
   3 poll lgtm.link.v1.ArchitectureScanStatus oneof=result
   4 read lgtm.link.v1.ArchitectureScanPart oneof=result
   5 cancel lgtm.link.v1.ArchitectureScanStatus oneof=result
+message lgtm.link.v1.ArchitectureChangeNote
+  1 item string
+  2 note string
+message lgtm.link.v1.ArchitectureDescriptionBatch
+  1 descriptions lgtm.v1.ArchitecturePlanDescription repeated
+  2 notes lgtm.link.v1.ArchitectureChangeNote repeated
 enum lgtm.link.v1.ArchitectureEndpointKind
   0 ARCHITECTURE_ENDPOINT_KIND_UNSPECIFIED
   1 ARCHITECTURE_ENDPOINT_KIND_HTTP
@@ -89,6 +97,9 @@ message lgtm.link.v1.ArchitectureScan
   18 partial bool
   19 seconds uint32
   20 files_reused uint32
+  21 commits lgtm.link.v1.ArchitectureScanCommit repeated
+  22 commits_since string
+  23 commits_partial bool
 message lgtm.link.v1.ArchitectureScanAccess
   1 path string
   2 line uint32
@@ -96,6 +107,10 @@ message lgtm.link.v1.ArchitectureScanAccess
   4 write bool
 message lgtm.link.v1.ArchitectureScanCancel
   1 job_id string
+message lgtm.link.v1.ArchitectureScanCommit
+  1 hash string
+  2 paths string repeated
+  3 lines lgtm.link.v1.ArchitectureScanLines repeated
 message lgtm.link.v1.ArchitectureScanEndpoint
   1 id string
   2 kind lgtm.link.v1.ArchitectureEndpointKind
@@ -148,6 +163,9 @@ message lgtm.link.v1.ArchitectureScanImport
   3 files string repeated
   4 external string
   5 unresolved bool
+message lgtm.link.v1.ArchitectureScanLines
+  1 path string
+  2 spans uint32 repeated
 message lgtm.link.v1.ArchitectureScanPackage
   1 id string
   2 name string
@@ -196,6 +214,7 @@ message lgtm.link.v1.ArchitectureScanStart
   1 job_id string
   2 limits lgtm.link.v1.ArchitectureLimits
   3 use_cache bool
+  4 since_revision string
 enum lgtm.link.v1.ArchitectureScanState
   0 ARCHITECTURE_SCAN_STATE_UNSPECIFIED
   1 ARCHITECTURE_SCAN_STATE_UNKNOWN
@@ -244,6 +263,8 @@ message lgtm.link.v1.ArchitectureToolRequest
   2 read_source lgtm.link.v1.ArchitectureSourceRead oneof=action
   3 submit_plan lgtm.v1.ArchitecturePlan oneof=action
   4 answer lgtm.link.v1.ArchitectureAnswerDraft oneof=action
+  5 describe lgtm.link.v1.ArchitectureDescriptionBatch oneof=action
+  6 submit_review lgtm.v1.ArchitectureReviewDraft oneof=action
 message lgtm.link.v1.ArchitectureToolResult
   1 text string
   2 source lgtm.link.v1.ArchitectureSourceGrant

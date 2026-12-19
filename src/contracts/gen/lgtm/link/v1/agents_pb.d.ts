@@ -496,6 +496,14 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
    * @generated from field: bool import_lead = 92;
    */
   importLead: boolean;
+
+  /**
+   * Expose map_find, map_show and map_path, which read the newest saved Architecture map of the
+   * agent's repository with the owner's consent. True for a lead, a team lead and a builder only.
+   *
+   * @generated from field: bool map_tools = 93;
+   */
+  mapTools: boolean;
 };
 
 /**

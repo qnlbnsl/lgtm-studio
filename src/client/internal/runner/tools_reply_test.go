@@ -67,7 +67,7 @@ func TestReplyOnMockupRelaysOverRunnerSocket(t *testing.T) {
 		t.Fatalf("record_mocks reached the link as %v", calls[1])
 	}
 	codex := codexCalls{open: map[string]string{"reply": "reply_on_mockup"}}
-	if !codex.approves(acpPermission{callID: "reply", mcpApproval: true}) {
+	if !codex.approves(acpPermission{callID: "reply", mcpApproval: true}, leadToolNames) {
 		t.Fatal("Codex refused reply_on_mockup")
 	}
 }

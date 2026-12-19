@@ -12,11 +12,14 @@ import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import {
   ArchitectureAreaKind as AreaKind, ArchitectureBasis as Basis, ArchitectureCorrectionKind as CorrectionKind,
   ArchitectureExportFormat as ExportFormat, ArchitectureItemKind as Kind, ArchitectureLinkKind as LinkKind,
-  ArchitectureStatus as Status,
+  ArchitectureStatus as Status, type ArchitectureExportContents,
 } from '@lgtm/api/architecture';
+import { exportSentence, type PageInput } from './architecture-page-data.ts';
 
 /** The most cards inside the focus on one page of a board. */
 export const MAX_BOARD_CARDS = 48;
+/** The most items of one focused board, as on the server. */
+export const MAX_FOCUSED_CARDS = 48;
 /** The most cards on each side of the focus. */
 export const MAX_OUTSIDE_CARDS = 12;
 /** The number of own files above which an area groups them into folders. */
@@ -34,9 +37,15 @@ export const ROOT = 'sys';
 
 export interface ModelNode {
   id: string; kind: Kind; parent: string; label: string; summary: string;
-  details?: string; path?: string; areaKind?: AreaKind; status?: Status; method?: string; address?: string;
+  details?: string; technical?: string; path?: string; areaKind?: AreaKind; status?: Status; method?: string; address?: string;
   language?: string; lines?: number; entry?: boolean; detailKind?: string; line?: number; endLine?: number;
   process?: string; describedBy?: string; notes?: string[];
+  /** True when the item changed what it offers since the agent described it. */
+  outdated?: boolean;
+  /** The full name of the remote procedure that an endpoint handles, such as /shop.v1.OrderService/PlaceOrder. */
+  procedure?: string;
+  /** True for a package that the dedicated agent of the repository marked as an outside service. The label is the service's name. */
+  service?: boolean;
 }
 export interface ModelEdge {
   from: string; to: string; kind: LinkKind; inferred?: boolean; label?: string;
@@ -63,7 +72,18 @@ export interface GraphModel {
   unassigned: number;
   gaps: { kind: string; sentence: string; count: number; paths: string[] }[];
   partial?: boolean;
+  /** Web requests that no endpoint of the repository answers. Another repository may answer them in a combined view. */
+  requests?: ModelRequest[];
+  /**
+   * Remote procedure calls, named by their full procedure, that no handler of the repository answers. The scan keeps the
+   * full name only when the call reached a copy of the contract exactly. Another repository may handle them in a combined view.
+   */
+  procedureCalls?: ModelProcedureCall[];
 }
+/** One web request of a file that no endpoint of its own repository answers. */
+export interface ModelRequest { from: string; method: string; address: string; line: number }
+/** One remote procedure call of a file that no handler of its own repository answers. */
+export interface ModelProcedureCall { from: string; procedure: string; address: string; line: number }
 
 const LANGUAGES: Record<string, string> = {
   ts: 'typescript', tsx: 'tsx', js: 'javascript', go: 'go', sql: 'sql', py: 'python', proto: 'proto', sh: 'shell', css: 'css', html: 'html',
@@ -103,7 +123,13 @@ export const sym = (path: string, name: string): string => `s:${path}#${name}`;
 export interface Card {
   id: string; kind: Kind; label: string; summary: string; path: string; areaKind: AreaKind; status: Status; method: string;
   address: string; language: string; children: number; files: number; lines: number; entryPoint: boolean; changed: number;
-  findings: number; corrected: boolean; detailKind: string; line: number; process: string;
+  findings: number; corrected: boolean; detailKind: string; line: number; process: string; technical: string;
+  /** True for every card of a blueprint: a part that is planned and that no code holds yet. */
+  planned: boolean;
+  /** What the newest task that changed a file inside the item did, and that task. Empty when no task explains a change. */
+  changeNote: string; changeTaskId: string;
+  /** True for a package that the dedicated agent of its repository marked as an outside service. */
+  service: boolean;
 }
 export interface LinkPart { kind: LinkKind; observed: number; inferred: number }
 export interface Link { from: string; to: string; parts: LinkPart[]; basis: Basis; label: string; crossesProcess: boolean; connections: number }
@@ -117,24 +143,50 @@ export interface Neighbor { card: Card; parts: LinkPart[]; basis: Basis; crosses
 export interface Correction {
   id: string; kind: CorrectionKind; itemId: string; toItemId: string; text: string; status: Status; linkKind: LinkKind;
   createdAt?: ReturnType<typeof timestampFromMs>; applied: boolean;
+  /** The steps of a saved flow. */
+  steps?: { itemId: string; note: string }[];
+  /** True when the item changed what it offers since the correction was written. */
+  needsReview?: boolean;
+  /** The flow of a changed step, and the position from zero of a changed step or stop of the tour. */
+  flowId?: string;
+  step?: number;
+  /** The title of a changed stop of the tour. */
+  title?: string;
 }
-export interface FlowStep { itemId: string; note: string; basis: Basis; linkKind: LinkKind; crossesProcess: boolean; evidence: Evidence[]; label: string; process: string }
-export interface Flow { id: string; title: string; description: string; steps: FlowStep[]; origin: string }
-export interface Finding { id: string; kind: string; severity: number; title: string; detail: string; itemIds: string[]; evidence: Evidence[] }
+export interface FlowStep {
+  itemId: string; note: string; basis: Basis; linkKind: LinkKind; crossesProcess: boolean; evidence: Evidence[]; label: string; process: string;
+  /** The correction of the person that changed the step. */
+  correctionId?: string;
+}
+export interface TourStop { itemId: string; title: string; note: string; correctionId?: string }
+
+/**
+ * The step that a correction of a flow or of the tour changes, as the server finds it: the step at the position of the
+ * correction when it still shows the item, or else the only step that shows the item. Minus one when none or several fit.
+ */
+export function stepAt(items: readonly string[], position: number, item: string): number {
+  if (items[position] === item) return position;
+  const found = items.flatMap((one, at) => (one === item ? [at] : []));
+  return found.length === 1 ? found[0]! : -1;
+}
+export interface Flow { id: string; title: string; description: string; steps: FlowStep[]; origin: string; correctionId?: string; droppedSteps?: number }
+export interface Finding { id: string; kind: string; severity: number; title: string; detail: string; itemIds: string[]; evidence: Evidence[]; dismissed?: boolean; dismissalId?: string }
 export interface Item {
   card: Card; details: string; breadcrumbs: Crumb[]; evidence: Evidence[]; usedBy: Neighbor[]; uses: Neighbor[];
   usedByTotal: number; usesTotal: number; endpoints: Card[]; symbols: Card[]; findings: Finding[]; corrections: Correction[];
-  notes: string[]; openPath: string; openLine: number; flowIds: string[]; describedBy: string;
+  notes: string[]; openPath: string; openLine: number; flowIds: string[]; describedBy: string; descriptionOutdated: boolean;
 }
 export interface Connection {
   from: Card; to: Card; kind: LinkKind; basis: Basis; label: string; evidence: Evidence[]; statedBy: string; reason: string; crossesProcess: boolean;
 }
 export interface ConnectionPage { connections: Connection[]; total: number; from: Card; to: Card }
 export interface Hit { card: Card; boardId: string; breadcrumbs: Crumb[] }
-export interface Change { itemId: string; path: string; change: string; areaId: string }
+export interface Change { itemId: string; path: string; change: string; areaId: string; taskId: string; note: string; route: string }
+/** A task of a team that explains recent changes, as the task's own record says. */
+export interface Work { taskId: string; label: string; title: string; asked: string; done: string; commits: string[]; changes: number }
 // The messages that only pass through are kept loose: a fixture file holds them in their JSON form.
 export type GraphInfo = Record<string, unknown> & { id: string; repositoryId: string; revision: string; rootId: string; title: string };
-export type GraphSummary = Record<string, unknown> & { info: GraphInfo; flows: Flow[]; recentChanges: Change[]; corrections: Correction[] };
+export type GraphSummary = Record<string, unknown> & { info: GraphInfo; flows: Flow[]; recentChanges: Change[]; recentWork: Work[]; corrections: Correction[] };
 export interface ExportFile { fileName: string; mediaType: string; data: Uint8Array }
 
 /** What the service reads from one saved graph. It mirrors the Reader of the real server. */
@@ -144,29 +196,48 @@ export interface GraphReader {
   has(itemId: string): boolean;
   /** One board. An empty item is the system view. Undefined when the graph holds no such item. */
   board(itemId: string, page: number, hiddenKinds: LinkKind[], hiddenStatuses: Status[]): Board | undefined;
+  /** One board of exactly some items, in order, and the connections among them. Undefined when none is held. */
+  focusedBoard(itemIds: string[], hiddenKinds: LinkKind[], hiddenStatuses: Status[]): Board | undefined;
   item(itemId: string): Item | undefined;
   connection(from: string, to: string, page: number): ConnectionPage | undefined;
   search(query: string, kinds: Kind[]): { hits: Hit[]; total: number };
   /** A path of connections between two items as a flow, or undefined. */
   path(from: string, to: string): Flow | undefined;
-  export(format: ExportFormat): ExportFile;
+  /** The file of one format. The JSON file names a task only when the contents choose the recent work. */
+  export(format: ExportFormat, contents?: ArchitectureExportContents): ExportFile;
+  /** What an exported page draws: the items in the order of the tree, the connections, the tour and the lists. */
+  pageInput(): PageInput;
   /** The number of files that the graph draws. */
   files(): number;
+  /** The unanswered calls, the web endpoints and the procedure handlers, each with its card of the system view, for a combined view. */
+  systemFacts(): SystemFacts;
+}
+
+/** What a combined view of several repositories reads from one graph. */
+export interface SystemFacts {
+  requests: { method: string; address: string; path: string; line: number; card: string; process: string }[];
+  endpoints: { item: string; card: string; label: string; method: string; address: string; process: string }[];
+  calls: { procedure: string; address: string; path: string; line: number; card: string; process: string }[];
+  handlers: { procedure: string; item: string; card: string; label: string; process: string }[];
 }
 
 /** Where a graph belongs and what was scanned. */
 export interface GraphMeta {
   id: string; repositoryId: string; jobId: string; createdAt: number; revision: string; agentReviewed: boolean;
   dirty?: boolean; dirtyFiles?: number; checkout?: unknown; clientId: string; clientName: string;
-  /** The files that changed since the graph before this one. */
-  changes?: { path: string; change: string }[];
+  /** The files that changed since the graph before this one, each with the task whose recorded commit touched it. */
+  changes?: { path: string; change: string; task?: string; note?: string; route?: string }[];
+  /** The tasks of the teams that explain changes, newest first. */
+  work?: Omit<Work, 'changes'>[];
   /** The name of the product, when the model's own title does not fit the repository. */
   title?: string;
+  /** True for a blueprint: a map planned from a specification, with no scan behind it. */
+  blueprint?: boolean;
 }
 
 // ---- the computed graph ------------------------------------------------------------------------
 
-interface Node extends ModelNode { chain: string[]; kids: string[]; corrected: boolean; files: number; allLines: number; changed: number; found: number }
+interface Node extends ModelNode { chain: string[]; kids: string[]; corrected: boolean; files: number; allLines: number; changed: number; found: number; note: number; changeNote: string }
 
 const dirOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 const commonDir = (paths: string[]): string => {
@@ -230,7 +301,7 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
   const nodes = new Map<string, Node>();
   // A store and an external are satellites, as on the real server: they hang on the system, they are never among
   // the cards of a board, and they appear beside a board as something that its cards use.
-  for (const node of withFolders(model.nodes)) nodes.set(node.id, { ...node, ...(isSatellite(node) && { parent: ROOT }), chain: [], kids: [], corrected: false, files: 0, allLines: 0, changed: 0, found: 0 });
+  for (const node of withFolders(model.nodes)) nodes.set(node.id, { ...node, ...(isSatellite(node) && { parent: ROOT }), chain: [], kids: [], corrected: false, files: 0, allLines: 0, changed: 0, found: 0, note: -1, changeNote: '' });
   const title = meta.title ?? model.title;
   nodes.get(ROOT)!.label = title;
   let edges: ModelEdge[] = model.edges.filter((edge) => nodes.has(edge.from) && nodes.has(edge.to));
@@ -261,10 +332,17 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
         ok = !!to;
         if (ok) edges = edges.filter((edge) => !(inside(edge.from, item.id) && inside(edge.to, to!.id)));
         break;
+      // A dismissal is applied below, once the findings are known. The mock keeps the finding's id as its key.
+      case CorrectionKind.DISMISS: ok = model.findings.some((finding) => finding.id === correction.text && finding.items.includes(item.id)); break;
+      // A saved flow is drawn below, once the steps can be built. It needs two steps whose items exist.
+      case CorrectionKind.SAVE_FLOW: ok = (correction.steps ?? []).filter((step) => nodes.has(step.itemId)).length >= 2; break;
       default: ok = false;
     }
-    if (ok && item && correction.kind !== CorrectionKind.HIDE_LINK) item.corrected = true;
-    return { ...correction, applied: ok };
+    if (ok && item && ![CorrectionKind.HIDE_LINK, CorrectionKind.DISMISS, CorrectionKind.SAVE_FLOW].includes(correction.kind)) item.corrected = true;
+    // The sample has no history of what an item offered, so a rename, a description or a note of an item that the sample
+    // marks as changed stands for one written before the change.
+    const needsReview = ok && !!item?.outdated && [CorrectionKind.RENAME, CorrectionKind.DESCRIBE, CorrectionKind.NOTE].includes(correction.kind);
+    return { ...correction, applied: ok, needsReview };
   });
 
   // ---- the tree: children in the order of the model, and the path from each item up to the system ----
@@ -280,31 +358,74 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
   // A card and a step of a flow name their process by its label. The label is empty when the process is unknown or shared.
   const processLabel = (node: Node): string => { const id = processOf(node); return id ? model.processes.find((process) => process.id === id)?.label ?? id : ''; };
   const statusOf = (node: Node): Status => inherited(node, 'status') ?? Status.SHIPPED;
-  const changes = (meta.changes ?? []).map((change): Change => {
+  // A change belongs to a task only when the task is named, as the server links it through the task's own commits.
+  // An uncommitted change has no commit, so it never belongs to a task.
+  const work = meta.work ?? [];
+  const taskOf = (change: { change: string; task?: string }): number => change.change === 'uncommitted' ? -1 : work.findIndex((w) => w.taskId === change.task);
+  const changes = (meta.changes ?? []).filter((change) => !change.route || (nodes.has(change.route) && taskOf(change) >= 0)).map((change): Change => {
+    if (change.route) {
+      // A changed route is listed with the file of its card and carries its own note, or none.
+      const route = nodes.get(change.route)!;
+      const task = taskOf(change);
+      route.changeNote = change.note ?? '';
+      route.note = task;
+      return { itemId: route.id, path: route.path ?? '', change: 'changed', areaId: route.chain.find((id) => nodes.get(id)!.kind === Kind.AREA) ?? '',
+        taskId: work[task]!.taskId, note: route.changeNote, route: route.label };
+    }
     const file = nodes.get('f:' + change.path);
     const area = file?.chain.find((id) => nodes.get(id)!.kind === Kind.AREA) ?? '';
-    return { itemId: file?.id ?? '', path: change.path, change: change.change, areaId: area };
+    const task = taskOf(change);
+    // Only a card that changed through a task carries a note, the one that the agent wrote for it. No other sentence takes its place.
+    const note = task >= 0 && file ? change.note ?? '' : '';
+    if (file && note) file.changeNote = note;
+    return { itemId: file?.id ?? '', path: change.path, change: change.change, areaId: area, taskId: task >= 0 ? work[task]!.taskId : '', note, route: '' };
   });
+  // Each item names the newest task that changed a file inside it. The work comes newest first.
+  for (const change of changes) {
+    const task = work.findIndex((w) => w.taskId === change.taskId);
+    if (task < 0 || change.route) continue;
+    for (const id of nodes.get(change.itemId || change.areaId)?.chain ?? []) {
+      const node = nodes.get(id)!;
+      if (node.note < 0 || task < node.note) node.note = task;
+    }
+  }
+  const recentWork: Work[] = work.map((w) => ({ ...w, changes: changes.filter((c) => c.taskId === w.taskId && !c.route).length })).filter((w) => w.changes > 0).slice(0, 50);
   const findings = model.findings.map((finding): Finding => ({
     id: finding.id, kind: finding.kind, severity: finding.severity, title: finding.title, detail: finding.detail,
     itemIds: finding.items.filter((id) => nodes.has(id)),
     evidence: (finding.evidence ?? []).map((e) => ({ path: e.path, line: e.line ?? 0, endLine: 0, revision: meta.revision, note: e.note ?? '' })),
+    ...((dismissal) => ({ dismissed: !!dismissal, dismissalId: dismissal?.id ?? '' }))(applied.find((c) => c.applied && c.kind === CorrectionKind.DISMISS && c.text === finding.id)),
   }));
   for (const node of nodes.values()) {
     if (node.kind !== Kind.FILE) continue;
     for (const id of node.chain) { const up = nodes.get(id)!; up.files++; up.allLines += node.lines ?? 0; }
   }
-  for (const change of changes) for (const id of nodes.get(change.itemId)?.chain ?? []) nodes.get(id)!.changed++;
+  // A changed route counts on its own card only: its file already counts on the cards around it.
+  for (const change of changes) for (const id of change.route ? [change.itemId] : nodes.get(change.itemId)?.chain ?? []) nodes.get(id)!.changed++;
   for (const finding of findings) {
+    if (finding.dismissed) continue;
     const touched = new Set(finding.itemIds.flatMap((id) => nodes.get(id)!.chain));
     for (const id of touched) nodes.get(id)!.found++;
   }
+  // What each health check read, in the order of the server's checks, and the findings that it raised.
+  const every = [...nodes.values()];
+  const files = every.filter((node) => node.kind === Kind.FILE).length;
+  const ofKind = (...kinds: LinkKind[]) => edges.filter((edge) => kinds.includes(edge.kind) && !edge.inferred).length;
+  const checks = ([
+    ['cycle', 'connections', ofKind(LinkKind.IMPORT, LinkKind.CALL)], ['legacy_import', 'connections', ofKind(LinkKind.IMPORT, LinkKind.CALL)],
+    ['test_imported_by_product', 'connections', ofKind(LinkKind.IMPORT, LinkKind.CALL)], ['unresolved_import', 'imports', ofKind(LinkKind.IMPORT)],
+    ['unanswered_call', 'calls', ofKind(LinkKind.HTTP, LinkKind.RPC)], ['uncalled_endpoint', 'endpoints', every.filter((node) => node.kind === Kind.ENDPOINT).length],
+    ['large_file', 'files', files], ['unused_file', 'files', files], ['private_file', 'files', files], ['unmapped_share', 'files', files],
+  ] as const).map(([kind, unit, checked]) => ({ kind, unit, checked, found: findings.filter((finding) => finding.kind === kind && !finding.dismissed).length }));
 
   const card = (node: Node): Card => ({
     id: node.id, kind: node.kind, label: node.label, summary: node.summary, path: node.path ?? '', areaKind: node.areaKind ?? AreaKind.UNSPECIFIED,
     status: statusOf(node), method: node.method ?? '', address: node.address ?? '', language: node.language ?? '', children: node.kids.length,
     files: node.files, lines: node.kind === Kind.FILE ? node.lines ?? 0 : node.allLines, entryPoint: !!node.entry, changed: node.changed,
-    findings: node.found, corrected: node.corrected, detailKind: node.detailKind ?? '', line: node.line ?? 0, process: processLabel(node),
+    findings: node.found, corrected: node.corrected, detailKind: node.detailKind ?? '', line: node.line ?? 0, process: processLabel(node), technical: node.technical ?? '',
+    planned: !!meta.blueprint,
+    changeNote: node.changeNote, changeTaskId: node.note >= 0 ? work[node.note]!.taskId : '',
+    service: !!node.service,
   });
   const crumbs = (node: Node): Crumb[] => [...node.chain].reverse().map((id) => { const at = nodes.get(id)!; return { id, label: at.label, kind: at.kind }; });
   const fileOf = (node: Node): Node | undefined => node.chain.map((id) => nodes.get(id)!).find((at) => at.kind === Kind.FILE);
@@ -407,7 +528,106 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
     return steps;
   };
   const isStore = (node: Node) => node.kind === Kind.STORE;
-  const flows = model.flows.map((flow): Flow => ({ id: flow.id, title: flow.title, description: flow.description, origin: flow.origin, steps: stepsOf(flow.steps) }));
+  // The person's edits of the steps of a flow. A step that shows another item is drawn again with the steps after it,
+  // so that each says how it is reached. An edit whose step is gone stays listed and is not applied.
+  const editFlow = (flow: Flow): Flow => {
+    for (const c of applied) {
+      if (c.kind !== CorrectionKind.EDIT_FLOW_STEP || c.flowId !== flow.id) continue;
+      const to = c.toItemId || c.itemId;
+      const at = stepAt(flow.steps.map((step) => step.itemId), c.step ?? 0, c.itemId);
+      if (at < 0 || !nodes.has(to) || to === ROOT) continue;
+      if (to === c.itemId) flow.steps[at]!.note = c.text;
+      else {
+        const marks = flow.steps.map((step) => step.correctionId);
+        flow.steps = stepsOf(flow.steps.map((step, i) => (i === at ? { item: to, note: c.text } : { item: step.itemId, note: step.note })));
+        flow.steps.forEach((step, i) => { if (marks[i]) step.correctionId = marks[i]; });
+      }
+      flow.steps[at]!.correctionId = c.id;
+      c.applied = true;
+    }
+    return flow;
+  };
+  const flows = model.flows.map((flow): Flow => editFlow({ id: flow.id, title: flow.title, description: flow.description, origin: flow.origin, steps: stepsOf(flow.steps) }));
+  // The flows that the person saved follow those of the plan. A step whose item is gone is left out and counted.
+  for (const c of applied) {
+    if (!c.applied || c.kind !== CorrectionKind.SAVE_FLOW) continue;
+    const saved = c.steps ?? [];
+    const steps = stepsOf(saved.map((step) => ({ item: step.itemId, note: step.note })));
+    flows.push({ id: `saved:${c.id}`, title: c.text, description: '', origin: 'person', steps, correctionId: c.id, droppedSteps: saved.length - steps.length });
+  }
+
+  // The walkthrough of a screen, as the server draws it: the screen, its first request, the code that
+  // answers it, and the data or outside service where the request ends.
+  const walkTo = (start: string, kinds: LinkKind[]): string[] | undefined => {
+    const came = new Map<string, string>([[start, '']]);
+    const queue = [start];
+    for (let head = 0; head < queue.length && head < 400; head++) {
+      const id = queue[head]!;
+      for (const edge of edges) {
+        if (!inside(edge.from, id) || came.has(edge.to)) continue;
+        came.set(edge.to, id);
+        if (kinds.includes(edge.kind)) {
+          const found: string[] = [];
+          for (let at = edge.to; at; at = came.get(at)!) found.unshift(at);
+          return found;
+        }
+        queue.push(edge.to);
+      }
+    }
+    return undefined;
+  };
+  const screenWalk = (item: string, label: string): Flow | undefined => {
+    const request = walkTo(item, [LinkKind.HTTP, LinkKind.RPC, LinkKind.MESSAGE]);
+    const chain = request ?? [item];
+    const end = walkTo(chain.at(-1)!, [LinkKind.STORE_WRITE, LinkKind.STORE_READ, LinkKind.QUEUE, LinkKind.EXTERNAL]);
+    const ids = end ? [...chain, ...end.slice(1)] : chain;
+    if (ids.length < 2) return undefined;
+    const what = request && end ? 'the first request that it makes, the code that answers it, and where the request ends.'
+      : request ? 'the first request that it makes and the code that answers it. The scan found no data or outside service behind that code.'
+        : 'the data or outside service that it uses. The scan found no request that it makes.';
+    return editFlow({
+      id: `screen:${item}`, title: `Behind ${label}`, origin: 'screen', description: `What lies behind ${label}: ${what}`,
+      steps: stepsOf(ids.map((id) => ({ item: id, note: nodes.get(id)?.summary ?? '' }))),
+    });
+  };
+  // Everything behind a screen, as on the server: first every request, call, handler and store that its own code
+  // reaches, then each component that it imports with what that component reaches in turn. An import is followed only out
+  // of the screen itself, so that a shared library of components does not crowd out the requests.
+  const behindOf = (item: string): string[] => {
+    const seen = new Set([item]);
+    const out: string[] = [];
+    const walk = (from: string) => {
+      const queue = [from];
+      for (let head = 0; head < queue.length && out.length < 40; head++) {
+        for (const edge of edges) {
+          if (out.length >= 40) break;
+          if (edge.kind === LinkKind.IMPORT || !inside(edge.from, queue[head]!) || seen.has(edge.to)) continue;
+          seen.add(edge.to); out.push(edge.to); queue.push(edge.to);
+        }
+      }
+    };
+    walk(item);
+    for (const edge of edges) {
+      if (out.length >= 40) break;
+      if (edge.kind !== LinkKind.IMPORT || !inside(edge.from, item) || seen.has(edge.to)) continue;
+      seen.add(edge.to); out.push(edge.to); walk(edge.to);
+    }
+    return out;
+  };
+
+  // The screens and the tour are made once, so that the edits of the person count among the applied corrections.
+  const screens = model.screens.filter((screen) => nodes.has(screen.item)).map((screen) => {
+    const node = nodes.get(screen.item)!;
+    return { itemId: node.id, route: screen.route, label: node.label, path: node.path ?? '', walkthrough: screenWalk(node.id, node.label), behind: behindOf(node.id) };
+  });
+  const tour: TourStop[] = model.tour.filter((stop) => nodes.has(stop.item)).map((stop) => ({ itemId: stop.item, title: stop.title, note: stop.note }));
+  for (const c of applied) {
+    if (c.kind !== CorrectionKind.EDIT_TOUR_STOP) continue;
+    const at = stepAt(tour.map((stop) => stop.itemId), c.step ?? 0, c.itemId);
+    if (at < 0) continue;
+    tour[at] = { ...tour[at]!, title: c.title || tour[at]!.title, note: c.text, correctionId: c.id };
+    c.applied = true;
+  }
 
   const all = [...nodes.values()];
   const count = (kind: Kind) => all.filter((node) => node.kind === kind).length;
@@ -425,15 +645,19 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
     createdAt: timestampFromMs(meta.createdAt), jobId: meta.jobId, agentReviewed: meta.agentReviewed, title, summary: model.summary,
     counts: {
       areas: count(Kind.AREA), files: fileNodes.length, lines: nodes.get(ROOT)!.allLines, symbols: count(Kind.SYMBOL), endpoints: count(Kind.ENDPOINT),
-      stores: count(Kind.STORE), externals: count(Kind.EXTERNAL), screens: model.screens.length, flows: flows.length, findings: findings.length,
+      stores: count(Kind.STORE), externals: count(Kind.EXTERNAL), screens: model.screens.length, flows: flows.length, findings: findings.filter((one) => !one.dismissed).length,
       observedConnections: edges.filter((edge) => !edge.inferred).length, inferredConnections: edges.filter((edge) => edge.inferred).length,
       processConnections: edges.filter(crosses).length,
     },
     coverage: {
       filesTracked: fileNodes.length + unmappedFiles + model.unassigned, filesMapped: fileNodes.length, filesUnassigned: model.unassigned,
       categories: [...categories.values(), ...model.unmapped.map((row) => ({ ...row, mapped: false }))], gaps: model.gaps, partial: !!model.partial,
+      // The coverage rule of the server counts the files of product code: the drawn files and the unassigned ones.
+      codeFiles: fileNodes.length + model.unassigned, codeMapped: fileNodes.length, codeUnassigned: model.unassigned, codeExcluded: 0,
+      unassignedFolders: unassignedFolders(model),
     },
     checkout: meta.checkout, clientId: meta.clientId, clientName: meta.clientName, rootId: ROOT, corrections: applied.filter((c) => c.applied).length,
+    blueprint: !!meta.blueprint,
   };
 
   const neighbors = (node: Node) => {
@@ -454,24 +678,37 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
     return { usedBy: list(own.in), uses: list(own.out) };
   };
 
+  // The card of the system view that holds an item: the child of the system on its chain.
+  const topCard = (node: Node): string => node.chain.at(-2) ?? node.id;
   const reader: GraphReader = {
     info: () => info,
     files: () => fileNodes.length,
+    systemFacts: () => ({
+      requests: (model.requests ?? []).flatMap((request) => {
+        const from = nodes.get(request.from);
+        return from ? [{ method: request.method, address: request.address, path: from.path ?? '', line: request.line, card: topCard(from), process: processLabel(from) }] : [];
+      }),
+      endpoints: all.filter((node) => node.kind === Kind.ENDPOINT && node.method && node.address)
+        .map((node) => ({ item: node.id, card: topCard(node), label: node.label, method: node.method!, address: node.address!, process: processLabel(node) })),
+      calls: (model.procedureCalls ?? []).flatMap((call) => {
+        const from = nodes.get(call.from);
+        return from ? [{ procedure: call.procedure, address: call.address, path: from.path ?? '', line: call.line, card: topCard(from), process: processLabel(from) }] : [];
+      }),
+      handlers: all.filter((node) => node.kind === Kind.ENDPOINT && node.procedure)
+        .map((node) => ({ procedure: node.procedure!, item: node.id, card: topCard(node), label: node.label, process: processLabel(node) })),
+    }),
     has: (itemId) => nodes.has(itemId),
     summary: () => ({
       info,
-      tour: model.tour.filter((stop) => nodes.has(stop.item)).map((stop) => ({ itemId: stop.item, title: stop.title, note: stop.note })),
+      tour,
       flows,
       entryPoints: model.entryPoints.filter((entry) => nodes.has(entry.item)).map((entry) => {
         const node = nodes.get(entry.item)!;
         return { itemId: node.id, kind: entry.kind, label: node.label, path: node.path ?? '', line: node.line ?? 0 };
       }),
-      screens: model.screens.filter((screen) => nodes.has(screen.item)).map((screen) => {
-        const node = nodes.get(screen.item)!;
-        return { itemId: node.id, route: screen.route, label: node.label, path: node.path ?? '' };
-      }),
-      findings, recentChanges: changes.slice(0, 200), corrections: applied,
-      processes: model.processes,
+      screens,
+      findings, recentChanges: changes.slice(0, 200), recentWork, corrections: applied,
+      processes: model.processes, checks,
     }),
     board(itemId, page, hiddenKinds, hiddenStatuses) {
       const focus = nodes.get(itemId || ROOT);
@@ -496,6 +733,32 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
         page: at, pages,
       };
     },
+    focusedBoard(itemIds, hiddenKinds, hiddenStatuses) {
+      const given = [...new Set(itemIds)].filter((id) => id !== ROOT && nodes.has(id)).slice(0, MAX_FOCUSED_CARDS);
+      if (!given.length) return undefined;
+      const set = new Set(given);
+      // A connection counts for the deepest given item that holds each of its ends.
+      const holder = (id: string): string | undefined => {
+        for (let at: string | undefined = id; at; at = nodes.get(at)?.parent || undefined) if (set.has(at)) return at;
+        return undefined;
+      };
+      const hidden = (id: string) => hiddenStatuses.includes(statusOf(nodes.get(id)!));
+      const links = new Map<string, Gathered>();
+      for (const edge of edges) {
+        if (hiddenKinds.includes(edge.kind) || hidden(edge.from) || hidden(edge.to)) continue;
+        const a = holder(edge.from), b = holder(edge.to);
+        if (!a || !b || a === b) continue;
+        const key = a + '\n' + b;
+        const link = links.get(key) ?? { from: a, to: b, edges: [] };
+        link.edges.push(edge);
+        links.set(key, link);
+      }
+      const root = nodes.get(ROOT)!;
+      return {
+        graphId: meta.id, focus: card(root), breadcrumbs: crumbs(root), cards: given.map((id) => card(nodes.get(id)!)),
+        usedBy: [], uses: [], links: gather([...links.values()]), moreCards: 0, moreUsedBy: 0, moreUses: 0, page: 0, pages: 1,
+      };
+    },
     item(itemId) {
       const node = nodes.get(itemId);
       if (!node) return undefined;
@@ -517,6 +780,8 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
         openLine: node.kind === Kind.FILE ? 0 : node.line ?? 0,
         flowIds: flows.filter((flow) => flow.steps.some((step) => inside(step.itemId, node.id))).map((flow) => flow.id),
         describedBy: node.describedBy ?? (meta.agentReviewed && node.kind === Kind.AREA ? 'agent' : 'scan'),
+        // The words of a person never go out of date.
+        descriptionOutdated: !!node.outdated && node.describedBy !== 'person',
       };
     },
     connection(from, to, page) {
@@ -582,7 +847,26 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
         steps: stepsOf(found.map((item) => ({ item, note: nodes.get(item)!.summary }))),
       };
     },
-    export(format) {
+    pageInput() {
+      const summary = reader.summary() as GraphSummary & { tour: PageInput['tour']; screens: PageInput['screens'] };
+      const order: Node[] = [];
+      const walk = (node: Node) => { order.push(node); for (const id of node.kids) walk(nodes.get(id)!); };
+      walk(nodes.get(ROOT)!);
+      for (const node of nodes.values()) if (isSatellite(node)) walk(node);
+      return {
+        title, summary: model.summary, revision: meta.revision, createdAt: meta.createdAt,
+        nodes: order.map((node) => ({
+          id: node.id, kind: node.kind, parent: node.id === ROOT ? '' : node.parent, label: node.label, summary: node.summary, path: node.path, line: node.line,
+          technical: node.technical, detailKind: node.detailKind, changeTaskId: node.note >= 0 ? work[node.note]!.taskId : '',
+          changeNote: node.changeNote,
+          method: node.method, address: node.address, status: statusOf(node), process: processLabel(node), files: node.files,
+          notes: [...(node.notes ?? []), ...(notes.get(node.id) ?? [])],
+        })),
+        links: edges.map((edge) => ({ from: edge.from, to: edge.to, kind: edge.kind, count: 1, crosses: crosses(edge), inferred: !!edge.inferred })),
+        tour: summary.tour, flows, screens: summary.screens, changes: changes.slice(0, 200), work: recentWork, findings: findings.filter((finding) => !finding.dismissed),
+      };
+    },
+    export(format, contents) {
       const name = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'architecture';
       const encode = (text: string) => new TextEncoder().encode(text);
       if (format === ExportFormat.MARKDOWN) {
@@ -604,14 +888,36 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
         for (const finding of findings) lines.push(`- ${['', 'Note', 'Warning', 'Problem'][finding.severity] ?? 'Note'}: ${finding.title}. ${finding.detail}`);
         return { fileName: `${name}-architecture.md`, mediaType: 'text/markdown; charset=utf-8', data: encode(lines.join('\n') + '\n') };
       }
+      // Without the recent work, the file names no task. With it, the sentences of a task pass the rule of the real server.
+      const recent = !!contents?.recentWork;
+      const itemOf = (node: Node) => {
+        const { changeNote, changeTaskId, ...rest } = card(node);
+        const note = recent && changeTaskId ? exportSentence(changeNote) : '';
+        return { ...rest, parent: node.parent, ...(recent && changeTaskId && { changeTaskId }), ...(note && { changeNote: note }) };
+      };
       const document = {
         schemaVersion: 1, graph: { ...info, createdAt: new Date(meta.createdAt).toISOString() },
-        items: all.map((node) => ({ ...card(node), parent: node.parent })),
+        items: all.map(itemOf),
+        // Without the recent work, a change names no task and no note. With it, a note passes the same rule as a sentence.
+        // A route that changed through a task is left out without the recent work, since only the task says it changed.
+        recentChanges: changes.slice(0, 200).filter((change) => recent || !change.route)
+          .map(({ taskId, note, route, ...rest }) => (recent ? { ...rest, taskId, ...(route && { route }), ...(exportSentence(note) && { note: exportSentence(note) }) } : rest)),
+        recentWork: recent ? recentWork.map((w) => ({ ...w, title: exportSentence(w.title), asked: exportSentence(w.asked), done: exportSentence(w.done) })) : [],
         connections: edges.map((edge) => ({ from: edge.from, to: edge.to, kind: LinkKind[edge.kind], basis: edge.inferred ? 'INFERRED' : 'OBSERVED', label: edge.label ?? '', evidence: evidenceOf(edge) })),
-        flows, findings, tour: model.tour, corrections: applied.map(({ createdAt: _, ...rest }) => rest),
+        flows, findings, tour, corrections: applied.map(({ createdAt: _, ...rest }) => rest),
       };
       return { fileName: `${name}-architecture.json`, mediaType: 'application/json', data: encode(JSON.stringify(document, null, 1)) };
     },
   };
   return reader;
+}
+
+/** The folders of the unassigned files that a gap of the model names, the largest first. */
+function unassignedFolders(model: GraphModel): { folder: string; files: number }[] {
+  const counts = new Map<string, number>();
+  for (const path of model.gaps.find((gap) => gap.kind === 'unmapped')?.paths ?? []) {
+    const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '.';
+    counts.set(folder, (counts.get(folder) ?? 0) + 1);
+  }
+  return [...counts].map(([folder, files]) => ({ folder, files })).sort((a, b) => b.files - a.files || a.folder.localeCompare(b.folder));
 }

@@ -34,10 +34,12 @@ type area struct {
 	label   string
 	summary string
 	details string
-	kind    lgtmv1.ArchitectureAreaKind
-	status  lgtmv1.ArchitectureStatus // As the plan states it. It may be unspecified.
-	paths   []pattern
-	exclude []pattern
+	// technical is the area's sentence in developer terms, when the plan gives one.
+	technical string
+	kind      lgtmv1.ArchitectureAreaKind
+	status    lgtmv1.ArchitectureStatus // As the plan states it. It may be unspecified.
+	paths     []pattern
+	exclude   []pattern
 	// index is the position in the plan, or -1 for the area of unclaimed files.
 	index int
 	node  int32
@@ -79,7 +81,7 @@ func readAreas(plan *lgtmv1.ArchitecturePlan) (areas []area, byID map[string]int
 		a := area{
 			id: id, parent: -1, depth: 1, index: i, node: -1,
 			label: strings.TrimSpace(pa.GetLabel()), summary: strings.TrimSpace(pa.GetSummary()),
-			details: strings.TrimSpace(pa.GetDetails()), kind: pa.GetKind(), status: pa.GetStatus(),
+			details: strings.TrimSpace(pa.GetDetails()), technical: strings.TrimSpace(pa.GetTechnical()), kind: pa.GetKind(), status: pa.GetStatus(),
 		}
 		if a.label == "" {
 			a.label = humanize(id)
@@ -224,7 +226,8 @@ func assignFiles(scan *linkv1.ArchitectureScan, areas []area, ignore []pattern) 
 		switch {
 		case !drawnCategory(f.GetCategory()):
 			out[i] = notDrawn
-		case matchAny(ignore, f.GetPath()) >= 0:
+		case excludable(f) && matchAny(ignore, f.GetPath()) >= 0:
+			// An ignore pattern leaves only what the scan marks as not product code off the map.
 			out[i] = ignored
 		default:
 			a := assignPath(areas, f.GetPath())

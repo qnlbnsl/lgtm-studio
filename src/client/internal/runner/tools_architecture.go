@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -16,7 +17,7 @@ import (
 )
 
 // The owner decided on 2026-12-15 that Architecture owns a dedicated agent. It is a global chat
-// with the tool set AGENT_TOOL_SET_ARCHITECTURE and nothing else. It has eight tools. The server
+// with the tool set AGENT_TOOL_SET_ARCHITECTURE and nothing else. It has ten tools. The server
 // answers all of them from the scan and the saved graph. The agent has no folder of the checkout,
 // so it cannot run repository code or read an untracked file. For architecture_read_source the
 // server returns a grant, and the client reads the lines itself (architecture_source.go).
@@ -24,7 +25,9 @@ import (
 // The modes do not differ here. In every mode the agent runs on the client that holds the
 // checkout, and that client reads the source lines.
 
-// The names of the eight tools of the dedicated Architecture agent.
+// The names of the ten tools of the dedicated Architecture agent. Since 2026-12-18 the agent of a
+// design review submits its findings with architecture_submit_review; the server takes that tool
+// only from the agent of a running review, and refuses every other tool to that agent.
 const (
 	architectureOverviewTool   = "architecture_overview"
 	architectureFindTool       = "architecture_find"
@@ -34,13 +37,82 @@ const (
 	architectureReadSourceTool = "architecture_read_source"
 	architectureSubmitPlanTool = "architecture_submit_plan"
 	architectureAnswerTool     = "architecture_answer"
+	architectureDescribeTool   = "architecture_describe"
+	architectureReviewTool     = "architecture_submit_review"
+)
+
+// The names of the three map tools of a lead, a team lead and a builder. Since 2026-12-18 these
+// agents look things up in the newest saved Architecture map of their repository, with the owner's
+// consent. Each tool sends the lookup of the dedicated agent's tool of the same kind, and the
+// server answers it from the saved map only. They read no source and change nothing.
+const (
+	mapFindTool = "map_find"
+	mapShowTool = "map_show"
+	mapPathTool = "map_path"
+)
+
+// mapToolNames are the map tools, which only a start with map_tools offers.
+var mapToolNames = []string{mapFindTool, mapShowTool, mapPathTool}
+
+// mapToolLookups maps each map tool to the dedicated agent's tool whose arguments it takes.
+var mapToolLookups = map[string]string{mapFindTool: architectureFindTool, mapShowTool: architectureShowTool, mapPathTool: architecturePathTool}
+
+// mapToolLookup reports whether a request of a start with the map tools is one of their lookups.
+func mapToolLookup(request *linkv1.ArchitectureToolRequest) bool {
+	switch request.GetLookup().GetKind() {
+	case linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_FIND, linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_SHOW,
+		linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_PATH:
+		return true
+	}
+	return false
+}
+
+// mapToolDefinitions returns the schemas of the map tools: the arguments of the dedicated agent's
+// tools of the same kind, with descriptions for an agent that works on the code.
+func mapToolDefinitions(architecture []toolSchema) []toolSchema {
+	descriptions := map[string]string{
+		mapFindTool: "Find files, named definitions, endpoints, stores, outside services and areas in the saved " +
+			"Architecture map of this repository whose name, path, address or description holds your words. Each " +
+			"match comes with its identifier, its kind, and its path and line. Use it before a wide search of the " +
+			"code. The answer says which commit the map was drawn at, and whether the checkout has changed since.",
+		mapShowTool: "Show one item of the saved Architecture map of this repository: what it is for, its named " +
+			"definitions, the endpoints that it answers, and its connections in both directions, each with a path " +
+			"and a line. Check the code of anything that you change, because the map can be older than the checkout.",
+		mapPathTool: "Trace a path of connections in the saved Architecture map of this repository from one item " +
+			"to another, for example from a screen to the request that it sends, the handler that answers and the " +
+			"table that it writes. The answer says so when the map shows no path.",
+	}
+	list := []toolSchema{}
+	for _, name := range mapToolNames {
+		for _, schema := range architecture {
+			if schema.name != mapToolLookups[name] {
+				continue
+			}
+			copied := maps.Clone(schema.schema)
+			copied["description"] = descriptions[name]
+			list = append(list, toolSchema{name: name, schema: copied})
+		}
+	}
+	return list
+}
+
+// architectureDescribeBatch bounds one call of architecture_describe. The server checks it again.
+const architectureDescribeBatch = 40
+
+// architectureNoteBytes bounds the note of one changed card, and architectureNotes the notes of
+// one call, which is also the most that one graph carries. The server checks both again, and the
+// comment on ArchitectureDescriptionBatch in the link contract names the same bound.
+const (
+	architectureNoteBytes = 300
+	architectureNotes     = 15
 )
 
 // architectureToolNames is the whole tool set of the dedicated Architecture agent. No other set
 // lists any of these tools.
 var architectureToolNames = []string{
 	architectureOverviewTool, architectureFindTool, architectureShowTool, architecturePathTool,
-	architectureFilesTool, architectureReadSourceTool, architectureSubmitPlanTool, architectureAnswerTool,
+	architectureFilesTool, architectureReadSourceTool, architectureSubmitPlanTool, architectureDescribeTool,
+	architectureAnswerTool, architectureReviewTool,
 }
 
 // architectureLookups maps the five reading tools to the kind of their lookup.
@@ -58,6 +130,8 @@ const (
 	architecturePathLimit    = 4096
 	architectureAnswerBytes  = 6000
 	architectureAnswerItems  = 24
+	architectureAnswerTitle  = 80
+	architectureFollowUp     = 200
 	architectureDefaultLines = 200
 )
 
@@ -94,7 +168,7 @@ func architectureEnumWords(enum protoreflect.EnumDescriptor) []string {
 	return words
 }
 
-// architectureToolDefinitions returns the schemas of the eight tools. str and object are the
+// architectureToolDefinitions returns the schemas of the ten tools. str and object are the
 // helpers of toolDefinitions. The model reads the descriptions, so each says what the tool
 // returns and where its limits are.
 func architectureToolDefinitions(str func(string) map[string]any,
@@ -127,12 +201,13 @@ func architectureToolDefinitions(str func(string) map[string]any,
 	planArea := record(map[string]any{
 		"id": map[string]any{"type": "string", "maxLength": 64, "pattern": "^[A-Za-z0-9._-]+$",
 			"description": "A stable identifier. A child starts with its parent's identifier and a dot."},
-		"parent":  text(64, "The identifier of the enclosing area. Absent or empty for an area of the system view."),
-		"label":   text(120, "A plain name of two to five words."),
-		"kind":    words(area.ByName("kind").Enum(), "The role of the area."),
-		"status":  words(area.ByName("status").Enum(), "Whether the area is part of the shipped product. Absent means shipped."),
-		"summary": text(400, "One sentence on what the area is responsible for today."),
-		"details": text(4000, "A longer explanation. May be absent."),
+		"parent":    text(64, "The identifier of the enclosing area. Absent or empty for an area of the system view."),
+		"label":     text(120, "A plain name of two to five words."),
+		"kind":      words(area.ByName("kind").Enum(), "The role of the area."),
+		"status":    words(area.ByName("status").Enum(), "Whether the area is part of the shipped product. Absent means shipped."),
+		"summary":   text(400, "One sentence on what the area is responsible for today."),
+		"details":   text(4000, "A longer explanation. May be absent."),
+		"technical": text(400, "One sentence in developer terms: the mechanism, the protocol or the pattern. Shown when a person asks for technical detail. It may not repeat the summary."),
 		"paths": list(64, pattern, "The patterns that claim files for the area. ** crosses folders, * stays in one folder, "+
 			"and a pattern without a wildcard also claims the folder of that name. The deepest matching area wins."),
 		"exclude": list(64, pattern, "The patterns that give files back to the enclosing area."),
@@ -151,10 +226,19 @@ func architectureToolDefinitions(str func(string) map[string]any,
 		"steps":       list(16, step, "The steps in order, from 2 to 16."),
 	}, "id", "title", "steps")
 	description := record(map[string]any{
-		"item":    item,
-		"label":   text(120, "A plain name."),
-		"summary": text(400, "One sentence on what it does."),
+		"item":      item,
+		"label":     text(120, "A plain name."),
+		"summary":   text(400, "One sentence on what it does."),
+		"technical": text(400, "One sentence in developer terms on how it works. It may name identifiers, and it may not repeat the summary."),
 	}, "item", "label")
+	finding := (&webv1.ArchitectureReviewFinding{}).ProtoReflect().Descriptor().Fields()
+	reviewFinding := record(map[string]any{
+		"kind":       words(finding.ByName("kind").Enum(), "What the finding says about the blueprint."),
+		"item_id":    text(64, "The area identifier of the planned part that the finding is about. A missing part names the planned part that would hold it or call it."),
+		"to_item_id": text(64, "For a risky dependency only: the area identifier of the planned part on the other end."),
+		"title":      text(120, "A short title of a few words."),
+		"detail":     text(600, "Why the finding matters, in one or two sentences."),
+	}, "kind", "item_id", "title", "detail")
 	answerItem := record(map[string]any{
 		"item_id": text(architecturePathLimit, "The identifier of an item of the graph, as architecture_find or architecture_show returns it."),
 		"note":    text(400, "What the item does in the answer."),
@@ -221,7 +305,8 @@ func architectureToolDefinitions(str func(string) map[string]any,
 			"experiment, documentation or tooling. links, at most 80, are connections that the scan cannot see, and each "+
 			"needs a reason. flows, at most 12, walk through the product in 2 to 16 steps. tour, at most 10 stops, "+
 			"introduces the repository to a newcomer. ignore names files to leave off the graph, such as fixtures. "+
-			"descriptions, at most 400, give a file, an endpoint, a store or an outside service a plain label. "+
+			"descriptions may stay empty: after the boundaries are accepted, describe the files and routes in batches "+
+			"with architecture_describe. "+
 			"An item is an area id, a path, or an identifier that another tool returned.\n\n"+
 			"Example: "+architecturePlanExample,
 			map[string]any{
@@ -234,17 +319,56 @@ func architectureToolDefinitions(str func(string) map[string]any,
 				"ignore":       list(200, pattern, "The patterns of files to leave off the graph."),
 				"descriptions": list(400, description, "Plain names for single files, endpoints, stores and outside services, at most 400."),
 			}, "name", "summary", "areas")},
+		{architectureDescribeTool, object("Name and describe files and routes in batches, after LGTM Studio accepted "+
+			"your boundaries. Every mapped source file and every route needs a plain name of two to six words and one "+
+			"sentence that says what it does for the product today. A name that repeats the file name, a sentence that "+
+			"only restates the path or the defined names, and one sentence used for many items are refused. Send at most "+
+			"40 descriptions per call. The server checks and saves each one on its own, so sending an item again only "+
+			"replaces it. The answer lists the refused items with the reason, the progress, and the next items that still "+
+			"need a description, with the facts that the scan found for each. Call it with no descriptions to read the "+
+			"next items. Keep going until the answer says that nothing is missing. When the answer lists files and routes "+
+			"that changed through a task of a team, choose the ones whose behaviour changed for the task, usually 3 to "+
+			"15, skip tests and drive-by edits, and give each its own note in notes: one or two plain sentences on how "+
+			"the card relates to what the task asked for. A note on a test, a sixteenth note, a note that another card "+
+			"carries, one that copies the task's words, and one that names another file, holds a secret or quotes "+
+			"source are refused. A description whose item is a package that the scan recorded, such as "+
+			"x:npm:<name>, marks that package as an outside service with the name of the service. Mark a package only "+
+			"when the code calls a service of another company or system through it, never for its name alone.",
+			map[string]any{
+				"descriptions": list(architectureDescribeBatch, record(map[string]any{
+					"item":    item,
+					"label":   text(120, "A plain name of two to six words, such as Order store."),
+					"summary": text(400, "One sentence on what the item does for the product today."),
+				}, "item", "label", "summary"), "The descriptions of this batch, at most 40. Absent or empty to read the next items."),
+				"notes": list(architectureNotes, record(map[string]any{
+					"item": item,
+					"note": text(architectureNoteBytes, "One or two plain sentences: what changed on this card and why the task needed it."),
+				}, "item", "note"), "The notes of the changed cards that you chose, at most 15. Absent or empty when you write none."),
+			})},
 		{architectureAnswerTool, object("Show your answer to the person's question on the graph. The text appears beside "+
 			"the graph, and the items that you name are highlighted. Call it once per question, after you have found the "+
 			"items with the reading tools. The answer returns a short confirmation, or the reason why an item is unknown.",
 			map[string]any{
 				"text": map[string]any{"type": "string", "minLength": 1, "maxLength": architectureAnswerBytes,
 					"description": "The answer in plain language, at most 6,000 bytes."},
-				"items": list(architectureAnswerItems, answerItem, "The items to highlight, at most 24. "+
-					"For a walkthrough they are the steps in order."),
+				"items": list(architectureAnswerItems, answerItem, "The items to highlight: 3 to 14 that the graph holds, the most "+
+					"important first. For a walkthrough they are the steps in order."),
 				"walkthrough": map[string]any{"type": "boolean",
 					"description": "True when the items are the steps of a path, in order. The graph then walks through them."},
-			}, "text")},
+				"title": map[string]any{"type": "string", "minLength": 1, "maxLength": architectureAnswerTitle,
+					"description": "A short title of the answer, at most 80 bytes."},
+				"follow_ups": map[string]any{"type": "array", "minItems": 2, "maxItems": 3,
+					"items":       map[string]any{"type": "string", "minLength": 1, "maxLength": architectureFollowUp},
+					"description": "Two or three questions that the person may ask next, each at most 200 bytes."},
+			}, "text", "title", "items", "follow_ups")},
+		{architectureReviewTool, object("Submit the design review of a blueprint, during a review only. LGTM Studio checks "+
+			"that every finding names a planned part of the reviewed blueprint by its area identifier, and shows the findings "+
+			"on the planned cards. The answer says that the review was accepted, or it lists each problem by its field, so that "+
+			"you can correct the review and submit it again. Send the whole review each time.",
+			map[string]any{
+				"summary":  text(1000, "The verdict on the blueprint in one to three sentences."),
+				"findings": list(40, reviewFinding, "The findings, at most 40, the most important first. Empty when the blueprint is sound."),
+			}, "summary")},
 	}
 }
 
@@ -293,6 +417,48 @@ func architectureToolRequest(name string, raw json.RawMessage) (*linkv1.CallTool
 		return architectureRequest(&linkv1.ArchitectureToolRequest{
 			Action: &linkv1.ArchitectureToolRequest_SubmitPlan{SubmitPlan: plan}}), ""
 	}
+	if name == architectureReviewTool {
+		review := &webv1.ArchitectureReviewDraft{}
+		normal, refusal := architectureMessageJSON(arguments, review.ProtoReflect().Descriptor(), "")
+		if refusal != "" {
+			return nil, strings.Replace(refusal, "The plan has", "The review has", 1)
+		}
+		encoded, err := json.Marshal(normal)
+		if err != nil {
+			return nil, "The review could not be read."
+		}
+		if err := protojson.Unmarshal(encoded, review); err != nil {
+			return nil, "The review could not be read: " + architectureDecodeError(err)
+		}
+		if strings.TrimSpace(review.GetSummary()) == "" {
+			return nil, "The field summary of the review is required."
+		}
+		return architectureRequest(&linkv1.ArchitectureToolRequest{
+			Action: &linkv1.ArchitectureToolRequest_SubmitReview{SubmitReview: review}}), ""
+	}
+	if name == architectureDescribeTool {
+		batch := &linkv1.ArchitectureDescriptionBatch{}
+		normal, refusal := architectureMessageJSON(arguments, batch.ProtoReflect().Descriptor(), "")
+		if refusal != "" {
+			return nil, refusal
+		}
+		encoded, err := json.Marshal(normal)
+		if err != nil {
+			return nil, "The descriptions could not be read."
+		}
+		if err := protojson.Unmarshal(encoded, batch); err != nil {
+			return nil, "The descriptions could not be read: " + architectureDecodeError(err)
+		}
+		if len(batch.GetDescriptions()) > architectureDescribeBatch {
+			return nil, fmt.Sprintf("The batch holds %d descriptions. Send at most %d per call.", len(batch.GetDescriptions()), architectureDescribeBatch)
+		}
+		if len(batch.GetNotes()) > architectureNotes {
+			return nil, fmt.Sprintf("The batch holds %d notes, more than the %d that a graph carries. Send at most %d notes, for the files and routes whose behaviour changed most for the task.",
+				len(batch.GetNotes()), architectureNotes, architectureNotes)
+		}
+		return architectureRequest(&linkv1.ArchitectureToolRequest{
+			Action: &linkv1.ArchitectureToolRequest_Describe{Describe: batch}}), ""
+	}
 	encoded, _ := json.Marshal(arguments)
 	if refusal := undeclaredToolArgument(name, encoded); refusal != "" {
 		return nil, refusal
@@ -324,8 +490,10 @@ func architectureToolRequest(name string, raw json.RawMessage) (*linkv1.CallTool
 				LineCount: read.whole("line_count", 1, architectureSourceLines, architectureDefaultLines),
 			}}}
 	case architectureAnswerTool:
-		draft := &linkv1.ArchitectureAnswerDraft{Text: read.text("text", architectureAnswerBytes, true), Walkthrough: read.flag("walkthrough")}
+		draft := &linkv1.ArchitectureAnswerDraft{Text: read.text("text", architectureAnswerBytes, true), Walkthrough: read.flag("walkthrough"),
+			Title: read.text("title", architectureAnswerTitle, false)}
 		draft.Items = read.answerItems()
+		draft.FollowUps = read.texts("follow_ups", 3, architectureFollowUp)
 		request = &linkv1.ArchitectureToolRequest{Action: &linkv1.ArchitectureToolRequest_Answer{Answer: draft}}
 	default:
 		return nil, fmt.Sprintf("The tool %q does not exist.", strings.ToValidUTF8(truncateUTF8(name, 128), ""))
@@ -414,6 +582,33 @@ func (r *architectureReader) flag(key string) bool {
 
 // answerItems reads the items of an answer. An item may be an object with item_id and note, or
 // the identifier alone.
+// texts reads an optional list of short texts.
+func (r *architectureReader) texts(key string, most, limit int) []string {
+	value, present := r.arguments[key]
+	if !present || value == nil {
+		return nil
+	}
+	list, isList := value.([]any)
+	if !isList {
+		r.refuse(fmt.Sprintf("The argument %s must be a list of texts.", key))
+		return nil
+	}
+	if len(list) > most {
+		r.refuse(fmt.Sprintf("The argument %s holds more than %d texts.", key, most))
+		return nil
+	}
+	out := make([]string, 0, len(list))
+	for i, entry := range list {
+		text, isText := entry.(string)
+		if !isText || len(text) > limit {
+			r.refuse(fmt.Sprintf("%s[%d] must be a text of at most %d bytes.", key, i+1, limit))
+			return nil
+		}
+		out = append(out, text)
+	}
+	return out
+}
+
 func (r *architectureReader) answerItems() []*webv1.ArchitectureAnswerItem {
 	value, present := r.arguments["items"]
 	if !present || value == nil {
@@ -644,9 +839,12 @@ func architectureEnumJSON(value any, enum protoreflect.EnumDescriptor, place str
 // server's text as it is. A plan that was not accepted is an error, so that the agent corrects it.
 func architectureResult(request *linkv1.ArchitectureToolRequest, result *linkv1.ArchitectureToolResult) map[string]any {
 	text := result.GetText()
-	if request.GetSubmitPlan() != nil && !result.GetAccepted() {
+	if (request.GetSubmitPlan() != nil || request.GetSubmitReview() != nil) && !result.GetAccepted() {
 		if strings.TrimSpace(text) == "" {
 			text = "The plan was not accepted."
+			if request.GetSubmitReview() != nil {
+				text = "The review was not accepted."
+			}
 		}
 		return toolError(text)
 	}

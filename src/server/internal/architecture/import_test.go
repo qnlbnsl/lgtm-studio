@@ -1,6 +1,7 @@
 package architecture
 
 import (
+	"strings"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -29,7 +30,8 @@ func TestImportReusesOnlyReviewedMapsOfTheSameCleanRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	good := graphRow{revision: "base", agentReviewed: true, hasScan: true, hasPlan: true, info: info}
+	good := graphRow{revision: "base", agentReviewed: true, hasScan: true, hasPlan: true, info: info,
+		analysis: lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE}
 	if !reusableImportGraph(good, "base") {
 		t.Fatal("current map was not reused")
 	}
@@ -44,11 +46,37 @@ func TestImportReusesOnlyReviewedMapsOfTheSameCleanRevision(t *testing.T) {
 		func(g *graphRow) {
 			g.info, _ = proto.Marshal(&lgtmv1.ArchitectureGraphInfo{Revision: "base", Dirty: true})
 		},
+		// A complete analysis is required: a partial one, a folder map, a scan and an unjudged graph
+		// never complete an import, even with reviewed boundaries of the right revision.
+		func(g *graphRow) { g.analysis = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL },
+		func(g *graphRow) { g.analysis = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_FOLDERS },
+		func(g *graphRow) { g.analysis = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_SCAN_ONLY },
+		func(g *graphRow) { g.analysis = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_UNSPECIFIED },
 	} {
 		g := good
 		mutate(&g)
 		if reusableImportGraph(g, "base") {
 			t.Fatalf("reused an incomplete map %+v", g)
 		}
+	}
+}
+
+// TestAnImportSaysWhatAGraphLacks checks the sentence of an import that a graph does not complete.
+// A partial analysis with reviewed boundaries reports its own sentence, not a missing boundary.
+func TestAnImportSaysWhatAGraphLacks(t *testing.T) {
+	info, _ := proto.Marshal(&lgtmv1.ArchitectureGraphInfo{Revision: "base", AgentReviewed: true})
+	partial := graphRow{revision: "base", agentReviewed: true, hasScan: true, hasPlan: true, info: info,
+		analysis: lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL, incompleteSentence: "The agent described 250 of 450 files."}
+	if got := importShortfall(partial, "base"); got != "The agent described 250 of 450 files." {
+		t.Errorf("A partial graph says %q.", got)
+	}
+	if got := importShortfall(partial, "next"); !strings.Contains(got, "another revision") {
+		t.Errorf("A graph of another revision says %q.", got)
+	}
+	folders := partial
+	folders.agentReviewed, folders.hasPlan = false, false
+	folders.analysis = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_FOLDERS
+	if got := importShortfall(folders, "base"); !strings.Contains(got, "No reviewed boundaries") {
+		t.Errorf("A folder map says %q.", got)
 	}
 }

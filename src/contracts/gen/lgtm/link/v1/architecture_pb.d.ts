@@ -22,7 +22,7 @@
 import type { GenEnum, GenFile, GenMessage } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import type { ArchitectureAnswerItem, ArchitecturePlan } from "../../v1/architecture_pb.js";
+import type { ArchitectureAnswerItem, ArchitecturePlan, ArchitecturePlanDescription, ArchitectureReviewDraft } from "../../v1/architecture_pb.js";
 
 /**
  * Describes the file lgtm/link/v1/architecture.proto.
@@ -323,6 +323,14 @@ export declare type ArchitectureScanStart = Message<"lgtm.link.v1.ArchitectureSc
    * @generated from field: bool use_cache = 3;
    */
   useCache: boolean;
+
+  /**
+   * The commit of the scan before this one, as a full hexadecimal object name. The scan then
+   * lists the commits that lead from it to the checkout's commit. Empty for none.
+   *
+   * @generated from field: string since_revision = 4;
+   */
+  sinceRevision: string;
 };
 
 /**
@@ -635,6 +643,29 @@ export declare type ArchitectureScan = Message<"lgtm.link.v1.ArchitectureScan"> 
    * @generated from field: uint32 files_reused = 20;
    */
   filesReused: number;
+
+  /**
+   * The commits that lead from since_revision of the start to revision, newest first, without
+   * merges, at most 500. Each names only its object name and the paths that it touched. Empty
+   * when the start named no revision, or when Git could not compare the two.
+   *
+   * @generated from field: repeated lgtm.link.v1.ArchitectureScanCommit commits = 21;
+   */
+  commits: ArchitectureScanCommit[];
+
+  /**
+   * The since_revision that the list of commits starts after. Empty when the scan made no list.
+   *
+   * @generated from field: string commits_since = 22;
+   */
+  commitsSince: string;
+
+  /**
+   * True when the list of commits or the paths of a commit stopped at a limit.
+   *
+   * @generated from field: bool commits_partial = 23;
+   */
+  commitsPartial: boolean;
 };
 
 /**
@@ -642,6 +673,69 @@ export declare type ArchitectureScan = Message<"lgtm.link.v1.ArchitectureScan"> 
  * Use `create(ArchitectureScanSchema)` to create a new message.
  */
 export declare const ArchitectureScanSchema: GenMessage<ArchitectureScan>;
+
+/**
+ * ArchitectureScanCommit is one commit between two scans. It holds no message and no author.
+ *
+ * @generated from message lgtm.link.v1.ArchitectureScanCommit
+ */
+export declare type ArchitectureScanCommit = Message<"lgtm.link.v1.ArchitectureScanCommit"> & {
+  /**
+   * The full hexadecimal object name.
+   *
+   * @generated from field: string hash = 1;
+   */
+  hash: string;
+
+  /**
+   * The paths relative to the checkout's root that the commit added, changed or deleted, at most
+   * 2,000. A rename names both paths.
+   *
+   * @generated from field: repeated string paths = 2;
+   */
+  paths: string[];
+
+  /**
+   * The lines that the commit changed in its paths, as each file stands after the commit. Only the
+   * newest 100 listed commits carry them, at most 200 files each. A path without an entry has no
+   * line evidence, such as a deleted or a binary file.
+   *
+   * @generated from field: repeated lgtm.link.v1.ArchitectureScanLines lines = 3;
+   */
+  lines: ArchitectureScanLines[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.ArchitectureScanCommit.
+ * Use `create(ArchitectureScanCommitSchema)` to create a new message.
+ */
+export declare const ArchitectureScanCommitSchema: GenMessage<ArchitectureScanCommit>;
+
+/**
+ * ArchitectureScanLines is where one commit changed one file.
+ *
+ * @generated from message lgtm.link.v1.ArchitectureScanLines
+ */
+export declare type ArchitectureScanLines = Message<"lgtm.link.v1.ArchitectureScanLines"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * Pairs of the first and the last changed line, in order, at most 64 pairs. A deletion names the
+   * line before it and the line after it.
+   *
+   * @generated from field: repeated uint32 spans = 2;
+   */
+  spans: number[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.ArchitectureScanLines.
+ * Use `create(ArchitectureScanLinesSchema)` to create a new message.
+ */
+export declare const ArchitectureScanLinesSchema: GenMessage<ArchitectureScanLines>;
 
 /**
  * ArchitectureScanFile is one tracked file.
@@ -1532,7 +1626,8 @@ export declare type ArchitectureAnswerDraft = Message<"lgtm.link.v1.Architecture
   text: string;
 
   /**
-   * The items to highlight, at most 24.
+   * The items to highlight, at most 24. The server keeps an answer of 3 to 14 items that the graph
+   * holds, the most important first.
    *
    * @generated from field: repeated lgtm.v1.ArchitectureAnswerItem items = 2;
    */
@@ -1544,6 +1639,20 @@ export declare type ArchitectureAnswerDraft = Message<"lgtm.link.v1.Architecture
    * @generated from field: bool walkthrough = 3;
    */
   walkthrough: boolean;
+
+  /**
+   * A short title of the answer, at most 80 bytes.
+   *
+   * @generated from field: string title = 4;
+   */
+  title: string;
+
+  /**
+   * Two or three questions that the person may ask next, each at most 200 bytes.
+   *
+   * @generated from field: repeated string follow_ups = 5;
+   */
+  followUps: string[];
 };
 
 /**
@@ -1597,6 +1706,24 @@ export declare type ArchitectureToolRequest = Message<"lgtm.link.v1.Architecture
      */
     value: ArchitectureAnswerDraft;
     case: "answer";
+  } | {
+    /**
+     * Name and describe files and routes in one bounded batch, and read which items still need
+     * a description. The tool architecture_describe.
+     *
+     * @generated from field: lgtm.link.v1.ArchitectureDescriptionBatch describe = 5;
+     */
+    value: ArchitectureDescriptionBatch;
+    case: "describe";
+  } | {
+    /**
+     * Submit the design review of a blueprint. The tool architecture_submit_review. The server
+     * takes it only from the agent of a running review.
+     *
+     * @generated from field: lgtm.v1.ArchitectureReviewDraft submit_review = 6;
+     */
+    value: ArchitectureReviewDraft;
+    case: "submitReview";
   } | { case: undefined; value?: undefined };
 };
 
@@ -1605,6 +1732,68 @@ export declare type ArchitectureToolRequest = Message<"lgtm.link.v1.Architecture
  * Use `create(ArchitectureToolRequestSchema)` to create a new message.
  */
 export declare const ArchitectureToolRequestSchema: GenMessage<ArchitectureToolRequest>;
+
+/**
+ * ArchitectureDescriptionBatch is one batch of plain names and sentences for single files and
+ * routes, after the boundaries were accepted. The server checks and saves each description on
+ * its own, so a batch that is sent twice saves nothing twice, and an interrupted job resumes with
+ * the items that are still missing. An empty batch only asks which items are still missing.
+ *
+ * @generated from message lgtm.link.v1.ArchitectureDescriptionBatch
+ */
+export declare type ArchitectureDescriptionBatch = Message<"lgtm.link.v1.ArchitectureDescriptionBatch"> & {
+  /**
+   * At most 40 descriptions.
+   *
+   * @generated from field: repeated lgtm.v1.ArchitecturePlanDescription descriptions = 1;
+   */
+  descriptions: ArchitecturePlanDescription[];
+
+  /**
+   * At most 15 notes on changed cards, the most that a graph carries. A batch may hold notes
+   * without descriptions.
+   *
+   * @generated from field: repeated lgtm.link.v1.ArchitectureChangeNote notes = 2;
+   */
+  notes: ArchitectureChangeNote[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.ArchitectureDescriptionBatch.
+ * Use `create(ArchitectureDescriptionBatchSchema)` to create a new message.
+ */
+export declare const ArchitectureDescriptionBatchSchema: GenMessage<ArchitectureDescriptionBatch>;
+
+/**
+ * ArchitectureChangeNote is the note of one card that changed through a task of a team: in one or
+ * two plain sentences, what changed on the card and why the task needed it. The server takes a
+ * note only for a card that changed through a task in the graph that the agent describes, and it
+ * refuses a note that another card carries, one that copies the task's own words, and one that
+ * names another file, holds a secret or quotes source.
+ *
+ * @generated from message lgtm.link.v1.ArchitectureChangeNote
+ */
+export declare type ArchitectureChangeNote = Message<"lgtm.link.v1.ArchitectureChangeNote"> & {
+  /**
+   * A path or an item identifier of the changed card.
+   *
+   * @generated from field: string item = 1;
+   */
+  item: string;
+
+  /**
+   * At most 300 bytes.
+   *
+   * @generated from field: string note = 2;
+   */
+  note: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ArchitectureChangeNote.
+ * Use `create(ArchitectureChangeNoteSchema)` to create a new message.
+ */
+export declare const ArchitectureChangeNoteSchema: GenMessage<ArchitectureChangeNote>;
 
 /**
  * ArchitectureToolResult is the result of an Architecture tool.
@@ -1629,7 +1818,7 @@ export declare type ArchitectureToolResult = Message<"lgtm.link.v1.ArchitectureT
   source?: ArchitectureSourceGrant | undefined;
 
   /**
-   * True when a submitted plan was accepted. False with problems in the text otherwise.
+   * True when a submitted plan or review was accepted. False with problems in the text otherwise.
    *
    * @generated from field: bool accepted = 3;
    */

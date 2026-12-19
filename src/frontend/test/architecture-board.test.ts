@@ -295,7 +295,7 @@ describe('the board view of the Architecture map', () => {
     root.querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!.click();
     await settle();
     expect(percent()).toBe('125%');
-    expect(world()).toBe('scale(1.25)');
+    expect(world()).toMatch(/^translate\(-?\d+px, -?\d+px\) scale\(1\.25\)$/);
     expect(key(main('d:api'), '-').defaultPrevented).toBe(true);
     key(main('d:api'), '-');
     await settle();
@@ -316,10 +316,13 @@ describe('the board view of the Architecture map', () => {
     vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) { return scroller(this) ? width : 0; });
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) { return scroller(this) ? height : 0; });
   }
+  /** The picture: the place and the zoom of the camera, read from its transform, and its size in the layout. */
   const world = () => {
     const el = root.querySelector<HTMLElement>('.archb-world')!;
-    return { zoom: Number(/scale\(([\d.]+)\)/.exec(el.style.transform)![1]), left: parseFloat(el.style.left), top: parseFloat(el.style.top), width: parseFloat(el.style.width), height: parseFloat(el.style.height), detail: el.dataset.detail, grow: Number(el.style.getPropertyValue('--archb-k')) };
+    const [, left, top, zoom] = /^translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)$/.exec(el.style.transform)!.map(Number) as [number, number, number, number];
+    return { zoom, left, top, width: parseFloat(el.style.width), height: parseFloat(el.style.height), detail: el.dataset.detail, grow: Number(el.style.getPropertyValue('--archb-k')) };
   };
+  const reduceMotion = (reduce: boolean) => vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduce && query.includes('reduce'), addEventListener() {}, removeEventListener() {} }));
   /** A chain of cards that is far wider than any window. */
   const wide = (count: number) => sample({
     cards: Array.from({ length: count }, (_, i) => ({ id: 'c' + i, kind: ArchitectureItemKind.FILE, label: 'file-' + i + '.go', files: 1 })),
@@ -352,8 +355,8 @@ describe('the board view of the Architecture map', () => {
     expect(at.height * at.zoom).toBeLessThanOrEqual(520 - 64);
     expect(Math.abs(at.left - (700 - at.width * at.zoom) / 2)).toBeLessThanOrEqual(1);
     expect(Math.abs(at.top - (520 - at.height * at.zoom) / 2)).toBeLessThanOrEqual(1);
-    const surface = root.querySelector<HTMLElement>('.archb-surface')!;
-    expect([surface.style.width, surface.style.height]).toEqual(['700px', '520px']);
+    // The window does not scroll. Only the camera moves the picture.
+    expect(root.querySelector('.archb-surface')).toBeNull();
     expect(root.querySelector('.archb-beyond')).toBeNull();
     // After a zoom by hand, Fit returns to the same picture.
     root.querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!.click();
@@ -365,22 +368,22 @@ describe('the board view of the Architecture map', () => {
   });
 
   it('opens a board that is too large on its left side, and says that more lies to the right', async () => {
+    reduceMotion(true);
     windowOf(700, 520);
     draw({ board: wide(24) });
     await settle();
     const at = world();
     expect(at.width * at.zoom).toBeGreaterThan(700);
     expect(at.zoom).toBeGreaterThanOrEqual(0.4);
-    const scroll = root.querySelector<HTMLElement>('.archb-scroll')!;
-    expect(scroll.scrollLeft).toBe(0);
+    // The left edge of the picture is at the edge of the window, with the usual room.
+    expect(at.left).toBe(32);
     const hint = root.querySelector<HTMLButtonElement>('.archb-foot .archb-beyond')!;
     expect(hint.textContent).toBe('More of the map lies to the right');
-    const scrollTo = vi.fn();
-    scroll.scrollTo = scrollTo as unknown as typeof scroll.scrollTo;
     hint.click();
     await settle();
-    expect(scrollTo).toHaveBeenCalledTimes(1);
-    expect(scrollTo.mock.calls[0]![0].left).toBe(560);
+    // The picture moves left by four fifths of the window.
+    expect(world().left).toBe(32 - 560);
+    expect(world().top).toBe(at.top);
     expect(root.querySelector('.archb-beyond')).toBeNull();
     // Fit shows all of it, below the readable zoom when that is what it takes.
     [...root.querySelectorAll<HTMLButtonElement>('.archb-zoom button')].find((b) => b.textContent === 'Fit')!.click();
@@ -431,36 +434,52 @@ describe('the board view of the Architecture map', () => {
     expect(root.querySelector('.archb-foot[data-more] .archb-pager')).not.toBeNull();
   });
 
-  it('zooms around the pointer on a wheel with the Control key, and leaves a plain wheel to scroll', async () => {
+  it('pans on a plain wheel, in pixels, lines and pages, and zooms around the pointer on a wheel with the Control key', async () => {
+    windowOf(700, 520);
     draw();
-    const scroll = root.querySelector<HTMLElement>('.archb-scroll')!;
-    const plain = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true });
-    scroll.dispatchEvent(plain);
-    expect(plain.defaultPrevented).toBe(false);
-    const pinch = new WheelEvent('wheel', { deltaY: -200, ctrlKey: true, bubbles: true, cancelable: true });
-    scroll.dispatchEvent(pinch);
-    expect(pinch.defaultPrevented).toBe(true);
     await settle();
-    expect(parseInt(root.querySelector('.archb-zoom .num')!.textContent!, 10)).toBeGreaterThan(100);
+    const scroll = root.querySelector<HTMLElement>('.archb-scroll')!;
+    const wheel = (init: WheelEventInit) => { const e = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init }); scroll.dispatchEvent(e); return e; };
+    const at = world();
+    expect(wheel({ deltaX: 20, deltaY: 30 }).defaultPrevented).toBe(true);
+    await settle();
+    expect([world().left, world().top]).toEqual([at.left - 20, at.top - 30]);
+    // Three lines of sixteen pixels.
+    wheel({ deltaY: -3, deltaMode: 1 });
+    await settle();
+    expect(world().top).toBe(at.top - 30 + 48);
+    // The Shift key turns a wheel with one direction sideways.
+    wheel({ deltaY: 10, shiftKey: true });
+    await settle();
+    expect(world().left).toBe(at.left - 30);
+    expect(wheel({ deltaY: -200, ctrlKey: true }).defaultPrevented).toBe(true);
+    await settle();
+    expect(parseInt(root.querySelector('.archb-zoom .num')!.textContent!, 10)).toBeGreaterThan(Math.round(at.zoom * 100));
   });
 
   it('brings the selected card into sight, smoothly unless the person asked for reduced motion', async () => {
+    const ends: { left: number; top: number }[] = [];
     for (const reduce of [false, true]) {
-      vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduce && query.includes('reduce'), addEventListener() {}, removeEventListener() {} }));
+      reduceMotion(reduce);
+      windowOf(320, 240);
       draw();
       await settle();
-      const scroll = root.querySelector<HTMLElement>('.archb-scroll')!;
-      Object.defineProperty(scroll, 'clientWidth', { value: 320, configurable: true });
-      Object.defineProperty(scroll, 'clientHeight', { value: 240, configurable: true });
-      const scrollTo = vi.fn();
-      scroll.scrollTo = scrollTo as unknown as typeof scroll.scrollTo;
+      const start = world();
       draw({ selected: 't:graphs' });
       await settle();
-      expect(scrollTo).toHaveBeenCalledTimes(1);
-      expect(scrollTo.mock.calls[0]![0]).toMatchObject({ behavior: reduce ? 'auto' : 'smooth' });
-      expect(scrollTo.mock.calls[0]![0].left).toBeGreaterThan(0);
+      const early = world();
+      await new Promise((done) => setTimeout(done, 400));
+      const end = world();
+      ends.push({ left: end.left, top: end.top });
+      // The store stands at the right end of the picture, so the picture moves to the left.
+      expect(end.left).toBeLessThan(start.left);
+      // With reduced motion the picture is at its end at once. Otherwise it is on its way.
+      if (reduce) expect(early).toEqual(end);
+      else expect(early.left === end.left && early.top === end.top).toBe(false);
       render(null, root);
+      vi.restoreAllMocks();
     }
+    expect(ends[0]).toEqual(ends[1]);
   });
 
   it('shows a loading state, an empty state, and a board that stays readable while the next one loads', () => {
@@ -487,17 +506,46 @@ describe('the board view of the Architecture map', () => {
     draw({ selected: 'd:api' });
     await settle();
     const scroll = root.querySelector<HTMLElement>('.archb-scroll')!;
-    const pointer = (type: string, x: number, y: number) => {
-      const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+    const pointer = (type: string, x: number, y: number, target: Element = scroll) => {
+      // A browser reports the held button while the mouse moves.
+      const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1 });
       Object.assign(e, { pointerId: 1, pointerType: 'mouse' });
-      scroll.dispatchEvent(e);
+      target.dispatchEvent(e);
     };
-    scroll.scrollLeft = 100; scroll.scrollTop = 80;
+    const at = world();
     pointer('pointerdown', 200, 200); pointer('pointermove', 160, 170);
-    expect([scroll.scrollLeft, scroll.scrollTop]).toEqual([140, 110]);
+    await settle();
+    expect([world().left, world().top]).toEqual([at.left - 40, at.top - 30]);
     pointer('pointerup', 160, 170);
     expect(calls.onSelect).not.toHaveBeenCalled();
     pointer('pointerdown', 200, 200); pointer('pointerup', 200, 200);
     expect(calls.onSelect).toHaveBeenLastCalledWith(null);
+  });
+
+  it('pans with a drag that starts on a card, and drops the click that ends the drag', async () => {
+    draw();
+    await settle();
+    const target = main('d:jobs');
+    const pointer = (type: string, x: number, y: number) => {
+      // A browser reports the held button while the mouse moves.
+      const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1 });
+      Object.assign(e, { pointerId: 2, pointerType: 'mouse' });
+      target.dispatchEvent(e);
+    };
+    const at = world();
+    // A move shorter than the threshold is still a click.
+    pointer('pointerdown', 100, 100); pointer('pointermove', 102, 101); pointer('pointerup', 102, 101);
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    expect(calls.onSelect).toHaveBeenLastCalledWith('d:jobs');
+    expect(world()).toEqual(at);
+    calls.onSelect.mockClear();
+    pointer('pointerdown', 100, 100); pointer('pointermove', 60, 80); pointer('pointerup', 60, 80);
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    await settle();
+    expect([world().left, world().top]).toEqual([at.left - 40, at.top - 20]);
+    expect(calls.onSelect).not.toHaveBeenCalled();
+    // A double click that counts the dropped click is no double click.
+    target.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, detail: 2 }));
+    expect(calls.onOpen).not.toHaveBeenCalled();
   });
 });

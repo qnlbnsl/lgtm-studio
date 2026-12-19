@@ -3,6 +3,7 @@ package graph
 import (
 	"fmt"
 	"hash/fnv"
+	pathpkg "path"
 	"sort"
 	"strings"
 
@@ -42,7 +43,12 @@ func (b *builder) findChanges() {
 	type change struct {
 		path, what string
 		node, area int32
+		// task is the index in Input.Work of the task that explains the change, or -1.
+		task int32
 	}
+	explains := b.explainers()
+	// rank orders the tasks by their newest commit between the two scans, the newest first.
+	rank := func(task int32) int { return b.workRank[task] }
 	var found []change
 	seen := map[string]bool{}
 	add := func(path, what string) {
@@ -50,7 +56,10 @@ func (b *builder) findChanges() {
 			return
 		}
 		seen[path] = true
-		c := change{path: path, what: what, node: -1, area: -1}
+		c := change{path: path, what: what, node: -1, area: -1, task: -1}
+		if e, ok := explains[path]; ok && e.task >= 0 && what != "uncommitted" {
+			c.task = e.task
+		}
 		if fi, ok := g.pathFile[path]; ok && what != "deleted" && g.fileNode[fi] >= 0 {
 			c.node = g.fileNode[fi]
 			c.area = g.areaNodeOf(c.node)
@@ -108,24 +117,188 @@ func (b *builder) findChanges() {
 		}
 		return found[x].path < found[y].path
 	})
+	// The candidates for a note: each file of product code that changed through a task, and each
+	// route of such a file whose handler the commit that decides the file's task changed by its
+	// lines. A file that differs from its commit has no line evidence that fits it.
+	var cards []noteCard
+	routes := map[int32][]int32{}
+	dirty := map[string]bool{}
+	for _, path := range b.scan.GetDirtyPaths() {
+		dirty[path] = true
+	}
+	for _, c := range found {
+		if c.task < 0 || c.node < 0 || c.what == "deleted" || c.what == "uncommitted" {
+			continue
+		}
+		category := files[g.pathFile[c.path]].GetCategory()
+		if !noteCategory(category) {
+			if category == linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_TEST {
+				if g.noteTests == nil {
+					g.noteTests = map[int32]bool{}
+				}
+				g.noteTests[c.node] = true
+			}
+			continue
+		}
+		cards = append(cards, noteCard{node: c.node, path: c.path, what: c.what, task: c.task})
+		if dirty[c.path] {
+			continue
+		}
+		for _, r := range b.changedRoutes(c.node, c.path, b.commitSpans(explains[c.path].commit, c.path)) {
+			routes[c.node] = append(routes[c.node], r)
+			cards = append(cards, noteCard{node: r, path: c.path, what: "route changed", task: c.task})
+		}
+	}
+	counts := map[int32]uint32{}
 	for _, c := range found {
 		if c.node >= 0 {
 			for p := c.node; p >= 0; p = g.parent[p] {
 				g.nchanged[p]++
 			}
 		}
+		if c.task >= 0 {
+			counts[c.task]++
+			from := c.node
+			if from < 0 {
+				from = c.area
+			}
+			for p := from; p >= 0; p = g.parent[p] {
+				if g.nnote[p] < 0 || rank(c.task) < rank(g.nnote[p]) {
+					g.nnote[p] = c.task
+				}
+			}
+		}
+	}
+	// A changed route is marked on its own card. Its file already counts on the cards around it.
+	for _, c := range cards {
+		if g.n[c.node].kind == kindEndpoint {
+			g.nchanged[c.node], g.nnote[c.node] = 1, c.task
+		}
+	}
+	b.chooseNoteCards(cards, rank)
+	for _, c := range found {
 		if len(b.changes) >= maxRecentChanges {
-			continue
+			break
 		}
 		out := &lgtmv1.ArchitectureChange{Path: c.path, Change: c.what}
+		if c.task >= 0 {
+			out.TaskId = g.work[c.task].TaskID
+		}
 		if c.node >= 0 {
 			out.ItemId = g.n[c.node].id
+			out.Note = g.cardNote[c.node]
 		}
 		if c.area >= 0 {
 			out.AreaId = g.n[c.area].id
 		}
 		b.changes = append(b.changes, out)
+		if c.node < 0 {
+			continue
+		}
+		for _, r := range routes[c.node] {
+			if len(b.changes) >= maxRecentChanges {
+				break
+			}
+			b.changes = append(b.changes, &lgtmv1.ArchitectureChange{ItemId: g.n[r].id, Path: c.path, Change: "changed", AreaId: out.AreaId,
+				TaskId: out.TaskId, Note: g.cardNote[r], Route: g.n[r].label})
+		}
 	}
+	tasks := make([]int32, 0, len(counts))
+	for task := range counts {
+		tasks = append(tasks, task)
+	}
+	sort.Slice(tasks, func(x, y int) bool { return rank(tasks[x]) < rank(tasks[y]) })
+	for _, task := range tasks {
+		if len(b.work) == MaxRecentWork {
+			break
+		}
+		w := g.work[task]
+		b.work = append(b.work, &lgtmv1.ArchitectureWork{TaskId: w.TaskID, Label: w.Label, Title: w.Title, Asked: w.Asked, Done: w.Done,
+			Commits: b.workCommits[task], Changes: counts[task]})
+	}
+}
+
+// explanation is the task that explains the change of one path, or -1 when the newest commit that
+// touched the path belongs to no task.
+type explanation struct {
+	task int32
+	// commit is the index in the scan's list of that newest commit.
+	commit int
+}
+
+// explainers links each path that a listed commit touched to the task of the newest such commit.
+// The link holds only when the scan listed its commits since the commit of the previous scan, so
+// that a commit in the list lies between the two scans. A task explains a path only through a
+// commit that its own record names, never through a title or a time.
+func (b *builder) explainers() map[string]explanation {
+	g := b.g
+	g.work = b.in.Work
+	b.workRank = make([]int, len(g.work))
+	b.workCommits = make([][]string, len(g.work))
+	prev, scan := b.in.Previous, b.scan
+	if prev == nil || len(g.work) == 0 || scan.GetCommitsSince() == "" || scan.GetCommitsSince() != prev.GetRevision() {
+		return nil
+	}
+	position := make(map[string]int, len(scan.GetCommits()))
+	for i, commit := range scan.GetCommits() {
+		if _, seen := position[commit.GetHash()]; !seen {
+			position[commit.GetHash()] = i
+		}
+	}
+	owner := map[string]int32{}
+	b.commitOwner = make([]int32, len(scan.GetCommits()))
+	for task, w := range g.work {
+		b.workRank[task] = len(scan.GetCommits())
+		for _, hash := range w.Commits {
+			at, listed := position[hash]
+			if !listed {
+				continue
+			}
+			if _, taken := owner[hash]; !taken {
+				owner[hash] = int32(task)
+			}
+			b.workRank[task] = min(b.workRank[task], at)
+		}
+	}
+	explains := map[string]explanation{}
+	// The commits come newest first, so the newest commit that touched a path decides. A commit
+	// that no task recorded leaves the path without a task, although an older one of a task
+	// touched it too.
+	for at, commit := range scan.GetCommits() {
+		task, owned := owner[commit.GetHash()]
+		if !owned {
+			task = -1
+		}
+		b.commitOwner[at] = task
+		if owned {
+			b.workCommits[task] = append(b.workCommits[task], commit.GetHash())
+		}
+		for _, path := range commit.GetPaths() {
+			if _, done := explains[path]; !done {
+				explains[path] = explanation{task: task, commit: at}
+			}
+		}
+	}
+	return explains
+}
+
+// openFindings are the findings that the person did not dismiss.
+func (g *Graph) openFindings() []*lgtmv1.ArchitectureFinding {
+	var open []*lgtmv1.ArchitectureFinding
+	for _, f := range g.findings {
+		if !f.GetDismissed() {
+			open = append(open, f)
+		}
+	}
+	return open
+}
+
+// FindingKey is what a dismissal of a finding keeps: its id, and a sign of its title. A finding
+// whose title changes, such as a large file that grew, is new and returns.
+func FindingKey(f *lgtmv1.ArchitectureFinding) string {
+	h := fnv.New32a()
+	h.Write([]byte(f.GetTitle()))
+	return fmt.Sprintf("%s~%08x", f.GetId(), h.Sum32())
 }
 
 // findingID makes a stable identifier of a finding from its kind and what it is about.
@@ -163,7 +336,8 @@ func (b *builder) finding(f *lgtmv1.ArchitectureFinding, nodes []int32) {
 
 // findFindings looks for what a person can act on: circles between areas, shipped code that
 // leans on legacy code or on tests, calls and imports that lead nowhere, addresses that nothing
-// calls, very large files, tracked private files, and a large share of unmapped files.
+// calls, very large files, files that nothing uses, tracked private files, and a large share of
+// unmapped files.
 func (b *builder) findFindings() {
 	g := b.g
 	files := b.scan.GetFiles()
@@ -177,6 +351,7 @@ func (b *builder) findFindings() {
 		status   lgtmv1.ArchitectureStatus
 	}
 	leans := map[lean][]int32{}
+	linksRead := 0
 	for i := range g.fedges {
 		fe := &g.fedges[i]
 		// A use that was matched by the spelling of its name alone is too weak for a finding.
@@ -186,6 +361,7 @@ func (b *builder) findFindings() {
 		if g.n[fe.from].status != statusShipped {
 			continue
 		}
+		linksRead++
 		switch s := g.n[fe.to].status; s {
 		case statusLegacy, statusExperiment, statusTest:
 			// Name the two items below the nearest common holder, so that the finding says
@@ -345,6 +521,7 @@ func (b *builder) findFindings() {
 	}
 	var quietFiles []quiet
 	quietAt := map[int32]int{}
+	endpointsRead := 0
 	for i, en := range g.epNode {
 		if en < 0 || g.n[en].status != statusShipped {
 			continue
@@ -357,6 +534,7 @@ func (b *builder) findFindings() {
 		default:
 			continue
 		}
+		endpointsRead++
 		if lo, hi := g.edgeRangeIn(en); hi > lo || ep.GetPath() == "" {
 			continue
 		}
@@ -421,6 +599,51 @@ func (b *builder) findFindings() {
 		}, []int32{fn})
 	}
 
+	// Files of shipped code that nothing uses: no other file imports or calls them, no address and
+	// no entry point lies in them, and nothing marks them as a script, an example or a fixture. Go
+	// imports a whole package, so a Go file counts as used when any file of its folder is used.
+	used := make([]bool, len(files))
+	for i := range g.edges {
+		e := &g.edges[i]
+		if from, to := g.n[e.from].file, g.n[e.to].file; to >= 0 && from != to {
+			used[to] = true
+		}
+	}
+	for _, en := range g.epNode {
+		if en >= 0 && g.n[en].file >= 0 {
+			used[g.n[en].file] = true
+		}
+	}
+	usedFolder := map[string]bool{}
+	for fi, f := range files {
+		if used[fi] && f.GetLanguage() == "go" {
+			usedFolder[pathpkg.Dir(f.GetPath())] = true
+		}
+	}
+	var unused []int32
+	for fi, f := range files {
+		fn := g.fileNode[fi]
+		if fn < 0 || used[fi] || f.GetCategory() != linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE ||
+			g.n[fn].status != statusShipped || g.n[fn].flags&flagEntry != 0 || f.GetSkipped() != "" || len(f.GetHints()) > 0 ||
+			(f.GetLanguage() == "go" && usedFolder[pathpkg.Dir(f.GetPath())]) || runByTools(f.GetPath()) {
+			continue
+		}
+		unused = append(unused, fn)
+	}
+	sort.SliceStable(unused, func(x, y int) bool { return g.n[unused[x]].path < g.n[unused[y]].path })
+	for i, fn := range unused {
+		if i >= maxFindingsOfKind {
+			break
+		}
+		b.finding(&lgtmv1.ArchitectureFinding{
+			Id: findingID("unused_file", g.n[fn].id), Kind: "unused_file", Severity: 1,
+			Title: g.n[fn].label + " is used by nothing",
+			Detail: "No other file imports or calls this file, and no address or entry point lies in it. Remove it when it is dead code, " +
+				"or correct its status when something outside the code runs it, such as a script or an example.",
+			Evidence: []*lgtmv1.ArchitectureEvidence{g.evidence(g.n[fn].path, 0, 0, "No file of the scan uses it.")},
+		}, []int32{fn})
+	}
+
 	// Private files that Git tracks.
 	var private []string
 	for _, f := range files {
@@ -454,7 +677,7 @@ func (b *builder) findFindings() {
 				unmapped++
 			}
 		}
-		if code > 0 && unmapped*10 > code {
+		if code > 0 && unmapped*100 >= MaxUnassignedPercent*code {
 			b.finding(&lgtmv1.ArchitectureFinding{
 				Id: findingID("unmapped_share"), Kind: "unmapped_share", Severity: 2,
 				Title:  plural(unmapped, "file") + " of code " + verb(unmapped, "belong") + " to no area",
@@ -463,8 +686,54 @@ func (b *builder) findFindings() {
 		}
 	}
 
+	// What each check read. Shipped code is the code that the product runs, without tests,
+	// experiments and legacy code.
+	codeFiles := 0
+	for fi, f := range files {
+		if g.fileNode[fi] >= 0 && f.GetCategory() == linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE {
+			codeFiles++
+		}
+	}
+	read := []struct {
+		kind, unit string
+		checked    int
+	}{
+		{"cycle", "connections", linksRead},
+		{"legacy_import", "connections", linksRead},
+		{"test_imported_by_product", "connections", linksRead},
+		{"unresolved_import", "imports", b.importsRead},
+		{"unanswered_call", "calls", len(b.scan.GetRemoteCalls())},
+		{"uncalled_endpoint", "endpoints", endpointsRead},
+		{"large_file", "files", codeFiles},
+		{"unused_file", "files", codeFiles},
+		{"private_file", "files", len(files)},
+		{"unmapped_share", "files", codeFiles},
+	}
+
+	// The findings that the person marked as not a problem stay apart while they say the same.
+	dismissals := map[string]*lgtmv1.ArchitectureCorrection{}
+	for _, c := range g.corrections {
+		if c.GetKind() == correctDismiss {
+			dismissals[c.GetText()] = c
+		}
+	}
+	found := map[string]uint32{}
+	for _, f := range g.findings {
+		if c := dismissals[FindingKey(f)]; c != nil {
+			f.Dismissed, f.DismissalId, c.Applied = true, c.GetId(), true
+		} else {
+			found[f.GetKind()]++
+		}
+	}
+	for _, r := range read {
+		g.checks = append(g.checks, &lgtmv1.ArchitectureHealthCheck{Kind: r.kind, Unit: r.unit, Checked: uint32(r.checked), Found: found[r.kind]})
+	}
+
 	// Count the findings on every item that holds a named item.
-	for _, nodes := range g.findNodes {
+	for fi, nodes := range g.findNodes {
+		if g.findings[fi].GetDismissed() {
+			continue
+		}
 		seen := map[int32]bool{}
 		for _, n := range nodes {
 			for p := n; p >= 0 && !seen[p]; p = g.parent[p] {
@@ -571,7 +840,7 @@ func (b *builder) findCycles(each func(yield func(a, b, first int32))) {
 func (b *builder) finish() {
 	g := b.g
 	files := b.scan.GetFiles()
-	sum := &lgtmv1.ArchitectureGraph{Flows: g.flows, Findings: g.findings, RecentChanges: b.changes, Corrections: g.corrections, Processes: g.procs}
+	sum := &lgtmv1.ArchitectureGraph{Flows: g.flows, Findings: g.findings, RecentChanges: b.changes, RecentWork: b.work, Corrections: g.corrections, Processes: g.procs, Checks: g.checks}
 
 	// The tour of the plan, or a tour of the most important areas.
 	for i, stop := range g.plan.GetTour() {
@@ -602,6 +871,7 @@ func (b *builder) finish() {
 			sum.Tour = append(sum.Tour, &lgtmv1.ArchitectureTourStop{ItemId: g.n[k].id, Title: g.n[k].label, Note: g.n[k].summary})
 		}
 	}
+	b.editTour(sum.Tour)
 
 	itemAt := func(path, symbol string) (string, bool) {
 		fi, ok := g.pathFile[path]
@@ -627,6 +897,8 @@ func (b *builder) finish() {
 		}
 		sum.EntryPoints = append(sum.EntryPoints, &lgtmv1.ArchitectureEntryPoint{ItemId: id, Kind: e.GetKind(), Label: label, Path: e.GetPath(), Line: e.GetLine()})
 	}
+	var screenRouter *router
+	var requests screenRequests
 	for _, s := range b.scan.GetScreens() {
 		fi, ok := g.pathFile[s.GetPath()]
 		if !ok || g.fileNode[fi] < 0 {
@@ -639,7 +911,20 @@ func (b *builder) finish() {
 		if label == "" {
 			label = baseOf(s.GetPath())
 		}
-		sum.Screens = append(sum.Screens, &lgtmv1.ArchitectureScreen{ItemId: g.n[g.fileNode[fi]].id, Route: s.GetRoute(), Label: label, Path: s.GetPath()})
+		if screenRouter == nil {
+			screenRouter, requests = g.newRouter(), g.requestsByFiles()
+		}
+		at := g.fileNode[fi]
+		walk := g.screenWalk(screenRouter, at, label)
+		if walk != nil {
+			nodes := make([]int32, len(walk.GetSteps()))
+			for i, step := range walk.GetSteps() {
+				nodes[i] = g.resolve(step.GetItemId())
+			}
+			b.editFlow(screenRouter, walk, nodes)
+		}
+		sum.Screens = append(sum.Screens, &lgtmv1.ArchitectureScreen{ItemId: g.n[at].id, Route: s.GetRoute(), Label: label, Path: s.GetPath(),
+			Walkthrough: walk, Behind: g.screenBehindOf(at, requests)})
 	}
 
 	// Coverage.
@@ -665,6 +950,15 @@ func (b *builder) finish() {
 		} else {
 			cov.FilesMapped++
 		}
+	}
+	// The coverage rule's own counts, with the folders that hold unassigned product code.
+	code := tallyCode(files, func(i int) (bool, bool) {
+		fn := g.fileNode[i]
+		return fn >= 0, fn >= 0 && hasUnmapped && g.inside(um, fn)
+	})
+	cov.CodeFiles, cov.CodeMapped, cov.CodeUnassigned, cov.CodeExcluded = uint32(code.CodeFiles), uint32(code.Mapped), uint32(code.Unassigned), uint32(code.Excluded)
+	for _, f := range code.Folders {
+		cov.UnassignedFolders = append(cov.UnassignedFolders, &lgtmv1.ArchitectureFolderCount{Folder: f.Folder, Files: uint32(f.Files)})
 	}
 	for c, t := range byCategory {
 		if t.files == 0 {
@@ -726,9 +1020,37 @@ func (b *builder) finish() {
 	for _, sg := range b.scan.GetGaps() {
 		gap(sg.GetKind(), sg.GetSentence(), max(int(sg.GetCount()), 1), sg.GetPaths())
 	}
+	// The files and routes that still need a description, and those whose description needs a new
+	// look because they changed what they offer.
+	if !g.derived {
+		var missing, review []string
+		pending, _ := g.PendingDescriptions(maxGapPaths * 50)
+		for _, p := range pending {
+			name := p.Path
+			if p.Kind == "route" {
+				name = p.Item
+			}
+			if p.Review {
+				review = append(review, name)
+			} else {
+				missing = append(missing, name)
+			}
+		}
+		_, required, reviewCount := g.DescriptionProgress()
+		missingCount := 0
+		for _, state := range g.described {
+			if state == describedNone {
+				missingCount++
+			}
+		}
+		gap("undescribed", fmt.Sprintf("%d of %d files and routes that need a plain name and a description have none yet.",
+			missingCount, required), missingCount, missing)
+		gap("description_review", fmt.Sprintf("%d files and routes changed what they offer since their description was written, so it needs a new look.",
+			reviewCount), reviewCount, review)
+	}
 
 	// Counts.
-	counts := &lgtmv1.ArchitectureCounts{Screens: uint32(len(sum.Screens)), Flows: uint32(len(g.flows)), Findings: uint32(len(g.findings))}
+	counts := &lgtmv1.ArchitectureCounts{Screens: uint32(len(sum.Screens)), Flows: uint32(len(g.flows)), Findings: uint32(len(g.openFindings()))}
 	for i := range g.n {
 		switch g.n[i].kind {
 		case kindArea:
@@ -767,6 +1089,11 @@ func (b *builder) finish() {
 		Dirty: b.scan.GetDirty(), DirtyFiles: uint32(len(b.scan.GetDirtyPaths())), JobId: g.jobID,
 		AgentReviewed: b.in.AgentReviewed && !g.derived, Title: g.n[0].label, Summary: g.n[0].summary,
 		Counts: counts, Coverage: cov, ClientId: b.in.ClientID, ClientName: b.in.ClientName, RootId: "sys", Corrections: applied,
+		Blueprint: b.in.Blueprint,
+	}
+	if !g.derived {
+		done, required, _ := g.DescriptionProgress()
+		g.info.DescriptionsDone, g.info.DescriptionsRequired = uint32(done), uint32(required)
 	}
 	if !b.in.CreatedAt.IsZero() {
 		g.info.CreatedAt = timestamppb.New(b.in.CreatedAt)
@@ -777,4 +1104,21 @@ func (b *builder) finish() {
 	sum.Info = g.info
 	g.summary = sum
 	g.invalidReferences = b.invalid
+}
+
+// runByTools reports a file that something outside the code loads by its name, so that no import
+// of the code reaches it: declarations of types, the settings of a tool, the entry file of a
+// package, and pages, styles and definitions that a browser or a generator reads.
+func runByTools(path string) bool {
+	base := pathpkg.Base(path)
+	ext := pathpkg.Ext(base)
+	switch ext {
+	case ".html", ".htm", ".css", ".scss", ".sass", ".less", ".proto", ".sql", ".graphql", ".gql":
+		return true
+	}
+	switch strings.TrimSuffix(base, ext) {
+	case "index", "main", "bin", "cli", "lib", "mod", "__init__", "__main__":
+		return true
+	}
+	return strings.HasSuffix(base, ".d.ts") || strings.Contains(base, ".config.") || strings.HasPrefix(base, "setup")
 }

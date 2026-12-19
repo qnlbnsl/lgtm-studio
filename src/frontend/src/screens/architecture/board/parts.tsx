@@ -1,10 +1,33 @@
 // Small parts that the panels and the search box of the Architecture board share.
-import { useState } from 'preact/hooks';
+import { useMemo, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import type { ArchitectureCard, ArchitectureEvidence } from '@lgtm/api/architecture';
-import { Icon, cx } from '../../../lib';
+import { Icon, clamp, cx, uid } from '../../../lib';
 import { t } from '../../../texts';
 import { cardIcon, cardKind, cardTitle, sourceText } from './words';
+
+/**
+ * A word with an explanation, underlined. The explanation shows while the pointer is on the word or the word has the focus,
+ * and a screen reader says it as the description of the word. It is placed on the window, so a clipped row never hides it.
+ */
+export function Term({ word, explanation, class: cls }: { word: string; explanation: string; class?: string }) {
+  const id = useMemo(() => uid('archb-term'), []);
+  const self = useRef<HTMLSpanElement>(null);
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+  const show = () => {
+    const box = self.current?.getBoundingClientRect();
+    if (box) setAt({ left: clamp(box.left, 8, innerWidth - 288), top: box.top });
+  };
+  const hide = () => setAt(null);
+  // The explanation is the description of the word at all times, and it is drawn only while it shows, so that the text of a row
+  // that holds the word is the word alone.
+  return <>
+    <span ref={self} class={cx('archb-term', cls)} tabIndex={0} aria-description={explanation} aria-describedby={at ? id : undefined}
+      onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}
+      onKeyDown={(e) => { if (e.key === 'Escape' && at) { e.stopPropagation(); hide(); } }}>{word}</span>
+    {at && <span id={id} role="tooltip" class="archb-term-tip" style={{ left: at.left + 'px', top: at.top + 'px' }}>{explanation}</span>}
+  </>;
+}
 
 /** How many rows a long list shows before a person asks for all of them. */
 export const SHORT_LIST = 6;

@@ -110,6 +110,9 @@ const (
 	ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_PLANNING ArchitectureJobStage = 3
 	// The server checks the boundaries against the scan and saves the graph.
 	ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_BUILDING ArchitectureJobStage = 4
+	// The graph is saved with the accepted boundaries, and the dedicated agent names and describes
+	// the files and routes in bounded batches. The graph can be read during this step.
+	ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING ArchitectureJobStage = 5
 )
 
 // Enum value maps for ArchitectureJobStage.
@@ -120,6 +123,7 @@ var (
 		2: "ARCHITECTURE_JOB_STAGE_TRANSFERRING",
 		3: "ARCHITECTURE_JOB_STAGE_PLANNING",
 		4: "ARCHITECTURE_JOB_STAGE_BUILDING",
+		5: "ARCHITECTURE_JOB_STAGE_DESCRIBING",
 	}
 	ArchitectureJobStage_value = map[string]int32{
 		"ARCHITECTURE_JOB_STAGE_UNSPECIFIED":  0,
@@ -127,6 +131,7 @@ var (
 		"ARCHITECTURE_JOB_STAGE_TRANSFERRING": 2,
 		"ARCHITECTURE_JOB_STAGE_PLANNING":     3,
 		"ARCHITECTURE_JOB_STAGE_BUILDING":     4,
+		"ARCHITECTURE_JOB_STAGE_DESCRIBING":   5,
 	}
 )
 
@@ -155,6 +160,72 @@ func (x ArchitectureJobStage) Number() protoreflect.EnumNumber {
 // Deprecated: Use ArchitectureJobStage.Descriptor instead.
 func (ArchitectureJobStage) EnumDescriptor() ([]byte, []int) {
 	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{1}
+}
+
+// ArchitectureAnalysis says how far the dedicated agent got with a graph. A graph that the scan
+// alone drew is never complete.
+type ArchitectureAnalysis int32
+
+const (
+	// A graph saved before this field existed. Its agent_reviewed field says whether an agent chose
+	// its boundaries.
+	ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_UNSPECIFIED ArchitectureAnalysis = 0
+	// The agent's boundaries were accepted, and every mapped source file and route has a plain name
+	// and a description that the server accepted.
+	ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE ArchitectureAnalysis = 1
+	// The agent's boundaries were accepted, and some mapped source files or routes still lack a
+	// description. The counts on the graph say how many.
+	ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL ArchitectureAnalysis = 2
+	// The agent gave no accepted boundaries, so the boundaries follow the folders. The sentence on
+	// the graph says why.
+	ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_FOLDERS ArchitectureAnalysis = 3
+	// The person asked for a scan without the agent. The boundaries follow the folders.
+	ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_SCAN_ONLY ArchitectureAnalysis = 4
+)
+
+// Enum value maps for ArchitectureAnalysis.
+var (
+	ArchitectureAnalysis_name = map[int32]string{
+		0: "ARCHITECTURE_ANALYSIS_UNSPECIFIED",
+		1: "ARCHITECTURE_ANALYSIS_COMPLETE",
+		2: "ARCHITECTURE_ANALYSIS_PARTIAL",
+		3: "ARCHITECTURE_ANALYSIS_FOLDERS",
+		4: "ARCHITECTURE_ANALYSIS_SCAN_ONLY",
+	}
+	ArchitectureAnalysis_value = map[string]int32{
+		"ARCHITECTURE_ANALYSIS_UNSPECIFIED": 0,
+		"ARCHITECTURE_ANALYSIS_COMPLETE":    1,
+		"ARCHITECTURE_ANALYSIS_PARTIAL":     2,
+		"ARCHITECTURE_ANALYSIS_FOLDERS":     3,
+		"ARCHITECTURE_ANALYSIS_SCAN_ONLY":   4,
+	}
+)
+
+func (x ArchitectureAnalysis) Enum() *ArchitectureAnalysis {
+	p := new(ArchitectureAnalysis)
+	*p = x
+	return p
+}
+
+func (x ArchitectureAnalysis) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ArchitectureAnalysis) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_architecture_proto_enumTypes[2].Descriptor()
+}
+
+func (ArchitectureAnalysis) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_architecture_proto_enumTypes[2]
+}
+
+func (x ArchitectureAnalysis) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ArchitectureAnalysis.Descriptor instead.
+func (ArchitectureAnalysis) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{2}
 }
 
 // ArchitectureFailureKind is why a job failed.
@@ -209,11 +280,11 @@ func (x ArchitectureFailureKind) String() string {
 }
 
 func (ArchitectureFailureKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_architecture_proto_enumTypes[2].Descriptor()
+	return file_lgtm_v1_architecture_proto_enumTypes[3].Descriptor()
 }
 
 func (ArchitectureFailureKind) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_architecture_proto_enumTypes[2]
+	return &file_lgtm_v1_architecture_proto_enumTypes[3]
 }
 
 func (x ArchitectureFailureKind) Number() protoreflect.EnumNumber {
@@ -222,7 +293,7 @@ func (x ArchitectureFailureKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ArchitectureFailureKind.Descriptor instead.
 func (ArchitectureFailureKind) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{2}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{3}
 }
 
 // ArchitectureItemKind is what one item of a graph is.
@@ -285,11 +356,11 @@ func (x ArchitectureItemKind) String() string {
 }
 
 func (ArchitectureItemKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_architecture_proto_enumTypes[3].Descriptor()
+	return file_lgtm_v1_architecture_proto_enumTypes[4].Descriptor()
 }
 
 func (ArchitectureItemKind) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_architecture_proto_enumTypes[3]
+	return &file_lgtm_v1_architecture_proto_enumTypes[4]
 }
 
 func (x ArchitectureItemKind) Number() protoreflect.EnumNumber {
@@ -298,7 +369,7 @@ func (x ArchitectureItemKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ArchitectureItemKind.Descriptor instead.
 func (ArchitectureItemKind) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{3}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{4}
 }
 
 // ArchitectureAreaKind is the role of an area.
@@ -377,11 +448,11 @@ func (x ArchitectureAreaKind) String() string {
 }
 
 func (ArchitectureAreaKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_architecture_proto_enumTypes[4].Descriptor()
+	return file_lgtm_v1_architecture_proto_enumTypes[5].Descriptor()
 }
 
 func (ArchitectureAreaKind) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_architecture_proto_enumTypes[4]
+	return &file_lgtm_v1_architecture_proto_enumTypes[5]
 }
 
 func (x ArchitectureAreaKind) Number() protoreflect.EnumNumber {
@@ -390,7 +461,7 @@ func (x ArchitectureAreaKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ArchitectureAreaKind.Descriptor instead.
 func (ArchitectureAreaKind) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{4}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{5}
 }
 
 // ArchitectureStatus says whether an item is part of the shipped product.
@@ -453,11 +524,11 @@ func (x ArchitectureStatus) String() string {
 }
 
 func (ArchitectureStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_architecture_proto_enumTypes[5].Descriptor()
+	return file_lgtm_v1_architecture_proto_enumTypes[6].Descriptor()
 }
 
 func (ArchitectureStatus) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_architecture_proto_enumTypes[5]
+	return &file_lgtm_v1_architecture_proto_enumTypes[6]
 }
 
 func (x ArchitectureStatus) Number() protoreflect.EnumNumber {
@@ -466,7 +537,7 @@ func (x ArchitectureStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ArchitectureStatus.Descriptor instead.
 func (ArchitectureStatus) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{5}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{6}
 }
 
 // ArchitectureLinkKind is what a connection carries.
@@ -537,11 +608,11 @@ func (x ArchitectureLinkKind) String() string {
 }
 
 func (ArchitectureLinkKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_architecture_proto_enumTypes[6].Descriptor()
+	return file_lgtm_v1_architecture_proto_enumTypes[7].Descriptor()
 }
 
 func (ArchitectureLinkKind) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_architecture_proto_enumTypes[6]
+	return &file_lgtm_v1_architecture_proto_enumTypes[7]
 }
 
 func (x ArchitectureLinkKind) Number() protoreflect.EnumNumber {
@@ -550,7 +621,7 @@ func (x ArchitectureLinkKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ArchitectureLinkKind.Descriptor instead.
 func (ArchitectureLinkKind) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{6}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{7}
 }
 
 // ArchitectureBasis says how a connection is known.
@@ -593,11 +664,11 @@ func (x ArchitectureBasis) String() string {
 }
 
 func (ArchitectureBasis) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_architecture_proto_enumTypes[7].Descriptor()
+	return file_lgtm_v1_architecture_proto_enumTypes[8].Descriptor()
 }
 
 func (ArchitectureBasis) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_architecture_proto_enumTypes[7]
+	return &file_lgtm_v1_architecture_proto_enumTypes[8]
 }
 
 func (x ArchitectureBasis) Number() protoreflect.EnumNumber {
@@ -606,7 +677,72 @@ func (x ArchitectureBasis) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ArchitectureBasis.Descriptor instead.
 func (ArchitectureBasis) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{7}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{8}
+}
+
+// ArchitectureReviewFindingKind is what a finding of a design review says about a blueprint.
+type ArchitectureReviewFindingKind int32
+
+const (
+	ArchitectureReviewFindingKind_ARCHITECTURE_REVIEW_FINDING_KIND_UNSPECIFIED ArchitectureReviewFindingKind = 0
+	// A responsibility that the specification needs and that no planned part holds.
+	ArchitectureReviewFindingKind_ARCHITECTURE_REVIEW_FINDING_KIND_MISSING_PART ArchitectureReviewFindingKind = 1
+	// A planned part whose responsibility is vague or overlaps another part.
+	ArchitectureReviewFindingKind_ARCHITECTURE_REVIEW_FINDING_KIND_UNCLEAR_RESPONSIBILITY ArchitectureReviewFindingKind = 2
+	// A planned link, or a missing one, that couples two parts too tightly or fails as one point.
+	ArchitectureReviewFindingKind_ARCHITECTURE_REVIEW_FINDING_KIND_RISKY_DEPENDENCY ArchitectureReviewFindingKind = 3
+	// A requirement of the specification that the blueprint does not meet.
+	ArchitectureReviewFindingKind_ARCHITECTURE_REVIEW_FINDING_KIND_SPECIFICATION_GAP ArchitectureReviewFindingKind = 4
+	// A question about a planned part that the specification leaves open and that must be settled
+	// before the part is built.
+	ArchitectureReviewFindingKind_ARCHITECTURE_REVIEW_FINDING_KIND_OPEN_QUESTION ArchitectureReviewFindingKind = 5
+)
+
+// Enum value maps for ArchitectureReviewFindingKind.
+var (
+	ArchitectureReviewFindingKind_name = map[int32]string{
+		0: "ARCHITECTURE_REVIEW_FINDING_KIND_UNSPECIFIED",
+		1: "ARCHITECTURE_REVIEW_FINDING_KIND_MISSING_PART",
+		2: "ARCHITECTURE_REVIEW_FINDING_KIND_UNCLEAR_RESPONSIBILITY",
+		3: "ARCHITECTURE_REVIEW_FINDING_KIND_RISKY_DEPENDENCY",
+		4: "ARCHITECTURE_REVIEW_FINDING_KIND_SPECIFICATION_GAP",
+		5: "ARCHITECTURE_REVIEW_FINDING_KIND_OPEN_QUESTION",
+	}
+	ArchitectureReviewFindingKind_value = map[string]int32{
+		"ARCHITECTURE_REVIEW_FINDING_KIND_UNSPECIFIED":            0,
+		"ARCHITECTURE_REVIEW_FINDING_KIND_MISSING_PART":           1,
+		"ARCHITECTURE_REVIEW_FINDING_KIND_UNCLEAR_RESPONSIBILITY": 2,
+		"ARCHITECTURE_REVIEW_FINDING_KIND_RISKY_DEPENDENCY":       3,
+		"ARCHITECTURE_REVIEW_FINDING_KIND_SPECIFICATION_GAP":      4,
+		"ARCHITECTURE_REVIEW_FINDING_KIND_OPEN_QUESTION":          5,
+	}
+)
+
+func (x ArchitectureReviewFindingKind) Enum() *ArchitectureReviewFindingKind {
+	p := new(ArchitectureReviewFindingKind)
+	*p = x
+	return p
+}
+
+func (x ArchitectureReviewFindingKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ArchitectureReviewFindingKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_lgtm_v1_architecture_proto_enumTypes[9].Descriptor()
+}
+
+func (ArchitectureReviewFindingKind) Type() protoreflect.EnumType {
+	return &file_lgtm_v1_architecture_proto_enumTypes[9]
+}
+
+func (x ArchitectureReviewFindingKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ArchitectureReviewFindingKind.Descriptor instead.
+func (ArchitectureReviewFindingKind) EnumDescriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{9}
 }
 
 // ArchitectureCorrectionKind is what a correction changes.
@@ -628,29 +764,55 @@ const (
 	ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_HIDE_LINK ArchitectureCorrectionKind = 6
 	// Pin a note to an item. The text is the note.
 	ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_NOTE ArchitectureCorrectionKind = 7
+	// Mark a finding as not a problem. item_id is an item that the finding names, and the text is the
+	// id of the finding. The server keeps the id with a sign of what the finding says, so the finding
+	// stays apart after every rebuild and returns when the same check finds something new about it.
+	ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_DISMISS ArchitectureCorrectionKind = 8
+	// A flow that the person saved from a traced path or a walkthrough answer. item_id is its first
+	// step, text is its title, and steps hold its items in order with their notes. Each build draws
+	// it again, and a step whose code is gone is left out.
+	ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_SAVE_FLOW ArchitectureCorrectionKind = 9
+	// Change one step of a flow of the agent, a traced flow or the walkthrough of a screen. flow_id
+	// names the flow and step the position of the step from zero. item_id is the item that the step
+	// showed when the person wrote the correction, to_item_id is the item that the step shows instead,
+	// and text is the note of the step. Each build finds the step again by its position and its item,
+	// or by its item alone when the flow holds it once. A step that is gone leaves the correction
+	// listed and not applied. A flow that a person saved changes by saving its correction again.
+	ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_EDIT_FLOW_STEP ArchitectureCorrectionKind = 10
+	// Change one stop of the tour. item_id is the item of the stop, step its position from zero,
+	// title its title and text its note. Each build finds the stop as a step of a flow is found.
+	ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_EDIT_TOUR_STOP ArchitectureCorrectionKind = 11
 )
 
 // Enum value maps for ArchitectureCorrectionKind.
 var (
 	ArchitectureCorrectionKind_name = map[int32]string{
-		0: "ARCHITECTURE_CORRECTION_KIND_UNSPECIFIED",
-		1: "ARCHITECTURE_CORRECTION_KIND_RENAME",
-		2: "ARCHITECTURE_CORRECTION_KIND_DESCRIBE",
-		3: "ARCHITECTURE_CORRECTION_KIND_MOVE",
-		4: "ARCHITECTURE_CORRECTION_KIND_STATUS",
-		5: "ARCHITECTURE_CORRECTION_KIND_ADD_LINK",
-		6: "ARCHITECTURE_CORRECTION_KIND_HIDE_LINK",
-		7: "ARCHITECTURE_CORRECTION_KIND_NOTE",
+		0:  "ARCHITECTURE_CORRECTION_KIND_UNSPECIFIED",
+		1:  "ARCHITECTURE_CORRECTION_KIND_RENAME",
+		2:  "ARCHITECTURE_CORRECTION_KIND_DESCRIBE",
+		3:  "ARCHITECTURE_CORRECTION_KIND_MOVE",
+		4:  "ARCHITECTURE_CORRECTION_KIND_STATUS",
+		5:  "ARCHITECTURE_CORRECTION_KIND_ADD_LINK",
+		6:  "ARCHITECTURE_CORRECTION_KIND_HIDE_LINK",
+		7:  "ARCHITECTURE_CORRECTION_KIND_NOTE",
+		8:  "ARCHITECTURE_CORRECTION_KIND_DISMISS",
+		9:  "ARCHITECTURE_CORRECTION_KIND_SAVE_FLOW",
+		10: "ARCHITECTURE_CORRECTION_KIND_EDIT_FLOW_STEP",
+		11: "ARCHITECTURE_CORRECTION_KIND_EDIT_TOUR_STOP",
 	}
 	ArchitectureCorrectionKind_value = map[string]int32{
-		"ARCHITECTURE_CORRECTION_KIND_UNSPECIFIED": 0,
-		"ARCHITECTURE_CORRECTION_KIND_RENAME":      1,
-		"ARCHITECTURE_CORRECTION_KIND_DESCRIBE":    2,
-		"ARCHITECTURE_CORRECTION_KIND_MOVE":        3,
-		"ARCHITECTURE_CORRECTION_KIND_STATUS":      4,
-		"ARCHITECTURE_CORRECTION_KIND_ADD_LINK":    5,
-		"ARCHITECTURE_CORRECTION_KIND_HIDE_LINK":   6,
-		"ARCHITECTURE_CORRECTION_KIND_NOTE":        7,
+		"ARCHITECTURE_CORRECTION_KIND_UNSPECIFIED":    0,
+		"ARCHITECTURE_CORRECTION_KIND_RENAME":         1,
+		"ARCHITECTURE_CORRECTION_KIND_DESCRIBE":       2,
+		"ARCHITECTURE_CORRECTION_KIND_MOVE":           3,
+		"ARCHITECTURE_CORRECTION_KIND_STATUS":         4,
+		"ARCHITECTURE_CORRECTION_KIND_ADD_LINK":       5,
+		"ARCHITECTURE_CORRECTION_KIND_HIDE_LINK":      6,
+		"ARCHITECTURE_CORRECTION_KIND_NOTE":           7,
+		"ARCHITECTURE_CORRECTION_KIND_DISMISS":        8,
+		"ARCHITECTURE_CORRECTION_KIND_SAVE_FLOW":      9,
+		"ARCHITECTURE_CORRECTION_KIND_EDIT_FLOW_STEP": 10,
+		"ARCHITECTURE_CORRECTION_KIND_EDIT_TOUR_STOP": 11,
 	}
 )
 
@@ -665,11 +827,11 @@ func (x ArchitectureCorrectionKind) String() string {
 }
 
 func (ArchitectureCorrectionKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_architecture_proto_enumTypes[8].Descriptor()
+	return file_lgtm_v1_architecture_proto_enumTypes[10].Descriptor()
 }
 
 func (ArchitectureCorrectionKind) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_architecture_proto_enumTypes[8]
+	return &file_lgtm_v1_architecture_proto_enumTypes[10]
 }
 
 func (x ArchitectureCorrectionKind) Number() protoreflect.EnumNumber {
@@ -678,7 +840,7 @@ func (x ArchitectureCorrectionKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ArchitectureCorrectionKind.Descriptor instead.
 func (ArchitectureCorrectionKind) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{8}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{10}
 }
 
 // ArchitectureExportFormat is the form of an exported graph.
@@ -690,6 +852,11 @@ const (
 	ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_JSON ArchitectureExportFormat = 1
 	// The areas, flows and findings as one Markdown document.
 	ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_MARKDOWN ArchitectureExportFormat = 2
+	// One self-contained page that opens in any browser without a network. It shows the system
+	// view, the boards inside each area, search over labels and summaries, and the tour. It holds
+	// repository-relative paths, and never a client name, a checkout path, the line text of a source
+	// file, or a file that the scan treats as private.
+	ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_HTML ArchitectureExportFormat = 3
 )
 
 // Enum value maps for ArchitectureExportFormat.
@@ -698,11 +865,13 @@ var (
 		0: "ARCHITECTURE_EXPORT_FORMAT_UNSPECIFIED",
 		1: "ARCHITECTURE_EXPORT_FORMAT_JSON",
 		2: "ARCHITECTURE_EXPORT_FORMAT_MARKDOWN",
+		3: "ARCHITECTURE_EXPORT_FORMAT_HTML",
 	}
 	ArchitectureExportFormat_value = map[string]int32{
 		"ARCHITECTURE_EXPORT_FORMAT_UNSPECIFIED": 0,
 		"ARCHITECTURE_EXPORT_FORMAT_JSON":        1,
 		"ARCHITECTURE_EXPORT_FORMAT_MARKDOWN":    2,
+		"ARCHITECTURE_EXPORT_FORMAT_HTML":        3,
 	}
 )
 
@@ -717,11 +886,11 @@ func (x ArchitectureExportFormat) String() string {
 }
 
 func (ArchitectureExportFormat) Descriptor() protoreflect.EnumDescriptor {
-	return file_lgtm_v1_architecture_proto_enumTypes[9].Descriptor()
+	return file_lgtm_v1_architecture_proto_enumTypes[11].Descriptor()
 }
 
 func (ArchitectureExportFormat) Type() protoreflect.EnumType {
-	return &file_lgtm_v1_architecture_proto_enumTypes[9]
+	return &file_lgtm_v1_architecture_proto_enumTypes[11]
 }
 
 func (x ArchitectureExportFormat) Number() protoreflect.EnumNumber {
@@ -730,7 +899,7 @@ func (x ArchitectureExportFormat) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ArchitectureExportFormat.Descriptor instead.
 func (ArchitectureExportFormat) EnumDescriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{9}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{11}
 }
 
 // ArchitectureJob is one analysis of one repository.
@@ -781,7 +950,25 @@ type ArchitectureJob struct {
 	// The commit that the scan read.
 	Revision string `protobuf:"bytes,27,opt,name=revision,proto3" json:"revision,omitempty"`
 	// The files of the scan that the client took from its cache without reading them again.
-	FilesReused   uint32 `protobuf:"varint,28,opt,name=files_reused,json=filesReused,proto3" json:"files_reused,omitempty"`
+	FilesReused uint32 `protobuf:"varint,28,opt,name=files_reused,json=filesReused,proto3" json:"files_reused,omitempty"`
+	// How far the agent got. Unspecified while the job scans or plans.
+	Analysis ArchitectureAnalysis `protobuf:"varint,29,opt,name=analysis,proto3,enum=lgtm.v1.ArchitectureAnalysis" json:"analysis,omitempty"`
+	// One sentence for the page on why the analysis is incomplete, such as the agent's tools that
+	// could not be reached. Empty for a complete analysis.
+	IncompleteSentence string `protobuf:"bytes,30,opt,name=incomplete_sentence,json=incompleteSentence,proto3" json:"incomplete_sentence,omitempty"`
+	// True when the job ended without a complete analysis and kept its scan, so that the agent's
+	// step can run again on the same scan without scanning the checkout again.
+	RetryAvailable bool `protobuf:"varint,31,opt,name=retry_available,json=retryAvailable,proto3" json:"retry_available,omitempty"`
+	// The mapped source files and routes that have an accepted description, and those that need one.
+	DescriptionsDone     uint32 `protobuf:"varint,32,opt,name=descriptions_done,json=descriptionsDone,proto3" json:"descriptions_done,omitempty"`
+	DescriptionsRequired uint32 `protobuf:"varint,33,opt,name=descriptions_required,json=descriptionsRequired,proto3" json:"descriptions_required,omitempty"`
+	// True when the job runs the agent again on the scan that an earlier job kept.
+	Retry bool `protobuf:"varint,34,opt,name=retry,proto3" json:"retry,omitempty"`
+	// True when the job plans a blueprint from a specification and scans nothing.
+	Blueprint bool `protobuf:"varint,35,opt,name=blueprint,proto3" json:"blueprint,omitempty"`
+	// True when the job reviews a version of the blueprint. A review is also a blueprint job,
+	// because it scans nothing.
+	Review        bool `protobuf:"varint,36,opt,name=review,proto3" json:"review,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1010,6 +1197,62 @@ func (x *ArchitectureJob) GetFilesReused() uint32 {
 		return x.FilesReused
 	}
 	return 0
+}
+
+func (x *ArchitectureJob) GetAnalysis() ArchitectureAnalysis {
+	if x != nil {
+		return x.Analysis
+	}
+	return ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_UNSPECIFIED
+}
+
+func (x *ArchitectureJob) GetIncompleteSentence() string {
+	if x != nil {
+		return x.IncompleteSentence
+	}
+	return ""
+}
+
+func (x *ArchitectureJob) GetRetryAvailable() bool {
+	if x != nil {
+		return x.RetryAvailable
+	}
+	return false
+}
+
+func (x *ArchitectureJob) GetDescriptionsDone() uint32 {
+	if x != nil {
+		return x.DescriptionsDone
+	}
+	return 0
+}
+
+func (x *ArchitectureJob) GetDescriptionsRequired() uint32 {
+	if x != nil {
+		return x.DescriptionsRequired
+	}
+	return 0
+}
+
+func (x *ArchitectureJob) GetRetry() bool {
+	if x != nil {
+		return x.Retry
+	}
+	return false
+}
+
+func (x *ArchitectureJob) GetBlueprint() bool {
+	if x != nil {
+		return x.Blueprint
+	}
+	return false
+}
+
+func (x *ArchitectureJob) GetReview() bool {
+	if x != nil {
+		return x.Review
+	}
+	return false
 }
 
 // ArchitectureCounts are the sizes of a graph.
@@ -1314,9 +1557,18 @@ type ArchitectureCoverage struct {
 	Categories      []*ArchitectureCategoryCount `protobuf:"bytes,4,rep,name=categories,proto3" json:"categories,omitempty"`
 	Gaps            []*ArchitectureGap           `protobuf:"bytes,5,rep,name=gaps,proto3" json:"gaps,omitempty"`
 	// True when the scan stopped at a limit.
-	Partial       bool `protobuf:"varint,6,opt,name=partial,proto3" json:"partial,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Partial bool `protobuf:"varint,6,opt,name=partial,proto3" json:"partial,omitempty"`
+	// The files of product code that the map must place: the denominator of the coverage rule. Less
+	// than a tenth of them may belong to no area. Examples, fixtures, mocks, scripts and migrations
+	// that the plan left off the map are counted apart as excluded.
+	CodeFiles      uint32 `protobuf:"varint,7,opt,name=code_files,json=codeFiles,proto3" json:"code_files,omitempty"`
+	CodeMapped     uint32 `protobuf:"varint,8,opt,name=code_mapped,json=codeMapped,proto3" json:"code_mapped,omitempty"`
+	CodeUnassigned uint32 `protobuf:"varint,9,opt,name=code_unassigned,json=codeUnassigned,proto3" json:"code_unassigned,omitempty"`
+	CodeExcluded   uint32 `protobuf:"varint,10,opt,name=code_excluded,json=codeExcluded,proto3" json:"code_excluded,omitempty"`
+	// The folders that hold unassigned product code, the largest first.
+	UnassignedFolders []*ArchitectureFolderCount `protobuf:"bytes,11,rep,name=unassigned_folders,json=unassignedFolders,proto3" json:"unassigned_folders,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ArchitectureCoverage) Reset() {
@@ -1391,6 +1643,94 @@ func (x *ArchitectureCoverage) GetPartial() bool {
 	return false
 }
 
+func (x *ArchitectureCoverage) GetCodeFiles() uint32 {
+	if x != nil {
+		return x.CodeFiles
+	}
+	return 0
+}
+
+func (x *ArchitectureCoverage) GetCodeMapped() uint32 {
+	if x != nil {
+		return x.CodeMapped
+	}
+	return 0
+}
+
+func (x *ArchitectureCoverage) GetCodeUnassigned() uint32 {
+	if x != nil {
+		return x.CodeUnassigned
+	}
+	return 0
+}
+
+func (x *ArchitectureCoverage) GetCodeExcluded() uint32 {
+	if x != nil {
+		return x.CodeExcluded
+	}
+	return 0
+}
+
+func (x *ArchitectureCoverage) GetUnassignedFolders() []*ArchitectureFolderCount {
+	if x != nil {
+		return x.UnassignedFolders
+	}
+	return nil
+}
+
+// ArchitectureFolderCount is a folder and a number of its files.
+type ArchitectureFolderCount struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Folder        string                 `protobuf:"bytes,1,opt,name=folder,proto3" json:"folder,omitempty"`
+	Files         uint32                 `protobuf:"varint,2,opt,name=files,proto3" json:"files,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchitectureFolderCount) Reset() {
+	*x = ArchitectureFolderCount{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchitectureFolderCount) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchitectureFolderCount) ProtoMessage() {}
+
+func (x *ArchitectureFolderCount) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchitectureFolderCount.ProtoReflect.Descriptor instead.
+func (*ArchitectureFolderCount) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *ArchitectureFolderCount) GetFolder() string {
+	if x != nil {
+		return x.Folder
+	}
+	return ""
+}
+
+func (x *ArchitectureFolderCount) GetFiles() uint32 {
+	if x != nil {
+		return x.Files
+	}
+	return 0
+}
+
 // ArchitectureGraphInfo describes one saved graph without its content.
 type ArchitectureGraphInfo struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
@@ -1420,14 +1760,23 @@ type ArchitectureGraphInfo struct {
 	// The item of the system view.
 	RootId string `protobuf:"bytes,17,opt,name=root_id,json=rootId,proto3" json:"root_id,omitempty"`
 	// How many corrections of the person the graph applies.
-	Corrections   uint32 `protobuf:"varint,18,opt,name=corrections,proto3" json:"corrections,omitempty"`
+	Corrections uint32 `protobuf:"varint,18,opt,name=corrections,proto3" json:"corrections,omitempty"`
+	// How far the agent got with this graph, and why it is incomplete.
+	Analysis           ArchitectureAnalysis `protobuf:"varint,19,opt,name=analysis,proto3,enum=lgtm.v1.ArchitectureAnalysis" json:"analysis,omitempty"`
+	IncompleteSentence string               `protobuf:"bytes,20,opt,name=incomplete_sentence,json=incompleteSentence,proto3" json:"incomplete_sentence,omitempty"`
+	// The mapped source files and routes that have an accepted description, and those that need one.
+	DescriptionsDone     uint32 `protobuf:"varint,21,opt,name=descriptions_done,json=descriptionsDone,proto3" json:"descriptions_done,omitempty"`
+	DescriptionsRequired uint32 `protobuf:"varint,22,opt,name=descriptions_required,json=descriptionsRequired,proto3" json:"descriptions_required,omitempty"`
+	// True for a blueprint: a map planned from a specification before its code exists. Every card
+	// of a blueprint is planned, and it has no checkout, revision, files or coverage.
+	Blueprint     bool `protobuf:"varint,23,opt,name=blueprint,proto3" json:"blueprint,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ArchitectureGraphInfo) Reset() {
 	*x = ArchitectureGraphInfo{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[5]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1439,7 +1788,7 @@ func (x *ArchitectureGraphInfo) String() string {
 func (*ArchitectureGraphInfo) ProtoMessage() {}
 
 func (x *ArchitectureGraphInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[5]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1452,7 +1801,7 @@ func (x *ArchitectureGraphInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureGraphInfo.ProtoReflect.Descriptor instead.
 func (*ArchitectureGraphInfo) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{5}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ArchitectureGraphInfo) GetId() string {
@@ -1581,6 +1930,41 @@ func (x *ArchitectureGraphInfo) GetCorrections() uint32 {
 	return 0
 }
 
+func (x *ArchitectureGraphInfo) GetAnalysis() ArchitectureAnalysis {
+	if x != nil {
+		return x.Analysis
+	}
+	return ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_UNSPECIFIED
+}
+
+func (x *ArchitectureGraphInfo) GetIncompleteSentence() string {
+	if x != nil {
+		return x.IncompleteSentence
+	}
+	return ""
+}
+
+func (x *ArchitectureGraphInfo) GetDescriptionsDone() uint32 {
+	if x != nil {
+		return x.DescriptionsDone
+	}
+	return 0
+}
+
+func (x *ArchitectureGraphInfo) GetDescriptionsRequired() uint32 {
+	if x != nil {
+		return x.DescriptionsRequired
+	}
+	return 0
+}
+
+func (x *ArchitectureGraphInfo) GetBlueprint() bool {
+	if x != nil {
+		return x.Blueprint
+	}
+	return false
+}
+
 // ArchitectureFreshness compares the newest graph with its checkout now.
 type ArchitectureFreshness struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1603,7 +1987,7 @@ type ArchitectureFreshness struct {
 
 func (x *ArchitectureFreshness) Reset() {
 	*x = ArchitectureFreshness{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[6]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1615,7 +1999,7 @@ func (x *ArchitectureFreshness) String() string {
 func (*ArchitectureFreshness) ProtoMessage() {}
 
 func (x *ArchitectureFreshness) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[6]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1628,7 +2012,7 @@ func (x *ArchitectureFreshness) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureFreshness.ProtoReflect.Descriptor instead.
 func (*ArchitectureFreshness) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{6}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ArchitectureFreshness) GetChecked() bool {
@@ -1692,7 +2076,7 @@ type ArchitectureAnswerItem struct {
 
 func (x *ArchitectureAnswerItem) Reset() {
 	*x = ArchitectureAnswerItem{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[7]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1704,7 +2088,7 @@ func (x *ArchitectureAnswerItem) String() string {
 func (*ArchitectureAnswerItem) ProtoMessage() {}
 
 func (x *ArchitectureAnswerItem) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[7]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1717,7 +2101,7 @@ func (x *ArchitectureAnswerItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureAnswerItem.ProtoReflect.Descriptor instead.
 func (*ArchitectureAnswerItem) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{7}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ArchitectureAnswerItem) GetItemId() string {
@@ -1747,14 +2131,18 @@ type ArchitectureAnswer struct {
 	Walkthrough bool                      `protobuf:"varint,6,opt,name=walkthrough,proto3" json:"walkthrough,omitempty"`
 	CreatedAt   *timestamppb.Timestamp    `protobuf:"bytes,7,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	// Items that the agent named and the graph does not hold. They are not drawn.
-	UnknownItems  []string `protobuf:"bytes,8,rep,name=unknown_items,json=unknownItems,proto3" json:"unknown_items,omitempty"`
+	UnknownItems []string `protobuf:"bytes,8,rep,name=unknown_items,json=unknownItems,proto3" json:"unknown_items,omitempty"`
+	// A short title of the answer.
+	Title string `protobuf:"bytes,9,opt,name=title,proto3" json:"title,omitempty"`
+	// Two or three questions that the person may ask next. Choosing one asks it.
+	FollowUps     []string `protobuf:"bytes,10,rep,name=follow_ups,json=followUps,proto3" json:"follow_ups,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ArchitectureAnswer) Reset() {
 	*x = ArchitectureAnswer{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[8]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1766,7 +2154,7 @@ func (x *ArchitectureAnswer) String() string {
 func (*ArchitectureAnswer) ProtoMessage() {}
 
 func (x *ArchitectureAnswer) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[8]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1779,7 +2167,7 @@ func (x *ArchitectureAnswer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureAnswer.ProtoReflect.Descriptor instead.
 func (*ArchitectureAnswer) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{8}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ArchitectureAnswer) GetId() string {
@@ -1838,6 +2226,20 @@ func (x *ArchitectureAnswer) GetUnknownItems() []string {
 	return nil
 }
 
+func (x *ArchitectureAnswer) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *ArchitectureAnswer) GetFollowUps() []string {
+	if x != nil {
+		return x.FollowUps
+	}
+	return nil
+}
+
 // ArchitectureState is what the page needs when it opens.
 type ArchitectureState struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
@@ -1854,14 +2256,20 @@ type ArchitectureState struct {
 	// The newest answers of the agent, newest first, at most 8.
 	Answers []*ArchitectureAnswer `protobuf:"bytes,7,rep,name=answers,proto3" json:"answers,omitempty"`
 	// The earlier graphs, newest first, at most 10.
-	History       []*ArchitectureGraphInfo `protobuf:"bytes,8,rep,name=history,proto3" json:"history,omitempty"`
+	History []*ArchitectureGraphInfo `protobuf:"bytes,8,rep,name=history,proto3" json:"history,omitempty"`
+	// True when the owner lets the leads and builders of the repository's teams read its newest saved
+	// map with map_find, map_show and map_path. Off until the owner turns it on.
+	MapForAgents bool `protobuf:"varint,9,opt,name=map_for_agents,json=mapForAgents,proto3" json:"map_for_agents,omitempty"`
+	// The newest version of the repository's blueprint. Absent when the repository has none. It is
+	// kept apart from the scanned graph and never replaces it.
+	Blueprint     *ArchitectureBlueprint `protobuf:"bytes,10,opt,name=blueprint,proto3" json:"blueprint,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ArchitectureState) Reset() {
 	*x = ArchitectureState{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[9]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1873,7 +2281,7 @@ func (x *ArchitectureState) String() string {
 func (*ArchitectureState) ProtoMessage() {}
 
 func (x *ArchitectureState) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[9]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1886,7 +2294,7 @@ func (x *ArchitectureState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureState.ProtoReflect.Descriptor instead.
 func (*ArchitectureState) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{9}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ArchitectureState) GetRepositoryId() string {
@@ -1945,6 +2353,862 @@ func (x *ArchitectureState) GetHistory() []*ArchitectureGraphInfo {
 	return nil
 }
 
+func (x *ArchitectureState) GetMapForAgents() bool {
+	if x != nil {
+		return x.MapForAgents
+	}
+	return false
+}
+
+func (x *ArchitectureState) GetBlueprint() *ArchitectureBlueprint {
+	if x != nil {
+		return x.Blueprint
+	}
+	return nil
+}
+
+// ArchitectureBlueprint is the newest version of the blueprint of a repository.
+type ArchitectureBlueprint struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The graph of the version. Its identifier reads with the same calls as a saved graph, and
+	// its info has blueprint set.
+	Graph *ArchitectureGraphInfo `protobuf:"bytes,1,opt,name=graph,proto3" json:"graph,omitempty"`
+	// The number of the version, from 1.
+	Version uint32 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	// The path of the specification in the checkout. Empty when the person pasted the text.
+	SpecificationPath string `protobuf:"bytes,3,opt,name=specification_path,json=specificationPath,proto3" json:"specification_path,omitempty"`
+	// The change that the person asked for in this version. Empty for the first version.
+	Change string `protobuf:"bytes,4,opt,name=change,proto3" json:"change,omitempty"`
+	// True when an earlier version is kept, so that Undo can go back to it.
+	UndoAvailable bool `protobuf:"varint,5,opt,name=undo_available,json=undoAvailable,proto3" json:"undo_available,omitempty"`
+	// The design review to show with the blueprint: the review of the newest version when one
+	// exists, and the newest review otherwise. Absent when the blueprint has none.
+	Review        *ArchitectureReview `protobuf:"bytes,6,opt,name=review,proto3" json:"review,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchitectureBlueprint) Reset() {
+	*x = ArchitectureBlueprint{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchitectureBlueprint) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchitectureBlueprint) ProtoMessage() {}
+
+func (x *ArchitectureBlueprint) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchitectureBlueprint.ProtoReflect.Descriptor instead.
+func (*ArchitectureBlueprint) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ArchitectureBlueprint) GetGraph() *ArchitectureGraphInfo {
+	if x != nil {
+		return x.Graph
+	}
+	return nil
+}
+
+func (x *ArchitectureBlueprint) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *ArchitectureBlueprint) GetSpecificationPath() string {
+	if x != nil {
+		return x.SpecificationPath
+	}
+	return ""
+}
+
+func (x *ArchitectureBlueprint) GetChange() string {
+	if x != nil {
+		return x.Change
+	}
+	return ""
+}
+
+func (x *ArchitectureBlueprint) GetUndoAvailable() bool {
+	if x != nil {
+		return x.UndoAvailable
+	}
+	return false
+}
+
+func (x *ArchitectureBlueprint) GetReview() *ArchitectureReview {
+	if x != nil {
+		return x.Review
+	}
+	return nil
+}
+
+// ArchitectureReviewFinding is one finding of a design review, tied to a planned part.
+type ArchitectureReviewFinding struct {
+	state protoimpl.MessageState        `protogen:"open.v1"`
+	Kind  ArchitectureReviewFindingKind `protobuf:"varint,1,opt,name=kind,proto3,enum=lgtm.v1.ArchitectureReviewFindingKind" json:"kind,omitempty"`
+	// The planned part that the finding is about: the identifier of an area of the reviewed
+	// version. A missing part names the planned part that would hold it or call it. The server
+	// saves it as the identifier of the card, such as a:orders.
+	ItemId string `protobuf:"bytes,2,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	// The planned part on the other end of a risky dependency. Empty for the other kinds.
+	ToItemId string `protobuf:"bytes,3,opt,name=to_item_id,json=toItemId,proto3" json:"to_item_id,omitempty"`
+	// A short title of at most 120 bytes.
+	Title string `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
+	// Why it matters, in one or two sentences of at most 600 bytes.
+	Detail string `protobuf:"bytes,5,opt,name=detail,proto3" json:"detail,omitempty"`
+	// The names of the two parts in the reviewed version. The server fills them in.
+	ItemLabel   string `protobuf:"bytes,6,opt,name=item_label,json=itemLabel,proto3" json:"item_label,omitempty"`
+	ToItemLabel string `protobuf:"bytes,7,opt,name=to_item_label,json=toItemLabel,proto3" json:"to_item_label,omitempty"`
+	// The planned parts that enclose the parts that the finding names, as card identifiers, from the
+	// outermost. The server fills them in, so that the card of an enclosing part leads to a finding
+	// about a part inside it.
+	WithinItemIds []string `protobuf:"bytes,8,rep,name=within_item_ids,json=withinItemIds,proto3" json:"within_item_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchitectureReviewFinding) Reset() {
+	*x = ArchitectureReviewFinding{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchitectureReviewFinding) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchitectureReviewFinding) ProtoMessage() {}
+
+func (x *ArchitectureReviewFinding) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchitectureReviewFinding.ProtoReflect.Descriptor instead.
+func (*ArchitectureReviewFinding) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ArchitectureReviewFinding) GetKind() ArchitectureReviewFindingKind {
+	if x != nil {
+		return x.Kind
+	}
+	return ArchitectureReviewFindingKind_ARCHITECTURE_REVIEW_FINDING_KIND_UNSPECIFIED
+}
+
+func (x *ArchitectureReviewFinding) GetItemId() string {
+	if x != nil {
+		return x.ItemId
+	}
+	return ""
+}
+
+func (x *ArchitectureReviewFinding) GetToItemId() string {
+	if x != nil {
+		return x.ToItemId
+	}
+	return ""
+}
+
+func (x *ArchitectureReviewFinding) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *ArchitectureReviewFinding) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *ArchitectureReviewFinding) GetItemLabel() string {
+	if x != nil {
+		return x.ItemLabel
+	}
+	return ""
+}
+
+func (x *ArchitectureReviewFinding) GetToItemLabel() string {
+	if x != nil {
+		return x.ToItemLabel
+	}
+	return ""
+}
+
+func (x *ArchitectureReviewFinding) GetWithinItemIds() []string {
+	if x != nil {
+		return x.WithinItemIds
+	}
+	return nil
+}
+
+// ArchitectureReviewDraft is what the agent of a review submits with architecture_submit_review.
+type ArchitectureReviewDraft struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The verdict on the blueprint in one to three sentences, at most 1,000 bytes.
+	Summary string `protobuf:"bytes,1,opt,name=summary,proto3" json:"summary,omitempty"`
+	// At most 40 findings, the most important first. None when the blueprint is sound.
+	Findings      []*ArchitectureReviewFinding `protobuf:"bytes,2,rep,name=findings,proto3" json:"findings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchitectureReviewDraft) Reset() {
+	*x = ArchitectureReviewDraft{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchitectureReviewDraft) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchitectureReviewDraft) ProtoMessage() {}
+
+func (x *ArchitectureReviewDraft) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchitectureReviewDraft.ProtoReflect.Descriptor instead.
+func (*ArchitectureReviewDraft) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ArchitectureReviewDraft) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *ArchitectureReviewDraft) GetFindings() []*ArchitectureReviewFinding {
+	if x != nil {
+		return x.Findings
+	}
+	return nil
+}
+
+// ArchitectureReview is a saved design review of one version of a blueprint.
+type ArchitectureReview struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The version that the review read: its graph identifier and its number.
+	BlueprintId string `protobuf:"bytes,1,opt,name=blueprint_id,json=blueprintId,proto3" json:"blueprint_id,omitempty"`
+	Version     uint32 `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	// True when the blueprint has another newest version than the one that the review read.
+	Stale         bool                         `protobuf:"varint,3,opt,name=stale,proto3" json:"stale,omitempty"`
+	Summary       string                       `protobuf:"bytes,4,opt,name=summary,proto3" json:"summary,omitempty"`
+	Findings      []*ArchitectureReviewFinding `protobuf:"bytes,5,rep,name=findings,proto3" json:"findings,omitempty"`
+	CreatedAt     *timestamppb.Timestamp       `protobuf:"bytes,6,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	JobId         string                       `protobuf:"bytes,7,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchitectureReview) Reset() {
+	*x = ArchitectureReview{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchitectureReview) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchitectureReview) ProtoMessage() {}
+
+func (x *ArchitectureReview) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchitectureReview.ProtoReflect.Descriptor instead.
+func (*ArchitectureReview) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *ArchitectureReview) GetBlueprintId() string {
+	if x != nil {
+		return x.BlueprintId
+	}
+	return ""
+}
+
+func (x *ArchitectureReview) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *ArchitectureReview) GetStale() bool {
+	if x != nil {
+		return x.Stale
+	}
+	return false
+}
+
+func (x *ArchitectureReview) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *ArchitectureReview) GetFindings() []*ArchitectureReviewFinding {
+	if x != nil {
+		return x.Findings
+	}
+	return nil
+}
+
+func (x *ArchitectureReview) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *ArchitectureReview) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+type StartArchitectureReviewRequest struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	RepositoryId string                 `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// A saved folder of the repository. Its client runs the dedicated agent, which reads the
+	// blueprint and its specification only and never the checkout.
+	Checkout *CheckoutRef `protobuf:"bytes,2,opt,name=checkout,proto3" json:"checkout,omitempty"`
+	// The account of the agent, on the client of the checkout. Required.
+	Harness  string `protobuf:"bytes,3,opt,name=harness,proto3" json:"harness,omitempty"`
+	SignInId string `protobuf:"bytes,4,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
+	ModelId  string `protobuf:"bytes,5,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
+	EffortId string `protobuf:"bytes,6,opt,name=effort_id,json=effortId,proto3" json:"effort_id,omitempty"`
+	// The version of the blueprint that the person sees. The call is refused when the blueprint has
+	// another newest version.
+	Version       uint32 `protobuf:"varint,7,opt,name=version,proto3" json:"version,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartArchitectureReviewRequest) Reset() {
+	*x = StartArchitectureReviewRequest{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartArchitectureReviewRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartArchitectureReviewRequest) ProtoMessage() {}
+
+func (x *StartArchitectureReviewRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartArchitectureReviewRequest.ProtoReflect.Descriptor instead.
+func (*StartArchitectureReviewRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *StartArchitectureReviewRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *StartArchitectureReviewRequest) GetCheckout() *CheckoutRef {
+	if x != nil {
+		return x.Checkout
+	}
+	return nil
+}
+
+func (x *StartArchitectureReviewRequest) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
+}
+
+func (x *StartArchitectureReviewRequest) GetSignInId() string {
+	if x != nil {
+		return x.SignInId
+	}
+	return ""
+}
+
+func (x *StartArchitectureReviewRequest) GetModelId() string {
+	if x != nil {
+		return x.ModelId
+	}
+	return ""
+}
+
+func (x *StartArchitectureReviewRequest) GetEffortId() string {
+	if x != nil {
+		return x.EffortId
+	}
+	return ""
+}
+
+func (x *StartArchitectureReviewRequest) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+type StartArchitectureReviewResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Job           *ArchitectureJob       `protobuf:"bytes,1,opt,name=job,proto3" json:"job,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartArchitectureReviewResponse) Reset() {
+	*x = StartArchitectureReviewResponse{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartArchitectureReviewResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartArchitectureReviewResponse) ProtoMessage() {}
+
+func (x *StartArchitectureReviewResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartArchitectureReviewResponse.ProtoReflect.Descriptor instead.
+func (*StartArchitectureReviewResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *StartArchitectureReviewResponse) GetJob() *ArchitectureJob {
+	if x != nil {
+		return x.Job
+	}
+	return nil
+}
+
+type StartArchitectureBlueprintRequest struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	RepositoryId string                 `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// A saved folder of the repository. Its client runs the dedicated agent, which reads the
+	// specification only and never the checkout.
+	Checkout *CheckoutRef `protobuf:"bytes,2,opt,name=checkout,proto3" json:"checkout,omitempty"`
+	// The account of the agent, on the client of the checkout. Required.
+	Harness  string `protobuf:"bytes,3,opt,name=harness,proto3" json:"harness,omitempty"`
+	SignInId string `protobuf:"bytes,4,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
+	ModelId  string `protobuf:"bytes,5,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
+	EffortId string `protobuf:"bytes,6,opt,name=effort_id,json=effortId,proto3" json:"effort_id,omitempty"`
+	// The specification of what to build, such as a product requirements document, at most 16,000
+	// bytes. Required for a first blueprint. Empty with a change, which keeps the specification of
+	// the newest version.
+	Specification string `protobuf:"bytes,7,opt,name=specification,proto3" json:"specification,omitempty"`
+	// The path in the checkout that the specification was read from. Empty for pasted text.
+	SpecificationPath string `protobuf:"bytes,8,opt,name=specification_path,json=specificationPath,proto3" json:"specification_path,omitempty"`
+	// A change to the newest blueprint in plain words, at most 2,000 bytes. The agent redraws the
+	// blueprint with it, and the version before it stays for Undo.
+	Change        string `protobuf:"bytes,9,opt,name=change,proto3" json:"change,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartArchitectureBlueprintRequest) Reset() {
+	*x = StartArchitectureBlueprintRequest{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartArchitectureBlueprintRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartArchitectureBlueprintRequest) ProtoMessage() {}
+
+func (x *StartArchitectureBlueprintRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartArchitectureBlueprintRequest.ProtoReflect.Descriptor instead.
+func (*StartArchitectureBlueprintRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *StartArchitectureBlueprintRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *StartArchitectureBlueprintRequest) GetCheckout() *CheckoutRef {
+	if x != nil {
+		return x.Checkout
+	}
+	return nil
+}
+
+func (x *StartArchitectureBlueprintRequest) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
+}
+
+func (x *StartArchitectureBlueprintRequest) GetSignInId() string {
+	if x != nil {
+		return x.SignInId
+	}
+	return ""
+}
+
+func (x *StartArchitectureBlueprintRequest) GetModelId() string {
+	if x != nil {
+		return x.ModelId
+	}
+	return ""
+}
+
+func (x *StartArchitectureBlueprintRequest) GetEffortId() string {
+	if x != nil {
+		return x.EffortId
+	}
+	return ""
+}
+
+func (x *StartArchitectureBlueprintRequest) GetSpecification() string {
+	if x != nil {
+		return x.Specification
+	}
+	return ""
+}
+
+func (x *StartArchitectureBlueprintRequest) GetSpecificationPath() string {
+	if x != nil {
+		return x.SpecificationPath
+	}
+	return ""
+}
+
+func (x *StartArchitectureBlueprintRequest) GetChange() string {
+	if x != nil {
+		return x.Change
+	}
+	return ""
+}
+
+type StartArchitectureBlueprintResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Job   *ArchitectureJob       `protobuf:"bytes,1,opt,name=job,proto3" json:"job,omitempty"`
+	// True when a job was already running and the call started nothing.
+	AlreadyRunning bool `protobuf:"varint,2,opt,name=already_running,json=alreadyRunning,proto3" json:"already_running,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *StartArchitectureBlueprintResponse) Reset() {
+	*x = StartArchitectureBlueprintResponse{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartArchitectureBlueprintResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartArchitectureBlueprintResponse) ProtoMessage() {}
+
+func (x *StartArchitectureBlueprintResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartArchitectureBlueprintResponse.ProtoReflect.Descriptor instead.
+func (*StartArchitectureBlueprintResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *StartArchitectureBlueprintResponse) GetJob() *ArchitectureJob {
+	if x != nil {
+		return x.Job
+	}
+	return nil
+}
+
+func (x *StartArchitectureBlueprintResponse) GetAlreadyRunning() bool {
+	if x != nil {
+		return x.AlreadyRunning
+	}
+	return false
+}
+
+type UndoArchitectureBlueprintRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RepositoryId  string                 `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UndoArchitectureBlueprintRequest) Reset() {
+	*x = UndoArchitectureBlueprintRequest{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UndoArchitectureBlueprintRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UndoArchitectureBlueprintRequest) ProtoMessage() {}
+
+func (x *UndoArchitectureBlueprintRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UndoArchitectureBlueprintRequest.ProtoReflect.Descriptor instead.
+func (*UndoArchitectureBlueprintRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *UndoArchitectureBlueprintRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+type UndoArchitectureBlueprintResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The version that is the blueprint now.
+	Blueprint     *ArchitectureBlueprint `protobuf:"bytes,1,opt,name=blueprint,proto3" json:"blueprint,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UndoArchitectureBlueprintResponse) Reset() {
+	*x = UndoArchitectureBlueprintResponse{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UndoArchitectureBlueprintResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UndoArchitectureBlueprintResponse) ProtoMessage() {}
+
+func (x *UndoArchitectureBlueprintResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UndoArchitectureBlueprintResponse.ProtoReflect.Descriptor instead.
+func (*UndoArchitectureBlueprintResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *UndoArchitectureBlueprintResponse) GetBlueprint() *ArchitectureBlueprint {
+	if x != nil {
+		return x.Blueprint
+	}
+	return nil
+}
+
+type SetArchitectureMapForAgentsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RepositoryId  string                 `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	On            bool                   `protobuf:"varint,2,opt,name=on,proto3" json:"on,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetArchitectureMapForAgentsRequest) Reset() {
+	*x = SetArchitectureMapForAgentsRequest{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetArchitectureMapForAgentsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetArchitectureMapForAgentsRequest) ProtoMessage() {}
+
+func (x *SetArchitectureMapForAgentsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetArchitectureMapForAgentsRequest.ProtoReflect.Descriptor instead.
+func (*SetArchitectureMapForAgentsRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *SetArchitectureMapForAgentsRequest) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *SetArchitectureMapForAgentsRequest) GetOn() bool {
+	if x != nil {
+		return x.On
+	}
+	return false
+}
+
+type SetArchitectureMapForAgentsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetArchitectureMapForAgentsResponse) Reset() {
+	*x = SetArchitectureMapForAgentsResponse{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetArchitectureMapForAgentsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetArchitectureMapForAgentsResponse) ProtoMessage() {}
+
+func (x *SetArchitectureMapForAgentsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetArchitectureMapForAgentsResponse.ProtoReflect.Descriptor instead.
+func (*SetArchitectureMapForAgentsResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{22}
+}
+
 type WatchArchitectureRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RepositoryId  string                 `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
@@ -1954,7 +3218,7 @@ type WatchArchitectureRequest struct {
 
 func (x *WatchArchitectureRequest) Reset() {
 	*x = WatchArchitectureRequest{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[10]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1966,7 +3230,7 @@ func (x *WatchArchitectureRequest) String() string {
 func (*WatchArchitectureRequest) ProtoMessage() {}
 
 func (x *WatchArchitectureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[10]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1979,7 +3243,7 @@ func (x *WatchArchitectureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchArchitectureRequest.ProtoReflect.Descriptor instead.
 func (*WatchArchitectureRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{10}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *WatchArchitectureRequest) GetRepositoryId() string {
@@ -2000,7 +3264,7 @@ type ArchitectureStateList struct {
 
 func (x *ArchitectureStateList) Reset() {
 	*x = ArchitectureStateList{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[11]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2012,7 +3276,7 @@ func (x *ArchitectureStateList) String() string {
 func (*ArchitectureStateList) ProtoMessage() {}
 
 func (x *ArchitectureStateList) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[11]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2025,7 +3289,7 @@ func (x *ArchitectureStateList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureStateList.ProtoReflect.Descriptor instead.
 func (*ArchitectureStateList) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{11}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ArchitectureStateList) GetStates() []*ArchitectureState {
@@ -2052,7 +3316,7 @@ type WatchArchitectureResponse struct {
 
 func (x *WatchArchitectureResponse) Reset() {
 	*x = WatchArchitectureResponse{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[12]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2064,7 +3328,7 @@ func (x *WatchArchitectureResponse) String() string {
 func (*WatchArchitectureResponse) ProtoMessage() {}
 
 func (x *WatchArchitectureResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[12]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2077,7 +3341,7 @@ func (x *WatchArchitectureResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchArchitectureResponse.ProtoReflect.Descriptor instead.
 func (*WatchArchitectureResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{12}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *WatchArchitectureResponse) GetChange() isWatchArchitectureResponse_Change {
@@ -2153,7 +3417,7 @@ type EstimateArchitectureAnalysisRequest struct {
 
 func (x *EstimateArchitectureAnalysisRequest) Reset() {
 	*x = EstimateArchitectureAnalysisRequest{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[13]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2165,7 +3429,7 @@ func (x *EstimateArchitectureAnalysisRequest) String() string {
 func (*EstimateArchitectureAnalysisRequest) ProtoMessage() {}
 
 func (x *EstimateArchitectureAnalysisRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[13]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2178,7 +3442,7 @@ func (x *EstimateArchitectureAnalysisRequest) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use EstimateArchitectureAnalysisRequest.ProtoReflect.Descriptor instead.
 func (*EstimateArchitectureAnalysisRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{13}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *EstimateArchitectureAnalysisRequest) GetRepositoryId() string {
@@ -2219,7 +3483,7 @@ type ArchitectureEstimate struct {
 
 func (x *ArchitectureEstimate) Reset() {
 	*x = ArchitectureEstimate{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[14]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2231,7 +3495,7 @@ func (x *ArchitectureEstimate) String() string {
 func (*ArchitectureEstimate) ProtoMessage() {}
 
 func (x *ArchitectureEstimate) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[14]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2244,7 +3508,7 @@ func (x *ArchitectureEstimate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureEstimate.ProtoReflect.Descriptor instead.
 func (*ArchitectureEstimate) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{14}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ArchitectureEstimate) GetFiles() uint32 {
@@ -2319,7 +3583,7 @@ type EstimateArchitectureAnalysisResponse struct {
 
 func (x *EstimateArchitectureAnalysisResponse) Reset() {
 	*x = EstimateArchitectureAnalysisResponse{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[15]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2331,7 +3595,7 @@ func (x *EstimateArchitectureAnalysisResponse) String() string {
 func (*EstimateArchitectureAnalysisResponse) ProtoMessage() {}
 
 func (x *EstimateArchitectureAnalysisResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[15]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2344,7 +3608,7 @@ func (x *EstimateArchitectureAnalysisResponse) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use EstimateArchitectureAnalysisResponse.ProtoReflect.Descriptor instead.
 func (*EstimateArchitectureAnalysisResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{15}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *EstimateArchitectureAnalysisResponse) GetEstimate() *ArchitectureEstimate {
@@ -2365,17 +3629,21 @@ type StartArchitectureAnalysisRequest struct {
 	// True to keep the boundaries of the newest graph and read only what changed.
 	Refresh bool `protobuf:"varint,4,opt,name=refresh,proto3" json:"refresh,omitempty"`
 	// The account of the agent, on the client of the checkout.
-	Harness       string `protobuf:"bytes,5,opt,name=harness,proto3" json:"harness,omitempty"`
-	SignInId      string `protobuf:"bytes,6,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
-	ModelId       string `protobuf:"bytes,7,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
-	EffortId      string `protobuf:"bytes,8,opt,name=effort_id,json=effortId,proto3" json:"effort_id,omitempty"`
+	Harness  string `protobuf:"bytes,5,opt,name=harness,proto3" json:"harness,omitempty"`
+	SignInId string `protobuf:"bytes,6,opt,name=sign_in_id,json=signInId,proto3" json:"sign_in_id,omitempty"`
+	ModelId  string `protobuf:"bytes,7,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
+	EffortId string `protobuf:"bytes,8,opt,name=effort_id,json=effortId,proto3" json:"effort_id,omitempty"`
+	// True to run the agent's step again on the scan that the last incomplete job kept, without
+	// scanning the checkout again. The account fields are then required, and the checkout must be
+	// the one of that job. A repository without such a scan refuses the request.
+	Retry         bool `protobuf:"varint,9,opt,name=retry,proto3" json:"retry,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *StartArchitectureAnalysisRequest) Reset() {
 	*x = StartArchitectureAnalysisRequest{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[16]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2387,7 +3655,7 @@ func (x *StartArchitectureAnalysisRequest) String() string {
 func (*StartArchitectureAnalysisRequest) ProtoMessage() {}
 
 func (x *StartArchitectureAnalysisRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[16]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2400,7 +3668,7 @@ func (x *StartArchitectureAnalysisRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartArchitectureAnalysisRequest.ProtoReflect.Descriptor instead.
 func (*StartArchitectureAnalysisRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{16}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *StartArchitectureAnalysisRequest) GetRepositoryId() string {
@@ -2459,6 +3727,13 @@ func (x *StartArchitectureAnalysisRequest) GetEffortId() string {
 	return ""
 }
 
+func (x *StartArchitectureAnalysisRequest) GetRetry() bool {
+	if x != nil {
+		return x.Retry
+	}
+	return false
+}
+
 type StartArchitectureAnalysisResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Job   *ArchitectureJob       `protobuf:"bytes,1,opt,name=job,proto3" json:"job,omitempty"`
@@ -2470,7 +3745,7 @@ type StartArchitectureAnalysisResponse struct {
 
 func (x *StartArchitectureAnalysisResponse) Reset() {
 	*x = StartArchitectureAnalysisResponse{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[17]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2482,7 +3757,7 @@ func (x *StartArchitectureAnalysisResponse) String() string {
 func (*StartArchitectureAnalysisResponse) ProtoMessage() {}
 
 func (x *StartArchitectureAnalysisResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[17]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2495,7 +3770,7 @@ func (x *StartArchitectureAnalysisResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use StartArchitectureAnalysisResponse.ProtoReflect.Descriptor instead.
 func (*StartArchitectureAnalysisResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{17}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *StartArchitectureAnalysisResponse) GetJob() *ArchitectureJob {
@@ -2521,7 +3796,7 @@ type CancelArchitectureAnalysisRequest struct {
 
 func (x *CancelArchitectureAnalysisRequest) Reset() {
 	*x = CancelArchitectureAnalysisRequest{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[18]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2533,7 +3808,7 @@ func (x *CancelArchitectureAnalysisRequest) String() string {
 func (*CancelArchitectureAnalysisRequest) ProtoMessage() {}
 
 func (x *CancelArchitectureAnalysisRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[18]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2546,7 +3821,7 @@ func (x *CancelArchitectureAnalysisRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use CancelArchitectureAnalysisRequest.ProtoReflect.Descriptor instead.
 func (*CancelArchitectureAnalysisRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{18}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *CancelArchitectureAnalysisRequest) GetJobId() string {
@@ -2565,7 +3840,7 @@ type CancelArchitectureAnalysisResponse struct {
 
 func (x *CancelArchitectureAnalysisResponse) Reset() {
 	*x = CancelArchitectureAnalysisResponse{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[19]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2577,7 +3852,7 @@ func (x *CancelArchitectureAnalysisResponse) String() string {
 func (*CancelArchitectureAnalysisResponse) ProtoMessage() {}
 
 func (x *CancelArchitectureAnalysisResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[19]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2590,7 +3865,7 @@ func (x *CancelArchitectureAnalysisResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use CancelArchitectureAnalysisResponse.ProtoReflect.Descriptor instead.
 func (*CancelArchitectureAnalysisResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{19}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *CancelArchitectureAnalysisResponse) GetJob() *ArchitectureJob {
@@ -2639,14 +3914,29 @@ type ArchitectureCard struct {
 	// The line where a symbol or an endpoint starts.
 	Line uint32 `protobuf:"varint,19,opt,name=line,proto3" json:"line,omitempty"`
 	// The process that the item belongs to. Empty when it is shared or unknown.
-	Process       string `protobuf:"bytes,20,opt,name=process,proto3" json:"process,omitempty"`
+	Process string `protobuf:"bytes,20,opt,name=process,proto3" json:"process,omitempty"`
+	// One sentence in developer terms: the mechanism, the protocol or the pattern. The page shows it
+	// in place of the summary when a person asks for technical detail. Empty when the agent wrote none.
+	Technical string `protobuf:"bytes,21,opt,name=technical,proto3" json:"technical,omitempty"`
+	// True when the item is planned in a blueprint and no code for it exists.
+	Planned bool `protobuf:"varint,22,opt,name=planned,proto3" json:"planned,omitempty"`
+	// The note of a card that changed through a task: what changed on it and why the task needed
+	// it, as the dedicated agent wrote it and the server accepted it. Only the changed card itself
+	// carries a note. Empty without an accepted note; no other sentence takes its place.
+	ChangeNote string `protobuf:"bytes,23,opt,name=change_note,json=changeNote,proto3" json:"change_note,omitempty"`
+	// The newest task that changed a file inside the item. An area that holds a changed card names
+	// the task and carries no note.
+	ChangeTaskId string `protobuf:"bytes,24,opt,name=change_task_id,json=changeTaskId,proto3" json:"change_task_id,omitempty"`
+	// True for a package that the dedicated agent of its repository marked as an outside service.
+	// The label is then the plain name of the service. The server never infers it from a name.
+	Service       bool `protobuf:"varint,25,opt,name=service,proto3" json:"service,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ArchitectureCard) Reset() {
 	*x = ArchitectureCard{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[20]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2658,7 +3948,7 @@ func (x *ArchitectureCard) String() string {
 func (*ArchitectureCard) ProtoMessage() {}
 
 func (x *ArchitectureCard) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[20]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2671,7 +3961,7 @@ func (x *ArchitectureCard) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureCard.ProtoReflect.Descriptor instead.
 func (*ArchitectureCard) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{20}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ArchitectureCard) GetId() string {
@@ -2814,6 +4104,41 @@ func (x *ArchitectureCard) GetProcess() string {
 	return ""
 }
 
+func (x *ArchitectureCard) GetTechnical() string {
+	if x != nil {
+		return x.Technical
+	}
+	return ""
+}
+
+func (x *ArchitectureCard) GetPlanned() bool {
+	if x != nil {
+		return x.Planned
+	}
+	return false
+}
+
+func (x *ArchitectureCard) GetChangeNote() string {
+	if x != nil {
+		return x.ChangeNote
+	}
+	return ""
+}
+
+func (x *ArchitectureCard) GetChangeTaskId() string {
+	if x != nil {
+		return x.ChangeTaskId
+	}
+	return ""
+}
+
+func (x *ArchitectureCard) GetService() bool {
+	if x != nil {
+		return x.Service
+	}
+	return false
+}
+
 // ArchitectureLinkPart counts the connections of one kind inside a link.
 type ArchitectureLinkPart struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -2826,7 +4151,7 @@ type ArchitectureLinkPart struct {
 
 func (x *ArchitectureLinkPart) Reset() {
 	*x = ArchitectureLinkPart{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[21]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2838,7 +4163,7 @@ func (x *ArchitectureLinkPart) String() string {
 func (*ArchitectureLinkPart) ProtoMessage() {}
 
 func (x *ArchitectureLinkPart) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[21]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2851,7 +4176,7 @@ func (x *ArchitectureLinkPart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureLinkPart.ProtoReflect.Descriptor instead.
 func (*ArchitectureLinkPart) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{21}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ArchitectureLinkPart) GetKind() ArchitectureLinkKind {
@@ -2895,7 +4220,7 @@ type ArchitectureLink struct {
 
 func (x *ArchitectureLink) Reset() {
 	*x = ArchitectureLink{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[22]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2907,7 +4232,7 @@ func (x *ArchitectureLink) String() string {
 func (*ArchitectureLink) ProtoMessage() {}
 
 func (x *ArchitectureLink) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[22]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2920,7 +4245,7 @@ func (x *ArchitectureLink) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureLink.ProtoReflect.Descriptor instead.
 func (*ArchitectureLink) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{22}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ArchitectureLink) GetFrom() string {
@@ -2984,7 +4309,7 @@ type ArchitectureCrumb struct {
 
 func (x *ArchitectureCrumb) Reset() {
 	*x = ArchitectureCrumb{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[23]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2996,7 +4321,7 @@ func (x *ArchitectureCrumb) String() string {
 func (*ArchitectureCrumb) ProtoMessage() {}
 
 func (x *ArchitectureCrumb) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[23]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3009,7 +4334,7 @@ func (x *ArchitectureCrumb) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureCrumb.ProtoReflect.Descriptor instead.
 func (*ArchitectureCrumb) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{23}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ArchitectureCrumb) GetId() string {
@@ -3061,7 +4386,7 @@ type ArchitectureBoard struct {
 
 func (x *ArchitectureBoard) Reset() {
 	*x = ArchitectureBoard{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[24]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3073,7 +4398,7 @@ func (x *ArchitectureBoard) String() string {
 func (*ArchitectureBoard) ProtoMessage() {}
 
 func (x *ArchitectureBoard) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[24]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3086,7 +4411,7 @@ func (x *ArchitectureBoard) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureBoard.ProtoReflect.Descriptor instead.
 func (*ArchitectureBoard) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{24}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ArchitectureBoard) GetGraphId() string {
@@ -3184,7 +4509,7 @@ type GetArchitectureGraphRequest struct {
 
 func (x *GetArchitectureGraphRequest) Reset() {
 	*x = GetArchitectureGraphRequest{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[25]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3196,7 +4521,7 @@ func (x *GetArchitectureGraphRequest) String() string {
 func (*GetArchitectureGraphRequest) ProtoMessage() {}
 
 func (x *GetArchitectureGraphRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[25]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3209,7 +4534,7 @@ func (x *GetArchitectureGraphRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArchitectureGraphRequest.ProtoReflect.Descriptor instead.
 func (*GetArchitectureGraphRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{25}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *GetArchitectureGraphRequest) GetRepositoryId() string {
@@ -3243,7 +4568,7 @@ type ArchitectureEvidence struct {
 
 func (x *ArchitectureEvidence) Reset() {
 	*x = ArchitectureEvidence{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[26]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3255,7 +4580,7 @@ func (x *ArchitectureEvidence) String() string {
 func (*ArchitectureEvidence) ProtoMessage() {}
 
 func (x *ArchitectureEvidence) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[26]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3268,7 +4593,7 @@ func (x *ArchitectureEvidence) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureEvidence.ProtoReflect.Descriptor instead.
 func (*ArchitectureEvidence) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{26}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ArchitectureEvidence) GetPath() string {
@@ -3308,17 +4633,19 @@ func (x *ArchitectureEvidence) GetNote() string {
 
 // ArchitectureTourStop is one stop of the guided tour.
 type ArchitectureTourStop struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ItemId        string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
-	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	Note          string                 `protobuf:"bytes,3,opt,name=note,proto3" json:"note,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	ItemId string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	Title  string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Note   string                 `protobuf:"bytes,3,opt,name=note,proto3" json:"note,omitempty"`
+	// The correction of the person that changed this stop. Empty when no correction changed it.
+	CorrectionId  string `protobuf:"bytes,4,opt,name=correction_id,json=correctionId,proto3" json:"correction_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ArchitectureTourStop) Reset() {
 	*x = ArchitectureTourStop{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[27]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3330,7 +4657,7 @@ func (x *ArchitectureTourStop) String() string {
 func (*ArchitectureTourStop) ProtoMessage() {}
 
 func (x *ArchitectureTourStop) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[27]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3343,7 +4670,7 @@ func (x *ArchitectureTourStop) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureTourStop.ProtoReflect.Descriptor instead.
 func (*ArchitectureTourStop) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{27}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ArchitectureTourStop) GetItemId() string {
@@ -3367,6 +4694,13 @@ func (x *ArchitectureTourStop) GetNote() string {
 	return ""
 }
 
+func (x *ArchitectureTourStop) GetCorrectionId() string {
+	if x != nil {
+		return x.CorrectionId
+	}
+	return ""
+}
+
 // ArchitectureFlowStep is one step of a flow.
 type ArchitectureFlowStep struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
@@ -3383,15 +4717,17 @@ type ArchitectureFlowStep struct {
 	// The source that supports the step.
 	Evidence []*ArchitectureEvidence `protobuf:"bytes,6,rep,name=evidence,proto3" json:"evidence,omitempty"`
 	// A short label of the item, so that the page can list the steps without reading each item.
-	Label         string `protobuf:"bytes,7,opt,name=label,proto3" json:"label,omitempty"`
-	Process       string `protobuf:"bytes,8,opt,name=process,proto3" json:"process,omitempty"`
+	Label   string `protobuf:"bytes,7,opt,name=label,proto3" json:"label,omitempty"`
+	Process string `protobuf:"bytes,8,opt,name=process,proto3" json:"process,omitempty"`
+	// The correction of the person that changed this step. Empty when no correction changed it.
+	CorrectionId  string `protobuf:"bytes,9,opt,name=correction_id,json=correctionId,proto3" json:"correction_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ArchitectureFlowStep) Reset() {
 	*x = ArchitectureFlowStep{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[28]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3403,7 +4739,7 @@ func (x *ArchitectureFlowStep) String() string {
 func (*ArchitectureFlowStep) ProtoMessage() {}
 
 func (x *ArchitectureFlowStep) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[28]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3416,7 +4752,7 @@ func (x *ArchitectureFlowStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureFlowStep.ProtoReflect.Descriptor instead.
 func (*ArchitectureFlowStep) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{28}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *ArchitectureFlowStep) GetItemId() string {
@@ -3475,6 +4811,13 @@ func (x *ArchitectureFlowStep) GetProcess() string {
 	return ""
 }
 
+func (x *ArchitectureFlowStep) GetCorrectionId() string {
+	if x != nil {
+		return x.CorrectionId
+	}
+	return ""
+}
+
 // ArchitectureFlow walks one path through the graph, such as a request from a screen to a store.
 type ArchitectureFlow struct {
 	state       protoimpl.MessageState  `protogen:"open.v1"`
@@ -3483,14 +4826,18 @@ type ArchitectureFlow struct {
 	Description string                  `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
 	Steps       []*ArchitectureFlowStep `protobuf:"bytes,4,rep,name=steps,proto3" json:"steps,omitempty"`
 	// Who wrote the flow: `agent`, `traced` when the server followed observed connections, or `person`.
-	Origin        string `protobuf:"bytes,5,opt,name=origin,proto3" json:"origin,omitempty"`
+	Origin string `protobuf:"bytes,5,opt,name=origin,proto3" json:"origin,omitempty"`
+	// For a flow that a person saved, the correction that keeps it.
+	CorrectionId string `protobuf:"bytes,6,opt,name=correction_id,json=correctionId,proto3" json:"correction_id,omitempty"`
+	// For a flow that a person saved, how many of its steps point at code that is gone. They are left out.
+	DroppedSteps  uint32 `protobuf:"varint,7,opt,name=dropped_steps,json=droppedSteps,proto3" json:"dropped_steps,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ArchitectureFlow) Reset() {
 	*x = ArchitectureFlow{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[29]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3502,7 +4849,7 @@ func (x *ArchitectureFlow) String() string {
 func (*ArchitectureFlow) ProtoMessage() {}
 
 func (x *ArchitectureFlow) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[29]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3515,7 +4862,7 @@ func (x *ArchitectureFlow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureFlow.ProtoReflect.Descriptor instead.
 func (*ArchitectureFlow) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{29}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ArchitectureFlow) GetId() string {
@@ -3553,6 +4900,20 @@ func (x *ArchitectureFlow) GetOrigin() string {
 	return ""
 }
 
+func (x *ArchitectureFlow) GetCorrectionId() string {
+	if x != nil {
+		return x.CorrectionId
+	}
+	return ""
+}
+
+func (x *ArchitectureFlow) GetDroppedSteps() uint32 {
+	if x != nil {
+		return x.DroppedSteps
+	}
+	return 0
+}
+
 // ArchitectureEntryPoint is a place where a process starts or where work enters the system.
 type ArchitectureEntryPoint struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
@@ -3568,7 +4929,7 @@ type ArchitectureEntryPoint struct {
 
 func (x *ArchitectureEntryPoint) Reset() {
 	*x = ArchitectureEntryPoint{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[30]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3580,7 +4941,7 @@ func (x *ArchitectureEntryPoint) String() string {
 func (*ArchitectureEntryPoint) ProtoMessage() {}
 
 func (x *ArchitectureEntryPoint) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[30]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3593,7 +4954,7 @@ func (x *ArchitectureEntryPoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureEntryPoint.ProtoReflect.Descriptor instead.
 func (*ArchitectureEntryPoint) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{30}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *ArchitectureEntryPoint) GetItemId() string {
@@ -3637,16 +4998,23 @@ type ArchitectureScreen struct {
 	// The file that draws the screen.
 	ItemId string `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
 	// The address of the screen inside the product. Empty when unknown.
-	Route         string `protobuf:"bytes,2,opt,name=route,proto3" json:"route,omitempty"`
-	Label         string `protobuf:"bytes,3,opt,name=label,proto3" json:"label,omitempty"`
-	Path          string `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
+	Route string `protobuf:"bytes,2,opt,name=route,proto3" json:"route,omitempty"`
+	Label string `protobuf:"bytes,3,opt,name=label,proto3" json:"label,omitempty"`
+	Path  string `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
+	// A short walkthrough of what lies behind the screen: the screen, the first request that it
+	// makes, the code that answers the request, and the data or outside service where the request
+	// ends. Each step carries the evidence of its connection. Absent when the scan observed no
+	// connection that leaves the screen.
+	Walkthrough *ArchitectureFlow `protobuf:"bytes,5,opt,name=walkthrough,proto3" json:"walkthrough,omitempty"`
+	// Everything behind the screen that observed connections reach, nearest first, at most 40 items.
+	Behind        []string `protobuf:"bytes,6,rep,name=behind,proto3" json:"behind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ArchitectureScreen) Reset() {
 	*x = ArchitectureScreen{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[31]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3658,7 +5026,7 @@ func (x *ArchitectureScreen) String() string {
 func (*ArchitectureScreen) ProtoMessage() {}
 
 func (x *ArchitectureScreen) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[31]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3671,7 +5039,7 @@ func (x *ArchitectureScreen) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureScreen.ProtoReflect.Descriptor instead.
 func (*ArchitectureScreen) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{31}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ArchitectureScreen) GetItemId() string {
@@ -3702,6 +5070,20 @@ func (x *ArchitectureScreen) GetPath() string {
 	return ""
 }
 
+func (x *ArchitectureScreen) GetWalkthrough() *ArchitectureFlow {
+	if x != nil {
+		return x.Walkthrough
+	}
+	return nil
+}
+
+func (x *ArchitectureScreen) GetBehind() []string {
+	if x != nil {
+		return x.Behind
+	}
+	return nil
+}
+
 // ArchitectureFinding is one thing about the health of the code that a person can act on.
 type ArchitectureFinding struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -3713,16 +5095,21 @@ type ArchitectureFinding struct {
 	Severity uint32 `protobuf:"varint,3,opt,name=severity,proto3" json:"severity,omitempty"`
 	Title    string `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
 	// What is wrong and what to do about it.
-	Detail        string                  `protobuf:"bytes,5,opt,name=detail,proto3" json:"detail,omitempty"`
-	ItemIds       []string                `protobuf:"bytes,6,rep,name=item_ids,json=itemIds,proto3" json:"item_ids,omitempty"`
-	Evidence      []*ArchitectureEvidence `protobuf:"bytes,7,rep,name=evidence,proto3" json:"evidence,omitempty"`
+	Detail   string                  `protobuf:"bytes,5,opt,name=detail,proto3" json:"detail,omitempty"`
+	ItemIds  []string                `protobuf:"bytes,6,rep,name=item_ids,json=itemIds,proto3" json:"item_ids,omitempty"`
+	Evidence []*ArchitectureEvidence `protobuf:"bytes,7,rep,name=evidence,proto3" json:"evidence,omitempty"`
+	// True when the person marked the finding as not a problem. A dismissed finding is listed apart
+	// and counts nowhere.
+	Dismissed bool `protobuf:"varint,8,opt,name=dismissed,proto3" json:"dismissed,omitempty"`
+	// The correction that dismissed the finding. Removing it brings the finding back.
+	DismissalId   string `protobuf:"bytes,9,opt,name=dismissal_id,json=dismissalId,proto3" json:"dismissal_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ArchitectureFinding) Reset() {
 	*x = ArchitectureFinding{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[32]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3734,7 +5121,7 @@ func (x *ArchitectureFinding) String() string {
 func (*ArchitectureFinding) ProtoMessage() {}
 
 func (x *ArchitectureFinding) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[32]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3747,7 +5134,7 @@ func (x *ArchitectureFinding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureFinding.ProtoReflect.Descriptor instead.
 func (*ArchitectureFinding) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{32}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *ArchitectureFinding) GetId() string {
@@ -3799,22 +5186,48 @@ func (x *ArchitectureFinding) GetEvidence() []*ArchitectureEvidence {
 	return nil
 }
 
-// ArchitectureChange is one file that changed since the previous graph or since the last commit.
+func (x *ArchitectureFinding) GetDismissed() bool {
+	if x != nil {
+		return x.Dismissed
+	}
+	return false
+}
+
+func (x *ArchitectureFinding) GetDismissalId() string {
+	if x != nil {
+		return x.DismissalId
+	}
+	return ""
+}
+
+// ArchitectureChange is one file that changed since the previous graph or since the last commit,
+// or one route whose handler a task's commit changed.
 type ArchitectureChange struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	ItemId string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
-	Path   string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	// The file. For a route, the file of its handler.
+	Path string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
 	// The change in lower case: added, changed, renamed, deleted or uncommitted.
 	Change string `protobuf:"bytes,3,opt,name=change,proto3" json:"change,omitempty"`
 	// The area that holds the file.
-	AreaId        string `protobuf:"bytes,4,opt,name=area_id,json=areaId,proto3" json:"area_id,omitempty"`
+	AreaId string `protobuf:"bytes,4,opt,name=area_id,json=areaId,proto3" json:"area_id,omitempty"`
+	// The task of a team whose recorded commit touched the file between the two scans. Empty when
+	// no task explains the change, such as an uncommitted file.
+	TaskId string `protobuf:"bytes,5,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	// The note of the changed card that the dedicated agent wrote and the server accepted: what
+	// changed on it and why the task needed it. Empty without an accepted note.
+	Note string `protobuf:"bytes,6,opt,name=note,proto3" json:"note,omitempty"`
+	// The route, written as its method and address, when the change is a route; item_id then names
+	// the route. A route is listed only when the newest commit of a task that touched its file
+	// changed the lines of its handler. Empty for a file.
+	Route         string `protobuf:"bytes,7,opt,name=route,proto3" json:"route,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ArchitectureChange) Reset() {
 	*x = ArchitectureChange{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[33]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3826,7 +5239,7 @@ func (x *ArchitectureChange) String() string {
 func (*ArchitectureChange) ProtoMessage() {}
 
 func (x *ArchitectureChange) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[33]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3839,7 +5252,7 @@ func (x *ArchitectureChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureChange.ProtoReflect.Descriptor instead.
 func (*ArchitectureChange) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{33}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *ArchitectureChange) GetItemId() string {
@@ -3870,6 +5283,129 @@ func (x *ArchitectureChange) GetAreaId() string {
 	return ""
 }
 
+func (x *ArchitectureChange) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *ArchitectureChange) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+func (x *ArchitectureChange) GetRoute() string {
+	if x != nil {
+		return x.Route
+	}
+	return ""
+}
+
+// ArchitectureWork is one task of a team that explains recent changes. Its words come from the
+// task's own record on the Board, never from the agent of the map.
+type ArchitectureWork struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	TaskId string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	// The task's label within its project, such as 3.2.
+	Label string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	// The task's title.
+	Title string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	// What the person asked for, in the person's own words, shortened to one sentence: the brief of
+	// a task that the person added on the Board. Empty when nobody asked, such as for a task that a
+	// lead planned; the sprint goal is the lead's words and never appears here.
+	Asked string `protobuf:"bytes,4,opt,name=asked,proto3" json:"asked,omitempty"`
+	// What was done: the first sentence of the task's last summary.
+	Done string `protobuf:"bytes,5,opt,name=done,proto3" json:"done,omitempty"`
+	// The task's commits between the two scans, newest first.
+	Commits []string `protobuf:"bytes,6,rep,name=commits,proto3" json:"commits,omitempty"`
+	// How many recent changes the task explains.
+	Changes       uint32 `protobuf:"varint,7,opt,name=changes,proto3" json:"changes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchitectureWork) Reset() {
+	*x = ArchitectureWork{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchitectureWork) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchitectureWork) ProtoMessage() {}
+
+func (x *ArchitectureWork) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchitectureWork.ProtoReflect.Descriptor instead.
+func (*ArchitectureWork) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *ArchitectureWork) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *ArchitectureWork) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *ArchitectureWork) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *ArchitectureWork) GetAsked() string {
+	if x != nil {
+		return x.Asked
+	}
+	return ""
+}
+
+func (x *ArchitectureWork) GetDone() string {
+	if x != nil {
+		return x.Done
+	}
+	return ""
+}
+
+func (x *ArchitectureWork) GetCommits() []string {
+	if x != nil {
+		return x.Commits
+	}
+	return nil
+}
+
+func (x *ArchitectureWork) GetChanges() uint32 {
+	if x != nil {
+		return x.Changes
+	}
+	return 0
+}
+
 // ArchitectureCorrection is one correction of the person. It belongs to the repository and applies
 // to every later graph in which its items still exist.
 type ArchitectureCorrection struct {
@@ -3884,14 +5420,28 @@ type ArchitectureCorrection struct {
 	LinkKind  ArchitectureLinkKind   `protobuf:"varint,7,opt,name=link_kind,json=linkKind,proto3,enum=lgtm.v1.ArchitectureLinkKind" json:"link_kind,omitempty"`
 	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	// False when the newest graph no longer holds an item of the correction. It is kept and not applied.
-	Applied       bool `protobuf:"varint,9,opt,name=applied,proto3" json:"applied,omitempty"`
+	Applied bool `protobuf:"varint,9,opt,name=applied,proto3" json:"applied,omitempty"`
+	// The steps of a saved flow, from 2 to 24.
+	Steps []*ArchitectureSavedStep `protobuf:"bytes,10,rep,name=steps,proto3" json:"steps,omitempty"`
+	// What the item offered when the person wrote a rename, a description or a note of a file or a
+	// route: the hash of its exports and routes, or of the route itself. The server sets it.
+	Signature string `protobuf:"bytes,11,opt,name=signature,proto3" json:"signature,omitempty"`
+	// True when the item changed what it offers since the correction was written, so the person may
+	// want to check that the correction still fits. The correction stays applied.
+	NeedsReview bool `protobuf:"varint,12,opt,name=needs_review,json=needsReview,proto3" json:"needs_review,omitempty"`
+	// The flow of a changed step.
+	FlowId string `protobuf:"bytes,13,opt,name=flow_id,json=flowId,proto3" json:"flow_id,omitempty"`
+	// The position from zero of a changed step of a flow or of a changed stop of the tour.
+	Step uint32 `protobuf:"varint,14,opt,name=step,proto3" json:"step,omitempty"`
+	// The title of a changed stop of the tour. One line of at most 120 bytes.
+	Title         string `protobuf:"bytes,15,opt,name=title,proto3" json:"title,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ArchitectureCorrection) Reset() {
 	*x = ArchitectureCorrection{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[34]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3903,7 +5453,7 @@ func (x *ArchitectureCorrection) String() string {
 func (*ArchitectureCorrection) ProtoMessage() {}
 
 func (x *ArchitectureCorrection) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[34]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3916,7 +5466,7 @@ func (x *ArchitectureCorrection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureCorrection.ProtoReflect.Descriptor instead.
 func (*ArchitectureCorrection) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{34}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *ArchitectureCorrection) GetId() string {
@@ -3982,6 +5532,102 @@ func (x *ArchitectureCorrection) GetApplied() bool {
 	return false
 }
 
+func (x *ArchitectureCorrection) GetSteps() []*ArchitectureSavedStep {
+	if x != nil {
+		return x.Steps
+	}
+	return nil
+}
+
+func (x *ArchitectureCorrection) GetSignature() string {
+	if x != nil {
+		return x.Signature
+	}
+	return ""
+}
+
+func (x *ArchitectureCorrection) GetNeedsReview() bool {
+	if x != nil {
+		return x.NeedsReview
+	}
+	return false
+}
+
+func (x *ArchitectureCorrection) GetFlowId() string {
+	if x != nil {
+		return x.FlowId
+	}
+	return ""
+}
+
+func (x *ArchitectureCorrection) GetStep() uint32 {
+	if x != nil {
+		return x.Step
+	}
+	return 0
+}
+
+func (x *ArchitectureCorrection) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+// ArchitectureSavedStep is one step of a flow that a person saved.
+type ArchitectureSavedStep struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	ItemId string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	// What happens at this step. At most 400 bytes.
+	Note          string `protobuf:"bytes,2,opt,name=note,proto3" json:"note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchitectureSavedStep) Reset() {
+	*x = ArchitectureSavedStep{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchitectureSavedStep) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchitectureSavedStep) ProtoMessage() {}
+
+func (x *ArchitectureSavedStep) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchitectureSavedStep.ProtoReflect.Descriptor instead.
+func (*ArchitectureSavedStep) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{49}
+}
+
+func (x *ArchitectureSavedStep) GetItemId() string {
+	if x != nil {
+		return x.ItemId
+	}
+	return ""
+}
+
+func (x *ArchitectureSavedStep) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
 // ArchitectureGraph is what a saved graph says about the whole repository.
 type ArchitectureGraph struct {
 	state       protoimpl.MessageState    `protogen:"open.v1"`
@@ -3995,14 +5641,18 @@ type ArchitectureGraph struct {
 	RecentChanges []*ArchitectureChange     `protobuf:"bytes,7,rep,name=recent_changes,json=recentChanges,proto3" json:"recent_changes,omitempty"`
 	Corrections   []*ArchitectureCorrection `protobuf:"bytes,8,rep,name=corrections,proto3" json:"corrections,omitempty"`
 	// The processes of the repository, such as website, server and client.
-	Processes     []*ArchitectureProcess `protobuf:"bytes,9,rep,name=processes,proto3" json:"processes,omitempty"`
+	Processes []*ArchitectureProcess `protobuf:"bytes,9,rep,name=processes,proto3" json:"processes,omitempty"`
+	// What each health check read and how many findings it raised, in the order of the checks.
+	Checks []*ArchitectureHealthCheck `protobuf:"bytes,10,rep,name=checks,proto3" json:"checks,omitempty"`
+	// The tasks that explain recent changes, the task of the newest commit first. At most 50.
+	RecentWork    []*ArchitectureWork `protobuf:"bytes,11,rep,name=recent_work,json=recentWork,proto3" json:"recent_work,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ArchitectureGraph) Reset() {
 	*x = ArchitectureGraph{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[35]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4014,7 +5664,7 @@ func (x *ArchitectureGraph) String() string {
 func (*ArchitectureGraph) ProtoMessage() {}
 
 func (x *ArchitectureGraph) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[35]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4027,7 +5677,7 @@ func (x *ArchitectureGraph) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureGraph.ProtoReflect.Descriptor instead.
 func (*ArchitectureGraph) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{35}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *ArchitectureGraph) GetInfo() *ArchitectureGraphInfo {
@@ -4093,6 +5743,92 @@ func (x *ArchitectureGraph) GetProcesses() []*ArchitectureProcess {
 	return nil
 }
 
+func (x *ArchitectureGraph) GetChecks() []*ArchitectureHealthCheck {
+	if x != nil {
+		return x.Checks
+	}
+	return nil
+}
+
+func (x *ArchitectureGraph) GetRecentWork() []*ArchitectureWork {
+	if x != nil {
+		return x.RecentWork
+	}
+	return nil
+}
+
+// ArchitectureHealthCheck says how much one health check had to look at.
+type ArchitectureHealthCheck struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The kind of the findings that the check raises, such as `large_file`.
+	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	// How many things the check read, and what they are: `files`, `imports`, `calls`, `endpoints` or `connections`.
+	Checked uint32 `protobuf:"varint,2,opt,name=checked,proto3" json:"checked,omitempty"`
+	Unit    string `protobuf:"bytes,3,opt,name=unit,proto3" json:"unit,omitempty"`
+	// The findings of the check that are not dismissed.
+	Found         uint32 `protobuf:"varint,4,opt,name=found,proto3" json:"found,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchitectureHealthCheck) Reset() {
+	*x = ArchitectureHealthCheck{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[51]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchitectureHealthCheck) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchitectureHealthCheck) ProtoMessage() {}
+
+func (x *ArchitectureHealthCheck) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[51]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchitectureHealthCheck.ProtoReflect.Descriptor instead.
+func (*ArchitectureHealthCheck) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{51}
+}
+
+func (x *ArchitectureHealthCheck) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *ArchitectureHealthCheck) GetChecked() uint32 {
+	if x != nil {
+		return x.Checked
+	}
+	return 0
+}
+
+func (x *ArchitectureHealthCheck) GetUnit() string {
+	if x != nil {
+		return x.Unit
+	}
+	return ""
+}
+
+func (x *ArchitectureHealthCheck) GetFound() uint32 {
+	if x != nil {
+		return x.Found
+	}
+	return 0
+}
+
 // ArchitectureProcess is one program of the repository that runs on its own.
 type ArchitectureProcess struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -4109,7 +5845,7 @@ type ArchitectureProcess struct {
 
 func (x *ArchitectureProcess) Reset() {
 	*x = ArchitectureProcess{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[36]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4121,7 +5857,7 @@ func (x *ArchitectureProcess) String() string {
 func (*ArchitectureProcess) ProtoMessage() {}
 
 func (x *ArchitectureProcess) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[36]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4134,7 +5870,7 @@ func (x *ArchitectureProcess) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureProcess.ProtoReflect.Descriptor instead.
 func (*ArchitectureProcess) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{36}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *ArchitectureProcess) GetId() string {
@@ -4174,7 +5910,7 @@ type GetArchitectureGraphResponse struct {
 
 func (x *GetArchitectureGraphResponse) Reset() {
 	*x = GetArchitectureGraphResponse{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[37]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4186,7 +5922,7 @@ func (x *GetArchitectureGraphResponse) String() string {
 func (*GetArchitectureGraphResponse) ProtoMessage() {}
 
 func (x *GetArchitectureGraphResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[37]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4199,7 +5935,7 @@ func (x *GetArchitectureGraphResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArchitectureGraphResponse.ProtoReflect.Descriptor instead.
 func (*GetArchitectureGraphResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{37}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *GetArchitectureGraphResponse) GetGraph() *ArchitectureGraph {
@@ -4220,13 +5956,18 @@ type GetArchitectureBoardRequest struct {
 	HiddenKinds []ArchitectureLinkKind `protobuf:"varint,4,rep,packed,name=hidden_kinds,json=hiddenKinds,proto3,enum=lgtm.v1.ArchitectureLinkKind" json:"hidden_kinds,omitempty"`
 	// The statuses to leave out, such as tests and generated files.
 	HiddenStatuses []ArchitectureStatus `protobuf:"varint,5,rep,packed,name=hidden_statuses,json=hiddenStatuses,proto3,enum=lgtm.v1.ArchitectureStatus" json:"hidden_statuses,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// A focused board: when set, the board holds exactly these items, in this order, and the
+	// connections among them, such as the items of an answer or the steps behind a screen. item_id
+	// and page are then ignored. At most 48 items; references that the graph does not hold are
+	// left out.
+	ItemIds       []string `protobuf:"bytes,6,rep,name=item_ids,json=itemIds,proto3" json:"item_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetArchitectureBoardRequest) Reset() {
 	*x = GetArchitectureBoardRequest{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[38]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4238,7 +5979,7 @@ func (x *GetArchitectureBoardRequest) String() string {
 func (*GetArchitectureBoardRequest) ProtoMessage() {}
 
 func (x *GetArchitectureBoardRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[38]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4251,7 +5992,7 @@ func (x *GetArchitectureBoardRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArchitectureBoardRequest.ProtoReflect.Descriptor instead.
 func (*GetArchitectureBoardRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{38}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *GetArchitectureBoardRequest) GetGraphId() string {
@@ -4289,6 +6030,13 @@ func (x *GetArchitectureBoardRequest) GetHiddenStatuses() []ArchitectureStatus {
 	return nil
 }
 
+func (x *GetArchitectureBoardRequest) GetItemIds() []string {
+	if x != nil {
+		return x.ItemIds
+	}
+	return nil
+}
+
 type GetArchitectureBoardResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Board         *ArchitectureBoard     `protobuf:"bytes,1,opt,name=board,proto3" json:"board,omitempty"`
@@ -4298,7 +6046,7 @@ type GetArchitectureBoardResponse struct {
 
 func (x *GetArchitectureBoardResponse) Reset() {
 	*x = GetArchitectureBoardResponse{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[39]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4310,7 +6058,7 @@ func (x *GetArchitectureBoardResponse) String() string {
 func (*GetArchitectureBoardResponse) ProtoMessage() {}
 
 func (x *GetArchitectureBoardResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[39]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4323,7 +6071,7 @@ func (x *GetArchitectureBoardResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArchitectureBoardResponse.ProtoReflect.Descriptor instead.
 func (*GetArchitectureBoardResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{39}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *GetArchitectureBoardResponse) GetBoard() *ArchitectureBoard {
@@ -4343,7 +6091,7 @@ type GetArchitectureItemRequest struct {
 
 func (x *GetArchitectureItemRequest) Reset() {
 	*x = GetArchitectureItemRequest{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[40]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4355,7 +6103,7 @@ func (x *GetArchitectureItemRequest) String() string {
 func (*GetArchitectureItemRequest) ProtoMessage() {}
 
 func (x *GetArchitectureItemRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[40]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4368,7 +6116,7 @@ func (x *GetArchitectureItemRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArchitectureItemRequest.ProtoReflect.Descriptor instead.
 func (*GetArchitectureItemRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{40}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *GetArchitectureItemRequest) GetGraphId() string {
@@ -4398,7 +6146,7 @@ type ArchitectureNeighbor struct {
 
 func (x *ArchitectureNeighbor) Reset() {
 	*x = ArchitectureNeighbor{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[41]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4410,7 +6158,7 @@ func (x *ArchitectureNeighbor) String() string {
 func (*ArchitectureNeighbor) ProtoMessage() {}
 
 func (x *ArchitectureNeighbor) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[41]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4423,7 +6171,7 @@ func (x *ArchitectureNeighbor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureNeighbor.ProtoReflect.Descriptor instead.
 func (*ArchitectureNeighbor) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{41}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *ArchitectureNeighbor) GetCard() *ArchitectureCard {
@@ -4481,14 +6229,17 @@ type ArchitectureItem struct {
 	// The flows that pass through the item.
 	FlowIds []string `protobuf:"bytes,16,rep,name=flow_ids,json=flowIds,proto3" json:"flow_ids,omitempty"`
 	// Who wrote the label and the summary: `agent`, `scan` or `person`.
-	DescribedBy   string `protobuf:"bytes,17,opt,name=described_by,json=describedBy,proto3" json:"described_by,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	DescribedBy string `protobuf:"bytes,17,opt,name=described_by,json=describedBy,proto3" json:"described_by,omitempty"`
+	// True when the item changed what it offers, such as the exports or the routes of a file, since the
+	// agent wrote its description. The description is shown until the agent writes a new one.
+	DescriptionOutdated bool `protobuf:"varint,18,opt,name=description_outdated,json=descriptionOutdated,proto3" json:"description_outdated,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *ArchitectureItem) Reset() {
 	*x = ArchitectureItem{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[42]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4500,7 +6251,7 @@ func (x *ArchitectureItem) String() string {
 func (*ArchitectureItem) ProtoMessage() {}
 
 func (x *ArchitectureItem) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[42]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4513,7 +6264,7 @@ func (x *ArchitectureItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureItem.ProtoReflect.Descriptor instead.
 func (*ArchitectureItem) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{42}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *ArchitectureItem) GetCard() *ArchitectureCard {
@@ -4635,6 +6386,13 @@ func (x *ArchitectureItem) GetDescribedBy() string {
 	return ""
 }
 
+func (x *ArchitectureItem) GetDescriptionOutdated() bool {
+	if x != nil {
+		return x.DescriptionOutdated
+	}
+	return false
+}
+
 type GetArchitectureItemResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Item          *ArchitectureItem      `protobuf:"bytes,1,opt,name=item,proto3" json:"item,omitempty"`
@@ -4644,7 +6402,7 @@ type GetArchitectureItemResponse struct {
 
 func (x *GetArchitectureItemResponse) Reset() {
 	*x = GetArchitectureItemResponse{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[43]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4656,7 +6414,7 @@ func (x *GetArchitectureItemResponse) String() string {
 func (*GetArchitectureItemResponse) ProtoMessage() {}
 
 func (x *GetArchitectureItemResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[43]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4669,7 +6427,7 @@ func (x *GetArchitectureItemResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArchitectureItemResponse.ProtoReflect.Descriptor instead.
 func (*GetArchitectureItemResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{43}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *GetArchitectureItemResponse) GetItem() *ArchitectureItem {
@@ -4692,7 +6450,7 @@ type GetArchitectureConnectionRequest struct {
 
 func (x *GetArchitectureConnectionRequest) Reset() {
 	*x = GetArchitectureConnectionRequest{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[44]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4704,7 +6462,7 @@ func (x *GetArchitectureConnectionRequest) String() string {
 func (*GetArchitectureConnectionRequest) ProtoMessage() {}
 
 func (x *GetArchitectureConnectionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[44]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4717,7 +6475,7 @@ func (x *GetArchitectureConnectionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetArchitectureConnectionRequest.ProtoReflect.Descriptor instead.
 func (*GetArchitectureConnectionRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{44}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *GetArchitectureConnectionRequest) GetGraphId() string {
@@ -4769,7 +6527,7 @@ type ArchitectureConnection struct {
 
 func (x *ArchitectureConnection) Reset() {
 	*x = ArchitectureConnection{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[45]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4781,7 +6539,7 @@ func (x *ArchitectureConnection) String() string {
 func (*ArchitectureConnection) ProtoMessage() {}
 
 func (x *ArchitectureConnection) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[45]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4794,7 +6552,7 @@ func (x *ArchitectureConnection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureConnection.ProtoReflect.Descriptor instead.
 func (*ArchitectureConnection) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{45}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *ArchitectureConnection) GetFrom() *ArchitectureCard {
@@ -4872,7 +6630,7 @@ type GetArchitectureConnectionResponse struct {
 
 func (x *GetArchitectureConnectionResponse) Reset() {
 	*x = GetArchitectureConnectionResponse{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[46]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4884,7 +6642,7 @@ func (x *GetArchitectureConnectionResponse) String() string {
 func (*GetArchitectureConnectionResponse) ProtoMessage() {}
 
 func (x *GetArchitectureConnectionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[46]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4897,7 +6655,7 @@ func (x *GetArchitectureConnectionResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use GetArchitectureConnectionResponse.ProtoReflect.Descriptor instead.
 func (*GetArchitectureConnectionResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{46}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *GetArchitectureConnectionResponse) GetConnections() []*ArchitectureConnection {
@@ -4941,7 +6699,7 @@ type SearchArchitectureRequest struct {
 
 func (x *SearchArchitectureRequest) Reset() {
 	*x = SearchArchitectureRequest{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[47]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4953,7 +6711,7 @@ func (x *SearchArchitectureRequest) String() string {
 func (*SearchArchitectureRequest) ProtoMessage() {}
 
 func (x *SearchArchitectureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[47]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4966,7 +6724,7 @@ func (x *SearchArchitectureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchArchitectureRequest.ProtoReflect.Descriptor instead.
 func (*SearchArchitectureRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{47}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *SearchArchitectureRequest) GetGraphId() string {
@@ -5003,7 +6761,7 @@ type ArchitectureHit struct {
 
 func (x *ArchitectureHit) Reset() {
 	*x = ArchitectureHit{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[48]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5015,7 +6773,7 @@ func (x *ArchitectureHit) String() string {
 func (*ArchitectureHit) ProtoMessage() {}
 
 func (x *ArchitectureHit) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[48]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5028,7 +6786,7 @@ func (x *ArchitectureHit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureHit.ProtoReflect.Descriptor instead.
 func (*ArchitectureHit) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{48}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *ArchitectureHit) GetCard() *ArchitectureCard {
@@ -5063,7 +6821,7 @@ type SearchArchitectureResponse struct {
 
 func (x *SearchArchitectureResponse) Reset() {
 	*x = SearchArchitectureResponse{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[49]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5075,7 +6833,7 @@ func (x *SearchArchitectureResponse) String() string {
 func (*SearchArchitectureResponse) ProtoMessage() {}
 
 func (x *SearchArchitectureResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[49]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5088,7 +6846,7 @@ func (x *SearchArchitectureResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchArchitectureResponse.ProtoReflect.Descriptor instead.
 func (*SearchArchitectureResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{49}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *SearchArchitectureResponse) GetHits() []*ArchitectureHit {
@@ -5116,7 +6874,7 @@ type TraceArchitecturePathRequest struct {
 
 func (x *TraceArchitecturePathRequest) Reset() {
 	*x = TraceArchitecturePathRequest{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[50]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5128,7 +6886,7 @@ func (x *TraceArchitecturePathRequest) String() string {
 func (*TraceArchitecturePathRequest) ProtoMessage() {}
 
 func (x *TraceArchitecturePathRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[50]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5141,7 +6899,7 @@ func (x *TraceArchitecturePathRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TraceArchitecturePathRequest.ProtoReflect.Descriptor instead.
 func (*TraceArchitecturePathRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{50}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *TraceArchitecturePathRequest) GetGraphId() string {
@@ -5175,7 +6933,7 @@ type TraceArchitecturePathResponse struct {
 
 func (x *TraceArchitecturePathResponse) Reset() {
 	*x = TraceArchitecturePathResponse{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[51]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5187,7 +6945,7 @@ func (x *TraceArchitecturePathResponse) String() string {
 func (*TraceArchitecturePathResponse) ProtoMessage() {}
 
 func (x *TraceArchitecturePathResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[51]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5200,7 +6958,7 @@ func (x *TraceArchitecturePathResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TraceArchitecturePathResponse.ProtoReflect.Descriptor instead.
 func (*TraceArchitecturePathResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{51}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *TraceArchitecturePathResponse) GetFlow() *ArchitectureFlow {
@@ -5221,7 +6979,7 @@ type SaveArchitectureCorrectionRequest struct {
 
 func (x *SaveArchitectureCorrectionRequest) Reset() {
 	*x = SaveArchitectureCorrectionRequest{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[52]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5233,7 +6991,7 @@ func (x *SaveArchitectureCorrectionRequest) String() string {
 func (*SaveArchitectureCorrectionRequest) ProtoMessage() {}
 
 func (x *SaveArchitectureCorrectionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[52]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5246,7 +7004,7 @@ func (x *SaveArchitectureCorrectionRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use SaveArchitectureCorrectionRequest.ProtoReflect.Descriptor instead.
 func (*SaveArchitectureCorrectionRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{52}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *SaveArchitectureCorrectionRequest) GetRepositoryId() string {
@@ -5272,7 +7030,7 @@ type SaveArchitectureCorrectionResponse struct {
 
 func (x *SaveArchitectureCorrectionResponse) Reset() {
 	*x = SaveArchitectureCorrectionResponse{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[53]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5284,7 +7042,7 @@ func (x *SaveArchitectureCorrectionResponse) String() string {
 func (*SaveArchitectureCorrectionResponse) ProtoMessage() {}
 
 func (x *SaveArchitectureCorrectionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[53]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5297,7 +7055,7 @@ func (x *SaveArchitectureCorrectionResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use SaveArchitectureCorrectionResponse.ProtoReflect.Descriptor instead.
 func (*SaveArchitectureCorrectionResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{53}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *SaveArchitectureCorrectionResponse) GetCorrection() *ArchitectureCorrection {
@@ -5317,7 +7075,7 @@ type RemoveArchitectureCorrectionRequest struct {
 
 func (x *RemoveArchitectureCorrectionRequest) Reset() {
 	*x = RemoveArchitectureCorrectionRequest{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[54]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5329,7 +7087,7 @@ func (x *RemoveArchitectureCorrectionRequest) String() string {
 func (*RemoveArchitectureCorrectionRequest) ProtoMessage() {}
 
 func (x *RemoveArchitectureCorrectionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[54]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5342,7 +7100,7 @@ func (x *RemoveArchitectureCorrectionRequest) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use RemoveArchitectureCorrectionRequest.ProtoReflect.Descriptor instead.
 func (*RemoveArchitectureCorrectionRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{54}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *RemoveArchitectureCorrectionRequest) GetRepositoryId() string {
@@ -5367,7 +7125,7 @@ type RemoveArchitectureCorrectionResponse struct {
 
 func (x *RemoveArchitectureCorrectionResponse) Reset() {
 	*x = RemoveArchitectureCorrectionResponse{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[55]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5379,7 +7137,7 @@ func (x *RemoveArchitectureCorrectionResponse) String() string {
 func (*RemoveArchitectureCorrectionResponse) ProtoMessage() {}
 
 func (x *RemoveArchitectureCorrectionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[55]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5392,7 +7150,7 @@ func (x *RemoveArchitectureCorrectionResponse) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use RemoveArchitectureCorrectionResponse.ProtoReflect.Descriptor instead.
 func (*RemoveArchitectureCorrectionResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{55}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{71}
 }
 
 type AskArchitectureRequest struct {
@@ -5416,7 +7174,7 @@ type AskArchitectureRequest struct {
 
 func (x *AskArchitectureRequest) Reset() {
 	*x = AskArchitectureRequest{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[56]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5428,7 +7186,7 @@ func (x *AskArchitectureRequest) String() string {
 func (*AskArchitectureRequest) ProtoMessage() {}
 
 func (x *AskArchitectureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[56]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5441,7 +7199,7 @@ func (x *AskArchitectureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AskArchitectureRequest.ProtoReflect.Descriptor instead.
 func (*AskArchitectureRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{56}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *AskArchitectureRequest) GetRepositoryId() string {
@@ -5510,7 +7268,7 @@ type AskArchitectureResponse struct {
 
 func (x *AskArchitectureResponse) Reset() {
 	*x = AskArchitectureResponse{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[57]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5522,7 +7280,7 @@ func (x *AskArchitectureResponse) String() string {
 func (*AskArchitectureResponse) ProtoMessage() {}
 
 func (x *AskArchitectureResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[57]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5535,7 +7293,7 @@ func (x *AskArchitectureResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AskArchitectureResponse.ProtoReflect.Descriptor instead.
 func (*AskArchitectureResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{57}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *AskArchitectureResponse) GetChatId() string {
@@ -5552,17 +7310,97 @@ func (x *AskArchitectureResponse) GetAgentId() string {
 	return ""
 }
 
+// ArchitectureExportContents names what an exported page holds besides the areas, the search and
+// the tour. The HTML format reads every part. The JSON format reads only recent_work, and holds the
+// flows, the notes and the findings in any case. A part without data stays out even when it is chosen.
+type ArchitectureExportContents struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The flows and the walkthroughs of the screens.
+	Flows bool `protobuf:"varint,1,opt,name=flows,proto3" json:"flows,omitempty"`
+	// The notes that people wrote on items.
+	Notes bool `protobuf:"varint,2,opt,name=notes,proto3" json:"notes,omitempty"`
+	// The files that changed in recent commits, grouped under the tasks of the teams that explain
+	// them, with the change note of each card. Without it, the file names no task: no identifier,
+	// label, title, sentence or commit of one. The sentences of a task that hold a path of the
+	// computer, a link, a long span of code, or a pasted line of source or of a chat stay out.
+	RecentWork bool `protobuf:"varint,3,opt,name=recent_work,json=recentWork,proto3" json:"recent_work,omitempty"`
+	// The open health findings.
+	Health        bool `protobuf:"varint,4,opt,name=health,proto3" json:"health,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchitectureExportContents) Reset() {
+	*x = ArchitectureExportContents{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[74]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchitectureExportContents) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchitectureExportContents) ProtoMessage() {}
+
+func (x *ArchitectureExportContents) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[74]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchitectureExportContents.ProtoReflect.Descriptor instead.
+func (*ArchitectureExportContents) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{74}
+}
+
+func (x *ArchitectureExportContents) GetFlows() bool {
+	if x != nil {
+		return x.Flows
+	}
+	return false
+}
+
+func (x *ArchitectureExportContents) GetNotes() bool {
+	if x != nil {
+		return x.Notes
+	}
+	return false
+}
+
+func (x *ArchitectureExportContents) GetRecentWork() bool {
+	if x != nil {
+		return x.RecentWork
+	}
+	return false
+}
+
+func (x *ArchitectureExportContents) GetHealth() bool {
+	if x != nil {
+		return x.Health
+	}
+	return false
+}
+
 type ExportArchitectureRequest struct {
-	state         protoimpl.MessageState   `protogen:"open.v1"`
-	GraphId       string                   `protobuf:"bytes,1,opt,name=graph_id,json=graphId,proto3" json:"graph_id,omitempty"`
-	Format        ArchitectureExportFormat `protobuf:"varint,2,opt,name=format,proto3,enum=lgtm.v1.ArchitectureExportFormat" json:"format,omitempty"`
+	state   protoimpl.MessageState   `protogen:"open.v1"`
+	GraphId string                   `protobuf:"bytes,1,opt,name=graph_id,json=graphId,proto3" json:"graph_id,omitempty"`
+	Format  ArchitectureExportFormat `protobuf:"varint,2,opt,name=format,proto3,enum=lgtm.v1.ArchitectureExportFormat" json:"format,omitempty"`
+	// What a page or a JSON file holds. Absent means none of the optional parts.
+	Contents      *ArchitectureExportContents `protobuf:"bytes,3,opt,name=contents,proto3" json:"contents,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ExportArchitectureRequest) Reset() {
 	*x = ExportArchitectureRequest{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[58]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5574,7 +7412,7 @@ func (x *ExportArchitectureRequest) String() string {
 func (*ExportArchitectureRequest) ProtoMessage() {}
 
 func (x *ExportArchitectureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[58]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5587,7 +7425,7 @@ func (x *ExportArchitectureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportArchitectureRequest.ProtoReflect.Descriptor instead.
 func (*ExportArchitectureRequest) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{58}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *ExportArchitectureRequest) GetGraphId() string {
@@ -5604,6 +7442,13 @@ func (x *ExportArchitectureRequest) GetFormat() ArchitectureExportFormat {
 	return ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_UNSPECIFIED
 }
 
+func (x *ExportArchitectureRequest) GetContents() *ArchitectureExportContents {
+	if x != nil {
+		return x.Contents
+	}
+	return nil
+}
+
 // ExportArchitectureResponse is one part of the file. The first part names the file.
 type ExportArchitectureResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -5617,7 +7462,7 @@ type ExportArchitectureResponse struct {
 
 func (x *ExportArchitectureResponse) Reset() {
 	*x = ExportArchitectureResponse{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[59]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5629,7 +7474,7 @@ func (x *ExportArchitectureResponse) String() string {
 func (*ExportArchitectureResponse) ProtoMessage() {}
 
 func (x *ExportArchitectureResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[59]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5642,7 +7487,7 @@ func (x *ExportArchitectureResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportArchitectureResponse.ProtoReflect.Descriptor instead.
 func (*ExportArchitectureResponse) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{59}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *ExportArchitectureResponse) GetData() []byte {
@@ -5686,14 +7531,16 @@ type ArchitecturePlanArea struct {
 	// a wildcard also claims the folder of that name. The deepest matching area wins.
 	Paths []string `protobuf:"bytes,8,rep,name=paths,proto3" json:"paths,omitempty"`
 	// Patterns that give files back.
-	Exclude       []string `protobuf:"bytes,9,rep,name=exclude,proto3" json:"exclude,omitempty"`
+	Exclude []string `protobuf:"bytes,9,rep,name=exclude,proto3" json:"exclude,omitempty"`
+	// One sentence in developer terms beside the plain summary. May be empty.
+	Technical     string `protobuf:"bytes,10,opt,name=technical,proto3" json:"technical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ArchitecturePlanArea) Reset() {
 	*x = ArchitecturePlanArea{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[60]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5705,7 +7552,7 @@ func (x *ArchitecturePlanArea) String() string {
 func (*ArchitecturePlanArea) ProtoMessage() {}
 
 func (x *ArchitecturePlanArea) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[60]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5718,7 +7565,7 @@ func (x *ArchitecturePlanArea) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitecturePlanArea.ProtoReflect.Descriptor instead.
 func (*ArchitecturePlanArea) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{60}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *ArchitecturePlanArea) GetId() string {
@@ -5784,6 +7631,13 @@ func (x *ArchitecturePlanArea) GetExclude() []string {
 	return nil
 }
 
+func (x *ArchitecturePlanArea) GetTechnical() string {
+	if x != nil {
+		return x.Technical
+	}
+	return ""
+}
+
 // ArchitecturePlanLink is a connection that the agent states because the scan cannot see it.
 type ArchitecturePlanLink struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -5800,7 +7654,7 @@ type ArchitecturePlanLink struct {
 
 func (x *ArchitecturePlanLink) Reset() {
 	*x = ArchitecturePlanLink{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[61]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5812,7 +7666,7 @@ func (x *ArchitecturePlanLink) String() string {
 func (*ArchitecturePlanLink) ProtoMessage() {}
 
 func (x *ArchitecturePlanLink) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[61]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5825,7 +7679,7 @@ func (x *ArchitecturePlanLink) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitecturePlanLink.ProtoReflect.Descriptor instead.
 func (*ArchitecturePlanLink) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{61}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *ArchitecturePlanLink) GetFrom() string {
@@ -5876,7 +7730,7 @@ type ArchitecturePlanStep struct {
 
 func (x *ArchitecturePlanStep) Reset() {
 	*x = ArchitecturePlanStep{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[62]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5888,7 +7742,7 @@ func (x *ArchitecturePlanStep) String() string {
 func (*ArchitecturePlanStep) ProtoMessage() {}
 
 func (x *ArchitecturePlanStep) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[62]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5901,7 +7755,7 @@ func (x *ArchitecturePlanStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitecturePlanStep.ProtoReflect.Descriptor instead.
 func (*ArchitecturePlanStep) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{62}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *ArchitecturePlanStep) GetItem() string {
@@ -5938,7 +7792,7 @@ type ArchitecturePlanFlow struct {
 
 func (x *ArchitecturePlanFlow) Reset() {
 	*x = ArchitecturePlanFlow{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[63]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5950,7 +7804,7 @@ func (x *ArchitecturePlanFlow) String() string {
 func (*ArchitecturePlanFlow) ProtoMessage() {}
 
 func (x *ArchitecturePlanFlow) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[63]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5963,7 +7817,7 @@ func (x *ArchitecturePlanFlow) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitecturePlanFlow.ProtoReflect.Descriptor instead.
 func (*ArchitecturePlanFlow) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{63}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *ArchitecturePlanFlow) GetId() string {
@@ -5998,16 +7852,18 @@ func (x *ArchitecturePlanFlow) GetSteps() []*ArchitecturePlanStep {
 type ArchitecturePlanDescription struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// A path or an item identifier of the scan evidence.
-	Item          string `protobuf:"bytes,1,opt,name=item,proto3" json:"item,omitempty"`
-	Label         string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
-	Summary       string `protobuf:"bytes,3,opt,name=summary,proto3" json:"summary,omitempty"`
+	Item    string `protobuf:"bytes,1,opt,name=item,proto3" json:"item,omitempty"`
+	Label   string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	Summary string `protobuf:"bytes,3,opt,name=summary,proto3" json:"summary,omitempty"`
+	// One sentence in developer terms beside the plain summary. May be empty.
+	Technical     string `protobuf:"bytes,4,opt,name=technical,proto3" json:"technical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ArchitecturePlanDescription) Reset() {
 	*x = ArchitecturePlanDescription{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[64]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6019,7 +7875,7 @@ func (x *ArchitecturePlanDescription) String() string {
 func (*ArchitecturePlanDescription) ProtoMessage() {}
 
 func (x *ArchitecturePlanDescription) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[64]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6032,7 +7888,7 @@ func (x *ArchitecturePlanDescription) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitecturePlanDescription.ProtoReflect.Descriptor instead.
 func (*ArchitecturePlanDescription) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{64}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *ArchitecturePlanDescription) GetItem() string {
@@ -6052,6 +7908,13 @@ func (x *ArchitecturePlanDescription) GetLabel() string {
 func (x *ArchitecturePlanDescription) GetSummary() string {
 	if x != nil {
 		return x.Summary
+	}
+	return ""
+}
+
+func (x *ArchitecturePlanDescription) GetTechnical() string {
+	if x != nil {
+		return x.Technical
 	}
 	return ""
 }
@@ -6082,7 +7945,7 @@ type ArchitecturePlan struct {
 
 func (x *ArchitecturePlan) Reset() {
 	*x = ArchitecturePlan{}
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[65]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6094,7 +7957,7 @@ func (x *ArchitecturePlan) String() string {
 func (*ArchitecturePlan) ProtoMessage() {}
 
 func (x *ArchitecturePlan) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_v1_architecture_proto_msgTypes[65]
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6107,7 +7970,7 @@ func (x *ArchitecturePlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitecturePlan.ProtoReflect.Descriptor instead.
 func (*ArchitecturePlan) Descriptor() ([]byte, []int) {
-	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{65}
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *ArchitecturePlan) GetName() string {
@@ -6166,11 +8029,473 @@ func (x *ArchitecturePlan) GetDescriptions() []*ArchitecturePlanDescription {
 	return nil
 }
 
+// GetArchitectureSystemRequest names the repositories that a person chose to view together.
+type GetArchitectureSystemRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Two to eight distinct repositories. The first is the repository whose page asks.
+	RepositoryIds []string `protobuf:"bytes,1,rep,name=repository_ids,json=repositoryIds,proto3" json:"repository_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetArchitectureSystemRequest) Reset() {
+	*x = GetArchitectureSystemRequest{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[83]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetArchitectureSystemRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetArchitectureSystemRequest) ProtoMessage() {}
+
+func (x *GetArchitectureSystemRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[83]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetArchitectureSystemRequest.ProtoReflect.Descriptor instead.
+func (*GetArchitectureSystemRequest) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{83}
+}
+
+func (x *GetArchitectureSystemRequest) GetRepositoryIds() []string {
+	if x != nil {
+		return x.RepositoryIds
+	}
+	return nil
+}
+
+// ArchitectureSystemPart is one repository of a combined view.
+type ArchitectureSystemPart struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	RepositoryId string                 `protobuf:"bytes,1,opt,name=repository_id,json=repositoryId,proto3" json:"repository_id,omitempty"`
+	// The name of the repository.
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// The system view of the repository's newest saved graph. Unset when the repository is missing.
+	Board *ArchitectureBoard `protobuf:"bytes,3,opt,name=board,proto3" json:"board,omitempty"`
+	// True when the repository has no saved graph. The view starts no analysis for it.
+	Missing       bool `protobuf:"varint,4,opt,name=missing,proto3" json:"missing,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchitectureSystemPart) Reset() {
+	*x = ArchitectureSystemPart{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[84]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchitectureSystemPart) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchitectureSystemPart) ProtoMessage() {}
+
+func (x *ArchitectureSystemPart) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[84]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchitectureSystemPart.ProtoReflect.Descriptor instead.
+func (*ArchitectureSystemPart) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{84}
+}
+
+func (x *ArchitectureSystemPart) GetRepositoryId() string {
+	if x != nil {
+		return x.RepositoryId
+	}
+	return ""
+}
+
+func (x *ArchitectureSystemPart) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ArchitectureSystemPart) GetBoard() *ArchitectureBoard {
+	if x != nil {
+		return x.Board
+	}
+	return nil
+}
+
+func (x *ArchitectureSystemPart) GetMissing() bool {
+	if x != nil {
+		return x.Missing
+	}
+	return false
+}
+
+// ArchitectureSystemCall is one call of a repository that another repository answers. A web request
+// meets an endpoint by the matching rule of a single repository. A remote procedure call meets a
+// handler only when both name the same full procedure, such as /shop.v1.OrderService/PlaceOrder.
+type ArchitectureSystemCall struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The file and the line of the call in the calling repository.
+	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
+	Line uint32 `protobuf:"varint,2,opt,name=line,proto3" json:"line,omitempty"`
+	// The method and the address as the source writes them. The method is empty for a remote call.
+	Method  string `protobuf:"bytes,3,opt,name=method,proto3" json:"method,omitempty"`
+	Address string `protobuf:"bytes,4,opt,name=address,proto3" json:"address,omitempty"`
+	// The endpoint item in the graph of the answering repository, such as `e:POST /orders`.
+	Endpoint string `protobuf:"bytes,5,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
+	// How the addresses met, in lower case: exact, pattern or name. A remote procedure call meets
+	// its handler only exactly.
+	Match string `protobuf:"bytes,6,opt,name=match,proto3" json:"match,omitempty"`
+	// The full name of the remote procedure, such as /shop.v1.OrderService/PlaceOrder. Empty for a
+	// web request.
+	Procedure     string `protobuf:"bytes,7,opt,name=procedure,proto3" json:"procedure,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchitectureSystemCall) Reset() {
+	*x = ArchitectureSystemCall{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[85]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchitectureSystemCall) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchitectureSystemCall) ProtoMessage() {}
+
+func (x *ArchitectureSystemCall) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[85]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchitectureSystemCall.ProtoReflect.Descriptor instead.
+func (*ArchitectureSystemCall) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{85}
+}
+
+func (x *ArchitectureSystemCall) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *ArchitectureSystemCall) GetLine() uint32 {
+	if x != nil {
+		return x.Line
+	}
+	return 0
+}
+
+func (x *ArchitectureSystemCall) GetMethod() string {
+	if x != nil {
+		return x.Method
+	}
+	return ""
+}
+
+func (x *ArchitectureSystemCall) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *ArchitectureSystemCall) GetEndpoint() string {
+	if x != nil {
+		return x.Endpoint
+	}
+	return ""
+}
+
+func (x *ArchitectureSystemCall) GetMatch() string {
+	if x != nil {
+		return x.Match
+	}
+	return ""
+}
+
+func (x *ArchitectureSystemCall) GetProcedure() string {
+	if x != nil {
+		return x.Procedure
+	}
+	return ""
+}
+
+// ArchitectureSystemLink is one arrow between the system views of two repositories. It gathers
+// every call of one kind from one card of the calling repository to one card of the answering
+// repository.
+type ArchitectureSystemLink struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	FromRepositoryId string                 `protobuf:"bytes,1,opt,name=from_repository_id,json=fromRepositoryId,proto3" json:"from_repository_id,omitempty"`
+	// A card of the calling repository's system view.
+	From           string `protobuf:"bytes,2,opt,name=from,proto3" json:"from,omitempty"`
+	ToRepositoryId string `protobuf:"bytes,3,opt,name=to_repository_id,json=toRepositoryId,proto3" json:"to_repository_id,omitempty"`
+	// A card of the answering repository's system view, or the endpoint itself when it belongs to
+	// no area.
+	To string `protobuf:"bytes,4,opt,name=to,proto3" json:"to,omitempty"`
+	// Always ARCHITECTURE_BASIS_INFERRED: no scan observed a connection between two repositories.
+	Basis ArchitectureBasis `protobuf:"varint,5,opt,name=basis,proto3,enum=lgtm.v1.ArchitectureBasis" json:"basis,omitempty"`
+	// The method and the address of the first web request, such as POST /orders, or the short name
+	// of the procedure, such as OrderService.PlaceOrder.
+	Label string `protobuf:"bytes,6,opt,name=label,proto3" json:"label,omitempty"`
+	// The number of calls.
+	Connections uint32 `protobuf:"varint,7,opt,name=connections,proto3" json:"connections,omitempty"`
+	// The calls, at most 20.
+	Calls []*ArchitectureSystemCall `protobuf:"bytes,8,rep,name=calls,proto3" json:"calls,omitempty"`
+	// ARCHITECTURE_LINK_KIND_HTTP for web requests, or ARCHITECTURE_LINK_KIND_RPC for remote
+	// procedure calls.
+	Kind ArchitectureLinkKind `protobuf:"varint,9,opt,name=kind,proto3,enum=lgtm.v1.ArchitectureLinkKind" json:"kind,omitempty"`
+	// The deployable part of the calling repository that sends the calls: a card of its system view
+	// that is an area of the kind interface, service or worker, or an area of no kind whose files run
+	// in one process. It is the card `from` when that card is such an area, or else the one such area
+	// of the process of the calls. Empty when neither names one deployable part.
+	FromPart string `protobuf:"bytes,10,opt,name=from_part,json=fromPart,proto3" json:"from_part,omitempty"`
+	// The deployable part of the answering repository that answers the calls, by the same rule, from
+	// the card `to` and the process of the endpoint.
+	ToPart        string `protobuf:"bytes,11,opt,name=to_part,json=toPart,proto3" json:"to_part,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchitectureSystemLink) Reset() {
+	*x = ArchitectureSystemLink{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[86]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchitectureSystemLink) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchitectureSystemLink) ProtoMessage() {}
+
+func (x *ArchitectureSystemLink) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[86]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchitectureSystemLink.ProtoReflect.Descriptor instead.
+func (*ArchitectureSystemLink) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{86}
+}
+
+func (x *ArchitectureSystemLink) GetFromRepositoryId() string {
+	if x != nil {
+		return x.FromRepositoryId
+	}
+	return ""
+}
+
+func (x *ArchitectureSystemLink) GetFrom() string {
+	if x != nil {
+		return x.From
+	}
+	return ""
+}
+
+func (x *ArchitectureSystemLink) GetToRepositoryId() string {
+	if x != nil {
+		return x.ToRepositoryId
+	}
+	return ""
+}
+
+func (x *ArchitectureSystemLink) GetTo() string {
+	if x != nil {
+		return x.To
+	}
+	return ""
+}
+
+func (x *ArchitectureSystemLink) GetBasis() ArchitectureBasis {
+	if x != nil {
+		return x.Basis
+	}
+	return ArchitectureBasis_ARCHITECTURE_BASIS_UNSPECIFIED
+}
+
+func (x *ArchitectureSystemLink) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *ArchitectureSystemLink) GetConnections() uint32 {
+	if x != nil {
+		return x.Connections
+	}
+	return 0
+}
+
+func (x *ArchitectureSystemLink) GetCalls() []*ArchitectureSystemCall {
+	if x != nil {
+		return x.Calls
+	}
+	return nil
+}
+
+func (x *ArchitectureSystemLink) GetKind() ArchitectureLinkKind {
+	if x != nil {
+		return x.Kind
+	}
+	return ArchitectureLinkKind_ARCHITECTURE_LINK_KIND_UNSPECIFIED
+}
+
+func (x *ArchitectureSystemLink) GetFromPart() string {
+	if x != nil {
+		return x.FromPart
+	}
+	return ""
+}
+
+func (x *ArchitectureSystemLink) GetToPart() string {
+	if x != nil {
+		return x.ToPart
+	}
+	return ""
+}
+
+// ArchitectureSystem is the combined view of several repositories.
+type ArchitectureSystem struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// One part for each repository, in the order of the request.
+	Parts         []*ArchitectureSystemPart `protobuf:"bytes,1,rep,name=parts,proto3" json:"parts,omitempty"`
+	Links         []*ArchitectureSystemLink `protobuf:"bytes,2,rep,name=links,proto3" json:"links,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchitectureSystem) Reset() {
+	*x = ArchitectureSystem{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[87]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchitectureSystem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchitectureSystem) ProtoMessage() {}
+
+func (x *ArchitectureSystem) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[87]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchitectureSystem.ProtoReflect.Descriptor instead.
+func (*ArchitectureSystem) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{87}
+}
+
+func (x *ArchitectureSystem) GetParts() []*ArchitectureSystemPart {
+	if x != nil {
+		return x.Parts
+	}
+	return nil
+}
+
+func (x *ArchitectureSystem) GetLinks() []*ArchitectureSystemLink {
+	if x != nil {
+		return x.Links
+	}
+	return nil
+}
+
+type GetArchitectureSystemResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	System        *ArchitectureSystem    `protobuf:"bytes,1,opt,name=system,proto3" json:"system,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetArchitectureSystemResponse) Reset() {
+	*x = GetArchitectureSystemResponse{}
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[88]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetArchitectureSystemResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetArchitectureSystemResponse) ProtoMessage() {}
+
+func (x *GetArchitectureSystemResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_v1_architecture_proto_msgTypes[88]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetArchitectureSystemResponse.ProtoReflect.Descriptor instead.
+func (*GetArchitectureSystemResponse) Descriptor() ([]byte, []int) {
+	return file_lgtm_v1_architecture_proto_rawDescGZIP(), []int{88}
+}
+
+func (x *GetArchitectureSystemResponse) GetSystem() *ArchitectureSystem {
+	if x != nil {
+		return x.System
+	}
+	return nil
+}
+
 var File_lgtm_v1_architecture_proto protoreflect.FileDescriptor
 
 const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\n" +
-	"\x1algtm/v1/architecture.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17lgtm/v1/checkouts.proto\x1a\x14lgtm/v1/common.proto\"\x95\b\n" +
+	"\x1algtm/v1/architecture.proto\x12\algtm.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x17lgtm/v1/checkouts.proto\x1a\x14lgtm/v1/common.proto\"\xd8\n" +
+	"\n" +
 	"\x0fArchitectureJob\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x123\n" +
@@ -6207,7 +8532,15 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\bgraph_id\x18\x19 \x01(\tR\agraphId\x12\x1a\n" +
 	"\bwarnings\x18\x1a \x03(\tR\bwarnings\x12\x1a\n" +
 	"\brevision\x18\x1b \x01(\tR\brevision\x12!\n" +
-	"\ffiles_reused\x18\x1c \x01(\rR\vfilesReused\"\xa7\x03\n" +
+	"\ffiles_reused\x18\x1c \x01(\rR\vfilesReused\x129\n" +
+	"\banalysis\x18\x1d \x01(\x0e2\x1d.lgtm.v1.ArchitectureAnalysisR\banalysis\x12/\n" +
+	"\x13incomplete_sentence\x18\x1e \x01(\tR\x12incompleteSentence\x12'\n" +
+	"\x0fretry_available\x18\x1f \x01(\bR\x0eretryAvailable\x12+\n" +
+	"\x11descriptions_done\x18  \x01(\rR\x10descriptionsDone\x123\n" +
+	"\x15descriptions_required\x18! \x01(\rR\x14descriptionsRequired\x12\x14\n" +
+	"\x05retry\x18\" \x01(\bR\x05retry\x12\x1c\n" +
+	"\tblueprint\x18# \x01(\bR\tblueprint\x12\x16\n" +
+	"\x06review\x18$ \x01(\bR\x06review\"\xa7\x03\n" +
 	"\x12ArchitectureCounts\x12\x14\n" +
 	"\x05areas\x18\x01 \x01(\rR\x05areas\x12\x14\n" +
 	"\x05files\x18\x02 \x01(\rR\x05files\x12\x14\n" +
@@ -6232,7 +8565,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x1a\n" +
 	"\bsentence\x18\x02 \x01(\tR\bsentence\x12\x14\n" +
 	"\x05count\x18\x03 \x01(\rR\x05count\x12\x14\n" +
-	"\x05paths\x18\x04 \x03(\tR\x05paths\"\x95\x02\n" +
+	"\x05paths\x18\x04 \x03(\tR\x05paths\"\xf4\x03\n" +
 	"\x14ArchitectureCoverage\x12#\n" +
 	"\rfiles_tracked\x18\x01 \x01(\rR\ffilesTracked\x12!\n" +
 	"\ffiles_mapped\x18\x02 \x01(\rR\vfilesMapped\x12)\n" +
@@ -6241,7 +8574,18 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"categories\x18\x04 \x03(\v2\".lgtm.v1.ArchitectureCategoryCountR\n" +
 	"categories\x12,\n" +
 	"\x04gaps\x18\x05 \x03(\v2\x18.lgtm.v1.ArchitectureGapR\x04gaps\x12\x18\n" +
-	"\apartial\x18\x06 \x01(\bR\apartial\"\xfb\x04\n" +
+	"\apartial\x18\x06 \x01(\bR\apartial\x12\x1d\n" +
+	"\n" +
+	"code_files\x18\a \x01(\rR\tcodeFiles\x12\x1f\n" +
+	"\vcode_mapped\x18\b \x01(\rR\n" +
+	"codeMapped\x12'\n" +
+	"\x0fcode_unassigned\x18\t \x01(\rR\x0ecodeUnassigned\x12#\n" +
+	"\rcode_excluded\x18\n" +
+	" \x01(\rR\fcodeExcluded\x12O\n" +
+	"\x12unassigned_folders\x18\v \x03(\v2 .lgtm.v1.ArchitectureFolderCountR\x11unassignedFolders\"G\n" +
+	"\x17ArchitectureFolderCount\x12\x16\n" +
+	"\x06folder\x18\x01 \x01(\tR\x06folder\x12\x14\n" +
+	"\x05files\x18\x02 \x01(\rR\x05files\"\xe7\x06\n" +
 	"\x15ArchitectureGraphInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1a\n" +
@@ -6264,7 +8608,12 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\vclient_name\x18\x10 \x01(\tR\n" +
 	"clientName\x12\x17\n" +
 	"\aroot_id\x18\x11 \x01(\tR\x06rootId\x12 \n" +
-	"\vcorrections\x18\x12 \x01(\rR\vcorrections\"\xfe\x01\n" +
+	"\vcorrections\x18\x12 \x01(\rR\vcorrections\x129\n" +
+	"\banalysis\x18\x13 \x01(\x0e2\x1d.lgtm.v1.ArchitectureAnalysisR\banalysis\x12/\n" +
+	"\x13incomplete_sentence\x18\x14 \x01(\tR\x12incompleteSentence\x12+\n" +
+	"\x11descriptions_done\x18\x15 \x01(\rR\x10descriptionsDone\x123\n" +
+	"\x15descriptions_required\x18\x16 \x01(\rR\x14descriptionsRequired\x12\x1c\n" +
+	"\tblueprint\x18\x17 \x01(\bR\tblueprint\"\xfe\x01\n" +
 	"\x15ArchitectureFreshness\x12\x18\n" +
 	"\achecked\x18\x01 \x01(\bR\achecked\x129\n" +
 	"\n" +
@@ -6276,7 +8625,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\rclient_online\x18\a \x01(\bR\fclientOnline\"E\n" +
 	"\x16ArchitectureAnswerItem\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x12\n" +
-	"\x04note\x18\x02 \x01(\tR\x04note\"\xa5\x02\n" +
+	"\x04note\x18\x02 \x01(\tR\x04note\"\xda\x02\n" +
 	"\x12ArchitectureAnswer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\achat_id\x18\x02 \x01(\tR\x06chatId\x12\x19\n" +
@@ -6286,7 +8635,11 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\vwalkthrough\x18\x06 \x01(\bR\vwalkthrough\x129\n" +
 	"\n" +
 	"created_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12#\n" +
-	"\runknown_items\x18\b \x03(\tR\funknownItems\"\xfd\x02\n" +
+	"\runknown_items\x18\b \x03(\tR\funknownItems\x12\x14\n" +
+	"\x05title\x18\t \x01(\tR\x05title\x12\x1d\n" +
+	"\n" +
+	"follow_ups\x18\n" +
+	" \x03(\tR\tfollowUps\"\xe1\x03\n" +
 	"\x11ArchitectureState\x12#\n" +
 	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x124\n" +
 	"\x05graph\x18\x02 \x01(\v2\x1e.lgtm.v1.ArchitectureGraphInfoR\x05graph\x12*\n" +
@@ -6295,7 +8648,73 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\achat_id\x18\x05 \x01(\tR\x06chatId\x12\x19\n" +
 	"\bagent_id\x18\x06 \x01(\tR\aagentId\x125\n" +
 	"\aanswers\x18\a \x03(\v2\x1b.lgtm.v1.ArchitectureAnswerR\aanswers\x128\n" +
-	"\ahistory\x18\b \x03(\v2\x1e.lgtm.v1.ArchitectureGraphInfoR\ahistory\"?\n" +
+	"\ahistory\x18\b \x03(\v2\x1e.lgtm.v1.ArchitectureGraphInfoR\ahistory\x12$\n" +
+	"\x0emap_for_agents\x18\t \x01(\bR\fmapForAgents\x12<\n" +
+	"\tblueprint\x18\n" +
+	" \x01(\v2\x1e.lgtm.v1.ArchitectureBlueprintR\tblueprint\"\x8a\x02\n" +
+	"\x15ArchitectureBlueprint\x124\n" +
+	"\x05graph\x18\x01 \x01(\v2\x1e.lgtm.v1.ArchitectureGraphInfoR\x05graph\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\rR\aversion\x12-\n" +
+	"\x12specification_path\x18\x03 \x01(\tR\x11specificationPath\x12\x16\n" +
+	"\x06change\x18\x04 \x01(\tR\x06change\x12%\n" +
+	"\x0eundo_available\x18\x05 \x01(\bR\rundoAvailable\x123\n" +
+	"\x06review\x18\x06 \x01(\v2\x1b.lgtm.v1.ArchitectureReviewR\x06review\"\xa7\x02\n" +
+	"\x19ArchitectureReviewFinding\x12:\n" +
+	"\x04kind\x18\x01 \x01(\x0e2&.lgtm.v1.ArchitectureReviewFindingKindR\x04kind\x12\x17\n" +
+	"\aitem_id\x18\x02 \x01(\tR\x06itemId\x12\x1c\n" +
+	"\n" +
+	"to_item_id\x18\x03 \x01(\tR\btoItemId\x12\x14\n" +
+	"\x05title\x18\x04 \x01(\tR\x05title\x12\x16\n" +
+	"\x06detail\x18\x05 \x01(\tR\x06detail\x12\x1d\n" +
+	"\n" +
+	"item_label\x18\x06 \x01(\tR\titemLabel\x12\"\n" +
+	"\rto_item_label\x18\a \x01(\tR\vtoItemLabel\x12&\n" +
+	"\x0fwithin_item_ids\x18\b \x03(\tR\rwithinItemIds\"s\n" +
+	"\x17ArchitectureReviewDraft\x12\x18\n" +
+	"\asummary\x18\x01 \x01(\tR\asummary\x12>\n" +
+	"\bfindings\x18\x02 \x03(\v2\".lgtm.v1.ArchitectureReviewFindingR\bfindings\"\x93\x02\n" +
+	"\x12ArchitectureReview\x12!\n" +
+	"\fblueprint_id\x18\x01 \x01(\tR\vblueprintId\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\rR\aversion\x12\x14\n" +
+	"\x05stale\x18\x03 \x01(\bR\x05stale\x12\x18\n" +
+	"\asummary\x18\x04 \x01(\tR\asummary\x12>\n" +
+	"\bfindings\x18\x05 \x03(\v2\".lgtm.v1.ArchitectureReviewFindingR\bfindings\x129\n" +
+	"\n" +
+	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x15\n" +
+	"\x06job_id\x18\a \x01(\tR\x05jobId\"\x81\x02\n" +
+	"\x1eStartArchitectureReviewRequest\x12#\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x120\n" +
+	"\bcheckout\x18\x02 \x01(\v2\x14.lgtm.v1.CheckoutRefR\bcheckout\x12\x18\n" +
+	"\aharness\x18\x03 \x01(\tR\aharness\x12\x1c\n" +
+	"\n" +
+	"sign_in_id\x18\x04 \x01(\tR\bsignInId\x12\x19\n" +
+	"\bmodel_id\x18\x05 \x01(\tR\amodelId\x12\x1b\n" +
+	"\teffort_id\x18\x06 \x01(\tR\beffortId\x12\x18\n" +
+	"\aversion\x18\a \x01(\rR\aversion\"M\n" +
+	"\x1fStartArchitectureReviewResponse\x12*\n" +
+	"\x03job\x18\x01 \x01(\v2\x18.lgtm.v1.ArchitectureJobR\x03job\"\xd7\x02\n" +
+	"!StartArchitectureBlueprintRequest\x12#\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x120\n" +
+	"\bcheckout\x18\x02 \x01(\v2\x14.lgtm.v1.CheckoutRefR\bcheckout\x12\x18\n" +
+	"\aharness\x18\x03 \x01(\tR\aharness\x12\x1c\n" +
+	"\n" +
+	"sign_in_id\x18\x04 \x01(\tR\bsignInId\x12\x19\n" +
+	"\bmodel_id\x18\x05 \x01(\tR\amodelId\x12\x1b\n" +
+	"\teffort_id\x18\x06 \x01(\tR\beffortId\x12$\n" +
+	"\rspecification\x18\a \x01(\tR\rspecification\x12-\n" +
+	"\x12specification_path\x18\b \x01(\tR\x11specificationPath\x12\x16\n" +
+	"\x06change\x18\t \x01(\tR\x06change\"y\n" +
+	"\"StartArchitectureBlueprintResponse\x12*\n" +
+	"\x03job\x18\x01 \x01(\v2\x18.lgtm.v1.ArchitectureJobR\x03job\x12'\n" +
+	"\x0falready_running\x18\x02 \x01(\bR\x0ealreadyRunning\"G\n" +
+	" UndoArchitectureBlueprintRequest\x12#\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\"a\n" +
+	"!UndoArchitectureBlueprintResponse\x12<\n" +
+	"\tblueprint\x18\x01 \x01(\v2\x1e.lgtm.v1.ArchitectureBlueprintR\tblueprint\"Y\n" +
+	"\"SetArchitectureMapForAgentsRequest\x12#\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12\x0e\n" +
+	"\x02on\x18\x02 \x01(\bR\x02on\"%\n" +
+	"#SetArchitectureMapForAgentsResponse\"?\n" +
 	"\x18WatchArchitectureRequest\x12#\n" +
 	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\"K\n" +
 	"\x15ArchitectureStateList\x122\n" +
@@ -6321,7 +8740,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x11agent_tokens_high\x18\b \x01(\x04R\x0fagentTokensHigh\x12!\n" +
 	"\ffiles_cached\x18\t \x01(\rR\vfilesCached\"a\n" +
 	"$EstimateArchitectureAnalysisResponse\x129\n" +
-	"\bestimate\x18\x01 \x01(\v2\x1d.lgtm.v1.ArchitectureEstimateR\bestimate\"\xa0\x02\n" +
+	"\bestimate\x18\x01 \x01(\v2\x1d.lgtm.v1.ArchitectureEstimateR\bestimate\"\xb6\x02\n" +
 	" StartArchitectureAnalysisRequest\x12#\n" +
 	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x120\n" +
 	"\bcheckout\x18\x02 \x01(\v2\x14.lgtm.v1.CheckoutRefR\bcheckout\x12\x1b\n" +
@@ -6331,14 +8750,15 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\n" +
 	"sign_in_id\x18\x06 \x01(\tR\bsignInId\x12\x19\n" +
 	"\bmodel_id\x18\a \x01(\tR\amodelId\x12\x1b\n" +
-	"\teffort_id\x18\b \x01(\tR\beffortId\"x\n" +
+	"\teffort_id\x18\b \x01(\tR\beffortId\x12\x14\n" +
+	"\x05retry\x18\t \x01(\bR\x05retry\"x\n" +
 	"!StartArchitectureAnalysisResponse\x12*\n" +
 	"\x03job\x18\x01 \x01(\v2\x18.lgtm.v1.ArchitectureJobR\x03job\x12'\n" +
 	"\x0falready_running\x18\x02 \x01(\bR\x0ealreadyRunning\":\n" +
 	"!CancelArchitectureAnalysisRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"P\n" +
 	"\"CancelArchitectureAnalysisResponse\x12*\n" +
-	"\x03job\x18\x01 \x01(\v2\x18.lgtm.v1.ArchitectureJobR\x03job\"\xe4\x04\n" +
+	"\x03job\x18\x01 \x01(\v2\x18.lgtm.v1.ArchitectureJobR\x03job\"\xfd\x05\n" +
 	"\x10ArchitectureCard\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x121\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1d.lgtm.v1.ArchitectureItemKindR\x04kind\x12\x14\n" +
@@ -6362,7 +8782,13 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\vdetail_kind\x18\x12 \x01(\tR\n" +
 	"detailKind\x12\x12\n" +
 	"\x04line\x18\x13 \x01(\rR\x04line\x12\x18\n" +
-	"\aprocess\x18\x14 \x01(\tR\aprocess\"\x81\x01\n" +
+	"\aprocess\x18\x14 \x01(\tR\aprocess\x12\x1c\n" +
+	"\ttechnical\x18\x15 \x01(\tR\ttechnical\x12\x18\n" +
+	"\aplanned\x18\x16 \x01(\bR\aplanned\x12\x1f\n" +
+	"\vchange_note\x18\x17 \x01(\tR\n" +
+	"changeNote\x12$\n" +
+	"\x0echange_task_id\x18\x18 \x01(\tR\fchangeTaskId\x12\x18\n" +
+	"\aservice\x18\x19 \x01(\bR\aservice\"\x81\x01\n" +
 	"\x14ArchitectureLinkPart\x121\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1d.lgtm.v1.ArchitectureLinkKindR\x04kind\x12\x1a\n" +
 	"\bobserved\x18\x02 \x01(\rR\bobserved\x12\x1a\n" +
@@ -6403,11 +8829,12 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x04line\x18\x02 \x01(\rR\x04line\x12\x19\n" +
 	"\bend_line\x18\x03 \x01(\rR\aendLine\x12\x1a\n" +
 	"\brevision\x18\x04 \x01(\tR\brevision\x12\x12\n" +
-	"\x04note\x18\x05 \x01(\tR\x04note\"Y\n" +
+	"\x04note\x18\x05 \x01(\tR\x04note\"~\n" +
 	"\x14ArchitectureTourStop\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
-	"\x04note\x18\x03 \x01(\tR\x04note\"\xc5\x02\n" +
+	"\x04note\x18\x03 \x01(\tR\x04note\x12#\n" +
+	"\rcorrection_id\x18\x04 \x01(\tR\fcorrectionId\"\xea\x02\n" +
 	"\x14ArchitectureFlowStep\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x12\n" +
 	"\x04note\x18\x02 \x01(\tR\x04note\x120\n" +
@@ -6416,24 +8843,29 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x0fcrosses_process\x18\x05 \x01(\bR\x0ecrossesProcess\x129\n" +
 	"\bevidence\x18\x06 \x03(\v2\x1d.lgtm.v1.ArchitectureEvidenceR\bevidence\x12\x14\n" +
 	"\x05label\x18\a \x01(\tR\x05label\x12\x18\n" +
-	"\aprocess\x18\b \x01(\tR\aprocess\"\xa7\x01\n" +
+	"\aprocess\x18\b \x01(\tR\aprocess\x12#\n" +
+	"\rcorrection_id\x18\t \x01(\tR\fcorrectionId\"\xf1\x01\n" +
 	"\x10ArchitectureFlow\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x123\n" +
 	"\x05steps\x18\x04 \x03(\v2\x1d.lgtm.v1.ArchitectureFlowStepR\x05steps\x12\x16\n" +
-	"\x06origin\x18\x05 \x01(\tR\x06origin\"\x83\x01\n" +
+	"\x06origin\x18\x05 \x01(\tR\x06origin\x12#\n" +
+	"\rcorrection_id\x18\x06 \x01(\tR\fcorrectionId\x12#\n" +
+	"\rdropped_steps\x18\a \x01(\rR\fdroppedSteps\"\x83\x01\n" +
 	"\x16ArchitectureEntryPoint\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x14\n" +
 	"\x05label\x18\x03 \x01(\tR\x05label\x12\x12\n" +
 	"\x04path\x18\x04 \x01(\tR\x04path\x12\x12\n" +
-	"\x04line\x18\x05 \x01(\rR\x04line\"m\n" +
+	"\x04line\x18\x05 \x01(\rR\x04line\"\xc2\x01\n" +
 	"\x12ArchitectureScreen\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x14\n" +
 	"\x05route\x18\x02 \x01(\tR\x05route\x12\x14\n" +
 	"\x05label\x18\x03 \x01(\tR\x05label\x12\x12\n" +
-	"\x04path\x18\x04 \x01(\tR\x04path\"\xd9\x01\n" +
+	"\x04path\x18\x04 \x01(\tR\x04path\x12;\n" +
+	"\vwalkthrough\x18\x05 \x01(\v2\x19.lgtm.v1.ArchitectureFlowR\vwalkthrough\x12\x16\n" +
+	"\x06behind\x18\x06 \x03(\tR\x06behind\"\x9a\x02\n" +
 	"\x13ArchitectureFinding\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x1a\n" +
@@ -6441,12 +8873,25 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x05title\x18\x04 \x01(\tR\x05title\x12\x16\n" +
 	"\x06detail\x18\x05 \x01(\tR\x06detail\x12\x19\n" +
 	"\bitem_ids\x18\x06 \x03(\tR\aitemIds\x129\n" +
-	"\bevidence\x18\a \x03(\v2\x1d.lgtm.v1.ArchitectureEvidenceR\bevidence\"r\n" +
+	"\bevidence\x18\a \x03(\v2\x1d.lgtm.v1.ArchitectureEvidenceR\bevidence\x12\x1c\n" +
+	"\tdismissed\x18\b \x01(\bR\tdismissed\x12!\n" +
+	"\fdismissal_id\x18\t \x01(\tR\vdismissalId\"\xb5\x01\n" +
 	"\x12ArchitectureChange\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x16\n" +
 	"\x06change\x18\x03 \x01(\tR\x06change\x12\x17\n" +
-	"\aarea_id\x18\x04 \x01(\tR\x06areaId\"\xf2\x02\n" +
+	"\aarea_id\x18\x04 \x01(\tR\x06areaId\x12\x17\n" +
+	"\atask_id\x18\x05 \x01(\tR\x06taskId\x12\x12\n" +
+	"\x04note\x18\x06 \x01(\tR\x04note\x12\x14\n" +
+	"\x05route\x18\a \x01(\tR\x05route\"\xb5\x01\n" +
+	"\x10ArchitectureWork\x12\x17\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x14\n" +
+	"\x05title\x18\x03 \x01(\tR\x05title\x12\x14\n" +
+	"\x05asked\x18\x04 \x01(\tR\x05asked\x12\x12\n" +
+	"\x04done\x18\x05 \x01(\tR\x04done\x12\x18\n" +
+	"\acommits\x18\x06 \x03(\tR\acommits\x12\x18\n" +
+	"\achanges\x18\a \x01(\rR\achanges\"\xac\x04\n" +
 	"\x16ArchitectureCorrection\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x127\n" +
 	"\x04kind\x18\x02 \x01(\x0e2#.lgtm.v1.ArchitectureCorrectionKindR\x04kind\x12\x17\n" +
@@ -6458,7 +8903,17 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\tlink_kind\x18\a \x01(\x0e2\x1d.lgtm.v1.ArchitectureLinkKindR\blinkKind\x129\n" +
 	"\n" +
 	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
-	"\aapplied\x18\t \x01(\bR\aapplied\"\xa3\x04\n" +
+	"\aapplied\x18\t \x01(\bR\aapplied\x124\n" +
+	"\x05steps\x18\n" +
+	" \x03(\v2\x1e.lgtm.v1.ArchitectureSavedStepR\x05steps\x12\x1c\n" +
+	"\tsignature\x18\v \x01(\tR\tsignature\x12!\n" +
+	"\fneeds_review\x18\f \x01(\bR\vneedsReview\x12\x17\n" +
+	"\aflow_id\x18\r \x01(\tR\x06flowId\x12\x12\n" +
+	"\x04step\x18\x0e \x01(\rR\x04step\x12\x14\n" +
+	"\x05title\x18\x0f \x01(\tR\x05title\"D\n" +
+	"\x15ArchitectureSavedStep\x12\x17\n" +
+	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x12\n" +
+	"\x04note\x18\x02 \x01(\tR\x04note\"\x99\x05\n" +
 	"\x11ArchitectureGraph\x122\n" +
 	"\x04info\x18\x01 \x01(\v2\x1e.lgtm.v1.ArchitectureGraphInfoR\x04info\x121\n" +
 	"\x04tour\x18\x02 \x03(\v2\x1d.lgtm.v1.ArchitectureTourStopR\x04tour\x12/\n" +
@@ -6468,7 +8923,16 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\bfindings\x18\x06 \x03(\v2\x1c.lgtm.v1.ArchitectureFindingR\bfindings\x12B\n" +
 	"\x0erecent_changes\x18\a \x03(\v2\x1b.lgtm.v1.ArchitectureChangeR\rrecentChanges\x12A\n" +
 	"\vcorrections\x18\b \x03(\v2\x1f.lgtm.v1.ArchitectureCorrectionR\vcorrections\x12:\n" +
-	"\tprocesses\x18\t \x03(\v2\x1c.lgtm.v1.ArchitectureProcessR\tprocesses\"n\n" +
+	"\tprocesses\x18\t \x03(\v2\x1c.lgtm.v1.ArchitectureProcessR\tprocesses\x128\n" +
+	"\x06checks\x18\n" +
+	" \x03(\v2 .lgtm.v1.ArchitectureHealthCheckR\x06checks\x12:\n" +
+	"\vrecent_work\x18\v \x03(\v2\x19.lgtm.v1.ArchitectureWorkR\n" +
+	"recentWork\"q\n" +
+	"\x17ArchitectureHealthCheck\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x18\n" +
+	"\achecked\x18\x02 \x01(\rR\achecked\x12\x12\n" +
+	"\x04unit\x18\x03 \x01(\tR\x04unit\x12\x14\n" +
+	"\x05found\x18\x04 \x01(\rR\x05found\"n\n" +
 	"\x13ArchitectureProcess\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x12\n" +
@@ -6476,13 +8940,14 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\n" +
 	"entry_path\x18\x04 \x01(\tR\tentryPath\"P\n" +
 	"\x1cGetArchitectureGraphResponse\x120\n" +
-	"\x05graph\x18\x01 \x01(\v2\x1a.lgtm.v1.ArchitectureGraphR\x05graph\"\xed\x01\n" +
+	"\x05graph\x18\x01 \x01(\v2\x1a.lgtm.v1.ArchitectureGraphR\x05graph\"\x88\x02\n" +
 	"\x1bGetArchitectureBoardRequest\x12\x19\n" +
 	"\bgraph_id\x18\x01 \x01(\tR\agraphId\x12\x17\n" +
 	"\aitem_id\x18\x02 \x01(\tR\x06itemId\x12\x12\n" +
 	"\x04page\x18\x03 \x01(\rR\x04page\x12@\n" +
 	"\fhidden_kinds\x18\x04 \x03(\x0e2\x1d.lgtm.v1.ArchitectureLinkKindR\vhiddenKinds\x12D\n" +
-	"\x0fhidden_statuses\x18\x05 \x03(\x0e2\x1b.lgtm.v1.ArchitectureStatusR\x0ehiddenStatuses\"P\n" +
+	"\x0fhidden_statuses\x18\x05 \x03(\x0e2\x1b.lgtm.v1.ArchitectureStatusR\x0ehiddenStatuses\x12\x19\n" +
+	"\bitem_ids\x18\x06 \x03(\tR\aitemIds\"P\n" +
 	"\x1cGetArchitectureBoardResponse\x120\n" +
 	"\x05board\x18\x01 \x01(\v2\x1a.lgtm.v1.ArchitectureBoardR\x05board\"P\n" +
 	"\x1aGetArchitectureItemRequest\x12\x19\n" +
@@ -6492,7 +8957,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x04card\x18\x01 \x01(\v2\x19.lgtm.v1.ArchitectureCardR\x04card\x123\n" +
 	"\x05parts\x18\x02 \x03(\v2\x1d.lgtm.v1.ArchitectureLinkPartR\x05parts\x120\n" +
 	"\x05basis\x18\x03 \x01(\x0e2\x1a.lgtm.v1.ArchitectureBasisR\x05basis\x12'\n" +
-	"\x0fcrosses_process\x18\x04 \x01(\bR\x0ecrossesProcess\"\xfb\x05\n" +
+	"\x0fcrosses_process\x18\x04 \x01(\bR\x0ecrossesProcess\"\xae\x06\n" +
 	"\x10ArchitectureItem\x12-\n" +
 	"\x04card\x18\x01 \x01(\v2\x19.lgtm.v1.ArchitectureCardR\x04card\x12\x18\n" +
 	"\adetails\x18\x02 \x01(\tR\adetails\x12<\n" +
@@ -6512,7 +8977,8 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\topen_path\x18\x0e \x01(\tR\bopenPath\x12\x1b\n" +
 	"\topen_line\x18\x0f \x01(\rR\bopenLine\x12\x19\n" +
 	"\bflow_ids\x18\x10 \x03(\tR\aflowIds\x12!\n" +
-	"\fdescribed_by\x18\x11 \x01(\tR\vdescribedBy\"L\n" +
+	"\fdescribed_by\x18\x11 \x01(\tR\vdescribedBy\x121\n" +
+	"\x14description_outdated\x18\x12 \x01(\bR\x13descriptionOutdated\"L\n" +
 	"\x1bGetArchitectureItemResponse\x12-\n" +
 	"\x04item\x18\x01 \x01(\v2\x19.lgtm.v1.ArchitectureItemR\x04item\"u\n" +
 	" GetArchitectureConnectionRequest\x12\x19\n" +
@@ -6577,15 +9043,22 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\teffort_id\x18\b \x01(\tR\beffortId\"M\n" +
 	"\x17AskArchitectureResponse\x12\x17\n" +
 	"\achat_id\x18\x01 \x01(\tR\x06chatId\x12\x19\n" +
-	"\bagent_id\x18\x02 \x01(\tR\aagentId\"q\n" +
+	"\bagent_id\x18\x02 \x01(\tR\aagentId\"\x81\x01\n" +
+	"\x1aArchitectureExportContents\x12\x14\n" +
+	"\x05flows\x18\x01 \x01(\bR\x05flows\x12\x14\n" +
+	"\x05notes\x18\x02 \x01(\bR\x05notes\x12\x1f\n" +
+	"\vrecent_work\x18\x03 \x01(\bR\n" +
+	"recentWork\x12\x16\n" +
+	"\x06health\x18\x04 \x01(\bR\x06health\"\xb2\x01\n" +
 	"\x19ExportArchitectureRequest\x12\x19\n" +
 	"\bgraph_id\x18\x01 \x01(\tR\agraphId\x129\n" +
-	"\x06format\x18\x02 \x01(\x0e2!.lgtm.v1.ArchitectureExportFormatR\x06format\"l\n" +
+	"\x06format\x18\x02 \x01(\x0e2!.lgtm.v1.ArchitectureExportFormatR\x06format\x12?\n" +
+	"\bcontents\x18\x03 \x01(\v2#.lgtm.v1.ArchitectureExportContentsR\bcontents\"l\n" +
 	"\x1aExportArchitectureResponse\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x1b\n" +
 	"\tfile_name\x18\x02 \x01(\tR\bfileName\x12\x1d\n" +
 	"\n" +
-	"media_type\x18\x03 \x01(\tR\tmediaType\"\xa0\x02\n" +
+	"media_type\x18\x03 \x01(\tR\tmediaType\"\xbe\x02\n" +
 	"\x14ArchitecturePlanArea\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06parent\x18\x02 \x01(\tR\x06parent\x12\x14\n" +
@@ -6595,7 +9068,9 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\asummary\x18\x06 \x01(\tR\asummary\x12\x18\n" +
 	"\adetails\x18\a \x01(\tR\adetails\x12\x14\n" +
 	"\x05paths\x18\b \x03(\tR\x05paths\x12\x18\n" +
-	"\aexclude\x18\t \x03(\tR\aexclude\"\x9b\x01\n" +
+	"\aexclude\x18\t \x03(\tR\aexclude\x12\x1c\n" +
+	"\ttechnical\x18\n" +
+	" \x01(\tR\ttechnical\"\x9b\x01\n" +
 	"\x14ArchitecturePlanLink\x12\x12\n" +
 	"\x04from\x18\x01 \x01(\tR\x04from\x12\x0e\n" +
 	"\x02to\x18\x02 \x01(\tR\x02to\x121\n" +
@@ -6610,11 +9085,12 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x123\n" +
-	"\x05steps\x18\x04 \x03(\v2\x1d.lgtm.v1.ArchitecturePlanStepR\x05steps\"a\n" +
+	"\x05steps\x18\x04 \x03(\v2\x1d.lgtm.v1.ArchitecturePlanStepR\x05steps\"\x7f\n" +
 	"\x1bArchitecturePlanDescription\x12\x12\n" +
 	"\x04item\x18\x01 \x01(\tR\x04item\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x18\n" +
-	"\asummary\x18\x03 \x01(\tR\asummary\"\xf4\x02\n" +
+	"\asummary\x18\x03 \x01(\tR\asummary\x12\x1c\n" +
+	"\ttechnical\x18\x04 \x01(\tR\ttechnical\"\xf4\x02\n" +
 	"\x10ArchitecturePlan\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x123\n" +
@@ -6623,19 +9099,59 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x05flows\x18\x05 \x03(\v2\x1d.lgtm.v1.ArchitecturePlanFlowR\x05flows\x121\n" +
 	"\x04tour\x18\x06 \x03(\v2\x1d.lgtm.v1.ArchitecturePlanStepR\x04tour\x12\x16\n" +
 	"\x06ignore\x18\a \x03(\tR\x06ignore\x12H\n" +
-	"\fdescriptions\x18\b \x03(\v2$.lgtm.v1.ArchitecturePlanDescriptionR\fdescriptions*\xd1\x01\n" +
+	"\fdescriptions\x18\b \x03(\v2$.lgtm.v1.ArchitecturePlanDescriptionR\fdescriptions\"E\n" +
+	"\x1cGetArchitectureSystemRequest\x12%\n" +
+	"\x0erepository_ids\x18\x01 \x03(\tR\rrepositoryIds\"\x9d\x01\n" +
+	"\x16ArchitectureSystemPart\x12#\n" +
+	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x120\n" +
+	"\x05board\x18\x03 \x01(\v2\x1a.lgtm.v1.ArchitectureBoardR\x05board\x12\x18\n" +
+	"\amissing\x18\x04 \x01(\bR\amissing\"\xc2\x01\n" +
+	"\x16ArchitectureSystemCall\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
+	"\x04line\x18\x02 \x01(\rR\x04line\x12\x16\n" +
+	"\x06method\x18\x03 \x01(\tR\x06method\x12\x18\n" +
+	"\aaddress\x18\x04 \x01(\tR\aaddress\x12\x1a\n" +
+	"\bendpoint\x18\x05 \x01(\tR\bendpoint\x12\x14\n" +
+	"\x05match\x18\x06 \x01(\tR\x05match\x12\x1c\n" +
+	"\tprocedure\x18\a \x01(\tR\tprocedure\"\x9e\x03\n" +
+	"\x16ArchitectureSystemLink\x12,\n" +
+	"\x12from_repository_id\x18\x01 \x01(\tR\x10fromRepositoryId\x12\x12\n" +
+	"\x04from\x18\x02 \x01(\tR\x04from\x12(\n" +
+	"\x10to_repository_id\x18\x03 \x01(\tR\x0etoRepositoryId\x12\x0e\n" +
+	"\x02to\x18\x04 \x01(\tR\x02to\x120\n" +
+	"\x05basis\x18\x05 \x01(\x0e2\x1a.lgtm.v1.ArchitectureBasisR\x05basis\x12\x14\n" +
+	"\x05label\x18\x06 \x01(\tR\x05label\x12 \n" +
+	"\vconnections\x18\a \x01(\rR\vconnections\x125\n" +
+	"\x05calls\x18\b \x03(\v2\x1f.lgtm.v1.ArchitectureSystemCallR\x05calls\x121\n" +
+	"\x04kind\x18\t \x01(\x0e2\x1d.lgtm.v1.ArchitectureLinkKindR\x04kind\x12\x1b\n" +
+	"\tfrom_part\x18\n" +
+	" \x01(\tR\bfromPart\x12\x17\n" +
+	"\ato_part\x18\v \x01(\tR\x06toPart\"\x82\x01\n" +
+	"\x12ArchitectureSystem\x125\n" +
+	"\x05parts\x18\x01 \x03(\v2\x1f.lgtm.v1.ArchitectureSystemPartR\x05parts\x125\n" +
+	"\x05links\x18\x02 \x03(\v2\x1f.lgtm.v1.ArchitectureSystemLinkR\x05links\"T\n" +
+	"\x1dGetArchitectureSystemResponse\x123\n" +
+	"\x06system\x18\x01 \x01(\v2\x1b.lgtm.v1.ArchitectureSystemR\x06system*\xd1\x01\n" +
 	"\x14ArchitectureJobState\x12&\n" +
 	"\"ARCHITECTURE_JOB_STATE_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eARCHITECTURE_JOB_STATE_RUNNING\x10\x01\x12$\n" +
 	" ARCHITECTURE_JOB_STATE_SUCCEEDED\x10\x02\x12!\n" +
 	"\x1dARCHITECTURE_JOB_STATE_FAILED\x10\x03\x12$\n" +
-	" ARCHITECTURE_JOB_STATE_CANCELLED\x10\x04*\xd6\x01\n" +
+	" ARCHITECTURE_JOB_STATE_CANCELLED\x10\x04*\xfd\x01\n" +
 	"\x14ArchitectureJobStage\x12&\n" +
 	"\"ARCHITECTURE_JOB_STAGE_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fARCHITECTURE_JOB_STAGE_SCANNING\x10\x01\x12'\n" +
 	"#ARCHITECTURE_JOB_STAGE_TRANSFERRING\x10\x02\x12#\n" +
 	"\x1fARCHITECTURE_JOB_STAGE_PLANNING\x10\x03\x12#\n" +
-	"\x1fARCHITECTURE_JOB_STAGE_BUILDING\x10\x04*\xb4\x02\n" +
+	"\x1fARCHITECTURE_JOB_STAGE_BUILDING\x10\x04\x12%\n" +
+	"!ARCHITECTURE_JOB_STAGE_DESCRIBING\x10\x05*\xcc\x01\n" +
+	"\x14ArchitectureAnalysis\x12%\n" +
+	"!ARCHITECTURE_ANALYSIS_UNSPECIFIED\x10\x00\x12\"\n" +
+	"\x1eARCHITECTURE_ANALYSIS_COMPLETE\x10\x01\x12!\n" +
+	"\x1dARCHITECTURE_ANALYSIS_PARTIAL\x10\x02\x12!\n" +
+	"\x1dARCHITECTURE_ANALYSIS_FOLDERS\x10\x03\x12#\n" +
+	"\x1fARCHITECTURE_ANALYSIS_SCAN_ONLY\x10\x04*\xb4\x02\n" +
 	"\x17ArchitectureFailureKind\x12)\n" +
 	"%ARCHITECTURE_FAILURE_KIND_UNSPECIFIED\x10\x00\x12,\n" +
 	"(ARCHITECTURE_FAILURE_KIND_CLIENT_OFFLINE\x10\x01\x12\"\n" +
@@ -6696,7 +9212,14 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x1eARCHITECTURE_BASIS_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bARCHITECTURE_BASIS_OBSERVED\x10\x01\x12\x1f\n" +
 	"\x1bARCHITECTURE_BASIS_INFERRED\x10\x02\x12\x1c\n" +
-	"\x18ARCHITECTURE_BASIS_MIXED\x10\x03*\xec\x02\n" +
+	"\x18ARCHITECTURE_BASIS_MIXED\x10\x03*\xe4\x02\n" +
+	"\x1dArchitectureReviewFindingKind\x120\n" +
+	",ARCHITECTURE_REVIEW_FINDING_KIND_UNSPECIFIED\x10\x00\x121\n" +
+	"-ARCHITECTURE_REVIEW_FINDING_KIND_MISSING_PART\x10\x01\x12;\n" +
+	"7ARCHITECTURE_REVIEW_FINDING_KIND_UNCLEAR_RESPONSIBILITY\x10\x02\x125\n" +
+	"1ARCHITECTURE_REVIEW_FINDING_KIND_RISKY_DEPENDENCY\x10\x03\x126\n" +
+	"2ARCHITECTURE_REVIEW_FINDING_KIND_SPECIFICATION_GAP\x10\x04\x122\n" +
+	".ARCHITECTURE_REVIEW_FINDING_KIND_OPEN_QUESTION\x10\x05*\xa4\x04\n" +
 	"\x1aArchitectureCorrectionKind\x12,\n" +
 	"(ARCHITECTURE_CORRECTION_KIND_UNSPECIFIED\x10\x00\x12'\n" +
 	"#ARCHITECTURE_CORRECTION_KIND_RENAME\x10\x01\x12)\n" +
@@ -6705,11 +9228,17 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"#ARCHITECTURE_CORRECTION_KIND_STATUS\x10\x04\x12)\n" +
 	"%ARCHITECTURE_CORRECTION_KIND_ADD_LINK\x10\x05\x12*\n" +
 	"&ARCHITECTURE_CORRECTION_KIND_HIDE_LINK\x10\x06\x12%\n" +
-	"!ARCHITECTURE_CORRECTION_KIND_NOTE\x10\a*\x94\x01\n" +
+	"!ARCHITECTURE_CORRECTION_KIND_NOTE\x10\a\x12(\n" +
+	"$ARCHITECTURE_CORRECTION_KIND_DISMISS\x10\b\x12*\n" +
+	"&ARCHITECTURE_CORRECTION_KIND_SAVE_FLOW\x10\t\x12/\n" +
+	"+ARCHITECTURE_CORRECTION_KIND_EDIT_FLOW_STEP\x10\n" +
+	"\x12/\n" +
+	"+ARCHITECTURE_CORRECTION_KIND_EDIT_TOUR_STOP\x10\v*\xb9\x01\n" +
 	"\x18ArchitectureExportFormat\x12*\n" +
 	"&ARCHITECTURE_EXPORT_FORMAT_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fARCHITECTURE_EXPORT_FORMAT_JSON\x10\x01\x12'\n" +
-	"#ARCHITECTURE_EXPORT_FORMAT_MARKDOWN\x10\x022\xed\v\n" +
+	"#ARCHITECTURE_EXPORT_FORMAT_MARKDOWN\x10\x02\x12#\n" +
+	"\x1fARCHITECTURE_EXPORT_FORMAT_HTML\x10\x032\xa8\x10\n" +
 	"\x13ArchitectureService\x12\\\n" +
 	"\x11WatchArchitecture\x12!.lgtm.v1.WatchArchitectureRequest\x1a\".lgtm.v1.WatchArchitectureResponse0\x01\x12{\n" +
 	"\x1cEstimateArchitectureAnalysis\x12,.lgtm.v1.EstimateArchitectureAnalysisRequest\x1a-.lgtm.v1.EstimateArchitectureAnalysisResponse\x12r\n" +
@@ -6724,7 +9253,12 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x1aSaveArchitectureCorrection\x12*.lgtm.v1.SaveArchitectureCorrectionRequest\x1a+.lgtm.v1.SaveArchitectureCorrectionResponse\x12{\n" +
 	"\x1cRemoveArchitectureCorrection\x12,.lgtm.v1.RemoveArchitectureCorrectionRequest\x1a-.lgtm.v1.RemoveArchitectureCorrectionResponse\x12T\n" +
 	"\x0fAskArchitecture\x12\x1f.lgtm.v1.AskArchitectureRequest\x1a .lgtm.v1.AskArchitectureResponse\x12_\n" +
-	"\x12ExportArchitecture\x12\".lgtm.v1.ExportArchitectureRequest\x1a#.lgtm.v1.ExportArchitectureResponse0\x01BDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
+	"\x12ExportArchitecture\x12\".lgtm.v1.ExportArchitectureRequest\x1a#.lgtm.v1.ExportArchitectureResponse0\x01\x12x\n" +
+	"\x1bSetArchitectureMapForAgents\x12+.lgtm.v1.SetArchitectureMapForAgentsRequest\x1a,.lgtm.v1.SetArchitectureMapForAgentsResponse\x12f\n" +
+	"\x15GetArchitectureSystem\x12%.lgtm.v1.GetArchitectureSystemRequest\x1a&.lgtm.v1.GetArchitectureSystemResponse\x12u\n" +
+	"\x1aStartArchitectureBlueprint\x12*.lgtm.v1.StartArchitectureBlueprintRequest\x1a+.lgtm.v1.StartArchitectureBlueprintResponse\x12r\n" +
+	"\x19UndoArchitectureBlueprint\x12).lgtm.v1.UndoArchitectureBlueprintRequest\x1a*.lgtm.v1.UndoArchitectureBlueprintResponse\x12l\n" +
+	"\x17StartArchitectureReview\x12'.lgtm.v1.StartArchitectureReviewRequest\x1a(.lgtm.v1.StartArchitectureReviewResponseBDZBgithub.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1;lgtmv1b\x06proto3"
 
 var (
 	file_lgtm_v1_architecture_proto_rawDescOnce sync.Once
@@ -6738,226 +9272,288 @@ func file_lgtm_v1_architecture_proto_rawDescGZIP() []byte {
 	return file_lgtm_v1_architecture_proto_rawDescData
 }
 
-var file_lgtm_v1_architecture_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
-var file_lgtm_v1_architecture_proto_msgTypes = make([]protoimpl.MessageInfo, 66)
+var file_lgtm_v1_architecture_proto_enumTypes = make([]protoimpl.EnumInfo, 12)
+var file_lgtm_v1_architecture_proto_msgTypes = make([]protoimpl.MessageInfo, 89)
 var file_lgtm_v1_architecture_proto_goTypes = []any{
 	(ArchitectureJobState)(0),                    // 0: lgtm.v1.ArchitectureJobState
 	(ArchitectureJobStage)(0),                    // 1: lgtm.v1.ArchitectureJobStage
-	(ArchitectureFailureKind)(0),                 // 2: lgtm.v1.ArchitectureFailureKind
-	(ArchitectureItemKind)(0),                    // 3: lgtm.v1.ArchitectureItemKind
-	(ArchitectureAreaKind)(0),                    // 4: lgtm.v1.ArchitectureAreaKind
-	(ArchitectureStatus)(0),                      // 5: lgtm.v1.ArchitectureStatus
-	(ArchitectureLinkKind)(0),                    // 6: lgtm.v1.ArchitectureLinkKind
-	(ArchitectureBasis)(0),                       // 7: lgtm.v1.ArchitectureBasis
-	(ArchitectureCorrectionKind)(0),              // 8: lgtm.v1.ArchitectureCorrectionKind
-	(ArchitectureExportFormat)(0),                // 9: lgtm.v1.ArchitectureExportFormat
-	(*ArchitectureJob)(nil),                      // 10: lgtm.v1.ArchitectureJob
-	(*ArchitectureCounts)(nil),                   // 11: lgtm.v1.ArchitectureCounts
-	(*ArchitectureCategoryCount)(nil),            // 12: lgtm.v1.ArchitectureCategoryCount
-	(*ArchitectureGap)(nil),                      // 13: lgtm.v1.ArchitectureGap
-	(*ArchitectureCoverage)(nil),                 // 14: lgtm.v1.ArchitectureCoverage
-	(*ArchitectureGraphInfo)(nil),                // 15: lgtm.v1.ArchitectureGraphInfo
-	(*ArchitectureFreshness)(nil),                // 16: lgtm.v1.ArchitectureFreshness
-	(*ArchitectureAnswerItem)(nil),               // 17: lgtm.v1.ArchitectureAnswerItem
-	(*ArchitectureAnswer)(nil),                   // 18: lgtm.v1.ArchitectureAnswer
-	(*ArchitectureState)(nil),                    // 19: lgtm.v1.ArchitectureState
-	(*WatchArchitectureRequest)(nil),             // 20: lgtm.v1.WatchArchitectureRequest
-	(*ArchitectureStateList)(nil),                // 21: lgtm.v1.ArchitectureStateList
-	(*WatchArchitectureResponse)(nil),            // 22: lgtm.v1.WatchArchitectureResponse
-	(*EstimateArchitectureAnalysisRequest)(nil),  // 23: lgtm.v1.EstimateArchitectureAnalysisRequest
-	(*ArchitectureEstimate)(nil),                 // 24: lgtm.v1.ArchitectureEstimate
-	(*EstimateArchitectureAnalysisResponse)(nil), // 25: lgtm.v1.EstimateArchitectureAnalysisResponse
-	(*StartArchitectureAnalysisRequest)(nil),     // 26: lgtm.v1.StartArchitectureAnalysisRequest
-	(*StartArchitectureAnalysisResponse)(nil),    // 27: lgtm.v1.StartArchitectureAnalysisResponse
-	(*CancelArchitectureAnalysisRequest)(nil),    // 28: lgtm.v1.CancelArchitectureAnalysisRequest
-	(*CancelArchitectureAnalysisResponse)(nil),   // 29: lgtm.v1.CancelArchitectureAnalysisResponse
-	(*ArchitectureCard)(nil),                     // 30: lgtm.v1.ArchitectureCard
-	(*ArchitectureLinkPart)(nil),                 // 31: lgtm.v1.ArchitectureLinkPart
-	(*ArchitectureLink)(nil),                     // 32: lgtm.v1.ArchitectureLink
-	(*ArchitectureCrumb)(nil),                    // 33: lgtm.v1.ArchitectureCrumb
-	(*ArchitectureBoard)(nil),                    // 34: lgtm.v1.ArchitectureBoard
-	(*GetArchitectureGraphRequest)(nil),          // 35: lgtm.v1.GetArchitectureGraphRequest
-	(*ArchitectureEvidence)(nil),                 // 36: lgtm.v1.ArchitectureEvidence
-	(*ArchitectureTourStop)(nil),                 // 37: lgtm.v1.ArchitectureTourStop
-	(*ArchitectureFlowStep)(nil),                 // 38: lgtm.v1.ArchitectureFlowStep
-	(*ArchitectureFlow)(nil),                     // 39: lgtm.v1.ArchitectureFlow
-	(*ArchitectureEntryPoint)(nil),               // 40: lgtm.v1.ArchitectureEntryPoint
-	(*ArchitectureScreen)(nil),                   // 41: lgtm.v1.ArchitectureScreen
-	(*ArchitectureFinding)(nil),                  // 42: lgtm.v1.ArchitectureFinding
-	(*ArchitectureChange)(nil),                   // 43: lgtm.v1.ArchitectureChange
-	(*ArchitectureCorrection)(nil),               // 44: lgtm.v1.ArchitectureCorrection
-	(*ArchitectureGraph)(nil),                    // 45: lgtm.v1.ArchitectureGraph
-	(*ArchitectureProcess)(nil),                  // 46: lgtm.v1.ArchitectureProcess
-	(*GetArchitectureGraphResponse)(nil),         // 47: lgtm.v1.GetArchitectureGraphResponse
-	(*GetArchitectureBoardRequest)(nil),          // 48: lgtm.v1.GetArchitectureBoardRequest
-	(*GetArchitectureBoardResponse)(nil),         // 49: lgtm.v1.GetArchitectureBoardResponse
-	(*GetArchitectureItemRequest)(nil),           // 50: lgtm.v1.GetArchitectureItemRequest
-	(*ArchitectureNeighbor)(nil),                 // 51: lgtm.v1.ArchitectureNeighbor
-	(*ArchitectureItem)(nil),                     // 52: lgtm.v1.ArchitectureItem
-	(*GetArchitectureItemResponse)(nil),          // 53: lgtm.v1.GetArchitectureItemResponse
-	(*GetArchitectureConnectionRequest)(nil),     // 54: lgtm.v1.GetArchitectureConnectionRequest
-	(*ArchitectureConnection)(nil),               // 55: lgtm.v1.ArchitectureConnection
-	(*GetArchitectureConnectionResponse)(nil),    // 56: lgtm.v1.GetArchitectureConnectionResponse
-	(*SearchArchitectureRequest)(nil),            // 57: lgtm.v1.SearchArchitectureRequest
-	(*ArchitectureHit)(nil),                      // 58: lgtm.v1.ArchitectureHit
-	(*SearchArchitectureResponse)(nil),           // 59: lgtm.v1.SearchArchitectureResponse
-	(*TraceArchitecturePathRequest)(nil),         // 60: lgtm.v1.TraceArchitecturePathRequest
-	(*TraceArchitecturePathResponse)(nil),        // 61: lgtm.v1.TraceArchitecturePathResponse
-	(*SaveArchitectureCorrectionRequest)(nil),    // 62: lgtm.v1.SaveArchitectureCorrectionRequest
-	(*SaveArchitectureCorrectionResponse)(nil),   // 63: lgtm.v1.SaveArchitectureCorrectionResponse
-	(*RemoveArchitectureCorrectionRequest)(nil),  // 64: lgtm.v1.RemoveArchitectureCorrectionRequest
-	(*RemoveArchitectureCorrectionResponse)(nil), // 65: lgtm.v1.RemoveArchitectureCorrectionResponse
-	(*AskArchitectureRequest)(nil),               // 66: lgtm.v1.AskArchitectureRequest
-	(*AskArchitectureResponse)(nil),              // 67: lgtm.v1.AskArchitectureResponse
-	(*ExportArchitectureRequest)(nil),            // 68: lgtm.v1.ExportArchitectureRequest
-	(*ExportArchitectureResponse)(nil),           // 69: lgtm.v1.ExportArchitectureResponse
-	(*ArchitecturePlanArea)(nil),                 // 70: lgtm.v1.ArchitecturePlanArea
-	(*ArchitecturePlanLink)(nil),                 // 71: lgtm.v1.ArchitecturePlanLink
-	(*ArchitecturePlanStep)(nil),                 // 72: lgtm.v1.ArchitecturePlanStep
-	(*ArchitecturePlanFlow)(nil),                 // 73: lgtm.v1.ArchitecturePlanFlow
-	(*ArchitecturePlanDescription)(nil),          // 74: lgtm.v1.ArchitecturePlanDescription
-	(*ArchitecturePlan)(nil),                     // 75: lgtm.v1.ArchitecturePlan
-	(*CheckoutRef)(nil),                          // 76: lgtm.v1.CheckoutRef
-	(*timestamppb.Timestamp)(nil),                // 77: google.protobuf.Timestamp
-	(*FeedPosition)(nil),                         // 78: lgtm.v1.FeedPosition
+	(ArchitectureAnalysis)(0),                    // 2: lgtm.v1.ArchitectureAnalysis
+	(ArchitectureFailureKind)(0),                 // 3: lgtm.v1.ArchitectureFailureKind
+	(ArchitectureItemKind)(0),                    // 4: lgtm.v1.ArchitectureItemKind
+	(ArchitectureAreaKind)(0),                    // 5: lgtm.v1.ArchitectureAreaKind
+	(ArchitectureStatus)(0),                      // 6: lgtm.v1.ArchitectureStatus
+	(ArchitectureLinkKind)(0),                    // 7: lgtm.v1.ArchitectureLinkKind
+	(ArchitectureBasis)(0),                       // 8: lgtm.v1.ArchitectureBasis
+	(ArchitectureReviewFindingKind)(0),           // 9: lgtm.v1.ArchitectureReviewFindingKind
+	(ArchitectureCorrectionKind)(0),              // 10: lgtm.v1.ArchitectureCorrectionKind
+	(ArchitectureExportFormat)(0),                // 11: lgtm.v1.ArchitectureExportFormat
+	(*ArchitectureJob)(nil),                      // 12: lgtm.v1.ArchitectureJob
+	(*ArchitectureCounts)(nil),                   // 13: lgtm.v1.ArchitectureCounts
+	(*ArchitectureCategoryCount)(nil),            // 14: lgtm.v1.ArchitectureCategoryCount
+	(*ArchitectureGap)(nil),                      // 15: lgtm.v1.ArchitectureGap
+	(*ArchitectureCoverage)(nil),                 // 16: lgtm.v1.ArchitectureCoverage
+	(*ArchitectureFolderCount)(nil),              // 17: lgtm.v1.ArchitectureFolderCount
+	(*ArchitectureGraphInfo)(nil),                // 18: lgtm.v1.ArchitectureGraphInfo
+	(*ArchitectureFreshness)(nil),                // 19: lgtm.v1.ArchitectureFreshness
+	(*ArchitectureAnswerItem)(nil),               // 20: lgtm.v1.ArchitectureAnswerItem
+	(*ArchitectureAnswer)(nil),                   // 21: lgtm.v1.ArchitectureAnswer
+	(*ArchitectureState)(nil),                    // 22: lgtm.v1.ArchitectureState
+	(*ArchitectureBlueprint)(nil),                // 23: lgtm.v1.ArchitectureBlueprint
+	(*ArchitectureReviewFinding)(nil),            // 24: lgtm.v1.ArchitectureReviewFinding
+	(*ArchitectureReviewDraft)(nil),              // 25: lgtm.v1.ArchitectureReviewDraft
+	(*ArchitectureReview)(nil),                   // 26: lgtm.v1.ArchitectureReview
+	(*StartArchitectureReviewRequest)(nil),       // 27: lgtm.v1.StartArchitectureReviewRequest
+	(*StartArchitectureReviewResponse)(nil),      // 28: lgtm.v1.StartArchitectureReviewResponse
+	(*StartArchitectureBlueprintRequest)(nil),    // 29: lgtm.v1.StartArchitectureBlueprintRequest
+	(*StartArchitectureBlueprintResponse)(nil),   // 30: lgtm.v1.StartArchitectureBlueprintResponse
+	(*UndoArchitectureBlueprintRequest)(nil),     // 31: lgtm.v1.UndoArchitectureBlueprintRequest
+	(*UndoArchitectureBlueprintResponse)(nil),    // 32: lgtm.v1.UndoArchitectureBlueprintResponse
+	(*SetArchitectureMapForAgentsRequest)(nil),   // 33: lgtm.v1.SetArchitectureMapForAgentsRequest
+	(*SetArchitectureMapForAgentsResponse)(nil),  // 34: lgtm.v1.SetArchitectureMapForAgentsResponse
+	(*WatchArchitectureRequest)(nil),             // 35: lgtm.v1.WatchArchitectureRequest
+	(*ArchitectureStateList)(nil),                // 36: lgtm.v1.ArchitectureStateList
+	(*WatchArchitectureResponse)(nil),            // 37: lgtm.v1.WatchArchitectureResponse
+	(*EstimateArchitectureAnalysisRequest)(nil),  // 38: lgtm.v1.EstimateArchitectureAnalysisRequest
+	(*ArchitectureEstimate)(nil),                 // 39: lgtm.v1.ArchitectureEstimate
+	(*EstimateArchitectureAnalysisResponse)(nil), // 40: lgtm.v1.EstimateArchitectureAnalysisResponse
+	(*StartArchitectureAnalysisRequest)(nil),     // 41: lgtm.v1.StartArchitectureAnalysisRequest
+	(*StartArchitectureAnalysisResponse)(nil),    // 42: lgtm.v1.StartArchitectureAnalysisResponse
+	(*CancelArchitectureAnalysisRequest)(nil),    // 43: lgtm.v1.CancelArchitectureAnalysisRequest
+	(*CancelArchitectureAnalysisResponse)(nil),   // 44: lgtm.v1.CancelArchitectureAnalysisResponse
+	(*ArchitectureCard)(nil),                     // 45: lgtm.v1.ArchitectureCard
+	(*ArchitectureLinkPart)(nil),                 // 46: lgtm.v1.ArchitectureLinkPart
+	(*ArchitectureLink)(nil),                     // 47: lgtm.v1.ArchitectureLink
+	(*ArchitectureCrumb)(nil),                    // 48: lgtm.v1.ArchitectureCrumb
+	(*ArchitectureBoard)(nil),                    // 49: lgtm.v1.ArchitectureBoard
+	(*GetArchitectureGraphRequest)(nil),          // 50: lgtm.v1.GetArchitectureGraphRequest
+	(*ArchitectureEvidence)(nil),                 // 51: lgtm.v1.ArchitectureEvidence
+	(*ArchitectureTourStop)(nil),                 // 52: lgtm.v1.ArchitectureTourStop
+	(*ArchitectureFlowStep)(nil),                 // 53: lgtm.v1.ArchitectureFlowStep
+	(*ArchitectureFlow)(nil),                     // 54: lgtm.v1.ArchitectureFlow
+	(*ArchitectureEntryPoint)(nil),               // 55: lgtm.v1.ArchitectureEntryPoint
+	(*ArchitectureScreen)(nil),                   // 56: lgtm.v1.ArchitectureScreen
+	(*ArchitectureFinding)(nil),                  // 57: lgtm.v1.ArchitectureFinding
+	(*ArchitectureChange)(nil),                   // 58: lgtm.v1.ArchitectureChange
+	(*ArchitectureWork)(nil),                     // 59: lgtm.v1.ArchitectureWork
+	(*ArchitectureCorrection)(nil),               // 60: lgtm.v1.ArchitectureCorrection
+	(*ArchitectureSavedStep)(nil),                // 61: lgtm.v1.ArchitectureSavedStep
+	(*ArchitectureGraph)(nil),                    // 62: lgtm.v1.ArchitectureGraph
+	(*ArchitectureHealthCheck)(nil),              // 63: lgtm.v1.ArchitectureHealthCheck
+	(*ArchitectureProcess)(nil),                  // 64: lgtm.v1.ArchitectureProcess
+	(*GetArchitectureGraphResponse)(nil),         // 65: lgtm.v1.GetArchitectureGraphResponse
+	(*GetArchitectureBoardRequest)(nil),          // 66: lgtm.v1.GetArchitectureBoardRequest
+	(*GetArchitectureBoardResponse)(nil),         // 67: lgtm.v1.GetArchitectureBoardResponse
+	(*GetArchitectureItemRequest)(nil),           // 68: lgtm.v1.GetArchitectureItemRequest
+	(*ArchitectureNeighbor)(nil),                 // 69: lgtm.v1.ArchitectureNeighbor
+	(*ArchitectureItem)(nil),                     // 70: lgtm.v1.ArchitectureItem
+	(*GetArchitectureItemResponse)(nil),          // 71: lgtm.v1.GetArchitectureItemResponse
+	(*GetArchitectureConnectionRequest)(nil),     // 72: lgtm.v1.GetArchitectureConnectionRequest
+	(*ArchitectureConnection)(nil),               // 73: lgtm.v1.ArchitectureConnection
+	(*GetArchitectureConnectionResponse)(nil),    // 74: lgtm.v1.GetArchitectureConnectionResponse
+	(*SearchArchitectureRequest)(nil),            // 75: lgtm.v1.SearchArchitectureRequest
+	(*ArchitectureHit)(nil),                      // 76: lgtm.v1.ArchitectureHit
+	(*SearchArchitectureResponse)(nil),           // 77: lgtm.v1.SearchArchitectureResponse
+	(*TraceArchitecturePathRequest)(nil),         // 78: lgtm.v1.TraceArchitecturePathRequest
+	(*TraceArchitecturePathResponse)(nil),        // 79: lgtm.v1.TraceArchitecturePathResponse
+	(*SaveArchitectureCorrectionRequest)(nil),    // 80: lgtm.v1.SaveArchitectureCorrectionRequest
+	(*SaveArchitectureCorrectionResponse)(nil),   // 81: lgtm.v1.SaveArchitectureCorrectionResponse
+	(*RemoveArchitectureCorrectionRequest)(nil),  // 82: lgtm.v1.RemoveArchitectureCorrectionRequest
+	(*RemoveArchitectureCorrectionResponse)(nil), // 83: lgtm.v1.RemoveArchitectureCorrectionResponse
+	(*AskArchitectureRequest)(nil),               // 84: lgtm.v1.AskArchitectureRequest
+	(*AskArchitectureResponse)(nil),              // 85: lgtm.v1.AskArchitectureResponse
+	(*ArchitectureExportContents)(nil),           // 86: lgtm.v1.ArchitectureExportContents
+	(*ExportArchitectureRequest)(nil),            // 87: lgtm.v1.ExportArchitectureRequest
+	(*ExportArchitectureResponse)(nil),           // 88: lgtm.v1.ExportArchitectureResponse
+	(*ArchitecturePlanArea)(nil),                 // 89: lgtm.v1.ArchitecturePlanArea
+	(*ArchitecturePlanLink)(nil),                 // 90: lgtm.v1.ArchitecturePlanLink
+	(*ArchitecturePlanStep)(nil),                 // 91: lgtm.v1.ArchitecturePlanStep
+	(*ArchitecturePlanFlow)(nil),                 // 92: lgtm.v1.ArchitecturePlanFlow
+	(*ArchitecturePlanDescription)(nil),          // 93: lgtm.v1.ArchitecturePlanDescription
+	(*ArchitecturePlan)(nil),                     // 94: lgtm.v1.ArchitecturePlan
+	(*GetArchitectureSystemRequest)(nil),         // 95: lgtm.v1.GetArchitectureSystemRequest
+	(*ArchitectureSystemPart)(nil),               // 96: lgtm.v1.ArchitectureSystemPart
+	(*ArchitectureSystemCall)(nil),               // 97: lgtm.v1.ArchitectureSystemCall
+	(*ArchitectureSystemLink)(nil),               // 98: lgtm.v1.ArchitectureSystemLink
+	(*ArchitectureSystem)(nil),                   // 99: lgtm.v1.ArchitectureSystem
+	(*GetArchitectureSystemResponse)(nil),        // 100: lgtm.v1.GetArchitectureSystemResponse
+	(*CheckoutRef)(nil),                          // 101: lgtm.v1.CheckoutRef
+	(*timestamppb.Timestamp)(nil),                // 102: google.protobuf.Timestamp
+	(*FeedPosition)(nil),                         // 103: lgtm.v1.FeedPosition
 }
 var file_lgtm_v1_architecture_proto_depIdxs = []int32{
 	0,   // 0: lgtm.v1.ArchitectureJob.state:type_name -> lgtm.v1.ArchitectureJobState
 	1,   // 1: lgtm.v1.ArchitectureJob.stage:type_name -> lgtm.v1.ArchitectureJobStage
-	76,  // 2: lgtm.v1.ArchitectureJob.checkout:type_name -> lgtm.v1.CheckoutRef
-	77,  // 3: lgtm.v1.ArchitectureJob.started_at:type_name -> google.protobuf.Timestamp
-	77,  // 4: lgtm.v1.ArchitectureJob.updated_at:type_name -> google.protobuf.Timestamp
-	77,  // 5: lgtm.v1.ArchitectureJob.finished_at:type_name -> google.protobuf.Timestamp
-	2,   // 6: lgtm.v1.ArchitectureJob.failure:type_name -> lgtm.v1.ArchitectureFailureKind
-	12,  // 7: lgtm.v1.ArchitectureCoverage.categories:type_name -> lgtm.v1.ArchitectureCategoryCount
-	13,  // 8: lgtm.v1.ArchitectureCoverage.gaps:type_name -> lgtm.v1.ArchitectureGap
-	77,  // 9: lgtm.v1.ArchitectureGraphInfo.created_at:type_name -> google.protobuf.Timestamp
-	11,  // 10: lgtm.v1.ArchitectureGraphInfo.counts:type_name -> lgtm.v1.ArchitectureCounts
-	14,  // 11: lgtm.v1.ArchitectureGraphInfo.coverage:type_name -> lgtm.v1.ArchitectureCoverage
-	76,  // 12: lgtm.v1.ArchitectureGraphInfo.checkout:type_name -> lgtm.v1.CheckoutRef
-	77,  // 13: lgtm.v1.ArchitectureFreshness.checked_at:type_name -> google.protobuf.Timestamp
-	17,  // 14: lgtm.v1.ArchitectureAnswer.items:type_name -> lgtm.v1.ArchitectureAnswerItem
-	77,  // 15: lgtm.v1.ArchitectureAnswer.created_at:type_name -> google.protobuf.Timestamp
-	15,  // 16: lgtm.v1.ArchitectureState.graph:type_name -> lgtm.v1.ArchitectureGraphInfo
-	10,  // 17: lgtm.v1.ArchitectureState.job:type_name -> lgtm.v1.ArchitectureJob
-	16,  // 18: lgtm.v1.ArchitectureState.freshness:type_name -> lgtm.v1.ArchitectureFreshness
-	18,  // 19: lgtm.v1.ArchitectureState.answers:type_name -> lgtm.v1.ArchitectureAnswer
-	15,  // 20: lgtm.v1.ArchitectureState.history:type_name -> lgtm.v1.ArchitectureGraphInfo
-	19,  // 21: lgtm.v1.ArchitectureStateList.states:type_name -> lgtm.v1.ArchitectureState
-	21,  // 22: lgtm.v1.WatchArchitectureResponse.all:type_name -> lgtm.v1.ArchitectureStateList
-	19,  // 23: lgtm.v1.WatchArchitectureResponse.saved:type_name -> lgtm.v1.ArchitectureState
-	78,  // 24: lgtm.v1.WatchArchitectureResponse.position:type_name -> lgtm.v1.FeedPosition
-	76,  // 25: lgtm.v1.EstimateArchitectureAnalysisRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	24,  // 26: lgtm.v1.EstimateArchitectureAnalysisResponse.estimate:type_name -> lgtm.v1.ArchitectureEstimate
-	76,  // 27: lgtm.v1.StartArchitectureAnalysisRequest.checkout:type_name -> lgtm.v1.CheckoutRef
-	10,  // 28: lgtm.v1.StartArchitectureAnalysisResponse.job:type_name -> lgtm.v1.ArchitectureJob
-	10,  // 29: lgtm.v1.CancelArchitectureAnalysisResponse.job:type_name -> lgtm.v1.ArchitectureJob
-	3,   // 30: lgtm.v1.ArchitectureCard.kind:type_name -> lgtm.v1.ArchitectureItemKind
-	4,   // 31: lgtm.v1.ArchitectureCard.area_kind:type_name -> lgtm.v1.ArchitectureAreaKind
-	5,   // 32: lgtm.v1.ArchitectureCard.status:type_name -> lgtm.v1.ArchitectureStatus
-	6,   // 33: lgtm.v1.ArchitectureLinkPart.kind:type_name -> lgtm.v1.ArchitectureLinkKind
-	31,  // 34: lgtm.v1.ArchitectureLink.parts:type_name -> lgtm.v1.ArchitectureLinkPart
-	7,   // 35: lgtm.v1.ArchitectureLink.basis:type_name -> lgtm.v1.ArchitectureBasis
-	3,   // 36: lgtm.v1.ArchitectureCrumb.kind:type_name -> lgtm.v1.ArchitectureItemKind
-	30,  // 37: lgtm.v1.ArchitectureBoard.focus:type_name -> lgtm.v1.ArchitectureCard
-	33,  // 38: lgtm.v1.ArchitectureBoard.breadcrumbs:type_name -> lgtm.v1.ArchitectureCrumb
-	30,  // 39: lgtm.v1.ArchitectureBoard.cards:type_name -> lgtm.v1.ArchitectureCard
-	30,  // 40: lgtm.v1.ArchitectureBoard.used_by:type_name -> lgtm.v1.ArchitectureCard
-	30,  // 41: lgtm.v1.ArchitectureBoard.uses:type_name -> lgtm.v1.ArchitectureCard
-	32,  // 42: lgtm.v1.ArchitectureBoard.links:type_name -> lgtm.v1.ArchitectureLink
-	7,   // 43: lgtm.v1.ArchitectureFlowStep.basis:type_name -> lgtm.v1.ArchitectureBasis
-	6,   // 44: lgtm.v1.ArchitectureFlowStep.link_kind:type_name -> lgtm.v1.ArchitectureLinkKind
-	36,  // 45: lgtm.v1.ArchitectureFlowStep.evidence:type_name -> lgtm.v1.ArchitectureEvidence
-	38,  // 46: lgtm.v1.ArchitectureFlow.steps:type_name -> lgtm.v1.ArchitectureFlowStep
-	36,  // 47: lgtm.v1.ArchitectureFinding.evidence:type_name -> lgtm.v1.ArchitectureEvidence
-	8,   // 48: lgtm.v1.ArchitectureCorrection.kind:type_name -> lgtm.v1.ArchitectureCorrectionKind
-	5,   // 49: lgtm.v1.ArchitectureCorrection.status:type_name -> lgtm.v1.ArchitectureStatus
-	6,   // 50: lgtm.v1.ArchitectureCorrection.link_kind:type_name -> lgtm.v1.ArchitectureLinkKind
-	77,  // 51: lgtm.v1.ArchitectureCorrection.created_at:type_name -> google.protobuf.Timestamp
-	15,  // 52: lgtm.v1.ArchitectureGraph.info:type_name -> lgtm.v1.ArchitectureGraphInfo
-	37,  // 53: lgtm.v1.ArchitectureGraph.tour:type_name -> lgtm.v1.ArchitectureTourStop
-	39,  // 54: lgtm.v1.ArchitectureGraph.flows:type_name -> lgtm.v1.ArchitectureFlow
-	40,  // 55: lgtm.v1.ArchitectureGraph.entry_points:type_name -> lgtm.v1.ArchitectureEntryPoint
-	41,  // 56: lgtm.v1.ArchitectureGraph.screens:type_name -> lgtm.v1.ArchitectureScreen
-	42,  // 57: lgtm.v1.ArchitectureGraph.findings:type_name -> lgtm.v1.ArchitectureFinding
-	43,  // 58: lgtm.v1.ArchitectureGraph.recent_changes:type_name -> lgtm.v1.ArchitectureChange
-	44,  // 59: lgtm.v1.ArchitectureGraph.corrections:type_name -> lgtm.v1.ArchitectureCorrection
-	46,  // 60: lgtm.v1.ArchitectureGraph.processes:type_name -> lgtm.v1.ArchitectureProcess
-	45,  // 61: lgtm.v1.GetArchitectureGraphResponse.graph:type_name -> lgtm.v1.ArchitectureGraph
-	6,   // 62: lgtm.v1.GetArchitectureBoardRequest.hidden_kinds:type_name -> lgtm.v1.ArchitectureLinkKind
-	5,   // 63: lgtm.v1.GetArchitectureBoardRequest.hidden_statuses:type_name -> lgtm.v1.ArchitectureStatus
-	34,  // 64: lgtm.v1.GetArchitectureBoardResponse.board:type_name -> lgtm.v1.ArchitectureBoard
-	30,  // 65: lgtm.v1.ArchitectureNeighbor.card:type_name -> lgtm.v1.ArchitectureCard
-	31,  // 66: lgtm.v1.ArchitectureNeighbor.parts:type_name -> lgtm.v1.ArchitectureLinkPart
-	7,   // 67: lgtm.v1.ArchitectureNeighbor.basis:type_name -> lgtm.v1.ArchitectureBasis
-	30,  // 68: lgtm.v1.ArchitectureItem.card:type_name -> lgtm.v1.ArchitectureCard
-	33,  // 69: lgtm.v1.ArchitectureItem.breadcrumbs:type_name -> lgtm.v1.ArchitectureCrumb
-	36,  // 70: lgtm.v1.ArchitectureItem.evidence:type_name -> lgtm.v1.ArchitectureEvidence
-	51,  // 71: lgtm.v1.ArchitectureItem.used_by:type_name -> lgtm.v1.ArchitectureNeighbor
-	51,  // 72: lgtm.v1.ArchitectureItem.uses:type_name -> lgtm.v1.ArchitectureNeighbor
-	30,  // 73: lgtm.v1.ArchitectureItem.endpoints:type_name -> lgtm.v1.ArchitectureCard
-	30,  // 74: lgtm.v1.ArchitectureItem.symbols:type_name -> lgtm.v1.ArchitectureCard
-	42,  // 75: lgtm.v1.ArchitectureItem.findings:type_name -> lgtm.v1.ArchitectureFinding
-	44,  // 76: lgtm.v1.ArchitectureItem.corrections:type_name -> lgtm.v1.ArchitectureCorrection
-	52,  // 77: lgtm.v1.GetArchitectureItemResponse.item:type_name -> lgtm.v1.ArchitectureItem
-	30,  // 78: lgtm.v1.ArchitectureConnection.from:type_name -> lgtm.v1.ArchitectureCard
-	30,  // 79: lgtm.v1.ArchitectureConnection.to:type_name -> lgtm.v1.ArchitectureCard
-	6,   // 80: lgtm.v1.ArchitectureConnection.kind:type_name -> lgtm.v1.ArchitectureLinkKind
-	7,   // 81: lgtm.v1.ArchitectureConnection.basis:type_name -> lgtm.v1.ArchitectureBasis
-	36,  // 82: lgtm.v1.ArchitectureConnection.evidence:type_name -> lgtm.v1.ArchitectureEvidence
-	55,  // 83: lgtm.v1.GetArchitectureConnectionResponse.connections:type_name -> lgtm.v1.ArchitectureConnection
-	30,  // 84: lgtm.v1.GetArchitectureConnectionResponse.from:type_name -> lgtm.v1.ArchitectureCard
-	30,  // 85: lgtm.v1.GetArchitectureConnectionResponse.to:type_name -> lgtm.v1.ArchitectureCard
-	3,   // 86: lgtm.v1.SearchArchitectureRequest.kinds:type_name -> lgtm.v1.ArchitectureItemKind
-	30,  // 87: lgtm.v1.ArchitectureHit.card:type_name -> lgtm.v1.ArchitectureCard
-	33,  // 88: lgtm.v1.ArchitectureHit.breadcrumbs:type_name -> lgtm.v1.ArchitectureCrumb
-	58,  // 89: lgtm.v1.SearchArchitectureResponse.hits:type_name -> lgtm.v1.ArchitectureHit
-	39,  // 90: lgtm.v1.TraceArchitecturePathResponse.flow:type_name -> lgtm.v1.ArchitectureFlow
-	44,  // 91: lgtm.v1.SaveArchitectureCorrectionRequest.correction:type_name -> lgtm.v1.ArchitectureCorrection
-	44,  // 92: lgtm.v1.SaveArchitectureCorrectionResponse.correction:type_name -> lgtm.v1.ArchitectureCorrection
-	9,   // 93: lgtm.v1.ExportArchitectureRequest.format:type_name -> lgtm.v1.ArchitectureExportFormat
-	4,   // 94: lgtm.v1.ArchitecturePlanArea.kind:type_name -> lgtm.v1.ArchitectureAreaKind
-	5,   // 95: lgtm.v1.ArchitecturePlanArea.status:type_name -> lgtm.v1.ArchitectureStatus
-	6,   // 96: lgtm.v1.ArchitecturePlanLink.kind:type_name -> lgtm.v1.ArchitectureLinkKind
-	72,  // 97: lgtm.v1.ArchitecturePlanFlow.steps:type_name -> lgtm.v1.ArchitecturePlanStep
-	70,  // 98: lgtm.v1.ArchitecturePlan.areas:type_name -> lgtm.v1.ArchitecturePlanArea
-	71,  // 99: lgtm.v1.ArchitecturePlan.links:type_name -> lgtm.v1.ArchitecturePlanLink
-	73,  // 100: lgtm.v1.ArchitecturePlan.flows:type_name -> lgtm.v1.ArchitecturePlanFlow
-	72,  // 101: lgtm.v1.ArchitecturePlan.tour:type_name -> lgtm.v1.ArchitecturePlanStep
-	74,  // 102: lgtm.v1.ArchitecturePlan.descriptions:type_name -> lgtm.v1.ArchitecturePlanDescription
-	20,  // 103: lgtm.v1.ArchitectureService.WatchArchitecture:input_type -> lgtm.v1.WatchArchitectureRequest
-	23,  // 104: lgtm.v1.ArchitectureService.EstimateArchitectureAnalysis:input_type -> lgtm.v1.EstimateArchitectureAnalysisRequest
-	26,  // 105: lgtm.v1.ArchitectureService.StartArchitectureAnalysis:input_type -> lgtm.v1.StartArchitectureAnalysisRequest
-	28,  // 106: lgtm.v1.ArchitectureService.CancelArchitectureAnalysis:input_type -> lgtm.v1.CancelArchitectureAnalysisRequest
-	35,  // 107: lgtm.v1.ArchitectureService.GetArchitectureGraph:input_type -> lgtm.v1.GetArchitectureGraphRequest
-	48,  // 108: lgtm.v1.ArchitectureService.GetArchitectureBoard:input_type -> lgtm.v1.GetArchitectureBoardRequest
-	50,  // 109: lgtm.v1.ArchitectureService.GetArchitectureItem:input_type -> lgtm.v1.GetArchitectureItemRequest
-	54,  // 110: lgtm.v1.ArchitectureService.GetArchitectureConnection:input_type -> lgtm.v1.GetArchitectureConnectionRequest
-	57,  // 111: lgtm.v1.ArchitectureService.SearchArchitecture:input_type -> lgtm.v1.SearchArchitectureRequest
-	60,  // 112: lgtm.v1.ArchitectureService.TraceArchitecturePath:input_type -> lgtm.v1.TraceArchitecturePathRequest
-	62,  // 113: lgtm.v1.ArchitectureService.SaveArchitectureCorrection:input_type -> lgtm.v1.SaveArchitectureCorrectionRequest
-	64,  // 114: lgtm.v1.ArchitectureService.RemoveArchitectureCorrection:input_type -> lgtm.v1.RemoveArchitectureCorrectionRequest
-	66,  // 115: lgtm.v1.ArchitectureService.AskArchitecture:input_type -> lgtm.v1.AskArchitectureRequest
-	68,  // 116: lgtm.v1.ArchitectureService.ExportArchitecture:input_type -> lgtm.v1.ExportArchitectureRequest
-	22,  // 117: lgtm.v1.ArchitectureService.WatchArchitecture:output_type -> lgtm.v1.WatchArchitectureResponse
-	25,  // 118: lgtm.v1.ArchitectureService.EstimateArchitectureAnalysis:output_type -> lgtm.v1.EstimateArchitectureAnalysisResponse
-	27,  // 119: lgtm.v1.ArchitectureService.StartArchitectureAnalysis:output_type -> lgtm.v1.StartArchitectureAnalysisResponse
-	29,  // 120: lgtm.v1.ArchitectureService.CancelArchitectureAnalysis:output_type -> lgtm.v1.CancelArchitectureAnalysisResponse
-	47,  // 121: lgtm.v1.ArchitectureService.GetArchitectureGraph:output_type -> lgtm.v1.GetArchitectureGraphResponse
-	49,  // 122: lgtm.v1.ArchitectureService.GetArchitectureBoard:output_type -> lgtm.v1.GetArchitectureBoardResponse
-	53,  // 123: lgtm.v1.ArchitectureService.GetArchitectureItem:output_type -> lgtm.v1.GetArchitectureItemResponse
-	56,  // 124: lgtm.v1.ArchitectureService.GetArchitectureConnection:output_type -> lgtm.v1.GetArchitectureConnectionResponse
-	59,  // 125: lgtm.v1.ArchitectureService.SearchArchitecture:output_type -> lgtm.v1.SearchArchitectureResponse
-	61,  // 126: lgtm.v1.ArchitectureService.TraceArchitecturePath:output_type -> lgtm.v1.TraceArchitecturePathResponse
-	63,  // 127: lgtm.v1.ArchitectureService.SaveArchitectureCorrection:output_type -> lgtm.v1.SaveArchitectureCorrectionResponse
-	65,  // 128: lgtm.v1.ArchitectureService.RemoveArchitectureCorrection:output_type -> lgtm.v1.RemoveArchitectureCorrectionResponse
-	67,  // 129: lgtm.v1.ArchitectureService.AskArchitecture:output_type -> lgtm.v1.AskArchitectureResponse
-	69,  // 130: lgtm.v1.ArchitectureService.ExportArchitecture:output_type -> lgtm.v1.ExportArchitectureResponse
-	117, // [117:131] is the sub-list for method output_type
-	103, // [103:117] is the sub-list for method input_type
-	103, // [103:103] is the sub-list for extension type_name
-	103, // [103:103] is the sub-list for extension extendee
-	0,   // [0:103] is the sub-list for field type_name
+	101, // 2: lgtm.v1.ArchitectureJob.checkout:type_name -> lgtm.v1.CheckoutRef
+	102, // 3: lgtm.v1.ArchitectureJob.started_at:type_name -> google.protobuf.Timestamp
+	102, // 4: lgtm.v1.ArchitectureJob.updated_at:type_name -> google.protobuf.Timestamp
+	102, // 5: lgtm.v1.ArchitectureJob.finished_at:type_name -> google.protobuf.Timestamp
+	3,   // 6: lgtm.v1.ArchitectureJob.failure:type_name -> lgtm.v1.ArchitectureFailureKind
+	2,   // 7: lgtm.v1.ArchitectureJob.analysis:type_name -> lgtm.v1.ArchitectureAnalysis
+	14,  // 8: lgtm.v1.ArchitectureCoverage.categories:type_name -> lgtm.v1.ArchitectureCategoryCount
+	15,  // 9: lgtm.v1.ArchitectureCoverage.gaps:type_name -> lgtm.v1.ArchitectureGap
+	17,  // 10: lgtm.v1.ArchitectureCoverage.unassigned_folders:type_name -> lgtm.v1.ArchitectureFolderCount
+	102, // 11: lgtm.v1.ArchitectureGraphInfo.created_at:type_name -> google.protobuf.Timestamp
+	13,  // 12: lgtm.v1.ArchitectureGraphInfo.counts:type_name -> lgtm.v1.ArchitectureCounts
+	16,  // 13: lgtm.v1.ArchitectureGraphInfo.coverage:type_name -> lgtm.v1.ArchitectureCoverage
+	101, // 14: lgtm.v1.ArchitectureGraphInfo.checkout:type_name -> lgtm.v1.CheckoutRef
+	2,   // 15: lgtm.v1.ArchitectureGraphInfo.analysis:type_name -> lgtm.v1.ArchitectureAnalysis
+	102, // 16: lgtm.v1.ArchitectureFreshness.checked_at:type_name -> google.protobuf.Timestamp
+	20,  // 17: lgtm.v1.ArchitectureAnswer.items:type_name -> lgtm.v1.ArchitectureAnswerItem
+	102, // 18: lgtm.v1.ArchitectureAnswer.created_at:type_name -> google.protobuf.Timestamp
+	18,  // 19: lgtm.v1.ArchitectureState.graph:type_name -> lgtm.v1.ArchitectureGraphInfo
+	12,  // 20: lgtm.v1.ArchitectureState.job:type_name -> lgtm.v1.ArchitectureJob
+	19,  // 21: lgtm.v1.ArchitectureState.freshness:type_name -> lgtm.v1.ArchitectureFreshness
+	21,  // 22: lgtm.v1.ArchitectureState.answers:type_name -> lgtm.v1.ArchitectureAnswer
+	18,  // 23: lgtm.v1.ArchitectureState.history:type_name -> lgtm.v1.ArchitectureGraphInfo
+	23,  // 24: lgtm.v1.ArchitectureState.blueprint:type_name -> lgtm.v1.ArchitectureBlueprint
+	18,  // 25: lgtm.v1.ArchitectureBlueprint.graph:type_name -> lgtm.v1.ArchitectureGraphInfo
+	26,  // 26: lgtm.v1.ArchitectureBlueprint.review:type_name -> lgtm.v1.ArchitectureReview
+	9,   // 27: lgtm.v1.ArchitectureReviewFinding.kind:type_name -> lgtm.v1.ArchitectureReviewFindingKind
+	24,  // 28: lgtm.v1.ArchitectureReviewDraft.findings:type_name -> lgtm.v1.ArchitectureReviewFinding
+	24,  // 29: lgtm.v1.ArchitectureReview.findings:type_name -> lgtm.v1.ArchitectureReviewFinding
+	102, // 30: lgtm.v1.ArchitectureReview.created_at:type_name -> google.protobuf.Timestamp
+	101, // 31: lgtm.v1.StartArchitectureReviewRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	12,  // 32: lgtm.v1.StartArchitectureReviewResponse.job:type_name -> lgtm.v1.ArchitectureJob
+	101, // 33: lgtm.v1.StartArchitectureBlueprintRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	12,  // 34: lgtm.v1.StartArchitectureBlueprintResponse.job:type_name -> lgtm.v1.ArchitectureJob
+	23,  // 35: lgtm.v1.UndoArchitectureBlueprintResponse.blueprint:type_name -> lgtm.v1.ArchitectureBlueprint
+	22,  // 36: lgtm.v1.ArchitectureStateList.states:type_name -> lgtm.v1.ArchitectureState
+	36,  // 37: lgtm.v1.WatchArchitectureResponse.all:type_name -> lgtm.v1.ArchitectureStateList
+	22,  // 38: lgtm.v1.WatchArchitectureResponse.saved:type_name -> lgtm.v1.ArchitectureState
+	103, // 39: lgtm.v1.WatchArchitectureResponse.position:type_name -> lgtm.v1.FeedPosition
+	101, // 40: lgtm.v1.EstimateArchitectureAnalysisRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	39,  // 41: lgtm.v1.EstimateArchitectureAnalysisResponse.estimate:type_name -> lgtm.v1.ArchitectureEstimate
+	101, // 42: lgtm.v1.StartArchitectureAnalysisRequest.checkout:type_name -> lgtm.v1.CheckoutRef
+	12,  // 43: lgtm.v1.StartArchitectureAnalysisResponse.job:type_name -> lgtm.v1.ArchitectureJob
+	12,  // 44: lgtm.v1.CancelArchitectureAnalysisResponse.job:type_name -> lgtm.v1.ArchitectureJob
+	4,   // 45: lgtm.v1.ArchitectureCard.kind:type_name -> lgtm.v1.ArchitectureItemKind
+	5,   // 46: lgtm.v1.ArchitectureCard.area_kind:type_name -> lgtm.v1.ArchitectureAreaKind
+	6,   // 47: lgtm.v1.ArchitectureCard.status:type_name -> lgtm.v1.ArchitectureStatus
+	7,   // 48: lgtm.v1.ArchitectureLinkPart.kind:type_name -> lgtm.v1.ArchitectureLinkKind
+	46,  // 49: lgtm.v1.ArchitectureLink.parts:type_name -> lgtm.v1.ArchitectureLinkPart
+	8,   // 50: lgtm.v1.ArchitectureLink.basis:type_name -> lgtm.v1.ArchitectureBasis
+	4,   // 51: lgtm.v1.ArchitectureCrumb.kind:type_name -> lgtm.v1.ArchitectureItemKind
+	45,  // 52: lgtm.v1.ArchitectureBoard.focus:type_name -> lgtm.v1.ArchitectureCard
+	48,  // 53: lgtm.v1.ArchitectureBoard.breadcrumbs:type_name -> lgtm.v1.ArchitectureCrumb
+	45,  // 54: lgtm.v1.ArchitectureBoard.cards:type_name -> lgtm.v1.ArchitectureCard
+	45,  // 55: lgtm.v1.ArchitectureBoard.used_by:type_name -> lgtm.v1.ArchitectureCard
+	45,  // 56: lgtm.v1.ArchitectureBoard.uses:type_name -> lgtm.v1.ArchitectureCard
+	47,  // 57: lgtm.v1.ArchitectureBoard.links:type_name -> lgtm.v1.ArchitectureLink
+	8,   // 58: lgtm.v1.ArchitectureFlowStep.basis:type_name -> lgtm.v1.ArchitectureBasis
+	7,   // 59: lgtm.v1.ArchitectureFlowStep.link_kind:type_name -> lgtm.v1.ArchitectureLinkKind
+	51,  // 60: lgtm.v1.ArchitectureFlowStep.evidence:type_name -> lgtm.v1.ArchitectureEvidence
+	53,  // 61: lgtm.v1.ArchitectureFlow.steps:type_name -> lgtm.v1.ArchitectureFlowStep
+	54,  // 62: lgtm.v1.ArchitectureScreen.walkthrough:type_name -> lgtm.v1.ArchitectureFlow
+	51,  // 63: lgtm.v1.ArchitectureFinding.evidence:type_name -> lgtm.v1.ArchitectureEvidence
+	10,  // 64: lgtm.v1.ArchitectureCorrection.kind:type_name -> lgtm.v1.ArchitectureCorrectionKind
+	6,   // 65: lgtm.v1.ArchitectureCorrection.status:type_name -> lgtm.v1.ArchitectureStatus
+	7,   // 66: lgtm.v1.ArchitectureCorrection.link_kind:type_name -> lgtm.v1.ArchitectureLinkKind
+	102, // 67: lgtm.v1.ArchitectureCorrection.created_at:type_name -> google.protobuf.Timestamp
+	61,  // 68: lgtm.v1.ArchitectureCorrection.steps:type_name -> lgtm.v1.ArchitectureSavedStep
+	18,  // 69: lgtm.v1.ArchitectureGraph.info:type_name -> lgtm.v1.ArchitectureGraphInfo
+	52,  // 70: lgtm.v1.ArchitectureGraph.tour:type_name -> lgtm.v1.ArchitectureTourStop
+	54,  // 71: lgtm.v1.ArchitectureGraph.flows:type_name -> lgtm.v1.ArchitectureFlow
+	55,  // 72: lgtm.v1.ArchitectureGraph.entry_points:type_name -> lgtm.v1.ArchitectureEntryPoint
+	56,  // 73: lgtm.v1.ArchitectureGraph.screens:type_name -> lgtm.v1.ArchitectureScreen
+	57,  // 74: lgtm.v1.ArchitectureGraph.findings:type_name -> lgtm.v1.ArchitectureFinding
+	58,  // 75: lgtm.v1.ArchitectureGraph.recent_changes:type_name -> lgtm.v1.ArchitectureChange
+	60,  // 76: lgtm.v1.ArchitectureGraph.corrections:type_name -> lgtm.v1.ArchitectureCorrection
+	64,  // 77: lgtm.v1.ArchitectureGraph.processes:type_name -> lgtm.v1.ArchitectureProcess
+	63,  // 78: lgtm.v1.ArchitectureGraph.checks:type_name -> lgtm.v1.ArchitectureHealthCheck
+	59,  // 79: lgtm.v1.ArchitectureGraph.recent_work:type_name -> lgtm.v1.ArchitectureWork
+	62,  // 80: lgtm.v1.GetArchitectureGraphResponse.graph:type_name -> lgtm.v1.ArchitectureGraph
+	7,   // 81: lgtm.v1.GetArchitectureBoardRequest.hidden_kinds:type_name -> lgtm.v1.ArchitectureLinkKind
+	6,   // 82: lgtm.v1.GetArchitectureBoardRequest.hidden_statuses:type_name -> lgtm.v1.ArchitectureStatus
+	49,  // 83: lgtm.v1.GetArchitectureBoardResponse.board:type_name -> lgtm.v1.ArchitectureBoard
+	45,  // 84: lgtm.v1.ArchitectureNeighbor.card:type_name -> lgtm.v1.ArchitectureCard
+	46,  // 85: lgtm.v1.ArchitectureNeighbor.parts:type_name -> lgtm.v1.ArchitectureLinkPart
+	8,   // 86: lgtm.v1.ArchitectureNeighbor.basis:type_name -> lgtm.v1.ArchitectureBasis
+	45,  // 87: lgtm.v1.ArchitectureItem.card:type_name -> lgtm.v1.ArchitectureCard
+	48,  // 88: lgtm.v1.ArchitectureItem.breadcrumbs:type_name -> lgtm.v1.ArchitectureCrumb
+	51,  // 89: lgtm.v1.ArchitectureItem.evidence:type_name -> lgtm.v1.ArchitectureEvidence
+	69,  // 90: lgtm.v1.ArchitectureItem.used_by:type_name -> lgtm.v1.ArchitectureNeighbor
+	69,  // 91: lgtm.v1.ArchitectureItem.uses:type_name -> lgtm.v1.ArchitectureNeighbor
+	45,  // 92: lgtm.v1.ArchitectureItem.endpoints:type_name -> lgtm.v1.ArchitectureCard
+	45,  // 93: lgtm.v1.ArchitectureItem.symbols:type_name -> lgtm.v1.ArchitectureCard
+	57,  // 94: lgtm.v1.ArchitectureItem.findings:type_name -> lgtm.v1.ArchitectureFinding
+	60,  // 95: lgtm.v1.ArchitectureItem.corrections:type_name -> lgtm.v1.ArchitectureCorrection
+	70,  // 96: lgtm.v1.GetArchitectureItemResponse.item:type_name -> lgtm.v1.ArchitectureItem
+	45,  // 97: lgtm.v1.ArchitectureConnection.from:type_name -> lgtm.v1.ArchitectureCard
+	45,  // 98: lgtm.v1.ArchitectureConnection.to:type_name -> lgtm.v1.ArchitectureCard
+	7,   // 99: lgtm.v1.ArchitectureConnection.kind:type_name -> lgtm.v1.ArchitectureLinkKind
+	8,   // 100: lgtm.v1.ArchitectureConnection.basis:type_name -> lgtm.v1.ArchitectureBasis
+	51,  // 101: lgtm.v1.ArchitectureConnection.evidence:type_name -> lgtm.v1.ArchitectureEvidence
+	73,  // 102: lgtm.v1.GetArchitectureConnectionResponse.connections:type_name -> lgtm.v1.ArchitectureConnection
+	45,  // 103: lgtm.v1.GetArchitectureConnectionResponse.from:type_name -> lgtm.v1.ArchitectureCard
+	45,  // 104: lgtm.v1.GetArchitectureConnectionResponse.to:type_name -> lgtm.v1.ArchitectureCard
+	4,   // 105: lgtm.v1.SearchArchitectureRequest.kinds:type_name -> lgtm.v1.ArchitectureItemKind
+	45,  // 106: lgtm.v1.ArchitectureHit.card:type_name -> lgtm.v1.ArchitectureCard
+	48,  // 107: lgtm.v1.ArchitectureHit.breadcrumbs:type_name -> lgtm.v1.ArchitectureCrumb
+	76,  // 108: lgtm.v1.SearchArchitectureResponse.hits:type_name -> lgtm.v1.ArchitectureHit
+	54,  // 109: lgtm.v1.TraceArchitecturePathResponse.flow:type_name -> lgtm.v1.ArchitectureFlow
+	60,  // 110: lgtm.v1.SaveArchitectureCorrectionRequest.correction:type_name -> lgtm.v1.ArchitectureCorrection
+	60,  // 111: lgtm.v1.SaveArchitectureCorrectionResponse.correction:type_name -> lgtm.v1.ArchitectureCorrection
+	11,  // 112: lgtm.v1.ExportArchitectureRequest.format:type_name -> lgtm.v1.ArchitectureExportFormat
+	86,  // 113: lgtm.v1.ExportArchitectureRequest.contents:type_name -> lgtm.v1.ArchitectureExportContents
+	5,   // 114: lgtm.v1.ArchitecturePlanArea.kind:type_name -> lgtm.v1.ArchitectureAreaKind
+	6,   // 115: lgtm.v1.ArchitecturePlanArea.status:type_name -> lgtm.v1.ArchitectureStatus
+	7,   // 116: lgtm.v1.ArchitecturePlanLink.kind:type_name -> lgtm.v1.ArchitectureLinkKind
+	91,  // 117: lgtm.v1.ArchitecturePlanFlow.steps:type_name -> lgtm.v1.ArchitecturePlanStep
+	89,  // 118: lgtm.v1.ArchitecturePlan.areas:type_name -> lgtm.v1.ArchitecturePlanArea
+	90,  // 119: lgtm.v1.ArchitecturePlan.links:type_name -> lgtm.v1.ArchitecturePlanLink
+	92,  // 120: lgtm.v1.ArchitecturePlan.flows:type_name -> lgtm.v1.ArchitecturePlanFlow
+	91,  // 121: lgtm.v1.ArchitecturePlan.tour:type_name -> lgtm.v1.ArchitecturePlanStep
+	93,  // 122: lgtm.v1.ArchitecturePlan.descriptions:type_name -> lgtm.v1.ArchitecturePlanDescription
+	49,  // 123: lgtm.v1.ArchitectureSystemPart.board:type_name -> lgtm.v1.ArchitectureBoard
+	8,   // 124: lgtm.v1.ArchitectureSystemLink.basis:type_name -> lgtm.v1.ArchitectureBasis
+	97,  // 125: lgtm.v1.ArchitectureSystemLink.calls:type_name -> lgtm.v1.ArchitectureSystemCall
+	7,   // 126: lgtm.v1.ArchitectureSystemLink.kind:type_name -> lgtm.v1.ArchitectureLinkKind
+	96,  // 127: lgtm.v1.ArchitectureSystem.parts:type_name -> lgtm.v1.ArchitectureSystemPart
+	98,  // 128: lgtm.v1.ArchitectureSystem.links:type_name -> lgtm.v1.ArchitectureSystemLink
+	99,  // 129: lgtm.v1.GetArchitectureSystemResponse.system:type_name -> lgtm.v1.ArchitectureSystem
+	35,  // 130: lgtm.v1.ArchitectureService.WatchArchitecture:input_type -> lgtm.v1.WatchArchitectureRequest
+	38,  // 131: lgtm.v1.ArchitectureService.EstimateArchitectureAnalysis:input_type -> lgtm.v1.EstimateArchitectureAnalysisRequest
+	41,  // 132: lgtm.v1.ArchitectureService.StartArchitectureAnalysis:input_type -> lgtm.v1.StartArchitectureAnalysisRequest
+	43,  // 133: lgtm.v1.ArchitectureService.CancelArchitectureAnalysis:input_type -> lgtm.v1.CancelArchitectureAnalysisRequest
+	50,  // 134: lgtm.v1.ArchitectureService.GetArchitectureGraph:input_type -> lgtm.v1.GetArchitectureGraphRequest
+	66,  // 135: lgtm.v1.ArchitectureService.GetArchitectureBoard:input_type -> lgtm.v1.GetArchitectureBoardRequest
+	68,  // 136: lgtm.v1.ArchitectureService.GetArchitectureItem:input_type -> lgtm.v1.GetArchitectureItemRequest
+	72,  // 137: lgtm.v1.ArchitectureService.GetArchitectureConnection:input_type -> lgtm.v1.GetArchitectureConnectionRequest
+	75,  // 138: lgtm.v1.ArchitectureService.SearchArchitecture:input_type -> lgtm.v1.SearchArchitectureRequest
+	78,  // 139: lgtm.v1.ArchitectureService.TraceArchitecturePath:input_type -> lgtm.v1.TraceArchitecturePathRequest
+	80,  // 140: lgtm.v1.ArchitectureService.SaveArchitectureCorrection:input_type -> lgtm.v1.SaveArchitectureCorrectionRequest
+	82,  // 141: lgtm.v1.ArchitectureService.RemoveArchitectureCorrection:input_type -> lgtm.v1.RemoveArchitectureCorrectionRequest
+	84,  // 142: lgtm.v1.ArchitectureService.AskArchitecture:input_type -> lgtm.v1.AskArchitectureRequest
+	87,  // 143: lgtm.v1.ArchitectureService.ExportArchitecture:input_type -> lgtm.v1.ExportArchitectureRequest
+	33,  // 144: lgtm.v1.ArchitectureService.SetArchitectureMapForAgents:input_type -> lgtm.v1.SetArchitectureMapForAgentsRequest
+	95,  // 145: lgtm.v1.ArchitectureService.GetArchitectureSystem:input_type -> lgtm.v1.GetArchitectureSystemRequest
+	29,  // 146: lgtm.v1.ArchitectureService.StartArchitectureBlueprint:input_type -> lgtm.v1.StartArchitectureBlueprintRequest
+	31,  // 147: lgtm.v1.ArchitectureService.UndoArchitectureBlueprint:input_type -> lgtm.v1.UndoArchitectureBlueprintRequest
+	27,  // 148: lgtm.v1.ArchitectureService.StartArchitectureReview:input_type -> lgtm.v1.StartArchitectureReviewRequest
+	37,  // 149: lgtm.v1.ArchitectureService.WatchArchitecture:output_type -> lgtm.v1.WatchArchitectureResponse
+	40,  // 150: lgtm.v1.ArchitectureService.EstimateArchitectureAnalysis:output_type -> lgtm.v1.EstimateArchitectureAnalysisResponse
+	42,  // 151: lgtm.v1.ArchitectureService.StartArchitectureAnalysis:output_type -> lgtm.v1.StartArchitectureAnalysisResponse
+	44,  // 152: lgtm.v1.ArchitectureService.CancelArchitectureAnalysis:output_type -> lgtm.v1.CancelArchitectureAnalysisResponse
+	65,  // 153: lgtm.v1.ArchitectureService.GetArchitectureGraph:output_type -> lgtm.v1.GetArchitectureGraphResponse
+	67,  // 154: lgtm.v1.ArchitectureService.GetArchitectureBoard:output_type -> lgtm.v1.GetArchitectureBoardResponse
+	71,  // 155: lgtm.v1.ArchitectureService.GetArchitectureItem:output_type -> lgtm.v1.GetArchitectureItemResponse
+	74,  // 156: lgtm.v1.ArchitectureService.GetArchitectureConnection:output_type -> lgtm.v1.GetArchitectureConnectionResponse
+	77,  // 157: lgtm.v1.ArchitectureService.SearchArchitecture:output_type -> lgtm.v1.SearchArchitectureResponse
+	79,  // 158: lgtm.v1.ArchitectureService.TraceArchitecturePath:output_type -> lgtm.v1.TraceArchitecturePathResponse
+	81,  // 159: lgtm.v1.ArchitectureService.SaveArchitectureCorrection:output_type -> lgtm.v1.SaveArchitectureCorrectionResponse
+	83,  // 160: lgtm.v1.ArchitectureService.RemoveArchitectureCorrection:output_type -> lgtm.v1.RemoveArchitectureCorrectionResponse
+	85,  // 161: lgtm.v1.ArchitectureService.AskArchitecture:output_type -> lgtm.v1.AskArchitectureResponse
+	88,  // 162: lgtm.v1.ArchitectureService.ExportArchitecture:output_type -> lgtm.v1.ExportArchitectureResponse
+	34,  // 163: lgtm.v1.ArchitectureService.SetArchitectureMapForAgents:output_type -> lgtm.v1.SetArchitectureMapForAgentsResponse
+	100, // 164: lgtm.v1.ArchitectureService.GetArchitectureSystem:output_type -> lgtm.v1.GetArchitectureSystemResponse
+	30,  // 165: lgtm.v1.ArchitectureService.StartArchitectureBlueprint:output_type -> lgtm.v1.StartArchitectureBlueprintResponse
+	32,  // 166: lgtm.v1.ArchitectureService.UndoArchitectureBlueprint:output_type -> lgtm.v1.UndoArchitectureBlueprintResponse
+	28,  // 167: lgtm.v1.ArchitectureService.StartArchitectureReview:output_type -> lgtm.v1.StartArchitectureReviewResponse
+	149, // [149:168] is the sub-list for method output_type
+	130, // [130:149] is the sub-list for method input_type
+	130, // [130:130] is the sub-list for extension type_name
+	130, // [130:130] is the sub-list for extension extendee
+	0,   // [0:130] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_architecture_proto_init() }
@@ -6967,7 +9563,7 @@ func file_lgtm_v1_architecture_proto_init() {
 	}
 	file_lgtm_v1_checkouts_proto_init()
 	file_lgtm_v1_common_proto_init()
-	file_lgtm_v1_architecture_proto_msgTypes[12].OneofWrappers = []any{
+	file_lgtm_v1_architecture_proto_msgTypes[25].OneofWrappers = []any{
 		(*WatchArchitectureResponse_All)(nil),
 		(*WatchArchitectureResponse_Saved)(nil),
 		(*WatchArchitectureResponse_RemovedId)(nil),
@@ -6977,8 +9573,8 @@ func file_lgtm_v1_architecture_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_v1_architecture_proto_rawDesc), len(file_lgtm_v1_architecture_proto_rawDesc)),
-			NumEnums:      10,
-			NumMessages:   66,
+			NumEnums:      12,
+			NumMessages:   89,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

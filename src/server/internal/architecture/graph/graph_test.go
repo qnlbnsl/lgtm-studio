@@ -834,6 +834,47 @@ func TestFindingsArePlainAndCarryEvidence(t *testing.T) {
 	if t.Failed() {
 		t.FailNow()
 	}
+	// What was checked: each check says how much it read and how many findings it raised.
+	found := map[string]uint32{}
+	for _, f := range g.Summary().GetFindings() {
+		found[f.GetKind()]++
+	}
+	codeFiles, internalImports := uint32(0), uint32(0)
+	for _, f := range scan.GetFiles() {
+		if f.GetCategory() == catCode {
+			codeFiles++
+		}
+		for _, imp := range f.GetImports() {
+			if imp.GetExternal() == "" {
+				internalImports++
+			}
+		}
+	}
+	checks := map[string]*lgtmv1.ArchitectureHealthCheck{}
+	for _, c := range g.Summary().GetChecks() {
+		checks[c.GetKind()] = c
+		if c.GetFound() != found[c.GetKind()] || c.GetUnit() == "" {
+			t.Errorf("the check %s raised %d findings and says %d: %v", c.GetKind(), found[c.GetKind()], c.GetFound(), c)
+		}
+	}
+	if len(checks) != 10 || checks["unused_file"] == nil {
+		t.Fatalf("checks = %v", g.Summary().GetChecks())
+	}
+	if c := checks["large_file"]; c.GetUnit() != "files" || c.GetChecked() != codeFiles {
+		t.Errorf("the large-file check read %v, want %d files of code", c, codeFiles)
+	}
+	if c := checks["private_file"]; c.GetChecked() != uint32(len(scan.GetFiles())) {
+		t.Errorf("the private-file check read %v, want every file", c)
+	}
+	if c := checks["unresolved_import"]; c.GetUnit() != "imports" || c.GetChecked() == 0 || c.GetChecked() > internalImports {
+		t.Errorf("the import check read %v of %d imports", c, internalImports)
+	}
+	if c := checks["uncalled_endpoint"]; c.GetUnit() != "endpoints" || c.GetChecked() == 0 {
+		t.Errorf("the endpoint check read %v", c)
+	}
+	if c := checks["cycle"]; c.GetUnit() != "connections" || c.GetChecked() == 0 {
+		t.Errorf("the cycle check read %v", c)
+	}
 	cycle := byKind["cycle"]
 	if !has(cycle.GetItemIds(), "a:server") || !has(cycle.GetItemIds(), "a:worker") || len(cycle.GetEvidence()) != 2 || !strings.Contains(cycle.GetTitle(), "depend on each other") {
 		t.Errorf("cycle = %v", cycle)
@@ -1145,9 +1186,9 @@ func TestTwoBuildsGiveEqualGraphs(t *testing.T) {
 	if !proto.Equal(a.Search("order", nil), b.Search("order", nil)) {
 		t.Errorf("two searches differ")
 	}
-	for _, format := range []lgtmv1.ArchitectureExportFormat{lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_JSON, lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_MARKDOWN} {
-		_, _, da, _ := a.Export(format)
-		_, _, db, _ := b.Export(format)
+	for _, format := range []lgtmv1.ArchitectureExportFormat{lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_JSON, lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_MARKDOWN, lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_HTML} {
+		_, _, da, _ := a.Export(format, nil)
+		_, _, db, _ := b.Export(format, nil)
 		if string(da) != string(db) {
 			t.Errorf("two exports of the format %v differ", format)
 		}

@@ -191,10 +191,15 @@ func (b *builder) describe() {
 		if summary := strings.TrimSpace(d.GetSummary()); summary != "" {
 			g.n[at].summary = summary
 		}
+		if b.planned == nil {
+			b.planned = map[int32]int{}
+		}
+		b.planned[at] = i
 		if b.in.AgentReviewed && !g.derived {
 			g.n[at].by = byAgent
 		}
 	}
+	b.applyDescriptions()
 }
 
 // rootPackageName returns the name of the package that the root of the checkout declares.
@@ -363,6 +368,10 @@ func (b *builder) order() {
 	g.nfiles = make([]uint32, count)
 	g.nlines = make([]uint32, count)
 	g.nchanged = make([]uint32, count)
+	g.nnote = make([]int32, count)
+	for i := range g.nnote {
+		g.nnote[i] = -1
+	}
 	g.nfindings = make([]uint32, count)
 	seen := make([]int16, count)
 	for i := range seen {

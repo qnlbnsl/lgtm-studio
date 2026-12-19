@@ -3673,3 +3673,31 @@ After repeated failures, the owner can authorize one more repair and review in I
 Only a change to the agreed result needs an amendment.
 Studio verifies the combined records before local delivery.
 Publishing remains a separate choice.
+
+## Hand a health finding of Architecture to an agent
+
+Since 2026-12-18, a health finding of Architecture offers "Copy a request to fix", which puts a request that names the items, the files and the lines on the clipboard.
+A later step could start a task for an agent of the repository from the same request, without the clipboard.
+The task would need the person's consent, because it changes code.
+In Personal, the task would run on the local client.
+In Connect, the task would run on the client that holds the checkout.
+
+## Route forms that neither Studio nor Floorplan reads
+
+On 2026-12-19, the route recognition of the Architecture scan was compared with Floorplan 0.11.0, and these forms are read by neither tool.
+Each is an idea for later, outside the parity checklist.
+The scan runs on the client that holds the checkout, so each form would behave the same way in Personal and in Connect.
+
+- **NestJS route modules and versions** (idea, 2026-12-19). Put the prefix of a `RouterModule` registration and the version of a controller with URI (Uniform Resource Identifier) versioning in front of its routes.
+- **Grouped Firebase functions** (idea, 2026-12-19). Read functions exported in an object, such as `exports.orders = { create: onCall(...) }`, which Firebase deploys as `orders-create`.
+- **Rust routers held in a variable** (idea, 2026-12-19). Follow an Axum router that a variable holds, rather than a function that returns it, through `nest` into the routes that it gives.
+- **Serverless handlers in other languages** (idea, 2026-12-19). Place a Serverless Framework route at a handler written in Go, Java or another language without a script extension, which today keeps the route at the configuration.
+
+## The combined view of several repositories beyond parity
+
+On 2026-12-19, the combined view of several repositories gained one search and a way back.
+On the same day, the parity work added the deployable parts, the shared libraries, the stores, the external hosts and the packages that the agent of a repository marked as outside services to its overview, and flows and a tour across them.
+One difference from Floorplan 0.11.0 remains, and it is an idea for later.
+The combined view is composed from saved graphs, so the idea would behave the same way in Personal and in Connect.
+
+- **Databases shared by repositories** (idea, 2026-12-19). Let the scan record the connection target of a store, such as the database that a table lives in, so that the overview can draw one database for each target and join the stores of two repositories when the target is the same.

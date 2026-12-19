@@ -18,6 +18,10 @@ const (
 	correctAddLink  = lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_ADD_LINK
 	correctHideLink = lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_HIDE_LINK
 	correctNote     = lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_NOTE
+	correctDismiss  = lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_DISMISS
+	correctSaveFlow = lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_SAVE_FLOW
+	correctFlowStep = lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_EDIT_FLOW_STEP
+	correctTourStop = lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_EDIT_TOUR_STOP
 )
 
 // readCorrections copies the corrections of the person and puts them in the order in which they
@@ -209,5 +213,100 @@ func (b *builder) correctLinks() {
 	}
 	for i, c := range g.corrections {
 		c.Applied = b.applied[i]
+		c.NeedsReview = false
+		if c.Applied && c.GetSignature() != "" {
+			if at := g.resolve(c.GetItemId()); at >= 0 {
+				_, now := g.fingerprintOf(at)
+				c.NeedsReview = now != "" && now != c.GetSignature()
+			}
+		}
+	}
+}
+
+// StepAt finds the step that a correction of a flow or of the tour changes, in the items of the steps
+// in order. It is the step at the position of the correction when that step still shows the item, or
+// else the only step that shows the item. It returns -1 when no step or more than one fits.
+func StepAt[T comparable](items []T, position uint32, item T) int {
+	if int(position) < len(items) && items[position] == item {
+		return int(position)
+	}
+	found := -1
+	for i, one := range items {
+		if one == item {
+			if found >= 0 {
+				return -1
+			}
+			found = i
+		}
+	}
+	return found
+}
+
+// editFlow applies the corrections of the person that change steps of one flow. A step that shows
+// another item is drawn again, with the step after it, so that both say how they are reached. A
+// correction whose step is gone stays listed and is not applied.
+func (b *builder) editFlow(r *router, flow *lgtmv1.ArchitectureFlow, nodes []int32) {
+	g := b.g
+	if len(nodes) != len(flow.GetSteps()) {
+		return
+	}
+	for _, c := range g.corrections {
+		if c.GetKind() != correctFlowStep || c.GetFlowId() != flow.GetId() {
+			continue
+		}
+		from, to := g.resolve(c.GetItemId()), g.resolve(c.GetToItemId())
+		if strings.TrimSpace(c.GetToItemId()) == "" {
+			to = from
+		}
+		if from < 0 || to <= 0 {
+			continue
+		}
+		at := StepAt(nodes, c.GetStep(), from)
+		if at < 0 {
+			continue
+		}
+		note := strings.TrimSpace(c.GetText())
+		if to == from {
+			flow.Steps[at].Note = note
+		} else {
+			nodes[at] = to
+			flow.Steps[at] = b.flowStep(r, nodes[:at], to, note)
+			if at+1 < len(nodes) {
+				// The step after keeps the mark of a correction that changed it before.
+				mark := flow.Steps[at+1].GetCorrectionId()
+				flow.Steps[at+1] = b.flowStep(r, nodes[:at+1], nodes[at+1], flow.Steps[at+1].GetNote())
+				flow.Steps[at+1].CorrectionId = mark
+			}
+		}
+		flow.Steps[at].CorrectionId = c.GetId()
+		c.Applied = true
+	}
+}
+
+// editTour applies the corrections of the person that change stops of the tour.
+func (b *builder) editTour(tour []*lgtmv1.ArchitectureTourStop) {
+	g := b.g
+	nodes := make([]int32, len(tour))
+	for i, stop := range tour {
+		nodes[i] = g.resolve(stop.GetItemId())
+	}
+	for _, c := range g.corrections {
+		if c.GetKind() != correctTourStop {
+			continue
+		}
+		item := g.resolve(c.GetItemId())
+		if item < 0 {
+			continue
+		}
+		at := StepAt(nodes, c.GetStep(), item)
+		if at < 0 {
+			continue
+		}
+		if title := strings.TrimSpace(c.GetTitle()); title != "" {
+			tour[at].Title = title
+		}
+		tour[at].Note = strings.TrimSpace(c.GetText())
+		tour[at].CorrectionId = c.GetId()
+		c.Applied = true
 	}
 }

@@ -1345,7 +1345,10 @@ type StartAgent struct {
 	// The repository chat whose edits the client staged for this new project's lead.
 	PromotionSourceAgentId string `protobuf:"bytes,91,opt,name=promotion_source_agent_id,json=promotionSourceAgentId,proto3" json:"promotion_source_agent_id,omitempty"`
 	// Expose repository design registration to this import project or deliverable lead.
-	ImportLead    bool `protobuf:"varint,92,opt,name=import_lead,json=importLead,proto3" json:"import_lead,omitempty"`
+	ImportLead bool `protobuf:"varint,92,opt,name=import_lead,json=importLead,proto3" json:"import_lead,omitempty"`
+	// Expose map_find, map_show and map_path, which read the newest saved Architecture map of the
+	// agent's repository with the owner's consent. True for a lead, a team lead and a builder only.
+	MapTools      bool `protobuf:"varint,93,opt,name=map_tools,json=mapTools,proto3" json:"map_tools,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1614,6 +1617,13 @@ func (x *StartAgent) GetPromotionSourceAgentId() string {
 func (x *StartAgent) GetImportLead() bool {
 	if x != nil {
 		return x.ImportLead
+	}
+	return false
+}
+
+func (x *StartAgent) GetMapTools() bool {
+	if x != nil {
+		return x.MapTools
 	}
 	return false
 }
@@ -4464,7 +4474,7 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"\x06run_id\x18\x03 \x01(\tR\x05runId\x12#\n" +
 	"\rprocess_alive\x18\x04 \x01(\bR\fprocessAlive\x12\x12\n" +
 	"\x04kept\x18\x05 \x01(\bR\x04kept\x12#\n" +
-	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\xc8\r\n" +
+	"\ropen_requests\x18\x06 \x03(\x04R\fopenRequests\"\xe5\r\n" +
 	"\n" +
 	"StartAgent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x18\n" +
@@ -4506,7 +4516,8 @@ const file_lgtm_link_v1_agents_proto_rawDesc = "" +
 	"globalChat\x129\n" +
 	"\x19promotion_source_agent_id\x18[ \x01(\tR\x16promotionSourceAgentId\x12\x1f\n" +
 	"\vimport_lead\x18\\ \x01(\bR\n" +
-	"importLeadB\x0f\n" +
+	"importLead\x12\x1b\n" +
+	"\tmap_tools\x18] \x01(\bR\bmapToolsB\x0f\n" +
 	"\r_first_commitB\v\n" +
 	"\t_model_idB\f\n" +
 	"\n" +

@@ -2,9 +2,9 @@
 import { ArchitectureBasis as Basis, type ArchitectureCard, type ArchitectureConnection } from '@lgtm/api/architecture';
 import { Icon } from '../../../lib';
 import { t } from '../../../texts';
-import { EvidenceList } from './parts';
+import { EvidenceList, Term } from './parts';
 import type { ConnectionPanelProps } from './types';
-import { cardIcon, cardTitle, linkKindName, sentence } from './words';
+import { cardIcon, cardTitle, linkKindExplanation, linkKindName, sentence } from './words';
 import '../../../css/architecture-board.css';
 
 /** How a connection is known, as one sentence. An observed connection and an inferred one never read alike. */
@@ -14,7 +14,7 @@ function basisSentence(c: ArchitectureConnection): string {
   return c.reason ? t('architecture.board.connection.reason', { who, reason: c.reason }) : who;
 }
 
-export function ConnectionPanel({ connection, loading, page = 0, pageSize = 50, saving = false, onOpenSource, onNavigate, onHide, onPage, onClose }: ConnectionPanelProps) {
+export function ConnectionPanel({ connection, loading, page = 0, pageSize = 50, saving = false, onOpenSource, onNavigate, onHide, onAsk, onPage, onClose }: ConnectionPanelProps) {
   const from = connection?.from ?? null, to = connection?.to ?? null;
   const end = (card: ArchitectureCard) => <button type="button" class="archb-end" onClick={() => onNavigate(card.id)}><Icon name={cardIcon(card)} size={14} /><span>{cardTitle(card)}</span></button>;
   if (!connection || !from || !to) return <aside class="archb-panel" aria-label={t('architecture.board.connection.region')} aria-busy={loading ? 'true' : undefined}>
@@ -43,6 +43,7 @@ export function ConnectionPanel({ connection, loading, page = 0, pageSize = 50, 
     <div class="archb-panel-body">
       <div class="archb-panel-lead">
         <p class="archb-ends">{end(from)}<Icon name="arrow-right" size={14} /><span class="archb-sr">{t('architecture.board.connection.uses')}</span>{end(to)}</p>
+        {onAsk && <button type="button" class="btn sm" onClick={() => onAsk([from.id, to.id])}><Icon name="message-square" size={14} />{t('architecture.board.menu.ask_link')}</button>}
         <p class="archb-summary">{sentence([
           t('architecture.board.link.connections', { count: total }),
           list.length > 0 && observed > 0 && t('architecture.board.connection.count_observed', { count: observed }),
@@ -54,7 +55,7 @@ export function ConnectionPanel({ connection, loading, page = 0, pageSize = 50, 
         {list.map((c, i) => <li key={i} class="archb-one" data-basis={c.basis === Basis.OBSERVED ? 'observed' : 'inferred'}>
           <p class="archb-ends">{c.from ? end(c.from) : null}<Icon name="arrow-right" size={12} /><span class="archb-sr">{t('architecture.board.connection.uses')}</span>{c.to ? end(c.to) : null}</p>
           <p class="archb-one-kind">
-            <span class="badge outline">{linkKindName(c.kind)}</span>
+            <Term class="badge outline" word={linkKindName(c.kind)} explanation={linkKindExplanation(c.kind)} />
             {c.label && <span class="mono">{c.label}</span>}
             {c.crossesProcess && <span class="badge info"><Icon name="arrow-right-from-line" size={11} />{t('architecture.board.connection.other_process')}</span>}
           </p>
@@ -67,10 +68,10 @@ export function ConnectionPanel({ connection, loading, page = 0, pageSize = 50, 
         <span class="num">{t('architecture.board.connection.range', { first, last: first + list.length - 1, total })}</span>
         <button type="button" class="btn sm" disabled={page >= pages - 1 || loading} onClick={() => onPage(page + 1)}>{t('architecture.board.connection.next')}<Icon name="chevron-right" size={14} /></button>
       </div>}
-      <div class="archb-section archb-hide">
+      {onHide && <div class="archb-section archb-hide">
         <button type="button" class="btn sm" disabled={saving} onClick={() => onHide(from.id, to.id)}><Icon name="eye-off" size={14} />{t('architecture.board.connection.hide')}</button>
         <p class="archb-hint">{t('architecture.board.connection.hide_hint')}</p>
-      </div>
+      </div>}
     </div>
   </aside>;
 }

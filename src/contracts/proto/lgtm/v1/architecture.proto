@@ -58,6 +58,24 @@ service ArchitectureService {
   rpc AskArchitecture(AskArchitectureRequest) returns (AskArchitectureResponse);
   // ExportArchitecture streams a saved graph as one file.
   rpc ExportArchitecture(ExportArchitectureRequest) returns (stream ExportArchitectureResponse);
+  // Lets the leads and builders of the repository's teams read its newest saved map, or stops them.
+  rpc SetArchitectureMapForAgents(SetArchitectureMapForAgentsRequest) returns (SetArchitectureMapForAgentsResponse);
+  // GetArchitectureSystem shows the newest saved graphs of several repositories side by side, for a
+  // person who chose them. It reads only: it analyses nothing, writes nothing into any graph, and
+  // names a repository without a saved graph as missing. A link between two repositories is
+  // computed at read time from the two graphs, and is always inferred.
+  rpc GetArchitectureSystem(GetArchitectureSystemRequest) returns (GetArchitectureSystemResponse);
+  // StartArchitectureBlueprint starts the one job of a repository that plans a blueprint from a
+  // specification, or redraws the newest blueprint with a change. It never scans the checkout.
+  // While a job runs, the call returns that job and starts nothing.
+  rpc StartArchitectureBlueprint(StartArchitectureBlueprintRequest) returns (StartArchitectureBlueprintResponse);
+  // UndoArchitectureBlueprint removes the newest version of the blueprint, so that the version
+  // before it is the blueprint again. A blueprint with one version refuses the call.
+  rpc UndoArchitectureBlueprint(UndoArchitectureBlueprintRequest) returns (UndoArchitectureBlueprintResponse);
+  // StartArchitectureReview starts the one job of a repository that reviews the newest version of
+  // its blueprint. The agent reads that version and its specification, never the checkout. While
+  // another job runs, the call is refused.
+  rpc StartArchitectureReview(StartArchitectureReviewRequest) returns (StartArchitectureReviewResponse);
 }
 
 // ArchitectureJobState is where a job stands.
@@ -84,6 +102,28 @@ enum ArchitectureJobStage {
   ARCHITECTURE_JOB_STAGE_PLANNING = 3;
   // The server checks the boundaries against the scan and saves the graph.
   ARCHITECTURE_JOB_STAGE_BUILDING = 4;
+  // The graph is saved with the accepted boundaries, and the dedicated agent names and describes
+  // the files and routes in bounded batches. The graph can be read during this step.
+  ARCHITECTURE_JOB_STAGE_DESCRIBING = 5;
+}
+
+// ArchitectureAnalysis says how far the dedicated agent got with a graph. A graph that the scan
+// alone drew is never complete.
+enum ArchitectureAnalysis {
+  // A graph saved before this field existed. Its agent_reviewed field says whether an agent chose
+  // its boundaries.
+  ARCHITECTURE_ANALYSIS_UNSPECIFIED = 0;
+  // The agent's boundaries were accepted, and every mapped source file and route has a plain name
+  // and a description that the server accepted.
+  ARCHITECTURE_ANALYSIS_COMPLETE = 1;
+  // The agent's boundaries were accepted, and some mapped source files or routes still lack a
+  // description. The counts on the graph say how many.
+  ARCHITECTURE_ANALYSIS_PARTIAL = 2;
+  // The agent gave no accepted boundaries, so the boundaries follow the folders. The sentence on
+  // the graph says why.
+  ARCHITECTURE_ANALYSIS_FOLDERS = 3;
+  // The person asked for a scan without the agent. The boundaries follow the folders.
+  ARCHITECTURE_ANALYSIS_SCAN_ONLY = 4;
 }
 
 // ArchitectureFailureKind is why a job failed.
@@ -258,6 +298,24 @@ message ArchitectureJob {
   string revision = 27;
   // The files of the scan that the client took from its cache without reading them again.
   uint32 files_reused = 28;
+  // How far the agent got. Unspecified while the job scans or plans.
+  ArchitectureAnalysis analysis = 29;
+  // One sentence for the page on why the analysis is incomplete, such as the agent's tools that
+  // could not be reached. Empty for a complete analysis.
+  string incomplete_sentence = 30;
+  // True when the job ended without a complete analysis and kept its scan, so that the agent's
+  // step can run again on the same scan without scanning the checkout again.
+  bool retry_available = 31;
+  // The mapped source files and routes that have an accepted description, and those that need one.
+  uint32 descriptions_done = 32;
+  uint32 descriptions_required = 33;
+  // True when the job runs the agent again on the scan that an earlier job kept.
+  bool retry = 34;
+  // True when the job plans a blueprint from a specification and scans nothing.
+  bool blueprint = 35;
+  // True when the job reviews a version of the blueprint. A review is also a blueprint job,
+  // because it scans nothing.
+  bool review = 36;
 }
 
 // ArchitectureCounts are the sizes of a graph.
@@ -316,6 +374,21 @@ message ArchitectureCoverage {
   repeated ArchitectureGap gaps = 5;
   // True when the scan stopped at a limit.
   bool partial = 6;
+  // The files of product code that the map must place: the denominator of the coverage rule. Less
+  // than a tenth of them may belong to no area. Examples, fixtures, mocks, scripts and migrations
+  // that the plan left off the map are counted apart as excluded.
+  uint32 code_files = 7;
+  uint32 code_mapped = 8;
+  uint32 code_unassigned = 9;
+  uint32 code_excluded = 10;
+  // The folders that hold unassigned product code, the largest first.
+  repeated ArchitectureFolderCount unassigned_folders = 11;
+}
+
+// ArchitectureFolderCount is a folder and a number of its files.
+message ArchitectureFolderCount {
+  string folder = 1;
+  uint32 files = 2;
 }
 
 // ArchitectureGraphInfo describes one saved graph without its content.
@@ -347,6 +420,15 @@ message ArchitectureGraphInfo {
   string root_id = 17;
   // How many corrections of the person the graph applies.
   uint32 corrections = 18;
+  // How far the agent got with this graph, and why it is incomplete.
+  ArchitectureAnalysis analysis = 19;
+  string incomplete_sentence = 20;
+  // The mapped source files and routes that have an accepted description, and those that need one.
+  uint32 descriptions_done = 21;
+  uint32 descriptions_required = 22;
+  // True for a blueprint: a map planned from a specification before its code exists. Every card
+  // of a blueprint is planned, and it has no checkout, revision, files or coverage.
+  bool blueprint = 23;
 }
 
 // ArchitectureFreshness compares the newest graph with its checkout now.
@@ -386,6 +468,10 @@ message ArchitectureAnswer {
   google.protobuf.Timestamp created_at = 7;
   // Items that the agent named and the graph does not hold. They are not drawn.
   repeated string unknown_items = 8;
+  // A short title of the answer.
+  string title = 9;
+  // Two or three questions that the person may ask next. Choosing one asks it.
+  repeated string follow_ups = 10;
 }
 
 // ArchitectureState is what the page needs when it opens.
@@ -404,7 +490,152 @@ message ArchitectureState {
   repeated ArchitectureAnswer answers = 7;
   // The earlier graphs, newest first, at most 10.
   repeated ArchitectureGraphInfo history = 8;
+  // True when the owner lets the leads and builders of the repository's teams read its newest saved
+  // map with map_find, map_show and map_path. Off until the owner turns it on.
+  bool map_for_agents = 9;
+  // The newest version of the repository's blueprint. Absent when the repository has none. It is
+  // kept apart from the scanned graph and never replaces it.
+  ArchitectureBlueprint blueprint = 10;
 }
+
+// ArchitectureBlueprint is the newest version of the blueprint of a repository.
+message ArchitectureBlueprint {
+  // The graph of the version. Its identifier reads with the same calls as a saved graph, and
+  // its info has blueprint set.
+  ArchitectureGraphInfo graph = 1;
+  // The number of the version, from 1.
+  uint32 version = 2;
+  // The path of the specification in the checkout. Empty when the person pasted the text.
+  string specification_path = 3;
+  // The change that the person asked for in this version. Empty for the first version.
+  string change = 4;
+  // True when an earlier version is kept, so that Undo can go back to it.
+  bool undo_available = 5;
+  // The design review to show with the blueprint: the review of the newest version when one
+  // exists, and the newest review otherwise. Absent when the blueprint has none.
+  ArchitectureReview review = 6;
+}
+
+// ArchitectureReviewFindingKind is what a finding of a design review says about a blueprint.
+enum ArchitectureReviewFindingKind {
+  ARCHITECTURE_REVIEW_FINDING_KIND_UNSPECIFIED = 0;
+  // A responsibility that the specification needs and that no planned part holds.
+  ARCHITECTURE_REVIEW_FINDING_KIND_MISSING_PART = 1;
+  // A planned part whose responsibility is vague or overlaps another part.
+  ARCHITECTURE_REVIEW_FINDING_KIND_UNCLEAR_RESPONSIBILITY = 2;
+  // A planned link, or a missing one, that couples two parts too tightly or fails as one point.
+  ARCHITECTURE_REVIEW_FINDING_KIND_RISKY_DEPENDENCY = 3;
+  // A requirement of the specification that the blueprint does not meet.
+  ARCHITECTURE_REVIEW_FINDING_KIND_SPECIFICATION_GAP = 4;
+  // A question about a planned part that the specification leaves open and that must be settled
+  // before the part is built.
+  ARCHITECTURE_REVIEW_FINDING_KIND_OPEN_QUESTION = 5;
+}
+
+// ArchitectureReviewFinding is one finding of a design review, tied to a planned part.
+message ArchitectureReviewFinding {
+  ArchitectureReviewFindingKind kind = 1;
+  // The planned part that the finding is about: the identifier of an area of the reviewed
+  // version. A missing part names the planned part that would hold it or call it. The server
+  // saves it as the identifier of the card, such as a:orders.
+  string item_id = 2;
+  // The planned part on the other end of a risky dependency. Empty for the other kinds.
+  string to_item_id = 3;
+  // A short title of at most 120 bytes.
+  string title = 4;
+  // Why it matters, in one or two sentences of at most 600 bytes.
+  string detail = 5;
+  // The names of the two parts in the reviewed version. The server fills them in.
+  string item_label = 6;
+  string to_item_label = 7;
+  // The planned parts that enclose the parts that the finding names, as card identifiers, from the
+  // outermost. The server fills them in, so that the card of an enclosing part leads to a finding
+  // about a part inside it.
+  repeated string within_item_ids = 8;
+}
+
+// ArchitectureReviewDraft is what the agent of a review submits with architecture_submit_review.
+message ArchitectureReviewDraft {
+  // The verdict on the blueprint in one to three sentences, at most 1,000 bytes.
+  string summary = 1;
+  // At most 40 findings, the most important first. None when the blueprint is sound.
+  repeated ArchitectureReviewFinding findings = 2;
+}
+
+// ArchitectureReview is a saved design review of one version of a blueprint.
+message ArchitectureReview {
+  // The version that the review read: its graph identifier and its number.
+  string blueprint_id = 1;
+  uint32 version = 2;
+  // True when the blueprint has another newest version than the one that the review read.
+  bool stale = 3;
+  string summary = 4;
+  repeated ArchitectureReviewFinding findings = 5;
+  google.protobuf.Timestamp created_at = 6;
+  string job_id = 7;
+}
+
+message StartArchitectureReviewRequest {
+  string repository_id = 1;
+  // A saved folder of the repository. Its client runs the dedicated agent, which reads the
+  // blueprint and its specification only and never the checkout.
+  CheckoutRef checkout = 2;
+  // The account of the agent, on the client of the checkout. Required.
+  string harness = 3;
+  string sign_in_id = 4;
+  string model_id = 5;
+  string effort_id = 6;
+  // The version of the blueprint that the person sees. The call is refused when the blueprint has
+  // another newest version.
+  uint32 version = 7;
+}
+
+message StartArchitectureReviewResponse {
+  ArchitectureJob job = 1;
+}
+
+message StartArchitectureBlueprintRequest {
+  string repository_id = 1;
+  // A saved folder of the repository. Its client runs the dedicated agent, which reads the
+  // specification only and never the checkout.
+  CheckoutRef checkout = 2;
+  // The account of the agent, on the client of the checkout. Required.
+  string harness = 3;
+  string sign_in_id = 4;
+  string model_id = 5;
+  string effort_id = 6;
+  // The specification of what to build, such as a product requirements document, at most 16,000
+  // bytes. Required for a first blueprint. Empty with a change, which keeps the specification of
+  // the newest version.
+  string specification = 7;
+  // The path in the checkout that the specification was read from. Empty for pasted text.
+  string specification_path = 8;
+  // A change to the newest blueprint in plain words, at most 2,000 bytes. The agent redraws the
+  // blueprint with it, and the version before it stays for Undo.
+  string change = 9;
+}
+
+message StartArchitectureBlueprintResponse {
+  ArchitectureJob job = 1;
+  // True when a job was already running and the call started nothing.
+  bool already_running = 2;
+}
+
+message UndoArchitectureBlueprintRequest {
+  string repository_id = 1;
+}
+
+message UndoArchitectureBlueprintResponse {
+  // The version that is the blueprint now.
+  ArchitectureBlueprint blueprint = 1;
+}
+
+message SetArchitectureMapForAgentsRequest {
+  string repository_id = 1;
+  bool on = 2;
+}
+
+message SetArchitectureMapForAgentsResponse {}
 
 message WatchArchitectureRequest {
   string repository_id = 1;
@@ -469,6 +700,10 @@ message StartArchitectureAnalysisRequest {
   string sign_in_id = 6;
   string model_id = 7;
   string effort_id = 8;
+  // True to run the agent's step again on the scan that the last incomplete job kept, without
+  // scanning the checkout again. The account fields are then required, and the checkout must be
+  // the one of that job. A repository without such a scan refuses the request.
+  bool retry = 9;
 }
 
 message StartArchitectureAnalysisResponse {
@@ -524,6 +759,21 @@ message ArchitectureCard {
   uint32 line = 19;
   // The process that the item belongs to. Empty when it is shared or unknown.
   string process = 20;
+  // One sentence in developer terms: the mechanism, the protocol or the pattern. The page shows it
+  // in place of the summary when a person asks for technical detail. Empty when the agent wrote none.
+  string technical = 21;
+  // True when the item is planned in a blueprint and no code for it exists.
+  bool planned = 22;
+  // The note of a card that changed through a task: what changed on it and why the task needed
+  // it, as the dedicated agent wrote it and the server accepted it. Only the changed card itself
+  // carries a note. Empty without an accepted note; no other sentence takes its place.
+  string change_note = 23;
+  // The newest task that changed a file inside the item. An area that holds a changed card names
+  // the task and carries no note.
+  string change_task_id = 24;
+  // True for a package that the dedicated agent of its repository marked as an outside service.
+  // The label is then the plain name of the service. The server never infers it from a name.
+  bool service = 25;
 }
 
 // ArchitectureLinkPart counts the connections of one kind inside a link.
@@ -601,6 +851,8 @@ message ArchitectureTourStop {
   string item_id = 1;
   string title = 2;
   string note = 3;
+  // The correction of the person that changed this stop. Empty when no correction changed it.
+  string correction_id = 4;
 }
 
 // ArchitectureFlowStep is one step of a flow.
@@ -620,6 +872,8 @@ message ArchitectureFlowStep {
   // A short label of the item, so that the page can list the steps without reading each item.
   string label = 7;
   string process = 8;
+  // The correction of the person that changed this step. Empty when no correction changed it.
+  string correction_id = 9;
 }
 
 // ArchitectureFlow walks one path through the graph, such as a request from a screen to a store.
@@ -630,6 +884,10 @@ message ArchitectureFlow {
   repeated ArchitectureFlowStep steps = 4;
   // Who wrote the flow: `agent`, `traced` when the server followed observed connections, or `person`.
   string origin = 5;
+  // For a flow that a person saved, the correction that keeps it.
+  string correction_id = 6;
+  // For a flow that a person saved, how many of its steps point at code that is gone. They are left out.
+  uint32 dropped_steps = 7;
 }
 
 // ArchitectureEntryPoint is a place where a process starts or where work enters the system.
@@ -650,6 +908,13 @@ message ArchitectureScreen {
   string route = 2;
   string label = 3;
   string path = 4;
+  // A short walkthrough of what lies behind the screen: the screen, the first request that it
+  // makes, the code that answers the request, and the data or outside service where the request
+  // ends. Each step carries the evidence of its connection. Absent when the scan observed no
+  // connection that leaves the screen.
+  ArchitectureFlow walkthrough = 5;
+  // Everything behind the screen that observed connections reach, nearest first, at most 40 items.
+  repeated string behind = 6;
 }
 
 // ArchitectureFinding is one thing about the health of the code that a person can act on.
@@ -665,16 +930,53 @@ message ArchitectureFinding {
   string detail = 5;
   repeated string item_ids = 6;
   repeated ArchitectureEvidence evidence = 7;
+  // True when the person marked the finding as not a problem. A dismissed finding is listed apart
+  // and counts nowhere.
+  bool dismissed = 8;
+  // The correction that dismissed the finding. Removing it brings the finding back.
+  string dismissal_id = 9;
 }
 
-// ArchitectureChange is one file that changed since the previous graph or since the last commit.
+// ArchitectureChange is one file that changed since the previous graph or since the last commit,
+// or one route whose handler a task's commit changed.
 message ArchitectureChange {
   string item_id = 1;
+  // The file. For a route, the file of its handler.
   string path = 2;
   // The change in lower case: added, changed, renamed, deleted or uncommitted.
   string change = 3;
   // The area that holds the file.
   string area_id = 4;
+  // The task of a team whose recorded commit touched the file between the two scans. Empty when
+  // no task explains the change, such as an uncommitted file.
+  string task_id = 5;
+  // The note of the changed card that the dedicated agent wrote and the server accepted: what
+  // changed on it and why the task needed it. Empty without an accepted note.
+  string note = 6;
+  // The route, written as its method and address, when the change is a route; item_id then names
+  // the route. A route is listed only when the newest commit of a task that touched its file
+  // changed the lines of its handler. Empty for a file.
+  string route = 7;
+}
+
+// ArchitectureWork is one task of a team that explains recent changes. Its words come from the
+// task's own record on the Board, never from the agent of the map.
+message ArchitectureWork {
+  string task_id = 1;
+  // The task's label within its project, such as 3.2.
+  string label = 2;
+  // The task's title.
+  string title = 3;
+  // What the person asked for, in the person's own words, shortened to one sentence: the brief of
+  // a task that the person added on the Board. Empty when nobody asked, such as for a task that a
+  // lead planned; the sprint goal is the lead's words and never appears here.
+  string asked = 4;
+  // What was done: the first sentence of the task's last summary.
+  string done = 5;
+  // The task's commits between the two scans, newest first.
+  repeated string commits = 6;
+  // How many recent changes the task explains.
+  uint32 changes = 7;
 }
 
 // ArchitectureCorrectionKind is what a correction changes.
@@ -694,6 +996,24 @@ enum ArchitectureCorrectionKind {
   ARCHITECTURE_CORRECTION_KIND_HIDE_LINK = 6;
   // Pin a note to an item. The text is the note.
   ARCHITECTURE_CORRECTION_KIND_NOTE = 7;
+  // Mark a finding as not a problem. item_id is an item that the finding names, and the text is the
+  // id of the finding. The server keeps the id with a sign of what the finding says, so the finding
+  // stays apart after every rebuild and returns when the same check finds something new about it.
+  ARCHITECTURE_CORRECTION_KIND_DISMISS = 8;
+  // A flow that the person saved from a traced path or a walkthrough answer. item_id is its first
+  // step, text is its title, and steps hold its items in order with their notes. Each build draws
+  // it again, and a step whose code is gone is left out.
+  ARCHITECTURE_CORRECTION_KIND_SAVE_FLOW = 9;
+  // Change one step of a flow of the agent, a traced flow or the walkthrough of a screen. flow_id
+  // names the flow and step the position of the step from zero. item_id is the item that the step
+  // showed when the person wrote the correction, to_item_id is the item that the step shows instead,
+  // and text is the note of the step. Each build finds the step again by its position and its item,
+  // or by its item alone when the flow holds it once. A step that is gone leaves the correction
+  // listed and not applied. A flow that a person saved changes by saving its correction again.
+  ARCHITECTURE_CORRECTION_KIND_EDIT_FLOW_STEP = 10;
+  // Change one stop of the tour. item_id is the item of the stop, step its position from zero,
+  // title its title and text its note. Each build finds the stop as a step of a flow is found.
+  ARCHITECTURE_CORRECTION_KIND_EDIT_TOUR_STOP = 11;
 }
 
 // ArchitectureCorrection is one correction of the person. It belongs to the repository and applies
@@ -710,6 +1030,27 @@ message ArchitectureCorrection {
   google.protobuf.Timestamp created_at = 8;
   // False when the newest graph no longer holds an item of the correction. It is kept and not applied.
   bool applied = 9;
+  // The steps of a saved flow, from 2 to 24.
+  repeated ArchitectureSavedStep steps = 10;
+  // What the item offered when the person wrote a rename, a description or a note of a file or a
+  // route: the hash of its exports and routes, or of the route itself. The server sets it.
+  string signature = 11;
+  // True when the item changed what it offers since the correction was written, so the person may
+  // want to check that the correction still fits. The correction stays applied.
+  bool needs_review = 12;
+  // The flow of a changed step.
+  string flow_id = 13;
+  // The position from zero of a changed step of a flow or of a changed stop of the tour.
+  uint32 step = 14;
+  // The title of a changed stop of the tour. One line of at most 120 bytes.
+  string title = 15;
+}
+
+// ArchitectureSavedStep is one step of a flow that a person saved.
+message ArchitectureSavedStep {
+  string item_id = 1;
+  // What happens at this step. At most 400 bytes.
+  string note = 2;
 }
 
 // ArchitectureGraph is what a saved graph says about the whole repository.
@@ -725,6 +1066,21 @@ message ArchitectureGraph {
   repeated ArchitectureCorrection corrections = 8;
   // The processes of the repository, such as website, server and client.
   repeated ArchitectureProcess processes = 9;
+  // What each health check read and how many findings it raised, in the order of the checks.
+  repeated ArchitectureHealthCheck checks = 10;
+  // The tasks that explain recent changes, the task of the newest commit first. At most 50.
+  repeated ArchitectureWork recent_work = 11;
+}
+
+// ArchitectureHealthCheck says how much one health check had to look at.
+message ArchitectureHealthCheck {
+  // The kind of the findings that the check raises, such as `large_file`.
+  string kind = 1;
+  // How many things the check read, and what they are: `files`, `imports`, `calls`, `endpoints` or `connections`.
+  uint32 checked = 2;
+  string unit = 3;
+  // The findings of the check that are not dismissed.
+  uint32 found = 4;
 }
 
 // ArchitectureProcess is one program of the repository that runs on its own.
@@ -752,6 +1108,11 @@ message GetArchitectureBoardRequest {
   repeated ArchitectureLinkKind hidden_kinds = 4;
   // The statuses to leave out, such as tests and generated files.
   repeated ArchitectureStatus hidden_statuses = 5;
+  // A focused board: when set, the board holds exactly these items, in this order, and the
+  // connections among them, such as the items of an answer or the steps behind a screen. item_id
+  // and page are then ignored. At most 48 items; references that the graph does not hold are
+  // left out.
+  repeated string item_ids = 6;
 }
 
 message GetArchitectureBoardResponse {
@@ -798,6 +1159,9 @@ message ArchitectureItem {
   repeated string flow_ids = 16;
   // Who wrote the label and the summary: `agent`, `scan` or `person`.
   string described_by = 17;
+  // True when the item changed what it offers, such as the exports or the routes of a file, since the
+  // agent wrote its description. The description is shown until the agent writes a new one.
+  bool description_outdated = 18;
 }
 
 message GetArchitectureItemResponse {
@@ -913,11 +1277,35 @@ enum ArchitectureExportFormat {
   ARCHITECTURE_EXPORT_FORMAT_JSON = 1;
   // The areas, flows and findings as one Markdown document.
   ARCHITECTURE_EXPORT_FORMAT_MARKDOWN = 2;
+  // One self-contained page that opens in any browser without a network. It shows the system
+  // view, the boards inside each area, search over labels and summaries, and the tour. It holds
+  // repository-relative paths, and never a client name, a checkout path, the line text of a source
+  // file, or a file that the scan treats as private.
+  ARCHITECTURE_EXPORT_FORMAT_HTML = 3;
+}
+
+// ArchitectureExportContents names what an exported page holds besides the areas, the search and
+// the tour. The HTML format reads every part. The JSON format reads only recent_work, and holds the
+// flows, the notes and the findings in any case. A part without data stays out even when it is chosen.
+message ArchitectureExportContents {
+  // The flows and the walkthroughs of the screens.
+  bool flows = 1;
+  // The notes that people wrote on items.
+  bool notes = 2;
+  // The files that changed in recent commits, grouped under the tasks of the teams that explain
+  // them, with the change note of each card. Without it, the file names no task: no identifier,
+  // label, title, sentence or commit of one. The sentences of a task that hold a path of the
+  // computer, a link, a long span of code, or a pasted line of source or of a chat stay out.
+  bool recent_work = 3;
+  // The open health findings.
+  bool health = 4;
 }
 
 message ExportArchitectureRequest {
   string graph_id = 1;
   ArchitectureExportFormat format = 2;
+  // What a page or a JSON file holds. Absent means none of the optional parts.
+  ArchitectureExportContents contents = 3;
 }
 
 // ExportArchitectureResponse is one part of the file. The first part names the file.
@@ -948,6 +1336,8 @@ message ArchitecturePlanArea {
   repeated string paths = 8;
   // Patterns that give files back.
   repeated string exclude = 9;
+  // One sentence in developer terms beside the plain summary. May be empty.
+  string technical = 10;
 }
 
 // ArchitecturePlanLink is a connection that the agent states because the scan cannot see it.
@@ -983,6 +1373,8 @@ message ArchitecturePlanDescription {
   string item = 1;
   string label = 2;
   string summary = 3;
+  // One sentence in developer terms beside the plain summary. May be empty.
+  string technical = 4;
 }
 
 // ArchitecturePlan is the structured answer of the dedicated agent: the boundaries of the
@@ -1004,4 +1396,85 @@ message ArchitecturePlan {
   repeated string ignore = 7;
   // At most 400.
   repeated ArchitecturePlanDescription descriptions = 8;
+}
+
+// GetArchitectureSystemRequest names the repositories that a person chose to view together.
+message GetArchitectureSystemRequest {
+  // Two to eight distinct repositories. The first is the repository whose page asks.
+  repeated string repository_ids = 1;
+}
+
+// ArchitectureSystemPart is one repository of a combined view.
+message ArchitectureSystemPart {
+  string repository_id = 1;
+  // The name of the repository.
+  string name = 2;
+  // The system view of the repository's newest saved graph. Unset when the repository is missing.
+  ArchitectureBoard board = 3;
+  // True when the repository has no saved graph. The view starts no analysis for it.
+  bool missing = 4;
+}
+
+// ArchitectureSystemCall is one call of a repository that another repository answers. A web request
+// meets an endpoint by the matching rule of a single repository. A remote procedure call meets a
+// handler only when both name the same full procedure, such as /shop.v1.OrderService/PlaceOrder.
+message ArchitectureSystemCall {
+  // The file and the line of the call in the calling repository.
+  string path = 1;
+  uint32 line = 2;
+  // The method and the address as the source writes them. The method is empty for a remote call.
+  string method = 3;
+  string address = 4;
+  // The endpoint item in the graph of the answering repository, such as `e:POST /orders`.
+  string endpoint = 5;
+  // How the addresses met, in lower case: exact, pattern or name. A remote procedure call meets
+  // its handler only exactly.
+  string match = 6;
+  // The full name of the remote procedure, such as /shop.v1.OrderService/PlaceOrder. Empty for a
+  // web request.
+  string procedure = 7;
+}
+
+// ArchitectureSystemLink is one arrow between the system views of two repositories. It gathers
+// every call of one kind from one card of the calling repository to one card of the answering
+// repository.
+message ArchitectureSystemLink {
+  string from_repository_id = 1;
+  // A card of the calling repository's system view.
+  string from = 2;
+  string to_repository_id = 3;
+  // A card of the answering repository's system view, or the endpoint itself when it belongs to
+  // no area.
+  string to = 4;
+  // Always ARCHITECTURE_BASIS_INFERRED: no scan observed a connection between two repositories.
+  ArchitectureBasis basis = 5;
+  // The method and the address of the first web request, such as POST /orders, or the short name
+  // of the procedure, such as OrderService.PlaceOrder.
+  string label = 6;
+  // The number of calls.
+  uint32 connections = 7;
+  // The calls, at most 20.
+  repeated ArchitectureSystemCall calls = 8;
+  // ARCHITECTURE_LINK_KIND_HTTP for web requests, or ARCHITECTURE_LINK_KIND_RPC for remote
+  // procedure calls.
+  ArchitectureLinkKind kind = 9;
+  // The deployable part of the calling repository that sends the calls: a card of its system view
+  // that is an area of the kind interface, service or worker, or an area of no kind whose files run
+  // in one process. It is the card `from` when that card is such an area, or else the one such area
+  // of the process of the calls. Empty when neither names one deployable part.
+  string from_part = 10;
+  // The deployable part of the answering repository that answers the calls, by the same rule, from
+  // the card `to` and the process of the endpoint.
+  string to_part = 11;
+}
+
+// ArchitectureSystem is the combined view of several repositories.
+message ArchitectureSystem {
+  // One part for each repository, in the order of the request.
+  repeated ArchitectureSystemPart parts = 1;
+  repeated ArchitectureSystemLink links = 2;
+}
+
+message GetArchitectureSystemResponse {
+  ArchitectureSystem system = 1;
 }

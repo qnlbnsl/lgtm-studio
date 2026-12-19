@@ -76,6 +76,15 @@ func (s *Service) loadState(ctx context.Context, q *store.ReadTx, repositoryID s
 			state.ChatId, state.AgentId = repo.chatID, repo.agentID
 		}
 	}
+	state.MapForAgents = repo.mapForAgents
+	// The blueprint is kept apart from the graphs above, and the page shows it beside them.
+	if blueprint, versions, has, err := newestBlueprint(ctx, q, repositoryID); err != nil {
+		return nil, graphRow{}, err
+	} else if has {
+		if state.Blueprint, err = s.blueprintView(ctx, q, blueprint, versions); err != nil {
+			return nil, graphRow{}, err
+		}
+	}
 	if state.Answers, err = listAnswers(ctx, q, repositoryID); err != nil {
 		return nil, graphRow{}, err
 	}

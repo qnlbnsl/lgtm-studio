@@ -394,14 +394,7 @@ func (b *builder) readFlows() {
 			if title := strings.TrimSpace(ps.GetTitle()); title != "" && note == "" {
 				note = title
 			}
-			step := &lgtmv1.ArchitectureFlowStep{ItemId: g.n[at].id, Note: note, Label: g.n[at].label, Process: g.processLabel(at)}
-			if len(nodes) > 0 {
-				previous := nodes[len(nodes)-1]
-				basis, kind, cross, evidence := b.between(r, previous, at)
-				step.Basis, step.LinkKind, step.Evidence = basis, lgtmv1.ArchitectureLinkKind(kind), evidence
-				step.CrossesProcess = cross || (g.proc[previous] >= 0 && g.proc[at] >= 0 && g.proc[previous] != g.proc[at])
-			}
-			flow.Steps = append(flow.Steps, step)
+			flow.Steps = append(flow.Steps, b.flowStep(r, nodes, at, note))
 			nodes = append(nodes, at)
 		}
 		if len(flow.Steps) < minFlowSteps {
@@ -416,6 +409,60 @@ func (b *builder) readFlows() {
 	}
 	if len(g.plan.GetFlows()) == 0 {
 		b.traceFlows(r)
+	}
+	// The person changes a step of a flow of the agent or of a traced flow by a correction. A flow
+	// that the person saved changes by saving it again.
+	for i, flow := range g.flows {
+		b.editFlow(r, flow, g.flowNodes[i])
+	}
+	b.savedFlows(r)
+}
+
+// flowStep is the step of a flow at a node, connected to the steps before it.
+func (b *builder) flowStep(r *router, before []int32, at int32, note string) *lgtmv1.ArchitectureFlowStep {
+	g := b.g
+	step := &lgtmv1.ArchitectureFlowStep{ItemId: g.n[at].id, Note: note, Label: g.n[at].label, Process: g.processLabel(at)}
+	if len(before) > 0 {
+		previous := before[len(before)-1]
+		basis, kind, cross, evidence := b.between(r, previous, at)
+		step.Basis, step.LinkKind, step.Evidence = basis, lgtmv1.ArchitectureLinkKind(kind), evidence
+		step.CrossesProcess = cross || (g.proc[previous] >= 0 && g.proc[at] >= 0 && g.proc[previous] != g.proc[at])
+	}
+	return step
+}
+
+// MaxSavedSteps is the most steps of a flow that a person saves: a walkthrough of a screen holds a
+// few more than the 14 items of an answer.
+const MaxSavedSteps = 24
+
+// savedFlows draws the flows that the person saved, after the flows of the plan. A step whose code is
+// gone is left out and counted, and a saved flow with fewer than two steps left is not drawn.
+func (b *builder) savedFlows(r *router) {
+	g := b.g
+	for _, c := range g.corrections {
+		if c.GetKind() != correctSaveFlow {
+			continue
+		}
+		flow := &lgtmv1.ArchitectureFlow{Id: "saved:" + c.GetId(), Title: c.GetText(), Origin: "person", CorrectionId: c.GetId()}
+		var nodes []int32
+		for i, s := range c.GetSteps() {
+			if i >= MaxSavedSteps {
+				break
+			}
+			at := g.resolve(s.GetItemId())
+			if at <= 0 {
+				flow.DroppedSteps++
+				continue
+			}
+			flow.Steps = append(flow.Steps, b.flowStep(r, nodes, at, strings.TrimSpace(s.GetNote())))
+			nodes = append(nodes, at)
+		}
+		if len(flow.Steps) < minFlowSteps {
+			continue
+		}
+		c.Applied = true
+		g.flows = append(g.flows, flow)
+		g.flowNodes = append(g.flowNodes, nodes)
 	}
 }
 

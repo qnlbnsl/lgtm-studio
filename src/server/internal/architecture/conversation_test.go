@@ -111,7 +111,7 @@ func TestQuestionStaysOnSelectedGraph(t *testing.T) {
 	if result := f.submit(agent, goodPlan()); result.GetAccepted() || result.GetText() != toolHistorical {
 		t.Fatal("Historical question could redraw the current graph")
 	}
-	f.tool(reply.Msg.GetAgentId(), f.machine, answer("An answer.", false, "web/app.ts"))
+	f.tool(reply.Msg.GetAgentId(), f.machine, answer("An answer.", false, "web/app.ts", "server/main.go", "legacy/old.go"))
 	state := f.state(f.repo)
 	if got := state.GetAnswers()[0].GetGraphId(); got != first.graphID {
 		t.Errorf("asked about graph 1, answer saved against graph 2: %t", got == second.graphID)

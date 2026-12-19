@@ -370,7 +370,7 @@ func TestCodexApprovesRepositoryTools(t *testing.T) {
 	for _, tool := range wantProjectTools {
 		calls := &codexCalls{}
 		calls.observe(&toolFrame{id: "call-1", start: true, mcp: true, server: toolsServerName, tool: tool, status: "in_progress"})
-		if !calls.approves(acpPermission{mcpApproval: true, callID: "call-1"}) {
+		if !calls.approves(acpPermission{mcpApproval: true, callID: "call-1"}, repositoryToolNames) {
 			t.Fatalf("a Codex call of %s was not approved", tool)
 		}
 	}

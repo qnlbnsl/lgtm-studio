@@ -617,9 +617,9 @@ func (g *Graph) overviewGaps(p *pager) {
 			p.line("    ", path)
 		}
 	}
-	if len(g.findings) > 0 {
-		p.line("== findings (", itoa(len(g.findings)), ") ==")
-		for _, f := range g.findings {
+	if open := g.openFindings(); len(open) > 0 {
+		p.line("== findings (", itoa(len(open)), ") ==")
+		for _, f := range open {
 			p.line(f.GetKind(), "  severity ", itoa(int(f.GetSeverity())), "  ", f.GetTitle())
 		}
 	}

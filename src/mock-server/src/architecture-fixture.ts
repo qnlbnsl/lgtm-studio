@@ -25,7 +25,8 @@
 // hidden kind removes its part from every link. A search reads the cards of every board and item.
 // A traced path follows the single connections of the file. A correction is kept and listed, and a
 // rename, a description and a status are applied to the cards. A move and a stated or hidden link
-// are not drawn, because the file holds finished boards.
+// are not drawn, because the file holds finished boards. An edit of a step of a flow or of a stop of
+// the tour is kept and listed, and not drawn either.
 //
 // The environment variable LGTM_MOCK_ARCHITECTURE_FIXTURE names the file. See serve.ts.
 import { fromJson, type JsonValue } from '@bufbuild/protobuf';
@@ -34,7 +35,8 @@ import {
   ArchitectureGraphSchema, ArchitectureItemSchema, GetArchitectureConnectionResponseSchema, ArchitectureLinkKind as LinkKind,
 } from '@lgtm/api/architecture';
 import type { Board, Card, ConnectionPage, Correction, Flow, FlowStep, GraphReader, GraphSummary, Hit, Item, Link } from './architecture-graph.ts';
-import { CONNECTION_PAGE, MAX_HITS } from './architecture-graph.ts';
+import { CONNECTION_PAGE, MAX_FOCUSED_CARDS, MAX_HITS } from './architecture-graph.ts';
+import type { PageInput, PageLink, PageNode } from './architecture-page-data.ts';
 
 /** The parsed JSON document of a fixture file. */
 export interface GraphFixture {
@@ -95,6 +97,8 @@ export function fixtureGraph(fixture: GraphFixture, repositoryId: string, correc
     summary: () => summary,
     has: (itemId) => cards.has(itemId),
     files: () => Number((summary.info.counts as { files?: number } | undefined)?.files ?? 0),
+    // A fixture file holds boards and not the requests of its scan, so it joins no other repository.
+    systemFacts: () => ({ requests: [], endpoints: [], calls: [], handlers: [] }),
     board(itemId, page, hiddenKinds, hiddenStatuses) {
       const id = itemId || root;
       const pages = boards.get(id) ?? (id === root ? boards.get('') : undefined);
@@ -121,6 +125,22 @@ export function fixtureGraph(fixture: GraphFixture, repositoryId: string, correc
       }
       return { ...board, ...shown, links, graphId: summary.info.id, focus: patch(board.focus), page: Math.min(Math.max(0, page), pages.length - 1), pages: Math.max(board.pages, pages.length) };
     },
+    // A stored graph holds boards and no single connections, so a focused board keeps the stored arrows between its cards.
+    focusedBoard(itemIds, hiddenKinds, hiddenStatuses) {
+      const given = [...new Set(itemIds)].filter((id) => id !== root && cards.has(id)).slice(0, MAX_FOCUSED_CARDS);
+      if (!given.length) return undefined;
+      const set = new Set(given);
+      const links = new Map<string, Link>();
+      for (const pages of boards.values()) for (const board of pages) for (const link of board.links) {
+        if (set.has(link.from) && set.has(link.to) && link.parts.some((part) => !hiddenKinds.includes(part.kind))) links.set(link.from + '\n' + link.to, link);
+      }
+      const top = boards.get(root)?.[0]?.focus ?? boards.get('')?.[0]?.focus ?? cards.get(root);
+      if (!top) return undefined;
+      return {
+        graphId: summary.info.id, focus: patch(top), breadcrumbs: [], cards: given.map((id) => patch(cards.get(id)!)).filter((card) => !hiddenStatuses.includes(card.status)),
+        usedBy: [], uses: [], links: [...links.values()], moreCards: 0, moreUsedBy: 0, moreUses: 0, page: 0, pages: 1,
+      };
+    },
     item(itemId) {
       const stored = items.get(itemId);
       const card = stored?.card ?? cards.get(itemId);
@@ -128,7 +148,7 @@ export function fixtureGraph(fixture: GraphFixture, repositoryId: string, correc
       const mine = listed.filter((correction) => correction.itemId === itemId || correction.toItemId === itemId);
       const base: Item = stored ?? {
         card, details: '', breadcrumbs: shownOn.get(itemId)?.breadcrumbs ?? [], evidence: [], usedBy: [], uses: [], usedByTotal: 0, usesTotal: 0, endpoints: [], symbols: [],
-        findings: [], corrections: [], notes: [], openPath: card.path, openLine: card.line, flowIds: [], describedBy: 'scan',
+        findings: [], corrections: [], notes: [], openPath: card.path, openLine: card.line, flowIds: [], describedBy: 'scan', descriptionOutdated: false,
       };
       return {
         ...base, card: patch(card), corrections: mine,
@@ -177,7 +197,42 @@ export function fixtureGraph(fixture: GraphFixture, repositoryId: string, correc
       const flow: Flow = { id: `trace:${from}:${to}`, title: `${steps[0]!.label} to ${steps.at(-1)!.label}`, description: 'The shortest path of connections that the fixture holds.', steps, origin: 'traced' };
       return flow;
     },
-    export(format) {
+    // A stored graph holds boards, so the page holds the cards of the boards under their focus, and the arrows
+    // between the cards of one board. Arrows between siblings never repeat on a board above them.
+    pageInput() {
+      const top = boards.get(root)?.[0]?.focus ?? boards.get('')?.[0]?.focus ?? cards.get(root);
+      const out: PageNode[] = [], links: PageLink[] = [], placed = new Set<string>();
+      const node = (card: Card, parent: string): PageNode => {
+        const c = patch(card);
+        const notes = [...(items.get(c.id)?.notes ?? []), ...listed.filter((x) => x.applied && x.kind === CorrectionKind.NOTE && x.itemId === c.id).map((x) => x.text)];
+        return { id: c.id, kind: c.kind, parent, label: c.label, summary: c.summary, path: c.path, line: c.line, method: c.method, address: c.address, status: c.status, process: c.process, files: c.files, notes, technical: c.technical, detailKind: c.detailKind, changeNote: c.changeNote, changeTaskId: c.changeTaskId };
+      };
+      const linksOf = (board: Board, keep: Set<string>) => {
+        for (const link of board.links) {
+          if (!keep.has(link.from) || !keep.has(link.to)) continue;
+          for (const part of link.parts) links.push({ from: link.from, to: link.to, kind: part.kind, count: part.observed + part.inferred || 1, crosses: link.crossesProcess, inferred: part.observed === 0 });
+        }
+      };
+      const walk = (id: string) => {
+        for (const board of boards.get(id) ?? (id === root ? boards.get('') : undefined) ?? []) {
+          const kids = board.cards.filter((card) => !placed.has(card.id));
+          for (const card of kids) { placed.add(card.id); out.push(node(card, id)); }
+          if (id === root) for (const card of [...board.usedBy, ...board.uses]) if (!placed.has(card.id)) { placed.add(card.id); out.push(node(card, id)); }
+          linksOf(board, new Set(id === root ? [...board.cards, ...board.usedBy, ...board.uses].map((card) => card.id) : board.cards.map((card) => card.id)));
+          for (const card of kids) walk(card.id);
+        }
+      };
+      if (top) { placed.add(root); out.push({ ...node(top, ''), id: root }); walk(root); }
+      const info = summary.info as GraphSummary['info'] & { createdAt?: { seconds?: bigint } };
+      const graph = summary as GraphSummary & { tour?: PageInput['tour']; screens?: PageInput['screens']; findings?: PageInput['findings'] };
+      return {
+        title: String(info.title ?? ''), summary: String(info.summary ?? ''), revision: info.revision,
+        createdAt: info.createdAt?.seconds ? Number(info.createdAt.seconds) * 1000 : undefined, nodes: out, links,
+        tour: graph.tour ?? [], flows: summary.flows, screens: graph.screens ?? [], changes: summary.recentChanges, work: summary.recentWork ?? [],
+        findings: (graph.findings ?? []).filter((finding) => !finding.dismissed),
+      };
+    },
+    export(format, contents) {
       const encode = (value: string) => new TextEncoder().encode(value);
       const name = summary.info.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'architecture';
       if (format === ExportFormat.MARKDOWN) {
@@ -185,7 +240,10 @@ export function fixtureGraph(fixture: GraphFixture, repositoryId: string, correc
         for (const flow of summary.flows) lines.push(`### ${flow.title}`, '', flow.description, '', ...flow.steps.map((step, at) => `${at + 1}. ${step.label}: ${step.note}`), '');
         return { fileName: `${name}-architecture.md`, mediaType: 'text/markdown; charset=utf-8', data: encode(lines.join('\n') + '\n') };
       }
-      return { fileName: `${name}-architecture.json`, mediaType: 'application/json', data: encode(JSON.stringify({ schemaVersion: 1, ...fixture }, null, 1)) };
+      // Without the recent work, the file names no task: the fields of a task stay out wherever the fixture holds them.
+      const task = new Set(['recentWork', 'taskId', 'changeNote', 'changeTaskId']);
+      const keep = contents?.recentWork ? undefined : (key: string, value: unknown) => (task.has(key) ? undefined : value);
+      return { fileName: `${name}-architecture.json`, mediaType: 'application/json', data: encode(JSON.stringify({ schemaVersion: 1, ...fixture }, keep, 1)) };
     },
   };
 }

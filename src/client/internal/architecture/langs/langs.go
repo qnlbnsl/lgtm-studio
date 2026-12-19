@@ -44,6 +44,7 @@ func All() []architecture.Analyzer {
 		pythonAnalyzer{},
 		lightAnalyzer{},
 		shellAnalyzer{},
+		serverlessAnalyzer{},
 	}
 }
 

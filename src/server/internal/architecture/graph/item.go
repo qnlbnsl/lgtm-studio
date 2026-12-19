@@ -121,6 +121,8 @@ func (g *Graph) Item(itemID string) (*lgtmv1.ArchitectureItem, error) {
 		}
 	}
 	item.OpenPath, item.OpenLine = g.openAt(at)
+	// A person's own words never go out of date. Those of the agent do when the item changed what it offers.
+	item.DescriptionOutdated = g.described[at] == describedReview && g.n[at].by == byAgent
 	return item, nil
 }
 

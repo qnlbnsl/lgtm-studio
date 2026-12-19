@@ -160,6 +160,9 @@ func (b *builder) connect() {
 		}
 		isTest := f.GetCategory() == linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_TEST
 		for ii, imp := range f.GetImports() {
+			if imp.GetExternal() == "" {
+				b.importsRead++
+			}
 			if imp.GetUnresolved() {
 				b.unresolvedImports = append(b.unresolvedImports, evidenceAt{file: int32(fi), line: imp.GetLine(), note: imp.GetSpec()})
 				continue
@@ -657,6 +660,11 @@ func (b *builder) classifyExternals() {
 					g.n[xn].summary += " Only tests and tooling use it."
 				}
 			}
+		}
+		// A package that the agent marked as an outside service stands with the hosts, so that the
+		// system view keeps it among its outside cards. No name of a package makes it one.
+		if xn := g.extNode[i]; class == outPackage && xn >= 0 && g.n[xn].flags&flagService != 0 {
+			class = outHost
 		}
 		g.extClass[i] = class
 	}
