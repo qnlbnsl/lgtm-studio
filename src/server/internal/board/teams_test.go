@@ -28,7 +28,7 @@ func (f *fixture) teams(projectID string) []*webv1.Team {
 }
 
 // Stage 1, part 3, sprint B: the records of teams. The project lead's team is named after the
-// project and holds every sprint that no team lead's team holds. A team lead's team is "Team 1",
+// project and holds every sprint that no team lead's team holds. A team lead's team carries its assignment name,
 // with the team lead's branch and its sprint, and the sprint shows its team. The project lead and
 // its team leads share the Leads channel. The owner deletes a team only when its agents have ended
 // and none of its tasks is queued or claimed; its channel is archived, and its sprint returns to
@@ -56,7 +56,7 @@ INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id,
 		if err := f.board.CheckTeamStart(ctx, tx, lead, one); err != nil {
 			return false, err
 		}
-		return true, f.board.StartTeam(ctx, tx, lead, "team-1", one)
+		return true, f.board.StartTeam(ctx, tx, lead, "team-1", one, "Design system")
 	})
 	refused(f, "A sprint that a living team lead leads", linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, func(ctx context.Context, tx *store.Tx) (bool, error) {
 		return true, f.board.CheckTeamStart(ctx, tx, lead, one)
@@ -71,9 +71,9 @@ INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id,
 		!slices.Equal(project.GetSprintIds(), []string{two}) {
 		t.Errorf("The project lead's team is %v, want the team named after the project with sprint 2.", project)
 	}
-	if team.GetId() != "team-1" || team.GetName() != "Team 1" || team.GetLeadAgentId() != "team-1" ||
+	if team.GetId() != "team-1" || team.GetName() != "Design system" || team.GetLeadAgentId() != "team-1" ||
 		team.GetBranch() != "lgtm/team-1-abcdef" || !slices.Equal(team.GetSprintIds(), []string{one}) || team.GetDeleted() {
-		t.Errorf("The team lead's team is %v, want Team 1 on the team lead's branch with sprint 1.", team)
+		t.Errorf("The team lead's team is %v, want Design system on the team lead's branch with sprint 1.", team)
 	}
 	for _, sprint := range f.sprints("p1") {
 		want := map[string]string{one: "team-1", two: lead}[sprint.GetId()]
@@ -98,6 +98,9 @@ INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id,
 	})
 	members := map[webv1.ChannelKind]map[string][]string{}
 	for _, c := range channels {
+		if c.GetLeadAgentId() == "team-1" && c.Name != "Design system" {
+			t.Errorf("the channel lost the team name: %s", c.Name)
+		}
 		if members[c.GetKind()] == nil {
 			members[c.GetKind()] = map[string][]string{}
 		}
@@ -154,4 +157,36 @@ INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id,
 	if len(channels) != 1 || !channels[0].GetArchived() {
 		t.Errorf("Team 1's channel is %v, want it archived.", channels)
 	}
+}
+
+func TestReplacementTeamKeepsName(t *testing.T) {
+	if len(kindsOf("explorer")) != 0 {
+		t.Fatal("explorers must not take board work")
+	}
+	f := newFixture(t)
+	sprint := f.plan(lead, "Record previews").GetSprintId()
+	f.write("start and replace the lead", func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, `
+ALTER TABLE projects ADD COLUMN name text NOT NULL DEFAULT 'Parser';
+ALTER TABLE agents ADD COLUMN branch text, ADD COLUMN created_at timestamptz NOT NULL DEFAULT transaction_timestamp();
+UPDATE agents SET role='team_lead' WHERE id='builder-1'`); err != nil {
+			return err
+		}
+		if err := f.board.StartTeam(ctx, tx, lead, builder1, sprint, "Component demos"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+UPDATE agents SET state='stopped' WHERE id='builder-1';
+INSERT INTO agents (id, project_id, machine_id, name, role, started_by_agent_id, harness, model_id, effort_id, state)
+VALUES ('replacement', 'p1','m1','Team lead 2','team_lead','lead-1','claude-code','opus','high','working')`); err != nil {
+			return err
+		}
+		return f.board.StartTeam(ctx, tx, lead, "replacement", sprint, "Something else")
+	})
+	for _, team := range f.teams("p1") {
+		if team.Id == "replacement" && team.Name == "Component demos" && slices.Equal(team.SprintIds, []string{sprint}) {
+			return
+		}
+	}
+	t.Fatal("the replacement lost its team's name or sprint")
 }

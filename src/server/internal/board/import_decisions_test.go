@@ -40,7 +40,7 @@ func TestImportReviewBoundAndAmendment(t *testing.T) {
 				if err = tx.QueryRow(ctx, "SELECT a.id,b.id FROM sprints a JOIN sprints b ON b.project_id=a.project_id WHERE a.number=1 AND b.number=2").Scan(&first, &second); err != nil {
 					return err
 				}
-				if err = b.StartTeam(ctx, tx, lead, builder1, first); err != nil {
+				if err = b.StartTeam(ctx, tx, lead, builder1, first, ""); err != nil {
 					return err
 				}
 				if err = b.CheckTeamStart(ctx, tx, lead, second); err != nil {

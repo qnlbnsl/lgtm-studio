@@ -168,7 +168,16 @@ func findTeamChannel(ctx context.Context, q querier, projectID, leadID string) (
 	if err != nil {
 		return channelRow{}, false, err
 	}
-	return channelRow{ID: id, ProjectID: projectID, Kind: channelTeam, Name: "Team of " + lead.Name, LeadID: leadID}, false, nil
+	name := "Team of " + lead.Name
+	if lead.Role == roleTeamLead {
+		var teamName string
+		if err := q.QueryRow(ctx, "SELECT name FROM teams WHERE id=$1 AND project_id=$2", leadID, projectID).Scan(&teamName); err == nil {
+			name = teamName
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return channelRow{}, false, err
+		}
+	}
+	return channelRow{ID: id, ProjectID: projectID, Kind: channelTeam, Name: name, LeadID: leadID}, false, nil
 }
 
 // directChannel returns the direct channel of an agent and another agent, or of an agent and the
@@ -246,7 +255,7 @@ WHERE a.project_id = $1 AND a.role IN ('lead', 'team_lead') ORDER BY a.role <> '
 		return members, nil
 	}
 	rows, err := q.Query(ctx, `
-SELECT id FROM agents WHERE id = $1 OR (started_by_agent_id = $1 AND role IN ('builder', 'test_writer', 'reviewer'))
+SELECT id FROM agents WHERE id = $1 OR (started_by_agent_id = $1 AND role IN ('explorer', 'builder', 'test_writer', 'reviewer'))
 ORDER BY id <> $1, id`, c.LeadID)
 	if err != nil {
 		return nil, err
@@ -306,7 +315,7 @@ SELECT c.id, c.project_id, c.kind, c.name, c.lead_agent_id, c.last_post_at, c.ar
     (SELECT count(*) FROM posts p WHERE p.channel_id = c.id AND p.status = 2),
     CASE WHEN c.kind = 1 THEN ARRAY(
         SELECT a.id FROM agents a
-        WHERE a.id = c.lead_agent_id OR (a.started_by_agent_id = c.lead_agent_id AND a.role IN ('builder', 'test_writer', 'reviewer'))
+        WHERE a.id = c.lead_agent_id OR (a.started_by_agent_id = c.lead_agent_id AND a.role IN ('explorer', 'builder', 'test_writer', 'reviewer'))
         ORDER BY a.id <> c.lead_agent_id, a.id)
     WHEN c.kind = 3 THEN ARRAY(
         SELECT a.id FROM agents a WHERE a.project_id = c.project_id AND a.role IN ('lead', 'team_lead')

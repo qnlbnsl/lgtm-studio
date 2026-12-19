@@ -161,7 +161,7 @@ func newLeadAnswerers() *leadAnswerers {
 // leadOf returns the lead that started the agent, or "" for an agent that is no worker.
 func leadOf(ctx context.Context, q machines.Querier, agentID string) (string, error) {
 	var lead *string
-	err := q.QueryRow(ctx, `SELECT CASE WHEN role IN ('builder', 'test_writer', 'reviewer', 'team_lead')
+	err := q.QueryRow(ctx, `SELECT CASE WHEN role IN ('explorer', 'builder', 'test_writer', 'reviewer', 'team_lead')
     THEN started_by_agent_id END FROM agents WHERE id = $1`,
 		agentID).Scan(&lead)
 	if errors.Is(err, pgx.ErrNoRows) || lead == nil {

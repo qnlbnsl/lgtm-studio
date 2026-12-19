@@ -90,7 +90,7 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, change agents
 		}
 		answer, cut = agents.AnswerPreview(full, noticeAnswerBytes)
 	}
-	if n.importBoard != nil && worker.Role == webv1.AgentRole_AGENT_ROLE_BUILDER {
+	if n.importBoard != nil && (worker.Role == webv1.AgentRole_AGENT_ROLE_EXPLORER || worker.Role == webv1.AgentRole_AGENT_ROLE_BUILDER) {
 		if err := discoveryChanged(ctx, tx, change, answer); err != nil {
 			return err
 		}
@@ -241,6 +241,8 @@ func noticeBody(change agents.WorkerChange, who, answer string, cut bool, stall 
 // roleLabel names a worker's role in a notice.
 func roleLabel(role webv1.AgentRole) string {
 	switch role {
+	case webv1.AgentRole_AGENT_ROLE_EXPLORER:
+		return "explorer"
 	case webv1.AgentRole_AGENT_ROLE_BUILDER:
 		return "builder"
 	case webv1.AgentRole_AGENT_ROLE_TEST_WRITER:

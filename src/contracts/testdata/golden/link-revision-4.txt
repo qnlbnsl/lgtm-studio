@@ -193,6 +193,7 @@ message lgtm.link.v1.StartWorkerRequest
   18 user_model_grant_id string optional
   19 read_only_boundary bool
   20 discovery_part string
+  21 team_name string
 message lgtm.link.v1.StartWorkerResult
   1 worker_id string
   2 name string
@@ -285,6 +286,7 @@ enum lgtm.link.v1.WorkerRole
   2 WORKER_ROLE_TEST_WRITER
   3 WORKER_ROLE_REVIEWER
   4 WORKER_ROLE_TEAM_LEAD
+  5 WORKER_ROLE_EXPLORER
 enum lgtm.link.v1.WorkerComplexity
   0 WORKER_COMPLEXITY_UNSPECIFIED
   1 WORKER_COMPLEXITY_LOW
