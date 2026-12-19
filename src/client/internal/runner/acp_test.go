@@ -965,7 +965,7 @@ func TestSprint5CleanSession(t *testing.T) {
 		source := append(slices.Clone(allowed),
 			"CLAUDE_CONFIG_DIR="+filepath.Join(root, "claude-config"),
 			"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=0",
-			"CLAUDE_CODE_DISABLE_AUTO_MEMORY=0", "ENABLE_CLAUDEAI_MCP_SERVERS=true", "DISABLE_AUTOUPDATER=0",
+			"CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=0", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=0", "ENABLE_CLAUDEAI_MCP_SERVERS=true", "DISABLE_AUTOUPDATER=0",
 			"FIXTURE_UNRELATED=present",
 		)
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -993,7 +993,7 @@ func TestSprint5CleanSession(t *testing.T) {
 		}
 		got := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 		want := append(slices.Clone(allowed),
-			"CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1",
+			"CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1", "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1",
 			"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "ENABLE_CLAUDEAI_MCP_SERVERS=false", "DISABLE_AUTOUPDATER=1")
 		slices.Sort(got)
 		slices.Sort(want)

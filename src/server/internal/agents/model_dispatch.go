@@ -22,7 +22,7 @@ func (s *Service) CheckCommandModel(ctx context.Context, tx *store.Tx, machine s
 		}
 		err := s.modelPolicy.ValidateLaunch(ctx, tx, machine, command.Id, start)
 		if errors.Is(err, modelpolicy.ErrAssignment) {
-			return false, nil
+			return false, s.modelPolicy.CancelUndispatchedStart(ctx, tx, start.AgentId, command.Id)
 		}
 		return err == nil, err
 	}

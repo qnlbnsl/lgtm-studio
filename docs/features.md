@@ -461,7 +461,7 @@ The server keeps the approved view so the folder does not have to remain online.
   files it touched and the commands it ran, with no model turn spent. See
   research item 5.
 - **Role rules enforced** (idea). The command handler refuses an action that a role's rules forbid, such as a worker starting an agent or asking the owner. It reads a role table that the team's definition supplies. Version 1 only advises and reports (roles decision row 10).
-- **Pin Claude Code's shell folder at launch** (idea). A launch setting, such as `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR`, would keep Claude Code's shell in the session folder. Standing rules could then match Claude agents, whose shell input names no folder (roles round 2, N5).
+- **Return Claude Code to the session folder after commands** (2026-12-19). The Agent Client Protocol launch sets `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR` to keep the next turn in the checkout. A command can still change folders while it runs. Standing rules must still verify a command's target separately (roles round 2, N5).
 
 ## 2. The message board
 
@@ -3707,6 +3707,17 @@ One difference from Floorplan 0.11.0 remains, and it is an idea for later.
 The combined view is composed from saved graphs, so the idea would behave the same way in Personal and in Connect.
 
 - **Databases shared by repositories** (idea, 2026-12-19). Let the scan record the connection target of a store, such as the database that a table lives in, so that the overview can draw one database for each target and join the stores of two repositories when the target is the same.
+
+## Research interface designs through a Studio integration
+
+On 2026-12-19, the owner chose Mobbin as the first provider for user interface research.
+The integration should expose one provider interface so that another research service can be added without changing the agent workflow.
+
+In Personal and Connect, the Studio server should proxy the Model Context Protocol (MCP) connection to the chosen provider.
+The server should hold the provider credentials in its secret store.
+An agent should receive the available research tools and their results.
+The provider credentials should stay out of the agent's context, repository, logs and exported settings.
+The owner should be able to change providers or disconnect one in Studio.
 
 ## The voice call away from the desk
 

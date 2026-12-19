@@ -310,7 +310,7 @@ func guardEnvironment(source []string, launch adapterLaunch) ([]string, bool) {
 			if !chosen {
 				continue
 			}
-		case "NO_BROWSER", "ENABLE_CLAUDEAI_MCP_SERVERS", "DISABLE_AUTOUPDATER":
+		case "NO_BROWSER", "ENABLE_CLAUDEAI_MCP_SERVERS", "DISABLE_AUTOUPDATER", "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR":
 			continue
 		case "CLAUDE_CONFIG_DIR", "CODEX_HOME", "CLAUDE_CODE_OAUTH_TOKEN",
 			"CURSOR_CONFIG_DIR", "XDG_CONFIG_HOME", "CURSOR_API_KEY":

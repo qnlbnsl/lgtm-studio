@@ -4850,7 +4850,11 @@ The second turn succeeded when the adapter reported the root.
 It failed with the same reason when the adapter reported an existing subfolder.
 The comparison in `src/client/internal/runner/acp.go` requires the same directory identity.
 The start report handler in `src/client/internal/runner/acp_wire.go` also uses this error for a different session.
-A fix should restore the agent's working directory between turns and preserve the check for a replaced checkout.
+On 2026-12-19, two more failures followed commands in frontend subfolders.
+The client now sets `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR` for Claude Code through the Agent Client Protocol.
+Claude returns to the original working directory after each command.
+The client still checks the directory identity on every turn.
+Interactive terminal sessions retain their own navigation.
 This affects the client in both personal and shared installations.
 
 ## 2355. The Codex renewal test expects a stale revision
@@ -5652,6 +5656,34 @@ An explorer cannot take a board task or receive permission to write.
 A team name describes its work and survives a change of lead.
 
 The role checks are in `src/server/internal/teams/discovery.go` and `src/server/internal/agents/workers.go`.
+
+## 2469. An import lead cannot resume after a client update removes its checkout
+
+Found on 2026-12-19 during an import.
+A client update removed the clean worktree after the lead integrated a team's commits.
+The server then forgot the worktree path.
+A new launch correctly refused the advanced branch because its tip differed from the original import commit.
+
+The client now keeps the checkout across both client updates and machine restarts.
+The server can resume the lead at the saved path with the existing folder checks.
+A fresh import still checks the original commit.
+
+Where: `src/client/internal/runner/worktree.go` and `src/client/internal/runner/worktree_start_point_test.go`.
+
+## 2470. A builder restart blocks the independent review of submitted work
+
+Found on 2026-12-19 during an import.
+A client update tried to restart a builder after its task entered review.
+Studio reserved the task again and refused the launch before dispatch.
+The reviewer then saw a second author whose model had never been observed.
+The refusal incorrectly blamed the machine's list of available models.
+
+A resume now requires the task to remain claimed by that worker.
+If a task launch fails validation before its first dispatch, Studio cancels only that reservation.
+An uncertain dispatch still requires reconciliation.
+The original author and the requirement for independent review stay intact.
+
+Where: `src/server/internal/agents/model_resume.go`, `src/server/internal/agents/model_dispatch.go` and `src/server/internal/modelpolicy/`.
 
 ## 2471. A compromised voice add-on could send work without the owner
 

@@ -336,18 +336,8 @@ func ownWorktreePath(workspace, agentID string) string {
 	return filepath.Join(parent, agentID)
 }
 
-// removeAtRelease removes agentID's worktree at path at the release of a start that ended with
-// reason, and reports whether it is gone. A start that ended with a restart of the machine keeps
-// its worktree, because the server resumes the agent in it.
-func removeAtRelease(workspace, agentID, path string, reason linkv1.AgentReportReason) bool {
-	if reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED {
-		return false
-	}
-	return removeWorktree(workspace, agentID, path)
-}
-
 // releaseWorktree removes the worktree of agentID at path at the release of startID that ended
-// with reason, as removeAtRelease does, and reports whether it is gone. From stage 1 the worktree
+// with reason, and reports whether it is gone. From stage 1 the worktree
 // stays while another start still claims it, such as a worker that works in its lead's worktree
 // beside the lead. mu guards claims, and releaseWorktree takes it only to read and mark the
 // claims, never while Git runs.
@@ -357,7 +347,9 @@ func removeAtRelease(workspace, agentID, path string, reason linkv1.AgentReportR
 // removal could join it through the releasing start's claim, which lasts until then, and start in
 // a deleted folder.
 func releaseWorktree(mu *sync.Mutex, claims *checkoutClaims, workspace, agentID, startID, path string, reason linkv1.AgentReportReason) bool {
-	if reason == linkv1.AgentReportReason_AGENT_REPORT_REASON_MACHINE_RESTARTED {
+	// Both recovery paths resume in the recorded checkout. A direct import
+	// cannot recreate an advanced branch from the pinned first-launch commit.
+	if reason == reasonMachineRestarted || reason == reasonClientUpdated {
 		return false
 	}
 	if own := ownWorktreePath(workspace, agentID); own == "" || path != own {
@@ -369,7 +361,7 @@ func releaseWorktree(mu *sync.Mutex, claims *checkoutClaims, workspace, agentID,
 	if !free {
 		return false
 	}
-	removed := removeAtRelease(workspace, agentID, path, reason)
+	removed := removeWorktree(workspace, agentID, path)
 	if !removed {
 		mu.Lock()
 		claims.endRemoval(startID)
