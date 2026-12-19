@@ -1311,6 +1311,8 @@ message CommitSetup {
   // Set only for automatic setup on the verified import lead worktree.
   // An empty branch keeps the original main checkout operation.
   string import_branch = 6;
+  // A nonempty base requests isolated basic setup from a main checkout.
+  string basic_base_branch = 7;
 }
 
 // The owner shell holds a clipboard image transferred through CallBytes.

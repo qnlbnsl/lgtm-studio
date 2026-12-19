@@ -730,3 +730,19 @@ func TestBuilderEffortCounterpart(t *testing.T) {
 		}
 	}
 }
+
+func TestImportLeadUsesPlanningOrderAndCoordinates(t *testing.T) {
+	l := shipped(t)
+	lead := Key{ProjectLead, "backend", ComplexityNone}
+	planning := Key{Builder, "planning", High}
+	req := request(l, lead)
+	req.Scopes = []Scope{workScope("service", planning, l.Seed(planning))}
+	if normal := resolve(t, l, req); normal.Selection.Source.Kind == "service" {
+		t.Fatal("ordinary lead inherited planning settings")
+	}
+	req.ImportPlanning = true
+	result := resolve(t, l, req)
+	if result.Selection.Source.Kind != "service" || result.Key != lead || !slices.Equal(requirements(req), []Capability{Coordinates}) {
+		t.Fatalf("wrong import lead resolution: %v", result.Selection.Source)
+	}
+}

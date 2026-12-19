@@ -1333,10 +1333,10 @@ type resumedFolder struct {
 func (s *Service) resumeFolder(ctx context.Context, tx *store.Tx, agentID, machineID string, start *linkv1.StartAgent) (resumedFolder, error) {
 	var folder resumedFolder
 	var role string
-	var startedBy, task, branch, worktree, leadBranch, leadWorktree, mergeTarget *string
+	var startedBy, task, branch, worktree, leadBranch, leadWorktree, startPoint *string
 	var roots []string
 	if err := tx.QueryRow(ctx, `
-SELECT f.id, f.resolved_path, f.first_commit, f.root_commits, p.goal, coalesce(p.kind = 'repository', false), p.merge_target, p.import_request_id IS NOT NULL,
+SELECT f.id, f.resolved_path, f.first_commit, f.root_commits, p.goal, coalesce(p.kind = 'repository', false), coalesce(p.import_start_commit, p.merge_target), p.import_request_id IS NOT NULL,
        a.role, a.started_by_agent_id, coalesce(a.chat_opening, a.task), a.branch, a.worktree_path, l.branch, l.worktree_path
 FROM agents a
 JOIN projects p ON p.id = a.project_id
@@ -1345,7 +1345,7 @@ LEFT JOIN agents l ON l.id = a.started_by_agent_id AND a.role <> 'lead'
 WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
     (p.lead_agent_id=l.id AND l.machine_id=a.machine_id AND l.project_id=a.project_id
      AND NOT p.archived AND NOT p.deleted AND EXISTS (SELECT FROM repositories r WHERE r.id=p.repository_id AND NOT r.removed)))`, agentID, machineID).Scan(
-		&folder.id, &start.ResolvedPath, &start.FirstCommit, &roots, &folder.goal, &folder.repository, &mergeTarget, &start.ImportLead,
+		&folder.id, &start.ResolvedPath, &start.FirstCommit, &roots, &folder.goal, &folder.repository, &startPoint, &start.ImportLead,
 		&role, &startedBy, &task, &branch, &worktree, &leadBranch, &leadWorktree); err != nil {
 		return resumedFolder{}, err
 	}
@@ -1374,10 +1374,10 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
 			return resumedFolder{}, errResumeBranchHeld
 		}
 		start.WorktreeBranch = proto.String(*branch)
-		// The branch exists after the lead's first start, and the runner then ignores the start
-		// point. A first start that never made the branch makes it from the merge target.
-		if role == "lead" && mergeTarget != nil && *mergeTarget != "" {
-			start.WorktreeStartPoint = proto.String(*mergeTarget)
+		// A direct import keeps its selected commit across failed first launches.
+		// Other projects start from the merge target when the branch is absent.
+		if role == "lead" && startPoint != nil && *startPoint != "" {
+			start.WorktreeStartPoint = proto.String(*startPoint)
 		}
 		return folder, nil
 	}

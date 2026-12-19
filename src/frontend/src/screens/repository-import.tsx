@@ -1,4 +1,4 @@
-import { href } from '../lib';
+import { go, href } from '../lib';
 import { repositoryEntry } from './repository-entry';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { GitRemoteOperation, GitRemoteState, type RepositorySetupResponse } from '@lgtm/api/checkouts';
@@ -84,8 +84,13 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }:
         }
         report('Push is still pending. Refresh to check the result.');
       } else {
-        await scope.clients.files.repositorySetup({ checkout, action, head: inv.head, expectedBranch: inv.branch,
+        const result = await scope.clients.files.repositorySetup({ checkout, action, head: inv.head, expectedBranch: inv.branch,
+          ...(action === 'start_import' && { expectedBasicCommit: data.commit }),
           ...(action === 'commit' && { summary, design, screens }) }, options);
+        if (result.activeImportProjectId && scope.isCurrent()) {
+          go('/p/' + result.activeImportProjectId + '/end-result');
+          return;
+        }
       }
       refresh();
     } catch (e) { report(e instanceof Error ? e.message : 'Could not update the setup.'); }
@@ -93,6 +98,21 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }:
   };
   const button = (label: string, action: string, disabled = false) => <button type="button" class="btn" disabled={disabled || !!busy}
     onClick={() => void apply(action)}>{busy === action ? 'Working…' : label}</button>;
+  if (entry.kind === 'basic' || (entry.kind === 'import' && data.directImport)) {
+    const pendingSetup = entry.kind === 'basic' && entry.pending;
+    return <div class="col" style="gap:var(--space-3);overflow-wrap:anywhere">
+      <h3>{entry.kind === 'import' ? 'Set up this repository' : pendingSetup ? 'Finish basic setup' : 'Basic setup saved'}</h3>
+      <p>{machine} · {inv.branch} at {inv.head.slice(0, 8)} → lgtm-studio-import</p>
+      <p>Import starts a separate project using the high-complexity planning models. Skipping saves only the basic setup locally.</p>
+      <div class="row wrap">
+        {!pendingSetup && button('Start import', 'start_import', running)}
+        {entry.kind === 'import' && button('Skip for now', 'skip_import', running)}
+        {pendingSetup && button('Retry basic setup', 'skip_import', running)}
+      </div>
+      {running && <p>Wait for the repository agent to finish before changing setup.</p>}
+      {message && <p role="alert">{message} <button type="button" class="btn sm" onClick={refresh}>Refresh setup</button></p>}
+    </div>;
+  }
   return <div class="col" style="gap:var(--space-3);overflow-wrap:anywhere">
     <h3>{ready ? 'Repository setup saved' : committed ? 'Setup committed · Choose where to keep it' : inv.summary ? 'Review saved setup' : 'Checkout scan'}</h3>
     <p>{inv.files} source files · {inv.components.length} components · {inv.designs.length} {inv.designs.length === 1 ? 'design' : 'designs'} · {inv.mockups.length} possible screens</p>

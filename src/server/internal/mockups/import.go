@@ -77,7 +77,7 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 	}
 	// Generate from recorded data only. Never export chat text or private
 	// settings into Git. Rechecking before publication must not write.
-	if inv.Summary == "" {
+	if inv.Summary == "" || inv.BasicSetup {
 		if !allowSetup {
 			return "", "The verified setup is missing. Restore the verified commit before publishing.", nil
 		}

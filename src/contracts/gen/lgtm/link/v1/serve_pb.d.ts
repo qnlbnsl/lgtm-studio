@@ -3887,6 +3887,13 @@ export declare type CommitSetup = Message<"lgtm.link.v1.CommitSetup"> & {
    * @generated from field: string import_branch = 6;
    */
   importBranch: string;
+
+  /**
+   * A nonempty base requests isolated basic setup from a main checkout.
+   *
+   * @generated from field: string basic_base_branch = 7;
+   */
+  basicBaseBranch: string;
 };
 
 /**

@@ -14,11 +14,11 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// Only DecideImport can construct a handoff. A general project start cannot
+// Only owner import actions construct a handoff. A general project start cannot
 // opt in by naming a project, editing a goal or replaying a model reply.
 type importHandoff struct {
-	source, request, folder string
-	items                   []string
+	source, request, folder, head string
+	items                         []string
 }
 
 type importHistory interface {
@@ -76,6 +76,10 @@ WHERE a.id=$1 AND a.machine_id=$2 AND p.machine_id=a.machine_id AND p.kind='repo
 func (i *importHandoff) save(ctx context.Context, tx *store.Tx, project string) error {
 	data, err := json.Marshal(i.items)
 	if err != nil {
+		return err
+	}
+	if i.head != "" {
+		_, err = tx.Exec(ctx, `UPDATE projects SET import_request_id=$2, import_deliverables=$3, import_start_commit=$4 WHERE id=$1`, project, i.request, string(data), i.head)
 		return err
 	}
 	_, err = tx.Exec(ctx, `UPDATE projects SET import_source_agent_id=$2, started_by_agent_id=$2, import_request_id=$3, import_deliverables=$4 WHERE id=$1`,

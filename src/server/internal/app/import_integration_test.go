@@ -31,6 +31,11 @@ func TestSQLiteImportProject(t *testing.T) {
 		t.Run([]string{"approve", "defer", "no deliverables", "no interface", "cleanup instead of registration", "agent omitted the proposal"}[choice], func(t *testing.T) { testSQLiteImportProject(t, choice) })
 	}
 }
+func TestSQLiteDirectImport(t *testing.T) {
+	t.Run("fresh", func(t *testing.T) { testSQLiteImportProject(t, 6) })
+	t.Run("after skip", func(t *testing.T) { testSQLiteImportProject(t, 7) })
+}
+
 func testSQLiteImportProject(t *testing.T, choice uint32) {
 	ctx := t.Context()
 	owner := appClient(t)
@@ -46,6 +51,99 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 	const folder = "/work/fixture"
 	facts := projectFacts(folder, "fixture", "https://git.example.test/team/fixture")
 	repo := requireProjectAdd(t, f.add(t, peer, machine.ID, folder, "add-import", nil, facts), machine.ID, folder).GetRepository()
+	if choice >= 6 {
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		calls := f.link.Serve(ctx)
+		calls.RequestHeader().Set("Lgtm-Link-Token", peer.token)
+		defer calls.CloseResponse()
+		defer calls.CloseRequest()
+		sqliteCheck(t, calls.Send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Open{Open: &linkv1.ServeOpen{}}}))
+		if ready, err := calls.Receive(); err != nil || ready.GetReady() == nil {
+			t.Fatalf("open setup stream: %v", err)
+		}
+		head, commit := strings.Repeat("a", 40), strings.Repeat("b", 40)
+		files := lgtmv1connect.NewFileServiceClient(owner, f.cfg.PublicURL)
+
+		inv := &webv1.RepositoryInventory{Head: head, Branch: "main", IsolatedSetup: true, SetupRead: webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}
+		run := func(action, key string, save bool) *webv1.RepositorySetupResponse {
+			t.Helper()
+			msg := &webv1.RepositorySetupRequest{Checkout: &webv1.CheckoutRef{Place: &webv1.CheckoutRef_FolderId{FolderId: repo.Folders[0].Id}}, Head: head, ExpectedBranch: proto.String("main"), Action: action}
+			if action == "start_import" && choice == 7 && key != "stale-start" {
+				msg.ExpectedBasicCommit = commit
+				msg.ImportLead = &webv1.ImportLeadChoice{Harness: "codex"}
+			}
+			var setup *webv1.RepositorySetupResponse
+			done := storetest.Start(t, func() error {
+				reply, err := files.RepositorySetup(ctx, projectRequest(msg, key))
+				if err == nil {
+					setup = reply.Msg
+				}
+				return err
+			})
+			for step := 0; step == 0 || step == 1 && save; step++ {
+				incoming := storetest.Start(t, func() *linkv1.MachineCall { frame, _ := calls.Receive(); return frame.GetCall() })
+				select {
+				case <-done.Done():
+					t.Fatalf("early %s: %v", action, done.Result())
+				case <-incoming.Done():
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+				call := incoming.Wait(t)
+				result := &linkv1.CallReply{CallId: call.GetCallId()}
+				if step == 0 && call.GetRepositoryScan() != nil {
+					result.Result = &linkv1.CallReply_RepositoryScan{RepositoryScan: inv}
+				} else if step == 1 && call.GetCommitSetup().GetBasicBaseBranch() == "main" && call.GetCommitSetup().GetImportBranch() == "lgtm-studio-import" {
+					result.Result = &linkv1.CallReply_CommitSetup{CommitSetup: &linkv1.GitCommitReply{Commit: commit}}
+				} else {
+					t.Fatalf("unexpected call %v", call)
+				}
+				sqliteCheck(t, calls.Send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Reply{Reply: result}}))
+			}
+			err := done.Wait(t)
+			if key == "stale-start" {
+				if connect.CodeOf(err) != connect.CodeAborted {
+					t.Fatalf("stale start: %v", err)
+				}
+				return nil
+			}
+			sqliteCheck(t, err)
+			return setup
+		}
+		point := head
+		if choice == 7 {
+			skipped := run("skip_import", "save-basic", true)
+			if skipped.Commit != commit || skipped.BasicBase != head || skipped.State != "ready" {
+				t.Fatalf("skip %v", skipped)
+			}
+			inv.ImportTip = commit
+			if run("skip_import", "repeat-basic", false).Commit != commit {
+				t.Fatal("repeat skip lost its commit")
+			}
+			run("start_import", "stale-start", false)
+			point = commit
+		}
+		started := run("start_import", "start-direct", false)
+		if started.ActiveImportProjectId == "" || started.State != "importing" {
+			t.Fatalf("start %v", started)
+		}
+		lead := peer.receive(t).GetCommand().GetStartAgent()
+		if !lead.GetImportLead() || lead.GetWorktreeBranch() != "lgtm-studio-import" || lead.GetWorktreeStartPoint() != point || !strings.Contains(lead.GetGoal(), "discovery workers") {
+			t.Fatalf("wrong lead: %v", lead)
+		}
+		var pinned string
+		sqliteCheck(t, db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+			return q.QueryRow(ctx, "SELECT import_start_commit FROM projects WHERE id=$1 AND import_source_agent_id IS NULL AND merge_target='main'", started.ActiveImportProjectId).Scan(&pinned)
+		}))
+		if pinned != point {
+			t.Fatal("lost the initial commit for recovery")
+		}
+		if run("start_import", "repeat-start", false).ActiveImportProjectId != started.ActiveImportProjectId {
+			t.Fatal("duplicate import")
+		}
+		return
+	}
 	if choice >= 3 {
 		sqliteCheck(t, db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 			return importscope.Capture(ctx, tx, repo.Id, repo.Folders[0].Id, &webv1.RepositoryInventory{Head: strings.Repeat("a", 40), Designs: []string{"design/app.fig"}})

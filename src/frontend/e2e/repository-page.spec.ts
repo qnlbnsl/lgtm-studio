@@ -441,3 +441,30 @@ pageTest('Project Settings → General shows the Code of a project with its bran
   await expect(code.getByText(machine.name, exact)).toBeVisible();
   await expect(code.getByLabel('Merge into', exact)).toHaveValue('main');
 });
+
+pageTest('skip creates basic setup and later starts the project without a repository session', async ({ page, peer }, info) => {
+  peer.setup.enabled = true;
+  const calls = peer.setup.read.calls;
+  const head = 'd'.repeat(40);
+  const inventory = { head, branch: 'main', isolatedSetup: true, setupRead: RepositorySetupRead.MISSING };
+  await open(page, peer, `/r/${repository.id}`, [], []);
+  const column = await agentColumn(page, info.project.name === 'phone');
+  await expect.poll(() => calls.length).toBe(1);
+  calls[0]!.reply({ directImport: true, inventory });
+  await expect(column.getByLabel('First message', exact)).toHaveCount(0);
+  await column.getByRole('button', { name: 'Skip for now' }).click();
+  await expect.poll(() => calls.length).toBe(2);
+  expect(calls[1]!.body).toMatchObject({ action: 'skip_import', head, expectedBranch: 'main' });
+  const saved = { directImport: true, inventory, basicBase: head, basicBranch: 'main', state: 'ready', commit: 'b'.repeat(40) };
+  calls[1]!.reply(saved);
+  await expect.poll(() => calls.length).toBe(3);
+  calls[2]!.reply(saved);
+  await expect(column.getByLabel('First message', exact)).toHaveValue('');
+  await column.getByRole('button', { name: 'Start import', ...exact }).click();
+  await expect.poll(() => calls.length).toBe(4);
+  expect(calls[3]!.body).toMatchObject({ action: 'start_import', head, expectedBranch: 'main', expectedBasicCommit: saved.commit });
+  expect(calls[3]!.body.importLead).toBeUndefined();
+  calls[3]!.reply({ directImport: true, inventory, activeImportProjectId: repoProject.id });
+  await expect(page).toHaveURL(/end-result/);
+  expect(peer.createProject.calls).toHaveLength(0);
+});

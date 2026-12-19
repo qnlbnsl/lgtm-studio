@@ -73,6 +73,15 @@ test('an approved import requires all three checks even without child tasks', as
   await plan(request, { turns: [[
     { call: { tool: 'read_design_record', result: 'team-design', arguments: { kind: 'design' } } },
     { call: { tool: 'ask_owner', result: 'team-question', arguments: { question: 'Share the Design view?' } } },
+    { call: { tool: 'move_sprint', result: 'inventory', arguments: {
+      sprint_id: sprint, to_phase_id: 'decompose', output: 'Inspect the only tracked source file, src/tracked. No edits.',
+    } } },
+    { call: { tool: 'move_sprint', result: 'split', arguments: {
+      sprint_id: sprint, to_phase_id: 'execute', output: 'Solo: One line in a single tracked file.',
+    } } },
+    { call: { tool: 'move_sprint', result: 'integrated', arguments: {
+      sprint_id: sprint, to_phase_id: 'collect', output: 'The file contains fixture. There are no changes to integrate.',
+    } } },
     { call: { tool: 'move_sprint', result: 'submitted', arguments: {
       sprint_id: sprint, to_phase_id: 'verify', output: 'The original tracked file contains fixture. No edits.',
     } } },
@@ -84,6 +93,10 @@ test('an approved import requires all three checks even without child tasks', as
   const question = await record(request, 'team-question') as { result: { isError: boolean; content: { text: string }[] } };
   expect(question.result.isError).toBe(true);
   expect(question.result.content[0]!.text).toContain('Only the import lead');
+  for (const step of ['inventory', 'split', 'integrated', 'submitted']) {
+    const transition = await record(request, step) as { result: { isError: boolean } };
+    expect(transition.result.isError, step + ' ' + JSON.stringify(transition)).toBe(false);
+  }
   await expect(panel.getByText('Under review', exact)).toHaveCount(3);
   const evidence = ['One tracked file, src/tracked.', 'The only line reads fixture.', 'The tracked file is unchanged.'];
   // The complete verdict comes after the notice preview's 4,096-byte limit.
@@ -117,7 +130,8 @@ test('an approved import requires all three checks even without child tasks', as
   for (const proof of evidence) await expect(panel).toContainText(proof);
   await page.reload();
   await expect(panel).toContainText('3 of 3 verified');
-  await expect(panel).toContainText('Submission 1');
+  // The candidate is the fourth sprint output, after inventory, the split and execution.
+  await expect(panel.getByText('Submission 4', exact)).toHaveCount(3);
   for (const proof of evidence) await expect(panel).toContainText(proof);
   expect(journal.includes(exclusion), 'The reviewer received the exclusion').toBe(true);
   for (const id of ids) expect(journal.includes(id!), 'The reviewer received ' + id).toBe(true);

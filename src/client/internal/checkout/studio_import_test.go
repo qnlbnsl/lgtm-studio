@@ -194,3 +194,86 @@ func TestUnbornSetup(t *testing.T) {
 		t.Fatalf("expected no commit: %v %v", inv, err)
 	}
 }
+
+func TestBasicImportLeavesCheckoutAlone(t *testing.T) {
+	f := newFixture(t)
+	c := f.open(t, f.main)
+	write(t, filepath.Join(f.main, ".lgtm", "tests.json"), "{}")
+	run(t, f.main, "add", ".lgtm")
+	run(t, f.main, "commit", "-m", "Existing settings")
+	head := run(t, f.main, "rev-parse", "HEAD")
+	write(t, filepath.Join(f.main, "README.md"), "staged")
+	run(t, f.main, "add", "README.md")
+	write(t, filepath.Join(f.main, "README.md"), "unstaged")
+	write(t, filepath.Join(f.main, setupPath), "private edits")
+	before := run(t, f.main, "status", "--porcelain")
+	req := &link.CommitSetup{Head: head, ImportBranch: importBranch, BasicBaseBranch: "main"}
+	saved, err := c.CommitSetup(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.SetupCommit(t.Context(), saved.Commit, head) || run(t, f.main, "rev-parse", importBranch) != saved.Commit {
+		t.Fatal("unexpected diff")
+	}
+	retry, err := c.CommitSetup(t.Context(), req)
+	if err != nil || retry.Commit != saved.Commit {
+		t.Fatalf("retry %v %v", retry, err)
+	}
+	if run(t, f.main, "status", "--porcelain") != before || run(t, f.main, "show", ":README.md") != "staged" || run(t, f.main, "rev-parse", "HEAD") != head {
+		t.Fatal("owner checkout changed")
+	}
+	if text, err := os.ReadFile(filepath.Join(f.main, setupPath)); err != nil || string(text) != "private edits" {
+		t.Fatal("private setup changed")
+	}
+	if strings.Contains(run(t, f.main, "worktree", "list"), "lgtm-basic-") {
+		t.Fatal("worktree leaked")
+	}
+}
+func TestBasicImportRefusesOtherBranch(t *testing.T) {
+	f := newFixture(t)
+	run(t, f.main, "branch", importBranch, "HEAD")
+	head := run(t, f.main, "rev-parse", "HEAD")
+	_, err := f.open(t, f.main).CommitSetup(t.Context(), &link.CommitSetup{Head: head, ImportBranch: importBranch, BasicBaseBranch: "main"})
+	if err == nil || run(t, f.main, "rev-parse", importBranch) != head {
+		t.Fatal("unrelated branch adopted")
+	}
+}
+
+func TestBasicImportUpgradesOnlyItsWorktree(t *testing.T) {
+	f := newFixture(t)
+	main := f.open(t, f.main)
+	head := run(t, f.main, "rev-parse", "HEAD")
+	saved, err := main.CommitSetup(t.Context(), &link.CommitSetup{Head: head, ImportBranch: importBranch, BasicBaseBranch: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, f.worktree, "switch", importBranch)
+	work := f.open(t, f.worktree)
+	inv, err := work.SetupInventory(t.Context())
+	if err != nil || !inv.BasicSetup || inv.Source != head {
+		t.Fatalf("basic setup %v %v", inv, err)
+	}
+	upgrade := &link.CommitSetup{Head: saved.Commit, ImportBranch: importBranch, Summary: "Imported guide."}
+	run(t, f.worktree, "update-index", "--assume-unchanged", setupPath)
+	file := filepath.Join(f.worktree, setupPath)
+	write(t, file, "local change")
+	if _, err := work.CommitSetup(t.Context(), upgrade); err == nil {
+		t.Fatal("overwrote hidden changes")
+	}
+	if contents, err := os.ReadFile(file); err != nil || string(contents) != "local change" {
+		t.Fatal("hidden change lost")
+	}
+	run(t, f.worktree, "update-index", "--no-assume-unchanged", setupPath)
+	run(t, f.worktree, "restore", setupPath)
+	full, err := work.CommitSetup(t.Context(), upgrade)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv, err = work.SetupInventory(t.Context())
+	if err != nil || inv.BasicSetup || inv.Head != full.Commit || inv.Source != saved.Commit || inv.Summary != "Imported guide." {
+		t.Fatalf("full setup %v %v", inv, err)
+	}
+	if run(t, f.main, "rev-parse", "HEAD") != head || run(t, f.main, "status", "--porcelain") != "" {
+		t.Fatal("original checkout changed")
+	}
+}

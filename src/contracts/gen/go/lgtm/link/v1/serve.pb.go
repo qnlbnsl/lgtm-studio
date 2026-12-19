@@ -8223,9 +8223,11 @@ type CommitSetup struct {
 	Screens  []string               `protobuf:"bytes,5,rep,name=screens,proto3" json:"screens,omitempty"`
 	// Set only for automatic setup on the verified import lead worktree.
 	// An empty branch keeps the original main checkout operation.
-	ImportBranch  string `protobuf:"bytes,6,opt,name=import_branch,json=importBranch,proto3" json:"import_branch,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ImportBranch string `protobuf:"bytes,6,opt,name=import_branch,json=importBranch,proto3" json:"import_branch,omitempty"`
+	// A nonempty base requests isolated basic setup from a main checkout.
+	BasicBaseBranch string `protobuf:"bytes,7,opt,name=basic_base_branch,json=basicBaseBranch,proto3" json:"basic_base_branch,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *CommitSetup) Reset() {
@@ -8296,6 +8298,13 @@ func (x *CommitSetup) GetScreens() []string {
 func (x *CommitSetup) GetImportBranch() string {
 	if x != nil {
 		return x.ImportBranch
+	}
+	return ""
+}
+
+func (x *CommitSetup) GetBasicBaseBranch() string {
+	if x != nil {
+		return x.BasicBaseBranch
 	}
 	return ""
 }
@@ -8985,14 +8994,15 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x04size\x18\x01 \x01(\x04R\x04size\"/\n" +
 	"\x0eRepositoryScan\x12\x1d\n" +
 	"\n" +
-	"setup_only\x18\x01 \x01(\bR\tsetupOnly\"\xc9\x01\n" +
+	"setup_only\x18\x01 \x01(\bR\tsetupOnly\"\xf5\x01\n" +
 	"\vCommitSetup\x12\x12\n" +
 	"\x04head\x18\x01 \x01(\tR\x04head\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x125\n" +
 	"\bidentity\x18\x03 \x01(\v2\x19.lgtm.link.v1.GitIdentityR\bidentity\x12\x16\n" +
 	"\x06design\x18\x04 \x01(\tR\x06design\x12\x18\n" +
 	"\ascreens\x18\x05 \x03(\tR\ascreens\x12#\n" +
-	"\rimport_branch\x18\x06 \x01(\tR\fimportBranch\"D\n" +
+	"\rimport_branch\x18\x06 \x01(\tR\fimportBranch\x12*\n" +
+	"\x11basic_base_branch\x18\a \x01(\tR\x0fbasicBaseBranch\"D\n" +
 	"\rTerminalImage\x12\x1f\n" +
 	"\vterminal_id\x18\x01 \x01(\tR\n" +
 	"terminalId\x12\x12\n" +

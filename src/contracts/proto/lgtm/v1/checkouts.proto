@@ -875,9 +875,21 @@ message RepositoryInventory {
   // Only sent from the checkout to the server during test discovery.
   optional string test_definition = 16;
   RepositorySetupRead setup_read = 17;
+  bool basic_setup = 18;
+  // True when the client supports the isolated basic setup operation.
+  bool isolated_setup = 19;
+  // Existing local branch, if present. Never adopt a branch by name alone.
+  string import_tip = 20;
 }
 
-// Empty action scans. Register_tests, commit, restore and finish require an owner request key.
+message ImportLeadChoice {
+  string harness = 1;
+  optional string model_id = 2;
+  optional string effort_id = 3;
+  optional string sign_in_id = 4;
+}
+
+// Empty action scans. All changes including start_import and skip_import require an owner request key.
 message RepositorySetupRequest {
   CheckoutRef checkout = 1;
   string action = 2;
@@ -888,6 +900,10 @@ message RepositorySetupRequest {
   optional string expected_branch = 7;
   // For the initial read in repository chat. Actions always rescan in full.
   bool setup_only = 8;
+  // Omit for the configured high-complexity planning order.
+  ImportLeadChoice import_lead = 9;
+  // A later start must acknowledge the basic commit observed in this invitation.
+  string expected_basic_commit = 10;
 }
 
 // The state follows a repository across reconnects.
@@ -903,4 +919,7 @@ message RepositorySetupResponse {
   // The repository may already be importing through another checkout.
   string active_import_project_id = 9;
   bool proposal_open = 10;
+  bool direct_import = 11;
+  string basic_base = 12;
+  string basic_branch = 13;
 }

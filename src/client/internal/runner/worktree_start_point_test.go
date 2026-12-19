@@ -231,3 +231,24 @@ func TestStage1LeadWorktreeKeptForWorker(t *testing.T) {
 		t.Fatal("the main checkout must keep its branch")
 	}
 }
+
+func TestImportWorktreePinsExistingBranch(t *testing.T) {
+	f := newWorktreeFixture(t)
+	const branch = "lgtm-studio-import"
+	f.run(t, f.lead, "branch", branch, f.first)
+	req := f.request(branch)
+	req.AgentId, req.ImportLead, req.WorktreeStartPoint = "lead-import", true, &f.head
+	if checkout, _ := openWorktree(t.Context(), f.workspace, req.AgentId, req); checkout != nil {
+		checkout.Dir.Close()
+		t.Fatal("import took over an unrelated branch")
+	}
+	req.WorktreeStartPoint = &f.first
+	checkout, reason := openWorktree(t.Context(), f.workspace, req.AgentId, req)
+	if checkout == nil {
+		t.Fatalf("verified branch refused: %v", reason)
+	}
+	checkout.Dir.Close()
+	if f.run(t, checkout.Path, "rev-parse", "HEAD") != f.first {
+		t.Fatal("wrong import base")
+	}
+}

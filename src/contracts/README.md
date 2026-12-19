@@ -298,3 +298,10 @@ In Personal and Connect, repository chat can check the committed setup without d
 An action still requests the full scan.
 An older client can ignore the request flag.
 A client that omits the setup read outcome must be updated before Studio can distinguish an absent file from an interrupted read.
+
+On 2026-12-18, the development amendment to link revision 4 added `basic_base_branch` to `CommitSetup` at field 7.
+In Personal and Connect, a client advertises this operation through `isolated_setup`.
+Only the new client can create a basic setup on a separate branch from a read-only repository folder.
+The website supplies the observed branch and commit for either choice.
+A start after a skip must also identify the saved basic commit.
+Older clients retain the survey handoff.

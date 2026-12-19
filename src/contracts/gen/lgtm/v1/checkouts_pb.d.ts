@@ -2295,6 +2295,25 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
    * @generated from field: lgtm.v1.RepositorySetupRead setup_read = 17;
    */
   setupRead: RepositorySetupRead;
+
+  /**
+   * @generated from field: bool basic_setup = 18;
+   */
+  basicSetup: boolean;
+
+  /**
+   * True when the client supports the isolated basic setup operation.
+   *
+   * @generated from field: bool isolated_setup = 19;
+   */
+  isolatedSetup: boolean;
+
+  /**
+   * Existing local branch, if present. Never adopt a branch by name alone.
+   *
+   * @generated from field: string import_tip = 20;
+   */
+  importTip: string;
 };
 
 /**
@@ -2304,7 +2323,38 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
 export declare const RepositoryInventorySchema: GenMessage<RepositoryInventory>;
 
 /**
- * Empty action scans. Register_tests, commit, restore and finish require an owner request key.
+ * @generated from message lgtm.v1.ImportLeadChoice
+ */
+export declare type ImportLeadChoice = Message<"lgtm.v1.ImportLeadChoice"> & {
+  /**
+   * @generated from field: string harness = 1;
+   */
+  harness: string;
+
+  /**
+   * @generated from field: optional string model_id = 2;
+   */
+  modelId?: string | undefined;
+
+  /**
+   * @generated from field: optional string effort_id = 3;
+   */
+  effortId?: string | undefined;
+
+  /**
+   * @generated from field: optional string sign_in_id = 4;
+   */
+  signInId?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportLeadChoice.
+ * Use `create(ImportLeadChoiceSchema)` to create a new message.
+ */
+export declare const ImportLeadChoiceSchema: GenMessage<ImportLeadChoice>;
+
+/**
+ * Empty action scans. All changes including start_import and skip_import require an owner request key.
  *
  * @generated from message lgtm.v1.RepositorySetupRequest
  */
@@ -2350,6 +2400,20 @@ export declare type RepositorySetupRequest = Message<"lgtm.v1.RepositorySetupReq
    * @generated from field: bool setup_only = 8;
    */
   setupOnly: boolean;
+
+  /**
+   * Omit for the configured high-complexity planning order.
+   *
+   * @generated from field: lgtm.v1.ImportLeadChoice import_lead = 9;
+   */
+  importLead?: ImportLeadChoice | undefined;
+
+  /**
+   * A later start must acknowledge the basic commit observed in this invitation.
+   *
+   * @generated from field: string expected_basic_commit = 10;
+   */
+  expectedBasicCommit: string;
 };
 
 /**
@@ -2415,6 +2479,21 @@ export declare type RepositorySetupResponse = Message<"lgtm.v1.RepositorySetupRe
    * @generated from field: bool proposal_open = 10;
    */
   proposalOpen: boolean;
+
+  /**
+   * @generated from field: bool direct_import = 11;
+   */
+  directImport: boolean;
+
+  /**
+   * @generated from field: string basic_base = 12;
+   */
+  basicBase: string;
+
+  /**
+   * @generated from field: string basic_branch = 13;
+   */
+  basicBranch: string;
 };
 
 /**

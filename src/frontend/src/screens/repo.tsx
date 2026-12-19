@@ -350,10 +350,15 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
   }) : undefined;
   const scan = useInventory(r.folderRecords?.find(f => f.clientId === clientId)?.id ?? '', true);
   const entry = scan.data && repositoryEntry(scan.data);
-  const importing = entry?.kind === 'import';
+  const [manualLead, setManualLead] = useState(false);
+  const basic = entry?.kind === 'basic';
+  const direct = scan.data?.directImport && (entry?.kind === 'import' || basic);
+  const importing = !direct && entry?.kind === 'import';
+  const canChat = basic && !entry.pending;
+  const choosing = direct && (!basic || canChat) && !scan.loading && !scan.error;
   const saved = entry?.kind === 'ready' || entry?.kind === 'restore';
-  const goal = customGoal ?? (saved ? '' : t('repositories.page.first_message_template'));
-  const ready = !scan.loading && !scan.error && (!entry || importing || entry.kind === 'ready');
+  const goal = customGoal ?? (saved || canChat ? '' : t('repositories.page.first_message_template'));
+  const ready = !scan.loading && !scan.error && (!entry || importing || canChat || entry.kind === 'ready');
   const canStart = ready && !!goal.trim() && (!!intent.current || !!choice);
   const why = feedback || (machine && machine.status !== 'online' ? t('repositories.page.machine_offline', { name: machine.name })
     : machine && !description ? t('repositories.page.no_signed_in_harness') : '');
@@ -361,6 +366,31 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
   const { setup } = repoTracking(r);
   const setupFailure = setup?.state === 'failed'
     ? cloneFailure(setup.failure, r.name, byId(s.machines, setup.clientId)?.name ?? t('repositories.tracking.the_machine')) : '';
+
+  const decide = async (action: 'start_import' | 'skip_import') => {
+    const inv = scan.data?.inventory;
+    if (!scope || !direct || !inv || phase !== 'idle' || scan.loading || scan.error) return;
+    const override = action === 'start_import' && manualLead;
+    if (override && (!choice || !harness)) return;
+    setPhase('sending'); setFeedback('');
+    try {
+      const reply = await scope.clients.files.repositorySetup({
+        checkout: { place: { case: 'folderId', value: scan.folder } },
+        action, head: inv.head, expectedBranch: inv.branch,
+        expectedBasicCommit: canChat ? scan.data?.commit : undefined,
+        ...(override && harness && { importLead: { harness, modelId: pick.modelId, effortId: pick.effortId, signInId: account.id } }),
+      }, actionOptions(scope, requestKey(), scope.signal));
+      if (!scope.isCurrent()) return;
+      if (reply.activeImportProjectId) {
+        onStarted?.();
+        go('/p/' + reply.activeImportProjectId + '/end-result');
+      } else scan.refresh();
+    } catch (e) {
+      if (!expireSession(scope, e)) setFeedback(reason(e));
+    } finally {
+      setPhase('idle');
+    }
+  };
 
   const restore = async () => {
     if (!scope || phase !== 'idle' || entry?.kind !== 'restore' || !scan.data?.inventory) return;
@@ -412,7 +442,31 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
     <label for={id}>{label}</label>
     {control}
   </div>;
-  const firstMessage = field(prefix + '-goal', t('repositories.page.first_message'), <textarea id={prefix + '-goal'} class="textarea" rows={saved ? 3 : 9} style="max-height:36dvh;overflow-y:auto;resize:vertical" value={goal}
+  const leadFields = (id: string, chat: boolean) => <>
+      {field(id + '-harness', t('repositories.page.harness'), <select id={id + '-harness'} class="select" value={(separateDefault ? pick.harness : harness) ?? ''} disabled={!options.length}
+        onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ harness: value || undefined, permissionLevel: pick.permissionLevel })); }}>
+        {!harness && <option value="" disabled>{t('auth.first_run.no_harness_signed_in')}</option>}
+        {unavailable && <option value={harness} disabled>{HARNESSES[harness]?.name ?? harness} (unavailable)</option>}
+        {initial && separateDefault && <option value="">{HARNESSES[initial.harness]?.name ?? initial.harness} (automatic)</option>}
+        {options.map((c) => <option key={c.harness} value={c.harness}>{HARNESSES[c.harness]?.name ?? c.harness}</option>)}
+      </select>)}
+      {chat && <LeadRunModeField id={id + '-run-mode'} support={report?.interactiveSupport} value={runMode}
+        onChange={(mode) => edit(() => setPickedMode(mode))} />}
+      {account.rows.length > 0 && field(id + '-account', t('project_lead.use_project_lead.subscription'), <select id={id + '-account'} class="select" value={account.id ?? ''} onChange={(e) => { const id = e.currentTarget.value; edit(() => setPick({ harness, signInId: id, permissionLevel: pick.permissionLevel })); }}>
+        {account.rows.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
+      </select>)}
+      {field(id + '-model', t('repositories.page.model'), <select id={id + '-model'} class="select" value={pick.modelId ?? ''} disabled={!description}
+        onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ ...pick, harness, modelId: value || undefined, effortId: undefined } as StartPick)); }}>
+        <option value="">{t('repositories.page.harness_default')}</option>
+        {models.map((m) => <option key={m.id} value={m.id}>{m.label || m.id}</option>)}
+      </select>)}
+      {field(id + '-effort', t('repositories.page.effort'), <select id={id + '-effort'} class="select" value={pick.effortId ?? ''} disabled={!efforts.length}
+        onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ ...pick, harness, effortId: value || undefined } as StartPick)); }}>
+        <option value="">{t('repositories.page.harness_default')}</option>
+        {efforts.map((o) => <option key={o.id} value={o.id}>{o.label || o.id}</option>)}
+      </select>)}
+  </>;
+  const firstMessage = field(prefix + '-goal', t('repositories.page.first_message'), <textarea id={prefix + '-goal'} class="textarea" rows={saved || canChat ? 3 : 9} style="max-height:36dvh;overflow-y:auto;resize:vertical" value={goal}
     onInput={(e) => { const value = e.currentTarget.value; edit(() => setGoal(value)); }} />);
   return <form class="col" style="gap:var(--space-3);padding:var(--space-4);overflow:auto;min-height:0" aria-busy={phase !== 'idle'}
     onSubmit={(e) => { e.preventDefault(); void start(); }}>
@@ -439,34 +493,34 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
       onChange={(e) => { const value = e.currentTarget.value; edit(() => { if (scan.data) setGoal(undefined); setClientId(value); setPick({ permissionLevel: pick.permissionLevel }); }); }}>
       {machines.map((m) => <option key={m.id} value={m.id} disabled={m.status !== 'online'}>{m.name}</option>)}
     </select>)}
+    {direct && !scan.loading && !scan.error && <div class="col" style="gap:var(--space-3);overflow-wrap:anywhere">
+      <strong>{canChat ? 'Basic setup saved' : basic ? 'Finish basic setup' : 'Set up this repository'}</strong>
+      <span>{canChat ? scan.data?.inventory?.basicSetup ? 'Import when you need it, or send a message below.' :
+        'The setup commit is on lgtm-studio-import locally. You can import later or send a message below.' :
+        basic ? 'Retry to recover the setup commit on lgtm-studio-import.' :
+        <>Studio will map the code and write a repository guide. You choose what else to import. Skipping saves only the basic setup without running an agent.</>}</span>
+      <span class="muted">Local branch · {scan.data?.inventory?.branch} at {scan.data?.inventory?.head.slice(0, 8)} → lgtm-studio-import</span>
+      {choosing && <>
+        <label class="row"><input type="checkbox" checked={manualLead} disabled={phase !== 'idle'}
+          onChange={e => setManualLead(e.currentTarget.checked)} /> Choose the import lead</label>
+        {manualLead ? leadFields(prefix + '-import', false) : <span class="muted">Import lead · Planning · High complexity</span>}
+      </>}
+      <div class="row" style="flex-wrap:wrap;gap:var(--space-2)">
+        {choosing && <button type="button" class="btn primary" disabled={phase !== 'idle' || (manualLead && !choice)}
+          onClick={() => void decide('start_import')}>Start import</button>}
+        {!canChat && <button type="button" class="btn" disabled={phase !== 'idle'}
+          onClick={() => void decide('skip_import')}>{basic ? 'Retry basic setup' : 'Skip for now'}</button>}
+      </div>
+      {phase === 'sending' && <span role="status">Waiting for Studio…</span>}
+      {manualLead && !canChat && !feedback && why && <p class="muted">{why}</p>}
+    </div>}
     {feedback && entry && !intent.current && <div>
       {!ready && <p class="error-text" role="alert">{feedback}</p>}
       <button type="button" class="btn sm" onClick={() => edit(scan.refresh)}>Refresh setup</button>
     </div>}
     {ready && <>
       {importing ? <details><summary>Edit import instructions</summary>{firstMessage}</details> : firstMessage}
-      {field(prefix + '-harness', t('repositories.page.harness'), <select id={prefix + '-harness'} class="select" value={(separateDefault ? pick.harness : harness) ?? ''} disabled={!options.length}
-        onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ harness: value || undefined, permissionLevel: pick.permissionLevel })); }}>
-        {!harness && <option value="" disabled>{t('auth.first_run.no_harness_signed_in')}</option>}
-        {unavailable && <option value={harness} disabled>{HARNESSES[harness]?.name ?? harness} (unavailable)</option>}
-        {initial && separateDefault && <option value="">{HARNESSES[initial.harness]?.name ?? initial.harness} (automatic)</option>}
-        {options.map((c) => <option key={c.harness} value={c.harness}>{HARNESSES[c.harness]?.name ?? c.harness}</option>)}
-      </select>)}
-      <LeadRunModeField id={prefix + '-run-mode'} support={report?.interactiveSupport} value={runMode}
-        onChange={(mode) => edit(() => setPickedMode(mode))} />
-      {account.rows.length > 0 && field(prefix + '-account', t('project_lead.use_project_lead.subscription'), <select id={prefix + '-account'} class="select" value={account.id ?? ''} onChange={(e) => { const id = e.currentTarget.value; edit(() => setPick({ harness, signInId: id, permissionLevel: pick.permissionLevel })); }}>
-        {account.rows.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
-      </select>)}
-      {field(prefix + '-model', t('repositories.page.model'), <select id={prefix + '-model'} class="select" value={pick.modelId ?? ''} disabled={!description}
-        onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ ...pick, harness, modelId: value || undefined, effortId: undefined } as StartPick)); }}>
-        <option value="">{t('repositories.page.harness_default')}</option>
-        {models.map((m) => <option key={m.id} value={m.id}>{m.label || m.id}</option>)}
-      </select>)}
-      {field(prefix + '-effort', t('repositories.page.effort'), <select id={prefix + '-effort'} class="select" value={pick.effortId ?? ''} disabled={!efforts.length}
-        onChange={(e) => { const value = e.currentTarget.value; edit(() => setPick({ ...pick, harness, effortId: value || undefined } as StartPick)); }}>
-        <option value="">{t('repositories.page.harness_default')}</option>
-        {efforts.map((o) => <option key={o.id} value={o.id}>{o.label || o.id}</option>)}
-      </select>)}
+      {leadFields(prefix, true)}
       {field(prefix + '-level', t('repositories.page.permission'), <select id={prefix + '-level'} class="select" value={String(level)}
         onChange={(e) => { const value = Number(e.currentTarget.value) as PermissionLevel; edit(() => setPick({ ...pick, permissionLevel: value })); }}>
         {permissionModesOf(description?.levels).map((mode) => <option key={mode} value={String(PERMISSION_MODES.indexOf(mode) + 1)}>{mode}</option>)}

@@ -1,0 +1,34 @@
+import { expect, test } from '@playwright/test';
+import { exact, plan, record, signIn, text } from './support';
+
+test('the repository opens an independent import project after skipping setup', async ({ page, request }) => {
+  await signIn(page);
+  await page.getByRole('navigation', { name: 'Repositories', ...exact })
+    .getByRole('link', { name: 'browser-repository', ...exact }).click();
+  await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
+  await expect(page.getByText('Basic setup saved', exact)).toBeVisible();
+  const assignments = ['products', 'dependencies'];
+  await plan(request, { turns: [[text('Discovery has begun.'), ...assignments.map(name => ({
+    call: { tool: 'start_worker', result: name, arguments_file: name + '-arguments' },
+  }))]] });
+  await page.getByRole('button', { name: 'Start import', ...exact }).click();
+  await expect(page).toHaveURL(/end-result/);
+  await expect(page.getByRole('complementary', { name: 'Import requirements' })).toContainText('Document the repository');
+  await expect(page.getByText('Discovery has begun.', exact)).toBeVisible();
+  await expect(page.locator('[data-waiting-dock]')).toHaveCount(0);
+  // Future starts use the worker plan. Both assignments share the pinned checkout.
+  await plan(request, { turns: [[text('I checked the tracked paths.')]] });
+  const workers = new Set<string>();
+  for (const name of assignments) {
+    const args = { role: 'builder', task: 'Subject: Inspect ' + name + '\nRead the tracked paths.', work_area: 'backend',
+      complexity: 'medium', complexity_reason: 'Inspect multiple tracked files.', read_only_boundary: true,
+      required_capabilities: ['read_only_scouting'], permission_level: 'read_only', in_lead_checkout: true };
+    expect((await request.post('/.harness/arguments?name=' + name + '-arguments', { data: args })).status()).toBe(204);
+    const call = await record(request, name) as { result?: { isError?: boolean; content: { text: string }[] } };
+    expect(call.result?.isError, JSON.stringify(call)).toBeFalsy();
+    const worker = JSON.parse(call.result!.content[0]!.text);
+    expect(worker.worker_id).toBeTruthy();
+    workers.add(worker.worker_id);
+  }
+  expect(workers.size).toBe(2);
+});

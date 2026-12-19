@@ -29,11 +29,16 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	}
 	folder := m.Checkout.GetFolderId()
 	const procedure = lgtmv1connect.FileServiceRepositorySetupProcedure
+	direct := m.Action == "start_import" || m.Action == "skip_import"
+	var requestID string
+	if m.ImportLead != nil && m.Action != "start_import" {
+		return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
+	}
 	if m.Action != "" {
-		if folder == "" || !c.readOnly() || !objectName.MatchString(m.Head) || (m.Action != "restore" && m.Action != "commit" && m.Action != "finish" && m.Action != "register_tests") {
+		if folder == "" || !c.readOnly() || !objectName.MatchString(m.Head) || (!direct && m.Action != "restore" && m.Action != "commit" && m.Action != "finish" && m.Action != "register_tests") {
 			return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
 		}
-		if _, err = s.callIDs.CallID(ctx, req.Header(), procedure, m); err != nil {
+		if requestID, err = s.callIDs.CallID(ctx, req.Header(), procedure, m); err != nil {
 			return nil, err
 		}
 	}
@@ -53,18 +58,19 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	if folder == "" {
 		return connect.NewResponse(out), nil
 	}
+	out.DirectImport = inv.IsolatedSetup && s.startImport != nil
 	var repo, source string
 	err = s.store.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
 		return q.QueryRow(ctx, `SELECT f.repository_id,coalesce(i.state,''),coalesce(i.commit_id,''),coalesce(i.folder_id,''),coalesce(u.body,''),coalesce(a.state,''),
  EXISTS(SELECT 1 FROM requests r WHERE r.id=i.proposal_id AND r.open),
  coalesce((SELECT CAST(ip.id AS text) FROM projects ip JOIN project_stages ps ON ps.project_id=ip.id
   WHERE ip.repository_id=f.repository_id AND ip.import_request_id IS NOT NULL
-  AND NOT ip.deleted AND NOT ip.archived AND ps.phase_id NOT IN ('handover','delivery','publishing') ORDER BY ip.id LIMIT 1),'')
+  AND NOT ip.deleted AND NOT ip.archived AND ps.phase_id NOT IN ('handover','delivery','publishing') ORDER BY ip.id LIMIT 1),''),coalesce(i.basic_base,''),coalesce(i.basic_branch,'')
  FROM repository_folders f LEFT JOIN repository_imports i ON i.repository_id=f.repository_id
  LEFT JOIN chat_read_ups u ON u.repository_id=f.repository_id
  LEFT JOIN projects p ON p.id=$2 AND p.repository_id=f.repository_id
  LEFT JOIN agents a ON a.id=p.lead_agent_id
- WHERE f.id=$1 AND f.machine_id=$3 AND f.resolved_path=$4`, folder, c.projectID, c.machineID, c.path).Scan(&repo, &out.State, &out.Commit, &source, &out.Summary, &out.AgentState, &out.ProposalOpen, &out.ActiveImportProjectId)
+ WHERE f.id=$1 AND f.machine_id=$3 AND f.resolved_path=$4`, folder, c.projectID, c.machineID, c.path).Scan(&repo, &out.State, &out.Commit, &source, &out.Summary, &out.AgentState, &out.ProposalOpen, &out.ActiveImportProjectId, &out.BasicBase, &out.BasicBranch)
 	})
 	if err != nil {
 		return nil, publicerr.OrUnreachable(err)
@@ -81,11 +87,20 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	if source != "" && source != folder || out.AgentState == "starting" || out.AgentState == "working" {
 		return nil, refuse(connect.CodeFailedPrecondition, "Wait for the import to stop, then refresh the original checkout.")
 	}
+	if m.Action == "start_import" && out.ActiveImportProjectId != "" {
+		return connect.NewResponse(out), nil
+	}
 	if out.ActiveImportProjectId != "" {
 		return nil, refuse(connect.CodeFailedPrecondition, "Finish the active import project before changing the repository setup.")
 	}
 	if out.ProposalOpen {
 		return nil, refuse(connect.CodeFailedPrecondition, "Answer the import proposal before saving the setup.")
+	}
+	if direct {
+		return s.directSetup(ctx, call{checkout: c, header: req.Header(), procedure: procedure, request: m}, repo, requestID, m, out)
+	}
+	if out.BasicBase != "" && m.Action != "restore" {
+		return nil, readOnly()
 	}
 	prior := out.State
 	// Finishing the survey releases the repository even when no portable
@@ -116,9 +131,10 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		}
 		out.Summary, out.Design, out.Screens, out.State = m.Summary, m.Design, m.Screens, "committed"
 	case "restore":
-		if inv.Summary == "" || prior != "" && !unsaved {
+		if inv.Summary == "" || prior != "" && !unsaved && out.BasicBase == "" {
 			return nil, readOnly()
 		}
+		out.BasicBase, out.BasicBranch = "", ""
 		out.Commit, out.Summary, out.State = inv.Head, inv.Summary, "ready"
 	case "finish":
 		if prior != "committed" || out.Commit != inv.Head || inv.Summary == "" {
@@ -136,7 +152,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 			return importscope.Capture(ctx, tx, repo, folder, inv)
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO repository_imports(repository_id,folder_id,state,commit_id)
- VALUES($1,$2,$3,$4) ON CONFLICT(repository_id) DO UPDATE SET state=excluded.state,commit_id=excluded.commit_id
+ VALUES($1,$2,$3,$4) ON CONFLICT(repository_id) DO UPDATE SET state=excluded.state,commit_id=excluded.commit_id,basic_base='',basic_branch=''
  WHERE repository_imports.state=$5 AND repository_imports.folder_id=$2`, repo, folder, out.State, out.Commit, prior)
 		if err != nil {
 			return err

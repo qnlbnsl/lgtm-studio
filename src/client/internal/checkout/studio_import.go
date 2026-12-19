@@ -22,6 +22,7 @@ const setupPath = ".lgtm/studio.json"
 
 // Portable data, never a command, an account, a server address or a machine ID.
 type setupDocument struct {
+	Basic   bool     `json:"basic,omitempty"`
 	Version int      `json:"version"`
 	Summary string   `json:"summary"`
 	Source  string   `json:"source"`
@@ -31,6 +32,9 @@ type setupDocument struct {
 
 func validSetup(d setupDocument) bool {
 	if d.Version != 1 || strings.TrimSpace(d.Summary) == "" || len(d.Summary) > 16384 || !utf8.ValidString(d.Summary) || strings.ContainsRune(d.Summary, 0) || !validObjectName(d.Source) || len(d.Screens) > 64 {
+		return false
+	}
+	if d.Basic && (d.Design != "" || len(d.Screens) != 0 || d.Summary != basicSummary) {
 		return false
 	}
 	if d.Design != "" && (!designName(d.Design) || !assetName(d.Design)) {
@@ -133,11 +137,15 @@ func (c *Checkout) readCommittedSetup(ctx context.Context, inv *web.RepositoryIn
 	if decoder.Decode(&d) != nil || !validSetup(d) {
 		return invalid
 	}
+	inv.BasicSetup = d.Basic
 	inv.Summary, inv.Source, inv.Design, inv.Screens = d.Summary, d.Source, d.Design, d.Screens
 	return web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID
 }
 
 func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*link.GitCommitReply, error) {
+	if req.BasicBaseBranch != "" {
+		return c.basicImport(ctx, req)
+	}
 	d := setupDocument{Version: 1, Summary: req.Summary, Source: req.Head, Design: req.Design, Screens: req.Screens}
 	// A manual setup targets the main checkout. An automatic one must
 	// name a worktree branch. Apply the same no-symlink rule to both.
@@ -183,6 +191,30 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 	} else if os.IsNotExist(err) {
 		if err = c.root.Mkdir(".lgtm", 0755); err != nil {
 			return nil, gitFailed()
+		}
+	}
+	// An import may upgrade its own committed basic document only in a clean worktree.
+	if automatic && req.ImportBranch == importBranch {
+		prior := &web.RepositoryInventory{Head: req.Head}
+		c.readSetup(ctx, prior)
+		if prior.BasicSetup {
+			// Git status can miss an assume-unchanged entry. Check the actual
+			// file against the selected commit before replacing it atomically.
+			info, err := c.root.Lstat(setupPath)
+			if err != nil || !info.Mode().IsRegular() || info.Size() > 32768 {
+				return nil, readOnly()
+			}
+			expected, code, err := gitRun(ctx, c.git, c.Path, nil, 32768, "cat-file", "blob", req.Head+":"+setupPath)
+			if err != nil || code != 0 {
+				return nil, gitFailed()
+			}
+			actual, err := c.root.ReadFile(setupPath)
+			if err != nil || !bytes.Equal(actual, expected) {
+				return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_CHANGED, "The basic setup changed. Scan again.")
+			}
+			if err := c.replace(setupPath, data, 0644); err != nil {
+				return nil, err
+			}
 		}
 	}
 	// Create exclusively. A retry after a failed commit may use the exact same file.
@@ -260,6 +292,8 @@ func (c *Checkout) SetupInventory(ctx context.Context) (*web.RepositoryInventory
 		inv.Upstream = &web.GitUpstream{Remote: u.Remote, Ref: u.Ref}
 	}
 	c.readSetup(ctx, inv)
+	inv.IsolatedSetup = true
+	inv.ImportTip, _ = c.resolveCommit(ctx, "refs/heads/"+importBranch)
 	return inv, nil
 }
 

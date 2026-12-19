@@ -5161,3 +5161,19 @@ On 2026-12-18, the desktop and phone repository tests expected a single working 
 The fixture has a working lead and a working builder.
 The command center displays their combined count.
 The browser test now checks that exact count.
+
+## 2390. Starting an import required a second decision to create the project
+
+On 2026-12-18, the repository invitation started a survey agent.
+The owner then had to approve a second request to create the project.
+In Personal and Connect, the updated client starts the import project from the first decision.
+The project lead uses a separate worktree at the selected commit.
+Skipping creates only the basic setup on the local import branch.
+A later start must match the saved setup commit.
+
+## 2391. The import acceptance test skipped the team workflow
+
+On 2026-12-18, the scripted team tried to submit its inventory directly for review.
+The browser waited for a review that Studio had refused to start.
+The test now records the inventory, explains the single-file assignment, and records the integration result.
+It checks each tool response before waiting for a reviewer.

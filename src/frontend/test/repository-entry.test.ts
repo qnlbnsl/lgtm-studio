@@ -27,3 +27,14 @@ it('respects an active import, outstanding decision or saved setup', () => {
   expect(entry({ inventory: { ...saved, partial: true } })).toEqual({ kind: 'restore', summary: 'A guide.' });
   expect(entry({ inventory: saved, state: 'ready', commit: head }).kind).toBe('ready');
 });
+
+it('recovers a pending skip and restores full setup in preference to a remembered skip', () => {
+  const skipped = { directImport: true, state: 'ready', basicBase: head, basicBranch: 'main', inventory: missing };
+  expect(entry(skipped)).toEqual({ kind: 'basic', pending: true });
+  const complete = { ...skipped, commit: 'b'.repeat(40) };
+  expect(entry(complete)).toEqual({ kind: 'basic', pending: false });
+  expect(entry({ directImport: true, inventory: { ...saved, basicSetup: true } })).toEqual({ kind: 'basic', pending: false });
+  expect(entry({ ...complete, inventory: saved })).toEqual({ kind: 'restore', summary: saved.summary });
+  expect(entry({ ...complete, inventory: { ...missing, setupRead: Read.UNREADABLE } }).kind).toBe('blocked');
+  expect(entry({ ...complete, activeImportProjectId: 'one' })).toEqual({ kind: 'active', project: 'one' });
+});
