@@ -5726,3 +5726,14 @@ This also applies to saved inventories.
 Explicit screen lists and approved screen counts still require evidence.
 
 Where: `src/server/internal/board/import_execution.go`.
+
+## 2475. Three voice call unit tests fail on the base branch
+
+Found on 2026-12-19 while merging the Architecture header redesign.
+All three fail on `dev` without that change.
+"opens the microphone only after ready" and "retains the old call on a refused handoff" wait for a live call that never starts.
+"keeps a hands-free call on its lead across screens" finds no button with the text it looks for.
+The voice call moved into a floating bar on 2026-12-19, and the tests may still expect the earlier controls.
+What must hold: the voice call unit tests pass on `dev`.
+Where: `src/frontend/test/lead-voice.test.ts` and `src/frontend/src/screens/lead-voice.tsx`.
+It does not block the move.
