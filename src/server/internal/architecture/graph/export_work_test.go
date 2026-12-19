@@ -25,9 +25,25 @@ var (
 	}
 )
 
+// The notes that the agent wrote for the two cards of the queue task, one of its own for each.
+var (
+	storeNote  = "Now keeps the open orders in arrival order, so that the page can show them as a queue."
+	clientNote = "Asks the server for the open orders in their order, which the queue on the page needed."
+)
+
 // workGraph builds the shop after a scan that follows the one before it, with the recent work of
-// the two tasks. A change may adjust the tasks first.
+// the two tasks and the agent's notes of the queue task's two cards. A change may adjust the tasks
+// first.
 func workGraph(t *testing.T, tasks ...Work) *Graph {
+	t.Helper()
+	return workGraphWithNotes(t, []ChangeNote{
+		{Item: "f:server/orders/store.go", TaskID: queueTask.TaskID, Note: storeNote},
+		{Item: "f:web/src/api/client.ts", TaskID: queueTask.TaskID, Note: clientNote},
+	}, tasks...)
+}
+
+// workGraphWithNotes is workGraph with other saved notes.
+func workGraphWithNotes(t *testing.T, notes []ChangeNote, tasks ...Work) *Graph {
 	t.Helper()
 	if len(tasks) == 0 {
 		tasks = []Work{queueTask, secretTask}
@@ -47,7 +63,7 @@ func workGraph(t *testing.T, tasks ...Work) *Graph {
 		{Hash: queueCommit, Paths: []string{"server/orders/store.go", "web/src/api/client.ts", ".env"}},
 		{Hash: strings.Repeat("3b", 20), Paths: []string{"docs/README.md"}},
 	}
-	g, err := Build(Input{Scan: scan, Plan: shopPlan(), Previous: previous, Work: tasks})
+	g, err := Build(Input{Scan: scan, Plan: shopPlan(), Previous: previous, Work: tasks, Notes: notes})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,9 +156,9 @@ func TestExportsCarryTheRecentWorkGroupedByTask(t *testing.T) {
 			t.Errorf("the card %s carries a note without a task", it.ID)
 		}
 	}
-	// Each card carries its own change note, the note of the board.
-	for _, id := range []string{"f:server/orders/store.go", "f:web/src/api/client.ts"} {
-		if want := g.card(g.byID[id]).GetChangeNote(); notes[id] != 1 || texts[id] != want || want == "" {
+	// Each card carries its own change note, the distinct note that the agent wrote for it.
+	for id, want := range map[string]string{"f:server/orders/store.go": storeNote, "f:web/src/api/client.ts": clientNote} {
+		if notes[id] != 1 || texts[id] != want || g.card(g.byID[id]).GetChangeNote() != want {
 			t.Errorf("the card %s carries task %d with the note %q, want 1 and %q", id, notes[id], texts[id], want)
 		}
 	}
@@ -168,22 +184,29 @@ func TestExportsCarryTheRecentWorkGroupedByTask(t *testing.T) {
 		queue.Done != queueTask.Done || len(queue.Commits) != 1 || queue.Commits[0] != queueCommit || queue.Changes != 2 {
 		t.Errorf("the queue task of the JSON export = %+v", queue)
 	}
-	tasks := map[string]string{}
+	tasks, changeNotes := map[string]string{}, map[string]string{}
 	for _, raw := range doc.RecentChanges {
 		var c struct {
 			Path   string `json:"path"`
 			TaskID string `json:"task_id"`
+			Note   string `json:"note"`
 		}
 		if err := json.Unmarshal(raw, &c); err != nil {
 			t.Fatal(err)
 		}
-		tasks[c.Path] = c.TaskID
+		tasks[c.Path], changeNotes[c.Path] = c.TaskID, c.Note
+	}
+	if changeNotes["server/orders/store.go"] != storeNote || changeNotes["web/src/api/client.ts"] != clientNote || changeNotes["docs/README.md"] != "" {
+		t.Errorf("the notes of the changes in the JSON export = %v", changeNotes)
 	}
 	if tasks["server/orders/store.go"] != queueTask.TaskID || tasks["web/src/api/client.ts"] != queueTask.TaskID || tasks["docs/README.md"] != "" {
 		t.Errorf("the tasks of the changes in the JSON export = %v", tasks)
 	}
 	for _, it := range doc.Items {
-		if it.ID == "f:server/orders/store.go" && (it.ChangeNote != queueTask.Done || it.ChangeTaskID != queueTask.TaskID) {
+		if it.ID == "f:server/orders/store.go" && (it.ChangeNote != storeNote || it.ChangeTaskID != queueTask.TaskID) {
+			t.Errorf("the item of the store has the change note %q of %q", it.ChangeNote, it.ChangeTaskID)
+		}
+		if it.ID == "f:web/src/api/client.ts" && (it.ChangeNote != clientNote || it.ChangeTaskID != queueTask.TaskID) {
 			t.Errorf("the item of the store has the change note %q of %q", it.ChangeNote, it.ChangeTaskID)
 		}
 		if it.ID == "f:docs/README.md" && (it.ChangeNote != "" || it.ChangeTaskID != "") {
@@ -201,6 +224,7 @@ func TestExportsWithoutRecentWorkNameNoTask(t *testing.T) {
 		words = append(words, w.TaskID, `"`+w.Label+`"`, w.Title, w.Asked, w.Done)
 		words = append(words, w.Commits...)
 	}
+	words = append(words, storeNote, clientNote)
 	for name, contents := range map[string]*lgtmv1.ArchitectureExportContents{
 		"no contents":             nil,
 		"every part but the work": {Flows: true, Notes: true, Health: true},
@@ -291,12 +315,13 @@ func TestATaskSentenceThatNamesAPathOrCodeStaysOutOfAnExport(t *testing.T) {
 		}
 	}
 
-	// A summary that holds a home path and a line of code reaches neither the page nor the JSON export.
+	// A summary that holds a home path and a line of code reaches neither the page nor the JSON
+	// export, and neither does a note that names a home path.
 	leaky := queueTask
 	leaky.Title = "Fix the loader in /home/someone/shop"
 	leaky.Asked = "Claude: make the queue work"
 	leaky.Done = "store.Save(order); was missing."
-	g := workGraph(t, leaky)
+	g := workGraphWithNotes(t, []ChangeNote{{Item: "f:server/orders/store.go", TaskID: queueTask.TaskID, Note: "Reads the queue that /home/someone/shop keeps for the page."}}, leaky)
 	recent := &lgtmv1.ArchitectureExportContents{RecentWork: true}
 	page := exported(t, g, lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_HTML, recent)
 	doc := exported(t, g, lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_JSON, recent)

@@ -56,6 +56,9 @@ type Input struct {
 	// A recent change belongs to a task only when the scan lists, between the two scans, a commit
 	// of the task that touched the file.
 	Work []Work
+	// Notes are the accepted notes of the changed cards of this graph (notes.go). A note applies
+	// only while its card changed through the task that it names.
+	Notes []ChangeNote
 	// Descriptions are the saved descriptions of single files and routes (descriptions.go). They
 	// apply over the plan and under the corrections.
 	Descriptions []Description
@@ -72,8 +75,12 @@ type Input struct {
 // Work is one task of a team, as its record on the Board holds it. The caller cleans its words.
 type Work struct {
 	TaskID, Label, Title string
-	// Asked is what was asked for, and Done what was done, each one sentence.
+	// Asked is what the person asked for in the person's own words, and empty when nobody asked.
+	// Done is what was done. Each is one sentence.
 	Asked, Done string
+	// Goal is the goal of the task's sprint and Summary the task's whole last summary. Neither is
+	// shown; a note that copies one of them is refused.
+	Goal, Summary string
 	// Commits are the commits that the task's finishes recorded.
 	Commits []string
 }
@@ -132,6 +139,16 @@ type Reader interface {
 	// PlanDescriptions returns the plan's descriptions that passed the check and that count for
 	// items without a saved description.
 	PlanDescriptions() []Description
+	// ChangeNoteTarget resolves a reference to a card that changed through a task and may carry a
+	// note, or says why the reference names none, such as for a test.
+	ChangeNoteTarget(reference string) (NoteTarget, string)
+	// ChangeNoteProgress counts the notes that the cards carry and how many the job asks for.
+	ChangeNoteProgress() (done, wanted int)
+	// PendingChangeNotes lists up to limit changed cards that the agent may note and that have no
+	// note yet, with the evidence of their task, and how many there are in all.
+	PendingChangeNotes(limit int) ([]PendingNote, int)
+	// ChangeNotes are the notes that the graph applied, by the identifier of their card.
+	ChangeNotes() map[string]string
 	// Completion says how far the analysis got, by the rule that decides whether it is complete.
 	Completion() Completion
 	// SystemFacts lists, for a view of several repositories, the web requests and the remote

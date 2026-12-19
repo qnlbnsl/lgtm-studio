@@ -94,14 +94,27 @@ interface Analysed { analysis: Analysis; incompleteSentence: string; description
 interface Saved { id: string; reader(): GraphReader; analysed?: Analysed }
 /** One version of the blueprint of a repository, newest first in `Repo.blueprints`. */
 /** The task of a team behind the changes of the saved sample graph. */
+/** The person added it on the Board, so its brief holds the person's own words. */
 const SAMPLE_TASK: FinishedTask = {
   taskId: 'task-sample-approve', label: '4.2', title: 'Approve an import from the review screen',
-  asked: 'A person approves or rejects an import after reading its rows.', done: 'The review screen sends the decision, and the server applies an approved import.',
+  asked: 'Let me approve or reject an import after I read its rows.', done: 'The review screen sends the decision, and the server applies an approved import.',
   commits: ['4f1c2d9e7b3a5c6d8e9f0a1b2c3d4e5f6a7b8c9d'], paths: ['web/src/screens/import-review.tsx', 'server/imports/approve.go'],
+  notes: {
+    'web/src/screens/import-review.tsx': 'Now shows an approve and a reject button under the rows, so that the person decides after reading them.',
+    'server/imports/approve.go': 'Applies an approved import and drops a rejected one, which is what the decision on the review screen needed.',
+  },
 };
 
-/** A task of a team that finished since the newest graph, with the paths that its recorded commits touched. */
-export interface FinishedTask { taskId: string; label: string; title: string; asked: string; done: string; commits: string[]; paths: string[] }
+/**
+ * A task of a team that finished since the newest graph, with the paths that its recorded commits touched. `asked` holds
+ * the person's own words and stays empty for a task that a lead planned. `notes` are the notes that the agent writes for
+ * the changed cards during the next analysis, by path; a path without one shows no note. `routes` are the routes whose
+ * handler lines the task's newest commit of their file changed, by the identifier of the route, each with its note or ''.
+ */
+export interface FinishedTask {
+  taskId: string; label: string; title: string; asked: string; done: string; commits: string[]; paths: string[];
+  notes?: Record<string, string>; routes?: Record<string, string>;
+}
 interface Planned { id: string; version: number; specification: string; specificationPath: string; change: string; model: GraphModel; reader: GraphReader }
 /** One finding of a design review, tied to a planned part by the identifier of its card. */
 interface ReviewFinding { kind: FindingKind; itemId: string; toItemId: string; title: string; detail: string; itemLabel: string; toItemLabel: string; withinItemIds: string[] }
@@ -245,13 +258,20 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
    */
   const explain = (changes: { path: string; change: string }[], finished: readonly FinishedTask[]) => {
     const newest = [...finished].reverse();
-    const work: Omit<Work, 'changes'>[] = newest.map(({ paths: _, ...task }) => task);
+    const work: Omit<Work, 'changes'>[] = newest.map(({ paths: _, notes: __, routes: ___, ...task }) => task);
+    const listed = new Set(changes.map((change) => change.path));
+    // A changed route follows its file, and only a route of a task whose file changed counts.
+    const routes = newest.flatMap((task) => Object.entries(task.routes ?? {})
+      .filter(() => task.paths.some((path) => listed.has(path)))
+      .map(([route, note]) => ({ path: '', change: 'changed', task: task.taskId, route, ...(note && { note }) })));
     return {
       work,
-      changes: changes.map((change) => {
+      changes: [...changes.map((change) => {
         const task = change.change === 'uncommitted' ? undefined : newest.find((one) => one.paths.includes(change.path));
-        return task ? { ...change, task: task.taskId } : change;
-      }),
+        if (!task) return change;
+        const note = task.notes?.[change.path];
+        return note ? { ...change, task: task.taskId, note } : { ...change, task: task.taskId };
+      }), ...routes],
     };
   };
   const saveGraph = (repo: Repo, job: { id: string; useAgent: boolean; checkout?: unknown } | undefined, changed: { path: string; change: string }[], at: number,

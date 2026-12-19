@@ -4,6 +4,7 @@ import (
 	"errors"
 	"sort"
 	"strings"
+	"sync"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -119,11 +120,22 @@ type Graph struct {
 	nchanged []uint32
 	// nnote is, for each item, the index in work of the newest task that changed a file inside it,
 	// or -1.
-	nnote     []int32
-	work      []Work
-	nfindings []uint32
-	degree    []uint32
-	byID      map[string]int32
+	nnote []int32
+	work  []Work
+	// noteCards are the changed cards that the agent chooses from (notes.go), noteAt the index of
+	// each by its item, cardNote the accepted note of each card that has one, and noteTests the
+	// changed tests, which carry no note.
+	noteCards []noteCard
+	noteAt    map[int32]int
+	cardNote  map[int32]string
+	noteTests map[int32]bool
+	// dirNames and baseNames are the folders and the file names of the scan in lower case, gathered
+	// once for the check of notes.
+	namesOnce           sync.Once
+	dirNames, baseNames map[string]bool
+	nfindings           []uint32
+	degree              []uint32
+	byID                map[string]int32
 
 	pathFile  map[string]int32
 	fileNode  []int32
@@ -200,6 +212,9 @@ type builder struct {
 	work        []*lgtmv1.ArchitectureWork
 	workRank    []int
 	workCommits [][]string
+	// commitOwner is, for each commit of the scan's list, the index in Input.Work of the task that
+	// recorded it, or -1.
+	commitOwner []int32
 	changedNode map[int32]bool
 }
 

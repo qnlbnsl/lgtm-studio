@@ -461,6 +461,23 @@ func TestArchitectureDescribeRequest(t *testing.T) {
 	if _, refusal = architectureToolRequest(architectureDescribeTool, json.RawMessage(`{"descriptions":[{"item":"a.go","label":"A","colour":"red"}]}`)); refusal == "" {
 		t.Error("a description with an unknown field was accepted")
 	}
+	// Notes of changed cards travel in the same call, also without descriptions.
+	request, refusal = architectureToolRequest(architectureDescribeTool, json.RawMessage(
+		`{"notes":[{"item":"server/orders/store.go","note":"Keeps each refund beside its order."}]}`))
+	notes := request.GetArchitecture().GetDescribe().GetNotes()
+	if refusal != "" || len(notes) != 1 || notes[0].GetItem() != "server/orders/store.go" || notes[0].GetNote() != "Keeps each refund beside its order." {
+		t.Fatalf("a batch of notes was read as %v, %q", notes, refusal)
+	}
+	many = many[:0]
+	for i := range architectureNotes + 1 {
+		many = append(many, fmt.Sprintf(`{"item":"f%d.go","note":"Changed for the task."}`, i))
+	}
+	if _, refusal = architectureToolRequest(architectureDescribeTool, json.RawMessage(`{"notes":[`+strings.Join(many, ",")+`]}`)); refusal == "" {
+		t.Error("a batch of notes above the bound was accepted")
+	}
+	if _, refusal = architectureToolRequest(architectureDescribeTool, json.RawMessage(`{"notes":[{"item":"a.go","note":"A note.","why":"none"}]}`)); refusal == "" {
+		t.Error("a note with an unknown field was accepted")
+	}
 }
 
 // TestArchitectureReviewRequest checks how a design review of a blueprint reaches the server: the

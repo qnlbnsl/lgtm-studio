@@ -3920,10 +3920,12 @@ type ArchitectureCard struct {
 	Technical string `protobuf:"bytes,21,opt,name=technical,proto3" json:"technical,omitempty"`
 	// True when the item is planned in a blueprint and no code for it exists.
 	Planned bool `protobuf:"varint,22,opt,name=planned,proto3" json:"planned,omitempty"`
-	// The note of the change: what the newest task that changed a file inside the item did. Empty
-	// when no task explains a change inside it.
+	// The note of a card that changed through a task: what changed on it and why the task needed
+	// it, as the dedicated agent wrote it and the server accepted it. Only the changed card itself
+	// carries a note. Empty without an accepted note; no other sentence takes its place.
 	ChangeNote string `protobuf:"bytes,23,opt,name=change_note,json=changeNote,proto3" json:"change_note,omitempty"`
-	// The task of that note.
+	// The newest task that changed a file inside the item. An area that holds a changed card names
+	// the task and carries no note.
 	ChangeTaskId  string `protobuf:"bytes,24,opt,name=change_task_id,json=changeTaskId,proto3" json:"change_task_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5188,18 +5190,27 @@ func (x *ArchitectureFinding) GetDismissalId() string {
 	return ""
 }
 
-// ArchitectureChange is one file that changed since the previous graph or since the last commit.
+// ArchitectureChange is one file that changed since the previous graph or since the last commit,
+// or one route whose handler a task's commit changed.
 type ArchitectureChange struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	ItemId string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
-	Path   string                 `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
+	// The file. For a route, the file of its handler.
+	Path string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
 	// The change in lower case: added, changed, renamed, deleted or uncommitted.
 	Change string `protobuf:"bytes,3,opt,name=change,proto3" json:"change,omitempty"`
 	// The area that holds the file.
 	AreaId string `protobuf:"bytes,4,opt,name=area_id,json=areaId,proto3" json:"area_id,omitempty"`
 	// The task of a team whose recorded commit touched the file between the two scans. Empty when
 	// no task explains the change, such as an uncommitted file.
-	TaskId        string `protobuf:"bytes,5,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	TaskId string `protobuf:"bytes,5,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	// The note of the changed card that the dedicated agent wrote and the server accepted: what
+	// changed on it and why the task needed it. Empty without an accepted note.
+	Note string `protobuf:"bytes,6,opt,name=note,proto3" json:"note,omitempty"`
+	// The route, written as its method and address, when the change is a route; item_id then names
+	// the route. A route is listed only when the newest commit of a task that touched its file
+	// changed the lines of its handler. Empty for a file.
+	Route         string `protobuf:"bytes,7,opt,name=route,proto3" json:"route,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5269,6 +5280,20 @@ func (x *ArchitectureChange) GetTaskId() string {
 	return ""
 }
 
+func (x *ArchitectureChange) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+func (x *ArchitectureChange) GetRoute() string {
+	if x != nil {
+		return x.Route
+	}
+	return ""
+}
+
 // ArchitectureWork is one task of a team that explains recent changes. Its words come from the
 // task's own record on the Board, never from the agent of the map.
 type ArchitectureWork struct {
@@ -5278,7 +5303,9 @@ type ArchitectureWork struct {
 	Label string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
 	// The task's title.
 	Title string `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
-	// What was asked for: the goal of the task's sprint, as one sentence.
+	// What the person asked for, in the person's own words, shortened to one sentence: the brief of
+	// a task that the person added on the Board. Empty when nobody asked, such as for a task that a
+	// lead planned; the sprint goal is the lead's words and never appears here.
 	Asked string `protobuf:"bytes,4,opt,name=asked,proto3" json:"asked,omitempty"`
 	// What was done: the first sentence of the task's last summary.
 	Done string `protobuf:"bytes,5,opt,name=done,proto3" json:"done,omitempty"`
@@ -8837,13 +8864,15 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\bitem_ids\x18\x06 \x03(\tR\aitemIds\x129\n" +
 	"\bevidence\x18\a \x03(\v2\x1d.lgtm.v1.ArchitectureEvidenceR\bevidence\x12\x1c\n" +
 	"\tdismissed\x18\b \x01(\bR\tdismissed\x12!\n" +
-	"\fdismissal_id\x18\t \x01(\tR\vdismissalId\"\x8b\x01\n" +
+	"\fdismissal_id\x18\t \x01(\tR\vdismissalId\"\xb5\x01\n" +
 	"\x12ArchitectureChange\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x16\n" +
 	"\x06change\x18\x03 \x01(\tR\x06change\x12\x17\n" +
 	"\aarea_id\x18\x04 \x01(\tR\x06areaId\x12\x17\n" +
-	"\atask_id\x18\x05 \x01(\tR\x06taskId\"\xb5\x01\n" +
+	"\atask_id\x18\x05 \x01(\tR\x06taskId\x12\x12\n" +
+	"\x04note\x18\x06 \x01(\tR\x04note\x12\x14\n" +
+	"\x05route\x18\a \x01(\tR\x05route\"\xb5\x01\n" +
 	"\x10ArchitectureWork\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x14\n" +

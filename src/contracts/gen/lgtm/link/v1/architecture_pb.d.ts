@@ -694,6 +694,15 @@ export declare type ArchitectureScanCommit = Message<"lgtm.link.v1.ArchitectureS
    * @generated from field: repeated string paths = 2;
    */
   paths: string[];
+
+  /**
+   * The lines that the commit changed in its paths, as each file stands after the commit. Only the
+   * newest 100 listed commits carry them, at most 200 files each. A path without an entry has no
+   * line evidence, such as a deleted or a binary file.
+   *
+   * @generated from field: repeated lgtm.link.v1.ArchitectureScanLines lines = 3;
+   */
+  lines: ArchitectureScanLines[];
 };
 
 /**
@@ -701,6 +710,32 @@ export declare type ArchitectureScanCommit = Message<"lgtm.link.v1.ArchitectureS
  * Use `create(ArchitectureScanCommitSchema)` to create a new message.
  */
 export declare const ArchitectureScanCommitSchema: GenMessage<ArchitectureScanCommit>;
+
+/**
+ * ArchitectureScanLines is where one commit changed one file.
+ *
+ * @generated from message lgtm.link.v1.ArchitectureScanLines
+ */
+export declare type ArchitectureScanLines = Message<"lgtm.link.v1.ArchitectureScanLines"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * Pairs of the first and the last changed line, in order, at most 64 pairs. A deletion names the
+   * line before it and the line after it.
+   *
+   * @generated from field: repeated uint32 spans = 2;
+   */
+  spans: number[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.ArchitectureScanLines.
+ * Use `create(ArchitectureScanLinesSchema)` to create a new message.
+ */
+export declare const ArchitectureScanLinesSchema: GenMessage<ArchitectureScanLines>;
 
 /**
  * ArchitectureScanFile is one tracked file.
@@ -1713,6 +1748,13 @@ export declare type ArchitectureDescriptionBatch = Message<"lgtm.link.v1.Archite
    * @generated from field: repeated lgtm.v1.ArchitecturePlanDescription descriptions = 1;
    */
   descriptions: ArchitecturePlanDescription[];
+
+  /**
+   * At most 40 notes on changed cards. A batch may hold notes without descriptions.
+   *
+   * @generated from field: repeated lgtm.link.v1.ArchitectureChangeNote notes = 2;
+   */
+  notes: ArchitectureChangeNote[];
 };
 
 /**
@@ -1720,6 +1762,37 @@ export declare type ArchitectureDescriptionBatch = Message<"lgtm.link.v1.Archite
  * Use `create(ArchitectureDescriptionBatchSchema)` to create a new message.
  */
 export declare const ArchitectureDescriptionBatchSchema: GenMessage<ArchitectureDescriptionBatch>;
+
+/**
+ * ArchitectureChangeNote is the note of one card that changed through a task of a team: in one or
+ * two plain sentences, what changed on the card and why the task needed it. The server takes a
+ * note only for a card that changed through a task in the graph that the agent describes, and it
+ * refuses a note that another card carries, one that copies the task's own words, and one that
+ * names another file, holds a secret or quotes source.
+ *
+ * @generated from message lgtm.link.v1.ArchitectureChangeNote
+ */
+export declare type ArchitectureChangeNote = Message<"lgtm.link.v1.ArchitectureChangeNote"> & {
+  /**
+   * A path or an item identifier of the changed card.
+   *
+   * @generated from field: string item = 1;
+   */
+  item: string;
+
+  /**
+   * At most 300 bytes.
+   *
+   * @generated from field: string note = 2;
+   */
+  note: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ArchitectureChangeNote.
+ * Use `create(ArchitectureChangeNoteSchema)` to create a new message.
+ */
+export declare const ArchitectureChangeNoteSchema: GenMessage<ArchitectureChangeNote>;
 
 /**
  * ArchitectureToolResult is the result of an Architecture tool.

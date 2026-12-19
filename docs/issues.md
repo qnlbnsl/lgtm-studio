@@ -5477,6 +5477,17 @@ That changes the Board part, which needs a decision of the owner.
 
 State: open.
 
+## 2427. A request that the person made in a chat does not appear as what the person asked for
+
+On 2026-12-19, the Recent work of the Architecture page started to show what the person asked for only from the brief of a task that the person added on the Board.
+A task that a lead planned from the person's request in a chat shows no request.
+Floorplan 0.11.0 fills its request from the person's own words in the conversation (its SKILL.md, line 112).
+The board reads no chats, so such a request stays blank, and nothing stands in for it: not the sprint goal, not a lead's words and not a chat.
+A proposal is that the lead records the person's request, in the person's words and shortened, on the sprint or the task when it plans from a chat, and that the person can see and change that record.
+That changes the Board part, so it needs a decision.
+
+State: open.
+
 ## 2430. The real-server folder picker spec fails at the models step of the first run
 
 On 2026-12-18, the three cases of `src/frontend/e2e/real-server/folder-picker.spec.ts` failed through `deploy/test/browser-real-server.sh` on the base commit e3ccea49b of the branch `feat/architecture-floorplan-parity`.

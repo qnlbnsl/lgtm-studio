@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -250,6 +251,12 @@ func (g *Graph) exportJSON(recent bool) ([]byte, error) {
 	}
 
 	sum := g.summary
+	// Without the recent work, a change names no task and no note, and a route that changed through
+	// a task is left out, since only the task's commit says that it changed.
+	changes := sum.GetRecentChanges()
+	if !recent {
+		changes = slices.DeleteFunc(slices.Clone(changes), func(c *lgtmv1.ArchitectureChange) bool { return c.GetRoute() != "" })
+	}
 	var work []*lgtmv1.ArchitectureWork
 	if recent {
 		for _, w := range sum.GetRecentWork() {
@@ -269,11 +276,13 @@ func (g *Graph) exportJSON(recent bool) ([]byte, error) {
 		{"tour", len(sum.GetTour()), func(i int) proto.Message { return sum.GetTour()[i] }},
 		{"flows", len(sum.GetFlows()), func(i int) proto.Message { return sum.GetFlows()[i] }},
 		{"findings", len(sum.GetFindings()), func(i int) proto.Message { return sum.GetFindings()[i] }},
-		{"recent_changes", len(sum.GetRecentChanges()), func(i int) proto.Message {
-			c := sum.GetRecentChanges()[i]
+		{"recent_changes", len(changes), func(i int) proto.Message {
+			c := changes[i]
 			if !recent {
-				c = &lgtmv1.ArchitectureChange{ItemId: c.GetItemId(), Path: c.GetPath(), Change: c.GetChange(), AreaId: c.GetAreaId()}
+				return &lgtmv1.ArchitectureChange{ItemId: c.GetItemId(), Path: c.GetPath(), Change: c.GetChange(), AreaId: c.GetAreaId()}
 			}
+			c = proto.Clone(c).(*lgtmv1.ArchitectureChange)
+			c.Note = exportSentence(c.GetNote())
 			return c
 		}},
 		{"recent_work", len(work), func(i int) proto.Message { return work[i] }},

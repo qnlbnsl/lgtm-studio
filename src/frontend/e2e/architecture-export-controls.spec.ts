@@ -11,8 +11,13 @@ import { architectureSample as sample, architectureTest as test } from './suppor
 
 const exact = { exact: true };
 const TASK = 'Task 4.2: Approve an import from the review screen';
-const ASKED = 'A person approves or rejects an import after reading its rows.';
+const ASKED = 'Let me approve or reject an import after I read its rows.';
 const DONE = 'The review screen sends the decision, and the server applies an approved import.';
+// The agent's own note of each changed card of the sample task, distinct from the task's words.
+const NOTES: Record<string, string> = {
+  'f:web/src/screens/import-review.tsx': 'Now shows an approve and a reject button under the rows, so that the person decides after reading them.',
+  'f:server/imports/approve.go': 'Applies an approved import and drops a rejected one, which is what the decision on the review screen needed.',
+};
 
 /** Exports the page with every part, and returns the path of the downloaded file. */
 async function exportPage(page: Page, path: string): Promise<string> {
@@ -83,7 +88,8 @@ test('the exported page groups recent work by task, chooses arrows, moves by the
   await expect(task.locator('.path')).toHaveText(['web/src/screens/import-review.tsx', 'server/imports/approve.go']);
   await expect(recent.getByRole('region', { name: 'Other changes', ...exact }).locator('.path')).toHaveText(['store/migrations/0002_queue.sql']);
   await expect(card(offline, 'a:web')).toHaveAttribute('data-changed', '1');
-  await expect(card(offline, 'a:web')).toHaveAttribute('data-change-task', 'task-sample-approve');
+  // The area counts its changed card and carries no note, so it names no task on its card.
+  await expect(card(offline, 'a:web')).not.toHaveAttribute('data-change-task');
   await expect(card(offline, 'a:web').locator('.card-flag')).toHaveText(' · 1 changed');
 
   await recent.getByRole('button', { name: 'Recent work board', ...exact }).click();
@@ -93,7 +99,7 @@ test('the exported page groups recent work by task, chooses arrows, moves by the
   const taskCards = offline.getByRole('group', { name: TASK, ...exact }).locator('.card');
   await expect(taskCards).toHaveCount(2);
   for (const id of ['f:web/src/screens/import-review.tsx', 'f:server/imports/approve.go']) {
-    await expect(card(offline, id).locator('[data-change-note]')).toHaveText(DONE);
+    await expect(card(offline, id).locator('[data-change-note]')).toHaveText(NOTES[id]!);
     await expect(card(offline, id)).toHaveAttribute('data-change-task', 'task-sample-approve');
   }
   await expect(offline.getByRole('group', { name: 'Other changes', ...exact }).locator('.card[data-id="f:store/migrations/0002_queue.sql"] [data-change-note]')).toHaveCount(0);
@@ -111,7 +117,7 @@ test('the exported page groups recent work by task, chooses arrows, moves by the
   await expect(offline.locator('[data-change-note]')).toHaveCount(0);
   await offline.getByRole('switch', { name: 'Highlight changes', ...exact }).click();
   expect(place(offline).get('hc')).toBeNull();
-  await expect(card(offline, 'f:server/imports/approve.go').locator('[data-change-note]')).toHaveText(DONE);
+  await expect(card(offline, 'f:server/imports/approve.go').locator('[data-change-note]')).toHaveText(NOTES['f:server/imports/approve.go']!);
   await offline.getByRole('region', { name: 'Recent work board', ...exact }).getByRole('button', { name: 'Close', ...exact }).click();
   expect(place(offline).get('rw')).toBeNull();
   await expect(offline.locator('[data-change-note]')).toHaveCount(0);
