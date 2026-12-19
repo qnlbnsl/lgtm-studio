@@ -207,7 +207,7 @@ async function inspect(options, res) {
   const live = session !== undefined
   if (live && (![agent, session].every(value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)))) return res.writeHead(400).end()
   const id = live ? agent : Symbol()
-  if (!await reserve(id, res)) return res.writeHead(503).end()
+  if (!await reserve(id, res)) return res.writeHead(429).end()
   let tab, timer, reusable = false
   const abort = new AbortController()
   const stop = () => {
@@ -284,6 +284,8 @@ async function inspect(options, res) {
     const ready = await frame.waitForFunction(() => {
       const data = document.body?.dataset
       if (!data) return false
+      // The load event can fire before the application mounts.
+      if (!document.body.innerText.trim() && !document.body.querySelector('input,button,select,textarea,canvas,img,svg,video,[role],[contenteditable]')) return false
       const scripted = data.state && data.stateHow
       return data.stateReady === 'true' || (!scripted && data.stateReady !== 'false')
     }, null, { timeout: 4000 }).catch(error => {
@@ -305,7 +307,10 @@ async function inspect(options, res) {
     for (const click of ready ? clicks : []) {
       if (loadFailure) break
       try {
-        await frame.locator('css=' + click).click({ timeout: 1600 })
+        const control = frame.locator('css=' + click)
+        const option = await control.evaluate(el => el.tagName === 'OPTION' ? el.index : null, null, { timeout: 1600 })
+        if (option === null) await control.click({ timeout: 1600 })
+        else await control.locator('xpath=ancestor::select[1]').selectOption({ index: option }, { timeout: 1600 })
         completed++
         await frame.waitForTimeout(200)
         const previous = after ?? before
@@ -382,16 +387,28 @@ async function inspect(options, res) {
     else if (tab) await retire(tab)
     busy.delete(id)
     pump()
-    if (!busy.size) idleBrowser = setTimeout(async () => {
-      const old = launching
-      launching = undefined
-      await old?.then(browser => browser.close()).catch(() => {})
-    }, idle + 1000)
+    scheduleRetirement()
   }
+}
+
+function scheduleRetirement() {
+  if (busy.size) return
+  clearTimeout(idleBrowser)
+  idleBrowser = setTimeout(async () => {
+    const old = launching
+    launching = undefined
+    await old?.then(browser => browser.close()).catch(() => {})
+  }, idle + 1000)
 }
 
 const server = createServer({ requestTimeout: 5000 }, async (req, res) => {
   if (req.method === 'GET' && req.url === '/health') return res.writeHead(204).end()
+  // Only recovery probes launch Chrome. Routine liveness checks stay cheap.
+  if (req.method === 'GET' && req.url === '/ready') {
+    const browser = await chromiumInstance().catch(() => null)
+    scheduleRetirement()
+    return res.writeHead(browser?.isConnected() ? 204 : 503).end()
+  }
   if (req.method !== 'POST' || req.url !== '/inspect') return res.writeHead(404).end()
   try {
     let data = ''

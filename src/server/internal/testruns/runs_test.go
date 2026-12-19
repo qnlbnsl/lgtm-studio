@@ -259,9 +259,17 @@ func TestRunToNotice(t *testing.T) {
 		t.Fatalf("The settings are %v, %v, want one proposal.", settings, err)
 	}
 	proposal := settings.Msg.GetProposals()[0]
-	if _, err := f.part.DecideTestProposal(t.Context(), request(f, &lgtmv1.DecideTestProposalRequest{ProposalId: proposal.GetId(), Approve: true})); err != nil {
-		t.Fatalf("Approving the proposal failed: %v", err)
+	awaitingFile(t, f, source)
+	req := request(f, &lgtmv1.DecideTestProposalRequest{ProposalId: proposal.GetId(), Approve: true})
+	for range 2 {
+		if _, err := f.part.DecideTestProposal(t.Context(), req); err != nil {
+			t.Fatalf("Approving the proposal failed: %v", err)
+		}
 	}
+	if len(f.notices) != 1 || !strings.Contains(f.notices[0], "approved") {
+		t.Fatal(f.notices)
+	}
+	f.notices = nil
 
 	result, err := f.runTests(t, source)
 	if err != nil {

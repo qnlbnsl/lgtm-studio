@@ -19,7 +19,7 @@ import (
 // The tools of the agent of a repository, in the order of the tool server's list (item
 // s1-repo-C3).
 var wantProjectTools = []string{"start_project", "list_projects", "read_project", "message_project", "stop_project",
-	"merge_project", "archive_project", "list_plan", "set_plan_goal", "remove_plan_goal", "propose_promotion", "set_read_up"}
+	"merge_project", "archive_project", "list_plan", "set_plan_goal", "remove_plan_goal", "set_read_up"}
 
 // TestRepositoryToolSet checks that the agent of a repository lists the tools of a lead and the
 // tools for projects, the plan and chats. No other set lists these tools.

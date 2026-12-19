@@ -70,7 +70,7 @@ func TestImportBaselineIsPrivateAndPinned(t *testing.T) {
 			t.Fatal("Late failure replaced a run")
 		}
 		again, err := run()
-		if err != nil || again.RunId != result.RunId {
+		if err != nil || again.RunId != result.RunId || again.BaselineNotice == "" || result.BaselineNotice != "" {
 			t.Fatal("repeat scheduled a second run", err)
 		}
 		if _, found, err := readApproved(ctx, tx, f.repository); found || err != nil {

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -192,6 +193,15 @@ func (s *Service) resolveObjects(ctx context.Context, checkout place, commit str
 	}
 }
 
+var (
+	errDesignRole     = errors.New("Only a lead in the appropriate checkout can write design records or use the editor. Send the evidence to your lead.")
+	errDesignProject  = errors.New("Record the design from the active import project on its checkout machine.")
+	errPreviewOptions = errors.New("Invalid preview options. Use a desktop or phone viewport, at most three click selectors, four root data attributes and sixteen distinct CSS property names. Use a style selector only with properties. Omit the cursor.")
+	errLiveSelection  = errors.New("For a live preview provide a preview ID and a relative route starting with /. Omit screen, component and state.")
+	errSavedSelection = errors.New("For a saved preview choose exactly one screen or component. Omit the route and preview ID. Only screens accept state.")
+	errPreviewOnly    = errors.New("The preview ID, route, screenshot and style options require kind preview.")
+)
+
 func toolRefusal(err error) (*linkv1.CallToolResponse, error) {
 	kind := linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST
 	switch err {
@@ -199,7 +209,7 @@ func toolRefusal(err error) (*linkv1.CallToolResponse, error) {
 		kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_MOCK_PATH_MISSING
 	case errUnknownComment:
 		kind = linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_UNKNOWN_MOCK_COMMENT
-	case errInvalid, errNoCheckout, errMachineReply:
+	case errInvalid, errNoCheckout, errMachineReply, errDesignRole, errDesignProject, errPreviewOptions, errLiveSelection, errSavedSelection, errPreviewOnly:
 	default:
 		return nil, publicError(err)
 	}
@@ -228,21 +238,36 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 	switch tool := req.GetTool().(type) {
 	case *linkv1.CallToolRequest_ReadDesignRecord:
 		if tool.ReadDesignRecord.GetKind() == "preview" {
+			if !validBrowserOptions(tool.ReadDesignRecord) {
+				for i, property := range tool.ReadDesignRecord.StyleProperties {
+					if !cssProperty.MatchString(property) {
+						return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_Refusal{Refusal: &linkv1.ToolRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: fmt.Sprintf("Style property %d is invalid. Use up to 100 letters, digits, underscores or hyphens. The first character cannot be a digit.", i+1)}}}, nil
+					}
+				}
+				return toolRefusal(errPreviewOptions)
+			}
+			if tool.ReadDesignRecord.PreviewId != nil {
+				if _, err := liveRoute(tool.ReadDesignRecord); err != nil {
+					return toolRefusal(errLiveSelection)
+				}
+			} else if _, err := previewSelection(tool.ReadDesignRecord); err != nil {
+				return toolRefusal(errSavedSelection)
+			}
 			caller.reviewing = role == "reviewer"
 			return s.reviewPreview(ctx, tx, caller, tool.ReadDesignRecord)
 		}
 		if tool.ReadDesignRecord.PreviewId != nil || tool.ReadDesignRecord.Route != nil || tool.ReadDesignRecord.Screenshot || hasStyleOptions(tool.ReadDesignRecord) {
-			return toolRefusal(errInvalid)
+			return toolRefusal(errPreviewOnly)
 		}
 		return s.readDesignRecord(ctx, tx, caller.target, tool.ReadDesignRecord)
 	case *linkv1.CallToolRequest_Openpencil:
 		if (role != "lead" && role != "team_lead") || (caller.kind == "repository" && !caller.mainCheckout) {
-			return toolRefusal(errInvalid)
+			return toolRefusal(errDesignRole)
 		}
 		return s.callOpenPencil(ctx, tx, caller, req.GetCallId(), tool.Openpencil)
 	case *linkv1.CallToolRequest_RecordMocks:
 		if (role != "lead" && role != "team_lead") || (caller.kind == "repository" && !caller.mainCheckout) {
-			return toolRefusal(errInvalid)
+			return toolRefusal(errDesignRole)
 		}
 		paths, err := mockPaths(tool.RecordMocks)
 		if err != nil {
@@ -266,7 +291,7 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 			// Always resolve authority from the stored project and agent. The
 			// tool advertisement on a client is not an authorization check.
 			if role != "lead" && role != "team_lead" {
-				return toolRefusal(errInvalid)
+				return toolRefusal(errDesignRole)
 			}
 			// The watch outlives the import worktree. A direct import can
 			// precede the repository chat, so use the project's linked folder.
@@ -279,7 +304,7 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 				AND p.import_request_id IS NOT NULL AND NOT p.deleted AND NOT p.archived`,
 				caller.projectID, caller.repositoryID, machineID).Scan(&checkout)
 			if errors.Is(err, pgx.ErrNoRows) {
-				return toolRefusal(errInvalid)
+				return toolRefusal(errDesignProject)
 			}
 			if err != nil {
 				return nil, err
@@ -299,7 +324,7 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		// The designer of a screen is the lead or team lead that recorded it, so the reply takes
 		// the roles that record_mocks takes.
 		if role != "lead" && role != "team_lead" {
-			return toolRefusal(errInvalid)
+			return toolRefusal(errDesignRole)
 		}
 		id, err := validReply(tool.ReplyOnMockup)
 		if err != nil {

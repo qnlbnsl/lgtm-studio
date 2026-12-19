@@ -29,8 +29,9 @@ func TestValidCallToolAdmitsEveryTool(t *testing.T) {
 	// The five tools of sprint 7, the 26 tools of stage 1, the nine tools of stage 2, the tools for
 	// reading Actions runs and editing OpenPencil designs, answer_worker and the promoted history tool and the two repository
 	// chat tools, plus the shared browser tab and session reports, and the tools of the dedicated
-	// Architecture agent, which share one arm. The saved design reader adds one more.
-	const wantTools = 50
+	// Architecture agent, which share one arm. The saved design reader, managed import preview and
+	// baseline deferral bring the total to 52.
+	const wantTools = 52
 	if arms.Len() != wantTools {
 		t.Fatalf("The contract offers %d tools, want %d. Check that Link admits any new tool on purpose.", arms.Len(), wantTools)
 	}

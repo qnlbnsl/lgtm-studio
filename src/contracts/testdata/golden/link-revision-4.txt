@@ -154,9 +154,11 @@ message lgtm.link.v1.StartImportPreviewRequest
   1 name string
   2 command string
   3 port uint32
+  4 retry_failed bool
 message lgtm.link.v1.StartImportPreviewResult
   1 preview_id string
   2 state string
+  3 diagnostic string
 message lgtm.link.v1.DeferImportBaselineRequest
   1 commit string
 message lgtm.link.v1.DeferImportBaselineResult

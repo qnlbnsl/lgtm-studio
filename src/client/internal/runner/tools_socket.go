@@ -2,7 +2,6 @@ package runner
 
 import (
 	"bufio"
-	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -60,14 +59,18 @@ const (
 
 // Sentences that the agent reads when a call does not reach a result.
 var (
-	errBrowserLost      = errors.New("The browser action was not confirmed. Check the tab before trying again.")
-	errToolsUnreachable = errors.New("The LGTM Studio client could not be reached, so the call did not run.")
-	errToolsNoAnswer    = errors.New("LGTM Studio's server did not answer the call within 10 minutes.")
-	errToolsRefused     = errors.New("LGTM Studio's server refused the call.")
-	errToolsTooLarge    = errors.New("The call is larger than the 64-kibibyte limit of LGTM Studio's link, so it did not run.")
-	errToolsReplyLarge  = errors.New("The call ran, but its reply is larger than the 64-kibibyte limit of LGTM Studio's link, so it cannot be shown.")
-	errToolsEnded       = errors.New("This agent's start has ended, so its tools no longer work.")
-	errToolsNoLink      = errors.New("The LGTM Studio client has no link for tools.")
+	errBrowserLost           = errors.New("The browser action was not confirmed. Check the tab before trying again.")
+	errToolsUnreachable      = errors.New("The LGTM Studio client could not be reached, so the call did not run.")
+	errToolsNoAnswer         = errors.New("LGTM Studio's server did not answer the call within 10 minutes.")
+	errToolsRefused          = errors.New("Studio could not confirm the tool result. Check the current state before repeating an action.")
+	errToolScope             = errors.New("This tool is not available to this agent. Check the session's tool list and send any missing capability to the lead.")
+	ErrToolFilterBlocked     = errors.New("The client blocked the request before sending it. Check for sensitive text or an unsupported field. Do not retry the same arguments.")
+	ErrToolFilterUnavailable = errors.New("The client could not refresh its privacy filter. The request was not sent.")
+	ErrToolLinkLimit         = errors.New("The client could not send the request because it exceeds the link limit. Split the request.")
+	errToolsTooLarge         = errors.New("The call is larger than the 64-kibibyte limit of LGTM Studio's link, so it did not run.")
+	errToolsReplyLarge       = errors.New("The call ran, but its reply is larger than the 64-kibibyte limit of LGTM Studio's link, so it cannot be shown.")
+	errToolsEnded            = errors.New("This agent's start has ended, so its tools no longer work.")
+	errToolsNoLink           = errors.New("The LGTM Studio client has no link for tools.")
 )
 
 type toolKey [sha256.Size]byte
@@ -103,6 +106,8 @@ type toolSocketReply struct {
 	ToolSet        string          `json:"tool_set,omitempty"`
 	RepositoryChat bool            `json:"repository_chat,omitempty"`
 	ImportLead     bool            `json:"import_lead,omitempty"`
+	TeamLead       bool            `json:"team_lead,omitempty"`
+	ImportWorker   bool            `json:"import_worker,omitempty"`
 	MapTools       bool            `json:"map_tools,omitempty"`
 	Error          string          `json:"error,omitempty"`
 }
@@ -295,6 +300,8 @@ func (r *Runner) serveToolCall(conn net.Conn) {
 			reply.ToolSet = set.toolSet.String()
 			reply.RepositoryChat = set.repositoryChat
 			reply.ImportLead = set.importLead
+			reply.TeamLead = set.teamLead
+			reply.ImportWorker = set.importWorker
 			reply.MapTools = set.mapTools
 		}
 	} else if !read || protojson.Unmarshal(request.Call, call) != nil {
@@ -358,11 +365,11 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	}
 	// Refuse unlisted calls before performing local work such as packing and
 	// sending a checkout for run_tests. The server checks the stored role too.
-	if call.GetStartImportPreview() != nil || call.GetDeferImportBaseline() != nil || call.GetSetReadUp() != nil || call.GetRecordDesign() != nil || call.GetReadDesignRecord() != nil || scope.repositoryChat || scope.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT {
+	if call.GetArchitecture() == nil && scope.toolSet != linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE {
 		msg := call.ProtoReflect()
 		field := msg.WhichOneof(msg.Descriptor().Oneofs().ByName("tool"))
 		if field == nil || !slices.Contains(scope.names(), string(field.Name())) {
-			return nil, errToolsRefused
+			return nil, errToolScope
 		}
 	}
 	// The dedicated Architecture agent reaches its own tools and no other, and no other start
@@ -475,7 +482,7 @@ func (r *Runner) relayTool(ctx context.Context, secret string, call *linkv1.Call
 	case ctx.Err() != nil:
 		return nil, errToolsNoAnswer
 	default:
-		return nil, cmp.Or(toolRelayError(err), errToolsRefused)
+		return nil, toolRelayError(err)
 	}
 }
 
@@ -584,13 +591,37 @@ func (r *Runner) packTestSource(ctx context.Context, folder, agent, start, commi
 	return source.Message(), nil
 }
 
-// toolRelayError keeps a link error that says the server could not be reached. The link's caller
-// ends its tries with its own deadline of 10 minutes.
+// Only fixed, public messages cross into the harness. A transport error can carry private data.
 func toolRelayError(err error) error {
-	if errors.Is(err, context.DeadlineExceeded) || connect.CodeOf(err) == connect.CodeUnavailable {
+	for _, reason := range []error{ErrToolFilterBlocked, ErrToolFilterUnavailable, ErrToolLinkLimit, errToolsNoLink, errToolsEnded, errToolScope} {
+		if errors.Is(err, reason) {
+			return reason
+		}
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
 		return errToolsNoAnswer
 	}
-	return nil
+	switch connect.CodeOf(err) {
+	case connect.CodeUnavailable, connect.CodeDeadlineExceeded:
+		return errToolsNoAnswer
+	case connect.CodeFailedPrecondition:
+		return errors.New("Studio could not apply this call to the current session or resource. Check the active start and refresh its state.")
+	case connect.CodeInvalidArgument:
+		return errors.New("Studio rejected the tool arguments. Check the current schema and required fields.")
+	case connect.CodeResourceExhausted:
+		return errors.New("The tool exceeded a server limit. Check whether the action ran and request a smaller result.")
+	case connect.CodePermissionDenied:
+		return errors.New("Studio denied this machine or agent access to the requested operation.")
+	case connect.CodeNotFound:
+		return errors.New("The requested Studio record was not found. Refresh the relevant list before retrying.")
+	case connect.CodeInternal:
+		return errors.New("Studio could not finish the tool handler. Check the resulting state and report the failed tool to the lead.")
+	case connect.CodeUnimplemented:
+		return errors.New("This server does not support the requested tool. Check the server and client versions.")
+	case connect.CodeAlreadyExists:
+		return errors.New("The call conflicts with an existing record. Read the current state before retrying.")
+	}
+	return errToolsRefused
 }
 
 // toolsRefusal is a refusal of the client in the shape of the server's refusal, so that the agent
@@ -683,7 +714,7 @@ func dialToolSet(ctx context.Context, socket, secret string) (toolScope, error) 
 			if !known {
 				return toolScope{}, errToolsRefused
 			}
-			return toolScope{toolSet: linkv1.AgentToolSet(set), repositoryChat: reply.RepositoryChat, importLead: reply.ImportLead, mapTools: reply.MapTools}, nil
+			return toolScope{toolSet: linkv1.AgentToolSet(set), repositoryChat: reply.RepositoryChat, importLead: reply.ImportLead, teamLead: reply.TeamLead, importWorker: reply.ImportWorker, mapTools: reply.MapTools}, nil
 		}
 		timer := time.NewTimer(delay)
 		select {

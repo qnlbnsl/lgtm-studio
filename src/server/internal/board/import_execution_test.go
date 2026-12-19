@@ -174,7 +174,7 @@ func testImportInventory(t *testing.T, scenario string) {
 	if scenario != "outage" {
 		return
 	}
-	for i := 0; i < 2; i++ {
+	for i := 0; i < 3; i++ {
 		if err := b.resumeBrowserReview(t.Context(), func(context.Context) bool { return true }); err != nil {
 			t.Fatal(err)
 		}
@@ -187,7 +187,7 @@ func testImportInventory(t *testing.T, scenario string) {
 			if err := tx.QueryRow(ctx, "SELECT count(*) FROM sprint_outputs WHERE sprint_id=$1 AND phase_id='verify'", id).Scan(&n); err != nil || n != 0 {
 				t.Fatal("charged repair round", n, err)
 			}
-			if i == 1 {
+			if i == 2 {
 				return nil
 			}
 			if err := r.Bind(ctx, tx, "reviewer-2"); err != nil {

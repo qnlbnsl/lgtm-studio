@@ -381,3 +381,31 @@ INSERT INTO task_events (task_id, number, kind, agent_id, by_owner) VALUES ($1, 
 	})
 	return task
 }
+
+func TestImportVerificationKeepsIdleTeam(t *testing.T) {
+	f := newWorkersFixture(t, 4)
+	installStallWatch(t, f, mockStallWatch(nil))
+	team := stallWorker(t, f, webv1.AgentRole_AGENT_ROLE_TEAM_LEAD)
+	f.turnEnd(t, team, team.run, f.record(t, team.agent).GetActiveTurn(), linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	id := recordsID(t)
+	f.apply(t, team.machine, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "UPDATE projects SET import_request_id='request' WHERE id=$1", team.project); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO sprints (id, project_id, repository_id, number, name, goal, priority, phase_id, lane, rank, depends_on, plan, workflow_sha256)
+VALUES ($1,$2,$3,1,'Review','Check.',2,'verify',2,1,'{}','',decode(repeat('00',32),'hex'))`, id, team.project, f.leadReport.repository); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO teams (id,project_id,number,name,sprint_ids) VALUES ($1,$2,1,'Team',ARRAY[$3::text])`, team.agent, team.project, id)
+		return err
+	})
+	now := storetest.Scalar[time.Time](t, f.observer, "SELECT clock_timestamp()")
+	// Exercise the final eligibility check even when another agent caused the sweep.
+	f.apply(t, team.machine, func(ctx context.Context, tx *store.Tx) error {
+		return f.service.watchIdleTeams(ctx, tx, machines.Machine{ID: team.machine}, now.Add(61*time.Minute), stallRules{teamIdle: time.Hour})
+	})
+	f.sweepAt(t, now.Add(61*time.Minute))
+	if f.ownerStopped(t, team.agent) {
+		t.Fatal("ended the preview owner during verification")
+	}
+}

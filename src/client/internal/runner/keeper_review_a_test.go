@@ -182,7 +182,7 @@ func TestKeeperToolRefusalKeepsItsMeaning(t *testing.T) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("the call holds a known secret"))
 	}
 	answer := answerOnce(t, r, l, link, keeperSide, newToolCallID())
-	if answer.GetUnavailable() != nil || answer.GetResponse().GetRefusal().GetSentence() != errToolsRefused.Error() {
+	if answer.GetUnavailable() != nil || !strings.Contains(answer.GetResponse().GetRefusal().GetSentence(), "arguments") {
 		t.Fatalf("a final refusal reached the keeper as %v", answer)
 	}
 
@@ -774,5 +774,22 @@ func TestKeeperReportNumberedOnceAcrossAnEndBetweenWrites(t *testing.T) {
 	defer done()
 	if err := second.Shutdown(shutdown); err != nil {
 		t.Fatalf("the second client did not end: %v", err)
+	}
+}
+
+func TestToolDiagnosticsDoNotEchoTransportText(t *testing.T) {
+	seen := map[string]bool{}
+	for _, code := range []connect.Code{connect.CodeInvalidArgument, connect.CodeInternal, connect.CodePermissionDenied, connect.CodeFailedPrecondition, connect.CodeResourceExhausted, connect.CodeNotFound, connect.CodeUnimplemented, connect.CodeAlreadyExists} {
+		cause := connect.NewError(code, errors.New("private handler output"))
+		msg := toolRelayError(fmt.Errorf("wrapped: %w", cause)).Error()
+		if strings.Contains(msg, "private") || seen[msg] || msg == errToolsRefused.Error() {
+			t.Fatalf("ambiguous or unsafe diagnostic for %v: %s", code, msg)
+		}
+		seen[msg] = true
+	}
+	for _, cause := range []error{ErrToolFilterBlocked, ErrToolFilterUnavailable, ErrToolLinkLimit} {
+		if got := toolRelayError(fmt.Errorf("private: %w", cause)); got != cause {
+			t.Errorf("got %v for %v", got, cause)
+		}
 	}
 }

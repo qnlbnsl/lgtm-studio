@@ -117,11 +117,11 @@ func TestImportIndependentInventory(t *testing.T) {
 		save(2)
 		var records strings.Builder
 		tagged := acceptance.Checks("s", "- [design:file.fig] Import\n- [screen:home] Capture", "")
-		digest, err := snapshotWithEvidence(ctx, tx, "p1", tagged, "", &records)
+		digest, err := snapshotWithEvidence(ctx, tx, "p1", "", tagged, "", &records)
 		if err != nil {
 			return err
 		}
-		plain, err := importSnapshot(ctx, tx, "p1", tagged, "")
+		plain, err := importSnapshot(ctx, tx, "p1", "", tagged, "")
 		if err != nil || plain != digest || !strings.Contains(records.String(), "design revision 1") || !strings.Contains(records.String(), "mockups revision 2") || !strings.Contains(reviewRecordInstructions(records.String()), "verify_design") {
 			t.Fatal(records.String(), err)
 		}
@@ -130,6 +130,14 @@ func TestImportIndependentInventory(t *testing.T) {
 		assert("[screens:37] Capture", false)
 		mock.Screens = append(mock.Screens, &linkv1.MockScreenRecord{Id: "copy", Path: "home.html"})
 		save(3)
+		if next, err := importSnapshot(ctx, tx, "p1", "", tagged, ""); err != nil || next != plain {
+			t.Fatal("unrelated page reset review", err)
+		}
+		mock.Screens[0].Note = "new note"
+		save(4)
+		if next, err := importSnapshot(ctx, tx, "p1", "", tagged, ""); err != nil || next == plain {
+			t.Fatal("changed page kept review", err)
+		}
 		assert("[screens:2] Capture", false)
 		return nil
 	})

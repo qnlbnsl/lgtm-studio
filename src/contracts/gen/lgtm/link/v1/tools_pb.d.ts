@@ -1000,6 +1000,13 @@ export declare type StartImportPreviewRequest = Message<"lgtm.link.v1.StartImpor
    * @generated from field: uint32 port = 3;
    */
   port: number;
+
+  /**
+   * Explicitly retry a failed launch after addressing its cause. A status check never restarts it.
+   *
+   * @generated from field: bool retry_failed = 4;
+   */
+  retryFailed: boolean;
 };
 
 /**
@@ -1027,6 +1034,13 @@ export declare type StartImportPreviewResult = Message<"lgtm.link.v1.StartImport
    * @generated from field: string state = 2;
    */
   state: string;
+
+  /**
+   * A bounded, client-screened diagnostic for the launcher when startup failed.
+   *
+   * @generated from field: string diagnostic = 3;
+   */
+  diagnostic: string;
 };
 
 /**
@@ -5905,6 +5919,13 @@ export declare type RunTestsResult = Message<"lgtm.link.v1.RunTestsResult"> & {
    * @generated from field: repeated lgtm.link.v1.TestLegStatus legs = 2;
    */
   legs: TestLegStatus[];
+
+  /**
+   * Present only when returning an existing import baseline.
+   *
+   * @generated from field: string baseline_notice = 3;
+   */
+  baselineNotice: string;
 };
 
 /**

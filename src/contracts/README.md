@@ -401,3 +401,12 @@ The client discovers the local web protocol once per launch.
 It pins the development certificate for an encrypted connection.
 Only a running launch can supply content.
 The server can wait briefly for the same authorized launch to finish starting.
+
+### Import tool profiles and repeated requests
+
+On 2026-12-19, Personal and Connect extended revision 4 with optional fields.
+Fields 94 and 95 of `StartAgent` identify team leads and import workers.
+The server still enforces access for older clients that omit these flags.
+Field 4 of `StartImportPreviewRequest` explicitly retries a failed launch.
+Field 3 of its result reports the failure to the caller.
+Field 3 of `RunTestsResult` identifies an earlier import baseline when no new tests ran.

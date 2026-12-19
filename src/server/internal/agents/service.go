@@ -65,6 +65,8 @@ type Service struct {
 	SeedRestoredSession func(context.Context, *store.Tx, string, *linkv1.AgentStarted) error
 	// workerChanges hears every change of a worker, for the lead's notices.
 	workerChanges WorkerChangeFunc
+	// Direct imports have no parent to receive a worker notice.
+	ContinueImport func(context.Context, *store.Tx, string) error
 	// waitNotices composes the notice of a lead's waiting workers, which the sweep delivers.
 	waitNotices WaitNoticeFunc
 	// roles composes the role instructions of each start. Without it a start carries none.

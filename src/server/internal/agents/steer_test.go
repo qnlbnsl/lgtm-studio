@@ -510,3 +510,25 @@ func (d *steerCommandsDouble) steersOf(lead reportLead) []recordedSteer {
 	}
 	return found
 }
+
+func TestUndeliveredDirectMessageNotifiesSenderOnce(t *testing.T) {
+	f := newSteerFixture(t)
+	recipient := f.idleLead(t, f.connected)
+	sender := f.idleLead(t, f.connected)
+	f.send(t, recipient, "Begin.", 2, 2)
+	f.apply(t, recipient.machine, func(ctx context.Context, tx *store.Tx) error {
+		_, err := f.service.DeliverMessage(ctx, tx, recipient.machine, recipient.agent, MessageOrigin{Kind: webv1.MessageOrigin_MESSAGE_ORIGIN_AGENT, AgentID: sender.agent}, "Check the page.")
+		if err != nil {
+			return err
+		}
+		for range 2 {
+			if err := withholdWaitingMessages(ctx, tx, recipient.agent); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if n := storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM agent_waiting_notices WHERE lead_id=$1 AND worker_id=$2", sender.agent, recipient.agent); n != 1 {
+		t.Fatalf("got %d notices", n)
+	}
+}

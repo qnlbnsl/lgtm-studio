@@ -271,6 +271,10 @@ message StartAgent {
   // Expose map_find, map_show and map_path, which read the newest saved Architecture map of the
   // agent's repository with the owner's consent. True for a lead, a team lead and a builder only.
   bool map_tools = 93;
+  // Narrow the lead set for a team lead. The server checks the stored role independently.
+  bool team_lead = 94;
+  // Omit owner-only tools for workers in an import project.
+  bool import_worker = 95;
 }
 
 // AgentRunMode is how the client runs a harness for one start. The interactive run mode slice.

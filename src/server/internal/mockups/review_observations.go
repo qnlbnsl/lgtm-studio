@@ -77,7 +77,11 @@ func (s *Service) savePreviewObservation(ctx context.Context, key previewAttempt
 			return err
 		}
 		if report == nil {
-			_, err := tx.Exec(ctx, "UPDATE import_reviews SET browser_blocked=1 WHERE worker_id=$1 AND sprint_id=$2", key.agent, id)
+			block := 1
+			if s.options.ReviewBrowserURL == "" || s.options.Display == nil {
+				block = 2
+			}
+			_, err := tx.Exec(ctx, "UPDATE import_reviews SET browser_blocked=$3 WHERE worker_id=$1 AND sprint_id=$2", key.agent, id, block)
 			return err
 		}
 		target := "screen:" + req.GetScreenId()
@@ -94,7 +98,8 @@ func (s *Service) savePreviewObservation(ctx context.Context, key previewAttempt
  (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,worker_id,observation_sha256,action_sha256,outcome)
  SELECT sprint_id,submission,scope_sha256,$3,$4,$5,$6,worker_id,$7,$8,$9 FROM import_reviews WHERE worker_id=$1 AND sprint_id=$2
  ON CONFLICT (sprint_id,submission,scope_sha256,revision,target,state_name,viewport,action_sha256) DO UPDATE
- SET worker_id=excluded.worker_id,observation_sha256=excluded.observation_sha256,outcome=excluded.outcome`, key.agent, id, key.revision, target, req.GetState(), viewport, oh[:], ah[:], observedOutcome(report, len(req.Clicks)))
+ SET worker_id=excluded.worker_id,observation_sha256=excluded.observation_sha256,outcome=excluded.outcome
+ WHERE excluded.outcome<>'failed' OR import_preview_observations.outcome='failed'`, key.agent, id, key.revision, target, req.GetState(), viewport, oh[:], ah[:], observedOutcome(report, len(req.Clicks)))
 		return err
 	})
 }

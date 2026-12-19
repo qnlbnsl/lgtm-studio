@@ -118,6 +118,14 @@ VALUES ('repository', 'r1', 1, $1, now(), 'save-1'), ('repository', 'r2', 1, $2,
 	// Migration 4 shipped the sizing changes. Its kept copies predate the mockup approval gate.
 	sizingWorkflow := proto.CloneOf(workflow.Shipped().Workflow)
 	sizingWorkflow.Settings.MockupApprovalBeforePlanning = false
+	// Existing copies keep their instructions from before the tool names changed.
+	for _, phase := range sizingWorkflow.Phases {
+		phase.Steps = strings.NewReplacer(
+			"skills and summarize the results", "skills, grades into the model ledger",
+			"run_tests and read_test_run;", "lgtm check;",
+			"Summarize the evidence for each task", "Grade each task, update the model ledger",
+		).Replace(phase.Steps)
+	}
 	workflow.Phase(sizingWorkflow, "plan").Steps = originalPlan
 	design := workflow.Phase(sizingWorkflow, "design")
 	design.Steps = strings.NewReplacer(

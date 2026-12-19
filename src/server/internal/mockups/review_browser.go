@@ -126,7 +126,10 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 		err = loadError(report)
 	}
 	if err != nil {
-		if errors.Is(err, errBusyBrowser) || errors.Is(err, errReviewService) {
+		if errors.Is(err, errBusyBrowser) {
+			return previewUnavailable(err.Error()), nil
+		}
+		if errors.Is(err, errReviewService) {
 			if saved.reviewing {
 				if err := s.savePreviewObservation(ctx, key, t, req, nil); err != nil {
 					return nil, err
@@ -149,10 +152,11 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 		}
 	}
 	fragment, err := json.Marshal(struct {
-		Commit  string          `json:"commit"`
-		Entry   string          `json:"entry"`
-		Browser json.RawMessage `json:"browser"`
-	}{saved.record.Commit, entry, report})
+		Commit      string          `json:"commit"`
+		Entry       string          `json:"entry"`
+		Browser     json.RawMessage `json:"browser"`
+		Observation string          `json:"observation"`
+	}{saved.record.Commit, entry, report, observedOutcome(report, len(req.Clicks))})
 	if err != nil {
 		return nil, err
 	}
@@ -213,8 +217,11 @@ func (s *Service) inspectBrowser(ctx context.Context, t target, handler http.Han
 		return nil, fmt.Errorf("%w The isolated review browser could not be reached. Report the infrastructure issue to the lead.", errReviewService)
 	}
 	defer response.Body.Close()
-	if response.StatusCode == http.StatusServiceUnavailable {
+	if response.StatusCode == http.StatusTooManyRequests {
 		return nil, errBusyBrowser
+	}
+	if response.StatusCode == http.StatusServiceUnavailable {
+		return nil, errReviewService
 	}
 	limit := recordPageBytes
 	if req.Screenshot {
@@ -231,9 +238,9 @@ func (s *Service) ReviewBrowserHealthy(ctx context.Context) bool {
 	if s.options.ReviewBrowserURL == "" || s.options.Display == nil {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.options.ReviewBrowserURL+"/health", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.options.ReviewBrowserURL+"/ready", nil)
 	if err != nil {
 		return false
 	}
