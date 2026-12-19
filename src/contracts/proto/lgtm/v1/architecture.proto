@@ -934,9 +934,11 @@ message ArchitectureFinding {
   string dismissal_id = 9;
 }
 
-// ArchitectureChange is one file that changed since the previous graph or since the last commit.
+// ArchitectureChange is one file that changed since the previous graph or since the last commit,
+// or one route whose handler a task's commit changed.
 message ArchitectureChange {
   string item_id = 1;
+  // The file. For a route, the file of its handler.
   string path = 2;
   // The change in lower case: added, changed, renamed, deleted or uncommitted.
   string change = 3;
@@ -948,6 +950,10 @@ message ArchitectureChange {
   // The note of the changed card that the dedicated agent wrote and the server accepted: what
   // changed on it and why the task needed it. Empty without an accepted note.
   string note = 6;
+  // The route, written as its method and address, when the change is a route; item_id then names
+  // the route. A route is listed only when the newest commit of a task that touched its file
+  // changed the lines of its handler. Empty for a file.
+  string route = 7;
 }
 
 // ArchitectureWork is one task of a team that explains recent changes. Its words come from the

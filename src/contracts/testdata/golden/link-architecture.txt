@@ -110,6 +110,7 @@ message lgtm.link.v1.ArchitectureScanCancel
 message lgtm.link.v1.ArchitectureScanCommit
   1 hash string
   2 paths string repeated
+  3 lines lgtm.link.v1.ArchitectureScanLines repeated
 message lgtm.link.v1.ArchitectureScanEndpoint
   1 id string
   2 kind lgtm.link.v1.ArchitectureEndpointKind
@@ -162,6 +163,9 @@ message lgtm.link.v1.ArchitectureScanImport
   3 files string repeated
   4 external string
   5 unresolved bool
+message lgtm.link.v1.ArchitectureScanLines
+  1 path string
+  2 spans uint32 repeated
 message lgtm.link.v1.ArchitectureScanPackage
   1 id string
   2 name string

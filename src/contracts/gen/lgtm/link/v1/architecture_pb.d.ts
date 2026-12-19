@@ -694,6 +694,15 @@ export declare type ArchitectureScanCommit = Message<"lgtm.link.v1.ArchitectureS
    * @generated from field: repeated string paths = 2;
    */
   paths: string[];
+
+  /**
+   * The lines that the commit changed in its paths, as each file stands after the commit. Only the
+   * newest 100 listed commits carry them, at most 200 files each. A path without an entry has no
+   * line evidence, such as a deleted or a binary file.
+   *
+   * @generated from field: repeated lgtm.link.v1.ArchitectureScanLines lines = 3;
+   */
+  lines: ArchitectureScanLines[];
 };
 
 /**
@@ -701,6 +710,32 @@ export declare type ArchitectureScanCommit = Message<"lgtm.link.v1.ArchitectureS
  * Use `create(ArchitectureScanCommitSchema)` to create a new message.
  */
 export declare const ArchitectureScanCommitSchema: GenMessage<ArchitectureScanCommit>;
+
+/**
+ * ArchitectureScanLines is where one commit changed one file.
+ *
+ * @generated from message lgtm.link.v1.ArchitectureScanLines
+ */
+export declare type ArchitectureScanLines = Message<"lgtm.link.v1.ArchitectureScanLines"> & {
+  /**
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * Pairs of the first and the last changed line, in order, at most 64 pairs. A deletion names the
+   * line before it and the line after it.
+   *
+   * @generated from field: repeated uint32 spans = 2;
+   */
+  spans: number[];
+};
+
+/**
+ * Describes the message lgtm.link.v1.ArchitectureScanLines.
+ * Use `create(ArchitectureScanLinesSchema)` to create a new message.
+ */
+export declare const ArchitectureScanLinesSchema: GenMessage<ArchitectureScanLines>;
 
 /**
  * ArchitectureScanFile is one tracked file.

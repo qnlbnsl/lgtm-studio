@@ -230,6 +230,18 @@ message ArchitectureScanCommit {
   // The paths relative to the checkout's root that the commit added, changed or deleted, at most
   // 2,000. A rename names both paths.
   repeated string paths = 2;
+  // The lines that the commit changed in its paths, as each file stands after the commit. Only the
+  // newest 100 listed commits carry them, at most 200 files each. A path without an entry has no
+  // line evidence, such as a deleted or a binary file.
+  repeated ArchitectureScanLines lines = 3;
+}
+
+// ArchitectureScanLines is where one commit changed one file.
+message ArchitectureScanLines {
+  string path = 1;
+  // Pairs of the first and the last changed line, in order, at most 64 pairs. A deletion names the
+  // line before it and the line after it.
+  repeated uint32 spans = 2;
 }
 
 // ArchitectureFileCategory is what a tracked file is.

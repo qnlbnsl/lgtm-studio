@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 )
 
 // TestScanListsTheCommitsSinceTheScanBefore checks that a scan names the commits between the commit
@@ -49,6 +51,21 @@ func TestScanListsTheCommitsSinceTheScanBefore(t *testing.T) {
 	}
 	if got := commits[1].GetPaths(); !slices.Equal(got, []string{"server/main.go", "server/new file.go"}) {
 		t.Errorf("the second commit names %v", got)
+	}
+	// Each commit names the lines that it changed, as the file stands after it. A deleted file has
+	// no lines, and a file outside the checkout's folder is not named.
+	lines := func(c *linkv1.ArchitectureScanCommit) map[string][]uint32 {
+		out := map[string][]uint32{}
+		for _, l := range c.GetLines() {
+			out[l.GetPath()] = l.GetSpans()
+		}
+		return out
+	}
+	if got := lines(commits[1]); len(got) != 2 || !slices.Equal(got["server/main.go"], []uint32{2, 3}) || !slices.Equal(got["server/new file.go"], []uint32{1, 1}) {
+		t.Errorf("the second commit changed the lines %v", got)
+	}
+	if got := lines(commits[0]); len(got) != 1 || !slices.Equal(got["docs/b.md"], []uint32{1, 1}) {
+		t.Errorf("the rename changed the lines %v", got)
 	}
 
 	for _, wrong := range []string{"", "HEAD~1", "--output=/tmp/x", strings.Repeat("0", 40), third} {

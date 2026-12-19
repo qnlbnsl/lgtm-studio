@@ -2447,7 +2447,8 @@ export declare type ArchitectureFinding = Message<"lgtm.v1.ArchitectureFinding">
 export declare const ArchitectureFindingSchema: GenMessage<ArchitectureFinding>;
 
 /**
- * ArchitectureChange is one file that changed since the previous graph or since the last commit.
+ * ArchitectureChange is one file that changed since the previous graph or since the last commit,
+ * or one route whose handler a task's commit changed.
  *
  * @generated from message lgtm.v1.ArchitectureChange
  */
@@ -2458,6 +2459,8 @@ export declare type ArchitectureChange = Message<"lgtm.v1.ArchitectureChange"> &
   itemId: string;
 
   /**
+   * The file. For a route, the file of its handler.
+   *
    * @generated from field: string path = 2;
    */
   path: string;
@@ -2491,6 +2494,15 @@ export declare type ArchitectureChange = Message<"lgtm.v1.ArchitectureChange"> &
    * @generated from field: string note = 6;
    */
   note: string;
+
+  /**
+   * The route, written as its method and address, when the change is a route; item_id then names
+   * the route. A route is listed only when the newest commit of a task that touched its file
+   * changed the lines of its handler. Empty for a file.
+   *
+   * @generated from field: string route = 7;
+   */
+  route: string;
 };
 
 /**
