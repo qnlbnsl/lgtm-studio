@@ -7481,20 +7481,25 @@ func (x *ArchitectureSystemPart) GetMissing() bool {
 	return false
 }
 
-// ArchitectureSystemCall is one web request of a repository that an endpoint of another repository
-// answers by the matching rule of a single repository.
+// ArchitectureSystemCall is one call of a repository that another repository answers. A web request
+// meets an endpoint by the matching rule of a single repository. A remote procedure call meets a
+// handler only when both name the same full procedure, such as /shop.v1.OrderService/PlaceOrder.
 type ArchitectureSystemCall struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The file and the line of the request in the calling repository.
+	// The file and the line of the call in the calling repository.
 	Path string `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
 	Line uint32 `protobuf:"varint,2,opt,name=line,proto3" json:"line,omitempty"`
-	// The method and the address as the source writes them.
+	// The method and the address as the source writes them. The method is empty for a remote call.
 	Method  string `protobuf:"bytes,3,opt,name=method,proto3" json:"method,omitempty"`
 	Address string `protobuf:"bytes,4,opt,name=address,proto3" json:"address,omitempty"`
 	// The endpoint item in the graph of the answering repository, such as `e:POST /orders`.
 	Endpoint string `protobuf:"bytes,5,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
-	// How the addresses met, in lower case: exact, pattern or name.
-	Match         string `protobuf:"bytes,6,opt,name=match,proto3" json:"match,omitempty"`
+	// How the addresses met, in lower case: exact, pattern or name. A remote procedure call meets
+	// its handler only exactly.
+	Match string `protobuf:"bytes,6,opt,name=match,proto3" json:"match,omitempty"`
+	// The full name of the remote procedure, such as /shop.v1.OrderService/PlaceOrder. Empty for a
+	// web request.
+	Procedure     string `protobuf:"bytes,7,opt,name=procedure,proto3" json:"procedure,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7571,8 +7576,16 @@ func (x *ArchitectureSystemCall) GetMatch() string {
 	return ""
 }
 
+func (x *ArchitectureSystemCall) GetProcedure() string {
+	if x != nil {
+		return x.Procedure
+	}
+	return ""
+}
+
 // ArchitectureSystemLink is one arrow between the system views of two repositories. It gathers
-// every request from one card of the calling repository to one card of the answering repository.
+// every call of one kind from one card of the calling repository to one card of the answering
+// repository.
 type ArchitectureSystemLink struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	FromRepositoryId string                 `protobuf:"bytes,1,opt,name=from_repository_id,json=fromRepositoryId,proto3" json:"from_repository_id,omitempty"`
@@ -7584,12 +7597,16 @@ type ArchitectureSystemLink struct {
 	To string `protobuf:"bytes,4,opt,name=to,proto3" json:"to,omitempty"`
 	// Always ARCHITECTURE_BASIS_INFERRED: no scan observed a connection between two repositories.
 	Basis ArchitectureBasis `protobuf:"varint,5,opt,name=basis,proto3,enum=lgtm.v1.ArchitectureBasis" json:"basis,omitempty"`
-	// The method and the address of the first request, such as POST /orders.
+	// The method and the address of the first web request, such as POST /orders, or the short name
+	// of the procedure, such as OrderService.PlaceOrder.
 	Label string `protobuf:"bytes,6,opt,name=label,proto3" json:"label,omitempty"`
-	// The number of requests.
+	// The number of calls.
 	Connections uint32 `protobuf:"varint,7,opt,name=connections,proto3" json:"connections,omitempty"`
-	// The requests, at most 20.
-	Calls         []*ArchitectureSystemCall `protobuf:"bytes,8,rep,name=calls,proto3" json:"calls,omitempty"`
+	// The calls, at most 20.
+	Calls []*ArchitectureSystemCall `protobuf:"bytes,8,rep,name=calls,proto3" json:"calls,omitempty"`
+	// ARCHITECTURE_LINK_KIND_HTTP for web requests, or ARCHITECTURE_LINK_KIND_RPC for remote
+	// procedure calls.
+	Kind          ArchitectureLinkKind `protobuf:"varint,9,opt,name=kind,proto3,enum=lgtm.v1.ArchitectureLinkKind" json:"kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7678,6 +7695,13 @@ func (x *ArchitectureSystemLink) GetCalls() []*ArchitectureSystemCall {
 		return x.Calls
 	}
 	return nil
+}
+
+func (x *ArchitectureSystemLink) GetKind() ArchitectureLinkKind {
+	if x != nil {
+		return x.Kind
+	}
+	return ArchitectureLinkKind_ARCHITECTURE_LINK_KIND_UNSPECIFIED
 }
 
 // ArchitectureSystem is the combined view of several repositories.
@@ -8341,14 +8365,15 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\rrepository_id\x18\x01 \x01(\tR\frepositoryId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x120\n" +
 	"\x05board\x18\x03 \x01(\v2\x1a.lgtm.v1.ArchitectureBoardR\x05board\x12\x18\n" +
-	"\amissing\x18\x04 \x01(\bR\amissing\"\xa4\x01\n" +
+	"\amissing\x18\x04 \x01(\bR\amissing\"\xc2\x01\n" +
 	"\x16ArchitectureSystemCall\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04line\x18\x02 \x01(\rR\x04line\x12\x16\n" +
 	"\x06method\x18\x03 \x01(\tR\x06method\x12\x18\n" +
 	"\aaddress\x18\x04 \x01(\tR\aaddress\x12\x1a\n" +
 	"\bendpoint\x18\x05 \x01(\tR\bendpoint\x12\x14\n" +
-	"\x05match\x18\x06 \x01(\tR\x05match\"\xb5\x02\n" +
+	"\x05match\x18\x06 \x01(\tR\x05match\x12\x1c\n" +
+	"\tprocedure\x18\a \x01(\tR\tprocedure\"\xe8\x02\n" +
 	"\x16ArchitectureSystemLink\x12,\n" +
 	"\x12from_repository_id\x18\x01 \x01(\tR\x10fromRepositoryId\x12\x12\n" +
 	"\x04from\x18\x02 \x01(\tR\x04from\x12(\n" +
@@ -8357,7 +8382,8 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x05basis\x18\x05 \x01(\x0e2\x1a.lgtm.v1.ArchitectureBasisR\x05basis\x12\x14\n" +
 	"\x05label\x18\x06 \x01(\tR\x05label\x12 \n" +
 	"\vconnections\x18\a \x01(\rR\vconnections\x125\n" +
-	"\x05calls\x18\b \x03(\v2\x1f.lgtm.v1.ArchitectureSystemCallR\x05calls\"\x82\x01\n" +
+	"\x05calls\x18\b \x03(\v2\x1f.lgtm.v1.ArchitectureSystemCallR\x05calls\x121\n" +
+	"\x04kind\x18\t \x01(\x0e2\x1d.lgtm.v1.ArchitectureLinkKindR\x04kind\"\x82\x01\n" +
 	"\x12ArchitectureSystem\x125\n" +
 	"\x05parts\x18\x01 \x03(\v2\x1f.lgtm.v1.ArchitectureSystemPartR\x05parts\x125\n" +
 	"\x05links\x18\x02 \x03(\v2\x1f.lgtm.v1.ArchitectureSystemLinkR\x05links\"T\n" +
@@ -8714,50 +8740,51 @@ var file_lgtm_v1_architecture_proto_depIdxs = []int32{
 	43,  // 115: lgtm.v1.ArchitectureSystemPart.board:type_name -> lgtm.v1.ArchitectureBoard
 	8,   // 116: lgtm.v1.ArchitectureSystemLink.basis:type_name -> lgtm.v1.ArchitectureBasis
 	90,  // 117: lgtm.v1.ArchitectureSystemLink.calls:type_name -> lgtm.v1.ArchitectureSystemCall
-	89,  // 118: lgtm.v1.ArchitectureSystem.parts:type_name -> lgtm.v1.ArchitectureSystemPart
-	91,  // 119: lgtm.v1.ArchitectureSystem.links:type_name -> lgtm.v1.ArchitectureSystemLink
-	92,  // 120: lgtm.v1.GetArchitectureSystemResponse.system:type_name -> lgtm.v1.ArchitectureSystem
-	29,  // 121: lgtm.v1.ArchitectureService.WatchArchitecture:input_type -> lgtm.v1.WatchArchitectureRequest
-	32,  // 122: lgtm.v1.ArchitectureService.EstimateArchitectureAnalysis:input_type -> lgtm.v1.EstimateArchitectureAnalysisRequest
-	35,  // 123: lgtm.v1.ArchitectureService.StartArchitectureAnalysis:input_type -> lgtm.v1.StartArchitectureAnalysisRequest
-	37,  // 124: lgtm.v1.ArchitectureService.CancelArchitectureAnalysis:input_type -> lgtm.v1.CancelArchitectureAnalysisRequest
-	44,  // 125: lgtm.v1.ArchitectureService.GetArchitectureGraph:input_type -> lgtm.v1.GetArchitectureGraphRequest
-	59,  // 126: lgtm.v1.ArchitectureService.GetArchitectureBoard:input_type -> lgtm.v1.GetArchitectureBoardRequest
-	61,  // 127: lgtm.v1.ArchitectureService.GetArchitectureItem:input_type -> lgtm.v1.GetArchitectureItemRequest
-	65,  // 128: lgtm.v1.ArchitectureService.GetArchitectureConnection:input_type -> lgtm.v1.GetArchitectureConnectionRequest
-	68,  // 129: lgtm.v1.ArchitectureService.SearchArchitecture:input_type -> lgtm.v1.SearchArchitectureRequest
-	71,  // 130: lgtm.v1.ArchitectureService.TraceArchitecturePath:input_type -> lgtm.v1.TraceArchitecturePathRequest
-	73,  // 131: lgtm.v1.ArchitectureService.SaveArchitectureCorrection:input_type -> lgtm.v1.SaveArchitectureCorrectionRequest
-	75,  // 132: lgtm.v1.ArchitectureService.RemoveArchitectureCorrection:input_type -> lgtm.v1.RemoveArchitectureCorrectionRequest
-	77,  // 133: lgtm.v1.ArchitectureService.AskArchitecture:input_type -> lgtm.v1.AskArchitectureRequest
-	80,  // 134: lgtm.v1.ArchitectureService.ExportArchitecture:input_type -> lgtm.v1.ExportArchitectureRequest
-	27,  // 135: lgtm.v1.ArchitectureService.SetArchitectureMapForAgents:input_type -> lgtm.v1.SetArchitectureMapForAgentsRequest
-	88,  // 136: lgtm.v1.ArchitectureService.GetArchitectureSystem:input_type -> lgtm.v1.GetArchitectureSystemRequest
-	23,  // 137: lgtm.v1.ArchitectureService.StartArchitectureBlueprint:input_type -> lgtm.v1.StartArchitectureBlueprintRequest
-	25,  // 138: lgtm.v1.ArchitectureService.UndoArchitectureBlueprint:input_type -> lgtm.v1.UndoArchitectureBlueprintRequest
-	31,  // 139: lgtm.v1.ArchitectureService.WatchArchitecture:output_type -> lgtm.v1.WatchArchitectureResponse
-	34,  // 140: lgtm.v1.ArchitectureService.EstimateArchitectureAnalysis:output_type -> lgtm.v1.EstimateArchitectureAnalysisResponse
-	36,  // 141: lgtm.v1.ArchitectureService.StartArchitectureAnalysis:output_type -> lgtm.v1.StartArchitectureAnalysisResponse
-	38,  // 142: lgtm.v1.ArchitectureService.CancelArchitectureAnalysis:output_type -> lgtm.v1.CancelArchitectureAnalysisResponse
-	58,  // 143: lgtm.v1.ArchitectureService.GetArchitectureGraph:output_type -> lgtm.v1.GetArchitectureGraphResponse
-	60,  // 144: lgtm.v1.ArchitectureService.GetArchitectureBoard:output_type -> lgtm.v1.GetArchitectureBoardResponse
-	64,  // 145: lgtm.v1.ArchitectureService.GetArchitectureItem:output_type -> lgtm.v1.GetArchitectureItemResponse
-	67,  // 146: lgtm.v1.ArchitectureService.GetArchitectureConnection:output_type -> lgtm.v1.GetArchitectureConnectionResponse
-	70,  // 147: lgtm.v1.ArchitectureService.SearchArchitecture:output_type -> lgtm.v1.SearchArchitectureResponse
-	72,  // 148: lgtm.v1.ArchitectureService.TraceArchitecturePath:output_type -> lgtm.v1.TraceArchitecturePathResponse
-	74,  // 149: lgtm.v1.ArchitectureService.SaveArchitectureCorrection:output_type -> lgtm.v1.SaveArchitectureCorrectionResponse
-	76,  // 150: lgtm.v1.ArchitectureService.RemoveArchitectureCorrection:output_type -> lgtm.v1.RemoveArchitectureCorrectionResponse
-	78,  // 151: lgtm.v1.ArchitectureService.AskArchitecture:output_type -> lgtm.v1.AskArchitectureResponse
-	81,  // 152: lgtm.v1.ArchitectureService.ExportArchitecture:output_type -> lgtm.v1.ExportArchitectureResponse
-	28,  // 153: lgtm.v1.ArchitectureService.SetArchitectureMapForAgents:output_type -> lgtm.v1.SetArchitectureMapForAgentsResponse
-	93,  // 154: lgtm.v1.ArchitectureService.GetArchitectureSystem:output_type -> lgtm.v1.GetArchitectureSystemResponse
-	24,  // 155: lgtm.v1.ArchitectureService.StartArchitectureBlueprint:output_type -> lgtm.v1.StartArchitectureBlueprintResponse
-	26,  // 156: lgtm.v1.ArchitectureService.UndoArchitectureBlueprint:output_type -> lgtm.v1.UndoArchitectureBlueprintResponse
-	139, // [139:157] is the sub-list for method output_type
-	121, // [121:139] is the sub-list for method input_type
-	121, // [121:121] is the sub-list for extension type_name
-	121, // [121:121] is the sub-list for extension extendee
-	0,   // [0:121] is the sub-list for field type_name
+	7,   // 118: lgtm.v1.ArchitectureSystemLink.kind:type_name -> lgtm.v1.ArchitectureLinkKind
+	89,  // 119: lgtm.v1.ArchitectureSystem.parts:type_name -> lgtm.v1.ArchitectureSystemPart
+	91,  // 120: lgtm.v1.ArchitectureSystem.links:type_name -> lgtm.v1.ArchitectureSystemLink
+	92,  // 121: lgtm.v1.GetArchitectureSystemResponse.system:type_name -> lgtm.v1.ArchitectureSystem
+	29,  // 122: lgtm.v1.ArchitectureService.WatchArchitecture:input_type -> lgtm.v1.WatchArchitectureRequest
+	32,  // 123: lgtm.v1.ArchitectureService.EstimateArchitectureAnalysis:input_type -> lgtm.v1.EstimateArchitectureAnalysisRequest
+	35,  // 124: lgtm.v1.ArchitectureService.StartArchitectureAnalysis:input_type -> lgtm.v1.StartArchitectureAnalysisRequest
+	37,  // 125: lgtm.v1.ArchitectureService.CancelArchitectureAnalysis:input_type -> lgtm.v1.CancelArchitectureAnalysisRequest
+	44,  // 126: lgtm.v1.ArchitectureService.GetArchitectureGraph:input_type -> lgtm.v1.GetArchitectureGraphRequest
+	59,  // 127: lgtm.v1.ArchitectureService.GetArchitectureBoard:input_type -> lgtm.v1.GetArchitectureBoardRequest
+	61,  // 128: lgtm.v1.ArchitectureService.GetArchitectureItem:input_type -> lgtm.v1.GetArchitectureItemRequest
+	65,  // 129: lgtm.v1.ArchitectureService.GetArchitectureConnection:input_type -> lgtm.v1.GetArchitectureConnectionRequest
+	68,  // 130: lgtm.v1.ArchitectureService.SearchArchitecture:input_type -> lgtm.v1.SearchArchitectureRequest
+	71,  // 131: lgtm.v1.ArchitectureService.TraceArchitecturePath:input_type -> lgtm.v1.TraceArchitecturePathRequest
+	73,  // 132: lgtm.v1.ArchitectureService.SaveArchitectureCorrection:input_type -> lgtm.v1.SaveArchitectureCorrectionRequest
+	75,  // 133: lgtm.v1.ArchitectureService.RemoveArchitectureCorrection:input_type -> lgtm.v1.RemoveArchitectureCorrectionRequest
+	77,  // 134: lgtm.v1.ArchitectureService.AskArchitecture:input_type -> lgtm.v1.AskArchitectureRequest
+	80,  // 135: lgtm.v1.ArchitectureService.ExportArchitecture:input_type -> lgtm.v1.ExportArchitectureRequest
+	27,  // 136: lgtm.v1.ArchitectureService.SetArchitectureMapForAgents:input_type -> lgtm.v1.SetArchitectureMapForAgentsRequest
+	88,  // 137: lgtm.v1.ArchitectureService.GetArchitectureSystem:input_type -> lgtm.v1.GetArchitectureSystemRequest
+	23,  // 138: lgtm.v1.ArchitectureService.StartArchitectureBlueprint:input_type -> lgtm.v1.StartArchitectureBlueprintRequest
+	25,  // 139: lgtm.v1.ArchitectureService.UndoArchitectureBlueprint:input_type -> lgtm.v1.UndoArchitectureBlueprintRequest
+	31,  // 140: lgtm.v1.ArchitectureService.WatchArchitecture:output_type -> lgtm.v1.WatchArchitectureResponse
+	34,  // 141: lgtm.v1.ArchitectureService.EstimateArchitectureAnalysis:output_type -> lgtm.v1.EstimateArchitectureAnalysisResponse
+	36,  // 142: lgtm.v1.ArchitectureService.StartArchitectureAnalysis:output_type -> lgtm.v1.StartArchitectureAnalysisResponse
+	38,  // 143: lgtm.v1.ArchitectureService.CancelArchitectureAnalysis:output_type -> lgtm.v1.CancelArchitectureAnalysisResponse
+	58,  // 144: lgtm.v1.ArchitectureService.GetArchitectureGraph:output_type -> lgtm.v1.GetArchitectureGraphResponse
+	60,  // 145: lgtm.v1.ArchitectureService.GetArchitectureBoard:output_type -> lgtm.v1.GetArchitectureBoardResponse
+	64,  // 146: lgtm.v1.ArchitectureService.GetArchitectureItem:output_type -> lgtm.v1.GetArchitectureItemResponse
+	67,  // 147: lgtm.v1.ArchitectureService.GetArchitectureConnection:output_type -> lgtm.v1.GetArchitectureConnectionResponse
+	70,  // 148: lgtm.v1.ArchitectureService.SearchArchitecture:output_type -> lgtm.v1.SearchArchitectureResponse
+	72,  // 149: lgtm.v1.ArchitectureService.TraceArchitecturePath:output_type -> lgtm.v1.TraceArchitecturePathResponse
+	74,  // 150: lgtm.v1.ArchitectureService.SaveArchitectureCorrection:output_type -> lgtm.v1.SaveArchitectureCorrectionResponse
+	76,  // 151: lgtm.v1.ArchitectureService.RemoveArchitectureCorrection:output_type -> lgtm.v1.RemoveArchitectureCorrectionResponse
+	78,  // 152: lgtm.v1.ArchitectureService.AskArchitecture:output_type -> lgtm.v1.AskArchitectureResponse
+	81,  // 153: lgtm.v1.ArchitectureService.ExportArchitecture:output_type -> lgtm.v1.ExportArchitectureResponse
+	28,  // 154: lgtm.v1.ArchitectureService.SetArchitectureMapForAgents:output_type -> lgtm.v1.SetArchitectureMapForAgentsResponse
+	93,  // 155: lgtm.v1.ArchitectureService.GetArchitectureSystem:output_type -> lgtm.v1.GetArchitectureSystemResponse
+	24,  // 156: lgtm.v1.ArchitectureService.StartArchitectureBlueprint:output_type -> lgtm.v1.StartArchitectureBlueprintResponse
+	26,  // 157: lgtm.v1.ArchitectureService.UndoArchitectureBlueprint:output_type -> lgtm.v1.UndoArchitectureBlueprintResponse
+	140, // [140:158] is the sub-list for method output_type
+	122, // [122:140] is the sub-list for method input_type
+	122, // [122:122] is the sub-list for extension type_name
+	122, // [122:122] is the sub-list for extension extendee
+	0,   // [0:122] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_v1_architecture_proto_init() }

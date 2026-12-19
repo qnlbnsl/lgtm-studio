@@ -3649,14 +3649,15 @@ export declare type ArchitectureSystemPart = Message<"lgtm.v1.ArchitectureSystem
 export declare const ArchitectureSystemPartSchema: GenMessage<ArchitectureSystemPart>;
 
 /**
- * ArchitectureSystemCall is one web request of a repository that an endpoint of another repository
- * answers by the matching rule of a single repository.
+ * ArchitectureSystemCall is one call of a repository that another repository answers. A web request
+ * meets an endpoint by the matching rule of a single repository. A remote procedure call meets a
+ * handler only when both name the same full procedure, such as /shop.v1.OrderService/PlaceOrder.
  *
  * @generated from message lgtm.v1.ArchitectureSystemCall
  */
 export declare type ArchitectureSystemCall = Message<"lgtm.v1.ArchitectureSystemCall"> & {
   /**
-   * The file and the line of the request in the calling repository.
+   * The file and the line of the call in the calling repository.
    *
    * @generated from field: string path = 1;
    */
@@ -3668,7 +3669,7 @@ export declare type ArchitectureSystemCall = Message<"lgtm.v1.ArchitectureSystem
   line: number;
 
   /**
-   * The method and the address as the source writes them.
+   * The method and the address as the source writes them. The method is empty for a remote call.
    *
    * @generated from field: string method = 3;
    */
@@ -3687,11 +3688,20 @@ export declare type ArchitectureSystemCall = Message<"lgtm.v1.ArchitectureSystem
   endpoint: string;
 
   /**
-   * How the addresses met, in lower case: exact, pattern or name.
+   * How the addresses met, in lower case: exact, pattern or name. A remote procedure call meets
+   * its handler only exactly.
    *
    * @generated from field: string match = 6;
    */
   match: string;
+
+  /**
+   * The full name of the remote procedure, such as /shop.v1.OrderService/PlaceOrder. Empty for a
+   * web request.
+   *
+   * @generated from field: string procedure = 7;
+   */
+  procedure: string;
 };
 
 /**
@@ -3702,7 +3712,8 @@ export declare const ArchitectureSystemCallSchema: GenMessage<ArchitectureSystem
 
 /**
  * ArchitectureSystemLink is one arrow between the system views of two repositories. It gathers
- * every request from one card of the calling repository to one card of the answering repository.
+ * every call of one kind from one card of the calling repository to one card of the answering
+ * repository.
  *
  * @generated from message lgtm.v1.ArchitectureSystemLink
  */
@@ -3740,25 +3751,34 @@ export declare type ArchitectureSystemLink = Message<"lgtm.v1.ArchitectureSystem
   basis: ArchitectureBasis;
 
   /**
-   * The method and the address of the first request, such as POST /orders.
+   * The method and the address of the first web request, such as POST /orders, or the short name
+   * of the procedure, such as OrderService.PlaceOrder.
    *
    * @generated from field: string label = 6;
    */
   label: string;
 
   /**
-   * The number of requests.
+   * The number of calls.
    *
    * @generated from field: uint32 connections = 7;
    */
   connections: number;
 
   /**
-   * The requests, at most 20.
+   * The calls, at most 20.
    *
    * @generated from field: repeated lgtm.v1.ArchitectureSystemCall calls = 8;
    */
   calls: ArchitectureSystemCall[];
+
+  /**
+   * ARCHITECTURE_LINK_KIND_HTTP for web requests, or ARCHITECTURE_LINK_KIND_RPC for remote
+   * procedure calls.
+   *
+   * @generated from field: lgtm.v1.ArchitectureLinkKind kind = 9;
+   */
+  kind: ArchitectureLinkKind;
 };
 
 /**

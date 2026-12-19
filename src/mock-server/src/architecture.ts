@@ -36,7 +36,7 @@ import {
   ArchitectureExportFormat, ArchitectureService, type ArchitectureCorrection,
 } from '@lgtm/api/architecture';
 import { fixtureGraph, type GraphFixture } from './architecture-fixture.ts';
-import { buildGraph, graphBuilder, MAX_FOCUSED_CARDS, stepAt, type Correction, type Flow, type GraphInfo, type GraphModel, type GraphReader, type GraphSummary, type TourStop, type WebFacts } from './architecture-graph.ts';
+import { buildGraph, graphBuilder, MAX_FOCUSED_CARDS, stepAt, type Correction, type Flow, type GraphInfo, type GraphModel, type GraphReader, type GraphSummary, type TourStop, type SystemFacts } from './architecture-graph.ts';
 import { pageData } from './architecture-page-data.ts';
 import { fieldnotesModel } from './architecture-sample.ts';
 import { requestSegments, route, score } from './web-address.ts';
@@ -603,7 +603,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
           const repo = repoOf(id), saved = repo.graphs[0];
           if (!saved) return { part: { repositoryId: id, name: repo.name, missing: true }, facts: undefined };
           const board = saved.reader().board('', 0, [], []);
-          return { part: { repositoryId: id, name: repo.name, missing: false, board: board && { ...board, graphId: saved.id } }, facts: saved.reader().webFacts() };
+          return { part: { repositoryId: id, name: repo.name, missing: false, board: board && { ...board, graphId: saved.id } }, facts: saved.reader().systemFacts() };
         });
         return out({ system: { parts: parts.map((one) => one.part), links: systemLinks(parts) } });
       },
@@ -806,23 +806,47 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
 export type SampleArchitecture = ReturnType<typeof sampleArchitecture>;
 
 interface SystemLink {
-  fromRepositoryId: string; from: string; toRepositoryId: string; to: string; basis: Basis; label: string; connections: number;
-  calls: { path: string; line: number; method: string; address: string; endpoint: string; match: string }[];
+  fromRepositoryId: string; from: string; toRepositoryId: string; to: string; basis: Basis; label: string; connections: number; kind: LinkKind;
+  calls: { path: string; line: number; method: string; address: string; endpoint: string; match: string; procedure: string }[];
 }
 
 /**
- * Joins the unanswered requests of each repository with the endpoints of the others, as the Go server does. A request
- * goes to the endpoint of the highest rank among the other repositories, and the repository named first wins a tie.
- * Every such link is inferred, because no scan observed it.
+ * Joins the unanswered calls of each repository with what the others answer, as the Go server does. A remote procedure
+ * call goes to the one handler of the same full procedure among the other repositories, and stays unlinked when two
+ * repositories handle it. A web request goes to the endpoint of the highest rank among the other repositories, and the
+ * repository named first wins a tie. Every such link is inferred, because no scan observed it.
  */
-function systemLinks(parts: { part: { repositoryId: string }; facts: WebFacts | undefined }[]): SystemLink[] {
+function systemLinks(parts: { part: { repositoryId: string }; facts: SystemFacts | undefined }[]): SystemLink[] {
   const links: SystemLink[] = [];
   const index = new Map<string, SystemLink>();
+  const add = (kind: LinkKind, fromId: string, from: string, toId: string, to: string, label: string, call: SystemLink['calls'][number]) => {
+    const key = [kind, fromId, from, toId, to].join('\u0000');
+    let link = index.get(key);
+    if (!link) {
+      link = { fromRepositoryId: fromId, from, toRepositoryId: toId, to, basis: Basis.INFERRED, label, connections: 0, kind, calls: [] };
+      index.set(key, link);
+      links.push(link);
+    }
+    link.connections++;
+    if (link.calls.length < 20) link.calls.push(call);
+  };
+  const sent = new Set<string>();
+  parts.forEach((caller, from) => {
+    for (const call of caller.facts?.calls ?? []) {
+      const found = parts.flatMap((answerer, to) => (to === from ? [] : (answerer.facts?.handlers ?? []).filter((one) => one.procedure === call.procedure).map((handler) => ({ to, handler }))));
+      if (found.length !== 1) continue;
+      const { to, handler } = found[0]!;
+      sent.add([from, call.path, call.line].join('\u0000'));
+      add(LinkKind.RPC, caller.part.repositoryId, call.card, parts[to]!.part.repositoryId, handler.card, handler.label,
+        { path: call.path, line: call.line, method: '', address: call.address, endpoint: handler.item, match: 'exact', procedure: call.procedure });
+    }
+  });
   parts.forEach((caller, from) => {
     for (const request of caller.facts?.requests ?? []) {
+      if (sent.has([from, request.path, request.line].join('\u0000'))) continue;
       const segments = requestSegments(request.address);
       const method = request.method.toUpperCase();
-      let best: { at: number; endpoint: WebFacts['endpoints'][number]; quality: string; rank: number } | undefined;
+      let best: { at: number; endpoint: SystemFacts['endpoints'][number]; quality: string; rank: number } | undefined;
       parts.forEach((answerer, to) => {
         if (to === from) return;
         for (const endpoint of answerer.facts?.endpoints ?? []) {
@@ -831,16 +855,8 @@ function systemLinks(parts: { part: { repositoryId: string }; facts: WebFacts | 
         }
       });
       if (!best) continue;
-      const fromId = caller.part.repositoryId, toId = parts[best.at]!.part.repositoryId;
-      const key = [fromId, request.card, toId, best.endpoint.card].join('\u0000');
-      let link = index.get(key);
-      if (!link) {
-        link = { fromRepositoryId: fromId, from: request.card, toRepositoryId: toId, to: best.endpoint.card, basis: Basis.INFERRED, label: best.endpoint.label, connections: 0, calls: [] };
-        index.set(key, link);
-        links.push(link);
-      }
-      link.connections++;
-      if (link.calls.length < 20) link.calls.push({ path: request.path, line: request.line, method, address: request.address, endpoint: best.endpoint.item, match: best.quality });
+      add(LinkKind.HTTP, caller.part.repositoryId, request.card, parts[best.at]!.part.repositoryId, best.endpoint.card, best.endpoint.label,
+        { path: request.path, line: request.line, method, address: request.address, endpoint: best.endpoint.item, match: best.quality, procedure: '' });
     }
   });
   return links;

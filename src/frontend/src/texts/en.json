@@ -7382,12 +7382,11 @@
   "architecture.system.title": "{names}",
   "architecture.system.alone": "Show {name} alone",
   "architecture.system.missing": "No saved graph",
-  "architecture.system.links": "Between repositories",
-  "architecture.system.no_links": "No request of one repository meets an endpoint of another.",
-  "architecture.system.requests": {
-    "one": "{count} request",
-    "other": "{count} requests"
-  },
+  "architecture.system.no_links": "No call of one repository meets what another repository answers.",
+  "architecture.system.open_board": "Open the board of {name}",
+  "architecture.system.close": "Close details",
+  "architecture.system.reason.http": "The address of the request meets the endpoint of the other repository by a {match} match.",
+  "architecture.system.reason.rpc": "Both repositories name the procedure {procedure}.",
   "architecture.board.card.planned": "Planned",
   "architecture.blueprint.plan": "Plan a blueprint",
   "architecture.blueprint.title": "Plan a blueprint",

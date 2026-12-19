@@ -45,7 +45,7 @@ import { answerPointers, boardOf, findingPointers, fixRequest, cardsOn, chainOf,
 import { BlueprintPanel, buildRequest, type StartBlueprint } from './blueprint';
 import { goBack, guided, HOME, lead, LISTS, moveTo, placeAddress, readPlace, settle, TRACED, WHOLE_ANSWER, type PanelName, type Place } from './place';
 import { EndedPanel, FreshnessStrip, IncompleteStrip, JobStrip, RunningPanel, StartPanel, type StartAnalysis } from './start';
-import { SystemView, ViewWithMenu, withAddress, withOf, type Choice } from './system';
+import { GROUP, groupAddress, SystemView, ViewWithMenu, withAddress, withOf, type Choice } from './system';
 import '../../css/architecture.css';
 
 const missing = (error: unknown): boolean => ConnectError.from(error).code === Code.NotFound;
@@ -213,7 +213,8 @@ export function ArchitecturePage({ s, project }: { s: State; project: Project })
       : phase === 'start' ? <>{offer}<StartPanel s={s} scope={scope} repositoryId={repositoryId} busy={busy} error={jobError} onStart={start} /></>
       : phase === 'running' ? <RunningPanel job={state.job!} cancelling={cancelling} onCancel={cancel} notice={jobNotice} />
       : phase === 'ended' ? <>{offer}<EndedPanel s={s} scope={scope} repositoryId={repositoryId} busy={busy} error={jobError} onStart={start} job={state.job!} /></>
-      : together.length ? <SystemView scope={scope} repositoryIds={[repositoryId, ...together]} others={others} onChange={viewWith} onAlone={() => viewWith([])} />
+      : together.length ? <SystemView scope={scope} repositoryIds={[repositoryId, ...together]} others={others} onChange={viewWith} onAlone={() => viewWith([])}
+          group={route.query.get(GROUP) ?? ''} onGroup={(id) => { const now = parseRoute(); go(groupAddress(now.path, now.query, id)); }} />
       : <GraphView key="map" s={s} scope={scope} repositoryId={repositoryId} state={state} newest={state.graph!} focus={focus} others={others} onViewWith={viewWith}
           starting={starting} cancelling={cancelling} jobError={jobError} jobNotice={jobNotice} onStart={start} onCancel={cancel}
           hasBlueprint={!!blueprint} planError={planError} onPlan={plan} />}

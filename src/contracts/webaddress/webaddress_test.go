@@ -38,3 +38,20 @@ func TestAFoldedRouteMeetsARequestInAnyCase(t *testing.T) {
 		t.Errorf("A folded route met another address as %s.", found)
 	}
 }
+
+func TestProcedurePathReadsTheAddressOfARemoteCall(t *testing.T) {
+	for address, want := range map[string]string{
+		"/shop.v1.OrderService/PlaceOrder":                   "/shop.v1.OrderService/PlaceOrder",
+		"{}/shop.v1.OrderService/PlaceOrder":                 "/shop.v1.OrderService/PlaceOrder",
+		"https://shop.example/shop.v1.OrderService/Place?x=": "/shop.v1.OrderService/Place",
+		"/api/orders":                 "",
+		"/shop.v1.{}/PlaceOrder":      "",
+		"/shop.v1.OrderService/:name": "",
+		"/healthz":                    "",
+		"":                            "",
+	} {
+		if got := ProcedurePath(address); got != want {
+			t.Errorf("ProcedurePath(%q) = %q, want %q", address, got, want)
+		}
+	}
+}

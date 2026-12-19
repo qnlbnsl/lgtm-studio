@@ -6,7 +6,8 @@
 // into folders, a generated area of several hundred files, stores, externals, every status, four
 // flows and seven findings. `fieldnotesModel` is a small unrelated program with one process.
 // `noticesModel` is a small service of its own repository that answers the one request of Dockside
-// that no endpoint of Dockside answers, so that a combined view of the two has a link to draw.
+// that no endpoint of Dockside answers, and handles the one remote procedure that Dockside calls
+// through its copy of the Notices contract, so that a combined view of the two has links to draw.
 //
 // Nothing here describes a real repository.
 import { ArchitectureAreaKind as AreaKind, ArchitectureLinkKind as LinkKind, ArchitectureStatus as Status } from '@lgtm/api/architecture';
@@ -565,6 +566,8 @@ export function docksideModel(): GraphModel {
   ];
   // Approval tells the supplier through a service that lives in another repository.
   model.requests = [{ from: file('server/imports/approve.go'), method: 'POST', address: '${NOTICES_URL}/notices', line: 47 }];
+  // The review screen lists the notices of an import through the contract of the Notices service, which Dockside keeps a copy of.
+  model.procedureCalls = [{ from: file('web/src/api/imports.ts'), procedure: '/notices.v1.NoticeService/ListNotices', address: 'notices.listNotices', line: 70 }];
   return model;
 }
 
@@ -579,6 +582,10 @@ export function noticesModel(): GraphModel {
   b.file('api', 'api/notices.go', 'Notice handler', 'Checks a notice and queues it for sending.', 64);
   b.symbol('api/notices.go', 'Accept', 'function', 18, 'Checks the notice and queues it.');
   b.endpoint('api/notices.go', 'POST', '/notices', 18, 'Takes one notice for a supplier.');
+  b.symbol('api/notices.go', 'ListNotices', 'function', 52, 'Lists the notices of one import.');
+  b.endpoint('api/notices.go', '', '/notices.v1.NoticeService/ListNotices', 52, 'Lists the notices of one import.', {
+    id: 'e:rpc /notices.v1.NoticeService/ListNotices', label: 'NoticeService.ListNotices', procedure: '/notices.v1.NoticeService/ListNotices',
+  });
   b.area('mail', '', 'Mail sender', AreaKind.WORKER, 'Sends each queued notice as an email.', { process: 'notices', path: 'mail' });
   b.file('mail', 'mail/send.go', 'Sender', 'Sends the queued notices one by one.', 58);
   b.symbol('mail/send.go', 'SendQueued', 'function', 12, 'Sends every queued notice.');
