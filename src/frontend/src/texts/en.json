@@ -6485,6 +6485,7 @@
   "data.roles.label_repository_agent": "Repository agent",
   "data.roles.label_project_lead": "Project lead",
   "data.roles.label_team_lead": "Team lead",
+  "data.roles.label_explorer": "Explorer",
   "data.roles.label_builder": "Builder",
   "data.roles.label_reviewer": "Reviewer",
   "data.roles.label_test_runner": "Test runner",

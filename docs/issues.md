@@ -5640,3 +5640,15 @@ Read-only assignments and explicit requests to ask before every change keep thei
 The owner can still change an individual agent's level while it runs.
 
 Where: `src/server/internal/agents/workers.go` and `src/server/internal/agents/levels_test.go`.
+
+## 2468. Repository discovery agents appear as builders
+
+Found on 2026-12-19 during an import.
+The opening assignment and server both required a builder for read-only discovery.
+The first four discovery workers took the names that belonged to the first four builders.
+
+The server now requires an explorer for each discovery assignment.
+An explorer cannot take a board task or receive permission to write.
+A team name describes its work and survives a change of lead.
+
+The role checks are in `src/server/internal/teams/discovery.go` and `src/server/internal/agents/workers.go`.

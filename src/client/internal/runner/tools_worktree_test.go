@@ -60,3 +60,14 @@ func toolResultText(t *testing.T, response *linkv1.CallToolResponse) string {
 	}
 	return content[0]["text"]
 }
+
+func TestExplorerAndNamedTeamArguments(t *testing.T) {
+	r, refusal := toolRequest("start_worker", json.RawMessage(`{"role":"explorer","discovery_part":"tests","task":"Read manifests","read_only_boundary":true,"required_capabilities":["read_only_scouting"],"in_lead_checkout":true,"permission_level":"read_only"}`))
+	if refusal != "" || r.GetStartWorker().GetRole() != linkv1.WorkerRole_WORKER_ROLE_EXPLORER || r.GetStartWorker().DiscoveryPart != "tests" {
+		t.Fatal(refusal, r)
+	}
+	r, refusal = toolRequest("start_worker", json.RawMessage(`{"role":"team_lead","sprint_id":"sprint","team_name":"Component demos"}`))
+	if refusal != "" || r.GetStartWorker().GetTeamName() != "Component demos" {
+		t.Fatal(refusal, r)
+	}
+}

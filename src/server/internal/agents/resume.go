@@ -412,6 +412,8 @@ FROM agents WHERE id = $1 AND machine_id = $2 FOR UPDATE`, agentID, machineID).S
 		switch {
 		case folder.repository:
 			start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY
+		case role == "explorer":
+			start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED
 		case folder.worker:
 			start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
 		default:
@@ -1080,7 +1082,7 @@ func (s *Service) composeResumeInstructions(ctx context.Context, tx *store.Tx, a
 		return roles.Instructions{}, nil, err
 	}
 	var part string
-	if role == webv1.AgentRole_AGENT_ROLE_BUILDER {
+	if role == webv1.AgentRole_AGENT_ROLE_BUILDER || role == webv1.AgentRole_AGENT_ROLE_EXPLORER {
 		if err := tx.QueryRow(ctx, "SELECT coalesce((SELECT part FROM import_discovery WHERE project_id=$1 AND worker_id=$2), '')", projectID, agentID).Scan(&part); err != nil {
 			return roles.Instructions{}, nil, err
 		}

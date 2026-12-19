@@ -136,7 +136,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				if err = b.ContinueImport(ctx, tx, "lead-1"); err != nil || len(f.told) != before+1 {
 					t.Fatal("repeat wake", err)
 				}
-				if err = b.StartTeam(ctx, tx, "lead-1", "builder-1", sprint); err != nil {
+				if err = b.StartTeam(ctx, tx, "lead-1", "builder-1", sprint, ""); err != nil {
 					t.Fatal(err)
 				}
 				advanceImport(t, b, ctx, tx, sprint, "decompose", "One app view")
@@ -428,7 +428,7 @@ func TestImportProgressIdentifiesDependentSprint(t *testing.T) {
 		if _, err = tx.Exec(ctx, "UPDATE sprints SET depends_on=ARRAY[$1::text] WHERE id=$2", first, second); err != nil {
 			return err
 		}
-		if err = b.StartTeam(ctx, tx, "lead-1", "builder-1", first); err != nil {
+		if err = b.StartTeam(ctx, tx, "lead-1", "builder-1", first, ""); err != nil {
 			return err
 		}
 		if msg, err := pendingImportStep(ctx, tx, "p1"); err != nil || strings.Contains(msg, second) {

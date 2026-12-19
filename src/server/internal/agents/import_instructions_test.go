@@ -111,14 +111,15 @@ func TestImportWorkerStartsAndResumes(t *testing.T) {
 	})
 	for _, part := range []string{"products", "dependencies", "interface", "tests", "test_writer", "board_builder"} {
 		request := WorkerStart{LeadID: lead.agent, Role: webv1.AgentRole_AGENT_ROLE_BUILDER, Task: "Report your findings.", Harness: "claude", InLeadCheckout: true}
-		want, reject := "read-only import scout for "+part, "finish_task"
+		want, reject := "read-only import explorer for "+part, "finish_task"
 		switch part {
 		case "test_writer":
 			request.Role = webv1.AgentRole_AGENT_ROLE_TEST_WRITER
 			want, reject = "Do not write or run test suites", "You write the tests"
 		case "board_builder":
-			want, reject = "You write the code", "read-only import scout"
+			want, reject = "You write the code", "read-only import explorer"
 		default:
+			request.Role = webv1.AgentRole_AGENT_ROLE_EXPLORER
 			request.DiscoveryPart = part
 			request.PermissionLevel = webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY
 			request.ReadOnlyBoundary = true
@@ -131,20 +132,64 @@ func TestImportWorkerStartsAndResumes(t *testing.T) {
 		start := f.lastStart(t)
 		text := storetest.Scalar[string](t, f.observer, "SELECT text FROM role_instructions WHERE agent_id=$1", worker.ID)
 		hash := sha256.Sum256([]byte(text))
-		if !bytes.Equal(hash[:], start.InstructionsSha256) || !strings.Contains(text, want) || strings.Contains(text, reject) || start.ImportLead || start.ToolSet != linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER {
+		if got := f.record(t, worker.ID); got.GetRole() != request.Role {
+			t.Fatalf("watch reported %s, want %s", got.GetRole(), request.Role)
+		}
+		tools := linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER
+		if request.DiscoveryPart != "" {
+			tools = linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED
+			if !strings.HasPrefix(worker.Name, "Explorer ") || start.PermissionLevel != linkv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY || worker.Branch != nil || start.MapTools {
+				t.Fatal("wrong explorer identity or access", worker.Name)
+			}
+		}
+		if !bytes.Equal(hash[:], start.InstructionsSha256) || !strings.Contains(text, want) || strings.Contains(text, reject) || start.ImportLead || start.ToolSet != tools {
 			t.Fatal("wrong worker instruction or tool set", part, text)
 		}
 		f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
 			if request.DiscoveryPart != "" {
+				if _, err := CheckArchitectureTool(ctx, tx, lead.machine, worker.ID, false); err != errExplorerTools {
+					t.Fatalf("unexpected tool access: %v", err)
+				}
+				if err := f.service.setAgentLevel(ctx, tx, worker.ID, webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW); err != errExplorerLevel {
+					t.Fatalf("unexpected permission change result: %v", err)
+				}
 				if _, err := tx.Exec(ctx, "INSERT INTO import_discovery(project_id,part,worker_id) VALUES($1,$2,$3)", lead.project, part, worker.ID); err != nil {
 					return err
 				}
 			}
 			resumed, _, err := f.service.composeResumeInstructions(ctx, tx, worker.ID, lead.project, "claude", start)
-			if err == nil && resumed.Text != text {
+			if err == nil && (resumed.Text != text || resumed.Role != request.Role) {
 				t.Fatal("changed assignment on resume", part)
 			}
 			return err
+		})
+	}
+}
+
+func TestExplorerRejectsOtherAssignments(t *testing.T) {
+	// Invalid classifications must be refused before model selection or any database write.
+	for name, edit := range map[string]func(*WorkerStart){
+		"builder discovery": func(r *WorkerStart) { r.Role = webv1.AgentRole_AGENT_ROLE_BUILDER },
+		"no discovery":      func(r *WorkerStart) { r.DiscoveryPart = "" },
+		"invalid discovery": func(r *WorkerStart) { r.DiscoveryPart = "architecture" },
+		"write permission":  func(r *WorkerStart) { r.PermissionLevel = webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW },
+		"unbounded":         func(r *WorkerStart) { r.ReadOnlyBoundary = false },
+		"write capability": func(r *WorkerStart) {
+			r.RequiredCapabilities = append(r.RequiredCapabilities, webv1.ModelCapability_MODEL_CAPABILITY_WRITES_CODE)
+		},
+		"missing capability": func(r *WorkerStart) { r.RequiredCapabilities = nil },
+		"branch":             func(r *WorkerStart) { r.Branch = new(string) },
+		"worktree":           func(r *WorkerStart) { r.InLeadCheckout = false },
+		"board task":         func(r *WorkerStart) { r.TaskID = "task" },
+		"review":             func(r *WorkerStart) { r.ReviewedSubjectID = "review" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := WorkerStart{Role: webv1.AgentRole_AGENT_ROLE_EXPLORER, DiscoveryPart: "products", PermissionLevel: webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY,
+				ReadOnlyBoundary: true, InLeadCheckout: true, Task: "Read tracked paths.", RequiredCapabilities: []webv1.ModelCapability{webv1.ModelCapability_MODEL_CAPABILITY_READ_ONLY_SCOUTING}}
+			edit(&r)
+			if _, err := new(Service).startWorker(t.Context(), nil, "machine", r); err != errExplorerAssignment {
+				t.Fatal(err)
+			}
 		})
 	}
 }
