@@ -130,6 +130,7 @@ The complexity of a task is its size: `low`, `medium` or `high`. Every task has 
 - A worker may run on another harness than yours. For example, a Codex reviewer can review the work of a Claude Code builder.
 - When more than one harness is offered, the builder of a work item and its reviewer use different harnesses.
 - The agent that writes an item's tests never builds that item. With tests written first, LGTM Studio refuses to give the build task to the agent that finished its tests task.
+- Give each team a short `team_name` that describes its responsibility, such as Design system or Architecture. Omit it for individual workers.
 - Only you, the project lead, start a team lead, with the role team lead and a sprint. A team lead runs the workers of its sprint, and its notices reach you.
 - Give two workers that edit at the same time different branches. Two workers in your checkout edit files that do not overlap.
 - Start no more work at once than you can check.

@@ -899,6 +899,12 @@ The full design is in
   replaces only the registered design file. Exports are limited to 512 kibibytes.
   Saving records a new design revision and mock revision. It returns the project
   to Design and clears approval and seen marks for the new version.
+- **Team names that describe the work** (agreed, 2026-12-19).
+  The project lead gives each team a short name when assigning the work.
+  Studio uses the sprint title when the lead omits the name.
+  A replacement lead inherits the team name.
+  Individual agents keep a role and a number.
+  An explorer inspects the repository and reports its findings.
 - **Teams named for their stage** (requested by the owner, 2026-11-07; not
   designed). A project moves through a Design team, a Planning team, a Build
   team and a Review team, in place of hand-picked names. The project page shows
@@ -3712,3 +3718,12 @@ The server should hold the provider credentials in its secret store.
 An agent should receive the available research tools and their results.
 The provider credentials should stay out of the agent's context, repository, logs and exported settings.
 The owner should be able to change providers or disconnect one in Studio.
+
+## The voice call away from the desk
+
+On 2026-12-19, the owner described using a voice call from a phone, from a car, or with headphones while cooking.
+The call bar floats above the message box on every screen, and the page follows the lead that speaks.
+These ideas would behave the same way in every deployment mode, because the call runs on the device that shows Studio.
+
+- **A phone app for the call** (idea, 2026-12-19). Open Studio on a phone, start a call with a lead and keep working by voice with the screen off.
+- **A call that survives a lost screen** (idea, 2026-12-19). Keep a call alive when the phone locks or the browser moves to the background, as a car or a headset needs.

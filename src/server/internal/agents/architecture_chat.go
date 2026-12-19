@@ -32,6 +32,7 @@ const architectureAgentName = "Architecture"
 var (
 	errArchitectureAgent = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
 		"Only the Architecture agent of a repository has the Architecture tools.")
+	errExplorerTools    = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "Explorers inspect the checkout and return findings in their final answer. Studio tools are unavailable.")
 	errArchitectureOnly = refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
 		"The Architecture agent has only the Architecture tools.")
 )
@@ -148,10 +149,10 @@ WHERE id = $1 AND machine_id = $2 AND architecture_chat AND role = $3 AND NOT ch
 // caller is a dedicated Architecture agent, and a refusal that the agent reads.
 func CheckArchitectureTool(ctx context.Context, q machines.Querier, machineID, agentID string, architectureTool bool) (bool, error) {
 	var marked bool
-	var state string
+	var state, role string
 	err := q.QueryRow(ctx, `
-SELECT architecture_chat AND role = $3 AND NOT chat_retired, state FROM agents WHERE id = $1 AND machine_id = $2`,
-		agentID, machineID, roleGlobalChat).Scan(&marked, &state)
+SELECT architecture_chat AND role = $3 AND NOT chat_retired, state, role FROM agents WHERE id = $1 AND machine_id = $2`,
+		agentID, machineID, roleGlobalChat).Scan(&marked, &state, &role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		marked, err = false, nil
 	}
@@ -159,6 +160,9 @@ SELECT architecture_chat AND role = $3 AND NOT chat_retired, state FROM agents W
 		return false, err
 	}
 	switch {
+	// This is the one caller check before dispatching any Studio tool.
+	case role == "explorer":
+		return false, errExplorerTools
 	case architectureTool && !marked:
 		return false, errArchitectureAgent
 	case !architectureTool && marked:

@@ -370,7 +370,7 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 		}
 		if request.SprintId != nil {
 			// The project lead's team lead gets its team, which holds the sprint.
-			if err := p.work().StartTeam(ctx, tx, leadID, started.ID, request.GetSprintId()); err != nil {
+			if err := p.work().StartTeam(ctx, tx, leadID, started.ID, request.GetSprintId(), request.GetTeamName()); err != nil {
 				return nil, err
 			}
 		}
@@ -447,6 +447,8 @@ func (p *Part) run(ctx context.Context, tx *store.Tx, machineID string, req *lin
 // which StartWorker refuses.
 func agentRole(role linkv1.WorkerRole) webv1.AgentRole {
 	switch role {
+	case linkv1.WorkerRole_WORKER_ROLE_EXPLORER:
+		return webv1.AgentRole_AGENT_ROLE_EXPLORER
 	case linkv1.WorkerRole_WORKER_ROLE_BUILDER:
 		return webv1.AgentRole_AGENT_ROLE_BUILDER
 	case linkv1.WorkerRole_WORKER_ROLE_TEST_WRITER:
@@ -462,6 +464,8 @@ func agentRole(role linkv1.WorkerRole) webv1.AgentRole {
 
 func workerRole(role webv1.AgentRole) linkv1.WorkerRole {
 	switch role {
+	case webv1.AgentRole_AGENT_ROLE_EXPLORER:
+		return linkv1.WorkerRole_WORKER_ROLE_EXPLORER
 	case webv1.AgentRole_AGENT_ROLE_BUILDER:
 		return linkv1.WorkerRole_WORKER_ROLE_BUILDER
 	case webv1.AgentRole_AGENT_ROLE_TEST_WRITER:
@@ -1045,6 +1049,8 @@ const maxFirstMessageBytes = 32_768
 func (p *Part) startTask(ctx context.Context, tx *store.Tx, leadID string, request *linkv1.StartWorkerRequest) (string, error) {
 	teamLead := request.GetRole() == linkv1.WorkerRole_WORKER_ROLE_TEAM_LEAD
 	switch {
+	case request.GetTeamName() != "" && (!teamLead || len(request.GetTeamName()) > 128 || strings.ContainsAny(request.GetTeamName(), "\r\n\x00")):
+		return "", &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: "Use team_name only for a team lead. Supply a single line of at most 128 bytes."}
 	case teamLead && request.TaskId != nil:
 		return "", errTeamTask
 	case teamLead != (request.SprintId != nil):
@@ -1091,7 +1097,8 @@ func (p *Part) startTask(ctx context.Context, tx *store.Tx, leadID string, reque
 // members. Without a task it returns no label.
 func (p *Part) holdStartTask(ctx context.Context, tx *store.Tx, leadID string, request *linkv1.StartWorkerRequest, workerID string) (*string, error) {
 	work := p.work()
-	if work == nil {
+	// StartTeam creates the team channel after the named team exists.
+	if work == nil || request.GetRole() == linkv1.WorkerRole_WORKER_ROLE_TEAM_LEAD {
 		return nil, nil
 	}
 	var label *string

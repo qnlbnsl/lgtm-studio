@@ -27,7 +27,7 @@ test('the repository opens an independent import project after skipping setup', 
   await plan(request, { turns: [[text('I checked the tracked paths.')]] });
   const workers = new Set<string>();
   for (const name of assignments) {
-    const args = { discovery_part: name, role: 'builder', task: 'Subject: Inspect ' + name + '\nRead the tracked paths.', work_area: 'backend',
+    const args = { discovery_part: name, role: 'explorer', task: 'Subject: Inspect ' + name + '\nRead the tracked paths.', work_area: 'backend',
       complexity: 'medium', complexity_reason: 'Inspect multiple tracked files.', read_only_boundary: true,
       required_capabilities: ['read_only_scouting'], permission_level: 'read_only', in_lead_checkout: true };
     expect((await request.post('/.harness/arguments?name=' + name + '-arguments', { data: args })).status()).toBe(204);
@@ -35,6 +35,7 @@ test('the repository opens an independent import project after skipping setup', 
     expect(call.result?.isError, JSON.stringify(call)).toBeFalsy();
     const worker = JSON.parse(call.result!.content[0]!.text);
     expect(worker.worker_id).toBeTruthy();
+    expect(worker.name).toMatch(/^Explorer [12]$/);
     workers.add(worker.worker_id);
   }
   expect(workers.size).toBe(2);

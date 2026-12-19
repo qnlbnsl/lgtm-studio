@@ -1320,6 +1320,13 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
    * @generated from field: string discovery_part = 20;
    */
   discoveryPart: string;
+
+  /**
+   * Short name of the team when starting a team lead. A replacement inherits the existing name.
+   *
+   * @generated from field: string team_name = 21;
+   */
+  teamName: string;
 };
 
 /**
@@ -6435,6 +6442,13 @@ export enum WorkerRole {
    * @generated from enum value: WORKER_ROLE_TEAM_LEAD = 4;
    */
   TEAM_LEAD = 4,
+
+  /**
+   * A read-only worker that investigates a discovery assignment and reports findings.
+   *
+   * @generated from enum value: WORKER_ROLE_EXPLORER = 5;
+   */
+  EXPLORER = 5,
 }
 
 /**

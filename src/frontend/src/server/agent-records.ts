@@ -62,8 +62,9 @@ const displayStates: Partial<Record<AgentState, string>> = {
   [AgentState.FAILED]: 'failed',
 };
 
-type WorkerRole = 'builder' | 'test-writer' | 'reviewer' | 'team-lead';
+type WorkerRole = 'explorer' | 'builder' | 'test-writer' | 'reviewer' | 'team-lead';
 const workerRoles: Partial<Record<AgentRole, WorkerRole>> = {
+  [AgentRole.EXPLORER]: 'explorer',
   [AgentRole.BUILDER]: 'builder',
   [AgentRole.TEST_WRITER]: 'test-writer',
   [AgentRole.REVIEWER]: 'reviewer',

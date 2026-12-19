@@ -24,7 +24,7 @@ func WorkRequest(role v1.AgentRole, workArea v1.ModelWorkArea, c linkv1.WorkerCo
 			return md.Request{}, ErrAssignment
 		}
 	}
-	kind := map[v1.AgentRole]md.Kind{v1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT: md.RepositoryAgent, v1.AgentRole_AGENT_ROLE_PROJECT_LEAD: md.ProjectLead, v1.AgentRole_AGENT_ROLE_TEAM_LEAD: md.TeamLead, v1.AgentRole_AGENT_ROLE_BUILDER: md.Builder, v1.AgentRole_AGENT_ROLE_TEST_WRITER: md.TestWriter, v1.AgentRole_AGENT_ROLE_REVIEWER: md.Reviewer}[role]
+	kind := map[v1.AgentRole]md.Kind{v1.AgentRole_AGENT_ROLE_REPOSITORY_AGENT: md.RepositoryAgent, v1.AgentRole_AGENT_ROLE_PROJECT_LEAD: md.ProjectLead, v1.AgentRole_AGENT_ROLE_TEAM_LEAD: md.TeamLead, v1.AgentRole_AGENT_ROLE_EXPLORER: md.Builder, v1.AgentRole_AGENT_ROLE_BUILDER: md.Builder, v1.AgentRole_AGENT_ROLE_TEST_WRITER: md.TestWriter, v1.AgentRole_AGENT_ROLE_REVIEWER: md.Reviewer}[role]
 	key := md.Key{Kind: kind, Area: area(workArea), Complexity: md.Complexity(strings.ToLower(strings.TrimPrefix(c.String(), "WORKER_COMPLEXITY_")))}
 	if key.Group() == md.Leads {
 		key.Complexity = md.ComplexityNone
