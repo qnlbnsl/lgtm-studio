@@ -5626,3 +5626,18 @@ The server built from the checkout, but the image build could not compile the ar
 The build now includes the web address package in its list of allowed files.
 The image test checks the same list.
 Where: `deploy/server.Dockerfile.dockerignore` and `deploy/test/server-image.sh`.
+
+## 2467. Voice could report a blocked microphone before the Mac showed a prompt
+
+On 2026-12-19, the connected Mac app showed a permission error without either consent prompt.
+Studio was missing from the microphone list in System Settings.
+The website treated every permission failure during capture as a system denial.
+The desktop waited for a capture request before asking for consent.
+
+The updated website asks the Mac app for consent when the voice provider is ready.
+The desktop checks the focused page and asks macOS directly after Studio consent.
+Only a confirmed macOS denial sends the user to System Settings.
+The close button dismisses the error and leaves the voice controls open.
+
+The connected window and website tests simulate consent.
+Verification on an installed Mac with the updated server website remains open.

@@ -7,6 +7,7 @@ import { actionOptions, requestKey } from '../server/agent-actions';
 import { VoiceCall } from '../server/lead-voice';
 import type { SessionScope } from '../server/sync';
 import type { Agent, State } from '../types';
+import { Icon } from '../lib';
 import { t } from '../texts';
 import '../css/lead-voice.css';
 
@@ -278,7 +279,12 @@ function Controls({ scope, agent, s, level, viewport, offered, dismiss }: Props 
         {!!voice && <div>{t('voice.save')}</div>}
         <button class="btn sm primary" type="button" onClick={() => start({ id: agent.id, name: label + ' · ' + agent.name, voice: '' }, [])}>{t('voice.start')}</button>
       </>}
-      {error && <div role="alert">{error}</div>}
+      {error && <div role="alert">
+        <span>{error}</span>
+        <button type="button" class="icon-btn sm" aria-label={t('voice.dismiss_error')} onClick={() => warn('')}>
+          <Icon name="x" size={14} />
+        </button>
+      </div>}
     </section>
   </div>;
 }

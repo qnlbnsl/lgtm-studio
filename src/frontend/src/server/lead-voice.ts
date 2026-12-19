@@ -3,6 +3,12 @@ import { VoiceInputSchema, VoiceOutputSchema, type VoiceOutput, type VoiceStartS
 import captureModule from './voice-capture.js?url&no-inline';
 import { t } from '../texts';
 
+declare global {
+  interface Window {
+    studioVoice?: { requestMicrophone(): Promise<string>; finish(): Promise<void> };
+  }
+}
+
 type Start = MessageInitShape<typeof VoiceStartSchema>;
 type Input = MessageInitShape<typeof VoiceInputSchema>['payload'];
 function write(socket: WebSocket, payload: Input) {
@@ -82,17 +88,34 @@ export class VoiceCall {
     const context = this.audio!;
     await context.audioWorklet.addModule(captureModule);
     if (socket !== this.connection) return;
+    const desktop = window.studioVoice;
+    if (desktop) {
+      const result = await desktop.requestMicrophone().catch(() => 'unavailable');
+      if (result !== 'granted') {
+        if (socket !== this.connection) return;
+        switch (result) {
+          case 'focus': return this.fail(t('voice.focus'));
+          case 'canceled': return this.fail(t('voice.canceled'));
+          case 'denied': return this.fail(t('voice.mac_denied'));
+          case 'restricted': return this.fail(t('voice.mac_restricted'));
+          default: return this.fail(t('voice.permission_failed'));
+        }
+      }
+    }
     let stream: MediaStream;
     try {
+      if (socket !== this.connection) return;
       stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true } });
     } catch (error) {
       if (socket !== this.connection) return;
       switch (error instanceof DOMException && error.name) {
         case 'NotAllowedError':
-        case 'SecurityError': return this.fail(t('voice.denied'));
+        case 'SecurityError': return this.fail(desktop ? t('voice.capture_blocked') : t('voice.denied'));
         case 'NotFoundError': return this.fail(t('voice.no_microphone'));
         default: return this.fail(t('voice.microphone_failed'));
       }
+    } finally {
+      void desktop?.finish().catch(() => {});
     }
     if (socket !== this.connection) {
       stream.getTracks().forEach(track => track.stop());

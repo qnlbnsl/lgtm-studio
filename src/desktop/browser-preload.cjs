@@ -11,6 +11,10 @@ if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
       }
     },
   });
+  if (process.platform === 'darwin' && globalThis.isSecureContext) contextBridge.exposeInMainWorld('studioVoice', {
+    requestMicrophone: () => ipcRenderer.invoke('studio:microphone'),
+    finish: () => ipcRenderer.invoke('studio:microphone-finished'),
+  });
   contextBridge.exposeInMainWorld('studioBrowserAgent', {
     canOpen: true,
     command(action, value) {

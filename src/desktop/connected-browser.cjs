@@ -1,6 +1,10 @@
-// Connect exposes only the guest browser controls. No Personal, debug or Chrome access.
+// Connect exposes guest browser controls and microphone consent. No Personal, debug or Chrome access.
 const { contextBridge, ipcRenderer } = require('electron');
 if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
+  if (process.platform === 'darwin' && globalThis.isSecureContext) contextBridge.exposeInMainWorld('studioVoice', {
+    requestMicrophone: () => ipcRenderer.invoke('studio:microphone'),
+    finish: () => ipcRenderer.invoke('studio:microphone-finished'),
+  });
   contextBridge.exposeInMainWorld('studioBrowserAgent', {
     canOpen: true, connected: true,
     command(action, value) {

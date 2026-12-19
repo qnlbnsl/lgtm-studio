@@ -7,7 +7,10 @@
 .lead-voice .row { gap: var(--space-2); flex-wrap: wrap; }
 .lead-voice section > button { justify-self: start; }
 .lead-voice select { min-width: 0; flex: 1 1 8em; }
-.lead-voice [role="alert"] { color: var(--color-error); }
+.lead-voice [role="alert"] {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start;
+  gap: var(--space-2); color: var(--color-error);
+}
 .voice-caption, .voice-details { max-height: 6em; white-space: pre-wrap; overflow: auto; }
 .voice-proposal { display: grid; gap: var(--space-2); background: var(--color-surface); padding: var(--space-2); border-radius: var(--radius-sm); }
 .voice-evidence { max-height: 18dvh; overflow: auto; white-space: pre-wrap; }

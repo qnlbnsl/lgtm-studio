@@ -68,6 +68,46 @@ it.each([
   expect(f.socket.readyState).toBe(3);
 });
 
+it('finishes desktop consent after capture even when the page blocks the microphone', async () => {
+  const desktop = { requestMicrophone: vi.fn(async () => 'granted'), finish: vi.fn(async () => {}) };
+  vi.stubGlobal('studioVoice', desktop);
+  const f = setup();
+  f.media.mockRejectedValueOnce(new DOMException('blocked', 'NotAllowedError'));
+  f.socket.receive(ready());
+  await vi.waitFor(() => expect(desktop.finish).toHaveBeenCalledOnce());
+  expect(desktop.requestMicrophone).toHaveBeenCalledBefore(f.media);
+  expect(f.change).toHaveBeenCalledWith({ case: 'error', value: expect.stringMatching(/macOS allowed/) });
+});
+
+it('asks the desktop before capture and releases a late approval after hanging up', async () => {
+  const approval = Promise.withResolvers<string>();
+  const desktop = { requestMicrophone: vi.fn(() => approval.promise), finish: vi.fn(async () => {}) };
+  vi.stubGlobal('studioVoice', desktop);
+  const f = setup();
+  expect(desktop.requestMicrophone).not.toHaveBeenCalled();
+  f.socket.receive(ready());
+  await vi.waitFor(() => expect(desktop.requestMicrophone).toHaveBeenCalledOnce());
+  expect(f.media).not.toHaveBeenCalled();
+  f.call.close();
+  approval.resolve('granted');
+  await vi.waitFor(() => expect(desktop.finish).toHaveBeenCalledOnce());
+  expect(f.media).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['canceled', /canceled/],
+  ['focus', /front/],
+  ['restricted', /restriction/],
+  ['denied', /System Settings/],
+  ['unavailable', /could not request/],
+])('explains desktop microphone result %s without requesting capture', async (result, message) => {
+  vi.stubGlobal('studioVoice', { requestMicrophone: async () => result, finish: vi.fn() });
+  const f = setup();
+  f.socket.receive(ready());
+  await vi.waitFor(() => expect(f.change).toHaveBeenCalledWith({ case: 'error', value: expect.stringMatching(message) }));
+  expect(f.media).not.toHaveBeenCalled();
+});
+
 it('distinguishes an audio module failure from permission denial', async () => {
   const f = setup();
   f.addModule.mockRejectedValueOnce(new DOMException('blocked', 'NotAllowedError'));
@@ -191,6 +231,9 @@ it('keeps a hands-free call on its lead across screens and respects requests for
     sendMessage.mockRejectedValueOnce(new Error('timeout'));
     button('Send').click();
     await vi.waitFor(() => expect(el.textContent).toContain('Delivery is uncertain'));
+    el.querySelector<HTMLButtonElement>('[role="alert"] button[aria-label="Dismiss error"]')!.click();
+    await vi.waitFor(() => expect(el.querySelector('[role="alert"]')).toBeNull());
+    expect(ws.readyState).toBe(1);
     expect(ws.sent.at(-1)?.payload).toMatchObject({ case: 'receipt', value: { proposalId: 'p' } });
     button('Send').click();
     await vi.waitFor(() => expect(ws.sent.at(-1)?.payload).toMatchObject({ case: 'receipt', value: { proposalId: 'p2', accepted: true } }));
@@ -259,6 +302,18 @@ it('keeps a hands-free call on its lead across screens and respects requests for
     expect(back.readyState).toBe(3);
     expect(f.track.stop).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(button('Voice')).toBeTruthy());
+
+    button('Voice').click();
+    await vi.waitFor(() => expect(button('Start hands-free call')).toBeTruthy());
+    vi.stubGlobal('studioVoice', { requestMicrophone: async () => 'denied' });
+    button('Start hands-free call').click();
+    const retry = FakeSocket.connections.at(-1)!;
+    retry.onopen();
+    retry.receive(ready());
+    await vi.waitFor(() => expect(el.querySelector('[role="alert"]')?.textContent).toContain('System Settings'));
+    el.querySelector<HTMLButtonElement>('[role="alert"] button[aria-label="Dismiss error"]')!.click();
+    await vi.waitFor(() => expect(el.querySelector('[role="alert"]')).toBeNull());
+    expect(button('Start hands-free call')).toBeTruthy();
   } finally {
     HTMLElement.prototype.scrollIntoView = scroll;
     render(null, el);
