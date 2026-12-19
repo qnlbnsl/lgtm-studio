@@ -5469,6 +5469,36 @@ The exported page lists the recent changes without their tasks, and the JSON exp
 
 State: open.
 
+## 2427. A request that the person made in a chat does not appear as what the person asked for
+
+On 2026-12-19, the Recent work of the Architecture page started to show what the person asked for only from the brief of a task that the person added on the Board.
+A task that a lead planned from the person's request in a chat shows no request.
+Floorplan 0.11.0 fills its request from the person's own words in the conversation (its SKILL.md, line 112).
+The owner wants no chats of the owner in the exports, so the board does not read chats either.
+A proposal is that the lead records the person's request, in the person's words and shortened, on the sprint or the task when it plans from a chat, and that the person can see and change that record.
+That changes the Board part, which needs a decision of the owner.
+
+State: open.
+
+## 2428. A changed route and an area carry no note of their own
+
+On 2026-12-19, each card of a file that changed through a task started to carry its own note.
+Floorplan 0.11.0 also notes a changed endpoint as an item of its own, written as `METHOD /path` (its SKILL.md, lines 112 and 114).
+In Studio, a changed route has no note, and an area that holds changed cards names their task without a note.
+A proposal is that the graph marks a route as changed when its file changed and its handler's lines were touched, and that the agent writes a note for such a route as for a file.
+
+State: open.
+
+## 2429. The agent notes every changed card up to 40, and a refresh without the agent notes none
+
+On 2026-12-19, the dedicated agent started to write a note for each card that changed through a task, at most 40 for one graph.
+Floorplan 0.11.0 asks its agent to pick the 3 to 15 files and endpoints whose behaviour changed for the request, and to skip tests and drive-by edits (its SKILL.md, line 114).
+Studio asks for a note on every such card up to the bound, so a large task can leave cards past the bound without a note.
+A refresh without the agent writes no notes, so its changed cards show none, while Floorplan always runs with its agent.
+The map stays complete either way, because notes never count toward the coverage.
+
+State: open.
+
 ## 2430. The real-server folder picker spec fails at the models step of the first run
 
 On 2026-12-18, the three cases of `src/frontend/e2e/real-server/folder-picker.spec.ts` failed through `deploy/test/browser-real-server.sh` on the base commit e3ccea49b of the branch `feat/architecture-floorplan-parity`.
