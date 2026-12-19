@@ -26969,3 +26969,33 @@ The checks at each call are unchanged, so a running agent keeps the tools it sta
 `TestNewLeadsListTheMapToolsByTheProjectAndTheConsent`, `TestSQLiteImportProject`, `TestSQLiteDirectImport` and `TestCreateProjectStartsTheLeadWithTheMapToolsOfTheAgentsDecision` check new leads, the repository agent and import leads.
 `TestTakingTheConsentBackRefusesTheCallsOfARunningSession` checks on SQLite and PostgreSQL that a running builder's call is refused after the consent is taken back.
 The hint of the Export menu item now states that a change reaches agents that start or resume after it, and that a running agent's calls follow the current setting.
+
+## 2407. The real server does not route the consent for the map tools
+
+On 2026-12-18, the parity work for several repositories found that `SetArchitectureMapForAgents` is missing from `webProcedures` and from the registered Architecture procedures in `src/server/internal/api/server.go`.
+The router refuses a procedure that the list does not hold, so the Export menu's switch "Leads and builders read this map" cannot reach a real server.
+The service method and its Go tests work, because the tests call the service directly.
+The mock server answers the call, so the browser tests pass.
+The problem is the same in Personal and in Connect, because both run the same router.
+
+State: fixed on 2026-12-18 on the branch `feat/architecture-floorplan-parity` (pull request 157); the routed tests `TestEveryArchitectureProcedureIsRouted` and `TestTheConsentForTheMapToolsIsRoutedOnAndOff` prove it.
+The router now lists and registers `SetArchitectureMapForAgents`.
+`TestEveryArchitectureProcedureIsRouted` in `src/server/internal/api` sends a browser's preflight for every method of the Architecture service in the contract.
+`TestEverySignedInArchitectureCallReachesTheService` in `src/server/internal/app` calls every such method over the assembled router with the owner's session.
+`TestTheConsentForTheMapToolsIsRoutedOnAndOff` turns the consent on and off over the router and reads it back from the routed watch.
+Each test fails when the procedure is left out of the list it checks.
+
+## 2420. A review finding about a nested planned part does not show on the system view
+
+On 2026-12-18, the design review of a blueprint was built on the branch `wip/row93-design-review`.
+The board marks a planned card with the number of findings of a current review that name that card.
+A finding about a nested planned part, such as a part inside the order service, names the nested part only.
+The system view shows the enclosing part and not the nested one, so the enclosing card carries no count for that finding.
+The panel of the review still lists the finding, and the finding opens the nested part on its own board.
+The behaviour is the same in Personal and in Connect, because the website computes the counts from the saved review.
+
+State: fixed on 2026-12-18 on the branch `feat/architecture-floorplan-parity` (pull request 157), where a finding about a nested planned part counts on its parent card.
+The server now saves with each finding the planned parts that enclose the parts it names, in the field `within_item_ids`.
+The board counts a finding on those enclosing cards too, so the card of the order service carries the count of a finding about a part inside it.
+The panel of the enclosing part lists the finding and names the nested part as a link that opens it.
+The graph test `TestAReviewNamesPlannedPartsAndIsSavedWithTheirCardsAndNames` and the browser test of the design review in `architecture-blueprint.spec.ts` check this.

@@ -130,7 +130,7 @@ Studio should not copy them.
 - Those stack tests run no dedicated agent, so no real Claude Code or Codex session planned boundaries or wrote descriptions. The agent's steps are covered by the server's tests with a stand-in conversation.
 - The Personal and Connect modes were not run on real installations. The rows about modes rest on source reading and Go tests.
 - A truly offline client was not observed. The mock server simulates one.
-- The breadth of the Studio scanner was not compared with the frameworks, languages and conventions that Floorplan recognises.
+- The route conventions of the Studio scanner were compared with the sources of Floorplan 0.11.0 on 2026-12-19, convention by convention, with a fixture test for each (row 54). The scanner was not run against the same real repositories as Floorplan.
 - A rename, a rollback and a refresh on a second client were not exercised end to end.
 - Whether a refresh asks the agent to place folders that appeared since the last graph was not verified.
 - The Floorplan viewer was not opened in Chromium. Its behaviour was read from its sources, its user documents and the screenshots that ship with it. Floorplan was never run against a repository.

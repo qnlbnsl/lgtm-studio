@@ -2316,7 +2316,6 @@ The positive fixtures now supply Studio accounts explicitly.
 
 Where: `src/server/internal/agents/collection_watch.go`, `lead.go`, `workers.go`, `resume.go`, and `src/server/internal/modelpolicy/inventory.go`.
 
-
 ## 2119. Login from the Terminal is disabled
 
 Found on 2026-12-08 in the Add account dialog for Claude Code. State: fixed on 2026-12-08.
@@ -4360,7 +4359,6 @@ An idle repository agent or project lead still receives the build message.
 The local and connected installations display an existing Floorplan page from the selected checkout.
 Neither installation bundles the generator.
 
-
 ## 2299. The Architecture viewer required an external command to ask questions
 
 On 2026-12-15, the owner reported that the embedded diagram asked for a specific harness.
@@ -5224,21 +5222,6 @@ It reports that the file revision holds revision 6 after the store.
 The failure does not depend on that branch, because it fails the same way on the unchanged base.
 In personal and connected installations alike, the test covers a renewal of the Codex sign-in that reaches the server.
 
-## 2407. The real server does not route the consent for the map tools
-
-On 2026-12-18, the parity work for several repositories found that `SetArchitectureMapForAgents` is missing from `webProcedures` and from the registered Architecture procedures in `src/server/internal/api/server.go`.
-The router refuses a procedure that the list does not hold, so the Export menu's switch "Leads and builders read this map" cannot reach a real server.
-The service method and its Go tests work, because the tests call the service directly.
-The mock server answers the call, so the browser tests pass.
-The problem is the same in Personal and in Connect, because both run the same router.
-
-State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for review.
-The router now lists and registers `SetArchitectureMapForAgents`.
-`TestEveryArchitectureProcedureIsRouted` in `src/server/internal/api` sends a browser's preflight for every method of the Architecture service in the contract.
-`TestEverySignedInArchitectureCallReachesTheService` in `src/server/internal/app` calls every such method over the assembled router with the owner's session.
-`TestTheConsentForTheMapToolsIsRoutedOnAndOff` turns the consent on and off over the router and reads it back from the routed watch.
-Each test fails when the procedure is left out of the list it checks.
-
 ## 2381. The Mac app could stop after the owner allowed the microphone
 
 On 2026-12-18, the installed desktop showed a consent dialog but did not appear in the Mac microphone settings.
@@ -5450,21 +5433,6 @@ The problem is the same in Personal and in Connect, because the server composes 
 
 State: open. A fix adds the full procedure, or the service, to the saved record of a remote call, which changes the frozen link contract and needs a new revision of `src/contracts/testdata/link-frozen.json`.
 
-## 2420. A review finding about a nested planned part does not show on the system view
-
-On 2026-12-18, the design review of a blueprint was built on the branch `wip/row93-design-review`.
-The board marks a planned card with the number of findings of a current review that name that card.
-A finding about a nested planned part, such as a part inside the order service, names the nested part only.
-The system view shows the enclosing part and not the nested one, so the enclosing card carries no count for that finding.
-The panel of the review still lists the finding, and the finding opens the nested part on its own board.
-The behaviour is the same in Personal and in Connect, because the website computes the counts from the saved review.
-
-State: fixed on the branch `wip/row93-design-review`, waiting for review.
-The server now saves with each finding the planned parts that enclose the parts it names, in the field `within_item_ids`.
-The board counts a finding on those enclosing cards too, so the card of the order service carries the count of a finding about a part inside it.
-The panel of the enclosing part lists the finding and names the nested part as a link that opens it.
-The graph test `TestAReviewNamesPlannedPartsAndIsSavedWithTheirCardsAndNames` and the browser test of the design review in `architecture-blueprint.spec.ts` check this.
-
 ## 2425. A squash or a rebase merge hides which task changed a file
 
 On 2026-12-18, the Recent work of the Architecture page started to group a changed file under the task whose recorded commit touched it.
@@ -5512,7 +5480,6 @@ The behaviour differs by mode: in single node local mode (SNLM) and single node 
 
 On 2026-12-19, the owner ruled that this is a separate product proposal and not a gap of parity, because Floorplan 0.11.0 also refuses a question while no engine is connected.
 State: open. It waits for the owner.
-
 
 ## 2445. The real-server models spec looks for an Architecture search box that does not exist
 
