@@ -5224,6 +5224,14 @@ It reports that the file revision holds revision 6 after the store.
 The failure does not depend on that branch, because it fails the same way on the unchanged base.
 In personal and connected installations alike, the test covers a renewal of the Codex sign-in that reaches the server.
 
+## 2403. The real server does not route the consent for the map tools
+
+On 2026-12-18, the parity work for several repositories found that `SetArchitectureMapForAgents` is missing from `webProcedures` and from the registered Architecture procedures in `src/server/internal/api/server.go`.
+The router refuses a procedure that the list does not hold, so the Export menu's switch "Leads and builders read this map" cannot reach a real server.
+The service method and its Go tests work, because the tests call the service directly.
+The mock server answers the call, so the browser tests pass.
+The problem is the same in Personal and in Connect, because both run the same router.
+
 ## 2381. The Mac app could stop after the owner allowed the microphone
 
 On 2026-12-18, the installed desktop showed a consent dialog but did not appear in the Mac microphone settings.
