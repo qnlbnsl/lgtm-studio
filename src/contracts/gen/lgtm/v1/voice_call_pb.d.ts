@@ -85,6 +85,13 @@ export declare type VoiceStart = Message<"lgtm.v1.VoiceStart"> & {
    * @generated from field: string previous_agent_id = 5;
    */
   previousAgentId: string;
+
+  /**
+   * The page disclosed hands-free questions, transfers and work instructions before the call.
+   *
+   * @generated from field: bool hands_free = 6;
+   */
+  handsFree: boolean;
 };
 
 /**
@@ -109,6 +116,13 @@ export declare type VoiceReceipt = Message<"lgtm.v1.VoiceReceipt"> & {
    * @generated from field: bool accepted = 2;
    */
   accepted: boolean;
+
+  /**
+   * The stored question item returned by SendMessage. Never a turn guess.
+   *
+   * @generated from field: uint64 question_item = 3;
+   */
+  questionItem: bigint;
 };
 
 /**
@@ -223,6 +237,8 @@ export declare const VoiceCaptionSchema: GenMessage<VoiceCaption>;
  */
 export declare type VoiceProposal = Message<"lgtm.v1.VoiceProposal"> & {
   /**
+   * ask_lead targets only the speaker. dispatch_work targets a scoped lead.
+   *
    * @generated from field: string kind = 1;
    */
   kind: string;

@@ -10,20 +10,23 @@ import (
 	v "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/voice/v1"
 )
 
-// Live delegates by timestamp, without task text. Keep the input and output
-// transcripts separate and never use the assistant's words as an instruction.
+// GPT Live speaks while the Responses model selects Studio functions.
+// Transcript fragments are captions only and never authorize work.
 type liveCodec struct {
-	input, output                      string
-	turn, response                     int
-	lastStart, lastEnd, lastDelegation int64
-	playing                            bool
-	interrupted                        bool
+	input, output        string
+	turn, response       int
+	lastEnd              int64
+	playing, interrupted bool
+	tools                toolSet
+	pending              map[string]bool
 }
+
+const greeting = "Speak first now in English. Give a warm, casual one-line greeting and ask what's on the caller's mind. Then pause and listen. If they're already talking, listen and answer instead."
 
 func newLive() codec { return &liveCodec{} }
 
 func (*liveCodec) hello(f *v.HostFrame, names []string) *v.ProviderFrame {
-	return builtInOffer(f, names, false, true)
+	return builtInOffer(f, names)
 }
 
 func (c *liveCodec) encode(f *v.HostFrame) ([]packet, error) {
@@ -31,10 +34,22 @@ func (c *liveCodec) encode(f *v.HostFrame) ([]packet, error) {
 	switch x := f.Payload.(type) {
 	case *v.HostFrame_Configure:
 		cfg := x.Configure
+		defs, tools, err := namedTools(cfg.Tools)
+		if err != nil {
+			return nil, err
+		}
+		c.tools, c.pending = defs, map[string]bool{}
+		for _, tool := range tools {
+			tool["strict"] = false
+		}
 		p = packet{"type": "session.start", "session": packet{
 			"model": "gpt-live-1.2", "instructions": cfg.Instructions,
-			"audio":      packet{"format": packet{"type": "audio/pcm", "rate": cfg.SampleRateHz}, "output": packet{"voice": cfg.VoiceId}},
-			"delegation": packet{"type": "client"}}}
+			"audio": packet{"format": packet{"type": "audio/pcm", "rate": cfg.SampleRateHz}, "output": packet{"voice": cfg.VoiceId}},
+			"input": []packet{{"type": "message", "role": "developer", "content": []packet{{"type": "input_text", "text": greeting}}}},
+			"delegation": packet{"type": "responses", "responses": packet{
+				"model": "gpt-6-luna", "instructions": cfg.Instructions, "tools": tools,
+				"tool_choice": "auto", "parallel_tool_calls": false,
+			}}}}
 	case *v.HostFrame_Audio:
 		p = packet{"type": "session.input_audio.append", "audio": x.Audio.Pcm}
 	case *v.HostFrame_Result:
@@ -43,7 +58,20 @@ func (c *liveCodec) encode(f *v.HostFrame) ([]packet, error) {
 		if text == "" {
 			text = "Studio could not complete that request."
 		}
-		return liveUpdates(result.RequestId, text), nil
+		if result.RequestId == "" {
+			return liveUpdates(text), nil
+		}
+		if !c.pending[result.RequestId] {
+			return nil, errors.New("unexpected Live tool result")
+		}
+		delete(c.pending, result.RequestId)
+		out := []packet{{"type": "response.item.create", "item": packet{
+			"type": "function_call_output", "call_id": result.RequestId, "output": text,
+		}}}
+		if len(c.pending) == 0 {
+			out = append(out, packet{"type": "response.create"})
+		}
+		return out, nil
 	case *v.HostFrame_Close:
 		p = packet{"type": "session.close"}
 	default:
@@ -55,11 +83,7 @@ func (c *liveCodec) encode(f *v.HostFrame) ([]packet, error) {
 // Each Live context append allows 500 tokens. Limit UTF-8 bytes instead of
 // estimating tokens from word counts, which fails for code and multilingual text.
 // Send earlier parts as silent context and ask for a spoken summary only once.
-func liveUpdates(id, text string) []packet {
-	var delegation any
-	if id != "" {
-		delegation = id
-	}
+func liveUpdates(text string) []packet {
 	var updates []packet
 	for len(text) > 0 {
 		end := min(480, len(text))
@@ -72,7 +96,7 @@ func liveUpdates(id, text string) []packet {
 			}
 		}
 		if strings.TrimSpace(text[:end]) != "" {
-			updates = append(updates, packet{"type": "session.thinking.append", "content": text[:end], "delegation_id": delegation})
+			updates = append(updates, packet{"type": "session.thinking.append", "content": text[:end], "delegation_id": nil})
 		}
 		text = text[end:]
 	}
@@ -84,12 +108,17 @@ func liveUpdates(id, text string) []packet {
 
 func (c *liveCodec) decode(raw []byte) ([]*v.ProviderFrame, error) {
 	var event struct {
-		Type       string
-		Delta      json.RawMessage
-		Start      int64 `json:"start_ms"`
-		End        int64 `json:"end_ms"`
-		Offset     int64 `json:"offset_ms"`
-		Delegation struct{ ID, Target string }
+		Type  string
+		Delta json.RawMessage
+		Start int64 `json:"start_ms"`
+		End   int64 `json:"end_ms"`
+		Event struct {
+			Type string
+			Item struct {
+				Type, Name, Arguments string
+				CallID                string `json:"call_id"`
+			}
+		}
 	}
 	if err := json.Unmarshal(raw, &event); err != nil {
 		return nil, errors.New("invalid Live event")
@@ -122,9 +151,6 @@ func (c *liveCodec) decode(raw []byte) ([]*v.ProviderFrame, error) {
 			return nil, errors.New("invalid Live transcript")
 		}
 		if event.Type == "session.input_transcript.delta" {
-			if event.End <= c.lastDelegation && c.lastDelegation > 0 {
-				return nil, nil
-			}
 			if c.playing || c.output != "" {
 				frames = append(frames, &v.ProviderFrame{Payload: &v.ProviderFrame_Interrupt{Interrupt: &v.Interrupt{ResponseId: responseID()}}})
 				c.response++
@@ -138,7 +164,7 @@ func (c *liveCodec) decode(raw []byte) ([]*v.ProviderFrame, error) {
 				c.input = ""
 				c.turn++
 			}
-			c.lastStart, c.lastEnd = event.Start, event.End
+			c.lastEnd = event.End
 			c.input += delta
 			transcript(utteranceID(), c.input, "", false)
 		} else {
@@ -152,22 +178,20 @@ func (c *liveCodec) decode(raw []byte) ([]*v.ProviderFrame, error) {
 		if len(c.input) > 32768 || len(c.output) > 65536 {
 			return nil, errors.New("Live transcript limit exceeded")
 		}
-	case "session.delegation.created":
-		if event.Delegation.Target != "client" || event.Delegation.ID == "" {
-			return nil, errors.New("unexpected delegation")
+	case "response.event":
+		item := event.Event.Item
+		if event.Event.Type != "response.output_item.done" || item.Type != "function_call" {
+			break
 		}
-		// Live can delegate at the start of the last transcript interval.
-		// Never include a later interval or propose work from a stale turn.
-		text := strings.TrimSpace(c.input)
-		if event.Offset < c.lastStart || event.Offset > c.lastEnd+5000 {
-			text = ""
+		if c.pending[item.CallID] || len(c.pending) >= 16 {
+			return nil, errors.New("duplicate or excessive Live tool calls")
 		}
-		transcript(utteranceID(), text, "", true)
-		frames = append(frames, &v.ProviderFrame{Payload: &v.ProviderFrame_Delegation{Delegation: &v.Delegation{
-			RequestId: event.Delegation.ID, UtteranceId: utteranceID()}}})
-		c.lastDelegation = max(event.Offset, c.lastEnd)
-		c.turn++
-		c.input = ""
+		frame, err := c.tools.parse(item.CallID, item.Name, item.Arguments)
+		if err != nil {
+			return nil, err
+		}
+		c.pending[item.CallID] = true
+		frames = append(frames, frame)
 	case "error", "session.error", "session.closed":
 		return nil, errors.New("Live session ended")
 	}

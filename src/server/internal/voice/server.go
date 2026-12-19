@@ -108,7 +108,7 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		defer upstream.Close()
 		upstream.SetReadLimit(1 << 20)
-		c := &call{db: s.db, tools: newTools(speaker, start.PreviousAgentId), page: page, upstream: upstream,
+		c := &call{db: s.db, handsFree: start.HandsFree, tools: newTools(speaker, start.PreviousAgentId), page: page, upstream: upstream,
 			voice: name, voices: addons.VoiceNames(start.Provider), codec: adapter, active: active}
 		c.recheck = func(ctx context.Context) bool {
 			return s.sessions.Check(ctx, verifier) == nil && s.addons.VoiceActive(ctx, start.Provider, revision)

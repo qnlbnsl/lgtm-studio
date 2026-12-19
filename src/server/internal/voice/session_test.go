@@ -2,6 +2,7 @@ package voice
 
 import (
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -106,11 +107,16 @@ func TestVoiceSignedInCall(t *testing.T) {
 	}
 	page = start()
 	var p packet
-	check(websocket.JSON.Receive(provider, &p))
+	check(json.NewDecoder(provider).Decode(&p))
 	if p["type"] != "session.update" {
 		t.Fatal(p)
 	}
 	check(websocket.Message.Send(provider, `{"type":"session.updated"}`))
+	var hello packet
+	check(json.NewDecoder(provider).Decode(&hello))
+	if hello["type"] != "conversation.item.create" {
+		t.Fatal("missing greeting")
+	}
 	read := func() *web.VoiceOutput {
 		var raw []byte
 		check(websocket.Message.Receive(page, &raw))

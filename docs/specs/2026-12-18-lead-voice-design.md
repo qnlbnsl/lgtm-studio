@@ -9,7 +9,19 @@ It revises the hold-to-talk proposal in [the add-on design](2026-12-14-addon-int
 ## What the owner hears
 
 The owner turns on Voice in an existing conversation.
-The lead summarizes the work in plain language and mentions any decision that needs attention.
+On 2026-12-18, the owner chose a hands-free conversation in every deployment mode.
+The voice greets the owner and listens.
+A status check reports whether the lead is working or idle.
+For an explanation, Studio asks the active lead for a short answer in plain language.
+Studio matches the stored question and its turn before speaking the marked reply.
+If the lead does not supply a matching answer within two minutes, the voice reports that it is still waiting.
+The voice can discuss ideas without starting work.
+
+The owner starts a hands-free call after a warning that nearby speech can issue instructions.
+The owner can send work, switch leads and hang up by voice.
+Switching tabs or navigating in Studio leaves the same speaker and microphone active.
+Muting stops microphone input.
+A page reload, sign-out or lost connection ends the call.
 The owner can interrupt, ask for detail or keep discussing an idea while the agent works.
 An interruption stops playback and leaves the work running.
 The lead distinguishes an idea under discussion from an instruction to act.
@@ -29,7 +41,7 @@ The existing agent and its text conversation continue.
 | Project lead | The lead can explain the project's tasks, team conversations, tests and decisions. |
 
 Studio checks the owner's access and the acting lead's authority for each lookup and action.
-The owner can ask a lead to consult another lead while keeping the current speaker.
+The owner can check another lead’s state or send it work while keeping the current speaker.
 Only a request to speak to another lead changes the speaker.
 If several conversations match, Studio asks which one to use.
 Read-only conversations stay read-only.
@@ -113,8 +125,8 @@ Adding a compatible provider requires no change to the lead, the composer or the
 
 Studio negotiates the protocol version and capabilities before opening the microphone.
 The adapter declares its audio formats, interruption support, voice list and how it requests work.
-A provider can make named tool calls or signal a delegation tied to a transcript.
-For a delegation, Studio uses the finalized utterance and authorized conversation context to work out the request.
+The provider selects a named tool from the authorized list.
+The host uses the transcript for captions and checks for a new spoken request before sending work.
 The adapter never has to interpret which lead owns a project.
 A provider that can only transcribe can offer dictation separately.
 It cannot present itself as a conversational partner.
@@ -157,19 +169,21 @@ Studio gives the adapter short-lived references that are meaningful only within 
 | Tool | What Studio does |
 |---|---|
 | `list_leads` | Lists the leads the owner can reach from the current conversation. |
-| `get_status` | Returns recent progress, outstanding decisions and references to the supporting messages. |
+| `get_status` | Reports whether the selected lead is working or idle. |
 | `read_messages` | Returns a bounded excerpt from an authorized thread for a follow-up question. |
 | `show_message` | Opens the referenced message on the owner's device and keeps the current speaker. |
-| `consult_lead` | Asks a permitted lead for information without transferring the call or assigning work. |
+| `consult_lead` | Asks the current lead a question and returns its fresh answer. |
 | `send_instruction` | Sends an explicit owner instruction once and returns a receipt for the accepted message. |
 | `handoff` | Requests a change to a specific lead after Studio checks access and consent. |
 | `return_to_lead` | Requests the previous speaker and rechecks access before restoring the conversation. |
+| `end_call` | Closes the call and releases the microphone. |
 
 Studio executes the tools.
 The server checks the speaker, the signed-in person, the current call and the operation again on each request.
 The provider's choice of a tool is a proposal.
 An ambiguous instruction requires clarification.
-Studio binds a consequential action to an explicit owner decision in the trusted interface.
+Starting a hands-free call authorizes direct delivery of spoken instructions.
+Sharing excerpts from another chat requires separate approval.
 It never accepts an adapter's claim of approval.
 The adapter cannot invoke arbitrary Studio calls, read files or mint its own references.
 
@@ -186,7 +200,8 @@ Revoking a provider ends the stream and invalidates its references.
 ## How Studio connects the conversation
 
 Studio owns the microphone controls, permissions, lead selection, conversation records and navigation.
-The proposed first built-in add-on uses OpenAI's [GPT-Live client delegation](https://developers.openai.com/api/docs/guides/live-delegation?delegation-mode=client).
+The first built-in add-on uses OpenAI's [GPT-Live Responses delegation](https://developers.openai.com/api/docs/guides/live-delegation).
+The provider charges separately for voice time and the model that selects tools.
 The same interface should allow [Grok Voice](https://docs.grok.com/developers/model-capabilities/audio/speech-to-speech) as a second provider after a listening test.
 The separate Grok automation bot has no role in a voice handoff.
 

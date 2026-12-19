@@ -2,8 +2,12 @@
 package voice
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/reflect/protoreflect"
 
 	voicev1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/voice/v1"
 )
@@ -20,8 +24,8 @@ type codec interface {
 
 // Both in-process providers advertise the voices in their shipped manifest.
 // This handshake is local. It sends no audio or lead data over the network.
-func builtInOffer(f *voicev1.HostFrame, names []string, named, delegated bool) *voicev1.ProviderFrame {
-	offer := &voicev1.Capabilities{Version: 1, SampleRatesHz: []uint32{24000}, Interruptions: true, ToolCalls: named, Delegations: delegated}
+func builtInOffer(f *voicev1.HostFrame, names []string) *voicev1.ProviderFrame {
+	offer := &voicev1.Capabilities{Version: 1, SampleRatesHz: []uint32{24000}, Interruptions: true, ToolCalls: true}
 	for _, name := range names {
 		offer.Voices = append(offer.Voices, &voicev1.Voice{Id: name, Name: name})
 	}
@@ -35,10 +39,43 @@ func (c *call) negotiate() error {
 	offer := reply.GetCapabilities()
 	if reply.GetCallId() != c.id || reply.GetGeneration() != request.Generation || offer.GetVersion() != hello.Version ||
 		!slices.Contains(offer.SampleRatesHz, uint32(24000)) || !offer.Interruptions ||
-		(!offer.ToolCalls && !offer.Delegations) || c.voice == "" ||
+		!offer.ToolCalls || c.voice == "" ||
 		!slices.ContainsFunc(offer.Voices, func(v *voicev1.Voice) bool { return v.GetId() == c.voice }) {
 		return errors.New("incompatible voice provider")
 	}
 	c.capabilities = offer
 	return nil
+}
+
+// Both built-ins translate the same Studio definitions. Only advertised
+// functions can become a typed request on this connection.
+type toolSet map[string]protoreflect.FieldDescriptor
+
+func namedTools(descriptions []*voicev1.ToolDescription) (toolSet, []packet, error) {
+	fields := (&voicev1.ToolCall{}).ProtoReflect().Descriptor().Fields()
+	defs := make(toolSet)
+	tools := make([]packet, 0, len(descriptions))
+	for _, tool := range descriptions {
+		fd := fields.ByName(protoreflect.Name(tool.Name))
+		var schema packet
+		if fd == nil || fd.ContainingOneof() == nil || defs[tool.Name] != nil || json.Unmarshal([]byte(tool.InputSchemaJson), &schema) != nil || schema == nil {
+			return nil, nil, errors.New("invalid voice tool definition")
+		}
+		defs[tool.Name] = fd
+		tools = append(tools, packet{"type": "function", "name": tool.Name, "description": tool.Description, "parameters": schema})
+	}
+
+	return defs, tools, nil
+}
+
+func (defs toolSet) parse(id, name, args string) (*voicev1.ProviderFrame, error) {
+	fd := defs[name]
+	if fd == nil || id == "" || len(id) > 256 || len(args) > 65536 {
+		return nil, errors.New("invalid voice tool call")
+	}
+	call := &voicev1.ToolCall{RequestId: id}
+	if protojson.Unmarshal([]byte(args), call.ProtoReflect().Mutable(fd).Message().Interface()) != nil {
+		return nil, errors.New("invalid voice tool arguments")
+	}
+	return &voicev1.ProviderFrame{Payload: &voicev1.ProviderFrame_ToolCall{ToolCall: call}}, nil
 }

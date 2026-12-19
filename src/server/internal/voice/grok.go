@@ -8,13 +8,12 @@ import (
 
 	v "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/voice/v1"
 	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 // Grok emits a separate arguments event for each tool in a response. Hold
 // these until the turn completes so a cancelled turn cannot dispatch work.
 type grokCodec struct {
-	tools                        map[string]protoreflect.FieldDescriptor
+	tools                        toolSet
 	batch                        []*v.ProviderFrame
 	pending                      map[string]bool
 	active, playing, interrupted string
@@ -24,31 +23,31 @@ type grokCodec struct {
 func newGrok() codec { return &grokCodec{pending: make(map[string]bool)} }
 
 func (*grokCodec) hello(f *v.HostFrame, names []string) *v.ProviderFrame {
-	return builtInOffer(f, names, true, false)
+	return builtInOffer(f, names)
+}
+
+func spokenMessage(text string) packet {
+	return packet{"type": "conversation.item.create", "item": packet{
+		"type": "force_message", "role": "assistant", "interruptible": true,
+		"content": []packet{{"type": "output_text", "text": text}},
+	}}
 }
 
 func (c *grokCodec) encode(f *v.HostFrame) ([]packet, error) {
 	switch x := f.Payload.(type) {
 	case *v.HostFrame_Configure:
 		cfg := x.Configure
-		fields := (&v.ToolCall{}).ProtoReflect().Descriptor().Fields()
-		c.tools = make(map[string]protoreflect.FieldDescriptor)
-		tools := make([]packet, 0, len(cfg.Tools))
-		for _, tool := range cfg.Tools {
-			fd := fields.ByName(protoreflect.Name(tool.Name))
-			var schema packet
-			if fd == nil || fd.ContainingOneof() == nil || c.tools[tool.Name] != nil || json.Unmarshal([]byte(tool.InputSchemaJson), &schema) != nil || schema == nil {
-				return nil, errors.New("invalid Grok tool definition")
-			}
-			c.tools[tool.Name] = fd
-			tools = append(tools, packet{"type": "function", "name": tool.Name, "description": tool.Description, "parameters": schema})
+		defs, tools, err := namedTools(cfg.Tools)
+		if err != nil {
+			return nil, err
 		}
+		c.tools = defs
 		format := packet{"format": packet{"type": "audio/pcm", "rate": cfg.SampleRateHz}}
 		return []packet{{"type": "session.update", "session": packet{
 			"voice": cfg.VoiceId, "instructions": cfg.Instructions, "tools": tools,
 			"turn_detection": packet{"type": "server_vad"},
 			"audio":          packet{"input": format, "output": format},
-		}}}, nil
+		}}, spokenMessage("Hey, what's on your mind?")}, nil
 	case *v.HostFrame_Audio:
 		return []packet{{"type": "input_audio_buffer.append", "audio": base64.StdEncoding.EncodeToString(x.Audio.Pcm)}}, nil
 	case *v.HostFrame_Result:
@@ -60,10 +59,7 @@ func (c *grokCodec) encode(f *v.HostFrame) ([]packet, error) {
 			if text == "" {
 				return nil, errors.New("missing spoken update")
 			}
-			return []packet{{"type": "conversation.item.create", "item": packet{
-				"type": "force_message", "role": "assistant", "interruptible": true,
-				"content": []packet{{"type": "output_text", "text": text}},
-			}}}, nil
+			return []packet{spokenMessage(text)}, nil
 		}
 		if !c.pending[result.RequestId] || result.Outcome == nil {
 			return nil, errors.New("unexpected Grok tool result")
@@ -183,13 +179,11 @@ func (c *grokCodec) decode(raw []byte) ([]*v.ProviderFrame, error) {
 				return nil, errors.New("duplicate Grok tool call")
 			}
 		}
-		call := &v.ToolCall{RequestId: e.CallID}
-		args := call.ProtoReflect().Mutable(fd).Message().Interface()
-		if protojson.Unmarshal([]byte(e.Arguments), args) != nil {
-			return nil, errors.New("invalid Grok tool arguments")
+		f, err := c.tools.parse(e.CallID, e.Name, e.Arguments)
+		if err != nil {
+			return nil, err
 		}
-		frame.Payload = &v.ProviderFrame_ToolCall{ToolCall: call}
-		c.batch = append(c.batch, &frame)
+		c.batch = append(c.batch, f)
 		return nil, nil
 	case "response.done":
 		if c.active != "" && id != c.active {

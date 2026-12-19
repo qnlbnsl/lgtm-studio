@@ -23,6 +23,8 @@ message VoiceStart {
   string voice = 3;
   string previous_voice = 4;
   string previous_agent_id = 5;
+  // The page disclosed hands-free questions, transfers and work instructions before the call.
+  bool hands_free = 6;
 }
 
 // The page confirms a specific proposal. This may release scoped excerpts
@@ -30,6 +32,8 @@ message VoiceStart {
 message VoiceReceipt {
   string proposal_id = 1;
   bool accepted = 2;
+  // The stored question item returned by SendMessage. Never a turn guess.
+  uint64 question_item = 3;
 }
 
 message VoiceOutput {
@@ -56,6 +60,7 @@ message VoiceCaption {
 
 // Only the page can act on a proposal, using normal Studio permissions.
 message VoiceProposal {
+  // ask_lead targets only the speaker. dispatch_work targets a scoped lead.
   string kind = 1;
   string agent_id = 2;
   string text = 3;
