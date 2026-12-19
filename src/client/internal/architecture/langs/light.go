@@ -83,6 +83,10 @@ type lightScan struct {
 	// pending holds the annotations of the next definition.
 	pending lightPending
 	braces  bool
+	// csGroups are the route groups that a C# file names, by variable, and csMappers the extension
+	// methods of the file that map routes onto what they are called on.
+	csGroups  map[string]csGroup
+	csMappers []csMapper
 }
 
 func analyzeLight(facts *architecture.FileFacts, file, language string, content []byte) {
@@ -659,7 +663,6 @@ var (
 	csNamespace = regexp.MustCompile(`^namespace\s+([\w.]+)`)
 	csUsing     = regexp.MustCompile(`^(?:global\s+)?using\s+(?:static\s+)?(?:(\w+)\s*=\s*)?([\w.]+)\s*;`)
 	csAttr      = regexp.MustCompile(`^\[(?:\w+:\s*)?(\w+)`)
-	csMap       = regexp.MustCompile(`^\w+\.Map(Get|Post|Put|Delete|Patch)\(`)
 	csMain      = regexp.MustCompile(`^(?:(?:public|private|internal)\s+)?static\s+(?:async\s+)?[\w<>]+\s+Main\s*\(`)
 	csBuilder   = regexp.MustCompile(`^(?:var|[\w.]+)\s+\w+\s*=\s*(?:WebApplication\.CreateBuilder|Host\.CreateDefaultBuilder|WebHost\.CreateDefaultBuilder)\(`)
 )
@@ -684,11 +687,7 @@ func (s *lightScan) csharp(line int, code []byte, at, depth int) {
 		}
 		return
 	}
-	if match := csMap.FindSubmatch(code); match != nil {
-		if texts := s.lineStrings(line); len(texts) > 0 {
-			_, symbol := s.enclosing(line)
-			s.httpEndpoint(strings.ToUpper(string(match[1])), texts[0], line, symbol, "")
-		}
+	if bytes.Contains(code, []byte("Map")) && s.csRoutes(line, code) {
 		return
 	}
 	if csBuilder.Match(code) {
@@ -851,7 +850,9 @@ func (s *lightScan) php(line int, code []byte, at, depth int) {
 				s.pending.methods = append(s.pending.methods, strings.ToUpper(text))
 			}
 		}
-	case phRoute.Match(code):
+	case phGroup.Match(code):
+		s.phGroupLine(line, depth)
+	case phRoute.Match(code) || phChainRoute.Match(code):
 		match := phRoute.FindSubmatch(code)
 		texts := s.lineStrings(line)
 		if len(texts) == 0 {
@@ -862,10 +863,17 @@ func (s *lightScan) php(line int, code []byte, at, depth int) {
 			// The handler is [Controller::class, 'method'] or 'Controller@method'.
 			symbol = last[strings.LastIndexByte(last, '@')+1:]
 		}
+		if match == nil {
+			// The chain in front of the route may name a prefix of its own.
+			if method, address, ok := s.phRouteOf(line); ok {
+				s.httpEndpoint(method, address, line, symbol, "")
+			}
+			return
+		}
 		if string(match[1]) == "match" {
 			return
 		}
-		s.httpEndpoint(verbWords[string(match[1])], texts[0], line, symbol, "")
+		s.httpEndpoint(verbWords[string(match[1])], joinRoute(s.phPrefix(), texts[0]), line, symbol, "")
 	case owner != nil && depth > owner.depth+1 || owner == nil && depth > 0:
 	case phType.Match(code):
 		match := phType.FindSubmatch(code)

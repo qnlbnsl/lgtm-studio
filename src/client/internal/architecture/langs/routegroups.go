@@ -1,0 +1,223 @@
+package langs
+
+import (
+	"bytes"
+	"path"
+	"regexp"
+	"strings"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/architecture"
+)
+
+// Route groups put a prefix in front of the routes that they hold. ASP.NET Core minimal APIs name a
+// group with MapGroup, and Laravel wraps routes in a group with a prefix. The scan composes the
+// prefixes inside a file, so that a website's request meets the route at its whole address. A
+// prefix that another file gives is left to the join step through a mount.
+
+// calledString is a string literal that is the first argument of a call.
+type calledString struct {
+	call, text string
+}
+
+// callStrings returns, in the order of the line, each call whose first argument is a string, with
+// that string. A named argument (prefix: "/api") counts as the first argument.
+func (s *lightScan) callStrings(line int) []calledString {
+	start := s.m.lines.startOf(line)
+	end := len(s.m.code)
+	if line < len(s.m.lines.starts) {
+		end = int(s.m.lines.starts[line])
+	}
+	src := s.m.src
+	skip := func(at int, chars string) int {
+		for at >= start && strings.IndexByte(chars, src[at]) >= 0 {
+			at--
+		}
+		return at
+	}
+	var out []calledString
+	for at := s.m.stringAt(start); at >= 0 && at < len(s.m.strings) && int(s.m.strings[at].start) < end && len(out) < 8; at++ {
+		p := skip(int(s.m.strings[at].start)-1, "\"'@$ \t")
+		if p >= start && src[p] == ':' && (p == start || src[p-1] != ':') {
+			p = skip(p-1, " \t")
+			for p >= start && isWordByte(src[p]) {
+				p--
+			}
+			p = skip(p, " \t")
+		}
+		if p < start || src[p] != '(' {
+			continue
+		}
+		name := skip(p-1, " \t")
+		from := name
+		for from >= start && isWordByte(src[from]) {
+			from--
+		}
+		if from < name {
+			out = append(out, calledString{call: string(src[from+1 : name+1]), text: s.m.text(at)})
+		}
+	}
+	return out
+}
+
+func isWordByte(c byte) bool {
+	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+}
+
+// ---- ASP.NET Core minimal APIs ---------------------------------------------------------------------
+
+var (
+	// csChain is a statement that starts a chain of calls on a variable, optionally assigned.
+	csChain = regexp.MustCompile(`^(?:(?:var|[\w<>?.]+)\s+)?(?:(\w+)\s*=\s*)?(\w+)\s*\.`)
+	// csMapperDefinition is an extension method that maps routes onto what it is called on:
+	// static RouteGroupBuilder MapOrders(this RouteGroupBuilder group).
+	csMapperDefinition = regexp.MustCompile(`\bstatic\s+[\w<>?.]+\s+(Map\w+)\s*\(\s*this\s+[\w<>?.]+\s+(\w+)`)
+	// csMapperCall calls a mapper without arguments: api.MapOrders().
+	csMapperCall = regexp.MustCompile(`\.\s*(Map\w+)\s*\(\s*\)`)
+	// csOwnMaps are the parameterless Map calls of ASP.NET Core itself, which map no project routes.
+	csOwnMaps = regexp.MustCompile(`^Map(?:Controllers|DefaultControllerRoute|RazorPages|StaticAssets|OpenApi|BlazorHub|FallbackToPage|Fallback|Group|Hub|HealthChecks|Swagger|GrpcReflectionService)$`)
+	csVerbs   = map[string]string{"MapGet": "GET", "MapPost": "POST", "MapPut": "PUT", "MapDelete": "DELETE", "MapPatch": "PATCH"}
+)
+
+// csGroup is the prefix of a route group, and the mapper that the group lies in, if any. The join
+// step adds the prefix of each place that calls that mapper.
+type csGroup struct {
+	prefix, mount string
+}
+
+// csMapper is an extension method of the file that maps routes onto its parameter.
+type csMapper struct {
+	name, param string
+	end         int
+}
+
+// csRoutes reads a line of C# that maps routes or groups. It reports whether the line did.
+func (s *lightScan) csRoutes(line int, code []byte) bool {
+	if match := csMapperDefinition.FindSubmatch(code); match != nil {
+		if end := s.b.bodyEnd(s.m, line); end > line && len(s.csMappers) < 64 {
+			s.csMappers = append(s.csMappers, csMapper{name: string(match[1]), param: string(match[2]), end: end})
+		}
+		return false
+	}
+	chain := csChain.FindSubmatch(code)
+	if chain == nil {
+		return false
+	}
+	group := s.csGroupOf(string(chain[2]), line)
+	grouped := false
+	for _, call := range s.callStrings(line) {
+		if call.call == "MapGroup" {
+			group.prefix, grouped = joinRoute(group.prefix, call.text), true
+			continue
+		}
+		if method := csVerbs[call.call]; method != "" {
+			_, symbol := s.enclosing(line)
+			s.httpEndpoint(method, joinRoute(group.prefix, call.text), line, symbol, group.mount)
+			return true
+		}
+	}
+	if grouped && len(chain[1]) > 0 && len(s.csGroups) < 64 {
+		if s.csGroups == nil {
+			s.csGroups = map[string]csGroup{}
+		}
+		s.csGroups[string(chain[1])] = group
+	}
+	// A mapper called on a group gets the group's prefix. The mapper may sit in any namespace that
+	// the file uses, so the file states the mount once for each using and once for its own folder.
+	if group.prefix != "" && group.mount == "" {
+		for _, match := range csMapperCall.FindAllSubmatch(code, 4) {
+			name := string(match[1])
+			if csOwnMaps.MatchString(name) {
+				continue
+			}
+			s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: name, Prefix: group.prefix, Line: line, Import: -1})
+			for at, spec := range s.f.Imports {
+				if spec.Line < line && len(s.f.Mounts) < 200 {
+					s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: name, Prefix: group.prefix, Line: line, Import: at})
+				}
+			}
+			grouped = true
+		}
+	}
+	return grouped
+}
+
+// csGroupOf returns the group that a variable names on a line: a group of the file, the parameter
+// of the mapper that holds the line, or no group.
+func (s *lightScan) csGroupOf(name string, line int) csGroup {
+	if group, ok := s.csGroups[name]; ok {
+		return group
+	}
+	for at := len(s.csMappers) - 1; at >= 0; at-- {
+		if mapper := s.csMappers[at]; mapper.param == name && line <= mapper.end {
+			return csGroup{mount: mapper.name}
+		}
+	}
+	return csGroup{}
+}
+
+// ---- Laravel ---------------------------------------------------------------------------------------
+
+var (
+	// phGroup opens a group of routes with a closure: Route::prefix('v1')->group(function () {,
+	// Route::middleware('auth')->group(fn () ..., or Route::group(['prefix' => 'v1'], function () {.
+	phGroup = regexp.MustCompile(`^Route::(?:\w+\(.*\)\s*->\s*)*group\(.*\b(?:function|fn)\b`)
+	// phChainRoute is a route with a chain in front of it: Route::prefix('v1')->get('/orders', ...).
+	phChainRoute = regexp.MustCompile(`^Route::(?:\w+\(.*\)\s*->\s*)+(get|post|put|patch|delete|any|options)\(`)
+	phVerbs      = map[string]bool{"get": true, "post": true, "put": true, "patch": true, "delete": true, "any": true, "options": true}
+)
+
+// phBase is the prefix that Laravel gives the routes of a file by convention: routes/api.php is
+// served under /api, in the default RouteServiceProvider and in withRouting alike.
+func phBase(file string) string {
+	if path.Base(file) == "api.php" && path.Base(path.Dir(file)) == "routes" {
+		return "/api"
+	}
+	return ""
+}
+
+// phPrefix is the prefix of the routes on the current line.
+func (s *lightScan) phPrefix() string {
+	if prefix := s.prefix(); prefix != "" {
+		return prefix
+	}
+	return phBase(s.file)
+}
+
+// phGroupLine opens a group of routes, with the prefix that its chain or its attributes name.
+func (s *lightScan) phGroupLine(line, depth int) {
+	prefix := s.phPrefix()
+	for _, call := range s.callStrings(line) {
+		if call.call == "prefix" {
+			prefix = joinRoute(prefix, "/"+strings.Trim(call.text, "/"))
+		}
+	}
+	if texts := s.lineStrings(line); bytes.Contains(s.lineCode(line), []byte("Route::group(")) {
+		for at := 0; at+1 < len(texts); at++ {
+			if texts[at] == "prefix" {
+				prefix = joinRoute(prefix, "/"+strings.Trim(texts[at+1], "/"))
+				break
+			}
+		}
+	}
+	s.push("", line, depth, -1, prefix, true)
+}
+
+// phRouteOf returns the method and the address of a route with a chain in front of it.
+func (s *lightScan) phRouteOf(line int) (string, string, bool) {
+	prefix := s.phPrefix()
+	for _, call := range s.callStrings(line) {
+		switch {
+		case call.call == "prefix":
+			prefix = joinRoute(prefix, "/"+strings.Trim(call.text, "/"))
+		case phVerbs[call.call]:
+			return verbWords[call.call], joinRoute(prefix, call.text), true
+		}
+	}
+	return "", "", false
+}
+
+// lineCode returns the masked code of a line, without its indentation.
+func (s *lightScan) lineCode(line int) []byte {
+	code, _ := s.m.lineOf(line)
+	return bytes.TrimLeft(code, " \t")
+}
