@@ -309,8 +309,8 @@ func TestScanFile(t *testing.T) {
 			t.Errorf("the lookup %v has %d bytes", kind, len(text))
 		}
 	}
-	for _, format := range []lgtmv1.ArchitectureExportFormat{lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_JSON, lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_MARKDOWN} {
-		if _, _, data, err := g.Export(format); err != nil || len(data) == 0 {
+	for _, format := range []lgtmv1.ArchitectureExportFormat{lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_JSON, lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_MARKDOWN, lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_HTML} {
+		if _, _, data, err := g.Export(format, nil); err != nil || len(data) == 0 {
 			t.Errorf("the export %v failed: %v", format, err)
 		}
 	}

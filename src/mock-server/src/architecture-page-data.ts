@@ -1,0 +1,141 @@
+// The data of an exported Architecture page, in the shape that the viewer of the real server reads
+// (src/server/internal/architecture/graph/page.go). A graph of the mock server gives a PageInput,
+// and pageData keeps out what the page must never hold: a path outside the repository, a private
+// file, and the optional parts that the person did not choose.
+//
+// This file uses no file, no network and no Node API.
+import {
+  ArchitectureItemKind as Kind, ArchitectureLinkKind as LinkKind, ArchitectureStatus as Status,
+  type ArchitectureExportContents,
+} from '@lgtm/api/architecture';
+import type { Change, Evidence, Finding, Flow } from './architecture-graph.ts';
+
+/** One item of a graph for a page. The root comes first, and a parent comes before its children. */
+export interface PageNode {
+  id: string; kind: Kind; parent: string; label: string; summary: string; path?: string | undefined; line?: number | undefined;
+  method?: string | undefined; address?: string | undefined; status?: Status | undefined; process?: string | undefined;
+  files?: number | undefined; notes?: string[] | undefined;
+}
+/** The single connections of one kind between two items. */
+export interface PageLink { from: string; to: string; kind: LinkKind; count: number; crosses: boolean; inferred: boolean }
+export interface PageInput {
+  title: string; summary: string; revision: string; createdAt?: number | undefined;
+  nodes: PageNode[]; links: PageLink[];
+  tour: { itemId: string; title: string; note: string }[];
+  flows: Flow[];
+  screens: { itemId: string; label: string; route: string; path: string; walkthrough?: Flow | undefined }[];
+  changes: Change[];
+  /** The findings that the person did not dismiss. */
+  findings: Finding[];
+}
+
+interface Step { i: number; l: string; n?: string; p?: string; x?: boolean; k?: string; e?: string[] }
+/** The data of a page. The fields have the short names of page.go. */
+export interface PageData {
+  v: 1; title: string; summary?: string; revision: string; created?: string;
+  contents: { flows: boolean; notes: boolean; recent: boolean; health: boolean };
+  items: { id: string; k: string; p: number; l: string; s?: string; f?: string; n?: number; m?: string; a?: string; st?: string; pr?: string; fc?: number; no?: string[] }[];
+  links: [number, number, string, number, number, number][];
+  tour: { i: number; t: string; n?: string }[];
+  flows: { t: string; d?: string; steps: Step[] }[];
+  screens: { i: number; l: string; r?: string; f?: string; w?: Step[] }[];
+  changes: { i: number; f: string; c?: string }[];
+  findings: { v: number; t: string; d?: string; items?: number[]; e?: string[] }[];
+}
+
+/** A file whose name suggests keys, passwords or private settings, as the scan of the real client treats it. */
+const PRIVATE = /(^|\/)(\.env(\..*)?|.*\.(pem|key|p12|pfx)|id_(rsa|ed25519|ecdsa)(\.pub)?|\.netrc|\.npmrc|credentials(\.json)?|secrets?\.(json|ya?ml|toml))$/i;
+
+/** A path that a page may hold: relative to the repository, inside it, and not private. Empty otherwise. */
+export function safePath(path: string | undefined): string {
+  const p = (path ?? '').trim();
+  if (!p || p.startsWith('/') || p.startsWith('\\') || p.startsWith('~') || /^[A-Za-z]:/.test(p) || p.includes('..') || PRIVATE.test(p)) return '';
+  return p;
+}
+
+const word = (name: string | undefined) => (name ?? '').toLowerCase();
+
+/** The data of a page with the parts that the person chose. */
+export function pageData(input: PageInput, contents: ArchitectureExportContents | undefined): PageData {
+  const data: PageData = {
+    v: 1, title: input.title, revision: input.revision.slice(0, 12) || 'unknown',
+    contents: { flows: false, notes: false, recent: false, health: false },
+    items: [], links: [], tour: [], flows: [], screens: [], changes: [], findings: [],
+  };
+  if (input.summary) data.summary = input.summary;
+  if (input.createdAt) data.created = new Date(input.createdAt).toISOString().slice(0, 10);
+
+  const number = new Map<string, number>();
+  const parentOf = new Map<string, string>();
+  for (const node of input.nodes) {
+    parentOf.set(node.id, node.parent);
+    if (node.kind === Kind.SYMBOL) continue;
+    const path = safePath(node.path);
+    if (node.kind === Kind.FILE && !path) continue;
+    const parent = node.parent ? number.get(node.parent) : -1;
+    if (parent === undefined) continue;
+    const item: PageData['items'][number] = { id: node.id, k: word(Kind[node.kind]), p: parent, l: node.label };
+    if (node.summary) item.s = node.summary;
+    if (path) { item.f = path; if (node.line) item.n = node.line; }
+    if (node.method) item.m = node.method;
+    if (node.address) item.a = node.address;
+    if (node.status && node.status !== Status.SHIPPED) item.st = word(Status[node.status]);
+    if (node.process) item.pr = node.process;
+    if (node.files) item.fc = node.files;
+    if (contents?.notes && node.notes?.length) { item.no = [...node.notes]; data.contents.notes = true; }
+    number.set(node.id, data.items.length);
+    data.items.push(item);
+  }
+  // An item that the page leaves out, such as a definition, stands for its nearest ancestor on the page.
+  const numberOf = (id: string): number => {
+    for (let at: string | undefined = id; at; at = parentOf.get(at)) { const n = number.get(at); if (n !== undefined) return n; }
+    return -1;
+  };
+  for (const link of input.links) {
+    const from = numberOf(link.from), to = numberOf(link.to);
+    if (from < 0 || to < 0 || from === to) continue;
+    data.links.push([from, to, word(LinkKind[link.kind]), link.count, link.crosses ? 1 : 0, link.inferred ? 1 : 0]);
+  }
+  const evidence = (list: Evidence[]) => list.flatMap((e) => { const p = safePath(e.path); return p ? [e.line ? `${p}:${e.line}` : p] : []; });
+  const steps = (flow: Flow): Step[] => flow.steps.map((s) => {
+    const step: Step = { i: numberOf(s.itemId), l: s.label };
+    if (s.note) step.n = s.note;
+    if (s.process) step.p = s.process;
+    if (s.crossesProcess) step.x = true;
+    if (s.linkKind) step.k = word(LinkKind[s.linkKind]);
+    const e = evidence(s.evidence);
+    if (e.length) step.e = e;
+    return step;
+  });
+
+  for (const stop of input.tour) data.tour.push({ i: numberOf(stop.itemId), t: stop.title, ...(stop.note && { n: stop.note }) });
+  if (contents?.flows) {
+    for (const flow of input.flows) data.flows.push({ t: flow.title, ...(flow.description && { d: flow.description }), steps: steps(flow) });
+    data.contents.flows = data.flows.length > 0;
+  }
+  for (const screen of input.screens) {
+    const at = numberOf(screen.itemId);
+    if (at < 0) continue;
+    const out: PageData['screens'][number] = { i: at, l: screen.label };
+    if (screen.route) out.r = screen.route;
+    if (safePath(screen.path)) out.f = safePath(screen.path);
+    if (contents?.flows && screen.walkthrough?.steps.length) { out.w = steps(screen.walkthrough); data.contents.flows = true; }
+    data.screens.push(out);
+  }
+  if (contents?.recentWork) {
+    for (const change of input.changes) {
+      const path = safePath(change.path);
+      if (path) data.changes.push({ i: change.itemId ? numberOf(change.itemId) : -1, f: path, ...(change.change && { c: change.change }) });
+    }
+    data.contents.recent = data.changes.length > 0;
+  }
+  if (contents?.health) {
+    for (const finding of input.findings) {
+      const items = finding.itemIds.map(numberOf).filter((n) => n >= 0);
+      const e = evidence(finding.evidence);
+      data.findings.push({ v: finding.severity, t: finding.title, ...(finding.detail && { d: finding.detail }), ...(items.length && { items }), ...(e.length && { e }) });
+    }
+    data.contents.health = data.findings.length > 0;
+  }
+  return data;
+}

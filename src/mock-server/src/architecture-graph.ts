@@ -14,6 +14,7 @@ import {
   ArchitectureExportFormat as ExportFormat, ArchitectureItemKind as Kind, ArchitectureLinkKind as LinkKind,
   ArchitectureStatus as Status,
 } from '@lgtm/api/architecture';
+import type { PageInput } from './architecture-page-data.ts';
 
 /** The most cards inside the focus on one page of a board. */
 export const MAX_BOARD_CARDS = 48;
@@ -180,6 +181,8 @@ export interface GraphReader {
   /** A path of connections between two items as a flow, or undefined. */
   path(from: string, to: string): Flow | undefined;
   export(format: ExportFormat): ExportFile;
+  /** What an exported page draws: the items in the order of the tree, the connections, the tour and the lists. */
+  pageInput(): PageInput;
   /** The number of files that the graph draws. */
   files(): number;
 }
@@ -756,6 +759,23 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
         id: `trace:${first.id}:${last.id}`, title: `${first.label} to ${last.label}`, origin: 'traced',
         description: `The shortest path of connections from ${first.label} to ${last.label}.`,
         steps: stepsOf(found.map((item) => ({ item, note: nodes.get(item)!.summary }))),
+      };
+    },
+    pageInput() {
+      const summary = reader.summary() as GraphSummary & { tour: PageInput['tour']; screens: PageInput['screens'] };
+      const order: Node[] = [];
+      const walk = (node: Node) => { order.push(node); for (const id of node.kids) walk(nodes.get(id)!); };
+      walk(nodes.get(ROOT)!);
+      for (const node of nodes.values()) if (isSatellite(node)) walk(node);
+      return {
+        title, summary: model.summary, revision: meta.revision, createdAt: meta.createdAt,
+        nodes: order.map((node) => ({
+          id: node.id, kind: node.kind, parent: node.id === ROOT ? '' : node.parent, label: node.label, summary: node.summary, path: node.path, line: node.line,
+          method: node.method, address: node.address, status: statusOf(node), process: processLabel(node), files: node.files,
+          notes: [...(node.notes ?? []), ...(notes.get(node.id) ?? [])],
+        })),
+        links: edges.map((edge) => ({ from: edge.from, to: edge.to, kind: edge.kind, count: 1, crosses: crosses(edge), inferred: !!edge.inferred })),
+        tour: summary.tour, flows, screens: summary.screens, changes: changes.slice(0, 200), findings: findings.filter((finding) => !finding.dismissed),
       };
     },
     export(format) {

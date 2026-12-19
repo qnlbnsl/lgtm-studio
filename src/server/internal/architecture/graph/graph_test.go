@@ -1186,9 +1186,9 @@ func TestTwoBuildsGiveEqualGraphs(t *testing.T) {
 	if !proto.Equal(a.Search("order", nil), b.Search("order", nil)) {
 		t.Errorf("two searches differ")
 	}
-	for _, format := range []lgtmv1.ArchitectureExportFormat{lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_JSON, lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_MARKDOWN} {
-		_, _, da, _ := a.Export(format)
-		_, _, db, _ := b.Export(format)
+	for _, format := range []lgtmv1.ArchitectureExportFormat{lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_JSON, lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_MARKDOWN, lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_HTML} {
+		_, _, da, _ := a.Export(format, nil)
+		_, _, db, _ := b.Export(format, nil)
 		if string(da) != string(db) {
 			t.Errorf("two exports of the format %v differ", format)
 		}

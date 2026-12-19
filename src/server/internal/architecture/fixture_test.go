@@ -658,7 +658,7 @@ func (r *fakeReader) Answer(draft *linkv1.ArchitectureAnswerDraft) ([]*lgtmv1.Ar
 // exportBytes is the size of the fake export, which needs three parts.
 const exportBytes = 600 << 10
 
-func (r *fakeReader) Export(format lgtmv1.ArchitectureExportFormat) (string, string, []byte, error) {
+func (r *fakeReader) Export(format lgtmv1.ArchitectureExportFormat, _ *lgtmv1.ArchitectureExportContents) (string, string, []byte, error) {
 	data := bytes.Repeat([]byte("architecture "), exportBytes/13+1)[:exportBytes]
 	if format == lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_MARKDOWN {
 		return "architecture.md", "text/markdown", []byte("# Architecture\n"), nil

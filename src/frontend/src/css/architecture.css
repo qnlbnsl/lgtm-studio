@@ -226,3 +226,7 @@ body:has(.studio-launch) .arch-ask {
   .arch-edit-step { grid-template-columns: minmax(0, 1fr); }
 }
 .arch-copy-request { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+
+/* The parts of an exported page. */
+.arch-export-parts { border: 0; padding: 0; margin: 0; gap: 10px; min-width: 0; }
+.arch-export-parts legend { padding: 0; margin-bottom: 10px; }

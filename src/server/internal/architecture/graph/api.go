@@ -100,8 +100,8 @@ type Reader interface {
 	// Answer checks the items of an agent's answer against the graph. It returns the items that
 	// the graph holds, with their identifiers resolved, and the references that it does not hold.
 	Answer(draft *linkv1.ArchitectureAnswerDraft) ([]*lgtmv1.ArchitectureAnswerItem, []string)
-	// Export writes the graph as one file.
-	Export(format lgtmv1.ArchitectureExportFormat) (fileName, mediaType string, data []byte, err error)
+	// Export writes the graph as one file. Only a page reads the contents, which name its optional parts.
+	Export(format lgtmv1.ArchitectureExportFormat, contents *lgtmv1.ArchitectureExportContents) (fileName, mediaType string, data []byte, err error)
 	// DescriptionTarget resolves a reference to a file or route that the agent may describe.
 	DescriptionTarget(reference string) (DescriptionTarget, bool)
 	// DescriptionProgress counts the items that need a description, those that have an accepted

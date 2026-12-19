@@ -76,8 +76,8 @@ const exportShape = "Each item is one line of items, and its position in that li
 	"The definitions of a file are arrays of name, kind, first line, last line and 1 when other files can name them. " +
 	"The export holds paths, names, lines and short descriptions, never the content of a file."
 
-// Export writes the graph as one file.
-func (g *Graph) Export(format lgtmv1.ArchitectureExportFormat) (fileName, mediaType string, data []byte, err error) {
+// Export writes the graph as one file. Only a page reads the contents, which name its optional parts.
+func (g *Graph) Export(format lgtmv1.ArchitectureExportFormat, contents *lgtmv1.ArchitectureExportContents) (fileName, mediaType string, data []byte, err error) {
 	rev := g.revision
 	if len(rev) > 12 {
 		rev = rev[:12]
@@ -91,6 +91,9 @@ func (g *Graph) Export(format lgtmv1.ArchitectureExportFormat) (fileName, mediaT
 		return "architecture-" + rev + ".json", "application/json", data, err
 	case lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_MARKDOWN:
 		return "architecture-" + rev + ".md", "text/markdown; charset=utf-8", g.exportMarkdown(), nil
+	case lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_HTML:
+		data, err = g.exportPage(contents)
+		return "architecture-" + rev + ".html", "text/html; charset=utf-8", data, err
 	}
 	return "", "", nil, errors.New("The export format is not known.")
 }

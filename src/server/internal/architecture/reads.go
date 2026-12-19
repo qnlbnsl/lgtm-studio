@@ -207,14 +207,15 @@ func (s *Service) ExportArchitecture(ctx context.Context, req *connect.Request[l
 	defer transport.BoundLinkEnd(ctx, transport.SendTimeout)
 	format := req.Msg.GetFormat()
 	if format != lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_JSON &&
-		format != lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_MARKDOWN {
-		return publicError(refuse(connect.CodeInvalidArgument, "Choose JSON or Markdown for the export."))
+		format != lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_MARKDOWN &&
+		format != lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_HTML {
+		return publicError(refuse(connect.CodeInvalidArgument, "Choose JSON, Markdown or a page for the export."))
 	}
 	entry, err := s.open(ctx, req.Msg.GetGraphId())
 	if err != nil {
 		return publicError(err)
 	}
-	fileName, mediaType, data, err := entry.reader.Export(format)
+	fileName, mediaType, data, err := entry.reader.Export(format, req.Msg.GetContents())
 	if err != nil {
 		return publicError(errBuild)
 	}
