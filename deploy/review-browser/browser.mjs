@@ -96,6 +96,34 @@ async function acquire(browser, id, scope, size, colorScheme) {
   }
 }
 
+// Every resource in a live preview takes one of the machine's 64 call
+// slots. Share half the budget between concurrent inspections. Keep the
+// queue local to the inspection so a reused tab never inherits its work.
+const resourceLimit = Math.floor(32 / parallel)
+function liveRelay(base, signal) {
+  let active = 0
+  const pending = []
+  signal.addEventListener('abort', () => {
+    for (const release of pending.splice(0)) release()
+  }, { once: true })
+  return async (route, dest) => {
+    if (active >= resourceLimit) {
+      if (pending.length >= 512 || signal.aborted) return route.abort()
+      await new Promise(resolve => pending.push(resolve))
+    } else {
+      active++
+    }
+    try {
+      if (signal.aborted) return await route.abort()
+      return await relay(route, dest, base, signal)
+    } finally {
+      // Hand the slot directly to the oldest waiting request.
+      if (pending.length) pending.shift()()
+      else active--
+    }
+  }
+}
+
 // Root-relative module imports, styles and fetches see a virtual origin.
 // Only this service knows the actual frame address. Never forward cookies,
 // redirects, requests from popups, or arbitrary headers to the machine.
@@ -232,12 +260,13 @@ async function inspect(options, res) {
       if (['document', 'script', 'stylesheet'].includes(type)) loadFailure ??= { type, status }
     }
     const issue = text => { if (errors.size < 6) errors.add(text.slice(0, 140)) }
+    const forward = liveRelay(origin + key, abort.signal)
     tab.handle = async route => {
       const req = route.request()
       const dest = new URL(req.url())
       if (live && dest.origin === virtual && req.method() === 'GET' && !req.redirectedFrom() &&
           !abort.signal.aborted && req.frame() === page.mainFrame()) {
-        try { return await relay(route, dest, origin + key, abort.signal) }
+        try { return await forward(route, dest) }
         catch { return route.abort().catch(() => {}) }
       }
       if (!live && dest.origin === origin && dest.pathname.startsWith(key) &&
