@@ -719,12 +719,17 @@ test('a combined view shows saved graphs side by side with an inferred link betw
   // A repository without a saved graph is named as missing, and no analysis starts for it.
   assert.deepEqual([fieldnotes!.missing, fieldnotes!.board], [true, undefined]);
   assert.equal(control.jobs().length, 0);
+  // The review screen of Dockside calls ListNotices through its copy of the contract, and only the Notices service handles it.
   // Approval in Dockside sends POST /notices, which only the Notices service answers.
-  assert.equal(system!.links.length, 1);
-  const link = system!.links[0]!;
-  assert.deepEqual([link.fromRepositoryId, link.from, link.toRepositoryId, link.to, link.basis, link.label, link.connections],
-    [sample.saved.id, 'a:server', sample.notices.id, 'a:api', Basis.INFERRED, 'POST /notices', 1]);
-  assert.deepEqual(link.calls.map((call) => [call.path, call.endpoint, call.match]), [['server/imports/approve.go', 'e:POST /notices', 'exact']]);
+  assert.equal(system!.links.length, 2);
+  const call = system!.links[0]!, link = system!.links[1]!;
+  assert.deepEqual([call.fromRepositoryId, call.from, call.toRepositoryId, call.to, call.basis, call.kind, call.label, call.connections],
+    [sample.saved.id, 'a:web', sample.notices.id, 'a:api', Basis.INFERRED, LinkKind.RPC, 'NoticeService.ListNotices', 1]);
+  assert.deepEqual(call.calls.map((one) => [one.path, one.endpoint, one.procedure, one.match]),
+    [['web/src/api/imports.ts', 'e:rpc /notices.v1.NoticeService/ListNotices', '/notices.v1.NoticeService/ListNotices', 'exact']]);
+  assert.deepEqual([link.fromRepositoryId, link.from, link.toRepositoryId, link.to, link.basis, link.kind, link.label, link.connections],
+    [sample.saved.id, 'a:server', sample.notices.id, 'a:api', Basis.INFERRED, LinkKind.HTTP, 'POST /notices', 1]);
+  assert.deepEqual(link.calls.map((one) => [one.path, one.endpoint, one.match]), [['server/imports/approve.go', 'e:POST /notices', 'exact']]);
   // Each repository's own graph is unchanged, and the request stays unanswered inside Dockside.
   const after = (await api.getArchitectureBoard({ graphId: before.id })).board!;
   assert.equal((await stateOf(api, sample.saved.id)).graph!.id, before.id);

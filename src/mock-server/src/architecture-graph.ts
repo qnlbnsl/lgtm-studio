@@ -42,6 +42,8 @@ export interface ModelNode {
   process?: string; describedBy?: string; notes?: string[];
   /** True when the item changed what it offers since the agent described it. */
   outdated?: boolean;
+  /** The full name of the remote procedure that an endpoint handles, such as /shop.v1.OrderService/PlaceOrder. */
+  procedure?: string;
 }
 export interface ModelEdge {
   from: string; to: string; kind: LinkKind; inferred?: boolean; label?: string;
@@ -70,9 +72,16 @@ export interface GraphModel {
   partial?: boolean;
   /** Web requests that no endpoint of the repository answers. Another repository may answer them in a combined view. */
   requests?: ModelRequest[];
+  /**
+   * Remote procedure calls, named by their full procedure, that no handler of the repository answers. The scan keeps the
+   * full name only when the call reached a copy of the contract exactly. Another repository may handle them in a combined view.
+   */
+  procedureCalls?: ModelProcedureCall[];
 }
 /** One web request of a file that no endpoint of its own repository answers. */
 export interface ModelRequest { from: string; method: string; address: string; line: number }
+/** One remote procedure call of a file that no handler of its own repository answers. */
+export interface ModelProcedureCall { from: string; procedure: string; address: string; line: number }
 
 const LANGUAGES: Record<string, string> = {
   ts: 'typescript', tsx: 'tsx', js: 'javascript', go: 'go', sql: 'sql', py: 'python', proto: 'proto', sh: 'shell', css: 'css', html: 'html',
@@ -191,14 +200,16 @@ export interface GraphReader {
   pageInput(): PageInput;
   /** The number of files that the graph draws. */
   files(): number;
-  /** The unanswered web requests and the web endpoints, each with its card of the system view, for a combined view. */
-  webFacts(): WebFacts;
+  /** The unanswered calls, the web endpoints and the procedure handlers, each with its card of the system view, for a combined view. */
+  systemFacts(): SystemFacts;
 }
 
 /** What a combined view of several repositories reads from one graph. */
-export interface WebFacts {
+export interface SystemFacts {
   requests: { method: string; address: string; path: string; line: number; card: string }[];
   endpoints: { item: string; card: string; label: string; method: string; address: string }[];
+  calls: { procedure: string; address: string; path: string; line: number; card: string }[];
+  handlers: { procedure: string; item: string; card: string; label: string }[];
 }
 
 /** Where a graph belongs and what was scanned. */
@@ -631,13 +642,19 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
   const reader: GraphReader = {
     info: () => info,
     files: () => fileNodes.length,
-    webFacts: () => ({
+    systemFacts: () => ({
       requests: (model.requests ?? []).flatMap((request) => {
         const from = nodes.get(request.from);
         return from ? [{ method: request.method, address: request.address, path: from.path ?? '', line: request.line, card: topCard(from) }] : [];
       }),
       endpoints: all.filter((node) => node.kind === Kind.ENDPOINT && node.method && node.address)
         .map((node) => ({ item: node.id, card: topCard(node), label: node.label, method: node.method!, address: node.address! })),
+      calls: (model.procedureCalls ?? []).flatMap((call) => {
+        const from = nodes.get(call.from);
+        return from ? [{ procedure: call.procedure, address: call.address, path: from.path ?? '', line: call.line, card: topCard(from) }] : [];
+      }),
+      handlers: all.filter((node) => node.kind === Kind.ENDPOINT && node.procedure)
+        .map((node) => ({ procedure: node.procedure!, item: node.id, card: topCard(node), label: node.label })),
     }),
     has: (itemId) => nodes.has(itemId),
     summary: () => ({

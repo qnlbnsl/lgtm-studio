@@ -6,7 +6,8 @@
 // - `dockside-new` has no graph. An analysis draws the same product.
 // - `fieldnotes` has no graph. An analysis draws a small unrelated program.
 // - `notices` holds a saved graph of a small service that answers the one request of Dockside that
-//   Dockside itself does not answer, for the combined view of several repositories.
+//   Dockside itself does not answer, and handles the one remote procedure that Dockside calls through
+//   its copy of the Notices contract, for the combined view of several repositories.
 // A fixture file adds a fourth repository, `fixture`, which holds the graph of that file.
 //
 // The workspace also answers what the page needs beside the graph: the clients, the repositories,
