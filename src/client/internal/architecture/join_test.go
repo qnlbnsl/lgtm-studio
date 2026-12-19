@@ -3,6 +3,8 @@ package architecture
 import (
 	"strings"
 	"testing"
+
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/webaddress"
 )
 
 func TestProcedurePathReadsTheAddressOfARemoteCall(t *testing.T) {
@@ -25,7 +27,7 @@ func TestProcedurePathReadsTheAddressOfARemoteCall(t *testing.T) {
 func TestWebMatchFindsTheEndpointOfACall(t *testing.T) {
 	l := &linker{byAddress: map[string]*endpointGroup{}, byKey: map[string][]*endpointGroup{}}
 	add := func(method, address string) *endpointGroup {
-		group := &endpointGroup{kind: KindHTTP, method: method, segments: webSegments(address), callers: map[string]int{}, id: strings.TrimSpace(method + " " + address)}
+		group := &endpointGroup{kind: KindHTTP, method: method, segments: webaddress.Segments(address), callers: map[string]int{}, id: strings.TrimSpace(method + " " + address)}
 		group.subtree = strings.HasSuffix(address, "/") && len(group.segments) > 0
 		l.web = append(l.web, group)
 		return group

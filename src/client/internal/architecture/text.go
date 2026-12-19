@@ -4,6 +4,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/webaddress"
 )
 
 // The helpers of this file read facts out of text that a source file holds in a string. Every
@@ -114,33 +116,6 @@ func ExternalHost(literal string) string {
 	return host
 }
 
-var pathHole = regexp.MustCompile(`\$\{[^}]*\}|\{[^}/]*\}|:[A-Za-z_][A-Za-z0-9_]*|<[^>/]*>|\[[^\]/]*\]|%[sdv]|\*+`)
-
 // NormalAddress writes the path of a web request in one form, so that a caller and a handler of
-// the same address meet: the scheme, the host, the query and a trailing slash are removed, and
-// every variable part, however the language writes it, becomes ":x".
-func NormalAddress(address string) string {
-	address = strings.TrimSpace(address)
-	if i := strings.Index(address, "://"); i >= 0 {
-		rest := address[i+3:]
-		if j := strings.IndexByte(rest, '/'); j >= 0 {
-			address = rest[j:]
-		} else {
-			address = "/"
-		}
-	}
-	if i := strings.IndexAny(address, "?#"); i >= 0 {
-		address = address[:i]
-	}
-	address = pathHole.ReplaceAllString(address, ":x")
-	if !strings.HasPrefix(address, "/") {
-		address = "/" + address
-	}
-	for strings.Contains(address, "//") {
-		address = strings.ReplaceAll(address, "//", "/")
-	}
-	if len(address) > 1 {
-		address = strings.TrimSuffix(address, "/")
-	}
-	return address
-}
+// the same address meet. The rule is webaddress.Normal, which the server shares.
+func NormalAddress(address string) string { return webaddress.Normal(address) }
