@@ -228,12 +228,13 @@ func ownerMove(w *webv1.Workflow, from, to string, facts workflow.Facts) (met bo
 
 // output is what a move of a sprint or a project records.
 type output struct {
-	text       string
-	url        *string
-	byOwner    bool
-	overridden bool
-	reviewed   bool
-	confirmed  bool
+	localMerged bool
+	text        string
+	url         *string
+	byOwner     bool
+	overridden  bool
+	reviewed    bool
+	confirmed   bool
 }
 
 // checkOutput returns a refusal when an agent's output of a move breaks its rule.
@@ -325,6 +326,18 @@ func (b *Board) moveProject(ctx context.Context, tx *store.Tx, p project, stage 
 			if err := b.checkDelivery(ctx, tx, p, stage, to.GetId(), &out); err != nil {
 				return err
 			}
+			if out.localMerged {
+				to = workflow.Phase(w, "handover")
+				heading = "Studio verified the import and fast-forwarded the selected local base."
+			} else if to.GetId() == "delivery" {
+				local, err := localImport(ctx, tx, p.ID)
+				if err != nil {
+					return err
+				}
+				if local {
+					heading = "The setup is verified on its branch. The local merge could not finish. Do not retry in a loop or claim the base was updated. The owner can retry in Import deliverables."
+				}
+			}
 			if to.GetId() == "handover" || (to.GetId() == "delivery" && to.GetLane() == webv1.SprintLane_SPRINT_LANE_DONE) {
 				if _, err := tx.Exec(ctx, "UPDATE repository_imports SET state='ready',proposal_id=NULL WHERE repository_id=$1 AND state='importing'", p.RepositoryID); err != nil {
 					return err
@@ -377,6 +390,13 @@ func (b *Board) ownerMoveProject(ctx context.Context, tx *store.Tx, projectID, t
 		return "", err
 	}
 	met, sentence, found := ownerMove(w, stage.PhaseID, toPhaseID, stage.facts())
+	if !found && p.Import && stage.PhaseID == "delivery" && toPhaseID == "handover" && workflow.Phase(w, "handover") != nil {
+		local, err := localImport(ctx, tx, p.ID)
+		if err != nil {
+			return "", err
+		}
+		met, found = local, local
+	}
 	switch {
 	case !found:
 		return "", ownerError{code: codeFailedPrecondition, sentence: "The project's workflow has no move from its phase to that phase."}

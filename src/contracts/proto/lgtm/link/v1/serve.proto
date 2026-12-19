@@ -1313,6 +1313,10 @@ message CommitSetup {
   string import_branch = 6;
   // A nonempty base requests isolated basic setup from a main checkout.
   string basic_base_branch = 7;
+  // Advance only a clean local-only base from head to the exact verified tip.
+  string local_target_branch = 8;
+  string local_import_commit = 9;
+  bool basic_only = 10;
 }
 
 // The owner shell holds a clipboard image transferred through CallBytes.

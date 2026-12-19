@@ -8226,8 +8226,12 @@ type CommitSetup struct {
 	ImportBranch string `protobuf:"bytes,6,opt,name=import_branch,json=importBranch,proto3" json:"import_branch,omitempty"`
 	// A nonempty base requests isolated basic setup from a main checkout.
 	BasicBaseBranch string `protobuf:"bytes,7,opt,name=basic_base_branch,json=basicBaseBranch,proto3" json:"basic_base_branch,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Advance only a clean local-only base from head to the exact verified tip.
+	LocalTargetBranch string `protobuf:"bytes,8,opt,name=local_target_branch,json=localTargetBranch,proto3" json:"local_target_branch,omitempty"`
+	LocalImportCommit string `protobuf:"bytes,9,opt,name=local_import_commit,json=localImportCommit,proto3" json:"local_import_commit,omitempty"`
+	BasicOnly         bool   `protobuf:"varint,10,opt,name=basic_only,json=basicOnly,proto3" json:"basic_only,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *CommitSetup) Reset() {
@@ -8307,6 +8311,27 @@ func (x *CommitSetup) GetBasicBaseBranch() string {
 		return x.BasicBaseBranch
 	}
 	return ""
+}
+
+func (x *CommitSetup) GetLocalTargetBranch() string {
+	if x != nil {
+		return x.LocalTargetBranch
+	}
+	return ""
+}
+
+func (x *CommitSetup) GetLocalImportCommit() string {
+	if x != nil {
+		return x.LocalImportCommit
+	}
+	return ""
+}
+
+func (x *CommitSetup) GetBasicOnly() bool {
+	if x != nil {
+		return x.BasicOnly
+	}
+	return false
 }
 
 // The owner shell holds a clipboard image transferred through CallBytes.
@@ -8994,7 +9019,7 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x04size\x18\x01 \x01(\x04R\x04size\"/\n" +
 	"\x0eRepositoryScan\x12\x1d\n" +
 	"\n" +
-	"setup_only\x18\x01 \x01(\bR\tsetupOnly\"\xf5\x01\n" +
+	"setup_only\x18\x01 \x01(\bR\tsetupOnly\"\xf4\x02\n" +
 	"\vCommitSetup\x12\x12\n" +
 	"\x04head\x18\x01 \x01(\tR\x04head\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x125\n" +
@@ -9002,7 +9027,12 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x06design\x18\x04 \x01(\tR\x06design\x12\x18\n" +
 	"\ascreens\x18\x05 \x03(\tR\ascreens\x12#\n" +
 	"\rimport_branch\x18\x06 \x01(\tR\fimportBranch\x12*\n" +
-	"\x11basic_base_branch\x18\a \x01(\tR\x0fbasicBaseBranch\"D\n" +
+	"\x11basic_base_branch\x18\a \x01(\tR\x0fbasicBaseBranch\x12.\n" +
+	"\x13local_target_branch\x18\b \x01(\tR\x11localTargetBranch\x12.\n" +
+	"\x13local_import_commit\x18\t \x01(\tR\x11localImportCommit\x12\x1d\n" +
+	"\n" +
+	"basic_only\x18\n" +
+	" \x01(\bR\tbasicOnly\"D\n" +
 	"\rTerminalImage\x12\x1f\n" +
 	"\vterminal_id\x18\x01 \x01(\tR\n" +
 	"terminalId\x12\x12\n" +

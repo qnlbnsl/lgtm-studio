@@ -143,6 +143,9 @@ func (c *Checkout) readCommittedSetup(ctx context.Context, inv *web.RepositoryIn
 }
 
 func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*link.GitCommitReply, error) {
+	if req.LocalTargetBranch != "" || req.LocalImportCommit != "" || req.BasicOnly {
+		return c.advanceLocalImport(ctx, req)
+	}
 	if req.BasicBaseBranch != "" {
 		return c.basicImport(ctx, req)
 	}
@@ -293,6 +296,8 @@ func (c *Checkout) SetupInventory(ctx context.Context) (*web.RepositoryInventory
 	}
 	c.readSetup(ctx, inv)
 	inv.IsolatedSetup = true
+	remotes, remoteErr := c.gitRead(ctx, "remote")
+	inv.LocalImportDelivery = remoteErr == nil && len(remotes) == 0
 	inv.ImportTip, _ = c.resolveCommit(ctx, "refs/heads/"+importBranch)
 	return inv, nil
 }

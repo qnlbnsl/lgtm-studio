@@ -1141,6 +1141,9 @@ message lgtm.link.v1.CommitSetup
   5 screens string repeated
   6 import_branch string
   7 basic_base_branch string
+  8 local_target_branch string
+  9 local_import_commit string
+  10 basic_only bool
 message lgtm.link.v1.TerminalImage
   1 terminal_id string
   2 size uint64

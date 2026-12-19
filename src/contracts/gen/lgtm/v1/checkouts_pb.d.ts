@@ -2314,6 +2314,13 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
    * @generated from field: string import_tip = 20;
    */
   importTip: string;
+
+  /**
+   * The client supports checked local delivery and found no Git remotes.
+   *
+   * @generated from field: bool local_import_delivery = 21;
+   */
+  localImportDelivery: boolean;
 };
 
 /**
@@ -2414,6 +2421,13 @@ export declare type RepositorySetupRequest = Message<"lgtm.v1.RepositorySetupReq
    * @generated from field: string expected_basic_commit = 10;
    */
   expectedBasicCommit: string;
+
+  /**
+   * The invitation showed the local base and explained delivery after review.
+   *
+   * @generated from field: bool merge_local_import = 11;
+   */
+  mergeLocalImport: boolean;
 };
 
 /**

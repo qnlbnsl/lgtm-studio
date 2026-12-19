@@ -29,7 +29,10 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	}
 	folder := m.Checkout.GetFolderId()
 	const procedure = lgtmv1connect.FileServiceRepositorySetupProcedure
-	direct := m.Action == "start_import" || m.Action == "skip_import"
+	direct := m.Action == "start_import" || m.Action == "skip_import" || m.Action == "merge_basic"
+	if m.MergeLocalImport && m.Action != "start_import" {
+		return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
+	}
 	var requestID string
 	if m.ImportLead != nil && m.Action != "start_import" {
 		return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)

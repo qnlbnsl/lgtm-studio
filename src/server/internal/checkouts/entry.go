@@ -27,6 +27,24 @@ func (s *fileService) directSetup(ctx context.Context, operation call, repo, req
 	if !out.DirectImport || m.ExpectedBranch == nil || inv.Branch == "" || inv.Branch == setupBranch || inv.Summary != "" && !inv.BasicSetup || skip && inv.BasicSetup {
 		return nil, refuse(connect.CodeFailedPrecondition, "Select the original branch and refresh the setup check.")
 	}
+	if m.Action == "merge_basic" {
+		if !inv.LocalImportDelivery || out.State != "ready" || out.BasicBase != inv.Head || out.BasicBranch != inv.Branch || !objectName.MatchString(out.Commit) || out.Commit != m.ExpectedBasicCommit || inv.ImportTip != out.Commit || inv.BasicSetup {
+			return nil, setupChanged()
+		}
+		result, err := s.run(ctx, operation, func(call *link.MachineCall) {
+			call.Kind = &link.MachineCall_CommitSetup{CommitSetup: &link.CommitSetup{Head: inv.Head, ImportBranch: setupBranch, LocalTargetBranch: inv.Branch, LocalImportCommit: out.Commit, BasicOnly: true}}
+		})
+		if err != nil {
+			return nil, err
+		}
+		if result.Reply.GetCommitSetup().GetCommit() != out.Commit {
+			return nil, wrongReply()
+		}
+		return connect.NewResponse(out), nil
+	}
+	if m.MergeLocalImport && !inv.LocalImportDelivery {
+		return nil, setupChanged()
+	}
 	point := inv.Head
 	reserved := out.BasicBase != ""
 	if !skip && reserved && out.Commit != m.ExpectedBasicCommit {
@@ -79,6 +97,9 @@ func (s *fileService) directSetup(ctx context.Context, operation call, repo, req
 				return nil
 			}
 			out.ActiveImportProjectId, err = s.startImport(ctx, tx, repo, folder, out.MachineId, request, inv.Branch, point, m.ImportLead)
+			if err == nil && m.MergeLocalImport {
+				_, err = tx.Exec(ctx, "INSERT INTO import_local_delivery(project_id,base_commit,base_branch) VALUES($1,$2,$3)", out.ActiveImportProjectId, inv.Head, inv.Branch)
+			}
 			return err
 		})
 		if err != nil {

@@ -577,7 +577,12 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
     </header>
     <div class="mc-doc-body">
       {importing && <section>
-        {phase === 'delivery' ? <>
+        {project.localImportBase && phase === 'delivery' ? <>
+          <h3 class="mc-label">Local merge pending</h3>
+          <p>The verified setup is safe on the import branch. Check that {project.localImportBase} is clean and unchanged on the original machine and that no remote has been added.</p>
+          <div><button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'handover')}>Retry local merge</button></div>
+        </> : project.localImportBase && phase === 'handover' ? <p>Studio merged the verified import into {project.localImportBase} on the original machine.</p>
+        : phase === 'delivery' ? <>
           <h3 class="mc-label">Imported locally</h3>
           <p>The verified setup is committed on this machine. You can publish it to GitHub later.</p>
           <div class="row" style={{ flexWrap: 'wrap' }}>

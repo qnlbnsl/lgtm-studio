@@ -241,6 +241,16 @@ func (b *Board) SetImportDelivery(check func(context.Context, *store.Tx, string,
 	b.publishImport = publish
 }
 
+func (b *Board) SetLocalImportDelivery(deliver func(context.Context, *store.Tx, string, string) (bool, error)) {
+	b.deliverLocal = deliver
+}
+
+func localImport(ctx context.Context, tx *store.Tx, id string) (bool, error) {
+	var local bool
+	err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_local_delivery WHERE project_id=$1)", id).Scan(&local)
+	return local, err
+}
+
 func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stage stageRow, next string, out *output) error {
 	refuse := func(reason string) error {
 		if out.byOwner {
@@ -276,7 +286,17 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 	if problem != "" {
 		return refuse(problem)
 	}
+	local, err := localImport(ctx, tx, p.ID)
+	if err != nil {
+		return err
+	}
 	if next == "delivery" {
+		if local && b.deliverLocal != nil {
+			out.localMerged, err = b.deliverLocal(ctx, tx, p.ID, head)
+			if err != nil {
+				return err
+			}
+		}
 		out.text = "Verified setup commit " + head
 		return nil
 	}
@@ -286,6 +306,20 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 	}
 	if previous != "Verified setup commit "+head {
 		return refuse("The import branch changed after verification. Restore the verified commit before delivery.")
+	}
+	if local {
+		if next != "handover" || b.deliverLocal == nil {
+			return refuse("This import was started for a local merge. Its destination has not changed.")
+		}
+		merged, err := b.deliverLocal(ctx, tx, p.ID, head)
+		if err != nil {
+			return err
+		}
+		if !merged {
+			return refuse("The verified import is safe on its branch. Reconnect the original machine and check that the original local base is clean, unchanged and has no remote.")
+		}
+		out.text = "Merged the verified local import at " + head
+		return nil
 	}
 	if next == "publishing" {
 		if b.publishImport == nil {

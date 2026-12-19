@@ -7,6 +7,8 @@ test('the repository opens an independent import project after skipping setup', 
     .getByRole('link', { name: 'browser-repository', ...exact }).click();
   await page.getByRole('button', { name: 'Skip for now', ...exact }).click();
   await expect(page.getByText('Basic setup saved', exact)).toBeVisible();
+  await page.getByRole('button', { name: 'Merge basic setup into main', ...exact }).click();
+  await expect(page.getByText('Import when you need it, or send a message below.', exact)).toBeVisible();
   const assignments = ['products', 'dependencies'];
   await plan(request, { turns: [[text('Discovery has begun.'), ...assignments.map(name => ({
     call: { tool: 'start_worker', result: name, arguments_file: name + '-arguments' },

@@ -603,6 +603,8 @@ message Project {
   repeated string import_deliverables = 23;
   // Independent assignments made by the import project during Define.
   repeated ImportDiscoveryPart import_discovery = 24;
+  // The branch selected for a local-only fast-forward after independent review.
+  string local_import_base = 25;
 }
 
 // ImportDiscoveryPart records an assignment. A report does not verify a deliverable.

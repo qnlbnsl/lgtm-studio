@@ -367,7 +367,7 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
   const setupFailure = setup?.state === 'failed'
     ? cloneFailure(setup.failure, r.name, byId(s.machines, setup.clientId)?.name ?? t('repositories.tracking.the_machine')) : '';
 
-  const decide = async (action: 'start_import' | 'skip_import') => {
+  const decide = async (action: 'start_import' | 'skip_import' | 'merge_basic') => {
     const inv = scan.data?.inventory;
     if (!scope || !direct || !inv || phase !== 'idle' || scan.loading || scan.error) return;
     const override = action === 'start_import' && manualLead;
@@ -377,6 +377,7 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
       const reply = await scope.clients.files.repositorySetup({
         checkout: { place: { case: 'folderId', value: scan.folder } },
         action, head: inv.head, expectedBranch: inv.branch,
+        mergeLocalImport: action === 'start_import' && inv.localImportDelivery,
         expectedBasicCommit: canChat ? scan.data?.commit : undefined,
         ...(override && harness && { importLead: { harness, modelId: pick.modelId, effortId: pick.effortId, signInId: account.id } }),
       }, actionOptions(scope, requestKey(), scope.signal));
@@ -500,6 +501,7 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
         basic ? 'Retry to recover the setup commit on lgtm-studio-import.' :
         <>Studio will map the code and write a repository guide. You choose what else to import. Skipping saves only the basic setup without running an agent.</>}</span>
       <span class="muted">Local branch · {scan.data?.inventory?.branch} at {scan.data?.inventory?.head.slice(0, 8)} → lgtm-studio-import</span>
+      {scan.data?.inventory?.localImportDelivery && <span>After review, Studio will merge a full import into {scan.data.inventory.branch} if the local branch is clean and unchanged.</span>}
       {choosing && <>
         <label class="row"><input type="checkbox" checked={manualLead} disabled={phase !== 'idle'}
           onChange={e => setManualLead(e.currentTarget.checked)} /> Choose the import lead</label>
@@ -508,6 +510,8 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
       <div class="row" style="flex-wrap:wrap;gap:var(--space-2)">
         {choosing && <button type="button" class="btn primary" disabled={phase !== 'idle' || (manualLead && !choice)}
           onClick={() => void decide('start_import')}>Start import</button>}
+        {canChat && scan.data?.inventory?.localImportDelivery && !scan.data.inventory.basicSetup && <button type="button" class="btn" disabled={phase !== 'idle' || scan.data.inventory.changed}
+          onClick={() => void decide('merge_basic')}>Merge basic setup into {scan.data.inventory.branch}</button>}
         {!canChat && <button type="button" class="btn" disabled={phase !== 'idle'}
           onClick={() => void decide('skip_import')}>{basic ? 'Retry basic setup' : 'Skip for now'}</button>}
       </div>

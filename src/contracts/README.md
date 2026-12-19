@@ -317,3 +317,10 @@ In Personal and Connect, the import lead can ask about products, coverage, origi
 The server keeps the suggested choices separate from the owner's answer.
 Only an explicit submission records a decision.
 The website ignores suggested choices on direct harness questions.
+
+On 2026-12-18, link revision 4 added a checked local fast-forward to `CommitSetup`.
+In Personal and Connect, the client offers local delivery only when Git reports no remotes.
+A new full import records the displayed branch and base commit before starting.
+The client can advance that branch only to the verified import tip.
+A basic setup requires a separate click and a single new setup file.
+An older invitation gives no permission to merge.

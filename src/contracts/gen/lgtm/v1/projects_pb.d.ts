@@ -798,6 +798,13 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
    * @generated from field: repeated lgtm.v1.ImportDiscoveryPart import_discovery = 24;
    */
   importDiscovery: ImportDiscoveryPart[];
+
+  /**
+   * The branch selected for a local-only fast-forward after independent review.
+   *
+   * @generated from field: string local_import_base = 25;
+   */
+  localImportBase: string;
 };
 
 /**

@@ -880,6 +880,8 @@ message RepositoryInventory {
   bool isolated_setup = 19;
   // Existing local branch, if present. Never adopt a branch by name alone.
   string import_tip = 20;
+  // The client supports checked local delivery and found no Git remotes.
+  bool local_import_delivery = 21;
 }
 
 message ImportLeadChoice {
@@ -904,6 +906,8 @@ message RepositorySetupRequest {
   ImportLeadChoice import_lead = 9;
   // A later start must acknowledge the basic commit observed in this invitation.
   string expected_basic_commit = 10;
+  // The invitation showed the local base and explained delivery after review.
+  bool merge_local_import = 11;
 }
 
 // The state follows a repository across reconnects.

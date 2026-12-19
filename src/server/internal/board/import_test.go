@@ -76,7 +76,7 @@ UPDATE end_result_statements SET text='Include the revised artwork and tokens.' 
 }
 
 func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
-	for _, delivery := range []string{"local", "publishing"} {
+	for _, delivery := range []string{"local", "publishing", "fast-forward", "retry-local"} {
 		t.Run(delivery, func(t *testing.T) {
 			f := newFixture(t)
 			f.write("review and deliver", func(ctx context.Context, tx *store.Tx) error {
@@ -88,6 +88,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
  CREATE TABLE agent_waiting_notices(lead_id text);
  CREATE TABLE requests(project_id text,open boolean);
  CREATE TABLE thread_items(agent_id text,text text);
+ CREATE TABLE import_local_delivery(project_id text PRIMARY KEY);
  CREATE TABLE repository_imports(repository_id text PRIMARY KEY,state text,proposal_id text);
  INSERT INTO repository_imports VALUES('r1','importing',NULL);
  UPDATE agents SET role='team_lead' WHERE id='builder-1';
@@ -221,6 +222,20 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				}
 				head := strings.Repeat("a", 40)
 				published := false
+				automatic := delivery == "fast-forward" || delivery == "retry-local"
+				attempts := 0
+				if automatic {
+					if _, err := tx.Exec(ctx, "INSERT INTO import_local_delivery(project_id) VALUES('p1')"); err != nil {
+						return err
+					}
+					b.SetLocalImportDelivery(func(_ context.Context, _ *store.Tx, project, verified string) (bool, error) {
+						attempts++
+						if project != "p1" || verified != strings.Repeat("a", 40) {
+							t.Fatal("delivery targeted an unverified revision")
+						}
+						return delivery == "fast-forward" || attempts == 2, nil
+					})
+				}
 				b.SetImportDelivery(func(context.Context, *store.Tx, string, bool) (string, string, error) { return head, "", nil }, func(context.Context, *store.Tx, string, string) error { published = true; return nil })
 				if delivery == "local" {
 					if err = b.ContinueImport(ctx, tx, "lead-1"); err != nil {
@@ -232,6 +247,26 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				var localState string
 				if err := tx.QueryRow(ctx, "SELECT state FROM repository_imports WHERE repository_id='r1'").Scan(&localState); err != nil || localState != "ready" || published {
 					t.Fatal("verified local setup was blocked on owner action", err)
+				}
+				if automatic {
+					if attempts != 1 {
+						t.Fatal("expected exactly one automatic delivery attempt")
+					}
+					if delivery == "retry-local" {
+						head = strings.Repeat("b", 40)
+						if _, err := b.ownerMoveProject(ctx, tx, "p1", "handover"); err == nil || attempts != 1 {
+							t.Fatal("changed branch passed review")
+						}
+						head = strings.Repeat("a", 40)
+						if _, err := b.ownerMoveProject(ctx, tx, "p1", "handover"); err != nil || attempts != 2 {
+							t.Fatalf("local retry failed: %v", err)
+						}
+					}
+					current, _, err := readStage(ctx, tx, "p1")
+					if err != nil || current.PhaseID != "handover" || published {
+						t.Fatalf("failed local completion %v %v", current, err)
+					}
+					return nil
 				}
 				if delivery == "local" {
 					return nil

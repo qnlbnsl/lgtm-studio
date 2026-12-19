@@ -3894,6 +3894,23 @@ export declare type CommitSetup = Message<"lgtm.link.v1.CommitSetup"> & {
    * @generated from field: string basic_base_branch = 7;
    */
   basicBaseBranch: string;
+
+  /**
+   * Advance only a clean local-only base from head to the exact verified tip.
+   *
+   * @generated from field: string local_target_branch = 8;
+   */
+  localTargetBranch: string;
+
+  /**
+   * @generated from field: string local_import_commit = 9;
+   */
+  localImportCommit: string;
+
+  /**
+   * @generated from field: bool basic_only = 10;
+   */
+  basicOnly: boolean;
 };
 
 /**

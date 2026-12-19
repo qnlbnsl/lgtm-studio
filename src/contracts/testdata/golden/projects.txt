@@ -93,6 +93,7 @@ message lgtm.v1.Project
   22 import_request_id string
   23 import_deliverables string repeated
   24 import_discovery lgtm.v1.ImportDiscoveryPart repeated
+  25 local_import_base string
 message lgtm.v1.ImportDiscoveryPart
   1 part string
   2 state string

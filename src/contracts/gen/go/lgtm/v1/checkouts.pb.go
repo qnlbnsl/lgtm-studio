@@ -5046,9 +5046,11 @@ type RepositoryInventory struct {
 	// True when the client supports the isolated basic setup operation.
 	IsolatedSetup bool `protobuf:"varint,19,opt,name=isolated_setup,json=isolatedSetup,proto3" json:"isolated_setup,omitempty"`
 	// Existing local branch, if present. Never adopt a branch by name alone.
-	ImportTip     string `protobuf:"bytes,20,opt,name=import_tip,json=importTip,proto3" json:"import_tip,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	ImportTip string `protobuf:"bytes,20,opt,name=import_tip,json=importTip,proto3" json:"import_tip,omitempty"`
+	// The client supports checked local delivery and found no Git remotes.
+	LocalImportDelivery bool `protobuf:"varint,21,opt,name=local_import_delivery,json=localImportDelivery,proto3" json:"local_import_delivery,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *RepositoryInventory) Reset() {
@@ -5221,6 +5223,13 @@ func (x *RepositoryInventory) GetImportTip() string {
 	return ""
 }
 
+func (x *RepositoryInventory) GetLocalImportDelivery() bool {
+	if x != nil {
+		return x.LocalImportDelivery
+	}
+	return false
+}
+
 type ImportLeadChoice struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Harness       string                 `protobuf:"bytes,1,opt,name=harness,proto3" json:"harness,omitempty"`
@@ -5305,8 +5314,10 @@ type RepositorySetupRequest struct {
 	ImportLead *ImportLeadChoice `protobuf:"bytes,9,opt,name=import_lead,json=importLead,proto3" json:"import_lead,omitempty"`
 	// A later start must acknowledge the basic commit observed in this invitation.
 	ExpectedBasicCommit string `protobuf:"bytes,10,opt,name=expected_basic_commit,json=expectedBasicCommit,proto3" json:"expected_basic_commit,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// The invitation showed the local base and explained delivery after review.
+	MergeLocalImport bool `protobuf:"varint,11,opt,name=merge_local_import,json=mergeLocalImport,proto3" json:"merge_local_import,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *RepositorySetupRequest) Reset() {
@@ -5407,6 +5418,13 @@ func (x *RepositorySetupRequest) GetExpectedBasicCommit() string {
 		return x.ExpectedBasicCommit
 	}
 	return ""
+}
+
+func (x *RepositorySetupRequest) GetMergeLocalImport() bool {
+	if x != nil {
+		return x.MergeLocalImport
+	}
+	return false
 }
 
 // The state follows a repository across reconnects.
@@ -5840,7 +5858,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x05files\x18\x02 \x01(\rR\x05files\x12\x14\n" +
 	"\x05lines\x18\x03 \x01(\rR\x05lines\x12\x1a\n" +
 	"\bexamples\x18\x04 \x03(\tR\bexamples\x12\"\n" +
-	"\fdependencies\x18\x05 \x03(\tR\fdependencies\"\xb1\x05\n" +
+	"\fdependencies\x18\x05 \x03(\tR\fdependencies\"\xe5\x05\n" +
 	"\x13RepositoryInventory\x12\x12\n" +
 	"\x04head\x18\x01 \x01(\tR\x04head\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x120\n" +
@@ -5867,7 +5885,8 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"basicSetup\x12%\n" +
 	"\x0eisolated_setup\x18\x13 \x01(\bR\risolatedSetup\x12\x1d\n" +
 	"\n" +
-	"import_tip\x18\x14 \x01(\tR\timportTipB\x12\n" +
+	"import_tip\x18\x14 \x01(\tR\timportTip\x122\n" +
+	"\x15local_import_delivery\x18\x15 \x01(\bR\x13localImportDeliveryB\x12\n" +
 	"\x10_test_definition\"\xbb\x01\n" +
 	"\x10ImportLeadChoice\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x1e\n" +
@@ -5878,7 +5897,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\r\n" +
-	"\v_sign_in_id\"\x93\x03\n" +
+	"\v_sign_in_id\"\xc1\x03\n" +
 	"\x16RepositorySetupRequest\x120\n" +
 	"\bcheckout\x18\x01 \x01(\v2\x14.lgtm.v1.CheckoutRefR\bcheckout\x12\x16\n" +
 	"\x06action\x18\x02 \x01(\tR\x06action\x12\x12\n" +
@@ -5892,7 +5911,8 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\vimport_lead\x18\t \x01(\v2\x19.lgtm.v1.ImportLeadChoiceR\n" +
 	"importLead\x122\n" +
 	"\x15expected_basic_commit\x18\n" +
-	" \x01(\tR\x13expectedBasicCommitB\x12\n" +
+	" \x01(\tR\x13expectedBasicCommit\x12,\n" +
+	"\x12merge_local_import\x18\v \x01(\bR\x10mergeLocalImportB\x12\n" +
 	"\x10_expected_branch\"\xd4\x03\n" +
 	"\x17RepositorySetupResponse\x12:\n" +
 	"\tinventory\x18\x01 \x01(\v2\x1c.lgtm.v1.RepositoryInventoryR\tinventory\x12\x14\n" +

@@ -134,6 +134,9 @@ func attachDiscovery(ctx context.Context, tx *store.ReadTx, p *webv1.Project) er
 	if p.ImportRequestId == "" || p.ImportSourceAgentId != "" {
 		return nil
 	}
+	if err := tx.QueryRow(ctx, "SELECT coalesce((SELECT base_branch FROM import_local_delivery WHERE project_id=$1),'')", p.Id).Scan(&p.LocalImportBase); err != nil {
+		return err
+	}
 	rows, err := tx.Query(ctx, "SELECT part,state,worker_id,detail,job_id FROM import_discovery WHERE project_id=$1 ORDER BY part", p.Id)
 	if err != nil {
 		return err
