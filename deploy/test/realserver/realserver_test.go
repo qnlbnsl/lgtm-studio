@@ -143,9 +143,11 @@ type stack struct {
 	codex        bool
 	models       bool
 	review       bool
+	desktop      bool
 
-	checkout string
-	adapter  string
+	checkout     string
+	repositoryID string
+	adapter      string
 
 	mu     sync.Mutex
 	plan   map[string]any
@@ -157,12 +159,22 @@ type stack struct {
 func startStack(t *testing.T, built tools, site, spec string) *stack {
 	codex, models := spec == codexDeviceSpec, spec == "models.spec.ts"
 	review := spec == "import-acceptance.spec.ts"
+	// The Architecture spec runs on the profile of the desktop installation: SQLite, the keys of
+	// the user, and the local enrollment of its own client (architecture_test.go).
+	desktop := spec == architectureSpec
 	t.Helper()
 	logs := t.TempDir()
 	serverLog := openLog(t, filepath.Join(logs, "server.log"))
 	clientLog := openLog(t, filepath.Join(logs, "client.log"))
-	s := &stack{logs: []string{serverLog.Name(), clientLog.Name()}, codex: codex, models: models, review: review, agentOf: map[string]string{}, adapter: built.standIn}
-	s.server = servertest.Start(t, servertest.Options{Password: password, Log: serverLog})
+	s := &stack{logs: []string{serverLog.Name(), clientLog.Name()}, codex: codex, models: models, review: review, desktop: desktop, agentOf: map[string]string{}, adapter: built.standIn}
+	options := servertest.Options{Local: desktop, Password: password, Log: serverLog}
+	if desktop {
+		// The client reads the script of a global chat when it resolves the launch, before the
+		// checkpoint of the guard's spawn. The script is therefore written before each command
+		// leaves the server, named by the command, which is the start (architecture_test.go).
+		options.LinkSeams.BeforeCommandSend = s.scriptBeforeSend
+	}
+	s.server = servertest.Start(t, options)
 	s.page = s.server.Clients(t)
 	signedIn := *s.server.HTTPClient
 	signedIn.Timeout = 35 * time.Second
@@ -222,12 +234,19 @@ func startStack(t *testing.T, built tools, site, spec string) *stack {
 		},
 		ReconnectDelays: []time.Duration{100 * time.Millisecond, 400 * time.Millisecond, 1500 * time.Millisecond},
 	}
-	token, err := s.page.CreateClientToken(t.Context(), connect.NewRequest(&webv1.CreateClientTokenRequest{}))
-	if err != nil {
-		t.Fatal("Could not issue an enrollment token.")
+	joinToken := ""
+	if desktop {
+		// The desktop enrolls its own client with the local join token.
+		joinToken = s.server.LocalJoinToken(t)
+	} else {
+		token, err := s.page.CreateClientToken(t.Context(), connect.NewRequest(&webv1.CreateClientTokenRequest{}))
+		if err != nil {
+			t.Fatal("Could not issue an enrollment token.")
+		}
+		joinToken = token.Msg.GetToken()
 	}
 	joining, cancelJoin := context.WithTimeout(t.Context(), settle)
-	err = clienttest.Join(joining, opts, s.server.URL, token.Msg.GetToken())
+	err = clienttest.Join(joining, opts, s.server.URL, joinToken)
 	cancelJoin()
 	if err != nil {
 		t.Fatalf("The client did not join the server: %v. See %s.", err, clientLog.Name())
@@ -245,6 +264,17 @@ func startStack(t *testing.T, built tools, site, spec string) *stack {
 		HelperExecutable: built.helper, AdapterPath: built.standIn, AdapterSHA256: built.digest,
 		ScriptDirectory: s.scripts, SignInPath: signIn, BufferBytes: 1 << 20, Checkpoint: s.checkpoint,
 	}
+	if desktop {
+		// The dedicated Architecture agent is a global chat, which starts only inside a sandbox. A
+		// sandboxed fixture keeps its scripts folder beside the adapter, so that the client checks
+		// each script as a file of the launch.
+		opts.Runner.Bubblewrap = bubblewrap(t)
+		opts.Runner.AdapterPath = filepath.Join(filepath.Dir(s.scripts), "stand-in")
+		if os.WriteFile(opts.Runner.AdapterPath, standIn, 0o700) != nil {
+			t.Fatal("Could not place the stand-in beside its scripts.")
+		}
+		s.adapter = opts.Runner.AdapterPath
+	}
 	if _, err := s.page.ApproveClient(t.Context(), connect.NewRequest(&webv1.ApproveClientRequest{Id: s.machineID, Name: machineName})); err != nil {
 		t.Fatal("The server did not approve the machine.")
 	}
@@ -259,7 +289,7 @@ func startStack(t *testing.T, built tools, site, spec string) *stack {
 			return client.GetId() == s.machineID && client.GetState() == webv1.ClientState_CLIENT_STATE_ONLINE
 		})
 	})
-	s.addRepository(t, spec == "import-inventory.spec.ts", spec == "import-options.spec.ts")
+	s.addRepository(t, spec == "import-inventory.spec.ts", spec == "import-options.spec.ts", desktop)
 	// A terminal login is not a credential that Studio can put in an agent's private home.
 	// The device-sign-in spec exercises account setup itself.
 	if !codex {
@@ -366,11 +396,13 @@ func (s *stack) runClient(t *testing.T, opts clienttest.Options) {
 }
 
 // addRepository adds a disposable Git checkout of the machine as a repository.
-func (s *stack) addRepository(t *testing.T, design, testingOptions bool) {
+func (s *stack) addRepository(t *testing.T, design, testingOptions, sample bool) {
 	t.Helper()
 	checkout := filepath.Join(privateFolder(t, "r"), "browser-repository")
 	s.checkout = checkout
-	if os.MkdirAll(filepath.Join(checkout, "src"), 0o700) != nil ||
+	if sample {
+		copySample(t, checkout)
+	} else if os.MkdirAll(filepath.Join(checkout, "src"), 0o700) != nil ||
 		os.WriteFile(filepath.Join(checkout, "src", "tracked"), []byte("fixture\n"), 0o600) != nil {
 		t.Fatal("Could not create the disposable checkout.")
 	}
@@ -409,6 +441,7 @@ func (s *stack) addRepository(t *testing.T, design, testingOptions bool) {
 		if err != nil || reply.Msg.GetRepository().GetId() == "" {
 			t.Fatalf("The server refused the repository (%s: %v).", connect.CodeOf(err), err)
 		}
+		s.repositoryID = reply.Msg.GetRepository().GetId()
 		return true
 	})
 }
@@ -491,12 +524,19 @@ func (s *stack) config(id string) map[string]any {
 	if s.review && id == "describe" {
 		config["options"].([]map[string]any)[1] = selectOption("model", "Model", "model", defaultModel, [][2]string{{defaultModel, "Opus"}, {"claude-sonnet-5-5", "Sonnet"}, {"gpt-6.1-sol", "Sol"}})
 	}
+	if s.desktop {
+		// Every start of the desktop's client runs inside the sandbox, which lets it write no marker
+		// outside its own folders. The spec reads the agent's work from the page instead.
+		config["journal"], config["marks"] = "", ""
+	}
 	if id == "describe" {
 		config["journal"] = ""
 		return config
 	}
-	// Each start reports its harness folder when its session opens (agent_files_test.go).
-	config["agent_files"] = map[string]any{"report": filepath.Join(s.markers, id+"-files.json")}
+	if !s.desktop {
+		// Each start reports its harness folder when its session opens (agent_files_test.go).
+		config["agent_files"] = map[string]any{"report": filepath.Join(s.markers, id+"-files.json")}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// A resumed start continues the session of an earlier start of the stack, which the stand-in
@@ -710,6 +750,11 @@ func (s *stack) controls(t *testing.T) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"id": s.machineID, "name": machineName})
 	})
+	// GET /repository answers the identifier of the repository that the stack added.
+	mux.HandleFunc("GET /repository", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"id": s.repositoryID})
+	})
 	return mux
 }
 
@@ -743,6 +788,15 @@ func (s *stack) runSpec(t *testing.T, root, spec string) {
 	t.Logf("Playwright:\n%s", out.String())
 	if err != nil {
 		s.showLogs(t)
+		s.showAgents(t)
+		// A folder of the caller also keeps the whole logs of the stack.
+		if kept := os.Getenv("LGTM_REAL_SERVER_OUTPUT"); kept != "" {
+			for _, path := range s.logs {
+				if body, err := os.ReadFile(path); err == nil {
+					_ = os.WriteFile(filepath.Join(kept, filepath.Base(path)), body, 0o600)
+				}
+			}
+		}
 		t.Fatalf("The spec %s failed against the real server: %v.", spec, err)
 	}
 }
