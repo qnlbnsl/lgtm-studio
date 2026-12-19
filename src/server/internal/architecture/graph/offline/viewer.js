@@ -659,18 +659,58 @@
     return card;
   }
 
-  // The path of an arrow between two cards, from the side of one to the side of the other.
-  function arrowPath(a, c) {
-    var ay = a.y + a.h / 2, cy = c.y + c.h / 2, sx, ex, bend;
-    if (c.x >= a.x + a.w) { sx = a.x + a.w; ex = c.x; }
-    else if (c.x + c.w <= a.x) { sx = a.x; ex = c.x + c.w; }
-    else {
-      // The two cards stand in one column: the arrow bends out on the right.
-      sx = a.x + a.w; ex = c.x + c.w; bend = 48;
-      return 'M' + sx + ',' + ay + ' C' + (sx + bend) + ',' + ay + ' ' + (ex + bend) + ',' + cy + ' ' + ex + ',' + cy;
+  // The routes of the arrows of a board. Each arrow leaves one side of a card and reaches a side of
+  // another. The ends on one side of a card are spread along it in the order of the cards at their
+  // other ends, so that several arrows that leave or reach one card fan out. The two arrows of a
+  // reciprocal pair, A to B and B to A, take two lanes: between two columns, one bends to each side of
+  // the line between the cards, and inside one column, one bends further out than the other.
+  var LANE = 20, BEND = 44, OUTER_BEND = 80;
+  function routeArrows(pairs, pos) {
+    var both = {}, sides = {};
+    pairs.forEach(function (p) { both[p.from + '>' + p.to] = true; });
+    function end(card, side, other, route, role, seq) {
+      var box = pos[card], list = sides[card + side] || (sides[card + side] = { box: box, ends: [] });
+      var oy = other.y + other.h / 2, below = oy > box.y + box.h / 2;
+      // Inside one column, the outer lane takes the outer end on both cards.
+      var order = route.kind === 'column' ? route.lane * (below ? -1 : 1) : route.lane;
+      list.ends.push({ oy: oy, order: order, seq: seq, route: route, role: role });
     }
-    var mid = (sx + ex) / 2;
-    return 'M' + sx + ',' + ay + ' C' + mid + ',' + ay + ' ' + mid + ',' + cy + ' ' + ex + ',' + cy;
+    var routes = pairs.map(function (p, n) {
+      var a = pos[p.from], c = pos[p.to];
+      if (!a || !c) return null;
+      var kind = c.x >= a.x + a.w ? 'right' : c.x + c.w <= a.x ? 'left' : 'column';
+      var route = { a: a, c: c, kind: kind, lane: both[p.to + '>' + p.from] ? (p.from < p.to ? -1 : 1) : 0, sy: 0, ey: 0 };
+      end(p.from, kind === 'left' ? 'l' : 'r', c, route, 'sy', n);
+      end(p.to, kind === 'right' ? 'l' : 'r', a, route, 'ey', n);
+      return route;
+    });
+    Object.keys(sides).forEach(function (key) {
+      var side = sides[key], list = side.ends;
+      list.sort(function (x, y) { return x.oy - y.oy || x.order - y.order || x.seq - y.seq; });
+      list.forEach(function (e, n) { e.route[e.role] = side.box.y + side.box.h * (n + 0.5) / list.length; });
+    });
+    return routes;
+  }
+
+  // The path of an arrow along its route, from the side of one card to the side of the other.
+  function arrowPath(r) {
+    var a = r.a, c = r.c, sy = r.sy, ey = r.ey, sx, ex;
+    function at(x, y) { return Math.round(x * 10) / 10 + ',' + Math.round(y * 10) / 10; }
+    if (r.kind === 'column') {
+      // The two cards stand in one column: the arrow bends out on the right.
+      var bend = r.lane > 0 ? OUTER_BEND : BEND;
+      sx = a.x + a.w; ex = c.x + c.w;
+      return 'M' + at(sx, sy) + ' C' + at(sx + bend, sy) + ' ' + at(ex + bend, ey) + ' ' + at(ex, ey);
+    }
+    if (r.kind === 'right') { sx = a.x + a.w; ex = c.x; } else { sx = a.x; ex = c.x + c.w; }
+    var mid = (sx + ex) / 2, ox = 0, oy = 0;
+    if (r.lane) {
+      // A lane moves the middle of the curve across the line between its ends, downwards for the lane +1.
+      var dx = ex - sx, dy = ey - sy, len = Math.sqrt(dx * dx + dy * dy) || 1;
+      ox = r.lane * LANE * (dx < 0 ? dy : -dy) / len;
+      oy = r.lane * LANE * Math.abs(dx) / len;
+    }
+    return 'M' + at(sx, sy) + ' C' + at(mid + ox, sy + oy) + ' ' + at(mid + ox, ey + oy) + ' ' + at(ex, ey);
   }
 
   // pairOf is the arrow between two cards of the drawn board, or null.
@@ -702,10 +742,10 @@
     world.appendChild(drawing);
     // Each arrow has a wider line under it that a pointer can choose. The arrows of the chosen card
     // and the chosen arrow stand out.
-    view.pairs.slice(0, 600).forEach(function (p) {
-      var a = laid.pos[p.from], c = laid.pos[p.to];
-      if (!a || !c) return;
-      var d = arrowPath(a, c), chosen = state.link && state.link.from === p.from && state.link.to === p.to;
+    var drawn = view.pairs.slice(0, 600), routes = routeArrows(drawn, laid.pos);
+    drawn.forEach(function (p, n) {
+      if (!routes[n]) return;
+      var d = arrowPath(routes[n]), chosen = state.link && state.link.from === p.from && state.link.to === p.to;
       var attrs = { 'data-from': items[p.from].id, 'data-to': items[p.to].id };
       var path = svg('path', {
         class: 'link', d: d, 'marker-end': 'url(#arrow)', 'data-from': attrs['data-from'], 'data-to': attrs['data-to'],
