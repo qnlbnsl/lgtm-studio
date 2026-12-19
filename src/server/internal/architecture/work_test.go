@@ -35,7 +35,7 @@ func teamsStore(t *testing.T, postgres bool) *store.Store {
 	t.Cleanup(db.Close)
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id text NOT NULL,
-    name text NOT NULL, role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL)`)
+    name text NOT NULL, role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL, start_id text, holds_folder boolean NOT NULL DEFAULT false)`)
 		return err
 	}); err != nil {
 		t.Fatalf("The stand-in of the agents table could not be made: %v", err)
