@@ -3,7 +3,6 @@ package langs
 import (
 	"bytes"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/architecture"
@@ -318,18 +317,13 @@ func csTokens(path, controller, area, action string) string {
 
 // Conventional routing reaches the actions of a controller without attribute routes through a
 // pattern that MapControllerRoute names, such as "{controller=Home}/{action=Index}/{id?}". The
-// controller's file states each such action at /controller/action/, an address that answers the
-// optional parts after it. The file that names the pattern states the pattern's fixed prefix as a
-// mount, and the join step keeps the actions only when a file of the same language names one.
+// controller's file states each action at /controller/action, or /area/controller/action for a
+// controller of an area. The file that names the pattern states the pattern as a mount, and the join
+// step puts each action into each pattern of the same project, or of the repository when the
+// project names none, that takes an area exactly when the controller has one.
 
-var (
-	// csStatic is a static member, which is no action.
-	csStatic = regexp.MustCompile(`^(?:\w+\s+)*static\s`)
-	// csOptionalPart is a part of a pattern that a request may leave out: {id?}, {id=1} or {*rest}.
-	csOptionalPart   = regexp.MustCompile(`^\{(?:\*{1,2}[^}]*|[^}]*\?|[^}=]*=[^}]*)\}$`)
-	csControllerPart = regexp.MustCompile(`^\{controller(?:=\w*)?\}$`)
-	csActionPart     = regexp.MustCompile(`^\{action(?:=\w*)?\}$`)
-)
+// csStatic is a static member, which is no action.
+var csStatic = regexp.MustCompile(`^(?:\w+\s+)*static\s`)
 
 // csDefaultPattern is the pattern of MapDefaultControllerRoute.
 const csDefaultPattern = "{controller=Home}/{action=Index}/{id?}"
@@ -353,40 +347,21 @@ func (s *lightScan) csConvention(line int, code []byte, at int) {
 			}
 		}
 	}
-	prefix, ok := csPatternPrefix(pattern)
-	if !ok || len(s.f.Mounts) >= maxMounts {
+	area := ""
+	if strings.Contains(pattern, "{area") {
+		area = "area"
+	}
+	if _, ok := architecture.ConventionalAddress(pattern, area, "controller", "action"); !ok || len(s.f.Mounts) >= maxMounts {
 		return
 	}
-	s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: architecture.ConventionalMount, Prefix: prefix, Line: line, Import: architecture.MountAnywhere})
-}
-
-// csPatternPrefix returns the fixed parts of a pattern of conventional routing before its
-// controller. It reports false for a pattern of another shape, such as one with an area, whose
-// addresses the scan does not compose.
-func csPatternPrefix(pattern string) (string, bool) {
-	parts := strings.Split(strings.Trim(pattern, "/"), "/")
-	at := slices.IndexFunc(parts, func(part string) bool { return csControllerPart.MatchString(part) })
-	if at < 0 || at+1 >= len(parts) || !csActionPart.MatchString(parts[at+1]) {
-		return "", false
-	}
-	for _, part := range parts[:at] {
-		if strings.ContainsAny(part, "{}") || part == "" {
-			return "", false
-		}
-	}
-	for _, part := range parts[at+2:] {
-		if !csOptionalPart.MatchString(part) {
-			return "", false
-		}
-	}
-	return "/" + strings.Join(parts[:at], "/"), true
+	s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: architecture.ConventionalMount, Prefix: "/" + strings.Trim(pattern, "/"), Line: line, Import: architecture.MountAnywhere})
 }
 
 // csConventional records a public action of a controller without attribute routes, which
 // conventional routing reaches.
 func (s *lightScan) csConventional(name string, line int, pending lightPending) {
 	owner := s.owner()
-	if owner == nil || pending.nonAction || len(pending.cs) > 0 || owner.csRouted || owner.csBase != "" || owner.area != "" ||
+	if owner == nil || pending.nonAction || len(pending.cs) > 0 || owner.csRouted || owner.csBase != "" ||
 		!strings.HasSuffix(owner.name, "Controller") || owner.name == "Controller" {
 		return
 	}
@@ -395,12 +370,15 @@ func (s *lightScan) csConventional(name string, line int, pending lightPending) 
 		action = strings.TrimSuffix(name, "Async")
 	}
 	controller := strings.TrimSuffix(owner.name, "Controller")
-	address := "/" + strings.ToLower(controller) + "/" + strings.ToLower(action) + "/"
+	address, mount := "/"+strings.ToLower(controller)+"/"+strings.ToLower(action), architecture.ConventionalMount
+	if owner.area != "" {
+		address, mount = "/"+strings.ToLower(owner.area)+address, architecture.ConventionalAreaMount
+	}
 	methods := pending.csVerbs
 	if len(methods) == 0 {
 		methods = []string{""}
 	}
 	for _, method := range methods {
-		s.f.endpoint(architecture.Endpoint{Kind: architecture.KindHTTP, Method: method, Address: address, Line: line, Symbol: name, Mount: architecture.ConventionalMount})
+		s.f.endpoint(architecture.Endpoint{Kind: architecture.KindHTTP, Method: method, Address: address, Line: line, Symbol: name, Mount: mount})
 	}
 }

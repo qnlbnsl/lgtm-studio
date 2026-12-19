@@ -259,10 +259,15 @@ const (
 )
 
 // ConventionalMount is the mount name of the actions of an ASP.NET Core controller without
-// attribute routes. Conventional routing reaches them through a pattern that MapControllerRoute
-// names in another file, which states the pattern's fixed prefix as a mount of this name. The join
-// step drops such an action when no file of the same language states the mount.
-const ConventionalMount = "aspnet-conventional"
+// attribute routes, at the address /controller/action. ConventionalAreaMount is that of the actions
+// of a controller of an area, at /area/controller/action. Conventional routing reaches them through
+// a pattern that MapControllerRoute names in another file, which states the whole pattern as the
+// prefix of a mount named ConventionalMount. The join step puts each action into each pattern that
+// takes an area exactly when the action has one, and drops an action that no pattern reaches.
+const (
+	ConventionalMount     = "aspnet-conventional"
+	ConventionalAreaMount = "aspnet-conventional-area"
+)
 
 // DocumentPage is the mount name of a PHP script under a document root, such as public/, which
 // answers at its own address. The join step drops it when another file includes the script, which

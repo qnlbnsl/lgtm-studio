@@ -197,6 +197,52 @@ $app->run();
 	wantJoins(t, scanFixture(t, bare, Options{}), []struct{ symbol, id, path, match string }{{"save", "", "", ""}})
 }
 
+// TestARequestMeetsConventionalActionsThroughEveryPattern checks, at the scan, an application of
+// ASP.NET Core with three patterns of conventional routing: one for areas, one whose action comes
+// before its controller, and the default one. An action is reached through each pattern that takes
+// an area exactly when its controller has one, so a controller of an area is not reached without
+// its area, and a controller without an area is not reached through the pattern of areas.
+func TestARequestMeetsConventionalActionsThroughEveryPattern(t *testing.T) {
+	root := smallCheckout(t, map[string]string{
+		"web/package.json": `{"name": "shop-web", "private": true}`,
+		"web/src/api.ts": `export async function details(id: string) { return fetch(` + "`/orders/details/${id}`" + `); }
+export async function reversed() { return fetch("/go/details/orders"); }
+export async function users() { return fetch("/admin/users/index"); }
+export async function areaOfOrders() { return fetch("/admin/orders/details"); }
+`,
+		"Shop.Web/Shop.Web.csproj": `<Project Sdk="Microsoft.NET.Sdk.Web"></Project>`,
+		"Shop.Web/Program.cs": `var app = builder.Build();
+app.MapControllerRoute(name: "areas", pattern: "{area:exists}/{controller=Home}/{action=Index}/{id?}");
+app.MapControllerRoute(name: "reversed", pattern: "go/{action}/{controller}");
+app.MapControllerRoute(name: "default", pattern: "{controller=Home}/{action=Index}/{id?}");
+app.Run();
+`,
+		"Shop.Web/Controllers/OrdersController.cs": `namespace Shop.Web.Controllers;
+public class OrdersController : Controller
+{
+    public IActionResult Details(int id) => View();
+}
+`,
+		"Shop.Web/Areas/Admin/Controllers/UsersController.cs": `namespace Shop.Web.Areas.Admin.Controllers;
+[Area("Admin")]
+public class UsersController : Controller
+{
+    public IActionResult Index() => View();
+}
+`,
+	})
+	scan := scanFixture(t, root, Options{})
+	wantJoins(t, scan, []struct{ symbol, id, path, match string }{
+		{"details", "http /orders/details/", "Shop.Web/Controllers/OrdersController.cs", matchPattern},
+		{"reversed", "http /go/details/orders", "Shop.Web/Controllers/OrdersController.cs", matchExact},
+		{"users", "http /admin/users/index/", "Shop.Web/Areas/Admin/Controllers/UsersController.cs", matchExact},
+		{"areaOfOrders", "", "", ""},
+	})
+	if endpoint := endpointOf(scan, "http /users/index/"); endpoint != nil {
+		t.Errorf("the controller of an area answers without its area in %s", endpoint.GetPath())
+	}
+}
+
 // TestARequestMeetsARouteBehindAChainOfMountsInGoRustAndCSharp checks chains of three files in Go
 // with chi, in Rust with axum and in C# with extension mappers: the program mounts a router under
 // a prefix, that router mounts another under its own prefix, and the last one declares the route.

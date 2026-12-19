@@ -368,12 +368,14 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 				continue
 			}
 			placed := []Endpoint{endpoint}
-			if endpoint.Kind == KindHTTP && endpoint.Mount != "" && endpoint.Address != "" {
-				prefixes, _ := prefixesOf(at, endpoint.Mount, 0)
-				if len(prefixes) == 0 && endpoint.Mount == ConventionalMount {
-					// No file names a pattern of conventional routing that reaches the action.
+			if endpoint.Kind == KindHTTP && (endpoint.Mount == ConventionalMount || endpoint.Mount == ConventionalAreaMount) {
+				placed = j.conventionalRoutes(at, endpoint, mounts[ConventionalMount])
+				if len(placed) == 0 {
+					// No pattern of conventional routing reaches the action.
 					continue
 				}
+			} else if endpoint.Kind == KindHTTP && endpoint.Mount != "" && endpoint.Address != "" {
+				prefixes, _ := prefixesOf(at, endpoint.Mount, 0)
 				if len(prefixes) > 0 {
 					placed = placed[:0]
 					for _, prefix := range prefixes {

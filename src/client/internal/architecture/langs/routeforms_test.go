@@ -172,7 +172,7 @@ public class PagesController : Controller
 }
 `)
 	want := []string{
-		" /pages/about/",
+		" /pages/about",
 		"DELETE /api/orders/:x",
 		"DELETE /api/v2/orders/:x",
 		"GET /admin/reports/monthly",
@@ -191,7 +191,7 @@ public class PagesController : Controller
 		"POST /api/orders/search",
 		"POST /api/v2/orders/:x/lock",
 		"POST /api/v2/orders/search",
-		"POST /pages/index/",
+		"POST /pages/index",
 	}
 	if got := addresses(facts); !slices.Equal(got, want) {
 		t.Errorf("the endpoints are\n%q\nwant\n%q", got, want)

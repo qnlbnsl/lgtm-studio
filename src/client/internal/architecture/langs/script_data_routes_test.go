@@ -312,14 +312,15 @@ export async function order(id: string) {
 // Core: the file that names a pattern states its fixed prefix as a mount, a pattern of another
 // shape states nothing, and a controller without attribute routes states its public actions.
 func TestASPNETConventionalRoutingStatesItsPatternAndActions(t *testing.T) {
-	for pattern, want := range map[string]string{
-		"{controller=Home}/{action=Index}/{id?}": "/",
-		"api/{controller}/{action}/{id?}":        "/api",
-		"shop/v2/{controller}/{action=Index}":    "/shop/v2",
-		"{area:exists}/{controller}/{action}":    "",
-		"{action}/{controller}":                  "",
-		"{controller}/{action}/{id}":             "",
-		"blog/{controller}/{action}/{*slug}":     "/blog",
+	for pattern, want := range map[string]bool{
+		"{controller=Home}/{action=Index}/{id?}":    true,
+		"api/{controller}/{action}/{id?}":           true,
+		"{area:exists}/{controller}/{action}/{id?}": true,
+		"{action}/{controller}":                     true,
+		"{controller}/{action}/{id}":                true,
+		"blog/{*article}":                           false,
+		"{controller}-{action}":                     false,
+		"{id?}/{controller}/{action}":               false,
 	} {
 		facts := analyze(t, "Program.cs", `var app = builder.Build();
 app.MapControllerRoute(
@@ -327,13 +328,13 @@ app.MapControllerRoute(
     pattern: "`+pattern+`");
 app.Run();
 `)
-		mount := mountOn(facts, architecture.ConventionalMount, want)
-		if want == "" && len(facts.Mounts) > 0 || want != "" && (mount == nil || mount.Import != architecture.MountAnywhere) {
-			t.Errorf("the pattern %q gives the mounts %+v, want %q", pattern, facts.Mounts, want)
+		mount := mountOn(facts, architecture.ConventionalMount, "/"+pattern)
+		if !want && len(facts.Mounts) > 0 || want && (mount == nil || mount.Import != architecture.MountAnywhere) {
+			t.Errorf("the pattern %q gives the mounts %+v, want a mount: %v", pattern, facts.Mounts, want)
 		}
 	}
 	plain := analyze(t, "Program.cs", "app.MapDefaultControllerRoute();\n")
-	wantMount(t, plain, architecture.ConventionalMount, "/", architecture.MountAnywhere)
+	wantMount(t, plain, architecture.ConventionalMount, "/{controller=Home}/{action=Index}/{id?}", architecture.MountAnywhere)
 
 	controller := analyze(t, "Controllers/OrdersController.cs", `public class OrdersController : Controller
 {
@@ -351,8 +352,8 @@ app.Run();
 }
 `)
 	for _, want := range []struct{ method, address, symbol string }{
-		{"", "/orders/details/", "Details"},
-		{"POST", "/orders/save/", "SaveAsync"},
+		{"", "/orders/details", "Details"},
+		{"POST", "/orders/save", "SaveAsync"},
 	} {
 		endpoint := wantEndpoint(t, controller, "http", want.method, want.address)
 		if endpoint.Symbol != want.symbol || endpoint.Mount != architecture.ConventionalMount {
@@ -361,6 +362,42 @@ app.Run();
 	}
 	if len(controller.Endpoints) != 2 {
 		t.Errorf("the endpoints are %+v", controller.Endpoints)
+	}
+
+	area := analyze(t, "Areas/Admin/Controllers/UsersController.cs", `[Area("Admin")]
+public class UsersController : Controller
+{
+    public IActionResult Index() => View();
+}
+`)
+	if endpoint := wantEndpoint(t, area, "http", "", "/admin/users/index"); endpoint.Mount != architecture.ConventionalAreaMount {
+		t.Errorf("the action of the area is mounted on %q", endpoint.Mount)
+	}
+}
+
+// TestConventionalAddressPutsTheNamesIntoAPattern checks the address of an action of ASP.NET Core
+// in a pattern of conventional routing: parts in any order, an area, a required parameter, and the
+// parts that a request may leave out, which make the address answer everything below it.
+func TestConventionalAddressPutsTheNamesIntoAPattern(t *testing.T) {
+	for _, test := range []struct{ pattern, area, want string }{
+		{"{controller=Home}/{action=Index}/{id?}", "", "/orders/details/"},
+		{"api/{controller}/{action}", "", "/api/orders/details"},
+		{"{action}/{controller}", "", "/details/orders"},
+		{"{controller}/{action}/{id}", "", "/orders/details/:x"},
+		{"shop/{controller}/{action}/{*rest}", "", "/shop/orders/details/"},
+		{"{area:exists}/{controller=Home}/{action=Index}/{id?}", "Admin", "/admin/orders/details/"},
+		{"{area:exists}/{controller}/{action}", "", ""},
+		{"{controller}/{action}", "Admin", ""},
+		{"blog/{*article}", "", ""},
+		{"{controller}-{action}", "", ""},
+	} {
+		got, ok := architecture.ConventionalAddress(test.pattern, test.area, "Orders", "Details")
+		if !ok {
+			got = ""
+		}
+		if got != test.want {
+			t.Errorf("the pattern %q with the area %q gives %q, want %q", test.pattern, test.area, got, test.want)
+		}
 	}
 }
 
