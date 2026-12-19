@@ -64,9 +64,11 @@ type pageItem struct {
 	Process string   `json:"pr,omitempty"`
 	Files   uint32   `json:"fc,omitempty"`
 	Notes   []string `json:"no,omitempty"`
-	// Work is 1 more than the number of the task in the list of work whose change note the card
-	// shows: the newest task that changed a file inside the item. It is 0 without one.
-	Work int `json:"w,omitempty"`
+	// Work is 1 more than the number of the task in the list of work that the card's change note
+	// belongs to, and 0 without one. Note is the card's own change note, which passed
+	// exportSentence. An empty note stays out.
+	Work int    `json:"w,omitempty"`
+	Note string `json:"cn,omitempty"`
 }
 
 // pageStep is one step of a flow or of the walkthrough of a screen.
@@ -206,11 +208,15 @@ func (g *Graph) pageRecentWork(data *pageData, number []int, numberOfID func(str
 			data.Changes = append(data.Changes, pageChange{Item: numberOfID(c.GetItemId()), Path: p, Change: c.GetChange(), Work: work[c.GetTaskId()]})
 		}
 	}
+	// A card carries its own change note, and only when its task is on the page.
 	for at, n := range number {
-		if n < 0 || g.nnote[at] < 0 {
+		if n < 0 || (g.nnote[at] < 0 && g.nchanged[at] == 0) {
 			continue
 		}
-		data.Items[n].Work = work[g.work[g.nnote[at]].TaskID]
+		c := g.card(int32(at))
+		if w := work[c.GetChangeTaskId()]; w > 0 {
+			data.Items[n].Work, data.Items[n].Note = w, exportSentence(c.GetChangeNote())
+		}
 	}
 	data.Contents.Recent = len(data.Changes) > 0
 }

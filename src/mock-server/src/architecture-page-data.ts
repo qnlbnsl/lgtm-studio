@@ -17,8 +17,8 @@ export interface PageNode {
   files?: number | undefined; notes?: string[] | undefined;
   /** The sentence in developer terms, and the kind of a definition, a store or an outside service. */
   technical?: string | undefined; detailKind?: string | undefined;
-  /** The task whose change note the card shows: the newest task that changed a file inside the item. */
-  changeTaskId?: string | undefined;
+  /** The card's own change note, and the task that it belongs to. */
+  changeNote?: string | undefined; changeTaskId?: string | undefined;
 }
 /** The single connections of one kind between two items. */
 export interface PageLink { from: string; to: string; kind: LinkKind; count: number; crosses: boolean; inferred: boolean }
@@ -40,7 +40,7 @@ interface Step { i: number; l: string; n?: string; p?: string; x?: boolean; k?: 
 export interface PageData {
   v: 2; title: string; summary?: string; revision: string; created?: string;
   contents: { flows: boolean; notes: boolean; recent: boolean; health: boolean };
-  items: { id: string; k: string; p: number; l: string; s?: string; t?: string; d?: string; f?: string; n?: number; m?: string; a?: string; st?: string; pr?: string; fc?: number; no?: string[]; w?: number }[];
+  items: { id: string; k: string; p: number; l: string; s?: string; t?: string; d?: string; f?: string; n?: number; m?: string; a?: string; st?: string; pr?: string; fc?: number; no?: string[]; w?: number; cn?: string }[];
   links: [number, number, string, number, number, number][];
   tour: { i: number; t: string; n?: string }[];
   flows: { t: string; d?: string; steps: Step[] }[];
@@ -181,7 +181,10 @@ export function pageData(input: PageInput, contents: ArchitectureExportContents 
     }
     for (const node of input.nodes) {
       const at = number.get(node.id), w = node.changeTaskId ? task.get(node.changeTaskId) : undefined;
-      if (at !== undefined && w) data.items[at]!.w = w;
+      if (at === undefined || !w) continue;
+      data.items[at]!.w = w;
+      const note = exportSentence(node.changeNote ?? '');
+      if (note) data.items[at]!.cn = note;
     }
     data.contents.recent = data.changes.length > 0;
   }

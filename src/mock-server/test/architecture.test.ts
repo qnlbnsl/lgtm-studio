@@ -647,8 +647,9 @@ test('a page and a JSON file carry the recent work grouped by task only when it 
     a: 'A person approves or rejects an import after reading its rows.', d: 'The review screen sends the decision, and the server applies an approved import.' }]);
   assert.deepEqual(Object.fromEntries(page.changes.map((c: { f: string; w?: number }) => [c.f, c.w ?? 0])),
     { 'web/src/screens/import-review.tsx': 1, 'server/imports/approve.go': 1, 'store/migrations/0002_queue.sql': 0 });
-  const noted = (page.items as { id: string; w?: number }[]).filter((item) => item.w).map((item) => item.id);
-  assert.ok(noted.includes('f:server/imports/approve.go') && noted.includes('a:web') && !noted.includes('f:store/migrations/0002_queue.sql'), noted.join());
+  const noted = (page.items as { id: string; w?: number; cn?: string }[]).filter((item) => item.w);
+  assert.deepEqual(noted.find((item) => item.id === 'f:server/imports/approve.go')?.cn, 'The review screen sends the decision, and the server applies an approved import.');
+  assert.ok(noted.some((item) => item.id === 'a:web') && !noted.some((item) => item.id === 'f:store/migrations/0002_queue.sql'));
   const json = (await file(ExportFormat.JSON, true)).data;
   assert.deepEqual(json.recentWork.map((w: { taskId: string; label: string; commits: string[] }) => [w.taskId, w.label, w.commits.length]), [['task-sample-approve', '4.2', 1]]);
   assert.equal(json.items.find((item: { id: string }) => item.id === 'f:server/imports/approve.go').changeNote, 'The review screen sends the decision, and the server applies an approved import.');
@@ -672,6 +673,9 @@ test('a page and a JSON file carry the recent work grouped by task only when it 
   control.advance(20);
   const leaky = await file(ExportFormat.HTML, true);
   assert.deepEqual(leaky.data.work, [{ id: 'task-leaky', l: '6.1' }]);
+  // An empty sentence and an empty change note stay out, and nothing takes their place.
+  assert.ok((leaky.data.items as { w?: number; cn?: string }[]).some((item) => item.w === 1));
+  assert.ok((leaky.data.items as { cn?: string }[]).every((item) => item.cn === undefined));
   const leakyJson = await file(ExportFormat.JSON, true);
   assert.deepEqual(leakyJson.data.recentWork.map((w: { label: string; title: string; asked: string; done: string }) => [w.label, w.title, w.asked, w.done]), [['6.1', '', '', '']]);
   for (const text of [leaky.text, leakyJson.text]) for (const word of ['/home/someone', 'make the queue work', 'importQueue']) assert.ok(!text.includes(word), word);

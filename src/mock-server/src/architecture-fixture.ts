@@ -205,7 +205,7 @@ export function fixtureGraph(fixture: GraphFixture, repositoryId: string, correc
       const node = (card: Card, parent: string): PageNode => {
         const c = patch(card);
         const notes = [...(items.get(c.id)?.notes ?? []), ...listed.filter((x) => x.applied && x.kind === CorrectionKind.NOTE && x.itemId === c.id).map((x) => x.text)];
-        return { id: c.id, kind: c.kind, parent, label: c.label, summary: c.summary, path: c.path, line: c.line, method: c.method, address: c.address, status: c.status, process: c.process, files: c.files, notes, technical: c.technical, detailKind: c.detailKind, changeTaskId: c.changeTaskId };
+        return { id: c.id, kind: c.kind, parent, label: c.label, summary: c.summary, path: c.path, line: c.line, method: c.method, address: c.address, status: c.status, process: c.process, files: c.files, notes, technical: c.technical, detailKind: c.detailKind, changeNote: c.changeNote, changeTaskId: c.changeTaskId };
       };
       const linksOf = (board: Board, keep: Set<string>) => {
         for (const link of board.links) {

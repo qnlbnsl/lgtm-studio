@@ -51,8 +51,8 @@ type exportItem struct {
 	DescribedBy string   `json:"described_by,omitempty"`
 	Notes       []string `json:"notes,omitempty"`
 	Symbols     [][]any  `json:"symbols,omitempty"`
-	// ChangeNote is what the newest task that changed a file inside the item did, and ChangeTaskID
-	// names that task. Both are written only when the person chose the recent work.
+	// ChangeNote is the item's own change note, and ChangeTaskID names the task that it belongs to.
+	// Both are written only when the person chose the recent work, and an empty note stays out.
 	ChangeNote   string `json:"change_note,omitempty"`
 	ChangeTaskID string `json:"change_task_id,omitempty"`
 }
@@ -191,8 +191,8 @@ func (g *Graph) exportJSON(recent bool) ([]byte, error) {
 			Process: c.GetProcess(), Language: c.GetLanguage(), DetailKind: c.GetDetailKind(), Method: c.GetMethod(), Address: c.GetAddress(),
 			Files: c.GetFiles(), Lines: c.GetLines(), EntryPoint: c.GetEntryPoint(), Corrected: c.GetCorrected(), Notes: g.notes[at],
 		}
-		if w := g.nnote[at]; recent && w >= 0 {
-			item.ChangeNote, item.ChangeTaskID = exportSentence(g.work[w].Done), g.work[w].TaskID
+		if recent {
+			item.ChangeNote, item.ChangeTaskID = exportSentence(c.GetChangeNote()), c.GetChangeTaskId()
 		}
 		if n.by > 0 {
 			item.DescribedBy = [...]string{"scan", "agent", "person"}[n.by]

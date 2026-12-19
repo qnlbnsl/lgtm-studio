@@ -131,15 +131,19 @@ func TestExportsCarryTheRecentWorkGroupedByTask(t *testing.T) {
 	if len(changes) != 3 || changes["server/orders/store.go"] != 1 || changes["web/src/api/client.ts"] != 1 || changes["docs/README.md"] != 0 {
 		t.Errorf("the changes of the page and their tasks = %v", changes)
 	}
-	notes := map[string]int{}
+	notes, texts := map[string]int{}, map[string]string{}
 	for _, it := range data.Items {
 		if it.Work > 0 {
-			notes[it.ID] = it.Work
+			notes[it.ID], texts[it.ID] = it.Work, it.Note
+		}
+		if it.Note != "" && it.Work == 0 {
+			t.Errorf("the card %s carries a note without a task", it.ID)
 		}
 	}
+	// Each card carries its own change note, the note of the board.
 	for _, id := range []string{"f:server/orders/store.go", "f:web/src/api/client.ts"} {
-		if notes[id] != 1 {
-			t.Errorf("the card %s carries task %d, want 1", id, notes[id])
+		if want := g.card(g.byID[id]).GetChangeNote(); notes[id] != 1 || texts[id] != want || want == "" {
+			t.Errorf("the card %s carries task %d with the note %q, want 1 and %q", id, notes[id], texts[id], want)
 		}
 	}
 	if notes["f:docs/README.md"] != 0 || notes["f:server/orders/handler.go"] != 0 {
@@ -309,6 +313,23 @@ func TestATaskSentenceThatNamesAPathOrCodeStaysOutOfAnExport(t *testing.T) {
 	}
 	if work := parseExport(t, doc).RecentWork; len(work) != 1 || work[0].Label != "41.7" || work[0].Title != "" || work[0].Asked != "" || work[0].Done != "" {
 		t.Errorf("the task of the JSON export = %+v, want its label only", work)
+	}
+	// An empty sentence and an empty change note stay out of the files, and nothing takes their place.
+	if !strings.Contains(page, `"work":[{"id":"task-queue-7f3e","l":"41.7"}]`) {
+		t.Error("the page writes an empty sentence of the task")
+	}
+	for _, line := range strings.Split(doc, "\n") {
+		if strings.Contains(line, `"task_id":"task-queue-7f3e","label"`) && (strings.Contains(line, `"title"`) || strings.Contains(line, `"asked"`) || strings.Contains(line, `"done"`)) {
+			t.Errorf("the JSON export writes an empty sentence of the task: %s", line)
+		}
+	}
+	if strings.Contains(doc, `"change_note"`) || strings.Contains(page, `"cn"`) {
+		t.Error("an export writes an empty change note")
+	}
+	for _, it := range data.Items {
+		if it.Note != "" {
+			t.Errorf("the card %s carries the note %q", it.ID, it.Note)
+		}
 	}
 	// The private file stays out of the page as before, also as a changed file of a task.
 	if strings.Contains(page, ".env") {

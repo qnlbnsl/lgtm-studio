@@ -840,6 +840,7 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
         nodes: order.map((node) => ({
           id: node.id, kind: node.kind, parent: node.id === ROOT ? '' : node.parent, label: node.label, summary: node.summary, path: node.path, line: node.line,
           technical: node.technical, detailKind: node.detailKind, changeTaskId: node.note >= 0 ? work[node.note]!.taskId : '',
+          changeNote: node.note >= 0 ? work[node.note]!.done : '',
           method: node.method, address: node.address, status: statusOf(node), process: processLabel(node), files: node.files,
           notes: [...(node.notes ?? []), ...(notes.get(node.id) ?? [])],
         })),
@@ -873,7 +874,8 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
       const recent = !!contents?.recentWork;
       const itemOf = (node: Node) => {
         const { changeNote, changeTaskId, ...rest } = card(node);
-        return { ...rest, parent: node.parent, ...(recent && changeTaskId && { changeNote: exportSentence(changeNote), changeTaskId }) };
+        const note = recent && changeTaskId ? exportSentence(changeNote) : '';
+        return { ...rest, parent: node.parent, ...(recent && changeTaskId && { changeTaskId }), ...(note && { changeNote: note }) };
       };
       const document = {
         schemaVersion: 1, graph: { ...info, createdAt: new Date(meta.createdAt).toISOString() },
