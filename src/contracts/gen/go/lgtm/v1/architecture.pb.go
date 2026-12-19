@@ -4242,7 +4242,13 @@ type ArchitectureCorrection struct {
 	// False when the newest graph no longer holds an item of the correction. It is kept and not applied.
 	Applied bool `protobuf:"varint,9,opt,name=applied,proto3" json:"applied,omitempty"`
 	// The steps of a saved flow, from 2 to 24.
-	Steps         []*ArchitectureSavedStep `protobuf:"bytes,10,rep,name=steps,proto3" json:"steps,omitempty"`
+	Steps []*ArchitectureSavedStep `protobuf:"bytes,10,rep,name=steps,proto3" json:"steps,omitempty"`
+	// What the item offered when the person wrote a rename, a description or a note of a file or a
+	// route: the hash of its exports and routes, or of the route itself. The server sets it.
+	Signature string `protobuf:"bytes,11,opt,name=signature,proto3" json:"signature,omitempty"`
+	// True when the item changed what it offers since the correction was written, so the person may
+	// want to check that the correction still fits. The correction stays applied.
+	NeedsReview   bool `protobuf:"varint,12,opt,name=needs_review,json=needsReview,proto3" json:"needs_review,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4345,6 +4351,20 @@ func (x *ArchitectureCorrection) GetSteps() []*ArchitectureSavedStep {
 		return x.Steps
 	}
 	return nil
+}
+
+func (x *ArchitectureCorrection) GetSignature() string {
+	if x != nil {
+		return x.Signature
+	}
+	return ""
+}
+
+func (x *ArchitectureCorrection) GetNeedsReview() bool {
+	if x != nil {
+		return x.NeedsReview
+	}
+	return false
 }
 
 // ArchitectureSavedStep is one step of a flow that a person saved.
@@ -6920,7 +6940,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x16\n" +
 	"\x06change\x18\x03 \x01(\tR\x06change\x12\x17\n" +
-	"\aarea_id\x18\x04 \x01(\tR\x06areaId\"\xa8\x03\n" +
+	"\aarea_id\x18\x04 \x01(\tR\x06areaId\"\xe9\x03\n" +
 	"\x16ArchitectureCorrection\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x127\n" +
 	"\x04kind\x18\x02 \x01(\x0e2#.lgtm.v1.ArchitectureCorrectionKindR\x04kind\x12\x17\n" +
@@ -6934,7 +6954,9 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x18\n" +
 	"\aapplied\x18\t \x01(\bR\aapplied\x124\n" +
 	"\x05steps\x18\n" +
-	" \x03(\v2\x1e.lgtm.v1.ArchitectureSavedStepR\x05steps\"D\n" +
+	" \x03(\v2\x1e.lgtm.v1.ArchitectureSavedStepR\x05steps\x12\x1c\n" +
+	"\tsignature\x18\v \x01(\tR\tsignature\x12!\n" +
+	"\fneeds_review\x18\f \x01(\bR\vneedsReview\"D\n" +
 	"\x15ArchitectureSavedStep\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x12\n" +
 	"\x04note\x18\x02 \x01(\tR\x04note\"\xa3\x04\n" +

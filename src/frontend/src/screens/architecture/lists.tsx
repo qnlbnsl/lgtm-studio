@@ -314,7 +314,7 @@ export function ListPanel(props: ListPanelProps) {
     body = <>
       <p class="muted">{t('architecture.corrections.hint')}</p>
       <Paged rows={graph.corrections} empty={t('architecture.corrections.none')}>{(c) => <Row key={c.id} onPick={c.applied ? () => onPick(c.itemId) : undefined}
-        title={correctionText(c, nameOf)} sub={c.applied ? undefined : t('architecture.corrections.not_applied')}>
+        title={correctionText(c, nameOf)} sub={!c.applied ? t('architecture.corrections.not_applied') : c.needsReview ? t('architecture.corrections.review') : undefined}>
         <button type="button" class="btn sm" disabled={props.saving} onClick={() => props.onRemoveCorrection(c.id)}>{t('architecture.corrections.remove')}</button>
       </Row>}</Paged>
     </>;

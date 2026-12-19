@@ -211,5 +211,12 @@ func (b *builder) correctLinks() {
 	}
 	for i, c := range g.corrections {
 		c.Applied = b.applied[i]
+		c.NeedsReview = false
+		if c.Applied && c.GetSignature() != "" {
+			if at := g.resolve(c.GetItemId()); at >= 0 {
+				_, now := g.fingerprintOf(at)
+				c.NeedsReview = now != "" && now != c.GetSignature()
+			}
+		}
 	}
 }

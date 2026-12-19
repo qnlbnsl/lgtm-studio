@@ -544,10 +544,25 @@ test('a question opens the dedicated conversation beside the graph, and the answ
   expect(site.control.jobs()).toEqual([]);
 });
 
-test('the details say when a description was written before the item changed what it offers', async ({ page, site }) => {
+test('the details and the corrections say when they were written before the item changed what it offers', async ({ page, site }) => {
   await page.goto(site.page(repository, query({ at: 'a:server.http', item: 'f:server/http/imports.go' })));
   const panel = details(page, 'Import handlers');
   await expect(panel.getByRole('note')).toHaveText('This description was written before the exports or the routes of the item changed.');
+  // A rename written before the change stays applied, and the details and the Corrections list ask for a look at it.
+  await page.evaluate(async ({ server, repositoryId }) => {
+    const reply = await fetch(server + '/lgtm.v1.ArchitectureService/SaveArchitectureCorrection', {
+      method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', 'Lgtm-Request-Key': crypto.randomUUID() },
+      body: JSON.stringify({ repositoryId, correction: { kind: 'ARCHITECTURE_CORRECTION_KIND_RENAME', itemId: 'f:server/http/imports.go', text: 'Import answers' } }),
+    });
+    if (!reply.ok) throw new Error(await reply.text());
+  }, { server: site.server, repositoryId: repository });
+  await page.goto(site.page(repository, query({ at: 'a:server.http', item: 'f:server/http/imports.go', list: 'corrections' })));
+  await page.reload();
+  const renamed = details(page, 'Import answers');
+  await expect(renamed).toContainText('Written before the exports or the routes of this item changed.');
+  // The person's own name never goes out of date, so the details no longer carry the note about the description.
+  await expect(renamed.getByRole('note')).toHaveCount(0);
+  await expect(page.getByRole('complementary', { name: 'Corrections', ...exact })).toContainText('Applied, and written before the exports or the routes of its item changed.');
   // A description that matches its item carries no such note.
   await page.goto(site.page(repository, query({ at: 'a:server.http', item: 'f:server/http/products.go' })));
   await expect(details(page, 'Product handlers')).toBeVisible();

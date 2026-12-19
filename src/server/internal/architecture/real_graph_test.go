@@ -413,6 +413,73 @@ func TestADismissedFindingStaysApartUntilItSaysSomethingNew(t *testing.T) {
 	}
 }
 
+// TestACorrectionIsFlaggedWhenItsItemChanges follows Floorplan's review of corrections: a person's
+// rename stays applied through every refresh, and is marked for a look once the file changed what it
+// offers. An edit inside the body of the file does not mark it.
+func TestACorrectionIsFlaggedWhenItsItemChanges(t *testing.T) {
+	f := newRealFixture(t)
+	refund := func(hash, signature string) *linkv1.ArchitectureScanFile {
+		return &linkv1.ArchitectureScanFile{Path: "server/orders/refund.go", Category: linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE,
+			Language: "go", Process: "server", Lines: 10, Bytes: 200, Hash: hash, Signature: signature}
+	}
+	f.hub.set(func(h *fakeHub) {
+		h.next = realScan("1111111111111111111111111111111111111111", refund("body-1", "offers-1"))
+	})
+	f.succeed(false)
+	saved, err := f.svc.SaveArchitectureCorrection(t.Context(), connect.NewRequest(&lgtmv1.SaveArchitectureCorrectionRequest{RepositoryId: f.repo,
+		Correction: &lgtmv1.ArchitectureCorrection{Kind: lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_RENAME,
+			ItemId: "server/orders/refund.go", Text: "Refunds", Signature: "chosen by the caller"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := saved.Msg.GetCorrection(); got.GetSignature() != "offers-1" || got.GetNeedsReview() {
+		t.Fatalf("The rename did not remember what the file offered: %v", got)
+	}
+	rename := func() *lgtmv1.ArchitectureCorrection {
+		summary, err := f.summary(f.repo, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range summary.GetCorrections() {
+			if c.GetId() == saved.Msg.GetCorrection().GetId() {
+				return c
+			}
+		}
+		t.Fatalf("The rename is gone: %v", summary.GetCorrections())
+		return nil
+	}
+	// An edit inside the body keeps what the file offers.
+	f.hub.set(func(h *fakeHub) {
+		h.next = realScan("2222222222222222222222222222222222222222", refund("body-2", "offers-1"))
+	})
+	f.succeed(true)
+	if c := rename(); !c.GetApplied() || c.GetNeedsReview() {
+		t.Fatalf("An edit inside the body marked the rename: %v", c)
+	}
+	// A new export changes what the file offers. The rename stays applied and asks for a look.
+	f.hub.set(func(h *fakeHub) {
+		h.next = realScan("3333333333333333333333333333333333333333", refund("body-3", "offers-2"))
+	})
+	f.succeed(true)
+	if c := rename(); !c.GetApplied() || !c.GetNeedsReview() {
+		t.Fatalf("A changed file did not mark the rename: %v", c)
+	}
+	summaryOf := func(t *testing.T, f *fixture) *lgtmv1.ArchitectureGraph {
+		summary, err := f.summary(f.repo, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return summary
+	}
+	item, err := f.svc.GetArchitectureItem(t.Context(), connect.NewRequest(&lgtmv1.GetArchitectureItemRequest{GraphId: summaryOf(t, f).GetInfo().GetId(), ItemId: "f:server/orders/refund.go"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := item.Msg.GetItem(); got.GetCard().GetLabel() != "Refunds" || len(got.GetCorrections()) != 1 || !got.GetCorrections()[0].GetNeedsReview() {
+		t.Fatalf("The details do not mark the rename: %v", got)
+	}
+}
+
 // TestASavedFlowIsDrawnOnEveryBuild follows Floorplan's saved flows: a person saves a traced path or
 // a walkthrough as a flow, the flow is listed after a refresh, and a step whose code is gone is left
 // out and counted.

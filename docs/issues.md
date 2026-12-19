@@ -5149,3 +5149,14 @@ The workflow editor now asks the server to check a workflow, so `workflow-contra
 In every deployment mode, the files only add to the size of the source, because the build does not include a file that nothing imports.
 
 State: open. The files were left in place, because the Architecture work does not change the website outside its own screen.
+
+## 2389. An open Architecture page misses a correction saved elsewhere
+
+On 2026-12-18, a browser test of Architecture saved a correction through the server while the page was open.
+The page kept the graph that it had already read, so the correction showed only after a reload.
+The website keeps its reads of a graph until the page itself saves or removes a correction (`forgetGraphs` in `src/frontend/src/server/architecture.ts`).
+A correction redraws the graph under the same identifier, and the watched state does not say that the corrections changed.
+So a correction from a second tab or a second person reaches an open page only through a reload.
+The same holds in every deployment mode, because the behaviour lies between the server and the website.
+
+State: open. A fix would give the watched state a mark that changes with the corrections, and the website would forget its reads when the mark changes.

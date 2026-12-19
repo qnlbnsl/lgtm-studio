@@ -131,6 +131,16 @@ func checkCorrection(reader graph.Reader, in *lgtmv1.ArchitectureCorrection) (*l
 	default:
 		return nil, errCorrection
 	}
+	// A rename, a description or a note of a file or a route remembers what the item offered, so
+	// that a later graph can say when the item changed under the person's words.
+	switch out.GetKind() {
+	case lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_RENAME,
+		lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_DESCRIBE,
+		lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_NOTE:
+		if target, ok := reader.DescriptionTarget(out.GetItemId()); ok {
+			out.Signature = target.Signature
+		}
+	}
 	return out, nil
 }
 

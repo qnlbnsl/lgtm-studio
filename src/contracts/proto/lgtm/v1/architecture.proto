@@ -800,6 +800,12 @@ message ArchitectureCorrection {
   bool applied = 9;
   // The steps of a saved flow, from 2 to 24.
   repeated ArchitectureSavedStep steps = 10;
+  // What the item offered when the person wrote a rename, a description or a note of a file or a
+  // route: the hash of its exports and routes, or of the route itself. The server sets it.
+  string signature = 11;
+  // True when the item changed what it offers since the correction was written, so the person may
+  // want to check that the correction still fits. The correction stays applied.
+  bool needs_review = 12;
 }
 
 // ArchitectureSavedStep is one step of a flow that a person saved.

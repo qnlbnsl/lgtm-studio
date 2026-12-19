@@ -166,7 +166,7 @@ export function ItemPanel({ item, loading, flows, targets = [], onTargetQuery, s
         {item.corrections.length > 0 && <MoreList items={item.corrections} label={t('architecture.board.item.corrections')} row={(c) => {
           const what = sentence([fixName(c.kind), correctionText(c, name)]);
           return <div class="archb-correction" data-applied={c.applied}>
-            <span class="archb-row-text"><b>{fixName(c.kind)}</b><small>{correctionText(c, name)}</small>{!c.applied && <small class="archb-unapplied"><Icon name="circle-alert" size={11} />{t('architecture.board.fix.unapplied')}</small>}</span>
+            <span class="archb-row-text"><b>{fixName(c.kind)}</b><small>{correctionText(c, name)}</small>{!c.applied && <small class="archb-unapplied"><Icon name="circle-alert" size={11} />{t('architecture.board.fix.unapplied')}</small>}{c.applied && c.needsReview && <small class="archb-unapplied"><Icon name="history" size={11} />{t('architecture.board.fix.review')}</small>}</span>
             <button type="button" class="icon-btn sm" disabled={saving} aria-label={t('architecture.board.fix.remove', { what })} title={t('architecture.board.fix.remove_short')} onClick={() => onRemoveCorrection(c.id)}><Icon name="trash-2" size={13} /></button>
           </div>;
         }} />}

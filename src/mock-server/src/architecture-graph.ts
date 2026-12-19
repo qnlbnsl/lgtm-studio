@@ -123,6 +123,8 @@ export interface Correction {
   createdAt?: ReturnType<typeof timestampFromMs>; applied: boolean;
   /** The steps of a saved flow. */
   steps?: { itemId: string; note: string }[];
+  /** True when the item changed what it offers since the correction was written. */
+  needsReview?: boolean;
 }
 export interface FlowStep { itemId: string; note: string; basis: Basis; linkKind: LinkKind; crossesProcess: boolean; evidence: Evidence[]; label: string; process: string }
 export interface Flow { id: string; title: string; description: string; steps: FlowStep[]; origin: string; correctionId?: string; droppedSteps?: number }
@@ -276,7 +278,10 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
       default: ok = false;
     }
     if (ok && item && ![CorrectionKind.HIDE_LINK, CorrectionKind.DISMISS, CorrectionKind.SAVE_FLOW].includes(correction.kind)) item.corrected = true;
-    return { ...correction, applied: ok };
+    // The sample has no history of what an item offered, so a rename, a description or a note of an item that the sample
+    // marks as changed stands for one written before the change.
+    const needsReview = ok && !!item?.outdated && [CorrectionKind.RENAME, CorrectionKind.DESCRIBE, CorrectionKind.NOTE].includes(correction.kind);
+    return { ...correction, applied: ok, needsReview };
   });
 
   // ---- the tree: children in the order of the model, and the path from each item up to the system ----

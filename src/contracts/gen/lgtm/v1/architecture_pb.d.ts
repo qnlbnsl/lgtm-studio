@@ -2025,6 +2025,22 @@ export declare type ArchitectureCorrection = Message<"lgtm.v1.ArchitectureCorrec
    * @generated from field: repeated lgtm.v1.ArchitectureSavedStep steps = 10;
    */
   steps: ArchitectureSavedStep[];
+
+  /**
+   * What the item offered when the person wrote a rename, a description or a note of a file or a
+   * route: the hash of its exports and routes, or of the route itself. The server sets it.
+   *
+   * @generated from field: string signature = 11;
+   */
+  signature: string;
+
+  /**
+   * True when the item changed what it offers since the correction was written, so the person may
+   * want to check that the correction still fits. The correction stays applied.
+   *
+   * @generated from field: bool needs_review = 12;
+   */
+  needsReview: boolean;
 };
 
 /**
