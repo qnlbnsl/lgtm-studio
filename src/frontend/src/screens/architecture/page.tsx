@@ -46,7 +46,7 @@ import { answerPointers, boardOf, findingPointers, fixRequest, cardsOn, chainOf,
 import { BlueprintPanel, ReviewPanel, buildRequest, findingsFor, reviewByCard, type StartBlueprint } from './blueprint';
 import { goBack, guided, HOME, lead, LISTS, moveTo, placeAddress, readPlace, settle, TRACED, WHOLE_ANSWER, type PanelName, type Place } from './place';
 import { EndedPanel, FreshnessStrip, IncompleteStrip, JobStrip, RunningPanel, StartPanel, type StartAnalysis } from './start';
-import { GROUP, groupAddress, SystemView, ViewWithMenu, withAddress, withOf, type Choice } from './system';
+import { combinedAddress, combinedOf, GROUP, groupAddress, SystemView, ViewWithMenu, withAddress, withOf, type Choice } from './system';
 import '../../css/architecture.css';
 
 const missing = (error: unknown): boolean => ConnectError.from(error).code === Code.NotFound;
@@ -828,7 +828,13 @@ function GraphView(props: GraphViewProps) {
     return copyText(buildRequest(info.title, picked, children, blueprint?.review, blueprint?.version ?? 0)).then(() => true, () => false);
   };
   const flows = useMemo(() => (graph?.flows ?? []).map((f) => ({ id: f.id, title: f.title })), [graph]);
+  // A board opened from a combined view of several repositories keeps that view in its address, and leads back to it.
+  const combined = planned ? null : combinedOf(route.query);
+  const backTo = combined?.ids.includes(repositoryId) ? combined : null;
   const toolbar = <>
+    {backTo && <button type="button" class="btn sm arch-tool" data-combined-back onClick={() => go(combinedAddress(backTo))}>
+      <Icon name="arrow-left" size={14} /><span>{t('architecture.system.back', { names: backTo.ids.map((id) => s.repos.find((repo) => repo.id === id)?.name ?? id).join(' + ') })}</span>
+    </button>}
     <SearchBox hits={found.hits} total={found.total} busy={searching} onQuery={onQuery}
       onPick={(hit) => { if (hit.card) setPlace((p) => ({ ...moveTo(p, plain(hit.boardId, rootId), hit.card!.id), chat: false }), true); }} />
     <FilterMenu hiddenKinds={place.hiddenKinds} hiddenStatuses={place.hiddenStatuses} technical={technical}

@@ -8,11 +8,14 @@
 // answers. Opening the card of a repository shows its group: its own system view inside its frame, the cards of the
 // other repositories that call into it on the left, and those that it calls on the right. Every arrow between two
 // repositories is inferred, because no scan observed it, and nothing of one repository is written into another.
+//
+// A search of the combined view asks each chosen repository's newest saved graph, and `mergeHits` joins the answers
+// into one list in which every hit names its repository.
 import { create } from '@bufbuild/protobuf';
 import {
   ArchitectureBasis as Basis, ArchitectureBoardSchema, ArchitectureCardSchema, ArchitectureConnectionSchema, ArchitectureCrumbSchema,
-  ArchitectureItemKind as Kind, ArchitectureLinkKind as LinkKind, ArchitectureLinkPartSchema, ArchitectureLinkSchema, GetArchitectureConnectionResponseSchema,
-  type ArchitectureBoard, type ArchitectureCard, type ArchitectureLink, type ArchitectureSystem, type ArchitectureSystemLink,
+  ArchitectureHitSchema, ArchitectureItemKind as Kind, ArchitectureLinkKind as LinkKind, ArchitectureLinkPartSchema, ArchitectureLinkSchema,
+  GetArchitectureConnectionResponseSchema, type ArchitectureBoard, type ArchitectureCard, type ArchitectureHit, type ArchitectureLink, type ArchitectureSystem, type ArchitectureSystemLink,
   type GetArchitectureConnectionResponse,
 } from '@lgtm/api/architecture';
 import { t } from '../../texts';
@@ -168,4 +171,58 @@ export function systemConnection(composed: SystemBoard, system: ArchitectureSyst
   })));
   const total = links.reduce((sum, link) => sum + link.connections, 0);
   return create(GetArchitectureConnectionResponseSchema, { from: fromCard, to: toCard, connections, total: Math.max(total, connections.length) });
+}
+
+/** The hits of one chosen repository, in the order of its own search. */
+export interface RepositoryHits { repositoryId: string; name: string; hits: readonly ArchitectureHit[]; total: number }
+
+/** A hit of the combined search, and the repository and the hit of its own search that it stands for. */
+export interface CombinedHit { repositoryId: string; hit: ArchitectureHit }
+
+export interface CombinedHits {
+  /** The hits as the search box shows them. Each card is named for the combined view, and its first crumb is its repository. */
+  hits: ArchitectureHit[];
+  /** How many items matched in all the chosen repositories. */
+  total: number;
+  /** What each shown hit stands for, by the identifier of its card. */
+  picks: Map<string, CombinedHit>;
+}
+
+/** The most hits that the combined search shows, as one search of one repository does. */
+export const MAX_COMBINED_HITS = 40;
+
+/**
+ * How well a card matches the words of a query: a label equal to a word first, then a label that starts with it, then a
+ * label that holds it, then a path or an address that holds it. Every repository answers by its own rule, so the
+ * combined search ranks all hits again by this one rule.
+ */
+export function hitScore(card: ArchitectureCard, query: string): number {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const label = cardTitle(card).toLowerCase(), where = `${card.path} ${card.method} ${card.address}`.toLowerCase();
+  let score = 0;
+  for (const word of words) {
+    score += label === word ? 8 : label.startsWith(word) ? 6 : label.includes(word) ? 4 : where.includes(word) ? 2 : 1;
+  }
+  return score;
+}
+
+/**
+ * Joins the hits of the chosen repositories into one list. The list is ranked by `hitScore`, then by the order of the
+ * repositories, then by the order of each repository's own search, and it holds at most MAX_COMBINED_HITS hits.
+ */
+export function mergeHits(results: readonly RepositoryHits[], query: string): CombinedHits {
+  const all = results.flatMap((result, at) => result.hits.flatMap((hit, order) => (hit.card ? [{ result, at, order, hit, card: hit.card, score: hitScore(hit.card, query) }] : [])));
+  all.sort((a, b) => b.score - a.score || a.at - b.at || a.order - b.order);
+  const picks = new Map<string, CombinedHit>();
+  const hits = all.slice(0, MAX_COMBINED_HITS).map(({ result, hit, card }) => {
+    const id = partCard(result.repositoryId, card.id);
+    picks.set(id, { repositoryId: result.repositoryId, hit });
+    // The first crumb of a hit is the system of its own graph. The combined search names the repository there instead.
+    const crumbs = hit.breadcrumbs.slice(hit.breadcrumbs[0]?.kind === Kind.SYSTEM ? 1 : 0);
+    return create(ArchitectureHitSchema, {
+      card: { ...card, id }, boardId: hit.boardId,
+      breadcrumbs: [create(ArchitectureCrumbSchema, { id: repositoryCard(result.repositoryId), label: result.name, kind: Kind.SYSTEM }), ...crumbs],
+    });
+  });
+  return { hits, total: results.reduce((sum, result) => sum + Math.max(result.total, result.hits.length), 0), picks };
 }

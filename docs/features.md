@@ -3692,3 +3692,12 @@ The scan runs on the client that holds the checkout, so each form would behave t
 - **Grouped Firebase functions** (idea, 2026-12-19). Read functions exported in an object, such as `exports.orders = { create: onCall(...) }`, which Firebase deploys as `orders-create`.
 - **Rust routers held in a variable** (idea, 2026-12-19). Follow an Axum router that a variable holds, rather than a function that returns it, through `nest` into the routes that it gives.
 - **Serverless handlers in other languages** (idea, 2026-12-19). Place a Serverless Framework route at a handler written in Go, Java or another language without a script extension, which today keeps the route at the configuration.
+
+## The combined view of several repositories beyond parity
+
+On 2026-12-19, the combined view of several repositories gained one search and a way back, and two differences from Floorplan 0.11.0 remain.
+Each is an idea for later, and the second needs an owner decision, because it touches the rule that each repository keeps its own analysis and its own agent.
+The combined view is composed by the server from saved graphs, so each idea would behave the same way in Personal and in Connect.
+
+- **Deployables on the top board** (idea, 2026-12-19). Let the overview of the combined view show the top cards of every chosen repository, such as a website, an interface for programs and a worker, as cards of their own, with the externals that two repositories share drawn once.
+- **Flows across repositories** (idea, 2026-12-19). Let a flow continue from a call of one repository into the endpoint that another repository answers, along the inferred links of the combined view, without giving any agent the graph of another repository.

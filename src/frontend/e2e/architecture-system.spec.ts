@@ -7,6 +7,8 @@
 // support/architecture-site.ts). `dockside` and `notices` hold saved graphs from the start. Approval in Dockside sends
 // POST /notices, which only the Notices service answers, and the website of Dockside calls the remote procedure
 // /notices.v1.NoticeService/ListNotices, which only the Notices service handles. `fieldnotes` has no graph.
+// Dockside and Notices both hold the file store/db.go, named Database connection. The search spec also saves the graph
+// of `dockside-new`, which holds the same file, and never chooses it.
 // The specs run in the desktop project and in the phone project.
 import { expect, type CDPSession, type Page } from '@playwright/test';
 import { architectureSample as sample, architectureTest as test, shot } from './support/architecture-site';
@@ -187,6 +189,11 @@ test('a person views two repositories on one canvas, reads the arrow between the
   await called.locator('.archb-card-open').click();
   await expect(page).toHaveURL(new RegExp(`/r/${sample.notices.id}/design/architecture\\?at=a%3Aapi`));
   await expect(page.locator('.archb-crumbs').getByText('Notice requests')).toBeVisible();
+  // The board keeps the combined view that it came from, with its group, and leads back to it.
+  expect([place(page).get('combined'), place(page).get('cgroup')]).toEqual([`${sample.saved.id},${sample.notices.id}`, sample.saved.id]);
+  await page.locator('[data-combined-back]').click();
+  await expect(page).toHaveURL(new RegExp(`/r/${sample.saved.id}/design/architecture\\?with=${sample.notices.id}&group=${sample.saved.id}$`));
+  await expect(card(page, part(sample.notices.id, 'a:api'))).toHaveAttribute('data-group', 'uses');
   expect(site.control.jobs()).toHaveLength(0);
 });
 
@@ -198,8 +205,85 @@ test('a card of the combined view shows what it is and opens the board of its re
   await expect(details).toBeVisible();
   await expect(details).toContainText('Notice requests, Mail sender');
   await details.getByRole('button', { name: `Open the board of ${sample.notices.name}`, ...exact }).click();
-  await expect(page).toHaveURL(new RegExp(`/r/${sample.notices.id}/design/architecture$`));
+  await expect(page).toHaveURL(new RegExp(`/r/${sample.notices.id}/design/architecture\\?combined=${sample.saved.id}%2C${sample.notices.id}$`));
   await expect(card(page, 'a:api')).toBeVisible();
+  await expect(page.locator('[data-combined-back]')).toHaveText(`Back to ${sample.saved.name} + ${sample.notices.name}`);
+});
+
+test('a search of the combined view finds the same file in each chosen repository, opens each in its own board, and leads back', async ({ page, site }, info) => {
+  // A third repository holds the same file in a saved graph of its own, and is not chosen.
+  site.control.saveSample(sample.fresh.id);
+  const combined = `${sample.saved.id},${sample.notices.id}`;
+  await page.goto(site.page(sample.saved.id, `with=${sample.notices.id}`));
+  await expect(card(page, repository(sample.notices.id))).toBeVisible();
+  const before = site.control.calls.length;
+
+  const box = arch(page).locator('[data-archb-search]');
+  // The hits of the file itself, whose title is its name. The symbols inside the file are hits of their own.
+  const hits = page.locator('.archb-search-pop [role="option"]').filter({ has: page.locator('b').getByText('Database connection', exact) });
+  const search = async () => {
+    await box.fill('store/db.go');
+    await expect(hits).toHaveCount(2);
+  };
+  await search();
+  // Every hit names its repository. The repository that is not chosen never appears.
+  await expect(hits.nth(0)).toContainText(sample.saved.name);
+  await expect(hits.nth(1)).toContainText(sample.notices.name);
+  await expect(page.locator('.archb-search-pop')).not.toContainText(sample.fresh.name);
+  const searched = site.control.calls.slice(before).filter((call) => call.method === 'SearchArchitecture').map((call) => call.repositoryId);
+  expect(searched.sort()).toEqual([sample.saved.id, sample.notices.id].sort());
+  await shot(page, info, 'architecture-system-search');
+
+  // The hit of Notices opens the board of Notices at the file, inside the combined context.
+  await hits.filter({ hasText: sample.notices.name }).click();
+  await expect(page).toHaveURL(new RegExp(`/r/${sample.notices.id}/design/architecture\\?`));
+  expect([place(page).get('item'), place(page).get('combined')]).toEqual(['f:store/db.go', combined]);
+  const back = page.locator('[data-combined-back]');
+  await expect(back).toHaveText(`Back to ${sample.saved.name} + ${sample.notices.name}`);
+  await expect(card(page, 'f:store/db.go')).toHaveClass(/selected/);
+  await expect(card(page, 'f:store/db.go')).toContainText('Database connection');
+  const atNotices = page.url();
+  await shot(page, info, 'architecture-system-search-hit');
+
+  // A reload and a copied address return to the same place, with the same repositories chosen.
+  await page.reload();
+  await expect(card(page, 'f:store/db.go')).toHaveClass(/selected/);
+  await expect(back).toBeVisible();
+  expect(page.url()).toBe(atNotices);
+
+  // The browser's back returns to the combined view, and forward to the board of Notices again.
+  await page.goBack();
+  await expect(card(page, repository(sample.notices.id))).toBeVisible();
+  expect(place(page).get('with')).toBe(sample.notices.id);
+  await page.goForward();
+  await expect(card(page, 'f:store/db.go')).toHaveClass(/selected/);
+  expect(page.url()).toBe(atNotices);
+
+  // The visible way back opens the combined overview, and the hit of Dockside opens the board of Dockside at its own file.
+  await back.click();
+  await expect(card(page, repository(sample.saved.id))).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/r/${sample.saved.id}/design/architecture\\?with=${sample.notices.id}$`));
+  await search();
+  await hits.filter({ hasText: sample.saved.name }).click();
+  await expect(page).toHaveURL(new RegExp(`/r/${sample.saved.id}/design/architecture\\?`));
+  expect([place(page).get('item'), place(page).get('combined'), place(page).get('with')]).toEqual(['f:store/db.go', combined, null]);
+  await expect(card(page, 'f:store/db.go')).toHaveClass(/selected/);
+  await expect(card(page, 'f:store/db.go')).toContainText('Database connection');
+
+  // From an open group, the hit keeps the group, and the way back returns to it.
+  await page.goto(site.page(sample.saved.id, `with=${sample.notices.id}&group=${sample.notices.id}`));
+  await expect(page.locator('.archb-frame-title')).toHaveText(sample.notices.name);
+  await search();
+  await hits.filter({ hasText: sample.notices.name }).click();
+  expect([place(page).get('combined'), place(page).get('cgroup')]).toEqual([combined, sample.notices.id]);
+  await back.click();
+  await expect(page.locator('.archb-frame-title')).toHaveText(sample.notices.name);
+  expect(place(page).get('group')).toBe(sample.notices.id);
+
+  // The search only read: nothing was analysed, and no conversation was asked.
+  expect(site.control.jobs()).toHaveLength(0);
+  expect(site.calls()).not.toContain('StartArchitectureAnalysis');
+  expect(site.calls()).not.toContain('AskArchitecture');
 });
 
 test.describe('with a touch screen', () => {

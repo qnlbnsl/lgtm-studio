@@ -589,6 +589,9 @@ export function noticesModel(): GraphModel {
   b.area('mail', '', 'Mail sender', AreaKind.WORKER, 'Sends each queued notice as an email.', { process: 'notices', path: 'mail' });
   b.file('mail', 'mail/send.go', 'Sender', 'Sends the queued notices one by one.', 58);
   b.symbol('mail/send.go', 'SendQueued', 'function', 12, 'Sends every queued notice.');
+  // Dockside holds a file with the same path and the same name, for a search across several repositories.
+  b.file('mail', 'store/db.go', 'Database connection', 'Opens the database that holds the notice queue.', 27);
+  b.symbol('store/db.go', 'Open', 'function', 8, 'Opens the database of the queue.');
   b.store('mail', 'notice_queue', 'table', 'Notice queue', 'The notices that wait to be sent.');
   b.external('smtp', 'Mail server', 'The mail server that delivers the email.');
   b.link(sym('cmd/notices/main.go', 'main'), sym('api/notices.go', 'Accept'), LinkKind.CALL, { line: 21, label: 'Accept' });

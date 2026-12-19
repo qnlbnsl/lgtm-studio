@@ -7403,6 +7403,8 @@
   "architecture.system.no_links": "No call of one repository meets what another repository answers.",
   "architecture.system.open_board": "Open the board of {name}",
   "architecture.system.close": "Close details",
+  "architecture.system.back": "Back to {names}",
+  "architecture.system.search_failed": "The search of {name} errored: {reason}",
   "architecture.system.reason.http": "The address of the request meets the endpoint of the other repository by a {match} match.",
   "architecture.system.reason.rpc": "Both repositories name the procedure {procedure}.",
   "architecture.board.card.planned": "Planned",
