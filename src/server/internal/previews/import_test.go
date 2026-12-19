@@ -2,10 +2,13 @@ package previews
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -146,6 +149,41 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture) {
 		if _, err := ImportLaunch(ctx, tx, id, "unrelated"); err == nil {
 			t.Fatal("review crossed team boundary")
 		}
+		return nil
+	})
+
+	var active Launch
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		var err error
+		active, err = ImportLaunch(ctx, tx, id, "builder")
+		return err
+	})
+	calls := 0
+	f.link.answer = func(req machinecalls.Request) (machinecalls.Result, error) {
+		calls++
+		exchange := req.Call.GetHttpExchange()
+		if exchange.GetPreviewId() != id || exchange.GetTarget() != "/main.js?module" || exchange.GetMethod() != "GET" {
+			t.Fatal("wrong preview", exchange)
+		}
+		return machinecalls.Result{Reply: &link.CallReply{Result: &link.CallReply_HttpExchange{HttpExchange: &link.HttpResponseHead{Status: 200}}}, Data: []byte("ready")}, nil
+	}
+	page := f.service.ImportPage(id, active.ID, "builder", active.Assignment)
+	fetch := func(method string) int {
+		rec := httptest.NewRecorder()
+		page.ServeHTTP(rec, httptest.NewRequest(method, "/main.js?module", nil))
+		return rec.Code
+	}
+	if fetch(http.MethodGet) != 200 || fetch(http.MethodPost) == 200 || calls != 1 {
+		t.Fatal("expected exactly one authorized read")
+	}
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE tasks SET last_event_number=2")
+		return err
+	})
+	if fetch(http.MethodGet) == 200 || calls != 1 {
+		t.Fatal("stale assignment still reached the client")
+	}
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, "UPDATE tasks SET state='done'"); err != nil {
 			return err
 		}

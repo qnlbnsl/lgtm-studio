@@ -168,10 +168,14 @@ message lgtm.link.v1.ReadDesignRecordRequest
   5 state string optional
   6 clicks string repeated
   7 viewport string optional
+  8 preview_id string optional
+  9 route string optional
+  10 screenshot bool
 message lgtm.link.v1.ReadDesignRecordResult
   1 revision uint64
   2 fragment string
   3 next_cursor string optional
+  4 screenshot_jpeg bytes
 message lgtm.link.v1.StartWorkerRequest
   1 role lgtm.link.v1.WorkerRole
   2 task string
