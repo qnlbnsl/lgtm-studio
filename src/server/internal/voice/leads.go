@@ -160,3 +160,37 @@ func messages(ctx context.Context, db *store.Store, source lead, limit int) ([]e
 	slices.Reverse(out)
 	return out, nil
 }
+
+// A voice question may join an existing turn. Only take a marked answer
+// after that exact stored message, from that lead and the same turn.
+func questionAnswer(ctx context.Context, db *store.Store, l lead, item uint64, question string) (*excerpt, error) {
+	if item == 0 || int64(item) < 0 {
+		return nil, nil
+	}
+	var result *excerpt
+	err := db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		if err := checkLead(ctx, tx, l); err != nil {
+			return err
+		}
+		var n int64
+		var text string
+		err := tx.QueryRow(ctx, `SELECT a.number,substr(a.text,1,1200)
+FROM thread_items q JOIN thread_items a ON a.agent_id=q.agent_id AND a.turn=q.turn AND a.number>q.number
+WHERE q.agent_id=$1 AND q.number=$2 AND q.kind='user' AND q.text=$3
+  AND coalesce(q.origin,'owner')='owner' AND coalesce(q.delivery,'sent')<>'not_delivered'
+  AND a.kind='agent' AND a.terminal_turn_id IS NULL AND a.request_id IS NULL
+  AND lower(trim(a.text)) LIKE 'voice answer:%'
+ORDER BY a.number LIMIT 1`, l.agent, int64(item), question).Scan(&n, &text)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if _, body, ok := strings.Cut(text, ":"); ok && strings.TrimSpace(body) != "" {
+			result = &excerpt{number: strconv.FormatInt(n, 10), role: "agent", text: strings.TrimSpace(body)}
+		}
+		return nil
+	})
+	return result, err
+}

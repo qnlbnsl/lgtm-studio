@@ -3,7 +3,7 @@
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { AgentRole, AgentService, AgentState, ThreadItemKind } from '@lgtm/api/agents';
-import { FileService } from '@lgtm/api/checkouts';
+import { FileService, RepositorySetupRead } from '@lgtm/api/checkouts';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import { ProjectKind, ProjectService } from '@lgtm/api/projects';
 import { RequestAnswerer, RequestOutcome, RequestService, RequestState, type RequestSchema } from '@lgtm/api/requests';
@@ -72,7 +72,7 @@ for (const first of ['answer', 'project']) {
           }));
           router.rpc(FileService.method.repositorySetup, () => ({
             state: 'ready', summary: 'Survey of the repository', agentState: 'idle',
-            inventory: { head: 'b'.repeat(40) },
+            inventory: { head: 'b'.repeat(40), branch: 'main', setupRead: RepositorySetupRead.MISSING },
           }));
           router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
             yield { change: { case: 'all', value: { clients: [machine] } } };

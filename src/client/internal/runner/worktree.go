@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/checkout"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -65,7 +66,8 @@ func openAttachedWorktree(ctx context.Context, workspace, agentID string, reques
 		return nil, reason, err
 	}
 	roots := slices.Clone(lead.Roots)
-	path, err := makeWorktreeFrom(ctx, workspace, agentID, request.GetWorktreeBranch(), request.WorktreeStartPoint, lead)
+	direct := request.ImportLead && request.GetWorktreeBranch() == "lgtm-studio-import" && fullCommitName(request.GetWorktreeStartPoint()) && !request.KeepCheckout
+	path, err := preparePinnedWorktree(ctx, workspace, agentID, request.GetWorktreeBranch(), request.WorktreeStartPoint, lead, false, direct)
 	_ = lead.Dir.Close()
 	if err != nil {
 		return nil, startupReason(err), nil
@@ -117,6 +119,18 @@ func makeWorktreeFrom(ctx context.Context, workspace, agentID, branch string, st
 
 // Only a new branch and folder may receive edits from a repository chat.
 func prepareWorktree(ctx context.Context, workspace, agentID, branch string, startPoint *string, lead *folders.Reserved, fresh bool) (string, error) {
+	return preparePinnedWorktree(ctx, workspace, agentID, branch, startPoint, lead, fresh, false)
+}
+
+// A merge commit on GitHub can leave the local import branch behind
+// the base. Only advance a single generated file still present in that base.
+func mergedImportSetup(ctx context.Context, git, dir, tip, base string) bool {
+	return checkout.MergedImportTip(tip, base, func(args ...string) (string, error) {
+		return worktreeGitOutputLimit(ctx, git, dir, 512<<10, append([]string{"--no-replace-objects"}, args...)...)
+	})
+}
+
+func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch string, startPoint *string, lead *folders.Reserved, fresh, pinned bool) (string, error) {
 	git := worktreeGit()
 	if git == "" || lead == nil || lead.Unborn || !validWorktreeFolderName(agentID) ||
 		!filepath.IsAbs(workspace) || filepath.Clean(workspace) != workspace || !validWorktreeBranch(ctx, git, branch) {
@@ -144,8 +158,18 @@ func prepareWorktree(ctx context.Context, workspace, agentID, branch string, sta
 		return "", worktreeFailure(ctx)
 	}
 	defer unlock()
+	matchingTip := func() bool {
+		if !pinned {
+			return true
+		}
+		if startPoint == nil || !fullCommitName(*startPoint) {
+			return false
+		}
+		tip, err := worktreeGitOutput(ctx, git, target, "rev-parse", "--verify", "HEAD")
+		return err == nil && tip == *startPoint
+	}
 	if _, err := os.Lstat(target); err == nil {
-		if !fresh && reusableWorktree(ctx, git, target, branch, commonDir) {
+		if !fresh && reusableWorktree(ctx, git, target, branch, commonDir) && matchingTip() {
 			return target, nil
 		}
 		return "", worktreeFailure(ctx)
@@ -156,6 +180,19 @@ func prepareWorktree(ctx context.Context, workspace, agentID, branch string, sta
 	// The error of each Git command below lands in err, so a failed command refuses the start. A
 	// show-ref error other than "no result" refuses it as well.
 	ref := "refs/heads/" + branch
+	var basicTip string
+	if pinned {
+		if startPoint == nil || !fullCommitName(*startPoint) {
+			return "", worktreeFailure(ctx)
+		}
+		// Never take over an unrelated branch, even if it is an ancestor.
+		if tip, e := worktreeGitOutput(ctx, git, lead.Path, "show-ref", "--verify", "--hash", ref); e == nil && tip != *startPoint {
+			if !mergedImportSetup(ctx, git, lead.Path, tip, *startPoint) {
+				return "", worktreeFailure(ctx)
+			}
+			basicTip = tip
+		}
+	}
 	var base string
 	_, err = worktreeGitOutput(ctx, git, lead.Path, "show-ref", "--verify", "--quiet", ref)
 	switch {
@@ -164,6 +201,13 @@ func prepareWorktree(ctx context.Context, workspace, agentID, branch string, sta
 			return "", worktreeFailure(ctx)
 		}
 		_, err = worktreeGitOutput(ctx, git, lead.Path, "worktree", "add", "--quiet", target, branch)
+		if err == nil && basicTip != "" {
+			current, e := worktreeGitOutput(ctx, git, target, "rev-parse", "HEAD")
+			if e != nil || current != basicTip {
+				return "", worktreeFailure(ctx)
+			}
+			_, err = worktreeGitOutput(ctx, git, target, "merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", *startPoint)
+		}
 		if err == nil {
 			base = worktreeBranchBase(ctx, git, lead.Path, branch, startPoint)
 		}
@@ -178,7 +222,7 @@ func prepareWorktree(ctx context.Context, workspace, agentID, branch string, sta
 	if err != nil {
 		return "", worktreeFailure(ctx)
 	}
-	if !reusableWorktree(ctx, git, target, branch, commonDir) {
+	if !reusableWorktree(ctx, git, target, branch, commonDir) || !matchingTip() {
 		return "", worktreeFailure(ctx)
 	}
 	// The start commit is the base of the changed paths of a test run of this worktree, and of a

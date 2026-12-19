@@ -23,6 +23,8 @@ message RunPreview {
   // The folder that checkout_path names: the attached folder, or an agent's worktree. The client
   // checks it before the command starts, and reports the preview as errored otherwise. Issue 1718.
   FolderTarget folder_target = 5;
+  // Owner approved isolated package preparation for this import worktree.
+  bool prepare_packages = 6;
 }
 
 // StopPreviewCommand stops a preview. The command expires after 2 minutes.

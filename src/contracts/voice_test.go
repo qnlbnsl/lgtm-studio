@@ -46,7 +46,7 @@ func TestVoiceTools(t *testing.T) {
 	want := map[protoreflect.Name]string{
 		"list_leads": "", "get_status": "lead_ref", "read_messages": "thread_ref limit",
 		"show_message": "message_ref", "consult_lead": "lead_ref question",
-		"send_instruction": "lead_ref text", "handoff": "lead_ref", "return_to_lead": "",
+		"send_instruction": "lead_ref text", "handoff": "lead_ref", "return_to_lead": "", "end_call": "",
 	}
 	call := newMessage(t, "lgtm.voice.v1.ToolCall").Descriptor()
 	tools := call.Oneofs().ByName("tool").Fields()

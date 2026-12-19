@@ -92,6 +92,15 @@ message lgtm.v1.Project
   21 import_source_agent_id string
   22 import_request_id string
   23 import_deliverables string repeated
+  24 import_discovery lgtm.v1.ImportDiscoveryPart repeated
+  25 local_import_base string
+  26 import_github_repository string
+message lgtm.v1.ImportDiscoveryPart
+  1 part string
+  2 state string
+  3 worker_id string
+  4 detail string
+  5 job_id string
 message lgtm.v1.CreateRepositoryRequest
   1 client_id string
   2 name string

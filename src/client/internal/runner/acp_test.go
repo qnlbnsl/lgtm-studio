@@ -311,7 +311,7 @@ func TestSprint5PermissionRefusal(t *testing.T) {
 	}
 
 	// An allowed call of the start's own tool server leaves no note, as on Claude Code, where the
-	// adapter marks the server in the request. Before issue 2396 the runner allowed the call and
+	// adapter marks the server in the request. Before issue 2399 the runner allowed the call and
 	// still wrote the note "permission refused".
 	t.Run("allowed_tool_leaves_no_note", func(t *testing.T) {
 		script := acpAutoScript().turn(acpFixtureGoal).frame(acpFields{"id": 74, "method": "session/request_permission", "params": acpFields{
@@ -359,7 +359,7 @@ func TestSprint5PermissionRefusal(t *testing.T) {
 		requireACPOutcome(t, f.ctx, terminal, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
 		f.requireMarker(t, "second-goal")
 		// The cancellation answered the request, and the runner refused nothing by itself, so the
-		// thread gets no note "permission refused" (issue 2396).
+		// thread gets no note "permission refused" (issue 2399).
 		for _, event := range recorded.snapshot() {
 			if event.GetThreadOutput().GetNote() != nil {
 				t.Fatalf("a request that the cancellation answered left the note %v", event.GetThreadOutput().GetNote())

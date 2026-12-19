@@ -57,6 +57,13 @@ export declare type RunPreview = Message<"lgtm.link.v1.RunPreview"> & {
    * @generated from field: lgtm.link.v1.FolderTarget folder_target = 5;
    */
   folderTarget?: FolderTarget | undefined;
+
+  /**
+   * Owner approved isolated package preparation for this import worktree.
+   *
+   * @generated from field: bool prepare_packages = 6;
+   */
+  preparePackages: boolean;
 };
 
 /**

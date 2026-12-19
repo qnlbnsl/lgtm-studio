@@ -625,6 +625,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		CommandSettled: map[link.CommandKind]func(context.Context, *store.Tx, link.Settlement) error{
 			link.CommandPushBranch: func(ctx context.Context, tx *store.Tx, result link.Settlement) error {
 				settle := projectService.SettleMergePush
+				if result.Command.GetPushBranch().GetVerifiedImport().GetBasicOnly() {
+					settle = checkouts.SettleBasicPush
+				}
 				if result.Command.GetPushCheckout() != nil {
 					settle = checkouts.SettleRemotePush
 				}
@@ -728,7 +731,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		presence, err := state.Presence(ctx, tx, []string{machineID})
 		return presence[machineID].Held, err
 	}
-	previewService := previews.New(previews.Options{
+	previewService := previews.New(previews.Options{ImportSetup: true,
 		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Commands: state,
 		Held: machineHeld, Display: displays,
 	})
@@ -737,8 +740,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	}
 	// The Architecture graph of a repository and its analysis, decided on 2026-12-15. The part hears
 	// the end of each turn after the usage part recorded it, so it registers after that part. Its
-	// loop picks up the jobs that were running when the server last stopped. It starts no analysis.
+	// loop picks up the jobs that were running when the server last stopped. A new import also schedules one analysis from its pinned worktree.
 	architectureService, err := architecture.New(architecture.Options{
+		ImportModels: modelPolicy, ImportNotices: agentService,
 		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls, Logger: log,
 	})
 	if err != nil {
@@ -911,8 +915,10 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	})
 	checkoutService := checkouts.New(s, machineCalls, machinecalls.NewReceipts(s), agentService)
 	checkoutService.SetRemoteCommands(state)
+	checkoutService.SetBasicDelivery(connectionService)
 	checkoutService.SetImportAssets(mockupService.ImportAssets)
 	checkoutService.SetRegisterTests(testruns.RegisterDefinition)
+	checkoutService.SetStartImport(projectService.StartImport, testruns.StageImport)
 	labelService.SetMachines(machineCalls, machinecalls.NewReceipts(s))
 	// The service's settings: the account that pushes and the removal of credits reach the starts,
 	// the merges and the owner's Git calls; the model for Git messages writes commit messages; a
@@ -934,8 +940,11 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	work.SetProjectValues(projects.WorkflowValues)
 	work.SetFixSprintMerge(checkoutService.MergeFixSprint)
 	mockupService.SetImportGit(gitChoice)
+	work.SetImportSettings(testruns.PromoteImport)
 	work.SetImportDelivery(mockupService.CheckImport, projectService.PublishImport)
+	work.SetLocalImportDelivery(mockupService.DeliverLocal)
 	projectService.SetImportPublished(work.ImportPublished)
+	projectService.SetImportBlocked(work.ImportBlocked)
 	work.SetNeedToKnowDefault(func(ctx context.Context, q machines.Querier) (bool, error) {
 		return settings.NeedToKnow(ctx, q)
 	})

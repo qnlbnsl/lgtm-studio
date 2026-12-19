@@ -43,6 +43,7 @@ func (s *Service) ResolveLeadModels(ctx context.Context, tx *store.Tx, lead *v1.
 	if err != nil {
 		return err
 	}
+	req.ImportPlanning = projects.ImportPlanning(ctx)
 	req.ProjectID = lead.ProjectId
 	req.TargetMachine = lead.ClientId
 	req.TargetSignIn = msg.GetSignInId()

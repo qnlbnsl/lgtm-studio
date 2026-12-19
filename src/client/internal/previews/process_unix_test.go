@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -185,4 +186,37 @@ func TestStopDuringPreviewSandboxCheck(t *testing.T) {
 		t.Fatal("a stop was blocked by the sandbox check")
 	}
 	got.wait(t, previewOne, linkv1.PreviewRunState_PREVIEW_RUN_STATE_STOPPED)
+}
+
+// The package source is a local fixture. npm must never fetch or run the
+// install script, and the original command runs only after the module resolves.
+func TestImportOfflinePreviewPreparation(t *testing.T) {
+	if _, err := exec.LookPath("npm"); err != nil {
+		t.Skip("npm unavailable")
+	}
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "sample"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{
+		"package.json":        `{"name":"example","version":"1.0.0","dependencies":{"sample":"file:./sample"},"scripts":{"postinstall":"touch unexpected"}}`,
+		"sample/package.json": `{"name":"sample","version":"1.0.0"}`,
+		"package-lock.json":   `{"name":"example","version":"1.0.0","lockfileVersion":3,"packages":{"":{"name":"example","version":"1.0.0","dependencies":{"sample":"file:./sample"}},"node_modules/sample":{"resolved":"sample","link":true},"sample":{"name":"sample","version":"1.0.0"}}}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd, err := previewCommand("test -f node_modules/sample/package.json && test ! -e unexpected && echo preview-ready")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd.Dir = dir
+	cmd.Env = []string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH"), "npm_config_offline=true"}
+	if _, err := preparePreview(t.Context(), cmd, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "preview-ready") {
+		t.Fatalf("preview preparation: %s (%v)", out, err)
+	}
 }

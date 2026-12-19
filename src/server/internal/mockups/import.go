@@ -1,16 +1,20 @@
 package mockups
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
 )
 
 // CheckImport inspects the lead's clean branch. A file that exists only in a
@@ -38,9 +42,22 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 	if branch == "" || inv.Branch != branch || !validCommit(inv.Head) || inv.Changed {
 		return "", "Commit the import on its own branch and leave the working tree clean.", nil
 	}
-	if inv.Invalid || (inv.Summary != "" && !validCommit(inv.Source)) {
+	if reason := importscope.SetupProblem(inv); reason != "" {
+		return "", reason, nil
+	}
+	if inv.Summary != "" && !validCommit(inv.Source) {
 		return "", "The committed .lgtm/studio.json is invalid. Preserve existing work and correct the setup on the import branch.", nil
 	}
+	if problem, err := testruns.CheckImportSettings(ctx, tx, project, inv.TestDefinition, inv.TestMarkers); err != nil || problem != "" {
+		return "", problem, err
+	}
+	var previous, parts string
+	err = tx.QueryRow(ctx, "SELECT previous_source,parts FROM import_options WHERE project_id=$1", project).Scan(&previous, &parts)
+	direct := err == nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", "", err
+	}
+	var assets []string
 	design, err := selectDesign(ctx, tx, repo)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", "", err
@@ -48,6 +65,7 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 	designFile := design.record.GetFile()
 	if design.record != nil {
 		paths, err := designPaths(design.record)
+		assets = append(assets, paths...)
 		if err != nil || !s.importObjectsMatch(ctx, p, design.record.Commit, inv.Head, paths) {
 			return "", "Include the recorded design and its supporting sources unchanged in the import commit.", nil
 		}
@@ -55,6 +73,23 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 	mock, err := selectMock(ctx, tx, "project:"+project, "", 0)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return "", "", err
+	}
+	if previous != "" && len(inv.AssetIndex) > 0 {
+		prior, e := readPortable(inv.AssetIndex, inv.Head, inv.Design, inv.Screens)
+		if e != nil {
+			return "", "Review the saved mockups before replacing this setup.", nil
+		}
+		if mock.record == nil {
+			mock.record = prior.Mockups
+		}
+		if design.record == nil {
+			design.record = prior.Design
+			designFile = prior.Design.GetFile()
+			if prior.Design != nil {
+				paths, _ := designPaths(prior.Design)
+				assets = append(assets, paths...)
+			}
+		}
 	}
 	var screens []string
 	for _, screen := range mock.record.GetScreens() {
@@ -67,13 +102,17 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 			}
 		}
 		paths, err := mockPaths(mock.record)
+		assets = append(assets, paths...)
 		if err != nil || !s.importObjectsMatch(ctx, p, mock.record.Commit, inv.Head, paths) {
 			return "", "Integrate the recorded mockup pages and states into the import branch before delivery.", nil
 		}
 	}
 	// Generate from recorded data only. Never export chat text or private
 	// settings into Git. Rechecking before publication must not write.
-	if inv.Summary == "" {
+	if previous != "" && inv.Source == previous && len(inv.Screens) > 0 && mock.record == nil {
+		return "", "Restore the saved screen inventory before updating the setup.", nil
+	}
+	if inv.Summary == "" || inv.BasicSetup || previous != "" && inv.Source == previous {
 		if !allowSetup {
 			return "", "The verified setup is missing. Restore the verified commit before publishing.", nil
 		}
@@ -92,14 +131,62 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 			summary += fmt.Sprintf(" Mockup pages recorded: %d.", len(screens))
 		}
 		setup := &linkv1.CommitSetup{ImportBranch: branch, Head: inv.Head, Identity: git.Identity, Summary: summary, Design: designFile, Screens: screens}
+		if direct {
+			setup.RequireGuide = true
+			setup.PreviousSetupSource = previous
+			setup.AssetIndex, err = portableIndex(design.record, mock.record)
+			if err != nil {
+				return "", "", err
+			}
+			slices.Sort(assets)
+			setup.AssetPaths = slices.Compact(assets)
+			pending, err := testruns.PendingBaseline(ctx, tx, project)
+			if err != nil {
+				return "", "", err
+			}
+			if pending {
+				setup.DeferredParts = append(setup.DeferredParts, "tests")
+			}
+			var mapIncomplete, manual bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_discovery WHERE project_id=$1 AND part='architecture' AND state NOT IN ('mapped','reused')),setup_policy='manual' FROM import_options WHERE project_id=$1`, project).Scan(&mapIncomplete, &manual); err != nil {
+				return "", "", err
+			}
+			if mapIncomplete {
+				setup.DeferredParts = append(setup.DeferredParts, "architecture")
+			}
+			if manual {
+				setup.DeferredParts = append(setup.DeferredParts, "dependencies")
+			}
+			for _, part := range inv.OutstandingParts {
+				if !slices.Contains(strings.Split(parts, ","), part) && !slices.Contains(setup.DeferredParts, part) {
+					setup.DeferredParts = append(setup.DeferredParts, part)
+				}
+			}
+		}
 		saved, err := s.call(ctx, p, machinecalls.Request{Call: &linkv1.MachineCall{Changes: true, Kind: &linkv1.MachineCall_CommitSetup{CommitSetup: setup}}})
 		commit := saved.Reply.GetCommitSetup().GetCommit()
 		if err != nil || !validCommit(commit) {
 			return "", "Studio could not commit .lgtm/studio.json. Check the client version, Git identity and import worktree before retrying.", nil
 		}
 		inv = scan()
-		if inv == nil || inv.Invalid || inv.Changed || inv.Head != commit || inv.Branch != branch || inv.Source != setup.Head || inv.Summary != summary {
+		if inv == nil || importscope.SetupProblem(inv) != "" || inv.Changed || inv.Head != commit || inv.Branch != branch || inv.Source != setup.Head || inv.Summary != summary {
 			return "", "Studio could not verify its setup commit. Check the import branch and retry.", nil
+		}
+	}
+	if direct && inv.RepositoryGuide == "" {
+		return "", "Commit .lgtm/repository.md and check the saved guide before delivery.", nil
+	}
+	index, err := portableIndex(design.record, mock.record)
+	if err != nil {
+		return "", "", err
+	}
+	if direct && !bytes.Equal(inv.AssetIndex, index) {
+		return "", "Recheck the current design sources and interactive preview files. Their saved index is missing or stale.", nil
+	}
+	if direct {
+		if _, err = tx.Exec(ctx, `INSERT INTO chat_read_ups(repository_id,body) VALUES($1,$2)
+  ON CONFLICT(repository_id) DO UPDATE SET body=excluded.body`, repo, inv.RepositoryGuide); err != nil {
+			return "", "", err
 		}
 	}
 	if inv.Design != designFile {

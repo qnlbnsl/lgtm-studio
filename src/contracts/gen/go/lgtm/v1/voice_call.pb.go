@@ -147,8 +147,10 @@ type VoiceStart struct {
 	Voice           string `protobuf:"bytes,3,opt,name=voice,proto3" json:"voice,omitempty"`
 	PreviousVoice   string `protobuf:"bytes,4,opt,name=previous_voice,json=previousVoice,proto3" json:"previous_voice,omitempty"`
 	PreviousAgentId string `protobuf:"bytes,5,opt,name=previous_agent_id,json=previousAgentId,proto3" json:"previous_agent_id,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The page disclosed hands-free questions, transfers and work instructions before the call.
+	HandsFree     bool `protobuf:"varint,6,opt,name=hands_free,json=handsFree,proto3" json:"hands_free,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *VoiceStart) Reset() {
@@ -216,12 +218,21 @@ func (x *VoiceStart) GetPreviousAgentId() string {
 	return ""
 }
 
+func (x *VoiceStart) GetHandsFree() bool {
+	if x != nil {
+		return x.HandsFree
+	}
+	return false
+}
+
 // The page confirms a specific proposal. This may release scoped excerpts
 // to the provider. Only the normal SendMessage operation sends an instruction.
 type VoiceReceipt struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ProposalId    string                 `protobuf:"bytes,1,opt,name=proposal_id,json=proposalId,proto3" json:"proposal_id,omitempty"`
-	Accepted      bool                   `protobuf:"varint,2,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	ProposalId string                 `protobuf:"bytes,1,opt,name=proposal_id,json=proposalId,proto3" json:"proposal_id,omitempty"`
+	Accepted   bool                   `protobuf:"varint,2,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	// The stored question item returned by SendMessage. Never a turn guess.
+	QuestionItem  uint64 `protobuf:"varint,3,opt,name=question_item,json=questionItem,proto3" json:"question_item,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -268,6 +279,13 @@ func (x *VoiceReceipt) GetAccepted() bool {
 		return x.Accepted
 	}
 	return false
+}
+
+func (x *VoiceReceipt) GetQuestionItem() uint64 {
+	if x != nil {
+		return x.QuestionItem
+	}
+	return 0
 }
 
 type VoiceOutput struct {
@@ -530,13 +548,14 @@ func (x *VoiceCaption) GetFinal() bool {
 
 // Only the page can act on a proposal, using normal Studio permissions.
 type VoiceProposal struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
-	AgentId       string                 `protobuf:"bytes,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
-	Text          string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
-	MessageNumber string                 `protobuf:"bytes,4,opt,name=message_number,json=messageNumber,proto3" json:"message_number,omitempty"`
-	Title         string                 `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
-	ProposalId    string                 `protobuf:"bytes,6,opt,name=proposal_id,json=proposalId,proto3" json:"proposal_id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// ask_lead targets only the speaker. dispatch_work targets a scoped lead.
+	Kind          string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	AgentId       string `protobuf:"bytes,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	Text          string `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	MessageNumber string `protobuf:"bytes,4,opt,name=message_number,json=messageNumber,proto3" json:"message_number,omitempty"`
+	Title         string `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
+	ProposalId    string `protobuf:"bytes,6,opt,name=proposal_id,json=proposalId,proto3" json:"proposal_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -624,18 +643,21 @@ const file_lgtm_v1_voice_call_proto_rawDesc = "" +
 	"\x05audio\x18\x02 \x01(\fH\x00R\x05audio\x12\x12\n" +
 	"\x03end\x18\x03 \x01(\bH\x00R\x03end\x121\n" +
 	"\areceipt\x18\x04 \x01(\v2\x15.lgtm.v1.VoiceReceiptH\x00R\areceiptB\t\n" +
-	"\apayload\"\xac\x01\n" +
+	"\apayload\"\xcb\x01\n" +
 	"\n" +
 	"VoiceStart\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x1a\n" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x14\n" +
 	"\x05voice\x18\x03 \x01(\tR\x05voice\x12%\n" +
 	"\x0eprevious_voice\x18\x04 \x01(\tR\rpreviousVoice\x12*\n" +
-	"\x11previous_agent_id\x18\x05 \x01(\tR\x0fpreviousAgentId\"K\n" +
+	"\x11previous_agent_id\x18\x05 \x01(\tR\x0fpreviousAgentId\x12\x1d\n" +
+	"\n" +
+	"hands_free\x18\x06 \x01(\bR\thandsFree\"p\n" +
 	"\fVoiceReceipt\x12\x1f\n" +
 	"\vproposal_id\x18\x01 \x01(\tR\n" +
 	"proposalId\x12\x1a\n" +
-	"\baccepted\x18\x02 \x01(\bR\baccepted\"\xfe\x01\n" +
+	"\baccepted\x18\x02 \x01(\bR\baccepted\x12#\n" +
+	"\rquestion_item\x18\x03 \x01(\x04R\fquestionItem\"\xfe\x01\n" +
 	"\vVoiceOutput\x12+\n" +
 	"\x05ready\x18\x01 \x01(\v2\x13.lgtm.v1.VoiceReadyH\x00R\x05ready\x12\x16\n" +
 	"\x05audio\x18\x02 \x01(\fH\x00R\x05audio\x12\x1e\n" +

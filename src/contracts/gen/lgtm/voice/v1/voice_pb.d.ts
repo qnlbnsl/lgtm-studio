@@ -486,6 +486,12 @@ export declare type ToolCall = Message<"lgtm.voice.v1.ToolCall"> & {
      */
     value: ReturnToLead;
     case: "returnToLead";
+  } | {
+    /**
+     * @generated from field: lgtm.voice.v1.EndCall end_call = 10;
+     */
+    value: EndCall;
+    case: "endCall";
   } | { case: undefined; value?: undefined };
 };
 
@@ -629,6 +635,18 @@ export declare type ReturnToLead = Message<"lgtm.voice.v1.ReturnToLead"> & {
  * Use `create(ReturnToLeadSchema)` to create a new message.
  */
 export declare const ReturnToLeadSchema: GenMessage<ReturnToLead>;
+
+/**
+ * @generated from message lgtm.voice.v1.EndCall
+ */
+export declare type EndCall = Message<"lgtm.voice.v1.EndCall"> & {
+};
+
+/**
+ * Describes the message lgtm.voice.v1.EndCall.
+ * Use `create(EndCallSchema)` to create a new message.
+ */
+export declare const EndCallSchema: GenMessage<EndCall>;
 
 /**
  * @generated from message lgtm.voice.v1.ToolResult

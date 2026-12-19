@@ -112,12 +112,12 @@ RETURNING s.size_bytes, s.sha256`, source.GetTreeId(), agentID, startID).Scan(&s
 		return nil, err
 	}
 	var repositoryID, projectID, projectKind string
-	var importing, survey bool
+	var importing, staged, survey bool
 	var assignments string
 	err = tx.QueryRow(ctx, `
-SELECT p.repository_id, p.id, coalesce(p.kind, 'work'), p.import_request_id IS NOT NULL, p.import_deliverables,
+SELECT p.repository_id, p.id, coalesce(p.kind, 'work'), p.import_request_id IS NOT NULL, p.import_start_commit IS NOT NULL, p.import_deliverables,
     coalesce(p.kind,'work')='repository' AND EXISTS (SELECT 1 FROM repository_imports i WHERE i.repository_id=p.repository_id AND i.state='importing') FROM agents a JOIN projects p ON p.id = a.project_id
-WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &importing, &assignments, &survey)
+WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &importing, &staged, &assignments, &survey)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, "The agent belongs to no repository.")
 	}
@@ -125,8 +125,9 @@ WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &import
 		return nil, err
 	}
 	// Honor already commissioned diagnostics from older installations. New
-	// surveys and import projects cannot schedule test runs.
-	if survey || importing && !legacyTestAssignment(assignments) {
+	// surveys cannot run tests. Direct imports require a separate owner decision.
+	direct := importing && (staged || !legacyTestAssignment(assignments))
+	if survey {
 		return nil, refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, importscope.HealthCorrection)
 	}
 	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('lgtm-test-runs:' || $1::text, 0))", repositoryID); err != nil {
@@ -140,8 +141,19 @@ WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &import
 	if err != nil {
 		return nil, err
 	}
+	if direct {
+		var previous string
+		effective, previous, err = importBaseline(ctx, tx, projectID, req)
+		if err != nil {
+			return nil, err
+		}
+		if previous != "" {
+			return &linkv1.RunTestsResult{RunId: previous}, nil
+		}
+		found = true
+	}
 	approvedDigest := effective.SHA256
-	if importing && source.Definition == nil {
+	if importing && !direct && source.Definition == nil {
 		// A repository without test settings may still use its preset.
 		// A missing file must never bypass an approval or an open decision.
 		var proposed bool
@@ -160,7 +172,7 @@ WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &import
 		}
 	}
 	differs := false
-	if source.Definition != nil {
+	if !direct && source.Definition != nil {
 		proposalRunID := runID
 		if !found || importing {
 			proposalRunID = ""
@@ -172,7 +184,7 @@ WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &import
 	if importing && differs {
 		return nil, waitForImportTests(ctx, tx, repositoryID, projectID, source.GetDefinition())
 	}
-	if importing && source.Definition != nil {
+	if importing && !direct && source.Definition != nil {
 		// A successful retry before the delivery loop runs needs no second wake.
 		var old string
 		err := tx.QueryRow(ctx, "DELETE FROM test_import_waits WHERE project_id=$1 RETURNING proposal_id", projectID).Scan(&old)
@@ -220,6 +232,11 @@ VALUES ($1, $2, $3, $4, $5, 'check', $6, $7, $8, $9, $10, $11, $12, $13, $14, $1
 		changedPathsForRun(source), usedPreset)
 	if err != nil {
 		return nil, err
+	}
+	if direct {
+		if _, err = tx.Exec(ctx, "UPDATE import_options SET run_id=$2 WHERE project_id=$1", projectID, runID); err != nil {
+			return nil, err
+		}
 	}
 	legs, err := p.makeLegs(ctx, tx, runID, repositoryID, suites, deleted)
 	if err != nil {
@@ -489,6 +506,9 @@ WHERE l.run_id = $1 AND l.suite_key = a.suite_key AND l.state = 'passed' AND l.s
 UPDATE test_runs SET state = $2, finished_at = clock_timestamp(), started_at = coalesce(started_at, created_at),
     notice_pending = agent_id IS NOT NULL, bell = $3
 WHERE id = $1`, runID, outcome, bell); err != nil {
+		return err
+	}
+	if err := recordImportBaseline(ctx, tx, runID); err != nil {
 		return err
 	}
 	if err := p.finishMutations(ctx, tx, runID, class, outcome); err != nil {

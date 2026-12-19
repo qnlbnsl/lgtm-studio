@@ -12,6 +12,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/connections"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
@@ -95,7 +96,7 @@ func (s *Service) PrepareWaitingMerge(ctx context.Context, id string) error {
 		if err != nil || !exists || stored.state != mergeStateWaiting || stored.approved {
 			return err
 		}
-		checkout, found, err := readMainCheckout(ctx, tx, project.repositoryID)
+		checkout, found, err := project.checkout(ctx, tx)
 		if err != nil || !found || !project.madeFrom(checkout) {
 			return err
 		}
@@ -122,7 +123,21 @@ func (s *Service) PrepareWaitingMerge(ctx context.Context, id string) error {
 	})
 }
 
+func verifiedImport(ctx context.Context, tx *store.Tx, id string) (*linkv1.VerifiedImportPush, error) {
+	v := &linkv1.VerifiedImportPush{}
+	err := tx.QueryRow(ctx, "SELECT repository,base_branch,base_commit,verified_commit,previous_basic FROM import_github_delivery WHERE project_id=$1", id).Scan(&v.Repository, &v.BaseBranch, &v.BaseCommit, &v.VerifiedCommit, &v.PreviousBasic)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return v, err
+}
+
+func matchesImport(v *linkv1.VerifiedImportPush, remote, target, branch string) bool {
+	return importdestination.ValidPush(&linkv1.PushBranch{VerifiedImport: v, RemoteBranch: branch}) && v.Repository == importdestination.Repository(remote) && v.BaseBranch == target
+}
+
 type dueMergeDelivery struct {
+	verified                                                                      *linkv1.VerifiedImportPush
 	id, phase, remote, target, branch, title, body, localHead, remoteHead, commit string
 	pull                                                                          *webv1.ProjectMerge_GitHub
 	requested                                                                     time.Time
@@ -173,6 +188,14 @@ ORDER BY m.delivery_next, m.project_id LIMIT 1 FOR UPDATE OF m SKIP LOCKED`).Sca
 		if err != nil {
 			return err
 		}
+		job.verified, err = verifiedImport(ctx, tx, job.id)
+		if err != nil {
+			return err
+		}
+		if job.verified != nil && (!matchesImport(job.verified, job.remote, job.target, job.branch) ||
+			job.phase != deliveryPush && job.localHead != job.verified.VerifiedCommit) {
+			return s.blockImport(ctx, tx, job.id, "The verified import no longer matches the requested publication.")
+		}
 		if len(pullBytes) != 0 {
 			var pull webv1.ProjectMerge_GitHub
 			if err := proto.Unmarshal(pullBytes, &pull); err != nil {
@@ -206,6 +229,9 @@ WHERE project_id = $1`, job.id)
 
 func (s *Service) advanceMergeDelivery(ctx context.Context, job dueMergeDelivery) error {
 	pull := connections.PullRequest{Title: job.title, Head: job.branch, Base: job.target, Body: job.body}
+	if job.verified != nil {
+		pull.ExpectedBase = job.verified.BaseCommit
+	}
 	switch job.phase {
 	case deliveryPush, deliverySync:
 		return s.queueDeliveryCommand(ctx, job)
@@ -216,6 +242,12 @@ func (s *Service) advanceMergeDelivery(ctx context.Context, job dueMergeDelivery
 				return s.updateDelivery(ctx, job, deliveryReady, "The machine could not confirm the project branch head. Try again when it is connected.", nil, "", false)
 			}
 			return nil
+		}
+		if head != job.localHead && job.verified != nil {
+			if job.phase == deliveryReady {
+				return nil
+			}
+			return s.updateDelivery(ctx, job, deliveryReady, "The import branch changed after publication. Review the verified pull request on GitHub.", nil, "", true)
 		}
 		if head != job.localHead {
 			return s.updateDelivery(ctx, job, deliveryPush, "", nil, "", false)
@@ -230,6 +262,9 @@ func (s *Service) advanceMergeDelivery(ctx context.Context, job dueMergeDelivery
 		}
 		if opened.Commit != "" {
 			return s.updateDelivery(ctx, job, deliverySync, "", opened.Delivery, opened.Commit, false)
+		}
+		if job.verified != nil && opened.Delivery.GetNumber() != 0 {
+			return s.updateDelivery(ctx, job, deliveryCheck, "", opened.Delivery, "", false)
 		}
 		return s.updateDelivery(ctx, job, deliveryReady, "", opened.Delivery, "", false)
 	case deliveryMerge:
@@ -266,7 +301,8 @@ func (s *Service) updateDelivery(ctx context.Context, job dueMergeDelivery, phas
 		result, err := tx.Exec(ctx, `
 UPDATE project_merges SET delivery_phase = $5, delivery_error = $6,
     github_pull = coalesce($7, github_pull), github_merge_commit = coalesce(nullif($8, ''), github_merge_commit),
-    approved = CASE WHEN $5 IN ('ready', 'push') THEN false ELSE approved END,
+    decided_at = CASE WHEN $5='check' THEN clock_timestamp() ELSE decided_at END,
+    approved = CASE WHEN $5='check' THEN true WHEN $5 IN ('ready', 'push') THEN false ELSE approved END,
     delivery_next = CASE WHEN $5 <> $2 THEN clock_timestamp() ELSE clock_timestamp() + interval '15 seconds' END
 WHERE project_id = $1 AND delivery_phase = $2 AND requested_at = $3 AND target = $4 AND state = 'waiting'
     AND EXISTS (SELECT FROM projects WHERE id = $1 AND NOT archived AND NOT deleted)
@@ -275,7 +311,20 @@ WHERE project_id = $1 AND delivery_phase = $2 AND requested_at = $3 AND target =
 		if err != nil || result.RowsAffected() == 0 {
 			return err
 		}
-		if job.phase == deliveryOpen && (phase == deliveryReady || phase == deliverySync) && pull.GetNumber() != 0 && s.importPublished != nil {
+		if job.verified != nil && phase == deliverySync {
+			if !deliveryCommit.MatchString(commit) {
+				return errReviewRemote
+			}
+			// GitHub confirmed the merge. Do not touch the owner's checkout.
+			if err := s.finishGitHubMerge(ctx, tx, job.id, commit, "GitHub merged the import. The local checkout was left alone.", nil); err != nil {
+				return err
+			}
+			if s.importPublished != nil {
+				return s.importPublished(ctx, tx, job.id, commit)
+			}
+			return nil
+		}
+		if job.verified == nil && job.phase == deliveryOpen && (phase == deliveryReady || phase == deliverySync) && pull.GetNumber() != 0 && s.importPublished != nil {
 			if err := s.importPublished(ctx, tx, job.id, job.localHead); err != nil {
 				return err
 			}
@@ -295,7 +344,7 @@ func (s *Service) queueDeliveryCommand(ctx context.Context, job dueMergeDelivery
 		if err != nil || !found {
 			return err
 		}
-		checkout, found, err := readMainCheckout(ctx, tx, project.repositoryID)
+		checkout, found, err := project.checkout(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -321,6 +370,9 @@ FROM project_merges WHERE project_id = $1 FOR UPDATE`, job.id, job.phase, job.re
 			return err
 		}
 		if !found || !project.madeFrom(checkout) || checkout.remote != job.remote {
+			if job.verified != nil {
+				return s.blockImport(ctx, tx, job.id, "The import destination changed or its original machine is unavailable.")
+			}
 			if job.phase == deliverySync {
 				return s.finishGitHubMerge(ctx, tx, job.id, job.commit, syncFailed, nil)
 			}
@@ -341,9 +393,16 @@ SELECT EXISTS (SELECT FROM project_merges WHERE delivery_phase = 'pushing' AND d
     AND state = 'waiting')`, checkout.machineID).Scan(&active); err != nil || active {
 			return err
 		}
+		source := job.branch
+		if job.verified != nil {
+			if checkout.baseBranch != job.target || project.mergeTarget != job.target || project.branch == nil || *project.branch != job.branch || !project.direct {
+				return s.blockImport(ctx, tx, job.id, "The import base or branch changed. Review the verified branch before publication.")
+			}
+			source = ""
+		}
 		commandID, err := s.commands.EnqueueCommand(ctx, tx, checkout.machineID, &linkv1.Command{
 			Action: &linkv1.Command_PushBranch{PushBranch: &linkv1.PushBranch{
-				FolderId: checkout.folderID, Branch: job.branch, RemoteBranch: job.branch,
+				FolderId: checkout.folderID, Branch: source, RemoteBranch: job.branch, VerifiedImport: job.verified,
 				ResolvedPath: checkout.path, FirstCommit: checkout.firstCommit,
 			}},
 		}, folderCommandTTL)
@@ -355,6 +414,24 @@ UPDATE project_merges SET delivery_phase = 'pushing', delivery_command = $2, del
 WHERE project_id = $1`, job.id, commandID, checkout.machineID)
 		return err
 	})
+}
+
+// A refused import must never restart an unattended push loop.
+func (s *Service) blockImport(ctx context.Context, tx *store.Tx, id, problem string) error {
+	if _, err := tx.Exec(ctx, "UPDATE project_merges SET delivery_phase='blocked',delivery_error=$2,approved=false WHERE project_id=$1", id, problem); err != nil {
+		return err
+	}
+	if s.importBlocked != nil {
+		if err := s.importBlocked(ctx, tx, id); err != nil {
+			return err
+		}
+	}
+	if s.mergeDeliveryBell != nil {
+		if err := s.mergeDeliveryBell(ctx, tx, problem); err != nil {
+			return err
+		}
+	}
+	return recordProjectChange(ctx, tx, id)
 }
 
 // SettleMergePush advances the review only for its currently queued push.
@@ -371,6 +448,17 @@ FOR UPDATE`, result.Command.GetId(), result.MachineID).Scan(&id, &previous)
 		return err
 	}
 	push := result.PushBranch
+	v, err := verifiedImport(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if v != nil && (result.Outcome != link.OutcomeDone || push.GetLocalCommit() != v.VerifiedCommit || !deliveryCommit.MatchString(push.GetRemoteCommit())) {
+		problem := push.GetFailure()
+		if problem == "" {
+			problem = "Studio could not confirm publication of the verified import. Check the remote branch before retrying."
+		}
+		return s.blockImport(ctx, tx, id, problem)
+	}
 	if result.Outcome == link.OutcomeDone && deliveryCommit.MatchString(push.GetRemoteCommit()) {
 		localHead := push.GetLocalCommit()
 		if localHead == "" {

@@ -228,29 +228,9 @@ func (s *Service) StartArchitectureAnalysis(ctx context.Context, req *connect.Re
 			if msg.GetRetry() {
 				source.apply(&job)
 			}
-			// A later end of a turn belongs to the new job, so the books of earlier jobs close.
-			if _, err := tx.Exec(ctx, `UPDATE architecture_jobs SET cost_open = false WHERE repository_id = $1 AND cost_open`, repositoryID); err != nil {
+			if err := s.queueJob(ctx, tx, job, source); err != nil {
 				return nil, err
 			}
-			if err := insertJob(ctx, tx, job); err != nil {
-				return nil, err
-			}
-			if err := source.moveScan(ctx, tx, job.id); err != nil {
-				return nil, err
-			}
-			// A new job scans or plans anew, so the scans that ended jobs kept for a retry go.
-			if _, err := tx.Exec(ctx, `
-UPDATE architecture_jobs SET scan = NULL WHERE repository_id = $1 AND id <> $2 AND state <> 1 AND scan IS NOT NULL`,
-				repositoryID, job.id); err != nil {
-				return nil, err
-			}
-			if err := pruneJobs(ctx, tx, repositoryID); err != nil {
-				return nil, err
-			}
-			if err := changed(tx, repositoryID); err != nil {
-				return nil, err
-			}
-			tx.AfterCommit(func() { s.drive(id) })
 			return proto.Marshal(&lgtmv1.StartArchitectureAnalysisResponse{Job: &lgtmv1.ArchitectureJob{Id: id}})
 		})
 	if err != nil {
@@ -424,4 +404,33 @@ func (s *Service) interruptPlanning(ctx context.Context, tx *store.Tx, repo repo
 	}
 	_, err := tx.Exec(ctx, "UPDATE architecture_repositories SET chat_id = '', discard_plans = true WHERE repository_id = $1", repo.repositoryID)
 	return err
+}
+
+func (s *Service) queueJob(ctx context.Context, tx *store.Tx, job jobRow, source retrySource) error {
+	repositoryID, id := job.repositoryID, job.id
+	// A later end of a turn belongs to the new job, so the books of earlier jobs close.
+	if _, err := tx.Exec(ctx, `UPDATE architecture_jobs SET cost_open = false WHERE repository_id = $1 AND cost_open`, repositoryID); err != nil {
+		return err
+	}
+	if err := insertJob(ctx, tx, job); err != nil {
+		return err
+	}
+	// A retry takes the scan that an ended job kept. The source of a new analysis is empty.
+	if err := source.moveScan(ctx, tx, job.id); err != nil {
+		return err
+	}
+	// A new job scans or plans anew, so the scans that ended jobs kept for a retry go.
+	if _, err := tx.Exec(ctx, `
+UPDATE architecture_jobs SET scan = NULL WHERE repository_id = $1 AND id <> $2 AND state <> 1 AND scan IS NOT NULL`,
+		repositoryID, job.id); err != nil {
+		return err
+	}
+	if err := pruneJobs(ctx, tx, repositoryID); err != nil {
+		return err
+	}
+	if err := changed(tx, repositoryID); err != nil {
+		return err
+	}
+	tx.AfterCommit(func() { s.drive(id) })
+	return nil
 }

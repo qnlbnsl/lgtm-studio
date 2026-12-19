@@ -4,7 +4,7 @@
   "phases": [
     {
       "id": "define", "name": "Define", "first": true, "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_PLANNED",
-      "steps": "Begin Define. Continue the repository conversation using read_promoted_chat when needed. Refine the numbered draft with write_end_result. Give each deliverable concrete acceptance checks. Agree the coverage, exclusions and any permission to run the app with the owner. For mockups include server and desktop states using safe fixtures. For backend-only work skip visual tasks. Refine the existing statements by number. Propose only genuinely new scope. Studio creates .lgtm/studio.json automatically. Never ask about it or include it in a statement or task. Test suites stay in .lgtm/tests.json. Import records settings and assets. Never run tests, require test results, request test approvals, fix failing suites or add test checks to the import. The owner can run a separate repository health check under Tests. Exclude publishing and merging from the completion criteria. Wait for the owner to agree. No plan, product changes or architecture analysis. Keep the main checkout clean."
+      "steps": "Begin Define. On a direct start, run the discovery assignments in the opening goal. Only a survey handoff has a repository conversation to read with read_promoted_chat. Refine the numbered draft with write_end_result. Give each deliverable concrete acceptance checks. Agree the coverage, exclusions and any permission to run the app with the owner. For mockups include server and desktop states using safe fixtures. For backend-only work skip visual tasks. Refine the existing statements by number. Propose only genuinely new scope. Studio creates .lgtm/studio.json automatically. Never ask about it or include it in a statement or task. Test suites stay in .lgtm/tests.json. Import records settings and assets. Never run tests, require test results, request test approvals, fix failing suites or add test checks to the import. The owner can run a separate repository health check under Tests. Studio handles delivery. Keep publishing and merging out of the requirements. Wait for the owner to agree. Do not create a plan, modify the product or run a second architecture analysis. Keep the main checkout clean."
     },
     {
       "id": "import", "name": "Import", "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_IN_PROGRESS",
@@ -12,15 +12,15 @@
     },
     {
       "id": "delivery", "name": "Imported locally", "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_DONE",
-      "steps": "The verified import is complete locally. Summarize the results and branch. Mention the optional repository health check in Tests. Do not wait for a test run. Do not wait for an answer or ask the owner to publish, review, or perform Git work. Publishing is optional in Import deliverables."
+      "steps": "The verified import is complete locally. Summarize the results and branch. Mention the optional repository health check in Tests. Do not wait for a test run. Do not wait for an answer or ask the owner to publish, review, or perform Git work. If automatic delivery paused, report its reason and the saved branch. Do not repeat a failed push or ask for another scope decision."
     },
     {
       "id": "publishing", "name": "Publishing", "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_IN_PROGRESS",
-      "steps": "Studio is preparing the pull request from the import branch. Wait for delivery confirmation. Do not push, merge or claim completion."
+      "steps": "Studio handles the pull request from the verified branch. Wait for its delivery confirmation. Do not poll, push, merge, ask for another approval or claim completion."
     },
     {
       "id": "handover", "name": "Imported", "scope": "PHASE_SCOPE_PROJECT", "lane": "SPRINT_LANE_DONE",
-      "steps": "Report the verified results and delivery method. If the owner kept the import local, identify the branch. A pull request still needs separate merge approval. Do not request manual Git work."
+      "steps": "Report the verified results and delivery method. If the owner kept the import local, identify the branch. Distinguish an open pull request from a confirmed merge. Use the delivery result from Studio. Report the destination and any remaining blockers. Never request approval for an already authorized merge. Do not request manual Git work."
     },
     {
       "id": "queued", "name": "Queued", "scope": "PHASE_SCOPE_SPRINT", "first": true, "lane": "SPRINT_LANE_PLANNED",

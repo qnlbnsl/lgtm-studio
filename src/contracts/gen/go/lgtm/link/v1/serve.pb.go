@@ -8169,7 +8169,9 @@ func (x *AddonFolderReply) GetSize() uint64 {
 
 // RepositoryScan reads the current checkout without running repository scripts.
 type RepositoryScan struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Omit source discovery and test definitions for the entry check.
+	SetupOnly     bool `protobuf:"varint,1,opt,name=setup_only,json=setupOnly,proto3" json:"setup_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8204,6 +8206,13 @@ func (*RepositoryScan) Descriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{92}
 }
 
+func (x *RepositoryScan) GetSetupOnly() bool {
+	if x != nil {
+		return x.SetupOnly
+	}
+	return false
+}
+
 // CommitSetup is limited to the versioned Studio document.
 type CommitSetup struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
@@ -8214,7 +8223,23 @@ type CommitSetup struct {
 	Screens  []string               `protobuf:"bytes,5,rep,name=screens,proto3" json:"screens,omitempty"`
 	// Set only for automatic setup on the verified import lead worktree.
 	// An empty branch keeps the original main checkout operation.
-	ImportBranch  string `protobuf:"bytes,6,opt,name=import_branch,json=importBranch,proto3" json:"import_branch,omitempty"`
+	ImportBranch string `protobuf:"bytes,6,opt,name=import_branch,json=importBranch,proto3" json:"import_branch,omitempty"`
+	// A nonempty base requests isolated basic setup from a main checkout.
+	BasicBaseBranch string `protobuf:"bytes,7,opt,name=basic_base_branch,json=basicBaseBranch,proto3" json:"basic_base_branch,omitempty"`
+	// Advance only a clean local-only base from head to the exact verified tip.
+	LocalTargetBranch string `protobuf:"bytes,8,opt,name=local_target_branch,json=localTargetBranch,proto3" json:"local_target_branch,omitempty"`
+	LocalImportCommit string `protobuf:"bytes,9,opt,name=local_import_commit,json=localImportCommit,proto3" json:"local_import_commit,omitempty"`
+	BasicOnly         bool   `protobuf:"varint,10,opt,name=basic_only,json=basicOnly,proto3" json:"basic_only,omitempty"`
+	// Permit replacing the exact earlier setup on a verified follow-up only.
+	PreviousSetupSource string `protobuf:"bytes,11,opt,name=previous_setup_source,json=previousSetupSource,proto3" json:"previous_setup_source,omitempty"`
+	// Portable part names only. No credentials or authorization travel in Git.
+	DeferredParts []string `protobuf:"bytes,12,rep,name=deferred_parts,json=deferredParts,proto3" json:"deferred_parts,omitempty"`
+	// Additional source and demo references to bind to the imported revision.
+	AssetPaths []string `protobuf:"bytes,13,rep,name=asset_paths,json=assetPaths,proto3" json:"asset_paths,omitempty"`
+	// Bounded, portable design and mockup metadata with no installation state.
+	AssetIndex []byte `protobuf:"bytes,14,opt,name=asset_index,json=assetIndex,proto3" json:"asset_index,omitempty"`
+	// Require a committed repository guide before completing a direct import.
+	RequireGuide  bool `protobuf:"varint,15,opt,name=require_guide,json=requireGuide,proto3" json:"require_guide,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8289,6 +8314,69 @@ func (x *CommitSetup) GetImportBranch() string {
 		return x.ImportBranch
 	}
 	return ""
+}
+
+func (x *CommitSetup) GetBasicBaseBranch() string {
+	if x != nil {
+		return x.BasicBaseBranch
+	}
+	return ""
+}
+
+func (x *CommitSetup) GetLocalTargetBranch() string {
+	if x != nil {
+		return x.LocalTargetBranch
+	}
+	return ""
+}
+
+func (x *CommitSetup) GetLocalImportCommit() string {
+	if x != nil {
+		return x.LocalImportCommit
+	}
+	return ""
+}
+
+func (x *CommitSetup) GetBasicOnly() bool {
+	if x != nil {
+		return x.BasicOnly
+	}
+	return false
+}
+
+func (x *CommitSetup) GetPreviousSetupSource() string {
+	if x != nil {
+		return x.PreviousSetupSource
+	}
+	return ""
+}
+
+func (x *CommitSetup) GetDeferredParts() []string {
+	if x != nil {
+		return x.DeferredParts
+	}
+	return nil
+}
+
+func (x *CommitSetup) GetAssetPaths() []string {
+	if x != nil {
+		return x.AssetPaths
+	}
+	return nil
+}
+
+func (x *CommitSetup) GetAssetIndex() []byte {
+	if x != nil {
+		return x.AssetIndex
+	}
+	return nil
+}
+
+func (x *CommitSetup) GetRequireGuide() bool {
+	if x != nil {
+		return x.RequireGuide
+	}
+	return false
 }
 
 // The owner shell holds a clipboard image transferred through CallBytes.
@@ -8973,15 +9061,30 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\rtemplate_kind\x18\x02 \x01(\tR\ftemplateKind\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\"&\n" +
 	"\x10AddonFolderReply\x12\x12\n" +
-	"\x04size\x18\x01 \x01(\x04R\x04size\"\x10\n" +
-	"\x0eRepositoryScan\"\xc9\x01\n" +
+	"\x04size\x18\x01 \x01(\x04R\x04size\"/\n" +
+	"\x0eRepositoryScan\x12\x1d\n" +
+	"\n" +
+	"setup_only\x18\x01 \x01(\bR\tsetupOnly\"\xb6\x04\n" +
 	"\vCommitSetup\x12\x12\n" +
 	"\x04head\x18\x01 \x01(\tR\x04head\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x125\n" +
 	"\bidentity\x18\x03 \x01(\v2\x19.lgtm.link.v1.GitIdentityR\bidentity\x12\x16\n" +
 	"\x06design\x18\x04 \x01(\tR\x06design\x12\x18\n" +
 	"\ascreens\x18\x05 \x03(\tR\ascreens\x12#\n" +
-	"\rimport_branch\x18\x06 \x01(\tR\fimportBranch\"D\n" +
+	"\rimport_branch\x18\x06 \x01(\tR\fimportBranch\x12*\n" +
+	"\x11basic_base_branch\x18\a \x01(\tR\x0fbasicBaseBranch\x12.\n" +
+	"\x13local_target_branch\x18\b \x01(\tR\x11localTargetBranch\x12.\n" +
+	"\x13local_import_commit\x18\t \x01(\tR\x11localImportCommit\x12\x1d\n" +
+	"\n" +
+	"basic_only\x18\n" +
+	" \x01(\bR\tbasicOnly\x122\n" +
+	"\x15previous_setup_source\x18\v \x01(\tR\x13previousSetupSource\x12%\n" +
+	"\x0edeferred_parts\x18\f \x03(\tR\rdeferredParts\x12\x1f\n" +
+	"\vasset_paths\x18\r \x03(\tR\n" +
+	"assetPaths\x12\x1f\n" +
+	"\vasset_index\x18\x0e \x01(\fR\n" +
+	"assetIndex\x12#\n" +
+	"\rrequire_guide\x18\x0f \x01(\bR\frequireGuide\"D\n" +
 	"\rTerminalImage\x12\x1f\n" +
 	"\vterminal_id\x18\x01 \x01(\tR\n" +
 	"terminalId\x12\x12\n" +

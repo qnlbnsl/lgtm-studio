@@ -5134,7 +5134,7 @@ The incoming browser connection still requires a valid origin and an authenticat
 The server distinguishes refused credentials, access restrictions, usage limits, network failures and certificate failures.
 The messages omit the key, headers and response body.
 
-## 2395. Three Projects migration tests expect version 27
+## 2398. Three Projects migration tests expect version 27
 
 On 2026-12-18, three tests of `src/server/internal/projects` failed on PostgreSQL: `TestProjectMigration`, `TestMigrationDropsTheAttachmentMark` and `TestSprintFiveProjectSchema`.
 Each test expects the Projects part to record schema version 27.
@@ -5144,7 +5144,7 @@ The failure is in the tests, not in the migrations, and it is the same in every 
 
 State: open. Pull request 160 updates the three tests to share one expected version, 34, so this branch leaves them unchanged.
 
-## 2396. Codex refused every Architecture tool, and allowed calls showed a refusal
+## 2399. Codex refused every Architecture tool, and allowed calls showed a refusal
 
 On 2026-12-18, an Architecture analysis with Codex ended without boundaries.
 The client approved Codex calls of the Studio tool server from a hand-kept list.
@@ -5158,7 +5158,7 @@ That set is the list that the session's tool server offers, so a tool of another
 `TestToolInventoryHasNoDrift` keeps the tool sets, their definitions and the Codex approval together.
 The note is written only when the runner refused by itself.
 
-## 2397. Four files of the website are used by nothing
+## 2400. Four files of the website are used by nothing
 
 On 2026-12-18, the new unused-file check of Architecture scanned this repository and found four files of the website that no other file imports.
 The files are `src/frontend/src/live/files.tsx`, `src/frontend/src/live/mock-controls.tsx`, `src/frontend/src/live/service-settings.ts` and `src/frontend/src/workflow-contracts.ts`.
@@ -5168,7 +5168,7 @@ In every deployment mode, the files only add to the size of the source, because 
 
 State: open. The files were left in place, because the Architecture work does not change the website outside its own screen.
 
-## 2398. An open Architecture page misses a correction saved elsewhere
+## 2401. An open Architecture page misses a correction saved elsewhere
 
 On 2026-12-18, a browser test of Architecture saved a correction through the server while the page was open.
 The page kept the graph that it had already read, so the correction showed only after a reload.
@@ -5179,7 +5179,7 @@ The same holds in every deployment mode, because the behaviour lies between the 
 
 State: open. A fix would give the watched state a mark that changes with the corrections, and the website would forget its reads when the mark changes.
 
-## 2399. A failed Architecture agent left a folder map that looked complete
+## 2402. A failed Architecture agent left a folder map that looked complete
 
 On 2026-12-18, an agent that gave no accepted boundaries ended the analysis with a map of the folders.
 The page showed that map like a finished analysis.
@@ -5194,7 +5194,7 @@ Either way the job keeps its scan, and Retry runs the agent again on that scan w
 A second click on Retry returns the running job.
 The modes do not differ, because the server keeps the scan and the client runs the agent.
 
-## 2400. One plan limited and thinned the descriptions of a large repository
+## 2403. One plan limited and thinned the descriptions of a large repository
 
 On 2026-12-18, the agent had to hand in the boundaries and every description in one plan of at most 60 kibibytes (KiB) and 400 descriptions.
 A large repository could not be described in one call, and a thin plan passed.
@@ -5208,7 +5208,7 @@ A refresh keeps the descriptions of unchanged files and asks for a new look at a
 An interrupted job ends as "Map available · Descriptions incomplete", and Retry continues with the missing items only.
 The message limit was not raised.
 
-## 2401. The Architecture board did not pan at Fit
+## 2404. The Architecture board did not pan at Fit
 
 On 2026-12-18, an 80 by 60 pixel drag at the Fit zoom of 77 percent moved the board by 0 pixels.
 The board scrolled its window, and at Fit the picture was no larger than the window.
@@ -5217,7 +5217,7 @@ State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for rev
 A camera now places and scales the picture, so a drag pans at every zoom, also from a card or an arrow.
 `src/frontend/e2e/architecture-pan.spec.ts` measures the movement at three zooms on desktop and phone widths.
 
-## 2402. A Codex sign-in renewal test fails on the base branch
+## 2405. A Codex sign-in renewal test fails on the base branch
 
 On 2026-12-18, `TestCodexRenewalReachesTheServer` in `src/client/internal/runner` failed on the base commit of the branch `feat/architecture-floorplan-parity`.
 It reports that the file revision holds revision 6 after the store.
@@ -5244,4 +5244,138 @@ Studio also discarded a complete question when the handoff time matched the star
 State: Studio splits long reports into small context updates and requests speech on the final update.
 It matches the handoff time against the last transcript interval.
 The same question and report completed in a synthetic voice call.
-Sending a question to a lead still requires the owner's confirmation.
+The initial fix still required confirmation for a question.
+Issue 2397 records the later hands-free decision.
+
+## 2385. Architecture can mark a map complete with 99 of 100 files unassigned
+
+On 2026-12-18, a disposable server test reproduced this on pull request 157 at `3032d49bf`.
+Use the real graph fixture with 100 code files and an agent plan that claims and describes only one.
+The server accepted the plan with a warning.
+The saved graph reported 100 tracked files, one mapped file, 99 unassigned files and one of one required descriptions.
+Its analysis was complete.
+
+Check assignment coverage independently of description progress in every completion path.
+Floorplan 0.11.0 requires fewer than ten percent unassigned files.
+Test 1, 90 and 91 mapped files out of 100.
+Keep the best available map visible while correcting an incomplete plan.
+Bound retries and expose the remaining gaps.
+The server owns this check in every deployment mode.
+
+## 2386. Architecture can retry a stale scan or show later descriptions on an earlier map
+
+On 2026-12-18, a source review of pull request 157 at `3032d49bf` found two risks in saved maps.
+The retry path selects a scan by repository and folder and copies its revision into the next job.
+Verify the current checkout fingerprint before reusing that scan.
+The graph cache rebuilds older maps from the latest description for each item.
+Keep the description that belongs to each saved revision.
+Test a change between failure and retry, then clear the cache and reopen both revisions.
+
+## 2387. Architecture can report two finished turns when the reminder failed
+
+On 2026-12-18, a source review of pull request 157 at `3032d49bf` found that a failed reminder takes the same path as a second turn without boundaries.
+Distinguish a failed send, a rejected plan and a completed turn without a plan.
+Test each outcome on the saved scan and show the actual reason in the retry prompt.
+
+## 2388. A failed setup read can look like a missing setup
+
+On 2026-12-18, a source review at `ea06b7aba` found an ambiguity in the repository scan.
+In `src/client/internal/checkout/studio_import.go`, `readSetup` returns without a result for both a missing file and a failed Git read.
+The later file list comes from the index, which can differ from the selected commit.
+The source inventory can also be incomplete even when the setup read succeeded.
+
+Report whether the selected commit contains the setup independently of the source inventory.
+Distinguish confirmed absence, a valid setup, an unsupported version, invalid contents and an interrupted read.
+Test a missing file and an existing file with an unreadable Git object separately.
+Only confirmed absence can lead to a fresh import invitation.
+
+The first implementation on 2026-12-18 checks the committed tree separately from the source inventory.
+A missing Git object interrupts setup.
+The website offers a new survey only after a confirmed absence on a named branch.
+An older client must be updated before it can confirm the setup.
+The server rechecks the selected commit and the branch supplied by the website before applying a setup action.
+
+## 2389. The repository activity test expected the old lead label
+
+On 2026-12-18, the desktop and phone repository tests expected a single working lead.
+The fixture has a working lead and a working builder.
+The command center displays their combined count.
+The browser test now checks that exact count.
+
+## 2390. Starting an import required a second decision to create the project
+
+On 2026-12-18, the repository invitation started a survey agent.
+The owner then had to approve a second request to create the project.
+In Personal and Connect, the updated client starts the import project from the first decision.
+The project lead uses a separate worktree at the selected commit.
+Skipping creates only the basic setup on the local import branch.
+A later start must match the saved setup commit.
+
+## 2391. The import acceptance test skipped the team workflow
+
+On 2026-12-18, the scripted team tried to submit its inventory directly for review.
+The browser waited for a review that Studio had refused to start.
+The test now records the inventory, explains the single-file assignment, and records the integration result.
+It checks each tool response before waiting for a reviewer.
+
+## 2392. The Architecture agent could not use its own tools
+
+On 2026-12-18, the scanner processed all 6,555 files it counted.
+The Codex conversation recorded permission refusals for three overview calls and one plan submission.
+The Codex approval list in `src/client/internal/runner/codex_tools.go` omits all eight Architecture tools.
+The permission note alone is unreliable because the client can also emit it for an allowed call.
+Studio saved a folder map after the reminder.
+The map had no accepted plan.
+
+Verify that the dedicated read-only agent can read its scan and submit a plan through its own tool server.
+Keep unrelated tools unavailable.
+Show an incomplete analysis when only a folder map exists.
+Allow the agent to retry against the saved scan.
+
+## 2393. The hand cursor can grab an Architecture board that cannot move
+
+On 2026-12-18, a Chromium check reproduced this on a sample board.
+At 77 percent zoom, the whole board fit and a drag moved it by zero pixels.
+At 200 percent zoom, the same drag moved the board by 80 pixels horizontally and 60 pixels vertically.
+The board uses the available scroll range for dragging.
+The Design file viewer has separate controls for scrolling and zooming.
+
+Allow free panning at Fit and after zooming.
+Keep a click distinct from a drag that begins on a card.
+Fit should return the content to the center.
+Check the embedded OpenPencil editor separately from the Studio viewer.
+
+## 2394. A direct import could not publish without a repository agent
+
+On 2026-12-18, the delivery service looked for a repository agent to find the original checkout.
+A direct import can start before any repository conversation exists.
+In Personal and Connect, the import project now identifies the original folder and machine.
+A full import can deliver to the GitHub repository shown when the owner starts it.
+The client checks the base, the verified tip and the import history before publishing.
+The server waits for the remote merge and leaves the owner's working folder alone.
+A failed push returns the verified project to delivery without repeating the review.
+
+## 2395. The server image excluded the import destination package
+
+On 2026-12-18, the server image build stopped before the running installation was shut down.
+The server and the managed client use the shared package that checks GitHub import destinations.
+The build context excluded that package even though it was present during local tests.
+The server image now includes that directory.
+The image test checks the exact file list and the dependencies of each shipped binary.
+
+## 2396. Switching screens ended a voice call
+
+On 2026-12-18, Studio closed the microphone when the tab or its chat became hidden.
+Removing the chat from the page also destroyed the call.
+The signed-in page now owns the call and keeps the speaker, microphone and playback across navigation.
+The owner can mute or end the call from another screen.
+Closing the page or ending the signed-in session releases the microphone.
+
+## 2397. Voice guessed the tool from phrases and treated a question as a work proposal
+
+On 2026-12-18, a spoken request for an explanation produced a button to send work.
+The voice could instead infer a reason from earlier messages without consulting the lead.
+Both built-in providers now select named tools.
+The active lead receives a standard question and supplies the answer for speech.
+The owner chose immediate delivery for explicit spoken work instructions in a hands-free call.
+A synthetic call verified the greeting, a status lookup and the explanation from a simulated lead.

@@ -806,6 +806,8 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"role": map[string]any{"type": "string", "enum": []string{"builder", "test_writer", "reviewer", "team_lead"},
 				"description": "The worker's role. Only a project lead starts a team lead, with sprint_id. A team lead runs " +
 					"the workers of its sprints."},
+			"discovery_part": map[string]any{"type": "string", "enum": []string{"products", "dependencies", "interface", "tests"},
+				"description": "The assignment for a read-only import scout during Define. Omit on other work."},
 			"sprint_id": str("The sprint of a team lead. Absent for another role."),
 			"task": map[string]any{"type": "string", "maxLength": 32768, "description": "The worker's task. It is the worker's first message. " +
 				"With task_id it may be empty. When it is not empty, it follows the task's brief."},
@@ -1159,6 +1161,9 @@ func askToolDefinitions(str func(string) map[string]any,
 			"not approval. Never do work requiring consent until the owner explicitly approves it. For an optional "+
 			"question you may continue independent work.", map[string]any{
 			"question": text(2048, "The question."),
+			"import_choice": map[string]any{"type": "string", "enum": []string{"products", "coverage", "design_source", "previews", "testing", "environment"},
+				"description": "Only during Define for a direct import. Give the question and evidence. For products add options with names and supporting paths, plus active_products. For previews offer only feasible strategies. For coverage, design_source, testing or environment Studio supplies the options. Omit grants and recommendations."},
+			"active_products": map[string]any{"type": "array", "items": text(256, "An exact product label."), "maxItems": 8, "description": "Preselect only supported active products. Leave retired, example and uncertain products unchecked."},
 			"import_deliverables": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 140},
 				"minItems": 1, "maxItems": 12, "description": "Only the initial repository import agent may use this. Propose a separate import project. Each entry becomes a task title. Omit automatic Studio setup, publishing and merging. Use a distinct action and subject in 2 to 5 words, up to 42 characters and 140 bytes. For example, Record design sources or Build sample screens. Keep paths, explanations and acceptance criteria in the report or requirements. Omit options, grants and recommendations. Studio will ask whether to start the project and create it only on approval. End your turn."},
 			"header": text(128, "A short header of the question. Absent for none."),

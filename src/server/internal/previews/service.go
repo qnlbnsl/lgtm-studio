@@ -59,10 +59,11 @@ type Options struct {
 	Sessions *auth.Sessions
 	Follower *store.Follower
 	// Shutdown ends every watch when it ends.
-	Shutdown context.Context
-	Commands Commands
-	Held     Held
-	Display  *display.Listener
+	Shutdown    context.Context
+	Commands    Commands
+	Held        Held
+	Display     *display.Listener
+	ImportSetup bool
 }
 
 // Service answers PreviewService.
@@ -337,9 +338,19 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 			if err != nil {
 				return nil, err
 			}
+			var prepare bool
+			if s.options.ImportSetup && r.place.projectID != "" {
+				err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_options o JOIN projects p ON p.id=o.project_id
+      JOIN project_stages ps ON p.id=ps.project_id JOIN agents a ON p.lead_agent_id=a.id
+      WHERE o.project_id=$1 AND p.machine_id=$2 AND a.worktree_path=$3 AND o.setup_policy='prepare'
+       AND NOT p.archived AND NOT p.deleted AND ps.phase_id IN ('define','import'))`, r.place.projectID, r.machineID, path).Scan(&prepare)
+				if err != nil {
+					return nil, err
+				}
+			}
 			if _, err := s.options.Commands.EnqueueCommand(ctx, tx, r.machineID, &linkv1.Command{
 				Action: &linkv1.Command_RunPreview{RunPreview: &linkv1.RunPreview{
-					PreviewId: r.id, CheckoutPath: path, Command: r.command, Port: uint32(r.port), FolderTarget: target,
+					PreparePackages: prepare, PreviewId: r.id, CheckoutPath: path, Command: r.command, Port: uint32(r.port), FolderTarget: target,
 				}},
 			}, commandLife); err != nil {
 				return nil, err

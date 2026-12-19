@@ -174,6 +174,11 @@ SELECT EXISTS (SELECT 1 FROM end_result_statements WHERE project_id = $1 AND num
 		// The owner may always answer in words of their own.
 		OwnText: true,
 	}}}
+	if req.ImportChoice != "" || len(req.ActiveProducts) > 0 {
+		if err = importForm(ctx, tx, projectID, agentID, req, question); err != nil {
+			return nil, err
+		}
+	}
 	if len(req.ImportDeliverables) > 0 {
 		if err = validateImportProposal(req); err != nil {
 			return nil, err
@@ -204,6 +209,12 @@ SELECT EXISTS (SELECT 1 FROM end_result_statements WHERE project_id = $1 AND num
 			return nil, askInvalid("Import projects are not available on this server.")
 		}
 		if err := reserveImport(ctx, tx, projectID, agentID, id); err != nil {
+			return nil, err
+		}
+	}
+	if question.ImportChoice != "" {
+		if _, err = tx.Exec(ctx, `INSERT INTO import_choices(project_id,kind,request_id) VALUES($1,$2,$3)
+        ON CONFLICT(project_id,kind) DO UPDATE SET request_id=excluded.request_id`, projectID, question.ImportChoice, id); err != nil {
 			return nil, err
 		}
 	}
@@ -299,6 +310,11 @@ func (s *Service) answeredByTool(ctx context.Context, tx *store.Tx, refresh bool
 	}
 	if err := s.close(ctx, tx, refresh, request, outcome, answer, nil, nil); err != nil {
 		return err
+	}
+	if question.ImportChoice != "" {
+		if err := saveImportAnswer(ctx, tx, request, question, msg); err != nil {
+			return err
+		}
 	}
 	if s.imports != nil {
 		if choice := interfaceChoice(question, msg); choice != "" {

@@ -38,6 +38,23 @@ func TestMergePullUsesReviewedHeadAndMergeCommit(t *testing.T) {
 	}
 }
 
+func TestMergeImportChecksBaseBeforeWriting(t *testing.T) {
+	head := strings.Repeat("a", 40)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Error("Attempted to merge after the base changed")
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"number": 14, "state": "open",
+			"head": map[string]string{"ref": "project", "sha": head},
+			"base": map[string]string{"ref": "main", "sha": strings.Repeat("b", 40)}})
+	}))
+	defer server.Close()
+	result, err := newGitHubClient(server.URL, server.Client()).mergePull(t.Context(), "token", "octo/demo", 14, PullRequest{Head: "project", Base: "main", ExpectedBase: strings.Repeat("c", 40)}, head)
+	if err != nil || !strings.Contains(result.Refusal, "base changed") {
+		t.Fatalf("Changed base: %v %v", result, err)
+	}
+}
+
 func TestMergePullSeparatesRefusalFromOutage(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

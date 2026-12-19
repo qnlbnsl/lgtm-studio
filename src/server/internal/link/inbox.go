@@ -433,7 +433,7 @@ func previewCommandAction(command *linkv1.Command) (string, *linkv1.Command, boo
 			return "", nil, false
 		}
 		return string(CommandRunPreview), &linkv1.Command{Action: &linkv1.Command_RunPreview{RunPreview: &linkv1.RunPreview{
-			PreviewId: run.PreviewId, CheckoutPath: run.CheckoutPath, Command: run.Command, Port: run.Port,
+			PreparePackages: run.PreparePackages, PreviewId: run.PreviewId, CheckoutPath: run.CheckoutPath, Command: run.Command, Port: run.Port,
 			FolderTarget: foldertarget.Copy(run.GetFolderTarget()),
 		}}}, true
 	case *linkv1.Command_StopPreview:

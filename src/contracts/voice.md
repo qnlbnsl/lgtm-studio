@@ -28,7 +28,7 @@ These files are independent of the website package exports.
    It sends a `HostFrame` with `hello`, version 1 and the supported sample rates.
 2. The add-on echoes that call and generation in a `ProviderFrame` with `capabilities`.
    List voices by stable identifier and display name.
-   Declare the available sample rates, interruption support and the ability to make named calls or delegate utterances.
+   Declare the available sample rates, interruption support and the ability to make named calls.
 3. Studio selects a voice and a shared sample rate in `configure`.
    Studio supplies scoped instructions and the permitted tool names, descriptions and input schemas.
    An incompatible version, a missing voice, incompatible audio or a transcription-only offer prevents conversational startup.
@@ -59,26 +59,27 @@ Respect tighter limits in the advertised input schema and never truncate an inst
 | Tool | What Studio can return |
 |---|---|
 | `list_leads` | The owner can reach these leads. |
-| `get_status` | The lead reports progress and references to supporting messages. |
+| `get_status` | Studio reports whether the lead is working or idle. |
 | `read_messages` | Studio returns a bounded excerpt from the requested thread. |
 | `show_message` | Studio opens the referenced message while the speaker stays the same. |
-| `consult_lead` | Another lead supplies information without taking the call. |
+| `consult_lead` | The active lead receives a fresh question and supplies a short answer. |
 | `send_instruction` | Studio returns a receipt when the message is accepted. |
 | `handoff` | Studio requests a transfer to the selected lead. |
 | `return_to_lead` | Studio requests a return to the previous speaker. |
+| `end_call` | Studio releases the microphone and ends the voice connection. |
 
-For a delegation, give the request and the transcript the same utterance identifier.
-Translate fragments into cumulative transcript snapshots.
-Studio pairs the request with the final user transcript in either arrival order.
-A partial transcript never triggers work.
-A transcript with a response identifier belongs to the provider and cannot trigger a delegation.
-Studio discards unknown, expired and already resolved pairs.
+The offline delegation example documents a possible extension.
+The running host requires named tools and never chooses one from words in a transcript.
+Translate fragments into cumulative transcript snapshots with a stable identifier for each utterance.
+The host requires recent user speech before an automatic action.
+A provider transcript cannot count as user speech.
 
 The host validates the scope and permissions of each reference before disclosing evidence.
-It requires a trusted owner decision for an instruction or a handoff.
-A provider cannot supply that decision in a message.
+The owner authorizes immediate messages and transfers by starting a hands-free call.
+Sharing another conversation's messages still requires a separate decision.
+The model cannot grant an agent permission.
 A receipt confirms acceptance only.
-After an uncertain send, Studio looks up the receipt by its own decision key before attempting a retry.
+After an uncertain send, the page reuses its request key for an identical retry in the same session.
 A new request identifier from the provider cannot turn that retry into a second instruction.
 
 ## Interrupt speech and report failures

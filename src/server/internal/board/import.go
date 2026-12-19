@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+
 	"slices"
 	"sort"
 	"strings"
@@ -241,6 +242,27 @@ func (b *Board) SetImportDelivery(check func(context.Context, *store.Tx, string,
 	b.publishImport = publish
 }
 
+func (b *Board) SetImportSettings(f func(context.Context, *store.Tx, string) error) {
+	b.importSettings = f
+}
+
+func (b *Board) promoteSettings(ctx context.Context, tx *store.Tx, id string) error {
+	if b.importSettings == nil {
+		return nil
+	}
+	return b.importSettings(ctx, tx, id)
+}
+
+func (b *Board) SetLocalImportDelivery(deliver func(context.Context, *store.Tx, string, string) (bool, error)) {
+	b.deliverLocal = deliver
+}
+
+func localImport(ctx context.Context, tx *store.Tx, id string) (bool, error) {
+	var local bool
+	err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM import_local_delivery WHERE project_id=$1)", id).Scan(&local)
+	return local, err
+}
+
 func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stage stageRow, next string, out *output) error {
 	refuse := func(reason string) error {
 		if out.byOwner {
@@ -276,7 +298,35 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 	if problem != "" {
 		return refuse(problem)
 	}
+	local, err := localImport(ctx, tx, p.ID)
+	if err != nil {
+		return err
+	}
 	if next == "delivery" {
+		if local && b.deliverLocal != nil {
+			out.localMerged, err = b.deliverLocal(ctx, tx, p.ID, head)
+			if err == nil && out.localMerged {
+				err = b.promoteSettings(ctx, tx, p.ID)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		if !local {
+			pinned, err := tx.Exec(ctx, "UPDATE import_github_delivery SET verified_commit=$2 WHERE project_id=$1", p.ID, head)
+			if err != nil {
+				return err
+			}
+			if pinned.RowsAffected() == 1 {
+				// Missing credentials must not undo verification or start a
+				// fresh review round. Roll back the delivery request alone.
+				if b.publishImport != nil {
+					err = tx.Savepoint(ctx, func(inner *store.Tx) error { return b.publishImport(ctx, inner, p.RepositoryID, p.ID) })
+					out.githubQueued = err == nil
+				}
+				out.githubBlocked = !out.githubQueued
+			}
+		}
 		out.text = "Verified setup commit " + head
 		return nil
 	}
@@ -286,6 +336,20 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 	}
 	if previous != "Verified setup commit "+head {
 		return refuse("The import branch changed after verification. Restore the verified commit before delivery.")
+	}
+	if local {
+		if next != "handover" || b.deliverLocal == nil {
+			return refuse("This import was started for a local merge. Its destination has not changed.")
+		}
+		merged, err := b.deliverLocal(ctx, tx, p.ID, head)
+		if err != nil {
+			return err
+		}
+		if !merged {
+			return refuse("The verified import is safe on its branch. Reconnect the original machine and check that the original local base is clean, unchanged and has no remote.")
+		}
+		out.text = "Merged the verified local import at " + head
+		return b.promoteSettings(ctx, tx, p.ID)
 	}
 	if next == "publishing" {
 		if b.publishImport == nil {
@@ -301,7 +365,19 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 	return nil
 }
 
-// ImportPublished is called inside the write that stores a confirmed pull request.
+// ImportBlocked preserves the verified branch and exposes an owner retry.
+// Publication failures do not invalidate the independent deliverable reviews.
+func (b *Board) ImportBlocked(ctx context.Context, tx *store.Tx, id string) error {
+	changed, err := tx.Exec(ctx, `UPDATE project_stages SET phase_id='delivery',phase_entered_at=transaction_timestamp()
+        WHERE project_id=$1 AND phase_id='publishing' AND EXISTS(SELECT 1 FROM import_github_delivery WHERE project_id=$1)`, id)
+	if err != nil || changed.RowsAffected() == 0 {
+		return err
+	}
+	return recordStage(tx, id)
+}
+
+// ImportPublished receives the GitHub merge commit for automatic imports.
+// Older imports only requested opening a pull request.
 func (b *Board) ImportPublished(ctx context.Context, tx *store.Tx, id, commit string) error {
 	p, found, err := readProject(ctx, tx, id)
 	if err != nil || !found || !p.Import {
@@ -314,6 +390,16 @@ func (b *Board) ImportPublished(ctx context.Context, tx *store.Tx, id, commit st
 	w, err := workflow.Kept(ctx, tx, stage.Workflow)
 	if err != nil {
 		return err
+	}
+	var auto bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM import_github_delivery WHERE project_id=$1)", id).Scan(&auto); err != nil {
+		return err
+	}
+	if auto {
+		if err := b.promoteSettings(ctx, tx, id); err != nil {
+			return err
+		}
+		return b.moveProject(ctx, tx, p, stage, w, workflow.Phase(w, "handover"), output{confirmed: true, text: "GitHub merged the import at " + commit}, "GitHub merged the verified import. The original checkout was left alone.")
 	}
 	return b.moveProject(ctx, tx, p, stage, w, workflow.Phase(w, "handover"), output{confirmed: true, text: "Pull request opened for " + commit}, "Studio opened the import pull request. Merge approval remains separate.")
 }

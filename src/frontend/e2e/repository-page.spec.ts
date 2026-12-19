@@ -7,6 +7,7 @@ import type { MessageInitShape } from '@bufbuild/protobuf';
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { AgentRole, AgentService, AgentState, PermissionLevel, type AgentSchema } from '@lgtm/api/agents';
+import { FileService, RepositorySetupRead } from '@lgtm/api/checkouts';
 import { ClientService, ClientState } from '@lgtm/api/clients';
 import {
   CloneFailureReason, PlanGoalState, ProjectKind, ProjectMergeState, ProjectService, RepositorySetupState, type ProjectSchema, type RepositorySchema,
@@ -85,6 +86,7 @@ const untilAborted = (signal: AbortSignal) => new Promise<void>((done) => {
 });
 
 async function servePeer(pageOrigin: string, repositories: RepositoryRecord[]) {
+  const setup = { enabled: false, read: controlledAgentUnary(FileService.method.repositorySetup) };
   const projectWatch = controlledAgentWatch(ProjectService.method.watchProjects);
   const agentWatch = controlledAgentWatch(AgentService.method.watchAgents);
   const createProject = controlledAgentUnary(ProjectService.method.createProject);
@@ -95,9 +97,10 @@ async function servePeer(pageOrigin: string, repositories: RepositoryRecord[]) {
   const server = await serveAgentServer({
     pageOrigin, tls: true,
     routes(router) {
+      setup.read.register(router);
       router.rpc(SessionService.method.getServer, () => ({
         product: 'lgtm-studio', contract: 1, signedIn: true,
-        services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, SignInService.typeName],
+        services: [ProjectService.typeName, AgentService.typeName, WorkService.typeName, SignInService.typeName, ...(setup.enabled ? [FileService.typeName] : [])],
       }));
       router.rpc(ClientService.method.watchClients, async function* (_, { signal }) {
         yield { change: { case: 'all', value: { clients: [machine, other] } } };
@@ -119,7 +122,7 @@ async function servePeer(pageOrigin: string, repositories: RepositoryRecord[]) {
       for (const endpoint of [projectWatch, agentWatch, createProject, approve, decline, baseBranch, sprints]) endpoint.register(router);
     },
   });
-  return { origin: server.origin, close: server.stop, projects: projectWatch, agents: agentWatch, createProject, approve, decline, baseBranch, sprints };
+  return { setup, origin: server.origin, close: server.stop, projects: projectWatch, agents: agentWatch, createProject, approve, decline, baseBranch, sprints };
 }
 
 type Peer = Awaited<ReturnType<typeof servePeer>>;
@@ -158,6 +161,60 @@ async function agentColumn(page: Page, phone: boolean) {
   if (phone) await page.getByRole('button', { name: 'Show the conversation with the repository agent', ...exact }).click();
   return page.locator('section.mc-talk[aria-label="Repository agent"]');
 }
+
+pageTest('recovering a setup never starts a survey or spends an agent turn', async ({ page, peer }, info) => {
+  peer.setup.enabled = true;
+  const calls = peer.setup.read.calls;
+  const head = 'a'.repeat(40);
+  const inventory = { head, branch: 'main', setupRead: RepositorySetupRead.VALID, summary: 'Saved shop guide.' };
+  await open(page, peer, `/r/${repository.id}`, [], []);
+  const column = await agentColumn(page, info.project.name === 'phone');
+  await expect.poll(() => calls.length).toBe(1);
+  expect(calls[0]!.body.setupOnly).toBe(true);
+  calls[0]!.reply({ inventory: { head, setupRead: RepositorySetupRead.UNREADABLE, invalid: true } });
+  await expect(column.getByRole('alert')).toContainText('could not read');
+  await expect(column.getByLabel('First message', exact)).toHaveCount(0);
+  await column.getByRole('button', { name: 'Retry scan' }).click();
+  await expect.poll(() => calls.length).toBe(2);
+  calls[1]!.reply({ inventory });
+  await column.getByRole('button', { name: 'Use saved setup' }).click();
+  await expect.poll(() => calls.length).toBe(3);
+  expect(calls[2]!.body).toMatchObject({ action: 'restore', head, expectedBranch: 'main' });
+  calls[2]!.reply({ inventory, state: 'ready', commit: head });
+  await expect.poll(() => calls.length).toBe(4);
+  calls[3]!.reply({ inventory, state: 'ready', commit: head });
+  const first = column.getByLabel('First message', exact);
+  await expect(first).toHaveValue('');
+  const start = column.getByRole('button', { name: 'Start repository agent', ...exact });
+  await expect(start).toBeDisabled();
+  expect(peer.createProject.calls).toHaveLength(0);
+  await first.fill('Where is the shopping cart?');
+  await start.click();
+  await expect.poll(() => peer.createProject.calls.length).toBe(1);
+  expect(peer.createProject.calls[0]!.body).toMatchObject({ goal: 'Where is the shopping cart?', importRepository: false });
+  peer.createProject.calls[0]!.reply({ projectId: repoProject.id!, leadAgentId: repoAgent.id! });
+  expect(calls.map(c => c.body.action)).toEqual(['', '', 'restore', '']);
+});
+
+pageTest('switching machines discards an import invitation while the new check runs', async ({ page, peer }, info) => {
+  peer.setup.enabled = true;
+  const calls = peer.setup.read.calls;
+  await open(page, peer, `/r/${repository.id}`, [], []);
+  const column = await agentColumn(page, info.project.name === 'phone');
+  await expect.poll(() => calls.length).toBe(1);
+  calls[0]!.reply({ inventory: { head: 'a'.repeat(40), branch: 'main', partial: true, setupRead: RepositorySetupRead.MISSING } });
+  const start = column.getByRole('button', { name: 'Start import', ...exact });
+  await expect(start).toBeEnabled();
+  await expect(column.getByLabel('First message', exact)).toBeHidden();
+  await column.getByText('Edit import instructions', exact).click();
+  await expect(column.getByLabel('First message', exact)).toHaveValue(/^Survey this repository/);
+  await column.getByLabel('Run on', exact).selectOption(other.id);
+  await expect.poll(() => calls.length).toBe(2);
+  await expect(start).toHaveCount(0);
+  calls[1]!.reply({ activeImportProjectId: 'existing' });
+  await expect(column.getByRole('link', { name: 'View active import' })).toHaveAttribute('href', /p\/existing\/status/);
+  expect(peer.createProject.calls).toHaveLength(0);
+});
 
 pageTest('the owner starts the repository agent on a folder, and its column and its row in the tree follow', async ({ page, peer }, info) => {
   const phone = info.project.name === 'phone';
@@ -270,7 +327,7 @@ pageTest('the command center lists the projects, approves and declines waiting m
   // A narrow widget hides the column of branches.
   if (info.project.name === 'desktop') await expect(searchRow.getByText(searchProject.branch!, exact)).toBeVisible();
   await expect(searchRow.getByText('Merge waiting', exact)).toBeVisible();
-  await expect(searchRow.getByText('Working', exact)).toBeVisible();
+  await expect(searchRow.getByText('2 working', exact)).toBeVisible();
   const docsRow = list.locator('li').filter({ has: page.getByRole('link', { name: 'Docs pass', ...exact }) });
   await expect(docsRow.getByText('Merged', exact)).toBeVisible();
 
@@ -383,4 +440,44 @@ pageTest('Project Settings → General shows the Code of a project with its bran
   await expect(code.getByText(searchWorktree, exact)).toBeVisible();
   await expect(code.getByText(machine.name, exact)).toBeVisible();
   await expect(code.getByLabel('Merge into', exact)).toHaveValue('main');
+});
+
+pageTest('skip creates basic setup and later starts the project without a repository session', async ({ page, peer }, info) => {
+  peer.setup.enabled = true;
+  const calls = peer.setup.read.calls;
+  const head = 'd'.repeat(40);
+  const inventory = { head, branch: 'main', isolatedSetup: true, importGithubRepository: 'acme/shop', setupRead: RepositorySetupRead.MISSING };
+  await open(page, peer, `/r/${repository.id}`, [], []);
+  const column = await agentColumn(page, info.project.name === 'phone');
+  await expect.poll(() => calls.length).toBe(1);
+  calls[0]!.reply({ directImport: true, inventory });
+  await expect(column.getByLabel('First message', exact)).toHaveCount(0);
+  await expect(column.getByText(/push the full import to acme\/shop on GitHub/)).toBeVisible();
+  await column.getByRole('button', { name: 'Skip for now' }).click();
+  await expect.poll(() => calls.length).toBe(2);
+  expect(calls[1]!.body).toMatchObject({ action: 'skip_import', head, expectedBranch: 'main', basicDestination: 'acme/shop' });
+  expect(calls[1]!.body.expectedImportRepository).toBeFalsy();
+  const saved = { directImport: true, inventory, basicPublication: 'published', basicDestination: 'acme/shop',
+    basicRemote: 'c'.repeat(40), basicBase: head, basicBranch: 'main', state: 'ready', commit: 'b'.repeat(40) };
+  calls[1]!.reply(saved);
+  await expect.poll(() => calls.length).toBe(3);
+  calls[2]!.reply(saved);
+  await expect(column.getByRole('button', { name: 'Merge for me' })).toBeVisible();
+  await expect(column.getByRole('link', { name: 'View changes' })).toHaveAttribute('href', 'https://github.com/acme/shop/compare/' + head + '...' + saved.basicRemote);
+  await column.getByRole('button', { name: 'I’ll merge it' }).click();
+  await expect.poll(() => calls.length).toBe(4);
+  expect(calls[3]!.body).toMatchObject({ action: 'own_basic_merge', expectedBasicCommit: saved.commit, expectedBasicRemote: saved.basicRemote, basicDestination: 'acme/shop' });
+  const manual = { ...saved, basicPublication: 'manual' };
+  calls[3]!.reply(manual);
+  await expect.poll(() => calls.length).toBe(5);
+  calls[4]!.reply(manual);
+  await expect(column.getByText('You’re handling the merge.')).toBeVisible();
+  await expect(column.getByLabel('First message', exact)).toHaveValue('');
+  await column.getByRole('button', { name: 'Start import', ...exact }).click();
+  await expect.poll(() => calls.length).toBe(6);
+  expect(calls[5]!.body).toMatchObject({ action: 'start_import', head, expectedBranch: 'main', expectedBasicCommit: saved.commit, expectedImportRepository: 'acme/shop' });
+  expect(calls[5]!.body.importLead).toBeUndefined();
+  calls[5]!.reply({ directImport: true, inventory, activeImportProjectId: repoProject.id });
+  await expect(page).toHaveURL(/end-result/);
+  expect(peer.createProject.calls).toHaveLength(0);
 });

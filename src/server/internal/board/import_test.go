@@ -76,7 +76,7 @@ UPDATE end_result_statements SET text='Include the revised artwork and tokens.' 
 }
 
 func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
-	for _, delivery := range []string{"local", "publishing"} {
+	for _, delivery := range []string{"local", "publishing", "fast-forward", "retry-local", "github", "github-offline"} {
 		t.Run(delivery, func(t *testing.T) {
 			f := newFixture(t)
 			f.write("review and deliver", func(ctx context.Context, tx *store.Tx) error {
@@ -88,6 +88,8 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
  CREATE TABLE agent_waiting_notices(lead_id text);
  CREATE TABLE requests(project_id text,open boolean);
  CREATE TABLE thread_items(agent_id text,text text);
+ CREATE TABLE import_github_delivery(project_id text PRIMARY KEY,verified_commit text);
+ CREATE TABLE import_local_delivery(project_id text PRIMARY KEY);
  CREATE TABLE repository_imports(repository_id text PRIMARY KEY,state text,proposal_id text);
  INSERT INTO repository_imports VALUES('r1','importing',NULL);
  UPDATE agents SET role='team_lead' WHERE id='builder-1';
@@ -221,7 +223,32 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				}
 				head := strings.Repeat("a", 40)
 				published := false
-				b.SetImportDelivery(func(context.Context, *store.Tx, string, bool) (string, string, error) { return head, "", nil }, func(context.Context, *store.Tx, string, string) error { published = true; return nil })
+				automatic := delivery == "fast-forward" || delivery == "retry-local"
+				attempts := 0
+				if automatic {
+					if _, err := tx.Exec(ctx, "INSERT INTO import_local_delivery(project_id) VALUES('p1')"); err != nil {
+						return err
+					}
+					b.SetLocalImportDelivery(func(_ context.Context, _ *store.Tx, project, verified string) (bool, error) {
+						attempts++
+						if project != "p1" || verified != strings.Repeat("a", 40) {
+							t.Fatal("delivery targeted an unverified revision")
+						}
+						return delivery == "fast-forward" || attempts == 2, nil
+					})
+				}
+				if strings.HasPrefix(delivery, "github") {
+					if _, err := tx.Exec(ctx, "INSERT INTO import_github_delivery(project_id) VALUES('p1')"); err != nil {
+						return err
+					}
+				}
+				b.SetImportDelivery(func(context.Context, *store.Tx, string, bool) (string, string, error) { return head, "", nil }, func(context.Context, *store.Tx, string, string) error {
+					if delivery == "github-offline" {
+						return importProblem("No account.")
+					}
+					published = true
+					return nil
+				})
 				if delivery == "local" {
 					if err = b.ContinueImport(ctx, tx, "lead-1"); err != nil {
 						t.Fatal(err)
@@ -229,9 +256,64 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				} else if _, err := b.MoveProject(ctx, tx, "lead-1", &linkv1.MoveProjectRequest{ToPhaseId: "delivery"}); err != nil {
 					t.Fatal(err)
 				}
+				if delivery == "github" || delivery == "github-offline" {
+					var saved string
+					if err := tx.QueryRow(ctx, "SELECT verified_commit FROM import_github_delivery WHERE project_id='p1'").Scan(&saved); err != nil || saved != head {
+						t.Fatal("Missing verified head", err)
+					}
+					current, _, err := readStage(ctx, tx, "p1")
+					if delivery == "github-offline" {
+						if published || current.PhaseID != "delivery" || err != nil {
+							t.Fatal("Lost verification without GitHub credentials", err)
+						}
+						return nil
+					}
+					if !published || current.PhaseID != "publishing" || err != nil {
+						t.Fatal("Merge was not queued", err)
+					}
+					if err := b.ImportBlocked(ctx, tx, "p1"); err != nil {
+						return err
+					}
+					current, _, err = readStage(ctx, tx, "p1")
+					if err != nil || current.PhaseID != "delivery" {
+						t.Fatal("A blocked push should return to delivery")
+					}
+					published = false
+					if _, err := b.ownerMoveProject(ctx, tx, "p1", "publishing"); err != nil || !published {
+						t.Fatal("Could not retry the same verified commit", err)
+					}
+					if err := b.ImportPublished(ctx, tx, "p1", head); err != nil {
+						return err
+					}
+					current, _, err = readStage(ctx, tx, "p1")
+					if current.PhaseID != "handover" || err != nil {
+						t.Fatal("Not handed over after merge", err)
+					}
+					return nil
+				}
 				var localState string
 				if err := tx.QueryRow(ctx, "SELECT state FROM repository_imports WHERE repository_id='r1'").Scan(&localState); err != nil || localState != "ready" || published {
 					t.Fatal("verified local setup was blocked on owner action", err)
+				}
+				if automatic {
+					if attempts != 1 {
+						t.Fatal("expected exactly one automatic delivery attempt")
+					}
+					if delivery == "retry-local" {
+						head = strings.Repeat("b", 40)
+						if _, err := b.ownerMoveProject(ctx, tx, "p1", "handover"); err == nil || attempts != 1 {
+							t.Fatal("changed branch passed review")
+						}
+						head = strings.Repeat("a", 40)
+						if _, err := b.ownerMoveProject(ctx, tx, "p1", "handover"); err != nil || attempts != 2 {
+							t.Fatalf("local retry failed: %v", err)
+						}
+					}
+					current, _, err := readStage(ctx, tx, "p1")
+					if err != nil || current.PhaseID != "handover" || published {
+						t.Fatalf("failed local completion %v %v", current, err)
+					}
+					return nil
 				}
 				if delivery == "local" {
 					return nil

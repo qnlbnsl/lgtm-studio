@@ -99,9 +99,11 @@ type RunPreview struct {
 	Port uint32 `protobuf:"varint,4,opt,name=port,proto3" json:"port,omitempty"`
 	// The folder that checkout_path names: the attached folder, or an agent's worktree. The client
 	// checks it before the command starts, and reports the preview as errored otherwise. Issue 1718.
-	FolderTarget  *FolderTarget `protobuf:"bytes,5,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	FolderTarget *FolderTarget `protobuf:"bytes,5,opt,name=folder_target,json=folderTarget,proto3" json:"folder_target,omitempty"`
+	// Owner approved isolated package preparation for this import worktree.
+	PreparePackages bool `protobuf:"varint,6,opt,name=prepare_packages,json=preparePackages,proto3" json:"prepare_packages,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *RunPreview) Reset() {
@@ -167,6 +169,13 @@ func (x *RunPreview) GetFolderTarget() *FolderTarget {
 		return x.FolderTarget
 	}
 	return nil
+}
+
+func (x *RunPreview) GetPreparePackages() bool {
+	if x != nil {
+		return x.PreparePackages
+	}
+	return false
 }
 
 // StopPreviewCommand stops a preview. The command expires after 2 minutes.
@@ -283,7 +292,7 @@ var File_lgtm_link_v1_previews_proto protoreflect.FileDescriptor
 
 const file_lgtm_link_v1_previews_proto_rawDesc = "" +
 	"\n" +
-	"\x1blgtm/link/v1/previews.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\"\xbf\x01\n" +
+	"\x1blgtm/link/v1/previews.proto\x12\flgtm.link.v1\x1a\x18lgtm/link/v1/serve.proto\"\xea\x01\n" +
 	"\n" +
 	"RunPreview\x12\x1d\n" +
 	"\n" +
@@ -291,7 +300,8 @@ const file_lgtm_link_v1_previews_proto_rawDesc = "" +
 	"\rcheckout_path\x18\x02 \x01(\tR\fcheckoutPath\x12\x18\n" +
 	"\acommand\x18\x03 \x01(\tR\acommand\x12\x12\n" +
 	"\x04port\x18\x04 \x01(\rR\x04port\x12?\n" +
-	"\rfolder_target\x18\x05 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\"3\n" +
+	"\rfolder_target\x18\x05 \x01(\v2\x1a.lgtm.link.v1.FolderTargetR\ffolderTarget\x12)\n" +
+	"\x10prepare_packages\x18\x06 \x01(\bR\x0fpreparePackages\"3\n" +
 	"\x12StopPreviewCommand\x12\x1d\n" +
 	"\n" +
 	"preview_id\x18\x01 \x01(\tR\tpreviewId\"{\n" +

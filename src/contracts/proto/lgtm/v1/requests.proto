@@ -437,6 +437,10 @@ message QuestionAsked {
   string message = 1;
   // The questions, from 1 to 4.
   repeated Question questions = 2;
+  // An import lead's structured scope question. Absent for ordinary questions.
+  string import_choice = 4;
+  // Suggested option indices for the first question. Require explicit submission.
+  repeated uint32 suggested_options = 5;
 }
 
 // Question is one question of a form.

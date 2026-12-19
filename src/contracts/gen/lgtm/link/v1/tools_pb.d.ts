@@ -1185,6 +1185,13 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
    * @generated from field: bool read_only_boundary = 19;
    */
   readOnlyBoundary: boolean;
+
+  /**
+   * Optional named assignment for a read-only scout during import discovery.
+   *
+   * @generated from field: string discovery_part = 20;
+   */
+  discoveryPart: string;
 };
 
 /**
@@ -5873,6 +5880,20 @@ export declare type AskOwnerRequest = Message<"lgtm.link.v1.AskOwnerRequest"> & 
    * @generated from field: repeated string import_deliverables = 11;
    */
   importDeliverables: string[];
+
+  /**
+   * For a direct import lead during Define. The server supplies the appropriate choices.
+   *
+   * @generated from field: string import_choice = 12;
+   */
+  importChoice: string;
+
+  /**
+   * The exact option labels of active products. Never an owner answer.
+   *
+   * @generated from field: repeated string active_products = 13;
+   */
+  activeProducts: string[];
 };
 
 /**

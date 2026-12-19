@@ -13,3 +13,11 @@
 .voice-evidence { max-height: 18dvh; overflow: auto; white-space: pre-wrap; }
 .voice-evidence > div { padding: var(--space-2); }
 .voice-evidence > div:last-child { border-left: 3px solid currentColor; }
+.voice-dock {
+  position: fixed; z-index: 46; padding: 0;
+  top: calc(4rem + env(safe-area-inset-top)); right: max(var(--space-3), env(safe-area-inset-right));
+  width: min(28rem, 94vw); background: var(--color-surface); box-shadow: var(--shadow-2);
+  border: 1px solid var(--color-border); border-radius: var(--radius-md);
+}
+.voice-dock > section { max-height: min(70dvh, 34rem); overscroll-behavior: contain; }
+.voice-dock section > .row:first-child { position: sticky; top: 0; background: var(--color-surface); border-radius: var(--radius-sm); padding: var(--space-1); }

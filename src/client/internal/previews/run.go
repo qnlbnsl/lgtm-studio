@@ -287,7 +287,14 @@ func (r *Runner) start(ctx context.Context, p *preview, request *linkv1.RunPrevi
 	cmd.Env = previewEnvironment(r.opts.Env, port)
 	var scratch string
 	if !r.opts.Scripted {
-		scratch, err = r.isolatePreview(ctx, cmd)
+		var tools []string
+		if request.GetPreparePackages() {
+			tools, err = preparePreview(ctx, cmd, r.opts.StateDir)
+			if err != nil {
+				return fail(err.Error())
+			}
+		}
+		scratch, err = r.isolatePreview(ctx, cmd, tools...)
 		if err != nil {
 			return fail(detailNoStart)
 		}

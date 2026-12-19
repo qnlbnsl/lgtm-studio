@@ -1103,7 +1103,7 @@ func (s *acpSession) answerPermission(ctx context.Context, pending *acpPending, 
 	}
 	// The note "permission refused" reports a refusal that the runner decided by itself. An allowed
 	// call leaves no note, and neither does a request that a cancellation of the turn answers: the
-	// thread already shows the cancellation, and the agent was not refused (issue 2396). A
+	// thread already shows the cancellation, and the agent was not refused (issue 2399). A
 	// cancellation written after this point still turns the answer into "cancelled" at the write.
 	note := active && !unproved && !allowed && !cancelling
 	err := s.readerWrite(ctx, func() any {

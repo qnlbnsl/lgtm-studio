@@ -448,7 +448,7 @@ message BranchCommit {
 message PushBranch {
   // The folder of the repository's main checkout.
   string folder_id = 1;
-  // The name of the local branch.
+  // The local branch. Empty for verified_import so older clients cannot push it.
   string branch = 2;
   // The name of the remote branch.
   string remote_branch = 3;
@@ -459,6 +459,24 @@ message PushBranch {
   // The attached folder at resolved_path. The client checks it before it asks for credentials, and
   // fails the push otherwise. Issue 1718.
   FolderTarget folder_target = 6;
+  // A verified import is always published from and to lgtm-studio-import.
+  VerifiedImportPush verified_import = 7;
+}
+
+// Bind an import push to the reviewed revision and the original GitHub base.
+message VerifiedImportPush {
+  // The GitHub owner and repository name shown when starting the import.
+  string repository = 1;
+  // The selected base branch on the same repository.
+  string base_branch = 2;
+  // The original commit that must still be at the remote base.
+  string base_commit = 3;
+  // The verified tip of the local import branch to publish.
+  string verified_commit = 4;
+  // A skip can publish only the one new setup file.
+  bool basic_only = 5;
+  // A full import may advance its own previously published basic setup.
+  string previous_basic = 6;
 }
 
 // PushCheckout publishes a worktree to its existing upstream through the queued publisher.

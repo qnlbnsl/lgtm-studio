@@ -10,58 +10,40 @@ import (
 )
 
 func TestLiveLongLeadReport(t *testing.T) {
-	for _, id := range []string{"", "request-1"} {
-		text := strings.Repeat("The lead reports that all tests passed. 🎉 日本語\n", 155)
-		packets, err := newLive().encode(answer(id, text))
-		if err != nil || len(packets) < 2 {
-			t.Fatal("long report needs multiple updates", err)
-		}
-		var combined strings.Builder
-		for i, p := range packets {
-			part := p["content"].(string)
-			if len(part) > 500 || !utf8.ValidString(part) || strings.TrimSpace(part) == "" {
-				t.Fatal("invalid context fragment")
-			}
-			want := "session.thinking.append"
-			if i == len(packets)-1 {
-				want = "session.commentary.append"
-			}
-			d, ok := p["delegation_id"]
-			if p["type"] != want || !ok || (id == "" && d != nil) || (id != "" && d != id) {
-				t.Fatal("unexpected context routing")
-			}
-			combined.WriteString(part)
-		}
-		if combined.String() != text {
-			t.Fatal("the lead report changed")
-		}
+	text := strings.Repeat("The lead reports that all tests passed. 🎉 日本語\n", 155)
+	packets, err := newLive().encode(answer("", text))
+	if err != nil || len(packets) < 2 {
+		t.Fatal("long report needs multiple updates", err)
 	}
-}
-
-func TestLiveDelegationAtLastWord(t *testing.T) {
-	for _, tc := range []struct{ offset, want string }{
-		{"4400", "Ask the lead about the tests"},
-		{"4600", "Ask the lead about the tests"},
-		{"4000", ""}, {"10000", ""},
-	} {
-		c := newLive()
-		c.decode([]byte(`{"type":"session.input_transcript.delta","delta":"Ask the lead about the","start_ms":3600,"end_ms":4200}`))
-		c.decode([]byte(`{"type":"session.input_transcript.delta","delta":" tests","start_ms":4400,"end_ms":4600}`))
-		frames, err := c.decode([]byte(`{"type":"session.delegation.created","offset_ms":` + tc.offset + `,"delegation":{"id":"a","target":"client"}}`))
-		if err != nil || len(frames) != 2 || frames[0].GetTranscript().Text != tc.want {
-			t.Fatalf("offset %s: %v %v", tc.offset, frames, err)
+	var combined strings.Builder
+	for i, p := range packets {
+		part := p["content"].(string)
+		if len(part) > 500 || !utf8.ValidString(part) || strings.TrimSpace(part) == "" {
+			t.Fatal("invalid context fragment")
 		}
+		want := "session.thinking.append"
+		if i == len(packets)-1 {
+			want = "session.commentary.append"
+		}
+		d, ok := p["delegation_id"]
+		if p["type"] != want || !ok || d != nil {
+			t.Fatal("unexpected context routing")
+		}
+		combined.WriteString(part)
+	}
+	if combined.String() != text {
+		t.Fatal("the lead report changed")
 	}
 }
 
 func TestLiveSpeechAndDelegation(t *testing.T) {
 	c := newLive()
-	out, err := c.encode(&v.HostFrame{Payload: &v.HostFrame_Configure{Configure: &v.Configure{VoiceId: "marin", SampleRateHz: 24000}}})
+	out, err := c.encode(&v.HostFrame{Payload: &v.HostFrame_Configure{Configure: &v.Configure{VoiceId: "marin", SampleRateHz: 24000, Tools: toolDescriptions()}}})
 	if err != nil || len(out) != 1 || out[0]["type"] != "session.start" {
 		t.Fatal(out, err)
 	}
 	b, _ := json.Marshal(out)
-	if !strings.Contains(string(b), `"delegation":{"type":"client"}`) {
+	if !strings.Contains(string(b), `"type":"responses"`) || !strings.Contains(string(b), `"name":"consult_lead"`) || !strings.Contains(string(b), "Speak first") {
 		t.Fatal(string(b))
 	}
 	feed := func(raw string) []*v.ProviderFrame {
@@ -80,9 +62,19 @@ func TestLiveSpeechAndDelegation(t *testing.T) {
 	if fs[len(fs)-1].GetTranscript().Text != "What's next?" {
 		t.Fatal(fs)
 	}
-	fs = feed(`{"type":"session.delegation.created","offset_ms":55,"delegation":{"id":"abc","target":"client"}}`)
-	if len(fs) != 2 || !fs[0].GetTranscript().Final || fs[1].GetDelegation().RequestId != "abc" || fs[1].GetDelegation().UtteranceId != fs[0].GetTranscript().UtteranceId {
+	if len(feed(`{"type":"session.delegation.created","delegation":{"id":"abc","target":"responses"}}`)) != 0 {
+		t.Fatal("guessed a tool from a transcript")
+	}
+	fs = feed(`{"type":"response.event","event":{"type":"response.output_item.done","item":{"type":"function_call","call_id":"q","name":"get_status","arguments":"{\"lead_ref\":\"current\"}"}}}`)
+	if len(fs) != 1 || fs[0].GetToolCall().GetGetStatus().LeadRef != "current" {
 		t.Fatal(fs)
+	}
+	out, err = c.encode(answer("q", "working"))
+	if err != nil || len(out) != 2 || out[0]["type"] != "response.item.create" || out[0]["item"].(packet)["call_id"] != "q" || out[1]["type"] != "response.create" {
+		t.Fatal(out, err)
+	}
+	if _, err = c.encode(answer("q", "duplicate")); err == nil {
+		t.Fatal("duplicate reply")
 	}
 	fs = feed(`{"type":"session.output_audio.delta","delta":"AAA="}`)
 	if len(fs[0].GetAudio().Pcm) != 2 {

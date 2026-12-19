@@ -82,6 +82,9 @@ export interface Project {
   importRequestId?: string;
   importSourceAgentId?: string;
   importDeliverables?: string[];
+  localImportBase?: string;
+  importGithubRepository?: string;
+  importDiscovery?: { part: string; state: string; workerId: string; detail: string; jobId: string }[];
   id: Id; repo: Id; name: string; prefix: string; goal: string; stage: Stage; phase: string; branch: string; folder: string;
   machine: Id; lead: Id; shell?: string; createdAt: Ms; hasMocks?: boolean; tests?: string; agentReview?: string;
   archived?: boolean; archiving?: boolean; naming?: boolean; base?: string; fresh?: boolean; merged?: boolean;

@@ -3,6 +3,7 @@ import { takeImport } from './server/import-navigation';
 import { ChatScope, ChatState } from '@lgtm/api/chats';
 import { chatsOffered, promotionAwaitingJoin, useChats } from './server/chats';
 import { ChatsPage, chatStatus } from './screens/scoped-chat';
+import { VoiceHost } from './screens/lead-voice';
 import { GlobalChat } from './screens/global-chat';
 import { ModelsPage } from './screens/model-defaults';
 import { setDraftNotice } from './drafts';
@@ -1243,8 +1244,10 @@ function App() {
     </button>
     <Sidebar s={s} route={route} onNavigate={() => setDrawer(false)} peek={peek} setPeek={setPeek} inactive={mobile && !drawer} terminalOpen={s.server.repositoryMode && !terminalsOffered() ? repositoryTerminal : terminalShown(s, route)} onTerminal={onTerminal} />
     {mobile && drawer && <div class="drawer-scrim" onClick={() => setDrawer(false)} />}
-    <main class="main" id="main-content" tabindex={-1}><TopBar s={s} route={route} project={project} onMenu={() => setDrawer(true)} />{content}</main>
-    {repositoryReady && s.server.agentMode && chatsOffered() && <GlobalChat s={s} />}
+    <VoiceHost s={s}>
+      <main class="main" id="main-content" tabindex={-1}><TopBar s={s} route={route} project={project} onMenu={() => setDrawer(true)} />{content}</main>
+      {repositoryReady && s.server.agentMode && chatsOffered() && <GlobalChat s={s} />}
+    </VoiceHost>
     <DialogHost s={s} />
     <Toasts s={s} />
   </div>;

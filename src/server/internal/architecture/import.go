@@ -1,0 +1,228 @@
+package architecture
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"google.golang.org/protobuf/proto"
+)
+
+type ImportModels interface {
+	ImportArchitecture(context.Context, *store.Tx, string, string) (*lgtmv1.ModelResolution, error)
+}
+
+type ImportNotices interface {
+	SendNotice(context.Context, *store.Tx, string, string, string, string) error
+}
+
+func importHead(ctx context.Context, q querier, job string) (string, error) {
+	var head string
+	err := q.QueryRow(ctx, `SELECT coalesce((SELECT p.import_start_commit FROM import_discovery d
+ JOIN projects p ON p.id=d.project_id WHERE d.part='architecture' AND d.job_id=$1),'')`, job).Scan(&head)
+	return head, err
+}
+
+func matchesImport(head string, scan *link.ArchitectureScan) bool {
+	return head == "" || (scan.GetRevision() == head && !scan.GetDirty() && len(scan.GetDirtyPaths()) == 0)
+}
+
+// reusableImportGraph says whether a graph completes the Architecture part of an import. Only a
+// complete analysis of the import's starting commit counts: a folder map after a failed agent, a
+// scan without an agent, a partial analysis, a graph of another revision or of a dirty checkout
+// never do. A planned blueprint is never a graph that newestGraph returns.
+func reusableImportGraph(g graphRow, head string) bool {
+	if head == "" || g.revision != head || !g.hasPlan || !g.hasScan || !g.agentReviewed ||
+		g.analysis != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE {
+		return false
+	}
+	var info lgtmv1.ArchitectureGraphInfo
+	return proto.Unmarshal(g.info, &info) == nil && info.Revision == head && !info.Dirty && info.DirtyFiles == 0
+}
+
+// importJobOutcome judges a succeeded job of an import by the graph that this job saved. The
+// newest graph of the repository is not the evidence: a manual analysis that ended later, complete
+// or not, neither completes nor spoils the import. It returns "mapped" or "partial" and a sentence.
+func importJobOutcome(ctx context.Context, q querier, jobID, head string) (string, string, error) {
+	j, err := readJob(ctx, q, jobID, false)
+	if err != nil {
+		return "", "", err
+	}
+	if j.graphID == "" {
+		return "partial", "The analysis saved no map.", nil
+	}
+	g, err := readGraph(ctx, q, j.graphID)
+	if errors.Is(err, errNoGraph) {
+		return "partial", "The map of the analysis is no longer available.", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	if reusableImportGraph(g, head) {
+		return "mapped", "The Architecture agent submitted boundaries for the starting commit.", nil
+	}
+	return "partial", importShortfall(g, head), nil
+}
+
+// importShortfall says why a graph does not complete the Architecture part of an import. A partial
+// analysis may have good boundaries and lack descriptions, so it reports its own sentence.
+func importShortfall(g graphRow, head string) string {
+	var info lgtmv1.ArchitectureGraphInfo
+	_ = proto.Unmarshal(g.info, &info)
+	switch {
+	case g.revision != head || info.GetRevision() != head:
+		return "The map is of another revision than the starting commit."
+	case info.GetDirty() || info.GetDirtyFiles() > 0:
+		return "The map was made from a checkout with uncommitted changes."
+	case !g.agentReviewed || !g.hasPlan || !g.hasScan:
+		return "No reviewed boundaries are available for this commit."
+	case g.analysis == lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL && strings.TrimSpace(g.incompleteSentence) != "":
+		return strings.TrimSpace(g.incompleteSentence)
+	}
+	return "The analysis is not complete."
+}
+
+// The saved assignment survives server restarts. Only a project created by
+// StartImport has one. Ordinary clones and existing projects never start jobs.
+func (s *Service) reconcileImports(ctx context.Context) error {
+	var projects []string
+	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		rows, err := tx.Query(ctx, `SELECT d.project_id FROM import_discovery d
+ JOIN projects p ON p.id=d.project_id JOIN agents a ON a.id=p.lead_agent_id
+ LEFT JOIN architecture_jobs j ON j.id=d.job_id
+ WHERE d.part='architecture' AND NOT p.archived AND NOT p.deleted AND
+ ((d.state='pending' AND a.worktree_path IS NOT NULL AND a.state IN ('working','idle'))
+ OR (d.state='working' AND (j.id IS NULL OR j.state<>1)))`)
+		if err != nil {
+			return err
+		}
+		projects, err = pgx.CollectRows(rows, pgx.RowTo[string])
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	var first error
+	for _, project := range projects {
+		err = s.store.Write(ctx, func(ctx context.Context, tx *store.Tx) error { return s.reconcileImport(ctx, tx, project) })
+		if err != nil && first == nil {
+			first = err
+		}
+	}
+	return first
+}
+
+func (s *Service) reconcileImport(ctx context.Context, tx *store.Tx, project string) error {
+	var repoID, folderID, machine, lead, head, path, state, id, phase, leadState string
+	err := tx.QueryRow(ctx, `SELECT p.repository_id,p.folder_id,p.machine_id,p.lead_agent_id,p.import_start_commit,
+ coalesce(a.worktree_path,''),d.state,d.job_id,ps.phase_id,a.state FROM import_discovery d
+ JOIN projects p ON p.id=d.project_id JOIN agents a ON a.id=p.lead_agent_id
+ JOIN project_stages ps ON ps.project_id=p.id
+ WHERE d.project_id=$1 AND d.part='architecture' AND d.state IN ('pending','working')
+ AND p.import_start_commit IS NOT NULL AND NOT p.archived AND NOT p.deleted FOR UPDATE`, project).Scan(&repoID, &folderID, &machine, &lead, &head, &path, &state, &id, &phase, &leadState)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	save := func(next, detail string) error {
+		if _, err := tx.Exec(ctx, `UPDATE import_discovery SET state=$2,detail=$3,job_id=$4 WHERE project_id=$1 AND part='architecture'`, project, next, detail, id); err != nil {
+			return err
+		}
+		if err := tx.RecordOnce(store.ChangeRef{Topic: "projects", Key: project, Change: store.Saved}); err != nil {
+			return err
+		}
+		if next != "working" && phase == "define" && s.importNotices != nil && (leadState == "working" || leadState == "idle") {
+			return s.importNotices.SendNotice(ctx, tx, machine, lead, lead, "Architecture discovery: "+detail+" Continue the other assignments. Do not repeat this analysis.")
+		}
+		return nil
+	}
+	if state == "working" {
+		var status int
+		err := tx.QueryRow(ctx, "SELECT state FROM architecture_jobs WHERE id=$1 AND repository_id=$2", id, repoID).Scan(&status)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return save("interrupted", "The analysis is no longer available.")
+		}
+		if err != nil {
+			return err
+		}
+		switch lgtmv1.ArchitectureJobState(status) {
+		case lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_RUNNING:
+			return nil
+		case lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_CANCELLED:
+			return save("interrupted", "The analysis was cancelled.")
+		case lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_SUCCEEDED:
+			next, detail, err := importJobOutcome(ctx, tx, id, head)
+			if err != nil {
+				return err
+			}
+			return save(next, detail)
+		default:
+			j, err := readJob(ctx, tx, id, false)
+			if err != nil {
+				return err
+			}
+			return save("failed", j.failureSentence)
+		}
+	}
+	if phase != "define" {
+		return save("interrupted", "Discovery ended before a map could start.")
+	}
+	if path == "" || head == "" || (leadState != "working" && leadState != "idle") || !s.online(machine) {
+		return nil
+	}
+	repo, err := lockRepo(ctx, tx, repoID)
+	if err != nil {
+		return err
+	}
+	g, exists, err := newestGraph(ctx, tx, repoID)
+	if err != nil {
+		return err
+	}
+	if exists && reusableImportGraph(g, head) {
+		id = g.jobID
+		return save("reused", "Reused the reviewed map of the starting commit.")
+	}
+	if _, running, err := runningJob(ctx, tx, repoID); err != nil || running {
+		return err
+	}
+	if err = s.checkAvailable(ctx, tx, repo); errors.Is(err, errAnswering) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	place, err := readFolder(ctx, tx, repoID, folderID)
+	if err != nil {
+		return err
+	}
+	if place.machineID != machine || path == place.path {
+		return save("blocked", "The isolated import checkout is unavailable.")
+	}
+	choice, err := s.importModels.ImportArchitecture(ctx, tx, project, machine)
+	if err != nil {
+		return err
+	}
+	selection, placement := choice.GetSelection(), choice.GetPlacement()
+	if selection == nil || placement.GetMachineId() != machine || placement.GetSignInId() == "" {
+		return save("blocked", "No signed-in planning model is available on the import machine.")
+	}
+	id, err = store.NewID()
+	if err != nil {
+		return err
+	}
+	now := s.now()
+	lease := now.Add(s.limits.Lease)
+	job := jobRow{id: id, repositoryID: repoID, folderID: folderID, machineID: machine, machineName: place.machineName, checkoutPath: path,
+		state: lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_RUNNING, stage: lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_SCANNING,
+		useAgent: true, harness: selection.GetHarness(), signInID: placement.GetSignInId(), modelID: selection.GetModelId(), effortID: selection.GetEffortId(),
+		activity: activityAsking, startedAt: now, updatedAt: now, owner: s.instance, leaseUntil: &lease}
+	if err = s.queueJob(ctx, tx, job, retrySource{}); err != nil {
+		return err
+	}
+	return save("working", "")
+}

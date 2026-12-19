@@ -24,6 +24,11 @@ var playwrightConfigs = map[string]bool{
 // packageJSONLimit bounds the package.json that the client reads for the marker playwright.
 const packageJSONLimit = 1 << 20
 
+// ImportMarkers shares preset detection between import and execution.
+func ImportMarkers(ctx context.Context, git, folder, head string) ([]string, error) {
+	return readMarkers(ctx, git, folder, head)
+}
+
 // readMarkers returns the sorted marker words of the tree. Only go-darwin looks below the root.
 func readMarkers(ctx context.Context, git, folder, tree string) ([]string, error) {
 	// Use the standard mode, type, object and tab-separated path on older Git too.

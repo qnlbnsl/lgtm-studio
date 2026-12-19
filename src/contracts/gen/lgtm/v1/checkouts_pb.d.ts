@@ -2290,6 +2290,79 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
    * @generated from field: optional string test_definition = 16;
    */
   testDefinition?: string | undefined;
+
+  /**
+   * @generated from field: lgtm.v1.RepositorySetupRead setup_read = 17;
+   */
+  setupRead: RepositorySetupRead;
+
+  /**
+   * @generated from field: bool basic_setup = 18;
+   */
+  basicSetup: boolean;
+
+  /**
+   * True when the client supports the isolated basic setup operation.
+   *
+   * @generated from field: bool isolated_setup = 19;
+   */
+  isolatedSetup: boolean;
+
+  /**
+   * Existing local branch, if present. Never adopt a branch by name alone.
+   *
+   * @generated from field: string import_tip = 20;
+   */
+  importTip: string;
+
+  /**
+   * The client supports checked local delivery and found no Git remotes.
+   *
+   * @generated from field: bool local_import_delivery = 21;
+   */
+  localImportDelivery: boolean;
+
+  /**
+   * The validated owner/name of a matching GitHub fetch and push destination.
+   *
+   * @generated from field: string import_github_repository = 22;
+   */
+  importGithubRepository: string;
+
+  /**
+   * Preset indicators found in the committed source, never install instructions.
+   *
+   * @generated from field: repeated string test_markers = 23;
+   */
+  testMarkers: string[];
+
+  /**
+   * Only present for a committed, bounded and digest-checked repository guide.
+   *
+   * @generated from field: string repository_guide = 24;
+   */
+  repositoryGuide: string;
+
+  /**
+   * Sections of a previous import that need new evidence.
+   *
+   * @generated from field: repeated string outstanding_parts = 25;
+   */
+  outstandingParts: string[];
+
+  /**
+   * True only when the original branch can start a targeted follow-up.
+   *
+   * @generated from field: bool targeted_import = 26;
+   */
+  targetedImport: boolean;
+
+  /**
+   * Sent to the server for a full restore, never sent on a chat check.
+   *
+   * @generated from field: bytes asset_index = 27;
+   */
+  assetIndex: Uint8Array;
 };
 
 /**
@@ -2299,7 +2372,38 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
 export declare const RepositoryInventorySchema: GenMessage<RepositoryInventory>;
 
 /**
- * Empty action scans. Register_tests, commit, restore and finish require an owner request key.
+ * @generated from message lgtm.v1.ImportLeadChoice
+ */
+export declare type ImportLeadChoice = Message<"lgtm.v1.ImportLeadChoice"> & {
+  /**
+   * @generated from field: string harness = 1;
+   */
+  harness: string;
+
+  /**
+   * @generated from field: optional string model_id = 2;
+   */
+  modelId?: string | undefined;
+
+  /**
+   * @generated from field: optional string effort_id = 3;
+   */
+  effortId?: string | undefined;
+
+  /**
+   * @generated from field: optional string sign_in_id = 4;
+   */
+  signInId?: string | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.ImportLeadChoice.
+ * Use `create(ImportLeadChoiceSchema)` to create a new message.
+ */
+export declare const ImportLeadChoiceSchema: GenMessage<ImportLeadChoice>;
+
+/**
+ * Empty action scans. All changes including start_import and skip_import require an owner request key.
  *
  * @generated from message lgtm.v1.RepositorySetupRequest
  */
@@ -2333,6 +2437,67 @@ export declare type RepositorySetupRequest = Message<"lgtm.v1.RepositorySetupReq
    * @generated from field: repeated string screens = 6;
    */
   screens: string[];
+
+  /**
+   * @generated from field: optional string expected_branch = 7;
+   */
+  expectedBranch?: string | undefined;
+
+  /**
+   * For the initial read in repository chat. Actions always rescan in full.
+   *
+   * @generated from field: bool setup_only = 8;
+   */
+  setupOnly: boolean;
+
+  /**
+   * Omit for the configured high-complexity planning order.
+   *
+   * @generated from field: lgtm.v1.ImportLeadChoice import_lead = 9;
+   */
+  importLead?: ImportLeadChoice | undefined;
+
+  /**
+   * A later start must acknowledge the basic commit observed in this invitation.
+   *
+   * @generated from field: string expected_basic_commit = 10;
+   */
+  expectedBasicCommit: string;
+
+  /**
+   * The invitation showed the local base and explained delivery after review.
+   *
+   * @generated from field: bool merge_local_import = 11;
+   */
+  mergeLocalImport: boolean;
+
+  /**
+   * Set only when the owner started a full import with this destination shown.
+   *
+   * @generated from field: string expected_import_repository = 12;
+   */
+  expectedImportRepository: string;
+
+  /**
+   * The invitation disclosed a basic push. Merging needs a separate decision.
+   *
+   * @generated from field: string basic_destination = 13;
+   */
+  basicDestination: string;
+
+  /**
+   * The exact published tip shown for a basic merge or handoff.
+   *
+   * @generated from field: string expected_basic_remote = 14;
+   */
+  expectedBasicRemote: string;
+
+  /**
+   * Explicit owner selection for a follow-up on a configured checkout.
+   *
+   * @generated from field: repeated string import_parts = 15;
+   */
+  importParts: string[];
 };
 
 /**
@@ -2386,6 +2551,55 @@ export declare type RepositorySetupResponse = Message<"lgtm.v1.RepositorySetupRe
    * @generated from field: repeated string screens = 8;
    */
   screens: string[];
+
+  /**
+   * The repository may already be importing through another checkout.
+   *
+   * @generated from field: string active_import_project_id = 9;
+   */
+  activeImportProjectId: string;
+
+  /**
+   * @generated from field: bool proposal_open = 10;
+   */
+  proposalOpen: boolean;
+
+  /**
+   * @generated from field: bool direct_import = 11;
+   */
+  directImport: boolean;
+
+  /**
+   * @generated from field: string basic_base = 12;
+   */
+  basicBase: string;
+
+  /**
+   * @generated from field: string basic_branch = 13;
+   */
+  basicBranch: string;
+
+  /**
+   * A basic setup can be pushing, blocked, published, manual, merging or merged.
+   *
+   * @generated from field: string basic_publication = 14;
+   */
+  basicPublication: string;
+
+  /**
+   * @generated from field: string basic_remote = 15;
+   */
+  basicRemote: string;
+
+  /**
+   * @generated from field: string basic_problem = 16;
+   */
+  basicProblem: string;
+
+  /**
+   * @generated from field: string basic_destination = 17;
+   */
+  basicDestination: string;
 };
 
 /**
@@ -2848,6 +3062,53 @@ export enum ConflictChoice {
  * Describes the enum lgtm.v1.ConflictChoice.
  */
 export declare const ConflictChoiceSchema: GenEnum<ConflictChoice>;
+
+/**
+ * The committed setup is checked separately from the bounded source scan.
+ *
+ * @generated from enum lgtm.v1.RepositorySetupRead
+ */
+export enum RepositorySetupRead {
+  /**
+   * @generated from enum value: REPOSITORY_SETUP_READ_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: REPOSITORY_SETUP_READ_MISSING = 1;
+   */
+  MISSING = 1,
+
+  /**
+   * @generated from enum value: REPOSITORY_SETUP_READ_VALID = 2;
+   */
+  VALID = 2,
+
+  /**
+   * @generated from enum value: REPOSITORY_SETUP_READ_INVALID = 3;
+   */
+  INVALID = 3,
+
+  /**
+   * @generated from enum value: REPOSITORY_SETUP_READ_UNSUPPORTED = 4;
+   */
+  UNSUPPORTED = 4,
+
+  /**
+   * @generated from enum value: REPOSITORY_SETUP_READ_UNREADABLE = 5;
+   */
+  UNREADABLE = 5,
+
+  /**
+   * @generated from enum value: REPOSITORY_SETUP_READ_NO_COMMIT = 6;
+   */
+  NO_COMMIT = 6,
+}
+
+/**
+ * Describes the enum lgtm.v1.RepositorySetupRead.
+ */
+export declare const RepositorySetupReadSchema: GenEnum<RepositorySetupRead>;
 
 /**
  * FileService lists, reads and changes the files of a checkout through its machine. Every call

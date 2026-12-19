@@ -550,6 +550,9 @@ func (s *Service) saveProjectAndStart(ctx context.Context, tx *store.Tx, msg *we
 			}
 		}
 		branch = new(projectBranch(branchName, id))
+		if handoff != nil && handoff.head != "" {
+			branch = new(directBranch)
+		}
 		mergeTarget = new(cmp.Or(msg.GetMergeTarget(), repository.mainBranch))
 		// The default target is the main branch from the folder's facts, which the reports check
 		// only as text. It is the start point of the lead's worktree too.
@@ -755,7 +758,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 			return nil, err
 		}
 	}
-	if handoff != nil {
+	if handoff != nil && handoff.head != "" {
+		start.WorktreeStartPoint = &handoff.head
+	} else if handoff != nil {
 		if err := s.bindImport(ctx, tx, handoff, start); err != nil {
 			return nil, err
 		}

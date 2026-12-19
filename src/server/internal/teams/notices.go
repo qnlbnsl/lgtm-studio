@@ -90,6 +90,11 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, change agents
 		}
 		answer, cut = agents.AnswerPreview(full, noticeAnswerBytes)
 	}
+	if n.importBoard != nil && worker.Role == webv1.AgentRole_AGENT_ROLE_BUILDER {
+		if err := discoveryChanged(ctx, tx, change, answer); err != nil {
+			return err
+		}
+	}
 	text := noticeText(change, worker.Name, worker.Role, answer, cut, n.stall.WorkerStall())
 	if text == "" {
 		return nil

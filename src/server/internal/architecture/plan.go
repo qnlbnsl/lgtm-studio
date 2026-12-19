@@ -690,6 +690,20 @@ func (s *Service) stepBuild(ctx context.Context, job jobRow) error {
 		if row.seq, err = nextGraphSeq(ctx, tx, j.repositoryID); err != nil {
 			return err
 		}
+		// Probe the registered checkout after the import worktree is retired.
+		if s.importModels != nil {
+			head, err := importHead(ctx, tx, j.id)
+			if err != nil {
+				return err
+			}
+			if head != "" {
+				place, err := readFolder(ctx, tx, j.repositoryID, j.folderID)
+				if err != nil {
+					return err
+				}
+				row.checkoutPath = place.path
+			}
+		}
 		if err := insertGraph(ctx, tx, row, encodedPlan, m.scanData); err != nil {
 			return err
 		}
@@ -715,6 +729,9 @@ func (s *Service) stepBuild(ctx context.Context, job jobRow) error {
 		// The graph was scanned a moment ago, so it is known to match its checkout.
 		fresh := &lgtmv1.ArchitectureFreshness{
 			Checked: true, CheckedAt: timestamppb.New(now), Revision: row.revision, ClientOnline: true,
+		}
+		if row.checkoutPath != j.checkoutPath {
+			fresh = &lgtmv1.ArchitectureFreshness{}
 		}
 		if err := saveFreshness(ctx, tx, j.repositoryID, row.id, fresh); err != nil {
 			return err
