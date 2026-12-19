@@ -6,7 +6,7 @@ import { AgentService } from '@lgtm/api/agents';
 import {
   ArchitectureAnalysis as Analysis, ArchitectureBasis as Basis, ArchitectureBoardSchema, ArchitectureCorrectionKind as CorrectionKind, ArchitectureExportFormat as ExportFormat,
   ArchitectureFailureKind as FailureKind, ArchitectureGraphSchema, ArchitectureItemKind as Kind, ArchitectureItemSchema, ArchitectureJobStage as Stage,
-  ArchitectureJobState as JobState, ArchitectureLinkKind as LinkKind, ArchitectureService, ArchitectureStatus as Status,
+  ArchitectureJobState as JobState, ArchitectureLinkKind as LinkKind, ArchitectureReviewFindingKind as FindingKind, ArchitectureService, ArchitectureStatus as Status,
   GetArchitectureConnectionResponseSchema, type ArchitectureState,
 } from '@lgtm/api/architecture';
 import { ChatScope, ChatService } from '@lgtm/api/chats';
@@ -767,4 +767,46 @@ test('a blueprint is planned from a specification, kept apart from the scanned m
   const undone = (await api.undoArchitectureBlueprint({ repositoryId }, key())).blueprint!;
   assert.deepEqual([undone.version, undone.undoAvailable, (await api.getArchitectureBoard({ graphId: undone.graph!.id })).board!.cards.length], [1, false, 3]);
   assert.equal((await stateOf(api, repositoryId)).graph!.id, scanned.id);
+});
+
+test('a design review reads the newest blueprint, refuses a second job, and turns stale with a new version', async () => {
+  const { api, control, key } = open();
+  const repositoryId = sample.saved.id;
+  const scanned = (await stateOf(api, repositoryId)).graph!;
+  const specification = '# Corner bakery\nSells bread online.\n\n## Shop website\n## Order service\n## Order records\n';
+  const where = { repositoryId, checkout: checkout(repositoryId), ...sample.account };
+  await assert.rejects(api.startArchitectureReview({ ...where, version: 0 }, key()), refuses(Code.NotFound));
+  await api.startArchitectureBlueprint({ ...where, specification }, key('plan-1'));
+  control.advance(10);
+  const version1 = (await stateOf(api, repositoryId)).blueprint!;
+  assert.equal(version1.review, undefined);
+  await assert.rejects(api.startArchitectureReview({ ...where, version: 2 }, key()), refuses(Code.FailedPrecondition));
+
+  const started = (await api.startArchitectureReview({ ...where, version: 1 }, key('review-1'))).job!;
+  assert.deepEqual([started.review, started.blueprint, started.stage], [true, true, Stage.PLANNING]);
+  // While the review runs, a second review is refused, and an analysis or a blueprint starts nothing.
+  await assert.rejects(api.startArchitectureReview({ ...where, version: 1 }, key()), refuses(Code.FailedPrecondition));
+  assert.equal((await api.startArchitectureBlueprint({ ...where, change: 'Add a café.' }, key())).alreadyRunning, true);
+  await assert.rejects(api.undoArchitectureBlueprint({ repositoryId }, key()), refuses(Code.FailedPrecondition));
+  control.advance(10);
+  let state = await stateOf(api, repositoryId);
+  assert.deepEqual([state.job!.state, state.job!.review, state.job!.graphId], [JobState.SUCCEEDED, true, '']);
+  const review = state.blueprint!.review!;
+  assert.deepEqual([review.version, review.blueprintId, review.stale, review.jobId], [1, version1.graph!.id, false, started.id]);
+  assert.deepEqual(review.findings.map((one) => [one.kind, one.itemLabel, one.toItemLabel]), [
+    [FindingKind.UNCLEAR_RESPONSIBILITY, 'Shop website', ''], [FindingKind.RISKY_DEPENDENCY, 'Shop website', 'Order service'], [FindingKind.MISSING_PART, 'Order records', ''],
+  ]);
+  // Each finding names a planned card of the reviewed version.
+  const cards = (await api.getArchitectureBoard({ graphId: version1.graph!.id })).board!.cards.map((card) => card.id);
+  assert.ok(review.findings.every((one) => cards.includes(one.itemId) && (!one.toItemId || cards.includes(one.toItemId))));
+  // The review is kept apart from the scanned map.
+  assert.equal(state.graph!.id, scanned.id);
+  assert.ok(!state.history.some((one) => one.id === version1.graph!.id));
+
+  await api.startArchitectureBlueprint({ ...where, change: 'Add a card payments part.' }, key('plan-2'));
+  control.advance(10);
+  state = await stateOf(api, repositoryId);
+  assert.deepEqual([state.blueprint!.version, state.blueprint!.review!.version, state.blueprint!.review!.stale], [2, 1, true]);
+  const undone = (await api.undoArchitectureBlueprint({ repositoryId }, key())).blueprint!;
+  assert.deepEqual([undone.version, undone.review!.stale], [1, false]);
 });

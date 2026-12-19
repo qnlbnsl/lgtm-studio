@@ -9,7 +9,7 @@ import { Icon, cx, uid } from '../../../lib';
 import { t } from '../../../texts';
 import { CardRow, EvidenceList, MoreList, Section, TargetPicker } from './parts';
 import type { CorrectionDraft, ItemPanelProps } from './types';
-import { FIXES, LINK_KINDS, STATUSES, badged, basisName, cardIcon, cardKind, cardTitle, fixName, linkKindName, partsText, sentence, sourceText, statusName, technicalWords } from './words';
+import { FIXES, LINK_KINDS, STATUSES, badged, basisName, cardIcon, cardKind, cardTitle, findingKindName, fixName, linkKindName, partsText, sentence, sourceText, statusName, technicalWords } from './words';
 import '../../../css/architecture-board.css';
 
 /** The contract allows 2,000 bytes for the text of a correction. */
@@ -48,7 +48,7 @@ function correctionText(c: ArchitectureCorrection, name: (id: string) => string)
   return c.text;
 }
 
-export function ItemPanel({ item, loading, flows, screens = [], onScreen, targets = [], onTargetQuery, saving = false, error = null, onNavigate, onOpenSource, onAsk, onTrace, onCorrect, onRemoveCorrection, onFlow, onBuild, onClose }: ItemPanelProps) {
+export function ItemPanel({ item, loading, flows, screens = [], onScreen, targets = [], onTargetQuery, saving = false, error = null, onNavigate, onOpenSource, onAsk, onTrace, onCorrect, onRemoveCorrection, onFlow, onBuild, review = [], onClose }: ItemPanelProps) {
   const card = item?.card ?? null;
   // The build request of a planned part says whether it reached the clipboard, for the item it was copied from.
   const [copied, setCopied] = useState<{ id: string; ok: boolean } | null>(null);
@@ -122,6 +122,14 @@ export function ItemPanel({ item, loading, flows, screens = [], onScreen, target
         {tracing && <TargetPicker id={base + '-trace'} label={t('architecture.board.item.trace_to', { label: title })} targets={targets} exclude={card.id} value={null}
           onQuery={onTargetQuery} onPick={(to) => { if (to) { setTracing(false); onTrace(card.id, to.id); } }} />}
       </div>
+
+      {review.length > 0 && <Section title={t('architecture.review.on_part')} count={review.length} class="archb-review">
+        <ul class="archb-list" aria-label={t('architecture.review.on_part')}>{review.map((f, i) => <li key={i} class="archb-review-finding">
+          <p><span class="badge warn">{findingKindName(f.kind)}</span> <strong>{f.title}</strong></p>
+          <p class="archb-detail">{f.detail}</p>
+          {f.toItemId && <p class="archb-hint">{t('architecture.review.depends', { from: f.itemLabel, to: f.toItemLabel })}</p>}
+        </li>)}</ul>
+      </Section>}
 
       <Section title={t('architecture.board.item.where')}>
         <dl class="archb-facts">

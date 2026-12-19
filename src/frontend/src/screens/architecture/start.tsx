@@ -192,10 +192,11 @@ function jobFacts(job: ArchitectureJob): [string, string | false | undefined][] 
 
 /** A first analysis at work. A reload returns to this view, because the server owns the job. */
 export function RunningPanel({ job, cancelling, onCancel, notice }: JobProps) {
-  return <section class="arch-start" aria-label={job.blueprint ? t('architecture.blueprint.running') : t('architecture.job.title')}>
+  const title = job.review ? t('architecture.review.running') : job.blueprint ? t('architecture.blueprint.running') : job.refresh ? t('architecture.job.title_refresh') : t('architecture.job.title');
+  return <section class="arch-start" aria-label={job.blueprint ? title : t('architecture.job.title')}>
     <header>
       <Icon name="loader-circle" size={20} class="spin faint" />
-      <h2>{job.blueprint ? t('architecture.blueprint.running') : job.refresh ? t('architecture.job.title_refresh') : t('architecture.job.title')}</h2>
+      <h2>{title}</h2>
     </header>
     {notice && <p class="arch-note info" role="status">{notice}</p>}
     <p role="status" aria-live="polite"><strong>{stageWord(job.stage)}</strong>{job.activity ? ' · ' + job.activity : ''}</p>
@@ -255,7 +256,7 @@ export function JobStrip({ job, busy, cancelling, error, notice, onCancel, onSta
     return <div class="arch-strip run" role="status" aria-label={t('architecture.job.title_refresh')}>
       <Icon name="loader-circle" size={14} class="spin" />
       <span class="arch-strip-text">
-        <strong>{job.blueprint ? t('architecture.blueprint.strip_running') : job.refresh ? t('architecture.job.strip_refreshing') : t('architecture.job.strip_running')}</strong>
+        <strong>{job.review ? t('architecture.review.strip_running') : job.blueprint ? t('architecture.blueprint.strip_running') : job.refresh ? t('architecture.job.strip_refreshing') : t('architecture.job.strip_running')}</strong>
         {' '}{stageWord(job.stage)}
         {job.stage === ArchitectureJobStage.DESCRIBING && job.descriptionsRequired > 0
           ? ' · ' + t('architecture.job.described_of', { done: job.descriptionsDone, total: job.descriptionsRequired })
@@ -272,7 +273,7 @@ export function JobStrip({ job, busy, cancelling, error, notice, onCancel, onSta
     const cancelled = job.state === ArchitectureJobState.CANCELLED;
     return <div class={cx('arch-strip', cancelled ? 'quiet' : 'error')} role={cancelled ? 'status' : 'alert'}>
       <Icon name={cancelled ? 'circle-stop' : 'triangle-alert'} size={14} />
-      <span class="arch-strip-text">{failureText(job)} {job.blueprint ? t('architecture.blueprint.kept') : t('architecture.job.graph_kept')}{error && ' ' + error}</span>
+      <span class="arch-strip-text">{failureText(job)} {job.review ? t('architecture.review.kept') : job.blueprint ? t('architecture.blueprint.kept') : t('architecture.job.graph_kept')}{error && ' ' + error}</span>
       {!job.blueprint && <button type="button" class="btn sm" disabled={busy} onClick={() => onStart(choiceOfJob(job))}>{t('architecture.job.retry')}</button>}
       {close}
     </div>;

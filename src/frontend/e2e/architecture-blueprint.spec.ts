@@ -1,6 +1,7 @@
 // Blueprints (parity work of 2026-12-18, after Floorplan): a map that the agent plans from a specification before the
 // code exists. A blueprint starts only when a person presses the button of its form. It is kept apart from the scanned
-// map: the scanned map stays the default view, and the blueprint shows dashed cards with a Planned badge.
+// map: the scanned map stays the default view, and the blueprint shows dashed cards with a Planned badge. A design review
+// of the shown version starts only from its own form, and its findings mark the planned cards until a new version.
 //
 // The website is the real build, and the server is the sample workspace of the mock server (see
 // support/architecture-site.ts). A job stands still until the check moves it with `site.control.advance()`.
@@ -117,4 +118,72 @@ test('beside a scanned map the blueprint is planned apart, and the scanned map s
   await expect(page.locator('.arch-head h2')).toHaveText('Dockside');
   await expect(planned(page)).toHaveCount(0);
   expect(site.calls()).not.toContain('StartArchitectureAnalysis');
+});
+
+test('a design review answers on the blueprint with findings on the planned cards, and turns stale with a new version', async ({ page, site }, info) => {
+  const repository = sample.fresh.id;
+  await page.goto(site.page(repository));
+  await page.getByRole('button', { name: 'Plan a blueprint', ...exact }).click();
+  await planFrom(page, SPECIFICATION);
+  await expect(page.getByRole('region', { name: 'Planning the blueprint', ...exact })).toBeVisible();
+  site.control.advance(10);
+  await expect(planned(page)).toHaveCount(3);
+  await expect(page.getByRole('group', { name: 'Design review', ...exact })).toHaveCount(0);
+
+  // Opening the form starts nothing. The review names the shown version and runs as the one job of the repository.
+  await strip(page).getByRole('button', { name: 'Review', ...exact }).click();
+  const asked = form(page, 'Review the blueprint');
+  await expect(asked).toBeVisible();
+  await expect(asked.getByRole('textbox')).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(site.control.jobs()).toHaveLength(1);
+  await expect(asked.getByRole('radio', { name: /^main · main/ })).toBeChecked();
+  await asked.getByRole('button', { name: 'Review the blueprint', ...exact }).click();
+  await expect(page.getByText('Reviewing the blueprint.', exact)).toBeVisible();
+  expect(site.control.jobs()).toHaveLength(2);
+  expect(site.control.jobs()[1]).toMatchObject({ repositoryId: repository, review: true, blueprint: true, harness: sample.account.harness });
+  expect(site.calls().filter((method) => method === 'StartArchitectureReview')).toHaveLength(1);
+  expect(site.calls()).not.toContain('StartArchitectureAnalysis');
+  // While the review runs, the strip offers no second review and no change.
+  await expect(strip(page).getByRole('button', { name: 'Review', ...exact })).toBeDisabled();
+  await expect(strip(page).getByRole('button', { name: 'Change', ...exact })).toBeDisabled();
+
+  site.control.advance(10);
+  const review = page.getByRole('group', { name: 'Design review', ...exact });
+  await expect(review).toContainText('Design review of version 1');
+  await expect(review).toContainText('3 findings');
+  // The findings mark the planned cards that they name. A risky dependency marks both of its parts.
+  const flag = (label: string) => planned(page).filter({ hasText: label }).locator('.archb-card-flag.review');
+  await expect(flag('Shop website')).toHaveText('2');
+  await expect(flag('Order service')).toHaveText('1');
+  await expect(flag('Order records')).toHaveText('1');
+  await shot(page, info, 'blueprint-review');
+
+  // The detail panel of a part lists the findings about it.
+  await planned(page).filter({ hasText: 'Order records' }).locator('.archb-card-main').click();
+  const part = page.getByRole('complementary', { name: /Order records/ });
+  await expect(part.getByRole('list', { name: 'Design review', ...exact })).toContainText('Missing part');
+  await expect(part).toContainText('No notices to the person');
+  // A finding of the review opens the part that it names.
+  await review.locator('summary').click();
+  await expect(review.getByRole('list', { name: 'Findings', ...exact })).toContainText('Risky dependency');
+  await review.getByRole('button', { name: 'Order service', ...exact }).click();
+  await expect(page.getByRole('complementary', { name: /Order service/ })).toBeVisible();
+
+  // A new version makes the review stale. It stays readable, says which version it read, and marks no card.
+  await strip(page).getByRole('button', { name: 'Change', ...exact }).click();
+  const change = form(page, 'Change the blueprint');
+  await change.getByLabel('Change', exact).fill('Add a card payments part.');
+  await change.getByRole('button', { name: 'Plan the change', ...exact }).click();
+  await expect(page.getByText('Planning the blueprint.', exact)).toBeVisible();
+  site.control.advance(10);
+  await expect(strip(page)).toContainText('Version 2');
+  await expect(review).toContainText('This review read version 1. The blueprint is now version 2.');
+  await expect(page.locator('.archb-card-flag.review')).toHaveCount(0);
+  // Undo back to the reviewed version makes the review current again.
+  await strip(page).getByRole('button', { name: 'Undo', ...exact }).click();
+  await expect(strip(page)).toContainText('Version 1');
+  await expect(review).not.toContainText('The blueprint is now version');
+  await expect(flag('Shop website')).toHaveText('2');
+  expect(site.control.jobs().every((job) => job.state === JobState.SUCCEEDED)).toBe(true);
 });

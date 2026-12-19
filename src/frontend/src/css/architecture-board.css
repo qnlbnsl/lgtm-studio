@@ -81,6 +81,8 @@ button.archb-crumb:hover { background: var(--color-raised); color: var(--color-t
 .archb-card-flag { display: inline-flex; align-items: center; gap: 2px; flex: none; font-variant-numeric: tabular-nums; font-weight: var(--weight-strong); }
 .archb-card-flag.changed { color: var(--color-info); }
 .archb-card-flag.findings { color: var(--color-warn); }
+.archb-card-flag.review { color: var(--color-warn); }
+.archb-review-finding p { margin: 0; overflow-wrap: anywhere; }
 .archb-card-flag.corrected { color: var(--color-accent); }
 .archb-card-open { position: absolute; right: 5px; top: 50%; display: grid; place-items: center; width: 22px; height: 22px; margin-top: -11px; border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-muted); }
 .archb-card-open:hover { border-color: var(--color-line-strong); background: var(--color-raised); color: var(--color-text); }

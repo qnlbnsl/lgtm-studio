@@ -17,7 +17,7 @@ import {
   type ArchitectureBoard, type ArchitectureCorrection, type ArchitectureEstimate, type GetArchitectureConnectionResponse,
   type ArchitectureFlow, type ArchitectureGraph, type ArchitectureHit, type ArchitectureItem, type ArchitectureItemKind,
   type ArchitectureJob, type ArchitectureLinkKind, type ArchitectureState, type ArchitectureSystem, type ArchitectureStatus, type AskArchitectureResponse,
-  type ArchitectureBlueprint, type ArchitectureCorrectionSchema, type StartArchitectureAnalysisResponse, type StartArchitectureBlueprintResponse,
+  type ArchitectureBlueprint, type ArchitectureCorrectionSchema, type StartArchitectureAnalysisResponse, type StartArchitectureBlueprintResponse, type StartArchitectureReviewResponse,
 } from '@lgtm/api/architecture';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { ChatScope, type Chat } from '@lgtm/api/chats';
@@ -167,6 +167,17 @@ export function startBlueprint(scope: SessionScope, repositoryId: string, choice
   const intent = 'blueprint:' + JSON.stringify([repositoryId, refKey(choice.checkout), choice.harness, choice.signInId, choice.modelId, choice.effortId,
     choice.specification, choice.specificationPath, choice.change]);
   return keyed(scope, intent, (options) => scope.clients.architecture.startArchitectureBlueprint(request, options));
+}
+
+/**
+ * Asks for a design review of the version of the blueprint that the page shows. The page calls it only after a person
+ * pressed its button. The agent reads that version and its specification, never the checkout. While another job runs,
+ * the server refuses the review.
+ */
+export function startReview(scope: SessionScope, repositoryId: string, version: number, choice: Omit<BlueprintChoice, 'specification' | 'specificationPath' | 'change'>): Promise<StartArchitectureReviewResponse> {
+  const request = { repositoryId, version, checkout: choice.checkout, harness: choice.harness, signInId: choice.signInId, modelId: choice.modelId, effortId: choice.effortId };
+  const intent = 'review:' + JSON.stringify([repositoryId, version, refKey(choice.checkout), choice.harness, choice.signInId, choice.modelId, choice.effortId]);
+  return keyed(scope, intent, (options) => scope.clients.architecture.startArchitectureReview(request, options));
 }
 
 /** Returns the blueprint to the version before the newest. */
