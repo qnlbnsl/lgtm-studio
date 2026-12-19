@@ -800,6 +800,42 @@ test('the coverage list counts the product code that the areas place, and names 
   await shot(page, info, 'coverage-code');
 });
 
+test('the tour ends by playing a real request from start to end', async ({ page, site }, info) => {
+  await page.goto(site.page(repository));
+  await expect(card(page, 'a:web')).toBeVisible();
+  const before = place(page).toString();
+  await toolbar(page).getByRole('button', { name: 'Start here', ...exact }).click();
+  const tour = page.getByRole('region', { name: 'Start here', ...exact });
+  await expect(tour).toContainText('Stop 1 of 6');
+  // Only the last stop offers the flow.
+  await expect(tour.getByRole('button', { name: /^Play “/ })).toHaveCount(0);
+  for (let stop = 2; stop <= 6; stop++) {
+    await tour.getByRole('button', { name: 'Next step', ...exact }).click();
+    await expect(tour).toContainText(`Stop ${stop} of 6`);
+  }
+  await unfold(tour);
+  const offer = tour.getByRole('button', { name: /^Play “.+” from start to end$/ });
+  await expect(offer).toHaveCount(1);
+  const title = (await offer.textContent())!.match(/“(.+)”/)![1]!;
+  await shot(page, info, 'tour-last-stop');
+  await offer.click();
+
+  // The flow plays from its first step, and it crosses from one process into another, as a real request does.
+  const player = page.getByRole('region', { name: `Flow: ${title}`, ...exact });
+  await expect(player).toContainText(/Step 1 of \d+/);
+  const flowId = place(page).get('flow')!;
+  const flows = await page.evaluate(async ({ server, repositoryId }) => (await (await fetch(server + '/lgtm.v1.ArchitectureService/GetArchitectureGraph', {
+    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ repositoryId }),
+  })).json() as { graph: { flows: { id: string; steps: { crossesProcess?: boolean }[] }[] } }).graph.flows, { server: site.server, repositoryId: repository });
+  const flow = flows.find((one) => one.id === flowId);
+  expect(flow?.steps.some((step) => step.crossesProcess)).toBe(true);
+  // Back to where I was returns to the place before the tour.
+  await unfold(player);
+  await player.getByRole('button', { name: 'Back to where I was', ...exact }).click();
+  await expect(player).toHaveCount(0);
+  expect(place(page).toString()).toBe(before);
+});
+
 test('a finding marked as not a problem leaves the count and stays apart until it is brought back', async ({ page, site }, info) => {
   await page.goto(site.page(repository));
   await expect(card(page, 'a:web')).toBeVisible();

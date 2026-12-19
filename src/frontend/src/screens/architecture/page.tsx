@@ -696,7 +696,8 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
       <Icon name="info" size={14} /><span class="arch-strip-text">{notice}</span>
       <button type="button" class="btn sm ghost icon" aria-label={t('architecture.words.dismiss')} onClick={() => setNotice('')}><Icon name="x" size={13} /></button>
     </p>}
-    {kind === 'tour' && <TourStrip stops={tour} onItem={(id) => void showItem(id, true)} {...stepper} />}
+    {kind === 'tour' && <TourStrip stops={tour} onItem={(id) => void showItem(id, true)} onFlow={(id) => play(id)} {...stepper}
+      next={graph?.flows.find((f) => f.steps.some((one) => one.crossesProcess)) ?? graph?.flows[0]} />}
     {kind === 'flow' && <FlowStrip flow={flow!} onItem={(id) => void showItem(id, true)} onOpenSource={openSource} {...stepper} />}
     {kind === 'answer' && <AnswerStrip answer={answer!} answers={answers} labels={labels} whole={place.list === WHOLE_ANSWER}
       onWhole={() => openList(WHOLE_ANSWER)} onAnswer={(id) => setPlace((p) => lead(p, { answer: id }))} onItem={(id) => void showItem(id, true)}

@@ -161,14 +161,26 @@ export function EvidenceList({ evidence, onOpenSource }: { evidence: readonly Ar
 }
 
 /** Start here: one stop of the guided tour. */
-export function TourStrip({ stops, onItem, ...stepper }: Stepper & { stops: readonly ArchitectureTourStop[]; onItem: (id: string) => void }) {
-  const stop = stops[stepIn(stepper.index, stops.length)];
+interface TourProps extends Stepper {
+  stops: readonly ArchitectureTourStop[];
+  /** The flow that the last stop offers, as Floorplan's tour ends by playing a real request. */
+  next?: ArchitectureFlow | undefined;
+  onItem: (id: string) => void;
+  onFlow: (flowId: string) => void;
+}
+
+export function TourStrip({ stops, next, onItem, onFlow, ...stepper }: TourProps) {
+  const at = stepIn(stepper.index, stops.length);
+  const stop = stops[at];
   if (!stop) return null;
+  const last = at === stops.length - 1;
   return <Strip label={t('architecture.tour.title')} icon="milestone" stepper={stepper} title={t('architecture.tour.title')}
     counter={t('architecture.tour.counter', { step: stepper.index + 1, total: stops.length })}
     kind={t('architecture.tour.title')}
     name={<button type="button" class="link" onClick={() => onItem(stop.itemId)}>{stop.title}</button>}
-    note={stop.note && <p class="arch-guide-note">{stop.note}</p>} />;
+    note={stop.note && <p class="arch-guide-note">{stop.note}</p>}
+    more={last && next && <button type="button" class="btn sm primary" onClick={() => onFlow(next.id)}>
+      <Icon name="play" size={12} />{t('architecture.tour.play_flow', { title: next.title })}</button>} />;
 }
 
 interface FlowProps extends Stepper {

@@ -7035,6 +7035,7 @@
   "architecture.guide.evidence": "Evidence in the source",
   "architecture.guide.details": "Details of the step",
   "architecture.tour.title": "Start here",
+  "architecture.tour.play_flow": "Play “{title}” from start to end",
   "architecture.tour.start_here": "Start here",
   "architecture.tour.none": "This graph has no guided tour.",
   "architecture.tour.counter": "Stop {step} of {total}",
