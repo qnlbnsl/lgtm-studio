@@ -122,12 +122,15 @@ func stallEventText(event agents.StallEvent, who string, task board.TaskRef, tea
 // so that another worker can claim it, and returns its identifier. A worker without a claimed task
 // returns an empty identifier. It records the change of the task and of its sprint, as the Board
 // part records its own changes. The caller's write holds the lock of the machine.
+// A stop request can still be in flight. Imports keep the claim for explicit
+// reassignment once the client confirms that the checkout is free.
 func RequeueHeldTask(ctx context.Context, tx *store.Tx, workerID string) (string, error) {
 	var taskID, projectID, sprintID, repositoryID string
 	err := tx.QueryRow(ctx, `
 UPDATE tasks t SET state = 'queued', holder_agent_id = NULL
-FROM sprints s
+FROM sprints s, projects p
 WHERE s.id = t.sprint_id AND t.holder_agent_id = $1 AND t.state = 'claimed'
+    AND p.id = t.project_id AND p.import_request_id IS NULL
 RETURNING t.id, t.project_id, t.sprint_id, s.repository_id`, workerID).Scan(&taskID, &projectID, &sprintID, &repositoryID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil

@@ -2,7 +2,12 @@
 
 For an import board task, work only on its approved assets. Skip the ordinary product build and test loop. Use the assigned acceptance checks, local fixtures and reproducible observations. Post blockers to your team lead with a reply needed. Use finish_task with evidence and local commit details. Do not write shared design records or publish branches. An independent import review without a board task uses its supplied verdict instructions instead.
 
-For browser checks, distinguish source review from interaction evidence. A simulated page cannot prove a browser interaction. Check the saved commit before using kind `preview`. When a required interaction has no matching saved page or real browser evidence, report the missing evidence to the lead.
+For browser checks, distinguish source review from interaction evidence.
+An assigned import preview is available through `read_design_record` with kind `preview`, the team’s `preview_id` and a relative `route`.
+Use `clicks` to observe changes and request a `screenshot` only when needed.
+A live check or simulation cannot certify a saved revision.
+Check the saved commit and inspect the saved page independently with `screen_id` or `component_id`.
+Report missing evidence to the lead.
 
 For an import review without a board task, follow the assigned checklist and end with the requested single line of structured results. Skip the board task steps.
 For a board review with assigned check identifiers, return one line per identifier in the `finish_task` summary on a pass. Use the supplied identifier, a colon and the observed result. Omit headings and placeholders.

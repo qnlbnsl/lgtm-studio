@@ -761,18 +761,24 @@ var errRoleMismatch = refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_ROLE_
 // checkTakeable returns the refusal that stops a worker of a role from taking a task, or nil. A
 // queued task must be ready. A claimed task may move only when its holder ended, and a blocked
 // task only by its lead's choice.
-func checkTakeable(ctx context.Context, q querier, task taskRow, role string, byLead bool) error {
-	if blank(task.DoneWhen) {
+func checkTakeable(ctx context.Context, q querier, task taskRow, role, workerID string, byLead bool) error {
+	if !roleTakes(role, task.Kind) {
+		return errRoleMismatch
+	}
+	transfer := task.State == stateClaimed || (byLead && task.State == stateBlocked)
+	if blank(task.DoneWhen) || transfer {
 		var importing bool
 		if err := q.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id=$1", task.ProjectID).Scan(&importing); err != nil {
 			return err
 		}
 		if importing {
-			return invalid("Set done_when before assigning an import task.")
+			if blank(task.DoneWhen) {
+				return invalid("Set done_when before assigning an import task.")
+			}
+			if transfer {
+				return checkImportTransfer(ctx, q, task, workerID)
+			}
 		}
-	}
-	if !roleTakes(role, task.Kind) {
-		return errRoleMismatch
 	}
 	switch task.State {
 	case stateQueued:
@@ -795,18 +801,19 @@ func checkTakeable(ctx context.Context, q querier, task taskRow, role string, by
 // checkReady returns the refusal of a queued task that is not ready: a task it depends on is not
 // done, or a claimed task of the same sprint names one of its files.
 func checkReady(ctx context.Context, q querier, task taskRow) error {
-	var open, held bool
+	var open bool
+	var held string
 	err := q.QueryRow(ctx, `
 SELECT EXISTS (SELECT 1 FROM tasks WHERE id = ANY($1) AND state <> 'done'),
-    EXISTS (SELECT 1 FROM tasks WHERE sprint_id = $2 AND id <> $3 AND state = 'claimed' AND files && $4)`,
+    coalesce((SELECT id FROM tasks WHERE sprint_id = $2 AND id <> $3 AND state = 'claimed' AND files && $4 ORDER BY number LIMIT 1),'')`,
 		nonNil(task.DependsOn), task.SprintID, task.ID, nonNil(task.Files)).Scan(&open, &held)
 	switch {
 	case err != nil:
 		return err
 	case open:
 		return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_NOT_READY, "A task that it depends on is not done.")
-	case held:
-		return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_FILES_HELD, "A claimed task of the same sprint names one of its files.")
+	case held != "":
+		return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_TASK_FILES_HELD, "Task "+held+" already holds one of these files. Use read_task and resume that task if it covers the same work.")
 	}
 	return nil
 }
@@ -878,7 +885,7 @@ func (b *Board) ClaimTask(ctx context.Context, tx *store.Tx, callerID string, re
 		if err := checkTaker(ctx, tx, task, worker.ID); err != nil {
 			return nil, err
 		}
-		if err := checkTakeable(ctx, tx, task, worker.Role, false); err != nil {
+		if err := checkTakeable(ctx, tx, task, worker.Role, worker.ID, false); err != nil {
 			return nil, err
 		}
 		if b.modelPolicy != nil {
@@ -985,7 +992,7 @@ func (b *Board) checkAssign(ctx context.Context, tx *store.Tx, leadID, taskID, r
 			return assignment{}, err
 		}
 	}
-	if err := checkTakeable(ctx, tx, task, role, true); err != nil {
+	if err := checkTakeable(ctx, tx, task, role, workerID, true); err != nil {
 		return assignment{}, err
 	}
 	return assignment{lead: lead, project: p, task: task}, nil
@@ -1062,11 +1069,12 @@ func (b *Board) AssignTask(ctx context.Context, tx *store.Tx, leadID string, req
 			return Assigned{}, err
 		}
 	}
-	if err := b.hold(ctx, tx, a.task, worker, webv1.TaskEventKind_TASK_EVENT_KIND_ASSIGNED, &a.lead); err != nil {
-		return Assigned{}, err
-	}
+	// The import brief can still name the previous holder's branch here.
 	brief, err := Brief(ctx, tx, a.task.ID)
 	if err != nil {
+		return Assigned{}, err
+	}
+	if err := b.hold(ctx, tx, a.task, worker, webv1.TaskEventKind_TASK_EVENT_KIND_ASSIGNED, &a.lead); err != nil {
 		return Assigned{}, err
 	}
 	return Assigned{TaskID: a.task.ID, Label: a.task.label(), Brief: brief, Resolution: resolution}, nil
@@ -1114,6 +1122,13 @@ func Brief(ctx context.Context, q querier, taskID string) (string, error) {
 	b.WriteString("Sprint " + strconv.Itoa(task.SprintNumber) + ": " + task.SprintName + "\n")
 	b.WriteString("Kind: " + kindWord(task.Kind) + "\n")
 	b.WriteString("Task identifier: " + task.ID + "\n")
+	if p.Import {
+		repair, err := importRepairBrief(ctx, q, task)
+		if err != nil {
+			return "", err
+		}
+		b.WriteString(repair)
+	}
 	if task.Kind == linkv1.TaskKind_TASK_KIND_REVIEW {
 		instructions, err := productReviewInstructions(ctx, q, task.ID)
 		if err != nil {

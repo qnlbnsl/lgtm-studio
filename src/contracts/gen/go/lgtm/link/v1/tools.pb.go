@@ -4006,8 +4006,13 @@ type ReadDesignRecordRequest struct {
 	ComponentId *string `protobuf:"bytes,4,opt,name=component_id,json=componentId,proto3,oneof" json:"component_id,omitempty"`
 	State       *string `protobuf:"bytes,5,opt,name=state,proto3,oneof" json:"state,omitempty"`
 	// A short sequence of CSS selectors to click in that disposable page.
-	Clicks        []string `protobuf:"bytes,6,rep,name=clicks,proto3" json:"clicks,omitempty"`
-	Viewport      *string  `protobuf:"bytes,7,opt,name=viewport,proto3,oneof" json:"viewport,omitempty"`
+	Clicks   []string `protobuf:"bytes,6,rep,name=clicks,proto3" json:"clicks,omitempty"`
+	Viewport *string  `protobuf:"bytes,7,opt,name=viewport,proto3,oneof" json:"viewport,omitempty"`
+	// A managed import preview and root-relative route replace the saved entry.
+	PreviewId *string `protobuf:"bytes,8,opt,name=preview_id,json=previewId,proto3,oneof" json:"preview_id,omitempty"`
+	Route     *string `protobuf:"bytes,9,opt,name=route,proto3,oneof" json:"route,omitempty"`
+	// Request a bounded JPEG of the viewport after the actions.
+	Screenshot    bool `protobuf:"varint,10,opt,name=screenshot,proto3" json:"screenshot,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4091,6 +4096,27 @@ func (x *ReadDesignRecordRequest) GetViewport() string {
 	return ""
 }
 
+func (x *ReadDesignRecordRequest) GetPreviewId() string {
+	if x != nil && x.PreviewId != nil {
+		return *x.PreviewId
+	}
+	return ""
+}
+
+func (x *ReadDesignRecordRequest) GetRoute() string {
+	if x != nil && x.Route != nil {
+		return *x.Route
+	}
+	return ""
+}
+
+func (x *ReadDesignRecordRequest) GetScreenshot() bool {
+	if x != nil {
+		return x.Screenshot
+	}
+	return false
+}
+
 // ReadDesignRecordResult contains a bounded part of the saved record.
 type ReadDesignRecordResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -4099,9 +4125,11 @@ type ReadDesignRecordResult struct {
 	// Concatenate the fragments in order to read the complete JSON document.
 	Fragment string `protobuf:"bytes,2,opt,name=fragment,proto3" json:"fragment,omitempty"`
 	// Absent after the last fragment.
-	NextCursor    *string `protobuf:"bytes,3,opt,name=next_cursor,json=nextCursor,proto3,oneof" json:"next_cursor,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	NextCursor *string `protobuf:"bytes,3,opt,name=next_cursor,json=nextCursor,proto3,oneof" json:"next_cursor,omitempty"`
+	// Returned to the harness as an image, separate from the text.
+	ScreenshotJpeg []byte `protobuf:"bytes,4,opt,name=screenshot_jpeg,json=screenshotJpeg,proto3" json:"screenshot_jpeg,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ReadDesignRecordResult) Reset() {
@@ -4153,6 +4181,13 @@ func (x *ReadDesignRecordResult) GetNextCursor() string {
 		return *x.NextCursor
 	}
 	return ""
+}
+
+func (x *ReadDesignRecordResult) GetScreenshotJpeg() []byte {
+	if x != nil {
+		return x.ScreenshotJpeg
+	}
+	return nil
 }
 
 // StartWorkerRequest asks the server to start a worker on the lead's machine and repository.
@@ -13448,7 +13483,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x05state\x18\x02 \x01(\tR\x05state\"4\n" +
 	"\x1aDeferImportBaselineRequest\x12\x16\n" +
 	"\x06commit\x18\x01 \x01(\tR\x06commit\"\x1b\n" +
-	"\x19DeferImportBaselineResult\"\xa9\x02\n" +
+	"\x19DeferImportBaselineResult\"\xa1\x03\n" +
 	"\x17ReadDesignRecordRequest\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x1b\n" +
 	"\x06cursor\x18\x02 \x01(\tH\x00R\x06cursor\x88\x01\x01\x12 \n" +
@@ -13456,18 +13491,28 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\fcomponent_id\x18\x04 \x01(\tH\x02R\vcomponentId\x88\x01\x01\x12\x19\n" +
 	"\x05state\x18\x05 \x01(\tH\x03R\x05state\x88\x01\x01\x12\x16\n" +
 	"\x06clicks\x18\x06 \x03(\tR\x06clicks\x12\x1f\n" +
-	"\bviewport\x18\a \x01(\tH\x04R\bviewport\x88\x01\x01B\t\n" +
+	"\bviewport\x18\a \x01(\tH\x04R\bviewport\x88\x01\x01\x12\"\n" +
+	"\n" +
+	"preview_id\x18\b \x01(\tH\x05R\tpreviewId\x88\x01\x01\x12\x19\n" +
+	"\x05route\x18\t \x01(\tH\x06R\x05route\x88\x01\x01\x12\x1e\n" +
+	"\n" +
+	"screenshot\x18\n" +
+	" \x01(\bR\n" +
+	"screenshotB\t\n" +
 	"\a_cursorB\f\n" +
 	"\n" +
 	"_screen_idB\x0f\n" +
 	"\r_component_idB\b\n" +
 	"\x06_stateB\v\n" +
-	"\t_viewport\"\x86\x01\n" +
+	"\t_viewportB\r\n" +
+	"\v_preview_idB\b\n" +
+	"\x06_route\"\xaf\x01\n" +
 	"\x16ReadDesignRecordResult\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x12\x1a\n" +
 	"\bfragment\x18\x02 \x01(\tR\bfragment\x12$\n" +
 	"\vnext_cursor\x18\x03 \x01(\tH\x00R\n" +
-	"nextCursor\x88\x01\x01B\x0e\n" +
+	"nextCursor\x88\x01\x01\x12'\n" +
+	"\x0fscreenshot_jpeg\x18\x04 \x01(\fR\x0escreenshotJpegB\x0e\n" +
 	"\f_next_cursor\"\xad\b\n" +
 	"\x12StartWorkerRequest\x12,\n" +
 	"\x04role\x18\x01 \x01(\x0e2\x18.lgtm.link.v1.WorkerRoleR\x04role\x12\x12\n" +

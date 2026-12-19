@@ -99,6 +99,15 @@ func (n *Notices) WorkerChanged(ctx context.Context, tx *store.Tx, change agents
 	if text == "" {
 		return nil
 	}
+	if change.Kind == agents.WorkerEnded && n.importBoard != nil {
+		current, recovery, err := board.ImportWorkerRecovery(ctx, tx, change.WorkerID)
+		if err != nil {
+			return err
+		}
+		if current != "" {
+			return n.sender.SendNotice(ctx, tx, change.MachineID, current, change.WorkerID, cutNotice(withTaskLines(text, recovery)))
+		}
+	}
 	lines, err := noticeTaskLines(ctx, tx, change)
 	if err != nil {
 		return err

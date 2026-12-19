@@ -6,10 +6,50 @@ import { createServer } from 'node:http'
 import test from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 
+const host = '127.0.0.1'
+const path = '/lgtm-frame/' + 'a'.repeat(52) + '/'
+const base = 'http://' + host + ':8090'
+
+async function fixture(t, handler) {
+  const frames = createServer(handler)
+  frames.listen(0, host)
+  await once(frames, 'listening')
+  t.after(() => {
+    frames.close()
+    frames.closeAllConnections()
+  })
+  const server = spawn(process.execPath, ['browser.mjs'], {
+    env: { ...process.env, STUDIO_FRAME_HOST: host, STUDIO_BROWSER_BIND: host, STUDIO_BROWSER_IDLE_MS: '1000' },
+    stdio: 'inherit',
+  })
+  t.after(async () => {
+    if (server.exitCode !== null || server.signalCode !== null) return
+    const exited = once(server, 'exit')
+    server.kill('SIGTERM')
+    await exited
+  })
+  for (let n = 0; n < 50; n++) {
+    assert.equal(server.exitCode, null)
+    if ((await fetch(base + '/health').catch(() => null))?.ok) break
+    await wait(50)
+  }
+  const port = frames.address().port
+  function request(entry, options, signal) {
+    return fetch(base + '/inspect', {
+      method: 'POST', signal,
+      body: JSON.stringify({ path: path + entry, port, viewport: 'desktop', ...options }),
+    })
+  }
+  async function inspect(entry, clicks = [], options = {}) {
+    const response = await request(entry, { clicks, ...options })
+    assert.equal(response.status, 200, entry)
+    return response.json()
+  }
+  return { inspect, request }
+}
+
 test('inspect waits for a named mockup state before observing or clicking', async t => {
-  const host = '127.0.0.1'
-  const path = '/lgtm-frame/' + 'a'.repeat(52) + '/'
-  const frames = createServer((req, res) => {
+  const { inspect } = await fixture(t, (req, res) => {
     res.setHeader('Content-Type', 'text/html')
     if (req.url.endsWith('/offline')) return res.writeHead(502).end()
     if (req.url.endsWith('/broken')) return res.end('<button>Continue</button><script src="offline"></script>')
@@ -25,25 +65,6 @@ test('inspect waits for a named mockup state before observing or clicking', asyn
         }, 750)
       </script></body>`)
   })
-  frames.listen(0, host)
-  await once(frames, 'listening')
-  t.after(() => frames.close())
-  const server = spawn(process.execPath, ['browser.mjs'], {
-    env: { ...process.env, STUDIO_FRAME_HOST: host, STUDIO_BROWSER_BIND: host }, stdio: 'inherit',
-  })
-  t.after(() => { server.kill('SIGKILL') })
-  const base = 'http://' + host + ':8090'
-  for (let n = 0; n < 50; n++) {
-    if ((await fetch(base + '/health').catch(() => null))?.ok) break
-    await wait(50)
-  }
-  async function inspect(entry, clicks) {
-    const response = await fetch(base + '/inspect', {
-      method: 'POST', body: JSON.stringify({ path: path + entry, port: frames.address().port, viewport: 'desktop', clicks }),
-    })
-    assert.equal(response.status, 200)
-    return response.json()
-  }
   const slow = await inspect('slow', ['button'])
   assert.equal(slow.before.text, 'Add folder')
   assert.equal(slow.after.text, '1')
@@ -66,4 +87,112 @@ test('inspect waits for a named mockup state before observing or clicking', asyn
   assert.equal(stuck.completed, 0)
   assert.equal(stuck.after, undefined)
   assert.match(stuck.errors.join(' '), /incomplete/)
+})
+
+const first = { agent: '1'.repeat(64), session: '2'.repeat(64) }
+const second = { ...first, agent: '3'.repeat(64) }
+
+test('live inspections load root-relative assets and keep storage private until the assignment expires', async t => {
+  const requests = []
+  const { inspect } = await fixture(t, (req, res) => {
+    requests.push({ url: req.url, cookie: req.headers.cookie })
+    if (req.url === path + 'app.js?build=7') {
+      res.setHeader('Content-Type', 'text/javascript')
+      return res.end(`
+        const button = document.querySelector('button')
+        const value = localStorage.demo
+        button.textContent = document.cookie === (value ? 'demo=' + value : '') ? value || 'fresh' : 'wrong cookie'
+        button.onclick = () => {
+          localStorage.demo = button.textContent = location.search.slice(1)
+          document.cookie = 'demo=' + localStorage.demo
+        }
+      `)
+    }
+    if (req.url === path + 'icon.svg') {
+      res.setHeader('Content-Type', 'image/svg+xml')
+      return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10"/></svg>')
+    }
+    res.setHeader('Content-Type', 'text/html')
+    res.end('<button></button><img src="/icon.svg"><script type="module" src="/app.js?build=7"></script>')
+  })
+  const [builder, reviewer] = await Promise.all([
+    inspect('demo?builder', ['button'], { ...first, screenshot: true }),
+    inspect('demo?reviewer', ['button'], second),
+  ])
+  for (const report of [builder, reviewer]) {
+    assert.equal(report.before.text, 'fresh')
+    assert.deepEqual(report.errors, [])
+    assert.deepEqual(report.changes, [true])
+  }
+  assert.equal(builder.after.text, 'builder')
+  assert.equal(reviewer.after.text, 'reviewer')
+  const jpeg = Buffer.from(builder.screenshot, 'base64')
+  assert.equal(jpeg.readUInt16BE(), 0xffd8)
+  assert.ok(jpeg.length <= 32 * 1024)
+  assert.equal(reviewer.screenshot, undefined)
+  const [again, independent] = await Promise.all([inspect('demo', [], first), inspect('demo', [], second)])
+  assert.equal(again.before.text, 'builder')
+  assert.equal(independent.before.text, 'reviewer')
+  assert.equal(requests.filter(r => r.url === path + 'icon.svg').length, 4)
+  assert.ok(requests.every(r => r.url.startsWith(path) && !r.cookie))
+  const replaced = await inspect('demo', [], { ...first, session: '4'.repeat(64) })
+  assert.equal(replaced.before.text, 'fresh')
+  await wait(1200)
+  assert.equal((await inspect('demo', [], second)).before.text, 'fresh')
+})
+
+test('a third agent waits for a slot and a disconnected client releases its tab', { timeout: 15000 }, async t => {
+  const held = new Map()
+  const started = []
+  const { inspect, request } = await fixture(t, (req, res) => {
+    const name = req.url.slice(path.length)
+    started.push(name)
+    res.setHeader('Content-Type', 'text/html')
+    if (name.startsWith('hold')) held.set(name, res)
+    else res.end('<body>Ready</body>')
+  })
+  const canceled = new AbortController()
+  const firstCheck = assert.rejects(request('hold1', first, canceled.signal), { name: 'AbortError' })
+  const other = inspect('hold2', [], second)
+  for (let n = 0; n < 300 && held.size !== 2; n++) await wait(20)
+  assert.equal(held.size, 2)
+  assert.equal((await request('duplicate', first)).status, 503)
+  const queued = new AbortController()
+  const waiting = assert.rejects(request('abandoned', { ...first, agent: '6'.repeat(64) }, queued.signal), { name: 'AbortError' })
+  const third = inspect('third', [], { ...first, agent: '5'.repeat(64) })
+  // A running check survives the idle deadline. A canceled waiter never opens a tab.
+  await wait(1100)
+  queued.abort()
+  await waiting
+  assert.equal(started.length, 2)
+  const closed = once(held.get('hold1'), 'close')
+  canceled.abort()
+  await Promise.all([closed, firstCheck])
+  assert.equal((await third).before.text, 'Ready')
+  held.get('hold2').end('<body>Finished</body>')
+  assert.equal((await other).before.text, 'Finished')
+  assert.equal((await inspect('retry', [], first)).before.text, 'Ready')
+  assert.ok(!started.includes('abandoned'))
+})
+
+test('inspection rejects redirected scripts and requests outside the keyed frame', async t => {
+  const outside = []
+  const { inspect, request } = await fixture(t, (req, res) => {
+    const target = 'http://' + host + ':' + req.socket.localPort + '/outside'
+    if (req.url === path + 'redirect.js') return res.writeHead(302, { location: target }).end()
+    if (req.url === path + 'demo') {
+      res.setHeader('Content-Type', 'text/html')
+      return res.end(`<body>Demo<script src="redirect.js"></script><img src="${target}"></body>`)
+    }
+    outside.push(req.url)
+    res.end()
+  })
+  assert.equal((await request('../outside', first)).status, 400)
+  for (const options of [first, {}]) {
+    const report = await inspect('demo', [], options)
+    assert.deepEqual(outside, [])
+    assert.equal(report.before.text, 'Demo')
+    assert.equal(report.loadFailure?.type, 'script')
+    assert.match(report.errors.join(' '), /Blocked request/)
+  }
 })

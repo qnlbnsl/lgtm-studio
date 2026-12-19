@@ -1117,6 +1117,25 @@ export declare type ReadDesignRecordRequest = Message<"lgtm.link.v1.ReadDesignRe
    * @generated from field: optional string viewport = 7;
    */
   viewport?: string | undefined;
+
+  /**
+   * A managed import preview and root-relative route replace the saved entry.
+   *
+   * @generated from field: optional string preview_id = 8;
+   */
+  previewId?: string | undefined;
+
+  /**
+   * @generated from field: optional string route = 9;
+   */
+  route?: string | undefined;
+
+  /**
+   * Request a bounded JPEG of the viewport after the actions.
+   *
+   * @generated from field: bool screenshot = 10;
+   */
+  screenshot: boolean;
 };
 
 /**
@@ -1151,6 +1170,13 @@ export declare type ReadDesignRecordResult = Message<"lgtm.link.v1.ReadDesignRec
    * @generated from field: optional string next_cursor = 3;
    */
   nextCursor?: string | undefined;
+
+  /**
+   * Returned to the harness as an image, separate from the text.
+   *
+   * @generated from field: bytes screenshot_jpeg = 4;
+   */
+  screenshotJpeg: Uint8Array;
 };
 
 /**

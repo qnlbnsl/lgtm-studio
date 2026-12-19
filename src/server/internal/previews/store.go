@@ -263,6 +263,9 @@ VALUES ($1, NULLIF($2, ''), NULLIF($3, ''), $4, $5, $6, $7)`,
 
 // updateDefinition changes a preview's name, command, port and machine.
 func updateDefinition(ctx context.Context, tx *store.Tx, r record) error {
+	if _, err := tx.Exec(ctx, "DELETE FROM import_preview_launches WHERE preview_id=$1", r.id); err != nil {
+		return err
+	}
 	_, err := tx.Exec(ctx, `UPDATE previews SET name = $2, command = $3, port = $4, machine_id = $5 WHERE id = $1`,
 		r.id, r.name, r.command, r.port, r.machineID)
 	return nameTaken(err)

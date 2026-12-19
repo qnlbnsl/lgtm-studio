@@ -71,9 +71,16 @@ func plain(w http.ResponseWriter, status int, sentence string) {
 // proxy passes each request of a preview's frame to the preview's machine as HttpExchange. The
 // display listener has checked the frame's key and removed the website's cookies.
 func (s *Service) proxy(id string) http.Handler {
+	return s.boundProxy(id, nil)
+}
+
+func (s *Service) boundProxy(id string, allow func(context.Context, *store.ReadTx) bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var rec record
 		err := s.options.Store.Read(r.Context(), func(ctx context.Context, tx *store.ReadTx) error {
+			if allow != nil && (r.Method != http.MethodGet || !allow(ctx, tx)) {
+				return errNotRunning
+			}
 			var err error
 			rec, err = readRecord(ctx, tx, id, false)
 			return err
@@ -193,4 +200,46 @@ func validHeader(name, value string) bool {
 		}
 	}
 	return true
+}
+
+// ImportPage binds every resource fetch to the same launch and assignment.
+// The caller cannot supply a host, port, checkout or request credentials.
+func (s *Service) ImportPage(id, launch, agent, assignment string) http.Handler {
+	return s.boundProxy(id, func(ctx context.Context, tx *store.ReadTx) bool {
+		current, err := ImportLaunch(ctx, tx, id, agent)
+		return err == nil && current.ID == launch && current.Assignment == assignment
+	})
+}
+
+type Launch struct {
+	ID, Assignment string
+}
+
+// ImportLaunch limits access to the lead, its assigned workers, and the
+// independent reviewer of the very same deliverable.
+func ImportLaunch(ctx context.Context, q querier, id, agent string) (Launch, error) {
+	var info Launch
+	err := q.QueryRow(ctx, `SELECT b.launch_id,a.start_id || '/' || coalesce(task.id,'') || '/' || coalesce(task.last_event_number,0)::text FROM import_preview_launches b
+    JOIN previews v ON v.id=b.preview_id
+    JOIN projects p ON p.id=v.project_id
+    JOIN import_options o ON o.project_id=p.id
+    JOIN project_stages ps ON ps.project_id=p.id
+    JOIN agents owner ON owner.id=b.agent_id AND owner.project_id=p.id
+    JOIN agents a ON a.project_id=p.id
+    LEFT JOIN teams t ON t.id=owner.id AND t.project_id=p.id AND NOT t.deleted
+    LEFT JOIN sprints sp ON sp.project_id=p.id AND sp.id=ANY(t.sprint_ids) AND sp.phase_id <> 'done'
+    LEFT JOIN tasks task ON task.holder_agent_id=a.id AND task.sprint_id=sp.id AND task.state='claimed'
+    WHERE v.id=$1 AND a.id=$2 AND a.state='working' AND v.state='running'
+    AND owner.worktree_path=b.checkout AND owner.machine_id=v.machine_id
+    AND (owner.id=p.lead_agent_id OR (owner.role='team_lead' AND owner.started_by_agent_id=p.lead_agent_id AND sp.id IS NOT NULL))
+    AND owner.state NOT IN ('failed','stopped')
+    AND p.import_request_id IS NOT NULL AND NOT p.archived AND NOT p.deleted
+    AND o.setup_policy='prepare' AND NOT o.promoted AND ps.phase_id IN ('define','import')
+    AND (a.id=owner.id OR a.id=p.lead_agent_id
+      OR (a.started_by_agent_id=owner.id AND task.id IS NOT NULL AND a.role IN ('builder','test_writer','reviewer'))
+      OR (a.started_by_agent_id=owner.id AND a.role='team_lead' AND EXISTS (
+          SELECT 1 FROM teams child WHERE child.id=a.id AND NOT child.deleted AND child.project_id=p.id AND cardinality(child.sprint_ids)>0))
+      OR (a.role='reviewer' AND a.started_by_agent_id=p.lead_agent_id AND EXISTS(
+          SELECT 1 FROM import_reviews r WHERE r.worker_id=a.id AND r.sprint_id=sp.id AND sp.phase_id='verify')))`, id, agent).Scan(&info.ID, &info.Assignment)
+	return info, err
 }

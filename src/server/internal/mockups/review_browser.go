@@ -21,22 +21,31 @@ import (
 
 func previewSelection(req *linkv1.ReadDesignRecordRequest) (*webv1.OpenMockFrameRequest, error) {
 	screen, component := req.GetScreenId(), req.GetComponentId()
-	if (screen == "") == (component == "") || req.Cursor != nil || len(req.Clicks) > 3 ||
-		(screen != "" && !screenID.MatchString(screen)) || (component != "" && (!validID(component) || req.State != nil)) ||
-		(req.GetViewport() != "" && req.GetViewport() != "phone" && req.GetViewport() != "desktop") {
+	if req.PreviewId != nil || req.Route != nil || (screen == "") == (component == "") || !validBrowserOptions(req) ||
+		(screen != "" && !screenID.MatchString(screen)) || (component != "" && (!validID(component) || req.State != nil)) {
 		return nil, errInvalid
+	}
+	return &webv1.OpenMockFrameRequest{ScreenId: screen, ComponentId: component, State: req.State}, nil
+}
+
+func validBrowserOptions(req *linkv1.ReadDesignRecordRequest) bool {
+	if req.Cursor != nil || len(req.Clicks) > 3 || (req.GetViewport() != "" && req.GetViewport() != "phone" && req.GetViewport() != "desktop") {
+		return false
 	}
 	for _, selector := range req.Clicks {
 		if strings.TrimSpace(selector) == "" || len(selector) > 200 || strings.Contains(selector, ">>") {
-			return nil, errInvalid
+			return false
 		}
 	}
-	return &webv1.OpenMockFrameRequest{ScreenId: screen, ComponentId: component, State: req.State}, nil
+	return true
 }
 
 var errReviewService = errors.New("The isolated review browser is unavailable.")
 
 func (s *Service) reviewPreview(ctx context.Context, q querier, c caller, req *linkv1.ReadDesignRecordRequest) (*linkv1.CallToolResponse, error) {
+	if req.PreviewId != nil {
+		return s.reviewLive(ctx, q, c, req)
+	}
 	t := c.target
 	selection, err := previewSelection(req)
 	if err != nil {
@@ -74,6 +83,10 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 	}
 	handler, suffix := s.previewPage(entry, saved)
 	report, err := s.inspectFrame(ctx, t, handler, suffix, req)
+	var image []byte
+	if err == nil {
+		report, image, err = splitImage(report, req.Screenshot)
+	}
 	if err == nil {
 		err = loadError(report)
 	}
@@ -109,13 +122,16 @@ func (s *Service) inspectSavedPreview(ctx context.Context, key previewAttempt, t
 		return nil, err
 	}
 	return &linkv1.CallToolResponse{Result: &linkv1.CallToolResponse_ReadDesignRecord{ReadDesignRecord: &linkv1.ReadDesignRecordResult{
-		Revision: uint64(saved.number), Fragment: string(fragment),
+		Revision: uint64(saved.number), Fragment: string(fragment), ScreenshotJpeg: image,
 	}}}, nil
 }
 
 // Use the website's handler and release the capability before returning.
 // No owner session, arbitrary navigation or agent-supplied checkout enters Chromium.
 func (s *Service) inspectFrame(ctx context.Context, t target, handler http.Handler, suffix string, req *linkv1.ReadDesignRecordRequest) (json.RawMessage, error) {
+	return s.inspectBrowser(ctx, t, handler, suffix, req, nil)
+}
+func (s *Service) inspectBrowser(ctx context.Context, t target, handler http.Handler, suffix string, req *linkv1.ReadDesignRecordRequest, session map[string]any) (json.RawMessage, error) {
 	if s.options.Display == nil || s.options.ReviewBrowserURL == "" {
 		return nil, fmt.Errorf("%w The isolated review browser is not configured on this server. Report this to the lead without requesting a shared tab.", errReviewService)
 	}
@@ -130,7 +146,15 @@ func (s *Service) inspectFrame(ctx context.Context, t target, handler http.Handl
 	if err != nil {
 		return nil, fmt.Errorf("%w The preview address is invalid.", errReviewService)
 	}
-	payload, _ := json.Marshal(map[string]any{"port": frame.Port, "path": address.Path + suffix, "viewport": req.GetViewport(), "clicks": append([]string{}, req.Clicks...)})
+	if session == nil {
+		session = make(map[string]any)
+	}
+	session["port"] = frame.Port
+	session["path"] = address.Path + suffix
+	session["viewport"] = req.GetViewport()
+	session["clicks"] = append([]string{}, req.Clicks...)
+	session["screenshot"] = req.Screenshot
+	payload, _ := json.Marshal(session)
 	call, err := http.NewRequestWithContext(ctx, http.MethodPost, s.options.ReviewBrowserURL+"/inspect", bytes.NewReader(payload))
 	if err != nil {
 		return nil, fmt.Errorf("%w The review browser address is invalid.", errReviewService)
@@ -145,8 +169,12 @@ func (s *Service) inspectFrame(ctx context.Context, t target, handler http.Handl
 	if response.StatusCode == http.StatusServiceUnavailable {
 		return nil, errBusyBrowser
 	}
-	raw, err := io.ReadAll(io.LimitReader(response.Body, recordPageBytes+1))
-	if response.StatusCode != http.StatusOK || err != nil || len(raw) > recordPageBytes || !json.Valid(raw) || bytes.Contains(raw, []byte(address.Path)) {
+	limit := recordPageBytes
+	if req.Screenshot {
+		limit += 44 * 1024
+	}
+	raw, err := io.ReadAll(io.LimitReader(response.Body, int64(limit+1)))
+	if response.StatusCode != http.StatusOK || err != nil || len(raw) > limit || !json.Valid(raw) || bytes.Contains(raw, []byte(address.Path)) {
 		return nil, errors.New("The browser could not inspect this preview. Check the saved entry and its assets.")
 	}
 	return raw, nil

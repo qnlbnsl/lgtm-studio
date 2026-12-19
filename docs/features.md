@@ -3733,4 +3733,9 @@ These ideas would behave the same way in every deployment mode, because the call
 On 2026-12-19, the owner proposed a Studio-managed browser for import agents.
 Use a shared Chromium process with a separate browser context and one tab for each active agent.
 A team should be able to check a development preview before it becomes a saved mockup.
-Keep the [browser proposal and import findings](research/2026-12-19-import-browser.md) together until the first implementation is scoped.
+Personal and Connect now route these checks through the isolated review service.
+The team lead starts a managed preview after the owner authorizes preparation.
+Each agent can request a page, up to three clicks and an optional screenshot.
+The service runs two checks concurrently and expires idle tabs after two minutes.
+Only the independent check of a saved revision contributes to the review record.
+The [browser proposal and import findings](research/2026-12-19-import-browser.md) distinguish this implementation from future batch work.

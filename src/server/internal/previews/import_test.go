@@ -2,6 +2,7 @@ package previews
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -18,10 +19,13 @@ func TestManagedImportPreview(t *testing.T) {
         ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
         ALTER TABLE projects ADD COLUMN deleted boolean DEFAULT false;
         ALTER TABLE agents ADD COLUMN project_id text DEFAULT 'p1';
+        ALTER TABLE agents ADD COLUMN started_by_agent_id text;
         ALTER TABLE agents ADD COLUMN role text DEFAULT 'lead';
         ALTER TABLE agents ADD COLUMN state text DEFAULT 'working';
         ALTER TABLE agents ADD COLUMN permission_level int DEFAULT 3;
         CREATE TABLE project_stages(project_id text PRIMARY KEY,phase_id text);
+        CREATE TABLE teams(id text,project_id text,deleted boolean,sprint_ids text[]);
+        CREATE TABLE sprints(id text,project_id text,phase_id text);
         INSERT INTO project_stages VALUES ('p1','define');
         CREATE TABLE import_options(project_id text PRIMARY KEY,setup_policy text,promoted boolean);
         INSERT INTO import_options VALUES ('p1','',false)`)
@@ -63,4 +67,97 @@ func TestManagedImportPreview(t *testing.T) {
 	if call("prepare", desk, lead).GetRefusal() == nil || len(f.link.sent()) != 1 {
 		t.Fatal("Overwrote an existing preview")
 	}
+}
+
+func TestImportTeamBrowserAccess(t *testing.T) {
+	t.Run("Connect", func(t *testing.T) { testImportTeamBrowserAccess(t, newFixture(t)) })
+	t.Run("Personal", func(t *testing.T) {
+		db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "previews.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(db.Close)
+		if err := db.Migrate(t.Context(), Migrations()); err != nil {
+			t.Fatal(err)
+		}
+		testImportTeamBrowserAccess(t, fixtureOnStore(t, db))
+	})
+}
+func testImportTeamBrowserAccess(t *testing.T, f *fixture) {
+	f.service.options.ImportSetup = true
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `ALTER TABLE projects ADD COLUMN import_request_id text DEFAULT 'request';
+        ALTER TABLE projects ADD COLUMN machine_id text DEFAULT '`+desk+`';
+        ALTER TABLE projects ADD COLUMN import_start_commit text DEFAULT 'head';
+        ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
+        ALTER TABLE projects ADD COLUMN deleted boolean DEFAULT false;
+        ALTER TABLE agents ADD COLUMN project_id text DEFAULT 'p1';
+        ALTER TABLE agents ADD COLUMN role text DEFAULT 'lead';
+        ALTER TABLE agents ADD COLUMN state text DEFAULT 'working';
+        ALTER TABLE agents ADD COLUMN start_id text DEFAULT 'start';
+        ALTER TABLE agents ADD COLUMN started_by_agent_id text;
+        ALTER TABLE agents ADD COLUMN permission_level int DEFAULT 3;
+        CREATE TABLE project_stages(project_id text PRIMARY KEY,phase_id text);
+        INSERT INTO project_stages VALUES ('p1','import');
+        CREATE TABLE import_options(project_id text PRIMARY KEY,setup_policy text,promoted boolean);
+        INSERT INTO import_options VALUES ('p1','prepare',false);
+        CREATE TABLE teams(id text,project_id text,deleted boolean,sprint_ids text[]);
+        INSERT INTO teams VALUES('team','p1',false,ARRAY['sprint']);
+        CREATE TABLE sprints(id text,project_id text,phase_id text);
+        INSERT INTO sprints VALUES('sprint','p1','verify');
+        CREATE TABLE tasks(id text,sprint_id text,holder_agent_id text,state text,last_event_number int);
+        INSERT INTO tasks VALUES('work','sprint','builder','claimed',1);
+        CREATE TABLE import_reviews(worker_id text,sprint_id text);
+        INSERT INTO import_reviews VALUES ('review','sprint'),('unrelated','other');
+        INSERT INTO agents(id,machine_id,role,started_by_agent_id,branch,worktree_path) VALUES
+        ('team','`+desk+`','team_lead','`+lead+`','lgtm/team','/work/trees/team'),
+        ('builder','`+desk+`','builder','team',NULL,NULL),
+        ('review','`+desk+`','reviewer','`+lead+`',NULL,NULL),
+        ('unrelated','`+desk+`','reviewer','`+lead+`',NULL,NULL)`)
+		return err
+	})
+	start := func(agent string) *link.StartImportPreviewResult {
+		t.Helper()
+		var result *link.StartImportPreviewResult
+		f.apply(func(ctx context.Context, tx *store.Tx) error {
+			reply, err := f.service.StartImportPreview(ctx, tx, desk, &link.CallToolRequest{AgentId: agent, Tool: &link.CallToolRequest_StartImportPreview{StartImportPreview: &link.StartImportPreviewRequest{Name: "Demo", Command: "npm run dev", Port: 3100}}})
+			result = reply.GetStartImportPreview()
+			return err
+		})
+		return result
+	}
+	if start("builder") != nil || start("review") != nil {
+		t.Fatal("worker launched a command")
+	}
+	id := start("team").GetPreviewId()
+	if id == "" || start(lead) != nil || f.link.sent()[0].command.GetRunPreview().CheckoutPath != "/work/trees/team" {
+		t.Fatal("wrong preview scope")
+	}
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "UPDATE previews SET state='running' WHERE id=$1", id); err != nil {
+			return err
+		}
+		for _, agent := range []string{"team", "builder", "review", lead} {
+			launch, err := ImportLaunch(ctx, tx, id, agent)
+			if err != nil || launch.ID == "" {
+				t.Fatalf("%s: %v", agent, err)
+			}
+		}
+		if _, err := ImportLaunch(ctx, tx, id, "unrelated"); err == nil {
+			t.Fatal("review crossed team boundary")
+		}
+		if _, err := tx.Exec(ctx, "UPDATE tasks SET state='done'"); err != nil {
+			return err
+		}
+		if _, err := ImportLaunch(ctx, tx, id, "builder"); err == nil {
+			t.Fatal("released claim retained browser access")
+		}
+		if _, err := tx.Exec(ctx, "UPDATE import_options SET setup_policy='skip'"); err != nil {
+			return err
+		}
+		if _, err := ImportLaunch(ctx, tx, id, "team"); err == nil {
+			t.Fatal("policy change did not revoke access")
+		}
+		return nil
+	})
 }

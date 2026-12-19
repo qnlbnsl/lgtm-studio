@@ -331,6 +331,11 @@ message ReadDesignRecordRequest {
   // A short sequence of CSS selectors to click in that disposable page.
   repeated string clicks = 6;
   optional string viewport = 7;
+  // A managed import preview and root-relative route replace the saved entry.
+  optional string preview_id = 8;
+  optional string route = 9;
+  // Request a bounded JPEG of the viewport after the actions.
+  bool screenshot = 10;
 }
 
 // ReadDesignRecordResult contains a bounded part of the saved record.
@@ -341,6 +346,8 @@ message ReadDesignRecordResult {
   string fragment = 2;
   // Absent after the last fragment.
   optional string next_cursor = 3;
+  // Returned to the harness as an image, separate from the text.
+  bytes screenshot_jpeg = 4;
 }
 
 // StartWorkerRequest asks the server to start a worker on the lead's machine and repository.

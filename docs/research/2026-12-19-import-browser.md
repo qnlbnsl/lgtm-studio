@@ -5,7 +5,30 @@ The reviewer correctly returned the task for missing evidence.
 This is a proposal for Personal and Connect.
 It applies only to imports.
 
-## What Studio already has
+## What the first implementation provides
+
+On 2026-12-19, the first implementation reused the isolated browser service in both Personal and Connect.
+The service shares one Chromium instance across the installation.
+The client on the selected machine serves the preview from the authorized worktree.
+A temporary address routes page requests over the machine connection.
+Each agent has a private tab and storage for its current preview, viewport and assignment.
+The service blanks the tab after each call and releases its address.
+The service permits two simultaneous checks and retains up to eight tabs for two minutes.
+An independent check of a saved revision always starts with empty storage.
+
+An import team lead calls `start_import_preview` after the owner chooses preparation.
+The team shares the returned identifier.
+A worker calls `read_design_record` with kind `preview`, that `preview_id`, a relative `route` and optional `clicks`, `viewport` and `screenshot`.
+The browser supports local read requests for the page and its assets.
+The page must work without external resources, writes to a server or WebSockets.
+The response names the launch and route and reports the observed result.
+The live page may change while a check runs.
+It cannot establish the contents of a commit.
+Only an independent check of a saved revision contributes to the approval gate.
+
+The remaining proposals include asynchronous batches, durable live evidence, checkout fingerprints and machine-local browsers.
+
+## What the audit found before this change
 
 The review service launches Chromium for each inspection and admits two simultaneous inspections.
 It accepts a temporary frame that Studio serves for an already recorded page.
