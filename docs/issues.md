@@ -5379,3 +5379,13 @@ Both built-in providers now select named tools.
 The active lead receives a standard question and supplies the answer for speech.
 The owner chose immediate delivery for explicit spoken work instructions in a hands-free call.
 A synthetic call verified the greeting, a status lookup and the explanation from a simulated lead.
+
+## 2406. The import tables differ between SQLite and PostgreSQL
+
+On 2026-12-18, `TestSQLiteSchemaParity` in `src/server/internal/store` failed on the base branch `dev` at commit 58465d183.
+The tables of the import work declare six columns differently in the two stores.
+On PostgreSQL, `import_local_delivery.project_id`, `import_github_delivery.project_id`, `basic_import_delivery.repository_id` and `import_options.project_id` are required, and on SQLite they are not.
+On PostgreSQL, `import_options.test_preset` and `import_options.promoted` are integers, and on SQLite they are booleans.
+A personal installation uses SQLite, so it accepts an import row that a connected installation with PostgreSQL refuses.
+
+State: open. The Architecture parity branch does not change these tables, so it leaves the test failing as it fails on `dev`.
