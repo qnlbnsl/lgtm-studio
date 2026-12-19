@@ -905,6 +905,7 @@ message lgtm.link.v1.RunPreview
   3 command string
   4 port uint32
   5 folder_target lgtm.link.v1.FolderTarget
+  6 prepare_packages bool
 message lgtm.link.v1.StopPreviewCommand
   1 preview_id string
 message lgtm.link.v1.PreviewObserved
@@ -1144,6 +1145,11 @@ message lgtm.link.v1.CommitSetup
   8 local_target_branch string
   9 local_import_commit string
   10 basic_only bool
+  11 previous_setup_source string
+  12 deferred_parts string repeated
+  13 asset_paths string repeated
+  14 asset_index bytes
+  15 require_guide bool
 message lgtm.link.v1.TerminalImage
   1 terminal_id string
   2 size uint64

@@ -585,6 +585,10 @@ func (m *importObjects) Call(_ context.Context, _ string, req machinecalls.Reque
 		if m.setup != nil {
 			inv.SetupRead = webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID
 			inv.Head, inv.Source, inv.Summary, inv.Design = after, m.setup.Head, m.setup.Summary, m.setup.Design
+			if m.setup.RequireGuide {
+				inv.RepositoryGuide = "The design belongs to the sample app."
+				inv.AssetIndex = m.setup.AssetIndex
+			}
 			if m.badScan {
 				inv.Design = "wrong.fig"
 			}
@@ -684,6 +688,9 @@ func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *st
 			t.Fatal(err)
 		}
 		if check.revision == 1 {
+			if _, err := tx.Exec(ctx, "INSERT INTO import_options(project_id) VALUES($1)", project); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := tx.Exec(ctx, "UPDATE projects SET branch='import' WHERE id=$1", project); err != nil {
 				t.Fatal(err)
 			}
@@ -693,6 +700,9 @@ func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *st
 			client.badScan = true
 			if _, problem, err := svc.CheckImport(ctx, tx, project, true); err != nil || problem == "" || client.commits != 1 {
 				t.Fatal("delivery accepted a mismatched rescan", problem, err)
+			}
+			if !client.setup.GetRequireGuide() || len(client.setup.GetAssetIndex()) == 0 || len(client.setup.GetAssetPaths()) != 3 {
+				t.Fatal("The setup omitted the guide or the supporting source index")
 			}
 			client.badScan = false
 			for _, create := range []bool{true, false} {
