@@ -131,6 +131,8 @@ test('a person views two repositories on one canvas, reads the arrow between the
   await panel.getByRole('button', { name: 'Close link', ...exact }).click();
   await expect(panel).toHaveCount(0);
   await expect(page.locator('.archb-link.selected')).toHaveCount(0);
+  // The canvas takes back the width of the closed panel, so the arrow moves until the camera rests.
+  await settled(page);
   at = await arrowPoint(page, part(sample.saved.id, 'a:server'), part(sample.notices.id, 'a:api'));
   await page.mouse.click(at.x, at.y);
   await expect(panel).toContainText('POST ${NOTICES_URL}/notices');
