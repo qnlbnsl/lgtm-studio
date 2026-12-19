@@ -167,3 +167,24 @@ func Score(method string, segments []string, route Route) (quality string, rank 
 	}
 	return None, -1
 }
+
+// ProcedurePath returns the last two parts of an address as the full name of a remote procedure,
+// such as "/shop.v1.OrderService/PlaceOrder", or nothing when the address has another shape. The
+// service part must carry its package, so that two procedures of the same short name in two
+// packages never meet. The client reads a web request to such a path as that remote call, sent by
+// hand. The server joins a remote call of one repository with the handler of another only when
+// both name the same full procedure.
+func ProcedurePath(address string) string {
+	if i := strings.IndexAny(address, "?#"); i >= 0 {
+		address = address[:i]
+	}
+	parts := strings.Split(strings.Trim(address, "/"), "/")
+	if len(parts) < 2 {
+		return ""
+	}
+	service, method := parts[len(parts)-2], parts[len(parts)-1]
+	if !strings.Contains(service, ".") || method == "" || strings.ContainsAny(service+method, "{}:$%") {
+		return ""
+	}
+	return "/" + service + "/" + method
+}

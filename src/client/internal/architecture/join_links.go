@@ -170,23 +170,6 @@ func (l *linker) byKeys(kind string, keys []string, names bool) (*endpointGroup,
 	return nil, matchNone
 }
 
-// procedurePath returns the last two parts of a web address as the path of a remote call, such
-// as "/shop.v1.OrderService/PlaceOrder", or nothing when the address has another shape.
-func procedurePath(address string) string {
-	if i := strings.IndexAny(address, "?#"); i >= 0 {
-		address = address[:i]
-	}
-	parts := strings.Split(strings.Trim(address, "/"), "/")
-	if len(parts) < 2 {
-		return ""
-	}
-	service, method := parts[len(parts)-2], parts[len(parts)-1]
-	if !strings.Contains(service, ".") || method == "" || strings.ContainsAny(service+method, "{}:$%") {
-		return ""
-	}
-	return "/" + service + "/" + method
-}
-
 // webMatch finds the web endpoint that a call reaches, by the rule of webaddress.Score.
 func (l *linker) webMatch(method, address string) (*endpointGroup, string) {
 	segments := webaddress.RequestSegments(address)
@@ -462,7 +445,7 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 			case call.Host != "":
 			case call.Kind == KindHTTP:
 				// A request to the path of a remote call is that remote call, sent by hand.
-				if group := l.byAddress[KindRPC+"\x00"+procedurePath(call.Address)]; group != nil {
+				if group := l.byAddress[KindRPC+"\x00"+webaddress.ProcedurePath(call.Address)]; group != nil {
 					found.group, found.match = group, matchExact
 					break
 				}

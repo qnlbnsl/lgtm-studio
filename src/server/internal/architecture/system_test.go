@@ -59,13 +59,20 @@ func ordersScan(revision string) *linkv1.ArchitectureScan {
 // stays without a graph.
 func systemFixture(t *testing.T, db *store.Store) (f *fixture, website, orders jobRow, empty string) {
 	t.Helper()
+	return systemFixtureOf(t, db, websiteScan("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), ordersScan("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"))
+}
+
+// systemFixtureOf is systemFixture with the two scans given: the first is saved for the first
+// repository, and the second for the second repository.
+func systemFixtureOf(t *testing.T, db *store.Store, first, second *linkv1.ArchitectureScan) (f *fixture, website, orders jobRow, empty string) {
+	t.Helper()
 	f = newFixtureOn(t, db)
 	f.stop()
 	f.real = true
 	f.restart()
-	f.hub.set(func(h *fakeHub) { h.next = websiteScan("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") })
+	f.hub.set(func(h *fakeHub) { h.next = first })
 	website = f.succeed(false)
-	f.hub.set(func(h *fakeHub) { h.next = ordersScan("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb") })
+	f.hub.set(func(h *fakeHub) { h.next = second })
 	started, err := f.svc.StartArchitectureAnalysis(t.Context(), connect.NewRequest(&lgtmv1.StartArchitectureAnalysisRequest{
 		RepositoryId: f.other, Checkout: f.checkout(f.otherFolder),
 	}))
@@ -157,8 +164,9 @@ func checkCombinedView(t *testing.T, db *store.Store) {
 		!slices.Contains(cardIDs(before[website.graphID]), link.GetFrom()) || !slices.Contains(cardIDs(before[orders.graphID]), link.GetTo()) {
 		t.Fatalf("The link does not join a card of the website to a card of the order server: %v", link)
 	}
-	if link.GetBasis() != lgtmv1.ArchitectureBasis_ARCHITECTURE_BASIS_INFERRED || link.GetLabel() != "POST /orders" || link.GetConnections() != 1 {
-		t.Fatalf("The link is not an inferred POST /orders with one request: %v", link)
+	if link.GetBasis() != lgtmv1.ArchitectureBasis_ARCHITECTURE_BASIS_INFERRED || link.GetLabel() != "POST /orders" || link.GetConnections() != 1 ||
+		link.GetKind() != lgtmv1.ArchitectureLinkKind_ARCHITECTURE_LINK_KIND_HTTP {
+		t.Fatalf("The link is not an inferred web request POST /orders with one request: %v", link)
 	}
 	call := link.GetCalls()
 	if len(call) != 1 || call[0].GetPath() != "web/src/api/orders.ts" || call[0].GetLine() != 5 || call[0].GetEndpoint() != "e:http POST /orders" || call[0].GetMatch() != "exact" {
