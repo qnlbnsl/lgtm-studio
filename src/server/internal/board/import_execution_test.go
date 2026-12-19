@@ -47,7 +47,7 @@ func testImportInventory(t *testing.T, scenario string) {
 		if err = tx.QueryRow(ctx, `UPDATE sprints SET goal='- [screens:2] Save both pages.' WHERE project_id='p1' RETURNING id`).Scan(&id); err != nil {
 			return err
 		}
-		if err = b.StartTeam(ctx, tx, lead, builder1, id); err != nil {
+		if err = b.StartTeam(ctx, tx, lead, builder1, id, ""); err != nil {
 			return err
 		}
 		move := func(to, text string) error {

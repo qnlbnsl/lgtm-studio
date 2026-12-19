@@ -87,7 +87,7 @@ INSERT INTO import_options(project_id) VALUES('p1');`)
 			return err
 		}
 		checkPreview(team)
-		if err = b.StartTeam(ctx, tx, lead, builder1, sprint); err != nil {
+		if err = b.StartTeam(ctx, tx, lead, builder1, sprint, ""); err != nil {
 			return err
 		}
 		advanceImport(t, b, ctx, tx, sprint, "decompose", "One interactive preview with local fixtures.")

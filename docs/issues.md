@@ -5641,7 +5641,19 @@ The owner can still change an individual agent's level while it runs.
 
 Where: `src/server/internal/agents/workers.go` and `src/server/internal/agents/levels_test.go`.
 
-## 2468. A compromised voice add-on could send work without the owner
+## 2468. Repository discovery agents appear as builders
+
+Found on 2026-12-19 during an import.
+The opening assignment and server both required a builder for read-only discovery.
+The first four discovery workers took the names that belonged to the first four builders.
+
+The server now requires an explorer for each discovery assignment.
+An explorer cannot take a board task or receive permission to write.
+A team name describes its work and survives a change of lead.
+
+The role checks are in `src/server/internal/teams/discovery.go` and `src/server/internal/agents/workers.go`.
+
+## 2471. A compromised voice add-on could send work without the owner
 
 Found on 2026-12-19 during the redesign of the voice call.
 On 2026-12-19, the owner chose a hands-free call with no approval card for spoken questions and instructions.
@@ -5653,7 +5665,7 @@ That work should also decide which tool requests still need a question card in t
 Sharing messages from another chat already needs one.
 Where: `src/server/internal/voice/call.go` and `src/frontend/src/screens/lead-voice.tsx`.
 
-## 2469. The call no longer shows its warning before it starts
+## 2472. The call no longer shows its warning before it starts
 
 Found on 2026-12-19 during the redesign of the voice call.
 On 2026-12-19, the owner removed the warning text from the call bar and its settings.
@@ -5662,7 +5674,7 @@ The Add-ons page still lists what the voice add-on may do and where it sends spe
 A later change could show the warning once, when the owner turns on a voice add-on.
 Where: `src/frontend/src/screens/lead-voice.tsx` and `src/frontend/src/screens/addons-page.tsx`.
 
-## 2470. Two browser specs fail on the base branch
+## 2473. Two browser specs fail on the base branch
 
 Found on 2026-12-19 while checking the voice call bar.
 Both specs fail on `dev` without the voice change, on desktop and phone.

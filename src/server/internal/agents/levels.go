@@ -22,6 +22,8 @@ import (
 // levelCommandTTL is the lifetime of the command SetLevel.
 const levelCommandTTL = 2 * time.Minute
 
+var errExplorerLevel = store.NewDomainError("Explorers are always read-only.")
+
 var errLevelAboveLead = store.NewDomainError("The level is above the lead's.")
 
 // EffectiveLevel returns the level that judges the agent's requests: the lowest of the agent's
@@ -154,6 +156,9 @@ func (s *Service) OfferedLevels(ctx context.Context, tx *store.Tx, machineID, ha
 
 // levelWriteError maps an error of the write of SetAgentLevel to the response's code and sentence.
 func levelWriteError(err error) error {
+	if errors.Is(err, errExplorerLevel) {
+		return connect.NewError(connect.CodeFailedPrecondition, errExplorerLevel)
+	}
 	if errors.Is(err, errLevelAboveLead) {
 		return connect.NewError(connect.CodeFailedPrecondition, errLevelAboveLead)
 	}
@@ -175,6 +180,9 @@ SELECT machine_id, role, CASE WHEN role <> 'lead' THEN started_by_agent_id END F
 	}
 	if err != nil {
 		return err
+	}
+	if role == "explorer" && level != webv1.PermissionLevel_PERMISSION_LEVEL_READ_ONLY {
+		return errExplorerLevel
 	}
 	if role == roleGlobalChat {
 		return errGlobalChatAction

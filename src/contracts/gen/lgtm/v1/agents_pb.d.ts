@@ -1923,6 +1923,13 @@ export enum AgentRole {
    * @generated from enum value: AGENT_ROLE_REPOSITORY_AGENT = 6;
    */
   REPOSITORY_AGENT = 6,
+
+  /**
+   * An explorer inspects the lead's checkout without a branch or write permissions.
+   *
+   * @generated from enum value: AGENT_ROLE_EXPLORER = 7;
+   */
+  EXPLORER = 7,
 }
 
 /**

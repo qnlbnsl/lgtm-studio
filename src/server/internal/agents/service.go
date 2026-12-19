@@ -97,8 +97,7 @@ func (s *Service) composeStart(ctx context.Context, tx *store.Tx, role webv1.Age
 	return s.roles.ComposeStart(ctx, tx, role, name, projectID, harness, start)
 }
 
-// Import scouts and test writers have different duties, but the same
-// permissions and tool set as workers. Never grant them the lead's tools.
+// Explorers and import test writers get instructions specific to their assignments.
 func (s *Service) composeWorkerStart(ctx context.Context, tx *store.Tx, role webv1.AgentRole, name, projectID, harness string, start *linkv1.StartAgent, part string) (roles.Instructions, roles.StartPlan, error) {
 	if s.roles != nil && (part != "" || role == webv1.AgentRole_AGENT_ROLE_TEST_WRITER) {
 		var importing bool

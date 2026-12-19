@@ -277,4 +277,4 @@ The bar shows no captions and no warning text.
 Spoken questions and instructions go to the lead without a card.
 A request to share messages from another chat waits as a question card among the waiting answers of the speaker's chat.
 When the speaker changes, Studio opens the new lead's chat.
-Issues 2468 and 2469 record the open questions about trust in voice add-ons and the removed warning.
+Issues 2471 and 2472 record the open questions about trust in voice add-ons and the removed warning.

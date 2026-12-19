@@ -135,7 +135,7 @@ func ReadRequestAgent(ctx context.Context, q machines.Querier, machineID, agentI
 	var leadID, folder *string
 	var activeTurn *int64
 	err := q.QueryRow(ctx, `
-SELECT a.project_id, CASE WHEN a.role IN ('builder', 'test_writer', 'reviewer', 'team_lead') THEN a.started_by_agent_id END, a.active_turn,
+SELECT a.project_id, CASE WHEN a.role IN ('explorer', 'builder', 'test_writer', 'reviewer', 'team_lead') THEN a.started_by_agent_id END, a.active_turn,
     coalesce(a.worktree_path,
         CASE WHEN a.role <> 'lead' AND a.branch IS NULL THEN l.worktree_path END,
         CASE WHEN a.branch IS NULL AND (a.role = 'lead' OR l.branch IS NULL) THEN f.resolved_path END)

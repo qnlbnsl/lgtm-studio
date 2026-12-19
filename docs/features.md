@@ -899,6 +899,12 @@ The full design is in
   replaces only the registered design file. Exports are limited to 512 kibibytes.
   Saving records a new design revision and mock revision. It returns the project
   to Design and clears approval and seen marks for the new version.
+- **Team names that describe the work** (agreed, 2026-12-19).
+  The project lead gives each team a short name when assigning the work.
+  Studio uses the sprint title when the lead omits the name.
+  A replacement lead inherits the team name.
+  Individual agents keep a role and a number.
+  An explorer inspects the repository and reports its findings.
 - **Teams named for their stage** (requested by the owner, 2026-11-07; not
   designed). A project moves through a Design team, a Planning team, a Build
   team and a Review team, in place of hand-picked names. The project page shows

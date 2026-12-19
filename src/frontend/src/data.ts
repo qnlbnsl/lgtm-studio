@@ -52,6 +52,7 @@ export const ROLES: Record<string, { label: string; icon: string }> = {
   'repository-agent': { label: tx('data.roles.label_repository_agent'), icon: 'network' },
   'project-lead': { label: tx('data.roles.label_project_lead'), icon: 'crown' },
   'team-lead': { label: tx('data.roles.label_team_lead'), icon: 'flag' },
+  explorer: { label: tx('data.roles.label_explorer'), icon: 'search' },
   builder: { label: tx('data.roles.label_builder'), icon: 'hammer' },
   reviewer: { label: tx('data.roles.label_reviewer'), icon: 'eye' },
   tester: { label: tx('data.roles.label_test_runner'), icon: 'test-tube-diagonal' },

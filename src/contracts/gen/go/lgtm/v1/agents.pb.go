@@ -101,6 +101,8 @@ const (
 	AgentRole_AGENT_ROLE_TEAM_LEAD AgentRole = 5
 	// The lead of a repository's own project, which coordinates the repository's work projects.
 	AgentRole_AGENT_ROLE_REPOSITORY_AGENT AgentRole = 6
+	// An explorer inspects the lead's checkout without a branch or write permissions.
+	AgentRole_AGENT_ROLE_EXPLORER AgentRole = 7
 )
 
 // Enum value maps for AgentRole.
@@ -113,6 +115,7 @@ var (
 		4: "AGENT_ROLE_REVIEWER",
 		5: "AGENT_ROLE_TEAM_LEAD",
 		6: "AGENT_ROLE_REPOSITORY_AGENT",
+		7: "AGENT_ROLE_EXPLORER",
 	}
 	AgentRole_value = map[string]int32{
 		"AGENT_ROLE_UNSPECIFIED":      0,
@@ -122,6 +125,7 @@ var (
 		"AGENT_ROLE_REVIEWER":         4,
 		"AGENT_ROLE_TEAM_LEAD":        5,
 		"AGENT_ROLE_REPOSITORY_AGENT": 6,
+		"AGENT_ROLE_EXPLORER":         7,
 	}
 )
 
@@ -4624,7 +4628,7 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"!RUN_MODE_CHANGE_STATE_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aRUN_MODE_CHANGE_STATE_NONE\x10\x01\x12\"\n" +
 	"\x1eRUN_MODE_CHANGE_STATE_CHANGING\x10\x02\x12 \n" +
-	"\x1cRUN_MODE_CHANGE_STATE_FAILED\x10\x03*\xcc\x01\n" +
+	"\x1cRUN_MODE_CHANGE_STATE_FAILED\x10\x03*\xe5\x01\n" +
 	"\tAgentRole\x12\x1a\n" +
 	"\x16AGENT_ROLE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17AGENT_ROLE_PROJECT_LEAD\x10\x01\x12\x16\n" +
@@ -4632,7 +4636,8 @@ const file_lgtm_v1_agents_proto_rawDesc = "" +
 	"\x16AGENT_ROLE_TEST_WRITER\x10\x03\x12\x17\n" +
 	"\x13AGENT_ROLE_REVIEWER\x10\x04\x12\x18\n" +
 	"\x14AGENT_ROLE_TEAM_LEAD\x10\x05\x12\x1f\n" +
-	"\x1bAGENT_ROLE_REPOSITORY_AGENT\x10\x06*\xa3\x01\n" +
+	"\x1bAGENT_ROLE_REPOSITORY_AGENT\x10\x06\x12\x17\n" +
+	"\x13AGENT_ROLE_EXPLORER\x10\a*\xa3\x01\n" +
 	"\n" +
 	"AgentState\x12\x1b\n" +
 	"\x17AGENT_STATE_UNSPECIFIED\x10\x00\x12\x18\n" +
