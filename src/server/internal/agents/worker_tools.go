@@ -273,10 +273,5 @@ RETURNING id`, machineID, agentID, author, origin, text, postID).Scan(&id)
 	if err != nil {
 		return false, err
 	}
-	if err := s.sendWaitingNotices(ctx, tx, machineID, agentID); err != nil {
-		return false, err
-	}
-	var waits bool
-	err = tx.QueryRow(ctx, "SELECT EXISTS (SELECT FROM agent_waiting_notices WHERE id = $1)", id).Scan(&waits)
-	return !waits, err
+	return s.dispatchWaitingNotices(ctx, tx, machineID, agentID, id)
 }

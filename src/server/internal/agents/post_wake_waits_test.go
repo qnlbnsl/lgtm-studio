@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store/storetest"
 )
@@ -75,5 +76,66 @@ SELECT EXISTS (SELECT FROM thread_items q JOIN thread_items r ON r.agent_id = q.
         AND r.post_id = $4 AND r.origin = 'owner' AND r.text = 'The owner''s reply.'
         AND r.turn = q.turn AND r.number > q.number)`, asker.agent, question, author.agent, reply) {
 		t.Fatal("The waiting wakes did not reach the agent in order, each with its post, the first beginning a turn that reads as sent until its receipt.")
+	}
+}
+
+func TestWakeHeldForUsageIsNotReportedAsSent(t *testing.T) {
+	f := newActionsFixture(t)
+	lead := f.idleLead(t, f.connected)
+	slot := holdAccount(t, f, lead)
+	postID := recordsID(t)
+	f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
+		sent, err := f.service.WakeAgent(ctx, tx, lead.machine, lead.agent, "", postID, "Please check the demo.")
+		if sent {
+			t.Fatal("The post reported a wake while the account was held.")
+		}
+		return err
+	})
+	if len(promptsOf(t, f, lead)) != 0 {
+		t.Fatal("The held post sent a prompt.")
+	}
+	resetHold(t, f, lead, slot)
+	sweepNow(t, f)
+	if got := promptsOf(t, f, lead); len(got) != 1 || got[0].Text != "Please check the demo." {
+		t.Fatalf("The post did not survive the hold: %v", got)
+	}
+}
+
+func TestRefusedPostDispatchIsNotReportedAsSent(t *testing.T) {
+	f, lead, report, _ := idleRegistryTeamLead(t)
+	policy := f.service.modelPolicy
+	postID := recordsID(t)
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		if _, err := tx.Exec(ctx, "CREATE TABLE posts(id text PRIMARY KEY, project_id text)"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO posts VALUES($1,$2)", postID, f.leadReport.project); err != nil {
+			return err
+		}
+		binding, err := policy.Binding(ctx, tx, lead.ID)
+		if err != nil {
+			return err
+		}
+		out, err := policy.SaveWake(ctx, tx, postID, lead.ID, binding)
+		if err != nil || out.GetValidation() == nil {
+			t.Fatalf("Could not prepare the wake: %v, %v", out, err)
+		}
+		return nil
+	})
+	// The account is no longer eligible when the queue tries to send the post.
+	storetest.Exec(t, f.observer, "UPDATE sign_ins SET enabled=false")
+	f.apply(t, f.connected, func(ctx context.Context, tx *store.Tx) error {
+		sent, err := f.service.WakeAgent(ctx, tx, f.connected, lead.ID, f.leadReport.agent, postID, "Check the demo.")
+		if err != nil {
+			return err
+		}
+		out, err := policy.StoredWake(ctx, tx, postID, lead.ID)
+		if sent || out.GetRefusal() == 0 {
+			t.Fatalf("The refused post reported sent=%t, outcome=%v", sent, out)
+		}
+		return err
+	})
+	if len(f.agentCommands(t, report, link.CommandPrompt)) != 0 || storetest.Scalar[int](t, f.observer, "SELECT count(*) FROM agent_waiting_notices WHERE post_id=$1", postID) != 0 {
+		t.Fatal("A refused wake sent a command or stayed in the queue.")
 	}
 }

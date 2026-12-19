@@ -54,10 +54,9 @@ const ownerName = "Owner"
 
 // WakeFunc delivers a post to an agent as a message, in the caller's write, which holds the lock of
 // the agent's machine. A working agent receives it in its turn, and an idle agent begins a turn
-// with it. authorAgentID is empty when the owner wrote the post. It returns false, and no error,
-// when the agent cannot receive a message now: it ended, starts, stops, or has too many messages
-// waiting. The post then stays stored, and the agent reads it with read_posts. The application
-// wires it to the Agents part's DeliverMessage.
+// with it. authorAgentID is empty when the owner wrote the post. WakeAgent reports
+// true only if it queued a prompt or steer command in this write. A deferred or
+// refused wake leaves the post available through read_posts.
 type WakeFunc func(ctx context.Context, tx *store.Tx, machineID, agentID, authorAgentID, postID, text string) (bool, error)
 
 // wakes holds the wake function of each Board. It lives here and not in Board, because Board's
@@ -472,21 +471,9 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 			continue
 		}
 		if b.modelPolicy != nil {
-			var binding *webv1.ModelContinuationBinding
-			for _, candidate := range d.continuations {
-				if candidate.GetRecipientAgentId() == agentID {
-					if binding != nil {
-						binding = nil
-						break
-					}
-					binding = candidate
-				}
-			}
-			if d.replyTo != nil && d.replyTo.Author != nil && *d.replyTo.Author == agentID {
-				binding, err = b.modelPolicy.PostAuthor(ctx, tx, d.replyTo.ID)
-				if err != nil {
-					return "", nil, err
-				}
+			binding, err := d.wakeBinding(ctx, tx, b.modelPolicy, agentID)
+			if err != nil {
+				return "", nil, err
 			}
 			outcome, err := b.modelPolicy.SaveWake(ctx, tx, id, agentID, binding)
 			if err != nil {
@@ -509,6 +496,32 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
 		}
 	}
 	return id, woken, nil
+}
+
+// A reply always uses the original author's saved binding, even when absent.
+// When an agent omits all recipient bindings, Post resolves each addressee
+// once under the policy lock. Delivery retries use the stored decision.
+func (d draft) wakeBinding(ctx context.Context, tx *store.Tx, policy *modelpolicy.Service, agentID string) (*webv1.ModelContinuationBinding, error) {
+	if d.replyTo != nil && d.replyTo.Author != nil && *d.replyTo.Author == agentID {
+		return policy.PostAuthor(ctx, tx, d.replyTo.ID)
+	}
+	if d.author != nil && len(d.continuations) == 0 {
+		binding, err := policy.Binding(ctx, tx, agentID)
+		if errors.Is(err, modelpolicy.ErrAssignment) {
+			return nil, nil // SaveWake records the refusal and preserves the post.
+		}
+		return binding, err
+	}
+	var binding *webv1.ModelContinuationBinding
+	for _, candidate := range d.continuations {
+		if candidate.GetRecipientAgentId() == agentID {
+			if binding != nil {
+				return nil, nil // Duplicate bindings are ambiguous.
+			}
+			binding = candidate
+		}
+	}
+	return binding, nil
 }
 
 // kindWords names the kinds of a post in the message that wakes an agent.

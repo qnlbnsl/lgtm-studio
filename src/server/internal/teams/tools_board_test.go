@@ -42,6 +42,11 @@ func newBoardToolsFixture(t *testing.T, workers *fakeWorkers) toolsFixture {
 		t.Fatal("The fixture store could not open.")
 	}
 	t.Cleanup(db.Close)
+	return boardToolsFixtureOn(t, db, workers)
+}
+
+func boardToolsFixtureOn(t *testing.T, db *store.Store, workers *fakeWorkers) toolsFixture {
+	t.Helper()
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
 CREATE TABLE projects (id text PRIMARY KEY, repository_id text NOT NULL, machine_id text NOT NULL, lead_agent_id text NOT NULL,
@@ -50,7 +55,7 @@ CREATE TABLE agents (id text PRIMARY KEY, project_id text NOT NULL, machine_id t
     role text NOT NULL, started_by_agent_id text, harness text NOT NULL, model_id text, effort_id text, state text NOT NULL)`); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO projects VALUES ('p1', 'r1', $1, $2)", testMachine, testLead); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO projects (id, repository_id, machine_id, lead_agent_id) VALUES ('p1', 'r1', $1, $2)", testMachine, testLead); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `
