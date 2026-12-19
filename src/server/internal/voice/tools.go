@@ -23,19 +23,23 @@ func toolDescriptions() []*v.ToolDescription {
 		if len(fields) > 0 {
 			schema["required"] = fields
 		}
+		if name == "list_leads" {
+			props["team_number"] = packet{"type": "integer", "minimum": 1, "maximum": 2147483647}
+			props["after_ref"] = packet{"type": "string"}
+		}
 		if name == "read_messages" {
 			props["limit"] = packet{"type": "integer", "minimum": 1, "maximum": 8}
 		}
 		data, _ := json.Marshal(schema)
 		out = append(out, &v.ToolDescription{Name: name, Description: description, InputSchemaJson: string(data)})
 	}
-	add("list_leads", "Find lead references. The current lead is current. Use the same references for threads.")
+	add("list_leads", "Find lead and thread references. Filter by team_number for a numbered team. Continue with after_ref and the same filter if more results remain. Current speaker is current.")
 	add("get_status", "Check whether a lead is working or idle right now. Use current for the active lead.", "lead_ref")
 	add("read_messages", "Only when the owner explicitly requests chat history or evidence, retrieve messages with their citation references. Never infer a new answer from history.", "thread_ref")
 	add("show_message", "Show the owner one cited message without switching speakers.", "message_ref")
 	add("consult_lead", "Send the active lead a fresh question for a spoken answer. Use lead_ref current for explanations, reasons, progress details and follow-ups. Never use this for instructions to do work.", "lead_ref", "question")
 	add("send_instruction", "Send an explicit instruction to start or change work to the selected lead. Use consult_lead for questions, including requests to ask why something happened.", "lead_ref", "text")
-	add("handoff", "Switch speakers only when the owner asks to talk to a specific lead.", "lead_ref")
+	add("handoff", "Switch to a specific repository, project or team lead by reference. For a team number shared by projects, ask which project first. Never guess a reference.", "lead_ref")
 	add("return_to_lead", "Return to the previous speaker on request.")
 	add("end_call", "End this voice call only when the owner explicitly asks to hang up or end the call.")
 	return out
@@ -86,13 +90,53 @@ func (h *tools) target(ref string) *lead {
 	return nil
 }
 func (h *tools) directory() string {
+	return h.leadList(&v.ListLeads{})
+}
+
+// Count the entire authorized set before paging. A duplicate on another
+// page still requires clarification, even if only one match is visible.
+func (h *tools) leadList(filter *v.ListLeads) string {
+	counts := make(map[int]int)
+	names := make(map[string]int)
+	alias := func(l lead) string { return strings.ToLower(strings.TrimSpace(l.teamName)) }
+	for _, l := range h.leads {
+		counts[l.teamNumber]++
+		if l.teamNumber > 0 {
+			names[alias(l)]++
+		}
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Current speaker: %q (%s, ref current).", h.current.title, h.current.level)
+	after := filter.GetAfterRef()
+	last := ""
 	for _, l := range h.leads {
-		if b.Len() > 4000 {
+		if n := filter.GetTeamNumber(); n != 0 && uint32(l.teamNumber) != n {
+			continue
+		}
+		if after != "" {
+			if h.reference(l) == after {
+				after = ""
+			}
+			continue
+		}
+		if last != "" && b.Len() > 4000 {
+			fmt.Fprintf(&b, "\nMore leads available. Continue list_leads with after_ref %s and the same filter.", last)
 			break
 		}
-		fmt.Fprintf(&b, "\n%s %q ref %s", l.level, l.title, h.reference(l))
+		last = h.reference(l)
+		fmt.Fprintf(&b, "\n%s %q ref %s", l.level, l.title, last)
+		if l.teamNumber > 0 && counts[l.teamNumber] > 1 {
+			b.WriteString(" (shared number, ask which project if unspecified)")
+		}
+		if l.teamNumber > 0 && names[alias(l)] > 1 {
+			b.WriteString(" (shared name, ask for team number or project if unspecified)")
+		}
+	}
+	if after != "" {
+		return "That reference has expired. Refresh list_leads without after_ref."
+	}
+	if last == "" {
+		b.WriteString("\nNo matching destinations are currently reachable.")
 	}
 	return b.String()
 }
@@ -148,7 +192,7 @@ func (h *tools) execute(ctx context.Context, db *store.Store, call *v.ToolCall, 
 	case *v.ToolCall_EndCall:
 		return "Ending the voice call.", &web.VoiceProposal{Kind: "end_call"}
 	case *v.ToolCall_ListLeads:
-		return h.directory(), nil
+		return h.leadList(op.ListLeads), nil
 	case *v.ToolCall_GetStatus:
 		if l := h.target(op.GetStatus.LeadRef); l != nil {
 			return fmt.Sprintf("%q is %s.", l.title, l.state), nil

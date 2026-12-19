@@ -17,9 +17,19 @@ function talk(addon: Addon) {
 }
 
 type Speaker = { id: string; name: string; voice: string };
+type ChatLevel = 'studio' | 'repository' | 'project';
+type Navigate = (lead: Agent, path: string) => void;
 type Target = {
-  scope: SessionScope; agent: Agent; level: 'studio' | 'repository' | 'project'; viewport: { current: HTMLDivElement | null };
+  scope: SessionScope; agent: Agent; level: ChatLevel | 'team'; viewport: { current: HTMLDivElement | null };
 };
+export function voiceLevelFor(role: Agent['role'], chatLevel?: ChatLevel): Target['level'] | undefined {
+  switch (role) {
+    case 'chat': return chatLevel;
+    case 'repository-agent': return 'repository';
+    case 'project-lead': return 'project';
+    case 'team-lead': return 'team';
+  }
+}
 type Voice = { target?: Target | undefined; live: boolean; open: (target: Target) => void; close: () => void };
 const VoiceContext = createContext<Voice | undefined>(undefined);
 // A lost voice connection must not turn a retry into a second instruction.
@@ -60,7 +70,7 @@ export function useVoiceDecisions(agentId: string) {
 
 // The signed-in page owns one call. Navigating to another chat must neither
 // close the microphone nor change which lead receives a spoken question.
-export function VoiceHost({ s, children }: { s: State; children?: ComponentChildren }) {
+export function VoiceHost({ s, children, onNavigate }: { s: State; children?: ComponentChildren; onNavigate: Navigate }) {
   const [target, open] = useState<Target>();
   const [live, setLive] = useState(false);
   const offered = target ? providers() : [];
@@ -70,7 +80,7 @@ export function VoiceHost({ s, children }: { s: State; children?: ComponentChild
   }, [target, offered.length]);
   return <VoiceContext.Provider value={{ target, live, open, close }}>
     {children}
-    {target && !!offered.length && <Controls {...target} s={s} offered={offered} dismiss={close} setLive={setLive} />}
+    {target && !!offered.length && <Controls {...target} s={s} offered={offered} dismiss={close} setLive={setLive} onNavigate={onNavigate} />}
   </VoiceContext.Provider>;
 }
 
@@ -125,16 +135,22 @@ function agentById(id: string) {
 }
 
 // The page follows the lead that speaks.
-function showLead(id: string) {
+function showLead(id: string, onNavigate: Navigate) {
   const shown = shownAnchor();
   if (shown && anchors.get(shown) === id) return;
   const lead = agentById(id);
-  if (lead) go(routeForAgent(store.state, lead));
+  if (!lead) return;
+  const path = routeForAgent(store.state, lead);
+  onNavigate(lead, path);
+  // The speaker determines the agent. A pinned team from the old view cannot override it.
+  go(path, { preserveLead: false });
 }
 
-function Controls({ scope, agent, viewport, offered, dismiss, setLive }: Target & {
-  s: State; offered: Addon[]; dismiss: () => void; setLive: (live: boolean) => void;
+function Controls({ s, scope, agent, level, viewport, offered, dismiss, setLive, onNavigate }: Target & {
+  s: State; offered: Addon[]; dismiss: () => void; setLive: (live: boolean) => void; onNavigate: Navigate;
 }) {
+  const team = level === 'team' && s.teams.find(t => t.project === agent.project && t.lead === agent.id);
+  const name = team ? [team.name || agent.name, s.projects.find(p => p.id === agent.project)?.name].filter(Boolean).join(' · ') : agent.name;
   const [expanded, expand] = useState(false);
   const [selected, select] = useState(offered[0]!.id);
   const provider = offered.find(a => a.id === selected) ?? offered[0]!;
@@ -227,7 +243,7 @@ function Controls({ scope, agent, viewport, offered, dismiss, setLive }: Target 
       setDecisions([]);
       show(undefined);
       pending(false);
-      showLead(person.id);
+      showLead(person.id, onNavigate);
     } else if (event.case === 'proposal') {
       const p = event.value;
       if (seen.current.has(p.proposalId) || !p.proposalId) return;
@@ -329,7 +345,7 @@ function Controls({ scope, agent, viewport, offered, dismiss, setLive }: Target 
     </div>}
     {busy ? <div class={cx('voice-bar', connecting && 'connecting')}>
       <span class="voice-wave" aria-hidden="true"><i /><i /><i /><i /><i /></span>
-      <button type="button" class="voice-who truncate" onClick={() => speaker && showLead(speaker.id)}>{speaker?.name ?? agent.name}</button>
+      <button type="button" class="voice-who truncate" onClick={() => speaker && showLead(speaker.id, onNavigate)}>{speaker?.name ?? name}</button>
       <span class="voice-status" role="status">{status}</span>
       <button ref={mic} type="button" class="voice-round" aria-pressed={muted} disabled={connecting}
         aria-label={muted ? t('voice.unmute') : t('voice.mute')} data-tip={muted ? t('voice.unmute') : t('voice.mute')} data-tip-side="top"
@@ -342,7 +358,7 @@ function Controls({ scope, agent, viewport, offered, dismiss, setLive }: Target 
       </button>
     </div> : <div class="voice-bar">
       <Icon name="audio-lines" size={15} class="voice-mark" />
-      <span class="voice-who truncate">{agent.name}</span>
+      <span class="voice-who truncate">{name}</span>
       {expanded && <>
         <select class="select" aria-label={t('voice.provider')} value={provider.id}
           onChange={e => { select(e.currentTarget.value); choose(''); warn(''); }}>
@@ -353,7 +369,7 @@ function Controls({ scope, agent, viewport, offered, dismiss, setLive }: Target 
           {talk(provider)!.voices.map(v => <option key={v} value={v}>{v}</option>)}
         </select>
       </>}
-      <button type="button" class="btn primary" onClick={() => start({ id: agent.id, name: agent.name, voice: '' }, [])}>
+      <button type="button" class="btn primary" onClick={() => start({ id: agent.id, name, voice: '' }, [])}>
         <Icon name="mic" size={14} />{t('voice.start')}
       </button>
       <button type="button" class="btn icon ghost voice-more" aria-expanded={expanded} aria-label={t('voice.settings')}

@@ -1,5 +1,5 @@
 import { SkippedImportLink } from './repository-import';
-import { VoiceButton } from './lead-voice';
+import { VoiceButton, voiceLevelFor } from './lead-voice';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { timestampMs } from '@bufbuild/protobuf/wkt';
 import { AgentFailureReason, AgentState, MessageOrigin, ThreadItemKind, ThreadNoteKind, ToolStatus, type Agent as AgentRecord, type Attachment as AttachmentRecord, type ThreadItem as AgentItem } from '@lgtm/api/agents';
@@ -384,8 +384,7 @@ function ImportTestDecision({ scope, project }: { scope: SessionScope; project: 
 }
 
 export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, hideComposer, chatLevel }: { chatLevel?: 'studio' | 'repository' | 'project' | undefined; s: State; agent: Agent; scope: SessionScope; project?: Project; readOnly?: boolean; focusId?: string; hideComposer?: boolean }) {
-  const voiceLevel = agent.role === 'chat' ? chatLevel : agent.role === 'repository-agent' ? 'repository' :
-    agent.role === 'project-lead' ? 'project' : undefined;
+  const voiceLevel = voiceLevelFor(agent.role, chatLevel);
   const importProject = project ?? s.projects.find(p => p.id === agent.project);
   const projectId = project?.id;
   const hasWork = !!projectId && workOffered();

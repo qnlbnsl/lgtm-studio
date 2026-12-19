@@ -505,6 +505,19 @@ export declare const ToolCallSchema: GenMessage<ToolCall>;
  * @generated from message lgtm.voice.v1.ListLeads
  */
 export declare type ListLeads = Message<"lgtm.voice.v1.ListLeads"> & {
+  /**
+   * Zero lists every reachable speaker. Team numbers are local to a project.
+   *
+   * @generated from field: uint32 team_number = 1;
+   */
+  teamNumber: number;
+
+  /**
+   * Continue after the last lead reference from the same filtered list.
+   *
+   * @generated from field: string after_ref = 2;
+   */
+  afterRef: string;
 };
 
 /**
