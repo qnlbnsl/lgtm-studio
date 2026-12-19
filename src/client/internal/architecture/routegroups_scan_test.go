@@ -2,6 +2,7 @@ package architecture
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -162,5 +163,137 @@ func TestAMapperOfTheSameNameInTwoApplicationsStaysWithItsOwn(t *testing.T) {
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf("the endpoints are %v, want %v", got, want)
+	}
+}
+
+// TestASPNETRoutesMatchWithoutRegardToCase checks that a website's request meets an ASP.NET Core
+// route whose spelling differs only in case, as ASP.NET Core routes it, while a Laravel route of
+// another case stays apart.
+func TestASPNETRoutesMatchWithoutRegardToCase(t *testing.T) {
+	root := smallCheckout(t, map[string]string{
+		"web/src/api.ts": `export async function showOrder(id: string) { return fetch(` + "`/api/Orders/${id}`" + `); }
+export async function items() { return fetch("/Stock/Items"); }
+`,
+		"web/package.json": `{"name": "shop-web", "private": true}`,
+		"Shop.Api/Controllers/OrdersController.cs": `namespace Shop.Api.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+public class OrdersController : ControllerBase
+{
+    [HttpGet("{id}")]
+    public IActionResult Show(int id) => Ok();
+}
+`,
+		"stock/routes/web.php": `<?php
+Route::get('/stock/items', [ItemController::class, 'index']);
+`,
+	})
+	scan := scanFixture(t, root, Options{})
+	if endpoint, match := joined(t, scan, "showOrder"); endpoint == nil || endpoint.GetId() != "http GET /api/orders/:x" || match != matchPattern {
+		t.Errorf("showOrder reaches %v by %q", endpoint, match)
+	}
+	if endpoint, match := joined(t, scan, "items"); endpoint != nil || match != matchNone {
+		t.Errorf("a request of another case reaches the Laravel route %v by %q", endpoint, match)
+	}
+}
+
+// TestALaravelResourceMeetsARequest checks that a website's requests meet the actions of an API
+// resource in routes/api.php, under its default /api prefix.
+func TestALaravelResourceMeetsARequest(t *testing.T) {
+	root := smallCheckout(t, map[string]string{
+		"web/src/api.ts": `export async function renamePhoto(id: string) { return fetch(` + "`/api/photos/${id}`" + `, { method: "PATCH" }); }
+export async function addPhoto() { return fetch("/api/photos", { method: "POST" }); }
+`,
+		"web/package.json": `{"name": "shop-web", "private": true}`,
+		"routes/api.php": `<?php
+use Illuminate\Support\Facades\Route;
+
+Route::apiResource('photos', PhotoController::class);
+`,
+	})
+	scan := scanFixture(t, root, Options{})
+	for symbol, want := range map[string][2]string{
+		"renamePhoto": {"http PATCH /api/photos/:x", matchPattern},
+		"addPhoto":    {"http POST /api/photos", matchExact},
+	} {
+		if endpoint, match := joined(t, scan, symbol); endpoint == nil || endpoint.GetId() != want[0] || match != want[1] || endpoint.GetPath() != "routes/api.php" {
+			t.Errorf("%s reaches %v by %q, want %s by %s", symbol, endpoint, match, want[0], want[1])
+		}
+	}
+	if endpointOf(scan, "http GET /api/photos/create") != nil {
+		t.Error("the API resource has the create form")
+	}
+}
+
+// TestAControllerInheritsTheRoutesOfItsBase checks the actions of an abstract generic controller:
+// they appear in the file of each class that derives from it, under each of that class's
+// templates, and nowhere on their own. Two applications that each hold a base of the same name keep
+// the routes of their own base.
+func TestAControllerInheritsTheRoutesOfItsBase(t *testing.T) {
+	base := func(name, extra string) string {
+		return "namespace " + name + ".Base;\n\npublic abstract class CrudController<T> : ControllerBase\n{\n    [HttpGet]\n    public IActionResult List() => Ok();\n\n    [HttpGet(\"{id}\")]\n    public IActionResult Get(int id) => Ok();\n" + extra + "}\n"
+	}
+	root := smallCheckout(t, map[string]string{
+		"web/src/api.ts": `export async function showOrder(id: string) { return fetch(` + "`/api/orders/${id}`" + `); }
+export async function stock() { return fetch("/api/v2/stock"); }
+export async function archive(id: string) { return fetch(` + "`/beta/notes/${id}/archive`" + `, { method: "POST" }); }
+`,
+		"web/package.json":             `{"name": "shop-web", "private": true}`,
+		"Alpha/Alpha.csproj":           `<Project Sdk="Microsoft.NET.Sdk.Web"></Project>`,
+		"Alpha/Base/CrudController.cs": base("Alpha", ""),
+		"Alpha/Controllers/OrdersController.cs": `using Alpha.Base;
+namespace Alpha.Controllers;
+
+[Route("api/orders")]
+public class OrdersController : CrudController<Order>
+{
+}
+`,
+		"Alpha/Controllers/StockController.cs": `using Alpha.Base;
+namespace Alpha.Controllers;
+
+[Route("api/stock")]
+[Route("api/v2/stock")]
+public class StockController : CrudController<Stock>
+{
+}
+`,
+		"Beta/Beta.csproj":            `<Project Sdk="Microsoft.NET.Sdk.Web"></Project>`,
+		"Beta/Base/CrudController.cs": base("Beta", "\n    [HttpPost(\"{id}/archive\")]\n    public IActionResult Archive(int id) => Ok();\n"),
+		"Beta/Controllers/NotesController.cs": `namespace Beta.Controllers;
+
+[Route("beta/notes")]
+public class NotesController : Beta.Base.CrudController<Note>
+{
+}
+`,
+	})
+	scan := scanFixture(t, root, Options{})
+	for _, test := range []struct{ symbol, id, path string }{
+		{"showOrder", "http GET /api/orders/:x", "Alpha/Controllers/OrdersController.cs"},
+		{"stock", "http GET /api/v2/stock", "Alpha/Controllers/StockController.cs"},
+		{"archive", "http POST /beta/notes/:x/archive", "Beta/Controllers/NotesController.cs"},
+	} {
+		if endpoint, _ := joined(t, scan, test.symbol); endpoint == nil || endpoint.GetId() != test.id || endpoint.GetPath() != test.path {
+			t.Errorf("%s reaches %v, want %s in %s", test.symbol, endpoint, test.id, test.path)
+		}
+	}
+	var ids []string
+	for _, endpoint := range scan.GetEndpoints() {
+		ids = append(ids, endpoint.GetId())
+		if strings.HasSuffix(endpoint.GetPath(), "CrudController.cs") || endpoint.GetAddress() == "/" || endpoint.GetAddress() == "/:x" {
+			t.Errorf("the base answers %s in %s", endpoint.GetId(), endpoint.GetPath())
+		}
+	}
+	for _, id := range []string{"http GET /api/stock", "http GET /api/stock/:x", "http GET /api/v2/stock/:x", "http GET /api/orders", "http GET /beta/notes"} {
+		if !slices.Contains(ids, id) {
+			t.Errorf("%s is missing; the endpoints are %q", id, ids)
+		}
+	}
+	for _, id := range []string{"http POST /api/orders/:x/archive", "http POST /api/stock/:x/archive"} {
+		if slices.Contains(ids, id) {
+			t.Errorf("Alpha's controllers took %s from the base of Beta", id)
+		}
 	}
 }
