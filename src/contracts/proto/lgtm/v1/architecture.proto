@@ -58,6 +58,8 @@ service ArchitectureService {
   rpc AskArchitecture(AskArchitectureRequest) returns (AskArchitectureResponse);
   // ExportArchitecture streams a saved graph as one file.
   rpc ExportArchitecture(ExportArchitectureRequest) returns (stream ExportArchitectureResponse);
+  // Lets the leads and builders of the repository's teams read its newest saved map, or stops them.
+  rpc SetArchitectureMapForAgents(SetArchitectureMapForAgentsRequest) returns (SetArchitectureMapForAgentsResponse);
 }
 
 // ArchitectureJobState is where a job stands.
@@ -464,7 +466,17 @@ message ArchitectureState {
   repeated ArchitectureAnswer answers = 7;
   // The earlier graphs, newest first, at most 10.
   repeated ArchitectureGraphInfo history = 8;
+  // True when the owner lets the leads and builders of the repository's teams read its newest saved
+  // map with map_find, map_show and map_path. Off until the owner turns it on.
+  bool map_for_agents = 9;
 }
+
+message SetArchitectureMapForAgentsRequest {
+  string repository_id = 1;
+  bool on = 2;
+}
+
+message SetArchitectureMapForAgentsResponse {}
 
 message WatchArchitectureRequest {
   string repository_id = 1;

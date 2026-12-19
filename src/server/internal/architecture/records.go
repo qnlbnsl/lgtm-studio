@@ -95,6 +95,8 @@ type repoRow struct {
 	freshness          []byte
 	freshnessGraphID   string
 	discardPlans       bool
+	// mapForAgents is the owner's consent that team agents read the newest saved map.
+	mapForAgents bool
 }
 
 func (r repoRow) choice() AgentChoice {
@@ -110,12 +112,12 @@ func (r repoRow) historical(ctx context.Context, q querier) (bool, error) {
 }
 
 const repoColumns = `repository_id, chat_id, agent_id, client_id, harness, sign_in_id, model_id, effort_id,
-    corrections_version, freshness, freshness_graph_id, discard_plans, question_graph_id`
+    corrections_version, freshness, freshness_graph_id, discard_plans, question_graph_id, map_for_agents`
 
 func scanRepo(row pgx.Row) (repoRow, error) {
 	var r repoRow
 	err := row.Scan(&r.repositoryID, &r.chatID, &r.agentID, &r.clientID, &r.harness, &r.signInID, &r.modelID,
-		&r.effortID, &r.correctionsVersion, &r.freshness, &r.freshnessGraphID, &r.discardPlans, &r.questionGraphID)
+		&r.effortID, &r.correctionsVersion, &r.freshness, &r.freshnessGraphID, &r.discardPlans, &r.questionGraphID, &r.mapForAgents)
 	return r, err
 }
 

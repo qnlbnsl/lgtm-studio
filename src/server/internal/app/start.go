@@ -750,6 +750,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// route sends the calls of its eight tools to the Architecture part.
 	architectureService.SetConversations(chats.NewArchitectureConversations(agentService))
 	tools.SetArchitecture(architectureService.CallTool)
+	tools.SetMapLookup(architectureService.MapLookup)
 	st.workers.Go(func() { architectureService.Run(st.life) })
 	// Stage 2, part 9, sprint F: the action files of projects and repositories run on their
 	// machines, one at a time on each machine, started by the owner, an agent or a trigger.

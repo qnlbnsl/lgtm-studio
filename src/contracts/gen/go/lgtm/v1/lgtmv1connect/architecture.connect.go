@@ -90,6 +90,9 @@ const (
 	// ArchitectureServiceExportArchitectureProcedure is the fully-qualified name of the
 	// ArchitectureService's ExportArchitecture RPC.
 	ArchitectureServiceExportArchitectureProcedure = "/lgtm.v1.ArchitectureService/ExportArchitecture"
+	// ArchitectureServiceSetArchitectureMapForAgentsProcedure is the fully-qualified name of the
+	// ArchitectureService's SetArchitectureMapForAgents RPC.
+	ArchitectureServiceSetArchitectureMapForAgentsProcedure = "/lgtm.v1.ArchitectureService/SetArchitectureMapForAgents"
 )
 
 // ArchitectureServiceClient is a client for the lgtm.v1.ArchitectureService service.
@@ -127,6 +130,8 @@ type ArchitectureServiceClient interface {
 	AskArchitecture(context.Context, *connect.Request[v1.AskArchitectureRequest]) (*connect.Response[v1.AskArchitectureResponse], error)
 	// ExportArchitecture streams a saved graph as one file.
 	ExportArchitecture(context.Context, *connect.Request[v1.ExportArchitectureRequest]) (*connect.ServerStreamForClient[v1.ExportArchitectureResponse], error)
+	// Lets the leads and builders of the repository's teams read its newest saved map, or stops them.
+	SetArchitectureMapForAgents(context.Context, *connect.Request[v1.SetArchitectureMapForAgentsRequest]) (*connect.Response[v1.SetArchitectureMapForAgentsResponse], error)
 }
 
 // NewArchitectureServiceClient constructs a client for the lgtm.v1.ArchitectureService service. By
@@ -224,6 +229,12 @@ func NewArchitectureServiceClient(httpClient connect.HTTPClient, baseURL string,
 			connect.WithSchema(architectureServiceMethods.ByName("ExportArchitecture")),
 			connect.WithClientOptions(opts...),
 		),
+		setArchitectureMapForAgents: connect.NewClient[v1.SetArchitectureMapForAgentsRequest, v1.SetArchitectureMapForAgentsResponse](
+			httpClient,
+			baseURL+ArchitectureServiceSetArchitectureMapForAgentsProcedure,
+			connect.WithSchema(architectureServiceMethods.ByName("SetArchitectureMapForAgents")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -243,6 +254,7 @@ type architectureServiceClient struct {
 	removeArchitectureCorrection *connect.Client[v1.RemoveArchitectureCorrectionRequest, v1.RemoveArchitectureCorrectionResponse]
 	askArchitecture              *connect.Client[v1.AskArchitectureRequest, v1.AskArchitectureResponse]
 	exportArchitecture           *connect.Client[v1.ExportArchitectureRequest, v1.ExportArchitectureResponse]
+	setArchitectureMapForAgents  *connect.Client[v1.SetArchitectureMapForAgentsRequest, v1.SetArchitectureMapForAgentsResponse]
 }
 
 // WatchArchitecture calls lgtm.v1.ArchitectureService.WatchArchitecture.
@@ -315,6 +327,11 @@ func (c *architectureServiceClient) ExportArchitecture(ctx context.Context, req 
 	return c.exportArchitecture.CallServerStream(ctx, req)
 }
 
+// SetArchitectureMapForAgents calls lgtm.v1.ArchitectureService.SetArchitectureMapForAgents.
+func (c *architectureServiceClient) SetArchitectureMapForAgents(ctx context.Context, req *connect.Request[v1.SetArchitectureMapForAgentsRequest]) (*connect.Response[v1.SetArchitectureMapForAgentsResponse], error) {
+	return c.setArchitectureMapForAgents.CallUnary(ctx, req)
+}
+
 // ArchitectureServiceHandler is an implementation of the lgtm.v1.ArchitectureService service.
 type ArchitectureServiceHandler interface {
 	// WatchArchitecture sends the state of one repository's Architecture, and again when it changes.
@@ -350,6 +367,8 @@ type ArchitectureServiceHandler interface {
 	AskArchitecture(context.Context, *connect.Request[v1.AskArchitectureRequest]) (*connect.Response[v1.AskArchitectureResponse], error)
 	// ExportArchitecture streams a saved graph as one file.
 	ExportArchitecture(context.Context, *connect.Request[v1.ExportArchitectureRequest], *connect.ServerStream[v1.ExportArchitectureResponse]) error
+	// Lets the leads and builders of the repository's teams read its newest saved map, or stops them.
+	SetArchitectureMapForAgents(context.Context, *connect.Request[v1.SetArchitectureMapForAgentsRequest]) (*connect.Response[v1.SetArchitectureMapForAgentsResponse], error)
 }
 
 // NewArchitectureServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -443,6 +462,12 @@ func NewArchitectureServiceHandler(svc ArchitectureServiceHandler, opts ...conne
 		connect.WithSchema(architectureServiceMethods.ByName("ExportArchitecture")),
 		connect.WithHandlerOptions(opts...),
 	)
+	architectureServiceSetArchitectureMapForAgentsHandler := connect.NewUnaryHandler(
+		ArchitectureServiceSetArchitectureMapForAgentsProcedure,
+		svc.SetArchitectureMapForAgents,
+		connect.WithSchema(architectureServiceMethods.ByName("SetArchitectureMapForAgents")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lgtm.v1.ArchitectureService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ArchitectureServiceWatchArchitectureProcedure:
@@ -473,6 +498,8 @@ func NewArchitectureServiceHandler(svc ArchitectureServiceHandler, opts ...conne
 			architectureServiceAskArchitectureHandler.ServeHTTP(w, r)
 		case ArchitectureServiceExportArchitectureProcedure:
 			architectureServiceExportArchitectureHandler.ServeHTTP(w, r)
+		case ArchitectureServiceSetArchitectureMapForAgentsProcedure:
+			architectureServiceSetArchitectureMapForAgentsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -536,4 +563,8 @@ func (UnimplementedArchitectureServiceHandler) AskArchitecture(context.Context, 
 
 func (UnimplementedArchitectureServiceHandler) ExportArchitecture(context.Context, *connect.Request[v1.ExportArchitectureRequest], *connect.ServerStream[v1.ExportArchitectureResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ArchitectureService.ExportArchitecture is not implemented"))
+}
+
+func (UnimplementedArchitectureServiceHandler) SetArchitectureMapForAgents(context.Context, *connect.Request[v1.SetArchitectureMapForAgentsRequest]) (*connect.Response[v1.SetArchitectureMapForAgentsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ArchitectureService.SetArchitectureMapForAgents is not implemented"))
 }

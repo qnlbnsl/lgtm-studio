@@ -668,6 +668,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		// A lead has LGTM Studio's tools, so the runner gives its session the tool server. The
 		// repository agent also has the tools for projects and the plan.
 		ToolSet: toolSet, ImportLead: handoff != nil,
+		// A lead, also an import lead, reads the saved Architecture map with the owner's consent.
+		MapTools: toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
 		// A work project's lead opens the folder without claiming it, and works in a new worktree.
 		WorktreeBranch: branch, WorktreeStartPoint: mergeTarget,
 	}

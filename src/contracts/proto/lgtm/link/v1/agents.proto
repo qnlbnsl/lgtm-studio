@@ -268,6 +268,9 @@ message StartAgent {
   string promotion_source_agent_id = 91;
   // Expose repository design registration to this import project or deliverable lead.
   bool import_lead = 92;
+  // Expose map_find, map_show and map_path, which read the newest saved Architecture map of the
+  // agent's repository with the owner's consent. True for a lead, a team lead and a builder only.
+  bool map_tools = 93;
 }
 
 // AgentRunMode is how the client runs a harness for one start. The interactive run mode slice.

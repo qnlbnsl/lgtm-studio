@@ -587,6 +587,8 @@ type withParts struct {
 	mockups      mockupTool
 	// architecture answers the tools of the dedicated Architecture agent (decision of 2026-12-15).
 	architecture architectureTool
+	// mapLookup answers the map tools of leads and builders (2026-12-18).
+	mapLookup mapLookupTool
 	// asks and grants are the Requests part's ask_owner and the Projects part's grants of a lead.
 	// Stage 2, part 9, sprint I.
 	asks   Asker
@@ -622,6 +624,23 @@ func (p *Part) SetArchitecture(answer architectureTool) {
 // record of workers of the application has it. A record without it knows no such agent.
 type architectureCaller interface {
 	CheckArchitectureTool(ctx context.Context, tx *store.Tx, machineID, agentID string, architectureTool bool) (bool, error)
+	MapToolRepository(ctx context.Context, tx *store.Tx, machineID, agentID string) (string, bool, error)
+}
+
+// MapToolRepository gives the record of workers of the application the check of the Agents part
+// for the map tools.
+func (a agentWorkers) MapToolRepository(ctx context.Context, tx *store.Tx, machineID, agentID string) (string, bool, error) {
+	return agents.MapToolRepository(ctx, tx, machineID, agentID)
+}
+
+// mapLookupTool answers one map tool for the repository that the Agents part resolved.
+type mapLookupTool func(context.Context, *store.Tx, string, *linkv1.ArchitectureToolRequest) (*linkv1.CallToolResponse, error)
+
+// SetMapLookup installs the Architecture part's answer to map_find, map_show and map_path.
+func (p *Part) SetMapLookup(answer mapLookupTool) {
+	parts := p.parts()
+	parts.mapLookup = answer
+	p.workers = parts
 }
 
 // CheckArchitectureTool gives the record of workers of the application the check of the Agents
@@ -633,6 +652,8 @@ func (a agentWorkers) CheckArchitectureTool(ctx context.Context, tx *store.Tx, m
 var (
 	errArchitectureMissing = errors.New("The Architecture service is not installed.")
 	architectureUnknown    = "Only the Architecture agent of a repository has the Architecture tools."
+	// mapNotYours refuses a map tool of any caller but a lead, a team lead or a builder.
+	mapNotYours = "Only a lead or a builder of a team can read the map of its repository."
 )
 
 // architectureRule applies the rule of the dedicated Architecture agent to one call. It returns a
@@ -650,12 +671,40 @@ func (p *Part) architectureRule(ctx context.Context, tx *store.Tx, machineID str
 		}
 		return nil, nil
 	}
-	_, err := checker.CheckArchitectureTool(ctx, tx, machineID, req.GetAgentId(), req.GetArchitecture() != nil)
+	marked, err := checker.CheckArchitectureTool(ctx, tx, machineID, req.GetAgentId(), req.GetArchitecture() != nil)
 	var refusal *agents.WorkerRefusal
 	if errors.As(err, &refusal) {
+		// Since 2026-12-18, a lead, a team lead or a builder may find, show and trace in the saved
+		// map of the repository of its own project, with the owner's consent. The Agents part
+		// resolves the repository from the caller, never from the request, and the Architecture
+		// part answers from the newest saved graph. Every other Architecture request stays refused.
+		if !marked && mapLookup(req.GetArchitecture()) {
+			repositoryID, ok, err := checker.MapToolRepository(ctx, tx, machineID, req.GetAgentId())
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				return refuse(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, mapNotYours)
+			}
+			answer := p.parts().mapLookup
+			if answer == nil {
+				return nil, connect.NewError(connect.CodeUnimplemented, errArchitectureMissing)
+			}
+			return answer(ctx, tx, repositoryID, req.GetArchitecture())
+		}
 		return refuse(refusal.Kind, refusal.Sentence)
 	}
 	return nil, err
+}
+
+// mapLookup reports whether a request is one of the three lookups of the map tools of team agents.
+func mapLookup(request *linkv1.ArchitectureToolRequest) bool {
+	switch request.GetLookup().GetKind() {
+	case linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_FIND, linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_SHOW,
+		linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_PATH:
+		return true
+	}
+	return false
 }
 
 // SetActions installs the part that answers run_action and read_action_run before the server serves.

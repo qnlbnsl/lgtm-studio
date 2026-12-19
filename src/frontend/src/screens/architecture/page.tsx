@@ -23,7 +23,7 @@ import {
 import { cx, FRAMED, go, Icon, parseRoute, persist, remember, store, swap, update, useKey, useMedia, useRoute } from '../../lib';
 import {
   ArchitectureExportFormat, askArchitecture, cancelAnalysis, exportArchitecture, graphReader, jobRunning, removeCorrection, saveCorrection,
-  sourcePath, startAnalysis, watchArchitecture, type BoardQuery, type ExportedFile,
+  setMapForAgents, sourcePath, startAnalysis, watchArchitecture, type BoardQuery, type ExportedFile,
 } from '../../server/architecture';
 import { captureSession, reason, type SessionScope } from '../../server/sync';
 import { t } from '../../texts';
@@ -689,6 +689,9 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
       items={[
         { id: 'json', icon: 'file-code', label: t('architecture.export.json'), hint: t('architecture.export.json_hint'), onSelect: () => exportAs(ArchitectureExportFormat.JSON, 'architecture.json') },
         { id: 'markdown', icon: 'file-text', label: t('architecture.export.markdown'), hint: t('architecture.export.markdown_hint'), onSelect: () => exportAs(ArchitectureExportFormat.MARKDOWN, 'architecture.md') },
+        { sep: true },
+        { id: 'agents', icon: 'bot', label: t('architecture.export.agents'), hint: t('architecture.export.agents_hint'), checked: state.mapForAgents,
+          onSelect: () => void setMapForAgents(scope, repositoryId, !state.mapForAgents).catch((e) => { if (alive.current) setNotice(reason(e)); }) },
       ]} />
     <button type="button" class="btn icon" aria-pressed={focus} aria-label={focus ? t('architecture.toolbar.leave_focus') : t('architecture.toolbar.focus')}
       onClick={() => update((st) => { st.ui.focus = !st.ui.focus; })}>

@@ -547,6 +547,9 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		// From stage 1 a worker has the tools of a worker: the tasks of the board and the posts.
 		ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER,
 	}
+	// Builders and team leads read the saved Architecture map with the owner's consent. Test writers
+	// and reviewers do not (owner's brief of 2026-12-18).
+	start.MapTools = mapToolRole(roleText)
 	if teamLead {
 		// A team lead has the tools of a lead, which the Teams part scopes to its team's sprints.
 		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
@@ -1354,6 +1357,8 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
 	folder.worker = role != "lead" && role != roleTeamLead
 	start.ImportLead = start.ImportLead && !folder.worker
 	folder.repository = folder.repository && role == "lead"
+	// Leads, team leads and builders read the saved Architecture map with the owner's consent.
+	start.MapTools = mapToolRole(role) && !folder.repository
 	group := agentID
 	if folder.worker {
 		folder.goal, group = valueOrBlank(task), *startedBy
@@ -1451,4 +1456,10 @@ func workerRejectedFor(r *webv1.ModelResolution, code webv1.ModelRejectionCode) 
 		}
 	}
 	return false
+}
+
+// mapToolRole reports whether an agent of the role gets map_find, map_show and map_path: a lead, a
+// team lead or a builder. The Architecture part checks the same roles on every call.
+func mapToolRole(role string) bool {
+	return role == "lead" || role == roleTeamLead || role == "builder"
 }

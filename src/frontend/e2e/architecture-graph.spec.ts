@@ -1275,3 +1275,24 @@ test('a screen plays what lies behind it: its request, the code that answers, an
   await expect(last.getByRole('button', { name: 'All on one board', ...exact })).toHaveAttribute('aria-pressed', 'false');
   expect(site.control.jobs()).toEqual([]);
 });
+
+test('the owner shares the saved map with leads and builders from the Export menu, and takes it back', async ({ page, site }) => {
+  await page.goto(site.page(repository));
+  await expect(card(page, 'a:web')).toBeVisible();
+  const share = async () => {
+    await toolbar(page).getByRole('button', { name: 'Export', ...exact }).click();
+    return page.getByRole('menuitemradio', { name: /Leads and builders read this map/ });
+  };
+  let item = await share();
+  await expect(item).toHaveAttribute('aria-checked', 'false');
+  await item.click();
+  // The consent belongs to the repository on the server, so another visit shows it too.
+  await page.reload();
+  await expect(card(page, 'a:web')).toBeVisible();
+  item = await share();
+  await expect(item).toHaveAttribute('aria-checked', 'true');
+  await item.click();
+  await page.reload();
+  await expect(card(page, 'a:web')).toBeVisible();
+  await expect(await share()).toHaveAttribute('aria-checked', 'false');
+});

@@ -358,7 +358,7 @@ func TestToolInventoryHasNoDrift(t *testing.T) {
 	offered := map[string]bool{}
 	for number := range linkv1.AgentToolSet_name {
 		set := linkv1.AgentToolSet(number)
-		for _, scope := range []toolScope{{toolSet: set}, {toolSet: set, repositoryChat: true}, {toolSet: set, importLead: true}} {
+		for _, scope := range []toolScope{{toolSet: set}, {toolSet: set, repositoryChat: true}, {toolSet: set, importLead: true}, {toolSet: set, mapTools: true}} {
 			names := scope.names()
 			for _, name := range names {
 				offered[name] = true

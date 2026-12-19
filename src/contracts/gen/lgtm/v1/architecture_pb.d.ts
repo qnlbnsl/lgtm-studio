@@ -888,6 +888,14 @@ export declare type ArchitectureState = Message<"lgtm.v1.ArchitectureState"> & {
    * @generated from field: repeated lgtm.v1.ArchitectureGraphInfo history = 8;
    */
   history: ArchitectureGraphInfo[];
+
+  /**
+   * True when the owner lets the leads and builders of the repository's teams read its newest saved
+   * map with map_find, map_show and map_path. Off until the owner turns it on.
+   *
+   * @generated from field: bool map_for_agents = 9;
+   */
+  mapForAgents: boolean;
 };
 
 /**
@@ -895,6 +903,39 @@ export declare type ArchitectureState = Message<"lgtm.v1.ArchitectureState"> & {
  * Use `create(ArchitectureStateSchema)` to create a new message.
  */
 export declare const ArchitectureStateSchema: GenMessage<ArchitectureState>;
+
+/**
+ * @generated from message lgtm.v1.SetArchitectureMapForAgentsRequest
+ */
+export declare type SetArchitectureMapForAgentsRequest = Message<"lgtm.v1.SetArchitectureMapForAgentsRequest"> & {
+  /**
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+
+  /**
+   * @generated from field: bool on = 2;
+   */
+  on: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.SetArchitectureMapForAgentsRequest.
+ * Use `create(SetArchitectureMapForAgentsRequestSchema)` to create a new message.
+ */
+export declare const SetArchitectureMapForAgentsRequestSchema: GenMessage<SetArchitectureMapForAgentsRequest>;
+
+/**
+ * @generated from message lgtm.v1.SetArchitectureMapForAgentsResponse
+ */
+export declare type SetArchitectureMapForAgentsResponse = Message<"lgtm.v1.SetArchitectureMapForAgentsResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.SetArchitectureMapForAgentsResponse.
+ * Use `create(SetArchitectureMapForAgentsResponseSchema)` to create a new message.
+ */
+export declare const SetArchitectureMapForAgentsResponseSchema: GenMessage<SetArchitectureMapForAgentsResponse>;
 
 /**
  * @generated from message lgtm.v1.WatchArchitectureRequest
@@ -4083,6 +4124,16 @@ export declare const ArchitectureService: GenService<{
     methodKind: "server_streaming";
     input: typeof ExportArchitectureRequestSchema;
     output: typeof ExportArchitectureResponseSchema;
+  },
+  /**
+   * Lets the leads and builders of the repository's teams read its newest saved map, or stops them.
+   *
+   * @generated from rpc lgtm.v1.ArchitectureService.SetArchitectureMapForAgents
+   */
+  setArchitectureMapForAgents: {
+    methodKind: "unary";
+    input: typeof SetArchitectureMapForAgentsRequestSchema;
+    output: typeof SetArchitectureMapForAgentsResponseSchema;
   },
 }>;
 

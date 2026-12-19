@@ -141,6 +141,12 @@ export async function cancelAnalysis(scope: SessionScope, jobId: string): Promis
   return (await keyed(scope, 'cancel:' + jobId, (options) => scope.clients.architecture.cancelArchitectureAnalysis({ jobId }, options))).job;
 }
 
+/** Lets the leads and builders of the repository's teams read its newest saved map, or stops them. */
+export async function setMapForAgents(scope: SessionScope, repositoryId: string, on: boolean): Promise<void> {
+  await keyed(scope, 'map-for-agents:' + JSON.stringify([repositoryId, on]),
+    (options) => scope.clients.architecture.setArchitectureMapForAgents({ repositoryId, on }, options));
+}
+
 /** Saves a correction of the person. An empty identifier makes a new one. */
 export async function saveCorrection(
   scope: SessionScope, repositoryId: string, correction: MessageInitShape<typeof ArchitectureCorrectionSchema>,

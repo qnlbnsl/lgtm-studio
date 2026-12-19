@@ -82,6 +82,8 @@ interface Repo {
   id: string; name: string; checkout?: unknown; clientId: string; clientName: string; model: () => GraphModel; fixture?: GraphFixture;
   graphs: Saved[]; job?: Job; plan?: Step[]; corrections: Correction[]; version: number; answers: Answer[]; chatId: string; agentId: string;
   head: string; changed: string[]; checkedAt: number; watchers: Set<() => void>; built: number;
+  // The owner's consent that leads and builders read the saved map with map_find, map_show and map_path.
+  mapForAgents: boolean;
 }
 interface Step { stage: Stage; activity: string; files?: number; tokens?: number; fail?: { kind: FailureKind; sentence: string }; described?: number }
 
@@ -152,7 +154,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
     if (!id) throw new ConnectError('Name the repository.', Code.InvalidArgument);
     repo = {
       id, name: known?.name ?? id, checkout: known?.checkout, clientId: known?.clientId ?? '', clientName: known?.clientName ?? '',
-      model: known?.model ?? fieldnotesModel, fixture: known?.fixture, graphs: [], corrections: [], version: 0, answers: [], chatId: '', agentId: '',
+      model: known?.model ?? fieldnotesModel, fixture: known?.fixture, graphs: [], corrections: [], version: 0, answers: [], chatId: '', agentId: '', mapForAgents: false,
       head: revisionOf(id + ':head:0'), changed: [], checkedAt: Date.now(), watchers: new Set(), built: 0,
     };
     repos.set(id, repo);
@@ -180,7 +182,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
   const infoOf = (saved: Saved) => ({ ...saved.reader().info(), ...saved.analysed });
   const stateOf = (repo: Repo) => ({
     repositoryId: repo.id, graph: repo.graphs[0] && infoOf(repo.graphs[0]), job: repo.job && { ...repo.job }, freshness: freshness(repo), chatId: repo.chatId, agentId: repo.agentId,
-    answers: repo.answers.slice(0, 8), history: repo.graphs.slice(1, 11).map(infoOf),
+    answers: repo.answers.slice(0, 8), history: repo.graphs.slice(1, 11).map(infoOf), mapForAgents: repo.mapForAgents,
   });
   const tell = (repo: Repo) => { for (const watcher of repo.watchers) watcher(); };
   const tellAll = () => { for (const repo of repos.values()) tell(repo); };
@@ -447,6 +449,15 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         if (!job) throw new ConnectError(`No job has the id "${req.jobId}".`, Code.NotFound);
         if (job.state === JobState.RUNNING) end(repos.get(job.repositoryId)!, job, JobState.CANCELLED, { activity: '', failure: FailureKind.UNSPECIFIED, failureSentence: '' });
         return out({ job: { ...job } });
+      },
+      setArchitectureMapForAgents(req, ctx) {
+        needSession(ctx);
+        needKey(ctx);
+        note('SetArchitectureMapForAgents', req.repositoryId);
+        const repo = repoOf(req.repositoryId);
+        repo.mapForAgents = req.on;
+        tell(repo);
+        return out({});
       },
       getArchitectureGraph(req, ctx) {
         needSession(ctx);

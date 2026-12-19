@@ -478,7 +478,7 @@ func TestBoardToolSchemas(t *testing.T) {
 		}
 	}
 	want := make(map[string]bool)
-	for _, names := range [][]string{wantLeadTools, wantWorkerTools, wantRepositoryTools, wantArchitectureTools} {
+	for _, names := range [][]string{wantLeadTools, wantWorkerTools, wantRepositoryTools, wantArchitectureTools, mapToolNames} {
 		for _, name := range names {
 			want[name] = true
 		}
@@ -491,7 +491,7 @@ func TestBoardToolSchemas(t *testing.T) {
 		delete(want, name)
 		// The eight Architecture tools share one arm of the contract, so no arm has their names.
 		// TestArchitectureToolSchemas checks their definitions.
-		if slices.Contains(wantProjectTools, name) || slices.Contains(wantArchitectureTools, name) {
+		if slices.Contains(wantProjectTools, name) || slices.Contains(wantArchitectureTools, name) || slices.Contains(mapToolNames, name) {
 			continue
 		}
 		field := request.Fields().ByName(protoreflect.Name(name))

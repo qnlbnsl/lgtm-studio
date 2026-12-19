@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -36,6 +37,61 @@ const (
 	architectureAnswerTool     = "architecture_answer"
 	architectureDescribeTool   = "architecture_describe"
 )
+
+// The names of the three map tools of a lead, a team lead and a builder. Since 2026-12-18 these
+// agents look things up in the newest saved Architecture map of their repository, with the owner's
+// consent. Each tool sends the lookup of the dedicated agent's tool of the same kind, and the
+// server answers it from the saved map only. They read no source and change nothing.
+const (
+	mapFindTool = "map_find"
+	mapShowTool = "map_show"
+	mapPathTool = "map_path"
+)
+
+// mapToolNames are the map tools, which only a start with map_tools offers.
+var mapToolNames = []string{mapFindTool, mapShowTool, mapPathTool}
+
+// mapToolLookups maps each map tool to the dedicated agent's tool whose arguments it takes.
+var mapToolLookups = map[string]string{mapFindTool: architectureFindTool, mapShowTool: architectureShowTool, mapPathTool: architecturePathTool}
+
+// mapToolLookup reports whether a request of a start with the map tools is one of their lookups.
+func mapToolLookup(request *linkv1.ArchitectureToolRequest) bool {
+	switch request.GetLookup().GetKind() {
+	case linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_FIND, linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_SHOW,
+		linkv1.ArchitectureLookupKind_ARCHITECTURE_LOOKUP_KIND_PATH:
+		return true
+	}
+	return false
+}
+
+// mapToolDefinitions returns the schemas of the map tools: the arguments of the dedicated agent's
+// tools of the same kind, with descriptions for an agent that works on the code.
+func mapToolDefinitions(architecture []toolSchema) []toolSchema {
+	descriptions := map[string]string{
+		mapFindTool: "Find files, named definitions, endpoints, stores, outside services and areas in the saved " +
+			"Architecture map of this repository whose name, path, address or description holds your words. Each " +
+			"match comes with its identifier, its kind, and its path and line. Use it before a wide search of the " +
+			"code. The answer says which commit the map was drawn at, and whether the checkout has changed since.",
+		mapShowTool: "Show one item of the saved Architecture map of this repository: what it is for, its named " +
+			"definitions, the endpoints that it answers, and its connections in both directions, each with a path " +
+			"and a line. Check the code of anything that you change, because the map can be older than the checkout.",
+		mapPathTool: "Trace a path of connections in the saved Architecture map of this repository from one item " +
+			"to another, for example from a screen to the request that it sends, the handler that answers and the " +
+			"table that it writes. The answer says so when the map shows no path.",
+	}
+	list := []toolSchema{}
+	for _, name := range mapToolNames {
+		for _, schema := range architecture {
+			if schema.name != mapToolLookups[name] {
+				continue
+			}
+			copied := maps.Clone(schema.schema)
+			copied["description"] = descriptions[name]
+			list = append(list, toolSchema{name: name, schema: copied})
+		}
+	}
+	return list
+}
 
 // architectureDescribeBatch bounds one call of architecture_describe. The server checks it again.
 const architectureDescribeBatch = 40

@@ -401,6 +401,8 @@ WHERE c.action = 'start_agent' AND a.id = $1 AND c.machine_id = $2 AND c.outcome
 		OpeningTurn: 1,
 		// From sprint 7 a lead's start offers LGTM Studio's tools.
 		ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
+		// Since 2026-12-18 a lead may read the saved Architecture map with the owner's consent.
+		MapTools: true,
 		// From stage 1 a work project's lead starts in a new worktree on the project's branch.
 		WorktreeBranch: new(branch), WorktreeStartPoint: new(mergeTarget),
 	}
