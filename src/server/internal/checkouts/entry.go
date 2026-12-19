@@ -10,9 +10,13 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-type startImport func(context.Context, *store.Tx, string, string, string, string, string, string, *web.ImportLeadChoice) (string, error)
+type startImport func(context.Context, *store.Tx, string, string, string, string, string, string, *web.ImportLeadChoice, []string) (string, error)
 
-func (s *Service) SetStartImport(start startImport) { s.startImport = start }
+type stageImport func(context.Context, *store.Tx, string, *string, []string, []string, string) error
+
+func (s *Service) SetStartImport(start startImport, stage stageImport) {
+	s.startImport, s.stageImport = start, stage
+}
 
 const setupBranch = "lgtm-studio-import"
 
@@ -27,11 +31,15 @@ func setupWriteError(err error) error {
 	return publicerr.OrUnreachable(err)
 }
 
-func (s *fileService) directSetup(ctx context.Context, operation call, repo, request string, m *web.RepositorySetupRequest, out *web.RepositorySetupResponse) (*connect.Response[web.RepositorySetupResponse], error) {
+func (s *fileService) directSetup(ctx context.Context, operation call, repo, request string, m *web.RepositorySetupRequest, out *web.RepositorySetupResponse, definition *string) (*connect.Response[web.RepositorySetupResponse], error) {
 	inv := out.Inventory
 	folder := m.Checkout.GetFolderId()
 	skip := m.Action == "skip_import"
-	if !out.DirectImport || m.ExpectedBranch == nil || inv.Branch == "" || inv.Branch == setupBranch || inv.Summary != "" && !inv.BasicSetup || skip && inv.BasicSetup {
+	targeted := len(m.ImportParts) > 0
+	if targeted && (!inv.TargetedImport || inv.BasicSetup || inv.Summary == "" || inv.Changed || !objectName.MatchString(inv.Source)) {
+		return nil, setupChanged()
+	}
+	if !out.DirectImport || m.ExpectedBranch == nil || inv.Branch == "" || inv.Branch == setupBranch || inv.Summary != "" && !inv.BasicSetup && !targeted || skip && inv.BasicSetup {
 		return nil, refuse(connect.CodeFailedPrecondition, "Select the original branch and refresh the setup check.")
 	}
 	if m.Action == "merge_basic" {
@@ -76,11 +84,11 @@ func (s *fileService) directSetup(ctx context.Context, operation call, repo, req
 			return nil, refuse(connect.CodeFailedPrecondition, "Finish saving the basic setup first.")
 		}
 	}
-	if out.State != "" && !(out.State == "ready" && (reserved || inv.BasicSetup)) {
+	if out.State != "" && !(out.State == "ready" && (reserved || inv.BasicSetup || targeted)) {
 		return nil, setupChanged()
 	}
 	recoverSkip := skip && reserved
-	reuseSetup := !skip && ((reserved || inv.BasicSetup) && inv.ImportTip == point ||
+	reuseSetup := !skip && (targeted && inv.TargetedImport || (reserved || inv.BasicSetup || targeted) && inv.ImportTip == point ||
 		reserved && inv.BasicSetup && inv.ImportTip == out.Commit && out.BasicBranch == inv.Branch)
 	if inv.ImportTip != "" && !recoverSkip && !reuseSetup {
 		return nil, refuse(connect.CodeAlreadyExists, "The import branch already contains other work.")
@@ -107,8 +115,18 @@ func (s *fileService) directSetup(ctx context.Context, operation call, repo, req
 			if skip {
 				return nil
 			}
-			out.ActiveImportProjectId, err = s.startImport(ctx, tx, repo, folder, out.MachineId, request, inv.Branch, point, m.ImportLead)
+			out.ActiveImportProjectId, err = s.startImport(ctx, tx, repo, folder, out.MachineId, request, inv.Branch, point, m.ImportLead, m.ImportParts)
+			if err == nil {
+				var source string
+				if targeted {
+					source = inv.Source
+				}
+				err = s.stageImport(ctx, tx, out.ActiveImportProjectId, definition, inv.TestMarkers, m.ImportParts, source)
+			}
 			var previous string
+			if targeted && inv.ImportTip == inv.Head {
+				previous = inv.ImportTip
+			}
 			if err == nil && reserved {
 				// A late push result must not affect the new project.
 				tag, err := tx.Exec(ctx, "DELETE FROM basic_import_delivery WHERE repository_id=$1 AND state NOT IN ('pushing','merging') AND local_commit=$2", repo, out.Commit)

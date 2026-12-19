@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+
 	"slices"
 	"sort"
 	"strings"
@@ -241,6 +242,17 @@ func (b *Board) SetImportDelivery(check func(context.Context, *store.Tx, string,
 	b.publishImport = publish
 }
 
+func (b *Board) SetImportSettings(f func(context.Context, *store.Tx, string) error) {
+	b.importSettings = f
+}
+
+func (b *Board) promoteSettings(ctx context.Context, tx *store.Tx, id string) error {
+	if b.importSettings == nil {
+		return nil
+	}
+	return b.importSettings(ctx, tx, id)
+}
+
 func (b *Board) SetLocalImportDelivery(deliver func(context.Context, *store.Tx, string, string) (bool, error)) {
 	b.deliverLocal = deliver
 }
@@ -293,6 +305,9 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 	if next == "delivery" {
 		if local && b.deliverLocal != nil {
 			out.localMerged, err = b.deliverLocal(ctx, tx, p.ID, head)
+			if err == nil && out.localMerged {
+				err = b.promoteSettings(ctx, tx, p.ID)
+			}
 			if err != nil {
 				return err
 			}
@@ -334,7 +349,7 @@ func (b *Board) checkDelivery(ctx context.Context, tx *store.Tx, p project, stag
 			return refuse("The verified import is safe on its branch. Reconnect the original machine and check that the original local base is clean, unchanged and has no remote.")
 		}
 		out.text = "Merged the verified local import at " + head
-		return nil
+		return b.promoteSettings(ctx, tx, p.ID)
 	}
 	if next == "publishing" {
 		if b.publishImport == nil {
@@ -381,6 +396,9 @@ func (b *Board) ImportPublished(ctx context.Context, tx *store.Tx, id, commit st
 		return err
 	}
 	if auto {
+		if err := b.promoteSettings(ctx, tx, id); err != nil {
+			return err
+		}
 		return b.moveProject(ctx, tx, p, stage, w, workflow.Phase(w, "handover"), output{confirmed: true, text: "GitHub merged the import at " + commit}, "GitHub merged the verified import. The original checkout was left alone.")
 	}
 	return b.moveProject(ctx, tx, p, stage, w, workflow.Phase(w, "handover"), output{confirmed: true, text: "Pull request opened for " + commit}, "Studio opened the import pull request. Merge approval remains separate.")

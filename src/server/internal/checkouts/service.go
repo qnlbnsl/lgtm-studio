@@ -41,6 +41,7 @@ type Service struct {
 	basicGitHub    basicGitHub
 	importAssets   importAssets
 	startImport    startImport
+	stageImport    stageImport
 	registerTests  registerTests
 	modelPolicy    *modelpolicy.Service
 	store          *store.Store

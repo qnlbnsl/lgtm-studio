@@ -23,15 +23,28 @@ const setupPath = ".lgtm/studio.json"
 
 // Portable data, never a command, an account, a server address or a machine ID.
 type setupDocument struct {
-	Basic   bool     `json:"basic,omitempty"`
-	Version int      `json:"version"`
-	Summary string   `json:"summary"`
-	Source  string   `json:"source"`
-	Design  string   `json:"design,omitempty"`
-	Screens []string `json:"screens,omitempty"`
+	Objects  map[string]string `json:"objects,omitempty"`
+	Deferred []string          `json:"deferred,omitempty"`
+	Index    json.RawMessage   `json:"assets,omitempty"`
+	Basic    bool              `json:"basic,omitempty"`
+	Version  int               `json:"version"`
+	Summary  string            `json:"summary"`
+	Source   string            `json:"source"`
+	Design   string            `json:"design,omitempty"`
+	Screens  []string          `json:"screens,omitempty"`
 }
 
 func validSetup(d setupDocument) bool {
+	if len(d.Deferred) > 6 || len(d.Index) > 384<<10 {
+		return false
+	}
+	for _, part := range d.Deferred {
+		switch part {
+		case "guide", "architecture", "interface", "dependencies", "tests", "design":
+		default:
+			return false
+		}
+	}
 	if d.Version != 1 || strings.TrimSpace(d.Summary) == "" || len(d.Summary) > 16384 || !utf8.ValidString(d.Summary) || strings.ContainsRune(d.Summary, 0) || !validObjectName(d.Source) || len(d.Screens) > 64 {
 		return false
 	}
@@ -119,14 +132,14 @@ func (c *Checkout) readCommittedSetup(ctx context.Context, inv *web.RepositoryIn
 		}
 		tree = fields[2]
 	}
-	b, code, err := gitRun(ctx, c.git, c.Path, nil, 32768, "cat-file", "blob", tree)
+	b, code, err := gitRun(ctx, c.git, c.Path, nil, setupLimit, "cat-file", "blob", tree)
 	if err != nil || code != 0 {
 		return unreadable
 	}
 	var header struct {
 		Version int `json:"version"`
 	}
-	if len(b) > 32768 || !utf8.Valid(b) || json.Unmarshal(b, &header) != nil {
+	if len(b) > setupLimit || !utf8.Valid(b) || json.Unmarshal(b, &header) != nil {
 		return invalid
 	}
 	if header.Version > 1 {
@@ -140,6 +153,9 @@ func (c *Checkout) readCommittedSetup(ctx context.Context, inv *web.RepositoryIn
 	}
 	inv.BasicSetup = d.Basic
 	inv.Summary, inv.Source, inv.Design, inv.Screens = d.Summary, d.Source, d.Design, d.Screens
+	if !c.verifyMemory(ctx, inv, d) {
+		return invalid
+	}
 	return web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID
 }
 
@@ -185,8 +201,30 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 			return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_OTHER, "Choose a tracked design or screen and a shorter summary.")
 		}
 	}
+	if automatic && (req.RequireGuide || len(req.AssetPaths) > 0) {
+		paths := slices.Clone(req.AssetPaths)
+		if req.RequireGuide {
+			paths = append(paths, guideFile)
+		}
+		objects, ok := c.importObjects(ctx, req.Head, paths)
+		if !ok {
+			return nil, readOnly()
+		}
+		for _, p := range paths {
+			if objects[p] == "" {
+				return nil, readOnly()
+			}
+		}
+		d.Objects = objects
+		d.Index = req.AssetIndex
+		d.Deferred = req.DeferredParts
+		check := &web.RepositoryInventory{Head: req.Head}
+		if !validSetup(d) || !c.verifyMemory(ctx, check, d) || req.RequireGuide && check.RepositoryGuide == "" {
+			return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_OTHER, "Commit a nonempty repository guide of at most 16 KiB and verify the recorded paths.")
+		}
+	}
 	data, err := json.MarshalIndent(d, "", "  ")
-	if err != nil || len(data) >= 32768 {
+	if err != nil || len(data) >= setupLimit {
 		return nil, refuse(link.CallErrorKind_CALL_ERROR_KIND_OTHER, "Choose a tracked design or screen and a shorter summary.")
 	}
 	data = append(data, '\n')
@@ -201,14 +239,14 @@ func (c *Checkout) CommitSetup(ctx context.Context, req *link.CommitSetup) (*lin
 	if automatic && req.ImportBranch == importBranch {
 		prior := &web.RepositoryInventory{Head: req.Head}
 		c.readSetup(ctx, prior)
-		if prior.BasicSetup {
+		if prior.BasicSetup || req.PreviousSetupSource != "" && prior.Source == req.PreviousSetupSource && prior.Summary != "" && !prior.Invalid {
 			// Git status can miss an assume-unchanged entry. Check the actual
 			// file against the selected commit before replacing it atomically.
 			info, err := c.root.Lstat(setupPath)
-			if err != nil || !info.Mode().IsRegular() || info.Size() > 32768 {
+			if err != nil || !info.Mode().IsRegular() || info.Size() > setupLimit {
 				return nil, readOnly()
 			}
-			expected, code, err := gitRun(ctx, c.git, c.Path, nil, 32768, "cat-file", "blob", req.Head+":"+setupPath)
+			expected, code, err := gitRun(ctx, c.git, c.Path, nil, setupLimit, "cat-file", "blob", req.Head+":"+setupPath)
 			if err != nil || code != 0 {
 				return nil, gitFailed()
 			}
@@ -297,6 +335,7 @@ func (c *Checkout) SetupInventory(ctx context.Context) (*web.RepositoryInventory
 	}
 	c.readSetup(ctx, inv)
 	inv.IsolatedSetup = true
+	inv.TargetedImport = true
 	remotes, remoteErr := c.gitRead(ctx, "remote")
 	inv.LocalImportDelivery = remoteErr == nil && len(remotes) == 0
 	if !inv.LocalImportDelivery && inv.Branch != "" && inv.Branch != importdestination.Branch {
@@ -308,6 +347,12 @@ func (c *Checkout) SetupInventory(ctx context.Context) (*web.RepositoryInventory
 		}
 	}
 	inv.ImportTip, _ = c.resolveCommit(ctx, "refs/heads/"+importBranch)
+	if inv.ImportTip != "" && inv.ImportTip != inv.Head && inv.Summary != "" && !inv.BasicSetup {
+		inv.TargetedImport = MergedImportTip(inv.ImportTip, inv.Head, func(args ...string) (string, error) {
+			b, e := c.gitRead(ctx, append([]string{"--no-replace-objects"}, args...)...)
+			return strings.TrimSuffix(string(b), "\n"), e
+		})
+	}
 	return inv, nil
 }
 
@@ -315,6 +360,9 @@ func (c *Checkout) RepositoryScan(ctx context.Context) (*web.RepositoryInventory
 	inv, err := c.SetupInventory(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if !slices.Contains(inv.Settings, ".lgtm/tests.json") && validObjectName(inv.Head) {
+		inv.TestMarkers, _ = testsource.ImportMarkers(ctx, c.git, c.Path, inv.Head)
 	}
 	// Index tracked paths only. Never execute a build, parse a user script, or read ignored files.
 	const limit = 8 << 20
@@ -435,4 +483,43 @@ func (c *Checkout) sampleSource(name string, limit int64) []byte {
 		return nil
 	}
 	return b
+}
+
+// MergedImportTip recognizes a previously delivered setup. An arbitrary
+// ancestor, an unrelated branch, or a changed setup must never be taken over.
+func MergedImportTip(tip, base string, read func(...string) (string, error)) bool {
+	if !validObjectName(tip) || !validObjectName(base) {
+		return false
+	}
+	if _, err := read("merge-base", "--is-ancestor", tip, base); err != nil {
+		return false
+	}
+	line, err := read("rev-list", "--parents", "-1", tip)
+	fields := strings.Fields(line)
+	if err != nil || len(fields) != 2 || fields[0] != tip || !validObjectName(fields[1]) {
+		return false
+	}
+	data, err := read("cat-file", "blob", tip+":"+setupPath)
+	var d setupDocument
+	if err != nil || len(data) > setupLimit || json.Unmarshal([]byte(data), &d) != nil || !validSetup(d) || d.Source != fields[1] {
+		return false
+	}
+	if d.Basic {
+		want, err := BasicSetupJSON(fields[1])
+		if err != nil || data != want {
+			return false
+		}
+	} else if !validObjectName(d.Objects[guideFile]) {
+		return false
+	}
+	current, err := read("cat-file", "blob", base+":"+setupPath)
+	if err != nil || current != data {
+		return false
+	}
+	delta, err := read("diff-tree", "--no-commit-id", "--raw", "-r", "--no-renames", "-z", fields[1], tip)
+	if err != nil || strings.Count(delta, "\x00") != 2 {
+		return false
+	}
+	return strings.HasPrefix(delta, ":000000 100644 ") && strings.HasSuffix(delta, " A\x00"+setupPath+"\x00") ||
+		!d.Basic && strings.HasPrefix(delta, ":100644 100644 ") && strings.HasSuffix(delta, " M\x00"+setupPath+"\x00")
 }

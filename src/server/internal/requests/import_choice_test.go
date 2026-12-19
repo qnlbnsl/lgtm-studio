@@ -16,6 +16,7 @@ func TestImportScopeChoices(t *testing.T) {
 	for _, r := range []*linkv1.AskOwnerRequest{
 		{ImportChoice: "products", Options: options, ActiveProducts: []string{"Site"}},
 		{ImportChoice: "coverage"},
+		{ImportChoice: "environment"}, {ImportChoice: "testing"},
 		{ImportChoice: "design_source"},
 		{ImportChoice: "previews", Options: options},
 	} {
@@ -38,6 +39,10 @@ func TestImportScopeChoices(t *testing.T) {
 		case "products":
 			if len(view.SuggestedOptions) != 1 || view.SuggestedOptions[0] != 1 {
 				t.Fatal("retired product included or active product omitted")
+			}
+		case "testing":
+			if view.Questions[0].OwnText || len(view.SuggestedOptions) != 1 || view.SuggestedOptions[0] != 1 || len(view.Questions[0].Options) != 3 {
+				t.Fatal("testing must default to configuration without execution")
 			}
 		case "coverage":
 			if len(view.SuggestedOptions) != 1 || view.SuggestedOptions[0] != 0 || len(view.Questions[0].Options) != 4 {

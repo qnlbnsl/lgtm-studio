@@ -79,7 +79,9 @@ func (repo repository) publishImport(ctx context.Context, destination remote, v 
 	if prior == v.VerifiedCommit {
 		return &link.PushBranchResult{RemoteCommit: prior}, nil
 	}
-	if prior != "" && prior != v.PreviousBasic {
+	if prior != "" && prior != v.PreviousBasic && (v.BasicOnly || !checkout.MergedImportTip(prior, base, func(args ...string) (string, error) {
+		return repo.output(ctx, append([]string{"--no-replace-objects"}, args...)...)
+	})) {
 		return nil, errors.New("The remote import branch is already in use. Its contents were left unchanged.")
 	}
 	result, err := repo.pushTo(ctx, target, v.VerifiedCommit, credentials, machine)

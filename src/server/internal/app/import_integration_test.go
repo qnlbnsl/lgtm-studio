@@ -32,6 +32,7 @@ func TestSQLiteImportProject(t *testing.T) {
 	}
 }
 func TestSQLiteDirectImport(t *testing.T) {
+	t.Run("target only tests", func(t *testing.T) { testSQLiteImportProject(t, 10) })
 	t.Run("GitHub skip", func(t *testing.T) { testSQLiteImportProject(t, 9) })
 	t.Run("GitHub destination", func(t *testing.T) { testSQLiteImportProject(t, 8) })
 	t.Run("fresh", func(t *testing.T) { testSQLiteImportProject(t, 6) })
@@ -72,12 +73,18 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		files := lgtmv1connect.NewFileServiceClient(owner, f.cfg.PublicURL)
 
 		inv := &webv1.RepositoryInventory{Head: head, Branch: "main", IsolatedSetup: true, SetupRead: webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}
+		if choice == 10 {
+			inv.TargetedImport, inv.Summary, inv.Source, inv.SetupRead = true, "Imported", commit, webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID
+		}
 		if choice == 8 || choice == 9 {
 			inv.ImportGithubRepository = "team/fixture"
 		}
 		run := func(action, key string, save bool) *webv1.RepositorySetupResponse {
 			t.Helper()
 			msg := &webv1.RepositorySetupRequest{Checkout: &webv1.CheckoutRef{Place: &webv1.CheckoutRef_FolderId{FolderId: repo.Folders[0].Id}}, Head: head, ExpectedBranch: proto.String("main"), Action: action}
+			if choice == 10 {
+				msg.ImportParts = []string{"tests"}
+			}
 			if choice == 9 && action == "skip_import" {
 				msg.BasicDestination = "team/fixture"
 			}
@@ -179,6 +186,21 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 			}))
 			if destination != "team/fixture" || base != head {
 				t.Fatal("Wrong GitHub destination")
+			}
+		}
+		if choice == 10 {
+			var count int
+			sqliteCheck(t, db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+				return q.QueryRow(ctx, "SELECT count(*) FROM import_discovery WHERE project_id=$1 AND part NOT IN ('interface','architecture')", started.ActiveImportProjectId).Scan(&count)
+			}))
+			if count != 3 || !strings.Contains(lead.GetGoal(), "tests. Begin Define") {
+				t.Fatal("Wrong targeted import", count, lead.GetGoal())
+			}
+			sqliteCheck(t, db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+				return q.QueryRow(ctx, "SELECT count(*) FROM import_discovery WHERE project_id=$1", started.ActiveImportProjectId).Scan(&count)
+			}))
+			if count != 3 {
+				t.Fatal("Started unrelated work")
 			}
 		}
 		if pinned != point {

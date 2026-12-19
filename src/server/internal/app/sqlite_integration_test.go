@@ -201,7 +201,7 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	})
 	files := checkouts.New(db, calls, machinecalls.NewReceipts(db), leads)
 	files.SetRemoteCommands(state)
-	files.SetStartImport(repos.StartImport)
+	files.SetStartImport(repos.StartImport, testruns.StageImport)
 	var workers sync.WaitGroup
 	workers.Go(func() { stream.Run(ctx, follower) })
 	t.Cleanup(workers.Wait)

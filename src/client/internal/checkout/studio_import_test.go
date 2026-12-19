@@ -277,3 +277,28 @@ func TestBasicImportUpgradesOnlyItsWorktree(t *testing.T) {
 		t.Fatal("original checkout changed")
 	}
 }
+
+func TestPortableImportGuideAndMutation(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	work := f.open(t, f.worktree)
+	write(t, filepath.Join(f.worktree, guideFile), "# Small web application\nRun the fixture offline.")
+	write(t, filepath.Join(f.worktree, "design/demo.html"), "<button>Save</button>")
+	run(t, f.worktree, "add", guideFile, "design")
+	run(t, f.worktree, "commit", "-m", "Record a guide and an interactive page")
+	head := run(t, f.worktree, "rev-parse", "HEAD")
+	req := &link.CommitSetup{Head: head, Summary: "Fixture", ImportBranch: "lead", RequireGuide: true, Screens: []string{"design/demo.html"}, AssetPaths: []string{"design/demo.html"}, AssetIndex: []byte(`{"version":1}`)}
+	if _, err := work.CommitSetup(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	inv, err := work.SetupInventory(ctx)
+	if err != nil || !strings.Contains(inv.RepositoryGuide, "fixture") || len(inv.AssetIndex) == 0 || len(inv.OutstandingParts) != 0 {
+		t.Fatal(inv, err)
+	}
+	write(t, filepath.Join(f.worktree, "design/demo.html"), "<button>Broken</button>")
+	run(t, f.worktree, "commit", "-am", "Change the demo")
+	inv, err = work.SetupInventory(ctx)
+	if err != nil || len(inv.Screens) != 0 || len(inv.AssetIndex) != 0 || inv.RepositoryGuide == "" || len(inv.OutstandingParts) != 1 || inv.OutstandingParts[0] != "interface" {
+		t.Fatal(inv, err)
+	}
+}

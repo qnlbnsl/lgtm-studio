@@ -467,6 +467,9 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 			failed(err)
 			return
 		}
+		if kind.RepositoryScan.GetSetupOnly() {
+			x.AssetIndex = nil
+		}
 		if slices.Contains(x.Settings, ".lgtm/tests.json") {
 			x.TestDefinition = opened.ImportTestDefinition(ctx, x.Head)
 		}

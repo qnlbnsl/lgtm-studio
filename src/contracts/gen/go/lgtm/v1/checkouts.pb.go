@@ -5051,8 +5051,18 @@ type RepositoryInventory struct {
 	LocalImportDelivery bool `protobuf:"varint,21,opt,name=local_import_delivery,json=localImportDelivery,proto3" json:"local_import_delivery,omitempty"`
 	// The validated owner/name of a matching GitHub fetch and push destination.
 	ImportGithubRepository string `protobuf:"bytes,22,opt,name=import_github_repository,json=importGithubRepository,proto3" json:"import_github_repository,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// Preset indicators found in the committed source, never install instructions.
+	TestMarkers []string `protobuf:"bytes,23,rep,name=test_markers,json=testMarkers,proto3" json:"test_markers,omitempty"`
+	// Only present for a committed, bounded and digest-checked repository guide.
+	RepositoryGuide string `protobuf:"bytes,24,opt,name=repository_guide,json=repositoryGuide,proto3" json:"repository_guide,omitempty"`
+	// Sections of a previous import that need new evidence.
+	OutstandingParts []string `protobuf:"bytes,25,rep,name=outstanding_parts,json=outstandingParts,proto3" json:"outstanding_parts,omitempty"`
+	// True only when the original branch can start a targeted follow-up.
+	TargetedImport bool `protobuf:"varint,26,opt,name=targeted_import,json=targetedImport,proto3" json:"targeted_import,omitempty"`
+	// Sent to the server for a full restore, never sent on a chat check.
+	AssetIndex    []byte `protobuf:"bytes,27,opt,name=asset_index,json=assetIndex,proto3" json:"asset_index,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RepositoryInventory) Reset() {
@@ -5239,6 +5249,41 @@ func (x *RepositoryInventory) GetImportGithubRepository() string {
 	return ""
 }
 
+func (x *RepositoryInventory) GetTestMarkers() []string {
+	if x != nil {
+		return x.TestMarkers
+	}
+	return nil
+}
+
+func (x *RepositoryInventory) GetRepositoryGuide() string {
+	if x != nil {
+		return x.RepositoryGuide
+	}
+	return ""
+}
+
+func (x *RepositoryInventory) GetOutstandingParts() []string {
+	if x != nil {
+		return x.OutstandingParts
+	}
+	return nil
+}
+
+func (x *RepositoryInventory) GetTargetedImport() bool {
+	if x != nil {
+		return x.TargetedImport
+	}
+	return false
+}
+
+func (x *RepositoryInventory) GetAssetIndex() []byte {
+	if x != nil {
+		return x.AssetIndex
+	}
+	return nil
+}
+
 type ImportLeadChoice struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Harness       string                 `protobuf:"bytes,1,opt,name=harness,proto3" json:"harness,omitempty"`
@@ -5331,8 +5376,10 @@ type RepositorySetupRequest struct {
 	BasicDestination string `protobuf:"bytes,13,opt,name=basic_destination,json=basicDestination,proto3" json:"basic_destination,omitempty"`
 	// The exact published tip shown for a basic merge or handoff.
 	ExpectedBasicRemote string `protobuf:"bytes,14,opt,name=expected_basic_remote,json=expectedBasicRemote,proto3" json:"expected_basic_remote,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Explicit owner selection for a follow-up on a configured checkout.
+	ImportParts   []string `protobuf:"bytes,15,rep,name=import_parts,json=importParts,proto3" json:"import_parts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RepositorySetupRequest) Reset() {
@@ -5461,6 +5508,13 @@ func (x *RepositorySetupRequest) GetExpectedBasicRemote() string {
 		return x.ExpectedBasicRemote
 	}
 	return ""
+}
+
+func (x *RepositorySetupRequest) GetImportParts() []string {
+	if x != nil {
+		return x.ImportParts
+	}
+	return nil
 }
 
 // The state follows a repository across reconnects.
@@ -5927,7 +5981,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x05files\x18\x02 \x01(\rR\x05files\x12\x14\n" +
 	"\x05lines\x18\x03 \x01(\rR\x05lines\x12\x1a\n" +
 	"\bexamples\x18\x04 \x03(\tR\bexamples\x12\"\n" +
-	"\fdependencies\x18\x05 \x03(\tR\fdependencies\"\x9f\x06\n" +
+	"\fdependencies\x18\x05 \x03(\tR\fdependencies\"\xe4\a\n" +
 	"\x13RepositoryInventory\x12\x12\n" +
 	"\x04head\x18\x01 \x01(\tR\x04head\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x120\n" +
@@ -5956,7 +6010,13 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\n" +
 	"import_tip\x18\x14 \x01(\tR\timportTip\x122\n" +
 	"\x15local_import_delivery\x18\x15 \x01(\bR\x13localImportDelivery\x128\n" +
-	"\x18import_github_repository\x18\x16 \x01(\tR\x16importGithubRepositoryB\x12\n" +
+	"\x18import_github_repository\x18\x16 \x01(\tR\x16importGithubRepository\x12!\n" +
+	"\ftest_markers\x18\x17 \x03(\tR\vtestMarkers\x12)\n" +
+	"\x10repository_guide\x18\x18 \x01(\tR\x0frepositoryGuide\x12+\n" +
+	"\x11outstanding_parts\x18\x19 \x03(\tR\x10outstandingParts\x12'\n" +
+	"\x0ftargeted_import\x18\x1a \x01(\bR\x0etargetedImport\x12\x1f\n" +
+	"\vasset_index\x18\x1b \x01(\fR\n" +
+	"assetIndexB\x12\n" +
 	"\x10_test_definition\"\xbb\x01\n" +
 	"\x10ImportLeadChoice\x12\x18\n" +
 	"\aharness\x18\x01 \x01(\tR\aharness\x12\x1e\n" +
@@ -5967,7 +6027,7 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\t_model_idB\f\n" +
 	"\n" +
 	"_effort_idB\r\n" +
-	"\v_sign_in_id\"\xe0\x04\n" +
+	"\v_sign_in_id\"\x83\x05\n" +
 	"\x16RepositorySetupRequest\x120\n" +
 	"\bcheckout\x18\x01 \x01(\v2\x14.lgtm.v1.CheckoutRefR\bcheckout\x12\x16\n" +
 	"\x06action\x18\x02 \x01(\tR\x06action\x12\x12\n" +
@@ -5985,7 +6045,8 @@ const file_lgtm_v1_checkouts_proto_rawDesc = "" +
 	"\x12merge_local_import\x18\v \x01(\bR\x10mergeLocalImport\x12<\n" +
 	"\x1aexpected_import_repository\x18\f \x01(\tR\x18expectedImportRepository\x12+\n" +
 	"\x11basic_destination\x18\r \x01(\tR\x10basicDestination\x122\n" +
-	"\x15expected_basic_remote\x18\x0e \x01(\tR\x13expectedBasicRemoteB\x12\n" +
+	"\x15expected_basic_remote\x18\x0e \x01(\tR\x13expectedBasicRemote\x12!\n" +
+	"\fimport_parts\x18\x0f \x03(\tR\vimportPartsB\x12\n" +
 	"\x10_expected_branch\"\xf6\x04\n" +
 	"\x17RepositorySetupResponse\x12:\n" +
 	"\tinventory\x18\x01 \x01(\v2\x1c.lgtm.v1.RepositoryInventoryR\tinventory\x12\x14\n" +

@@ -1317,6 +1317,16 @@ message CommitSetup {
   string local_target_branch = 8;
   string local_import_commit = 9;
   bool basic_only = 10;
+  // Permit replacing the exact earlier setup on a verified follow-up only.
+  string previous_setup_source = 11;
+  // Portable part names only. No credentials or authorization travel in Git.
+  repeated string deferred_parts = 12;
+  // Additional source and demo references to bind to the imported revision.
+  repeated string asset_paths = 13;
+  // Bounded, portable design and mockup metadata with no installation state.
+  bytes asset_index = 14;
+  // Require a committed repository guide before completing a direct import.
+  bool require_guide = 15;
 }
 
 // The owner shell holds a clipboard image transferred through CallBytes.

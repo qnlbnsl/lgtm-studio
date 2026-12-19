@@ -3,12 +3,14 @@ package requests
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/testruns"
 )
 
 // Import questions share the ordinary request and answer records. A suggestion
@@ -17,21 +19,39 @@ func importForm(ctx context.Context, tx *store.Tx, project, agent string, req *l
 	if err := shapeImportForm(req, form); err != nil {
 		return err
 	}
-	var assigned string
-	err := tx.QueryRow(ctx, `SELECT p.id FROM projects p JOIN project_stages ps ON ps.project_id=p.id
+	var assigned, parts string
+	err := tx.QueryRow(ctx, `SELECT p.id,coalesce((SELECT o.parts FROM import_options o WHERE o.project_id=p.id),'') FROM projects p JOIN project_stages ps ON ps.project_id=p.id
  WHERE p.id=$1 AND p.lead_agent_id=$2 AND p.import_start_commit IS NOT NULL
- AND NOT p.deleted AND NOT p.archived AND ps.phase_id='define' FOR UPDATE`, project, agent).Scan(&assigned)
+ AND NOT p.deleted AND NOT p.archived AND ps.phase_id='define' FOR UPDATE`, project, agent).Scan(&assigned, &parts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return askInvalid("Only the direct import lead can ask a scope question during Define.")
 	}
 	if err != nil {
 		return err
 	}
+	if parts != "" && req.ImportChoice != "products" {
+		selected := strings.Split(parts, ",")
+		permitted := map[string]string{"testing": "tests", "environment": "dependencies", "design_source": "interface", "coverage": "interface", "previews": "interface"}
+		if !slices.Contains(selected, permitted[req.ImportChoice]) && !(req.ImportChoice == "environment" && slices.Contains(selected, "interface")) {
+			return askInvalid("Continue only the parts selected for this import. Reuse the other saved decisions.")
+		}
+	}
 	var previous string
 	var open bool
 	err = tx.QueryRow(ctx, `SELECT c.kind,r.open FROM import_choices c JOIN requests r ON r.id=c.request_id AND r.project_id=c.project_id
  WHERE c.project_id=$1 AND (r.open OR (c.kind=$2 AND r.outcome=$3)) ORDER BY r.open DESC LIMIT 1`, project, req.ImportChoice, int16(webv1.RequestOutcome_REQUEST_OUTCOME_ANSWERED)).Scan(&previous, &open)
 	if errors.Is(err, pgx.ErrNoRows) {
+		if req.ImportChoice == "testing" {
+			text, detail, e := testruns.StageQuestion(ctx, tx, project)
+			if e != nil {
+				return e
+			}
+			if text == "" {
+				return askInvalid("No valid committed definition or supported preset is available. Document discovered commands in the repository guide and leave the runner unchanged.")
+			}
+			form.Questions[0].Text = text
+			form.Questions[0].Options[1].Description += "\n" + detail
+		}
 		return nil
 	}
 	if err != nil {
@@ -87,6 +107,27 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 				return askInvalid("Each active product must match one option label exactly and appear only once.")
 			}
 		}
+	case "testing", "environment":
+		if len(req.Options) != 0 || req.Multiple {
+			return askInvalid("Omit options and multiple. Studio supplies the choices.")
+		}
+		q.OwnText = false
+		if req.ImportChoice == "testing" {
+			q.Header = "What should Studio do with these test suites?"
+			q.Options = []*linkv1.QuestionOption{
+				{Label: "Discover only", Description: "Document commands and leave runner settings unchanged."},
+				{Label: "Configure testing", Description: "Apply the reviewed settings after merge. No tests run."},
+				{Label: "Configure and run", Description: "Run preparation and all suites once in isolated test environments. Apply settings after merge."},
+			}
+			form.SuggestedOptions = []uint32{1}
+		} else {
+			q.Header = "Prepare dependencies for this import?"
+			q.Options = []*linkv1.QuestionOption{
+				{Label: "Prepare when needed", Description: "Install project packages in the isolated workspace for this import. Leave system tools unchanged."},
+				{Label: "I’ll prepare them", Description: "Check what is available and defer any work that needs more packages."},
+				{Label: "Skip setup", Description: "Do not install packages. Continue independent work."},
+			}
+		}
 	case "coverage", "design_source":
 		if len(req.Options) > 0 || req.Multiple {
 			return askInvalid("Studio supplies these choices. Omit options and multiple.")
@@ -109,7 +150,7 @@ func shapeImportForm(req *linkv1.AskOwnerRequest, form *linkv1.QuestionAsked) er
 			}
 		}
 	default:
-		return askInvalid("Choose products, coverage, design_source or previews for import_choice.")
+		return askInvalid("Choose products, coverage, design_source, testing, environment or previews for import_choice.")
 	}
 	return nil
 }
@@ -120,6 +161,27 @@ func saveImportAnswer(ctx context.Context, tx *store.Tx, request stored, questio
 	part := "interface"
 	title := ""
 	switch question.ImportChoice {
+	case "testing", "environment":
+		answers := msg.GetAnswers().GetAnswers()
+		if len(answers) != 1 || len(answers[0].Options) != 1 || answers[0].Options[0] > 2 || answers[0].GetText() != "" {
+			return nil
+		}
+		idx := answers[0].Options[0]
+		query := "UPDATE import_options SET testing=$2 WHERE project_id=$1 AND testing=''"
+		value := []string{"discover", "configure", "baseline"}[idx]
+		part, title = "tests", "Testing"
+		if question.ImportChoice == "environment" {
+			part, title = "dependencies", "Preparation"
+			query = "UPDATE import_options SET setup_policy=$2 WHERE project_id=$1 AND setup_policy=''"
+			value = []string{"prepare", "manual", "skip"}[idx]
+		}
+		tag, err := tx.Exec(ctx, query, request.projectID, value)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return askInvalid("This import decision changed. Refresh the project.")
+		}
 	case "products":
 		part, title = "products", "Selected products"
 	case "coverage":

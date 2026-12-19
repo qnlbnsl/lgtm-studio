@@ -112,6 +112,7 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }:
   const inv = data?.inventory;
   const [busy, pending] = useState('');
   const [message, report] = useState('');
+  const [parts, changeParts] = useState<string[]>([]);
   const [summary, edit] = useState(data?.summary || '');
   const [design, choose] = useState(inv?.design || '');
   const [screens, select] = useState(inv?.screens || []);
@@ -144,6 +145,7 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }:
         const result = await scope.clients.files.repositorySetup({ checkout, action, head: inv.head, expectedBranch: inv.branch,
           mergeLocalImport: action === 'start_import' && inv.localImportDelivery,
           ...basicFields(action, data),
+          ...(action === "start_import" && inv.targetedImport && !inv.basicSetup && inv.summary && { importParts: parts }),
           expectedImportRepository: action === 'start_import' ? inv.importGithubRepository : undefined,
           ...((action === 'start_import' || action === 'merge_basic') && { expectedBasicCommit: data.commit }),
           ...(action === 'commit' && { summary, design, screens }) }, options);
@@ -204,6 +206,22 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }:
           <p>Remove any secrets. Only this summary, selected paths and source revision go into .lgtm/studio.json.</p>
           {button('Commit setup', 'commit', !summary.trim() || !inv.head)}
         </>}
+    {inv.repositoryGuide && <details><summary>Repository guide</summary>
+      <pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:24rem;overflow:auto">{inv.repositoryGuide}</pre></details>}
+    {inv.outstandingParts?.length > 0 && <p role="status">Needs a fresh check · {inv.outstandingParts.join(', ')}</p>}
+    {data.directImport && inv.targetedImport && inv.summary && !inv.basicSetup && !committed &&
+      <details><summary>Update part of this import</summary>
+        <fieldset class="col" disabled={!!busy}>
+          <legend>Keep the other parts unchanged</legend>
+          {Object.entries({ guide: 'Repository guide', architecture: 'Architecture', dependencies: 'Development environment', tests: 'Test settings', interface: 'Design and interactive previews' }).map(([id, label]) =>
+            <label class="row" key={id}><input type="checkbox" checked={parts.includes(id)}
+              onChange={e => changeParts(e.currentTarget.checked ? [...parts, id] : parts.filter(p => p !== id))} />{label}</label>)}
+          {inv.importGithubRepository && <span>After review, Studio will push to {inv.importGithubRepository} and request a merge into {inv.branch}.</span>}
+          {inv.localImportDelivery && <span>After review, Studio will update the clean local {inv.branch} branch.</span>}
+          {inv.changed && <p>Save local changes before starting an update.</p>}
+          {button('Start selected import', 'start_import', running || !parts.length || inv.changed)}
+        </fieldset>
+      </details>}
     <div><button type="button" class="btn" disabled={!!busy} onClick={refresh}>Refresh scan</button></div>
     {message && <p role="alert">{message}</p>}
   </div>;

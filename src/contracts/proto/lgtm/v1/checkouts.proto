@@ -884,6 +884,16 @@ message RepositoryInventory {
   bool local_import_delivery = 21;
   // The validated owner/name of a matching GitHub fetch and push destination.
   string import_github_repository = 22;
+  // Preset indicators found in the committed source, never install instructions.
+  repeated string test_markers = 23;
+  // Only present for a committed, bounded and digest-checked repository guide.
+  string repository_guide = 24;
+  // Sections of a previous import that need new evidence.
+  repeated string outstanding_parts = 25;
+  // True only when the original branch can start a targeted follow-up.
+  bool targeted_import = 26;
+  // Sent to the server for a full restore, never sent on a chat check.
+  bytes asset_index = 27;
 }
 
 message ImportLeadChoice {
@@ -916,6 +926,8 @@ message RepositorySetupRequest {
   string basic_destination = 13;
   // The exact published tip shown for a basic merge or handoff.
   string expected_basic_remote = 14;
+  // Explicit owner selection for a follow-up on a configured checkout.
+  repeated string import_parts = 15;
 }
 
 // The state follows a repository across reconnects.

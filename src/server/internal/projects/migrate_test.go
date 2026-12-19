@@ -27,8 +27,8 @@ import (
 )
 
 // Keep an independent check for missing migrations on both fresh and upgraded databases.
-// Versions 28 through 34 add inventory, basic setup, discovery, choices and delivery.
-const expectedProjectsVersion = 34
+// Versions 28 through 35 add inventory, basic setup, discovery, choices and delivery.
+const expectedProjectsVersion = 35
 
 func TestProjectMigration(t *testing.T) {
 	ctx := t.Context()

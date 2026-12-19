@@ -2328,6 +2328,41 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
    * @generated from field: string import_github_repository = 22;
    */
   importGithubRepository: string;
+
+  /**
+   * Preset indicators found in the committed source, never install instructions.
+   *
+   * @generated from field: repeated string test_markers = 23;
+   */
+  testMarkers: string[];
+
+  /**
+   * Only present for a committed, bounded and digest-checked repository guide.
+   *
+   * @generated from field: string repository_guide = 24;
+   */
+  repositoryGuide: string;
+
+  /**
+   * Sections of a previous import that need new evidence.
+   *
+   * @generated from field: repeated string outstanding_parts = 25;
+   */
+  outstandingParts: string[];
+
+  /**
+   * True only when the original branch can start a targeted follow-up.
+   *
+   * @generated from field: bool targeted_import = 26;
+   */
+  targetedImport: boolean;
+
+  /**
+   * Sent to the server for a full restore, never sent on a chat check.
+   *
+   * @generated from field: bytes asset_index = 27;
+   */
+  assetIndex: Uint8Array;
 };
 
 /**
@@ -2456,6 +2491,13 @@ export declare type RepositorySetupRequest = Message<"lgtm.v1.RepositorySetupReq
    * @generated from field: string expected_basic_remote = 14;
    */
   expectedBasicRemote: string;
+
+  /**
+   * Explicit owner selection for a follow-up on a configured checkout.
+   *
+   * @generated from field: repeated string import_parts = 15;
+   */
+  importParts: string[];
 };
 
 /**

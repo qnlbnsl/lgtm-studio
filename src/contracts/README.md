@@ -342,3 +342,19 @@ The owner can ask Studio to merge the published commit or handle the merge on Gi
 A later verified import can advance that same branch from the recorded basic setup.
 A changed remote tip stops delivery.
 An older client receives no ordinary branch name to push.
+
+## How a machine carries an import between checkouts
+
+On 2026-12-18, Personal and Connect gained the same optional import fields.
+A repository inventory identifies the parts that can be updated independently.
+A setup request names only the parts the owner selected.
+An empty list starts the ordinary import.
+The server compares the test file from the selected revision with the file at delivery.
+The server keeps the owner's preparation and test choices in its database.
+
+Link revision 4 lets the client verify the repository guide and the recorded asset paths when it commits setup.
+An existing setup can be replaced only when its source revision matches the expected revision.
+The client checks Git object identities before it restores an interactive screen.
+The server removes the portable asset index and raw test definition from the browser inventory.
+A preview command can request isolated package preparation on its assigned machine.
+An absent preparation flag leaves the environment unchanged.

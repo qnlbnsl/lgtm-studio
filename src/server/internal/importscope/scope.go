@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-const Correction = "Studio creates and commits .lgtm/studio.json automatically after verification. Omit setup from the deliverables and retry with only the actual work. Test suites stay in .lgtm/tests.json. Publishing and merging are separate owner decisions."
+const Correction = "Studio creates and commits .lgtm/studio.json automatically after verification. Omit setup from the deliverables and retry with only the actual work. Test suites stay in .lgtm/tests.json. Studio handles delivery to the selected destination. Keep publishing out of the requirements."
 
 // Match explicit setup references and short task titles. A match returns
 // guidance to the agent. Never silently approve or drop a mixed proposal.
@@ -30,7 +30,7 @@ func Setup(text string) bool {
 	return false
 }
 
-const HealthCorrection = "Import records test settings without executing commands. Leave test runs, baseline checks and repairs for the optional repository health check in Tests. Continue with the remaining import work."
+const HealthCorrection = "Keep test execution and repairs out of the import deliverables. Only an explicit Configure and run choice starts a separate baseline. Use Tests for later checks. Continue with the remaining import work."
 
 // Identify explicit test execution tasks at proposal and Define time.
 // The runner independently rejects jobs outside the approved scope.

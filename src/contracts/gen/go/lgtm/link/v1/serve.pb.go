@@ -8230,8 +8230,18 @@ type CommitSetup struct {
 	LocalTargetBranch string `protobuf:"bytes,8,opt,name=local_target_branch,json=localTargetBranch,proto3" json:"local_target_branch,omitempty"`
 	LocalImportCommit string `protobuf:"bytes,9,opt,name=local_import_commit,json=localImportCommit,proto3" json:"local_import_commit,omitempty"`
 	BasicOnly         bool   `protobuf:"varint,10,opt,name=basic_only,json=basicOnly,proto3" json:"basic_only,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Permit replacing the exact earlier setup on a verified follow-up only.
+	PreviousSetupSource string `protobuf:"bytes,11,opt,name=previous_setup_source,json=previousSetupSource,proto3" json:"previous_setup_source,omitempty"`
+	// Portable part names only. No credentials or authorization travel in Git.
+	DeferredParts []string `protobuf:"bytes,12,rep,name=deferred_parts,json=deferredParts,proto3" json:"deferred_parts,omitempty"`
+	// Additional source and demo references to bind to the imported revision.
+	AssetPaths []string `protobuf:"bytes,13,rep,name=asset_paths,json=assetPaths,proto3" json:"asset_paths,omitempty"`
+	// Bounded, portable design and mockup metadata with no installation state.
+	AssetIndex []byte `protobuf:"bytes,14,opt,name=asset_index,json=assetIndex,proto3" json:"asset_index,omitempty"`
+	// Require a committed repository guide before completing a direct import.
+	RequireGuide  bool `protobuf:"varint,15,opt,name=require_guide,json=requireGuide,proto3" json:"require_guide,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CommitSetup) Reset() {
@@ -8330,6 +8340,41 @@ func (x *CommitSetup) GetLocalImportCommit() string {
 func (x *CommitSetup) GetBasicOnly() bool {
 	if x != nil {
 		return x.BasicOnly
+	}
+	return false
+}
+
+func (x *CommitSetup) GetPreviousSetupSource() string {
+	if x != nil {
+		return x.PreviousSetupSource
+	}
+	return ""
+}
+
+func (x *CommitSetup) GetDeferredParts() []string {
+	if x != nil {
+		return x.DeferredParts
+	}
+	return nil
+}
+
+func (x *CommitSetup) GetAssetPaths() []string {
+	if x != nil {
+		return x.AssetPaths
+	}
+	return nil
+}
+
+func (x *CommitSetup) GetAssetIndex() []byte {
+	if x != nil {
+		return x.AssetIndex
+	}
+	return nil
+}
+
+func (x *CommitSetup) GetRequireGuide() bool {
+	if x != nil {
+		return x.RequireGuide
 	}
 	return false
 }
@@ -9019,7 +9064,7 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x04size\x18\x01 \x01(\x04R\x04size\"/\n" +
 	"\x0eRepositoryScan\x12\x1d\n" +
 	"\n" +
-	"setup_only\x18\x01 \x01(\bR\tsetupOnly\"\xf4\x02\n" +
+	"setup_only\x18\x01 \x01(\bR\tsetupOnly\"\xb6\x04\n" +
 	"\vCommitSetup\x12\x12\n" +
 	"\x04head\x18\x01 \x01(\tR\x04head\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x125\n" +
@@ -9032,7 +9077,14 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\x13local_import_commit\x18\t \x01(\tR\x11localImportCommit\x12\x1d\n" +
 	"\n" +
 	"basic_only\x18\n" +
-	" \x01(\bR\tbasicOnly\"D\n" +
+	" \x01(\bR\tbasicOnly\x122\n" +
+	"\x15previous_setup_source\x18\v \x01(\tR\x13previousSetupSource\x12%\n" +
+	"\x0edeferred_parts\x18\f \x03(\tR\rdeferredParts\x12\x1f\n" +
+	"\vasset_paths\x18\r \x03(\tR\n" +
+	"assetPaths\x12\x1f\n" +
+	"\vasset_index\x18\x0e \x01(\fR\n" +
+	"assetIndex\x12#\n" +
+	"\rrequire_guide\x18\x0f \x01(\bR\frequireGuide\"D\n" +
 	"\rTerminalImage\x12\x1f\n" +
 	"\vterminal_id\x18\x01 \x01(\tR\n" +
 	"terminalId\x12\x12\n" +

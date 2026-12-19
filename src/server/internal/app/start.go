@@ -731,7 +731,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		presence, err := state.Presence(ctx, tx, []string{machineID})
 		return presence[machineID].Held, err
 	}
-	previewService := previews.New(previews.Options{
+	previewService := previews.New(previews.Options{ImportSetup: true,
 		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Commands: state,
 		Held: machineHeld, Display: displays,
 	})
@@ -917,7 +917,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	checkoutService.SetBasicDelivery(connectionService)
 	checkoutService.SetImportAssets(mockupService.ImportAssets)
 	checkoutService.SetRegisterTests(testruns.RegisterDefinition)
-	checkoutService.SetStartImport(projectService.StartImport)
+	checkoutService.SetStartImport(projectService.StartImport, testruns.StageImport)
 	labelService.SetMachines(machineCalls, machinecalls.NewReceipts(s))
 	// The service's settings: the account that pushes and the removal of credits reach the starts,
 	// the merges and the owner's Git calls; the model for Git messages writes commit messages; a
@@ -939,6 +939,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	work.SetProjectValues(projects.WorkflowValues)
 	work.SetFixSprintMerge(checkoutService.MergeFixSprint)
 	mockupService.SetImportGit(gitChoice)
+	work.SetImportSettings(testruns.PromoteImport)
 	work.SetImportDelivery(mockupService.CheckImport, projectService.PublishImport)
 	work.SetLocalImportDelivery(mockupService.DeliverLocal)
 	projectService.SetImportPublished(work.ImportPublished)

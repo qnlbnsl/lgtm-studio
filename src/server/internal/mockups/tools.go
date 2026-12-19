@@ -313,10 +313,18 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 
 // ImportAssets attaches reviewed references to the current clone. A portable
 // file cannot supply a machine, an absolute checkout or an approval.
-func (s *Service) ImportAssets(ctx context.Context, tx *store.Tx, repo, machine, checkout, head, design string, paths []string) error {
+func (s *Service) ImportAssets(ctx context.Context, tx *store.Tx, repo, machine, checkout, head, design string, paths []string, data []byte) error {
+	index, err := readPortable(data, head, design, paths)
+	if err != nil {
+		return publicError(err)
+	}
 	c := caller{target: target{repositoryID: repo}, place: place{machine: machine, checkout: checkout}, kind: "repository", mainCheckout: true}
 	if design != "" {
-		if _, err := s.recordDesign(ctx, tx, c, &linkv1.RecordDesignRequest{File: design, Commit: head}); err != nil {
+		d := index.Design
+		if d == nil {
+			d = &linkv1.RecordDesignRequest{File: design, Commit: head}
+		}
+		if _, err := s.recordDesign(ctx, tx, c, d); err != nil {
 			return publicError(err)
 		}
 	}
@@ -327,6 +335,9 @@ func (s *Service) ImportAssets(ctx context.Context, tx *store.Tx, repo, machine,
 	for _, name := range paths {
 		sum := sha256.Sum256([]byte(name))
 		req.Screens = append(req.Screens, &linkv1.MockScreenRecord{Id: "screen-" + hex.EncodeToString(sum[:8]), Name: name, Path: name, Kind: linkv1.ScreenKind_SCREEN_KIND_DESKTOP})
+	}
+	if index.Mockups != nil {
+		req = index.Mockups
 	}
 	checked, err := mockPaths(req)
 	if err != nil {

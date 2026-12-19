@@ -3911,6 +3911,41 @@ export declare type CommitSetup = Message<"lgtm.link.v1.CommitSetup"> & {
    * @generated from field: bool basic_only = 10;
    */
   basicOnly: boolean;
+
+  /**
+   * Permit replacing the exact earlier setup on a verified follow-up only.
+   *
+   * @generated from field: string previous_setup_source = 11;
+   */
+  previousSetupSource: string;
+
+  /**
+   * Portable part names only. No credentials or authorization travel in Git.
+   *
+   * @generated from field: repeated string deferred_parts = 12;
+   */
+  deferredParts: string[];
+
+  /**
+   * Additional source and demo references to bind to the imported revision.
+   *
+   * @generated from field: repeated string asset_paths = 13;
+   */
+  assetPaths: string[];
+
+  /**
+   * Bounded, portable design and mockup metadata with no installation state.
+   *
+   * @generated from field: bytes asset_index = 14;
+   */
+  assetIndex: Uint8Array;
+
+  /**
+   * Require a committed repository guide before completing a direct import.
+   *
+   * @generated from field: bool require_guide = 15;
+   */
+  requireGuide: boolean;
 };
 
 /**

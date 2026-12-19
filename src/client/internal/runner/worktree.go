@@ -122,30 +122,12 @@ func prepareWorktree(ctx context.Context, workspace, agentID, branch string, sta
 	return preparePinnedWorktree(ctx, workspace, agentID, branch, startPoint, lead, fresh, false)
 }
 
-// A merge commit on GitHub can leave the local basic setup branch behind
+// A merge commit on GitHub can leave the local import branch behind
 // the base. Only advance a single generated file still present in that base.
-func mergedBasicSetup(ctx context.Context, git, dir, tip, base string) bool {
-	read := func(args ...string) (string, error) { return worktreeGitOutput(ctx, git, dir, args...) }
-	if _, err := read("merge-base", "--is-ancestor", tip, base); err != nil {
-		return false
-	}
-	line, err := read("rev-list", "--parents", "-1", tip)
-	fields := strings.Fields(line)
-	if err != nil || len(fields) != 2 || fields[0] != tip {
-		return false
-	}
-	want, err := checkout.BasicSetupJSON(fields[1])
-	if err != nil {
-		return false
-	}
-	for _, commit := range []string{tip, base} {
-		data, err := read("cat-file", "blob", commit+":.lgtm/studio.json")
-		if err != nil || data != want {
-			return false
-		}
-	}
-	delta, err := read("diff-tree", "--no-commit-id", "--raw", "-r", "--no-renames", "-z", fields[1], tip)
-	return err == nil && strings.Count(delta, "\x00") == 2 && strings.HasPrefix(delta, ":000000 100644 ") && strings.HasSuffix(delta, " A\x00.lgtm/studio.json\x00")
+func mergedImportSetup(ctx context.Context, git, dir, tip, base string) bool {
+	return checkout.MergedImportTip(tip, base, func(args ...string) (string, error) {
+		return worktreeGitOutputLimit(ctx, git, dir, 512<<10, append([]string{"--no-replace-objects"}, args...)...)
+	})
 }
 
 func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch string, startPoint *string, lead *folders.Reserved, fresh, pinned bool) (string, error) {
@@ -205,7 +187,7 @@ func preparePinnedWorktree(ctx context.Context, workspace, agentID, branch strin
 		}
 		// Never take over an unrelated branch, even if it is an ancestor.
 		if tip, e := worktreeGitOutput(ctx, git, lead.Path, "show-ref", "--verify", "--hash", ref); e == nil && tip != *startPoint {
-			if !mergedBasicSetup(ctx, git, lead.Path, tip, *startPoint) {
+			if !mergedImportSetup(ctx, git, lead.Path, tip, *startPoint) {
 				return "", worktreeFailure(ctx)
 			}
 			basicTip = tip

@@ -12,11 +12,18 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
+func setupMemory(summary, guide string) string {
+	if guide != "" {
+		return guide
+	}
+	return summary
+}
+
 type registerTests func(context.Context, *store.Tx, string, string) error
 
 func (s *Service) SetRegisterTests(register registerTests) { s.registerTests = register }
 
-type importAssets func(context.Context, *store.Tx, string, string, string, string, string, []string) error
+type importAssets func(context.Context, *store.Tx, string, string, string, string, string, []string, []byte) error
 
 func (s *Service) SetImportAssets(save importAssets) { s.importAssets = save }
 
@@ -32,6 +39,23 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	const procedure = lgtmv1connect.FileServiceRepositorySetupProcedure
 	basicAction := m.Action == "merge_basic_github" || m.Action == "own_basic_merge" || m.Action == "retry_basic_push"
 	direct := basicAction || m.Action == "start_import" || m.Action == "skip_import" || m.Action == "merge_basic"
+	if len(m.ImportParts) > 0 {
+		if m.Action != "start_import" || len(m.ImportParts) > 5 {
+			return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
+		}
+		seen := map[string]bool{}
+		for _, part := range m.ImportParts {
+			switch part {
+			case "guide", "architecture", "interface", "tests", "dependencies":
+			default:
+				return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
+			}
+			if seen[part] {
+				return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
+			}
+			seen[part] = true
+		}
+	}
 	if (m.MergeLocalImport || m.ExpectedImportRepository != "") && m.Action != "start_import" {
 		return nil, refuse(connect.CodeInvalidArgument, sentenceInvalid)
 	}
@@ -60,6 +84,8 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	if inv == nil {
 		return nil, wrongReply()
 	}
+	index := inv.AssetIndex
+	inv.AssetIndex = nil
 	definition := inv.TestDefinition
 	inv.TestDefinition = nil
 	out := &web.RepositorySetupResponse{Inventory: inv, MachineId: c.machineID, Design: inv.Design, Screens: inv.Screens}
@@ -118,7 +144,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		return s.basicDecision(ctx, repo, m, out)
 	}
 	if direct {
-		return s.directSetup(ctx, call{checkout: c, header: req.Header(), procedure: procedure, request: m}, repo, requestID, m, out)
+		return s.directSetup(ctx, call{checkout: c, header: req.Header(), procedure: procedure, request: m}, repo, requestID, m, out, definition)
 	}
 	if out.BasicBase != "" && m.Action != "restore" {
 		return nil, readOnly()
@@ -182,12 +208,12 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 			return refuse(connect.CodeAborted, "The import changed. Refresh the checkout.")
 		}
 		if m.Action != "finish" && s.importAssets != nil && (out.Design != "" || len(out.Screens) > 0) {
-			if err := s.importAssets(ctx, tx, repo, c.machineID, c.path, out.Commit, out.Design, out.Screens); err != nil {
+			if err := s.importAssets(ctx, tx, repo, c.machineID, c.path, out.Commit, out.Design, out.Screens, index); err != nil {
 				return err
 			}
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO chat_read_ups(repository_id,body) VALUES($1,$2)
- ON CONFLICT(repository_id) DO UPDATE SET body=excluded.body`, repo, out.Summary)
+ ON CONFLICT(repository_id) DO UPDATE SET body=excluded.body`, repo, setupMemory(out.Summary, inv.RepositoryGuide))
 		return err
 	})
 	if err != nil {
