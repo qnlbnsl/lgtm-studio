@@ -801,6 +801,22 @@ test('a combined view shows saved graphs side by side with an inferred link betw
   await assert.rejects(api.getArchitectureSystem({ repositoryIds: [sample.saved.id, sample.saved.id] }), refuses(Code.InvalidArgument));
 });
 
+test('two chosen repositories and a third one each hold a file with the same path, which the search of each graph finds as its own', async () => {
+  const { api, control } = open();
+  control.saveSample(sample.fresh.id);
+  const { system } = await api.getArchitectureSystem({ repositoryIds: [sample.saved.id, sample.notices.id] });
+  const third = (await stateOf(api, sample.fresh.id)).graph!;
+  const found = async (graphId: string) => (await api.searchArchitecture({ graphId, query: 'store/db.go' })).hits
+    .filter((hit) => hit.card?.id === 'f:store/db.go').map((hit) => [hit.card!.id, hit.card!.label, hit.boardId]);
+  // The combined view reads the newest saved graph of each chosen repository, and its search asks each of them alone.
+  assert.deepEqual(await found(system!.parts[0]!.board!.graphId), [['f:store/db.go', 'Database connection', 'a:store']]);
+  assert.deepEqual(await found(system!.parts[1]!.board!.graphId), [['f:store/db.go', 'Database connection', 'a:mail']]);
+  // The third repository holds the same file in a saved graph of its own, which the combined view of the two never reads.
+  assert.deepEqual(await found(third.id), [['f:store/db.go', 'Database connection', 'a:store']]);
+  assert.ok(!system!.parts.some((part) => part.board?.graphId === third.id));
+  assert.equal(control.jobs().length, 0);
+});
+
 test('a blueprint is planned from a specification, kept apart from the scanned map, changed and undone', async () => {
   const { api, control, key } = open();
   const repositoryId = sample.saved.id;

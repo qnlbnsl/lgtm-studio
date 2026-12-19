@@ -913,6 +913,12 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
       repo.head = revisionOf(`${repo.id}:head:${++serial}`);
       tell(repo);
     },
+    /** Saves the sample graph of a repository at once, as a finished analysis without an agent would, and tells the watchers. */
+    saveSample(repositoryId: string) {
+      const repo = repoOf(repositoryId);
+      saveGraph(repo, { id: '', useAgent: false }, [], Date.now());
+      tell(repo);
+    },
     /** Moves every waiting step once: the running jobs and the answers that are due. Only needed with stepMs 0. */
     advance(times = 1) {
       for (let n = 0; n < times; n++) for (const entry of [...pending]) { if (entry.timer === undefined) { pending.delete(entry); entry.run(); } }
