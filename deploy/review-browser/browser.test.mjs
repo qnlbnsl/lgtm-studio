@@ -275,3 +275,37 @@ test('recovery starts a browser and a late mount can select a native option', as
   assert.match(report.after.text, /Changed/)
   assert.deepEqual(report.errors, [])
 })
+
+test('two live module graphs share the machine without filling its 64 call slots', async t => {
+  let active = 0
+  let peak = 0
+  let rejected = 0
+  let served = 0
+  const { inspect } = await fixture(t, (req, res) => {
+    if (req.url.endsWith('/entry')) {
+      const modules = Array.from({ length: 128 }, (_, i) => 'import "/module-' + i + '.js";').join('\n')
+      res.setHeader('Content-Type', 'text/html')
+      return res.end('<body><script type="module">' + modules + 'document.body.textContent = "Loaded " + window.count</script>')
+    }
+    if (!req.url.endsWith('.js')) return res.writeHead(204).end()
+    if (active >= 64) {
+      rejected++
+      return res.writeHead(502).end()
+    }
+    peak = Math.max(peak, ++active)
+    res.once('close', () => { active-- })
+    setTimeout(() => {
+      served++
+      res.setHeader('Content-Type', 'text/javascript')
+      res.end('window.count = (window.count || 0) + 1')
+    }, 45)
+  })
+  const reports = await Promise.all([first, second].map(profile => inspect('entry', [], profile)))
+  assert.equal(rejected, 0)
+  assert.ok(peak > 1 && peak <= 32, 'peak concurrent machine requests: ' + peak)
+  assert.equal(served, 256)
+  for (const report of reports) {
+    assert.equal(report.loadFailure, undefined)
+    assert.equal(report.before.text, 'Loaded 128')
+  }
+})

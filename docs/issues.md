@@ -5910,3 +5910,15 @@ A direct import lacked the continuation hook for an idle lead.
 Browser congestion could leave a review waiting for an outage and a recovery.
 A team could lose its preview during verification.
 The tool lists and the commit instructions also disagreed with the roles and their isolated folders.
+
+## 2494. A working development server can show a script error in a managed preview
+
+On 2026-12-19, a component preview loaded 367 resources in a browser replay.
+A small delay let the browser exceed the machine's limit of 64 simultaneous calls.
+The frame proxy returned Hypertext Transfer Protocol (HTTP) status 502 for a refused script.
+The preview process stayed healthy.
+
+In Personal and Connect, the review browser divides 32 resource slots between two concurrent live inspections.
+Each inspection queues its remaining requests until a slot opens.
+Closing an inspection cancels its queue.
+The machine keeps the remaining capacity for other work.
