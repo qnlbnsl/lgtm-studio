@@ -20,6 +20,8 @@ func reviewOf() *lgtmv1.ArchitectureReviewDraft {
 				Title: "Payment calls the website", Detail: "The payment part calls back into the website, which reverses the direction of the calls."},
 			{Kind: lgtmv1.ArchitectureReviewFindingKind_ARCHITECTURE_REVIEW_FINDING_KIND_SPECIFICATION_GAP, ItemId: "web",
 				Title: "No list of the day", Detail: "The bakery must see the orders of the day, and no part shows them."},
+			{Kind: lgtmv1.ArchitectureReviewFindingKind_ARCHITECTURE_REVIEW_FINDING_KIND_OPEN_QUESTION, ItemId: "a:orders.pay",
+				Title: "Which cards are taken", Detail: "The specification names card payments, and not which cards."},
 		}}
 }
 
@@ -37,14 +39,16 @@ func TestAReviewNamesPlannedPartsAndIsSavedWithTheirCardsAndNames(t *testing.T) 
 	if len(problems) > 0 || saved == nil {
 		t.Fatalf("A sound review was refused: %v", problems)
 	}
-	if saved.GetSummary() != "The shop is sound, but it lacks a way to tell the buyer about an order." || len(saved.GetFindings()) != 4 {
+	if saved.GetSummary() != "The shop is sound, but it lacks a way to tell the buyer about an order." || len(saved.GetFindings()) != 5 {
 		t.Fatalf("The review was saved as %v.", saved)
 	}
 	var got []string
 	for _, f := range saved.GetFindings() {
-		got = append(got, f.GetItemId()+"="+f.GetItemLabel()+">"+f.GetToItemId()+"="+f.GetToItemLabel())
+		got = append(got, f.GetItemId()+"="+f.GetItemLabel()+">"+f.GetToItemId()+"="+f.GetToItemLabel()+" in "+strings.Join(f.GetWithinItemIds(), ","))
 	}
-	want := []string{"a:orders=Order service>=", "a:store=Order records>=", "a:orders.pay=Card payments>a:web=Shop website", "a:web=Shop website>="}
+	// A finding about a nested part names the parts that enclose it, so that their cards lead to it.
+	want := []string{"a:orders=Order service>= in ", "a:store=Order records>= in ", "a:orders.pay=Card payments>a:web=Shop website in a:orders",
+		"a:web=Shop website>= in ", "a:orders.pay=Card payments>= in a:orders"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("The findings name the cards %v, want %v.", got, want)
 	}
@@ -64,10 +68,10 @@ func TestAReviewFindingThatNamesNoPlannedPartIsRefusedByItsField(t *testing.T) {
 	bad.Findings[2].ToItemId = "billing"
 	bad.Findings[3].Title = strings.Repeat("x", maxFindingTitle+1)
 	bad.Findings = append(bad.Findings, reviewOf().Findings[3])
-	bad.Findings[4].ItemId = "a:web"
+	bad.Findings[5].ItemId = "a:web"
 	bad.Findings = append(bad.Findings, reviewOf().Findings[3])
 	problems, saved := CheckReview(blueprintPlan(), bad)
-	want := []string{"findings[0].item_id", "findings[0].kind", "findings[1].detail", "findings[1].to_item_id", "findings[2].to_item_id", "findings[3].title", "findings[5]", "summary"}
+	want := []string{"findings[0].item_id", "findings[0].kind", "findings[1].detail", "findings[1].to_item_id", "findings[2].to_item_id", "findings[3].title", "findings[6]", "summary"}
 	if saved != nil || !slices.Equal(problemFields(problems), want) {
 		t.Fatalf("A review with faults was answered %v, want problems in %v.", problemFields(problems), want)
 	}

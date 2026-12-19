@@ -527,6 +527,9 @@ enum ArchitectureReviewFindingKind {
   ARCHITECTURE_REVIEW_FINDING_KIND_RISKY_DEPENDENCY = 3;
   // A requirement of the specification that the blueprint does not meet.
   ARCHITECTURE_REVIEW_FINDING_KIND_SPECIFICATION_GAP = 4;
+  // A question about a planned part that the specification leaves open and that must be settled
+  // before the part is built.
+  ARCHITECTURE_REVIEW_FINDING_KIND_OPEN_QUESTION = 5;
 }
 
 // ArchitectureReviewFinding is one finding of a design review, tied to a planned part.
@@ -545,6 +548,10 @@ message ArchitectureReviewFinding {
   // The names of the two parts in the reviewed version. The server fills them in.
   string item_label = 6;
   string to_item_label = 7;
+  // The planned parts that enclose the parts that the finding names, as card identifiers, from the
+  // outermost. The server fills them in, so that the card of an enclosing part leads to a finding
+  // about a part inside it.
+  repeated string within_item_ids = 8;
 }
 
 // ArchitectureReviewDraft is what the agent of a review submits with architecture_submit_review.

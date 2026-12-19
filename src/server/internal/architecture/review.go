@@ -65,11 +65,12 @@ A blueprint is a map of a product that is planned before its code exists. Below 
 
 Read the blueprint and the specification only. Do not list, search or read the checkout, do not run shell commands, do not edit files, and do not use any tool other than architecture_submit_review. Do not ask the person questions.
 
-Look for four kinds of finding:
+Look for five kinds of finding:
 - missing_part: a responsibility that the specification needs and that no planned part holds. Name the planned part that would hold it or call it.
 - unclear_responsibility: a planned part whose summary is vague, or that overlaps another part.
 - risky_dependency: a planned link, or a missing one, that couples two parts too tightly, makes one part a single point of failure, or reverses the direction of a call. Name the parts on both ends, with item_id and to_item_id.
 - specification_gap: a requirement of the specification that the blueprint does not meet.
+- open_question: a choice about a planned part that the specification leaves open and that must be settled before the part is built.
 
 Call architecture_submit_review once with a summary of one to three sentences and at most 40 findings, the most important first. Each finding has a kind, the area identifier of the planned part in item_id, a title of a few words, and a detail of one or two sentences on why it matters. A sound blueprint may have no findings. The server checks that every finding names a planned part, and names each problem by its field. Repair those fields and submit the whole review again. You have 4 attempts. When the review is accepted, answer in one short sentence and stop.`
 

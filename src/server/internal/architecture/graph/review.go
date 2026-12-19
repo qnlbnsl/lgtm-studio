@@ -22,8 +22,9 @@ const (
 
 // CheckReview checks a design review of the blueprint plan. It returns the problems that make the
 // review unusable, each named by its field. Without problems it returns the findings to save: the
-// texts trimmed, each part named by the identifier of its card, such as a:orders, and the names of
-// the parts filled in from the plan.
+// texts trimmed, each part named by the identifier of its card, such as a:orders, the names of the
+// parts filled in from the plan, and the planned parts that enclose them, so that the card of an
+// enclosing part leads to a finding about a part inside it.
 func CheckReview(plan *lgtmv1.ArchitecturePlan, review *lgtmv1.ArchitectureReviewDraft) ([]Problem, *lgtmv1.ArchitectureReviewDraft) {
 	if review == nil {
 		return []Problem{{Field: "review", Message: "The review is missing. Submit a summary and the findings."}}, nil
@@ -44,11 +45,35 @@ func CheckReview(plan *lgtmv1.ArchitecturePlan, review *lgtmv1.ArchitectureRevie
 
 	// A planned part is an area of the reviewed plan, named by its identifier or as a: and the
 	// identifier. Nothing else exists to name, because no code exists.
-	labels := map[string]string{}
+	labels, parents := map[string]string{}, map[string]string{}
 	for _, area := range plan.GetAreas() {
 		if id := strings.TrimSpace(area.GetId()); id != "" {
 			labels[id] = strings.TrimSpace(area.GetLabel())
+			parents[id] = strings.TrimPrefix(strings.TrimSpace(area.GetParent()), "a:")
 		}
+	}
+	// enclosing lists the planned parts around the parts of a finding, from the outermost. The walk
+	// stops at a part that it met before, so a cycle of parents cannot hold it.
+	enclosing := func(ids ...string) []string {
+		var out []string
+		seen := map[string]bool{}
+		for _, id := range ids {
+			seen[id] = true
+		}
+		for _, id := range ids {
+			var chain []string
+			for parent := parents[id]; parent != "" && !seen[parent]; parent = parents[parent] {
+				if _, ok := labels[parent]; !ok {
+					break
+				}
+				seen[parent] = true
+				chain = append(chain, "a:"+parent)
+			}
+			for i := len(chain) - 1; i >= 0; i-- {
+				out = append(out, chain[i])
+			}
+		}
+		return out
 	}
 	part := func(reference string) (string, bool) {
 		id := strings.TrimPrefix(strings.TrimSpace(reference), "a:")
@@ -66,7 +91,7 @@ func CheckReview(plan *lgtmv1.ArchitecturePlan, review *lgtmv1.ArchitectureRevie
 		field := fmt.Sprintf("findings[%d]", i)
 		kind := finding.GetKind()
 		if _, known := lgtmv1.ArchitectureReviewFindingKind_name[int32(kind)]; !known || kind == lgtmv1.ArchitectureReviewFindingKind_ARCHITECTURE_REVIEW_FINDING_KIND_UNSPECIFIED {
-			problems = append(problems, Problem{Field: field + ".kind", Message: "The kind is missing. Use missing_part, unclear_responsibility, risky_dependency or specification_gap."})
+			problems = append(problems, Problem{Field: field + ".kind", Message: "The kind is missing. Use missing_part, unclear_responsibility, risky_dependency, specification_gap or open_question."})
 		}
 		from, ok := part(finding.GetItemId())
 		if !ok {
@@ -107,6 +132,9 @@ func CheckReview(plan *lgtmv1.ArchitecturePlan, review *lgtmv1.ArchitectureRevie
 		saved := &lgtmv1.ArchitectureReviewFinding{Kind: kind, ItemId: "a:" + from, ItemLabel: labels[from], Title: title, Detail: detail}
 		if to != "" {
 			saved.ToItemId, saved.ToItemLabel = "a:"+to, labels[to]
+			saved.WithinItemIds = enclosing(from, to)
+		} else {
+			saved.WithinItemIds = enclosing(from)
 		}
 		out.Findings = append(out.Findings, saved)
 	}

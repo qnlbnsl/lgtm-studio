@@ -1044,6 +1044,15 @@ export declare type ArchitectureReviewFinding = Message<"lgtm.v1.ArchitectureRev
    * @generated from field: string to_item_label = 7;
    */
   toItemLabel: string;
+
+  /**
+   * The planned parts that enclose the parts that the finding names, as card identifiers, from the
+   * outermost. The server fills them in, so that the card of an enclosing part leads to a finding
+   * about a part inside it.
+   *
+   * @generated from field: repeated string within_item_ids = 8;
+   */
+  withinItemIds: string[];
 };
 
 /**
@@ -4652,6 +4661,14 @@ export enum ArchitectureReviewFindingKind {
    * @generated from enum value: ARCHITECTURE_REVIEW_FINDING_KIND_SPECIFICATION_GAP = 4;
    */
   SPECIFICATION_GAP = 4,
+
+  /**
+   * A question about a planned part that the specification leaves open and that must be settled
+   * before the part is built.
+   *
+   * @generated from enum value: ARCHITECTURE_REVIEW_FINDING_KIND_OPEN_QUESTION = 5;
+   */
+  OPEN_QUESTION = 5,
 }
 
 /**

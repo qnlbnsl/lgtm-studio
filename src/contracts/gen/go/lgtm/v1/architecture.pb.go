@@ -693,6 +693,9 @@ const (
 	ArchitectureReviewFindingKind_ARCHITECTURE_REVIEW_FINDING_KIND_RISKY_DEPENDENCY ArchitectureReviewFindingKind = 3
 	// A requirement of the specification that the blueprint does not meet.
 	ArchitectureReviewFindingKind_ARCHITECTURE_REVIEW_FINDING_KIND_SPECIFICATION_GAP ArchitectureReviewFindingKind = 4
+	// A question about a planned part that the specification leaves open and that must be settled
+	// before the part is built.
+	ArchitectureReviewFindingKind_ARCHITECTURE_REVIEW_FINDING_KIND_OPEN_QUESTION ArchitectureReviewFindingKind = 5
 )
 
 // Enum value maps for ArchitectureReviewFindingKind.
@@ -703,6 +706,7 @@ var (
 		2: "ARCHITECTURE_REVIEW_FINDING_KIND_UNCLEAR_RESPONSIBILITY",
 		3: "ARCHITECTURE_REVIEW_FINDING_KIND_RISKY_DEPENDENCY",
 		4: "ARCHITECTURE_REVIEW_FINDING_KIND_SPECIFICATION_GAP",
+		5: "ARCHITECTURE_REVIEW_FINDING_KIND_OPEN_QUESTION",
 	}
 	ArchitectureReviewFindingKind_value = map[string]int32{
 		"ARCHITECTURE_REVIEW_FINDING_KIND_UNSPECIFIED":            0,
@@ -710,6 +714,7 @@ var (
 		"ARCHITECTURE_REVIEW_FINDING_KIND_UNCLEAR_RESPONSIBILITY": 2,
 		"ARCHITECTURE_REVIEW_FINDING_KIND_RISKY_DEPENDENCY":       3,
 		"ARCHITECTURE_REVIEW_FINDING_KIND_SPECIFICATION_GAP":      4,
+		"ARCHITECTURE_REVIEW_FINDING_KIND_OPEN_QUESTION":          5,
 	}
 )
 
@@ -2470,8 +2475,12 @@ type ArchitectureReviewFinding struct {
 	// Why it matters, in one or two sentences of at most 600 bytes.
 	Detail string `protobuf:"bytes,5,opt,name=detail,proto3" json:"detail,omitempty"`
 	// The names of the two parts in the reviewed version. The server fills them in.
-	ItemLabel     string `protobuf:"bytes,6,opt,name=item_label,json=itemLabel,proto3" json:"item_label,omitempty"`
-	ToItemLabel   string `protobuf:"bytes,7,opt,name=to_item_label,json=toItemLabel,proto3" json:"to_item_label,omitempty"`
+	ItemLabel   string `protobuf:"bytes,6,opt,name=item_label,json=itemLabel,proto3" json:"item_label,omitempty"`
+	ToItemLabel string `protobuf:"bytes,7,opt,name=to_item_label,json=toItemLabel,proto3" json:"to_item_label,omitempty"`
+	// The planned parts that enclose the parts that the finding names, as card identifiers, from the
+	// outermost. The server fills them in, so that the card of an enclosing part leads to a finding
+	// about a part inside it.
+	WithinItemIds []string `protobuf:"bytes,8,rep,name=within_item_ids,json=withinItemIds,proto3" json:"within_item_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2553,6 +2562,13 @@ func (x *ArchitectureReviewFinding) GetToItemLabel() string {
 		return x.ToItemLabel
 	}
 	return ""
+}
+
+func (x *ArchitectureReviewFinding) GetWithinItemIds() []string {
+	if x != nil {
+		return x.WithinItemIds
+	}
+	return nil
 }
 
 // ArchitectureReviewDraft is what the agent of a review submits with architecture_submit_review.
@@ -8417,7 +8433,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x12specification_path\x18\x03 \x01(\tR\x11specificationPath\x12\x16\n" +
 	"\x06change\x18\x04 \x01(\tR\x06change\x12%\n" +
 	"\x0eundo_available\x18\x05 \x01(\bR\rundoAvailable\x123\n" +
-	"\x06review\x18\x06 \x01(\v2\x1b.lgtm.v1.ArchitectureReviewR\x06review\"\xff\x01\n" +
+	"\x06review\x18\x06 \x01(\v2\x1b.lgtm.v1.ArchitectureReviewR\x06review\"\xa7\x02\n" +
 	"\x19ArchitectureReviewFinding\x12:\n" +
 	"\x04kind\x18\x01 \x01(\x0e2&.lgtm.v1.ArchitectureReviewFindingKindR\x04kind\x12\x17\n" +
 	"\aitem_id\x18\x02 \x01(\tR\x06itemId\x12\x1c\n" +
@@ -8427,7 +8443,8 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x06detail\x18\x05 \x01(\tR\x06detail\x12\x1d\n" +
 	"\n" +
 	"item_label\x18\x06 \x01(\tR\titemLabel\x12\"\n" +
-	"\rto_item_label\x18\a \x01(\tR\vtoItemLabel\"s\n" +
+	"\rto_item_label\x18\a \x01(\tR\vtoItemLabel\x12&\n" +
+	"\x0fwithin_item_ids\x18\b \x03(\tR\rwithinItemIds\"s\n" +
 	"\x17ArchitectureReviewDraft\x12\x18\n" +
 	"\asummary\x18\x01 \x01(\tR\asummary\x12>\n" +
 	"\bfindings\x18\x02 \x03(\v2\".lgtm.v1.ArchitectureReviewFindingR\bfindings\"\x93\x02\n" +
@@ -8948,13 +8965,14 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x1eARCHITECTURE_BASIS_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bARCHITECTURE_BASIS_OBSERVED\x10\x01\x12\x1f\n" +
 	"\x1bARCHITECTURE_BASIS_INFERRED\x10\x02\x12\x1c\n" +
-	"\x18ARCHITECTURE_BASIS_MIXED\x10\x03*\xb0\x02\n" +
+	"\x18ARCHITECTURE_BASIS_MIXED\x10\x03*\xe4\x02\n" +
 	"\x1dArchitectureReviewFindingKind\x120\n" +
 	",ARCHITECTURE_REVIEW_FINDING_KIND_UNSPECIFIED\x10\x00\x121\n" +
 	"-ARCHITECTURE_REVIEW_FINDING_KIND_MISSING_PART\x10\x01\x12;\n" +
 	"7ARCHITECTURE_REVIEW_FINDING_KIND_UNCLEAR_RESPONSIBILITY\x10\x02\x125\n" +
 	"1ARCHITECTURE_REVIEW_FINDING_KIND_RISKY_DEPENDENCY\x10\x03\x126\n" +
-	"2ARCHITECTURE_REVIEW_FINDING_KIND_SPECIFICATION_GAP\x10\x04*\xa4\x04\n" +
+	"2ARCHITECTURE_REVIEW_FINDING_KIND_SPECIFICATION_GAP\x10\x04\x122\n" +
+	".ARCHITECTURE_REVIEW_FINDING_KIND_OPEN_QUESTION\x10\x05*\xa4\x04\n" +
 	"\x1aArchitectureCorrectionKind\x12,\n" +
 	"(ARCHITECTURE_CORRECTION_KIND_UNSPECIFIED\x10\x00\x12'\n" +
 	"#ARCHITECTURE_CORRECTION_KIND_RENAME\x10\x01\x12)\n" +
