@@ -5080,32 +5080,40 @@ A paused review offers one more attempt under the existing requirements.
 The same decision appears at home, in the lead conversation and in the deliverables.
 Existing projects keep their saved workflow.
 
-## 2377. The Architecture agent could not use its own tools
+## 2377. A voice add-on could not save its provider key
 
-On 2026-12-18, the scanner processed all 6,555 files it counted.
-The Codex conversation recorded permission refusals for three overview calls and one plan submission.
-The Codex approval list in `src/client/internal/runner/codex_tools.go` omits all eight Architecture tools.
-The permission note alone is unreliable because the client can also emit it for an allowed call.
-Studio saved a folder map after the reminder.
-The map had no accepted plan.
+On 2026-12-18, the Add-ons page reported a failed save before Studio contacted the provider.
+The OpenBao policy omitted the names used for add-on keys.
+The original voice tests used an in-memory store that accepted every name.
 
-Verify that the dedicated read-only agent can read its scan and submit a plan through its own tool server.
-Keep unrelated tools unavailable.
-Show an incomplete analysis when only a folder map exists.
-Allow the agent to retry against the saved scan.
+The policy now lets the server create each replacement under a fresh name.
+It can read an individual value and permanently remove a retired one.
+It cannot list keys or overwrite a stored value.
+The local key store needs no change.
 
-## 2378. The hand cursor can grab an Architecture board that cannot move
+State: Fixed in the OpenBao server policy.
+Tests cover both voice providers and the permissions on a disposable OpenBao installation.
 
-On 2026-12-18, a Chromium check reproduced this on a sample board.
-At 77 percent zoom, the whole board fit and a drag moved it by zero pixels.
-At 200 percent zoom, the same drag moved the board by 80 pixels horizontally and 60 pixels vertically.
-The board uses the available scroll range for dragging.
-The Design file viewer has separate controls for scrolling and zooming.
+## 2378. A voice call could fail before the microphone prompt in Connect mode
 
-Allow free panning at Fit and after zooming.
-Keep a click distinct from a drag that begins on a card.
-Fit should return the content to the center.
-Check the embedded OpenPencil editor separately from the Studio viewer.
+On 2026-12-18, a desktop connected over plain Hypertext Transfer Protocol (HTTP) on the local network could type but could not request the microphone.
+The desktop needs a trusted secure website on another computer.
+On the same computer, the loopback address also works.
+
+The secure website had a second failure.
+The proxy copied the WebSocket upgrade into the HTTP/2 access check, which rejected it.
+The optional website relay also tried to send the upgrade over HTTP/2.
+
+State: The website explains how to reconnect when the page cannot request audio.
+The proxy checks access separately and passes the original upgrade to the voice service.
+The tests cover the direct website, the relay and a denied access check.
+
+## 2379. The website deployment test expected an outdated list of server settings
+
+On 2026-12-18, the test rejected the settings for the add-on catalog and the review browser.
+Both settings already belonged to the server configuration.
+
+State: The test checks both defaults and still rejects unexpected settings.
 
 ## 2385. Architecture can mark a map complete with 99 of 100 files unassigned
 
@@ -5177,3 +5185,40 @@ On 2026-12-18, the scripted team tried to submit its inventory directly for revi
 The browser waited for a review that Studio had refused to start.
 The test now records the inventory, explains the single-file assignment, and records the integration result.
 It checks each tool response before waiting for a reviewer.
+
+## 2392. The Architecture agent could not use its own tools
+
+On 2026-12-18, the scanner processed all 6,555 files it counted.
+The Codex conversation recorded permission refusals for three overview calls and one plan submission.
+The Codex approval list in `src/client/internal/runner/codex_tools.go` omits all eight Architecture tools.
+The permission note alone is unreliable because the client can also emit it for an allowed call.
+Studio saved a folder map after the reminder.
+The map had no accepted plan.
+
+Verify that the dedicated read-only agent can read its scan and submit a plan through its own tool server.
+Keep unrelated tools unavailable.
+Show an incomplete analysis when only a folder map exists.
+Allow the agent to retry against the saved scan.
+
+## 2393. The hand cursor can grab an Architecture board that cannot move
+
+On 2026-12-18, a Chromium check reproduced this on a sample board.
+At 77 percent zoom, the whole board fit and a drag moved it by zero pixels.
+At 200 percent zoom, the same drag moved the board by 80 pixels horizontally and 60 pixels vertically.
+The board uses the available scroll range for dragging.
+The Design file viewer has separate controls for scrolling and zooming.
+
+Allow free panning at Fit and after zooming.
+Keep a click distinct from a drag that begins on a card.
+Fit should return the content to the center.
+Check the embedded OpenPencil editor separately from the Studio viewer.
+
+## 2394. A direct import could not publish without a repository agent
+
+On 2026-12-18, the delivery service looked for a repository agent to find the original checkout.
+A direct import can start before any repository conversation exists.
+In Personal and Connect, the import project now identifies the original folder and machine.
+A full import can deliver to the GitHub repository shown when the owner starts it.
+The client checks the base, the verified tip and the import history before publishing.
+The server waits for the remote merge and leaves the owner's working folder alone.
+A failed push returns the verified project to delivery without repeating the review.

@@ -9,6 +9,8 @@ import (
 
 	"connectrpc.com/connect"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault/vaulttest"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -51,6 +53,40 @@ func installVoice(t *testing.T, s *Service, id string) {
 	}
 	_, err = s.SaveAddonKey(ctx, connect.NewRequest(&web.SaveAddonKeyRequest{Id: id, Value: "private-key-for-test"}))
 	requireOK(t, err)
+}
+
+// Unlike the in-memory vault, the OpenBao fixture checks the server's policy.
+func TestVoiceKeyWithScopedStorage(t *testing.T) {
+	ctx := t.Context()
+	addr, file := vaulttest.Start(t, [32]byte{})
+	client, err := vault.Open(addr, file, false)
+	requireOK(t, err)
+	t.Cleanup(client.Close)
+	s := openCatalog(t, filepath.Join(t.TempDir(), "voice.db"))
+	s.secrets = client
+	for _, id := range []string{"studio-chatgpt-voice", "studio-grok-voice"} {
+		installVoice(t, s, id)
+		first := catalogFor(t, s).Keys[id]
+		if value, ok, err := client.ReadSecret(ctx, first); err != nil || !ok || string(value) != "private-key-for-test" {
+			t.Fatal("the installed provider key could not be read")
+		}
+		_, err = s.SaveAddonKey(ctx, connect.NewRequest(&web.SaveAddonKeyRequest{Id: id, Value: "replacement-for-test"}))
+		requireOK(t, err)
+		second := catalogFor(t, s).Keys[id]
+		_, key, _, err := s.VoiceSession(ctx, id, "studio", "", "", "")
+		requireOK(t, err)
+		if first == second || key != "replacement-for-test" {
+			t.Fatal("rotation must save the new value under a fresh name")
+		}
+		if _, ok, err := client.ReadSecret(ctx, first); err != nil || ok {
+			t.Fatal("retired add-on key was not removed")
+		}
+		_, err = s.RemoveAddonKey(ctx, connect.NewRequest(&web.RemoveAddonKeyRequest{Id: id}))
+		requireOK(t, err)
+		if _, ok, err := client.ReadSecret(ctx, second); err != nil || ok {
+			t.Fatal("removed add-on key is still present")
+		}
+	}
 }
 
 func TestVoiceCatalogAndRevocation(t *testing.T) {

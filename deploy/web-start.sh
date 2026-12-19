@@ -15,6 +15,8 @@ if [ "${LGTM_WEBSITE_RELAY:-}" = 1 ]; then
     }
 }
 http://:8080 {
+    # Carry the WebSocket handshake to the website, which checks access.
+    reverse_proxy /lgtm.v1.Voice/Call web:8080
     reverse_proxy h2c://web:8080 {
         flush_interval -1
     }

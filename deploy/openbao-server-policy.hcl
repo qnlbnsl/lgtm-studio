@@ -53,3 +53,11 @@ path "lgtm/metadata/server/agent-secrets/+" {
 path "lgtm/data/server/session-backup-keys/+" {
   capabilities = ["read", "create"]
 }
+
+path "lgtm/data/server/addons/+" {
+  capabilities = ["read", "create"]
+}
+
+path "lgtm/metadata/server/addons/+" {
+  capabilities = ["delete"]
+}

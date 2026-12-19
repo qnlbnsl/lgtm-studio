@@ -23,8 +23,8 @@ const (
 // grantedName matches the names that deploy/openbao-server-policy.hcl grants beside the signing
 // key: anything under github/, a sign-in's token at sign-ins/<id>, a machine's session at
 // sign-ins/<id>/machines/<machine id>, the two named notification secrets, and a secret of
-// tool servers at agent-secrets/<name>. Every other name is refused, as the policy refuses it.
-var grantedName = regexp.MustCompile(`^(github/.*|sign-ins/[^/]+(/machines/[^/]+)?|notifications/(ntfy-token|smtp-credentials)|agent-secrets/[^/]+)$`)
+// tool servers at agent-secrets/<name>. Add-on keys use a new name on every rotation.
+var grantedName = regexp.MustCompile(`^(github/.*|sign-ins/[^/]+(/machines/[^/]+)?|notifications/(ntfy-token|smtp-credentials)|(agent-secrets|addons)/[^/]+)$`)
 
 // secretName returns the name of a secret's request path under root, when the policy grants it.
 func secretName(path, root string) (string, bool) {
@@ -92,9 +92,9 @@ func Start(t testing.TB, seed [32]byte) (address string, credentialFile string) 
 				return
 			}
 			mu.Lock()
-			if _, existing := secrets[dataName]; existing && strings.HasPrefix(dataName, "session-backup-keys/") {
+			if _, existing := secrets[dataName]; existing && (strings.HasPrefix(dataName, "session-backup-keys/") || strings.HasPrefix(dataName, "addons/")) {
 				mu.Unlock()
-				http.Error(w, "Backup key already exists.", http.StatusForbidden)
+				http.Error(w, "Key already exists.", http.StatusForbidden)
 				return
 			}
 			secrets[dataName] = *doc.Data.Value
