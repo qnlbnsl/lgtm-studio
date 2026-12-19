@@ -5841,3 +5841,12 @@ A Linux job in Personal or Connect now gets a short private runtime directory wh
 The test uses the real isolation launcher and verifies that the client can open a socket there.
 
 The implementation is in `src/client/internal/testrun/isolation.go`.
+
+## 2485. Personal cannot release a worker restart before dispatch
+
+Found on 2026-12-19.
+The assignment cleanup query used a nested write that SQLite rejects.
+Personal and Connect now end the prepared attempt and cancel its matching assignment in the same locked transaction.
+A start that already reached dispatch remains active.
+
+The implementation is in `src/server/internal/modelpolicy/attempt.go`.

@@ -149,14 +149,21 @@ func (s *Service) CancelUndispatchedStart(ctx context.Context, tx *store.Tx, age
 	if err := Lock(ctx, tx); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `WITH ended AS (
- UPDATE model_policy_attempts m SET state='ended', updated_at=transaction_timestamp()
- FROM model_policy_assignments a
- WHERE m.resolution_id=a.resolution_id AND a.agent_id=$1 AND a.start_id=$2
-   AND a.task_id<>'' AND a.state='active' AND m.state='prepared'
- RETURNING m.resolution_id
-)
-UPDATE model_policy_assignments a SET state='cancelled' FROM ended e
-WHERE a.resolution_id=e.resolution_id AND a.agent_id=$1 AND a.start_id=$2 AND a.state='active'`, agent, start)
+	// SQLite cannot nest an UPDATE in a common table expression.
+	// The policy lock and unique active assignment keep both writes atomic.
+	var resolution string
+	err := tx.QueryRow(ctx, `UPDATE model_policy_attempts SET state='ended', updated_at=transaction_timestamp()
+    WHERE state='prepared' AND resolution_id=(
+        SELECT resolution_id FROM model_policy_assignments
+        WHERE agent_id=$1 AND start_id=$2 AND task_id<>'' AND state='active'
+    ) RETURNING resolution_id`, agent, start).Scan(&resolution)
+	if err == pgx.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE model_policy_assignments SET state='cancelled'
+    WHERE resolution_id=$1 AND agent_id=$2 AND start_id=$3 AND state='active'`, resolution, agent, start)
 	return err
 }
