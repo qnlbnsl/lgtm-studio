@@ -2,6 +2,7 @@ package architecture
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -9,6 +10,7 @@ import (
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/architecture/graph"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
@@ -71,9 +73,17 @@ func agentMarksAScannedPackage(t *testing.T, f *fixture) {
 		t.Fatalf("The other repository's analysis ended as %v: %s", other.state, other.failureSentence)
 	}
 
-	f.hub.set(func(h *fakeHub) {
-		h.next = packagesScan("1111111111111111111111111111111111111111", "npm:@acme/sms", "npm:lodash", "npm:react", "npm:stripe", "npm:@acme/maps")
-	})
+	first := packagesScan("1111111111111111111111111111111111111111", "npm:@acme/sms", "npm:lodash", "npm:react", "npm:stripe", "npm:@acme/maps")
+	// More packages than the system view has room for, each used more often than the marked one, so that only its mark
+	// keeps the marked package among the outside cards.
+	for i := range graph.MaxOutsideCards + 2 {
+		use := &linkv1.ArchitectureScanAccess{Path: "web/src/api/client.ts", Line: uint32(20 + i)}
+		first.Externals = append(first.Externals, &linkv1.ArchitectureScanExternal{
+			Id: fmt.Sprintf("npm:util-%02d", i), Kind: "package", Name: fmt.Sprintf("util-%02d", i), UseCount: 3,
+			Uses: []*linkv1.ArchitectureScanAccess{use, {Path: "web/src/main.tsx", Line: uint32(20 + i)}, {Path: "server/main.go", Line: uint32(20 + i)}},
+		})
+	}
+	f.hub.set(func(h *fakeHub) { h.next = first })
 	job := f.startJob(true, false)
 	f.planning(job.GetId())
 	if result := f.submit("agent-1", realPlan()); !result.GetAccepted() {
