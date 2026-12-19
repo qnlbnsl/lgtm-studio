@@ -118,6 +118,16 @@ type jsScan struct {
 	nextSym    int
 	braces     []int32
 	routeStack []jsRoute
+
+	// The routes that no call of a router declares: the controllers of NestJS, the entries of
+	// tables of routes that count only together, and the applications that Firebase serves.
+	nestCtrls []nestController
+	keyed     []architecture.Endpoint
+	tables    []tableRoute
+	served    map[string]bool
+	// callableHelpers are the functions of the file that call a callable function of Firebase by a
+	// name that they take.
+	callableHelpers map[string]bool
 }
 
 type jsRoute struct {
@@ -162,6 +172,7 @@ func analyzeScript(facts *architecture.FileFacts, file, language string, content
 	s.declarations()
 	s.settleSymbols()
 	s.fileDoc(lx)
+	s.servedApps()
 	s.walk()
 	s.finish(lx)
 }
@@ -1201,6 +1212,10 @@ func (s *jsScan) exportStatement(i, first int) (next, open int) {
 			for _, entry := range pairs {
 				// A name that is exported again is used by this file as a whole.
 				s.f.use(-1, s.line(i), at, entry.orig)
+				if at >= 0 && entry.orig != entry.as && entry.as != "default" && isIdentName(entry.as) && len(s.f.Mounts) < maxMounts {
+					// Firebase deploys a function under the name of the export that renames it.
+					s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: architecture.ExportedAs + entry.orig, Prefix: entry.as, Line: s.line(i), Import: at})
+				}
 			}
 			return s.importEnd(i, m+3), -1
 		}

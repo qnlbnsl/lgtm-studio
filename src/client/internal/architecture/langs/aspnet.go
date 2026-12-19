@@ -182,12 +182,27 @@ func (s *lightScan) csClass(owner *lightOwner, pending lightPending, at int) {
 		// actions are routes of each class that derives from it.
 		owner.csBase = csInherit + owner.name
 	}
-	if match := csHeadBase.FindSubmatch(head); match != nil && owner.csRouted {
+	line := s.m.lines.line(at)
+	if owner.csBase != "" {
+		// A class that derives from this base without templates of its own takes these templates,
+		// with its own name for the [controller] token.
+		for _, template := range pending.cs {
+			if len(s.f.Mounts) < maxMounts {
+				path := "/" + strings.TrimPrefix(csTokens(template.path, "", owner.area, ""), "/")
+				s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: architecture.BaseTemplateMount + owner.name, Prefix: path, Line: line, Import: architecture.MountLocal})
+			}
+		}
+	}
+	if match := csHeadBase.FindSubmatch(head); match != nil {
 		base := lastSegment(string(match[1]), ".")
 		// An interface, by the naming of .NET, gives no routes either.
 		iface := len(base) > 1 && base[0] == 'I' && base[1] >= 'A' && base[1] <= 'Z'
+		prefixes := owner.csPrefixes
+		if !owner.csRouted && owner.csBase == "" && strings.HasSuffix(owner.name, "Controller") {
+			prefixes = []string{architecture.BaseTemplate + strings.ToLower(controller)}
+		}
 		if !csFrameworkBases[base] && !iface {
-			s.csInheritMounts(owner, csInherit+base, s.m.lines.line(at))
+			s.csInheritMounts(prefixes, csInherit+base, line)
 		}
 	}
 }
@@ -217,9 +232,10 @@ func (m *maskedCode) propertyBefore(at int) string {
 }
 
 // csInheritMounts states that a class derives the routes of a base under each of its templates. The
-// base may sit in the class's folder, in any namespace that the file uses, or anywhere.
-func (s *lightScan) csInheritMounts(owner *lightOwner, name string, line int) {
-	for _, prefix := range owner.csPrefixes {
+// base may sit in the class's folder, in any namespace that the file uses, or anywhere. A class
+// without templates of its own states the templates of the base, which BaseTemplate marks.
+func (s *lightScan) csInheritMounts(prefixes []string, name string, line int) {
+	for _, prefix := range prefixes {
 		if len(s.f.Mounts) >= 200 {
 			return
 		}
@@ -297,4 +313,72 @@ func csTokens(path, controller, area, action string) string {
 		}
 	}
 	return path
+}
+
+// Conventional routing reaches the actions of a controller without attribute routes through a
+// pattern that MapControllerRoute names, such as "{controller=Home}/{action=Index}/{id?}". The
+// controller's file states each action at /controller/action, or /area/controller/action for a
+// controller of an area. The file that names the pattern states the pattern as a mount, and the join
+// step puts each action into each pattern of the same project, or of the repository when the
+// project names none, that takes an area exactly when the controller has one.
+
+// csStatic is a static member, which is no action.
+var csStatic = regexp.MustCompile(`^(?:\w+\s+)*static\s`)
+
+// csDefaultPattern is the pattern of MapDefaultControllerRoute.
+const csDefaultPattern = "{controller=Home}/{action=Index}/{id?}"
+
+// csConvention reads MapControllerRoute and MapDefaultControllerRoute, whose call starts on a line.
+func (s *lightScan) csConvention(line int, code []byte, at int) {
+	pattern := ""
+	switch {
+	case bytes.Contains(code, []byte("MapDefaultControllerRoute(")):
+		pattern = csDefaultPattern
+	case bytes.Contains(code, []byte("MapControllerRoute(")):
+		from := at + bytes.Index(code, []byte("MapControllerRoute("))
+		end := min(from+2000, len(s.m.code))
+		if semi := bytes.IndexByte(s.m.code[from:end], ';'); semi >= 0 {
+			end = from + semi
+		}
+		for k := s.m.stringAt(from); k >= 0 && k < len(s.m.strings) && int(s.m.strings[k].start) < end; k++ {
+			if text := s.m.text(k); strings.Contains(text, "{controller") {
+				pattern = text
+				break
+			}
+		}
+	}
+	area := ""
+	if strings.Contains(pattern, "{area") {
+		area = "area"
+	}
+	if _, ok := architecture.ConventionalAddress(pattern, area, "controller", "action"); !ok || len(s.f.Mounts) >= maxMounts {
+		return
+	}
+	s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: architecture.ConventionalMount, Prefix: "/" + strings.Trim(pattern, "/"), Line: line, Import: architecture.MountAnywhere})
+}
+
+// csConventional records a public action of a controller without attribute routes, which
+// conventional routing reaches.
+func (s *lightScan) csConventional(name string, line int, pending lightPending) {
+	owner := s.owner()
+	if owner == nil || pending.nonAction || len(pending.cs) > 0 || owner.csRouted || owner.csBase != "" ||
+		!strings.HasSuffix(owner.name, "Controller") || owner.name == "Controller" {
+		return
+	}
+	action := pending.action
+	if action == "" {
+		action = strings.TrimSuffix(name, "Async")
+	}
+	controller := strings.TrimSuffix(owner.name, "Controller")
+	address, mount := "/"+strings.ToLower(controller)+"/"+strings.ToLower(action), architecture.ConventionalMount
+	if owner.area != "" {
+		address, mount = "/"+strings.ToLower(owner.area)+address, architecture.ConventionalAreaMount
+	}
+	methods := pending.csVerbs
+	if len(methods) == 0 {
+		methods = []string{""}
+	}
+	for _, method := range methods {
+		s.f.endpoint(architecture.Endpoint{Kind: architecture.KindHTTP, Method: method, Address: address, Line: line, Symbol: name, Mount: mount})
+	}
 }

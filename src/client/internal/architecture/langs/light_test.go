@@ -114,7 +114,7 @@ func TestRust(t *testing.T) {
 	}
 	wantEndpoint(t, facts, "http", "POST", "/orders")
 	wantEndpoint(t, facts, "http", "GET", "/orders/:x")
-	wantMount(t, facts, "admin", "/admin", -1)
+	wantMount(t, facts, "routes", "/admin", -1)
 	wantStore(t, facts, "table", "orders", false)
 	wantExternal(t, facts, "host", "rates.partner.io")
 	wantExternal(t, facts, "program", "pg_dump")
@@ -147,7 +147,7 @@ fn app() -> Router {
 	if len(facts.Endpoints) != 4 {
 		t.Errorf("found %d endpoints, want 4: %+v", len(facts.Endpoints), facts.Endpoints)
 	}
-	wantMount(t, facts, "admin", "/admin", -1)
+	wantMount(t, facts, "routes", "/admin", -1)
 }
 
 const javaSource = `/*

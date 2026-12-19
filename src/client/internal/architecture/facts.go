@@ -21,7 +21,7 @@ import (
 
 // FactsVersion is the version of FileFacts. A cache entry of another version is ignored. Raise it
 // whenever an analyzer reports different facts for the same content.
-const FactsVersion = 3
+const FactsVersion = 4
 
 // Limits of one file's facts. An analyzer keeps the first entries and drops the rest.
 const (
@@ -120,6 +120,12 @@ type Endpoint struct {
 	// Weight ranks the handlers of one address when several places hold one. The join step keeps
 	// the heaviest. Zero is the ordinary weight.
 	Weight int `json:"w,omitempty"`
+	// Owner names the code of another file that answers, when the declaring file holds no handler.
+	// It is a class whose method Symbol answers, as a Laravel route names its controller, or, when
+	// it starts with "./", a file relative to the declaring file's folder and without its
+	// extension, whose definition Symbol answers, as the handler of a function of the Serverless
+	// Framework names it. The join step places the endpoint at that code when it finds it.
+	Owner string `json:"ow,omitempty"`
 }
 
 // RemoteCall is one place where the file calls an address.
@@ -229,6 +235,55 @@ const (
 // that derive from it. Each such class states a mount of that name for each of its own route
 // templates, and the join step copies the routes into that class's file under each template.
 const InheritedMount = "aspnet-base:"
+
+// The Serverless Framework names in mounts and in the Mount field of an endpoint. A route of a
+// function at the key path P of a YAML file, such as "functions.createOrder", carries
+// ServerlessFunction+P, and a file that is itself one function has the key path "". An inclusion ${file(x.yml):key} at the key path P is a mount named ServerlessInclude+P whose
+// Prefix is the included file as written, relative to the including file, and whose On is the
+// selected key. A configuration states a mount named ServerlessConfig. The join step starts from
+// each configuration at its key "functions" and follows the inclusions.
+const (
+	ServerlessFunction = "serverless-fn:"
+	ServerlessInclude  = "serverless-include:"
+	ServerlessConfig   = "serverless-config"
+)
+
+// FirebaseFunction is the mount name of the route of a Firebase function, at its exported name.
+// ExportedAs starts the name of a mount that says that a file exports a name of another file again
+// under a new name, as in `export { approveItem as approve } from './items'`: the name follows the
+// mark, the Prefix is the new name, and the Import names the other file. Firebase deploys the
+// function under the new name, so the join step moves its route there.
+const (
+	FirebaseFunction = "firebase-function"
+	ExportedAs       = "exported-as:"
+)
+
+// BaseTemplateMount starts the mount name under which an abstract or generic ASP.NET Core
+// controller states each of its own route templates, followed by the class name. BaseTemplate
+// starts the prefix of an InheritedMount of a class that has no template of its own: the class
+// takes the templates of its base, with its controller name, which follows the mark, for the
+// [controller] token.
+const (
+	BaseTemplateMount = "aspnet-template:"
+	BaseTemplate      = "[base-template]"
+)
+
+// ConventionalMount is the mount name of the actions of an ASP.NET Core controller without
+// attribute routes, at the address /controller/action. ConventionalAreaMount is that of the actions
+// of a controller of an area, at /area/controller/action. Conventional routing reaches them through
+// a pattern that MapControllerRoute names in another file, which states the whole pattern as the
+// prefix of a mount named ConventionalMount. The join step puts each action into each pattern that
+// takes an area exactly when the action has one, and drops an action that no pattern reaches.
+const (
+	ConventionalMount     = "aspnet-conventional"
+	ConventionalAreaMount = "aspnet-conventional-area"
+)
+
+// DocumentPage is the mount name of a PHP script under a document root, such as public/, which
+// answers at its own address. The join step drops it when another file includes the script, which
+// is then a part of a page, or when the index.php of its document root loads Composer's autoloader,
+// which says that a framework's front controller answers every request of that root.
+const DocumentPage = "php-page"
 
 // Analyzer reads the files of one language.
 type Analyzer interface {

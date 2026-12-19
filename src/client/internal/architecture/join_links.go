@@ -1,6 +1,7 @@
 package architecture
 
 import (
+	"path"
 	"slices"
 	"sort"
 	"strconv"
@@ -328,7 +329,8 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 		return out, true
 	}
 
-	var declared, strong, weak, inherited []endpointAt
+	var declared, strong, weak, inherited, serverless []endpointAt
+	var pages phpPages
 	for at, file := range j.files {
 		if file.facts == nil {
 			continue
@@ -341,9 +343,25 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 				inherited = append(inherited, endpointAt{at, endpoint})
 				continue
 			}
+			if endpoint.Kind == KindHTTP && endpoint.Mount == DocumentPage && pages.dropped(j, at) {
+				continue
+			}
+			if endpoint.Kind == KindHTTP && strings.HasPrefix(endpoint.Mount, ServerlessFunction) {
+				serverless = append(serverless, endpointAt{at, endpoint})
+				continue
+			}
 			placed := []Endpoint{endpoint}
-			if endpoint.Kind == KindHTTP && endpoint.Mount != "" && endpoint.Address != "" {
-				if prefixes, _ := prefixesOf(at, endpoint.Mount, 0); len(prefixes) > 0 {
+			if endpoint.Kind == KindHTTP && endpoint.Mount == FirebaseFunction {
+				placed = j.firebaseNames(at, endpoint, mounts)
+			} else if endpoint.Kind == KindHTTP && (endpoint.Mount == ConventionalMount || endpoint.Mount == ConventionalAreaMount) {
+				placed = j.conventionalRoutes(at, endpoint, mounts[ConventionalMount])
+				if len(placed) == 0 {
+					// No pattern of conventional routing reaches the action.
+					continue
+				}
+			} else if endpoint.Kind == KindHTTP && endpoint.Mount != "" && endpoint.Address != "" {
+				prefixes, _ := prefixesOf(at, endpoint.Mount, 0)
+				if len(prefixes) > 0 {
 					placed = placed[:0]
 					for _, prefix := range prefixes {
 						one := endpoint
@@ -359,7 +377,7 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 				case endpoint.Declared && endpoint.Address != "":
 					declared = append(declared, endpointAt{at, endpoint})
 				case endpoint.Address != "":
-					strong = append(strong, endpointAt{at, endpoint})
+					strong = append(strong, j.atController(endpointAt{at, endpoint}))
 				case len(endpoint.Keys) > 0:
 					weak = append(weak, endpointAt{at, endpoint})
 				}
@@ -368,6 +386,7 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 	}
 
 	strong = append(strong, j.inheritRoutes(inherited, mounts)...)
+	strong = append(strong, j.serverlessRoutes(serverless)...)
 
 	groupKey := func(endpoint Endpoint) string {
 		if endpoint.Kind == KindHTTP {
@@ -619,6 +638,157 @@ func joinPrefix(outer, inner string) string {
 	return outer + inner
 }
 
+// atController places a route whose Owner names a class of another file at the method of that
+// class that answers it. The files of the same language that define the class are the candidates,
+// narrowed to those that declare the Owner's namespace when any does. The first candidate in path
+// order that defines the method wins, and otherwise the first candidate holds the route at the line
+// of its class, as a controller may inherit the method. The route stays where it is when no file
+// defines the class.
+func (j *joiner) atController(item endpointAt) endpointAt {
+	if strings.HasPrefix(item.endpoint.Owner, "./") {
+		return j.atHandlerFile(item)
+	}
+	owner := strings.TrimPrefix(item.endpoint.Owner, `\`)
+	if owner == "" || item.endpoint.Symbol == "" {
+		return item
+	}
+	name, space := owner, ""
+	if cut := strings.LastIndexByte(owner, '\\'); cut >= 0 {
+		name, space = owner[cut+1:], owner[:cut]
+	}
+	var candidates, spaced []int
+	for _, candidate := range j.definedIn[name] {
+		file := j.files[candidate]
+		if file.facts == nil || file.language != j.files[item.file].language {
+			continue
+		}
+		candidates = append(candidates, candidate)
+		if space != "" && file.facts.Package == space {
+			spaced = append(spaced, candidate)
+		}
+	}
+	if len(spaced) > 0 {
+		candidates = spaced
+	}
+	slices.SortFunc(candidates, func(a, b int) int { return strings.Compare(j.paths[a], j.paths[b]) })
+	place := func(file int, symbol Symbol) endpointAt {
+		item.file, item.endpoint.Line = file, symbol.Line
+		if item.endpoint.Doc == "" {
+			item.endpoint.Doc = symbol.Doc
+		}
+		return item
+	}
+	for _, candidate := range candidates {
+		for _, symbol := range j.files[candidate].facts.Symbols {
+			if symbol.Kind == "method" && symbol.Receiver == name && strings.EqualFold(symbol.Name, item.endpoint.Symbol) {
+				return place(candidate, symbol)
+			}
+		}
+	}
+	for _, candidate := range candidates {
+		for _, symbol := range j.files[candidate].facts.Symbols {
+			if symbol.Kind != "method" && symbol.Name == name {
+				return place(candidate, Symbol{Line: symbol.Line})
+			}
+		}
+	}
+	return item
+}
+
+// handlerExtensions are the extensions of a file that a configuration names without one, in the
+// order in which the join step tries them.
+var handlerExtensions = []string{".ts", ".js", ".mjs", ".cjs", ".tsx", ".jsx", ".mts", ".cts", ".py"}
+
+// atHandlerFile places a route whose Owner names a file, relative to the folder of the file that
+// declares the route and without its extension, at the definition of that file that answers it,
+// or at its first line. A script that only exports the definition again from another file of the
+// project, or whose definition hands the request to a function of another file of the project,
+// passes the route on to that file. It leaves the route where it is when no such file is tracked.
+func (j *joiner) atHandlerFile(item endpointAt) endpointAt {
+	base := path.Join(path.Dir(j.paths[item.file]), strings.TrimPrefix(item.endpoint.Owner, "./"))
+	for _, extension := range handlerExtensions {
+		found, ok := j.index[base+extension]
+		if !ok || j.files[found].facts == nil {
+			continue
+		}
+		name := item.endpoint.Symbol
+		if extension != ".py" {
+			found, name = j.handlerHop(found, name)
+		}
+		item.file, item.endpoint.Line = found, 1
+		if at, ok := j.names[found][name]; ok {
+			symbol := j.files[found].facts.Symbols[at]
+			item.endpoint.Line = symbol.Line
+			if item.endpoint.Doc == "" {
+				item.endpoint.Doc = symbol.Doc
+			}
+		}
+		return item
+	}
+	return item
+}
+
+// handlerHop follows a handler of a script one step to the file that holds its work: from a file
+// that exports the name again from one other file of the project, or from a definition that uses a
+// function of one other file of the project, either by the same name, such as users.signUp for the
+// export signUp, or as the only such function that it uses. It returns the file and the name
+// unchanged when no one step decides.
+func (j *joiner) handlerHop(file int, name string) (int, string) {
+	facts := j.files[file].facts
+	target := func(imp int) int {
+		if imp < 0 || imp >= len(j.imports[file]) || len(j.imports[file][imp].Files) != 1 {
+			return -1
+		}
+		at, ok := j.index[j.imports[file][imp].Files[0]]
+		if !ok || at == file || j.files[at].facts == nil {
+			return -1
+		}
+		return at
+	}
+	defines := func(at int, name string) bool { _, ok := j.names[at][name]; return ok }
+	own, ok := j.names[file][name]
+	if !ok {
+		// The file exports the name again: `export { signUp } from './users'` or `export * from`.
+		for imp, spec := range facts.Imports {
+			to := target(imp)
+			if to < 0 {
+				continue
+			}
+			for _, bound := range spec.Names {
+				local, original, renamed := strings.Cut(bound, "=")
+				if !renamed {
+					original = local
+				}
+				switch {
+				case local == name && defines(to, original):
+					return to, original
+				case bound == "*" && defines(to, name):
+					return to, name
+				}
+			}
+		}
+		return file, name
+	}
+	var same, other []Use
+	for _, use := range facts.Uses {
+		if use.Symbol != own || use.Name == "" || target(use.Import) < 0 || !defines(target(use.Import), use.Name) {
+			continue
+		}
+		if use.Name == name {
+			same = append(same, use)
+		} else {
+			other = append(other, use)
+		}
+	}
+	switch {
+	case len(same) > 0:
+		return target(same[0].Import), name
+	case len(other) > 0 && !slices.ContainsFunc(other, func(use Use) bool { return use.Import != other[0].Import || use.Name != other[0].Name }):
+		return target(other[0].Import), other[0].Name
+	}
+	return file, name
+}
+
 // plainID is the kind, the method and the address of a group.
 func (l *linker) plainID(group *endpointGroup) string {
 	method := group.method
@@ -817,5 +987,31 @@ func (j *joiner) collectExternals() []*linkv1.ArchitectureScanExternal {
 		record.Uses = j.accesses(found.uses, maxExternalUses)
 		out = append(out, record)
 	}
+	return out
+}
+
+// firebaseNames gives the route of a Firebase function under each name that a file that exports it
+// again gives it, as Firebase deploys it, or under its own name when no file renames it.
+func (j *joiner) firebaseNames(at int, endpoint Endpoint, mounts map[string][]mountAt) []Endpoint {
+	endpoint.Mount = ""
+	var out []Endpoint
+	seen := map[string]bool{}
+	for _, candidate := range mounts[ExportedAs+endpoint.Symbol] {
+		imports := j.imports[candidate.file]
+		if candidate.mount.Import < 0 || candidate.mount.Import >= len(imports) ||
+			!slices.ContainsFunc(imports[candidate.mount.Import].Files, func(target string) bool { return j.index[target] == at }) {
+			continue
+		}
+		if name := candidate.mount.Prefix; !seen[name] {
+			seen[name] = true
+			one := endpoint
+			one.Address = "/" + name
+			out = append(out, one)
+		}
+	}
+	if len(out) == 0 {
+		return []Endpoint{endpoint}
+	}
+	slices.SortFunc(out, func(a, b Endpoint) int { return strings.Compare(a.Address, b.Address) })
 	return out
 }

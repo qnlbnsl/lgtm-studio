@@ -19,7 +19,8 @@ func mountOn(facts *architecture.FileFacts, name, prefix string) *architecture.M
 
 // TestScriptMountsNameTheRouterTheyAreMadeOn checks the router that each mount of a script is made
 // on, so that the join step can compose a chain of mounts: a router that the file exports by
-// default, a router of the same file, and the application itself.
+// default, a router of the same file, and the application itself, which another file may mount or
+// serve when the file exports it.
 func TestScriptMountsNameTheRouterTheyAreMadeOn(t *testing.T) {
 	index := analyze(t, "src/routes/index.js", `const express = require('express');
 const router = express.Router();
@@ -42,7 +43,7 @@ export default app;
 	if mount := mountOn(hono, "frentes", "/frentes"); mount == nil || mount.On != "api" || mount.Import != architecture.MountLocal {
 		t.Errorf("the mount of frentes is %+v", mount)
 	}
-	if mount := mountOn(hono, "api", "/api"); mount == nil || mount.On != "" {
+	if mount := mountOn(hono, "api", "/api"); mount == nil || mount.On != "default" {
 		t.Errorf("the mount of api is %+v", mount)
 	}
 	if lista := wantEndpoint(t, hono, "http", "GET", "/lista"); lista.Mount != "frentes" {

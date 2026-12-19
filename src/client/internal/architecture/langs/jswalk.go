@@ -98,6 +98,9 @@ func (s *jsScan) walk() {
 			}
 		case tkString, tkTemplate:
 			if !inImport {
+				if t.kind == tkString && s.p(i+1) == ':' {
+					s.keyedEntry(i)
+				}
 				s.literal(i)
 			}
 		case tkJSXOpen:
@@ -153,6 +156,9 @@ func (s *jsScan) ident(i int) {
 	before := s.p(i - 1)
 	member := before == '.' || before == chChain
 	call := s.p(i+1) == '('
+	if before == '@' {
+		s.decorator(i, string(word))
+	}
 	if member {
 		switch {
 		case call:
@@ -175,6 +181,10 @@ func (s *jsScan) ident(i int) {
 	case "path":
 		if s.p(i+1) == ':' {
 			s.routeObject(i)
+		}
+	case "method":
+		if s.p(i+1) == ':' {
+			s.tableObject(i)
 		}
 	case "return":
 		s.returnRouter(i)
@@ -478,6 +488,12 @@ func (s *jsScan) plainCall(i int, word string) {
 		}
 		s.newRouter(target, prefix)
 		return
+	case "onCall", "onCallGenkit", "onRequest":
+		s.firebaseFunction(i, word)
+		return
+	case "httpsCallable":
+		s.callableCall(i)
+		return
 	case "WebSocket", "EventSource":
 		if s.is(i-1, "new") {
 			if args, _ := s.args(i + 1); len(args) > 0 {
@@ -512,6 +528,10 @@ func (s *jsScan) plainCall(i int, word string) {
 				s.f.entry(architecture.Entry{Kind: "server", Line: s.line(i), Symbol: s.curName()})
 			}
 		}
+		return
+	}
+	if s.callableHelpers[word] {
+		s.callableCall(i)
 		return
 	}
 	if base, ok := s.httpClients[word]; ok {
@@ -689,9 +709,27 @@ func (s *jsScan) receiverClass(name string) int {
 	return rcUnknown
 }
 
+// exportsName reports whether the file exports a definition of a name.
+func (s *jsScan) exportsName(name string) bool {
+	if s.exported[name] {
+		return true
+	}
+	for _, sym := range s.syms {
+		if sym.Name == name && sym.Exported && sym.Kind != "method" {
+			return true
+		}
+	}
+	return false
+}
+
 // mountOf returns the name under which another file can mount the routes of a receiver.
 func (s *jsScan) mountOf(name string) string {
 	if s.apps[name] {
+		if s.served[name] || s.exportsName(name) {
+			// Firebase serves the application under the name of a function, in this file or in a
+			// file that imports it.
+			return name
+		}
 		return ""
 	}
 	if _, ok := s.routers[name]; ok {
@@ -759,6 +797,17 @@ func (s *jsScan) methodCall(i int, word string) {
 		if name == "Bun" || name == "Deno" {
 			s.f.entry(architecture.Entry{Kind: "server", Line: s.line(i), Symbol: s.curName()})
 		}
+		if name == "Bun" {
+			s.bunServe(i)
+		}
+	case "setGlobalPrefix":
+		s.globalPrefix(i)
+	case "onCall", "onCallGenkit", "onRequest":
+		s.firebaseFunction(i, word)
+	case "httpsCallable":
+		s.callableCall(i)
+	case "invoke":
+		s.invokeCall(i)
 	case "create", "extend", "instance":
 		base, known := s.httpClients[name]
 		if !known && name != "axios" && name != "ky" && name != "got" {
@@ -1599,6 +1648,8 @@ func (s *jsScan) finish(lx *jsLexer) {
 		facts.Entries, facts.Screens = nil, nil
 		return
 	}
+	s.settleTables()
+	s.edgeFunction()
 	s.pathFacts()
 }
 

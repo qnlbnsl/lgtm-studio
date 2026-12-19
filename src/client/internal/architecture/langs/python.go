@@ -85,6 +85,8 @@ type pyScan struct {
 	lastCode int
 	django   bool
 	docNext  int
+	// keyed holds the entries of tables keyed by method and path, which count from two on.
+	keyed []architecture.Endpoint
 }
 
 // pyLine is one statement: the code of its lines joined, without the indentation.
@@ -135,6 +137,11 @@ func analyzePython(facts *architecture.FileFacts, file string, content []byte) {
 	for at := range facts.Symbols {
 		if facts.Symbols[at].EndLine > last {
 			facts.Symbols[at].EndLine = last
+		}
+	}
+	if len(s.keyed) >= 2 {
+		for _, endpoint := range s.keyed {
+			s.f.endpoint(endpoint)
 		}
 	}
 	if s.f.onceSeen("hint", "test") {
@@ -892,6 +899,7 @@ func (s *pyScan) literals(line pyLine) {
 			s.f.host(text, number, symbol)
 			continue
 		}
+		s.keyedEntry(span, text, number)
 		if len(text) >= 12 {
 			s.f.sql(text, number, symbol)
 		}

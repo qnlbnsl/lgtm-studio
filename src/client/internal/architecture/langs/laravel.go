@@ -2,7 +2,10 @@ package langs
 
 import (
 	"bytes"
+	"slices"
 	"strings"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/architecture"
 )
 
 // A Laravel route is a chain of calls on Route that may run over several lines:
@@ -104,7 +107,7 @@ func (s *lightScan) phRouteLine(line, at int) bool {
 			if call.name != "view" && call.name != "inertia" {
 				method = verbWords[call.name]
 			}
-			s.httpEndpoint(method, joinRoute(prefix, route), line, s.phHandler(call), phMount(s.file))
+			s.phEndpoint(method, joinRoute(prefix, route), line, s.phHandler(call), s.phController(call))
 		}
 		return true
 	}
@@ -126,6 +129,61 @@ func (s *lightScan) phHandler(call phCall) string {
 		return last
 	}
 	return ""
+}
+
+// phController returns the controller whose method answers a route: the class of
+// [Controller::class, 'method'], or the part before the @ of 'Controller@method'. A closure has none.
+func (s *lightScan) phController(call phCall) string {
+	args := s.phArgs(call)
+	if len(args) < 2 || !call.closed {
+		return ""
+	}
+	last := s.m.text(args[len(args)-1])
+	if at := strings.LastIndexByte(last, '@'); at >= 0 {
+		return last[:at]
+	}
+	return s.phClassIn(call.open, call.close)
+}
+
+// phClassIn returns the class that the first Name::class between two offsets of the masked code
+// names, as it is written, or nothing.
+func (s *lightScan) phClassIn(from, to int) string {
+	if from < 0 || to > len(s.m.code) || from >= to {
+		return ""
+	}
+	at := bytes.Index(s.m.code[from:to], []byte("::class"))
+	if at < 0 {
+		return ""
+	}
+	end := from + at
+	start := end
+	for start > from && (isWordByte(s.m.code[start-1]) || s.m.code[start-1] == '\\') {
+		start--
+	}
+	return string(s.m.code[start:end])
+}
+
+// phEndpoint records a route of Laravel that a method of a controller may answer.
+func (s *lightScan) phEndpoint(method, route string, line int, symbol, controller string) {
+	if !strings.HasPrefix(route, "/") {
+		route = "/" + route
+	}
+	if symbol == "" {
+		controller = ""
+	}
+	if controller != "" && !strings.Contains(controller, `\`) {
+		// A use statement of the file names the class's namespace.
+		for _, imp := range s.f.Imports {
+			if slices.Contains(imp.Names, controller) || slices.ContainsFunc(imp.Names, func(name string) bool { return strings.HasPrefix(name, controller+"=") }) {
+				controller = `\` + imp.Spec
+				break
+			}
+		}
+	}
+	s.f.endpoint(architecture.Endpoint{
+		Kind: architecture.KindHTTP, Method: method, Address: architecture.NormalAddress(route),
+		Line: line, Symbol: symbol, Mount: phMount(s.file), Owner: controller,
+	})
 }
 
 // phMatch reads Route::match(['get', 'post'], '/contact', ...), which declares one route per verb.
@@ -153,7 +211,7 @@ func (s *lightScan) phMatch(call phCall, prefix string, line int) {
 		return
 	}
 	for _, method := range methods {
-		s.httpEndpoint(method, joinRoute(prefix, route), line, s.phHandler(call), phMount(s.file))
+		s.phEndpoint(method, joinRoute(prefix, route), line, s.phHandler(call), s.phController(call))
 	}
 }
 
@@ -194,6 +252,8 @@ var (
 // with only and except, and shallow serves the actions on one item without the parents.
 func (s *lightScan) phResource(call phCall, after []phCall, prefix string, line int) {
 	var names []string
+	// controllers holds the controller of each resource.
+	controllers := map[string]string{}
 	switch call.name {
 	case "resources", "apiResources":
 		// The resources are the keys of an array: ['photos' => PhotoController::class].
@@ -201,11 +261,17 @@ func (s *lightScan) phResource(call phCall, after []phCall, prefix string, line 
 			end := skipBlank(s.m.code, int(s.m.strings[at].end)+1)
 			if end+1 < len(s.m.code) && s.m.code[end] == '=' && s.m.code[end+1] == '>' {
 				names = append(names, s.m.text(at))
+				until := min(end+400, call.close)
+				if comma := bytes.IndexByte(s.m.code[end:until], ','); comma >= 0 {
+					until = end + comma
+				}
+				controllers[s.m.text(at)] = s.phClassIn(end, until)
 			}
 		}
 	default:
 		if name, ok := s.phFirst(call); ok {
 			names = append(names, name)
+			controllers[name] = s.phClassIn(call.open, call.close)
 		}
 	}
 	api := strings.HasPrefix(call.name, "api")
@@ -260,7 +326,7 @@ func (s *lightScan) phResource(call phCall, after []phCall, prefix string, line 
 				base = own
 			}
 			for _, method := range action.methods {
-				s.httpEndpoint(method, joinRoute(prefix, base+action.path), line, action.name, phMount(s.file))
+				s.phEndpoint(method, joinRoute(prefix, base+action.path), line, action.name, controllers[name])
 			}
 		}
 	}

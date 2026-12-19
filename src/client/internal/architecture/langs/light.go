@@ -181,6 +181,9 @@ func analyzeLight(facts *architecture.FileFacts, file, language string, content 
 		}
 	}
 	s.texts()
+	if language == architecture.LangPHP {
+		s.phPage()
+	}
 	if s.f.onceSeen("hint", "test") {
 		// A test starts programs and servers of its own, which are not parts of the product.
 		facts.Entries = nil
@@ -320,6 +323,28 @@ var (
 	rsServe   = regexp.MustCompile(`^(?:let\s+\w+\s*=\s*)?(?:axum::serve|HttpServer::new|warp::serve|rocket::build|Server::bind|actix_web::HttpServer::new)\b`)
 )
 
+// rsPath is a path of Rust, such as crate::orders::routes.
+var rsPath = regexp.MustCompile(`[A-Za-z_]\w*(?:::[A-Za-z_]\w*)*`)
+
+// rsModuleImport returns the index of the module declaration that a path such as admin::routes
+// goes through, so that the join step finds the file of the nested router by its module. It
+// returns -1, a router of a file in the same folder, for a path of another shape.
+func (s *lightScan) rsModuleImport(path string) int {
+	parts := strings.Split(path, "::")
+	for len(parts) > 0 && (parts[0] == "crate" || parts[0] == "self") {
+		parts = parts[1:]
+	}
+	if len(parts) != 2 {
+		return -1
+	}
+	for at, imp := range s.f.Imports {
+		if imp.Spec == "mod "+parts[0] {
+			return at
+		}
+	}
+	return -1
+}
+
 // rustRoutes reads each .route("/path", get(handler)) and .nest("/prefix", router) of a line of
 // Rust. A line may hold several of them in a chain. The code starts at the offset at.
 func (s *lightScan) rustRoutes(line int, code []byte, at int) {
@@ -344,8 +369,8 @@ func (s *lightScan) rustRoutes(line int, code []byte, at int) {
 		args := code[open:next]
 		if kind == "nest" {
 			if comma := bytes.IndexByte(args, ','); comma >= 0 && len(s.f.Mounts) < maxMounts {
-				if name := string(pyName.Find(args[comma:])); name != "" {
-					s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: lastSegment(name, "::"), Prefix: architecture.NormalAddress(route), Line: line, Import: -1})
+				if path := string(rsPath.Find(args[comma:])); path != "" {
+					s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: lastSegment(path, "::"), Prefix: architecture.NormalAddress(route), Line: line, Import: s.rsModuleImport(path), On: symbol})
 				}
 			}
 			continue
@@ -733,6 +758,9 @@ func (s *lightScan) csharp(line int, code []byte, at, depth int) {
 		}
 		return
 	}
+	if bytes.Contains(code, []byte("ControllerRoute")) {
+		s.csConvention(line, code, at)
+	}
 	if bytes.Contains(code, []byte("Map")) && s.csRoutes(line, code) {
 		return
 	}
@@ -764,6 +792,9 @@ func (s *lightScan) csharp(line int, code []byte, at, depth int) {
 		pending := s.pending
 		s.settle(name, line)
 		s.csAction(name, line, pending)
+		if bytes.HasPrefix(code, []byte("public ")) && !csStatic.Match(code) {
+			s.csConventional(name, line, pending)
+		}
 	}
 }
 
