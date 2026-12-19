@@ -649,3 +649,93 @@ export function fieldnotesModel(): GraphModel {
   model.unmapped = [{ category: 'documentation', files: 2, lines: 61 }];
   return model;
 }
+
+// ---- the repositories of a combined view with deployable parts ---------------------------------------------------
+// Three more sample repositories, which only a workspace with `combined` holds, for the combined view of the
+// deployable parts of several repositories, and for its flows and tour. Storefront is a website that sends
+// POST /orders. Billing holds two programs: an interface for programs, whose handler of POST /orders lives in the
+// shared folder internal/orders, and a worker that answers GET /jobs. Ledger holds a worker named like Billing's, and
+// a flow named like Storefront's, which no call joins to it.
+
+/** A website in a repository of its own. Its checkout flow ends where it sends POST /orders. */
+export function storefrontModel(): GraphModel {
+  const b = graphBuilder({ title: 'Storefront', summary: 'The website where customers choose products and place orders.', branch: 'main' });
+  const { model } = b;
+  model.processes = [{ id: 'web', label: 'Storefront website', kind: 'website', entryPath: 'web/src/main.tsx' }];
+  b.area('web', '', 'Website', AreaKind.INTERFACE, 'The screens that customers use in a browser.', { process: 'web', path: 'web', entry: true });
+  b.file('web', 'web/src/main.tsx', 'Website start', 'Starts the website and its screens.', 24, { entry: true });
+  b.file('web', 'web/src/checkout.tsx', 'Checkout screen', 'Shows the basket and places the order.', 88);
+  b.symbol('web/src/checkout.tsx', 'submitOrder', 'function', 40, 'Sends the basket when the customer confirms.');
+  b.file('web', 'web/src/api/orders.ts', 'Order requests', 'Sends the requests about orders.', 30);
+  b.symbol('web/src/api/orders.ts', 'placeOrder', 'function', 8, 'Sends one order to the order interface.');
+  b.area('ui', '', 'Shared components', AreaKind.LIBRARY, 'Buttons and forms that every screen uses.', { path: 'ui' });
+  b.file('ui', 'ui/button.tsx', 'Button', 'One button of the kit.', 20);
+  b.link(sym('web/src/checkout.tsx', 'submitOrder'), sym('web/src/api/orders.ts', 'placeOrder'), LinkKind.CALL, { line: 44, label: 'placeOrder' });
+  b.link('f:web/src/checkout.tsx', 'f:ui/button.tsx', LinkKind.IMPORT, { line: 3 });
+  model.requests = [{ from: sym('web/src/api/orders.ts', 'placeOrder'), method: 'POST', address: '${ORDERS_URL}/orders', line: 9 }];
+  model.flows = [{
+    id: 'checkout', title: 'Place an order', origin: 'traced', description: 'From the checkout screen to the request that places the order.',
+    steps: [
+      { item: sym('web/src/checkout.tsx', 'submitOrder'), note: 'The customer confirms the basket.' },
+      { item: sym('web/src/api/orders.ts', 'placeOrder'), note: 'The website sends POST /orders.' },
+    ],
+  }];
+  return model;
+}
+
+/** A backend with two programs: the order interface and a worker. */
+export function billingModel(): GraphModel {
+  const b = graphBuilder({ title: 'Billing', summary: 'Takes orders from the website and settles them in the background.', branch: 'main' });
+  const { model } = b;
+  model.processes = [
+    { id: 'api', label: 'Order interface', kind: 'server', entryPath: 'cmd/api/main.go' },
+    { id: 'worker', label: 'Billing worker', kind: 'worker', entryPath: 'cmd/worker/main.go' },
+  ];
+  b.area('api', '', 'API', AreaKind.SERVICE, 'Answers the requests of the website about orders.', { process: 'api', path: 'cmd/api', entry: true });
+  b.file('api', 'cmd/api/main.go', 'Interface start', 'Starts the order interface and its routes.', 40, { entry: true });
+  b.symbol('cmd/api/main.go', 'main', 'function', 9, 'Starts the interface.', { entry: true });
+  b.area('worker', '', 'Worker', AreaKind.WORKER, 'Settles the stored orders in the background.', { process: 'worker', path: 'cmd/worker' });
+  b.file('worker', 'cmd/worker/main.go', 'Worker start', 'Starts the worker and answers its own status.', 50, { entry: true });
+  b.symbol('cmd/worker/main.go', 'SettleOrders', 'function', 14, 'Settles every stored order.');
+  b.endpoint('cmd/worker/main.go', 'GET', '/jobs', 30, 'Lists the jobs of the worker.');
+  b.area('orders', '', 'Order rules', AreaKind.LIBRARY, 'The rules of an order, which the interface and the worker share.', { path: 'internal/orders' });
+  b.file('orders', 'internal/orders/handler.go', 'Order handler', 'Checks an order and stores it.', 70, { process: 'api' });
+  b.symbol('internal/orders/handler.go', 'PlaceOrder', 'function', 14, 'Checks the order and stores it.');
+  b.endpoint('internal/orders/handler.go', 'POST', '/orders', 14, 'Takes one order from the website.');
+  b.store('orders', 'orders', 'table', 'Orders', 'The orders that wait to be settled.');
+  b.link('e:POST /orders', sym('internal/orders/handler.go', 'PlaceOrder'), LinkKind.CALL, { line: 14, label: 'PlaceOrder' });
+  b.link(sym('cmd/api/main.go', 'main'), sym('internal/orders/handler.go', 'PlaceOrder'), LinkKind.CALL, { line: 21, label: 'PlaceOrder' });
+  b.link(sym('internal/orders/handler.go', 'PlaceOrder'), 't:orders', LinkKind.STORE_WRITE, { line: 40, label: 'stores' });
+  b.link(sym('cmd/worker/main.go', 'SettleOrders'), 't:orders', LinkKind.STORE_READ, { line: 20, label: 'reads' });
+  // The interface tells the worker that an order waits.
+  b.link(sym('cmd/api/main.go', 'main'), sym('cmd/worker/main.go', 'SettleOrders'), LinkKind.QUEUE, { line: 30, label: 'wakes the worker' });
+  model.flows = [{
+    id: 'store-order', title: 'Store an order', origin: 'traced', description: 'From the order request to the stored order.',
+    steps: [
+      { item: 'e:POST /orders', note: 'The order arrives.' },
+      { item: sym('internal/orders/handler.go', 'PlaceOrder'), note: 'The handler checks the order.' },
+      { item: 't:orders', note: 'The order waits in the table.' },
+    ],
+  }];
+  return model;
+}
+
+/** A backend with a worker named like Billing's, and a flow named like Storefront's that no call reaches. */
+export function ledgerModel(): GraphModel {
+  const b = graphBuilder({ title: 'Ledger', summary: 'Keeps the accounts of the shop.', branch: 'main' });
+  const { model } = b;
+  model.processes = [{ id: 'worker', label: 'Ledger worker', kind: 'worker', entryPath: 'cmd/worker/main.go' }];
+  b.area('worker', '', 'Worker', AreaKind.WORKER, 'Books each settled order into the accounts.', { process: 'worker', path: 'cmd/worker', entry: true });
+  b.file('worker', 'cmd/worker/main.go', 'Worker start', 'Starts the worker of the accounts.', 40, { entry: true });
+  b.symbol('cmd/worker/main.go', 'BookOrder', 'function', 12, 'Books one order.');
+  b.symbol('cmd/worker/main.go', 'Close', 'function', 30, 'Closes the day.');
+  b.link(sym('cmd/worker/main.go', 'BookOrder'), sym('cmd/worker/main.go', 'Close'), LinkKind.CALL, { line: 20, label: 'Close' });
+  model.flows = [{
+    id: 'checkout', title: 'Place an order', origin: 'traced', description: 'How the accounts take an order.',
+    steps: [
+      { item: sym('cmd/worker/main.go', 'BookOrder'), note: 'The worker books the order.' },
+      { item: sym('cmd/worker/main.go', 'Close'), note: 'The day closes.' },
+    ],
+  }];
+  return model;
+}

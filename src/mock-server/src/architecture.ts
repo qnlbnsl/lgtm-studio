@@ -740,9 +740,9 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         // The view only reads. A repository without a saved graph is named as missing, and nothing is analysed.
         const parts = ids.map((id) => {
           const repo = repoOf(id), saved = repo.graphs[0];
-          if (!saved) return { part: { repositoryId: id, name: repo.name, missing: true }, facts: undefined };
+          if (!saved) return { part: { repositoryId: id, name: repo.name, missing: true }, facts: undefined, cards: [] };
           const board = saved.reader().board('', 0, [], []);
-          return { part: { repositoryId: id, name: repo.name, missing: false, board: board && { ...board, graphId: saved.id } }, facts: saved.reader().systemFacts() };
+          return { part: { repositoryId: id, name: repo.name, missing: false, board: board && { ...board, graphId: saved.id } }, facts: saved.reader().systemFacts(), cards: board?.cards ?? [] };
         });
         return out({ system: { parts: parts.map((one) => one.part), links: systemLinks(parts) } });
       },
@@ -962,9 +962,29 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
 export type SampleArchitecture = ReturnType<typeof sampleArchitecture>;
 
 interface SystemLink {
-  fromRepositoryId: string; from: string; toRepositoryId: string; to: string; basis: Basis; label: string; connections: number; kind: LinkKind;
+  fromRepositoryId: string; from: string; fromPart: string; toRepositoryId: string; to: string; toPart: string; basis: Basis; label: string; connections: number; kind: LinkKind;
   calls: { path: string; line: number; method: string; address: string; endpoint: string; match: string; procedure: string }[];
 }
+
+interface DeployableCard { id: string; kind: Kind; areaKind: AreaKind; process: string }
+
+/**
+ * The deployable part of a fact, as the Go server finds it: the card of the fact when that card is an area of the kind
+ * interface, service or worker, or an area of no kind whose files run in one process. Otherwise it is the one such area
+ * of the fact's process, and empty when no one area runs that process.
+ */
+function deployables(cards: readonly DeployableCard[]): (card: string, process: string) => string {
+  const own = new Set<string>(), byProcess = new Map<string, string>(), shared = new Set<string>();
+  for (const card of cards) {
+    const deployable = card.kind === Kind.AREA && (DEPLOYABLE.has(card.areaKind) || (card.areaKind === AreaKind.UNSPECIFIED && !!card.process));
+    if (!deployable) continue;
+    own.add(card.id);
+    if (card.process) { if (byProcess.has(card.process)) shared.add(card.process); byProcess.set(card.process, card.id); }
+  }
+  for (const process of shared) byProcess.delete(process);
+  return (card, process) => (own.has(card) ? card : (process && byProcess.get(process)) || '');
+}
+const DEPLOYABLE = new Set([AreaKind.INTERFACE, AreaKind.SERVICE, AreaKind.WORKER]);
 
 /**
  * Joins the unanswered calls of each repository with what the others answer, as the Go server does. A remote procedure
@@ -972,14 +992,18 @@ interface SystemLink {
  * repositories handle it. A web request goes to the endpoint of the highest rank among the other repositories, and the
  * repository named first wins a tie. Every such link is inferred, because no scan observed it.
  */
-function systemLinks(parts: { part: { repositoryId: string }; facts: SystemFacts | undefined }[]): SystemLink[] {
+function systemLinks(parts: { part: { repositoryId: string }; facts: SystemFacts | undefined; cards: readonly DeployableCard[] }[]): SystemLink[] {
   const links: SystemLink[] = [];
   const index = new Map<string, SystemLink>();
-  const add = (kind: LinkKind, fromId: string, from: string, toId: string, to: string, label: string, call: SystemLink['calls'][number]) => {
-    const key = [kind, fromId, from, toId, to].join('\u0000');
+  const partOf = parts.map((one) => deployables(one.cards));
+  type End = { at: number; card: string; process: string };
+  const add = (kind: LinkKind, fromEnd: End, toEnd: End, label: string, call: SystemLink['calls'][number]) => {
+    const fromId = parts[fromEnd.at]!.part.repositoryId, from = fromEnd.card, fromPart = partOf[fromEnd.at]!(fromEnd.card, fromEnd.process);
+    const toId = parts[toEnd.at]!.part.repositoryId, to = toEnd.card, toPart = partOf[toEnd.at]!(toEnd.card, toEnd.process);
+    const key = [kind, fromId, from, fromPart, toId, to, toPart].join('\u0000');
     let link = index.get(key);
     if (!link) {
-      link = { fromRepositoryId: fromId, from, toRepositoryId: toId, to, basis: Basis.INFERRED, label, connections: 0, kind, calls: [] };
+      link = { fromRepositoryId: fromId, from, fromPart, toRepositoryId: toId, to, toPart, basis: Basis.INFERRED, label, connections: 0, kind, calls: [] };
       index.set(key, link);
       links.push(link);
     }
@@ -993,7 +1017,7 @@ function systemLinks(parts: { part: { repositoryId: string }; facts: SystemFacts
       if (found.length !== 1) continue;
       const { to, handler } = found[0]!;
       sent.add([from, call.path, call.line].join('\u0000'));
-      add(LinkKind.RPC, caller.part.repositoryId, call.card, parts[to]!.part.repositoryId, handler.card, handler.label,
+      add(LinkKind.RPC, { at: from, card: call.card, process: call.process }, { at: to, card: handler.card, process: handler.process }, handler.label,
         { path: call.path, line: call.line, method: '', address: call.address, endpoint: handler.item, match: 'exact', procedure: call.procedure });
     }
   });
@@ -1011,7 +1035,7 @@ function systemLinks(parts: { part: { repositoryId: string }; facts: SystemFacts
         }
       });
       if (!best) continue;
-      add(LinkKind.HTTP, caller.part.repositoryId, request.card, parts[best.at]!.part.repositoryId, best.endpoint.card, best.endpoint.label,
+      add(LinkKind.HTTP, { at: from, card: request.card, process: request.process }, { at: best.at, card: best.endpoint.card, process: best.endpoint.process }, best.endpoint.label,
         { path: request.path, line: request.line, method, address: request.address, endpoint: best.endpoint.item, match: best.quality, procedure: '' });
     }
   });
