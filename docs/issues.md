@@ -2106,7 +2106,7 @@ The fix puts one quiet sentence above the GitHub repository list and the Git lin
 The Git link sentence follows the chosen destination folder.
 The GitHub sign-in and Git link cases in `guided-first-run.spec.ts` fail without the fix.
 On 2026-12-08, both clone tabs and the default folder selection use the saved service workspace before the machine workspace, covered by the server clone cases in `guided-first-run.spec.ts` with different saved and advertised folders.
-Where: `GitHubTab` and `LinkTab` in `src/frontend/src/screens/setup.tsx`; `src/frontend/src/texts/en.json`; `src/frontend/e2e/guided-first-run.spec.ts`.
+Where: `GitHubTab` and `LinkTab` in `src/frontend/src/screens/model-defaults.tsx`; `src/frontend/src/texts/en.json`; `src/frontend/e2e/guided-first-run.spec.ts`.
 It does not block the move.
 
 ## 2101. Cursor cannot be installed from the website
@@ -2268,7 +2268,7 @@ It covers inspection, scanning, and listing across server upgrades and rollbacks
 The browser cases cover the sample server, machine choice, navigation, refusal messages, a cut list, and a disconnect at desktop and phone widths.
 The Go browser cases in `real-server/folder-picker.spec.ts` passed on 2026-12-08 through the authorized disposable test wrapper.
 They cover navigation, adding a folder, missing paths, files, keyboard focus, and a disconnect at desktop and phone widths.
-Where: `src/frontend/src/folder-picker.tsx`; `src/frontend/src/screens/setup.tsx`; `src/frontend/src/screens/service.tsx`; `src/client/internal/folders/checkout.go`; `src/client/internal/folders/scan.go`; `src/server/internal/projects/folder_scans.go`.
+Where: `src/frontend/src/folder-picker.tsx`; `src/frontend/src/screens/model-defaults.tsx`; `src/frontend/src/screens/service.tsx`; `src/client/internal/folders/checkout.go`; `src/client/internal/folders/scan.go`; `src/server/internal/projects/folder_scans.go`.
 
 ### Deployment modes for issue 2112, added on 2026-12-08
 
@@ -5405,3 +5405,15 @@ The two other columns, `import_options.test_preset` and `import_options.promoted
 The test expects a boolean of PostgreSQL to be the type `INT` on SQLite, and the SQLite migration declares `BOOLEAN`, so the test reports a difference of type.
 
 State: open. The fix belongs to the import work, and the bug was reported to its owner. The Architecture parity branch does not change these tables, so it leaves the test failing as it fails on `dev`.
+
+## 2430. The real-server folder picker spec fails at the models step of the first run
+
+On 2026-12-18, the three cases of `src/frontend/e2e/real-server/folder-picker.spec.ts` failed through `deploy/test/browser-real-server.sh` on the base commit e3ccea49b of the branch `feat/architecture-floorplan-parity`.
+Each case times out after 30 seconds on a click of the button "Continue without changing models".
+Playwright finds the button, but the button is not stable and is then removed from the page, so the click never lands.
+The failure does not depend on the Architecture work, because the unchanged harness and spec fail the same way.
+The step belongs to the guided first run, which is the same in a personal and a connected installation.
+What must hold: the spec passes the models step and reaches the folder picker.
+Where: `src/frontend/e2e/real-server/folder-picker.spec.ts`, and the models step of the guided first run in `src/frontend/src/screens/model-defaults.tsx`.
+
+State: open.
