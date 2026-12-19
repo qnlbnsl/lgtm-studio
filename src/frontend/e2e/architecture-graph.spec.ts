@@ -739,9 +739,13 @@ test('the page fits the window: nothing is wider than the window, and a list giv
     expect(shellBox!.width).toBeGreaterThanOrEqual(600);
   }
   await shot(page, info, 'list-' + (phone ? 'phone' : 'desktop'));
+  // A finding marks its items on the board, and an item of its strip opens the details.
   await list.locator('.arch-finding .arch-row-main').first().click();
-  await expect(page.locator('.archb-panel[data-item]')).toBeVisible();
   await expect(list).toHaveCount(phone ? 0 : 1);
+  const strip = page.getByRole('region', { name: /^Finding: / });
+  await unfold(strip);
+  await strip.getByRole('list', { name: 'Items of the finding', ...exact }).getByRole('button').first().click();
+  await expect(page.locator('.archb-panel[data-item]')).toBeVisible();
   expect(await overflow()).toBeLessThanOrEqual(0);
   await shot(page, info, 'details-' + (phone ? 'phone' : 'desktop'));
   expect(site.control.jobs()).toEqual([]);
@@ -1101,6 +1105,29 @@ test('the tour ends by playing a real request from start to end', async ({ page,
   await player.getByRole('button', { name: 'Back to where I was', ...exact }).click();
   await expect(player).toHaveCount(0);
   expect(place(page).toString()).toBe(before);
+});
+
+test('a finding marks all of its items on the board and copies a request to fix it', async ({ page, site, context }, info) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto(site.page(repository, query({ list: 'findings' })));
+  const list = page.getByRole('complementary', { name: 'Health findings', ...exact });
+  await list.locator('.arch-finding', { hasText: 'A screen imports a test fixture' }).locator('.arch-row-main').click();
+  const strip = page.getByRole('region', { name: 'Finding: A screen imports a test fixture', ...exact });
+  await expect(strip).toBeVisible();
+  expect(place(page).get('finding')).toBe('test-in-product');
+  // Both items of the finding are marked on one board, which holds the two of them.
+  await expect(page.locator('.archb-card[data-mark]')).toHaveCount(2);
+  await shot(page, info, 'finding-on-board');
+  await unfold(strip);
+  await strip.getByRole('button', { name: 'Copy a request to fix', ...exact }).click();
+  await expect(strip.getByRole('status')).toHaveText('The request to fix is on the clipboard.');
+  const request = await page.evaluate(() => navigator.clipboard.readText());
+  expect(request).toContain('A screen imports a test fixture');
+  expect(request).toContain('web/src/lab/bulk-approve.tsx:4 The import.');
+  // Closing the strip clears the marks.
+  await strip.getByRole('button', { name: 'Close and stay here', ...exact }).click();
+  await expect(strip).toHaveCount(0);
+  await expect(page.locator('.archb-card[data-mark]')).toHaveCount(0);
 });
 
 test('what was checked says how much each health check read and how many findings it raised', async ({ page, site }) => {

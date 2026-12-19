@@ -40,6 +40,8 @@ export interface Place {
   traceTo: string;
   /** The answer of the agent that is drawn on the board. */
   answer: string;
+  /** The health finding whose items are marked on the board. */
+  finding: string;
   /** True when the board holds only the items of the playing flow or answer, as one focused board. */
   one: boolean;
   /** True when the dedicated conversation is open beside the board. */
@@ -53,11 +55,11 @@ export interface Place {
 
 export const HOME: Readonly<Place> = Object.freeze({
   graph: '', focus: '', page: 0, item: '', from: '', to: '', list: '', tour: -1, flow: '', step: 0,
-  traceFrom: '', traceTo: '', answer: '', one: false, chat: false, hiddenKinds: [], hiddenStatuses: [], was: '',
+  traceFrom: '', traceTo: '', answer: '', finding: '', one: false, chat: false, hiddenKinds: [], hiddenStatuses: [], was: '',
 });
 
 /** The keys of the address that belong to the place. Every other key is kept as it is. */
-const KEYS = ['graph', 'at', 'pg', 'item', 'from', 'to', 'list', 'tour', 'flow', 'step', 'tf', 'tt', 'answer', 'one', 'ask', 'hk', 'hs', 'was'] as const;
+const KEYS = ['graph', 'at', 'pg', 'item', 'from', 'to', 'list', 'tour', 'flow', 'step', 'tf', 'tt', 'answer', 'finding', 'one', 'ask', 'hk', 'hs', 'was'] as const;
 
 const count = (text: string | null): number => {
   const n = Number(text);
@@ -71,6 +73,7 @@ export function readPlace(query: URLSearchParams): Place {
   const list = query.get('list') ?? '';
   const flow = query.get('flow') ?? '';
   const answer = query.get('answer') ?? '';
+  const finding = flow || answer ? '' : query.get('finding') ?? '';
   return {
     graph: query.get('graph') ?? '',
     focus: query.get('at') ?? '',
@@ -82,10 +85,11 @@ export function readPlace(query: URLSearchParams): Place {
     // The address counts stops and steps from one, as the page shows them.
     tour: query.has('tour') ? Math.max(0, count(query.get('tour')) - 1) : -1,
     flow,
-    step: flow || answer ? Math.max(0, count(query.get('step')) - 1) : 0,
+    step: flow || answer || finding ? Math.max(0, count(query.get('step')) - 1) : 0,
     traceFrom: query.get('tf') ?? '',
     traceTo: query.get('tt') ?? '',
     answer,
+    finding,
     one: !!(flow || answer) && query.get('one') === '1',
     chat: query.get('ask') === '1',
     hiddenKinds: numbers(query.get('hk')),
@@ -108,7 +112,8 @@ export function writePlace(query: URLSearchParams, place: Place): URLSearchParam
   put('tour', place.tour >= 0 ? String(place.tour + 1) : '');
   put('flow', place.flow);
   put('answer', place.answer);
-  put('step', (place.flow || place.answer) && place.step > 0 ? String(place.step + 1) : '');
+  put('finding', place.finding);
+  put('step', (place.flow || place.answer || place.finding) && place.step > 0 ? String(place.step + 1) : '');
   put('one', (place.flow || place.answer) && place.one ? '1' : '');
   if (place.traceFrom || place.traceTo) { put('tf', place.traceFrom); put('tt', place.traceTo); }
   put('ask', place.chat ? '1' : '');
@@ -125,7 +130,7 @@ export function placeAddress(path: string, query: URLSearchParams, place: Place)
 }
 
 /** True when a tour, a flow or an answer leads the board. */
-export const guided = (place: Place): boolean => place.tour >= 0 || !!place.flow || !!place.answer;
+export const guided = (place: Place): boolean => place.tour >= 0 || !!place.flow || !!place.answer || !!place.finding;
 
 /** The part of a place that says where the board stands, as the text that `was` keeps. */
 export function remembered(place: Place): string {
@@ -140,14 +145,14 @@ const withoutAnswer = (list: PanelName | ''): ListName | '' => (list === WHOLE_A
 /** Starts a tour, a flow or an answer from a place. It keeps the place to return to, unless one is already kept. */
 export function lead(place: Place, change: Partial<Place>): Place {
   return {
-    ...place, tour: -1, flow: '', step: 0, answer: '', one: false, traceFrom: '', traceTo: '', list: withoutAnswer(place.list),
+    ...place, tour: -1, flow: '', step: 0, answer: '', finding: '', one: false, traceFrom: '', traceTo: '', list: withoutAnswer(place.list),
     was: place.was || remembered(place), ...change,
   };
 }
 
 /** Ends the tour, the flow or the answer. The board stays where it is. */
 export function settle(place: Place): Place {
-  return { ...place, tour: -1, flow: '', step: 0, answer: '', one: false, traceFrom: '', traceTo: '', list: withoutAnswer(place.list), was: '' };
+  return { ...place, tour: -1, flow: '', step: 0, answer: '', finding: '', one: false, traceFrom: '', traceTo: '', list: withoutAnswer(place.list), was: '' };
 }
 
 /** Ends the tour, the flow or the answer, and returns the board to the place that `was` keeps. */

@@ -8,11 +8,11 @@
 // on a phone, and the whole text of an answer opens beside the board.
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
-import type { ArchitectureAnswer, ArchitectureEvidence, ArchitectureFlow, ArchitectureTourStop } from '@lgtm/api/architecture';
+import type { ArchitectureAnswer, ArchitectureEvidence, ArchitectureFinding, ArchitectureFlow, ArchitectureTourStop } from '@lgtm/api/architecture';
 import { cx, Icon } from '../../lib';
 import { t } from '../../texts';
 import { Rich } from '../../ui';
-import { crossingText, firstWords, originWord, stepIn, stepReach } from './logic';
+import { crossingText, findingEvidenceOf, firstWords, originWord, stepIn, stepReach } from './logic';
 
 interface Stepper {
   index: number;
@@ -324,6 +324,37 @@ export function AnswerStrip({ answer, answers, labels, whole, onWhole, onAnswer,
       {answer.followUps.length > 0 && <FollowUps answer={answer} onFollowUp={onFollowUp} />}
       {form}
     </>} keep={keep} />;
+}
+
+interface FindingProps extends Stepper {
+  finding: ArchitectureFinding;
+  /** The names of the items of the finding, as far as the page knows them. */
+  labels: ReadonlyMap<string, string>;
+  onItem: (id: string) => void;
+  onOpenSource: (path: string, line: number) => void;
+  /** Puts a request to fix the finding on the clipboard. It resolves to false when the browser refused. */
+  onCopy: () => Promise<boolean>;
+}
+
+/** A health finding on the board: every item of it is marked together, and the strip names them, as Floorplan's Show on map does. */
+export function FindingStrip({ finding, labels, onItem, onOpenSource, onCopy, ...stepper }: FindingProps) {
+  const [copied, setCopied] = useState<'' | 'yes' | 'no'>('');
+  useEffect(() => { if (!copied) return; const timer = setTimeout(() => setCopied(''), 4000); return () => clearTimeout(timer); }, [copied]);
+  const nameOf = (id: string) => labels.get(id) ?? id;
+  const one = finding.itemIds.length === 1 ? finding.itemIds[0] : undefined;
+  return <Strip label={t('architecture.findings.strip', { title: finding.title })} icon="shield-alert" stepper={{ ...stepper, total: 1 }} title={finding.title}
+    counter={t('architecture.findings.counter', { count: finding.itemIds.length })}
+    kind={<span class="arch-answer-name">{finding.title}</span>}
+    action={<button type="button" class="link arch-copy-request" onClick={() => void onCopy().then((ok) => setCopied(ok ? 'yes' : 'no'))}>
+      <Icon name={copied === 'yes' ? 'check' : 'copy'} size={12} />{t('architecture.findings.copy_request')}</button>}
+    lead={<p class="arch-answer-lead">{finding.detail}</p>}
+    row={finding.itemIds.length > 1 && <StepRow label={t('architecture.findings.items')} index={-1}
+      onPick={(i) => onItem(finding.itemIds[i]!)} chips={finding.itemIds.map((id) => ({ name: nameOf(id) }))} />}
+    name={one && <button type="button" class="link" onClick={() => onItem(one)}>{nameOf(one)}</button>}
+    more={<>
+      {copied && <p class="arch-guide-note" role="status">{copied === 'yes' ? t('architecture.findings.copied') : t('architecture.findings.copy_failed')}</p>}
+      <EvidenceList evidence={one ? findingEvidenceOf(finding, one).concat(finding.evidence.filter((e) => 'f:' + e.path !== one)) : finding.evidence} onOpenSource={onOpenSource} />
+    </>} />;
 }
 
 interface WholeAnswerProps {

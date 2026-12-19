@@ -33,9 +33,10 @@ import { useAccount, type AccountChoice } from './account';
 import { AskBar, ChatPanel, type About } from './ask';
 import { BoardShell, BoardView, ConnectionPanel, FilterMenu, ItemPanel, SearchBox, type BoardMark, type CorrectionDraft } from './board';
 import { setTechnicalWords } from './board/words';
-import { AnswerStrip, FlowStrip, NoteStrip, TourStrip, WholeAnswer } from './guide';
+import { AnswerStrip, FindingStrip, FlowStrip, NoteStrip, TourStrip, WholeAnswer } from './guide';
+import { copyText } from '../../secure-context';
 import { LIST_ICONS, ListPanel, listCount, listTitle } from './lists';
-import { answerPointers, boardOf, cardsOn, chainOf, fallbacks, flowPointers, marksFor, pathAncestors, pathIn, phaseOf, plain, sharedBoard, stepIn, type Pointer } from './logic';
+import { answerPointers, boardOf, findingPointers, fixRequest, cardsOn, chainOf, fallbacks, flowPointers, marksFor, pathAncestors, pathIn, phaseOf, plain, sharedBoard, stepIn, type Pointer } from './logic';
 import { goBack, guided, lead, LISTS, moveTo, placeAddress, readPlace, settle, TRACED, WHOLE_ANSWER, type PanelName, type Place } from './place';
 import { EndedPanel, FreshnessStrip, IncompleteStrip, JobStrip, RunningPanel, StartPanel, type StartAnalysis } from './start';
 import '../../css/architecture.css';
@@ -495,10 +496,11 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
     : graph?.flows.find((f) => f.id === place.flow) ?? graph?.screens.find((s) => s.walkthrough?.id === place.flow)?.walkthrough;
   const answers = state.answers.filter((a) => a.graphId === graphId);
   const answer = place.answer ? answers.find((a) => a.id === place.answer) : undefined;
-  const kind = place.tour >= 0 && tour.length ? 'tour' : flow ? 'flow' : answer ? 'answer' : '';
+  const finding = place.finding ? graph?.findings.find((f) => f.id === place.finding && !f.dismissed) : undefined;
+  const kind = place.tour >= 0 && tour.length ? 'tour' : flow ? 'flow' : answer ? 'answer' : finding ? 'finding' : '';
   const ordered = kind === 'tour' || kind === 'flow' || !!answer?.walkthrough;
   const pointers: Pointer[] = useMemo(() => kind === 'tour' ? tour.map((stop) => ({ itemId: stop.itemId, note: stop.note, joined: false }))
-    : kind === 'flow' ? flowPointers(flow!) : kind === 'answer' ? answerPointers(answer!) : [], [kind, tour, flow, answer]);
+    : kind === 'flow' ? flowPointers(flow!) : kind === 'answer' ? answerPointers(answer!) : kind === 'finding' ? findingPointers(finding!) : [], [kind, tour, flow, answer, finding]);
   const current = stepIn(kind === 'tour' ? place.tour : place.step, pointers.length);
   const pointerIds = pointers.map((p) => plain(p.itemId, rootId)).join('\n');
   // Every step needs its place in the graph, so that the board can mark it. Each item is asked for once.
@@ -507,7 +509,7 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
   }, [pointerIds, locate, located]);
 
   const driven = useRef('');
-  const driveKey = !kind ? '' : [graphId, kind, place.flow || place.answer, traceKey, ordered ? current : 'all', oneIds.length ? 'one' : ''].join('|');
+  const driveKey = !kind ? '' : [graphId, kind, place.flow || place.answer || place.finding, traceKey, ordered ? current : 'all', oneIds.length ? 'one' : ''].join('|');
   useEffect(() => {
     if (!driveKey) { driven.current = ''; return; }
     if (driven.current === driveKey) return;
@@ -720,6 +722,8 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
     {kind === 'flow' && <FlowStrip flow={flow!} onItem={(id) => void showItem(id, true)} onOpenSource={openSource} saving={saving} {...stepper}
       onSave={flow!.origin === 'traced' || flow!.origin === 'screen' ? (title) => saveFlow(title, flow!.steps) : undefined}
       onForget={flow!.correctionId ? () => { uncorrect(flow!.correctionId); close(); } : undefined} />}
+    {kind === 'finding' && <FindingStrip finding={finding!} labels={labels} onItem={(id) => void showItem(id, true)} onOpenSource={openSource} {...stepper}
+      onCopy={() => copyText(fixRequest(finding!, (id) => memory.names.get(plain(id, rootId)) ?? id)).then(() => true, () => false)} />}
     {kind === 'answer' && <AnswerStrip answer={answer!} answers={answers} labels={labels} whole={place.list === WHOLE_ANSWER}
       onWhole={() => openList(WHOLE_ANSWER)} onAnswer={(id) => setPlace((p) => lead(p, { answer: id, one: true }))} onItem={(id) => void showItem(id, true)}
       onFollowUp={(question) => void ask(question)} saving={saving} {...stepper}
@@ -738,7 +742,8 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
         playing={place.flow} search={searchItems} saving={saving} names={memory.names} onPick={pick} onFlow={play} onTrace={trace}
         onGraph={(id) => setPlace((p) => ({ ...settle(p), graph: id, list: tight ? '' : p.list }))} onOpenSource={openSource}
         onRemoveCorrection={uncorrect} onRetry={() => setGraphTurn((n) => n + 1)} onClose={() => openList('')}
-        onDismiss={(finding) => correct({ kind: ArchitectureCorrectionKind.DISMISS, itemId: finding.itemIds[0]!, text: finding.id })} />}
+        onDismiss={(finding) => correct({ kind: ArchitectureCorrectionKind.DISMISS, itemId: finding.itemIds[0]!, text: finding.id })}
+        onShowFinding={(finding) => setPlace((p) => ({ ...lead(p, { finding: finding.id }), list: tight ? '' : p.list }))} />}
       <div class="arch-board"><BoardShell panel={side}>
         <BoardView board={board} selected={place.item || null} selectedLink={place.from && place.to ? { from: place.from, to: place.to } : null}
           marks={marked.marks} {...(marked.links && { markedLinks: marked.links })} dimUnmarked={!!kind} busy={boardBusy} toolbar={toolbar}

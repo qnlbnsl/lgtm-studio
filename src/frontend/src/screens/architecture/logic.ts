@@ -6,7 +6,7 @@
 import {
   ArchitectureAnalysis, ArchitectureBasis, ArchitectureFailureKind, ArchitectureJobStage, ArchitectureJobState, ArchitectureLinkKind,
   type ArchitectureAnswer, type ArchitectureBoard, type ArchitectureCrumb, type ArchitectureEstimate, type ArchitectureFlow,
-  type ArchitectureFlowStep, type ArchitectureFreshness, type ArchitectureGraphInfo, type ArchitectureJob, type ArchitectureState,
+  type ArchitectureFlowStep, type ArchitectureFreshness, type ArchitectureGraphInfo, type ArchitectureJob, type ArchitectureState, type ArchitectureEvidence, type ArchitectureFinding,
 } from '@lgtm/api/architecture';
 import { formatTokens, formatUsd } from '../../server/usage';
 import { t } from '../../texts';
@@ -335,6 +335,23 @@ export const flowPointers = (flow: ArchitectureFlow): Pointer[] =>
 
 export const answerPointers = (answer: ArchitectureAnswer): Pointer[] =>
   answer.items.map((item) => ({ itemId: item.itemId, note: item.note, joined: answer.walkthrough }));
+
+/** The evidence of a finding that lies in the file of an item. An area or a folder has none of its own. */
+export const findingEvidenceOf = (finding: ArchitectureFinding, itemId: string): ArchitectureEvidence[] =>
+  finding.evidence.filter((e) => itemId === 'f:' + e.path);
+
+/** The items of a finding, each with the notes of its evidence. A finding is a set: its items are marked together. */
+export const findingPointers = (finding: ArchitectureFinding): Pointer[] =>
+  finding.itemIds.map((itemId) => ({ itemId, note: findingEvidenceOf(finding, itemId).map((e) => e.note).filter(Boolean).join(' '), joined: false }));
+
+/** A request that a person can hand to a coding agent to fix a finding. It names the items, the files and the lines. */
+export function fixRequest(finding: ArchitectureFinding, nameOf: (id: string) => string): string {
+  const lines = [t('architecture.findings.request_intro'), '', finding.title, finding.detail];
+  if (finding.itemIds.length) lines.push('', t('architecture.findings.request_items'), ...finding.itemIds.map((id) => '- ' + nameOf(id) + (id.startsWith('f:') ? ` (${id.slice(2)})` : '')));
+  if (finding.evidence.length) lines.push('', t('architecture.findings.request_evidence'),
+    ...finding.evidence.map((e) => '- ' + e.path + (e.line ? ':' + e.line : '') + (e.note ? ' ' + e.note : '')));
+  return lines.join('\n');
+}
 
 // ---- the words of a flow ---------------------------------------------------------------------------------
 

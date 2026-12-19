@@ -141,13 +141,15 @@ interface FindingProps {
   /** Marks the finding as not a problem, or brings a dismissed finding back. */
   onDismiss: (finding: ArchitectureFinding) => void;
   onRestore: (correctionId: string) => void;
+  /** Marks every item of the finding on the board. */
+  onShow: ((finding: ArchitectureFinding) => void) | undefined;
 }
 
-function Finding({ finding, nameOf, saving, onPick, onOpenSource, onDismiss, onRestore }: FindingProps) {
+function Finding({ finding, nameOf, saving, onPick, onOpenSource, onDismiss, onRestore, onShow }: FindingProps) {
   const severity = SEVERITY[finding.severity] ?? SEVERITY[1]!;
   const first = finding.itemIds[0];
   return <li class={cx('arch-row arch-finding', finding.dismissed && 'dismissed')}>
-    <button type="button" class="arch-row-main" disabled={!first} onClick={() => first && onPick(first)}>
+    <button type="button" class="arch-row-main" disabled={!first} onClick={() => first && (onShow ? onShow(finding) : onPick(first))}>
       <span class={cx('badge', severity.tone)}>{severity.word()}</span>
       <span class="arch-row-text"><span class="arch-row-title">{finding.title}</span><span class="arch-row-sub">{finding.detail}</span></span>
     </button>
@@ -252,6 +254,8 @@ export interface ListPanelProps {
   onRemoveCorrection: (id: string) => void;
   /** Marks a finding as not a problem. */
   onDismiss: (finding: ArchitectureFinding) => void;
+  /** Marks every item of a finding on the board. */
+  onShowFinding?: (finding: ArchitectureFinding) => void;
   onRetry: () => void;
   onClose: () => void;
 }
@@ -308,14 +312,14 @@ export function ListPanel(props: ListPanelProps) {
     const rows = graph.findings.filter((f) => !f.dismissed).sort((a, b) => b.severity - a.severity);
     const dismissed = graph.findings.filter((f) => f.dismissed);
     const row = (finding: ArchitectureFinding) => <Finding key={finding.id} finding={finding} nameOf={nameOf} saving={props.saving} onPick={onPick}
-      onOpenSource={props.onOpenSource} onDismiss={props.onDismiss} onRestore={props.onRemoveCorrection} />;
+      onOpenSource={props.onOpenSource} onDismiss={props.onDismiss} onRestore={props.onRemoveCorrection} onShow={finding.dismissed ? undefined : props.onShowFinding} />;
     body = <>
       <Paged rows={rows} empty={t('architecture.findings.none')}>{row}</Paged>
       {dismissed.length > 0 && <details class="arch-dismissed">
         <summary>{t('architecture.findings.dismissed', { count: dismissed.length })}</summary>
         <ul class="arch-rows">{dismissed.map(row)}</ul>
       </details>}
-      {graph.checks.length > 0 && <details class="arch-dismissed arch-checks">
+      {graph.checks.length > 0 && <details class="arch-checks">
         <summary>{t('architecture.checks.title')}</summary>
         <table class="arch-table">
           <thead><tr><th>{t('architecture.checks.check')}</th><th class="num">{t('architecture.checks.read')}</th><th class="num">{t('architecture.checks.found')}</th></tr></thead>

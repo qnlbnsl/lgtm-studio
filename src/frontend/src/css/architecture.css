@@ -139,8 +139,8 @@ button.arch-row-main:hover:not([disabled]) { background: var(--color-raised); }
 .arch-finding .arch-evidence { flex-basis: 100%; padding: 0 var(--space-2) var(--space-1); }
 .arch-finding > .btn { margin: 0 var(--space-2) var(--space-2); }
 .arch-finding.dismissed .arch-row-title { color: var(--color-muted); }
-.arch-dismissed { padding: var(--space-2); }
-.arch-dismissed > summary { cursor: pointer; color: var(--color-muted); font-size: var(--text-sm); }
+.arch-dismissed, .arch-checks { padding: var(--space-2); }
+.arch-dismissed > summary, .arch-checks > summary { cursor: pointer; color: var(--color-muted); font-size: var(--text-sm); }
 .arch-change.added { color: var(--color-success); }
 .arch-change.deleted { color: var(--color-error); }
 .arch-change.uncommitted { color: var(--color-warn); }
@@ -209,3 +209,4 @@ body:has(.studio-launch) .arch-ask {
 .arch-keep > .arch-reach { flex-basis: 100%; display: inline-flex; align-items: center; gap: 6px; }
 .arch-save-flow { display: flex; flex: 1 1 auto; flex-wrap: nowrap; align-items: center; gap: var(--space-2); min-width: 0; }
 .arch-save-flow .input { flex: 1 1 220px; min-width: 0; max-width: 420px; }
+.arch-copy-request { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }

@@ -3398,3 +3398,11 @@ After repeated failures, the owner can authorize one more repair and review in I
 Only a change to the agreed result needs an amendment.
 Studio verifies the combined records before local delivery.
 Publishing remains a separate choice.
+
+## Hand a health finding of Architecture to an agent
+
+Since 2026-12-18, a health finding of Architecture offers "Copy a request to fix", which puts a request that names the items, the files and the lines on the clipboard.
+A later step could start a task for an agent of the repository from the same request, without the clipboard.
+The task would need the person's consent, because it changes code.
+In Personal, the task would run on the local client.
+In Connect, the task would run on the client that holds the checkout.

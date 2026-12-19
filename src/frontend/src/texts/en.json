@@ -7225,6 +7225,18 @@
     "one": "{n} connection",
     "other": "{n} connections"
   },
+  "architecture.findings.strip": "Finding: {title}",
+  "architecture.findings.items": "Items of the finding",
+  "architecture.findings.copy_request": "Copy a request to fix",
+  "architecture.findings.copied": "The request to fix is on the clipboard.",
+  "architecture.findings.copy_failed": "The browser did not allow the copy.",
+  "architecture.findings.request_intro": "Fix this finding of the architecture map of the repository.",
+  "architecture.findings.request_items": "Items:",
+  "architecture.findings.request_evidence": "Evidence:",
+  "architecture.findings.counter": {
+    "one": "1 item",
+    "other": "{count} items"
+  },
   "architecture.findings.dismissed": {
     "one": "1 finding marked as not a problem",
     "other": "{count} findings marked as not a problem"
