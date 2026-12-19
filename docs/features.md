@@ -3681,3 +3681,14 @@ A later step could start a task for an agent of the repository from the same req
 The task would need the person's consent, because it changes code.
 In Personal, the task would run on the local client.
 In Connect, the task would run on the client that holds the checkout.
+
+## Route forms that neither Studio nor Floorplan reads
+
+On 2026-12-19, the route recognition of the Architecture scan was compared with Floorplan 0.11.0, and these forms are read by neither tool.
+Each is an idea for later, outside the parity checklist.
+The scan runs on the client that holds the checkout, so each form would behave the same way in Personal and in Connect.
+
+- **NestJS route modules and versions** (idea, 2026-12-19). Put the prefix of a `RouterModule` registration and the version of a controller with URI (Uniform Resource Identifier) versioning in front of its routes.
+- **Grouped Firebase functions** (idea, 2026-12-19). Read functions exported in an object, such as `exports.orders = { create: onCall(...) }`, which Firebase deploys as `orders-create`.
+- **Rust routers held in a variable** (idea, 2026-12-19). Follow an Axum router that a variable holds, rather than a function that returns it, through `nest` into the routes that it gives.
+- **Serverless handlers in other languages** (idea, 2026-12-19). Place a Serverless Framework route at a handler written in Go, Java or another language without a script extension, which today keeps the route at the configuration.
