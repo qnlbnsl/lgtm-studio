@@ -5406,19 +5406,24 @@ The test expects a boolean of PostgreSQL to be the type `INT` on SQLite, and the
 
 State: open. The fix belongs to the import work, and the bug was reported to its owner. The Architecture parity branch does not change these tables, so it leaves the test failing as it fails on `dev`.
 
-## 2410. The exported Architecture page draws simpler arrows than the board
+## 2411. The arrows of the exported Architecture page are not routed around the cards
 
-Found on 2026-12-18 by the Floorplan parity work on the Export row. State: open.
-The page for any browser has its own viewer, which pans, zooms, filters, switches to technical detail, shows definitions and keeps its place in the address.
-Its arrows are curves between the sides of two cards, so an arrow that spans several columns can pass over the cards between them, where the board of the website routes it through lanes.
-An arrow of the page cannot be chosen for the details of its connections, the arrow keys do not move between cards, and the page has no context menu.
+On 2026-12-19, the read-only controls of the board reached the page for any browser (issue 2410), and these differences of looks remain.
+The page is a viewer of its own, so its arrows are curves between the sides of two cards.
+An arrow that spans several columns can pass under the cards between them, where the board of the website routes it through lanes.
+The arrows that leave one card start at one point, so a click right at that point can choose a neighbouring arrow, and a click further along the line chooses the right one.
 The filters of the page offer only the kinds of link and the statuses that the map holds, where the board offers all of them.
+The page keeps technical detail in its address, where the board keeps it in the browser.
 The page behaves the same in Personal and in Connect, because the server writes it from the saved graph.
-What must hold: an arrow of the page does not cross a card, and a person can choose an arrow and read its connections, as on the board.
+What must hold: an arrow of the page does not cross a card, and the arrows that leave one card start apart.
 Where: `src/server/internal/architecture/graph/offline/viewer.js`, and `src/frontend/src/screens/architecture/board/layout.ts` for the routing of the board.
 It does not block the move.
-On 2026-12-18, the orchestrator opened the page that the Go server writes, offline in Chromium: the script ran under its policy, no request left the page, and pan, zoom, the filters, technical detail, details and the kept place worked.
-The row stays Partial until a person can choose an arrow, move between cards with the arrow keys and open a context menu of read-only actions.
+
+State: open.
+
+On 2026-12-19, the owner found a functional case: `arrowPath(a, c)` in `src/server/internal/architecture/graph/offline/viewer.js` gives a reciprocal pair, A to B and B to A, exactly the same cubic curve in opposite directions, also with the same bend inside one column.
+The hit stroke on top can then hide the other arrow along its whole length, so that arrow cannot be chosen on the map, and only the list of connections reaches it.
+What must hold: reciprocal arrows have their own lanes or end points, several departures from one card fan out, and an offline browser test chooses and right-clicks both directions and sees the right connection each time.
 
 ## 2415. The scan does not keep the service of a remote call, so most remote calls between repositories stay unlinked
 
@@ -5459,13 +5464,6 @@ The files of such a task then stay under Other changes.
 The Board records the commit of a task's finish, and nothing records the commit that merged a team's branch.
 A proposal is that the merge of a team's branch records its merge commit beside the tasks that it carries, so that Architecture can follow it.
 That changes the Board part, which needs a decision of the owner.
-
-State: open.
-
-## 2426. The exports of a graph leave out the tasks of the recent changes
-
-On 2026-12-18, the summary of a graph started to name the task of each recent change, and the recent work.
-The exported page lists the recent changes without their tasks, and the JSON export has no records of the recent work.
 
 State: open.
 
@@ -5524,6 +5522,7 @@ The behaviour differs by mode: in single node local mode (SNLM) and single node 
 On 2026-12-19, the owner ruled that this is a separate product proposal and not a gap of parity, because Floorplan 0.11.0 also refuses a question while no engine is connected.
 State: open. It waits for the owner.
 
+
 ## 2445. The real-server models spec looks for an Architecture search box that does not exist
 
 Found on 2026-12-19 by the Floorplan parity work, in one run of every real-server browser spec.
@@ -5532,5 +5531,16 @@ No version of the website has that name: the search of the Architecture board is
 The spec is the same on `dev`, so it fails there too, after 30 seconds, and the cause is not the Architecture page.
 The fix belongs to the import work, which owns the spec.
 The problem is the same in Personal and in Connect, because the spec runs against the real server in one profile.
+
+State: open.
+
+## 2446. A restore of the scroll position can run after a website test has ended
+
+Found on 2026-12-19 by the Floorplan parity work: one run of Vitest on `src/frontend/test` passed all 228 tests and still exited with 1, because of an unhandled "removeEventListener is not defined".
+`restoreScroll` in `src/frontend/src/lib.tsx` runs for up to 60 animation frames after a change of the address, and then calls the global `removeEventListener`.
+When a test changes the address and ends within those frames, the frames run after the test environment is gone.
+The code is the same on `dev`, and more tests that keep a place in the address make the failure more frequent.
+A fix stops the loop when the document is gone, or cancels the frame when the test environment ends.
+The problem is the same in every mode, because it is in the tests of the website.
 
 State: open.

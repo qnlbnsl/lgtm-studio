@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import {
-  ArchitectureAreaKind, ArchitectureBasis, ArchitectureItemKind, ArchitectureLinkKind, ArchitectureSystemSchema, type ArchitectureSystem,
+  ArchitectureAreaKind, ArchitectureBasis, ArchitectureHitSchema, ArchitectureItemKind, ArchitectureLinkKind, ArchitectureSystemSchema, type ArchitectureSystem,
 } from '@lgtm/api/architecture';
-import { OVERVIEW, partCard, repositoryCard, systemBoard, systemConnection } from '../src/screens/architecture/system-board';
+import { boardAddress, combinedAddress, combinedOf, withAddress } from '../src/screens/architecture/system';
+import { MAX_COMBINED_HITS, mergeHits, OVERVIEW, partCard, repositoryCard, systemBoard, systemConnection } from '../src/screens/architecture/system-board';
 
 const area = (id: string, label: string, files = 3) => ({ id, kind: ArchitectureItemKind.AREA, label, areaKind: ArchitectureAreaKind.SERVICE, files, children: 2 });
 
@@ -85,5 +86,54 @@ describe('the boards of several repositories viewed together', () => {
     ]);
     expect(connection.connections[1]!.reason).toBe('Both repositories name the procedure /n.v1.NoticeService/ListNotices.');
     expect(systemConnection(composed, sample(), repositoryCard('notices'), repositoryCard('shop'))).toBeNull();
+  });
+});
+
+describe('the search and the address of a combined view', () => {
+  const hit = (id: string, label: string, path: string, boardId: string, root = 'sys') => create(ArchitectureHitSchema, {
+    card: { id, kind: ArchitectureItemKind.FILE, label, path }, boardId,
+    breadcrumbs: [{ id: root, label: 'Own system', kind: ArchitectureItemKind.SYSTEM }, { id: boardId, label: 'Store', kind: ArchitectureItemKind.AREA }],
+  });
+
+  it('joins the hits of the chosen repositories into one ranked list, and every hit names its repository', () => {
+    const merged = mergeHits([
+      { repositoryId: 'shop', name: 'Shop', total: 2, hits: [hit('f:store/db.go', 'Database connection', 'store/db.go', 'a:store'), hit('f:web/db-panel.tsx', 'db panel', 'web/db-panel.tsx', 'a:web')] },
+      { repositoryId: 'notices', name: 'Notices', total: 1, hits: [hit('f:store/db.go', 'Database connection', 'store/db.go', 'a:mail')] },
+    ], 'db');
+    // A label that starts with the word ranks first, and two equal hits keep the order of the repositories.
+    expect(merged.hits.map((one) => [one.card!.id, one.card!.label, one.breadcrumbs.map((crumb) => crumb.label)])).toEqual([
+      [partCard('shop', 'f:web/db-panel.tsx'), 'db panel', ['Shop', 'Store']],
+      [partCard('shop', 'f:store/db.go'), 'Database connection', ['Shop', 'Store']],
+      [partCard('notices', 'f:store/db.go'), 'Database connection', ['Notices', 'Store']],
+    ]);
+    expect(merged.total).toBe(3);
+    // Each shown hit leads back to its own repository and to the hit of that repository's own search.
+    expect(merged.picks.get(partCard('notices', 'f:store/db.go'))).toMatchObject({ repositoryId: 'notices', hit: { boardId: 'a:mail', card: { id: 'f:store/db.go' } } });
+    expect(merged.picks.get(partCard('shop', 'f:store/db.go'))).toMatchObject({ repositoryId: 'shop', hit: { boardId: 'a:store' } });
+  });
+
+  it('holds at most a bounded number of hits, and counts every match of every repository', () => {
+    const many = (repositoryId: string) => ({ repositoryId, name: repositoryId, total: 90,
+      hits: Array.from({ length: 40 }, (_, i) => hit(`f:file${i}.go`, `file ${i}`, `file${i}.go`, 'a:store')) });
+    const merged = mergeHits([many('one'), many('two')], 'file');
+    expect(merged.hits).toHaveLength(MAX_COMBINED_HITS);
+    expect(merged.picks.size).toBe(MAX_COMBINED_HITS);
+    expect(merged.total).toBe(180);
+    expect(mergeHits([], 'file')).toMatchObject({ hits: [], total: 0 });
+  });
+
+  it('keeps the combined view in the address of a board, and leads back to the same repositories and group', () => {
+    const context = { ids: ['shop', 'notices', 'mail'], group: 'notices' };
+    const address = boardAddress('notices', null, { at: 'a:mail', item: 'f:store/db.go' }, context);
+    expect(address).toBe('/r/notices/design/architecture?at=a%3Amail&item=f%3Astore%2Fdb.go&combined=shop%2Cnotices%2Cmail&cgroup=notices');
+    const query = new URLSearchParams(address.split('?')[1]);
+    expect(combinedOf(query)).toEqual(context);
+    expect(combinedAddress(combinedOf(query)!)).toBe('/r/shop/design/architecture?with=notices%2Cmail&group=notices');
+    expect(combinedAddress({ ids: ['shop', 'notices'], group: '' })).toBe('/r/shop/design/architecture?with=notices');
+    // A board that was not opened from a combined view, or names one repository only, has no way back.
+    expect(combinedOf(new URLSearchParams('at=a%3Amail'))).toBeNull();
+    expect(combinedOf(new URLSearchParams('combined=shop'))).toBeNull();
+    // A new choice of repositories leaves the old combined view behind.
+    expect(withAddress('/r/notices/design/architecture', query, [])).toBe('/r/notices/design/architecture?at=a%3Amail&item=f%3Astore%2Fdb.go');
   });
 });

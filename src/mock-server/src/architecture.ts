@@ -879,7 +879,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         note('ExportArchitecture', graphs.get(req.graphId)?.repo.id ?? '');
         if (!req.format) throw new ConnectError('Choose the form of the file.', Code.InvalidArgument);
         const graph = graphOf(req.graphId);
-        let file = req.format === ArchitectureExportFormat.HTML ? undefined : graph.export(req.format);
+        let file = req.format === ArchitectureExportFormat.HTML ? undefined : graph.export(req.format, req.contents);
         if (!file) {
           // The page needs the viewer files of the real server, which only a module with Node reads.
           const { renderPage } = await import('./architecture-page.ts');
@@ -922,6 +922,12 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
       repo.finished.push(task);
       repo.changed = [...new Set([...repo.changed, ...task.paths])];
       repo.head = revisionOf(`${repo.id}:head:${++serial}`);
+      tell(repo);
+    },
+    /** Saves the sample graph of a repository at once, as a finished analysis without an agent would, and tells the watchers. */
+    saveSample(repositoryId: string) {
+      const repo = repoOf(repositoryId);
+      saveGraph(repo, { id: '', useAgent: false }, [], Date.now());
       tell(repo);
     },
     /** Moves every waiting step once: the running jobs and the answers that are due. Only needed with stepMs 0. */

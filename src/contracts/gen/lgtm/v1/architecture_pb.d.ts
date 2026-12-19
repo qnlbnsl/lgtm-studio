@@ -3536,7 +3536,8 @@ export declare const AskArchitectureResponseSchema: GenMessage<AskArchitectureRe
 
 /**
  * ArchitectureExportContents names what an exported page holds besides the areas, the search and
- * the tour. Only the HTML format reads it. A part without data stays out even when it is chosen.
+ * the tour. The HTML format reads every part. The JSON format reads only recent_work, and holds the
+ * flows, the notes and the findings in any case. A part without data stays out even when it is chosen.
  *
  * @generated from message lgtm.v1.ArchitectureExportContents
  */
@@ -3556,7 +3557,10 @@ export declare type ArchitectureExportContents = Message<"lgtm.v1.ArchitectureEx
   notes: boolean;
 
   /**
-   * The files that changed in recent commits.
+   * The files that changed in recent commits, grouped under the tasks of the teams that explain
+   * them, with the change note of each card. Without it, the file names no task: no identifier,
+   * label, title, sentence or commit of one. The sentences of a task that hold a path of the
+   * computer, a link, a long span of code, or a pasted line of source or of a chat stay out.
    *
    * @generated from field: bool recent_work = 3;
    */
@@ -3591,7 +3595,7 @@ export declare type ExportArchitectureRequest = Message<"lgtm.v1.ExportArchitect
   format: ArchitectureExportFormat;
 
   /**
-   * What a page holds. Absent means none of the optional parts.
+   * What a page or a JSON file holds. Absent means none of the optional parts.
    *
    * @generated from field: lgtm.v1.ArchitectureExportContents contents = 3;
    */

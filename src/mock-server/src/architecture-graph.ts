@@ -12,9 +12,9 @@ import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import {
   ArchitectureAreaKind as AreaKind, ArchitectureBasis as Basis, ArchitectureCorrectionKind as CorrectionKind,
   ArchitectureExportFormat as ExportFormat, ArchitectureItemKind as Kind, ArchitectureLinkKind as LinkKind,
-  ArchitectureStatus as Status,
+  ArchitectureStatus as Status, type ArchitectureExportContents,
 } from '@lgtm/api/architecture';
-import type { PageInput } from './architecture-page-data.ts';
+import { exportSentence, type PageInput } from './architecture-page-data.ts';
 
 /** The most cards inside the focus on one page of a board. */
 export const MAX_BOARD_CARDS = 48;
@@ -199,7 +199,8 @@ export interface GraphReader {
   search(query: string, kinds: Kind[]): { hits: Hit[]; total: number };
   /** A path of connections between two items as a flow, or undefined. */
   path(from: string, to: string): Flow | undefined;
-  export(format: ExportFormat): ExportFile;
+  /** The file of one format. The JSON file names a task only when the contents choose the recent work. */
+  export(format: ExportFormat, contents?: ArchitectureExportContents): ExportFile;
   /** What an exported page draws: the items in the order of the tree, the connections, the tour and the lists. */
   pageInput(): PageInput;
   /** The number of files that the graph draws. */
@@ -841,15 +842,16 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
         title, summary: model.summary, revision: meta.revision, createdAt: meta.createdAt,
         nodes: order.map((node) => ({
           id: node.id, kind: node.kind, parent: node.id === ROOT ? '' : node.parent, label: node.label, summary: node.summary, path: node.path, line: node.line,
-          technical: node.technical, detailKind: node.detailKind,
+          technical: node.technical, detailKind: node.detailKind, changeTaskId: node.note >= 0 ? work[node.note]!.taskId : '',
+          changeNote: node.note >= 0 ? work[node.note]!.done : '',
           method: node.method, address: node.address, status: statusOf(node), process: processLabel(node), files: node.files,
           notes: [...(node.notes ?? []), ...(notes.get(node.id) ?? [])],
         })),
         links: edges.map((edge) => ({ from: edge.from, to: edge.to, kind: edge.kind, count: 1, crosses: crosses(edge), inferred: !!edge.inferred })),
-        tour: summary.tour, flows, screens: summary.screens, changes: changes.slice(0, 200), findings: findings.filter((finding) => !finding.dismissed),
+        tour: summary.tour, flows, screens: summary.screens, changes: changes.slice(0, 200), work: recentWork, findings: findings.filter((finding) => !finding.dismissed),
       };
     },
-    export(format) {
+    export(format, contents) {
       const name = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'architecture';
       const encode = (text: string) => new TextEncoder().encode(text);
       if (format === ExportFormat.MARKDOWN) {
@@ -871,9 +873,18 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
         for (const finding of findings) lines.push(`- ${['', 'Note', 'Warning', 'Problem'][finding.severity] ?? 'Note'}: ${finding.title}. ${finding.detail}`);
         return { fileName: `${name}-architecture.md`, mediaType: 'text/markdown; charset=utf-8', data: encode(lines.join('\n') + '\n') };
       }
+      // Without the recent work, the file names no task. With it, the sentences of a task pass the rule of the real server.
+      const recent = !!contents?.recentWork;
+      const itemOf = (node: Node) => {
+        const { changeNote, changeTaskId, ...rest } = card(node);
+        const note = recent && changeTaskId ? exportSentence(changeNote) : '';
+        return { ...rest, parent: node.parent, ...(recent && changeTaskId && { changeTaskId }), ...(note && { changeNote: note }) };
+      };
       const document = {
         schemaVersion: 1, graph: { ...info, createdAt: new Date(meta.createdAt).toISOString() },
-        items: all.map((node) => ({ ...card(node), parent: node.parent })),
+        items: all.map(itemOf),
+        recentChanges: changes.slice(0, 200).map(({ taskId, ...rest }) => (recent ? { ...rest, taskId } : rest)),
+        recentWork: recent ? recentWork.map((w) => ({ ...w, title: exportSentence(w.title), asked: exportSentence(w.asked), done: exportSentence(w.done) })) : [],
         connections: edges.map((edge) => ({ from: edge.from, to: edge.to, kind: LinkKind[edge.kind], basis: edge.inferred ? 'INFERRED' : 'OBSERVED', label: edge.label ?? '', evidence: evidenceOf(edge) })),
         flows, findings, tour, corrections: applied.map(({ createdAt: _, ...rest }) => rest),
       };

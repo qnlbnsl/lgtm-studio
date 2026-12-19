@@ -1,7 +1,10 @@
 // The viewer of an exported Architecture map. It reads the data of the page and draws the boards on a
 // canvas that pans and zooms, with the filters, the switch for technical detail, the definitions of
-// a file, the search, the details, the tour and the flows. It keeps the place of the person in the
-// fragment of the address, so a reload or a copy of the address opens the same place.
+// a file, the search, the details, the tour and the flows. When the page holds the recent work, it
+// groups the changed files by task, opens the Recent work board, and has the switch of the
+// highlights. An arrow can be chosen to read its connections, the arrow keys move between the
+// cards, and a context menu offers the actions that need no server. It keeps the place of the
+// person in the fragment of the address, so a reload or a copy of the address opens the same place.
 //
 // It never touches a network, and it writes every text of the data with textContent, so no text of
 // the data becomes markup. Positions and the camera are set through the style object of an element,
@@ -36,7 +39,26 @@
   var presentKinds = Object.keys(LINK_PLAIN).filter(function (k) { return links.some(function (l) { return l[2] === k; }); });
   var presentStatuses = Object.keys(STATUSES).filter(function (s) { return items.some(function (it, i) { return i > 0 && statusOf(i) === s; }); });
 
-  var state = { board: 0, selected: -1, play: null, hits: null, hiddenKinds: [], hiddenStatuses: [], technical: false, reveal: false };
+  // The recent work: the tasks, and the changes grouped under their task as the board groups them, with
+  // the changes that no task explains last. changed counts the changes inside each item.
+  var work = data.work || [];
+  var changed = items.map(function () { return 0; });
+  var groups = [];
+  if (contents.recent) {
+    var other = { w: null, changes: [] };
+    groups = work.map(function (w) { return { w: w, changes: [] }; });
+    (data.changes || []).forEach(function (c) {
+      ((c.w && groups[c.w - 1]) || other).changes.push(c);
+      if (c.i >= 0 && c.i < items.length) for (var x = c.i; x >= 0; x = items[x].p) changed[x]++;
+    });
+    groups = groups.filter(function (g) { return g.changes.length; }).concat(other.changes.length ? [other] : []);
+  }
+  var RECENT_CARDS = 48;
+
+  // board is the item whose board is drawn, and recent is true while the Recent work board stands in
+  // its place. link is the chosen arrow, as the numbers of its two cards. cursor is the card that
+  // the arrow keys move from.
+  var state = { board: 0, selected: -1, link: null, cursor: -1, recent: false, highlights: true, play: null, hits: null, hiddenKinds: [], hiddenStatuses: [], technical: false, reveal: false };
 
   // ---- the canvas: sizes, limits and the camera ----
   var CARD_W = 220, CARD_H = 92, OUT_W = 190, OUT_H = 64, ROW_GAP = 18, LAYER_GAP = 84, MARGIN = 24, HEAD = 30;
@@ -96,6 +118,15 @@
     return Object.keys(kinds).map(function (k) { return linkName(k) + ' ' + kinds[k]; }).join(', ');
   }
   function currentStep() { return state.play ? state.play.steps[state.play.at].i : -1; }
+  function groupTitle(g) { return g.w ? 'Task ' + g.w.l + (g.w.t ? ': ' + g.w.t : '') : 'Other changes'; }
+  // The change note of a card, its own sentence about its change, while the highlights are on.
+  function noteOf(i) { return contents.recent && state.highlights && items[i].w ? items[i].cn || '' : ''; }
+  function taskOf(i) { var w = items[i].w; return w && work[w - 1] ? work[w - 1].id : ''; }
+  function recentIds() {
+    var seen = {}, out = [];
+    groups.forEach(function (g) { g.changes.forEach(function (c) { if (c.i > 0 && c.i < items.length && !seen[c.i]) { seen[c.i] = true; out.push(c.i); } }); });
+    return out.slice(0, RECENT_CARDS);
+  }
   // A card stays on the board while its status is shown, or while it is chosen or the current step.
   function cardShown(i) { return state.hiddenStatuses.indexOf(statusOf(i)) < 0 || i === state.selected || i === currentStep(); }
 
@@ -103,14 +134,19 @@
   function goTo(i, keepPlay) {
     if (i < 0 || i >= items.length) return;
     var board = kids[i].length && (state.board === i || i === 0) ? i : Math.max(0, items[i].p);
-    if (board !== state.board) { state.board = board; held = false; }
+    if (board !== state.board || state.recent) { state.board = board; state.recent = false; held = false; }
     state.selected = i === 0 ? -1 : i;
+    state.link = null;
     state.reveal = true;
     if (!keepPlay) state.play = null;
     render();
   }
   function openBoard(i) {
-    state.board = i; state.selected = -1; held = false;
+    state.board = i; state.selected = -1; state.link = null; state.recent = false; held = false;
+    render();
+  }
+  function openRecent(on) {
+    state.recent = on; state.selected = -1; state.link = null; held = false;
     render();
   }
   function play(kind, title, steps, index) {
@@ -121,8 +157,9 @@
   function stepPlace() {
     var step = state.play.steps[state.play.at];
     var board = step.i > 0 ? Math.max(0, items[step.i].p) : 0;
-    if (board !== state.board) { state.board = board; held = false; }
+    if (board !== state.board || state.recent) { state.board = board; state.recent = false; held = false; }
     state.selected = step.i > 0 ? step.i : -1;
+    state.link = null;
     state.reveal = true;
   }
   function showStep() { stepPlace(); render(); }
@@ -144,7 +181,10 @@
   function placeText() {
     var q = new URLSearchParams();
     if (state.board > 0) q.set('at', items[state.board].id);
+    if (state.recent) q.set('rw', '1');
     if (state.selected >= 0) q.set('item', items[state.selected].id);
+    if (state.link) { q.set('lf', items[state.link.from].id); q.set('lt', items[state.link.to].id); }
+    if (!state.highlights) q.set('hc', '0');
     if (state.play) {
       if (state.play.kind === 'tour') q.set('tour', String(state.play.at + 1));
       else { q.set(state.play.kind, String(state.play.index + 1)); q.set('step', String(state.play.at + 1)); }
@@ -183,6 +223,11 @@
     var at = byId[q.get('at') || ''], item = byId[q.get('item') || ''];
     state.board = at !== undefined && kids[at].length ? at : 0;
     state.selected = item !== undefined && item > 0 ? item : -1;
+    var lf = byId[q.get('lf') || ''], lt = byId[q.get('lt') || ''];
+    state.link = lf !== undefined && lt !== undefined && lf !== lt ? { from: lf, to: lt } : null;
+    if (state.link) state.selected = -1;
+    state.recent = q.get('rw') === '1' && contents.recent && recentIds().length > 0;
+    state.highlights = q.get('hc') !== '0';
     if (state.play && !q.has('at') && !q.has('item')) stepPlace();
     state.hiddenKinds = (q.get('hk') || '').split('.').filter(function (k) { return k in LINK_PLAIN; });
     state.hiddenStatuses = (q.get('hs') || '').split('.').filter(function (s) { return s in STATUSES; });
@@ -254,6 +299,9 @@
 
   var crumbsBox = el('div');
   var playerBox = el('div');
+  var recentBox = el('div');
+  // A statement after an action of the context menu, such as a copied name.
+  var statusLine = el('p', { class: 'status muted', role: 'status', 'aria-live': 'polite' });
   var zoomText = el('span', { class: 'num', 'aria-live': 'polite' });
   var filterButton = el('button', { type: 'button', class: 'btn', 'aria-expanded': 'false', 'aria-controls': 'filters' });
   var filterPop = el('div', { class: 'filter-pop', id: 'filters', role: 'group', 'aria-label': 'Filters of the map', hidden: true });
@@ -272,22 +320,42 @@
   var linksBox = el('div');
   main.appendChild(crumbsBox);
   main.appendChild(playerBox);
+  main.appendChild(recentBox);
   main.appendChild(toolbar);
   main.appendChild(viewport);
+  main.appendChild(statusLine);
   main.appendChild(linksBox);
 
   // ---- drawing ----
   function render() {
+    // The card with the focus keeps it, although the board is drawn again.
+    var active = document.activeElement, focusId = null;
+    if (active && active.classList && active.classList.contains('card-main') && world.contains(active)) focusId = active.closest('.card').getAttribute('data-id');
+    closeMenu(false);
     crumbsBox.textContent = '';
     playerBox.textContent = '';
+    recentBox.textContent = '';
     side.textContent = '';
     drawCrumbs();
     if (state.play) drawPlayer();
+    if (state.recent) drawRecentStrip();
     drawFilters();
     drawBoard();
     drawDetails();
     drawLists();
     writePlace();
+    if (focusId !== null && byId[focusId] !== undefined) focusCard(byId[focusId]);
+  }
+
+  function drawRecentStrip() {
+    var count = recentIds().length;
+    recentBox.appendChild(el('section', { class: 'player recent-strip', role: 'region', 'aria-label': 'Recent work board' }, [
+      el('div', { class: 'player-head' }, [
+        el('h2', { text: 'Recent work board' }),
+        el('div', { class: 'player-tools' }, [el('button', { type: 'button', class: 'btn', text: 'Close', on: { click: function () { openRecent(false); } } })]),
+      ]),
+      el('p', { text: 'Recent work: ' + plural(count, 'changed file') + ', grouped by task.' }),
+    ]));
   }
 
   function drawCrumbs() {
@@ -365,6 +433,33 @@
   });
   document.addEventListener('pointerdown', function (e) { if (!filterPop.hidden && !filterBox.contains(e.target)) openFilters(false); });
 
+  // gathers one link of the data into the arrow between two cards.
+  function addPair(pairs, a, c, l, n) {
+    if (a < 0 || c < 0 || a === c) return;
+    var key = a + '>' + c;
+    var pair = pairs[key] || (pairs[key] = { from: a, to: c, kinds: {}, crosses: false, inferred: true, links: [] });
+    pair.kinds[l[2]] = (pair.kinds[l[2]] || 0) + (l[3] || 1);
+    pair.links.push(n);
+    if (l[4]) pair.crosses = true;
+    if (!l[5]) pair.inferred = false;
+  }
+
+  // The Recent work board holds the changed files together, grouped by the task that explains them,
+  // with the arrows between them.
+  function composeRecent() {
+    var ids = recentIds().filter(cardShown), on = {}, pairs = {};
+    ids.forEach(function (i) { on[i] = true; });
+    function card(x) { for (; x >= 0; x = items[x].p) if (on[x]) return x; return -1; }
+    links.forEach(function (l, n) { if (kindShown(l[2])) addPair(pairs, card(l[0]), card(l[1]), l, n); });
+    var placed = {}, columns = [];
+    groups.forEach(function (g) {
+      var list = [];
+      g.changes.forEach(function (c) { if (on[c.i] && !placed[c.i]) { placed[c.i] = true; list.push(c.i); } });
+      if (list.length) columns.push({ title: groupTitle(g), ids: list });
+    });
+    return { inner: ids, before: [], after: [], pairs: Object.keys(pairs).map(function (k) { return pairs[k]; }), groups: columns };
+  }
+
   // What the board holds: the cards inside it, and the cards outside it that use it or that it uses.
   // On the system view, the stores, the outside services and the endpoints stand outside on the right.
   function compose(b) {
@@ -385,19 +480,14 @@
       return -1;
     }
     var uses = {}, usedBy = {}, pairs = {};
-    links.forEach(function (l) {
+    links.forEach(function (l, n) {
       if (!kindShown(l[2])) return;
       var a = cardOf(l[0], b), c = cardOf(l[1], b);
       if (b > 0) {
         if (a >= 0 && c < 0 && !inside(l[1], b)) { c = neighbour(l[1]); if (c >= 0) uses[c] = (uses[c] || 0) + (l[3] || 1); }
         else if (c >= 0 && a < 0 && !inside(l[0], b)) { a = neighbour(l[0]); if (a >= 0) usedBy[a] = (usedBy[a] || 0) + (l[3] || 1); }
       }
-      if (a < 0 || c < 0 || a === c) return;
-      var key = a + '>' + c;
-      var pair = pairs[key] || (pairs[key] = { from: a, to: c, kinds: {}, crosses: false, inferred: true });
-      pair.kinds[l[2]] = (pair.kinds[l[2]] || 0) + (l[3] || 1);
-      if (l[4]) pair.crosses = true;
-      if (!l[5]) pair.inferred = false;
+      addPair(pairs, a, c, l, n);
     });
     function most(set) {
       return Object.keys(set).map(Number).sort(function (x, y) { return set[y] - set[x] || x - y; }).slice(0, MAX_NEIGHBOURS);
@@ -417,6 +507,7 @@
   // 3. Each layer is ordered by the middle of its neighbours, and a long layer is split into columns.
   // A card that no arrow touches stands in a grid below the layers.
   function arrange(view) {
+    if (view.groups) return arrangeGroups(view.groups);
     var out = { pos: {}, labels: [], width: 0, height: 0 };
     var innerSet = {}, next = {}, near = {}, touched = {};
     view.inner.forEach(function (i) { innerSet[i] = true; next[i] = []; near[i] = []; });
@@ -517,24 +608,52 @@
     return out;
   }
 
-  function drawCard(i, box) {
+  // The Recent work board: one column for each task, in the order of the list, and a long group goes
+  // on in the next column.
+  function arrangeGroups(list) {
+    var out = { pos: {}, labels: [], width: 0, height: 0 }, x = MARGIN, top = MARGIN + HEAD, rows = 0;
+    list.forEach(function (g) {
+      var cols = Math.ceil(g.ids.length / MAX_ROWS);
+      out.labels.push({ x: x, w: cols * (CARD_W + LAYER_GAP) - LAYER_GAP, text: g.title });
+      g.ids.forEach(function (i, n) {
+        out.pos[i] = { x: x + Math.floor(n / MAX_ROWS) * (CARD_W + LAYER_GAP), y: top + (n % MAX_ROWS) * (CARD_H + ROW_GAP), w: CARD_W, h: CARD_H, group: 'inner' };
+      });
+      rows = Math.max(rows, Math.min(MAX_ROWS, g.ids.length));
+      x += cols * (CARD_W + LAYER_GAP);
+    });
+    out.width = Math.max(x - LAYER_GAP + MARGIN, MARGIN * 2 + CARD_W);
+    out.height = top + Math.max(1, rows) * (CARD_H + ROW_GAP) - ROW_GAP + MARGIN;
+    return out;
+  }
+
+  function drawCard(i, box, tabStop) {
     var it = items[i];
     var mark = currentStep() === i ? 'current' : null;
     var summary = it.s, mono = false;
     if (state.technical) { if (it.t) summary = it.t; else if (it.f) { summary = it.f + (it.n ? ':' + it.n : ''); mono = true; } }
+    var note = noteOf(i), count = contents.recent && state.highlights ? changed[i] : 0;
+    var summaryNode = state.recent && note
+      ? el('span', { class: 'card-summary card-note', 'data-change-note': '', text: note })
+      : summary && box.group === 'inner' ? el('span', { class: 'card-summary' + (mono ? ' path' : ''), 'data-technical': state.technical && it.t ? 'true' : null, text: summary }) : null;
     var card = el('div', {
       class: 'card', 'data-id': it.id, 'data-kind': it.k, 'data-status': statusOf(i), 'data-group': box.group,
-      'data-selected': state.selected === i ? 'true' : null, 'data-mark': mark,
+      'data-selected': state.selected === i ? 'true' : null, 'data-mark': mark, 'data-changed': count ? String(count) : null,
+      'data-change-task': note ? taskOf(i) : null,
     }, [
       el('div', { class: 'card-head' }, [
-        el('button', { type: 'button', class: 'card-main', 'aria-pressed': state.selected === i ? 'true' : 'false', on: {
-          click: function () { state.selected = i; render(); },
-          dblclick: function () { if (kids[i].length) openBoard(i); },
-        } }, [el('span', { class: 'card-label', text: it.l })]),
-        kids[i].length ? el('button', { type: 'button', class: 'btn card-open', 'aria-label': 'Open ' + it.l, text: 'Open (' + kids[i].length + ')', on: { click: function () { openBoard(i); } } }) : null,
+        el('button', { type: 'button', class: 'card-main', tabindex: i === tabStop ? '0' : '-1', 'aria-pressed': state.selected === i ? 'true' : 'false',
+          title: note ? 'Change: ' + note : null, on: {
+            click: function () { state.selected = i; state.link = null; state.cursor = i; render(); },
+            dblclick: function () { if (kids[i].length) openBoard(i); },
+            focus: function () { state.cursor = i; },
+          } }, [el('span', { class: 'card-label', text: it.l })]),
+        kids[i].length ? el('button', { type: 'button', class: 'btn card-open', tabindex: '-1', 'aria-label': 'Open ' + it.l, text: 'Open (' + kids[i].length + ')', on: { click: function () { openBoard(i); } } }) : null,
       ]),
-      el('span', { class: 'card-kind', text: [kindWord(it), it.pr, it.st ? STATUSES[it.st] || it.st : ''].filter(Boolean).join(' · ') }),
-      summary && box.group === 'inner' ? el('span', { class: 'card-summary' + (mono ? ' path' : ''), 'data-technical': state.technical && it.t ? 'true' : null, text: summary }) : null,
+      el('span', { class: 'card-kind' }, [
+        [kindWord(it), it.pr, it.st ? STATUSES[it.st] || it.st : ''].filter(Boolean).join(' · '),
+        count ? el('span', { class: 'card-flag', title: plural(count, 'recent change'), text: ' · ' + count + ' changed' }) : null,
+      ]),
+      summaryNode,
     ]);
     place(card, box.x, box.y, box.w, box.h);
     return card;
@@ -554,9 +673,24 @@
     return 'M' + sx + ',' + ay + ' C' + mid + ',' + ay + ' ' + mid + ',' + cy + ' ' + ex + ',' + cy;
   }
 
+  // pairOf is the arrow between two cards of the drawn board, or null.
+  function pairOf(link) {
+    if (!link || !shown) return null;
+    for (var n = 0; n < shown.pairs.length; n++) if (shown.pairs[n].from === link.from && shown.pairs[n].to === link.to) return shown.pairs[n];
+    return null;
+  }
+  function chooseLink(p) { state.link = { from: p.from, to: p.to }; state.selected = -1; render(); }
+  function linkTitle(p) { return label(p.from) + ' → ' + label(p.to); }
+
+  var shown = null;
   function drawBoard() {
-    var b = state.board, view = compose(b), before = laid;
+    var b = state.board, view = state.recent ? composeRecent() : compose(b), before = laid;
+    shown = view;
     laid = arrange(view);
+    if (state.link && !pairOf(state.link)) state.link = null;
+    var order = view.before.concat(view.inner, view.after);
+    var tabStop = [state.cursor, state.selected].filter(function (i) { return laid.pos[i]; })[0];
+    if (tabStop === undefined) tabStop = order.length ? order[0] : -1;
     world.textContent = '';
     world.style.width = laid.width + 'px';
     world.style.height = laid.height + 'px';
@@ -566,36 +700,45 @@
     head.appendChild(svg('path', { d: 'M0,0 L10,5 L0,10 z', fill: 'currentColor' }));
     defs.appendChild(head); drawing.appendChild(defs);
     world.appendChild(drawing);
+    // Each arrow has a wider line under it that a pointer can choose. The arrows of the chosen card
+    // and the chosen arrow stand out.
     view.pairs.slice(0, 600).forEach(function (p) {
       var a = laid.pos[p.from], c = laid.pos[p.to];
       if (!a || !c) return;
+      var d = arrowPath(a, c), chosen = state.link && state.link.from === p.from && state.link.to === p.to;
+      var attrs = { 'data-from': items[p.from].id, 'data-to': items[p.to].id };
       var path = svg('path', {
-        class: 'link', d: arrowPath(a, c), 'marker-end': 'url(#arrow)', 'data-from': items[p.from].id, 'data-to': items[p.to].id,
+        class: 'link', d: d, 'marker-end': 'url(#arrow)', 'data-from': attrs['data-from'], 'data-to': attrs['data-to'],
         'data-crosses': p.crosses ? 'true' : 'false', 'data-basis': p.inferred ? 'inferred' : 'observed', 'data-kinds': Object.keys(p.kinds).join(' '),
       });
+      if (chosen) path.setAttribute('data-selected', 'true');
+      else if (state.selected >= 0 && (p.from === state.selected || p.to === state.selected)) path.setAttribute('data-near', 'true');
       var tip = svg('title', {});
-      tip.textContent = label(p.from) + ' → ' + label(p.to) + ': ' + partsText(p.kinds);
-      path.appendChild(tip);
+      tip.textContent = linkTitle(p) + ': ' + partsText(p.kinds);
+      var hit = svg('path', { class: 'link-hit', d: d, 'data-from': attrs['data-from'], 'data-to': attrs['data-to'] });
+      hit.appendChild(tip);
+      hit.addEventListener('click', function () { chooseLink(p); });
       drawing.appendChild(path);
+      drawing.appendChild(hit);
     });
     laid.labels.forEach(function (l) {
-      var h = el('h2', { class: 'group-label', text: l.text });
-      place(h, l.x, MARGIN);
+      var h = el('h2', { class: 'group-label' + (l.w ? ' clip' : ''), text: l.text, title: l.w ? l.text : null });
+      place(h, l.x, MARGIN, l.w);
       world.appendChild(h);
     });
     if (!view.inner.length && !view.after.length) {
-      var empty = el('p', { class: 'empty', text: kids[b].length ? 'The filters hide every card.' : 'Nothing inside.' });
+      var empty = el('p', { class: 'empty', text: state.recent || kids[b].length ? 'The filters hide every card.' : 'Nothing inside.' });
       place(empty, MARGIN, MARGIN + HEAD);
       world.appendChild(empty);
     }
-    var groups = [
+    var cardGroups = view.groups ? view.groups.map(function (g) { return ['inner', g.ids, g.title]; }) : [
       ['before', view.before, 'Outside, using ' + label(b)],
       ['inner', view.inner, 'Inside ' + label(b)],
       ['after', view.after, 'Outside, used by ' + label(b)],
     ];
-    groups.forEach(function (g) {
+    cardGroups.forEach(function (g) {
       if (!g[1].length) return;
-      world.appendChild(el('div', { class: 'cards', role: 'group', 'aria-label': g[2] }, g[1].map(function (i) { return drawCard(i, laid.pos[i]); })));
+      world.appendChild(el('div', { class: 'cards', role: 'group', 'aria-label': g[2] }, g[1].map(function (i) { return drawCard(i, laid.pos[i], tabStop); })));
     });
 
     // The connections of this board as a list, for a reader who does not see the arrows.
@@ -603,9 +746,12 @@
     if (view.pairs.length) {
       var list = el('ul', { class: 'links', 'aria-label': 'Connections on this board' });
       view.pairs.slice(0, 300).forEach(function (p) {
+        var chosen = state.link && state.link.from === p.from && state.link.to === p.to;
         list.appendChild(el('li', { 'data-from': items[p.from].id, 'data-to': items[p.to].id }, [
-          label(p.from) + ' → ' + label(p.to) + ': ' + partsText(p.kinds) + (p.inferred ? ', inferred' : ''),
-          p.crosses ? el('span', { class: 'cross', text: ', crosses a process boundary' }) : null,
+          el('button', { type: 'button', class: 'link-row', 'aria-pressed': chosen ? 'true' : 'false', on: { click: function () { chooseLink(p); } } }, [
+            linkTitle(p) + ': ' + partsText(p.kinds) + (p.inferred ? ', inferred' : ''),
+            p.crosses ? el('span', { class: 'cross', text: ', crosses a process boundary' }) : null,
+          ]),
         ]));
       });
       linksBox.appendChild(el('h2', { class: 'section-label', text: 'Connections' }));
@@ -616,9 +762,9 @@
     // again. Otherwise the camera stays where it is.
     var sameSize = before && before.width === laid.width && before.height === laid.height;
     if (askedCam) { cam = keepInside(askedCam); askedCam = null; }
-    else if (laidBoard !== b || (!held && !sameSize)) opening();
+    else if (laidBoard !== (state.recent ? -2 : b) || (!held && !sameSize)) opening();
     else cam = keepInside(cam);
-    laidBoard = b;
+    laidBoard = state.recent ? -2 : b;
     if (state.reveal) { state.reveal = false; reveal(state.selected); }
     apply();
   }
@@ -776,7 +922,41 @@
     pan(-dx, -dy);
   });
 
+  // The details of the chosen arrow: its two ends, how it is known, and each connection that it gathers.
+  function drawLinkDetails(p) {
+    var title = linkTitle(p);
+    var box = el('aside', { class: 'details', 'aria-label': 'Connection ' + title });
+    box.appendChild(el('h2', { text: title }));
+    var facts = el('dl');
+    function fact(name, value) { if (value) { facts.appendChild(el('dt', { text: name })); facts.appendChild(el('dd', { text: value })); } }
+    var total = 0;
+    Object.keys(p.kinds).forEach(function (k) { total += p.kinds[k]; });
+    fact('Connections', String(total));
+    fact('Kinds', partsText(p.kinds));
+    fact('Basis', p.inferred ? 'Inferred: stated by the agent or a person' : 'Observed in the source');
+    fact('Processes', p.crosses ? 'Crosses a process boundary' : '');
+    box.appendChild(facts);
+    box.appendChild(el('div', { class: 'list ends', role: 'list', 'aria-label': 'Ends' }, [['From', p.from], ['To', p.to]].map(function (end) {
+      return el('div', { role: 'listitem' }, [el('button', { type: 'button', on: { click: function () { goTo(end[1]); } } }, [
+        el('span', { text: label(end[1]) }), el('small', { text: end[0] + ' · ' + kindWord(items[end[1]]) }),
+      ])]);
+    })));
+    box.appendChild(el('h3', { text: 'Single connections (' + p.links.length + ')' }));
+    box.appendChild(el('ol', { class: 'singles', 'aria-label': 'Single connections' }, p.links.slice(0, 100).map(function (n) {
+      var l = links[n];
+      return el('li', {}, [
+        el('span', { text: label(l[0]) + ' → ' + label(l[1]) }),
+        el('small', { text: [linkName(l[2]), l[3] > 1 ? l[3] + ' times' : '', l[5] ? 'inferred' : 'observed', l[4] ? 'crosses a process boundary' : ''].filter(Boolean).join(' · ') }),
+      ]);
+    })));
+    if (p.links.length > 100) box.appendChild(el('p', { class: 'muted', text: (p.links.length - 100) + ' more' }));
+    box.appendChild(el('p', {}, [el('button', { type: 'button', class: 'btn', text: 'Close', on: { click: function () { state.link = null; render(); } } })]));
+    side.appendChild(box);
+  }
+
   function drawDetails() {
+    var chosen = pairOf(state.link);
+    if (chosen) { drawLinkDetails(chosen); return; }
     var i = state.selected;
     if (i < 0) i = state.board;
     var it = items[i];
@@ -792,6 +972,7 @@
     box.appendChild(facts);
     if (it.s) box.appendChild(el('p', { text: it.s }));
     if (state.technical && it.t) box.appendChild(el('p', { class: 'technical' }, [el('b', { text: 'In developer terms:' }), ' ' + it.t]));
+    if (noteOf(i)) box.appendChild(el('p', { class: 'change-note' }, [el('b', { text: 'Recent change:' }), ' ' + noteOf(i)]));
     if (it.no && it.no.length) box.appendChild(el('ul', { class: 'notes', 'aria-label': 'Notes' }, it.no.map(function (n) { return el('li', { text: n }); })));
     var defs = it.k === 'file' ? kids[i].filter(function (x) { return items[x].k === 'symbol'; }) : [];
     if (kids[i].length && i !== state.board) box.appendChild(el('p', {}, [el('button', { type: 'button', class: 'btn', text: 'Open (' + kids[i].length + ')', on: { click: function () { openBoard(i); } } })]));
@@ -836,9 +1017,9 @@
 
   // A list beside the board. A long list starts folded, and it stays as the person left it.
   var folded = {};
-  function section(name, children, open) {
+  function section(name, children, open, count) {
     var box = el('details', { class: 'section', 'aria-label': name, open: name in folded ? !folded[name] : open }, [
-      el('summary', {}, [el('h2', { text: name + ' (' + children.length + ')' })]), el('div', { class: 'list' }, children)]);
+      el('summary', {}, [el('h2', { text: name + ' (' + (count === undefined ? children.length : count) + ')' })]), el('div', { class: 'list' }, children)]);
     box.addEventListener('toggle', function () { folded[name] = !box.open; });
     side.appendChild(box);
   }
@@ -854,10 +1035,31 @@
           [el('span', { text: s.l }), el('small', { class: 'path', text: [s.r, s.f].filter(Boolean).join(' · ') })]);
       }), true);
     }
-    if (contents.recent && (data.changes || []).length) {
-      section('Recent work', data.changes.slice(0, 200).map(function (c) {
-        return el('button', { type: 'button', on: { click: function () { if (c.i >= 0) goTo(c.i); } } }, [el('span', { class: 'path', text: c.f }), c.c ? el('small', { text: c.c }) : null]);
-      }), data.changes.length <= 8);
+    if (contents.recent && groups.length) {
+      // The changes grouped under their task, with the Recent work board and the switch of the highlights.
+      var tools = el('div', { class: 'recent-tools' }, [
+        el('button', { type: 'button', class: 'btn', text: 'Recent work board', disabled: !recentIds().length, 'aria-pressed': state.recent ? 'true' : 'false',
+          on: { click: function () { openRecent(!state.recent); } } }),
+        el('span', { class: 'switch-row' }, [
+          el('button', { type: 'button', class: 'switch', role: 'switch', 'aria-checked': state.highlights ? 'true' : 'false', 'aria-labelledby': 'recent-highlight',
+            on: { click: function () { state.highlights = !state.highlights; render(); } } }),
+          el('span', { id: 'recent-highlight', text: 'Highlight changes' }),
+        ]),
+      ]);
+      var total = 0;
+      var regions = groups.map(function (g) {
+        total += g.changes.length;
+        var title = groupTitle(g);
+        return el('section', { class: 'work', role: 'region', 'aria-label': title, 'data-task': g.w ? g.w.id : '' }, [
+          el('h3', {}, [title, el('span', { class: 'muted', text: ' · ' + plural(g.changes.length, 'file') })]),
+          g.w && g.w.a ? el('p', { class: 'work-line' }, [el('b', { text: 'Asked for' }), ' ' + g.w.a]) : null,
+          g.w && g.w.d ? el('p', { class: 'work-line' }, [el('b', { text: 'Done' }), ' ' + g.w.d]) : null,
+          el('div', { class: 'list' }, g.changes.slice(0, 200).map(function (c) {
+            return el('button', { type: 'button', disabled: c.i < 0, on: { click: function () { if (c.i >= 0) goTo(c.i); } } }, [el('span', { class: 'path', text: c.f }), c.c ? el('small', { text: c.c }) : null]);
+          })),
+        ]);
+      });
+      section('Recent work', [tools].concat(regions), total <= 8, total);
     }
     if (contents.health && (data.findings || []).length) {
       section('Health', data.findings.map(function (f) {
@@ -871,11 +1073,165 @@
     }
   }
 
+  // ---- the cards by keyboard ----
+  // One card of the board is in the order of the Tab key. The arrow keys move the focus to the nearest
+  // card in their direction, and the camera follows.
+  function cardButton(i) {
+    var all = world.querySelectorAll('.card');
+    for (var n = 0; n < all.length; n++) if (all[n].getAttribute('data-id') === items[i].id) return all[n].querySelector('.card-main');
+    return null;
+  }
+  function focusCard(i) {
+    var button = cardButton(i);
+    if (!button) return;
+    var all = world.querySelectorAll('.card-main');
+    for (var n = 0; n < all.length; n++) all[n].setAttribute('tabindex', all[n] === button ? '0' : '-1');
+    state.cursor = i;
+    button.focus({ preventScroll: true });
+    reveal(i);
+    apply();
+  }
+  function nearestCard(from, key) {
+    var a = laid.pos[from], best = -1, bestScore = Infinity;
+    if (!a) return -1;
+    var ax = a.x + a.w / 2, ay = a.y + a.h / 2;
+    Object.keys(laid.pos).forEach(function (k) {
+      var i = Number(k), b = laid.pos[k];
+      if (i === from) return;
+      var dx = b.x + b.w / 2 - ax, dy = b.y + b.h / 2 - ay;
+      var along = key === 'ArrowRight' ? dx : key === 'ArrowLeft' ? -dx : key === 'ArrowDown' ? dy : -dy;
+      var across = Math.abs(key === 'ArrowLeft' || key === 'ArrowRight' ? dy : dx);
+      if (along <= 0) return;
+      var score = along + across * 2;
+      if (score < bestScore) { bestScore = score; best = i; }
+    });
+    return best;
+  }
+  function cardOfTarget(target) {
+    var card = target && target.closest ? target.closest('.card') : null;
+    return card && world.contains(card) ? byId[card.getAttribute('data-id')] : undefined;
+  }
+
+  // ---- the context menu ----
+  // A right click on a card or an arrow, or the context-menu key on a card, opens a menu of the actions
+  // that need no server. The arrow keys move in it, Enter runs an action, and Escape closes it.
+  var menu = null, menuOrigin = null;
+  function closeMenu(back) {
+    if (!menu) return;
+    menu.parentNode.removeChild(menu);
+    menu = null;
+    if (back && menuOrigin && document.contains(menuOrigin)) menuOrigin.focus({ preventScroll: true });
+    menuOrigin = null;
+  }
+  function openMenu(x, y, name, actions, origin) {
+    closeMenu(false);
+    menuOrigin = origin || null;
+    var buttons = actions.map(function (a) {
+      return el('button', { type: 'button', role: 'menuitem', tabindex: '-1', class: 'menu-item', text: a[0], on: { click: function () { closeMenu(true); a[1](); } } });
+    });
+    menu = el('div', { class: 'menu', role: 'menu', 'aria-label': name }, buttons);
+    menu.addEventListener('keydown', function (e) {
+      e.stopPropagation();
+      var at = buttons.indexOf(document.activeElement), last = buttons.length - 1;
+      if (e.key === 'ArrowDown') buttons[at >= last ? 0 : at + 1].focus();
+      else if (e.key === 'ArrowUp') buttons[at <= 0 ? last : at - 1].focus();
+      else if (e.key === 'Home') buttons[0].focus();
+      else if (e.key === 'End') buttons[last].focus();
+      else if (e.key === 'Escape') closeMenu(true);
+      else if (e.key === 'Tab') closeMenu(false);
+      else return;
+      e.preventDefault();
+    });
+    document.body.appendChild(menu);
+    var box = menu.getBoundingClientRect();
+    menu.style.left = clamp(x, 8, Math.max(8, window.innerWidth - box.width - 8)) + 'px';
+    menu.style.top = clamp(y, 8, Math.max(8, window.innerHeight - box.height - 8)) + 'px';
+    buttons[0].focus({ preventScroll: true });
+  }
+  document.addEventListener('pointerdown', function (e) { if (menu && !menu.contains(e.target)) closeMenu(false); }, true);
+  window.addEventListener('blur', function () { closeMenu(false); });
+
+  function say(text) { statusLine.textContent = text; }
+  function copyText(text) {
+    var done = function () { say('Copied “' + text + '”.'); };
+    function byCommand() {
+      var area = el('textarea', { class: 'copy-area', readonly: true, 'aria-hidden': 'true', tabindex: '-1' });
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+      document.body.removeChild(area);
+      if (ok) done(); else say('The name was not copied.');
+    }
+    try {
+      if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(text).then(done, byCommand); return; }
+    } catch (err) { /* The clipboard of the browser is not there. */ }
+    byCommand();
+  }
+  // Brings a part of the picture to the middle of the window at a readable zoom.
+  function focusBox(x, y, w, h) {
+    var v = viewSize();
+    var k = clamp(Math.min(1, (v.w - PAD * 2) / w, (v.h - PAD * 2) / h), MIN_ZOOM, MAX_ZOOM);
+    held = true;
+    cam = keepInside({ k: k, x: v.w / 2 - (x + w / 2) * k, y: v.h / 2 - (y + h / 2) * k });
+    apply();
+  }
+  function cardActions(i) {
+    var it = items[i], box = laid.pos[i];
+    return [
+      kids[i].length ? ['Open', function () { openBoard(i); }] : null,
+      ['Show connections', function () { state.selected = i; state.link = null; state.cursor = i; render(); }],
+      ['Copy the name', function () { copyText(it.l); }],
+      ['Focus', function () { state.selected = i; state.link = null; state.cursor = i; render(); if (laid.pos[i]) { box = laid.pos[i]; focusBox(box.x, box.y, box.w, box.h); } focusCard(i); }],
+    ].filter(Boolean);
+  }
+  function linkActions(p) {
+    return [
+      ['Show connections', function () { chooseLink(p); }],
+      ['Copy the name', function () { copyText(linkTitle(p)); }],
+      ['Focus', function () {
+        chooseLink(p);
+        var a = laid.pos[p.from], c = laid.pos[p.to];
+        if (!a || !c) return;
+        var x = Math.min(a.x, c.x), y = Math.min(a.y, c.y);
+        focusBox(x, y, Math.max(a.x + a.w, c.x + c.w) - x, Math.max(a.y + a.h, c.y + c.h) - y);
+      }],
+    ];
+  }
+  viewport.addEventListener('contextmenu', function (e) {
+    var i = cardOfTarget(e.target);
+    if (i !== undefined) {
+      e.preventDefault();
+      openMenu(e.clientX, e.clientY, 'Actions of ' + items[i].l, cardActions(i), cardButton(i));
+      return;
+    }
+    var hit = e.target && e.target.closest ? e.target.closest('.link-hit') : null;
+    if (!hit) return;
+    var p = pairOf({ from: byId[hit.getAttribute('data-from')], to: byId[hit.getAttribute('data-to')] });
+    if (!p) return;
+    e.preventDefault();
+    openMenu(e.clientX, e.clientY, 'Actions of ' + linkTitle(p), linkActions(p), viewport);
+  });
+
   document.addEventListener('keydown', function (e) {
     var typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
     if (e.key === '/' && !typing) { e.preventDefault(); searchField.focus(); return; }
     if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
     var onMap = viewport.contains(e.target);
+    var onCard = onMap ? cardOfTarget(e.target) : undefined;
+    if (onCard !== undefined && (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) {
+      e.preventDefault();
+      var r = e.target.getBoundingClientRect();
+      openMenu(r.left + 8, r.top + Math.min(r.height, 32), 'Actions of ' + items[onCard].l, cardActions(onCard), e.target);
+      return;
+    }
+    if (onCard !== undefined && /^Arrow/.test(e.key) && !e.shiftKey) {
+      e.preventDefault();
+      var next = nearestCard(onCard, e.key);
+      if (next >= 0) focusCard(next);
+      return;
+    }
     if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && state.play) { e.preventDefault(); stepBy(e.key === 'ArrowRight' ? 1 : -1); }
     else if (onMap && /^Arrow/.test(e.key)) {
       e.preventDefault();
@@ -884,12 +1240,19 @@
     else if (e.key === '+' || e.key === '=') { e.preventDefault(); stepZoom(1); }
     else if (e.key === '-' || e.key === '_') { e.preventDefault(); stepZoom(-1); }
     else if (e.key === '0') { e.preventDefault(); fit(); }
-    else if (e.key === 'Escape') { if (state.play) stopPlay(); else if (state.selected >= 0) { state.selected = -1; render(); } }
+    else if (e.key === 'Escape') {
+      if (state.play) stopPlay();
+      else if (state.link) { state.link = null; render(); }
+      else if (state.selected >= 0) { state.selected = -1; render(); }
+      else if (state.recent) openRecent(false);
+    }
+    else if (e.key === 'Backspace' && state.recent) { e.preventDefault(); openRecent(false); }
     else if (e.key === 'Backspace' && state.board > 0) { e.preventDefault(); openBoard(Math.max(0, items[state.board].p)); }
   });
   // A new size of the window fits a board that the person did not move, and keeps the camera of one that they did.
   var waiting = 0;
   window.addEventListener('resize', function () {
+    closeMenu(false);
     cancelAnimationFrame(waiting);
     waiting = requestAnimationFrame(function () {
       if (!laid) return;
