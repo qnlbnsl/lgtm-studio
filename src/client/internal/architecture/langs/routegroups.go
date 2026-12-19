@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/architecture"
@@ -48,6 +49,13 @@ func (s *lightScan) callStrings(line int) []calledString {
 			continue
 		}
 		name := skip(p-1, " \t")
+		if name >= start && src[name] == '>' {
+			// A generic call names its type between angle brackets: MapHub<ChatHub>("/chat").
+			for name >= start && src[name] != '<' && name > int(s.m.strings[at].start)-200 {
+				name--
+			}
+			name = skip(name-1, " \t")
+		}
 		from := name
 		for from >= start && isWordByte(src[from]) {
 			from--
@@ -133,8 +141,40 @@ var (
 	csMapperCall = regexp.MustCompile(`\.\s*(Map\w+)\s*\(\s*\)`)
 	// csOwnMaps are the parameterless Map calls of ASP.NET Core itself, which map no project routes.
 	csOwnMaps = regexp.MustCompile(`^Map(?:Controllers|DefaultControllerRoute|RazorPages|StaticAssets|OpenApi|BlazorHub|FallbackToPage|Fallback|Group|Hub|HealthChecks|Swagger|GrpcReflectionService)$`)
-	csVerbs   = map[string]string{"MapGet": "GET", "MapPost": "POST", "MapPut": "PUT", "MapDelete": "DELETE", "MapPatch": "PATCH"}
+	// csVerbs are the calls that map one route, with the method that each answers. A hub of SignalR
+	// answers any method, and MapMethods the methods that it lists.
+	csVerbs = map[string]string{
+		"MapGet": "GET", "MapPost": "POST", "MapPut": "PUT", "MapDelete": "DELETE", "MapPatch": "PATCH",
+		"MapHub": "", "MapMethods": "",
+	}
+	// csMethodNames are the constants of HttpMethods that MapMethods may list.
+	csMethodNames = regexp.MustCompile(`\bHttpMethods\.(Get|Post|Put|Delete|Patch|Head|Options)\b`)
 )
+
+// csListedVerbs returns the methods that a MapMethods call on a line lists after its route, as
+// strings or as constants of HttpMethods. A list that the line does not spell out is any method.
+func (s *lightScan) csListedVerbs(line int, route string) []string {
+	var out []string
+	passed := false
+	for _, text := range s.lineStrings(line) {
+		if !passed {
+			passed = text == route
+			continue
+		}
+		if verb := strings.ToUpper(text); pyVerbs[verb] && !slices.Contains(out, verb) {
+			out = append(out, verb)
+		}
+	}
+	for _, match := range csMethodNames.FindAllSubmatch(s.lineCode(line), 7) {
+		if verb := strings.ToUpper(string(match[1])); !slices.Contains(out, verb) {
+			out = append(out, verb)
+		}
+	}
+	if len(out) == 0 {
+		return []string{""}
+	}
+	return out
+}
 
 // csGroup is the prefix of a route group, and the mapper that the group lies in, if any. The join
 // step adds the prefix of each place that calls that mapper.
@@ -167,9 +207,15 @@ func (s *lightScan) csRoutes(line int, code []byte) bool {
 			group.prefix, grouped = joinRoute(group.prefix, call.text), true
 			continue
 		}
-		if method := csVerbs[call.call]; method != "" {
+		if method, ok := csVerbs[call.call]; ok {
 			_, symbol := s.enclosing(line)
-			s.httpEndpoint(method, joinRoute(group.prefix, call.text), line, symbol, group.mount)
+			methods := []string{method}
+			if call.call == "MapMethods" {
+				methods = s.csListedVerbs(line, call.text)
+			}
+			for _, method := range methods {
+				s.httpEndpoint(method, joinRoute(group.prefix, call.text), line, symbol, group.mount)
+			}
 			return true
 		}
 	}

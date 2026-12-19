@@ -61,6 +61,13 @@ type lightOwner struct {
 	end int
 	// group is true for a block that is not a type: a group of routes or the body of a function.
 	group bool
+	// area, csPrefixes and csRouted are the area and the route templates of a controller of C#,
+	// and csBase the mount of an abstract or generic controller, whose actions belong to the
+	// classes that derive from it.
+	area       string
+	csPrefixes []string
+	csRouted   bool
+	csBase     string
 }
 
 // lightPending is what the annotations above a definition declared.
@@ -71,6 +78,13 @@ type lightPending struct {
 	methods  []string
 	entry    string
 	consumer string
+	// cs are the route templates of C# attributes, csVerbs the verbs of bare verb attributes, area
+	// the area, action the name of the action, and nonAction marks a method that is no action.
+	cs        []csTemplate
+	csVerbs   []string
+	area      string
+	action    string
+	nonAction bool
 }
 
 type lightScan struct {
@@ -516,8 +530,8 @@ func (s *lightScan) annotation(name string, line int, code []byte) {
 		route = texts[0]
 	}
 	switch name {
-	case "GetMapping", "PostMapping", "PutMapping", "DeleteMapping", "PatchMapping", "HttpGet", "HttpPost", "HttpPut", "HttpDelete", "HttpPatch":
-		verb := strings.TrimPrefix(strings.TrimSuffix(name, "Mapping"), "Http")
+	case "GetMapping", "PostMapping", "PutMapping", "DeleteMapping", "PatchMapping":
+		verb := strings.TrimSuffix(name, "Mapping")
 		s.pending.route, s.pending.hasRoute = route, true
 		s.pending.methods = append(s.pending.methods, strings.ToUpper(verb))
 	case "RequestMapping", "Path", "Route":
@@ -554,13 +568,16 @@ func (s *lightScan) typeLine(name, word string, line, depth int, exported bool) 
 	s.pending = lightPending{}
 	prefix := s.prefix()
 	if pending.hasRoute {
-		route := strings.ReplaceAll(pending.route, "[controller]", strings.ToLower(strings.TrimSuffix(name, "Controller")))
-		prefix = joinRoute(prefix, "/"+strings.TrimPrefix(route, "/"))
+		prefix = joinRoute(prefix, "/"+strings.TrimPrefix(pending.route, "/"))
 	}
 	if pending.entry == "server" {
 		s.f.entry(architecture.Entry{Kind: "server", Line: line, Symbol: name, Label: name})
 	}
+	pushed := len(s.owners)
 	s.push(name, line, depth, index, prefix, false)
+	if s.lang == architecture.LangCSharp && len(s.owners) > pushed {
+		s.csClass(&s.owners[len(s.owners)-1], pending, s.m.lines.startOf(line))
+	}
 }
 
 func (s *lightScan) jvm(line int, code []byte, at, depth int) {
@@ -668,17 +685,16 @@ func (s *lightScan) jvm(line int, code []byte, at, depth int) {
 var (
 	csNamespace = regexp.MustCompile(`^namespace\s+([\w.]+)`)
 	csUsing     = regexp.MustCompile(`^(?:global\s+)?using\s+(?:static\s+)?(?:(\w+)\s*=\s*)?([\w.]+)\s*;`)
-	csAttr      = regexp.MustCompile(`^\[(?:\w+:\s*)?(\w+)`)
 	csMain      = regexp.MustCompile(`^(?:(?:public|private|internal)\s+)?static\s+(?:async\s+)?[\w<>]+\s+Main\s*\(`)
 	csBuilder   = regexp.MustCompile(`^(?:var|[\w.]+)\s+\w+\s*=\s*(?:WebApplication\.CreateBuilder|Host\.CreateDefaultBuilder|WebHost\.CreateDefaultBuilder)\(`)
 )
 
 func (s *lightScan) csharp(line int, code []byte, at, depth int) {
 	if code[0] == '[' {
-		if match := csAttr.FindSubmatch(code); match != nil {
-			s.annotation(strings.TrimSuffix(string(match[1]), "Attribute"), line, code)
+		// Attributes may stand on the line of the definition itself.
+		if code = s.csAttributes(line, code, at); len(code) == 0 {
+			return
 		}
-		return
 	}
 	owner := s.owner()
 	switch {
@@ -721,7 +737,9 @@ func (s *lightScan) csharp(line int, code []byte, at, depth int) {
 			return
 		}
 		s.symbol(name, "method", line, !bytes.HasPrefix(code, []byte("private")), owner.name)
+		pending := s.pending
 		s.settle(name, line)
+		s.csAction(name, line, pending)
 	}
 }
 

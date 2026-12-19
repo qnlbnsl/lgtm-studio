@@ -219,6 +219,12 @@ const (
 	MountDefault = -3
 )
 
+// InheritedMount starts the mount name of the routes of an abstract or generic ASP.NET Core
+// controller, followed by the class name. ASP.NET Core serves those routes only through the classes
+// that derive from it. Each such class states a mount of that name for each of its own route
+// templates, and the join step copies the routes into that class's file under each template.
+const InheritedMount = "aspnet-base:"
+
 // Analyzer reads the files of one language.
 type Analyzer interface {
 	// Languages returns the language names that the analyzer reads, as LanguageOf returns them.

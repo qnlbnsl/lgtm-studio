@@ -112,3 +112,108 @@ Route::any('/hook', fn () => 'ok');
 		t.Errorf("the route with a long closure gives %q", got)
 	}
 }
+
+// TestASPNETAttributeRoutes follows the attribute routes of ASP.NET Core controllers: a route above a
+// bare verb, several attributes in one bracket, the [action] and [area] tokens, absolute templates,
+// HEAD and OPTIONS, several routes on the class, and a controller without any route.
+func TestASPNETAttributeRoutes(t *testing.T) {
+	facts := analyze(t, "Shop.Api/Controllers/OrdersController.cs", `namespace Shop.Api.Controllers;
+
+[ApiController]
+[Route("api/orders")]
+[Route("api/v2/orders")]
+public class OrdersController : ControllerBase
+{
+    [Route("recent")]
+    [HttpGet]
+    public IActionResult Recent() => Ok();
+
+    [Authorize, HttpPost("{id}/lock")]
+    public IActionResult Lock(int id) => Ok();
+
+    [HttpGet("/health")]
+    public IActionResult Health() => Ok();
+
+    [HttpGet("~/status")]
+    public IActionResult Status() => Ok();
+
+    [HttpHead("{id}")]
+    [HttpOptions("{id}")]
+    public IActionResult Probe(int id) => Ok();
+
+    [HttpDelete("{id}")] public IActionResult Remove(int id) => Ok();
+
+    [AcceptVerbs("GET", "POST", Route = "search")]
+    public IActionResult Search() => Ok();
+
+    [NonAction]
+    [HttpGet("hidden")]
+    public IActionResult Hidden() => Ok();
+}
+
+[Area("Admin")]
+[Route("[area]/[controller]/[action]")]
+public class ReportsController : Controller
+{
+    [HttpGet]
+    public async Task<IActionResult> MonthlyAsync() => Ok();
+
+    [HttpPost("{id}")]
+    public IActionResult Close(int id) => Ok();
+}
+
+public class HomeController : Controller
+{
+    [HttpPost]
+    public IActionResult Index() => View();
+
+    public IActionResult About() => View();
+}
+`)
+	want := []string{
+		"DELETE /api/orders/:x",
+		"DELETE /api/v2/orders/:x",
+		"GET /admin/reports/monthly",
+		"GET /api/orders/recent",
+		"GET /api/orders/search",
+		"GET /api/v2/orders/recent",
+		"GET /api/v2/orders/search",
+		"GET /health",
+		"GET /status",
+		"HEAD /api/orders/:x",
+		"HEAD /api/v2/orders/:x",
+		"OPTIONS /api/orders/:x",
+		"OPTIONS /api/v2/orders/:x",
+		"POST /admin/reports/close/:x",
+		"POST /api/orders/:x/lock",
+		"POST /api/orders/search",
+		"POST /api/v2/orders/:x/lock",
+		"POST /api/v2/orders/search",
+	}
+	if got := addresses(facts); !slices.Equal(got, want) {
+		t.Errorf("the endpoints are\n%q\nwant\n%q", got, want)
+	}
+	if lock := wantEndpoint(t, facts, "http", "POST", "/api/orders/:x/lock"); lock.Symbol != "Lock" {
+		t.Errorf("the handler of the lock is %q", lock.Symbol)
+	}
+	if remove := wantEndpoint(t, facts, "http", "DELETE", "/api/orders/:x"); remove.Symbol != "Remove" {
+		t.Errorf("the handler on the line of its attribute is %q", remove.Symbol)
+	}
+	wantSymbol(t, facts, "Remove", "method", true)
+}
+
+// TestASPNETHubsAndMethodLists follows MapHub, which answers any method, and MapMethods, which
+// answers the verbs that it lists.
+func TestASPNETHubsAndMethodLists(t *testing.T) {
+	program := analyze(t, "Shop.Api/Program.cs", `var builder = WebApplication.CreateBuilder(args);
+var app = builder.Build();
+app.MapHub<ChatHub>("/hubs/chat");
+app.MapMethods("/orders/{id}", new[] { "PUT", "PATCH" }, (int id) => id);
+app.MapMethods("/any", methods, () => 1);
+app.Run();
+`)
+	want := []string{" /any", " /hubs/chat", "PATCH /orders/:x", "PUT /orders/:x"}
+	if got := addresses(program); !slices.Equal(got, want) {
+		t.Errorf("the endpoints are %q, want %q", got, want)
+	}
+}
