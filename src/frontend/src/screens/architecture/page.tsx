@@ -40,6 +40,7 @@ import { LIST_ICONS, ListPanel, listCount, listTitle } from './lists';
 import { answerPointers, boardOf, findingPointers, fixRequest, cardsOn, chainOf, fallbacks, flowPointers, marksFor, pathAncestors, pathIn, phaseOf, plain, screenFlow, screensOf, sharedBoard, stepIn, type Pointer } from './logic';
 import { goBack, guided, lead, LISTS, moveTo, placeAddress, readPlace, settle, TRACED, WHOLE_ANSWER, type PanelName, type Place } from './place';
 import { EndedPanel, FreshnessStrip, IncompleteStrip, JobStrip, RunningPanel, StartPanel, type StartAnalysis } from './start';
+import { SystemView, ViewWithMenu, withAddress, withOf, type Choice } from './system';
 import '../../css/architecture.css';
 
 const missing = (error: unknown): boolean => ConnectError.from(error).code === Code.NotFound;
@@ -157,6 +158,11 @@ export function ArchitecturePage({ s, project }: { s: State; project: Project })
   const phase = phaseOf(state);
   const focus = !!s.ui.focus;
   const busy = starting || running;
+  // The other repositories that the person chose to view together with this one. Nothing combines them by default.
+  const route = useRoute();
+  const together = withOf(route.query, repositoryId);
+  const others: Choice[] = s.repos.filter((repo) => repo.id !== repositoryId).map((repo) => ({ id: repo.id, name: repo.name }));
+  const viewWith = (ids: string[]) => { const now = parseRoute(); go(withAddress(now.path, now.query, ids)); };
   return <section class={cx('arch', focus && 'focus')} aria-label={t('architecture.title')} data-phase={phase}>
     {focus && phase !== 'graph' && <button type="button" class="btn sm arch-unfocus" onClick={() => update((st) => { st.ui.focus = false; })}>
       <Icon name="minimize-2" size={13} />{t('architecture.toolbar.leave_focus')}
@@ -169,7 +175,8 @@ export function ArchitecturePage({ s, project }: { s: State; project: Project })
       : phase === 'start' ? <StartPanel s={s} scope={scope} repositoryId={repositoryId} busy={busy} error={jobError} onStart={start} />
       : phase === 'running' ? <RunningPanel job={state.job!} cancelling={cancelling} onCancel={cancel} notice={jobNotice} />
       : phase === 'ended' ? <EndedPanel s={s} scope={scope} repositoryId={repositoryId} busy={busy} error={jobError} onStart={start} job={state.job!} />
-      : <GraphView s={s} scope={scope} repositoryId={repositoryId} state={state} newest={state.graph!} focus={focus}
+      : together.length ? <SystemView scope={scope} repositoryIds={[repositoryId, ...together]} others={others} onChange={viewWith} onAlone={() => viewWith([])} />
+      : <GraphView s={s} scope={scope} repositoryId={repositoryId} state={state} newest={state.graph!} focus={focus} others={others} onViewWith={viewWith}
           starting={starting} cancelling={cancelling} jobError={jobError} jobNotice={jobNotice} onStart={start} onCancel={cancel} />}
   </section>;
 }
@@ -187,13 +194,16 @@ interface GraphViewProps {
   jobNotice: string;
   onStart: StartAnalysis;
   onCancel: () => void;
+  /** The other repositories that the person can view together with this one. */
+  others: readonly Choice[];
+  onViewWith: (ids: string[]) => void;
 }
 
 /** Where the items of one graph sit: the boards above each item, and the items that the graph does not hold. */
 interface Located { graphId: string; chains: Map<string, string[]>; lost: Set<string> }
 const NO_HITS: { hits: ArchitectureHit[]; total: number; text: string } = { hits: [], total: 0, text: '' };
 
-function GraphView({ s, scope, repositoryId, state, newest, focus, starting, cancelling, jobError, jobNotice, onStart, onCancel }: GraphViewProps) {
+function GraphView({ s, scope, repositoryId, state, newest, focus, starting, cancelling, jobError, jobNotice, onStart, onCancel, others, onViewWith }: GraphViewProps) {
   const route = useRoute();
   const address = route.query.toString();
   const place = useMemo(() => readPlace(route.query), [address]);
@@ -741,6 +751,7 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
         { id: 'agents', icon: 'bot', label: t('architecture.export.agents'), hint: t('architecture.export.agents_hint'), checked: state.mapForAgents,
           onSelect: () => void setMapForAgents(scope, repositoryId, !state.mapForAgents).catch((e) => { if (alive.current) setNotice(reason(e)); }) },
       ]} />
+    <ViewWithMenu others={others} chosen={[]} onChange={onViewWith} />
     <button type="button" class="btn icon" aria-pressed={focus} aria-label={focus ? t('architecture.toolbar.leave_focus') : t('architecture.toolbar.focus')}
       onClick={() => update((st) => { st.ui.focus = !st.ui.focus; })}>
       <Icon name={focus ? 'minimize-2' : 'maximize-2'} size={14} />

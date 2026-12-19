@@ -93,6 +93,9 @@ const (
 	// ArchitectureServiceSetArchitectureMapForAgentsProcedure is the fully-qualified name of the
 	// ArchitectureService's SetArchitectureMapForAgents RPC.
 	ArchitectureServiceSetArchitectureMapForAgentsProcedure = "/lgtm.v1.ArchitectureService/SetArchitectureMapForAgents"
+	// ArchitectureServiceGetArchitectureSystemProcedure is the fully-qualified name of the
+	// ArchitectureService's GetArchitectureSystem RPC.
+	ArchitectureServiceGetArchitectureSystemProcedure = "/lgtm.v1.ArchitectureService/GetArchitectureSystem"
 )
 
 // ArchitectureServiceClient is a client for the lgtm.v1.ArchitectureService service.
@@ -132,6 +135,11 @@ type ArchitectureServiceClient interface {
 	ExportArchitecture(context.Context, *connect.Request[v1.ExportArchitectureRequest]) (*connect.ServerStreamForClient[v1.ExportArchitectureResponse], error)
 	// Lets the leads and builders of the repository's teams read its newest saved map, or stops them.
 	SetArchitectureMapForAgents(context.Context, *connect.Request[v1.SetArchitectureMapForAgentsRequest]) (*connect.Response[v1.SetArchitectureMapForAgentsResponse], error)
+	// GetArchitectureSystem shows the newest saved graphs of several repositories side by side, for a
+	// person who chose them. It reads only: it analyses nothing, writes nothing into any graph, and
+	// names a repository without a saved graph as missing. A link between two repositories is
+	// computed at read time from the two graphs, and is always inferred.
+	GetArchitectureSystem(context.Context, *connect.Request[v1.GetArchitectureSystemRequest]) (*connect.Response[v1.GetArchitectureSystemResponse], error)
 }
 
 // NewArchitectureServiceClient constructs a client for the lgtm.v1.ArchitectureService service. By
@@ -235,6 +243,12 @@ func NewArchitectureServiceClient(httpClient connect.HTTPClient, baseURL string,
 			connect.WithSchema(architectureServiceMethods.ByName("SetArchitectureMapForAgents")),
 			connect.WithClientOptions(opts...),
 		),
+		getArchitectureSystem: connect.NewClient[v1.GetArchitectureSystemRequest, v1.GetArchitectureSystemResponse](
+			httpClient,
+			baseURL+ArchitectureServiceGetArchitectureSystemProcedure,
+			connect.WithSchema(architectureServiceMethods.ByName("GetArchitectureSystem")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -255,6 +269,7 @@ type architectureServiceClient struct {
 	askArchitecture              *connect.Client[v1.AskArchitectureRequest, v1.AskArchitectureResponse]
 	exportArchitecture           *connect.Client[v1.ExportArchitectureRequest, v1.ExportArchitectureResponse]
 	setArchitectureMapForAgents  *connect.Client[v1.SetArchitectureMapForAgentsRequest, v1.SetArchitectureMapForAgentsResponse]
+	getArchitectureSystem        *connect.Client[v1.GetArchitectureSystemRequest, v1.GetArchitectureSystemResponse]
 }
 
 // WatchArchitecture calls lgtm.v1.ArchitectureService.WatchArchitecture.
@@ -332,6 +347,11 @@ func (c *architectureServiceClient) SetArchitectureMapForAgents(ctx context.Cont
 	return c.setArchitectureMapForAgents.CallUnary(ctx, req)
 }
 
+// GetArchitectureSystem calls lgtm.v1.ArchitectureService.GetArchitectureSystem.
+func (c *architectureServiceClient) GetArchitectureSystem(ctx context.Context, req *connect.Request[v1.GetArchitectureSystemRequest]) (*connect.Response[v1.GetArchitectureSystemResponse], error) {
+	return c.getArchitectureSystem.CallUnary(ctx, req)
+}
+
 // ArchitectureServiceHandler is an implementation of the lgtm.v1.ArchitectureService service.
 type ArchitectureServiceHandler interface {
 	// WatchArchitecture sends the state of one repository's Architecture, and again when it changes.
@@ -369,6 +389,11 @@ type ArchitectureServiceHandler interface {
 	ExportArchitecture(context.Context, *connect.Request[v1.ExportArchitectureRequest], *connect.ServerStream[v1.ExportArchitectureResponse]) error
 	// Lets the leads and builders of the repository's teams read its newest saved map, or stops them.
 	SetArchitectureMapForAgents(context.Context, *connect.Request[v1.SetArchitectureMapForAgentsRequest]) (*connect.Response[v1.SetArchitectureMapForAgentsResponse], error)
+	// GetArchitectureSystem shows the newest saved graphs of several repositories side by side, for a
+	// person who chose them. It reads only: it analyses nothing, writes nothing into any graph, and
+	// names a repository without a saved graph as missing. A link between two repositories is
+	// computed at read time from the two graphs, and is always inferred.
+	GetArchitectureSystem(context.Context, *connect.Request[v1.GetArchitectureSystemRequest]) (*connect.Response[v1.GetArchitectureSystemResponse], error)
 }
 
 // NewArchitectureServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -468,6 +493,12 @@ func NewArchitectureServiceHandler(svc ArchitectureServiceHandler, opts ...conne
 		connect.WithSchema(architectureServiceMethods.ByName("SetArchitectureMapForAgents")),
 		connect.WithHandlerOptions(opts...),
 	)
+	architectureServiceGetArchitectureSystemHandler := connect.NewUnaryHandler(
+		ArchitectureServiceGetArchitectureSystemProcedure,
+		svc.GetArchitectureSystem,
+		connect.WithSchema(architectureServiceMethods.ByName("GetArchitectureSystem")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lgtm.v1.ArchitectureService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ArchitectureServiceWatchArchitectureProcedure:
@@ -500,6 +531,8 @@ func NewArchitectureServiceHandler(svc ArchitectureServiceHandler, opts ...conne
 			architectureServiceExportArchitectureHandler.ServeHTTP(w, r)
 		case ArchitectureServiceSetArchitectureMapForAgentsProcedure:
 			architectureServiceSetArchitectureMapForAgentsHandler.ServeHTTP(w, r)
+		case ArchitectureServiceGetArchitectureSystemProcedure:
+			architectureServiceGetArchitectureSystemHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -567,4 +600,8 @@ func (UnimplementedArchitectureServiceHandler) ExportArchitecture(context.Contex
 
 func (UnimplementedArchitectureServiceHandler) SetArchitectureMapForAgents(context.Context, *connect.Request[v1.SetArchitectureMapForAgentsRequest]) (*connect.Response[v1.SetArchitectureMapForAgentsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ArchitectureService.SetArchitectureMapForAgents is not implemented"))
+}
+
+func (UnimplementedArchitectureServiceHandler) GetArchitectureSystem(context.Context, *connect.Request[v1.GetArchitectureSystemRequest]) (*connect.Response[v1.GetArchitectureSystemResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ArchitectureService.GetArchitectureSystem is not implemented"))
 }

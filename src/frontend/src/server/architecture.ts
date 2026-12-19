@@ -16,7 +16,7 @@ import {
   ArchitectureExportFormat, ArchitectureJobState, ArchitectureService, ArchitectureStateSchema,
   type ArchitectureBoard, type ArchitectureCorrection, type ArchitectureEstimate, type GetArchitectureConnectionResponse,
   type ArchitectureFlow, type ArchitectureGraph, type ArchitectureHit, type ArchitectureItem, type ArchitectureItemKind,
-  type ArchitectureJob, type ArchitectureLinkKind, type ArchitectureState, type ArchitectureStatus, type AskArchitectureResponse,
+  type ArchitectureJob, type ArchitectureLinkKind, type ArchitectureState, type ArchitectureSystem, type ArchitectureStatus, type AskArchitectureResponse,
   type ArchitectureCorrectionSchema, type StartArchitectureAnalysisResponse,
 } from '@lgtm/api/architecture';
 import type { MessageInitShape } from '@bufbuild/protobuf';
@@ -195,6 +195,14 @@ const reading = (scope: SessionScope, signal?: AbortSignal): CallOptions =>
 /** Measures one checkout before an analysis. It reads no file content and starts nothing. */
 export async function estimateAnalysis(scope: SessionScope, repositoryId: string, checkout: CheckoutRef, signal?: AbortSignal): Promise<ArchitectureEstimate | undefined> {
   return (await scope.clients.architecture.estimateArchitectureAnalysis({ repositoryId, checkout }, reading(scope, signal))).estimate;
+}
+
+/**
+ * Reads the newest saved graphs of several repositories side by side, with the inferred links between them. The first
+ * repository is the one whose page asks. It starts no analysis: a repository without a saved graph comes back missing.
+ */
+export async function readSystem(scope: SessionScope, repositoryIds: readonly string[], signal?: AbortSignal): Promise<ArchitectureSystem | undefined> {
+  return (await scope.clients.architecture.getArchitectureSystem({ repositoryIds: [...repositoryIds] }, reading(scope, signal))).system;
 }
 
 /**

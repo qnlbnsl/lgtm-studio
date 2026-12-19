@@ -3384,6 +3384,225 @@ export declare type ArchitecturePlan = Message<"lgtm.v1.ArchitecturePlan"> & {
 export declare const ArchitecturePlanSchema: GenMessage<ArchitecturePlan>;
 
 /**
+ * GetArchitectureSystemRequest names the repositories that a person chose to view together.
+ *
+ * @generated from message lgtm.v1.GetArchitectureSystemRequest
+ */
+export declare type GetArchitectureSystemRequest = Message<"lgtm.v1.GetArchitectureSystemRequest"> & {
+  /**
+   * Two to eight distinct repositories. The first is the repository whose page asks.
+   *
+   * @generated from field: repeated string repository_ids = 1;
+   */
+  repositoryIds: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.GetArchitectureSystemRequest.
+ * Use `create(GetArchitectureSystemRequestSchema)` to create a new message.
+ */
+export declare const GetArchitectureSystemRequestSchema: GenMessage<GetArchitectureSystemRequest>;
+
+/**
+ * ArchitectureSystemPart is one repository of a combined view.
+ *
+ * @generated from message lgtm.v1.ArchitectureSystemPart
+ */
+export declare type ArchitectureSystemPart = Message<"lgtm.v1.ArchitectureSystemPart"> & {
+  /**
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+
+  /**
+   * The name of the repository.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * The system view of the repository's newest saved graph. Unset when the repository is missing.
+   *
+   * @generated from field: lgtm.v1.ArchitectureBoard board = 3;
+   */
+  board?: ArchitectureBoard | undefined;
+
+  /**
+   * True when the repository has no saved graph. The view starts no analysis for it.
+   *
+   * @generated from field: bool missing = 4;
+   */
+  missing: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureSystemPart.
+ * Use `create(ArchitectureSystemPartSchema)` to create a new message.
+ */
+export declare const ArchitectureSystemPartSchema: GenMessage<ArchitectureSystemPart>;
+
+/**
+ * ArchitectureSystemCall is one web request of a repository that an endpoint of another repository
+ * answers by the matching rule of a single repository.
+ *
+ * @generated from message lgtm.v1.ArchitectureSystemCall
+ */
+export declare type ArchitectureSystemCall = Message<"lgtm.v1.ArchitectureSystemCall"> & {
+  /**
+   * The file and the line of the request in the calling repository.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: uint32 line = 2;
+   */
+  line: number;
+
+  /**
+   * The method and the address as the source writes them.
+   *
+   * @generated from field: string method = 3;
+   */
+  method: string;
+
+  /**
+   * @generated from field: string address = 4;
+   */
+  address: string;
+
+  /**
+   * The endpoint item in the graph of the answering repository, such as `e:POST /orders`.
+   *
+   * @generated from field: string endpoint = 5;
+   */
+  endpoint: string;
+
+  /**
+   * How the addresses met, in lower case: exact, pattern or name.
+   *
+   * @generated from field: string match = 6;
+   */
+  match: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureSystemCall.
+ * Use `create(ArchitectureSystemCallSchema)` to create a new message.
+ */
+export declare const ArchitectureSystemCallSchema: GenMessage<ArchitectureSystemCall>;
+
+/**
+ * ArchitectureSystemLink is one arrow between the system views of two repositories. It gathers
+ * every request from one card of the calling repository to one card of the answering repository.
+ *
+ * @generated from message lgtm.v1.ArchitectureSystemLink
+ */
+export declare type ArchitectureSystemLink = Message<"lgtm.v1.ArchitectureSystemLink"> & {
+  /**
+   * @generated from field: string from_repository_id = 1;
+   */
+  fromRepositoryId: string;
+
+  /**
+   * A card of the calling repository's system view.
+   *
+   * @generated from field: string from = 2;
+   */
+  from: string;
+
+  /**
+   * @generated from field: string to_repository_id = 3;
+   */
+  toRepositoryId: string;
+
+  /**
+   * A card of the answering repository's system view, or the endpoint itself when it belongs to
+   * no area.
+   *
+   * @generated from field: string to = 4;
+   */
+  to: string;
+
+  /**
+   * Always ARCHITECTURE_BASIS_INFERRED: no scan observed a connection between two repositories.
+   *
+   * @generated from field: lgtm.v1.ArchitectureBasis basis = 5;
+   */
+  basis: ArchitectureBasis;
+
+  /**
+   * The method and the address of the first request, such as POST /orders.
+   *
+   * @generated from field: string label = 6;
+   */
+  label: string;
+
+  /**
+   * The number of requests.
+   *
+   * @generated from field: uint32 connections = 7;
+   */
+  connections: number;
+
+  /**
+   * The requests, at most 20.
+   *
+   * @generated from field: repeated lgtm.v1.ArchitectureSystemCall calls = 8;
+   */
+  calls: ArchitectureSystemCall[];
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureSystemLink.
+ * Use `create(ArchitectureSystemLinkSchema)` to create a new message.
+ */
+export declare const ArchitectureSystemLinkSchema: GenMessage<ArchitectureSystemLink>;
+
+/**
+ * ArchitectureSystem is the combined view of several repositories.
+ *
+ * @generated from message lgtm.v1.ArchitectureSystem
+ */
+export declare type ArchitectureSystem = Message<"lgtm.v1.ArchitectureSystem"> & {
+  /**
+   * One part for each repository, in the order of the request.
+   *
+   * @generated from field: repeated lgtm.v1.ArchitectureSystemPart parts = 1;
+   */
+  parts: ArchitectureSystemPart[];
+
+  /**
+   * @generated from field: repeated lgtm.v1.ArchitectureSystemLink links = 2;
+   */
+  links: ArchitectureSystemLink[];
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureSystem.
+ * Use `create(ArchitectureSystemSchema)` to create a new message.
+ */
+export declare const ArchitectureSystemSchema: GenMessage<ArchitectureSystem>;
+
+/**
+ * @generated from message lgtm.v1.GetArchitectureSystemResponse
+ */
+export declare type GetArchitectureSystemResponse = Message<"lgtm.v1.GetArchitectureSystemResponse"> & {
+  /**
+   * @generated from field: lgtm.v1.ArchitectureSystem system = 1;
+   */
+  system?: ArchitectureSystem | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.GetArchitectureSystemResponse.
+ * Use `create(GetArchitectureSystemResponseSchema)` to create a new message.
+ */
+export declare const GetArchitectureSystemResponseSchema: GenMessage<GetArchitectureSystemResponse>;
+
+/**
  * ArchitectureJobState is where a job stands.
  *
  * @generated from enum lgtm.v1.ArchitectureJobState
@@ -4270,6 +4489,19 @@ export declare const ArchitectureService: GenService<{
     methodKind: "unary";
     input: typeof SetArchitectureMapForAgentsRequestSchema;
     output: typeof SetArchitectureMapForAgentsResponseSchema;
+  },
+  /**
+   * GetArchitectureSystem shows the newest saved graphs of several repositories side by side, for a
+   * person who chose them. It reads only: it analyses nothing, writes nothing into any graph, and
+   * names a repository without a saved graph as missing. A link between two repositories is
+   * computed at read time from the two graphs, and is always inferred.
+   *
+   * @generated from rpc lgtm.v1.ArchitectureService.GetArchitectureSystem
+   */
+  getArchitectureSystem: {
+    methodKind: "unary";
+    input: typeof GetArchitectureSystemRequestSchema;
+    output: typeof GetArchitectureSystemResponseSchema;
   },
 }>;
 

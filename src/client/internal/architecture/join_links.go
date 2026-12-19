@@ -7,14 +7,15 @@ import (
 	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/webaddress"
 )
 
 // The qualities of a match between a call and an endpoint.
 const (
-	matchExact   = "exact"
-	matchPattern = "pattern"
-	matchName    = "name"
-	matchNone    = "none"
+	matchExact   = webaddress.Exact
+	matchPattern = webaddress.Pattern
+	matchName    = webaddress.Name
+	matchNone    = webaddress.None
 )
 
 var endpointKinds = map[string]linkv1.ArchitectureEndpointKind{
@@ -169,14 +170,6 @@ func (l *linker) byKeys(kind string, keys []string, names bool) (*endpointGroup,
 	return nil, matchNone
 }
 
-func webSegments(address string) []string {
-	normal := NormalAddress(address)
-	if normal == "/" {
-		return nil
-	}
-	return strings.Split(strings.TrimPrefix(normal, "/"), "/")
-}
-
 // procedurePath returns the last two parts of a web address as the path of a remote call, such
 // as "/shop.v1.OrderService/PlaceOrder", or nothing when the address has another shape.
 func procedurePath(address string) string {
@@ -194,80 +187,18 @@ func procedurePath(address string) string {
 	return "/" + service + "/" + method
 }
 
-func methodsAgree(a, b string) bool {
-	return a == "" || b == "" || strings.EqualFold(a, b) || strings.EqualFold(a, "ANY") || strings.EqualFold(b, "ANY")
-}
-
-// segmentsMatch reports whether two web addresses of equal length agree, with a variable part
-// matching anything, and how many fixed parts they share. The match is exact only when no part of
-// either address is a variable. With fold, the fixed parts agree without regard to case.
-func segmentsMatch(a, b []string, fold bool) (bool, int, bool) {
-	fixed, exact := 0, true
-	for i := range a {
-		switch {
-		case (a[i] == b[i] || fold && strings.EqualFold(a[i], b[i])) && a[i] != ":x":
-			fixed++
-		case a[i] == ":x" || b[i] == ":x":
-			exact = false
-		default:
-			return false, 0, false
-		}
-	}
-	return true, fixed, exact
-}
-
-// webMatch finds the web endpoint that a call reaches.
+// webMatch finds the web endpoint that a call reaches, by the rule of webaddress.Score.
 func (l *linker) webMatch(method, address string) (*endpointGroup, string) {
-	segments := webSegments(address)
-	// A call may begin with the variable that holds the server's address.
-	for len(segments) > 1 && segments[0] == ":x" {
-		segments = segments[1:]
-	}
+	segments := webaddress.RequestSegments(address)
 	if len(segments) == 0 {
 		return nil, matchNone
 	}
 	var best *endpointGroup
 	quality, score := matchNone, -1
-	consider := func(group *endpointGroup, found string, fixed int) {
-		rank := map[string]int{matchExact: 3000, matchPattern: 2000, matchName: 1000}[found] + fixed*2
-		if group.method != "" && strings.EqualFold(group.method, method) {
-			rank++
-		}
-		if rank > score {
-			best, quality, score = group, found, rank
-		}
-	}
 	for _, group := range l.web {
-		if !methodsAgree(group.method, method) {
-			continue
-		}
-		other := group.segments
-		if group.subtree && len(segments) > len(other) {
-			if ok, fixed, _ := segmentsMatch(segments[:len(other)], other, group.fold); ok && fixed == len(other) {
-				consider(group, matchPattern, fixed)
-			}
-			continue
-		}
-		if len(other) == len(segments) {
-			if ok, fixed, exact := segmentsMatch(segments, other, group.fold); ok && fixed > 0 {
-				if exact {
-					consider(group, matchExact, fixed)
-				} else {
-					consider(group, matchPattern, fixed)
-				}
-			}
-			continue
-		}
-		// One side may carry a prefix that the other does not know, such as the path of a proxy
-		// or of a router that is mounted elsewhere.
-		long, short := segments, other
-		if len(other) > len(segments) {
-			long, short = other, segments
-		}
-		if extra := len(long) - len(short); extra <= 3 && len(short) >= 2 {
-			if ok, fixed, _ := segmentsMatch(long[extra:], short, group.fold); ok && fixed >= 2 {
-				consider(group, matchName, fixed)
-			}
+		found, rank := webaddress.Score(method, segments, webaddress.Route{Method: group.method, Segments: group.segments, Subtree: group.subtree, Fold: group.fold})
+		if found != matchNone && rank > score {
+			best, quality, score = group, found, rank
 		}
 	}
 	return best, quality
@@ -502,8 +433,8 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 			first = &group.handlers[0]
 		}
 		group.method = strings.ToUpper(first.endpoint.Method)
-		group.segments = webSegments(first.endpoint.Address)
-		group.subtree = strings.HasSuffix(first.endpoint.Address, "/") && len(group.segments) > 0
+		route := webaddress.NewRoute(first.endpoint.Method, first.endpoint.Address)
+		group.segments, group.subtree = route.Segments, route.Subtree
 		group.fold = j.files[first.file].language == LangCSharp
 		if len(group.segments) > 0 {
 			l.web = append(l.web, group)

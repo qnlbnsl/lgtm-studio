@@ -376,6 +376,8 @@ var webProcedures = map[string]bool{
 	lgtmv1connect.ArchitectureServiceRemoveArchitectureCorrectionProcedure: true,
 	lgtmv1connect.ArchitectureServiceAskArchitectureProcedure:              true,
 	lgtmv1connect.ArchitectureServiceExportArchitectureProcedure:           true,
+	lgtmv1connect.ArchitectureServiceGetArchitectureSystemProcedure:        true,
+	lgtmv1connect.ArchitectureServiceSetArchitectureMapForAgentsProcedure:  true,
 
 	lgtmv1connect.PreviewServiceWatchPreviewsProcedure:  true,
 	lgtmv1connect.PreviewServiceStartPreviewProcedure:   true,
@@ -1006,7 +1008,9 @@ func NewHandler(options Options) http.Handler {
 			lgtmv1connect.ArchitectureServiceSaveArchitectureCorrectionProcedure,
 			lgtmv1connect.ArchitectureServiceRemoveArchitectureCorrectionProcedure,
 			lgtmv1connect.ArchitectureServiceAskArchitectureProcedure,
-			lgtmv1connect.ArchitectureServiceExportArchitectureProcedure)
+			lgtmv1connect.ArchitectureServiceExportArchitectureProcedure,
+			lgtmv1connect.ArchitectureServiceGetArchitectureSystemProcedure,
+			lgtmv1connect.ArchitectureServiceSetArchitectureMapForAgentsProcedure)
 	}
 	if options.Workflows != nil {
 		_, handler := lgtmv1connect.NewWorkflowServiceHandler(options.Workflows,

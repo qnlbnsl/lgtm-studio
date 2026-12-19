@@ -230,3 +230,23 @@ body:has(.studio-launch) .arch-ask {
 /* The parts of an exported page. */
 .arch-export-parts { border: 0; padding: 0; margin: 0; gap: 10px; min-width: 0; }
 .arch-export-parts legend { padding: 0; margin-bottom: 10px; }
+
+/* Several repositories viewed together: one group for each repository, and the links between them below. */
+.arch-system { overflow: auto; }
+.arch-system-tools { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
+.arch-system-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: var(--space-3); padding: 0 var(--space-3); }
+.arch-system-part { display: grid; align-content: start; gap: var(--space-2); min-width: 0; padding: var(--space-3); border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-raised); }
+.arch-system-part h3, .arch-system-links h3 { margin: 0; font-size: var(--text-md); font-weight: var(--weight-strong); overflow-wrap: anywhere; }
+.arch-system-part p { margin: 0; }
+.arch-system-cards { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.arch-system-card { display: grid; gap: 2px; width: 100%; padding: var(--space-2) var(--inset); border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.arch-system-card:hover { border-color: var(--color-line-strong); }
+.arch-system-card:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.arch-system-card[data-linked] { border-color: var(--color-info); }
+.arch-system-card-head { display: flex; align-items: center; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+.arch-system-card .muted, .arch-system-card-summary, .arch-system-card-joins { font-size: var(--text-sm); }
+.arch-system-card-joins { display: inline-flex; align-items: center; gap: 4px; color: var(--color-info); }
+.arch-system-links { display: grid; gap: var(--space-2); padding: var(--space-3); }
+.arch-system-links ul { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.arch-system-link { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--inset); border: 1px dashed var(--color-info); border-radius: var(--radius-md); overflow-wrap: anywhere; }
+.arch-system-link-basis { font-size: var(--text-sm); color: var(--color-info); }

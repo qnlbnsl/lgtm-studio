@@ -706,3 +706,29 @@ test('a screen walks from its first request to the code that answers and the dat
     's:store/imports.go#GetImport', 't:imports',
   ]);
 });
+
+test('a combined view shows saved graphs side by side with an inferred link between repositories, and starts nothing', async () => {
+  const { api, control } = open();
+  const before = (await stateOf(api, sample.saved.id)).graph!;
+  const own = (await api.getArchitectureBoard({ graphId: before.id })).board!;
+  const { system } = await api.getArchitectureSystem({ repositoryIds: [sample.saved.id, sample.notices.id, sample.small.id] });
+  const [dockside, notices, fieldnotes] = system!.parts;
+  assert.deepEqual([dockside!.name, dockside!.missing, notices!.name, notices!.missing], [sample.saved.name, false, sample.notices.name, false]);
+  assert.deepEqual(ids(dockside!.board!.cards), ids(own.cards));
+  assert.deepEqual(ids(notices!.board!.cards), ['a:api', 'a:mail']);
+  // A repository without a saved graph is named as missing, and no analysis starts for it.
+  assert.deepEqual([fieldnotes!.missing, fieldnotes!.board], [true, undefined]);
+  assert.equal(control.jobs().length, 0);
+  // Approval in Dockside sends POST /notices, which only the Notices service answers.
+  assert.equal(system!.links.length, 1);
+  const link = system!.links[0]!;
+  assert.deepEqual([link.fromRepositoryId, link.from, link.toRepositoryId, link.to, link.basis, link.label, link.connections],
+    [sample.saved.id, 'a:server', sample.notices.id, 'a:api', Basis.INFERRED, 'POST /notices', 1]);
+  assert.deepEqual(link.calls.map((call) => [call.path, call.endpoint, call.match]), [['server/imports/approve.go', 'e:POST /notices', 'exact']]);
+  // Each repository's own graph is unchanged, and the request stays unanswered inside Dockside.
+  const after = (await api.getArchitectureBoard({ graphId: before.id })).board!;
+  assert.equal((await stateOf(api, sample.saved.id)).graph!.id, before.id);
+  assert.deepEqual(after.links.map((one) => one.from + '>' + one.to), own.links.map((one) => one.from + '>' + one.to));
+  await assert.rejects(api.getArchitectureSystem({ repositoryIds: [sample.saved.id] }), refuses(Code.InvalidArgument));
+  await assert.rejects(api.getArchitectureSystem({ repositoryIds: [sample.saved.id, sample.saved.id] }), refuses(Code.InvalidArgument));
+});

@@ -60,7 +60,7 @@ export const architectureTest = test.extend<{ site: ArchitectureSite }>({
           if (localStorage.getItem('lgtm-mock:panelOpen') === null) localStorage.setItem('lgtm-mock:panelOpen', 'false');
           // The person has seen the tour of each sample repository. The test of the first visit empties the list.
           if (localStorage.getItem('lgtm-mock:architecture.toured') === null) localStorage.setItem('lgtm-mock:architecture.toured', JSON.stringify(ids));
-        }, { origin: peer.origin, ids: [architectureSample.saved.id, architectureSample.fresh.id, architectureSample.small.id, architectureSample.fixture.id] });
+        }, { origin: peer.origin, ids: [architectureSample.saved.id, architectureSample.fresh.id, architectureSample.small.id, architectureSample.notices.id, architectureSample.fixture.id] });
         await use({
           origin: web.origin, server: peer.origin, workspace, control: workspace.control,
           calls: () => sent.filter((path) => path.startsWith('ArchitectureService/')).map((path) => path.slice('ArchitectureService/'.length)),

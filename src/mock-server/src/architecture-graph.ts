@@ -68,7 +68,11 @@ export interface GraphModel {
   unassigned: number;
   gaps: { kind: string; sentence: string; count: number; paths: string[] }[];
   partial?: boolean;
+  /** Web requests that no endpoint of the repository answers. Another repository may answer them in a combined view. */
+  requests?: ModelRequest[];
 }
+/** One web request of a file that no endpoint of its own repository answers. */
+export interface ModelRequest { from: string; method: string; address: string; line: number }
 
 const LANGUAGES: Record<string, string> = {
   ts: 'typescript', tsx: 'tsx', js: 'javascript', go: 'go', sql: 'sql', py: 'python', proto: 'proto', sh: 'shell', css: 'css', html: 'html',
@@ -185,6 +189,14 @@ export interface GraphReader {
   pageInput(): PageInput;
   /** The number of files that the graph draws. */
   files(): number;
+  /** The unanswered web requests and the web endpoints, each with its card of the system view, for a combined view. */
+  webFacts(): WebFacts;
+}
+
+/** What a combined view of several repositories reads from one graph. */
+export interface WebFacts {
+  requests: { method: string; address: string; path: string; line: number; card: string }[];
+  endpoints: { item: string; card: string; label: string; method: string; address: string }[];
 }
 
 /** Where a graph belongs and what was scanned. */
@@ -608,9 +620,19 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
     return { usedBy: list(own.in), uses: list(own.out) };
   };
 
+  // The card of the system view that holds an item: the child of the system on its chain.
+  const topCard = (node: Node): string => node.chain.at(-2) ?? node.id;
   const reader: GraphReader = {
     info: () => info,
     files: () => fileNodes.length,
+    webFacts: () => ({
+      requests: (model.requests ?? []).flatMap((request) => {
+        const from = nodes.get(request.from);
+        return from ? [{ method: request.method, address: request.address, path: from.path ?? '', line: request.line, card: topCard(from) }] : [];
+      }),
+      endpoints: all.filter((node) => node.kind === Kind.ENDPOINT && node.method && node.address)
+        .map((node) => ({ item: node.id, card: topCard(node), label: node.label, method: node.method!, address: node.address! })),
+    }),
     has: (itemId) => nodes.has(itemId),
     summary: () => ({
       info,
