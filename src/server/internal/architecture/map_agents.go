@@ -127,7 +127,11 @@ func mapHeading(repo repoRow, entry *built) string {
 	}
 	fresh := &lgtmv1.ArchitectureFreshness{}
 	if repo.freshnessGraphID == row.id && len(repo.freshness) > 0 && proto.Unmarshal(repo.freshness, fresh) == nil && fresh.GetStale() {
-		lines = append(lines, fmt.Sprintf("The checkout has changed since: %d files differ, so check the code of what you change.", fresh.GetChangedFiles()))
+		if fresh.GetCompared() {
+			lines = append(lines, fmt.Sprintf("The checkout has changed since: %d files differ, so check the code of what you change.", fresh.GetChangedFiles()))
+		} else {
+			lines = append(lines, "The checkout has changed since, so check the code of what you change.")
+		}
 	}
 	return strings.Join(lines, " ")
 }

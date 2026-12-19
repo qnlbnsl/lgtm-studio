@@ -319,7 +319,7 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
 
   const freshness = (repo: Repo) => repo.graphs.length === 0 ? undefined : {
     checked: !switches.clientOffline, checkedAt: timestampFromMs(switches.clientOffline ? repo.checkedAt : (repo.checkedAt = Date.now())),
-    stale: repo.changed.length > 0, revision: repo.head, changedFiles: repo.changed.length, paths: repo.changed.slice(0, 20), clientOnline: !switches.clientOffline,
+    stale: repo.changed.length > 0, revision: repo.head, changedFiles: repo.changed.length, paths: repo.changed.slice(0, 20), compared: repo.changed.length > 0, clientOnline: !switches.clientOffline,
   };
   const infoOf = (saved: Saved) => ({ ...saved.reader().info(), ...saved.analysed });
   const stateOf = (repo: Repo) => ({

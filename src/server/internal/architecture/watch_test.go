@@ -159,6 +159,25 @@ func TestWatchingAndUnrelatedCallsStartNoAnalysis(t *testing.T) {
 	}
 }
 
+// A client that no longer holds the files of the graph, such as after an update, cannot count what differs. The state
+// says that the checkout moved on, and that nothing was counted, so the page names no count of zero.
+func TestWatchMarksAStaleCheckoutWhoseFilesTheClientCouldNotCount(t *testing.T) {
+	f := newFixture(t, func(l *Limits) { l.ProbeTTL = time.Millisecond })
+	first := f.startJob(true, false)
+	f.planning(first.GetId())
+	f.submit("agent-1", goodPlan())
+	f.ended(first.GetId())
+	f.hub.set(func(h *fakeHub) {
+		h.probeReply = &linkv1.ArchitectureProbeReply{Revision: "rev2", Fingerprint: "fp-rev2", Files: 5}
+	})
+	time.Sleep(5 * time.Millisecond)
+	next := f.serve().watch(t, f.repo)
+	state := next("the comparison with the checkout", func(s *lgtmv1.ArchitectureState) bool { return s.GetFreshness().GetStale() })
+	if fresh := state.GetFreshness(); fresh.GetCompared() || fresh.GetChangedFiles() != 0 || len(fresh.GetPaths()) != 0 || fresh.GetRevision() != "rev2" {
+		t.Fatalf("The state of an uncounted change is %v.", fresh)
+	}
+}
+
 func TestWatchSendsEveryChangeOfJobGraphCorrectionsAnswersAndFreshness(t *testing.T) {
 	f := newFixture(t, func(l *Limits) { l.ProbeTTL = time.Millisecond })
 	first := f.startJob(true, false)
@@ -182,7 +201,7 @@ func TestWatchSendsEveryChangeOfJobGraphCorrectionsAnswersAndFreshness(t *testin
 		t.Fatalf("The first state does not show the saved graph: %v", state)
 	}
 	state = next("the comparison with the checkout", func(s *lgtmv1.ArchitectureState) bool { return s.GetFreshness().GetStale() })
-	if fresh := state.GetFreshness(); !fresh.GetChecked() || fresh.GetRevision() != "rev2" || fresh.GetChangedFiles() != 2 ||
+	if fresh := state.GetFreshness(); !fresh.GetChecked() || fresh.GetRevision() != "rev2" || !fresh.GetCompared() || fresh.GetChangedFiles() != 2 ||
 		len(fresh.GetPaths()) != 2 || !fresh.GetClientOnline() || fresh.GetCheckedAt() == nil {
 		t.Fatalf("The state does not say what changed in the checkout: %v", fresh)
 	}

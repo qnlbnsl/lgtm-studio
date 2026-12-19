@@ -7074,14 +7074,17 @@
     "one": "{count} file has changed since.",
     "other": "{count} files have changed since."
   },
+  "architecture.fresh.stale_uncounted": "The checkout has changed since.",
   "architecture.fresh.stale_revision": {
     "one": "The checkout is now at {revision}, and {count} file has changed.",
     "other": "The checkout is now at {revision}, and {count} files have changed."
   },
+  "architecture.fresh.stale_revision_uncounted": "The checkout is now at {revision}.",
   "architecture.fresh.stale_last_answer": {
     "one": "At its last answer, {count} file had changed.",
     "other": "At its last answer, {count} files had changed."
   },
+  "architecture.fresh.stale_last_answer_uncounted": "At its last answer, the checkout had changed.",
   "architecture.fresh.offline": "{client} is offline, so the page cannot compare the checkout. The graph stays readable.",
   "architecture.fresh.which_files": "Which files",
   "architecture.fresh.and_more": {

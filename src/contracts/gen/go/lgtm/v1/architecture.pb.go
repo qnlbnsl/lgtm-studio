@@ -1980,7 +1980,11 @@ type ArchitectureFreshness struct {
 	// Some of those paths, at most 20.
 	Paths []string `protobuf:"bytes,6,rep,name=paths,proto3" json:"paths,omitempty"`
 	// True when the client that holds the checkout is online.
-	ClientOnline  bool `protobuf:"varint,7,opt,name=client_online,json=clientOnline,proto3" json:"client_online,omitempty"`
+	ClientOnline bool `protobuf:"varint,7,opt,name=client_online,json=clientOnline,proto3" json:"client_online,omitempty"`
+	// True when the client counted the files that differ. A client that no longer holds the files of the graph, such as
+	// after it was updated or when another client drew the graph, says only that the checkout differs. Then changed_files
+	// and paths are empty.
+	Compared      bool `protobuf:"varint,8,opt,name=compared,proto3" json:"compared,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2060,6 +2064,13 @@ func (x *ArchitectureFreshness) GetPaths() []string {
 func (x *ArchitectureFreshness) GetClientOnline() bool {
 	if x != nil {
 		return x.ClientOnline
+	}
+	return false
+}
+
+func (x *ArchitectureFreshness) GetCompared() bool {
+	if x != nil {
+		return x.Compared
 	}
 	return false
 }
@@ -8613,7 +8624,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x13incomplete_sentence\x18\x14 \x01(\tR\x12incompleteSentence\x12+\n" +
 	"\x11descriptions_done\x18\x15 \x01(\rR\x10descriptionsDone\x123\n" +
 	"\x15descriptions_required\x18\x16 \x01(\rR\x14descriptionsRequired\x12\x1c\n" +
-	"\tblueprint\x18\x17 \x01(\bR\tblueprint\"\xfe\x01\n" +
+	"\tblueprint\x18\x17 \x01(\bR\tblueprint\"\x9a\x02\n" +
 	"\x15ArchitectureFreshness\x12\x18\n" +
 	"\achecked\x18\x01 \x01(\bR\achecked\x129\n" +
 	"\n" +
@@ -8622,7 +8633,8 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\brevision\x18\x04 \x01(\tR\brevision\x12#\n" +
 	"\rchanged_files\x18\x05 \x01(\rR\fchangedFiles\x12\x14\n" +
 	"\x05paths\x18\x06 \x03(\tR\x05paths\x12#\n" +
-	"\rclient_online\x18\a \x01(\bR\fclientOnline\"E\n" +
+	"\rclient_online\x18\a \x01(\bR\fclientOnline\x12\x1a\n" +
+	"\bcompared\x18\b \x01(\bR\bcompared\"E\n" +
 	"\x16ArchitectureAnswerItem\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x12\n" +
 	"\x04note\x18\x02 \x01(\tR\x04note\"\xda\x02\n" +
