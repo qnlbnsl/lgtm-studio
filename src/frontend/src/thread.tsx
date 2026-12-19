@@ -104,6 +104,7 @@ export type ThreadRow = { key: string } & (
   }
   | { kind: 'activity'; text: string; secs: unknown; lines: ThreadActivityLine[] }
   | { kind: 'note'; text: string; icon?: string | undefined; tone?: string | undefined; subject?: string | undefined; ts?: Ms | undefined }
+  | { kind: 'post'; label: string; project: Id; post: Id; ts?: Ms | undefined }
   | { kind: 'request'; body: ComponentChildren }
   | { kind: 'question'; body: ComponentChildren }
   | { kind: 'large'; item: ThreadItem }
@@ -297,6 +298,16 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
           const run = [row];
           while (rows[i + 1]?.kind === 'tool') run.push(rows[++i] as RowOf<'tool'>);
           out.push(toolRun(run, layout, openOutput));
+          continue;
+        }
+        if (row.kind === 'post') {
+          speaker = null;
+          out.push(<div key={row.key} class="mc-note thread-post" data-message-item={row.key} tabindex={-1}>
+            <a href={href(`/p/${row.project}/message-board/post/${row.post}`)}>
+              <Icon name="message-square" size={14} /><span>{row.label}</span><Icon name="chevron-right" size={13} />
+            </a>
+            {row.ts != null && <time>{clock(row.ts)}</time>}
+          </div>);
           continue;
         }
         if (row.kind === 'mine' || row.kind === 'question') speaker = 'you';
