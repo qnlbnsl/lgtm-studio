@@ -27,6 +27,19 @@ export function guardStudioNavigation(primary, { ownAddress, shell, retry, attac
       }
       navigate(event, url);
     });
+    // Electron does not report a page's own navigation to about:blank as will-navigate. The offline page's retry
+    // is noted as it starts and runs once the blank page has committed, so the blank page cannot cancel the reload.
+    let offlineRetry = false;
+    contents.on('did-start-navigation', details => {
+      if (details.isMainFrame) {
+        offlineRetry = contents === primary && details.url === 'about:blank#retry' && contents.getURL().startsWith('data:');
+      }
+    });
+    contents.on('did-navigate', (_event, url) => {
+      if (!offlineRetry || url !== 'about:blank#retry') return;
+      offlineRetry = false;
+      retry();
+    });
     // Redirects also fire for embedded frames. Only guard the window itself.
     contents.on('will-redirect', (event, url = event.url, _inPlace, main = event.isMainFrame) => {
       if (main !== false) navigate(event, url);

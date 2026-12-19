@@ -78,3 +78,22 @@ test('only the offline page in the primary window can retry loading Studio', () 
   assert.equal(retries(), 1);
   assert.deepEqual(opened, []);
 });
+
+test('the offline page retries after its navigation to about:blank commits without will-navigate', () => {
+  const { primary, popup, retries } = windows();
+  const go = (host, url, isMainFrame = true) => {
+    host.emit('did-start-navigation', { url, isMainFrame });
+    if (isMainFrame) host.emit('did-navigate', {}, url);
+  };
+  go(primary, 'about:blank#retry');
+  primary.getURL = popup.getURL = () => 'data:text/html,offline';
+  go(popup, 'about:blank#retry');
+  go(primary, 'about:blank#retry', false);
+  go(primary, 'about:blank');
+  primary.emit('did-start-navigation', { url: 'about:blank#retry', isMainFrame: true });
+  assert.equal(retries(), 0);
+  primary.emit('did-navigate', {}, 'about:blank#retry');
+  assert.equal(retries(), 1);
+  primary.emit('did-navigate', {}, 'about:blank#retry');
+  assert.equal(retries(), 1);
+});

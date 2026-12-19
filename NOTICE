@@ -28,6 +28,8 @@ where the code lives in LGTM Studio, and where the licence text is.
   through packages/web/src/tokens.css. The website in src/frontend serves it
   through src/frontend/assets/public/fonts/inter, a symbolic link to that
   folder, so the built website holds the font and OFL.txt side by side.
+  The standalone desktop app includes the same font and licence in
+  src/desktop/launch/inter so it can start without a network connection.
   Licence text: third_party/inter/OFL.txt.
 
 - JetBrains Mono (https://github.com/JetBrains/JetBrainsMono)
