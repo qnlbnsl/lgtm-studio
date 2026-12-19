@@ -62,7 +62,9 @@ func aChangedRouteAsksForItsOwnDescription(t *testing.T, f *fixture) {
 	}
 
 	// A new address is a new route: it needs a description, and the old route counts no more.
-	f.hub.set(func(h *fakeHub) { h.next = routedScan("3333333333333333333333333333333333333333", "/basket/orders", "Save") })
+	f.hub.set(func(h *fakeHub) {
+		h.next = routedScan("3333333333333333333333333333333333333333", "/basket/orders", "Save")
+	})
 	f.succeed(true)
 	info := f.state(f.repo).GetGraph()
 	if info.GetAnalysis() != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL || info.GetDescriptionsRequired() != 5 ||
