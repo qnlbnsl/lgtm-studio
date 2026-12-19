@@ -1,0 +1,296 @@
+package langs
+
+import (
+	"testing"
+
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/architecture"
+)
+
+// noEndpoint fails when the facts hold an endpoint of a method and an address.
+func noEndpoint(t *testing.T, facts *architecture.FileFacts, method, address string) {
+	t.Helper()
+	if endpoint := endpointOf(facts, "http", method, address); endpoint != nil {
+		t.Errorf("the endpoint %s %s should not be there: %+v", method, address, endpoint)
+	}
+}
+
+// TestNestControllersGiveTheirRoutes checks the controllers of NestJS: the prefix of @Controller,
+// written as a text, as an object or not at all, and the verb decorators of its methods, with the
+// method that answers. A decorator of another library and a verb outside a controller give nothing.
+func TestNestControllersGiveTheirRoutes(t *testing.T) {
+	facts := analyze(t, "src/orders/orders.controller.ts", `import { Controller, Get, Post, Delete, All, Param, UseGuards } from '@nestjs/common';
+
+@Controller('api/orders')
+export class OrdersController {
+  constructor(private readonly orders: OrdersService) {}
+
+  /** Lists the orders. */
+  @Get()
+  findAll() { return this.orders.all(); }
+
+  @Get(':id')
+  @UseGuards(AuthGuard)
+  async findOne(@Param('id') id: string) { return this.orders.one(id); }
+
+  @Post(['', 'bulk'])
+  public create(@Body() body: CreateOrder) {}
+
+  @Delete('/:id/lines/:line')
+  removeLine() {}
+}
+
+@Controller({ path: 'health', version: '1' })
+export class HealthController {
+  @All()
+  check() {}
+}
+
+@Controller()
+export class RootController {
+  @Get('ping')
+  ping() {}
+}
+`)
+	for _, want := range []struct{ method, address, symbol string }{
+		{"GET", "/api/orders", "findAll"},
+		{"GET", "/api/orders/:x", "findOne"},
+		{"POST", "/api/orders", "create"},
+		{"POST", "/api/orders/bulk", "create"},
+		{"DELETE", "/api/orders/:x/lines/:x", "removeLine"},
+		{"", "/health", "check"},
+		{"GET", "/ping", "ping"},
+	} {
+		endpoint := wantEndpoint(t, facts, "http", want.method, want.address)
+		if endpoint.Symbol != want.symbol || endpoint.Mount != nestGlobalMount {
+			t.Errorf("%s %s is answered by %q on %q, want %q", want.method, want.address, endpoint.Symbol, endpoint.Mount, want.symbol)
+		}
+	}
+	if doc := endpointOf(facts, "http", "GET", "/api/orders"); doc != nil && doc.Doc != "Lists the orders." {
+		t.Errorf("the doc of findAll is %q", doc.Doc)
+	}
+
+	other := analyze(t, "src/other.ts", `import { Controller, Get } from 'some-decorators';
+@Controller('api/x')
+export class X {
+  @Get('y')
+  y() {}
+}
+`)
+	if len(other.Endpoints) != 0 {
+		t.Errorf("decorators of another library gave %+v", other.Endpoints)
+	}
+
+	main := analyze(t, "src/main.ts", `import { NestFactory } from '@nestjs/core';
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule);
+  app.setGlobalPrefix('v1');
+  await app.listen(3000);
+}
+bootstrap();
+`)
+	wantMount(t, main, nestGlobalMount, "/v1", architecture.MountAnywhere)
+}
+
+// TestKeyedTablesOfRoutesGiveTheirRoutes checks a table keyed by method and path: two entries or
+// more whose values are functions are routes, and a table of other things keyed the same way is not.
+func TestKeyedTablesOfRoutesGiveTheirRoutes(t *testing.T) {
+	facts := analyze(t, "src/server.ts", `import http from 'node:http';
+const routes = {
+  "GET /api/orders": listOrders,
+  'POST /api/orders': requireAuth(createOrder),
+  "DELETE /api/orders/:id": (req, res) => removeOrder(req, res),
+  "ANY /api/health": health.check,
+};
+http.createServer((req, res) => routes[req.method + ' ' + req.url]?.(req, res)).listen(8080);
+`)
+	for _, want := range []struct{ method, address, symbol string }{
+		{"GET", "/api/orders", "listOrders"},
+		{"POST", "/api/orders", "createOrder"},
+		{"DELETE", "/api/orders/:x", "removeOrder"},
+		{"", "/api/health", "check"},
+	} {
+		if endpoint := wantEndpoint(t, facts, "http", want.method, want.address); endpoint.Symbol != want.symbol {
+			t.Errorf("%s %s is answered by %q, want %q", want.method, want.address, endpoint.Symbol, want.symbol)
+		}
+	}
+
+	for name, source := range map[string]string{
+		"src/access.ts": `export const access = {
+  "GET /api/orders": "read",
+  "POST /api/orders": "write",
+  "DELETE /api/orders": ADMIN,
+};`,
+		"src/single.ts": `export const one = { "GET /api/orders": listOrders };`,
+	} {
+		if facts := analyze(t, name, source); len(facts.Endpoints) != 0 {
+			t.Errorf("%s gave %+v", name, facts.Endpoints)
+		}
+	}
+}
+
+// TestRouteTableObjectsGiveTheirRoutes checks routes written as objects with a method, a path and
+// a handler, also with a regular expression as the path, and that a website's list of the
+// requests that it makes is not taken for routes.
+func TestRouteTableObjectsGiveTheirRoutes(t *testing.T) {
+	facts := analyze(t, "src/routes.js", `export const routes = [
+  { method: 'GET', path: '/api/items', handler: listItems },
+  { method: "post", path: "/api/items", handle: async (req) => createItem(req) },
+  { method: 'GET', path: /^\/api\/items\/([^/]+)$/, handler: showItem },
+  { method: 'GET', path: /^\/files\/(.*)$/, handler: serveFile },
+  { method: 'GET', path: /^\/x(?=y)$/, handler: odd },
+  { method: 'GET', path: '/api/report', handler: 'report' },
+];
+`)
+	for _, want := range []struct{ method, address, symbol string }{
+		{"GET", "/api/items", "listItems"},
+		{"POST", "/api/items", "createItem"},
+		{"GET", "/api/items/:x", "showItem"},
+		{"GET", "/files/", "serveFile"},
+	} {
+		if endpoint := wantEndpoint(t, facts, "http", want.method, want.address); endpoint.Symbol != want.symbol {
+			t.Errorf("%s %s is answered by %q, want %q", want.method, want.address, endpoint.Symbol, want.symbol)
+		}
+	}
+	noEndpoint(t, facts, "GET", "/api/report")
+	if len(facts.Endpoints) != 4 {
+		t.Errorf("the endpoints are %+v", facts.Endpoints)
+	}
+
+	website := analyze(t, "web/src/requests.ts", `export const requests = [
+  { method: 'GET', path: '/api/items', action: loadItems },
+  { method: 'POST', path: '/api/items', resolve: (x) => save(x) },
+];
+`)
+	if len(website.Endpoints) != 0 {
+		t.Errorf("a website's list of requests gave %+v", website.Endpoints)
+	}
+	server := analyze(t, "src/server.ts", `const table = [
+  { method: 'GET', path: '/api/items', action: loadItems },
+];
+Bun.serve({ fetch: dispatch(table) });
+`)
+	wantEndpoint(t, server, "http", "GET", "/api/items")
+}
+
+// TestBunServeRoutesGiveTheirRoutes checks the routes of Bun.serve: a route with methods, a route
+// with one handler for every method, a static response, a subtree and a route left to fetch.
+func TestBunServeRoutesGiveTheirRoutes(t *testing.T) {
+	facts := analyze(t, "src/index.ts", `const server = Bun.serve({
+  port: 3000,
+  routes: {
+    "/api/status": new Response("OK"),
+    "/api/users/:id": { GET: getUser, PUT: req => updateUser(req) },
+    "/api/posts": { GET: () => listPosts(), POST: createPost },
+    "/static/*": serveStatic,
+    "/legacy": false,
+  },
+  fetch(req) { return new Response("Not Found", { status: 404 }); },
+});
+`)
+	for _, want := range []struct{ method, address, symbol string }{
+		{"", "/api/status", ""},
+		{"GET", "/api/users/:x", "getUser"},
+		{"PUT", "/api/users/:x", "updateUser"},
+		{"GET", "/api/posts", "listPosts"},
+		{"POST", "/api/posts", "createPost"},
+		{"", "/static/", "serveStatic"},
+	} {
+		if endpoint := wantEndpoint(t, facts, "http", want.method, want.address); endpoint.Symbol != want.symbol {
+			t.Errorf("%s %s is answered by %q, want %q", want.method, want.address, endpoint.Symbol, want.symbol)
+		}
+	}
+	noEndpoint(t, facts, "", "/legacy")
+	wantEntry(t, facts, "server")
+
+	other := analyze(t, "src/other.ts", `const config = { routes: { "/a": a, "/b": b } };
+Other.serve(config);
+`)
+	if len(other.Endpoints) != 0 {
+		t.Errorf("routes outside Bun.serve gave %+v", other.Endpoints)
+	}
+}
+
+// TestFirebaseFunctionsAndTheirCalls checks the functions of Firebase that answer web requests, by
+// their exported names, an application that onRequest serves under the function's name, and the
+// calls of httpsCallable.
+func TestFirebaseFunctionsAndTheirCalls(t *testing.T) {
+	facts := analyze(t, "functions/src/index.ts", `import { onCall, onRequest } from 'firebase-functions/v2/https';
+import * as functions from 'firebase-functions';
+import express from 'express';
+
+export const approveItem = onCall(async (request) => approve(request.data));
+exports.signDocument = functions.region('europe-west1').https.onRequest((req, res) => sign(req, res));
+
+const app = express();
+app.get('/orders', listOrders);
+export const api = onRequest(app);
+export const nightly = onSchedule('every day 03:00', clean);
+`)
+	for _, want := range []struct{ method, address, symbol string }{
+		{"POST", "/approveItem", "approveItem"},
+		{"", "/signDocument", "signDocument"},
+		{"", "/api", "api"},
+	} {
+		if endpoint := wantEndpoint(t, facts, "http", want.method, want.address); endpoint.Symbol != want.symbol {
+			t.Errorf("%s %s is answered by %q, want %q", want.method, want.address, endpoint.Symbol, want.symbol)
+		}
+	}
+	if orders := wantEndpoint(t, facts, "http", "GET", "/orders"); orders.Mount != "app" {
+		t.Errorf("the route of the served application is mounted on %q", orders.Mount)
+	}
+	wantMount(t, facts, "app", "/api", architecture.MountLocal)
+	noEndpoint(t, facts, "POST", "/nightly")
+
+	plain := analyze(t, "src/server.ts", `const onCall = (x) => x;
+export const approveItem = onCall(handler);
+`)
+	if len(plain.Endpoints) != 0 {
+		t.Errorf("onCall outside Firebase gave %+v", plain.Endpoints)
+	}
+
+	website := analyze(t, "web/src/api.ts", `import { getFunctions, httpsCallable } from 'firebase/functions';
+export async function approve(id: string) {
+  return httpsCallable(getFunctions(), 'approveItem')({ id });
+}
+`)
+	if call := wantCall(t, website, "http", "POST", "/approveItem"); call.Symbol != "approve" {
+		t.Errorf("the call is made by %q", call.Symbol)
+	}
+}
+
+// TestSupabaseEdgeFunctionsAndTheirCalls checks an Edge Function of Supabase, which answers at
+// /functions/v1 and its folder's name, a router inside a function, and supabase.functions.invoke.
+func TestSupabaseEdgeFunctionsAndTheirCalls(t *testing.T) {
+	plain := analyze(t, "supabase/functions/send-invite/index.ts", `Deno.serve(async (req) => {
+  return new Response("sent");
+});
+`)
+	wantEndpoint(t, plain, "http", "", "/functions/v1/send-invite/")
+
+	routed := analyze(t, "supabase/functions/orders/index.ts", `import { Hono } from 'jsr:@hono/hono';
+const app = new Hono();
+app.get('/orders/:id', (c) => c.json({}));
+app.get('/elsewhere', (c) => c.json({}));
+Deno.serve(app.fetch);
+`)
+	wantEndpoint(t, routed, "http", "GET", "/functions/v1/orders/:x")
+	wantEndpoint(t, routed, "http", "GET", "/elsewhere")
+	noEndpoint(t, routed, "", "/functions/v1/orders/")
+
+	shared := analyze(t, "supabase/functions/_shared/cors.ts", `Deno.serve(() => new Response(""));`)
+	if len(shared.Endpoints) != 0 {
+		t.Errorf("a shared folder gave %+v", shared.Endpoints)
+	}
+
+	website := analyze(t, "web/src/invite.ts", `export async function invite(email: string) {
+  return supabase.functions.invoke('send-invite', { body: { email } });
+}
+export async function order(id: string) {
+  return supabase.functions.invoke('orders/' + id, { method: 'GET' });
+}
+`)
+	wantCall(t, website, "http", "POST", "/functions/v1/send-invite")
+	if call := callOf(website, "http", "GET", "/functions/v1/orders"); call != nil {
+		t.Errorf("a name with a variable part was read as %+v", call)
+	}
+}

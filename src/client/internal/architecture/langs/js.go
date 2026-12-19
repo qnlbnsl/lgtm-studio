@@ -118,6 +118,13 @@ type jsScan struct {
 	nextSym    int
 	braces     []int32
 	routeStack []jsRoute
+
+	// The routes that no call of a router declares: the controllers of NestJS, the entries of
+	// tables of routes that count only together, and the applications that Firebase serves.
+	nestCtrls []nestController
+	keyed     []architecture.Endpoint
+	tables    []tableRoute
+	served    map[string]bool
 }
 
 type jsRoute struct {
@@ -162,6 +169,7 @@ func analyzeScript(facts *architecture.FileFacts, file, language string, content
 	s.declarations()
 	s.settleSymbols()
 	s.fileDoc(lx)
+	s.servedApps()
 	s.walk()
 	s.finish(lx)
 }
