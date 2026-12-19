@@ -4,7 +4,7 @@ import { VoiceInputSchema, VoiceOutputSchema, type VoiceOutput } from '@lgtm/api
 import { store } from '../src/lib';
 import { VoiceCall } from '../src/server/lead-voice';
 import { h, render } from 'preact';
-import { VoiceButton, VoiceDecisionCard, VoiceHost, useVoiceDecisions } from '../src/screens/lead-voice';
+import { VoiceButton, VoiceDecisionCard, VoiceHost, useVoiceDecisions, voiceLevelFor } from '../src/screens/lead-voice';
 import { watchAddons } from '../src/server/addons';
 vi.mock('../src/server/addons', () => ({ watchAddons: vi.fn() }));
 
@@ -182,7 +182,19 @@ it('releases a late microphone grant even when the page closes during consent', 
   expect(f.call.live).toBe(false);
 });
 
-it('keeps a hands-free call on its lead across screens and respects requests for review', async () => {
+it('offers voice to team leads and keeps their workers out of the call', () => {
+  expect(voiceLevelFor('team-lead')).toBe('team');
+  expect(voiceLevelFor('builder')).toBeUndefined();
+  expect(voiceLevelFor('reviewer')).toBeUndefined();
+  expect(voiceLevelFor('chat')).toBeUndefined();
+  expect(voiceLevelFor('chat', 'studio')).toBe('studio');
+});
+
+it.each([
+  ['studio', { role: 'chat', project: '', chatId: 'original' }, '#/p/delivery/conversation/b?studioChat=original'],
+  ['repository', { role: 'repository-agent', project: 'repo-home', repo: 'repo' }, '#/r/repo'],
+  ['project', { role: 'project-lead', project: 'delivery' }, '#/p/delivery/conversation/a'],
+] as const)('keeps the call across screens and returns from Team 4 to the %s lead', async (level, parent, returnHash) => {
   const f = setup();
   f.call.close();
   vi.mocked(watchAddons).mockReturnValue({ addons: [
@@ -194,19 +206,29 @@ it('keeps a hands-free call on its lead across screens and respects requests for
   const scope = { url: location.origin, signal: new AbortController().signal, isCurrent: () => true, clients: { agents: { sendMessage, listThreadItems } } };
   const el = document.createElement('div');
   const previous = store.state;
+  const initialHash = location.hash;
   const scroll = HTMLElement.prototype.scrollIntoView;
   HTMLElement.prototype.scrollIntoView = vi.fn();
   document.body.append(el);
   try {
-    const s = store.state = { agents: [] } as any;
+    const team = { id: 'b', project: 'delivery', team: 'b', name: 'Team lead', role: 'team-lead' };
+    const origin = { id: 'a', name: 'Alice', ...parent };
+    const s = store.state = {
+      agents: level === 'studio' ? [team] : [team, origin],
+      chatAgents: level === 'studio' ? new Map([['a', origin]]) : new Map(),
+      teams: [{ id: 'b', lead: 'b', project: 'delivery', name: 'Team 4' }],
+      projects: [{ id: 'delivery', name: 'Delivery' }],
+    } as any;
+    const onNavigate = vi.fn();
     function Composer({ id }: {id: string}) {
       return h('div', {class: 'composer-wrap'},
         useVoiceDecisions(id).map(d => h(VoiceDecisionCard, {d})),
-        h(VoiceButton, { ready: true, scope, level: 'studio', agent: { id, name: 'Alice', role: 'chat' }, viewport: {current: null} } as any));
+        h(VoiceButton, { ready: true, scope, level: id === 'b' ? 'team' : level,
+          agent: id === 'b' ? team : { ...origin, id }, viewport: {current: null} } as any));
     }
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
     vi.spyOn(HTMLElement.prototype, 'getClientRects').mockReturnValue([new DOMRect()] as unknown as DOMRectList);
-    const screen = (id?: string) => render(h(VoiceHost, { s }, id ? h(Composer, {id}) : null), el);
+    const screen = (id?: string) => render(h(VoiceHost, { s, onNavigate }, id ? h(Composer, {id}) : null), el);
     screen('a');
     const button = (text: string) => [...el.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') || b.textContent) === text)!;
     button('Voice call').click();
@@ -232,7 +254,7 @@ it('keeps a hands-free call on its lead across screens and respects requests for
     expect(sendMessage.mock.calls[0]?.[0]).toMatchObject({ agentId: 'a', text: 'Check the build' });
     const proposal = (proposalId: string, kind: string, agentId: string) =>
       ws.receive(create(VoiceOutputSchema, {payload: {case: 'proposal', value: {
-        proposalId, agentId, kind, text: 'Project status', title: 'Project 2', messageNumber: '8',
+        proposalId, agentId, kind, text: 'Project status', title: 'Team 4 · Delivery · Repo', messageNumber: '8',
       }}}).payload);
     sendMessage.mockRejectedValueOnce(new Error('timeout'));
     proposal('p2', 'dispatch_work', 'b');
@@ -256,13 +278,19 @@ it('keeps a hands-free call on its lead across screens and respects requests for
     button('Allow').click();
     expect(ws.sent.at(-1)?.payload).toMatchObject({ case: 'receipt', value: { proposalId: 'read', accepted: true } });
     expect(sendMessage).toHaveBeenCalledTimes(3);
+    location.hash = '#/p/delivery/board?lead=old-team';
     proposal('p4', 'switch_handoff', 'b');
     await vi.waitFor(() => expect(FakeSocket.connections.length).toBe(3));
     const other = FakeSocket.connections[2]!;
     other.onopen();
     expect(other.sent[0]?.payload).toMatchObject({ case: 'start', value: { agentId: 'b', previousAgentId: 'a', previousVoice: 'marin' } });
+    expect(onNavigate).not.toHaveBeenCalled();
     other.receive(ready('coral'));
-    await vi.waitFor(() => expect(el.querySelector('.voice-who')?.textContent).toBe('Project 2'));
+    await vi.waitFor(() => expect(el.querySelector('.voice-who')?.textContent).toBe('Team 4 · Delivery · Repo'));
+    expect(onNavigate).toHaveBeenCalledWith(team, '/p/delivery/conversation/b');
+    expect(location.hash).toBe('#/p/delivery/conversation/b');
+    screen('b');
+    if (level === 'project') location.hash = '#/p/delivery/board?lead=b';
     other.receive(create(VoiceOutputSchema, {payload: {case: 'proposal', value: {
       proposalId: 'return', kind: 'switch_return_to_lead',
     }}}).payload);
@@ -272,6 +300,9 @@ it('keeps a hands-free call on its lead across screens and respects requests for
     expect(back.sent[0]?.payload).toMatchObject({ case: 'start', value: { agentId: 'a', previousAgentId: '', previousVoice: 'coral' } });
     back.receive(ready());
     await vi.waitFor(() => expect(el.querySelector('.voice-who')?.textContent).toBe('Alice'));
+    expect(onNavigate).toHaveBeenLastCalledWith(origin, returnHash.slice(1));
+    expect(location.hash).toBe(returnHash);
+    expect(f.media).toHaveBeenCalledOnce();
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
     document.dispatchEvent(new Event('visibilitychange'));
     hidden.mockRestore();
@@ -309,8 +340,10 @@ it('keeps a hands-free call on its lead across screens and respects requests for
     expect(f.track.stop).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(button('Voice call')).toBeTruthy());
 
+    screen('b');
     button('Voice call').click();
     await vi.waitFor(() => expect(button('Start')).toBeTruthy());
+    expect(el.querySelector('.voice-who')?.textContent).toBe('Team 4 · Delivery');
     vi.stubGlobal('studioVoice', { requestMicrophone: async () => 'denied' });
     button('Start').click();
     const retry = FakeSocket.connections.at(-1)!;
@@ -321,6 +354,7 @@ it('keeps a hands-free call on its lead across screens and respects requests for
     await vi.waitFor(() => expect(el.querySelector('[role="alert"]')).toBeNull());
     expect(button('Start')).toBeTruthy();
   } finally {
+    location.hash = initialHash;
     store.state = previous;
     vi.restoreAllMocks();
     HTMLElement.prototype.scrollIntoView = scroll;

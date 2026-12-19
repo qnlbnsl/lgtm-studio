@@ -13,6 +13,8 @@ import (
 
 type lead struct {
 	agent, level, identity, title, state string
+	teamNumber                           int
+	teamName                             string
 }
 
 type excerpt struct {
@@ -24,10 +26,14 @@ type excerpt struct {
 // tools must never become a Studio lead simply because its scope is global.
 const leadColumns = `a.id,
        CASE WHEN a.role='global_chat' THEN 'studio'
+            WHEN a.role='team_lead' THEN 'team'
             WHEN p.kind='repository' THEN 'repository' ELSE 'project' END,
        CASE WHEN a.role='global_chat' THEN 'studio'
+            WHEN a.role='team_lead' THEN tm.id
             WHEN p.kind='repository' THEN r.id ELSE p.id END,
-       coalesce(c.title, CASE WHEN p.kind='repository' THEN r.name ELSE p.name END), a.state`
+       CASE WHEN a.role='team_lead' THEN p.name || ' · ' || r.name
+            ELSE coalesce(c.title, CASE WHEN p.kind='repository' THEN r.name ELSE p.name END) END,
+       a.state, coalesce(tm.number, 0), coalesce(tm.name, '')`
 
 const eligibleLead = `
 FROM agents a
@@ -35,6 +41,7 @@ JOIN machines m ON m.id=a.machine_id AND m.approval='approved'
 JOIN link_connections l ON l.machine_id=m.id
 LEFT JOIN projects p ON p.id=a.project_id AND p.machine_id=m.id AND NOT p.archived AND NOT p.deleted
 LEFT JOIN repositories r ON r.id=p.repository_id AND NOT r.removed
+LEFT JOIN teams tm ON a.role='team_lead' AND tm.id=a.id AND tm.project_id=p.id AND NOT tm.deleted
 LEFT JOIN chats c ON c.id=a.chat_id AND c.agent_id=a.id AND c.skills_level='' AND c.pull_review=''
     AND c.architecture_repository_id IS NULL AND c.promoted_project_id IS NULL AND c.promotion_id IS NULL
 WHERE NOT a.chat_retired AND NOT a.architecture_chat
@@ -44,12 +51,20 @@ WHERE NOT a.chat_retired AND NOT a.architecture_chat
   AND ((a.role='global_chat' AND c.scope='global' AND a.project_id='')
     OR (r.id IS NOT NULL AND (
         (a.role='lead' AND p.lead_agent_id=a.id AND a.chat_id IS NULL)
+        OR (a.role='team_lead' AND tm.id IS NOT NULL AND a.chat_id IS NULL AND coalesce(p.kind,'work')='work')
         OR (a.role='repository_chat' AND c.scope='repository' AND p.kind='repository' AND c.repository_id=r.id)
         OR (a.role='project_chat' AND c.scope='project' AND coalesce(p.kind,'work')='work' AND c.project_id=p.id))))`
 
 func scanLead(row pgx.Row) (lead, error) {
 	var l lead
-	err := row.Scan(&l.agent, &l.level, &l.identity, &l.title, &l.state)
+	err := row.Scan(&l.agent, &l.level, &l.identity, &l.title, &l.state, &l.teamNumber, &l.teamName)
+	if err == nil && l.level == "team" {
+		label := "Team " + strconv.Itoa(l.teamNumber)
+		if !strings.EqualFold(label, strings.TrimSpace(l.teamName)) {
+			label += " · " + l.teamName
+		}
+		l.title = label + " · " + l.title
+	}
 	return l, err
 }
 
@@ -86,20 +101,22 @@ func relatedLeads(ctx context.Context, db *store.Store, source lead) ([]lead, er
 		if err := checkLead(ctx, tx, source); err != nil {
 			return err
 		}
-		if source.level == "project" {
+		if source.level == "team" {
 			return nil
 		}
 		// Show the canonical lead if available. When it is offline, retain
 		// each open repository chat so the owner can choose the exact thread.
+		// Each team has its own lead and must not compete with its project.
 		rows, err := tx.Query(ctx, `
-WITH targets(agent,level,identity_key,title,state,priority) AS (
+WITH targets(agent,level,identity_key,title,state,team_number,team_name,priority) AS (
     SELECT `+leadColumns+`,
-           rank() OVER (PARTITION BY p.id ORDER BY CASE WHEN a.role='lead' THEN 0 ELSE 1 END)
+           rank() OVER (PARTITION BY p.id,tm.id ORDER BY CASE WHEN a.role='lead' THEN 0 ELSE 1 END)
     `+eligibleLead+`
-      AND a.id<>$1 AND a.role IN ('lead','repository_chat')
-      AND ($2='studio' OR ($2='repository' AND r.id=$3 AND coalesce(p.kind,'work')='work'))
-) SELECT agent,level,identity_key,title,state FROM targets
-WHERE priority=1 ORDER BY level DESC,identity_key,agent LIMIT 64`,
+      AND a.id<>$1 AND a.role IN ('lead','repository_chat','team_lead')
+      AND ($2='studio' OR ($2='repository' AND r.id=$3 AND coalesce(p.kind,'work')='work')
+           OR ($2='project' AND p.id=$3 AND a.role='team_lead'))
+) SELECT agent,level,identity_key,title,state,team_number,team_name FROM targets
+WHERE priority=1 ORDER BY team_number,level DESC,identity_key,agent`,
 			source.agent, source.level, source.identity)
 		if err != nil {
 			return err

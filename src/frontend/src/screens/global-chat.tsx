@@ -212,7 +212,7 @@ function ResizeHandles({ resize }: { resize: (size: ChatSize | null) => void }) 
   })}</>;
 }
 
-export function GlobalChat({ s }: { s: State }) {
+export function GlobalChat({ s, hideForVoice }: { s: State; hideForVoice: { current: (() => void) | null } }) {
   const route = useRoute();
   const [hostMode, setHostMode] = useState(false);
   const [size, resize] = useState(() => {
@@ -255,6 +255,12 @@ export function GlobalChat({ s }: { s: State }) {
     leaveLink();
   };
   const close = () => { leaveLink(); setFocusId(undefined); setView('closed'); };
+  // A voice transfer opens the destination conversation behind this floating panel.
+  useLayoutEffect(() => {
+    if (!open) return;
+    hideForVoice.current = host ? () => setView('minimized') : close;
+    return () => { hideForVoice.current = null; };
+  }, [open, host, requested]);
   useLayoutEffect(() => {
     if (open) panel.current?.focus();
     else if (view === 'closed' || view === 'minimized') launcher.current?.focus();

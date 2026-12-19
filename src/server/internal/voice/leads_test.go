@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/chats"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/link"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -41,6 +42,7 @@ func leadStore(t *testing.T) *store.Store {
 		"CREATE TABLE link_connections (machine_id text PRIMARY KEY)",
 		"CREATE TABLE repositories (id text PRIMARY KEY, name text, removed boolean DEFAULT false)",
 		"CREATE TABLE projects (id text PRIMARY KEY, repository_id text, kind text, lead_agent_id text, name text, machine_id text DEFAULT 'm', deleted boolean DEFAULT false, archived boolean DEFAULT false)",
+		"CREATE TABLE teams (id text PRIMARY KEY, project_id text, number integer, name text, deleted boolean DEFAULT false)",
 		"CREATE TABLE agents (id text PRIMARY KEY, role text, project_id text, chat_id text, state text DEFAULT 'idle', start_id text DEFAULT 'run', machine_id text DEFAULT 'm', chat_retired boolean DEFAULT false, architecture_chat boolean DEFAULT false)",
 		"CREATE TABLE chats (id text PRIMARY KEY, agent_id text, title text, scope text, repository_id text, project_id text, skills_level text DEFAULT '', pull_review text DEFAULT '', architecture_repository_id text, promoted_project_id text, promotion_id text)",
 		"CREATE TABLE agent_stop_intents (machine_id text, agent_id text, start_id text)",
@@ -173,7 +175,7 @@ func TestVoiceMigratedLead(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err = db.Migrate(ctx, machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), chats.Migrations()); err != nil {
+	if err = db.Migrate(ctx, machines.Migrations(), link.Migrations(), projects.Migrations(), agents.Migrations(), chats.Migrations(), board.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 	changeLeads(t, db,
@@ -191,5 +193,68 @@ func TestVoiceMigratedLead(t *testing.T) {
 	}
 	if got, err := messages(ctx, db, source, 1); err != nil || len(got) != 1 || got[0].text != "Hello" {
 		t.Fatalf("messages: %v %v", got, err)
+	}
+}
+
+func TestTeamVoiceScope(t *testing.T) {
+	db := leadStore(t)
+	ctx := t.Context()
+	changeLeads(t, db,
+		"INSERT INTO agents(id,role,project_id) VALUES ('t4','team_lead','task'), ('t5','team_lead','task'), ('other4','team_lead','other'), ('orphan','team_lead','task'), ('wrong','team_lead','task'), ('gone','team_lead','task'), ('stopped','team_lead','task'), ('stopping','team_lead','task')",
+		"INSERT INTO teams(id,project_id,number,name) VALUES ('t4','task',4,'Team 4'),('t5','task',5,'Checkout'),('other4','other',4,'Team 4'),('wrong','other',6,'Team 6'),('gone','task',7,'Team 7'),('stopped','task',8,'Team 8'),('stopping','task',9,'Team 9')",
+		"UPDATE teams SET deleted=true WHERE id='gone'",
+		"UPDATE agents SET state='working' WHERE id='t5'",
+		"UPDATE agents SET state='stopped' WHERE id='stopped'",
+		"INSERT INTO agent_stop_intents VALUES ('m','stopping','run')")
+	for _, tc := range []struct {
+		from string
+		want []string
+	}{
+		{"global", []string{"other4", "project", "repo", "sibling", "t4", "t5"}},
+		{"repo", []string{"project", "t4", "t5"}},
+		{"chat", []string{"project", "t4", "t5"}},
+		{"project", []string{"t4", "t5"}},
+		{"peer", []string{"t4", "t5"}},
+		{"sibling", []string{"other4"}},
+		{"t4", nil},
+	} {
+		source, err := lookupLead(ctx, db, tc.from)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.from, err)
+		}
+		got, err := relatedLeads(ctx, db, source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, l := range got {
+			ids = append(ids, l.agent)
+			if l.agent == "t4" && (l.level != "team" || l.identity != "t4" || !strings.Contains(l.title, "Team 4") || !strings.Contains(l.title, "Task") || !strings.Contains(l.title, "First")) {
+				t.Fatalf("team identity: %+v", l)
+			}
+			if l.agent == "t5" && (!strings.Contains(l.title, "Team 5") || !strings.Contains(l.title, "Checkout")) {
+				t.Fatalf("team alias: %+v", l)
+			}
+		}
+		slices.Sort(ids)
+		if !slices.Equal(ids, tc.want) {
+			t.Errorf("from %s got %v, want %v", tc.from, ids, tc.want)
+		}
+	}
+	for _, id := range []string{"orphan", "wrong", "gone", "stopped", "stopping"} {
+		if _, err := lookupLead(ctx, db, id); err == nil {
+			t.Errorf("allowed %s", id)
+		}
+	}
+	speaker, err := lookupLead(ctx, db, "t4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	changeLeads(t, db, "UPDATE teams SET deleted=true WHERE id='t4'", "UPDATE projects SET archived=true WHERE id='other'")
+	if _, err := messages(ctx, db, speaker, 1); err == nil {
+		t.Fatal("deleted team kept access")
+	}
+	if _, err := lookupLead(ctx, db, "other4"); err == nil {
+		t.Fatal("team in archived project kept access")
 	}
 }

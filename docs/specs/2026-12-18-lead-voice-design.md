@@ -1,4 +1,4 @@
-# Talking to Studio, repository and project leads
+# Talking to Studio, repository, project and team leads
 
 On 2026-12-18, the owner chose a conversational voice add-on for existing lead chats.
 The owner wants each lead to sound familiar and a handoff to sound like a different person.
@@ -34,11 +34,17 @@ The existing agent and its text conversation continue.
 
 ## Who can answer
 
+On 2026-12-19, the owner extended direct voice transfers to team leads in all four deployment modes.
+A running team lead appears by team number, name, project and repository.
+When several projects have the same team number, the voice asks which project the owner means.
+The page opens the new conversation once the incoming speaker is ready.
+
 | Speaker | Scope of the conversation |
 |---|---|
-| Studio lead | The lead can summarize accessible repositories and ask a specific repository or project lead for details. |
-| Repository lead | The lead can compare projects in that repository and ask one of their leads about its work. |
-| Project lead | The lead can explain the project's tasks, team conversations, tests and decisions. |
+| Studio lead | The owner can switch directly to any reachable repository, project or team lead. |
+| Repository lead | The owner can switch to a project or team lead in that repository. |
+| Project lead | The owner can switch to any running team lead in that project. |
+| Team lead | The owner can ask the team lead questions, send work or return to the previous speaker. |
 
 Studio checks the owner's access and the acting lead's authority for each lookup and action.
 The owner can check another lead’s state or send it work while keeping the current speaker.
@@ -51,11 +57,12 @@ Voice never types into a terminal or grants an approval.
 
 Studio keeps one voice for the Studio lead.
 It assigns repository voices in round-robin order from a repository list.
-It assigns project voices from a separate list with its own position.
+Project and team leads each have a separate rotation.
+The voice follows the team's stable identifier, even if its display name changes.
 The lists may overlap when the provider has few voices.
 The proposed default reserves the Studio voice whenever another voice is available.
 
-The server saves the provider and voice against the stable Studio, repository or project identity.
+The server saves the provider and voice against the stable Studio, repository, project or team identity.
 All chats for that identity share the assignment.
 The owner enables voice separately for each conversation.
 Changing the name, reopening the chat, replacing the agent or moving to another machine preserves the assignment.

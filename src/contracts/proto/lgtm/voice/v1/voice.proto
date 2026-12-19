@@ -119,7 +119,12 @@ message ToolCall {
   }
 }
 
-message ListLeads {}
+message ListLeads {
+  // Zero lists every reachable speaker. Team numbers are local to a project.
+  uint32 team_number = 1;
+  // Continue after the last lead reference from the same filtered list.
+  string after_ref = 2;
+}
 
 message GetStatus {
   string lead_ref = 1;

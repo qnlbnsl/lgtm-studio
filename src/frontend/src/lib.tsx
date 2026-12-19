@@ -117,8 +117,8 @@ export function parseRoute(): Route {
   const parts = path.split('/').filter(Boolean).map(decodeURIComponent);
   return { parts, query: new URLSearchParams(query), path: '/' + parts.join('/') };
 }
-export function go(path: string): void {
-  const target = href(path);
+export function go(path: string, { preserveLead = true } = {}): void {
+  const target = preserveLead ? href(path) : hashPath(path);
   if (location.hash === target) return;
   if (pendingLink?.from === location.hash) pendingLink.to = target;
   location.hash = target;

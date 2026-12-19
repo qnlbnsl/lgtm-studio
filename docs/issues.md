@@ -5795,3 +5795,12 @@ The change to `tools.proto` came with the Explorer role for import discovery, in
 What must hold: every change to a file of the link comes with a new reviewed revision in `src/contracts/testdata/link-frozen.json`.
 Where: `src/contracts/proto/lgtm/link/v1/tools.proto`, `src/contracts/testdata/link-frozen.json` and `src/contracts/freeze_test.go`.
 It does not block the move.
+
+## 2479. Voice could not switch to a team lead
+
+On 2026-12-19, a running team lead was absent from the voice directory.
+The server excluded team leads from calls and voice assignments.
+The website did not offer the microphone in a team conversation.
+Studio now includes a team's running lead within its project, repository and Studio scopes.
+The voice directory can look up a number across projects and continue beyond the first page.
+A transfer opens the team's conversation when its voice is ready.
