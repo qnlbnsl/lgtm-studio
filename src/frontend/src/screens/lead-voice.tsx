@@ -321,7 +321,12 @@ function Controls({ scope, agent, viewport, offered, dismiss, setLive }: Target 
   return <div ref={box} class="voice-float" role="region" aria-label={t('voice.title')}
     onKeyDown={(e) => { if (e.key === 'Escape' && !busy) dismiss(); }}>
     {evidence && <Evidence key={evidence.proposalId} scope={scope} source={evidence} close={() => show(undefined)} />}
-    {error && <div class="voice-note" role="alert">{error}</div>}
+    {error && <div class="voice-note" role="alert">
+      <span>{error}</span>
+      <button type="button" class="icon-btn sm" aria-label={t('voice.dismiss_error')} onClick={() => warn('')}>
+        <Icon name="x" size={14} />
+      </button>
+    </div>}
     {busy ? <div class={cx('voice-bar', connecting && 'connecting')}>
       <span class="voice-wave" aria-hidden="true"><i /><i /><i /><i /><i /></span>
       <button type="button" class="voice-who truncate" onClick={() => speaker && showLead(speaker.id)}>{speaker?.name ?? agent.name}</button>

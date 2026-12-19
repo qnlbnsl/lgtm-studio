@@ -8,21 +8,29 @@ const details = { mediaTypes: ['audio'], isMainFrame: true, requestingUrl: url }
 
 function fixture(local = false, macMedia, onPrompt) {
   let request, check, prompted = 0, address = url, allow = true;
-  const webContents = { getURL: () => address };
+  const handlers = new Map();
+  const webContents = Object.assign(new EventEmitter(), {
+    mainFrame: { url }, getURL: () => address,
+    ipc: { handle: (name, handler) => handlers.set(name, handler) },
+  });
   let focused = true;
   const primary = Object.assign(new EventEmitter(), { webContents, isDestroyed: () => false, isFocused: () => focused });
   const session = {
     setPermissionRequestHandler(handler) { request = handler; },
     setPermissionCheckHandler(handler) { check = handler; },
   };
-  limitPermissions(session, () => primary, u => u === url,
+  const attach = limitPermissions(session, () => primary, u => u === url,
     { showMessageBox: async () => { prompted++; onPrompt?.(); return { response: allow ? 1 : 0 }; } }, local, macMedia);
+  if (macMedia) attach(webContents);
   return {
+    prepare: (senderFrame = webContents.mainFrame) => handlers.get('studio:microphone')({ senderFrame }),
+    finish: () => handlers.get('studio:microphone-finished')({ senderFrame: webContents.mainFrame }),
+    navigate: () => webContents.emit('did-start-navigation', { isMainFrame: true, isSameDocument: false }),
     ask: (d = details, p = 'media', w = webContents) => new Promise(resolve => request(w, p, resolve, d)),
-    check: () => check(webContents, 'media', url, details),
+    check: (change = {}) => check(webContents, 'media', url, { ...details, mediaType: 'audio', ...change }),
     decline: () => { allow = false; },
     leave: () => { address = 'https://elsewhere.example.org'; },
-    focus: value => { focused = value; if (value) primary.emit('focus'); },
+    focus: value => { focused = value; if (value) primary.emit('focus'); else webContents.emit('blur'); },
     prompts: () => prompted,
   };
 }
@@ -64,7 +72,7 @@ test('a system denial or restriction cannot be overridden by the Studio prompt',
       askForMediaAccess: async () => false,
     });
     assert.equal(await f.ask(), false);
-    assert.equal(f.prompts(), 2);
+    assert.equal(f.prompts(), status === 'not-determined' ? 1 : 2);
   }
 });
 
@@ -89,4 +97,54 @@ test('no other origin, frame, window, camera or display can prompt for voice acc
   assert.equal(await f.ask(details, 'clipboard-sanitized-write'), false);
   assert.equal(await fixture(true).ask(details, 'clipboard-sanitized-write'), true);
   assert.equal(f.prompts(), 0);
+});
+
+test('a connected Mac can prompt before Chromium checks audio and approves only one capture', async () => {
+  const requests = [];
+  const f = fixture(false, {
+    getMediaAccessStatus: () => 'not-determined',
+    async askForMediaAccess(kind) { requests.push(kind); return true; },
+  });
+  assert.equal(f.check(), false);
+  assert.equal(await f.prepare({ url }), 'unavailable');
+  assert.equal(f.prompts(), 0);
+  assert.equal(await f.prepare(), 'granted');
+  assert.deepEqual(requests, ['microphone']);
+  assert.equal(f.check(), true);
+  assert.equal(f.check({ mediaType: 'video' }), false);
+  assert.equal(f.check({ isMainFrame: false }), false);
+  assert.equal(f.check({ requestingUrl: 'https://elsewhere.example.org' }), false);
+  assert.equal(await f.ask({ ...details, mediaTypes: ['video'] }), false);
+  assert.equal(await f.ask(), true);
+  assert.equal(f.prompts(), 1);
+  assert.equal(f.check(), false);
+  f.decline();
+  assert.equal(await f.ask(), false);
+});
+
+test('unused microphone approval ends on completion, navigation or loss of focus', async () => {
+  const f = fixture(false, { getMediaAccessStatus: () => 'granted' });
+  assert.equal(await f.prepare(), 'granted');
+  f.finish();
+  assert.equal(f.check(), false);
+  assert.equal(await f.prepare(), 'granted');
+  f.navigate();
+  assert.equal(f.check(), false);
+  assert.equal(await f.prepare(), 'granted');
+  f.focus(false);
+  assert.equal(await f.prepare(), 'focus');
+  f.focus(true);
+  assert.equal(f.check(), false);
+  assert.equal(f.prompts(), 3);
+});
+
+test('a canceled Studio prompt, a Mac restriction and a denial are distinct', async () => {
+  const f = fixture(false, { getMediaAccessStatus: () => 'denied' });
+  f.decline();
+  assert.equal(await f.prepare(), 'canceled');
+  for (const status of ['denied', 'restricted']) {
+    const g = fixture(false, { getMediaAccessStatus: () => status });
+    assert.equal(await g.prepare(), status);
+    assert.equal(g.check(), false);
+  }
 });

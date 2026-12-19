@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 import { attachConnect } from './connect.mjs';
 
-function fixture(available = true) {
+function fixture(available = true, media = {}) {
   const local = 'http://127.0.0.1:45678/';
   const frame = { url: local };
   let open, window, fetches = 0;
   const isolated = {
-    setPermissionCheckHandler() {}, setPermissionRequestHandler() {},
+    setPermissionCheckHandler(handler) { this.check = handler; }, setPermissionRequestHandler() {},
     async clearData() {},
     async fetch(url, options) {
       fetches++;
@@ -26,15 +28,21 @@ function fixture(available = true) {
     constructor({ webPreferences }) {
       super();
       this.preferences = webPreferences;
-      this.webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler() {}, getURL: () => this.url });
+      const handlers = new Map();
+      this.webContents = Object.assign(new EventEmitter(), {
+        setWindowOpenHandler() {}, getURL: () => this.url,
+        ipc: { handle: (name, handler) => handlers.set(name, handler) },
+        invoke: name => handlers.get(name)({ senderFrame: this.webContents.mainFrame }),
+      });
       window = this;
     }
     isDestroyed() { return false; }
-    loadURL(url) { this.url = url; }
+    isFocused() { return true; }
+    loadURL(url) { this.url = url; this.webContents.mainFrame = { url }; }
     show() {}
     destroy() { this.emit('closed'); }
   }
-  attachConnect(primary, { BrowserWindow, attachBrowser(child, matches) {
+  attachConnect(primary, { ...media, BrowserWindow, attachBrowser(child, matches) {
     assert.equal(child, window);
     assert.equal(matches(local), false);
     assert.equal(matches('https://studio.example.org/design'), true);
@@ -69,4 +77,39 @@ test('a server without Studio discovery does not replace Personal', async () => 
   assert.equal(await f.connect('https://studio.example.org/'), false);
   assert.equal(f.calls(), 1);
   assert.equal(f.child(), undefined);
+});
+
+test('the connected Mac preload reaches the isolated server window for voice consent', async () => {
+  const prompts = [];
+  const f = fixture(true, {
+    dialog: { async showMessageBox(win, options) {
+      assert.equal(win, f.child());
+      prompts.push(options.detail);
+      return { response: 1 };
+    } },
+    macMedia: {
+      getMediaAccessStatus: () => 'not-determined',
+      async askForMediaAccess(kind) { prompts.push(kind); return true; },
+    },
+  });
+  const url = 'https://studio.example.org/';
+  assert.equal(await f.connect(url), true);
+  const win = f.child();
+  const page = {};
+  runInNewContext(readFileSync(win.preferences.preload, 'utf8'), {
+    process: { isMainFrame: true, platform: 'darwin' }, isSecureContext: true, location: new URL(url),
+    require: () => ({
+      contextBridge: { exposeInMainWorld: (key, value) => { page[key] = value; } },
+      ipcRenderer: { invoke: win.webContents.invoke },
+    }),
+  });
+  assert.equal(page.studioConnect, undefined);
+  const check = () => f.isolated.check(win.webContents, 'media', url,
+    { isMainFrame: true, requestingUrl: url, mediaType: 'audio' });
+  assert.equal(check(), false);
+  assert.equal(await page.studioVoice.requestMicrophone(), 'granted');
+  assert.deepEqual(prompts, ['https://studio.example.org', 'microphone']);
+  assert.equal(check(), true);
+  await page.studioVoice.finish();
+  assert.equal(check(), false);
 });

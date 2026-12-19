@@ -23,7 +23,7 @@ const macMedia = process.platform === 'darwin' ? systemPreferences : undefined;
 const stopping = new AbortController();
 const access = createBrowserAccess({ dataDirectory: () => app.getPath('userData'), dialog, chromeTabs, watchChrome, runChrome, runGuest });
 let debug, settings, tray, primary, loading, service, ready = false;
-let startup;
+let startup, attachMicrophone;
 
 /** True for an address of the website itself. */
 const ownAddress = (address) => {
@@ -95,6 +95,7 @@ function createWindow(show) {
   debug.attach(win);
   attachBrowser(win, { WebContentsView, session, clipboard, access, connected: ['client', 'dedicated'].includes(settings.profile) }, ownAddress, blocked);
   primary = win;
+  attachMicrophone(win.webContents);
   tray.track(win);
   const contents = win.webContents;
   guardStudioNavigation(contents, {
@@ -220,7 +221,7 @@ async function start() {
   }
   stopping.signal.throwIfAborted();
   trustOwnCertificate(ses, verifyLocal);
-  limitPermissions(ses, () => primary, ownAddress, dialog, true, macMedia);
+  attachMicrophone = limitPermissions(ses, () => primary, ownAddress, dialog, true, macMedia);
   ready = true;
   createWindow(!loading || loading.isVisible());
   loading?.destroy();

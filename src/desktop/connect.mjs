@@ -20,7 +20,7 @@ export function attachConnect(win, { BrowserWindow, session, shell, dialog, macM
     opening = true;
     const matches = url => { try { return new URL(url).origin === target.origin; } catch { return false; } };
     const isolated = session.fromPartition('studio-connect-' + randomUUID(), { cache: false });
-    limitPermissions(isolated, () => remote, matches, dialog, false, macMedia);
+    const attachMicrophone = limitPermissions(isolated, () => remote, matches, dialog, false, macMedia);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
     let window;
@@ -36,6 +36,7 @@ export function attachConnect(win, { BrowserWindow, session, shell, dialog, macM
         webPreferences: { session: isolated, preload: join(import.meta.dirname, 'connected-browser.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, devTools: false },
       });
       const child = window.webContents;
+      attachMicrophone(child);
       const guard = contents => contents.on('page-title-updated', event => event.preventDefault());
       guard(child);
       attachBrowser(window, matches, target);

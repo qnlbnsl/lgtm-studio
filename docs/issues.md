@@ -5759,3 +5759,18 @@ They also cover checking the matching saved revision in Studio when local Chromi
 An unsaved page still needs local browser evidence or a later check of its saved version.
 
 Where: `src/server/internal/board/teams.go` and `src/server/internal/teams/roles/shipped/`.
+
+## 2478. Voice could report a blocked microphone before the Mac showed a prompt
+
+On 2026-12-19, the connected Mac app showed a permission error without either consent prompt.
+Studio was missing from the microphone list in System Settings.
+The website treated every permission failure during capture as a system denial.
+The desktop waited for a capture request before asking for consent.
+
+The updated website asks the Mac app for consent when the voice provider is ready.
+The desktop checks the focused page and asks macOS directly after Studio consent.
+Only a confirmed macOS denial sends the user to System Settings.
+The close button dismisses the error and leaves the voice controls open.
+
+The connected window and website tests simulate consent.
+Verification on an installed Mac with the updated server website remains open.
