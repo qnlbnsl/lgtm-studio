@@ -278,7 +278,8 @@ function RecentWork({ groups, highlights, onPick, onHighlights, onBoard }: {
 }) {
   const row = (change: WorkGroup['changes'][number], i: number) => <Row key={change.path + i}
     onPick={change.itemId || change.areaId ? () => onPick(change.itemId || change.areaId) : undefined}
-    lead={<span class={cx('tag', 'arch-change', change.change)}>{change.change}</span>} title={<span class="mono">{change.path}</span>} />;
+    lead={<span class={cx('tag', 'arch-change', change.change)}>{change.change}</span>} title={<span class="mono">{change.path}</span>}
+    sub={highlights && change.note ? <span data-change-note="">{change.note}</span> : undefined} />;
   const onBoardable = groups.some((group) => group.changes.some((change) => change.itemId));
   return <>
     {(onBoard || onHighlights) && groups.length > 0 && <div class="arch-recent-tools">

@@ -177,7 +177,7 @@ export interface Connection {
 }
 export interface ConnectionPage { connections: Connection[]; total: number; from: Card; to: Card }
 export interface Hit { card: Card; boardId: string; breadcrumbs: Crumb[] }
-export interface Change { itemId: string; path: string; change: string; areaId: string; taskId: string }
+export interface Change { itemId: string; path: string; change: string; areaId: string; taskId: string; note: string }
 /** A task of a team that explains recent changes, as the task's own record says. */
 export interface Work { taskId: string; label: string; title: string; asked: string; done: string; commits: string[]; changes: number }
 // The messages that only pass through are kept loose: a fixture file holds them in their JSON form.
@@ -221,7 +221,7 @@ export interface GraphMeta {
   id: string; repositoryId: string; jobId: string; createdAt: number; revision: string; agentReviewed: boolean;
   dirty?: boolean; dirtyFiles?: number; checkout?: unknown; clientId: string; clientName: string;
   /** The files that changed since the graph before this one, each with the task whose recorded commit touched it. */
-  changes?: { path: string; change: string; task?: string }[];
+  changes?: { path: string; change: string; task?: string; note?: string }[];
   /** The tasks of the teams that explain changes, newest first. */
   work?: Omit<Work, 'changes'>[];
   /** The name of the product, when the model's own title does not fit the repository. */
@@ -232,7 +232,7 @@ export interface GraphMeta {
 
 // ---- the computed graph ------------------------------------------------------------------------
 
-interface Node extends ModelNode { chain: string[]; kids: string[]; corrected: boolean; files: number; allLines: number; changed: number; found: number; note: number }
+interface Node extends ModelNode { chain: string[]; kids: string[]; corrected: boolean; files: number; allLines: number; changed: number; found: number; note: number; changeNote: string }
 
 const dirOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 const commonDir = (paths: string[]): string => {
@@ -296,7 +296,7 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
   const nodes = new Map<string, Node>();
   // A store and an external are satellites, as on the real server: they hang on the system, they are never among
   // the cards of a board, and they appear beside a board as something that its cards use.
-  for (const node of withFolders(model.nodes)) nodes.set(node.id, { ...node, ...(isSatellite(node) && { parent: ROOT }), chain: [], kids: [], corrected: false, files: 0, allLines: 0, changed: 0, found: 0, note: -1 });
+  for (const node of withFolders(model.nodes)) nodes.set(node.id, { ...node, ...(isSatellite(node) && { parent: ROOT }), chain: [], kids: [], corrected: false, files: 0, allLines: 0, changed: 0, found: 0, note: -1, changeNote: '' });
   const title = meta.title ?? model.title;
   nodes.get(ROOT)!.label = title;
   let edges: ModelEdge[] = model.edges.filter((edge) => nodes.has(edge.from) && nodes.has(edge.to));
@@ -361,9 +361,12 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
     const file = nodes.get('f:' + change.path);
     const area = file?.chain.find((id) => nodes.get(id)!.kind === Kind.AREA) ?? '';
     const task = taskOf(change);
-    return { itemId: file?.id ?? '', path: change.path, change: change.change, areaId: area, taskId: task >= 0 ? work[task]!.taskId : '' };
+    // Only a card that changed through a task carries a note, the one that the agent wrote for it. No other sentence takes its place.
+    const note = task >= 0 && file ? change.note ?? '' : '';
+    if (file && note) file.changeNote = note;
+    return { itemId: file?.id ?? '', path: change.path, change: change.change, areaId: area, taskId: task >= 0 ? work[task]!.taskId : '', note };
   });
-  // Each item carries the note of the newest task that changed a file inside it. The work comes newest first.
+  // Each item names the newest task that changed a file inside it. The work comes newest first.
   for (const change of changes) {
     const task = work.findIndex((w) => w.taskId === change.taskId);
     if (task < 0) continue;
@@ -406,7 +409,7 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
     files: node.files, lines: node.kind === Kind.FILE ? node.lines ?? 0 : node.allLines, entryPoint: !!node.entry, changed: node.changed,
     findings: node.found, corrected: node.corrected, detailKind: node.detailKind ?? '', line: node.line ?? 0, process: processLabel(node), technical: node.technical ?? '',
     planned: !!meta.blueprint,
-    changeNote: node.note >= 0 ? work[node.note]!.done : '', changeTaskId: node.note >= 0 ? work[node.note]!.taskId : '',
+    changeNote: node.changeNote, changeTaskId: node.note >= 0 ? work[node.note]!.taskId : '',
   });
   const crumbs = (node: Node): Crumb[] => [...node.chain].reverse().map((id) => { const at = nodes.get(id)!; return { id, label: at.label, kind: at.kind }; });
   const fileOf = (node: Node): Node | undefined => node.chain.map((id) => nodes.get(id)!).find((at) => at.kind === Kind.FILE);
