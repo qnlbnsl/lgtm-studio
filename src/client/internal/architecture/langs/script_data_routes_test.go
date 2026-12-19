@@ -238,7 +238,7 @@ export const nightly = onSchedule('every day 03:00', clean);
 	if orders := wantEndpoint(t, facts, "http", "GET", "/orders"); orders.Mount != "app" {
 		t.Errorf("the route of the served application is mounted on %q", orders.Mount)
 	}
-	wantMount(t, facts, "app", "/api", architecture.MountLocal)
+	wantMount(t, facts, "app", "/api", architecture.MountDefault)
 	noEndpoint(t, facts, "POST", "/nightly")
 
 	plain := analyze(t, "src/server.ts", `const onCall = (x) => x;

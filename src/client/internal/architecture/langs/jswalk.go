@@ -709,11 +709,25 @@ func (s *jsScan) receiverClass(name string) int {
 	return rcUnknown
 }
 
+// exportsName reports whether the file exports a definition of a name.
+func (s *jsScan) exportsName(name string) bool {
+	if s.exported[name] {
+		return true
+	}
+	for _, sym := range s.syms {
+		if sym.Name == name && sym.Exported && sym.Kind != "method" {
+			return true
+		}
+	}
+	return false
+}
+
 // mountOf returns the name under which another file can mount the routes of a receiver.
 func (s *jsScan) mountOf(name string) string {
 	if s.apps[name] {
-		if s.served[name] {
-			// Firebase serves the application under the name of a function.
+		if s.served[name] || s.exportsName(name) {
+			// Firebase serves the application under the name of a function, in this file or in a
+			// file that imports it.
 			return name
 		}
 		return ""

@@ -608,7 +608,8 @@ func (s *jsScan) firebaseFunction(i int, word string) {
 	if last.end != last.start+1 || s.kind(last.start) != tkIdent {
 		return
 	}
-	app, imp := s.text(last.start), architecture.MountLocal
+	// An application of this file takes the prefix only for its own routes.
+	app, imp := s.text(last.start), architecture.MountDefault
 	if binding, ok := s.locals[app]; ok {
 		// The other file knows the application by the name that it exports.
 		imp, app = int(binding.imp), defaultMount

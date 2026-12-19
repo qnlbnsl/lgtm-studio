@@ -576,3 +576,54 @@ events:
 		{"linked", "", "", ""},
 	})
 }
+
+// TestARequestMeetsAnExpressAppThatFirebaseServesFromAnotherFile checks, at the scan, an Express
+// application that one file exports, by default or by name, and that the functions file serves
+// with onRequest: its routes answer under the function's name. A request without that name meets
+// nothing, and an exported application that nothing serves keeps its own addresses.
+func TestARequestMeetsAnExpressAppThatFirebaseServesFromAnotherFile(t *testing.T) {
+	root := smallCheckout(t, map[string]string{
+		"web/package.json": `{"name": "shop-web", "private": true}`,
+		"web/src/api.ts": `export async function item(id: string) { return fetch(` + "`/api/items/${id}`" + `); }
+export async function stats() { return fetch("/adminApi/stats"); }
+export async function bare(id: string) { return fetch(` + "`/items/${id}`" + `); }
+export async function health() { return fetch("/health"); }
+`,
+		"functions/package.json": `{"name": "functions", "private": true, "dependencies": {"firebase-functions": "6.0.0", "express": "5.0.0"}}`,
+		"functions/src/app.ts": `import express from "express";
+
+const app = express();
+app.get("/items/:id", getItem);
+
+export function getItem(req, res) { res.json({}); }
+
+export default app;
+`,
+		"functions/src/admin.ts": `import express from "express";
+
+export const admin = express();
+admin.get("/stats", (req, res) => res.json({}));
+`,
+		"functions/src/index.ts": `import { onRequest } from "firebase-functions/v2/https";
+import app from "./app";
+import { admin } from "./admin";
+
+export const api = onRequest(app);
+export const adminApi = onRequest({ region: "europe-west1" }, admin);
+`,
+		"server/package.json": `{"name": "server", "private": true, "dependencies": {"express": "5.0.0"}}`,
+		"server/src/app.ts": `import express from "express";
+
+export const app = express();
+app.get("/health", (req, res) => res.send("ok"));
+app.listen(3000);
+`,
+	})
+	scan := scanFixture(t, root, Options{})
+	wantJoins(t, scan, []struct{ symbol, id, path, match string }{
+		{"item", "http GET /api/items/:x", "functions/src/app.ts", matchPattern},
+		{"stats", "http GET /adminApi/stats", "functions/src/admin.ts", matchExact},
+		{"bare", "", "", ""},
+		{"health", "http GET /health", "server/src/app.ts", matchExact},
+	})
+}
