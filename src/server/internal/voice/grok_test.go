@@ -15,7 +15,7 @@ func configuredGrok(t *testing.T) codec {
 		{Name: "get_status", Description: "Read progress.", InputSchemaJson: `{"type":"object","properties":{"lead_ref":{"type":"string"}}}`},
 	}}
 	out, err := c.encode(&v.HostFrame{Payload: &v.HostFrame_Configure{Configure: config}})
-	if err != nil || len(out) != 1 || out[0]["type"] != "session.update" {
+	if err != nil || len(out) != 2 || out[0]["type"] != "session.update" || out[1]["item"].(packet)["type"] != "force_message" {
 		t.Fatal(out, err)
 	}
 	raw, _ := json.Marshal(out)

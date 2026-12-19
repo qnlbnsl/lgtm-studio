@@ -2,6 +2,7 @@ package voice
 
 import (
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -56,7 +57,7 @@ func TestBridgeLocalCall(t *testing.T) {
 	}
 	browser, page := pair(t)
 	provider, upstream := providerPair(t)
-	c := &call{db: db, tools: newTools(speaker, ""), page: page, upstream: upstream, voice: "marin", voices: []string{"marin"}, codec: newLive(), active: func(context.Context) bool { return true }}
+	c := &call{db: db, handsFree: true, tools: newTools(speaker, ""), page: page, upstream: upstream, voice: "marin", voices: []string{"marin"}, codec: newLive(), active: func(context.Context) bool { return true }}
 	done := make(chan error, 1)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -77,7 +78,7 @@ func TestBridgeLocalCall(t *testing.T) {
 	readProvider := func(want string) {
 		t.Helper()
 		var got packet
-		if err := websocket.JSON.Receive(provider, &got); err != nil || got["type"] != want {
+		if err := json.NewDecoder(provider).Decode(&got); err != nil || got["type"] != want {
 			t.Fatalf("%s: %v, %v", want, got, err)
 		}
 	}
@@ -105,17 +106,40 @@ func TestBridgeLocalCall(t *testing.T) {
 	if !readPage().GetInterrupt() || readPage().GetCaption().Final {
 		t.Fatal("partial transcript")
 	}
-	websocket.Message.Send(provider, `{"type":"session.delegation.created","offset_ms":4400,"delegation":{"target":"client","id":"q"}}`)
-	if !readPage().GetCaption().Final {
-		t.Fatal("missing final")
-	}
+	websocket.Message.Send(provider, `{"type":"response.event","event":{"type":"response.output_item.done","item":{"type":"function_call","call_id":"check","name":"consult_lead","arguments":"{\"lead_ref\":\"current\",\"question\":\"Did the build pass?\"}"}}}`)
 	proposal := readPage().GetProposal()
-	if proposal.GetText() != "Please ask the lead whether the build passed" || proposal.GetAgentId() != "global" || proposal.ProposalId == "" {
+	if proposal.GetKind() != "ask_lead" || proposal.GetText() != voiceQuestion("Did the build pass?") || proposal.GetAgentId() != "global" {
 		t.Fatal(proposal)
 	}
-	readProvider("session.commentary.append")
-	sendBrowser(&web.VoiceInput{Payload: &web.VoiceInput_Receipt{Receipt: &web.VoiceReceipt{ProposalId: proposal.ProposalId, Accepted: false}}})
-	readProvider("session.commentary.append")
+	changeLeads(t, db,
+		"INSERT INTO thread_items(agent_id,number,turn,kind,text) VALUES ('global',1,1,'agent','Voice answer: old')",
+		"INSERT INTO thread_items(agent_id,number,turn,kind,text) VALUES ('global',2,2,'user','"+strings.ReplaceAll(proposal.Text, "'", "''")+"')",
+		"INSERT INTO thread_items(agent_id,number,turn,kind,text) VALUES ('global',3,2,'agent','Unrelated update'),('global',4,3,'agent','Voice answer: wrong turn'),('global',5,2,'agent','Voice answer: Tests passed.')")
+	sendBrowser(&web.VoiceInput{Payload: &web.VoiceInput_Receipt{Receipt: &web.VoiceReceipt{ProposalId: proposal.ProposalId, Accepted: true, QuestionItem: 2}}})
+	var result struct{ Item struct{ Output string } }
+	if err := websocket.JSON.Receive(provider, &result); err != nil || !strings.Contains(result.Item.Output, "Tests passed.") || strings.Contains(result.Item.Output, "wrong turn") || strings.Contains(result.Item.Output, `"old"`) {
+		t.Fatal(result, err)
+	}
+	readProvider("response.create")
+	// A follow-up function without another spoken request cannot dispatch work.
+	sendWork := func(id string) {
+		websocket.Message.Send(provider, `{"type":"response.event","event":{"type":"response.output_item.done","item":{"type":"function_call","call_id":"`+id+`","name":"send_instruction","arguments":"{\"lead_ref\":\"current\",\"text\":\"Fix the build\"}"}}}`)
+	}
+	sendWork("reject")
+	readProvider("response.item.create")
+	readProvider("response.create")
+	websocket.Message.Send(provider, `{"type":"session.input_transcript.delta","delta":"Fix the build","start_ms":9000,"end_ms":9600}`)
+	if readPage().GetCaption() == nil {
+		t.Fatal("no spoken request")
+	}
+	sendWork("work")
+	work := readPage().GetProposal()
+	if work.GetKind() != "dispatch_work" || work.GetAgentId() != "global" || work.GetText() != "Fix the build" {
+		t.Fatal(work)
+	}
+	sendBrowser(&web.VoiceInput{Payload: &web.VoiceInput_Receipt{Receipt: &web.VoiceReceipt{ProposalId: work.ProposalId, Accepted: true}}})
+	readProvider("response.item.create")
+	readProvider("response.create")
 	sendBrowser(&web.VoiceInput{Payload: &web.VoiceInput_End{End: true}})
 	select {
 	case e := <-done:

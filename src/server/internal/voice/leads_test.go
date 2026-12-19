@@ -44,7 +44,7 @@ func leadStore(t *testing.T) *store.Store {
 		"CREATE TABLE agents (id text PRIMARY KEY, role text, project_id text, chat_id text, state text DEFAULT 'idle', start_id text DEFAULT 'run', machine_id text DEFAULT 'm', chat_retired boolean DEFAULT false, architecture_chat boolean DEFAULT false)",
 		"CREATE TABLE chats (id text PRIMARY KEY, agent_id text, title text, scope text, repository_id text, project_id text, skills_level text DEFAULT '', pull_review text DEFAULT '', architecture_repository_id text, promoted_project_id text, promotion_id text)",
 		"CREATE TABLE agent_stop_intents (machine_id text, agent_id text, start_id text)",
-		"CREATE TABLE thread_items (agent_id text, number integer, kind text, text text, terminal_turn_id text, origin text, delivery text, request_id text)",
+		"CREATE TABLE thread_items (agent_id text, number integer, turn integer, kind text, text text, terminal_turn_id text, origin text, delivery text, request_id text)",
 		"INSERT INTO machines VALUES ('m','approved')",
 		"INSERT INTO link_connections VALUES ('m')",
 		"INSERT INTO repositories(id,name) VALUES ('one','First'), ('two','Second')",
@@ -159,7 +159,7 @@ func TestVoiceMessageExcerpts(t *testing.T) {
 		t.Fatal(err)
 	}
 	changeLeads(t, db, "INSERT INTO thread_items(agent_id,number,kind,text) VALUES ('repo',1,'user','Old'),('repo',2,'user','Question'),('repo',3,'agent','"+strings.Repeat("é", 3000)+"'),('repo',4,'tool','secret'),('peer',1,'agent','unrelated')",
-		"INSERT INTO thread_items VALUES ('repo',5,'user','terminal','turn',NULL,NULL,NULL),('repo',6,'user','notice',NULL,'notice',NULL,NULL),('repo',7,'user','unsent',NULL,NULL,'not_delivered',NULL)")
+		"INSERT INTO thread_items(agent_id,number,kind,text,terminal_turn_id,origin,delivery,request_id) VALUES ('repo',5,'user','terminal','turn',NULL,NULL,NULL),('repo',6,'user','notice',NULL,'notice',NULL,NULL),('repo',7,'user','unsent',NULL,NULL,'not_delivered',NULL)")
 	items, err := messages(ctx, db, source, 2)
 	if err != nil || len(items) != 2 || items[0] != (excerpt{"2", "user", "Question"}) || items[1].number != "3" || items[1].role != "agent" || !strings.HasSuffix(items[1].text, "…") {
 		t.Fatalf("unexpected excerpts: %v %v", items, err)

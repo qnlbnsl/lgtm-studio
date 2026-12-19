@@ -1016,6 +1016,7 @@ type ToolCall struct {
 	//	*ToolCall_SendInstruction
 	//	*ToolCall_Handoff
 	//	*ToolCall_ReturnToLead
+	//	*ToolCall_EndCall
 	Tool          isToolCall_Tool `protobuf_oneof:"tool"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1137,6 +1138,15 @@ func (x *ToolCall) GetReturnToLead() *ReturnToLead {
 	return nil
 }
 
+func (x *ToolCall) GetEndCall() *EndCall {
+	if x != nil {
+		if x, ok := x.Tool.(*ToolCall_EndCall); ok {
+			return x.EndCall
+		}
+	}
+	return nil
+}
+
 type isToolCall_Tool interface {
 	isToolCall_Tool()
 }
@@ -1173,6 +1183,10 @@ type ToolCall_ReturnToLead struct {
 	ReturnToLead *ReturnToLead `protobuf:"bytes,9,opt,name=return_to_lead,json=returnToLead,proto3,oneof"`
 }
 
+type ToolCall_EndCall struct {
+	EndCall *EndCall `protobuf:"bytes,10,opt,name=end_call,json=endCall,proto3,oneof"`
+}
+
 func (*ToolCall_ListLeads) isToolCall_Tool() {}
 
 func (*ToolCall_GetStatus) isToolCall_Tool() {}
@@ -1188,6 +1202,8 @@ func (*ToolCall_SendInstruction) isToolCall_Tool() {}
 func (*ToolCall_Handoff) isToolCall_Tool() {}
 
 func (*ToolCall_ReturnToLead) isToolCall_Tool() {}
+
+func (*ToolCall_EndCall) isToolCall_Tool() {}
 
 type ListLeads struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1549,6 +1565,42 @@ func (*ReturnToLead) Descriptor() ([]byte, []int) {
 	return file_lgtm_voice_v1_voice_proto_rawDescGZIP(), []int{21}
 }
 
+type EndCall struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EndCall) Reset() {
+	*x = EndCall{}
+	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EndCall) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EndCall) ProtoMessage() {}
+
+func (x *EndCall) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EndCall.ProtoReflect.Descriptor instead.
+func (*EndCall) Descriptor() ([]byte, []int) {
+	return file_lgtm_voice_v1_voice_proto_rawDescGZIP(), []int{22}
+}
+
 type ToolResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Echo the request identifier of the tool call or delegation.
@@ -1565,7 +1617,7 @@ type ToolResult struct {
 
 func (x *ToolResult) Reset() {
 	*x = ToolResult{}
-	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[22]
+	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1577,7 +1629,7 @@ func (x *ToolResult) String() string {
 func (*ToolResult) ProtoMessage() {}
 
 func (x *ToolResult) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[22]
+	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1590,7 +1642,7 @@ func (x *ToolResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolResult.ProtoReflect.Descriptor instead.
 func (*ToolResult) Descriptor() ([]byte, []int) {
-	return file_lgtm_voice_v1_voice_proto_rawDescGZIP(), []int{22}
+	return file_lgtm_voice_v1_voice_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ToolResult) GetRequestId() string {
@@ -1666,7 +1718,7 @@ type Answer struct {
 
 func (x *Answer) Reset() {
 	*x = Answer{}
-	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[23]
+	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1678,7 +1730,7 @@ func (x *Answer) String() string {
 func (*Answer) ProtoMessage() {}
 
 func (x *Answer) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[23]
+	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1691,7 +1743,7 @@ func (x *Answer) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Answer.ProtoReflect.Descriptor instead.
 func (*Answer) Descriptor() ([]byte, []int) {
-	return file_lgtm_voice_v1_voice_proto_rawDescGZIP(), []int{23}
+	return file_lgtm_voice_v1_voice_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *Answer) GetText() string {
@@ -1723,7 +1775,7 @@ type Reference struct {
 
 func (x *Reference) Reset() {
 	*x = Reference{}
-	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[24]
+	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1735,7 +1787,7 @@ func (x *Reference) String() string {
 func (*Reference) ProtoMessage() {}
 
 func (x *Reference) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[24]
+	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1748,7 +1800,7 @@ func (x *Reference) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Reference.ProtoReflect.Descriptor instead.
 func (*Reference) Descriptor() ([]byte, []int) {
-	return file_lgtm_voice_v1_voice_proto_rawDescGZIP(), []int{24}
+	return file_lgtm_voice_v1_voice_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *Reference) GetLabel() string {
@@ -1824,7 +1876,7 @@ type Receipt struct {
 
 func (x *Receipt) Reset() {
 	*x = Receipt{}
-	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[25]
+	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1836,7 +1888,7 @@ func (x *Receipt) String() string {
 func (*Receipt) ProtoMessage() {}
 
 func (x *Receipt) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[25]
+	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1849,7 +1901,7 @@ func (x *Receipt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Receipt.ProtoReflect.Descriptor instead.
 func (*Receipt) Descriptor() ([]byte, []int) {
-	return file_lgtm_voice_v1_voice_proto_rawDescGZIP(), []int{25}
+	return file_lgtm_voice_v1_voice_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *Receipt) GetMessageRef() string {
@@ -1870,7 +1922,7 @@ type Failure struct {
 
 func (x *Failure) Reset() {
 	*x = Failure{}
-	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[26]
+	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1882,7 +1934,7 @@ func (x *Failure) String() string {
 func (*Failure) ProtoMessage() {}
 
 func (x *Failure) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[26]
+	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1895,7 +1947,7 @@ func (x *Failure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Failure.ProtoReflect.Descriptor instead.
 func (*Failure) Descriptor() ([]byte, []int) {
-	return file_lgtm_voice_v1_voice_proto_rawDescGZIP(), []int{26}
+	return file_lgtm_voice_v1_voice_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *Failure) GetCode() string {
@@ -1920,7 +1972,7 @@ type Close struct {
 
 func (x *Close) Reset() {
 	*x = Close{}
-	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[27]
+	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1932,7 +1984,7 @@ func (x *Close) String() string {
 func (*Close) ProtoMessage() {}
 
 func (x *Close) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[27]
+	mi := &file_lgtm_voice_v1_voice_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1945,7 +1997,7 @@ func (x *Close) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Close.ProtoReflect.Descriptor instead.
 func (*Close) Descriptor() ([]byte, []int) {
-	return file_lgtm_voice_v1_voice_proto_rawDescGZIP(), []int{27}
+	return file_lgtm_voice_v1_voice_proto_rawDescGZIP(), []int{28}
 }
 
 var File_lgtm_voice_v1_voice_proto protoreflect.FileDescriptor
@@ -2029,7 +2081,7 @@ const file_lgtm_voice_v1_voice_proto_rawDesc = "" +
 	"Delegation\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12!\n" +
-	"\futterance_id\x18\x02 \x01(\tR\vutteranceId\"\xb3\x04\n" +
+	"\futterance_id\x18\x02 \x01(\tR\vutteranceId\"\xe8\x04\n" +
 	"\bToolCall\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x129\n" +
@@ -2042,7 +2094,9 @@ const file_lgtm_voice_v1_voice_proto_rawDesc = "" +
 	"\fconsult_lead\x18\x06 \x01(\v2\x1a.lgtm.voice.v1.ConsultLeadH\x00R\vconsultLead\x12K\n" +
 	"\x10send_instruction\x18\a \x01(\v2\x1e.lgtm.voice.v1.SendInstructionH\x00R\x0fsendInstruction\x122\n" +
 	"\ahandoff\x18\b \x01(\v2\x16.lgtm.voice.v1.HandoffH\x00R\ahandoff\x12C\n" +
-	"\x0ereturn_to_lead\x18\t \x01(\v2\x1b.lgtm.voice.v1.ReturnToLeadH\x00R\freturnToLeadB\x06\n" +
+	"\x0ereturn_to_lead\x18\t \x01(\v2\x1b.lgtm.voice.v1.ReturnToLeadH\x00R\freturnToLead\x123\n" +
+	"\bend_call\x18\n" +
+	" \x01(\v2\x16.lgtm.voice.v1.EndCallH\x00R\aendCallB\x06\n" +
 	"\x04tool\"\v\n" +
 	"\tListLeads\"&\n" +
 	"\tGetStatus\x12\x19\n" +
@@ -2062,7 +2116,8 @@ const file_lgtm_voice_v1_voice_proto_rawDesc = "" +
 	"\x04text\x18\x02 \x01(\tR\x04text\"$\n" +
 	"\aHandoff\x12\x19\n" +
 	"\blead_ref\x18\x01 \x01(\tR\aleadRef\"\x0e\n" +
-	"\fReturnToLead\"\xd1\x01\n" +
+	"\fReturnToLead\"\t\n" +
+	"\aEndCall\"\xd1\x01\n" +
 	"\n" +
 	"ToolResult\x12\x1d\n" +
 	"\n" +
@@ -2104,7 +2159,7 @@ func file_lgtm_voice_v1_voice_proto_rawDescGZIP() []byte {
 	return file_lgtm_voice_v1_voice_proto_rawDescData
 }
 
-var file_lgtm_voice_v1_voice_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_lgtm_voice_v1_voice_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
 var file_lgtm_voice_v1_voice_proto_goTypes = []any{
 	(*HostFrame)(nil),       // 0: lgtm.voice.v1.HostFrame
 	(*ProviderFrame)(nil),   // 1: lgtm.voice.v1.ProviderFrame
@@ -2128,27 +2183,28 @@ var file_lgtm_voice_v1_voice_proto_goTypes = []any{
 	(*SendInstruction)(nil), // 19: lgtm.voice.v1.SendInstruction
 	(*Handoff)(nil),         // 20: lgtm.voice.v1.Handoff
 	(*ReturnToLead)(nil),    // 21: lgtm.voice.v1.ReturnToLead
-	(*ToolResult)(nil),      // 22: lgtm.voice.v1.ToolResult
-	(*Answer)(nil),          // 23: lgtm.voice.v1.Answer
-	(*Reference)(nil),       // 24: lgtm.voice.v1.Reference
-	(*Receipt)(nil),         // 25: lgtm.voice.v1.Receipt
-	(*Failure)(nil),         // 26: lgtm.voice.v1.Failure
-	(*Close)(nil),           // 27: lgtm.voice.v1.Close
+	(*EndCall)(nil),         // 22: lgtm.voice.v1.EndCall
+	(*ToolResult)(nil),      // 23: lgtm.voice.v1.ToolResult
+	(*Answer)(nil),          // 24: lgtm.voice.v1.Answer
+	(*Reference)(nil),       // 25: lgtm.voice.v1.Reference
+	(*Receipt)(nil),         // 26: lgtm.voice.v1.Receipt
+	(*Failure)(nil),         // 27: lgtm.voice.v1.Failure
+	(*Close)(nil),           // 28: lgtm.voice.v1.Close
 }
 var file_lgtm_voice_v1_voice_proto_depIdxs = []int32{
 	2,  // 0: lgtm.voice.v1.HostFrame.hello:type_name -> lgtm.voice.v1.Hello
 	5,  // 1: lgtm.voice.v1.HostFrame.configure:type_name -> lgtm.voice.v1.Configure
 	8,  // 2: lgtm.voice.v1.HostFrame.audio:type_name -> lgtm.voice.v1.InputAudio
 	10, // 3: lgtm.voice.v1.HostFrame.interrupt:type_name -> lgtm.voice.v1.Interrupt
-	22, // 4: lgtm.voice.v1.HostFrame.result:type_name -> lgtm.voice.v1.ToolResult
-	27, // 5: lgtm.voice.v1.HostFrame.close:type_name -> lgtm.voice.v1.Close
+	23, // 4: lgtm.voice.v1.HostFrame.result:type_name -> lgtm.voice.v1.ToolResult
+	28, // 5: lgtm.voice.v1.HostFrame.close:type_name -> lgtm.voice.v1.Close
 	4,  // 6: lgtm.voice.v1.ProviderFrame.capabilities:type_name -> lgtm.voice.v1.Capabilities
 	9,  // 7: lgtm.voice.v1.ProviderFrame.audio:type_name -> lgtm.voice.v1.OutputAudio
 	11, // 8: lgtm.voice.v1.ProviderFrame.transcript:type_name -> lgtm.voice.v1.Transcript
 	10, // 9: lgtm.voice.v1.ProviderFrame.interrupt:type_name -> lgtm.voice.v1.Interrupt
 	13, // 10: lgtm.voice.v1.ProviderFrame.tool_call:type_name -> lgtm.voice.v1.ToolCall
 	12, // 11: lgtm.voice.v1.ProviderFrame.delegation:type_name -> lgtm.voice.v1.Delegation
-	26, // 12: lgtm.voice.v1.ProviderFrame.failure:type_name -> lgtm.voice.v1.Failure
+	27, // 12: lgtm.voice.v1.ProviderFrame.failure:type_name -> lgtm.voice.v1.Failure
 	6,  // 13: lgtm.voice.v1.ProviderFrame.ready:type_name -> lgtm.voice.v1.Ready
 	3,  // 14: lgtm.voice.v1.Capabilities.voices:type_name -> lgtm.voice.v1.Voice
 	7,  // 15: lgtm.voice.v1.Configure.tools:type_name -> lgtm.voice.v1.ToolDescription
@@ -2160,15 +2216,16 @@ var file_lgtm_voice_v1_voice_proto_depIdxs = []int32{
 	19, // 21: lgtm.voice.v1.ToolCall.send_instruction:type_name -> lgtm.voice.v1.SendInstruction
 	20, // 22: lgtm.voice.v1.ToolCall.handoff:type_name -> lgtm.voice.v1.Handoff
 	21, // 23: lgtm.voice.v1.ToolCall.return_to_lead:type_name -> lgtm.voice.v1.ReturnToLead
-	23, // 24: lgtm.voice.v1.ToolResult.answer:type_name -> lgtm.voice.v1.Answer
-	25, // 25: lgtm.voice.v1.ToolResult.accepted:type_name -> lgtm.voice.v1.Receipt
-	26, // 26: lgtm.voice.v1.ToolResult.failure:type_name -> lgtm.voice.v1.Failure
-	24, // 27: lgtm.voice.v1.Answer.references:type_name -> lgtm.voice.v1.Reference
-	28, // [28:28] is the sub-list for method output_type
-	28, // [28:28] is the sub-list for method input_type
-	28, // [28:28] is the sub-list for extension type_name
-	28, // [28:28] is the sub-list for extension extendee
-	0,  // [0:28] is the sub-list for field type_name
+	22, // 24: lgtm.voice.v1.ToolCall.end_call:type_name -> lgtm.voice.v1.EndCall
+	24, // 25: lgtm.voice.v1.ToolResult.answer:type_name -> lgtm.voice.v1.Answer
+	26, // 26: lgtm.voice.v1.ToolResult.accepted:type_name -> lgtm.voice.v1.Receipt
+	27, // 27: lgtm.voice.v1.ToolResult.failure:type_name -> lgtm.voice.v1.Failure
+	25, // 28: lgtm.voice.v1.Answer.references:type_name -> lgtm.voice.v1.Reference
+	29, // [29:29] is the sub-list for method output_type
+	29, // [29:29] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_voice_v1_voice_proto_init() }
@@ -2203,13 +2260,14 @@ func file_lgtm_voice_v1_voice_proto_init() {
 		(*ToolCall_SendInstruction)(nil),
 		(*ToolCall_Handoff)(nil),
 		(*ToolCall_ReturnToLead)(nil),
+		(*ToolCall_EndCall)(nil),
 	}
-	file_lgtm_voice_v1_voice_proto_msgTypes[22].OneofWrappers = []any{
+	file_lgtm_voice_v1_voice_proto_msgTypes[23].OneofWrappers = []any{
 		(*ToolResult_Answer)(nil),
 		(*ToolResult_Accepted)(nil),
 		(*ToolResult_Failure)(nil),
 	}
-	file_lgtm_voice_v1_voice_proto_msgTypes[24].OneofWrappers = []any{
+	file_lgtm_voice_v1_voice_proto_msgTypes[25].OneofWrappers = []any{
 		(*Reference_LeadRef)(nil),
 		(*Reference_ThreadRef)(nil),
 		(*Reference_MessageRef)(nil),
@@ -2220,7 +2278,7 @@ func file_lgtm_voice_v1_voice_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_voice_v1_voice_proto_rawDesc), len(file_lgtm_voice_v1_voice_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   28,
+			NumMessages:   29,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

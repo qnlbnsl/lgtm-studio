@@ -529,7 +529,7 @@ export function RealAgentThread({ s, agent, scope, project, readOnly, focusId, h
       empty={view.ready || view.revision > 0n ? tx('mission.lead_rows.no_messages') : tx('mission.lead_rows.loading_thread')} />
     {!readOnly && !hideComposer && !stopping && !disconnected && !starting && record && !isFinal(record) &&
       voiceLevel &&
-      <VoicePanel level={voiceLevel} scope={scope} s={s} agent={agent} viewport={viewport} />}
+      <VoicePanel level={voiceLevel} scope={scope} agent={agent} viewport={viewport} />}
     {!readOnly && !hideComposer && retry && importProject &&
       <section class="chat-decision" aria-label="Import review paused" aria-live="polite">
         <div class="row"><strong class="grow">Review paused · {retry.name}</strong>

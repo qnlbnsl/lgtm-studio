@@ -136,8 +136,8 @@ export class VoiceCall {
     this.next = 0;
   }
 
-  receipt(proposalId: string, accepted: boolean) {
-    if (this.connection) write(this.connection, { case: 'receipt', value: { proposalId, accepted } });
+  receipt(proposalId: string, accepted: boolean, questionItem = 0n) {
+    if (this.connection) write(this.connection, { case: 'receipt', value: { proposalId, accepted, questionItem } });
   }
 
   mute(value: boolean) {

@@ -115,6 +115,7 @@ message ToolCall {
     SendInstruction send_instruction = 7;
     Handoff handoff = 8;
     ReturnToLead return_to_lead = 9;
+    EndCall end_call = 10;
   }
 }
 
@@ -148,6 +149,8 @@ message Handoff {
 }
 
 message ReturnToLead {}
+
+message EndCall {}
 
 message ToolResult {
   // Echo the request identifier of the tool call or delegation.

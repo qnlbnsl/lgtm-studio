@@ -3,7 +3,7 @@ import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { VoiceInputSchema, VoiceOutputSchema, type VoiceOutput } from '@lgtm/api/voice_call';
 import { VoiceCall } from '../src/server/lead-voice';
 import { h, render } from 'preact';
-import { VoicePanel } from '../src/screens/lead-voice';
+import { VoiceHost, VoicePanel } from '../src/screens/lead-voice';
 import { watchAddons } from '../src/server/addons';
 vi.mock('../src/server/addons', () => ({ watchAddons: vi.fn() }));
 
@@ -140,14 +140,14 @@ it('releases a late microphone grant even when the page closes during consent', 
   expect(f.call.live).toBe(false);
 });
 
-it('only offers an enabled built-in, discloses the provider, and waits for confirmation before delivery', async () => {
+it('keeps a hands-free call on its lead across screens and respects requests for review', async () => {
   const f = setup();
   f.call.close();
   vi.mocked(watchAddons).mockReturnValue({ addons: [
     { id: 'studio-chatgpt-voice', shipped: true, manifest: { kind: 'voice', provides: { composer: [{ does: 'talk', speaks: true, voices: ['marin'] }] }, name: 'GPT Live', key: {vendor: 'OpenAI'} }, installed: {effective: 'on'} },
     { id: 'studio-grok-voice', shipped: true, manifest: { kind: 'voice', provides: { composer: [{ does: 'talk', speaks: true, voices: ['marin'] }] }, name: 'Grok Voice' }, installed: {effective: 'needs_key'} },
   ] } as any);
-  const sendMessage = vi.fn(async () => ({}));
+  const sendMessage = vi.fn(async () => ({item: 33n}));
   const listThreadItems = vi.fn(async () => ({ items: [{ number: 8n, content: { case: 'text', value: 'Full original message' } }] }));
   const scope = { url: location.origin, signal: new AbortController().signal, isCurrent: () => true, clients: { agents: { sendMessage, listThreadItems } } };
   const el = document.createElement('div');
@@ -155,16 +155,20 @@ it('only offers an enabled built-in, discloses the provider, and waits for confi
   HTMLElement.prototype.scrollIntoView = vi.fn();
   document.body.append(el);
   try {
-    render(h(VoicePanel, { scope, level: 'studio', agent: { id: 'a', name: 'Alice', role: 'chat' }, s: { agents: [] }, viewport: {current: null} } as any), el);
+    const s = { agents: [] } as any;
+    const screen = (id?: string) => render(h(VoiceHost, { s }, id ?
+      h(VoicePanel, { scope, level: 'studio', agent: { id, name: 'Alice', role: 'chat' }, viewport: {current: null} } as any) : null), el);
+    screen('a');
     const button = (text: string) => [...el.querySelectorAll('button')].find(b => b.textContent?.includes(text))!;
     button('Voice').click();
     await vi.waitFor(() => expect(el.textContent).toContain('OpenAI'));
     expect(el.textContent).not.toContain('Grok');
     expect(f.media).not.toHaveBeenCalled();
-    button('Start call').click();
+    button('Start hands-free call').click();
     await vi.waitFor(() => expect(FakeSocket.connections.length).toBe(2));
     const ws = FakeSocket.connections[1]!;
     ws.onopen();
+    expect(ws.sent[0]?.payload).toMatchObject({ case: 'start', value: { handsFree: true } });
     ws.receive(ready());
     await vi.waitFor(() => expect(el.textContent).toContain('Listening'));
     ws.receive(create(VoiceOutputSchema, {payload: {case: 'proposal', value: {
@@ -195,8 +199,6 @@ it('only offers an enabled built-in, discloses the provider, and waits for confi
     expect(sendMessage.mock.calls[0]?.[1].headers).not.toEqual(sendMessage.mock.calls[2]?.[1].headers);
     proposal('p3', 'show_message', 'b');
     proposal('read', 'share_messages', 'b');
-    await vi.waitFor(() => expect(button('Show message')).toBeTruthy());
-    button('Show message').click();
     await vi.waitFor(() => expect(el.textContent).toContain('Full original message'));
     expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledOnce();
     expect(listThreadItems.mock.calls[0]?.[0]).toMatchObject({ agentId: 'b', before: 9n });
@@ -205,22 +207,58 @@ it('only offers an enabled built-in, discloses the provider, and waits for confi
     button('Share excerpts once').click();
     expect(ws.sent.at(-1)?.payload).toMatchObject({ case: 'receipt', value: { proposalId: 'read', accepted: true } });
     expect(sendMessage).toHaveBeenCalledTimes(3);
-    proposal('p4', 'handoff', 'b');
-    await vi.waitFor(() => expect(button('Switch lead')).toBeTruthy());
-    button('Switch lead').click();
+    proposal('p4', 'switch_handoff', 'b');
+    await vi.waitFor(() => expect(FakeSocket.connections.length).toBe(3));
     const other = FakeSocket.connections[2]!;
     other.onopen();
     expect(other.sent[0]?.payload).toMatchObject({ case: 'start', value: { agentId: 'b', previousAgentId: 'a', previousVoice: 'marin' } });
     other.receive(ready('coral'));
     await vi.waitFor(() => expect(el.textContent).toContain('coral'));
-    button('Previous lead').click();
+    other.receive(create(VoiceOutputSchema, {payload: {case: 'proposal', value: {
+      proposalId: 'return', kind: 'switch_return_to_lead',
+    }}}).payload);
+    await vi.waitFor(() => expect(FakeSocket.connections.length).toBe(4));
     const back = FakeSocket.connections[3]!;
     back.onopen();
     expect(back.sent[0]?.payload).toMatchObject({ case: 'start', value: { agentId: 'a', previousAgentId: '', previousVoice: 'coral' } });
     back.receive(ready());
     await vi.waitFor(() => expect(el.textContent).toContain('marin'));
-    el.hidden = true;
-    await vi.waitFor(() => expect(back.readyState).toBe(3));
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    hidden.mockRestore();
+    screen();
+    await vi.waitFor(() => expect(button('End call')).toBeTruthy());
+    expect(back.readyState).toBe(1);
+    expect(f.track.enabled).toBe(true);
+    f.port.onmessage({ data: new ArrayBuffer(4) });
+    expect(back.sent.at(-1)?.payload.case).toBe('audio');
+    screen('different');
+    button('Mute').click();
+    expect(f.track.enabled).toBe(false);
+    await vi.waitFor(() => expect(button('Unmute')).toBeTruthy());
+    button('Unmute').click();
+    expect(f.track.enabled).toBe(true);
+    const ask = (agentId: string) => back.receive(create(VoiceOutputSchema, {payload: {case: 'proposal', value: {
+      proposalId: 'question-' + agentId, agentId, kind: 'ask_lead', text: 'Explain the review',
+    }}}).payload);
+    ask('different');
+    expect(sendMessage).toHaveBeenCalledTimes(3);
+    ask('a');
+    ask('a');
+    await vi.waitFor(() => expect(back.sent.at(-1)?.payload).toMatchObject({case: 'receipt',value:{accepted:true,questionItem:33n}}));
+    expect(sendMessage).toHaveBeenCalledTimes(4);
+    expect(sendMessage.mock.calls[3]?.[0]).toMatchObject({agentId:'a',text:'Explain the review'});
+    back.receive(create(VoiceOutputSchema, {payload: {case: 'proposal', value: {
+      proposalId: 'work', agentId: 'b', kind: 'dispatch_work', text: 'Fix the build',
+    }}}).payload);
+    await vi.waitFor(() => expect(back.sent.at(-1)?.payload).toMatchObject({case: 'receipt', value: { proposalId: 'work', accepted: true }}));
+    expect(sendMessage.mock.calls[4]?.[0]).toMatchObject({agentId:'b',text:'Fix the build'});
+    back.receive(create(VoiceOutputSchema, {payload: {case: 'proposal', value: {
+      proposalId: 'hang-up', kind: 'end_call',
+    }}}).payload);
+    expect(back.readyState).toBe(3);
+    expect(f.track.stop).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(button('Voice')).toBeTruthy());
   } finally {
     HTMLElement.prototype.scrollIntoView = scroll;
     render(null, el);

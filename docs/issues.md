@@ -5154,7 +5154,8 @@ Studio also discarded a complete question when the handoff time matched the star
 State: Studio splits long reports into small context updates and requests speech on the final update.
 It matches the handoff time against the last transcript interval.
 The same question and report completed in a synthetic voice call.
-Sending a question to a lead still requires the owner's confirmation.
+The initial fix still required confirmation for a question.
+Issue 2397 records the later hands-free decision.
 
 ## 2385. Architecture can mark a map complete with 99 of 100 files unassigned
 
@@ -5271,3 +5272,20 @@ The server and the managed client use the shared package that checks GitHub impo
 The build context excluded that package even though it was present during local tests.
 The server image now includes that directory.
 The image test checks the exact file list and the dependencies of each shipped binary.
+
+## 2396. Switching screens ended a voice call
+
+On 2026-12-18, Studio closed the microphone when the tab or its chat became hidden.
+Removing the chat from the page also destroyed the call.
+The signed-in page now owns the call and keeps the speaker, microphone and playback across navigation.
+The owner can mute or end the call from another screen.
+Closing the page or ending the signed-in session releases the microphone.
+
+## 2397. Voice guessed the tool from phrases and treated a question as a work proposal
+
+On 2026-12-18, a spoken request for an explanation produced a button to send work.
+The voice could instead infer a reason from earlier messages without consulting the lead.
+Both built-in providers now select named tools.
+The active lead receives a standard question and supplies the answer for speech.
+The owner chose immediate delivery for explicit spoken work instructions in a hands-free call.
+A synthetic call verified the greeting, a status lookup and the explanation from a simulated lead.
