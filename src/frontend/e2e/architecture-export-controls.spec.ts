@@ -33,8 +33,8 @@ const focused = (page: Page) => page.evaluate(() => document.activeElement?.clos
 
 /**
  * Clicks or right-clicks an arrow on the canvas where its line is: the point nearest its middle that no card and no
- * other arrow covers, because an arrow is not routed around the cards between its ends, and arrows from one card
- * leave it at one point.
+ * other arrow covers, because an arrow is not routed around the cards between its ends, and arrows that leave one
+ * card meet near its side.
  */
 async function onArrow(page: Page, from: string, to: string, button: 'left' | 'right' = 'left'): Promise<void> {
   const hit = page.locator(`.link-hit[data-from="${from}"][data-to="${to}"]`);
