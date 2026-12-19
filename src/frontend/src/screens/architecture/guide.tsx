@@ -24,6 +24,10 @@ interface Stepper {
   onBack?: (() => void) | undefined;
   /** True on a phone. The strip is then one line, and the rest of it opens on demand. */
   compact?: boolean | undefined;
+  /** True when the board holds only the items of the strip. Absent when the strip cannot have such a board. */
+  one?: boolean | undefined;
+  /** Switches between the one focused board and the usual boards. */
+  onOne?: (() => void) | undefined;
 }
 
 interface StripProps {
@@ -70,10 +74,18 @@ function Pager({ index, total, onStep, counter }: Stepper & { counter: string })
  * The arrow keys step while the focus is inside the strip, and Escape closes it.
  */
 function Strip({ label, icon, stepper, counter, kind, name, beside, title, flag, action, lead, row, note, more }: StripProps) {
-  const { index, total, onStep, onClose, onBack, compact } = stepper;
+  const { index, total, onStep, onClose, onBack, compact, one, onOne } = stepper;
   const [open, setOpen] = useState(false);
   const details = useId();
-  const back = onBack && <button type="button" class="btn sm" onClick={onBack}><Icon name="undo-2" size={12} />{t('architecture.guide.back_to_where_i_was')}</button>;
+  const back = (onOne || onBack) && <>
+    {/* A phone keeps the switch to an icon, so that the details of the strip leave the board in sight. */}
+    {onOne && <button type="button" class={cx('btn sm', compact && 'icon')} aria-pressed={!!one} onClick={onOne}
+      aria-label={compact ? (one ? t('architecture.guide.on_the_map') : t('architecture.guide.one_board')) : undefined}
+      title={compact ? (one ? t('architecture.guide.on_the_map') : t('architecture.guide.one_board')) : undefined}>
+      <Icon name={one ? 'network' : 'layers'} size={12} />{!compact && (one ? t('architecture.guide.on_the_map') : t('architecture.guide.one_board'))}
+    </button>}
+    {onBack && <button type="button" class="btn sm" onClick={onBack}><Icon name="undo-2" size={12} />{t('architecture.guide.back_to_where_i_was')}</button>}
+  </>;
   const close = <button type="button" class="btn sm ghost icon" aria-label={t('architecture.guide.close')} onClick={onClose}><Icon name="x" size={14} /></button>;
   return <section class={cx('arch-guide', compact && 'compact')} aria-label={label} onKeyDown={(e) => {
     const target = e.target as HTMLElement;

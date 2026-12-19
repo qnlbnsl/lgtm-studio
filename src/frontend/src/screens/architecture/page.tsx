@@ -71,6 +71,8 @@ function memoryOf(repositoryId: string): Memory {
 const PHONE = '(max-width: 860px)';
 /** The width of the page below which a list and the board together leave too little room to follow a flow. */
 const TIGHT = 900;
+/** The most items of one focused board, as the server draws it. */
+const FOCUSED_CARDS = 24;
 
 /** True when an element is narrower than a width. */
 function useNarrow(element: { current: HTMLElement | null }, width: number): boolean {
@@ -186,6 +188,8 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
   const address = route.query.toString();
   const place = useMemo(() => readPlace(route.query), [address]);
   const memory = memoryOf(repositoryId);
+  /** The items of the focused board that the page shows, if any. */
+  const focusedCards = useRef<Set<string>>(new Set());
   const root = useRef<HTMLDivElement>(null);
   // A phone lays the page out in sheets. A page beside another pane can be tight in a wide window.
   const narrow = useMedia(PHONE);
@@ -247,6 +251,11 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
     });
   }, [memory, relocate]);
   const learnBoard = useCallback((board: ArchitectureBoard) => {
+    // A focused board draws its cards from any depth under the system view, so it teaches only their names.
+    if (focusedCards.current.size && board.cards.length && board.cards.every((card) => focusedCards.current.has(card.id))) {
+      for (const card of board.cards) if (card.label) memory.names.set(card.id, card.label);
+      return;
+    }
     const focusId = plain(board.focus?.id ?? '', rootId);
     const above = chainOf(focusId, board.breadcrumbs, rootId);
     const inside = focusId ? [...above, focusId] : [''];
@@ -282,8 +291,20 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
 
   // ---- the board of the place ----
   const hidden = place.hiddenKinds.join('.') + '/' + place.hiddenStatuses.join('.');
-  const query: BoardQuery = useMemo(() => ({ itemId: place.focus, page: place.page, hiddenKinds: place.hiddenKinds, hiddenStatuses: place.hiddenStatuses }),
-    [place.focus, place.page, hidden]);
+  // A focused board holds only the items of the playing flow or answer, in order, as Floorplan's boards of an answer and
+  // of a screen do. A tour and a traced path move across the usual boards.
+  const oneIds = useMemo(() => {
+    if (!place.one || place.tour >= 0) return [];
+    const playing = place.flow ? graph?.flows.find((f) => f.id === place.flow) ?? graph?.screens.find((s) => s.walkthrough?.id === place.flow)?.walkthrough : undefined;
+    const answered = !place.flow && place.answer ? state.answers.find((a) => a.id === place.answer) : undefined;
+    const ids = playing ? playing.steps.map((one) => one.itemId) : answered ? answered.items.map((one) => one.itemId) : [];
+    return [...new Set(ids.map((id) => plain(id, rootId)).filter(Boolean))].slice(0, FOCUSED_CARDS);
+  }, [place.one, place.tour, place.flow, place.answer, graph, state.answers, rootId]);
+  focusedCards.current = new Set(oneIds);
+  const query: BoardQuery = useMemo(() => oneIds.length
+    ? { itemId: '', page: 0, itemIds: oneIds, hiddenKinds: place.hiddenKinds, hiddenStatuses: place.hiddenStatuses }
+    : { itemId: place.focus, page: place.page, hiddenKinds: place.hiddenKinds, hiddenStatuses: place.hiddenStatuses },
+  [place.focus, place.page, hidden, oneIds.join('\n')]);
   const [board, setBoard] = useState<ArchitectureBoard | null>(null);
   const [boardBusy, setBoardBusy] = useState(true);
   const [boardError, setBoardError] = useState('');
@@ -482,10 +503,12 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
   }, [pointerIds, locate, located]);
 
   const driven = useRef('');
-  const driveKey = !kind ? '' : [graphId, kind, place.flow || place.answer, traceKey, ordered ? current : 'all'].join('|');
+  const driveKey = !kind ? '' : [graphId, kind, place.flow || place.answer, traceKey, ordered ? current : 'all', oneIds.length ? 'one' : ''].join('|');
   useEffect(() => {
     if (!driveKey) { driven.current = ''; return; }
     if (driven.current === driveKey) return;
+    // A focused board holds every step, so a step changes only the marks.
+    if (oneIds.length) { driven.current = driveKey; return; }
     const idOf = (pointer: Pointer) => plain(pointer.itemId, rootId);
     const settled = (id: string) => !id || located.chains.has(id) || located.lost.has(id);
     if (ordered) {
@@ -594,12 +617,15 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
     if (tight) setPlace((p) => ({ ...p, list: '' }));
     void showItem(id, true);
   };
-  const play = (flowId: string) => setPlace((p) => ({ ...lead(p, { flow: flowId }), list: tight ? '' : p.list }));
+  const play = (flowId: string, one = false) => setPlace((p) => ({ ...lead(p, { flow: flowId, one }), list: tight ? '' : p.list }));
   const trace = (from: string, to: string) => setPlace((p) => ({ ...lead(p, { flow: TRACED, traceFrom: from, traceTo: to }), list: tight ? '' : p.list }));
   const step = (index: number) => setPlace((p) => (kind === 'tour' ? { ...p, tour: index } : { ...p, step: index }));
   const close = () => setPlace(settle);
   const back = place.was ? () => setPlace(goBack) : undefined;
-  const stepper = { index: current, total: pointers.length, onStep: step, onClose: close, onBack: back, compact: narrow };
+  // A flow and an answer can show all their items on one focused board, or move across the usual boards.
+  const canFocus = (kind === 'flow' && place.flow !== TRACED) || kind === 'answer';
+  const stepper = { index: current, total: pointers.length, onStep: step, onClose: close, onBack: back, compact: narrow,
+    one: canFocus ? place.one : undefined, onOne: canFocus ? () => setPlace((p) => ({ ...p, one: !p.one })) : undefined };
   const up = () => {
     const above = board ? chainOf(plain(board.focus?.id ?? '', rootId), board.breadcrumbs, rootId) : memory.trails.get(place.focus) ?? [];
     if (place.focus) setPlace((p) => moveTo(p, boardOf(above)), true);

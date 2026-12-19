@@ -607,6 +607,19 @@ test('a fixture file in the JSON form of the messages is served as the graph of 
   assert.equal((await api.getArchitectureBoard({ graphId: next.id })).board!.graphId, next.id);
 });
 
+test('a focused board holds exactly the given items in order, and the connections among them', () => {
+  const reader = graph();
+  const walk = (reader.summary().screens as { path: string; walkthrough: { steps: { itemId: string }[] } }[])
+    .find((screen) => screen.path === 'web/src/screens/import-review.tsx')!.walkthrough.steps.map((step) => step.itemId);
+  const board = reader.focusedBoard([...walk, 'nowhere.go', walk[0]!, 'a:web'], [], [])!;
+  assert.deepEqual(board.cards.map((one) => one.id), [...walk, 'a:web']);
+  assert.deepEqual([board.usedBy, board.uses, board.pages], [[], [], 1]);
+  const joined = new Set(board.links.map((link) => link.from + '>' + link.to));
+  for (let i = 1; i < walk.length; i++) assert.ok(joined.has(walk[i - 1] + '>' + walk[i]) || joined.has(walk[i] + '>' + walk[i - 1]), `${walk[i - 1]} and ${walk[i]} are not joined`);
+  assert.ok(board.links.every((link) => board.cards.some((one) => one.id === link.from) && board.cards.some((one) => one.id === link.to)));
+  assert.equal(reader.focusedBoard(['nowhere.go'], [], []), undefined);
+});
+
 test('a screen walks from its first request to the code that answers and the data where it ends', () => {
   type Step = { itemId: string; basis: number; evidence: unknown[] };
   type Screen = { itemId: string; path: string; behind: string[]; walkthrough?: { origin: string; steps: Step[] } };

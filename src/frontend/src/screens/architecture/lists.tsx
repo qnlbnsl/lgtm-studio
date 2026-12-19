@@ -218,7 +218,8 @@ export interface ListPanelProps {
   /** The names of the items that the page has seen. An item without a name shows its path. */
   names?: ReadonlyMap<string, string> | undefined;
   onPick: (itemId: string) => void;
-  onFlow: (flowId: string) => void;
+  /** Plays a flow. `one` opens it on one focused board of its steps. */
+  onFlow: (flowId: string, one?: boolean) => void;
   onTrace: (from: string, to: string) => void;
   onGraph: (graphId: string) => void;
   onOpenSource: (path: string, line: number) => void;
@@ -258,7 +259,7 @@ export function ListPanel(props: ListPanelProps) {
   } else if (name === 'screens') {
     // A screen plays the walkthrough of what lies behind it; one without a walkthrough opens its file.
     body = <Paged rows={graph.screens} empty={t('architecture.screens.none')}>{(screen, i) => <Row key={screen.itemId + i}
-      onPick={() => screen.walkthrough ? props.onFlow(screen.walkthrough.id) : onPick(screen.itemId)}
+      onPick={() => screen.walkthrough ? props.onFlow(screen.walkthrough.id, true) : onPick(screen.itemId)}
       lead={<Icon name={screen.walkthrough && props.playing === screen.walkthrough.id ? 'play' : 'monitor'} size={13} class="faint" />}
       title={screen.label || screen.route || screen.path}
       sub={<>{screen.route && <span class="mono">{screen.route}</span>}{screen.route && screen.path && ' · '}<span class="mono">{screen.path}</span>

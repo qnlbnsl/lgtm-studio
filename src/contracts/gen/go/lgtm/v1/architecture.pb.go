@@ -4527,8 +4527,13 @@ type GetArchitectureBoardRequest struct {
 	HiddenKinds []ArchitectureLinkKind `protobuf:"varint,4,rep,packed,name=hidden_kinds,json=hiddenKinds,proto3,enum=lgtm.v1.ArchitectureLinkKind" json:"hidden_kinds,omitempty"`
 	// The statuses to leave out, such as tests and generated files.
 	HiddenStatuses []ArchitectureStatus `protobuf:"varint,5,rep,packed,name=hidden_statuses,json=hiddenStatuses,proto3,enum=lgtm.v1.ArchitectureStatus" json:"hidden_statuses,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// A focused board: when set, the board holds exactly these items, in this order, and the
+	// connections among them, such as the items of an answer or the steps behind a screen. item_id
+	// and page are then ignored. At most 24 items; references that the graph does not hold are
+	// left out.
+	ItemIds       []string `protobuf:"bytes,6,rep,name=item_ids,json=itemIds,proto3" json:"item_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetArchitectureBoardRequest) Reset() {
@@ -4592,6 +4597,13 @@ func (x *GetArchitectureBoardRequest) GetHiddenKinds() []ArchitectureLinkKind {
 func (x *GetArchitectureBoardRequest) GetHiddenStatuses() []ArchitectureStatus {
 	if x != nil {
 		return x.HiddenStatuses
+	}
+	return nil
+}
+
+func (x *GetArchitectureBoardRequest) GetItemIds() []string {
+	if x != nil {
+		return x.ItemIds
 	}
 	return nil
 }
@@ -6812,13 +6824,14 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\n" +
 	"entry_path\x18\x04 \x01(\tR\tentryPath\"P\n" +
 	"\x1cGetArchitectureGraphResponse\x120\n" +
-	"\x05graph\x18\x01 \x01(\v2\x1a.lgtm.v1.ArchitectureGraphR\x05graph\"\xed\x01\n" +
+	"\x05graph\x18\x01 \x01(\v2\x1a.lgtm.v1.ArchitectureGraphR\x05graph\"\x88\x02\n" +
 	"\x1bGetArchitectureBoardRequest\x12\x19\n" +
 	"\bgraph_id\x18\x01 \x01(\tR\agraphId\x12\x17\n" +
 	"\aitem_id\x18\x02 \x01(\tR\x06itemId\x12\x12\n" +
 	"\x04page\x18\x03 \x01(\rR\x04page\x12@\n" +
 	"\fhidden_kinds\x18\x04 \x03(\x0e2\x1d.lgtm.v1.ArchitectureLinkKindR\vhiddenKinds\x12D\n" +
-	"\x0fhidden_statuses\x18\x05 \x03(\x0e2\x1b.lgtm.v1.ArchitectureStatusR\x0ehiddenStatuses\"P\n" +
+	"\x0fhidden_statuses\x18\x05 \x03(\x0e2\x1b.lgtm.v1.ArchitectureStatusR\x0ehiddenStatuses\x12\x19\n" +
+	"\bitem_ids\x18\x06 \x03(\tR\aitemIds\"P\n" +
 	"\x1cGetArchitectureBoardResponse\x120\n" +
 	"\x05board\x18\x01 \x01(\v2\x1a.lgtm.v1.ArchitectureBoardR\x05board\"P\n" +
 	"\x1aGetArchitectureItemRequest\x12\x19\n" +

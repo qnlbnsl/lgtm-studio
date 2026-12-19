@@ -571,6 +571,19 @@ func (r *fakeReader) card(id string) *lgtmv1.ArchitectureCard {
 	return &lgtmv1.ArchitectureCard{Id: id, Label: "Label of " + id, Path: strings.TrimPrefix(id, "f:")}
 }
 
+func (r *fakeReader) FocusedBoard(itemIDs []string, _ []lgtmv1.ArchitectureLinkKind, _ []lgtmv1.ArchitectureStatus) *lgtmv1.ArchitectureBoard {
+	board := &lgtmv1.ArchitectureBoard{Focus: r.card("sys"), Pages: 1}
+	for _, id := range itemIDs {
+		if at, known := r.Resolve(id); known {
+			board.Cards = append(board.Cards, r.card(at))
+		}
+	}
+	if len(board.Cards) == 0 {
+		return nil
+	}
+	return board
+}
+
 func (r *fakeReader) Board(itemID string, page uint32, _ []lgtmv1.ArchitectureLinkKind, _ []lgtmv1.ArchitectureStatus) (*lgtmv1.ArchitectureBoard, error) {
 	if itemID == "" {
 		itemID = "sys"

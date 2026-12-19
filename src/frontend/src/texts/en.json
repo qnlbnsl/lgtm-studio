@@ -7029,6 +7029,8 @@
   "architecture.guide.next": "Next step",
   "architecture.guide.close": "Close and stay here",
   "architecture.guide.back_to_where_i_was": "Back to where I was",
+  "architecture.guide.one_board": "All on one board",
+  "architecture.guide.on_the_map": "Show on the map",
   "architecture.guide.evidence": "Evidence in the source",
   "architecture.guide.details": "Details of the step",
   "architecture.tour.title": "Start here",

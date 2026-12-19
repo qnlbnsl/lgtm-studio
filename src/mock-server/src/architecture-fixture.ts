@@ -34,7 +34,7 @@ import {
   ArchitectureGraphSchema, ArchitectureItemSchema, GetArchitectureConnectionResponseSchema, ArchitectureLinkKind as LinkKind,
 } from '@lgtm/api/architecture';
 import type { Board, Card, ConnectionPage, Correction, Flow, FlowStep, GraphReader, GraphSummary, Hit, Item, Link } from './architecture-graph.ts';
-import { CONNECTION_PAGE, MAX_HITS } from './architecture-graph.ts';
+import { CONNECTION_PAGE, MAX_FOCUSED_CARDS, MAX_HITS } from './architecture-graph.ts';
 
 /** The parsed JSON document of a fixture file. */
 export interface GraphFixture {
@@ -120,6 +120,22 @@ export function fixtureGraph(fixture: GraphFixture, repositoryId: string, correc
         });
       }
       return { ...board, ...shown, links, graphId: summary.info.id, focus: patch(board.focus), page: Math.min(Math.max(0, page), pages.length - 1), pages: Math.max(board.pages, pages.length) };
+    },
+    // A stored graph holds boards and no single connections, so a focused board keeps the stored arrows between its cards.
+    focusedBoard(itemIds, hiddenKinds, hiddenStatuses) {
+      const given = [...new Set(itemIds)].filter((id) => id !== root && cards.has(id)).slice(0, MAX_FOCUSED_CARDS);
+      if (!given.length) return undefined;
+      const set = new Set(given);
+      const links = new Map<string, Link>();
+      for (const pages of boards.values()) for (const board of pages) for (const link of board.links) {
+        if (set.has(link.from) && set.has(link.to) && link.parts.some((part) => !hiddenKinds.includes(part.kind))) links.set(link.from + '\n' + link.to, link);
+      }
+      const top = boards.get(root)?.[0]?.focus ?? boards.get('')?.[0]?.focus ?? cards.get(root);
+      if (!top) return undefined;
+      return {
+        graphId: summary.info.id, focus: patch(top), breadcrumbs: [], cards: given.map((id) => patch(cards.get(id)!)).filter((card) => !hiddenStatuses.includes(card.status)),
+        usedBy: [], uses: [], links: [...links.values()], moreCards: 0, moreUsedBy: 0, moreUses: 0, page: 0, pages: 1,
+      };
     },
     item(itemId) {
       const stored = items.get(itemId);

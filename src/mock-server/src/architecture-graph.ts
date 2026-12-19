@@ -17,6 +17,8 @@ import {
 
 /** The most cards inside the focus on one page of a board. */
 export const MAX_BOARD_CARDS = 48;
+/** The most items of one focused board, as on the server. */
+export const MAX_FOCUSED_CARDS = 24;
 /** The most cards on each side of the focus. */
 export const MAX_OUTSIDE_CARDS = 12;
 /** The number of own files above which an area groups them into folders. */
@@ -144,6 +146,8 @@ export interface GraphReader {
   has(itemId: string): boolean;
   /** One board. An empty item is the system view. Undefined when the graph holds no such item. */
   board(itemId: string, page: number, hiddenKinds: LinkKind[], hiddenStatuses: Status[]): Board | undefined;
+  /** One board of exactly some items, in order, and the connections among them. Undefined when none is held. */
+  focusedBoard(itemIds: string[], hiddenKinds: LinkKind[], hiddenStatuses: Status[]): Board | undefined;
   item(itemId: string): Item | undefined;
   connection(from: string, to: string, page: number): ConnectionPage | undefined;
   search(query: string, kinds: Kind[]): { hits: Hit[]; total: number };
@@ -540,6 +544,32 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
         links: gather(links.filter((link) => drawn.has(link.from) && drawn.has(link.to))),
         moreCards: kids.length - shown.length, moreUsedBy: around.usedBy.length - usedBy.length, moreUses: around.uses.length - uses.length,
         page: at, pages,
+      };
+    },
+    focusedBoard(itemIds, hiddenKinds, hiddenStatuses) {
+      const given = [...new Set(itemIds)].filter((id) => id !== ROOT && nodes.has(id)).slice(0, MAX_FOCUSED_CARDS);
+      if (!given.length) return undefined;
+      const set = new Set(given);
+      // A connection counts for the deepest given item that holds each of its ends.
+      const holder = (id: string): string | undefined => {
+        for (let at: string | undefined = id; at; at = nodes.get(at)?.parent || undefined) if (set.has(at)) return at;
+        return undefined;
+      };
+      const hidden = (id: string) => hiddenStatuses.includes(statusOf(nodes.get(id)!));
+      const links = new Map<string, Gathered>();
+      for (const edge of edges) {
+        if (hiddenKinds.includes(edge.kind) || hidden(edge.from) || hidden(edge.to)) continue;
+        const a = holder(edge.from), b = holder(edge.to);
+        if (!a || !b || a === b) continue;
+        const key = a + '\n' + b;
+        const link = links.get(key) ?? { from: a, to: b, edges: [] };
+        link.edges.push(edge);
+        links.set(key, link);
+      }
+      const root = nodes.get(ROOT)!;
+      return {
+        graphId: meta.id, focus: card(root), breadcrumbs: crumbs(root), cards: given.map((id) => card(nodes.get(id)!)),
+        usedBy: [], uses: [], links: gather([...links.values()]), moreCards: 0, moreUsedBy: 0, moreUses: 0, page: 0, pages: 1,
       };
     },
     item(itemId) {

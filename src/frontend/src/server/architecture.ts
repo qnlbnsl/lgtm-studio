@@ -224,10 +224,12 @@ export async function exportArchitecture(scope: SessionScope, graphId: string, f
 export interface BoardQuery {
   itemId: string;
   page: number;
+  /** The items of a focused board. Empty for the board of `itemId`. */
+  itemIds?: readonly string[] | undefined;
   hiddenKinds: ArchitectureLinkKind[];
   hiddenStatuses: ArchitectureStatus[];
 }
-const boardKey = (query: BoardQuery) => JSON.stringify([query.itemId, query.page, [...query.hiddenKinds].sort(), [...query.hiddenStatuses].sort()]);
+const boardKey = (query: BoardQuery) => JSON.stringify([query.itemId, query.page, [...query.hiddenKinds].sort(), [...query.hiddenStatuses].sort(), query.itemIds ?? []]);
 
 /** The results of one search. */
 export interface SearchResult { hits: ArchitectureHit[]; total: number }
@@ -277,7 +279,8 @@ function openReader(scope: SessionScope, graphId: string): GraphReader {
     },
     boardNow: (query) => boards.get(boardKey(query)),
     board: (query, signal) => kept(boards, boardKey(query), async () => {
-      const { board } = await client.getArchitectureBoard({ graphId, ...query }, reading(scope, signal));
+      const { itemIds, ...rest } = query;
+      const { board } = await client.getArchitectureBoard({ graphId, ...rest, ...(itemIds?.length && { itemIds: [...itemIds] }) }, reading(scope, signal));
       if (!board) throw new Error(reason(undefined));
       return board;
     }),

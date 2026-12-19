@@ -207,6 +207,18 @@ describe('the address of a source location', () => {
 });
 
 describe('the place in the address', () => {
+  it('keeps the one focused board only while a flow or an answer plays', () => {
+    const one = readPlace(new URLSearchParams('flow=screen:f:a.tsx&one=1&step=3'));
+    expect([one.one, one.step]).toEqual([true, 2]);
+    expect(writePlace(new URLSearchParams(), one).get('one')).toBe('1');
+    expect(readPlace(new URLSearchParams('one=1')).one).toBe(false);
+    expect(writePlace(new URLSearchParams(), { ...HOME, one: true }).has('one')).toBe(false);
+    expect(lead(one, { answer: 'answer-1' }).one).toBe(false);
+    expect(lead(one, { flow: 'other', one: true }).one).toBe(true);
+    expect(settle(one).one).toBe(false);
+    expect(goBack(one).one).toBe(false);
+  });
+
   it('reads and writes every part, and keeps the keys of other features', () => {
     const query = new URLSearchParams('lead=1&at=a%3Aweb&pg=2&item=f%3Asrc%2Fa.ts&list=findings&flow=approve&step=3&ask=1&hk=1.3&hs=2&graph=g0');
     const place = readPlace(query);

@@ -328,3 +328,27 @@ func TestPlanDescriptionsCountAndAreSaved(t *testing.T) {
 		t.Fatalf("The agent is asked again for a description of the plan: %q", pending)
 	}
 }
+
+// TestAFocusedBoardIsReadOverTheService asks the service for the board of some items: it holds
+// those items, it refuses more than the limit, and it says not found when the graph holds none.
+func TestAFocusedBoardIsReadOverTheService(t *testing.T) {
+	f := newRealFixture(t)
+	job := f.succeed(false)
+	read := func(ids ...string) (*lgtmv1.ArchitectureBoard, error) {
+		reply, err := f.svc.GetArchitectureBoard(t.Context(), connect.NewRequest(&lgtmv1.GetArchitectureBoardRequest{GraphId: job.graphID, ItemIds: ids}))
+		if err != nil {
+			return nil, err
+		}
+		return reply.Msg.GetBoard(), nil
+	}
+	board, err := read("f:web/src/api/client.ts", "f:server/main.go", "nowhere.go")
+	if err != nil || len(board.GetCards()) != 2 || board.GetCards()[0].GetId() != "f:web/src/api/client.ts" || board.GetGraphId() != job.graphID {
+		t.Fatalf("The focused board is wrong: %v %v", board, err)
+	}
+	if _, err := read("nowhere.go"); code(err) != connect.CodeNotFound {
+		t.Errorf("A board of nothing was not refused as not found: %v", err)
+	}
+	if _, err := read(strings.Split(strings.Repeat("f:web/app.ts,", 25), ",")[:25]...); code(err) != connect.CodeInvalidArgument {
+		t.Errorf("A board of 25 items was not refused: %v", err)
+	}
+}

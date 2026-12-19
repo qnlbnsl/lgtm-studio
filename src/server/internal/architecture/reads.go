@@ -94,12 +94,25 @@ func validFilters(kinds []lgtmv1.ArchitectureLinkKind, statuses []lgtmv1.Archite
 func (s *Service) GetArchitectureBoard(ctx context.Context, req *connect.Request[lgtmv1.GetArchitectureBoardRequest]) (*connect.Response[lgtmv1.GetArchitectureBoardResponse], error) {
 	msg := req.Msg
 	if (msg.GetItemId() != "" && !validItem(msg.GetItemId())) || msg.GetPage() > maxPage ||
-		!validFilters(msg.GetHiddenKinds(), msg.GetHiddenStatuses()) {
+		!validFilters(msg.GetHiddenKinds(), msg.GetHiddenStatuses()) || len(msg.GetItemIds()) > graph.MaxFocusedCards {
 		return nil, publicError(errInvalid)
+	}
+	for _, id := range msg.GetItemIds() {
+		if !validItem(id) {
+			return nil, publicError(errInvalid)
+		}
 	}
 	entry, err := s.open(ctx, msg.GetGraphId())
 	if err != nil {
 		return nil, publicError(err)
+	}
+	if len(msg.GetItemIds()) > 0 {
+		board := entry.reader.FocusedBoard(msg.GetItemIds(), msg.GetHiddenKinds(), msg.GetHiddenStatuses())
+		if board == nil {
+			return nil, publicError(readFailure(graph.ErrNoItem))
+		}
+		board.GraphId = entry.row.id
+		return connect.NewResponse(&lgtmv1.GetArchitectureBoardResponse{Board: board}), nil
 	}
 	board, err := entry.reader.Board(msg.GetItemId(), msg.GetPage(), msg.GetHiddenKinds(), msg.GetHiddenStatuses())
 	if err != nil {

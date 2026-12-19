@@ -2150,6 +2150,16 @@ export declare type GetArchitectureBoardRequest = Message<"lgtm.v1.GetArchitectu
    * @generated from field: repeated lgtm.v1.ArchitectureStatus hidden_statuses = 5;
    */
   hiddenStatuses: ArchitectureStatus[];
+
+  /**
+   * A focused board: when set, the board holds exactly these items, in this order, and the
+   * connections among them, such as the items of an answer or the steps behind a screen. item_id
+   * and page are then ignored. At most 24 items; references that the graph does not hold are
+   * left out.
+   *
+   * @generated from field: repeated string item_ids = 6;
+   */
+  itemIds: string[];
 };
 
 /**

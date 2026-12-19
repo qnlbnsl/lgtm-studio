@@ -391,6 +391,20 @@ test('an answer has a short title and offers questions to ask next, and choosing
   await expect(next).toHaveText(['What happens when the worker fails?', 'Where is the approval stored?', 'Who may approve an import?']);
   await shot(page, info, 'answer-follow-ups');
 
+  // The answer opens its own board: one card for each item, across the website, the server and the worker, numbered in order.
+  await answer.getByRole('button', { name: 'All on one board', ...exact }).click();
+  expect(place(page).get('one')).toBe('1');
+  const items = [...new Set(site.control.state(repository).answers[0]!.items.map((one) => one.itemId))];
+  expect(items.length).toBeGreaterThanOrEqual(10);
+  await expect(page.locator('.archb-card')).toHaveCount(items.length);
+  await expect(card(page, items[0]!)).toHaveAttribute('data-mark', 'current');
+  await expect(card(page, items.at(-1)!).locator('.archb-mark')).toHaveText(String(items.length));
+  expect(await page.locator('.archb-link').count()).toBeGreaterThanOrEqual(items.length / 2);
+  await shot(page, info, 'answer-board');
+  await unfold(answer);
+  await answer.getByRole('button', { name: 'Show on the map', ...exact }).click();
+  await expect(page.locator('.archb-card')).not.toHaveCount(items.length);
+
   // The whole answer is headed by its title and offers the same questions.
   await chat.getByRole('button', { name: 'Hide the Architecture conversation', ...exact }).click();
   await answer.getByRole('button', { name: 'Show the whole answer', ...exact }).click();
@@ -800,6 +814,17 @@ test('a screen plays what lies behind it: its request, the code that answers, an
   await expect(player).toContainText('Step 1 of 6');
   await expect(card(page, 'f:web/src/screens/import-review.tsx')).toHaveAttribute('data-mark', 'current');
   expect(place(page).get('flow')).toBe('screen:f:web/src/screens/import-review.tsx');
+  // A screen opens one board of everything behind it: each step is its own card, numbered from the screen to the data,
+  // with the arrows between them, as Floorplan's board of a screen.
+  expect(place(page).get('one')).toBe('1');
+  const walk = ['f:web/src/screens/import-review.tsx', 's:web/src/api/imports.ts#getImport', 'e:GET /api/imports/{id}',
+    's:server/http/imports.go#handleGetImport', 's:store/imports.go#GetImport', 't:imports'];
+  await expect(page.locator('.archb-card')).toHaveCount(walk.length);
+  for (const [at, id] of walk.entries()) await expect(card(page, id).locator('.archb-mark')).toHaveText(String(at + 1));
+  expect(await page.locator('.archb-link').count()).toBeGreaterThanOrEqual(walk.length - 1);
+  await unfold(player);
+  await expect(player.getByRole('button', { name: 'Show on the map', ...exact })).toHaveAttribute('aria-pressed', 'true');
+  await shot(page, info, 'screen-board');
   await unfold(player);
   const steps = player.getByRole('list', { name: 'Steps of the flow', ...exact }).getByRole('button');
   await expect(steps).toHaveCount(6);
@@ -812,9 +837,6 @@ test('a screen plays what lies behind it: its request, the code that answers, an
   await expect(card(page, 'e:GET /api/imports/{id}')).toHaveAttribute('data-mark', 'current');
   // The board keeps the current step in sight.
   await expect(card(page, 'e:GET /api/imports/{id}')).toBeInViewport();
-  // The screen and its request client both lie in the website's card, which keeps both numbers.
-  await expect(card(page, 'a:web').locator('.archb-mark')).toHaveText('1·2');
-  await expect(card(page, 'a:web').locator('[aria-label*="step 1, also holds steps 2"]')).toHaveCount(1);
   await shot(page, info, 'screen-request');
 
   // The source line opens and the way back returns to the same step.
@@ -839,5 +861,18 @@ test('a screen plays what lies behind it: its request, the code that answers, an
   await page.goForward();
   await expect(page.getByRole('region', { name: 'Flow: Behind Import review screen', ...exact })).toContainText('Step 6 of 6');
   await expect(card(page, 't:imports')).toHaveAttribute('data-mark', 'current');
+
+  // On the map the steps move across the usual boards. A card that holds several steps keeps all their numbers.
+  const last = page.getByRole('region', { name: 'Flow: Behind Import review screen', ...exact });
+  await unfold(last);
+  await last.getByRole('button', { name: 'Show on the map', ...exact }).click();
+  expect(place(page).get('one')).toBeNull();
+  await unfold(last);
+  await last.getByRole('list', { name: 'Steps of the flow', ...exact }).getByRole('button').nth(2).click();
+  await expect(card(page, 'e:GET /api/imports/{id}')).toHaveAttribute('data-mark', 'current');
+  await expect(card(page, 'a:web').locator('.archb-mark')).toHaveText('1·2');
+  await expect(card(page, 'a:web').locator('[aria-label*="step 1, also holds steps 2"]')).toHaveCount(1);
+  await unfold(last);
+  await expect(last.getByRole('button', { name: 'All on one board', ...exact })).toHaveAttribute('aria-pressed', 'false');
   expect(site.control.jobs()).toEqual([]);
 });

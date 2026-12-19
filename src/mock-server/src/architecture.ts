@@ -31,7 +31,7 @@ import {
   ArchitectureService, type ArchitectureCorrection,
 } from '@lgtm/api/architecture';
 import { fixtureGraph, type GraphFixture } from './architecture-fixture.ts';
-import { buildGraph, type Correction, type GraphInfo, type GraphModel, type GraphReader } from './architecture-graph.ts';
+import { buildGraph, MAX_FOCUSED_CARDS, type Correction, type GraphInfo, type GraphModel, type GraphReader } from './architecture-graph.ts';
 import { fieldnotesModel } from './architecture-sample.ts';
 
 type Time = ReturnType<typeof timestampFromMs>;
@@ -459,8 +459,11 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
       getArchitectureBoard(req, ctx) {
         needSession(ctx);
         note('GetArchitectureBoard', graphs.get(req.graphId)?.repo.id ?? '');
-        const board = graphOf(req.graphId).board(req.itemId, req.page, req.hiddenKinds, req.hiddenStatuses);
-        if (!board) throw noItem(req.itemId);
+        if (req.itemIds.length > MAX_FOCUSED_CARDS) throw new ConnectError(`A focused board holds at most ${MAX_FOCUSED_CARDS} items.`, Code.InvalidArgument);
+        const board = req.itemIds.length
+          ? graphOf(req.graphId).focusedBoard(req.itemIds, req.hiddenKinds, req.hiddenStatuses)
+          : graphOf(req.graphId).board(req.itemId, req.page, req.hiddenKinds, req.hiddenStatuses);
+        if (!board) throw noItem(req.itemIds[0] ?? req.itemId);
         return out({ board });
       },
       getArchitectureItem(req, ctx) {
