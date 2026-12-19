@@ -7404,6 +7404,8 @@
   "architecture.system.open_board": "Open the board of {name}",
   "architecture.system.close": "Close details",
   "architecture.system.open_group": "Show {name} with its neighbours",
+  "architecture.system.libraries": "Shared libraries",
+  "architecture.system.service_shared": "Called by {names}.",
   "architecture.system.flows": "Flows",
   "architecture.system.flows_across": "Across repositories",
   "architecture.system.tour": "Tour across repositories",

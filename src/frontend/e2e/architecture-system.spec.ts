@@ -129,6 +129,8 @@ test('a person views two repositories on one canvas, reads the arrow between the
   await expect(panel).toContainText('web/src/api/imports.ts');
   await expect(panel.locator('.archb-one')).toHaveCount(1);
   await panel.getByRole('button', { name: 'Close link', ...exact }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator('.archb-link.selected')).toHaveCount(0);
   at = await arrowPoint(page, part(sample.saved.id, 'a:server'), part(sample.notices.id, 'a:api'));
   await page.mouse.click(at.x, at.y);
   await expect(panel).toContainText('POST ${NOTICES_URL}/notices');
@@ -330,8 +332,9 @@ test.describe('with a touch screen', () => {
 
 // Storefront is a website that sends POST /orders. Billing holds an interface for programs and a worker, and answers the
 // request in its shared folder internal/orders, whose file runs in the interface. Ledger holds a worker named like the
-// worker of Billing, and a flow named like the flow of Storefront that no call joins. Fieldnotes is chosen and holds no
-// saved graph, and Dockside is not chosen.
+// worker of Billing, and a flow named like the flow of Storefront that no call joins. Storefront and Billing call the
+// same payment host under two labels. Ledger calls another host with the label Payments, and holds a table with the
+// label of Billing's table. Fieldnotes is chosen and holds no saved graph, and Dockside is not chosen.
 test.describe('with the repositories of deployable parts', () => {
   test.use({ sample: { combined: true } });
   const chosen = `with=${sample.billing.id},${sample.ledger.id},${sample.small.id}`;
@@ -417,6 +420,47 @@ test.describe('with the repositories of deployable parts', () => {
     near(await settled(page), before);
     expect(site.control.jobs()).toHaveLength(0);
     expect(site.calls()).not.toContain('StartArchitectureAnalysis');
+  });
+
+  test('the overview joins the host that two repositories call into one card, keeps apart what only shares a label, and drops a card with its last caller', async ({ page, site }, info) => {
+    await page.goto(site.page(sample.ledger.id, `with=${sample.storefront.id},${sample.billing.id},${sample.small.id}`));
+    const shared = card(page, 'service x:host:api.payments.example'), other = card(page, 'service x:host:payments.ledger.example');
+    // Storefront and Billing call the same host under two labels, so it is one card that names both, with an arrow from each.
+    await expect(shared).toContainText(`Payments · ${sample.storefront.name} + ${sample.billing.name}`);
+    await expect(arrow(page, web, 'service x:host:api.payments.example')).toHaveCount(1);
+    await expect(arrow(page, api, 'service x:host:api.payments.example')).toHaveCount(1);
+    // Ledger calls another host with the same label, and holds a table with the label of Billing's table: four cards.
+    await expect(other).toContainText(`Payments · ${sample.ledger.name}`);
+    await expect(arrow(page, ledgerWorker, 'service x:host:payments.ledger.example')).toHaveCount(1);
+    await expect(card(page, part(sample.billing.id, 't:orders'))).toContainText(`Orders · ${sample.billing.name}`);
+    await expect(card(page, part(sample.ledger.id, 't:orders'))).toContainText(`Orders · ${sample.ledger.name}`);
+    // The shared libraries of each repository, named with it, and the repository without a saved graph adds nothing.
+    await expect(card(page, part(sample.storefront.id, 'a:ui'))).toContainText(`Shared components · ${sample.storefront.name}`);
+    await expect(card(page, part(sample.billing.id, 'a:orders'))).toContainText(`Order rules · ${sample.billing.name}`);
+    await expect(page.locator(`.archb-card[data-id^="${sample.small.id} "]`)).toHaveCount(0);
+    await shot(page, info, 'architecture-system-outside');
+
+    // Without Billing, the card stays for Storefront alone, and the arrow of Billing goes. A reload agrees.
+    await choose(page, sample.billing.name);
+    expect(place(page).get('with')).toBe(`${sample.storefront.id},${sample.small.id}`);
+    await expect(shared).toContainText(`Payments · ${sample.storefront.name}`);
+    await expect(shared).not.toContainText(sample.billing.name);
+    await expect(arrow(page, api, 'service x:host:api.payments.example')).toHaveCount(0);
+    await page.reload();
+    await expect(shared).toContainText(`Payments · ${sample.storefront.name}`);
+    await expect(card(page, part(sample.billing.id, 't:orders'))).toHaveCount(0);
+    // Without Storefront too, no chosen repository calls the host, and its card goes. Ledger's own card stays.
+    await choose(page, sample.storefront.name);
+    expect(place(page).get('with')).toBe(sample.small.id);
+    await expect(shared).toHaveCount(0);
+    await expect(other).toContainText(`Payments · ${sample.ledger.name}`);
+    await page.reload();
+    await expect(other).toBeVisible();
+    await expect(shared).toHaveCount(0);
+    // Back brings Storefront and the card back.
+    await page.goBack();
+    await expect(shared).toContainText(`Payments · ${sample.storefront.name}`);
+    expect(site.control.jobs()).toHaveLength(0);
   });
 
   test('the tour runs across the linked call into the other repository, names the repository of every step, and leaves with a deselected repository', async ({ page, site }, info) => {

@@ -974,3 +974,23 @@ test('a combined view names the deployable part at each end of a link, and the p
   assert.equal((await flows(billing)).find((flow) => flow.id === 'store-order')!.steps[0]!.itemId, 'e:POST /orders');
   assert.equal(control.jobs().length, 0);
 });
+
+test('a combined view carries the stores and the hosts of each system view with their identity, which the website joins only on the same host', async () => {
+  const { api, control } = open({ stepMs: 0, combined: true });
+  const outside = async (ids: string[]) => (await api.getArchitectureSystem({ repositoryIds: ids })).system!.parts.map((part) => [part.repositoryId,
+    (part.board?.uses ?? []).map((card) => [card.id, card.label, card.detailKind]),
+    (part.board?.links ?? []).filter((link) => /^(t|x):/.test(link.to)).map((link) => link.from + '>' + link.to)]);
+  // Storefront and Billing call the same host under two labels. Ledger calls another host with the label of Storefront's,
+  // and holds a table with the label of Billing's table. A repository without a saved graph carries nothing.
+  assert.deepEqual(await outside([sample.storefront.id, sample.billing.id, sample.ledger.id, sample.small.id]), [
+    [sample.storefront.id, [['x:host:api.payments.example', 'Payments', 'host']], ['a:web>x:host:api.payments.example']],
+    [sample.billing.id, [['t:orders', 'Orders', 'table'], ['x:host:api.payments.example', 'Payment provider', 'host']],
+      ['a:orders>t:orders', 'a:worker>t:orders', 'a:api>x:host:api.payments.example']],
+    [sample.ledger.id, [['t:orders', 'Orders', 'table'], ['x:host:payments.ledger.example', 'Payments', 'host']], ['a:worker>t:orders', 'a:worker>x:host:payments.ledger.example']],
+    [sample.small.id, [], []],
+  ]);
+  // Without Billing, only Storefront calls the payment host.
+  const fewer = await outside([sample.ledger.id, sample.storefront.id]);
+  assert.deepEqual(fewer.flatMap(([, uses]) => (uses as string[][]).filter(([id]) => id === 'x:host:api.payments.example')).length, 1);
+  assert.equal(control.jobs().length, 0);
+});

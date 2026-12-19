@@ -655,7 +655,8 @@ export function fieldnotesModel(): GraphModel {
 // deployable parts of several repositories, and for its flows and tour. Storefront is a website that sends
 // POST /orders. Billing holds two programs: an interface for programs, whose handler of POST /orders lives in the
 // shared folder internal/orders, and a worker that answers GET /jobs. Ledger holds a worker named like Billing's, and
-// a flow named like Storefront's, which no call joins to it.
+// a flow named like Storefront's, which no call joins to it. Storefront and Billing call the same payment host under two
+// labels. Ledger calls another host with the label Payments, and holds a table with the label of Billing's table.
 
 /** A website in a repository of its own. Its checkout flow ends where it sends POST /orders. */
 export function storefrontModel(): GraphModel {
@@ -672,6 +673,8 @@ export function storefrontModel(): GraphModel {
   b.file('ui', 'ui/button.tsx', 'Button', 'One button of the kit.', 20);
   b.link(sym('web/src/checkout.tsx', 'submitOrder'), sym('web/src/api/orders.ts', 'placeOrder'), LinkKind.CALL, { line: 44, label: 'placeOrder' });
   b.link('f:web/src/checkout.tsx', 'f:ui/button.tsx', LinkKind.IMPORT, { line: 3 });
+  b.external('host:api.payments.example', 'Payments', 'The payment provider that takes the card.', { detailKind: 'host' });
+  b.link(sym('web/src/checkout.tsx', 'submitOrder'), 'x:host:api.payments.example', LinkKind.EXTERNAL, { line: 52, label: 'card token' });
   model.requests = [{ from: sym('web/src/api/orders.ts', 'placeOrder'), method: 'POST', address: '${ORDERS_URL}/orders', line: 9 }];
   model.flows = [{
     id: 'checkout', title: 'Place an order', origin: 'traced', description: 'From the checkout screen to the request that places the order.',
@@ -707,6 +710,8 @@ export function billingModel(): GraphModel {
   b.link(sym('cmd/api/main.go', 'main'), sym('internal/orders/handler.go', 'PlaceOrder'), LinkKind.CALL, { line: 21, label: 'PlaceOrder' });
   b.link(sym('internal/orders/handler.go', 'PlaceOrder'), 't:orders', LinkKind.STORE_WRITE, { line: 40, label: 'stores' });
   b.link(sym('cmd/worker/main.go', 'SettleOrders'), 't:orders', LinkKind.STORE_READ, { line: 20, label: 'reads' });
+  b.external('host:api.payments.example', 'Payment provider', 'Charges the card of an order.', { detailKind: 'host' });
+  b.link(sym('cmd/api/main.go', 'main'), 'x:host:api.payments.example', LinkKind.EXTERNAL, { line: 25, label: 'charges' });
   // The interface tells the worker that an order waits.
   b.link(sym('cmd/api/main.go', 'main'), sym('cmd/worker/main.go', 'SettleOrders'), LinkKind.QUEUE, { line: 30, label: 'wakes the worker' });
   model.flows = [{
@@ -730,6 +735,10 @@ export function ledgerModel(): GraphModel {
   b.symbol('cmd/worker/main.go', 'BookOrder', 'function', 12, 'Books one order.');
   b.symbol('cmd/worker/main.go', 'Close', 'function', 30, 'Closes the day.');
   b.link(sym('cmd/worker/main.go', 'BookOrder'), sym('cmd/worker/main.go', 'Close'), LinkKind.CALL, { line: 20, label: 'Close' });
+  b.store('worker', 'orders', 'table', 'Orders', 'The booked orders of the accounts.');
+  b.link(sym('cmd/worker/main.go', 'BookOrder'), 't:orders', LinkKind.STORE_WRITE, { line: 16, label: 'books' });
+  b.external('host:payments.ledger.example', 'Payments', 'The bank feed of the payments that arrived.', { detailKind: 'host' });
+  b.link(sym('cmd/worker/main.go', 'Close'), 'x:host:payments.ledger.example', LinkKind.EXTERNAL, { line: 34, label: 'reads the feed' });
   model.flows = [{
     id: 'checkout', title: 'Place an order', origin: 'traced', description: 'How the accounts take an order.',
     steps: [

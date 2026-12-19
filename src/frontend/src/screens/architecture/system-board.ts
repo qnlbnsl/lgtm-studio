@@ -5,10 +5,17 @@
 // draws. It is pure, and the same view always gives the same boards.
 //
 // The overview holds one card for each deployable part of each repository, such as a website, an interface for
-// programs or a worker, named with its repository. A repository whose system view holds no deployable part, or that
-// has no saved graph, is one card. An arrow joins two parts wherever a call of one repository meets what another
-// answers, and the server names the part at each end (`fromPart` and `toPart`). The arrows between the parts of one
-// repository are those of its own system view. Opening the card of a whole repository shows its group: its own system view inside its frame, the cards of the
+// programs or a worker, named with its repository. Beside the parts stand the shared libraries, the stores and the
+// external services of each repository with deployable parts, as its saved system view classifies them: its top-level
+// areas of the kind library, grouped as one card when there are several, and the stores and the hosts that its system
+// view uses. Packages and programs are dependencies and stay out. A card names its repository. An external service
+// that several chosen repositories call is one card only when its identity is the same, which for a host is the host
+// itself in the identifier of the card, and that card names every repository that calls it. Two cards with the same
+// label and another identity stay two cards. A store records no connection target, so the stores of two repositories
+// never become one card. A repository whose system view holds no deployable part, or that has no saved graph, is one
+// card. An arrow joins two parts wherever a call of one repository meets what another answers, and the server names
+// the part at each end (`fromPart` and `toPart`). The arrows inside one repository are those of its own system view.
+// Opening the card of a whole repository shows its group: its own system view inside its frame, the cards of the
 // other repositories that call into it on the left, and those that it calls on the right. Every arrow between two
 // repositories is inferred, because no scan observed it, and nothing of one repository is written into another.
 //
@@ -54,6 +61,15 @@ export interface SystemBoard {
 
 /** The identifier of the card of a whole repository on the overview. */
 export const repositoryCard = (repositoryId: string): string => 'repository ' + repositoryId;
+/** The identifier of the card on the overview that groups several shared libraries of one repository. */
+export const librariesCard = (repositoryId: string): string => 'libraries ' + repositoryId;
+/** The identifier of the card on the overview of an external service, which names no repository, because several may call it. */
+export const serviceCard = (cardId: string): string => 'service ' + cardId;
+
+/** True for a card of a system view that is an external service: a host, whose identifier holds the host itself. */
+export const isService = (card: ArchitectureCard): boolean => card.kind === Kind.EXTERNAL && card.detailKind === 'host' && card.id.startsWith('x:host:');
+/** True for a top-level shared library of a system view. */
+const isLibrary = (card: ArchitectureCard): boolean => card.kind === Kind.AREA && card.areaKind === AreaKind.LIBRARY;
 /** The identifier of a card of a repository's system view on a group board. Card identifiers of two repositories may be alike. */
 export const partCard = (repositoryId: string, cardId: string): string => repositoryId + ' ' + cardId;
 const arrowKey = (from: string, to: string): string => from + '\u0000' + to;
@@ -97,6 +113,8 @@ export function systemBoard(system: ArchitectureSystem, group: string): SystemBo
     const cards: ArchitectureCard[] = [];
     // The card that stands for an end of a link in each repository: its deployable part, or else the whole repository.
     const endOf = new Map<string, (partId: string) => string>();
+    // The external services on the overview, by the identifier of their card: where the card is, and who calls it.
+    const services = new Map<string, { at: number; title: string; names: string[] }>();
     for (const one of system.parts) {
       const inside = one.board?.cards ?? [];
       const deployables = one.missing ? [] : inside.filter(isDeployable);
@@ -127,13 +145,66 @@ export function systemBoard(system: ArchitectureSystem, group: string): SystemBo
         cards.push({ ...card, id, label: `${cardTitle(card)} · ${one.name}` });
       }
       endOf.set(one.repositoryId, (partId) => (own.has(partId) ? partCard(one.repositoryId, partId) : whole(inside.filter((card) => !own.has(card.id)))));
-      // The arrows between the parts of one repository are those of its own system view.
-      for (const link of one.board!.links) {
-        if (own.has(link.from) && own.has(link.to)) {
-          const from = partCard(one.repositoryId, link.from), to = partCard(one.repositoryId, link.to);
-          arrows.set(arrowKey(from, to), { ...link, from, to });
-        }
+      // The card on the overview of each card of the repository's own system view that the overview draws.
+      const drawn = new Map<string, string>(deployables.map((card) => [card.id, partCard(one.repositoryId, card.id)]));
+      const libraries = inside.filter(isLibrary);
+      if (libraries.length === 1) {
+        const card = libraries[0]!, id = partCard(one.repositoryId, card.id);
+        ends.set(id, { repositoryId: one.repositoryId, card });
+        cards.push({ ...card, id, label: `${cardTitle(card)} · ${one.name}` });
+        drawn.set(card.id, id);
+      } else if (libraries.length > 1) {
+        // Several shared libraries are one card, as Floorplan groups the packages of a monorepo. It opens the group.
+        const id = librariesCard(one.repositoryId);
+        ends.set(id, { repositoryId: one.repositoryId, card: null });
+        cards.push(create(ArchitectureCardSchema, {
+          id, kind: Kind.AREA, areaKind: AreaKind.LIBRARY, label: `${t('architecture.system.libraries')} · ${one.name}`,
+          summary: libraries.map(cardTitle).join(', '), children: libraries.length,
+          files: libraries.reduce((sum, card) => sum + card.files, 0), lines: libraries.reduce((sum, card) => sum + card.lines, 0),
+        }));
+        for (const card of libraries) drawn.set(card.id, id);
       }
+      // A store or an external service is drawn when a part or a shared library of the repository reaches it.
+      const outside = new Map(one.board!.uses.filter((card) => card.kind === Kind.STORE || isService(card)).map((card) => [card.id, card]));
+      const reach = (cardId: string): string | undefined => {
+        const known = drawn.get(cardId);
+        if (known) return known;
+        const card = outside.get(cardId);
+        if (!card) return undefined;
+        let id: string;
+        if (card.kind === Kind.STORE) {
+          id = partCard(one.repositoryId, card.id);
+          ends.set(id, { repositoryId: one.repositoryId, card });
+          cards.push({ ...card, id, label: `${cardTitle(card)} · ${one.name}` });
+        } else {
+          id = serviceCard(card.id);
+          const shared = services.get(id);
+          if (shared) shared.names.push(one.name);
+          else {
+            const at = cards.push(create(ArchitectureCardSchema, { ...card, id })) - 1;
+            services.set(id, { at, title: cardTitle(card), names: [one.name] });
+            ends.set(id, { repositoryId: one.repositoryId, card });
+          }
+        }
+        drawn.set(cardId, id);
+        return id;
+      };
+      // The arrows between the cards of one repository are those of its own system view.
+      for (const link of one.board!.links) {
+        const from = drawn.get(link.from);
+        const to = from ? reach(link.to) : undefined;
+        if (!from || !to || from === to) continue;
+        const key = arrowKey(from, to), before = arrows.get(key);
+        // Several links meet on one arrow only when they end on the libraries that one card groups.
+        if (!before) arrows.set(key, { ...link, from, to });
+        else arrows.set(key, { ...before, connections: before.connections + link.connections, label: before.label === link.label ? before.label : '' });
+      }
+    }
+    // A service card names every repository that calls it.
+    for (const service of services.values()) {
+      const card = cards[service.at]!;
+      cards[service.at] = { ...card, label: `${service.title} · ${service.names.join(' + ')}`,
+        ...(service.names.length > 1 && { summary: t('architecture.system.service_shared', { names: service.names.join(', ') }) }) };
     }
     for (const link of system.links) {
       const from = endOf.get(link.fromRepositoryId)?.(link.fromPart), to = endOf.get(link.toRepositoryId)?.(link.toPart);

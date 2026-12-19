@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import {
   ArchitectureAreaKind, ArchitectureBasis, ArchitectureCardSchema, ArchitectureFlowSchema, ArchitectureHitSchema, ArchitectureItemKind, ArchitectureLinkKind,
-  ArchitectureSystemPartSchema, ArchitectureSystemSchema, type ArchitectureSystem,
+  ArchitectureLinkSchema, ArchitectureSystemPartSchema, ArchitectureSystemSchema, type ArchitectureSystem, type ArchitectureSystemPart,
 } from '@lgtm/api/architecture';
 import { boardAddress, combinedAddress, combinedOf, pointOfText, textOfPoint, withAddress } from '../src/screens/architecture/system';
 import { crossingFlows, flowGroups, flowRepositories, tourPlace, tourStep, type RepositoryFlows } from '../src/screens/architecture/system-flows';
-import { isDeployable, MAX_COMBINED_HITS, mergeHits, OVERVIEW, partCard, repositoryCard, systemBoard, systemConnection } from '../src/screens/architecture/system-board';
+import { isDeployable, librariesCard, MAX_COMBINED_HITS, mergeHits, OVERVIEW, partCard, repositoryCard, serviceCard, systemBoard, systemConnection } from '../src/screens/architecture/system-board';
 
 /** An area of a board. A library is no deployable part, so the repositories of `sample` are one card each on the overview. */
 const area = (id: string, label: string, files = 3, areaKind = ArchitectureAreaKind.LIBRARY, process = '') =>
@@ -177,7 +177,9 @@ function deployed(): ArchitectureSystem {
 
 describe('the deployable parts of several repositories on the overview', () => {
   it('draws one card for each deployable part, named with its repository, and the arrow of a request on the part that answers it', () => {
-    const { board, ends } = systemBoard(deployed(), '');
+    const { board: all, ends } = systemBoard(deployed(), '');
+    // The parts and the whole repositories. The shared libraries have tests of their own below.
+    const board = { cards: all.cards.filter((card) => card.areaKind !== ArchitectureAreaKind.LIBRARY), links: all.links.filter((link) => !/a:(ui|orders)$/.test(link.to)) };
     expect(board.cards.map((card) => [card.id, card.label])).toEqual([
       [partCard('storefront', 'a:web'), 'Website · Storefront'],
       [partCard('billing', 'a:api'), 'API · Billing'],
@@ -289,5 +291,81 @@ describe('the flows and the tour across repositories', () => {
     expect(tourStep(two, { flow: 1, step: 0 }, -1)).toEqual({ flow: 0, step: 4 });
     expect(tourStep(two, { flow: 1, step: 1 }, 1)).toBeNull();
     expect(tourStep(two, { flow: 0, step: 0 }, -1)).toBeNull();
+  });
+});
+
+/**
+ * The repositories of `deployed`, with the stores and the hosts that their system views use. Storefront and Billing call
+ * the same host. Ledger calls another host with the same label, and holds a store with the label of a store of Billing.
+ * Storefront also uses a package, which is a dependency and no external service.
+ */
+function withOutside(): ArchitectureSystem {
+  const system = deployed();
+  const host = (id: string, label: string) => ({ id: 'x:host:' + id, kind: ArchitectureItemKind.EXTERNAL, label, detailKind: 'host' });
+  const store = (id: string, label: string) => ({ id: 't:' + id, kind: ArchitectureItemKind.STORE, label, detailKind: 'table' });
+  const uses = (from: string, to: string, kind = ArchitectureLinkKind.EXTERNAL) => ({ from, to, basis: ArchitectureBasis.OBSERVED, connections: 1, parts: [{ kind, observed: 1 }] });
+  const [storefront, billing, ledger] = system.parts as [ArchitectureSystemPart, ArchitectureSystemPart, ArchitectureSystemPart];
+  storefront.board!.uses = [host('api.payments.example', 'Payments'), { id: 'x:npm:preact', kind: ArchitectureItemKind.EXTERNAL, label: 'preact', detailKind: 'package' }]
+    .map((one) => create(ArchitectureCardSchema, one));
+  storefront.board!.links = [uses('a:web', 'x:host:api.payments.example'), uses('a:web', 'x:npm:preact'), uses('a:web', 'a:ui', ArchitectureLinkKind.IMPORT)].map((one) => create(ArchitectureLinkSchema, one));
+  billing.board!.uses = [store('orders', 'Orders'), host('api.payments.example', 'Payment provider')].map((one) => create(ArchitectureCardSchema, one));
+  billing.board!.links.push(...[uses('a:orders', 't:orders', ArchitectureLinkKind.STORE_WRITE), uses('a:api', 'x:host:api.payments.example')].map((one) => create(ArchitectureLinkSchema, one)));
+  ledger.board!.uses = [store('orders', 'Orders'), host('payments.ledger.example', 'Payments')].map((one) => create(ArchitectureCardSchema, one));
+  ledger.board!.links = [uses('a:worker', 't:orders', ArchitectureLinkKind.STORE_READ), uses('a:worker', 'x:host:payments.ledger.example')].map((one) => create(ArchitectureLinkSchema, one));
+  return system;
+}
+
+describe('the shared libraries, stores and external services on the overview', () => {
+  const outside = (board: { cards: { id: string; label: string }[] }) => board.cards.filter((card) => !/^(storefront|billing|ledger) a:(web|api|worker)$|^repository /.test(card.id))
+    .map((card) => [card.id, card.label]);
+  const arrows = (board: { links: { from: string; to: string }[] }, to: string) => board.links.filter((link) => link.to === to).map((link) => link.from);
+
+  it('joins the host that two repositories call into one card with an arrow from each, and keeps apart what only shares a label', () => {
+    const { board, ends } = systemBoard(withOutside(), '');
+    expect(outside(board)).toEqual([
+      [partCard('storefront', 'a:ui'), 'Shared components · Storefront'],
+      [serviceCard('x:host:api.payments.example'), 'Payments · Storefront + Billing'],
+      [partCard('billing', 'a:orders'), 'Order rules · Billing'],
+      [partCard('billing', 't:orders'), 'Orders · Billing'],
+      [partCard('ledger', 't:orders'), 'Orders · Ledger'],
+      [serviceCard('x:host:payments.ledger.example'), 'Payments · Ledger'],
+    ]);
+    expect(board.cards.find((card) => card.id === serviceCard('x:host:api.payments.example'))!.summary).toBe('Called by Storefront, Billing.');
+    expect(arrows(board, serviceCard('x:host:api.payments.example'))).toEqual([partCard('storefront', 'a:web'), partCard('billing', 'a:api')]);
+    expect(arrows(board, serviceCard('x:host:payments.ledger.example'))).toEqual([partCard('ledger', 'a:worker')]);
+    expect(arrows(board, partCard('billing', 't:orders'))).toEqual([partCard('billing', 'a:orders')]);
+    expect(arrows(board, partCard('ledger', 't:orders'))).toEqual([partCard('ledger', 'a:worker')]);
+    expect(arrows(board, partCard('storefront', 'a:ui'))).toEqual([partCard('storefront', 'a:web')]);
+    // A package is a dependency, not an external service.
+    expect(board.cards.some((card) => card.id.includes('x:npm:preact'))).toBe(false);
+    expect(ends.get(partCard('ledger', 't:orders'))).toMatchObject({ repositoryId: 'ledger', card: { id: 't:orders' } });
+  });
+
+  it('keeps a shared card while another chosen repository calls it, and drops it with the last one', () => {
+    const without = (system: ArchitectureSystem, id: string) => {
+      system.parts = system.parts.filter((part) => part.repositoryId !== id);
+      system.links = system.links.filter((link) => link.fromRepositoryId !== id && link.toRepositoryId !== id);
+      return system;
+    };
+    const noBilling = systemBoard(without(withOutside(), 'billing'), '').board;
+    expect(noBilling.cards.find((card) => card.id === serviceCard('x:host:api.payments.example'))).toMatchObject({ label: 'Payments · Storefront', summary: '' });
+    expect(arrows(noBilling, serviceCard('x:host:api.payments.example'))).toEqual([partCard('storefront', 'a:web')]);
+    const neither = systemBoard(without(without(withOutside(), 'billing'), 'storefront'), '').board;
+    expect(neither.cards.some((card) => card.id === serviceCard('x:host:api.payments.example'))).toBe(false);
+    expect(neither.cards.some((card) => card.id === serviceCard('x:host:payments.ledger.example'))).toBe(true);
+    // A chosen repository without a saved graph adds nothing but its own card.
+    expect(outside(systemBoard(withOutside(), '').board).some(([id]) => id!.startsWith('fieldnotes'))).toBe(false);
+  });
+
+  it('groups several shared libraries of one repository into one card that opens the group of the repository', () => {
+    const system = withOutside();
+    system.parts[1]!.board!.cards.push(create(ArchitectureCardSchema, area('a:money', 'Money', 1)));
+    system.parts[1]!.board!.links.push(create(ArchitectureLinkSchema, { from: 'a:api', to: 'a:money', basis: ArchitectureBasis.OBSERVED, connections: 2, parts: [{ kind: ArchitectureLinkKind.IMPORT, observed: 2 }] }));
+    const { board, ends } = systemBoard(system, '');
+    const grouped = board.cards.find((card) => card.id === librariesCard('billing'))!;
+    expect([grouped.label, grouped.summary]).toEqual(['Shared libraries · Billing', 'Order rules, Money']);
+    expect(ends.get(librariesCard('billing'))).toEqual({ repositoryId: 'billing', card: null });
+    expect(board.links.filter((link) => link.from === partCard('billing', 'a:api') && link.to === librariesCard('billing')).map((link) => link.connections)).toEqual([3]);
+    expect(arrows(board, partCard('billing', 't:orders'))).toEqual([librariesCard('billing')]);
   });
 });

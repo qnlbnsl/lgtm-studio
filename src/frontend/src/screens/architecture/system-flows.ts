@@ -1,7 +1,7 @@
 // The flows and the tour of several repositories viewed together, composed from the saved flows of each one.
 //
-// The owner ruled on 2026-12-19 that a combined view may show flows and a tour across the chosen repositories, when the
-// page assembles them at view time. This file is pure, and the same inputs always give the same flows.
+// The parity work of 2026-12-19 composes the flows and the tour across the chosen repositories in the page, when the view
+// is read. This file is pure, and the same inputs always give the same flows.
 //
 // A flow crosses from one repository into another only where the combined view of the server links a call of the first
 // to what the second answers, and that call is evidence that the scan of the first repository observed. The flow of the
