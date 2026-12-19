@@ -718,7 +718,9 @@ var handlerExtensions = []string{".ts", ".js", ".mjs", ".cjs", ".tsx", ".jsx", "
 
 // atHandlerFile places a route whose Owner names a file, relative to the folder of the file that
 // declares the route and without its extension, at the definition of that file that answers it,
-// or at its first line. It leaves the route where it is when no such file is tracked.
+// or at its first line. A script that only exports the definition again from another file of the
+// project, or whose definition hands the request to a function of another file of the project,
+// passes the route on to that file. It leaves the route where it is when no such file is tracked.
 func (j *joiner) atHandlerFile(item endpointAt) endpointAt {
 	base := path.Join(path.Dir(j.paths[item.file]), strings.TrimPrefix(item.endpoint.Owner, "./"))
 	for _, extension := range handlerExtensions {
@@ -726,19 +728,82 @@ func (j *joiner) atHandlerFile(item endpointAt) endpointAt {
 		if !ok || j.files[found].facts == nil {
 			continue
 		}
+		name := item.endpoint.Symbol
+		if extension != ".py" {
+			found, name = j.handlerHop(found, name)
+		}
 		item.file, item.endpoint.Line = found, 1
-		for _, symbol := range j.files[found].facts.Symbols {
-			if symbol.Name == item.endpoint.Symbol && symbol.Kind != "method" {
-				item.endpoint.Line = symbol.Line
-				if item.endpoint.Doc == "" {
-					item.endpoint.Doc = symbol.Doc
-				}
-				break
+		if at, ok := j.names[found][name]; ok {
+			symbol := j.files[found].facts.Symbols[at]
+			item.endpoint.Line = symbol.Line
+			if item.endpoint.Doc == "" {
+				item.endpoint.Doc = symbol.Doc
 			}
 		}
 		return item
 	}
 	return item
+}
+
+// handlerHop follows a handler of a script one step to the file that holds its work: from a file
+// that exports the name again from one other file of the project, or from a definition that uses a
+// function of one other file of the project, either by the same name, such as users.signUp for the
+// export signUp, or as the only such function that it uses. It returns the file and the name
+// unchanged when no one step decides.
+func (j *joiner) handlerHop(file int, name string) (int, string) {
+	facts := j.files[file].facts
+	target := func(imp int) int {
+		if imp < 0 || imp >= len(j.imports[file]) || len(j.imports[file][imp].Files) != 1 {
+			return -1
+		}
+		at, ok := j.index[j.imports[file][imp].Files[0]]
+		if !ok || at == file || j.files[at].facts == nil {
+			return -1
+		}
+		return at
+	}
+	defines := func(at int, name string) bool { _, ok := j.names[at][name]; return ok }
+	own, ok := j.names[file][name]
+	if !ok {
+		// The file exports the name again: `export { signUp } from './users'` or `export * from`.
+		for imp, spec := range facts.Imports {
+			to := target(imp)
+			if to < 0 {
+				continue
+			}
+			for _, bound := range spec.Names {
+				local, original, renamed := strings.Cut(bound, "=")
+				if !renamed {
+					original = local
+				}
+				switch {
+				case local == name && defines(to, original):
+					return to, original
+				case bound == "*" && defines(to, name):
+					return to, name
+				}
+			}
+		}
+		return file, name
+	}
+	var same, other []Use
+	for _, use := range facts.Uses {
+		if use.Symbol != own || use.Name == "" || target(use.Import) < 0 || !defines(target(use.Import), use.Name) {
+			continue
+		}
+		if use.Name == name {
+			same = append(same, use)
+		} else {
+			other = append(other, use)
+		}
+	}
+	switch {
+	case len(same) > 0:
+		return target(same[0].Import), name
+	case len(other) > 0 && !slices.ContainsFunc(other, func(use Use) bool { return use.Import != other[0].Import || use.Name != other[0].Name }):
+		return target(other[0].Import), other[0].Name
+	}
+	return file, name
 }
 
 // plainID is the kind, the method and the address of a group.

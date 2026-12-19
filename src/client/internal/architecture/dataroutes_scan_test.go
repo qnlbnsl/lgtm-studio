@@ -712,3 +712,58 @@ export const names = [reject];
 		{"reject", "http POST /rejectItem", "functions/src/items.ts", matchExact},
 	})
 }
+
+// TestAServerlessRouteFollowsItsHandlerToTheFileThatDoesTheWork checks, at the scan, a handler of
+// the Serverless Framework that a file only exports again, by name or with `export *`, and one that
+// hands the event to a function of another file: the route goes to the file that does the work. A
+// handler that does its own work keeps the route, and a request of another method meets nothing.
+func TestAServerlessRouteFollowsItsHandlerToTheFileThatDoesTheWork(t *testing.T) {
+	root := smallCheckout(t, map[string]string{
+		"web/package.json": `{"name": "shop-web", "private": true}`,
+		"web/src/api.ts": `export async function signUp() { return fetch("/sign-up", { method: "POST" }); }
+export async function order() { return fetch("/orders", { method: "POST" }); }
+export async function report() { return fetch("/reports"); }
+export async function ping() { return fetch("/ping"); }
+export async function wrongMethod() { return fetch("/sign-up"); }
+`,
+		"services/api/package.json": `{"name": "api", "private": true}`,
+		"services/api/serverless.yml": `functions:
+  signUp:
+    handler: src/handlers.signUp
+    events:
+      - httpApi: POST /sign-up
+  createOrder:
+    handler: src/handlers.createOrder
+    events:
+      - httpApi: POST /orders
+  report:
+    handler: src/lambda.getReport
+    events:
+      - httpApi: GET /reports
+  ping:
+    handler: src/lambda.ping
+    events:
+      - httpApi: GET /ping
+`,
+		"services/api/src/handlers.ts": "export { signUp } from './users';\nexport * from './orders';\n",
+		"services/api/src/users.ts":    "export async function signUp(event) {\n  return { statusCode: 201 };\n}\n",
+		"services/api/src/orders.ts":   "export async function createOrder(event) {\n  return { statusCode: 201 };\n}\n",
+		"services/api/src/lambda.ts": `import * as reports from './reports';
+import { wrap } from './wrap';
+
+export const getReport = (event) => wrap(event, reports.getReport);
+
+export const ping = async () => ({ statusCode: 200 });
+`,
+		"services/api/src/wrap.ts":    "export function wrap(event, handler) {\n  return handler(event);\n}\n",
+		"services/api/src/reports.ts": "export async function getReport(event) {\n  return { statusCode: 200 };\n}\n",
+	})
+	scan := scanFixture(t, root, Options{})
+	wantJoins(t, scan, []struct{ symbol, id, path, match string }{
+		{"signUp", "http POST /sign-up", "services/api/src/users.ts", matchExact},
+		{"order", "http POST /orders", "services/api/src/orders.ts", matchExact},
+		{"report", "http GET /reports", "services/api/src/reports.ts", matchExact},
+		{"ping", "http GET /ping", "services/api/src/lambda.ts", matchExact},
+		{"wrongMethod", "", "", ""},
+	})
+}
