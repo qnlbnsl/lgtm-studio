@@ -57,6 +57,9 @@ func TestBridgeLocalCall(t *testing.T) {
 	}
 	browser, page := pair(t)
 	provider, upstream := providerPair(t)
+	changeLeads(t, db,
+		"INSERT INTO agents(id,role,project_id) VALUES ('t4','team_lead','task')",
+		"INSERT INTO teams(id,project_id,number,name) VALUES ('t4','task',4,'Team 4')")
 	c := &call{db: db, handsFree: true, tools: newTools(speaker, ""), page: page, upstream: upstream, voice: "marin", voices: []string{"marin"}, codec: newLive(), active: func(context.Context) bool { return true }}
 	done := make(chan error, 1)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -91,7 +94,15 @@ func TestBridgeLocalCall(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	readProvider("session.start")
+	var config struct{ Session struct{ Instructions string } }
+	if err := json.NewDecoder(provider).Decode(&config); err != nil {
+		t.Fatal(err)
+	}
+	_, tail, found := strings.Cut(config.Session.Instructions, `team "Team 4 · Task · First" ref `)
+	if !found || len(strings.Fields(tail)) == 0 {
+		t.Fatal("Team 4 missing from the provider directory")
+	}
+	teamRef := strings.Fields(tail)[0]
 	websocket.Message.Send(provider, `{"type":"session.started"}`)
 	if readPage().GetReady().GetVoice() != "marin" {
 		t.Fatal("no voice")
@@ -138,6 +149,23 @@ func TestBridgeLocalCall(t *testing.T) {
 		t.Fatal(work)
 	}
 	sendBrowser(&web.VoiceInput{Payload: &web.VoiceInput_Receipt{Receipt: &web.VoiceReceipt{ProposalId: work.ProposalId, Accepted: true}}})
+	readProvider("response.item.create")
+	readProvider("response.create")
+	// The provider requests a team by the scoped reference in its configuration.
+	websocket.Message.Send(provider, `{"type":"session.input_transcript.delta","delta":"Switch to Team 4","start_ms":12000,"end_ms":13000}`)
+	if readPage().GetCaption() == nil {
+		t.Fatal("no spoken transfer")
+	}
+	args, _ := json.Marshal(packet{"lead_ref": teamRef})
+	if err := websocket.JSON.Send(provider, packet{"type": "response.event", "event": packet{"type": "response.output_item.done", "item": packet{
+		"type": "function_call", "name": "handoff", "call_id": "transfer", "arguments": string(args),
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	transfer := readPage().GetProposal()
+	if transfer.GetKind() != "switch_handoff" || transfer.GetAgentId() != "t4" || transfer.GetTitle() != "Team 4 · Task · First" {
+		t.Fatal(transfer)
+	}
 	readProvider("response.item.create")
 	readProvider("response.create")
 	sendBrowser(&web.VoiceInput{Payload: &web.VoiceInput_End{End: true}})

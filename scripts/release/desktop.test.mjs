@@ -74,6 +74,9 @@ test('staging packages desktop modules and notices without settings, test files 
   const files = readdirSync(join(output, 'app'));
   assert.ok(files.includes('browser-preload.cjs') && files.includes('connected-browser.cjs') && files.includes('browser.mjs') && files.includes('main.mjs') && files.includes('NOTICE') && files.includes('LICENSE'));
   assert.ok(!files.some(file => file.endsWith('.test.mjs') || file === 'local.json'));
+  for (const file of ['index.html', 'animation.js', 'launch.css', 'preload.cjs', 'icon.png', 'inter/InterVariable-latin.woff2', 'inter/OFL.txt']) {
+    assert.ok(existsSync(join(output, 'app/launch', file)), file);
+  }
   assert.equal(JSON.parse(readFileSync(join(output, 'app/package.json'))).version, '1.2.3');
   assert.equal(readFileSync(join(output, 'web/index.html'), 'utf8'), 'fixture');
 });
@@ -193,6 +196,7 @@ test('Debian packaging checks the unpacked runtime and withholds a mismatched bu
     mkdirSync(dirname(join(work, name)), { recursive: true });
     copyFileSync(join(root, name), join(work, name));
   }
+  cpSync(join(root, 'src/desktop/launch'), join(work, 'src/desktop/launch'), { recursive: true });
   const dist = join(work, 'src/desktop/node_modules/electron/dist');
   mkdirSync(join(dist, 'resources'), { recursive: true });
   const electron = JSON.parse(readFileSync(join(work, 'src/desktop/package.json'))).devDependencies.electron;

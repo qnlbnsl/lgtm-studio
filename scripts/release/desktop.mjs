@@ -99,6 +99,8 @@ export function stage(input, dest, version) {
     required(join(desktop, file));
     copyFileSync(join(desktop, file), join(app, file));
   }
+  // The launch window's animation, font and icon load from this folder.
+  cpSync(join(desktop, 'launch'), join(app, 'launch'), { recursive: true });
   for (const file of ['LICENSE', 'NOTICE']) copyFileSync(join(root, file), join(app, file));
   writeFileSync(join(app, 'package.json'), JSON.stringify({
     name: 'lgtm-studio', productName: 'LGTM Studio', version,

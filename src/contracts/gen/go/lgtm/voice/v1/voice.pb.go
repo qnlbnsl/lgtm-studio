@@ -1206,7 +1206,11 @@ func (*ToolCall_ReturnToLead) isToolCall_Tool() {}
 func (*ToolCall_EndCall) isToolCall_Tool() {}
 
 type ListLeads struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Zero lists every reachable speaker. Team numbers are local to a project.
+	TeamNumber uint32 `protobuf:"varint,1,opt,name=team_number,json=teamNumber,proto3" json:"team_number,omitempty"`
+	// Continue after the last lead reference from the same filtered list.
+	AfterRef      string `protobuf:"bytes,2,opt,name=after_ref,json=afterRef,proto3" json:"after_ref,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1239,6 +1243,20 @@ func (x *ListLeads) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ListLeads.ProtoReflect.Descriptor instead.
 func (*ListLeads) Descriptor() ([]byte, []int) {
 	return file_lgtm_voice_v1_voice_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *ListLeads) GetTeamNumber() uint32 {
+	if x != nil {
+		return x.TeamNumber
+	}
+	return 0
+}
+
+func (x *ListLeads) GetAfterRef() string {
+	if x != nil {
+		return x.AfterRef
+	}
+	return ""
 }
 
 type GetStatus struct {
@@ -2097,8 +2115,11 @@ const file_lgtm_voice_v1_voice_proto_rawDesc = "" +
 	"\x0ereturn_to_lead\x18\t \x01(\v2\x1b.lgtm.voice.v1.ReturnToLeadH\x00R\freturnToLead\x123\n" +
 	"\bend_call\x18\n" +
 	" \x01(\v2\x16.lgtm.voice.v1.EndCallH\x00R\aendCallB\x06\n" +
-	"\x04tool\"\v\n" +
-	"\tListLeads\"&\n" +
+	"\x04tool\"I\n" +
+	"\tListLeads\x12\x1f\n" +
+	"\vteam_number\x18\x01 \x01(\rR\n" +
+	"teamNumber\x12\x1b\n" +
+	"\tafter_ref\x18\x02 \x01(\tR\bafterRef\"&\n" +
 	"\tGetStatus\x12\x19\n" +
 	"\blead_ref\x18\x01 \x01(\tR\aleadRef\"C\n" +
 	"\fReadMessages\x12\x1d\n" +

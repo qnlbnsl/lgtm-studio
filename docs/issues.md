@@ -5774,7 +5774,16 @@ The close button dismisses the error and leaves the voice controls open.
 The connected window and website tests simulate consent.
 Verification on an installed Mac with the updated server website remains open.
 
-## 2479. A stale map says that 0 files changed when the client could not count them
+## 2479. Voice could not switch to a team lead
+
+On 2026-12-19, a running team lead was absent from the voice directory.
+The server excluded team leads from calls and voice assignments.
+The website did not offer the microphone in a team conversation.
+Studio now includes a team's running lead within its project, repository and Studio scopes.
+The voice directory can look up a number across projects and continue beyond the first page.
+A transfer opens the team's conversation when its voice is ready.
+
+## 2480. A stale map says that 0 files changed when the client could not count them
 
 Found on 2026-12-19 on the owner's stack.
 The client counts the changed files against the files it kept from the scan that drew the map.
@@ -5786,9 +5795,9 @@ What must hold: a stale map names a count of changed files only when the client 
 Where: `src/server/internal/architecture/watch.go`, `src/server/internal/architecture/map_agents.go` and `src/frontend/src/screens/architecture/logic.ts`.
 It does not block the move.
 
-## 2480. The link changed without a new revision of its frozen record
+## 2481. The link changed without a new revision of its frozen record
 
-Found on 2026-12-19 while checking the contract for issue 2479.
+Found on 2026-12-19 while checking the contract for issue 2480.
 `TestLinkIsFrozenAtItsRevision` fails on `dev`, because `tools.proto` no longer has the hash that revision 4 of the record holds.
 The change to `tools.proto` came with the Explorer role for import discovery, in commit `d6f17088d`.
 The tool source hash now covers both the Explorer role and the import preview fields.
@@ -5796,7 +5805,7 @@ The existing contract tests require the current revision 4 amendment in `src/con
 Where: `src/contracts/proto/lgtm/link/v1/tools.proto`, `src/contracts/testdata/link-frozen.json` and `src/contracts/freeze_test.go`.
 It does not block the move.
 
-## 2481. A saved import post can leave the responsible lead asleep
+## 2482. A saved import post can leave the responsible lead asleep
 
 Found on 2026-12-19.
 In a Connect import, Studio refused 36 of 77 recorded wake attempts because the recipient's assignment binding was absent.
@@ -5810,7 +5819,7 @@ The tests cover a normal post, a reply, a replaced worker and a retry of the sam
 
 Where: `src/server/internal/board/posts.go` and `src/server/internal/modelpolicy/messages.go`.
 
-## 2482. A replacement team inherits unfinished claims from the previous team
+## 2483. A replacement team inherits unfinished claims from the previous team
 
 Found on 2026-12-19.
 An old builder held the files for a task while a replacement team worked on the same outcome under another task.
@@ -5824,7 +5833,7 @@ If only evidence is missing, request that evidence and review it without rebuild
 
 Where: `src/server/internal/board/tasks.go` and `src/server/internal/board/import_execution.go`.
 
-## 2483. A nested client fails to open state in a Linux test job
+## 2484. A nested client fails to open state in a Linux test job
 
 Found on 2026-12-19.
 A group-writable cache or a socket path longer than the operating system permits can prevent enrollment.

@@ -67,7 +67,7 @@ func (v *voiceChoices) choose(names []string, level, identity, requested, previo
 	switch level {
 	case "studio":
 		identity = ""
-	case "repository", "project":
+	case "repository", "project", "team":
 		if identity == "" {
 			return "", bad("Select a lead.")
 		}

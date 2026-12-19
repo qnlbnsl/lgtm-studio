@@ -1111,6 +1111,16 @@ function ProjectView({ s, route, project }: { s: State; route: Route; project: P
 // ---- the app --------------------------------------------------------------------
 function App() {
   const s = useStore(); const route = useRoute();
+  const hideStudioChat = useRef<(() => void) | null>(null);
+  const revealSpeaker = (lead: Agent, path: string) => {
+    if (lead.project) hideStudioChat.current?.();
+    // Repository and team routes can arrive with only the other pane visible.
+    // Returning to a parent also clears any team pinned in the project column.
+    if (lead.role === 'team-lead' || lead.role === 'project-lead' || lead.role === 'repository-agent') {
+      leadColumnArrival = path;
+      showLead(store.state, lead.role === 'team-lead' ? lead.id : null);
+    }
+  };
   const top = route.parts[0] || 'home';
   const compatibility = !live.on && !s.server.repositoryMode;
   // The mock has the Questions view, so a question's card opens there.
@@ -1250,9 +1260,9 @@ function App() {
     </button>
     <Sidebar s={s} route={route} onNavigate={() => setDrawer(false)} peek={peek} setPeek={setPeek} inactive={mobile && !drawer} terminalOpen={s.server.repositoryMode && !terminalsOffered() ? repositoryTerminal : terminalShown(s, route)} onTerminal={onTerminal} />
     {mobile && drawer && <div class="drawer-scrim" onClick={() => setDrawer(false)} />}
-    <VoiceHost s={s}>
+    <VoiceHost s={s} onNavigate={revealSpeaker}>
       <main class="main" id="main-content" tabindex={-1}><TopBar s={s} route={route} project={project} onMenu={() => setDrawer(true)} />{content}</main>
-      {repositoryReady && s.server.agentMode && chatsOffered() && <GlobalChat s={s} />}
+      {repositoryReady && s.server.agentMode && chatsOffered() && <GlobalChat s={s} hideForVoice={hideStudioChat} />}
     </VoiceHost>
     <DialogHost s={s} />
     <Toasts s={s} />

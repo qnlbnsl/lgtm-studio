@@ -19,11 +19,15 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
+const launchFolder = join(here, 'launch');
+const icon = join(launchFolder, 'icon.png');
+// LGTM_DESKTOP_DEBUG=true labels the startup step in the launch window.
+const debugLabel = process.env.LGTM_DESKTOP_DEBUG === 'true';
 const macMedia = process.platform === 'darwin' ? systemPreferences : undefined;
 const stopping = new AbortController();
 const access = createBrowserAccess({ dataDirectory: () => app.getPath('userData'), dialog, chromeTabs, watchChrome, runChrome, runGuest });
 let debug, settings, tray, primary, loading, service, ready = false;
-let startup, attachMicrophone;
+let startup, attachMicrophone, animated = Promise.resolve();
 
 /** True for an address of the website itself. */
 const ownAddress = (address) => {
@@ -78,9 +82,29 @@ async function signIn(contents) {
   }
 }
 
-function createWindow(show) {
+/** Resolves true once the website has mounted and painted its first screen, or false if a navigation interrupted it. */
+async function painted(contents) {
+  try {
+    return await contents.executeJavaScriptInIsolatedWorld(SIGN_IN_WORLD, [{ code: `
+      new Promise(resolve => {
+        function check() {
+          if (!document.querySelector('#app > *')) requestAnimationFrame(check);
+          else requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+        }
+        check();
+      })` }]);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Creates the Studio window. During startup the launch window stays in front until the animation has finished and the
+ * website has painted, or until the website gives up and shows its own retry page.
+ */
+function createWindow(show, launch) {
   const win = new BrowserWindow({
-    width: 1440, height: 900, title: 'LGTM Studio', show: false,
+    width: 1440, height: 900, title: 'LGTM Studio', show: false, icon,
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, devTools: false, preload: join(here, 'browser-preload.cjs'),
       additionalArguments: settings.profile === 'local' ? ['--studio-personal'] : [] },
   });
@@ -105,17 +129,45 @@ function createWindow(show) {
       attachBrowser(child, { WebContentsView, session, clipboard, access, connected: ['client', 'dedicated'].includes(settings.profile) }, ownAddress, blocked);
     },
   });
+  // The hand-off happens once. A slow website is shown as it is after 30 seconds.
+  let handingOff = !launch, handedOff = !launch;
+  const watchdog = launch && setTimeout(handOff, 30000);
+  function handOff() {
+    if (handingOff) return;
+    handingOff = true;
+    clearTimeout(watchdog);
+    void animated.then(() => {
+      handedOff = true;
+      if (win.isDestroyed() || launch.isDestroyed()) return;
+      if (launch.isVisible()) win.show();
+      launch.destroy();
+    });
+  }
+  // Without a tray, closing the launch window cancels startup, so no hidden window is left behind.
+  launch?.on('closed', () => { if (!handedOff && !win.isDestroyed()) win.destroy(); });
   // Every load checks the session, because a restart of the server ends it. A load that signs in reloads once, so
   // the website starts with its session; a second sign-in in a row is not attempted, so a refused password cannot loop.
   let justSignedIn = false;
   contents.on('did-finish-load', async () => {
-    if (settings.profile === 'local') return;
-    if (justSignedIn) { justSignedIn = false; return; }
-    const outcome = await signIn(contents);
-    if (outcome !== 'already signed in') console.log(`LGTM Studio desktop: ${outcome}.`);
-    if (outcome === 'signed in') { justSignedIn = true; contents.reload(); }
+    if (settings.profile !== 'local') {
+      if (justSignedIn) justSignedIn = false;
+      else {
+        if (!handingOff) progress('Checking session');
+        const outcome = await signIn(contents);
+        if (outcome !== 'already signed in') console.log(`LGTM Studio desktop: ${outcome}.`);
+        if (outcome === 'signed in') { justSignedIn = true; contents.reload(); return; }
+      }
+    }
+    if (handingOff || win.isDestroyed()) return;
+    // The offline page hands off at once, so its retry button is reachable.
+    if (ownAddress(contents.getURL())) {
+      progress('Opening workspace');
+      if (!await painted(contents) || handingOff) return;
+    }
+    progress('Ready', 'ready');
+    handOff();
   });
-  if (show) win.once('ready-to-show', () => win.show());
+  if (show && !launch) win.once('ready-to-show', () => win.show());
   loadStudio(win);
 }
 
@@ -154,12 +206,29 @@ async function signInLocal() {
   }
 }
 
-function progress(status) {
-  if (loading && !loading.isDestroyed()) {
-    void loading.webContents.executeJavaScript(
-      `document.getElementById('status').textContent = ${JSON.stringify(status)}`
-    ).catch(() => {});
-  }
+/** Shows a startup step at the bottom right of the launch window. The spinner replaces a trailing ellipsis. */
+function progress(status, state = '') {
+  if (loading && !loading.isDestroyed()) loading.webContents.send('status', status.replace(/…$/, ''), state, debugLabel);
+}
+
+/** Opens the launch window, which plays the animation while Studio starts. */
+async function openLaunch() {
+  const win = new BrowserWindow({
+    title: 'LGTM Studio', width: 576, height: 360, center: true, frame: false, resizable: false, fullscreenable: false,
+    icon, backgroundColor: '#231e28', show: false,
+    webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true, devTools: false,
+      preload: join(launchFolder, 'preload.cjs') },
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', event => event.preventDefault());
+  win.once('ready-to-show', () => win.show());
+  // A damaged launch asset must not keep a working website hidden.
+  animated = new Promise(resolve => {
+    win.webContents.ipc.once('launch-complete', resolve);
+    setTimeout(resolve, 6000);
+  });
+  await win.loadFile(join(launchFolder, 'index.html')).catch(() => {});
+  return win;
 }
 
 function onExit(message) {
@@ -206,12 +275,11 @@ async function start() {
   await ses.clearCache();
   if (settings.profile === 'local') limitLocalCookie(ses.webRequest, settings.url);
   let verifyLocal;
+  loading = await openLaunch();
+  tray.track(loading);
+  stopping.signal.throwIfAborted();
   if (settings.role !== 'viewer') {
-    loading = new BrowserWindow({ title: 'LGTM Studio', width: 540, height: 210,
-      webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true } });
-    tray.track(loading);
-    await loading.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent('<title>LGTM Studio</title><main style="font:16px system-ui;padding:24px"><h2>Starting LGTM Studio</h2><p id="status" role="status">Preparing local services…</p></main>'));
-    stopping.signal.throwIfAborted();
+    progress('Preparing local services');
     if (settings.profile === 'compose') {
       verifyLocal = await startSingleNode(here, settings.data, stopping.signal, onExit, process.env, progress);
     } else {
@@ -223,8 +291,8 @@ async function start() {
   trustOwnCertificate(ses, verifyLocal);
   attachMicrophone = limitPermissions(ses, () => primary, ownAddress, dialog, true, macMedia);
   ready = true;
-  createWindow(!loading || loading.isVisible());
-  loading?.destroy();
+  progress('Connecting to Studio');
+  createWindow(false, loading.isDestroyed() ? undefined : loading);
 }
 
 async function launch() {
@@ -233,6 +301,7 @@ async function launch() {
     settings = readSettings({ here, userData: app.getPath('userData'), resources: process.resourcesPath, packaged: app.isPackaged });
     debug = debugPanel({ app, BrowserWindow, session, settings, dialog, ownAddress });
     await app.whenReady();
+    app.dock?.setIcon(icon);
     startup = start();
     await startup;
   } catch (error) {

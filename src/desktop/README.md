@@ -62,6 +62,25 @@ Preserve the existing installation if an import failed or a version check fails.
 The separate client-only profile uses a native Windows client for an existing server.
 It does not enable isolated Windows agent or test execution.
 
+## What appears at launch
+
+The desktop opens a centered launch window that measures 576 by 360 pixels.
+The window plays the LGTM Studio animation, with the animation, icon and Inter font loaded from the `launch` folder.
+The bottom right shows the current startup step.
+The Studio window replaces the launch window after the animation finishes and the website paints its first screen.
+The system setting for reduced motion skips the animation.
+
+The startup steps differ by profile.
+A local or compose profile shows the steps of starting the local services, then the website's steps.
+A client or dedicated profile shows the website's steps, including the session check and the sign-in reload.
+
+If the website fails to load, the Studio window replaces the launch window at once and offers **Try again**.
+If the website has not painted after 30 seconds, the Studio window replaces the launch window as it is.
+Escape closes the launch window.
+A local, compose or client profile keeps starting in the background, and the tray reopens it.
+A dedicated profile has no tray, so Escape quits Studio, except on macOS, where the Dock reopens it.
+Set `LGTM_DESKTOP_DEBUG=true` to label the startup step with `debug true`.
+
 ## Close the window or quit Studio
 
 Closing a window with a managed role hides it and leaves the services running.
@@ -94,6 +113,7 @@ An explicit `local` choice starts a separate workspace.
 Changing profiles never transfers the database, protected secrets or client identity.
 
 Run `node --test *.test.mjs` in this directory on Linux with loopback sockets available.
+The launch window test, `launch.test.mjs`, also needs the root dependencies of the repository for Playwright.
 Set `STUDIO_TEST_WEB` to the production website build directory to exercise its actual assets during the startup tests.
 The Windows fixtures simulate the client program and its guest status.
 They never import a distribution.

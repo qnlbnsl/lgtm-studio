@@ -58,7 +58,7 @@ Respect tighter limits in the advertised input schema and never truncate an inst
 
 | Tool | What Studio can return |
 |---|---|
-| `list_leads` | The owner can reach these leads. |
+| `list_leads` | Studio returns reachable speakers. Use `team_number` to find a numbered team and `after_ref` to continue the same list. Ask which project when a number has multiple matches. |
 | `get_status` | Studio reports whether the lead is working or idle. |
 | `read_messages` | Studio returns a bounded excerpt from the requested thread. |
 | `show_message` | Studio opens the referenced message while the speaker stays the same. |
