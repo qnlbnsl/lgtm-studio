@@ -53,6 +53,7 @@ type Service struct {
 	secrets    vault.Backend
 	indexURL   string
 	refreshing atomic.Bool
+	changes    atomic.Uint64
 }
 
 func New(db *store.Store, sessions *auth.Sessions, follower *store.Follower, shutdown context.Context, folders FolderClient, secrets vault.Backend, indexURL string) *Service {
@@ -83,6 +84,7 @@ type privateState struct {
 	Garbage     []string
 	Callers     []caller
 	Defaults    map[string]bool
+	Voices      map[string]*voiceChoices `json:",omitempty"`
 }
 type state struct {
 	privateState
@@ -119,7 +121,8 @@ func read(ctx context.Context, q machines.Querier) (*state, error) {
 		}
 	}
 	// Seed a new built-in once. A deliberate removal or turn-off survives upgrades.
-	for _, b := range append(builtins(), activityDashboard(), mcpService()) {
+	all := append(builtins(), activityDashboard(), mcpService())
+	for _, b := range append(all, voiceAddons()...) {
 		if cur := d.find(b.Id); cur != nil {
 			if !cur.Shipped {
 				return nil, errors.New("reserved add-on identifier")
@@ -202,6 +205,7 @@ func (s *Service) snapshot(ctx context.Context) (*state, error) {
 
 // A change never performs network or filesystem work while holding the writer lock.
 func (s *Service) change(ctx context.Context, fn func(*state) error) error {
+	defer s.changes.Add(1)
 	var denial error
 	err := s.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 		if v, ok := api.SessionVerifier(ctx); ok && s.sessions != nil {

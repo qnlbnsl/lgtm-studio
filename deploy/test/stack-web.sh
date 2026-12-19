@@ -276,6 +276,7 @@ server_settings_are_named() {
     config | WEB_TEST_PASSWORD=$web_password jq -e '
         .services.server.environment == {
             LGTM_WEB_PASSWORD:env.WEB_TEST_PASSWORD, LGTM_LISTEN_ADDR:":8080",
+            LGTM_ADDONS_URL:"", LGTM_REVIEW_BROWSER_URL:"http://review-browser:8090",
             LGTM_PUBLIC_URL:"http://127.0.0.1:18787", LGTM_WEB_ADDRESS:"127.0.0.1",
             LGTM_WEBSITE_ADMIN_DIGEST:"", LGTM_WEBSITE_HTTPS_PORT:"18788",
             LGTM_ALLOWED_ORIGINS:"https://127.0.0.1:18788,https://localhost:18788",

@@ -381,7 +381,7 @@ function pageRow(row: ThreadRow): VNode | null {
         {row.refs && <ReferenceTags refs={row.refs} />}
       </div>
     </div>;
-    case 'agent': return <div class="msg" key={row.key}>
+    case 'agent': return <div class="msg" key={row.key} data-message-item={row.key} tabindex={-1}>
       <Avatar agent={row.agent} status={false} />
       <div class="meta"><span class="who">{row.name}</span>{row.ts != null && <time>{clock(row.ts)}</time>}</div>
       <div class="body"><AgentText row={row} />{row.refs && <ReferenceTags refs={row.refs} />}</div>

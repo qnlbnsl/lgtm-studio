@@ -451,6 +451,9 @@ message ComposerContribution {
   // dictate or talk.
   string does = 2;
   bool speaks = 3;
+  // Stable identifiers in the provider's assignment order. The page also
+  // offers automatic selection, which leaves a saved choice unchanged.
+  repeated string voices = 4;
 }
 
 message BotContribution {

@@ -623,6 +623,9 @@ test('local browser cookies are restricted to the Studio port without removing f
   }
   const value = 'lgtm_session=private; lgtm_frame_1=other';
   assert.equal(headers(site.href, value).Cookie, value);
+  assert.equal(headers('ws://' + site.host + '/lgtm.v1.Voice/Call', value).Cookie, value);
+  assert.equal(headers('ws://' + site.host + '/other', value).Cookie, 'lgtm_frame_1=other');
+  assert.equal(headers('ws://127.0.0.1:18890/lgtm.v1.Voice/Call', value).Cookie, 'lgtm_frame_1=other');
   assert.equal(headers('http://127.0.0.1:18890', value).Cookie, 'lgtm_frame_1=other');
   assert.equal(headers('ws://127.0.0.1:18877', 'lgtm_session=private').Cookie, undefined);
   assert.equal(headers('https://remote.test', value).Cookie, value);

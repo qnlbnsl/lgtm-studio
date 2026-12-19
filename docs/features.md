@@ -19,6 +19,18 @@ An earlier, much longer list of message-board features was written for the
 Synapse fork. It is at `docs/message-board/features.md` in the
 `herdr-synapse` checkout, and it is the main input for section 2 below.
 
+## Talking to leads
+
+On 2026-12-18, the owner chose [voice conversations with leads](specs/2026-12-18-lead-voice-design.md) for personal and shared installations.
+The owner can enable Voice in an existing chat, ask for a plain-language summary and open the message behind it.
+The Studio lead has one voice.
+Repositories and projects each receive a persistent voice in round-robin order within their level.
+A handoff uses a different voice whenever one is available.
+Studio supplies the tools for reading progress, opening evidence, consulting leads and handing off the call.
+The first voice add-ons ship with Studio and appear as Built in on the Add-ons page.
+Later, people can add a voice from the public catalog or paste a Git link on that same page.
+The add-on includes its provider's translation code.
+
 ## Add-ons and Home
 
 - **Built-in add-ons start enabled** (agreed, 2026-12-14).

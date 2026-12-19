@@ -94,7 +94,7 @@ func (d *state) installation(a *web.Addon) *web.Installation {
 		label = "Local folder"
 	}
 	where := "browser"
-	if a.Id == "studio-mcp" {
+	if a.Id == "studio-mcp" || a.Shipped && a.Manifest.Kind == "voice" {
 		where = "server"
 	}
 	return &web.Installation{Origin: origin, SourceLabel: label, MadeByMe: folder, Version: a.Manifest.Version, Desired: "off", RunsOn: &web.AddonLocation{Where: where}}
@@ -310,6 +310,9 @@ func (s *Service) SetAddonOn(ctx context.Context, r *connect.Request[web.SetAddo
 			return missing()
 		}
 		a.Installed.Desired = "off"
+		if a.Shipped && a.Manifest.Kind == "voice" {
+			d.voiceChoices(id).Epoch++
+		}
 		delete(d.Plans, id)
 		return nil
 	})
@@ -326,6 +329,7 @@ func (s *Service) RemoveAddon(ctx context.Context, r *connect.Request[web.Remove
 			return missing()
 		}
 		d.eraseKey(id)
+		delete(d.Voices, id)
 		delete(d.Plans, id)
 		if !a.Listed {
 			d.drop(id)

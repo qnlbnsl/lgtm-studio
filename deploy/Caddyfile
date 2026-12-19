@@ -51,6 +51,14 @@
 		route {
 			forward_auth h2c://server:8080 {
 				uri /internal/website-access
+				# Only the original voice request can upgrade, never this HTTP/2 access check.
+				header_up -Connection
+				header_up -Upgrade
+			}
+
+			# Voice uses a WebSocket upgrade on the authenticated website.
+			handle /lgtm.v1.Voice/Call {
+				reverse_proxy server:8080
 			}
 
 			@server path /mcp /lgtm.v1.* /github/app/created /github/app/installed /github/app/authorized

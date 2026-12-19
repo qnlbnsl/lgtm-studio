@@ -5080,19 +5080,40 @@ A paused review offers one more attempt under the existing requirements.
 The same decision appears at home, in the lead conversation and in the deliverables.
 Existing projects keep their saved workflow.
 
-## 2379. Codex refused every Architecture tool, and allowed calls showed a refusal
+## 2377. A voice add-on could not save its provider key
 
-On 2026-12-18, an Architecture analysis with Codex ended without boundaries.
-The client approved Codex calls of the Studio tool server from a hand-kept list.
-That list lacked all eight Architecture tools.
-A global chat refuses a request that the client does not approve, so every Architecture call failed.
-The note "permission refused" also followed allowed calls and requests that a cancellation answered.
+On 2026-12-18, the Add-ons page reported a failed save before Studio contacted the provider.
+The OpenBao policy omitted the names used for add-on keys.
+The original voice tests used an in-memory store that accepted every name.
 
-State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for review.
-In both personal and connected installations, the client now approves a Codex call only for a tool of the session's own tool set.
-That set is the list that the session's tool server offers, so a tool of another role is never approved.
-`TestToolInventoryHasNoDrift` keeps the tool sets, their definitions and the Codex approval together.
-The note is written only when the runner refused by itself.
+The policy now lets the server create each replacement under a fresh name.
+It can read an individual value and permanently remove a retired one.
+It cannot list keys or overwrite a stored value.
+The local key store needs no change.
+
+State: Fixed in the OpenBao server policy.
+Tests cover both voice providers and the permissions on a disposable OpenBao installation.
+
+## 2378. A voice call could fail before the microphone prompt in Connect mode
+
+On 2026-12-18, a desktop connected over plain Hypertext Transfer Protocol (HTTP) on the local network could type but could not request the microphone.
+The desktop needs a trusted secure website on another computer.
+On the same computer, the loopback address also works.
+
+The secure website had a second failure.
+The proxy copied the WebSocket upgrade into the HTTP/2 access check, which rejected it.
+The optional website relay also tried to send the upgrade over HTTP/2.
+
+State: The website explains how to reconnect when the page cannot request audio.
+The proxy checks access separately and passes the original upgrade to the voice service.
+The tests cover the direct website, the relay and a denied access check.
+
+## 2379. The website deployment test expected an outdated list of server settings
+
+On 2026-12-18, the test rejected the settings for the add-on catalog and the review browser.
+Both settings already belonged to the server configuration.
+
+State: The test checks both defaults and still rejects unexpected settings.
 
 ## 2380. A failed Architecture agent left a folder map that looked complete
 
@@ -5139,8 +5160,31 @@ It reports that the file revision holds revision 6 after the store.
 The failure does not depend on that branch, because it fails the same way on the unchanged base.
 In personal and connected installations alike, the test covers a renewal of the Codex sign-in that reaches the server.
 
+## 2395. Three Projects migration tests expect version 27
 
-## 2388. Four files of the website are used by nothing
+On 2026-12-18, three tests of `src/server/internal/projects` failed on PostgreSQL: `TestProjectMigration`, `TestMigrationDropsTheAttachmentMark` and `TestSprintFiveProjectSchema`.
+Each test expects the Projects part to record schema version 27.
+The part records version 28, because `migrations/0028_import_inventory.sql` exists.
+The same tests fail on the base branch `dev` and on the import branch, which has migrations up to 0033.
+The failure is in the tests, not in the migrations, and it is the same in every deployment mode.
+
+State: open. Pull request 160 updates the three tests to share one expected version, 34, so this branch leaves them unchanged.
+
+## 2396. Codex refused every Architecture tool, and allowed calls showed a refusal
+
+On 2026-12-18, an Architecture analysis with Codex ended without boundaries.
+The client approved Codex calls of the Studio tool server from a hand-kept list.
+That list lacked all eight Architecture tools.
+A global chat refuses a request that the client does not approve, so every Architecture call failed.
+The note "permission refused" also followed allowed calls and requests that a cancellation answered.
+
+State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for review.
+In both personal and connected installations, the client now approves a Codex call only for a tool of the session's own tool set.
+That set is the list that the session's tool server offers, so a tool of another role is never approved.
+`TestToolInventoryHasNoDrift` keeps the tool sets, their definitions and the Codex approval together.
+The note is written only when the runner refused by itself.
+
+## 2397. Four files of the website are used by nothing
 
 On 2026-12-18, the new unused-file check of Architecture scanned this repository and found four files of the website that no other file imports.
 The files are `src/frontend/src/live/files.tsx`, `src/frontend/src/live/mock-controls.tsx`, `src/frontend/src/live/service-settings.ts` and `src/frontend/src/workflow-contracts.ts`.
@@ -5150,7 +5194,7 @@ In every deployment mode, the files only add to the size of the source, because 
 
 State: open. The files were left in place, because the Architecture work does not change the website outside its own screen.
 
-## 2389. An open Architecture page misses a correction saved elsewhere
+## 2398. An open Architecture page misses a correction saved elsewhere
 
 On 2026-12-18, a browser test of Architecture saved a correction through the server while the page was open.
 The page kept the graph that it had already read, so the correction showed only after a reload.
@@ -5160,13 +5204,3 @@ So a correction from a second tab or a second person reaches an open page only t
 The same holds in every deployment mode, because the behaviour lies between the server and the website.
 
 State: open. A fix would give the watched state a mark that changes with the corrections, and the website would forget its reads when the mark changes.
-
-## 2395. Three Projects migration tests expect version 27
-
-On 2026-12-18, three tests of `src/server/internal/projects` failed on PostgreSQL: `TestProjectMigration`, `TestMigrationDropsTheAttachmentMark` and `TestSprintFiveProjectSchema`.
-Each test expects the Projects part to record schema version 27.
-The part records version 28, because `migrations/0028_import_inventory.sql` exists.
-The same tests fail on the base branch `dev` and on the import branch, which has migrations up to 0033.
-The failure is in the tests, not in the migrations, and it is the same in every deployment mode.
-
-State: open. A fix would update the expected version in the three tests, and it belongs with the import work that owns the Projects migrations.

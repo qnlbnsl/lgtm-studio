@@ -44,7 +44,7 @@ const https = ownCertificate();
 // LGTM_SERVER_BEHIND names the server, and the mock server on this computer is used when it is not set.
 // The page of a codebase map is read from a frame's address on the server, so that address is passed on too.
 const server = process.env.LGTM_SERVER_BEHIND || 'http://127.0.0.1:4180';
-const behind = { '/lgtm.v1.': { target: server }, '/frames/': { target: server } };
+const behind = { '/lgtm.v1.Voice/Call': { target: server, ws: true }, '/lgtm.v1.': { target: server }, '/frames/': { target: server } };
 
 export default defineConfig({
   // The store and the server's connection live in module state that a hot swap does not keep, so a swapped module

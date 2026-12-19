@@ -592,7 +592,8 @@
             "properties": {
               "id": {"$ref": "#/$defs/id"},
               "does": {"enum": ["dictate", "talk"]},
-              "speaks": {"type": "boolean", "default": false}
+              "speaks": {"type": "boolean", "default": false},
+              "voices": {"type": "array", "uniqueItems": true, "maxItems": 128, "items": {"type": "string", "minLength": 1, "maxLength": 64}}
             },
             "required": ["id", "does"],
             "additionalProperties": false

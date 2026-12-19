@@ -9,6 +9,7 @@ The owner chose Protocol Buffers and gRPC, a protocol for remote procedure calls
 
 - `proto/lgtm/v1/` holds the website's messages and calls.
 - `proto/lgtm/link/v1/` holds the messages and calls between a server and a client.
+- [The voice protocol](voice.md) in `proto/lgtm/voice/v1/` defines the messages between Studio and a voice add-on.
 - `proto/lgtm/keeper/v1/` holds the frames between a client and the keeper of one agent.
 - `gen/lgtm/` holds the generated JavaScript and TypeScript declarations. `gen/go/` holds the generated Go messages and Connect services. Commit the generated files and make changes in the Protocol Buffers source.
 - `testdata/` holds the contract descriptions and worked examples of a join token and the signed proofs.
