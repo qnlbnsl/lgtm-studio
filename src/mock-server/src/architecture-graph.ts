@@ -108,6 +108,8 @@ export interface Card {
   id: string; kind: Kind; label: string; summary: string; path: string; areaKind: AreaKind; status: Status; method: string;
   address: string; language: string; children: number; files: number; lines: number; entryPoint: boolean; changed: number;
   findings: number; corrected: boolean; detailKind: string; line: number; process: string; technical: string;
+  /** True for every card of a blueprint: a part that is planned and that no code holds yet. */
+  planned: boolean;
 }
 export interface LinkPart { kind: LinkKind; observed: number; inferred: number }
 export interface Link { from: string; to: string; parts: LinkPart[]; basis: Basis; label: string; crossesProcess: boolean; connections: number }
@@ -172,6 +174,8 @@ export interface GraphMeta {
   changes?: { path: string; change: string }[];
   /** The name of the product, when the model's own title does not fit the repository. */
   title?: string;
+  /** True for a blueprint: a map planned from a specification, with no scan behind it. */
+  blueprint?: boolean;
 }
 
 // ---- the computed graph ------------------------------------------------------------------------
@@ -334,6 +338,7 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
     status: statusOf(node), method: node.method ?? '', address: node.address ?? '', language: node.language ?? '', children: node.kids.length,
     files: node.files, lines: node.kind === Kind.FILE ? node.lines ?? 0 : node.allLines, entryPoint: !!node.entry, changed: node.changed,
     findings: node.found, corrected: node.corrected, detailKind: node.detailKind ?? '', line: node.line ?? 0, process: processLabel(node), technical: node.technical ?? '',
+    planned: !!meta.blueprint,
   });
   const crumbs = (node: Node): Crumb[] => [...node.chain].reverse().map((id) => { const at = nodes.get(id)!; return { id, label: at.label, kind: at.kind }; });
   const fileOf = (node: Node): Node | undefined => node.chain.map((id) => nodes.get(id)!).find((at) => at.kind === Kind.FILE);
@@ -532,6 +537,7 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
       unassignedFolders: unassignedFolders(model),
     },
     checkout: meta.checkout, clientId: meta.clientId, clientName: meta.clientName, rootId: ROOT, corrections: applied.filter((c) => c.applied).length,
+    blueprint: !!meta.blueprint,
   };
 
   const neighbors = (node: Node) => {

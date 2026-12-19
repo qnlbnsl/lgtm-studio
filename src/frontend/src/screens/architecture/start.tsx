@@ -192,10 +192,10 @@ function jobFacts(job: ArchitectureJob): [string, string | false | undefined][] 
 
 /** A first analysis at work. A reload returns to this view, because the server owns the job. */
 export function RunningPanel({ job, cancelling, onCancel, notice }: JobProps) {
-  return <section class="arch-start" aria-label={t('architecture.job.title')}>
+  return <section class="arch-start" aria-label={job.blueprint ? t('architecture.blueprint.running') : t('architecture.job.title')}>
     <header>
       <Icon name="loader-circle" size={20} class="spin faint" />
-      <h2>{job.refresh ? t('architecture.job.title_refresh') : t('architecture.job.title')}</h2>
+      <h2>{job.blueprint ? t('architecture.blueprint.running') : job.refresh ? t('architecture.job.title_refresh') : t('architecture.job.title')}</h2>
     </header>
     {notice && <p class="arch-note info" role="status">{notice}</p>}
     <p role="status" aria-live="polite"><strong>{stageWord(job.stage)}</strong>{job.activity ? ' · ' + job.activity : ''}</p>
@@ -224,13 +224,14 @@ export function EndedPanel(props: EndedProps) {
       <p role={cancelled ? 'status' : 'alert'}>{failureText(job)}</p>
       <Facts rows={jobFacts(job).slice(2)} />
       {props.error && !changing && <p class="arch-note error" role="alert">{props.error}</p>}
-      <div class="arch-actions">
+      {/* A blueprint keeps no specification on its job, so it starts again from its own form. */}
+      {!job.blueprint && <div class="arch-actions">
         <button type="button" class="btn primary" disabled={busy} onClick={() => onStart(choiceOfJob(job))}>
           <Icon name="rotate-ccw" size={13} />{t('architecture.job.retry')}
         </button>
         <button type="button" class="btn" aria-expanded={changing} onClick={() => change(!changing)}>{t('architecture.job.change_choices')}</button>
         <span class="muted">{job.useAgent ? t('architecture.job.retry_hint_agent') : t('architecture.job.retry_hint_scan')}</span>
-      </div>
+      </div>}
     </section>
     {changing && <StartPanel {...props} />}
   </div>;
@@ -254,7 +255,7 @@ export function JobStrip({ job, busy, cancelling, error, notice, onCancel, onSta
     return <div class="arch-strip run" role="status" aria-label={t('architecture.job.title_refresh')}>
       <Icon name="loader-circle" size={14} class="spin" />
       <span class="arch-strip-text">
-        <strong>{job.refresh ? t('architecture.job.strip_refreshing') : t('architecture.job.strip_running')}</strong>
+        <strong>{job.blueprint ? t('architecture.blueprint.strip_running') : job.refresh ? t('architecture.job.strip_refreshing') : t('architecture.job.strip_running')}</strong>
         {' '}{stageWord(job.stage)}
         {job.stage === ArchitectureJobStage.DESCRIBING && job.descriptionsRequired > 0
           ? ' · ' + t('architecture.job.described_of', { done: job.descriptionsDone, total: job.descriptionsRequired })
@@ -271,8 +272,8 @@ export function JobStrip({ job, busy, cancelling, error, notice, onCancel, onSta
     const cancelled = job.state === ArchitectureJobState.CANCELLED;
     return <div class={cx('arch-strip', cancelled ? 'quiet' : 'error')} role={cancelled ? 'status' : 'alert'}>
       <Icon name={cancelled ? 'circle-stop' : 'triangle-alert'} size={14} />
-      <span class="arch-strip-text">{failureText(job)} {t('architecture.job.graph_kept')}{error && ' ' + error}</span>
-      <button type="button" class="btn sm" disabled={busy} onClick={() => onStart(choiceOfJob(job))}>{t('architecture.job.retry')}</button>
+      <span class="arch-strip-text">{failureText(job)} {job.blueprint ? t('architecture.blueprint.kept') : t('architecture.job.graph_kept')}{error && ' ' + error}</span>
+      {!job.blueprint && <button type="button" class="btn sm" disabled={busy} onClick={() => onStart(choiceOfJob(job))}>{t('architecture.job.retry')}</button>}
       {close}
     </div>;
   }

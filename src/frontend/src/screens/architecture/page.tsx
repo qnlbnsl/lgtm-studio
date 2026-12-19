@@ -10,6 +10,10 @@
 //
 // The person's place is in the address (see ./place). The drawing components are in ./board and take props only.
 //
+// A blueprint is a map that the agent planned from a specification before the code exists. It is kept apart from the
+// scanned map. When both exist, the scanned map is the default view and `plan=1` in the address shows the blueprint.
+// A repository with only a blueprint shows the blueprint, and offers a first analysis beside it.
+//
 // The page behaves the same in every deployment mode. The client that holds the chosen checkout scans it, and the
 // server keeps the job and the graph. With one client the person has one checkout to choose, and with several
 // clients the start panel names the client of each checkout.
@@ -18,12 +22,12 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import {
   ArchitectureCorrectionKind, ArchitectureItemKind,
   type ArchitectureBoard, type ArchitectureCard, type ArchitectureFlow, type ArchitectureGraph, type ArchitectureGraphInfo, type ArchitectureHit, type ArchitectureItem,
-  type ArchitectureState, type GetArchitectureConnectionResponse,
+  type ArchitectureBlueprint, type ArchitectureState, type GetArchitectureConnectionResponse,
 } from '@lgtm/api/architecture';
 import { cx, FRAMED, go, Icon, parseRoute, persist, remember, store, swap, update, useKey, useMedia, useRoute } from '../../lib';
 import {
   ArchitectureExportFormat, askArchitecture, cancelAnalysis, exportArchitecture, graphReader, jobRunning, removeCorrection, saveCorrection,
-  setMapForAgents, sourcePath, startAnalysis, watchArchitecture, type BoardQuery, type ExportedFile,
+  setMapForAgents, sourcePath, startAnalysis, startBlueprint, undoBlueprint, watchArchitecture, type BoardQuery, type ExportedFile,
 } from '../../server/architecture';
 import { captureSession, reason, type SessionScope } from '../../server/sync';
 import { t } from '../../texts';
@@ -37,7 +41,8 @@ import { AnswerStrip, FindingStrip, FlowStrip, NoteStrip, TourStrip, WholeAnswer
 import { copyText } from '../../secure-context';
 import { LIST_ICONS, ListPanel, listCount, listTitle } from './lists';
 import { answerPointers, boardOf, findingPointers, fixRequest, cardsOn, chainOf, fallbacks, flowPointers, marksFor, pathAncestors, pathIn, phaseOf, plain, screenFlow, screensOf, sharedBoard, stepIn, type Pointer } from './logic';
-import { goBack, guided, lead, LISTS, moveTo, placeAddress, readPlace, settle, TRACED, WHOLE_ANSWER, type PanelName, type Place } from './place';
+import { BlueprintPanel, buildRequest, type StartBlueprint } from './blueprint';
+import { goBack, guided, HOME, lead, LISTS, moveTo, placeAddress, readPlace, settle, TRACED, WHOLE_ANSWER, type PanelName, type Place } from './place';
 import { EndedPanel, FreshnessStrip, IncompleteStrip, JobStrip, RunningPanel, StartPanel, type StartAnalysis } from './start';
 import '../../css/architecture.css';
 
@@ -55,6 +60,17 @@ function setPlace(change: (place: Place) => Place, visit = false): void {
   const address = placeAddress(now.path, now.query, next);
   if (visit && (next.focus !== was.focus || next.graph !== was.graph)) go(address);
   else swap(address);
+}
+
+/** The key of the address that shows the blueprint instead of the scanned map. */
+const PLAN = 'plan';
+
+/** Shows the blueprint or the scanned map. The place on the board belongs to one of them, so it starts again. */
+function showPlan(on: boolean): void {
+  const now = parseRoute();
+  const query = new URLSearchParams(now.query);
+  if (on) query.set(PLAN, '1'); else query.delete(PLAN);
+  go(placeAddress(now.path, query, HOME));
 }
 
 /**
@@ -119,6 +135,9 @@ export function ArchitecturePage({ s, project }: { s: State; project: Project })
   const [cancelling, setCancelling] = useState(false);
   const [jobError, setJobError] = useState('');
   const [jobNotice, setJobNotice] = useState('');
+  const [planError, setPlanError] = useState('');
+  const [planning, setPlanning] = useState(false);
+  const route = useRoute();
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
 
@@ -144,6 +163,19 @@ export function ArchitecturePage({ s, project }: { s: State; project: Project })
       if (reply.alreadyRunning) setJobNotice(t('architecture.job.already_running'));
     }, (e) => { if (alive.current) setJobError(reason(e)); }).finally(() => { if (alive.current) setStarting(false); });
   };
+  // A blueprint starts only from the button of its form. It runs as the one job of the repository.
+  const plan: StartBlueprint = (choice) => {
+    if (!scope || starting || running) return;
+    setStarting(true); setPlanError(''); setJobNotice('');
+    startBlueprint(scope, repositoryId, choice).then((reply) => {
+      if (!alive.current) return;
+      const { job } = reply;
+      if (reply.alreadyRunning) setJobNotice(t('architecture.job.already_running'));
+      // The watch can bring the same job further along before this answer arrives. Then the watch is newer.
+      else if (job) setState((held) => held && (held.job?.id === job.id ? held : { ...held, job }));
+      setPlanning(false);
+    }, (e) => { if (alive.current) setPlanError(reason(e)); }).finally(() => { if (alive.current) setStarting(false); });
+  };
   const cancel = () => {
     const job = state?.job;
     if (!scope || !job || cancelling) return;
@@ -156,6 +188,10 @@ export function ArchitecturePage({ s, project }: { s: State; project: Project })
   const phase = phaseOf(state);
   const focus = !!s.ui.focus;
   const busy = starting || running;
+  const blueprint = state?.blueprint?.graph ? state.blueprint : undefined;
+  // The scanned map is the default view. A blueprint shows when the address asks for it, or when there is no scanned map.
+  const planned = !!blueprint && (route.query.get(PLAN) === '1' || !state?.graph);
+  const offer = <BlueprintOffer s={s} scope={scope} repositoryId={repositoryId} open={planning} busy={busy} error={planError} onOpen={setPlanning} onStart={plan} />;
   return <section class={cx('arch', focus && 'focus')} aria-label={t('architecture.title')} data-phase={phase}>
     {focus && phase !== 'graph' && <button type="button" class="btn sm arch-unfocus" onClick={() => update((st) => { st.ui.focus = false; })}>
       <Icon name="minimize-2" size={13} />{t('architecture.toolbar.leave_focus')}
@@ -165,12 +201,26 @@ export function ArchitecturePage({ s, project }: { s: State; project: Project })
       : !state ? (watchError
         ? <p class="arch-wait error-text" role="alert">{t('architecture.watch.failed', { reason: watchError })}</p>
         : <p class="arch-wait muted" role="status">{t('architecture.watch.loading')}</p>)
-      : phase === 'start' ? <StartPanel s={s} scope={scope} repositoryId={repositoryId} busy={busy} error={jobError} onStart={start} />
+      : planned ? <GraphView key="plan" s={s} scope={scope} repositoryId={repositoryId} state={state} newest={blueprint!.graph!} focus={focus}
+          starting={starting} cancelling={cancelling} jobError={jobError} jobNotice={jobNotice} onStart={start} onCancel={cancel}
+          blueprint={blueprint} planError={planError} onPlan={plan} />
+      : phase === 'start' ? <>{offer}<StartPanel s={s} scope={scope} repositoryId={repositoryId} busy={busy} error={jobError} onStart={start} /></>
       : phase === 'running' ? <RunningPanel job={state.job!} cancelling={cancelling} onCancel={cancel} notice={jobNotice} />
-      : phase === 'ended' ? <EndedPanel s={s} scope={scope} repositoryId={repositoryId} busy={busy} error={jobError} onStart={start} job={state.job!} />
-      : <GraphView s={s} scope={scope} repositoryId={repositoryId} state={state} newest={state.graph!} focus={focus}
-          starting={starting} cancelling={cancelling} jobError={jobError} jobNotice={jobNotice} onStart={start} onCancel={cancel} />}
+      : phase === 'ended' ? <>{offer}<EndedPanel s={s} scope={scope} repositoryId={repositoryId} busy={busy} error={jobError} onStart={start} job={state.job!} /></>
+      : <GraphView key="map" s={s} scope={scope} repositoryId={repositoryId} state={state} newest={state.graph!} focus={focus}
+          starting={starting} cancelling={cancelling} jobError={jobError} jobNotice={jobNotice} onStart={start} onCancel={cancel}
+          hasBlueprint={!!blueprint} planError={planError} onPlan={plan} />}
   </section>;
+}
+
+/** The way to a first blueprint beside the start of an analysis: one button that opens the form. */
+function BlueprintOffer({ s, scope, repositoryId, open, busy, error, onOpen, onStart }: {
+  s: State; scope: SessionScope | null; repositoryId: string; open: boolean; busy: boolean; error: string; onOpen: (open: boolean) => void; onStart: StartBlueprint;
+}) {
+  if (open) return <BlueprintPanel s={s} scope={scope} repositoryId={repositoryId} mode="new" busy={busy} error={error} onStart={onStart} onClose={() => onOpen(false)} />;
+  return <div class="arch-actions arch-plan-offer">
+    <button type="button" class="btn" disabled={busy} onClick={() => onOpen(true)}><Icon name="pencil-ruler" size={13} />{t('architecture.blueprint.plan')}</button>
+  </div>;
 }
 
 interface GraphViewProps {
@@ -186,13 +236,25 @@ interface GraphViewProps {
   jobNotice: string;
   onStart: StartAnalysis;
   onCancel: () => void;
+  /** The blueprint that the view shows instead of a scanned map. */
+  blueprint?: ArchitectureBlueprint | undefined;
+  /** True when the repository holds a blueprint beside the scanned map that the view shows. */
+  hasBlueprint?: boolean;
+  /** Why the last blueprint call failed. */
+  planError: string;
+  onPlan: StartBlueprint;
 }
 
 /** Where the items of one graph sit: the boards above each item, and the items that the graph does not hold. */
 interface Located { graphId: string; chains: Map<string, string[]>; lost: Set<string> }
 const NO_HITS: { hits: ArchitectureHit[]; total: number; text: string } = { hits: [], total: 0, text: '' };
 
-function GraphView({ s, scope, repositoryId, state, newest, focus, starting, cancelling, jobError, jobNotice, onStart, onCancel }: GraphViewProps) {
+function GraphView(props: GraphViewProps) {
+  const { s, scope, repositoryId, newest, focus, starting, cancelling, jobError, jobNotice, onStart, onCancel, blueprint, hasBlueprint, planError, onPlan } = props;
+  // A blueprint has no earlier graphs and no answers: those belong to the scanned map.
+  const planned = !!blueprint;
+  const state: ArchitectureState = planned ? { ...props.state, history: [], answers: [] } : props.state;
+  const hasMap = !!props.state.graph;
   const route = useRoute();
   const address = route.query.toString();
   const place = useMemo(() => readPlace(route.query), [address]);
@@ -507,7 +569,8 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
   // tour runs on the first visit. A place in the address, such as a board, an item or a list, wins.
   const plainStart = !guided(place) && !place.focus && !place.item && !place.list && !place.from;
   useEffect(() => {
-    if (!graph || !tour.length || FRAMED) return;
+    // The tour of a blueprint never counts as the tour of the repository's map.
+    if (!graph || !tour.length || FRAMED || planned) return;
     if (toured().includes(repositoryId)) return;
     markToured(repositoryId);
     if (plainStart) setPlace((p) => (guided(p) ? p : lead(p, { tour: 0 })));
@@ -673,6 +736,18 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
   };
 
   const running = jobRunning(state.job);
+  // ---- the blueprint: a new one beside the scanned map, a change, and Undo ----
+  const [form, setForm] = useState<'' | 'new' | 'change'>('');
+  const [analysing, setAnalysing] = useState(false);
+  const [undoing, setUndoing] = useState(false);
+  useEffect(() => { if (running) setForm(''); }, [running]);
+  const undo = () => {
+    if (!blueprint || undoing) return;
+    setUndoing(true);
+    undoBlueprint(scope, repositoryId, blueprint.version).then(() => undefined, (e) => { if (alive.current) setNotice(reason(e)); })
+      .finally(() => { if (alive.current) setUndoing(false); });
+  };
+  const buildThis = (picked: ArchitectureItem) => copyText(buildRequest(info.title, picked)).then(() => true, () => false);
   const flows = useMemo(() => (graph?.flows ?? []).map((f) => ({ id: f.id, title: f.title })), [graph]);
   const toolbar = <>
     <SearchBox hits={found.hits} total={found.total} busy={searching} onQuery={onQuery}
@@ -693,14 +768,20 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
         id: name, icon: LIST_ICONS[name], label: listTitle(name), checked: place.list === name,
         sub: listCount(name, graph, state.history) || undefined, onSelect: () => openList(name),
       }))} />
-    <Menu class="btn arch-tool" label={t('architecture.export.menu')} disabled={exporting} trigger={<><Icon name="download" size={14} /><span>{t('architecture.export.menu')}</span></>}
+    {planned
+      ? hasMap && <button type="button" class="btn arch-tool" onClick={() => showPlan(false)}><Icon name="network" size={14} /><span>{t('architecture.blueprint.show_map')}</span></button>
+      : <button type="button" class="btn arch-tool" aria-expanded={hasBlueprint ? undefined : form === 'new'} disabled={!hasBlueprint && running}
+          onClick={() => (hasBlueprint ? showPlan(true) : setForm(form === 'new' ? '' : 'new'))}>
+          <Icon name="pencil-ruler" size={14} /><span>{hasBlueprint ? t('architecture.blueprint.show_blueprint') : t('architecture.blueprint.plan')}</span>
+        </button>}
+    {!planned && <Menu class="btn arch-tool" label={t('architecture.export.menu')} disabled={exporting} trigger={<><Icon name="download" size={14} /><span>{t('architecture.export.menu')}</span></>}
       items={[
         { id: 'json', icon: 'file-code', label: t('architecture.export.json'), hint: t('architecture.export.json_hint'), onSelect: () => exportAs(ArchitectureExportFormat.JSON, 'architecture.json') },
         { id: 'markdown', icon: 'file-text', label: t('architecture.export.markdown'), hint: t('architecture.export.markdown_hint'), onSelect: () => exportAs(ArchitectureExportFormat.MARKDOWN, 'architecture.md') },
         { sep: true },
         { id: 'agents', icon: 'bot', label: t('architecture.export.agents'), hint: t('architecture.export.agents_hint'), checked: state.mapForAgents,
           onSelect: () => void setMapForAgents(scope, repositoryId, !state.mapForAgents).catch((e) => { if (alive.current) setNotice(reason(e)); }) },
-      ]} />
+      ]} />}
     <button type="button" class="btn icon" aria-pressed={focus} aria-label={focus ? t('architecture.toolbar.leave_focus') : t('architecture.toolbar.focus')}
       onClick={() => update((st) => { st.ui.focus = !st.ui.focus; })}>
       <Icon name={focus ? 'minimize-2' : 'maximize-2'} size={14} />
@@ -709,7 +790,7 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
 
   // The newest action wins the place beside the board: the conversation, then a link, then an item.
   // On a narrow page the conversation covers the board instead, because a conversation needs more room than a sheet.
-  const chat = place.chat
+  const chat = place.chat && !planned
     ? <ChatPanel s={s} scope={scope} repositoryId={repositoryId} chatId={chatId} clientName={info.clientName} account={account} draft={draft}
         busy={asking} error={askError} onFirst={(text) => void send(text, account.choice)} onClose={() => setPlace((p) => ({ ...p, chat: false }))} />
     : null;
@@ -717,7 +798,7 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
     : place.from && place.to
       ? <ConnectionPanel connection={connection} loading={connectionBusy} page={connectionPage} pageSize={50} saving={saving}
           onOpenSource={openSource} onNavigate={(id) => void showItem(id, true)} onPage={setConnectionPage} onAsk={askAbout}
-          onHide={(from, to) => correct({ kind: ArchitectureCorrectionKind.HIDE_LINK, itemId: from, toItemId: to })}
+          {...(!planned && { onHide: (from: string, to: string) => correct({ kind: ArchitectureCorrectionKind.HIDE_LINK, itemId: from, toItemId: to }) })}
           onClose={() => setPlace((p) => ({ ...p, from: '', to: '' }))} />
       : place.item
         ? <ItemPanel item={item && plain(item.card?.id ?? '', rootId) === place.item ? item : null} loading={itemBusy} flows={flows}
@@ -727,17 +808,43 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
             onAsk={(id) => askAbout([id])}
             onTrace={trace} onCorrect={correct} onRemoveCorrection={uncorrect} onFlow={play}
             onScreen={(screen) => play(screenFlow(screen).id, true)}
+            {...(planned && { onBuild: buildThis })}
             onClose={() => setPlace((p) => ({ ...p, item: '' }))} />
         : null;
 
   return <div class="arch-graph" ref={root} data-narrow={narrow || undefined} data-guide={kind || undefined}>
     <header class="arch-head">
       <h2>{info.title || t('architecture.title')}</h2>
+      {planned && <span class="badge outline archb-planned-badge">{t('architecture.board.card.planned')}</span>}
       {info.summary && <p class="muted" title={info.summary}>{info.summary}</p>}
     </header>
-    <FreshnessStrip s={s} scope={scope} repositoryId={repositoryId} graph={info} freshness={state.freshness} earlier={!!earlier}
-      busy={starting} running={running} onStart={onStart} onNewest={() => setPlace((p) => ({ ...p, graph: '' }))} />
-    <IncompleteStrip graph={info} job={state.job} earlier={!!earlier} busy={starting || running} onStart={onStart} />
+    {blueprint && <div class="arch-fresh arch-plan-strip" role="group" aria-label={t('architecture.blueprint.strip')}>
+      <div class="arch-strip-row">
+        <Icon name="pencil-ruler" size={14} />
+        <p class="arch-strip-text">
+          <strong>{t('architecture.blueprint.version', { version: blueprint.version })}</strong>
+          {blueprint.specificationPath && ' · ' + t('architecture.blueprint.from_path', { path: blueprint.specificationPath })}
+          {blueprint.change && ' · ' + blueprint.change}
+        </p>
+        <button type="button" class="btn sm" aria-expanded={form === 'change'} disabled={running} onClick={() => setForm(form === 'change' ? '' : 'change')}>
+          <Icon name="pencil" size={12} />{t('architecture.blueprint.change_button')}
+        </button>
+        {blueprint.undoAvailable && <button type="button" class="btn sm" disabled={running || undoing} onClick={undo}>
+          <Icon name="undo-2" size={12} />{t('architecture.blueprint.undo')}
+        </button>}
+        {!hasMap && <button type="button" class="btn sm" aria-expanded={form === 'new'} disabled={running || starting} onClick={() => setForm(form === 'new' ? '' : 'new')}>
+          <Icon name="pencil-ruler" size={12} />{t('architecture.blueprint.plan_again')}
+        </button>}
+        {!hasMap && <button type="button" class="btn sm" aria-expanded={analysing} disabled={running || starting} onClick={() => setAnalysing(!analysing)}>
+          <Icon name="network" size={12} />{t('architecture.blueprint.analyse')}
+        </button>}
+      </div>
+    </div>}
+    {analysing && !hasMap && !running && <StartPanel s={s} scope={scope} repositoryId={repositoryId} busy={starting} error={jobError} onStart={onStart} />}
+    {form && <BlueprintPanel key={form} s={s} scope={scope} repositoryId={repositoryId} mode={form} busy={starting || running} error={planError} onStart={onPlan} onClose={() => setForm('')} />}
+    {!planned && <FreshnessStrip s={s} scope={scope} repositoryId={repositoryId} graph={info} freshness={state.freshness} earlier={!!earlier}
+      busy={starting} running={running} onStart={onStart} onNewest={() => setPlace((p) => ({ ...p, graph: '' }))} />}
+    {!planned && <IncompleteStrip graph={info} job={state.job} earlier={!!earlier} busy={starting || running} onStart={onStart} />}
     <JobStrip job={state.job} busy={starting || running} cancelling={cancelling} error={jobError} notice={jobNotice} onCancel={onCancel} onStart={onStart} />
     {notice && <p class="arch-strip info" role="status">
       <Icon name="info" size={14} /><span class="arch-strip-text">{notice}</span>
@@ -784,8 +891,8 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
     </div>
     {boardError && board && <p class="arch-strip error" role="alert">{boardError}{' '}
       <button type="button" class="link" onClick={() => setBoardTurn((n) => n + 1)}>{t('action_runs.retry')}</button></p>}
-    <AskBar about={about} busy={asking} error={chatId ? askError : ''} chatOpen={place.chat} onAsk={ask}
+    {!planned && <AskBar about={about} busy={asking} error={chatId ? askError : ''} chatOpen={place.chat} onAsk={ask}
       onForget={(id) => { if (named.includes(id)) setNamed(named.filter((x) => x !== id)); else setSilent(id); }}
-      onChat={() => setPlace((p) => ({ ...p, chat: !p.chat }))} />
+      onChat={() => setPlace((p) => ({ ...p, chat: !p.chat }))} />}
   </div>;
 }

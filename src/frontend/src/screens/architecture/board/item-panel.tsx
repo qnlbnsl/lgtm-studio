@@ -46,8 +46,10 @@ function correctionText(c: ArchitectureCorrection, name: (id: string) => string)
   return c.text;
 }
 
-export function ItemPanel({ item, loading, flows, screens = [], onScreen, targets = [], onTargetQuery, saving = false, error = null, onNavigate, onOpenSource, onAsk, onTrace, onCorrect, onRemoveCorrection, onFlow, onClose }: ItemPanelProps) {
+export function ItemPanel({ item, loading, flows, screens = [], onScreen, targets = [], onTargetQuery, saving = false, error = null, onNavigate, onOpenSource, onAsk, onTrace, onCorrect, onRemoveCorrection, onFlow, onBuild, onClose }: ItemPanelProps) {
   const card = item?.card ?? null;
+  // The build request of a planned part says whether it reached the clipboard, for the item it was copied from.
+  const [copied, setCopied] = useState<{ id: string; ok: boolean } | null>(null);
   // The field for the other end of a traced path is open for one item. Another item starts with it closed.
   const [tracingFor, setTracingFor] = useState<string | null>(null);
   const tracing = !!card && tracingFor === card.id;
@@ -95,6 +97,7 @@ export function ItemPanel({ item, loading, flows, screens = [], onScreen, target
         <p class="archb-badges">
           <span class="badge outline">{cardKind(card)}</span>
           {badged(card.status) && <span class="badge warn">{statusName(card.status)}</span>}
+          {card.planned && <span class="badge outline archb-planned-badge">{t('architecture.board.card.planned')}</span>}
           {card.entryPoint && <span class="badge info"><Icon name="log-in" size={11} />{t('architecture.board.card.entry')}</span>}
           {card.corrected && <span class="badge"><Icon name="pencil" size={11} />{t('architecture.board.item.corrected')}</span>}
           {card.changed > 0 && <span class="badge"><Icon name="file-diff" size={11} />{t('architecture.board.card.changed', { count: card.changed })}</span>}
@@ -106,9 +109,14 @@ export function ItemPanel({ item, loading, flows, screens = [], onScreen, target
         {by && <p class="archb-hint">{by}</p>}
         <div class="archb-actions">
           {item.openPath && <button type="button" class="btn sm" onClick={() => onOpenSource(item.openPath, item.openLine)}><Icon name="file-code" size={14} />{t('architecture.board.item.open_source')}</button>}
-          <button type="button" class="btn sm" onClick={() => onAsk(card.id)}><Icon name="message-square" size={14} />{t('architecture.board.item.ask')}</button>
+          {card.planned && onBuild && <button type="button" class="btn sm primary" onClick={() => void onBuild(item).then((ok) => setCopied({ id: card.id, ok }))}>
+            <Icon name={copied?.id === card.id && copied.ok ? 'check' : 'copy'} size={14} />
+            {copied?.id === card.id && copied.ok ? t('architecture.blueprint.build_copied') : t('architecture.blueprint.build_this')}
+          </button>}
+          {!card.planned && <button type="button" class="btn sm" onClick={() => onAsk(card.id)}><Icon name="message-square" size={14} />{t('architecture.board.item.ask')}</button>}
           <button type="button" class="btn sm" aria-expanded={tracing} onClick={() => setTracing(!tracing)}><Icon name="route" size={14} />{t('architecture.board.item.trace')}</button>
         </div>
+        {copied?.id === card.id && !copied.ok && <p class="archb-error" role="alert">{t('architecture.blueprint.build_not_copied')}</p>}
         {tracing && <TargetPicker id={base + '-trace'} label={t('architecture.board.item.trace_to', { label: title })} targets={targets} exclude={card.id} value={null}
           onQuery={onTargetQuery} onPick={(to) => { if (to) { setTracing(false); onTrace(card.id, to.id); } }} />}
       </div>
@@ -173,7 +181,7 @@ export function ItemPanel({ item, loading, flows, screens = [], onScreen, target
         <MoreList items={item.notes} limit={4} label={t('architecture.board.item.notes')} row={(note) => <p class="archb-note"><Icon name="pin" size={12} />{note}</p>} />
       </Section>}
 
-      <Section title={t('architecture.board.item.corrections')} count={item.corrections.length} class="archb-corrections">
+      {!card.planned && <Section title={t('architecture.board.item.corrections')} count={item.corrections.length} class="archb-corrections">
         {item.corrections.length > 0 && <MoreList items={item.corrections} label={t('architecture.board.item.corrections')} row={(c) => {
           const what = sentence([fixName(c.kind), correctionText(c, name)]);
           return <div class="archb-correction" data-applied={c.applied}>
@@ -182,7 +190,7 @@ export function ItemPanel({ item, loading, flows, screens = [], onScreen, target
           </div>;
         }} />}
         <CorrectionForm key={card.id + '|' + item.corrections.map((c) => c.id).join(',')} base={base} item={item} card={card} targets={targets} onTargetQuery={onTargetQuery} saving={saving} error={error} onCorrect={onCorrect} />
-      </Section>
+      </Section>}
     </div>
   </aside>;
 }

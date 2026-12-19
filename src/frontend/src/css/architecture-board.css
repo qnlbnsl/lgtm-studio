@@ -60,6 +60,8 @@ button.archb-crumb:hover { background: var(--color-raised); color: var(--color-t
   transition: opacity var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease), box-shadow var(--motion-fast) var(--ease); }
 .archb-card.outside { border-color: var(--color-line); background: var(--color-raised); box-shadow: none; }
 .archb-card.quiet { opacity: .36; }
+/* A card of a blueprint stands for a part that no code holds yet. A dashed border says so on every theme. */
+.archb-card.planned { border-style: dashed; border-width: 1.5px; box-shadow: none; }
 .archb-card.selected { border-color: var(--color-text); box-shadow: 0 0 0 1px var(--color-text), var(--shadow-1); }
 .archb-card-main { display: flex; flex-direction: column; justify-content: center; gap: 3px; flex: 1; min-width: 0; padding: 0 10px; border-radius: inherit; text-align: left; cursor: pointer; }
 .archb-card[data-openable] .archb-card-main { padding-right: 32px; }
@@ -75,6 +77,7 @@ button.archb-crumb:hover { background: var(--color-raised); color: var(--color-t
 .archb-card-kind { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .archb-card-process { flex: none; }
 .archb-card-status { flex: none; padding: 0 5px; border: 1px solid var(--color-warn-line); border-radius: var(--radius-pill); background: var(--color-warn-soft); color: var(--color-warn); font-weight: var(--weight-strong); line-height: 14px; }
+.archb-card-planned { flex: none; padding: 0 5px; border: 1px dashed var(--color-line-strong); border-radius: var(--radius-pill); color: var(--color-muted); font-weight: var(--weight-strong); line-height: 14px; }
 .archb-card-flag { display: inline-flex; align-items: center; gap: 2px; flex: none; font-variant-numeric: tabular-nums; font-weight: var(--weight-strong); }
 .archb-card-flag.changed { color: var(--color-info); }
 .archb-card-flag.findings { color: var(--color-warn); }
@@ -104,7 +107,7 @@ button.archb-crumb:hover { background: var(--color-raised); color: var(--color-t
 .archb-world:not([data-detail="full"]) .archb-card-summary { font-size: calc(10px * var(--archb-k)); line-height: 1.25; }
 .archb-world:not([data-detail="full"]) .archb-card-meta { gap: calc(4px * var(--archb-k)); font-size: calc(9.5px * var(--archb-k)); line-height: 1.25; }
 .archb-world:not([data-detail="full"]) .archb-card-meta .icon { width: calc(9px * var(--archb-k)); height: calc(9px * var(--archb-k)); }
-.archb-world:not([data-detail="full"]) .archb-card-status { padding: 0 calc(4px * var(--archb-k)); line-height: 1.25; }
+.archb-world:not([data-detail="full"]) .archb-card-status, .archb-world:not([data-detail="full"]) .archb-card-planned { padding: 0 calc(4px * var(--archb-k)); line-height: 1.25; }
 .archb-world:not([data-detail="full"]) .archb-card-entry { padding: calc(2px * var(--archb-k)); }
 .archb-world:not([data-detail="full"]) .archb-card-entry > span, .archb-world:not([data-detail="full"]) .archb-card-process { display: none; }
 .archb-world:not([data-detail="full"]) .archb-card-entry .icon { width: calc(10px * var(--archb-k)); height: calc(10px * var(--archb-k)); }

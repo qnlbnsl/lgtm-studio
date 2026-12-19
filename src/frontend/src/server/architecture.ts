@@ -17,7 +17,7 @@ import {
   type ArchitectureBoard, type ArchitectureCorrection, type ArchitectureEstimate, type GetArchitectureConnectionResponse,
   type ArchitectureFlow, type ArchitectureGraph, type ArchitectureHit, type ArchitectureItem, type ArchitectureItemKind,
   type ArchitectureJob, type ArchitectureLinkKind, type ArchitectureState, type ArchitectureStatus, type AskArchitectureResponse,
-  type ArchitectureCorrectionSchema, type StartArchitectureAnalysisResponse,
+  type ArchitectureBlueprint, type ArchitectureCorrectionSchema, type StartArchitectureAnalysisResponse, type StartArchitectureBlueprintResponse,
 } from '@lgtm/api/architecture';
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import { ChatScope, type Chat } from '@lgtm/api/chats';
@@ -134,6 +134,45 @@ export function startAnalysis(scope: SessionScope, repositoryId: string, choice:
   const request = startRequest(repositoryId, choice);
   const intent = 'start:' + JSON.stringify([repositoryId, refKey(choice.checkout), request.useAgent, request.refresh, request.harness, request.signInId, request.modelId, request.effortId, request.retry]);
   return keyed(scope, intent, (options) => scope.clients.architecture.startArchitectureAnalysis(request, options));
+}
+
+/**
+ * What a person gave for one blueprint: a specification, pasted or read from a file of the checkout, or a change of the
+ * newest blueprint. The checkout only names the client whose agent plans. The agent reads the specification and nothing else.
+ */
+export interface BlueprintChoice {
+  checkout: CheckoutRef | undefined;
+  harness: string;
+  signInId: string;
+  modelId: string;
+  effortId: string;
+  /** The text of the specification. Empty for a change. */
+  specification: string;
+  /** The path in the checkout that the specification was read from. Empty for pasted text and for a change. */
+  specificationPath: string;
+  /** The change of the newest blueprint. Empty for a new blueprint. */
+  change: string;
+}
+
+/** The most bytes of a specification and of a change, as the server accepts them. */
+export const SPECIFICATION_LIMIT = 16_000;
+export const CHANGE_LIMIT = 2_000;
+
+/**
+ * Plans a blueprint, or changes the newest one. The page calls it only after a person pressed its button.
+ * A blueprint is kept apart from the scanned map and never replaces it. When a job already runs, the server starts nothing.
+ */
+export function startBlueprint(scope: SessionScope, repositoryId: string, choice: BlueprintChoice): Promise<StartArchitectureBlueprintResponse> {
+  const request = { repositoryId, ...choice };
+  const intent = 'blueprint:' + JSON.stringify([repositoryId, refKey(choice.checkout), choice.harness, choice.signInId, choice.modelId, choice.effortId,
+    choice.specification, choice.specificationPath, choice.change]);
+  return keyed(scope, intent, (options) => scope.clients.architecture.startArchitectureBlueprint(request, options));
+}
+
+/** Returns the blueprint to the version before the newest. */
+export async function undoBlueprint(scope: SessionScope, repositoryId: string, version: number): Promise<ArchitectureBlueprint | undefined> {
+  return (await keyed(scope, 'undo-blueprint:' + JSON.stringify([repositoryId, version]),
+    (options) => scope.clients.architecture.undoArchitectureBlueprint({ repositoryId }, options))).blueprint;
 }
 
 /** Stops a running job. The saved graph stays as it was. */
