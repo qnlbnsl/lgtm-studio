@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
 	"time"
 
+	ws "github.com/gorilla/websocket"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/addons"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
@@ -33,11 +33,11 @@ type server struct {
 	sessions *auth.Sessions
 	addons   *addons.Service
 	shutdown context.Context
-	dial     func(*websocket.Config, context.Context) (*websocket.Conn, error)
+	dial     func(context.Context, string, string) (*ws.Conn, error)
 }
 
 func New(db *store.Store, sessions *auth.Sessions, catalog *addons.Service, shutdown context.Context) http.Handler {
-	return &server{db, sessions, catalog, shutdown, (*websocket.Config).DialContext}
+	return &server{db, sessions, catalog, shutdown, dialProvider}
 }
 
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -99,28 +99,15 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fail("The voice session is no longer available.")
 			return
 		}
-		// Keep the Studio hostname and the browser's origin on this side.
-		endpoint, err := url.Parse(address)
-		if err != nil {
-			fail("Could not start voice.")
-			return
-		}
-		config, err := websocket.NewConfig(address, "https://"+endpoint.Host)
-		if err != nil {
-			fail("Could not start voice.")
-			return
-		}
-		config.Header.Set("Authorization", "Bearer "+key)
 		dial, stopDial := context.WithTimeout(ctx, 8*time.Second)
-		upstream, err := s.dial(config, dial)
+		upstream, err := s.dial(dial, address, key)
 		stopDial()
-		config.Header.Del("Authorization")
 		if err != nil {
-			fail("Could not connect to the voice provider. Check the key and network.")
+			fail(err.Error())
 			return
 		}
 		defer upstream.Close()
-		upstream.MaxPayloadBytes = 1 << 20
+		upstream.SetReadLimit(1 << 20)
 		c := &call{db: s.db, tools: newTools(speaker, start.PreviousAgentId), page: page, upstream: upstream,
 			voice: name, voices: addons.VoiceNames(start.Provider), codec: adapter, active: active}
 		c.recheck = func(ctx context.Context) bool {

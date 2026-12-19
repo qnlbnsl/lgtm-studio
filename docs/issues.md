@@ -5115,50 +5115,24 @@ Both settings already belonged to the server configuration.
 
 State: The test checks both defaults and still rejects unexpected settings.
 
-## 2380. A failed Architecture agent left a folder map that looked complete
+## 2380. Voice reports the same error for a rejected key and a network failure
 
-On 2026-12-18, an agent that gave no accepted boundaries ended the analysis with a map of the folders.
-The page showed that map like a finished analysis.
-A later run without boundaries could replace a map that an agent had drawn.
-A retry scanned the checkout again.
+On 2026-12-18, a browser reached Studio and started a GPT Live call.
+Studio retrieved a saved key and failed to open the provider connection.
+The message asked the owner to check both the key and the network.
 
-State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for review.
-A first analysis now saves the folder map marked "Folder map available · Analysis incomplete", with the specific reason.
-The reason names refused plans and their first problems, an agent that could not start, or a turn that ended twice without boundaries.
-When the repository already has a map that an agent drew, the job fails with the reason, and that map stays.
-Either way the job keeps its scan, and Retry runs the agent again on that scan without a new scan.
-A second click on Retry returns the running job.
-The modes do not differ, because the server keeps the scan and the client runs the agent.
+The connection library discards the response status when the provider refuses a WebSocket upgrade.
+The server then uses the same message for every connection failure.
+Both the desktop and the browser display that message before asking for the microphone.
 
-## 2381. One plan limited and thinned the descriptions of a large repository
+The original WebSocket client added an Origin header to the server request.
+OpenAI refused that request with status 403.
+The same key opened a connection when the server omitted the header.
 
-On 2026-12-18, the agent had to hand in the boundaries and every description in one plan of at most 60 kibibytes (KiB) and 400 descriptions.
-A large repository could not be described in one call, and a thin plan passed.
-
-State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for review.
-The server now saves the graph as soon as the boundaries are accepted.
-The agent then describes the mapped source files and routes with `architecture_describe`, at most 40 in one call.
-The server refuses a name that repeats the file name, an identifier or a path, and a sentence that only restates the scan.
-Each description is saved once for each item, with the content hash and the interface signature of its file.
-A refresh keeps the descriptions of unchanged files and asks for a new look at a changed interface.
-An interrupted job ends as "Map available · Descriptions incomplete", and Retry continues with the missing items only.
-The message limit was not raised.
-
-## 2382. The Architecture board did not pan at Fit
-
-On 2026-12-18, an 80 by 60 pixel drag at the Fit zoom of 77 percent moved the board by 0 pixels.
-The board scrolled its window, and at Fit the picture was no larger than the window.
-
-State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for review.
-A camera now places and scales the picture, so a drag pans at every zoom, also from a card or an arrow.
-`src/frontend/e2e/architecture-pan.spec.ts` measures the movement at three zooms on desktop and phone widths.
-
-## 2383. A Codex sign-in renewal test fails on the base branch
-
-On 2026-12-18, `TestCodexRenewalReachesTheServer` in `src/client/internal/runner` failed on the base commit of the branch `feat/architecture-floorplan-parity`.
-It reports that the file revision holds revision 6 after the store.
-The failure does not depend on that branch, because it fails the same way on the unchanged base.
-In personal and connected installations alike, the test covers a renewal of the Codex sign-in that reaches the server.
+State: Fixed. The outgoing connection sends only the provider credential with the standard handshake.
+The incoming browser connection still requires a valid origin and an authenticated session.
+The server distinguishes refused credentials, access restrictions, usage limits, network failures and certificate failures.
+The messages omit the key, headers and response body.
 
 ## 2395. Three Projects migration tests expect version 27
 
@@ -5204,3 +5178,48 @@ So a correction from a second tab or a second person reaches an open page only t
 The same holds in every deployment mode, because the behaviour lies between the server and the website.
 
 State: open. A fix would give the watched state a mark that changes with the corrections, and the website would forget its reads when the mark changes.
+
+## 2399. A failed Architecture agent left a folder map that looked complete
+
+On 2026-12-18, an agent that gave no accepted boundaries ended the analysis with a map of the folders.
+The page showed that map like a finished analysis.
+A later run without boundaries could replace a map that an agent had drawn.
+A retry scanned the checkout again.
+
+State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for review.
+A first analysis now saves the folder map marked "Folder map available · Analysis incomplete", with the specific reason.
+The reason names refused plans and their first problems, an agent that could not start, or a turn that ended twice without boundaries.
+When the repository already has a map that an agent drew, the job fails with the reason, and that map stays.
+Either way the job keeps its scan, and Retry runs the agent again on that scan without a new scan.
+A second click on Retry returns the running job.
+The modes do not differ, because the server keeps the scan and the client runs the agent.
+
+## 2400. One plan limited and thinned the descriptions of a large repository
+
+On 2026-12-18, the agent had to hand in the boundaries and every description in one plan of at most 60 kibibytes (KiB) and 400 descriptions.
+A large repository could not be described in one call, and a thin plan passed.
+
+State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for review.
+The server now saves the graph as soon as the boundaries are accepted.
+The agent then describes the mapped source files and routes with `architecture_describe`, at most 40 in one call.
+The server refuses a name that repeats the file name, an identifier or a path, and a sentence that only restates the scan.
+Each description is saved once for each item, with the content hash and the interface signature of its file.
+A refresh keeps the descriptions of unchanged files and asks for a new look at a changed interface.
+An interrupted job ends as "Map available · Descriptions incomplete", and Retry continues with the missing items only.
+The message limit was not raised.
+
+## 2401. The Architecture board did not pan at Fit
+
+On 2026-12-18, an 80 by 60 pixel drag at the Fit zoom of 77 percent moved the board by 0 pixels.
+The board scrolled its window, and at Fit the picture was no larger than the window.
+
+State: fixed on the branch `feat/architecture-floorplan-parity`, waiting for review.
+A camera now places and scales the picture, so a drag pans at every zoom, also from a card or an arrow.
+`src/frontend/e2e/architecture-pan.spec.ts` measures the movement at three zooms on desktop and phone widths.
+
+## 2402. A Codex sign-in renewal test fails on the base branch
+
+On 2026-12-18, `TestCodexRenewalReachesTheServer` in `src/client/internal/runner` failed on the base commit of the branch `feat/architecture-floorplan-parity`.
+It reports that the file revision holds revision 6 after the store.
+The failure does not depend on that branch, because it fails the same way on the unchanged base.
+In personal and connected installations alike, the test covers a renewal of the Codex sign-in that reaches the server.

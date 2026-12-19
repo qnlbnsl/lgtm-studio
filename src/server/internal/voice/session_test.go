@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	ws "github.com/gorilla/websocket"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/addons"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
@@ -57,12 +58,12 @@ func TestVoiceSignedInCall(t *testing.T) {
 	}
 	save("local-test-key")
 	h := New(db, sessions, catalog, ctx).(*server)
-	provider, upstream := pair(t)
+	provider, upstream := providerPair(t)
 	dialing := make(chan struct{})
 	canceled := make(chan struct{})
 	first := true
-	h.dial = func(ctxConfig *websocket.Config, ctx context.Context) (*websocket.Conn, error) {
-		if ctxConfig.Header.Get("Authorization") != "Bearer local-test-key" || ctxConfig.Header.Get("Cookie") != "" || ctxConfig.Origin.Host != "api.grok.com" || ctxConfig.Location.Host != "api.grok.com" {
+	h.dial = func(ctx context.Context, address, key string) (*ws.Conn, error) {
+		if key != "local-test-key" || address != "wss://api.grok.com/v1/realtime?model=grok-voice-3.0" {
 			t.Error("unexpected provider or credentials")
 		}
 		if first {
