@@ -56,6 +56,22 @@ The "Build this" button copies a request that names a planned part, its planned 
 
 A blueprint behaves the same in Personal and in Connect, and in all four topologies of [the deployment modes](../modes.md). In single node local mode (SNLM), the local client runs the agent and the local server keeps the versions. In multi node local mode (MNLM), single node remote mode (SNRM) and multi node remote mode (MNRM), the client of the chosen checkout runs the agent and the server keeps the versions. A blueprint stays readable while that client is offline, and a new version needs the client online.
 
+## Recent work traced through the commits of tasks
+
+This section records the Floorplan parity work of 2026-12-18. Its last paragraph is a proposal, and it is not an owner decision.
+
+The recent changes of a graph say which task of a team made each change, when the records prove it. A scan lists the commits that lead from the commit of the graph before it to its own commit, newest first and without merges. Each listed commit names only its object name and the paths that it touched. The scan reads no message, no author and no file content. The server names the commit of the newest graph when it starts a scan, so a first analysis lists no commits.
+
+The server reads the finished tasks of the repository's teams from the Board part, with the commits that their finishes recorded. Architecture only reads those tables. A task belongs to the repository through its sprint, so a task of another repository never appears. A review task is left out, because its finish names the commit of the task that it reviewed. The newest listed commit that touched a changed file decides its task, and a file whose newest commit no task recorded stays without a task. Nothing is linked by a title or by a time. A change that no task explains stays under Other changes, such as an uncommitted file or a file of a commit that no task recorded.
+
+Each task names its label and title, what was asked for and what was done. What was asked for is the first sentence of the goal of the task's sprint. What was done is the first sentence of the task's last summary. Both are cleaned like every other sentence of the page. The dedicated agent writes none of them. Each card carries the note of the newest task that changed a file inside it.
+
+The Recent changes list groups the changed files under their tasks. Its Recent work board shows the changed files together on one focused board, and each card there shows its note in place of its summary. The Highlight changes switch hides the marks of changed cards and the notes. The address keeps the board and the switch.
+
+The recent work behaves the same in every deployment mode. In single node local mode (SNLM), the local client lists the commits and the local server reads the tasks. In multi node local mode (MNLM), single node remote mode (SNRM) and multi node remote mode (MNRM), the client of the chosen checkout lists the commits, and the server reads the tasks of all teams. The grouping is computed from the saved scan, so a graph stays readable with its recent work while that client is offline. A refresh on another checkout of the same repository can lack the commit of the graph before it, and then its changes stay under Other changes.
+
+A squash merge or a rebase replaces the commits that a task recorded, so its files stay under Other changes (issue 2425). The proposal is that the merge of a team's branch records its merge commit beside the tasks that it carries. That changes the Board part, so it waits for the owner.
+
 ## Deployment and verification
 
 In Personal mode the local client scans and the local server saves the graph. In Connect mode the selected remote client scans its own checkout. The server owns job state and graph history across browser reloads and client disconnects. Both modes work with any eligible Studio harness. No standalone Claude installation or external map service is required.

@@ -5405,3 +5405,22 @@ The two other columns, `import_options.test_preset` and `import_options.promoted
 The test expects a boolean of PostgreSQL to be the type `INT` on SQLite, and the SQLite migration declares `BOOLEAN`, so the test reports a difference of type.
 
 State: open. The fix belongs to the import work, and the bug was reported to its owner. The Architecture parity branch does not change these tables, so it leaves the test failing as it fails on `dev`.
+
+## 2425. A squash or a rebase merge hides which task changed a file
+
+On 2026-12-18, the Recent work of the Architecture page started to group a changed file under the task whose recorded commit touched it.
+The link holds only when that commit is in the history between the two scans.
+A squash merge or a rebase writes new commits, so the commit that the task's finish recorded is not in the history of the base branch.
+The files of such a task then stay under Other changes.
+The Board records the commit of a task's finish, and nothing records the commit that merged a team's branch.
+A proposal is that the merge of a team's branch records its merge commit beside the tasks that it carries, so that Architecture can follow it.
+That changes the Board part, which needs a decision of the owner.
+
+State: open.
+
+## 2426. The exports of a graph leave out the tasks of the recent changes
+
+On 2026-12-18, the summary of a graph started to name the task of each recent change, and the recent work.
+The exported page lists the recent changes without their tasks, and the JSON export has no records of the recent work.
+
+State: open.
