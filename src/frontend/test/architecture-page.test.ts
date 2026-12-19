@@ -516,7 +516,7 @@ describe('the Architecture page', () => {
 
   it('says when the checkout moved on, refreshes only when asked, and stays readable while the client is offline', async () => {
     await open();
-    watch.all({ graph: info('g1'), freshness: { checked: true, clientOnline: true, stale: true, revision: 'fedcba9876543210', changedFiles: 3, paths: ['src/a.ts'] } });
+    watch.all({ graph: info('g1'), freshness: { checked: true, clientOnline: true, stale: true, revision: 'fedcba9876543210', compared: true, changedFiles: 3, paths: ['src/a.ts'] } });
     await boardShown('sys');
     // The path at the top of the map says the graph is out of date, and opens what it was drawn from.
     expect(text()).toContain('Out of date');

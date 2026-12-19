@@ -748,6 +748,15 @@ export declare type ArchitectureFreshness = Message<"lgtm.v1.ArchitectureFreshne
    * @generated from field: bool client_online = 7;
    */
   clientOnline: boolean;
+
+  /**
+   * True when the client counted the files that differ. A client that no longer holds the files of the graph, such as
+   * after it was updated or when another client drew the graph, says only that the checkout differs. Then changed_files
+   * and paths are empty.
+   *
+   * @generated from field: bool compared = 8;
+   */
+  compared: boolean;
 };
 
 /**

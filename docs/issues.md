@@ -5774,3 +5774,24 @@ The close button dismisses the error and leaves the voice controls open.
 
 The connected window and website tests simulate consent.
 Verification on an installed Mac with the updated server website remains open.
+
+## 2476. A stale map says that 0 files changed when the client could not count them
+
+Found on 2026-12-19 on the owner's stack.
+The client counts the changed files against the files it kept from the scan that drew the map.
+A client that no longer holds them, such as after an update or when another client drew the map, still reports that the checkout differs.
+The server then left the count at 0, and the page said that the checkout moved on and 0 files had changed.
+The freshness of a graph now says whether the client counted the files, and the page and the agent's map name no count when it did not.
+State: fixed in the change that records it.
+What must hold: a stale map names a count of changed files only when the client counted them.
+Where: `src/server/internal/architecture/watch.go`, `src/server/internal/architecture/map_agents.go` and `src/frontend/src/screens/architecture/logic.ts`.
+It does not block the move.
+
+## 2477. The link changed without a new revision of its frozen record
+
+Found on 2026-12-19 while checking the contract for issue 2476.
+`TestLinkIsFrozenAtItsRevision` fails on `dev`, because `tools.proto` no longer has the hash that revision 4 of the record holds.
+The change to `tools.proto` came with the Explorer role for import discovery, in commit `d6f17088d`.
+What must hold: every change to a file of the link comes with a new reviewed revision in `src/contracts/testdata/link-frozen.json`.
+Where: `src/contracts/proto/lgtm/link/v1/tools.proto`, `src/contracts/testdata/link-frozen.json` and `src/contracts/freeze_test.go`.
+It does not block the move.

@@ -195,7 +195,7 @@ func TestMapHeadingsSayHowCompleteAndHowFreshTheMapIs(t *testing.T) {
 	f.svc.cache.drop(job.graphID)
 
 	// A checkout that moved on since the graph is named, with the number of files.
-	fresh, err := proto.Marshal(&lgtmv1.ArchitectureFreshness{Stale: true, ChangedFiles: 7})
+	fresh, err := proto.Marshal(&lgtmv1.ArchitectureFreshness{Stale: true, Compared: true, ChangedFiles: 7})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,6 +207,19 @@ func TestMapHeadingsSayHowCompleteAndHowFreshTheMapIs(t *testing.T) {
 	stale, _ := f.mapLookup(f.repo, mapRequest(mapFind, "app", "", ""))
 	if !strings.Contains(stale, "The checkout has changed since: 7 files differ") {
 		t.Fatalf("The stale map's heading is %q.", stale)
+	}
+	// A client that could not count the files says only that the checkout moved on, and names no count.
+	uncounted, err := proto.Marshal(&lgtmv1.ArchitectureFreshness{Stale: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE architecture_repositories SET freshness = $2 WHERE repository_id = $1`, f.repo, uncounted)
+		return err
+	})
+	stale, _ = f.mapLookup(f.repo, mapRequest(mapFind, "app", "", ""))
+	if !strings.Contains(stale, "The checkout has changed since, so check the code") || strings.Contains(stale, "files differ") {
+		t.Fatalf("The heading of a stale map without a count is %q.", stale)
 	}
 
 	// A graph saved before the analysis was recorded warns as well.
