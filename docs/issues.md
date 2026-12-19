@@ -5079,3 +5079,72 @@ Studio checks worker results and the integrated screen identifiers before comple
 A paused review offers one more attempt under the existing requirements.
 The same decision appears at home, in the lead conversation and in the deliverables.
 Existing projects keep their saved workflow.
+
+## 2377. The Architecture agent could not use its own tools
+
+On 2026-12-18, the scanner processed all 6,555 files it counted.
+The Codex conversation recorded permission refusals for three overview calls and one plan submission.
+The Codex approval list in `src/client/internal/runner/codex_tools.go` omits all eight Architecture tools.
+The permission note alone is unreliable because the client can also emit it for an allowed call.
+Studio saved a folder map after the reminder.
+The map had no accepted plan.
+
+Verify that the dedicated read-only agent can read its scan and submit a plan through its own tool server.
+Keep unrelated tools unavailable.
+Show an incomplete analysis when only a folder map exists.
+Allow the agent to retry against the saved scan.
+
+## 2378. The hand cursor can grab an Architecture board that cannot move
+
+On 2026-12-18, a Chromium check reproduced this on a sample board.
+At 77 percent zoom, the whole board fit and a drag moved it by zero pixels.
+At 200 percent zoom, the same drag moved the board by 80 pixels horizontally and 60 pixels vertically.
+The board uses the available scroll range for dragging.
+The Design file viewer has separate controls for scrolling and zooming.
+
+Allow free panning at Fit and after zooming.
+Keep a click distinct from a drag that begins on a card.
+Fit should return the content to the center.
+Check the embedded OpenPencil editor separately from the Studio viewer.
+
+## 2385. Architecture can mark a map complete with 99 of 100 files unassigned
+
+On 2026-12-18, a disposable server test reproduced this on pull request 157 at `3032d49bf`.
+Use the real graph fixture with 100 code files and an agent plan that claims and describes only one.
+The server accepted the plan with a warning.
+The saved graph reported 100 tracked files, one mapped file, 99 unassigned files and one of one required descriptions.
+Its analysis was complete.
+
+Check assignment coverage independently of description progress in every completion path.
+Floorplan 0.11.0 requires fewer than ten percent unassigned files.
+Test 1, 90 and 91 mapped files out of 100.
+Keep the best available map visible while correcting an incomplete plan.
+Bound retries and expose the remaining gaps.
+The server owns this check in every deployment mode.
+
+## 2386. Architecture can retry a stale scan or show later descriptions on an earlier map
+
+On 2026-12-18, a source review of pull request 157 at `3032d49bf` found two risks in saved maps.
+The retry path selects a scan by repository and folder and copies its revision into the next job.
+Verify the current checkout fingerprint before reusing that scan.
+The graph cache rebuilds older maps from the latest description for each item.
+Keep the description that belongs to each saved revision.
+Test a change between failure and retry, then clear the cache and reopen both revisions.
+
+## 2387. Architecture can report two finished turns when the reminder failed
+
+On 2026-12-18, a source review of pull request 157 at `3032d49bf` found that a failed reminder takes the same path as a second turn without boundaries.
+Distinguish a failed send, a rejected plan and a completed turn without a plan.
+Test each outcome on the saved scan and show the actual reason in the retry prompt.
+
+## 2388. A failed setup read can look like a missing setup
+
+On 2026-12-18, a source review at `ea06b7aba` found an ambiguity in the repository scan.
+In `src/client/internal/checkout/studio_import.go`, `readSetup` returns without a result for both a missing file and a failed Git read.
+The later file list comes from the index, which can differ from the selected commit.
+The source inventory can also be incomplete even when the setup read succeeded.
+
+Report whether the selected commit contains the setup independently of the source inventory.
+Distinguish confirmed absence, a valid setup, an unsupported version, invalid contents and an interrupted read.
+Test a missing file and an existing file with an unreadable Git object separately.
+Only confirmed absence can lead to a fresh import invitation.

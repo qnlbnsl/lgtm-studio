@@ -62,6 +62,265 @@ The server keeps the approved view so the folder does not have to remain online.
   The standalone website has no control over desktop capture.
   See the [desktop instructions](../src/desktop/README.md#debug-log-shipping).
 
+## Studio memory and recovery
+
+- **Private Studio data repository** (agreed, 2026-12-18).
+  Offer regular backups of the entire Studio server database to a dedicated private Git repository.
+  Give the owner recovery codes during setup and encrypt each backup before upload.
+  Leave OpenBao, the operating system keyring and client worktrees outside the backup.
+- **Agent continuity across harnesses** (idea, 2026-12-18).
+  Give the same lead its relevant Studio preferences, repository knowledge and unfinished work when the owner changes models or harnesses.
+  See [Studio memory and recovery](specs/2026-12-18-studio-memory-and-recovery.md).
+
+## Future add-on types
+
+- **Harness** (idea, 2026-12-18).
+  Let a plugin add support for the Agent Client Protocol (ACP), an interactive terminal session or both.
+  Advertise and verify each supported mode separately on each client.
+  Keep account access, isolation and permissions under Studio's control.
+
+- **Integrations** (future add-on type, agreed 2026-12-18).
+  Add Integrations alongside Control, Voice, Widget and Dashboard.
+  Define how a person connects an external account, reviews access and disconnects it.
+  Keep credentials out of repository settings.
+
+- **Figma** (future plugin under Integrations, agreed 2026-12-18).
+  Connect a Figma account with read-only access and link a design to its original file.
+  Track the imported revision and offer a comparison when a newer version is available.
+  The proposed default keeps the imported design until the owner chooses to update it.
+  Disconnecting leaves the imported copy usable.
+
+## Exploring services under Design
+
+- **Project-specific plugins** (agreed, 2026-12-18).
+  Deliver the Playground, Database Explorer, sample dataset tools, documentation viewer and preview providers as plugins.
+  Show controls only in projects where the enabled plugin applies.
+  Keep command-line interaction in Terminal.
+
+- **Shared sample datasets** (agreed, 2026-12-18).
+  Use one environment selector across interactive mockups, the Playground, Database Explorer and automated test setup.
+  Offer Empty, Typical, Heavy and Edge cases alongside datasets the owner creates and saves.
+  Each test run uses an isolated copy of the selected dataset revision.
+
+- **Portable fixtures and sample data imports** (agreed, 2026-12-18).
+  Store reusable dataset definitions and generators in `.lgtm/fixtures/`.
+  Generate large datasets on demand.
+  Accept comma-separated values (CSV), JavaScript Object Notation (JSON) and database dumps.
+  See the [sample data design](specs/2026-12-18-service-import.md).
+
+- **Application programming interface (API) Playground** (agreed, 2026-12-18).
+  Prepare and send requests to a sample service and inspect its responses.
+  The proposed **View docs** action opens the project's documentation or a local OpenAPI viewer in the existing Browser.
+
+- **Database Explorer** (agreed, 2026-12-18).
+  Show tables and their relationships in a crow’s foot entity–relationship diagram.
+  Explore the same sample database used by the Playground.
+  Allow row edits and custom Structured Query Language (SQL) queries only in disposable development databases.
+  See [Importing a headless service](specs/2026-12-18-service-import.md).
+
+## Verifying interactive imports
+
+- **Mockup approval for subsequent projects** (agreed, 2026-12-18).
+  Default to **Significant changes** for new screens, changed layouts and new interaction patterns.
+  Offer **Automatic** and **Always** as alternatives.
+  Every mode requires independent verification of the preview.
+
+- **Keeping designs current after import** (agreed, 2026-12-18).
+  Design each interface change in OpenPencil first.
+  Convert the design to working components and preview them with sample data in Mocks.
+  Wire those components to the application and verify the same behavior again.
+  Refresh the affected design links, architecture and repository guide with the change.
+  See [how projects maintain the imported design](specs/2026-12-18-web-import.md).
+
+- **Repository memory** (agreed, 2026-12-18).
+  Keep a short guide in `.lgtm/` so a new agent can understand the repository and find the relevant code.
+  Refresh the affected entries as the repository changes.
+
+- **Recommendations from an import** (agreed, 2026-12-18).
+  Give the import lead a tool to save a finding and a proposed follow-up project on the Studio server.
+  Group verified existing product defects by cause and order them by severity.
+  Deliver the import with those findings and require repairs for defects the import introduced.
+  Continue the rest of the import and surface the recommendation afterward.
+  Keep product refactoring outside the import.
+  See the [repository handoff](specs/2026-12-18-existing-project-imports.md).
+
+- **Choosing how to build interactive mockups** (agreed, 2026-12-18).
+  The mockups lead checks whether the existing frontend can run on sample data.
+  The import lead recommends a viable approach and asks the owner to choose before building.
+  A separate preview can reuse components or recreate them independently.
+  See the [web import choices](specs/2026-12-18-web-import.md).
+
+- **Interface import checklist** (agreed, 2026-12-18).
+  Show designs, interactive mockups, the component library, sample data and application previews directly in the import question.
+  Preselect applicable items and explain dependencies as the owner changes the selection.
+  Default to Complete coverage and offer Essential or Custom alongside the workload estimate.
+  Independently verify the selected coverage and return omissions to the responsible team.
+
+- **Responsive previews and themes** (agreed, 2026-12-18).
+  Use the application's breakpoints and allow free resizing in web previews.
+  Automatically capture and verify light and dark appearances when the application supports both.
+  Keep the variants together under one screen.
+
+- **Design sources outside the repository** (agreed, 2026-12-18).
+  If the owner selects editable designs without a confirmed source, ask whether they have one elsewhere.
+  Support repository files and manual uploads without a plugin.
+  Offer a Figma link when the integration is available.
+
+- **Import Command Center** (future feature, deferred on 2026-12-18).
+  Give the import project a layout that shows which parts are running, finished, skipped or waiting.
+  Show what each blocked part needs and link to the relevant action.
+  Keep the first release of the import workflow independent of this layout.
+
+- **Independent parts of an import** (agreed, 2026-12-18).
+  Studio shows what finished, what the owner skipped and what each remaining part needs.
+  A missing machine affects only the work that depends on it.
+  The [iPhone example](specs/2026-12-18-existing-project-imports.md) shows how to connect a Mac or continue from the saved branch.
+
+- **Combined repository import** (agreed, 2026-12-18).
+  Show a product checklist only when the repository contains multiple products.
+  Select active products by default and explain why deprecated products are unchecked.
+  One import lead plans the work for the selected products.
+  Product teams work in parallel and share common assets.
+  Track progress separately so that a blocker affects only the work that depends on it.
+  See the [combined repository example](specs/2026-12-18-import-examples.md).
+
+- **Library discovery during import** (agreed, 2026-12-18).
+  The import lead records existing examples and tests during ordinary discovery.
+  A possible library adds no required verification work.
+  The owner chooses any usage checks or test runs.
+
+- **Static websites during import** (agreed, 2026-12-18).
+  Use the existing web import and preview for plain and generated sites.
+  Discover pages, assets and navigation and prepare only the dependencies the site needs.
+
+- **Shared desktop import** (agreed, 2026-12-18).
+  Use one workflow for macOS, Windows and Linux.
+  Match each requested native preview to a compatible client and keep verification optional.
+
+- **Mobile import** (agreed, 2026-12-18).
+  Offer Android emulators and Apple simulators on demand.
+  Defer physical phone and tablet support to a later iteration.
+
+- **Cross-platform import** (agreed, 2026-12-18).
+  Import shared code once and show platform-specific components on the same architecture map.
+  Reuse designs and sample data while tracking setup and verification separately for each target.
+  Keep framework-specific behavior in plugins.
+
+- **Desktop shells with web interfaces** (agreed, 2026-12-18).
+  Combine web and desktop discovery in one import.
+  Show the connection between the interface and its desktop host on the architecture map.
+  Label simulated desktop actions and track native results separately.
+
+- **Browser extension import** (agreed, 2026-12-18).
+  Extend the web import through a plugin that reads the manifest and maps the extension's parts.
+  Offer an optional preview in a disposable browser profile through the existing Design views.
+
+- **Optional import plugins** (agreed, 2026-12-18).
+  Let plugins extend discovery, setup and previews for any project type.
+  Keep ordinary repository work available when a host application or matching Studio plugin is missing.
+
+- **Start projects during import** (agreed, 2026-12-18).
+  Make the verified repository guide and architecture overview available to new projects while other import teams continue.
+  Keep unfinished assets on the import branch.
+
+- **Resume selected import work** (agreed, 2026-12-18).
+  Save the reason and prerequisites for each deferred target in the portable setup.
+  Match those requirements on clone without calling a model.
+  Offer newly possible work quietly and let the owner request individual parts later.
+
+- **Infrastructure in Architecture** (agreed, 2026-12-18).
+  Show an Infrastructure tab inside Architecture only for repositories with infrastructure definitions.
+  Use generic icons to map declared resources and their relationships.
+  Plugins can add provider-specific detail and optional checks.
+  See the [infrastructure import case](specs/2026-12-18-import-questionnaire.md).
+
+- **Data pipeline discovery** (agreed, 2026-12-18).
+  Show sources, transformations and destinations in the existing Architecture map.
+  Defer changes to tab visibility until people can discover which views are available and why.
+
+- **Machine learning import** (agreed, 2026-12-18).
+  Discover models, datasets, training and inference commands, dependencies and hardware requirements.
+  Keep large downloads, hardware reservations and execution separate from discovery.
+  Leave specialized capabilities to plugins.
+
+- **Embedded firmware import** (agreed, 2026-12-18).
+  Identify target boards, toolchains, dependencies and hardware interfaces without a connected device.
+  Document build, flashing and debugging commands.
+  Leave simulation and physical device access to future plugins.
+
+- **Game import** (agreed, 2026-12-18).
+  Discover the engine, scenes, assets and gameplay systems without downloading or launching the engine.
+  Limit OpenPencil work to the game's interface.
+  Use streaming and **Take control** for optional playtesting and plugins for engine-specific support.
+
+- **Architecture coverage** (proposal, 2026-12-18).
+  Show the initial folder map while the Architecture agent groups code by responsibility.
+  Verify that each active source file belongs to an area or has an explicit exclusion.
+  Save descriptions of files and routes in small batches and show the remaining count.
+  Carry verified descriptions through renames and revisit changed interfaces.
+  Opening a screen should trace its requests, server handlers and data on one board.
+
+- **Test integration during import** (agreed, 2026-12-18).
+  Offer Discover only, Configure testing and Configure and run.
+  Default to registering suites and their environment requirements without running them.
+  Record existing failures as recommendations when the owner requests a baseline.
+  If no tests exist, suggest a separate testing project after import.
+  See the [shared testing choices](specs/2026-12-18-import-workflow.md).
+
+- **Development tools and project packages** (agreed, 2026-12-18).
+  Import saves the environment definition in `.lgtm/`.
+  The execution client prepares the environment on first use under its Automatic, Ask first or Manual preference.
+  Each machine shares installed tool versions across Studio launches.
+  Each working copy keeps its own writable dependencies.
+  Prefer disposable containers for supporting services and reuse compatible Docker Compose definitions.
+  Reclaim unused, reproducible environments under disk pressure and restore them on demand.
+  The [web import design](specs/2026-12-18-web-import.md) covers mixed-language projects and native checks on another machine.
+
+- **Trust for automatic dependency installation** (agreed, 2026-12-18).
+  Trust a single repository, trust a verified GitHub account or organization, or ask for each installation.
+  Store trust on the Studio server and respect each machine's installation preference.
+  See the [first-use workflow](specs/2026-12-18-import-workflow.md).
+
+- **Parallel import discovery** (agreed, 2026-12-18).
+  The import project lead starts the Architecture agent alongside read-only workers for products, dependencies, interface design and tests.
+  The lead and Architecture agent use High complexity.
+  Discovery workers start at Medium and can move to High individually.
+  The lead uses early results to prepare the repository guide and combines duplicate questions.
+  See the [parallel discovery checks](specs/2026-12-18-import-examples.md).
+
+- **Repository chat on demand** (agreed, 2026-12-18).
+  Studio posts the setup result or import invitation directly in repository chat.
+  The repository agent starts when the owner sends a message that needs an agent.
+  Starting an import launches its own project lead using the high-complexity model order.
+
+- **Import delivery** (agreed, 2026-12-18). The database remembers a skipped wizard for the repository.
+  Studio always prepares `lgtm-studio-import` in a separate Git worktree, even for a fresh clone.
+  Basic setup, full imports and targeted imports use the selected base commit and exclude uncommitted changes.
+  Skipping creates only the basic configuration.
+  Studio commits and pushes the result.
+  Studio merges a verified import as soon as the allowed work for this run finishes.
+  Studio asks who should merge basic setup in repository chat after a skipped wizard.
+  Existing imports keep their original delivery choice.
+
+- **Import completion report** (agreed, 2026-12-18).
+  Studio posts one concise summary in repository chat after delivery.
+  The report links to verified results, discoveries, skipped work, deferred checks and recommendations.
+  Include the Git outcome, elapsed time and available resource measurements.
+  Offer **View report** and **Start project**.
+
+- **[Shared import workflow](specs/2026-12-18-import-workflow.md) (proposal, 2026-12-18).**
+  Studio checks for saved setup before starting an agent.
+  It restores known work and offers the wizard once for a new repository.
+  The [import lead](specs/2026-12-18-existing-project-imports.md) coordinates the selected products and independent teams.
+  The [web walkthrough](specs/2026-12-18-web-import.md) shows how the owner chooses installation, interface work and test integration.
+  Use the [design questionnaire](specs/2026-12-18-import-questionnaire.md) for each case.
+  The [sample repositories](specs/2026-12-18-import-examples.md) cover automatic dependency installation and recovery.
+
+- **[Automatic verification of saved mockups](specs/2026-12-18-mockup-verification.md) (idea, 2026-12-18).**
+  Studio checks the saved screens and interactions in the background.
+  It records what each control should do and what actually happened.
+  An independent reviewer checks for omissions before delivery.
+
 ## The next piece: installation and configuration
 
 - **A desktop app containing the Personal installation** (agreed, 2026-12-08).
@@ -2671,9 +2930,14 @@ The website holds a full browser in which the owner opens a site.
 The server passes the browser's traffic on, as a proxy.
 The opened site sees its own host, as if the owner had opened it directly.
 
-## A screen share of a machine, passed on by the server
+## Client display capture and streaming
 
-The owner's idea of 2026-11-23, recorded as an idea. Nothing is built.
+Agreed on 2026-12-18. Let the client capture and stream a running application such as a Unity game.
+Offer **Take control** in Design → Previews so the owner can test the shared application with the keyboard and mouse.
+Keep viewing available after **Release control**.
+Prefer native rendering when the selected machine can support it.
+Use the [native import proposal](specs/2026-12-18-import-questionnaire.md) for resource limits and fallback behavior.
+The earlier options below describe possible implementations.
 
 A client of LGTM Studio would start a local screen share, by Virtual Network Computing (VNC) or another way that is not chosen.
 The LGTM Studio server passes the share on.
@@ -2692,7 +2956,6 @@ The owner added on 2026-11-23, as an idea for later:
 Questions that must be answered before it is built, because a screen share shows more than a product does:
 
 - Whether the share is one window, or the whole screen. A whole screen shows passwords, mail and other projects.
-- Whether the owner can also type and click, or only watch. Typing into a machine from a website is the same power as a terminal.
 - Whether the share is off until the owner turns it on for one machine, and how the machine shows that it is being watched.
 - How the stream is kept from anyone without a session. `SECURITY.md` requires a session for every request, and a frame's address with its own key is an exception made for a page with no data.
 
