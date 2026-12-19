@@ -231,6 +231,9 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 			caller.reviewing = role == "reviewer"
 			return s.reviewPreview(ctx, tx, caller, tool.ReadDesignRecord)
 		}
+		if tool.ReadDesignRecord.PreviewId != nil || tool.ReadDesignRecord.Route != nil || tool.ReadDesignRecord.Screenshot {
+			return toolRefusal(errInvalid)
+		}
 		return s.readDesignRecord(ctx, tx, caller.target, tool.ReadDesignRecord)
 	case *linkv1.CallToolRequest_Openpencil:
 		if (role != "lead" && role != "team_lead") || (caller.kind == "repository" && !caller.mainCheckout) {

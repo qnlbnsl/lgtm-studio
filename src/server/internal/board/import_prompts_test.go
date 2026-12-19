@@ -14,6 +14,7 @@ func TestImportChoicesInOpeningAndReview(t *testing.T) {
 	b := f.board
 	f.write("apply import decisions", func(ctx context.Context, tx *store.Tx) error {
 		_, err := tx.Exec(ctx, `
+ALTER TABLE agents ADD COLUMN branch text, ADD COLUMN holds_folder boolean DEFAULT false, ADD COLUMN resume_mark text;
 ALTER TABLE projects ADD COLUMN import_deliverables text;
 ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
 UPDATE projects SET goal='Begin Define. Start discovery workers.', import_start_commit='original',import_request_id='import',import_deliverables='["Recreate the approved page"]' WHERE id='p1';

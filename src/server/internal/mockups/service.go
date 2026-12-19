@@ -67,6 +67,7 @@ type Options struct {
 	EditorURL        string
 	EditorToolsURL   string
 	ReviewBrowserURL string
+	ImportPage       func(id, launch, agent, start string) http.Handler
 }
 
 type Service struct {

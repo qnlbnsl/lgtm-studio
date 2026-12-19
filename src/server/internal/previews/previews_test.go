@@ -93,6 +93,10 @@ type fixture struct {
 // checkout on the laptop.
 func newFixture(t *testing.T, parts ...store.Migrations) *fixture {
 	db := migrated.NewStore(t, "previews", append(parts, Migrations())...)
+	return fixtureOnStore(t, db)
+}
+
+func fixtureOnStore(t *testing.T, db *store.Store) *fixture {
 	statements := []string{`
 CREATE TABLE machines (id text PRIMARY KEY, host_name text NOT NULL, name text NOT NULL DEFAULT '');
 CREATE TABLE repositories (id text PRIMARY KEY, main_branch text NOT NULL);
@@ -104,7 +108,7 @@ INSERT INTO repositories VALUES ('r1', 'main');
 INSERT INTO projects VALUES ('p1', '` + lead + `')`,
 		`INSERT INTO machines VALUES ($1, 'desk-host', 'Desk'), ($2, 'laptop-host', '')`,
 		`INSERT INTO agents VALUES ($1, $2, 'lgtm/checkout-flow', '/work/trees/lead')`,
-		`INSERT INTO repository_folders VALUES ('f1', 'r1', $1, '/work/shop')`,
+		`INSERT INTO repository_folders (id,repository_id,machine_id,resolved_path) VALUES ('f1', 'r1', $1, '/work/shop')`,
 	}
 	args := [][]any{nil, {desk, laptop}, {lead, desk}, {laptop}}
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {

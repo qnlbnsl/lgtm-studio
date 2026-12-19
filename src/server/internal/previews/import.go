@@ -17,7 +17,7 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 	refuse := func(message string) (*link.CallToolResponse, error) {
 		return &link.CallToolResponse{Result: &link.CallToolResponse_Refusal{Refusal: &link.ToolRefusal{Kind: link.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: message}}}, nil
 	}
-	const denied = "Only the active direct import lead can start a managed preview after the owner chooses Prepare when needed. Otherwise leave preparation to the owner."
+	const denied = "Only the active import lead or its team lead can start a managed preview after the owner chooses Prepare when needed. Otherwise leave preparation to the owner."
 	if !s.options.ImportSetup {
 		return refuse(denied)
 	}
@@ -35,8 +35,12 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 	err := tx.QueryRow(ctx, `SELECT p.id,a.worktree_path FROM projects p
         JOIN import_options o ON p.id=o.project_id
         JOIN project_stages ps ON p.id=ps.project_id
-        JOIN agents a ON p.lead_agent_id=a.id AND a.project_id=p.id
-        WHERE a.id=$1 AND a.role='lead' AND a.state='working' AND a.machine_id=$2
+        JOIN agents a ON a.project_id=p.id
+        WHERE a.id=$1 AND ((a.role='lead' AND p.lead_agent_id=a.id)
+          OR (a.role='team_lead' AND a.started_by_agent_id=p.lead_agent_id AND ps.phase_id='import'
+              AND EXISTS (SELECT 1 FROM teams t JOIN sprints sp ON sp.id=ANY(t.sprint_ids)
+                  WHERE t.id=a.id AND t.project_id=p.id AND NOT t.deleted AND sp.project_id=p.id AND sp.phase_id <> 'done')))
+          AND a.state='working' AND a.machine_id=$2
           AND a.permission_level<>$3 AND p.machine_id=$2 AND a.worktree_path<>''
           AND p.import_start_commit IS NOT NULL AND p.import_request_id IS NOT NULL
           AND o.setup_policy='prepare' AND NOT o.promoted AND NOT p.archived AND NOT p.deleted
@@ -77,9 +81,25 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 		return nil, err
 	case r.command != msg.Command || r.port != int(msg.Port) || r.machineID != machine:
 		return refuse(errNameTaken.Error())
+	default:
+		var own bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM import_preview_launches WHERE preview_id=$1 AND agent_id=$2 AND checkout=$3)", r.id, req.AgentId, path).Scan(&own); err != nil {
+			return nil, err
+		}
+		if !own {
+			return refuse(errNameTaken.Error())
+		}
 	}
 	if !active(r.state) {
 		if err := s.enqueuePreview(ctx, tx, r, path, target, true); err != nil {
+			return nil, err
+		}
+		launch, err := store.NewID()
+		if err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id) VALUES ($1,$2,$3,$4)
+          ON CONFLICT(preview_id) DO UPDATE SET launch_id=excluded.launch_id`, r.id, req.AgentId, path, launch); err != nil {
 			return nil, err
 		}
 		r.state = stateStarting

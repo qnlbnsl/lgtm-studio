@@ -138,3 +138,74 @@ func TestReviewFrameIsTemporary(t *testing.T) {
 		t.Fatal("review frame still available")
 	}
 }
+
+func TestLiveBrowserBoundary(t *testing.T) {
+	req := &linkv1.ReadDesignRecordRequest{PreviewId: proto.String("preview"), Kind: "preview"}
+	for _, raw := range []string{"https://other.invalid/", "//external", "/%2fexternal", "/a/%2e%2e/b", "/\\other", "/bad%00"} {
+		req.Route = &raw
+		if _, err := liveRoute(req); err == nil {
+			t.Fatalf("accepted route %q", raw)
+		}
+	}
+	const path = "/preview/?mode=sample#/c/icon"
+	req.Route = proto.String(path)
+	if got, err := liveRoute(req); err != nil || got != path {
+		t.Fatal(got, err)
+	}
+	req.ScreenId = proto.String("icon")
+	if _, err := liveRoute(req); err == nil {
+		t.Fatal("mixed saved and live preview")
+	}
+	if _, err := previewSelection(req); err == nil {
+		t.Fatal("mixed live preview accepted as evidence")
+	}
+	raw, image, err := splitImage([]byte(`{"before":{"elements":1},"screenshot":"/9j/2Q=="}`), true)
+	if err != nil || len(image) != 4 || strings.Contains(string(raw), "screenshot") {
+		t.Fatal("image leaked into observation", err)
+	}
+}
+
+func TestReviewBrowserLive(t *testing.T) {
+	address := os.Getenv("LGTM_TEST_REVIEW_BROWSER")
+	if address == "" {
+		t.Skip("no review browser")
+	}
+	bind := os.Getenv("LGTM_TEST_REVIEW_BIND")
+	if bind == "" {
+		bind = "127.0.0.1"
+	}
+	listener := display.New(display.Options{Ports: []int{0}, BindHost: bind})
+	defer listener.Close()
+	service := New(Options{Display: listener, ReviewBrowserURL: address})
+	page := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.RequestURI() {
+		case "/demo/?theme=dark":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<button>Start</button><script type="module" src="/main.js"></script>`)
+		case "/main.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			fmt.Fprint(w, `document.querySelector('button').onclick=e=>e.target.textContent=location.hash`)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	req := &linkv1.ReadDesignRecordRequest{Clicks: []string{"button"}, Screenshot: true, Viewport: proto.String("phone")}
+	raw, err := service.inspectBrowser(t.Context(), target{}, page, "demo/?theme=dark#/icon", req, map[string]any{"agent": strings.Repeat("1", 64), "session": strings.Repeat("2", 64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report, jpeg, err := splitImage(raw, true)
+	if err != nil || len(jpeg) == 0 {
+		t.Fatal("missing image", err)
+	}
+	var result struct {
+		Before, After struct {
+			Text  string
+			Width int
+		}
+		Errors []string
+	}
+	if json.Unmarshal(report, &result) != nil || len(result.Errors) != 0 || result.Before.Width != 390 || result.After.Text != "#/icon" {
+		t.Fatal(string(report))
+	}
+}

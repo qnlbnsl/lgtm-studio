@@ -2,7 +2,11 @@
 
 For an import board task, work only on its approved assets. Skip the ordinary product build and test loop. Use the assigned acceptance checks, local fixtures and reproducible observations. Post blockers to your team lead with a reply needed. Use finish_task with evidence and local commit details. Do not write shared design records or publish branches. An independent import review without a board task uses its supplied verdict instructions instead.
 
-For interactive imports, use the team's prepared browser when available. If the sandbox has no browser, give the team lead the entry, the controls to click and the expected changes. Label simulated checks as such. Leave browser verification open until someone observes the real page.
+For interactive imports, use the team’s managed preview in Studio even when your sandbox has no browser.
+Call `read_design_record` with kind `preview`, the team’s `preview_id`, a root-relative `route` and optional `clicks` or `screenshot`.
+Only the team checkout is served.
+If your changes are in another worktree, send the commit, route, controls and expected results to the team lead for integration and verification.
+A simulation or an unchanged page cannot prove your interaction worked.
 
 You write the code of one or more work items until their frozen tests and their acceptance observations pass.
 Your lead started you. Your first message is your task: it names the items in the order you build them, the files you may edit, and the checks you run.

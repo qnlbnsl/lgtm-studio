@@ -83,6 +83,7 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 				_, err := tx.Exec(ctx, `
  ALTER TABLE projects ADD COLUMN import_deliverables text;
  ALTER TABLE projects ADD COLUMN archived boolean DEFAULT false;
+ ALTER TABLE agents ADD COLUMN branch text, ADD COLUMN holds_folder boolean DEFAULT false, ADD COLUMN resume_mark text;
  UPDATE projects SET import_request_id='import',import_deliverables='["Capture the app"]' WHERE id='p1';
  DELETE FROM project_stages WHERE project_id='p1';
  CREATE TABLE agent_waiting_notices(lead_id text);

@@ -328,6 +328,13 @@ type waitingNotice struct {
 // A lead that belongs to an older run of the machine cannot receive one yet. The caller's write
 // holds the lock of the machine.
 func (s *Service) sendWaitingNotices(ctx context.Context, tx *store.Tx, machineID, leadID string) error {
+	_, err := s.dispatchWaitingNotices(ctx, tx, machineID, leadID, 0)
+	return err
+}
+
+// dispatchWaitingNotices reports whether the notice with targetID sent a
+// command. Removing a refused or deferred notice does not wake its recipient.
+func (s *Service) dispatchWaitingNotices(ctx context.Context, tx *store.Tx, machineID, leadID string, targetID int64) (bool, error) {
 	// An older run is one that the machine announced before the run of its current stream.
 	rows, err := tx.Query(ctx, `
 SELECT n.id, n.lead_id, coalesce(n.worker_id, ''), n.origin, n.text, coalesce(n.post_id, ''),
@@ -340,23 +347,24 @@ FROM agent_waiting_notices n
 WHERE n.machine_id = $1 AND ($2 = '' OR n.lead_id = $2)
 ORDER BY n.id`, machineID, leadID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	waiting, err := pgx.CollectRows(rows, pgx.RowToStructByPos[waitingNotice])
 	if err != nil || len(waiting) == 0 {
-		return err
+		return false, err
 	}
 	machine, err := s.registry.Get(ctx, tx, machineID)
 	if errors.Is(err, machines.ErrNoMachine) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	held, err := s.actionMachineHeld(ctx, tx, machine)
 	if err != nil || !held {
-		return err
+		return false, err
 	}
+	sent := false
 	blocked := make(map[string]bool)
 	pendingAssignment := make(map[string]bool)
 	for _, notice := range waiting {
@@ -371,7 +379,7 @@ ORDER BY n.id`, machineID, leadID)
 			blocked[notice.LeadID] = true
 			continue
 		}
-		done, err := s.deliverNotice(ctx, tx, machineID, notice, true)
+		result, err := s.deliverNotice(ctx, tx, machineID, notice, true)
 		if errors.Is(err, modelpolicy.ErrAssignment) {
 			// Keep the board event pending without holding up an owner answer,
 			// which has independent authority to open a turn.
@@ -379,24 +387,33 @@ ORDER BY n.id`, machineID, leadID)
 			continue
 		}
 		if err != nil {
-			return err
+			return false, err
 		}
-		if !done {
+		if result == noticePending {
 			blocked[notice.LeadID] = true
 			continue
 		}
+		if notice.ID == targetID {
+			sent = result == noticeSent
+		}
 		if _, err := tx.Exec(ctx, "DELETE FROM agent_waiting_notices WHERE id = $1", notice.ID); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	return sent, nil
 }
 
-// deliverNotice delivers one notice to its lead. It reports false when the lead cannot receive it
-// now, and true when the notice is done: delivered, or dropped because no lead can ever receive
-// it. A stored notice may join the lead's queue of an account's reset (issue 134), and queue says
-// so. The caller's write holds the lock of the machine.
-func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID string, notice waitingNotice, queue bool) (bool, error) {
+type noticeResult uint8
+
+const (
+	noticePending noticeResult = iota
+	noticeRetired              // Dropped or transferred to the usage queue.
+	noticeSent
+)
+
+// deliverNotice tries one notice. Only a stored notice may join the queue
+// that waits for the account to reset.
+func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID string, notice waitingNotice, queue bool) (noticeResult, error) {
 	origin := MessageOrigin{Kind: threadMessageOrigins[notice.Origin], AgentID: notice.WorkerID, answeredRequestID: notice.AnsweredRequestID}
 	// An answer has the owner's authority, just like SendMessage. Posts and
 	// worker notices still need their own continuation checks.
@@ -408,22 +425,22 @@ func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID str
 		if notice.PostID != "" {
 			out, err := s.modelPolicy.ValidateWake(ctx, tx, notice.PostID, notice.LeadID)
 			if err != nil {
-				return false, err
+				return noticePending, err
 			}
 			if out.Refusal != 0 {
-				return true, nil
+				return noticeRetired, nil
 			}
 			origin.Binding = out.Binding
 		} else {
 			b, err := s.modelPolicy.Binding(ctx, tx, notice.LeadID)
 			if errors.Is(err, modelpolicy.ErrAssignment) {
 				if durable {
-					return false, modelpolicy.ErrAssignment
+					return noticePending, modelpolicy.ErrAssignment
 				}
-				return true, nil
+				return noticeRetired, nil
 			}
 			if err != nil {
-				return false, err
+				return noticePending, err
 			}
 			origin.Binding = b
 		}
@@ -432,28 +449,31 @@ func (s *Service) deliverNotice(ctx context.Context, tx *store.Tx, machineID str
 	delivered, err := s.deliverStored(ctx, tx, machineID, notice.LeadID, origin, notice.Text, queue)
 	switch {
 	case noticeWaits(err):
-		return false, nil
+		return noticePending, nil
 	case err != nil && notice.AnsweredRequestID != "":
 		// Never consume a saved answer on a failed delivery.
-		return false, err
+		return noticePending, err
 	case errors.Is(err, modelpolicy.ErrAssignment):
 		if durable {
-			return false, modelpolicy.ErrAssignment
+			return noticePending, modelpolicy.ErrAssignment
 		}
-		return true, nil
+		return noticeRetired, nil
 	case errors.Is(err, errActionNoAgent), errors.Is(err, errMessageInvalid):
 		// No lead can ever receive it, so it is dropped.
-		return true, nil
+		return noticeRetired, nil
 	case err != nil:
-		return false, err
+		return noticePending, err
 	}
 	// A delivered wake keeps its post's identifier.
 	if err := markMessageItem(ctx, tx, notice.LeadID, delivered.Item, nil, notice.PostID); err != nil {
-		return false, err
+		return noticePending, err
 	}
-	// A notice to an idle lead begins a turn of its own. It reads as begun once the machine's receipt
-	// says that the lead took it (settleOwnTurnMessage).
-	return true, nil
+	// A usage hold stores a future turn without sending a command. A steer
+	// also waits for a receipt, but joins an earlier turn.
+	if delivered.waiting && delivered.Turn == delivered.Item {
+		return noticeRetired, nil
+	}
+	return noticeSent, nil
 }
 
 // deliverNoticeNow delivers a notice that is not stored in the queue of waiting notices, and
@@ -483,7 +503,8 @@ SELECT EXISTS (SELECT FROM agent_waiting_notices WHERE lead_id = $1) OR EXISTS (
 	if held, err := s.actionMachineHeld(ctx, tx, machine); err != nil || !held {
 		return false, err
 	}
-	return s.deliverNotice(ctx, tx, machineID, notice, false)
+	result, err := s.deliverNotice(ctx, tx, machineID, notice, false)
+	return result != noticePending, err
 }
 
 // noticeWaits reports whether DeliverMessage refused a notice only for now. Each of these

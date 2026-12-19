@@ -3727,3 +3727,15 @@ These ideas would behave the same way in every deployment mode, because the call
 
 - **A phone app for the call** (idea, 2026-12-19). Open Studio on a phone, start a call with a lead and keep working by voice with the screen off.
 - **A call that survives a lost screen** (idea, 2026-12-19). Keep a call alive when the phone locks or the browser moves to the background, as a car or a headset needs.
+
+## Share a browser for import preview checks
+
+On 2026-12-19, the owner proposed a Studio-managed browser for import agents.
+Use a shared Chromium process with a separate browser context and one tab for each active agent.
+A team should be able to check a development preview before it becomes a saved mockup.
+Personal and Connect now route these checks through the isolated review service.
+The team lead starts a managed preview after the owner authorizes preparation.
+Each agent can request a page, up to three clicks and an optional screenshot.
+The service runs two checks concurrently and expires idle tabs after two minutes.
+Only the independent check of a saved revision contributes to the review record.
+The [browser proposal and import findings](research/2026-12-19-import-browser.md) distinguish this implementation from future batch work.

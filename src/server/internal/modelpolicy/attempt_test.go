@@ -2,6 +2,7 @@ package modelpolicy
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
@@ -161,6 +162,47 @@ INSERT INTO tasks(id,project_id,kind,complexity,work_area,complexity_reason,stat
 			}
 			if state != want {
 				t.Fatalf("%s assignment was %s, want %s", id, state, want)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPersonalCancelUndispatchedStart(t *testing.T) {
+	db, err := store.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "cancel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(db.Close)
+	if err := db.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s := New(Options{Store: db})
+	err = db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, `CREATE TABLE service_settings(id integer PRIMARY KEY, revision integer);
+        INSERT INTO service_settings VALUES(1,1);
+        CREATE TABLE model_policy_assignments(agent_id text, start_id text, task_id text, resolution_id text, state text);
+        CREATE TABLE model_policy_attempts(resolution_id text PRIMARY KEY,state text,updated_at text);
+        INSERT INTO model_policy_assignments VALUES('author','retry','task','first','active'),('busy','running','task','second','active');
+        INSERT INTO model_policy_attempts VALUES('first','prepared',NULL),('second','uncertain',NULL)`)
+		if err != nil {
+			return err
+		}
+		for _, pair := range [][2]string{{"author", "other"}, {"author", "retry"}, {"author", "retry"}, {"busy", "running"}} {
+			if err := s.CancelUndispatchedStart(ctx, tx, pair[0], pair[1]); err != nil {
+				return err
+			}
+		}
+		for id, want := range map[string]string{"first": "cancelled/ended", "second": "active/uncertain"} {
+			var got string
+			if err := tx.QueryRow(ctx, `SELECT a.state || '/' || m.state FROM model_policy_assignments a JOIN model_policy_attempts m ON m.resolution_id=a.resolution_id WHERE a.resolution_id=$1`, id).Scan(&got); err != nil {
+				return err
+			}
+			if got != want {
+				t.Errorf("resolution %s got %s, want %s", id, got, want)
 			}
 		}
 		return nil

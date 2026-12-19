@@ -51,14 +51,20 @@ func TestStallWatchNotices(t *testing.T) {
 	var requeued, none string
 	if err := db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
 		if _, err := tx.Exec(ctx, `
+CREATE TABLE projects (id text PRIMARY KEY, import_request_id text);
+INSERT INTO projects VALUES ('p1', NULL), ('p2', 'import');
 CREATE TABLE sprints (id text PRIMARY KEY, repository_id text NOT NULL);
 CREATE TABLE tasks (id text PRIMARY KEY, project_id text NOT NULL, sprint_id text NOT NULL, state text NOT NULL, holder_agent_id text);
-INSERT INTO sprints VALUES ('s1', 'r1');
+INSERT INTO sprints VALUES ('s1', 'r1'), ('s2','r2');
+INSERT INTO tasks VALUES ('t3','p2','s2','claimed','builder-3');
 INSERT INTO tasks VALUES ('t1', 'p1', 's1', 'claimed', 'builder-1'), ('t2', 'p1', 's1', 'review', 'builder-2')`); err != nil {
 			return err
 		}
 		if requeued, err = RequeueHeldTask(ctx, tx, "builder-1"); err != nil {
 			return err
+		}
+		if id, err := RequeueHeldTask(ctx, tx, "builder-3"); err != nil || id != "" {
+			t.Fatalf("Released an import claim before stop confirmation: %q, %v", id, err)
 		}
 		none, err = RequeueHeldTask(ctx, tx, "builder-2")
 		return err

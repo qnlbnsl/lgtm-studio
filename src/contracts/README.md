@@ -375,3 +375,15 @@ The client can report a source preparation failure in field 5 of `RunTestsReques
 The same import lead can use `defer_import_baseline` (61) for that failed starting commit.
 Studio records the deferral as an unexecuted baseline.
 A deferral cannot replace an existing test run.
+
+### Managed import checks
+
+On 2026-12-19, Personal and Connect extended the existing revision 4 preview request.
+Fields 8 to 10 of `ReadDesignRecordRequest` select a managed preview, its relative route and an optional screenshot.
+A live request cannot also select a saved entry.
+The launch and the active assignment determine who may see the page.
+The server routes each resource to the client's preview through the existing machine connection.
+Field 4 of `ReadDesignRecordResult` carries at most 32 kibibytes of image data.
+The harness receives an image block separately from the text.
+An older client omits the new fields and keeps the saved preview behavior.
+The frozen tool source also covers the Explorer role introduced earlier that day.

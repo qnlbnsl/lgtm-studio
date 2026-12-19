@@ -879,6 +879,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Display: displays,
 		Agents: agentService, Machines: machineCalls, Held: machineHeld, EditorURL: os.Getenv("LGTM_OPENPENCIL_URL"),
 		ReviewBrowserURL: os.Getenv("LGTM_REVIEW_BROWSER_URL"),
+		ImportPage:       previewService.ImportPage,
 		EditorToolsURL:   os.Getenv("LGTM_OPENPENCIL_TOOLS_URL"),
 	})
 	st.workers.Go(func() { work.WatchReviewBrowser(st.life, mockupService.ReviewBrowserHealthy) })

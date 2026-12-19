@@ -160,7 +160,11 @@ func checkImportStage(ctx context.Context, tx *store.Tx, s sprintRow, next strin
 		return invalid("Give each import task an observable done_when check before assigning it.")
 	}
 	if next != "execute" && open != 0 {
-		return invalid("Complete the outstanding tasks and their independent reviews before integration.")
+		remaining, err := importOpenTasks(ctx, tx, s.ID, "", 900)
+		if err != nil {
+			return err
+		}
+		return invalid("Complete the outstanding tasks and their independent reviews before integration. " + remaining)
 	}
 	reason, solo := strings.CutPrefix(strings.TrimSpace(split), "Solo:")
 	if solo && len(strings.Fields(reason)) < 4 {

@@ -261,12 +261,25 @@ func (b *Board) settleSubject(ctx context.Context, tx *store.Tx, review taskRow,
 		return addEvent(ctx, tx, subject.ID, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_REVIEWED, agent: &reviewer,
 			note: "Review " + review.label() + " passed it" + grade + "."})
 	}
+	p, _, err := readProject(ctx, tx, subject.ProjectID)
+	if err != nil {
+		return err
+	}
 	holder := *subject.Holder
 	state := stateClaimed
 	if holds, err := holdsClaim(ctx, tx, holder); err != nil {
 		return err
 	} else if holds {
 		state = stateBlocked
+	} else if p.Import {
+		// A sibling task may have taken the files during independent review.
+		if err := checkReady(ctx, tx, subject); err != nil {
+			var refusal *Refusal
+			if !errors.As(err, &refusal) {
+				return err
+			}
+			state = stateBlocked
+		}
 	}
 	if _, err := tx.Exec(ctx, "UPDATE tasks SET state = $2 WHERE id = $1", subject.ID, state); err != nil {
 		return err
@@ -286,6 +299,21 @@ func (b *Board) settleSubject(ctx context.Context, tx *store.Tx, review taskRow,
 	if err := addEvent(ctx, tx, subject.ID, event{kind: webv1.TaskEventKind_TASK_EVENT_KIND_REVIEWED, agent: &reviewer,
 		note: "Review " + review.label() + " asked for changes" + grade + "."}); err != nil {
 		return err
+	}
+	// The author may have stopped while the reviewer was working. In that
+	// case no further worker-end notice will carry the request for changes.
+	if p.Import && b.tellLead != nil && (subject.HolderEnded || state == stateBlocked) {
+		open, err := importOpenTasks(ctx, tx, subject.SprintID, holder, 4096)
+		if err != nil {
+			return err
+		}
+		// A reviewer can report from another machine. Queue the notice there
+		// so delivery can take the lock of the current lead's machine.
+		current, err := sprintTeam(ctx, tx, subject.SprintID)
+		if err != nil || current == "" {
+			return err
+		}
+		return b.tellLead(ctx, tx, reviewer.MachineID, current, "Review "+review.label()+" requested changes to task "+subject.label()+".\n"+open)
 	}
 	if state == stateBlocked && b.modelPolicy != nil {
 		return nil

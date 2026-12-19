@@ -348,6 +348,9 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 					return nil, err
 				}
 			}
+			if _, err := tx.Exec(ctx, "DELETE FROM import_preview_launches WHERE preview_id=$1", r.id); err != nil {
+				return nil, err
+			}
 			return []byte{}, s.enqueuePreview(ctx, tx, r, path, target, prepare)
 		})
 	if err != nil {
