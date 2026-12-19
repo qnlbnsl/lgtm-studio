@@ -369,3 +369,56 @@ describe('the shared libraries, stores and external services on the overview', (
     expect(arrows(board, partCard('billing', 't:orders'))).toEqual([librariesCard('billing')]);
   });
 });
+
+/**
+ * The repositories of `withOutside`, whose parts also import packages. The agent of Storefront marked one package as Text
+ * messages, and left two utility packages and one named like a well-known payment library unmarked. The agents of Billing
+ * and Ledger each marked the same package of their workers as Text messages. `ledgerMark` names Ledger's mark.
+ */
+function withPackages(ledgerMark = 'Text messages'): ArchitectureSystem {
+  const system = withOutside();
+  const pkg = (id: string, label: string, service = false) => create(ArchitectureCardSchema, { id: 'x:' + id, kind: ArchitectureItemKind.EXTERNAL, label, detailKind: 'package', service });
+  const imports = (from: string, to: string) => create(ArchitectureLinkSchema, { from, to, basis: ArchitectureBasis.OBSERVED, connections: 1, parts: [{ kind: ArchitectureLinkKind.IMPORT, observed: 1 }] });
+  const [storefront, billing, ledger] = system.parts as [ArchitectureSystemPart, ArchitectureSystemPart, ArchitectureSystemPart];
+  storefront.board!.uses.push(pkg('npm:@acme/sms', 'Text messages', true), pkg('npm:lodash', 'lodash'), pkg('npm:react', 'react'), pkg('npm:stripe', 'stripe'));
+  storefront.board!.links.push(...['x:npm:@acme/sms', 'x:npm:lodash', 'x:npm:react', 'x:npm:stripe'].map((to) => imports('a:web', to)));
+  billing.board!.uses.push(pkg('go:github.com/acme/sms-go', 'Text messages', true));
+  billing.board!.links.push(imports('a:worker', 'x:go:github.com/acme/sms-go'));
+  ledger.board!.uses.push(pkg('go:github.com/acme/sms-go', ledgerMark, true));
+  ledger.board!.links.push(imports('a:worker', 'x:go:github.com/acme/sms-go'));
+  return system;
+}
+
+describe('the packages that the agent of a repository marked as outside services', () => {
+  const sms = serviceCard('x:go:github.com/acme/sms-go', 'Text messages');
+  const arrows = (board: { links: { from: string; to: string }[] }, to: string) => board.links.filter((link) => link.to === to).map((link) => link.from);
+
+  it('draws a marked package as an outside service named with its repository, with an arrow from the part that imports it, and needs no host', () => {
+    const { board, services } = systemBoard(withPackages(), '');
+    const marked = serviceCard('x:npm:@acme/sms', 'Text messages');
+    expect(board.cards.find((card) => card.id === marked)).toMatchObject({ label: 'Text messages · Storefront', kind: ArchitectureItemKind.EXTERNAL });
+    expect(arrows(board, marked)).toEqual([partCard('storefront', 'a:web')]);
+    expect(services.get(partCard('storefront', 'x:npm:@acme/sms'))).toBe(marked);
+  });
+
+  it('leaves out every unmarked package, also one named like a well-known library of a payment service', () => {
+    const { board } = systemBoard(withPackages(), '');
+    for (const name of ['lodash', 'react', 'stripe', 'preact']) {
+      expect(board.cards.some((card) => card.id.includes('x:npm:' + name))).toBe(false);
+      expect(board.links.some((link) => link.to.includes('x:npm:' + name))).toBe(false);
+    }
+  });
+
+  it('joins the marks of two repositories only for the same package with the same name, and keeps apart what only shares the name', () => {
+    const { board } = systemBoard(withPackages(), '');
+    // The same package with the same mark is one card, called by both workers.
+    expect(board.cards.find((card) => card.id === sms)).toMatchObject({ label: 'Text messages · Billing + Ledger', summary: 'Called by Billing, Ledger.' });
+    expect(arrows(board, sms)).toEqual([partCard('billing', 'a:worker'), partCard('ledger', 'a:worker')]);
+    // Another package with the same name stays its own card.
+    expect(board.cards.filter((card) => card.label.startsWith('Text messages · ')).map((card) => card.label)).toEqual(['Text messages · Storefront', 'Text messages · Billing + Ledger']);
+    // The same package with another mark stays two cards.
+    const apart = systemBoard(withPackages('Text alerts'), '').board;
+    expect(apart.cards.find((card) => card.id === sms)).toMatchObject({ label: 'Text messages · Billing' });
+    expect(apart.cards.find((card) => card.id === serviceCard('x:go:github.com/acme/sms-go', 'Text alerts'))).toMatchObject({ label: 'Text alerts · Ledger' });
+  });
+});

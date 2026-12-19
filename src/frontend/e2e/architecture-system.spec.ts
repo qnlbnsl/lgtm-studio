@@ -465,6 +465,32 @@ test.describe('with the repositories of deployable parts', () => {
     expect(site.control.jobs()).toHaveLength(0);
   });
 
+  test('the overview draws a package that the agent marked as an outside service, joins two marks only on the same package and name, and leaves unmarked packages out', async ({ page, site }, info) => {
+    await page.goto(site.page(sample.ledger.id, `with=${sample.storefront.id},${sample.billing.id}`));
+    const storefrontSms = card(page, 'service x:npm:@acme/sms · text messages'), sharedSms = card(page, 'service x:go:github.com/acme/sms-go · text messages');
+    // Storefront's agent marked its text message package, so it is an outside service with an arrow from the website, and no host.
+    await expect(storefrontSms).toContainText(`Text messages · ${sample.storefront.name}`);
+    await expect(arrow(page, web, 'service x:npm:@acme/sms · text messages')).toHaveCount(1);
+    // Ledger and Billing marked the same package with the same name: one card, with an arrow from each worker.
+    await expect(sharedSms).toContainText(`Text messages · ${sample.ledger.name} + ${sample.billing.name}`);
+    await expect(arrow(page, billingWorker, 'service x:go:github.com/acme/sms-go · text messages')).toHaveCount(1);
+    await expect(arrow(page, ledgerWorker, 'service x:go:github.com/acme/sms-go · text messages')).toHaveCount(1);
+    // The utility packages and the package named like a well-known payment library carry no mark, and stay out.
+    for (const name of ['lodash', 'react', 'stripe']) {
+      await expect(page.locator(`.archb-card[data-id*="x:npm:${name}"]`)).toHaveCount(0);
+      await expect(page.locator(`.archb-link[data-to*="x:npm:${name}"]`)).toHaveCount(0);
+    }
+    await shot(page, info, 'architecture-system-packages');
+    // Without Billing, the shared card names Ledger alone, and a reload agrees.
+    await choose(page, sample.billing.name);
+    await expect(sharedSms).toContainText(`Text messages · ${sample.ledger.name}`);
+    await expect(sharedSms).not.toContainText(sample.billing.name);
+    await page.reload();
+    await expect(sharedSms).toContainText(`Text messages · ${sample.ledger.name}`);
+    await expect(storefrontSms).toContainText(`Text messages · ${sample.storefront.name}`);
+    expect(site.control.jobs()).toHaveLength(0);
+  });
+
   test('the tour runs across the linked call into the other repository, names the repository of every step, and leaves with a deselected repository', async ({ page, site }, info) => {
     await page.goto(site.page(sample.storefront.id, chosen));
     await expect(card(page, api)).toBeVisible();

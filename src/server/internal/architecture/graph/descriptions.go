@@ -2,6 +2,7 @@ package graph
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -168,6 +169,45 @@ func (b *builder) applyDescriptions() {
 			g.described[at] = state
 		}
 	}
+	b.applyServiceMarks(byItem)
+}
+
+// applyServiceMarks gives the packages that the dedicated agent marked as outside services their
+// mark. The parity work of 2026-12-19 follows Floorplan, where the author of the map picks the
+// meaningful outside packages: a mark is a description of a package's identifier, which only
+// architecture_describe saves for the repository of its analysis. The server never guesses a
+// service from the name of a package, so an unmarked package stays a package.
+func (b *builder) applyServiceMarks(byItem map[string][]*Description) {
+	g := b.g
+	for i, xn := range g.extNode {
+		if xn < 0 || !markable(b.scan.GetExternals()[i]) {
+			continue
+		}
+		versions := byItem[g.n[xn].id]
+		if len(versions) == 0 {
+			continue
+		}
+		d := versions[0]
+		label := strings.TrimSpace(d.Label)
+		if label == "" {
+			continue
+		}
+		g.n[xn].label = label
+		if summary := strings.TrimSpace(d.Summary); summary != "" {
+			g.n[xn].summary = summary
+		}
+		if technical := strings.TrimSpace(d.Technical); technical != "" {
+			g.technical[xn] = technical
+		}
+		g.n[xn].by = byAgent
+		g.n[xn].flags |= flagService
+	}
+}
+
+// markable reports whether the agent may mark an external of the scan as an outside service: a
+// package that the scan recorded and that does not come with the language.
+func markable(x *linkv1.ArchitectureScanExternal) bool {
+	return x.GetKind() == "package" && !builtinExternal(x.GetId())
 }
 
 // carried is a description that follows an item to its new identifier.
@@ -485,7 +525,8 @@ func (g *Graph) DescriptionProgress() (done, required, review int) {
 
 // DescriptionTarget is what the server needs to check and save one description.
 type DescriptionTarget struct {
-	// Item is the identifier of the item, Path its file and Kind "file" or "route".
+	// Item is the identifier of the item, Path its file and Kind "file", "route" or "package". A
+	// description of a package marks it as an outside service.
 	Item, Path, Kind string
 	// Required says that the item counts toward a complete analysis.
 	Required               bool
@@ -499,10 +540,26 @@ type DescriptionTarget struct {
 // DescriptionTarget resolves a reference of the agent to a file or a route that can be described.
 func (g *Graph) DescriptionTarget(reference string) (DescriptionTarget, bool) {
 	at := g.resolve(reference)
-	if at < 0 || (g.n[at].kind != kindFile && g.n[at].kind != kindEndpoint) {
+	if at < 0 {
 		return DescriptionTarget{}, false
 	}
 	n := &g.n[at]
+	if n.kind == kindExternal {
+		// Only a package that this repository's scan recorded can be marked. Its words are its
+		// identifier, so that the sentence says more than the name of the package.
+		x := g.scan.GetExternals()[n.ref]
+		if !markable(x) {
+			return DescriptionTarget{}, false
+		}
+		t := DescriptionTarget{Item: n.id, Kind: "package", Fingerprint: "package", Signature: x.GetId(), names: map[string]bool{}}
+		for _, word := range words(x.GetId() + " " + x.GetName()) {
+			t.names[word] = true
+		}
+		return t, true
+	}
+	if n.kind != kindFile && n.kind != kindEndpoint {
+		return DescriptionTarget{}, false
+	}
 	t := DescriptionTarget{Item: n.id, Path: n.path, Kind: "file", Required: g.requiresDescription(at), names: map[string]bool{}}
 	if n.kind == kindEndpoint {
 		t.Kind = "route"
@@ -611,6 +668,57 @@ func CheckDescription(t DescriptionTarget, label, summary string) string {
 	}
 	if fresh < 2 {
 		return "The sentence only restates the path and the defined names. Say what the item does for the product, in words that a newcomer understands."
+	}
+	return ""
+}
+
+// secretPatterns find text that looks like a key, a token or a password: the prefixes of common
+// keys, a private key block, a web token, and a name of a secret followed by its value.
+var secretPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`\b(sk|pk|rk)_(live|test)_[A-Za-z0-9]{6,}`),
+	regexp.MustCompile(`\b(sk|ghp|gho|ghs|ghu|github_pat|xox[abprs]|glpat)[-_][A-Za-z0-9_-]{8,}`),
+	regexp.MustCompile(`\b(AKIA|ASIA)[A-Z0-9]{12,}`),
+	regexp.MustCompile(`\bAIza[A-Za-z0-9_-]{20,}`),
+	regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY`),
+	regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`),
+	regexp.MustCompile(`(?i)\b(password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)\s*[:=]`),
+}
+
+// longToken finds a run of letters and digits long enough to be a generated key.
+var longToken = regexp.MustCompile(`[A-Za-z0-9_+/=-]{24,}`)
+
+// looksLikeSecret reports whether a text holds something that looks like a secret.
+func looksLikeSecret(text string) bool {
+	for _, p := range secretPatterns {
+		if p.MatchString(text) {
+			return true
+		}
+	}
+	for _, run := range longToken.FindAllString(text, -1) {
+		if strings.IndexFunc(run, unicode.IsDigit) >= 0 && strings.IndexFunc(run, unicode.IsLetter) >= 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// codeInName finds what only code holds: brackets, operators, quotes for strings, and a member
+// such as `client.send`.
+var codeInName = regexp.MustCompile("[(){}\\[\\]<>;=`$|&*#:\"]|[A-Za-z]\\.[A-Za-z]")
+
+// CheckServiceMark returns why the mark of a package as an outside service cannot be saved, or "".
+// The name is shown on the overview of several repositories, so it holds no path, no code and
+// nothing that looks like a secret, and neither does the sentence hold a secret. CheckDescription
+// judges the rest of the name and the sentence.
+func CheckServiceMark(label, summary string) string {
+	label = strings.TrimSpace(label)
+	switch {
+	case looksLikeSecret(label) || looksLikeSecret(summary):
+		return "The text looks like a key, a token or a password. Give the plain name of the service and say what the product uses it for."
+	case strings.ContainsAny(label, "/\\"):
+		return "The name is a path. Give the plain name of the service, such as Text messages."
+	case codeInName.MatchString(label):
+		return "The name holds code. Give the plain name of the service, such as Text messages."
 	}
 	return ""
 }

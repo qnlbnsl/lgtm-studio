@@ -546,6 +546,8 @@ func TestArchitectureDescribeLimitsMatchTheContract(t *testing.T) {
 		for _, want := range []string{
 			"Send at most 40 descriptions per call", "usually 3 to 15", "a sixteenth note",
 			`"maxItems":40`, `"maxItems":15`, "at most 15. Absent or empty when you write none",
+			// The explicit mark of a package as an outside service, which no name of a package replaces.
+			"marks that package as an outside service", "never for its name alone",
 		} {
 			if !strings.Contains(text, want) {
 				t.Errorf("The text of architecture_describe lost %q.", want)

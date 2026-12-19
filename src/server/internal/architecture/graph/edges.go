@@ -661,6 +661,11 @@ func (b *builder) classifyExternals() {
 				}
 			}
 		}
+		// A package that the agent marked as an outside service stands with the hosts, so that the
+		// system view keeps it among its outside cards. No name of a package makes it one.
+		if xn := g.extNode[i]; class == outPackage && xn >= 0 && g.n[xn].flags&flagService != 0 {
+			class = outHost
+		}
 		g.extClass[i] = class
 	}
 }

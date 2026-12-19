@@ -331,7 +331,9 @@ func architectureToolDefinitions(str func(string) map[string]any,
 			"15, skip tests and drive-by edits, and give each its own note in notes: one or two plain sentences on how "+
 			"the card relates to what the task asked for. A note on a test, a sixteenth note, a note that another card "+
 			"carries, one that copies the task's words, and one that names another file, holds a secret or quotes "+
-			"source are refused.",
+			"source are refused. A description whose item is a package that the scan recorded, such as "+
+			"x:npm:<name>, marks that package as an outside service with the name of the service. Mark a package only "+
+			"when the code calls a service of another company or system through it, never for its name alone.",
 			map[string]any{
 				"descriptions": list(architectureDescribeBatch, record(map[string]any{
 					"item":    item,

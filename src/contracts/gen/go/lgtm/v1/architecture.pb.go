@@ -3926,7 +3926,10 @@ type ArchitectureCard struct {
 	ChangeNote string `protobuf:"bytes,23,opt,name=change_note,json=changeNote,proto3" json:"change_note,omitempty"`
 	// The newest task that changed a file inside the item. An area that holds a changed card names
 	// the task and carries no note.
-	ChangeTaskId  string `protobuf:"bytes,24,opt,name=change_task_id,json=changeTaskId,proto3" json:"change_task_id,omitempty"`
+	ChangeTaskId string `protobuf:"bytes,24,opt,name=change_task_id,json=changeTaskId,proto3" json:"change_task_id,omitempty"`
+	// True for a package that the dedicated agent of its repository marked as an outside service.
+	// The label is then the plain name of the service. The server never infers it from a name.
+	Service       bool `protobuf:"varint,25,opt,name=service,proto3" json:"service,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4127,6 +4130,13 @@ func (x *ArchitectureCard) GetChangeTaskId() string {
 		return x.ChangeTaskId
 	}
 	return ""
+}
+
+func (x *ArchitectureCard) GetService() bool {
+	if x != nil {
+		return x.Service
+	}
+	return false
 }
 
 // ArchitectureLinkPart counts the connections of one kind inside a link.
@@ -8748,7 +8758,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"!CancelArchitectureAnalysisRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"P\n" +
 	"\"CancelArchitectureAnalysisResponse\x12*\n" +
-	"\x03job\x18\x01 \x01(\v2\x18.lgtm.v1.ArchitectureJobR\x03job\"\xe3\x05\n" +
+	"\x03job\x18\x01 \x01(\v2\x18.lgtm.v1.ArchitectureJobR\x03job\"\xfd\x05\n" +
 	"\x10ArchitectureCard\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x121\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1d.lgtm.v1.ArchitectureItemKindR\x04kind\x12\x14\n" +
@@ -8777,7 +8787,8 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\aplanned\x18\x16 \x01(\bR\aplanned\x12\x1f\n" +
 	"\vchange_note\x18\x17 \x01(\tR\n" +
 	"changeNote\x12$\n" +
-	"\x0echange_task_id\x18\x18 \x01(\tR\fchangeTaskId\"\x81\x01\n" +
+	"\x0echange_task_id\x18\x18 \x01(\tR\fchangeTaskId\x12\x18\n" +
+	"\aservice\x18\x19 \x01(\bR\aservice\"\x81\x01\n" +
 	"\x14ArchitectureLinkPart\x121\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1d.lgtm.v1.ArchitectureLinkKindR\x04kind\x12\x1a\n" +
 	"\bobserved\x18\x02 \x01(\rR\bobserved\x12\x1a\n" +

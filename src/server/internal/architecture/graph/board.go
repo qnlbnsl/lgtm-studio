@@ -41,6 +41,7 @@ func (g *Graph) card(i int32) *lgtmv1.ArchitectureCard {
 		c.DetailKind = g.scan.GetStores()[n.ref].GetKind()
 	case kindExternal:
 		c.DetailKind = g.scan.GetExternals()[n.ref].GetKind()
+		c.Service = n.flags&flagService != 0
 	}
 	return c
 }
