@@ -124,6 +124,32 @@ func TestRust(t *testing.T) {
 	wantEntry(t, facts, "server")
 }
 
+// TestRustRoutesOnOneLine checks routes of Axum that a chain declares on one line, beside the
+// chain that puts each call on a line of its own.
+func TestRustRoutesOnOneLine(t *testing.T) {
+	facts := analyze(t, "src/main.rs", `use axum::{routing::{get, post}, Router};
+
+fn app() -> Router {
+    let health = Router::new().route("/health", get(health));
+    Router::new().route("/orders", get(list_orders).post(create_order)).route("/orders/:id", get(show_order)).nest("/admin", admin::routes())
+}
+`)
+	for _, want := range []struct{ method, address, symbol string }{
+		{"GET", "/health", "health"},
+		{"GET", "/orders", "list_orders"},
+		{"POST", "/orders", "create_order"},
+		{"GET", "/orders/:x", "show_order"},
+	} {
+		if endpoint := wantEndpoint(t, facts, "http", want.method, want.address); endpoint.Symbol != want.symbol || endpoint.Mount != "app" {
+			t.Errorf("%s %s is %+v", want.method, want.address, *endpoint)
+		}
+	}
+	if len(facts.Endpoints) != 4 {
+		t.Errorf("found %d endpoints, want 4: %+v", len(facts.Endpoints), facts.Endpoints)
+	}
+	wantMount(t, facts, "admin", "/admin", -1)
+}
+
 const javaSource = `/*
  * Copyright (c) Acme.
  */
