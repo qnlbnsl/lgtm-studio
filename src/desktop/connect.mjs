@@ -5,7 +5,7 @@ import { guardStudioNavigation } from './navigation.mjs';
 
 // A server's website and its session cookie must share an origin. Connected
 // windows get neither the Personal partition nor the Personal preload.
-export function attachConnect(win, { BrowserWindow, session, shell, dialog, attachBrowser }, ownAddress, signal) {
+export function attachConnect(win, { BrowserWindow, session, shell, dialog, macMedia, attachBrowser }, ownAddress, signal) {
   const host = win.webContents;
   let remote, opening = false;
   host.ipc.handle('studio:connect', async (event, address) => {
@@ -20,7 +20,7 @@ export function attachConnect(win, { BrowserWindow, session, shell, dialog, atta
     opening = true;
     const matches = url => { try { return new URL(url).origin === target.origin; } catch { return false; } };
     const isolated = session.fromPartition('studio-connect-' + randomUUID(), { cache: false });
-    limitPermissions(isolated, () => remote, matches, dialog);
+    limitPermissions(isolated, () => remote, matches, dialog, false, macMedia);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
     let window;

@@ -5133,3 +5133,25 @@ State: Fixed. The outgoing connection sends only the provider credential with th
 The incoming browser connection still requires a valid origin and an authenticated session.
 The server distinguishes refused credentials, access restrictions, usage limits, network failures and certificate failures.
 The messages omit the key, headers and response body.
+
+## 2381. The Mac app could stop after the owner allowed the microphone
+
+On 2026-12-18, the installed desktop showed a consent dialog but did not appear in the Mac microphone settings.
+Studio checked focus as the dialog closed and did not explicitly request permission from macOS.
+The website also reported an audio setup failure as a permission denial.
+
+State: The desktop checks macOS consent after the owner approves the request in Studio.
+It waits briefly for the same window to regain focus and checks the requesting page again.
+The website distinguishes blocked access, a missing input and audio setup errors.
+The installed Mac app still needs a native check.
+
+## 2382. A question to a lead could disconnect GPT Live
+
+On 2026-12-18, a synthetic voice call reproduced the disconnect.
+GPT Live rejected a long report because one context update exceeded 500 tokens.
+Studio also discarded a complete question when the handoff time matched the start of the last word.
+
+State: Studio splits long reports into small context updates and requests speech on the final update.
+It matches the handoff time against the last transcript interval.
+The same question and report completed in a synthetic voice call.
+Sending a question to a lead still requires the owner's confirmation.
