@@ -16,6 +16,7 @@
 !src/contracts/commandrole/**
 !src/contracts/browsercommand/**
 !src/contracts/managedfiles/**
+!src/contracts/importdestination/**
 !src/client/**
 !src/screening/**
 !src/debuglog/**
