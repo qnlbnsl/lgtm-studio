@@ -5160,3 +5160,13 @@ So a correction from a second tab or a second person reaches an open page only t
 The same holds in every deployment mode, because the behaviour lies between the server and the website.
 
 State: open. A fix would give the watched state a mark that changes with the corrections, and the website would forget its reads when the mark changes.
+
+## 2395. Three Projects migration tests expect version 27
+
+On 2026-12-18, three tests of `src/server/internal/projects` failed on PostgreSQL: `TestProjectMigration`, `TestMigrationDropsTheAttachmentMark` and `TestSprintFiveProjectSchema`.
+Each test expects the Projects part to record schema version 27.
+The part records version 28, because `migrations/0028_import_inventory.sql` exists.
+The same tests fail on the base branch `dev` and on the import branch, which has migrations up to 0033.
+The failure is in the tests, not in the migrations, and it is the same in every deployment mode.
+
+State: open. A fix would update the expected version in the three tests, and it belongs with the import work that owns the Projects migrations.
