@@ -358,8 +358,9 @@ message StartWorkerRequest {
   optional string model_id = 4 [deprecated = true];
   // The effort identifier, at most 128 bytes. Absent for the adapter default.
   optional string effort_id = 5 [deprecated = true];
-  // The permission level, at most the lead's. Absent for automatic review, or for the lead's
-  // level when that is narrower.
+  // Omit for the owner's worker setting, capped by the lead's effective level.
+  // For builders and test writers started by a team lead, the owner chooses between
+  // edit without asking and automatic review. Read-only and ask restrictions still apply.
   optional PermissionLevel permission_level = 6;
   // A branch for a worktree of the worker's own, at most 255 bytes. Absent for a worker that
   // works in its lead's folder.

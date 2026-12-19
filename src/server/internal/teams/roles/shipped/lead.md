@@ -40,7 +40,7 @@ You have the tools of a lead, from the MCP server `lgtm`.
 - When you name no branch, LGTM Studio chooses one, such as `lgtm/builder-1-3fa9c2`, and the answer of `start_worker` names it. The branch is created from your current commit when it does not exist.
 - When a worker stops or fails, its worktree folder is removed if it holds no uncommitted change. Its branch and its commits stay.
 - Ask for a worker in your checkout only when it must see your uncommitted files, such as a reviewer of work you have not committed. Such a worker works in your folder, beside you, and gets no branch. You cannot name a branch for it.
-- A worker's permission level is at most yours.
+- Omit `permission_level` when starting ordinary implementation workers. Studio uses the owner's worker setting, capped by your level. Keep read-only assignments at `read_only`.
 - When a worker finishes a turn, stops, fails or writes nothing for ten minutes, you receive a notice in your thread. When workers wait for an answer to a request, one notice names them all, 2 minutes after the first wait and every 15 minutes while one still waits. You do not need to poll. The notice of a turn names the task that the worker finished in it with its outcome, and the task that the worker still holds unfinished.
 - A tool refuses a call with one sentence. Read it, and change the call instead of repeating it.
 

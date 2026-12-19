@@ -4173,8 +4173,9 @@ type StartWorkerRequest struct {
 	//
 	// Deprecated: Marked as deprecated in lgtm/link/v1/tools.proto.
 	EffortId *string `protobuf:"bytes,5,opt,name=effort_id,json=effortId,proto3,oneof" json:"effort_id,omitempty"`
-	// The permission level, at most the lead's. Absent for automatic review, or for the lead's
-	// level when that is narrower.
+	// Omit for the owner's worker setting, capped by the lead's effective level.
+	// For builders and test writers started by a team lead, the owner chooses between
+	// edit without asking and automatic review. Read-only and ask restrictions still apply.
 	PermissionLevel *PermissionLevel `protobuf:"varint,6,opt,name=permission_level,json=permissionLevel,proto3,enum=lgtm.link.v1.PermissionLevel,oneof" json:"permission_level,omitempty"`
 	// A branch for a worktree of the worker's own, at most 255 bytes. Absent for a worker that
 	// works in its lead's folder.

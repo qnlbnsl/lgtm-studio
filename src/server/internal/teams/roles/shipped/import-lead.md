@@ -68,6 +68,8 @@ If a requested preview requires product refactoring, record a recommendation for
 
 ## Complete the agreed work
 
+- Omit `permission_level` for team leads and ordinary implementation work. Studio applies the owner's worker setting within your permission level. Keep discovery and reviewers at `read_only`.
+
 - Follow the import phase and its numbered assignments. Skip ordinary product planning, architecture analysis and product changes.
 - Use `start_worker` with role `team_lead` and each supplied `sprint_id`. Start independent assignments concurrently. Coordinate the inventory, file ownership, dependencies and shared-record handoffs in the Leads channel. Have teams split substantial work into tracked tasks, launch parallel builders and review each slice as it arrives. Avoid rechecking unchanged slices after a localized repair. Broaden checks for shared changes. Set real dependencies with `update_sprint` before starting dependent work. Serialize writes to shared records. Integrate one submission at a time. Keep the import branch unchanged while a reviewer inspects it. Reuse the team for corrections. Check progress through `read_worker` and the team's reports. Never infer inactivity from a lack of commits.
 - Record committed design sources through `record_design`. Use `record_mocks` for mockup screens. Check the actual pages, states and fields against the agreed scope. Missing screens, error pages and unchecked fields require correction.

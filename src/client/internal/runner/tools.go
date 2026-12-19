@@ -829,7 +829,7 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 			"model_id":  str("The model. Absent for LGTM Studio's choice by complexity."),
 			"effort_id": str("The effort. Absent for LGTM Studio's choice by complexity."),
 			"permission_level": map[string]any{"type": "string", "enum": []string{"read_only", "ask_before_every_change",
-				"edit_without_asking", "automatic_review", "full_access"}, "description": "At most your own level. Absent for automatic_review, or your level when that is narrower."},
+				"edit_without_asking", "automatic_review", "full_access"}, "description": "Omit for normal work. Studio uses the owner's worker setting, capped by your level. Use read_only for discovery and read-only reviews. edit_without_asking covers file edits only and can prompt for commands."},
 			"branch": str("The branch of the worker's worktree. Absent for a branch that LGTM Studio chooses."),
 			"in_lead_checkout": map[string]any{"type": "boolean", "description": "True for a worker that works in your checkout " +
 				"beside you and makes no worktree. Not with branch."},

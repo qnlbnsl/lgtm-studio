@@ -83,6 +83,10 @@ The complexity of a task is its size: `low`, `medium` or `high`. Every task has 
 
 ## Starting workers
 
+- Omit `permission_level` for ordinary builders and test writers. Studio applies the owner's worker setting within your permission level.
+  The `edit_without_asking` mode covers edits only and can interrupt the owner for shell commands.
+  Keep read-only assignments and reviewers at `read_only`.
+
 - LGTM Studio names each worker by its role and a number, such as Builder 2. Never give an agent a person's name.
 - Give each worker the size of its task as its complexity. LGTM Studio chooses the model and the effort from the complexity, the harness and the role.
 - When more than one harness is offered, the builder of a task and its reviewer use different harnesses.

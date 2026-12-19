@@ -328,16 +328,9 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	if err != nil {
 		return StartedWorker{}, err
 	}
-	permission := request.PermissionLevel
-	if permission == webv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED {
-		defaultLevel, err := s.defaultWorkerLevel(ctx, tx)
-		if err != nil {
-			return StartedWorker{}, err
-		}
-		permission = min(defaultLevel, leadLevel)
-	}
-	if permission > leadLevel {
-		return StartedWorker{}, errWorkerLevelTooHigh
+	permission, err := s.workerStartLevel(ctx, tx, lead.role, leadLevel, request)
+	if err != nil {
+		return StartedWorker{}, err
 	}
 	// The choice of a harness reads the worker's effective level, because a harness with a sandbox
 	// of its own runs below "Full access" only where that sandbox nests (stage 2, part 12, rule 28).
@@ -475,8 +468,8 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			return StartedWorker{}, err
 		}
 	}
-	// A worker starts only at a level that its harness offers. The start is refused rather than
-	// moved to another level, so it never runs with more permission than was asked (issue 272).
+	// A harness must support the resolved level. Never switch to a different one
+	// just because the harness offers it (issue 272).
 	if !selection.IsolationAllows(launch.Harness, permission == webv1.PermissionLevel_PERMISSION_LEVEL_FULL_ACCESS, machine.LastIsolation()) {
 		return StartedWorker{}, errWorkerLevelNotOffered
 	}
@@ -1039,6 +1032,37 @@ var agentRoles = map[string]webv1.AgentRole{
 	"builder":          webv1.AgentRole_AGENT_ROLE_BUILDER,
 	"test_writer":      webv1.AgentRole_AGENT_ROLE_TEST_WRITER,
 	"reviewer":         webv1.AgentRole_AGENT_ROLE_REVIEWER,
+}
+
+// A team lead choosing "edit without asking" for an implementation task
+// otherwise turns every shell command into an owner decision (issue 2467).
+// Resolve the owner's policy once, before selecting the harness or recording
+// the launch. Manual changes to a running worker use SetAgentLevel instead.
+func (s *Service) workerStartLevel(ctx context.Context, tx *store.Tx, leadRole string, ceiling webv1.PermissionLevel, request WorkerStart) (webv1.PermissionLevel, error) {
+	const (
+		unset = webv1.PermissionLevel_PERMISSION_LEVEL_UNSPECIFIED
+		edit  = webv1.PermissionLevel_PERMISSION_LEVEL_EDIT_WITHOUT_ASKING
+		auto  = webv1.PermissionLevel_PERMISSION_LEVEL_AUTOMATIC_REVIEW
+	)
+	requested := request.PermissionLevel
+	if requested > ceiling {
+		return unset, errWorkerLevelTooHigh
+	}
+	implementation := leadRole == roleTeamLead && !request.ReadOnlyBoundary && request.DiscoveryPart == "" &&
+		(request.Role == webv1.AgentRole_AGENT_ROLE_BUILDER || request.Role == webv1.AgentRole_AGENT_ROLE_TEST_WRITER)
+	if requested != unset && !implementation {
+		return requested, nil
+	}
+	configured, err := s.defaultWorkerLevel(ctx, tx)
+	if err != nil {
+		return unset, err
+	}
+	effective := min(configured, ceiling)
+	if requested == unset || requested == edit && configured == auto {
+		return effective, nil
+	}
+	// Never raise read-only or ask, or turn an explicit edit request into full access.
+	return min(requested, effective), nil
 }
 
 func validPermissionLevel(level webv1.PermissionLevel) bool {
