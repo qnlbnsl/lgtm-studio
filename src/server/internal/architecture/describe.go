@@ -466,8 +466,9 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 				return s.finishDescribing(ctx, current, incompleteUnreachable)
 			}
 			continue
-		case current.describeRounds > 0 && s.agentEnded(ctx, chats, current):
-			return s.finishDescribing(ctx, current, incompleteStopped)
+		case s.agentEnded(ctx, chats, current):
+			// Also before the first round: an agent that is gone cannot finish its turn.
+			return s.finishDescribing(ctx, current, incompleteStopped+toolSentence(current))
 		}
 		wait := min(s.limits.PollMax, max(time.Until(deadline), time.Millisecond))
 		timer := time.NewTimer(wait)
