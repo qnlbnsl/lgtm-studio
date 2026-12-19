@@ -51,6 +51,10 @@ type exportItem struct {
 	DescribedBy string   `json:"described_by,omitempty"`
 	Notes       []string `json:"notes,omitempty"`
 	Symbols     [][]any  `json:"symbols,omitempty"`
+	// ChangeNote is what the newest task that changed a file inside the item did, and ChangeTaskID
+	// names that task. Both are written only when the person chose the recent work.
+	ChangeNote   string `json:"change_note,omitempty"`
+	ChangeTaskID string `json:"change_task_id,omitempty"`
 }
 
 // exportLink gathers the connections of one kind and one basis between two items.
@@ -74,9 +78,11 @@ const exportShape = "Each item is one line of items, and its position in that li
 	"A link names its two items by their numbers. Its basis is observed unless it says otherwise. " +
 	"Its n counts the single connections when there are more than one, and its line is the first of them in the file where it starts. " +
 	"The definitions of a file are arrays of name, kind, first line, last line and 1 when other files can name them. " +
-	"The export holds paths, names, lines and short descriptions, never the content of a file."
+	"The export holds paths, names, lines and short descriptions, never the content of a file. " +
+	"When it holds the recent work, recent_work names the tasks that explain the recent changes, each change names its task, and an item names the task of its change note."
 
-// Export writes the graph as one file. Only a page reads the contents, which name its optional parts.
+// Export writes the graph as one file. A page reads every part of the contents, which name its
+// optional parts. The JSON export reads only the recent work: without it, the file names no task.
 func (g *Graph) Export(format lgtmv1.ArchitectureExportFormat, contents *lgtmv1.ArchitectureExportContents) (fileName, mediaType string, data []byte, err error) {
 	rev := g.revision
 	if len(rev) > 12 {
@@ -87,7 +93,7 @@ func (g *Graph) Export(format lgtmv1.ArchitectureExportFormat, contents *lgtmv1.
 	}
 	switch format {
 	case lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_JSON:
-		data, err = g.exportJSON()
+		data, err = g.exportJSON(contents.GetRecentWork())
 		return "architecture-" + rev + ".json", "application/json", data, err
 	case lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_MARKDOWN:
 		return "architecture-" + rev + ".md", "text/markdown; charset=utf-8", g.exportMarkdown(), nil
@@ -112,8 +118,9 @@ func protoJSON(m proto.Message) ([]byte, error) {
 }
 
 // exportJSON writes the whole graph as one JSON document. Each item and each link is on its own
-// line, so that a person can search the file and compare two exports.
-func (g *Graph) exportJSON() ([]byte, error) {
+// line, so that a person can search the file and compare two exports. The tasks of the recent work
+// go in only when recent is true, and their sentences pass exportSentence.
+func (g *Graph) exportJSON(recent bool) ([]byte, error) {
 	var out bytes.Buffer
 	out.WriteString("{\n\"schema_version\": " + itoa(SchemaVersion))
 	field := func(name string, value []byte) {
@@ -184,6 +191,9 @@ func (g *Graph) exportJSON() ([]byte, error) {
 			Process: c.GetProcess(), Language: c.GetLanguage(), DetailKind: c.GetDetailKind(), Method: c.GetMethod(), Address: c.GetAddress(),
 			Files: c.GetFiles(), Lines: c.GetLines(), EntryPoint: c.GetEntryPoint(), Corrected: c.GetCorrected(), Notes: g.notes[at],
 		}
+		if w := g.nnote[at]; recent && w >= 0 {
+			item.ChangeNote, item.ChangeTaskID = exportSentence(g.work[w].Done), g.work[w].TaskID
+		}
 		if n.by > 0 {
 			item.DescribedBy = [...]string{"scan", "agent", "person"}[n.by]
 		}
@@ -240,6 +250,14 @@ func (g *Graph) exportJSON() ([]byte, error) {
 	}
 
 	sum := g.summary
+	var work []*lgtmv1.ArchitectureWork
+	if recent {
+		for _, w := range sum.GetRecentWork() {
+			clean := exportWork(Work{Title: w.GetTitle(), Asked: w.GetAsked(), Done: w.GetDone()})
+			work = append(work, &lgtmv1.ArchitectureWork{TaskId: w.GetTaskId(), Label: w.GetLabel(), Title: clean.Title, Asked: clean.Asked, Done: clean.Done,
+				Commits: w.GetCommits(), Changes: w.GetChanges()})
+		}
+	}
 	lists := []struct {
 		name  string
 		count int
@@ -251,7 +269,14 @@ func (g *Graph) exportJSON() ([]byte, error) {
 		{"tour", len(sum.GetTour()), func(i int) proto.Message { return sum.GetTour()[i] }},
 		{"flows", len(sum.GetFlows()), func(i int) proto.Message { return sum.GetFlows()[i] }},
 		{"findings", len(sum.GetFindings()), func(i int) proto.Message { return sum.GetFindings()[i] }},
-		{"recent_changes", len(sum.GetRecentChanges()), func(i int) proto.Message { return sum.GetRecentChanges()[i] }},
+		{"recent_changes", len(sum.GetRecentChanges()), func(i int) proto.Message {
+			c := sum.GetRecentChanges()[i]
+			if !recent {
+				c = &lgtmv1.ArchitectureChange{ItemId: c.GetItemId(), Path: c.GetPath(), Change: c.GetChange(), AreaId: c.GetAreaId()}
+			}
+			return c
+		}},
+		{"recent_work", len(work), func(i int) proto.Message { return work[i] }},
 		{"corrections", len(sum.GetCorrections()), func(i int) proto.Message { return sum.GetCorrections()[i] }},
 	}
 	for _, l := range lists {

@@ -40,6 +40,7 @@ var pageTemplate = template.Must(template.New("page").Parse(pageShell))
 
 // pageVersion is the version of the shape of the data of the page. Version 2 holds the definitions
 // of files, the kind of a definition, a store or an outside service, and the technical sentences.
+// The tasks of the recent work were added to version 2 as fields that an older viewer ignores.
 const pageVersion = 2
 
 // pageItem is one item of the page. Its position in the list is its number, and parent is the
@@ -63,6 +64,9 @@ type pageItem struct {
 	Process string   `json:"pr,omitempty"`
 	Files   uint32   `json:"fc,omitempty"`
 	Notes   []string `json:"no,omitempty"`
+	// Work is 1 more than the number of the task in the list of work whose change note the card
+	// shows: the newest task that changed a file inside the item. It is 0 without one.
+	Work int `json:"w,omitempty"`
 }
 
 // pageStep is one step of a flow or of the walkthrough of a screen.
@@ -100,6 +104,18 @@ type pageChange struct {
 	Item   int    `json:"i"`
 	Path   string `json:"f"`
 	Change string `json:"c,omitempty"`
+	// Work is 1 more than the number of the task that explains the change, or 0 for the other changes.
+	Work int `json:"w,omitempty"`
+}
+
+// pageWork is one task of a team that explains recent changes, in the order of the board: the
+// task of the newest commit first. Its sentences passed exportSentence.
+type pageWork struct {
+	ID    string `json:"id"`
+	Label string `json:"l"`
+	Title string `json:"t,omitempty"`
+	Asked string `json:"a,omitempty"`
+	Done  string `json:"d,omitempty"`
 }
 
 type pageFinding struct {
@@ -133,6 +149,7 @@ type pageData struct {
 	Flows    []pageFlow    `json:"flows"`
 	Screens  []pageScreen  `json:"screens"`
 	Changes  []pageChange  `json:"changes"`
+	Work     []pageWork    `json:"work"`
 	Findings []pageFinding `json:"findings"`
 }
 
@@ -163,6 +180,41 @@ func (g *Graph) safePath(path string) string {
 	return path
 }
 
+// pageRecentWork adds the recent changes to the data of a page, grouped as the board groups them:
+// under the task of the summary that explains each one, and the rest as the other changes. A task
+// is written only when a change that the page holds names it, so a task that changed only
+// private files stays out. Each card carries the task of its change note.
+func (g *Graph) pageRecentWork(data *pageData, number []int, numberOfID func(string) int) {
+	// The tasks keep the order of the summary. A task gets its number by its first change that the page holds.
+	shown := map[string]bool{}
+	for _, c := range g.summary.GetRecentChanges() {
+		if g.safePath(c.GetPath()) != "" {
+			shown[c.GetTaskId()] = true
+		}
+	}
+	work := map[string]int{}
+	for _, w := range g.summary.GetRecentWork() {
+		if !shown[w.GetTaskId()] {
+			continue
+		}
+		clean := exportWork(Work{TaskID: w.GetTaskId(), Label: w.GetLabel(), Title: w.GetTitle(), Asked: w.GetAsked(), Done: w.GetDone()})
+		data.Work = append(data.Work, pageWork{ID: clean.TaskID, Label: clean.Label, Title: clean.Title, Asked: clean.Asked, Done: clean.Done})
+		work[w.GetTaskId()] = len(data.Work)
+	}
+	for _, c := range g.summary.GetRecentChanges() {
+		if p := g.safePath(c.GetPath()); p != "" {
+			data.Changes = append(data.Changes, pageChange{Item: numberOfID(c.GetItemId()), Path: p, Change: c.GetChange(), Work: work[c.GetTaskId()]})
+		}
+	}
+	for at, n := range number {
+		if n < 0 || g.nnote[at] < 0 {
+			continue
+		}
+		data.Items[n].Work = work[g.work[g.nnote[at]].TaskID]
+	}
+	data.Contents.Recent = len(data.Changes) > 0
+}
+
 // exportPage writes the graph as one page that opens offline.
 func (g *Graph) exportPage(contents *lgtmv1.ArchitectureExportContents) ([]byte, error) {
 	rev := g.revision
@@ -172,7 +224,7 @@ func (g *Graph) exportPage(contents *lgtmv1.ArchitectureExportContents) ([]byte,
 	data := pageData{
 		Version: pageVersion, Title: g.n[0].label, Summary: g.n[0].summary, Revision: firstOf(rev, "unknown"),
 		Items: []pageItem{}, Links: [][6]any{}, Tour: []pageStop{}, Flows: []pageFlow{}, Screens: []pageScreen{},
-		Changes: []pageChange{}, Findings: []pageFinding{},
+		Changes: []pageChange{}, Work: []pageWork{}, Findings: []pageFinding{},
 	}
 	if t := g.info.GetCreatedAt(); t != nil {
 		data.Created = t.AsTime().UTC().Format("2006-01-02")
@@ -322,12 +374,7 @@ func (g *Graph) exportPage(contents *lgtmv1.ArchitectureExportContents) ([]byte,
 		}
 	}
 	if contents.GetRecentWork() {
-		for _, c := range sum.GetRecentChanges() {
-			if p := g.safePath(c.GetPath()); p != "" {
-				data.Changes = append(data.Changes, pageChange{Item: numberOfID(c.GetItemId()), Path: p, Change: c.GetChange()})
-			}
-		}
-		data.Contents.Recent = len(data.Changes) > 0
+		g.pageRecentWork(&data, number, numberOfID)
 	}
 	if contents.GetHealth() {
 		for _, f := range g.openFindings() {

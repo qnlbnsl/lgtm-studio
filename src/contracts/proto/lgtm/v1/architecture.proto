@@ -1181,13 +1181,17 @@ enum ArchitectureExportFormat {
 }
 
 // ArchitectureExportContents names what an exported page holds besides the areas, the search and
-// the tour. Only the HTML format reads it. A part without data stays out even when it is chosen.
+// the tour. The HTML format reads every part. The JSON format reads only recent_work, and holds the
+// flows, the notes and the findings in any case. A part without data stays out even when it is chosen.
 message ArchitectureExportContents {
   // The flows and the walkthroughs of the screens.
   bool flows = 1;
   // The notes that people wrote on items.
   bool notes = 2;
-  // The files that changed in recent commits.
+  // The files that changed in recent commits, grouped under the tasks of the teams that explain
+  // them, with the change note of each card. Without it, the file names no task: no identifier,
+  // label, title, sentence or commit of one. The sentences of a task that hold a path of the
+  // computer, a link, a long span of code, or a pasted line of source or of a chat stay out.
   bool recent_work = 3;
   // The open health findings.
   bool health = 4;
@@ -1196,7 +1200,7 @@ message ArchitectureExportContents {
 message ExportArchitectureRequest {
   string graph_id = 1;
   ArchitectureExportFormat format = 2;
-  // What a page holds. Absent means none of the optional parts.
+  // What a page or a JSON file holds. Absent means none of the optional parts.
   ArchitectureExportContents contents = 3;
 }
 

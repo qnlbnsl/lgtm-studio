@@ -6787,14 +6787,18 @@ func (x *AskArchitectureResponse) GetAgentId() string {
 }
 
 // ArchitectureExportContents names what an exported page holds besides the areas, the search and
-// the tour. Only the HTML format reads it. A part without data stays out even when it is chosen.
+// the tour. The HTML format reads every part. The JSON format reads only recent_work, and holds the
+// flows, the notes and the findings in any case. A part without data stays out even when it is chosen.
 type ArchitectureExportContents struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The flows and the walkthroughs of the screens.
 	Flows bool `protobuf:"varint,1,opt,name=flows,proto3" json:"flows,omitempty"`
 	// The notes that people wrote on items.
 	Notes bool `protobuf:"varint,2,opt,name=notes,proto3" json:"notes,omitempty"`
-	// The files that changed in recent commits.
+	// The files that changed in recent commits, grouped under the tasks of the teams that explain
+	// them, with the change note of each card. Without it, the file names no task: no identifier,
+	// label, title, sentence or commit of one. The sentences of a task that hold a path of the
+	// computer, a link, a long span of code, or a pasted line of source or of a chat stay out.
 	RecentWork bool `protobuf:"varint,3,opt,name=recent_work,json=recentWork,proto3" json:"recent_work,omitempty"`
 	// The open health findings.
 	Health        bool `protobuf:"varint,4,opt,name=health,proto3" json:"health,omitempty"`
@@ -6864,7 +6868,7 @@ type ExportArchitectureRequest struct {
 	state   protoimpl.MessageState   `protogen:"open.v1"`
 	GraphId string                   `protobuf:"bytes,1,opt,name=graph_id,json=graphId,proto3" json:"graph_id,omitempty"`
 	Format  ArchitectureExportFormat `protobuf:"varint,2,opt,name=format,proto3,enum=lgtm.v1.ArchitectureExportFormat" json:"format,omitempty"`
-	// What a page holds. Absent means none of the optional parts.
+	// What a page or a JSON file holds. Absent means none of the optional parts.
 	Contents      *ArchitectureExportContents `protobuf:"bytes,3,opt,name=contents,proto3" json:"contents,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
