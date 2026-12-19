@@ -654,9 +654,11 @@ func joinPrefix(outer, inner string) string {
 }
 
 // atController places a route whose Owner names a class of another file at the method of that
-// class that answers it. It leaves the route where it is when no file of the same language, or
-// more than one, defines that method, or when the Owner names a namespace that the class's file
-// does not declare.
+// class that answers it. The files of the same language that define the class are the candidates,
+// narrowed to those that declare the Owner's namespace when any does. The first candidate in path
+// order that defines the method wins, and otherwise the first candidate holds the route at the line
+// of its class, as a controller may inherit the method. The route stays where it is when no file
+// defines the class.
 func (j *joiner) atController(item endpointAt) endpointAt {
 	if strings.HasPrefix(item.endpoint.Owner, "./") {
 		return j.atHandlerFile(item)
@@ -669,29 +671,41 @@ func (j *joiner) atController(item endpointAt) endpointAt {
 	if cut := strings.LastIndexByte(owner, '\\'); cut >= 0 {
 		name, space = owner[cut+1:], owner[:cut]
 	}
-	found, at := -1, -1
+	var candidates, spaced []int
 	for _, candidate := range j.definedIn[name] {
 		file := j.files[candidate]
-		if file.facts == nil || file.language != j.files[item.file].language || space != "" && file.facts.Package != space {
+		if file.facts == nil || file.language != j.files[item.file].language {
 			continue
 		}
-		for k, symbol := range file.facts.Symbols {
-			if symbol.Kind == "method" && symbol.Name == item.endpoint.Symbol && symbol.Receiver == name {
-				if found >= 0 && found != candidate {
-					return item
-				}
-				found, at = candidate, k
-				break
+		candidates = append(candidates, candidate)
+		if space != "" && file.facts.Package == space {
+			spaced = append(spaced, candidate)
+		}
+	}
+	if len(spaced) > 0 {
+		candidates = spaced
+	}
+	slices.SortFunc(candidates, func(a, b int) int { return strings.Compare(j.paths[a], j.paths[b]) })
+	place := func(file int, symbol Symbol) endpointAt {
+		item.file, item.endpoint.Line = file, symbol.Line
+		if item.endpoint.Doc == "" {
+			item.endpoint.Doc = symbol.Doc
+		}
+		return item
+	}
+	for _, candidate := range candidates {
+		for _, symbol := range j.files[candidate].facts.Symbols {
+			if symbol.Kind == "method" && symbol.Receiver == name && strings.EqualFold(symbol.Name, item.endpoint.Symbol) {
+				return place(candidate, symbol)
 			}
 		}
 	}
-	if found < 0 {
-		return item
-	}
-	method := j.files[found].facts.Symbols[at]
-	item.file, item.endpoint.Line = found, method.Line
-	if item.endpoint.Doc == "" {
-		item.endpoint.Doc = method.Doc
+	for _, candidate := range candidates {
+		for _, symbol := range j.files[candidate].facts.Symbols {
+			if symbol.Kind != "method" && symbol.Name == name {
+				return place(candidate, Symbol{Line: symbol.Line})
+			}
+		}
 	}
 	return item
 }

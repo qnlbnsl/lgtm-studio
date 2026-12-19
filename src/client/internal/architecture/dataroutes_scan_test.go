@@ -360,8 +360,9 @@ app.Run();
 // TestALaravelRouteIsPlacedAtItsControllerMethod checks, at the scan, that a website's request
 // reaches a Laravel route at the method of the controller that answers it, also for a resource and
 // for a controller whose namespace a use statement or the route itself names. A closure stays in
-// the file of routes, and so does a route whose controller two files of one name define without a
-// namespace to tell them apart.
+// the file of routes. A route whose controller two files of one name define without a namespace to
+// tell them apart goes to the first of them in path order, and a route whose method the controller
+// does not define, as when it inherits the method, goes to the line of the class.
 func TestALaravelRouteIsPlacedAtItsControllerMethod(t *testing.T) {
 	controller := func(space, class, methods string) string {
 		return "<?php\nnamespace " + space + ";\n\nclass " + class + " extends Controller\n{\n" + methods + "}\n"
@@ -374,6 +375,7 @@ export async function report() { return fetch("/admin/report"); }
 export async function ping() { return fetch("/ping"); }
 export async function tags() { return fetch("/tags"); }
 export async function legacy() { return fetch("/legacy/report"); }
+export async function inherited() { return fetch("/users/export"); }
 `,
 		"routes/web.php": `<?php
 use App\Http\Controllers\UserController;
@@ -386,6 +388,7 @@ Route::get('/admin/report', [\App\Http\Controllers\Admin\ReportController::class
 Route::get('/ping', function () { return 'pong'; });
 Route::get('/tags', [TagController::class, 'index']);
 Route::get('/legacy/report', [ReportController::class, 'show']);
+Route::get('/users/export', [UserController::class, 'export']);
 `,
 		"app/Http/Controllers/UserController.php": controller(`App\Http\Controllers`, "UserController",
 			"    /** Lists the users. */\n    public function index()\n    {\n        return view('users');\n    }\n"),
@@ -405,10 +408,14 @@ Route::get('/legacy/report', [ReportController::class, 'show']);
 		{"report", "http GET /admin/report", "app/Http/Controllers/Admin/ReportController.php", matchExact},
 		{"ping", "http GET /ping", "routes/web.php", matchExact},
 		{"tags", "http GET /tags", "app/Http/Controllers/TagController.php", matchExact},
-		{"legacy", "http GET /legacy/report", "routes/web.php", matchExact},
+		{"legacy", "http GET /legacy/report", "app/Http/Controllers/Admin/ReportController.php", matchExact},
+		{"inherited", "http GET /users/export", "app/Http/Controllers/UserController.php", matchExact},
 	})
 	if users := endpointOf(scan, "http GET /users"); users != nil && users.GetLine() != 7 {
 		t.Errorf("the users route is at line %d of the controller", users.GetLine())
+	}
+	if export := endpointOf(scan, "http GET /users/export"); export != nil && export.GetLine() != 4 {
+		t.Errorf("the inherited route is at line %d of the controller", export.GetLine())
 	}
 }
 
