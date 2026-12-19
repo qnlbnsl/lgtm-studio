@@ -5774,3 +5774,31 @@ The close button dismisses the error and leaves the voice controls open.
 
 The connected window and website tests simulate consent.
 Verification on an installed Mac with the updated server website remains open.
+
+## 2479. A saved import post can leave the responsible lead asleep
+
+Found on 2026-12-19.
+In a Connect import, Studio refused 36 of 77 recorded wake attempts because the recipient's assignment binding was absent.
+The post survived, but the refusal prevented delivery of the turn.
+This affected a builder reporting missing browser evidence to a team lead.
+
+What must hold in Personal and Connect: Studio should distinguish a saved post from a delivered turn.
+It should obtain a valid recipient assignment before attempting delivery.
+It must never silently redirect a message after a change of assignment.
+Test a normal post, a reply, a replaced worker and a retry of the same post.
+
+Where: `src/server/internal/board/posts.go` and `src/server/internal/modelpolicy/messages.go`.
+
+## 2480. A replacement team inherits unfinished claims from the previous team
+
+Found on 2026-12-19.
+An old builder held the files for a task while a replacement team worked on the same outcome under another task.
+Later, a reviewer returned the original task for missing evidence.
+Its replacement builder stopped with the task still claimed.
+The board correctly refused to integrate the unfinished task.
+
+What must hold in Personal and Connect: At takeover, identify incomplete assignments and preserve the existing work and review history.
+After confirming that the previous worker can no longer write, let the new lead reassign the original task.
+If only evidence is missing, request that evidence and review it without rebuilding the feature.
+
+Where: `src/server/internal/board/tasks.go` and `src/server/internal/board/import_execution.go`.

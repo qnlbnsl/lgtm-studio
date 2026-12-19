@@ -3727,3 +3727,10 @@ These ideas would behave the same way in every deployment mode, because the call
 
 - **A phone app for the call** (idea, 2026-12-19). Open Studio on a phone, start a call with a lead and keep working by voice with the screen off.
 - **A call that survives a lost screen** (idea, 2026-12-19). Keep a call alive when the phone locks or the browser moves to the background, as a car or a headset needs.
+
+## Share a browser for import preview checks
+
+On 2026-12-19, the owner proposed a Studio-managed browser for import agents.
+Use a shared Chromium process with a separate browser context and one tab for each active agent.
+A team should be able to check a development preview before it becomes a saved mockup.
+Keep the [browser proposal and import findings](research/2026-12-19-import-browser.md) together until the first implementation is scoped.
