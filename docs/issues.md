@@ -5618,3 +5618,11 @@ Where: `src/server/internal/checkouts/import.go`.
 Found on 2026-12-18 during the isolated import review. State: Fixed on 2026-12-19.
 Import test writers now receive scoped evidence instructions at start and resume.
 Where: `src/server/internal/board/tasks.go`.
+
+## 2466. The server image omits the web address package used by Architecture
+
+Found on 2026-12-19 during the Studio update. State: Fixed on 2026-12-19.
+The server built from the checkout, but the image build could not compile the architecture map.
+The build now includes the web address package in its list of allowed files.
+The image test checks the same list.
+Where: `deploy/server.Dockerfile.dockerignore` and `deploy/test/server-image.sh`.
