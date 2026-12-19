@@ -39,6 +39,8 @@ export interface ModelNode {
   details?: string; path?: string; areaKind?: AreaKind; status?: Status; method?: string; address?: string;
   language?: string; lines?: number; entry?: boolean; detailKind?: string; line?: number; endLine?: number;
   process?: string; describedBy?: string; notes?: string[];
+  /** True when the item changed what it offers since the agent described it. */
+  outdated?: boolean;
 }
 export interface ModelEdge {
   from: string; to: string; kind: LinkKind; inferred?: boolean; label?: string;
@@ -128,7 +130,7 @@ export interface Finding { id: string; kind: string; severity: number; title: st
 export interface Item {
   card: Card; details: string; breadcrumbs: Crumb[]; evidence: Evidence[]; usedBy: Neighbor[]; uses: Neighbor[];
   usedByTotal: number; usesTotal: number; endpoints: Card[]; symbols: Card[]; findings: Finding[]; corrections: Correction[];
-  notes: string[]; openPath: string; openLine: number; flowIds: string[]; describedBy: string;
+  notes: string[]; openPath: string; openLine: number; flowIds: string[]; describedBy: string; descriptionOutdated: boolean;
 }
 export interface Connection {
   from: Card; to: Card; kind: LinkKind; basis: Basis; label: string; evidence: Evidence[]; statedBy: string; reason: string; crossesProcess: boolean;
@@ -608,6 +610,8 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
         openLine: node.kind === Kind.FILE ? 0 : node.line ?? 0,
         flowIds: flows.filter((flow) => flow.steps.some((step) => inside(step.itemId, node.id))).map((flow) => flow.id),
         describedBy: node.describedBy ?? (meta.agentReviewed && node.kind === Kind.AREA ? 'agent' : 'scan'),
+        // The words of a person never go out of date.
+        descriptionOutdated: !!node.outdated && node.describedBy !== 'person',
       };
     },
     connection(from, to, page) {

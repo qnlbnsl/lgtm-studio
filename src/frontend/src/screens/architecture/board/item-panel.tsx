@@ -100,6 +100,7 @@ export function ItemPanel({ item, loading, flows, targets = [], onTargetQuery, s
           {card.changed > 0 && <span class="badge"><Icon name="file-diff" size={11} />{t('architecture.board.card.changed', { count: card.changed })}</span>}
         </p>
         {card.summary ? <p class="archb-summary">{card.summary}</p> : <p class="archb-none">{t('architecture.board.item.no_summary')}</p>}
+        {item.descriptionOutdated && <p class="archb-hint warn" role="note"><Icon name="history" size={12} />{t('architecture.board.item.outdated')}</p>}
         {paragraphs.map((p, i) => <p key={i} class="archb-detail">{p}</p>)}
         {by && <p class="archb-hint">{by}</p>}
         <div class="archb-actions">

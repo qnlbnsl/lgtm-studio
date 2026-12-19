@@ -144,7 +144,7 @@ export function fixtureGraph(fixture: GraphFixture, repositoryId: string, correc
       const mine = listed.filter((correction) => correction.itemId === itemId || correction.toItemId === itemId);
       const base: Item = stored ?? {
         card, details: '', breadcrumbs: shownOn.get(itemId)?.breadcrumbs ?? [], evidence: [], usedBy: [], uses: [], usedByTotal: 0, usesTotal: 0, endpoints: [], symbols: [],
-        findings: [], corrections: [], notes: [], openPath: card.path, openLine: card.line, flowIds: [], describedBy: 'scan',
+        findings: [], corrections: [], notes: [], openPath: card.path, openLine: card.line, flowIds: [], describedBy: 'scan', descriptionOutdated: false,
       };
       return {
         ...base, card: patch(card), corrections: mine,

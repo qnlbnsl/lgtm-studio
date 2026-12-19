@@ -2405,6 +2405,14 @@ export declare type ArchitectureItem = Message<"lgtm.v1.ArchitectureItem"> & {
    * @generated from field: string described_by = 17;
    */
   describedBy: string;
+
+  /**
+   * True when the item changed what it offers, such as the exports or the routes of a file, since the
+   * agent wrote its description. The description is shown until the agent writes a new one.
+   *
+   * @generated from field: bool description_outdated = 18;
+   */
+  descriptionOutdated: boolean;
 };
 
 /**

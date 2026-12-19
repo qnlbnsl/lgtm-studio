@@ -135,7 +135,8 @@ export function docksideModel(): GraphModel {
     b.link(id, sym(...handler), LinkKind.CALL, { path: 'server/http/routes.go', line, label: handler[1], note: 'The address is registered with its handler.' });
     return id;
   };
-  b.file('server.http', 'server/http/imports.go', 'Import handlers', 'Answers the requests about imports.', 171);
+  // The handlers gained the bulk approval after the agent described them.
+  b.file('server.http', 'server/http/imports.go', 'Import handlers', 'Answers the requests about imports.', 171, { outdated: true, describedBy: 'agent' });
   b.symbol('server/http/imports.go', 'handleListImports', 'function', 22, 'Answers the list of imports.');
   b.symbol('server/http/imports.go', 'handleUpload', 'function', 41, 'Takes an uploaded file.');
   b.symbol('server/http/imports.go', 'handleGetImport', 'function', 74, 'Answers one import and its rows.');

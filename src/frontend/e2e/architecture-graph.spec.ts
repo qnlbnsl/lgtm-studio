@@ -544,6 +544,16 @@ test('a question opens the dedicated conversation beside the graph, and the answ
   expect(site.control.jobs()).toEqual([]);
 });
 
+test('the details say when a description was written before the item changed what it offers', async ({ page, site }) => {
+  await page.goto(site.page(repository, query({ at: 'a:server.http', item: 'f:server/http/imports.go' })));
+  const panel = details(page, 'Import handlers');
+  await expect(panel.getByRole('note')).toHaveText('This description was written before the exports or the routes of the item changed.');
+  // A description that matches its item carries no such note.
+  await page.goto(site.page(repository, query({ at: 'a:server.http', item: 'f:server/http/products.go' })));
+  await expect(details(page, 'Product handlers')).toBeVisible();
+  await expect(details(page, 'Product handlers').getByRole('note')).toHaveCount(0);
+});
+
 test('the place is kept in the address, so a reload returns to the same board and the same details', async ({ page, site }) => {
   await page.goto(site.page(repository));
   await open(page, 'a:server');

@@ -4912,9 +4912,12 @@ type ArchitectureItem struct {
 	// The flows that pass through the item.
 	FlowIds []string `protobuf:"bytes,16,rep,name=flow_ids,json=flowIds,proto3" json:"flow_ids,omitempty"`
 	// Who wrote the label and the summary: `agent`, `scan` or `person`.
-	DescribedBy   string `protobuf:"bytes,17,opt,name=described_by,json=describedBy,proto3" json:"described_by,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	DescribedBy string `protobuf:"bytes,17,opt,name=described_by,json=describedBy,proto3" json:"described_by,omitempty"`
+	// True when the item changed what it offers, such as the exports or the routes of a file, since the
+	// agent wrote its description. The description is shown until the agent writes a new one.
+	DescriptionOutdated bool `protobuf:"varint,18,opt,name=description_outdated,json=descriptionOutdated,proto3" json:"description_outdated,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *ArchitectureItem) Reset() {
@@ -5064,6 +5067,13 @@ func (x *ArchitectureItem) GetDescribedBy() string {
 		return x.DescribedBy
 	}
 	return ""
+}
+
+func (x *ArchitectureItem) GetDescriptionOutdated() bool {
+	if x != nil {
+		return x.DescriptionOutdated
+	}
+	return false
 }
 
 type GetArchitectureItemResponse struct {
@@ -6962,7 +6972,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x04card\x18\x01 \x01(\v2\x19.lgtm.v1.ArchitectureCardR\x04card\x123\n" +
 	"\x05parts\x18\x02 \x03(\v2\x1d.lgtm.v1.ArchitectureLinkPartR\x05parts\x120\n" +
 	"\x05basis\x18\x03 \x01(\x0e2\x1a.lgtm.v1.ArchitectureBasisR\x05basis\x12'\n" +
-	"\x0fcrosses_process\x18\x04 \x01(\bR\x0ecrossesProcess\"\xfb\x05\n" +
+	"\x0fcrosses_process\x18\x04 \x01(\bR\x0ecrossesProcess\"\xae\x06\n" +
 	"\x10ArchitectureItem\x12-\n" +
 	"\x04card\x18\x01 \x01(\v2\x19.lgtm.v1.ArchitectureCardR\x04card\x12\x18\n" +
 	"\adetails\x18\x02 \x01(\tR\adetails\x12<\n" +
@@ -6982,7 +6992,8 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\topen_path\x18\x0e \x01(\tR\bopenPath\x12\x1b\n" +
 	"\topen_line\x18\x0f \x01(\rR\bopenLine\x12\x19\n" +
 	"\bflow_ids\x18\x10 \x03(\tR\aflowIds\x12!\n" +
-	"\fdescribed_by\x18\x11 \x01(\tR\vdescribedBy\"L\n" +
+	"\fdescribed_by\x18\x11 \x01(\tR\vdescribedBy\x121\n" +
+	"\x14description_outdated\x18\x12 \x01(\bR\x13descriptionOutdated\"L\n" +
 	"\x1bGetArchitectureItemResponse\x12-\n" +
 	"\x04item\x18\x01 \x01(\v2\x19.lgtm.v1.ArchitectureItemR\x04item\"u\n" +
 	" GetArchitectureConnectionRequest\x12\x19\n" +

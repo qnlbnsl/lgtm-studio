@@ -101,6 +101,17 @@ func TestDescriptionsProgressAndReuse(t *testing.T) {
 	if state("server/orders/handler.go") != describedReview {
 		t.Error("a changed interface did not ask for a new look")
 	}
+	// The details of the item tell the person that its description predates the change.
+	outdated := func(path string) bool {
+		item, err := g.Item("f:" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return item.GetDescriptionOutdated()
+	}
+	if !outdated("server/orders/handler.go") || outdated("server/orders/store.go") {
+		t.Error("the details do not tell an outdated description from a current one")
+	}
 	if state("web/src/screens/basket.tsx") != describedYes || !strings.HasPrefix(g.n[g.resolve("web/src/screens/basket.tsx")].label, "Shop part") {
 		t.Error("a moved file lost its description")
 	}

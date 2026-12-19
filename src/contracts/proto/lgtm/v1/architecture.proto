@@ -900,6 +900,9 @@ message ArchitectureItem {
   repeated string flow_ids = 16;
   // Who wrote the label and the summary: `agent`, `scan` or `person`.
   string described_by = 17;
+  // True when the item changed what it offers, such as the exports or the routes of a file, since the
+  // agent wrote its description. The description is shown until the agent writes a new one.
+  bool description_outdated = 18;
 }
 
 message GetArchitectureItemResponse {

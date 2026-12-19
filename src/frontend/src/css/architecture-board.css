@@ -179,6 +179,7 @@ ul.archb-sr { list-style: none; }
 .archb-summary { max-width: var(--measure-read); font-size: var(--text-read); line-height: var(--leading-read); overflow-wrap: anywhere; }
 .archb-detail { max-width: var(--measure); color: var(--color-muted); line-height: var(--leading-body); overflow-wrap: anywhere; }
 .archb-hint { font-size: var(--text-sm); color: var(--color-faint); }
+.archb-hint.warn { display: flex; align-items: flex-start; gap: 6px; color: var(--color-warn, var(--color-faint)); }
 .archb-none { font-size: var(--text-sm); color: var(--color-faint); }
 .archb-error { font-size: var(--text-sm); color: var(--color-error); }
 .archb-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }

@@ -211,6 +211,7 @@
   "architecture.board.item.none": "No item selected",
   "architecture.board.item.corrected": "Corrected",
   "architecture.board.item.no_summary": "No description yet.",
+  "architecture.board.item.outdated": "This description was written before the exports or the routes of the item changed.",
   "architecture.board.item.by_agent": "Described by the Architecture agent.",
   "architecture.board.item.by_scan": "Described from the scan, without an agent.",
   "architecture.board.item.by_person": "Described by you.",
