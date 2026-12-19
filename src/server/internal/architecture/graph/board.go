@@ -21,8 +21,9 @@ func (g *Graph) card(i int32) *lgtmv1.ArchitectureCard {
 		Planned: g.blueprint,
 	}
 	if w := g.nnote[i]; w >= 0 {
-		c.ChangeNote, c.ChangeTaskId = g.work[w].Done, g.work[w].TaskID
+		c.ChangeTaskId = g.work[w].TaskID
 	}
+	c.ChangeNote = g.cardNote[i]
 	switch n.kind {
 	case kindArea:
 		c.AreaKind = g.areas[n.ref].kind

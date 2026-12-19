@@ -3305,7 +3305,9 @@ func (*ArchitectureToolRequest_SubmitReview) isArchitectureToolRequest_Action() 
 type ArchitectureDescriptionBatch struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// At most 40 descriptions.
-	Descriptions  []*v1.ArchitecturePlanDescription `protobuf:"bytes,1,rep,name=descriptions,proto3" json:"descriptions,omitempty"`
+	Descriptions []*v1.ArchitecturePlanDescription `protobuf:"bytes,1,rep,name=descriptions,proto3" json:"descriptions,omitempty"`
+	// At most 40 notes on changed cards. A batch may hold notes without descriptions.
+	Notes         []*ArchitectureChangeNote `protobuf:"bytes,2,rep,name=notes,proto3" json:"notes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3347,6 +3349,72 @@ func (x *ArchitectureDescriptionBatch) GetDescriptions() []*v1.ArchitecturePlanD
 	return nil
 }
 
+func (x *ArchitectureDescriptionBatch) GetNotes() []*ArchitectureChangeNote {
+	if x != nil {
+		return x.Notes
+	}
+	return nil
+}
+
+// ArchitectureChangeNote is the note of one card that changed through a task of a team: in one or
+// two plain sentences, what changed on the card and why the task needed it. The server takes a
+// note only for a card that changed through a task in the graph that the agent describes, and it
+// refuses a note that another card carries, one that copies the task's own words, and one that
+// names another file, holds a secret or quotes source.
+type ArchitectureChangeNote struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A path or an item identifier of the changed card.
+	Item string `protobuf:"bytes,1,opt,name=item,proto3" json:"item,omitempty"`
+	// At most 300 bytes.
+	Note          string `protobuf:"bytes,2,opt,name=note,proto3" json:"note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ArchitectureChangeNote) Reset() {
+	*x = ArchitectureChangeNote{}
+	mi := &file_lgtm_link_v1_architecture_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ArchitectureChangeNote) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ArchitectureChangeNote) ProtoMessage() {}
+
+func (x *ArchitectureChangeNote) ProtoReflect() protoreflect.Message {
+	mi := &file_lgtm_link_v1_architecture_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ArchitectureChangeNote.ProtoReflect.Descriptor instead.
+func (*ArchitectureChangeNote) Descriptor() ([]byte, []int) {
+	return file_lgtm_link_v1_architecture_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *ArchitectureChangeNote) GetItem() string {
+	if x != nil {
+		return x.Item
+	}
+	return ""
+}
+
+func (x *ArchitectureChangeNote) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
 // ArchitectureToolResult is the result of an Architecture tool.
 type ArchitectureToolResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -3364,7 +3432,7 @@ type ArchitectureToolResult struct {
 
 func (x *ArchitectureToolResult) Reset() {
 	*x = ArchitectureToolResult{}
-	mi := &file_lgtm_link_v1_architecture_proto_msgTypes[32]
+	mi := &file_lgtm_link_v1_architecture_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3376,7 +3444,7 @@ func (x *ArchitectureToolResult) String() string {
 func (*ArchitectureToolResult) ProtoMessage() {}
 
 func (x *ArchitectureToolResult) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_architecture_proto_msgTypes[32]
+	mi := &file_lgtm_link_v1_architecture_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3389,7 +3457,7 @@ func (x *ArchitectureToolResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureToolResult.ProtoReflect.Descriptor instead.
 func (*ArchitectureToolResult) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_architecture_proto_rawDescGZIP(), []int{32}
+	return file_lgtm_link_v1_architecture_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ArchitectureToolResult) GetText() string {
@@ -3427,7 +3495,7 @@ type ArchitectureSourceGrant struct {
 
 func (x *ArchitectureSourceGrant) Reset() {
 	*x = ArchitectureSourceGrant{}
-	mi := &file_lgtm_link_v1_architecture_proto_msgTypes[33]
+	mi := &file_lgtm_link_v1_architecture_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3439,7 +3507,7 @@ func (x *ArchitectureSourceGrant) String() string {
 func (*ArchitectureSourceGrant) ProtoMessage() {}
 
 func (x *ArchitectureSourceGrant) ProtoReflect() protoreflect.Message {
-	mi := &file_lgtm_link_v1_architecture_proto_msgTypes[33]
+	mi := &file_lgtm_link_v1_architecture_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3452,7 +3520,7 @@ func (x *ArchitectureSourceGrant) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArchitectureSourceGrant.ProtoReflect.Descriptor instead.
 func (*ArchitectureSourceGrant) Descriptor() ([]byte, []int) {
-	return file_lgtm_link_v1_architecture_proto_rawDescGZIP(), []int{33}
+	return file_lgtm_link_v1_architecture_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ArchitectureSourceGrant) GetCheckoutPath() string {
@@ -3732,9 +3800,13 @@ const file_lgtm_link_v1_architecture_proto_rawDesc = "" +
 	"\x06answer\x18\x04 \x01(\v2%.lgtm.link.v1.ArchitectureAnswerDraftH\x00R\x06answer\x12H\n" +
 	"\bdescribe\x18\x05 \x01(\v2*.lgtm.link.v1.ArchitectureDescriptionBatchH\x00R\bdescribe\x12G\n" +
 	"\rsubmit_review\x18\x06 \x01(\v2 .lgtm.v1.ArchitectureReviewDraftH\x00R\fsubmitReviewB\b\n" +
-	"\x06action\"h\n" +
+	"\x06action\"\xa4\x01\n" +
 	"\x1cArchitectureDescriptionBatch\x12H\n" +
-	"\fdescriptions\x18\x01 \x03(\v2$.lgtm.v1.ArchitecturePlanDescriptionR\fdescriptions\"\x87\x01\n" +
+	"\fdescriptions\x18\x01 \x03(\v2$.lgtm.v1.ArchitecturePlanDescriptionR\fdescriptions\x12:\n" +
+	"\x05notes\x18\x02 \x03(\v2$.lgtm.link.v1.ArchitectureChangeNoteR\x05notes\"@\n" +
+	"\x16ArchitectureChangeNote\x12\x12\n" +
+	"\x04item\x18\x01 \x01(\tR\x04item\x12\x12\n" +
+	"\x04note\x18\x02 \x01(\tR\x04note\"\x87\x01\n" +
 	"\x16ArchitectureToolResult\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text\x12=\n" +
 	"\x06source\x18\x02 \x01(\v2%.lgtm.link.v1.ArchitectureSourceGrantR\x06source\x12\x1a\n" +
@@ -3796,7 +3868,7 @@ func file_lgtm_link_v1_architecture_proto_rawDescGZIP() []byte {
 }
 
 var file_lgtm_link_v1_architecture_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_lgtm_link_v1_architecture_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
+var file_lgtm_link_v1_architecture_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_lgtm_link_v1_architecture_proto_goTypes = []any{
 	(ArchitectureScanState)(0),             // 0: lgtm.link.v1.ArchitectureScanState
 	(ArchitectureFileCategory)(0),          // 1: lgtm.link.v1.ArchitectureFileCategory
@@ -3834,13 +3906,14 @@ var file_lgtm_link_v1_architecture_proto_goTypes = []any{
 	(*ArchitectureAnswerDraft)(nil),        // 33: lgtm.link.v1.ArchitectureAnswerDraft
 	(*ArchitectureToolRequest)(nil),        // 34: lgtm.link.v1.ArchitectureToolRequest
 	(*ArchitectureDescriptionBatch)(nil),   // 35: lgtm.link.v1.ArchitectureDescriptionBatch
-	(*ArchitectureToolResult)(nil),         // 36: lgtm.link.v1.ArchitectureToolResult
-	(*ArchitectureSourceGrant)(nil),        // 37: lgtm.link.v1.ArchitectureSourceGrant
-	(*timestamppb.Timestamp)(nil),          // 38: google.protobuf.Timestamp
-	(*v1.ArchitectureAnswerItem)(nil),      // 39: lgtm.v1.ArchitectureAnswerItem
-	(*v1.ArchitecturePlan)(nil),            // 40: lgtm.v1.ArchitecturePlan
-	(*v1.ArchitectureReviewDraft)(nil),     // 41: lgtm.v1.ArchitectureReviewDraft
-	(*v1.ArchitecturePlanDescription)(nil), // 42: lgtm.v1.ArchitecturePlanDescription
+	(*ArchitectureChangeNote)(nil),         // 36: lgtm.link.v1.ArchitectureChangeNote
+	(*ArchitectureToolResult)(nil),         // 37: lgtm.link.v1.ArchitectureToolResult
+	(*ArchitectureSourceGrant)(nil),        // 38: lgtm.link.v1.ArchitectureSourceGrant
+	(*timestamppb.Timestamp)(nil),          // 39: google.protobuf.Timestamp
+	(*v1.ArchitectureAnswerItem)(nil),      // 40: lgtm.v1.ArchitectureAnswerItem
+	(*v1.ArchitecturePlan)(nil),            // 41: lgtm.v1.ArchitecturePlan
+	(*v1.ArchitectureReviewDraft)(nil),     // 42: lgtm.v1.ArchitectureReviewDraft
+	(*v1.ArchitecturePlanDescription)(nil), // 43: lgtm.v1.ArchitecturePlanDescription
 }
 var file_lgtm_link_v1_architecture_proto_depIdxs = []int32{
 	6,  // 0: lgtm.link.v1.ArchitectureCall.probe:type_name -> lgtm.link.v1.ArchitectureProbe
@@ -3855,7 +3928,7 @@ var file_lgtm_link_v1_architecture_proto_depIdxs = []int32{
 	14, // 9: lgtm.link.v1.ArchitectureCallReply.cancel:type_name -> lgtm.link.v1.ArchitectureScanStatus
 	8,  // 10: lgtm.link.v1.ArchitectureScanStart.limits:type_name -> lgtm.link.v1.ArchitectureLimits
 	0,  // 11: lgtm.link.v1.ArchitectureScanStatus.state:type_name -> lgtm.link.v1.ArchitectureScanState
-	38, // 12: lgtm.link.v1.ArchitectureScan.scanned_at:type_name -> google.protobuf.Timestamp
+	39, // 12: lgtm.link.v1.ArchitectureScan.scanned_at:type_name -> google.protobuf.Timestamp
 	17, // 13: lgtm.link.v1.ArchitectureScan.files:type_name -> lgtm.link.v1.ArchitectureScanFile
 	21, // 14: lgtm.link.v1.ArchitectureScan.packages:type_name -> lgtm.link.v1.ArchitectureScanPackage
 	22, // 15: lgtm.link.v1.ArchitectureScan.processes:type_name -> lgtm.link.v1.ArchitectureScanProcess
@@ -3876,20 +3949,21 @@ var file_lgtm_link_v1_architecture_proto_depIdxs = []int32{
 	26, // 30: lgtm.link.v1.ArchitectureScanStore.accesses:type_name -> lgtm.link.v1.ArchitectureScanAccess
 	26, // 31: lgtm.link.v1.ArchitectureScanExternal.uses:type_name -> lgtm.link.v1.ArchitectureScanAccess
 	3,  // 32: lgtm.link.v1.ArchitectureLookup.kind:type_name -> lgtm.link.v1.ArchitectureLookupKind
-	39, // 33: lgtm.link.v1.ArchitectureAnswerDraft.items:type_name -> lgtm.v1.ArchitectureAnswerItem
+	40, // 33: lgtm.link.v1.ArchitectureAnswerDraft.items:type_name -> lgtm.v1.ArchitectureAnswerItem
 	31, // 34: lgtm.link.v1.ArchitectureToolRequest.lookup:type_name -> lgtm.link.v1.ArchitectureLookup
 	32, // 35: lgtm.link.v1.ArchitectureToolRequest.read_source:type_name -> lgtm.link.v1.ArchitectureSourceRead
-	40, // 36: lgtm.link.v1.ArchitectureToolRequest.submit_plan:type_name -> lgtm.v1.ArchitecturePlan
+	41, // 36: lgtm.link.v1.ArchitectureToolRequest.submit_plan:type_name -> lgtm.v1.ArchitecturePlan
 	33, // 37: lgtm.link.v1.ArchitectureToolRequest.answer:type_name -> lgtm.link.v1.ArchitectureAnswerDraft
 	35, // 38: lgtm.link.v1.ArchitectureToolRequest.describe:type_name -> lgtm.link.v1.ArchitectureDescriptionBatch
-	41, // 39: lgtm.link.v1.ArchitectureToolRequest.submit_review:type_name -> lgtm.v1.ArchitectureReviewDraft
-	42, // 40: lgtm.link.v1.ArchitectureDescriptionBatch.descriptions:type_name -> lgtm.v1.ArchitecturePlanDescription
-	37, // 41: lgtm.link.v1.ArchitectureToolResult.source:type_name -> lgtm.link.v1.ArchitectureSourceGrant
-	42, // [42:42] is the sub-list for method output_type
-	42, // [42:42] is the sub-list for method input_type
-	42, // [42:42] is the sub-list for extension type_name
-	42, // [42:42] is the sub-list for extension extendee
-	0,  // [0:42] is the sub-list for field type_name
+	42, // 39: lgtm.link.v1.ArchitectureToolRequest.submit_review:type_name -> lgtm.v1.ArchitectureReviewDraft
+	43, // 40: lgtm.link.v1.ArchitectureDescriptionBatch.descriptions:type_name -> lgtm.v1.ArchitecturePlanDescription
+	36, // 41: lgtm.link.v1.ArchitectureDescriptionBatch.notes:type_name -> lgtm.link.v1.ArchitectureChangeNote
+	38, // 42: lgtm.link.v1.ArchitectureToolResult.source:type_name -> lgtm.link.v1.ArchitectureSourceGrant
+	43, // [43:43] is the sub-list for method output_type
+	43, // [43:43] is the sub-list for method input_type
+	43, // [43:43] is the sub-list for extension type_name
+	43, // [43:43] is the sub-list for extension extendee
+	0,  // [0:43] is the sub-list for field type_name
 }
 
 func init() { file_lgtm_link_v1_architecture_proto_init() }
@@ -3926,7 +4000,7 @@ func file_lgtm_link_v1_architecture_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_lgtm_link_v1_architecture_proto_rawDesc), len(file_lgtm_link_v1_architecture_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   34,
+			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

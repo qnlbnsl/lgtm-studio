@@ -16,8 +16,12 @@ message lgtm.link.v1.ArchitectureCallReply
   3 poll lgtm.link.v1.ArchitectureScanStatus oneof=result
   4 read lgtm.link.v1.ArchitectureScanPart oneof=result
   5 cancel lgtm.link.v1.ArchitectureScanStatus oneof=result
+message lgtm.link.v1.ArchitectureChangeNote
+  1 item string
+  2 note string
 message lgtm.link.v1.ArchitectureDescriptionBatch
   1 descriptions lgtm.v1.ArchitecturePlanDescription repeated
+  2 notes lgtm.link.v1.ArchitectureChangeNote repeated
 enum lgtm.link.v1.ArchitectureEndpointKind
   0 ARCHITECTURE_ENDPOINT_KIND_UNSPECIFIED
   1 ARCHITECTURE_ENDPOINT_KIND_HTTP

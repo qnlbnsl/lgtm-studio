@@ -435,7 +435,12 @@ func (s *Service) redrawWithPlan(ctx context.Context, tx *store.Tx, repo repoRow
 	if err != nil {
 		return nil, err
 	}
-	reader, err := s.engine.Build(s.input(row, entry.scan, entry.previous, plan, corrections, descriptions, work))
+	// The new graph draws the same scan, so the notes of its changed cards carry over.
+	notes, err := listChangeNotes(ctx, tx, old.id)
+	if err != nil {
+		return nil, err
+	}
+	reader, err := s.engine.Build(s.input(row, entry.scan, entry.previous, plan, corrections, descriptions, work, notes))
 	if err != nil || reader == nil {
 		return toolText("The plan was checked, but the graph could not be built from it. The earlier graph stays.", false)
 	}
@@ -450,6 +455,11 @@ func (s *Service) redrawWithPlan(ctx context.Context, tx *store.Tx, repo repoRow
 	}
 	if err := savePlanDescriptions(ctx, tx, repo.repositoryID, "", reader, s.now()); err != nil {
 		return nil, err
+	}
+	for _, note := range notes {
+		if err := saveChangeNote(ctx, tx, repo.repositoryID, row.id, "", note, s.now()); err != nil {
+			return nil, err
+		}
 	}
 	// A scan that an ended job kept for Retry would draw the map again without these boundaries.
 	if _, err := tx.Exec(ctx, `

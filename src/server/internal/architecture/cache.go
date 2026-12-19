@@ -197,6 +197,7 @@ type materials struct {
 	corrections  []*lgtmv1.ArchitectureCorrection
 	descriptions []graph.Description
 	work         []graph.Work
+	notes        []graph.ChangeNote
 }
 
 // gather reads what the build of a saved graph needs. It reuses the decoded scans of an entry
@@ -235,6 +236,9 @@ func (s *Service) gather(ctx context.Context, q querier, row graphRow) (*materia
 	if m.descriptions, err = listDescriptions(ctx, q, row.repositoryID); err != nil {
 		return nil, err
 	}
+	if m.notes, err = listChangeNotes(ctx, q, row.id); err != nil {
+		return nil, err
+	}
 	return m, nil
 }
 
@@ -254,7 +258,7 @@ func (s *Service) assemble(m *materials) (*built, error) {
 		}
 		m.scanData, m.previousGz = nil, nil
 	}
-	reader, err := s.engine.Build(s.input(m.row, m.scan, m.previous, m.plan, m.corrections, m.descriptions, m.work))
+	reader, err := s.engine.Build(s.input(m.row, m.scan, m.previous, m.plan, m.corrections, m.descriptions, m.work, m.notes))
 	if err != nil || reader == nil {
 		return nil, errBuild
 	}
@@ -265,11 +269,11 @@ func (s *Service) assemble(m *materials) (*built, error) {
 
 // input is the input of the build of one saved graph.
 func (s *Service) input(row graphRow, scan, previous *linkv1.ArchitectureScan, plan *lgtmv1.ArchitecturePlan,
-	corrections []*lgtmv1.ArchitectureCorrection, descriptions []graph.Description, work []graph.Work) graph.Input {
+	corrections []*lgtmv1.ArchitectureCorrection, descriptions []graph.Description, work []graph.Work, notes []graph.ChangeNote) graph.Input {
 	return graph.Input{
 		ID: row.id, RepositoryID: row.repositoryID, JobID: row.jobID, CreatedAt: row.createdAt,
 		Scan: scan, Plan: plan, AgentReviewed: row.agentReviewed, Previous: previous, Corrections: corrections,
-		Descriptions: descriptions, Work: work,
+		Descriptions: descriptions, Work: work, Notes: notes,
 		Checkout: &lgtmv1.CheckoutRef{Place: &lgtmv1.CheckoutRef_FolderId{FolderId: row.folderID}},
 		ClientID: row.machineID, ClientName: row.machineName,
 	}

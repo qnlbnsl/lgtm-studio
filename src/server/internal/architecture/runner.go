@@ -35,16 +35,18 @@ const (
 
 // The warnings of a job that succeeded without its agent.
 const (
-	warnNoAgents      = "This server runs no agents, so the boundaries follow the folders."
-	warnNoStart       = "The agent could not start, so the boundaries follow the folders."
-	warnNoPlan        = "The agent ended two turns without submitting boundaries, also after a reminder, so they follow the folders."
-	warnNoReminder    = "The agent ended its turn without boundaries, and the reminder could not reach it, so they follow the folders."
-	warnTurnFailed    = "The agent's turn did not finish, so the boundaries follow the folders."
-	warnKeptReminder  = "The agent ended its turn without new boundaries, and the reminder could not reach it, so the graph keeps the earlier ones."
-	warnKeptTurn      = "The agent's turn did not finish, so the graph keeps the earlier boundaries."
-	warnLate          = "The agent did not submit boundaries in time, so they follow the folders."
-	warnNotPrepared   = "The scan could not be prepared for the agent, so the boundaries follow the folders."
-	warnEarlierPlan   = "The earlier boundaries no longer fit the checkout, so the boundaries follow the folders."
+	warnNoAgents     = "This server runs no agents, so the boundaries follow the folders."
+	warnNoStart      = "The agent could not start, so the boundaries follow the folders."
+	warnNoPlan       = "The agent ended two turns without submitting boundaries, also after a reminder, so they follow the folders."
+	warnNoReminder   = "The agent ended its turn without boundaries, and the reminder could not reach it, so they follow the folders."
+	warnTurnFailed   = "The agent's turn did not finish, so the boundaries follow the folders."
+	warnKeptReminder = "The agent ended its turn without new boundaries, and the reminder could not reach it, so the graph keeps the earlier ones."
+	warnKeptTurn     = "The agent's turn did not finish, so the graph keeps the earlier boundaries."
+	warnLate         = "The agent did not submit boundaries in time, so they follow the folders."
+	warnNotPrepared  = "The scan could not be prepared for the agent, so the boundaries follow the folders."
+	warnEarlierPlan  = "The earlier boundaries no longer fit the checkout, so the boundaries follow the folders."
+	// warnNotesMissing reports the changed cards without a note apart from the coverage of the map.
+	warnNotesMissing  = "%d of %d changed cards have no note."
 	warnKeptPlan      = "The agent ended two turns without new boundaries, also after a reminder, so the graph keeps the earlier ones."
 	warnKeptPlanLate  = "The agent did not submit new boundaries in time, so the graph keeps the earlier ones."
 	warnKeptPlanStart = "The agent could not start, so the graph keeps the earlier boundaries."

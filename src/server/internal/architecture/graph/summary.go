@@ -47,6 +47,8 @@ func (b *builder) findChanges() {
 		task int32
 	}
 	explains := b.explainers()
+	// rank orders the tasks by their newest commit between the two scans, the newest first.
+	rank := func(task int32) int { return b.workRank[task] }
 	var found []change
 	seen := map[string]bool{}
 	add := func(path, what string) {
@@ -115,8 +117,13 @@ func (b *builder) findChanges() {
 		}
 		return found[x].path < found[y].path
 	})
-	// rank orders the tasks by their newest commit between the two scans, the newest first.
-	rank := func(task int32) int { return b.workRank[task] }
+	var cards []noteCard
+	for _, c := range found {
+		if c.task >= 0 && c.node >= 0 && c.what != "deleted" && c.what != "uncommitted" {
+			cards = append(cards, noteCard{node: c.node, path: c.path, what: c.what, task: c.task})
+		}
+	}
+	b.chooseNoteCards(cards, rank)
 	counts := map[int32]uint32{}
 	for _, c := range found {
 		if c.node >= 0 {
@@ -145,6 +152,7 @@ func (b *builder) findChanges() {
 		}
 		if c.node >= 0 {
 			out.ItemId = g.n[c.node].id
+			out.Note = g.cardNote[c.node]
 		}
 		if c.area >= 0 {
 			out.AreaId = g.n[c.area].id
@@ -190,6 +198,7 @@ func (b *builder) explainers() map[string]explanation {
 		}
 	}
 	owner := map[string]int32{}
+	b.commitOwner = make([]int32, len(scan.GetCommits()))
 	for task, w := range g.work {
 		b.workRank[task] = len(scan.GetCommits())
 		for _, hash := range w.Commits {
@@ -207,11 +216,13 @@ func (b *builder) explainers() map[string]explanation {
 	// The commits come newest first, so the newest commit that touched a path decides. A commit
 	// that no task recorded leaves the path without a task, although an older one of a task
 	// touched it too.
-	for _, commit := range scan.GetCommits() {
+	for at, commit := range scan.GetCommits() {
 		task, owned := owner[commit.GetHash()]
 		if !owned {
 			task = -1
-		} else {
+		}
+		b.commitOwner[at] = task
+		if owned {
 			b.workCommits[task] = append(b.workCommits[task], commit.GetHash())
 		}
 		for _, path := range commit.GetPaths() {

@@ -13,7 +13,7 @@ import (
 const (
 	// maxWorkCommits is the most commits of finished tasks that one build reads.
 	maxWorkCommits = 2000
-	// maxWorkSentence is the most bytes of what was asked for and of what was done.
+	// maxWorkSentence is the most bytes of what the person asked for and of what was done.
 	maxWorkSentence = 400
 )
 
@@ -49,9 +49,17 @@ ORDER BY seq DESC LIMIT 1`, repositoryID).Scan(&revision)
 //
 // The newest finishes are read first only to bound the read. Which change a task explains is
 // decided by its commits alone, in the graph.
+//
+// The owner decided on 2026-12-19 that what the person asked for stays empty unless the records
+// hold the person's own words, so the sprint goal, which is the lead's words, never stands for it.
+// The parity work of 2026-12-19 chose the one record that holds such words today: the brief of a
+// task that the person added on the Board. A task that a lead planned has no request, and the page
+// shows no line for it. The goal and the whole summary are read only so that a note of a card that
+// copies them is refused.
 func readWork(ctx context.Context, q querier, repositoryID string) ([]graph.Work, error) {
 	rows, err := q.Query(ctx, `
-SELECT t.id, s.number, t.number, t.title, substr(s.goal, 1, 1200), substr(t.summary, 1, 1200), e.commit
+SELECT t.id, s.number, t.number, t.title, substr(s.goal, 1, 1200), substr(t.summary, 1, 1200), e.commit,
+    CASE WHEN t.added_by_owner THEN substr(t.brief, 1, 1200) ELSE '' END
 FROM task_events e
 JOIN tasks t ON t.id = e.task_id
 JOIN sprints s ON s.id = t.sprint_id
@@ -65,9 +73,9 @@ LIMIT $2`, repositoryID, maxWorkCommits)
 	var work []graph.Work
 	index := map[string]int{}
 	for rows.Next() {
-		var id, title, goal, summary, commit string
+		var id, title, goal, summary, commit, brief string
 		var sprint, number int64
-		if err := rows.Scan(&id, &sprint, &number, &title, &goal, &summary, &commit); err != nil {
+		if err := rows.Scan(&id, &sprint, &number, &title, &goal, &summary, &commit, &brief); err != nil {
 			return nil, err
 		}
 		at, known := index[id]
@@ -76,7 +84,8 @@ LIMIT $2`, repositoryID, maxWorkCommits)
 			index[id] = at
 			work = append(work, graph.Work{
 				TaskID: id, Label: strconv.FormatInt(sprint, 10) + "." + strconv.FormatInt(number, 10),
-				Title: cleanSentence(title, 256), Asked: firstSentence(goal), Done: firstSentence(summary),
+				Title: cleanSentence(title, 256), Asked: firstSentence(brief), Done: firstSentence(summary),
+				Goal: cleanSentence(goal, 1200), Summary: cleanSentence(summary, 1200),
 			})
 		}
 		work[at].Commits = append(work[at].Commits, commit)

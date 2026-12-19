@@ -1713,6 +1713,13 @@ export declare type ArchitectureDescriptionBatch = Message<"lgtm.link.v1.Archite
    * @generated from field: repeated lgtm.v1.ArchitecturePlanDescription descriptions = 1;
    */
   descriptions: ArchitecturePlanDescription[];
+
+  /**
+   * At most 40 notes on changed cards. A batch may hold notes without descriptions.
+   *
+   * @generated from field: repeated lgtm.link.v1.ArchitectureChangeNote notes = 2;
+   */
+  notes: ArchitectureChangeNote[];
 };
 
 /**
@@ -1720,6 +1727,37 @@ export declare type ArchitectureDescriptionBatch = Message<"lgtm.link.v1.Archite
  * Use `create(ArchitectureDescriptionBatchSchema)` to create a new message.
  */
 export declare const ArchitectureDescriptionBatchSchema: GenMessage<ArchitectureDescriptionBatch>;
+
+/**
+ * ArchitectureChangeNote is the note of one card that changed through a task of a team: in one or
+ * two plain sentences, what changed on the card and why the task needed it. The server takes a
+ * note only for a card that changed through a task in the graph that the agent describes, and it
+ * refuses a note that another card carries, one that copies the task's own words, and one that
+ * names another file, holds a secret or quotes source.
+ *
+ * @generated from message lgtm.link.v1.ArchitectureChangeNote
+ */
+export declare type ArchitectureChangeNote = Message<"lgtm.link.v1.ArchitectureChangeNote"> & {
+  /**
+   * A path or an item identifier of the changed card.
+   *
+   * @generated from field: string item = 1;
+   */
+  item: string;
+
+  /**
+   * At most 300 bytes.
+   *
+   * @generated from field: string note = 2;
+   */
+  note: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.ArchitectureChangeNote.
+ * Use `create(ArchitectureChangeNoteSchema)` to create a new message.
+ */
+export declare const ArchitectureChangeNoteSchema: GenMessage<ArchitectureChangeNote>;
 
 /**
  * ArchitectureToolResult is the result of an Architecture tool.

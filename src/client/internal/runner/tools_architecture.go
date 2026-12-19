@@ -99,6 +99,9 @@ func mapToolDefinitions(architecture []toolSchema) []toolSchema {
 // architectureDescribeBatch bounds one call of architecture_describe. The server checks it again.
 const architectureDescribeBatch = 40
 
+// architectureNoteBytes bounds the note of one changed card. The server checks it again.
+const architectureNoteBytes = 300
+
 // architectureToolNames is the whole tool set of the dedicated Architecture agent. No other set
 // lists any of these tools.
 var architectureToolNames = []string{
@@ -318,13 +321,20 @@ func architectureToolDefinitions(str func(string) map[string]any,
 			"40 descriptions per call. The server checks and saves each one on its own, so sending an item again only "+
 			"replaces it. The answer lists the refused items with the reason, the progress, and the next items that still "+
 			"need a description, with the facts that the scan found for each. Call it with no descriptions to read the "+
-			"next items. Keep going until the answer says that nothing is missing.",
+			"next items. Keep going until the answer says that nothing is missing. When the answer lists cards that "+
+			"changed through a task of a team, give each its own note in notes: one or two plain sentences on what "+
+			"changed on that card and why the task needed it. A note that another card carries, one that copies the "+
+			"task's words, and one that names another file, holds a secret or quotes source are refused.",
 			map[string]any{
 				"descriptions": list(architectureDescribeBatch, record(map[string]any{
 					"item":    item,
 					"label":   text(120, "A plain name of two to six words, such as Order store."),
 					"summary": text(400, "One sentence on what the item does for the product today."),
 				}, "item", "label", "summary"), "The descriptions of this batch, at most 40. Absent or empty to read the next items."),
+				"notes": list(architectureDescribeBatch, record(map[string]any{
+					"item": item,
+					"note": text(architectureNoteBytes, "One or two plain sentences: what changed on this card and why the task needed it."),
+				}, "item", "note"), "The notes of changed cards, at most 40. Absent or empty when no card needs one."),
 			})},
 		{architectureAnswerTool, object("Show your answer to the person's question on the graph. The text appears beside "+
 			"the graph, and the items that you name are highlighted. Call it once per question, after you have found the "+
@@ -432,6 +442,9 @@ func architectureToolRequest(name string, raw json.RawMessage) (*linkv1.CallTool
 		}
 		if len(batch.GetDescriptions()) > architectureDescribeBatch {
 			return nil, fmt.Sprintf("The batch holds %d descriptions. Send at most %d per call.", len(batch.GetDescriptions()), architectureDescribeBatch)
+		}
+		if len(batch.GetNotes()) > architectureDescribeBatch {
+			return nil, fmt.Sprintf("The batch holds %d notes. Send at most %d per call.", len(batch.GetNotes()), architectureDescribeBatch)
 		}
 		return architectureRequest(&linkv1.ArchitectureToolRequest{
 			Action: &linkv1.ArchitectureToolRequest_Describe{Describe: batch}}), ""

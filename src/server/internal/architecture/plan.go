@@ -328,7 +328,7 @@ func (s *Service) provisional(ctx context.Context, q querier, job jobRow) (*buil
 		repositoryID: job.repositoryID, jobID: job.id, createdAt: job.startedAt, folderID: job.folderID,
 		machineID: job.machineID, machineName: job.machineName, checkoutPath: job.checkoutPath,
 	}
-	reader, err := s.engine.Build(s.input(row, m.scan, m.previous, plan, m.corrections, m.descriptions, m.work))
+	reader, err := s.engine.Build(s.input(row, m.scan, m.previous, plan, m.corrections, m.descriptions, m.work, nil))
 	if err != nil || reader == nil {
 		return nil, errBuild
 	}
@@ -641,7 +641,7 @@ func (s *Service) stepBuild(ctx context.Context, job jobRow) error {
 		folderID: job.folderID, machineID: job.machineID, machineName: job.machineName, checkoutPath: job.checkoutPath,
 		hasPlan: plan != nil, hasScan: true,
 	}
-	reader, err := s.engine.Build(s.input(row, m.scan, m.previous, plan, m.corrections, m.descriptions, m.work))
+	reader, err := s.engine.Build(s.input(row, m.scan, m.previous, plan, m.corrections, m.descriptions, m.work, nil))
 	if err != nil || reader == nil {
 		return s.fail(ctx, job, lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_OTHER, sentenceNoBuild)
 	}
@@ -657,9 +657,15 @@ func (s *Service) stepBuild(ctx context.Context, job jobRow) error {
 	}
 	completion := reader.Completion()
 	done, required := completion.Done, completion.Required
+	notesDone, notesNeeded := reader.ChangeNoteProgress()
+	imported, err := s.jobOfImport(ctx, job.id)
+	if err != nil {
+		return err
+	}
 	// The agent describes what is missing after its boundaries were accepted, while the person
-	// already reads the saved graph.
-	describe := !agentFailed && job.useAgent && reviewed && done < required && s.chats() != nil
+	// already reads the saved graph. It also writes the notes of the cards that changed through a
+	// task of a team, except for an import, which never waits for them.
+	describe := !agentFailed && job.useAgent && reviewed && (done < required || notesDone < notesNeeded && !imported) && s.chats() != nil
 	var encodedPlan []byte
 	if plan != nil {
 		if encodedPlan, err = proto.Marshal(plan); err != nil {
@@ -671,6 +677,7 @@ func (s *Service) stepBuild(ctx context.Context, job jobRow) error {
 		now := s.now()
 		j.warnings = working.warnings
 		j.descriptionsDone, j.descriptionsNeeded = int64(done), int64(required)
+		j.notesDone, j.notesNeeded = int64(notesDone), int64(notesNeeded)
 		if agentFailed {
 			j.keepScan, j.incompleteSentence = true, reason
 		}
@@ -748,10 +755,13 @@ func (s *Service) stepBuild(ctx context.Context, job jobRow) error {
 				return err
 			}
 			j.stage = lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING
-			j.describingStartedAt, j.describeRounds, j.describeStalls, j.describeDoneAtRound = &now, 0, 0, int64(done)
+			j.describingStartedAt, j.describeRounds, j.describeStalls, j.describeDoneAtRound = &now, 0, 0, int64(done+notesDone)
 			j.costOpen = true
-			j.activity = fmt.Sprintf(activityDescribing, done, required)
+			j.activity = describeActivity(*j, false)
 			return nil
+		}
+		if reviewed && notesDone < notesNeeded {
+			j.warn(fmt.Sprintf(warnNotesMissing, notesNeeded-notesDone, notesNeeded))
 		}
 		j.state = lgtmv1.ArchitectureJobState_ARCHITECTURE_JOB_STATE_SUCCEEDED
 		j.activity, j.finishedAt = "", &now
