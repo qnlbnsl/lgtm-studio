@@ -7120,6 +7120,16 @@
     "other": "Show {count} more of {left}"
   },
   "architecture.screens.none": "The scan found no screens.",
+  "architecture.screens.steps": {
+    "one": "1 step behind it",
+    "other": "{count} steps behind it"
+  },
+  "architecture.screens.no_walk": "No request or data observed behind it",
+  "architecture.screens.behind_many": "{count} or more items reached",
+  "architecture.screens.behind": {
+    "one": "1 item reached",
+    "other": "{count} items reached"
+  },
   "architecture.entries.none": "The scan found no entry points.",
   "architecture.changes.none": "No files changed since the previous graph.",
   "architecture.findings.none": "No health findings.",

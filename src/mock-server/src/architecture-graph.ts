@@ -409,6 +409,49 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
   const isStore = (node: Node) => node.kind === Kind.STORE;
   const flows = model.flows.map((flow): Flow => ({ id: flow.id, title: flow.title, description: flow.description, origin: flow.origin, steps: stepsOf(flow.steps) }));
 
+  // The walkthrough of a screen, as the server draws it: the screen, its first request, the code that
+  // answers it, and the data or outside service where the request ends.
+  const walkTo = (start: string, kinds: LinkKind[]): string[] | undefined => {
+    const came = new Map<string, string>([[start, '']]);
+    const queue = [start];
+    for (let head = 0; head < queue.length && head < 400; head++) {
+      const id = queue[head]!;
+      for (const edge of edges) {
+        if (!inside(edge.from, id) || came.has(edge.to)) continue;
+        came.set(edge.to, id);
+        if (kinds.includes(edge.kind)) {
+          const found: string[] = [];
+          for (let at = edge.to; at; at = came.get(at)!) found.unshift(at);
+          return found;
+        }
+        queue.push(edge.to);
+      }
+    }
+    return undefined;
+  };
+  const screenWalk = (item: string, label: string): Flow | undefined => {
+    const request = walkTo(item, [LinkKind.HTTP, LinkKind.RPC, LinkKind.MESSAGE]);
+    const chain = request ?? [item];
+    const end = walkTo(chain.at(-1)!, [LinkKind.STORE_WRITE, LinkKind.STORE_READ, LinkKind.QUEUE, LinkKind.EXTERNAL]);
+    const ids = end ? [...chain, ...end.slice(1)] : chain;
+    if (ids.length < 2) return undefined;
+    const what = request && end ? 'the first request that it makes, the code that answers it, and where the request ends.'
+      : request ? 'the first request that it makes and the code that answers it. The scan found no data or outside service behind that code.'
+        : 'the data or outside service that it uses. The scan found no request that it makes.';
+    return {
+      id: `screen:${item}`, title: `Behind ${label}`, origin: 'screen', description: `What lies behind ${label}: ${what}`,
+      steps: stepsOf(ids.map((id) => ({ item: id, note: nodes.get(id)?.summary ?? '' }))),
+    };
+  };
+  const behindOf = (item: string): string[] => {
+    const seen = new Set([item]);
+    const queue = [item];
+    for (let head = 0; head < queue.length && seen.size <= 40; head++) {
+      for (const edge of edges) if (inside(edge.from, queue[head]!) && !seen.has(edge.to) && seen.size <= 40) { seen.add(edge.to); queue.push(edge.to); }
+    }
+    return [...seen].slice(1);
+  };
+
   const all = [...nodes.values()];
   const count = (kind: Kind) => all.filter((node) => node.kind === kind).length;
   const fileNodes = all.filter((node) => node.kind === Kind.FILE);
@@ -471,7 +514,7 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
       }),
       screens: model.screens.filter((screen) => nodes.has(screen.item)).map((screen) => {
         const node = nodes.get(screen.item)!;
-        return { itemId: node.id, route: screen.route, label: node.label, path: node.path ?? '' };
+        return { itemId: node.id, route: screen.route, label: node.label, path: node.path ?? '', walkthrough: screenWalk(node.id, node.label), behind: behindOf(node.id) };
       }),
       findings, recentChanges: changes.slice(0, 200), corrections: applied,
       processes: model.processes,

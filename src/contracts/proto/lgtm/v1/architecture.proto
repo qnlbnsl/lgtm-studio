@@ -710,6 +710,13 @@ message ArchitectureScreen {
   string route = 2;
   string label = 3;
   string path = 4;
+  // A short walkthrough of what lies behind the screen: the screen, the first request that it
+  // makes, the code that answers the request, and the data or outside service where the request
+  // ends. Each step carries the evidence of its connection. Absent when the scan observed no
+  // connection that leaves the screen.
+  ArchitectureFlow walkthrough = 5;
+  // Everything behind the screen that observed connections reach, nearest first, at most 40 items.
+  repeated string behind = 6;
 }
 
 // ArchitectureFinding is one thing about the health of the code that a person can act on.

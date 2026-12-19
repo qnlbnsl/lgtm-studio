@@ -603,3 +603,23 @@ test('a fixture file in the JSON form of the messages is served as the graph of 
   assert.notEqual(next.id, 'graph-from-a-file');
   assert.equal((await api.getArchitectureBoard({ graphId: next.id })).board!.graphId, next.id);
 });
+
+test('a screen walks from its first request to the code that answers and the data where it ends', () => {
+  const g = graph();
+  const screens = g.summary().screens;
+  assert.ok(screens.length > 0);
+  for (const screen of screens) {
+    const walk = screen.walkthrough;
+    assert.ok(walk, `${screen.path} has no walkthrough`);
+    assert.equal(walk.origin, 'screen');
+    assert.equal(walk.steps[0]!.itemId, screen.itemId);
+    assert.ok(walk.steps.length >= 2, `${screen.path}: ${walk.steps.map((s) => s.itemId).join(' > ')}`);
+    for (const step of walk.steps.slice(1)) {
+      assert.ok(step.basis === Basis.INFERRED || step.evidence.length > 0, `${screen.path}: ${step.itemId} has no evidence`);
+    }
+    assert.ok(screen.behind.length > 0 && screen.behind.length <= 40);
+  }
+  // The import approval: the screen, the request that approves, the handler, and the table it writes.
+  const review = screens.find((screen) => screen.path === 'web/src/screens/import-review.tsx')!;
+  console.log(review.walkthrough!.steps.map((s) => `${s.itemId} (${s.linkKind})`).join(' > '));
+});

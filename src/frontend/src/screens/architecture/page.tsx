@@ -465,7 +465,9 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
     return () => stop.abort();
   }, [reader, traceKey]);
   const tour = graph?.tour ?? [];
-  const flow = place.flow === TRACED ? (traced.key === traceKey ? traced.flow : undefined) : graph?.flows.find((f) => f.id === place.flow);
+  // A flow is one of the graph, a traced path, or the walkthrough of a screen.
+  const flow = place.flow === TRACED ? (traced.key === traceKey ? traced.flow : undefined)
+    : graph?.flows.find((f) => f.id === place.flow) ?? graph?.screens.find((s) => s.walkthrough?.id === place.flow)?.walkthrough;
   const answers = state.answers.filter((a) => a.graphId === graphId);
   const answer = place.answer ? answers.find((a) => a.id === place.answer) : undefined;
   const kind = place.tour >= 0 && tour.length ? 'tour' : flow ? 'flow' : answer ? 'answer' : '';

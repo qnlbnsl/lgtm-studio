@@ -1803,6 +1803,23 @@ export declare type ArchitectureScreen = Message<"lgtm.v1.ArchitectureScreen"> &
    * @generated from field: string path = 4;
    */
   path: string;
+
+  /**
+   * A short walkthrough of what lies behind the screen: the screen, the first request that it
+   * makes, the code that answers the request, and the data or outside service where the request
+   * ends. Each step carries the evidence of its connection. Absent when the scan observed no
+   * connection that leaves the screen.
+   *
+   * @generated from field: lgtm.v1.ArchitectureFlow walkthrough = 5;
+   */
+  walkthrough?: ArchitectureFlow | undefined;
+
+  /**
+   * Everything behind the screen that observed connections reach, nearest first, at most 40 items.
+   *
+   * @generated from field: repeated string behind = 6;
+   */
+  behind: string[];
 };
 
 /**

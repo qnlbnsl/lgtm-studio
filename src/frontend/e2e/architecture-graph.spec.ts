@@ -749,3 +749,56 @@ test('the coverage list counts the product code that the areas place, and names 
   await expect(list.locator('.arch-coverage-folders li')).toHaveText(['tools/bench/ 2 files', 'scratch/ 1 file']);
   await shot(page, info, 'coverage-code');
 });
+
+test('a screen plays what lies behind it: its request, the code that answers, and the data where it ends', async ({ page, site }, info) => {
+  await page.goto(site.page(repository));
+  await expect(card(page, 'a:web')).toBeVisible();
+  await toolbar(page).getByRole('button', { name: 'Lists', ...exact }).click();
+  await page.getByRole('menuitemradio', { name: /^Screens/ }).click();
+  const list = page.getByRole('complementary', { name: 'Screens', ...exact });
+  const row = list.getByRole('button', { name: /^Import review screen/ });
+  await expect(row).toContainText('6 steps behind it · 40 or more items reached');
+  await row.click();
+
+  const player = page.getByRole('region', { name: 'Flow: Behind Import review screen', ...exact });
+  await expect(player).toContainText('Step 1 of 6');
+  await expect(card(page, 'f:web/src/screens/import-review.tsx')).toHaveAttribute('data-mark', 'current');
+  expect(place(page).get('flow')).toBe('screen:f:web/src/screens/import-review.tsx');
+  await unfold(player);
+  const steps = player.getByRole('list', { name: 'Steps of the flow', ...exact }).getByRole('button');
+  await expect(steps).toHaveCount(6);
+
+  // The request crosses into the server, and its evidence is the line that sends it.
+  await steps.nth(2).click();
+  await expect(player).toContainText('Step 3 of 6');
+  await expect(player.getByRole('heading', { level: 3 })).toContainText('GET /api/imports/{id}');
+  await expect(player).toContainText('Reached by a web request. The scan observed this connection in the source.');
+  await expect(card(page, 'e:GET /api/imports/{id}')).toHaveAttribute('data-mark', 'current');
+  // The board keeps the current step in sight.
+  await expect(card(page, 'e:GET /api/imports/{id}')).toBeInViewport();
+  await shot(page, info, 'screen-request');
+
+  // The source line opens and the way back returns to the same step.
+  const from = new URL(page.url()).hash.slice(1);
+  await player.getByRole('list', { name: 'Evidence in the source', ...exact }).getByRole('button').first().click();
+  await expect(page).toHaveURL(/#\/r\/dockside\/files\?/);
+  await page.getByRole('link', { name: 'Back to Architecture', ...exact }).click();
+  expect(new URL(page.url()).hash.slice(1)).toBe(from);
+  const again = page.getByRole('region', { name: 'Flow: Behind Import review screen', ...exact });
+  await expect(again).toContainText('Step 3 of 6');
+
+  // The last step is the table where the request ends.
+  await unfold(again);
+  await again.getByRole('list', { name: 'Steps of the flow', ...exact }).getByRole('button').nth(5).click();
+  await expect(again).toContainText('Step 6 of 6');
+  await expect(card(page, 't:imports')).toHaveAttribute('data-mark', 'current');
+  await shot(page, info, 'screen-data');
+
+  // A step replaces its place in the history, so the Back of the browser leads to the file, and Forward to the last step.
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/r\/dockside\/files\?/);
+  await page.goForward();
+  await expect(page.getByRole('region', { name: 'Flow: Behind Import review screen', ...exact })).toContainText('Step 6 of 6');
+  await expect(card(page, 't:imports')).toHaveAttribute('data-mark', 'current');
+  expect(site.control.jobs()).toEqual([]);
+});

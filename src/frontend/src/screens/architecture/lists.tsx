@@ -227,6 +227,9 @@ export interface ListPanelProps {
   onClose: () => void;
 }
 
+/** The server lists at most this many items behind a screen. */
+const SCREEN_BEHIND = 40;
+
 export function ListPanel(props: ListPanelProps) {
   const { name, graph, error, onPick, onClose } = props;
   const nameOf = (id: string) => props.names?.get(id) ?? pathOf(id);
@@ -253,8 +256,15 @@ export function ListPanel(props: ListPanelProps) {
       <TraceForm search={props.search} onTrace={props.onTrace} />
     </>;
   } else if (name === 'screens') {
-    body = <Paged rows={graph.screens} empty={t('architecture.screens.none')}>{(screen, i) => <Row key={screen.itemId + i} onPick={() => onPick(screen.itemId)}
-      title={screen.label || screen.route || screen.path} sub={<>{screen.route && <span class="mono">{screen.route}</span>}{screen.route && screen.path && ' · '}<span class="mono">{screen.path}</span></>} />}</Paged>;
+    // A screen plays the walkthrough of what lies behind it; one without a walkthrough opens its file.
+    body = <Paged rows={graph.screens} empty={t('architecture.screens.none')}>{(screen, i) => <Row key={screen.itemId + i}
+      onPick={() => screen.walkthrough ? props.onFlow(screen.walkthrough.id) : onPick(screen.itemId)}
+      lead={<Icon name={screen.walkthrough && props.playing === screen.walkthrough.id ? 'play' : 'monitor'} size={13} class="faint" />}
+      title={screen.label || screen.route || screen.path}
+      sub={<>{screen.route && <span class="mono">{screen.route}</span>}{screen.route && screen.path && ' · '}<span class="mono">{screen.path}</span>
+        {screen.walkthrough ? ' · ' + t('architecture.screens.steps', { count: screen.walkthrough.steps.length }) : ' · ' + t('architecture.screens.no_walk')}
+        {screen.behind.length > 0 && ' · ' + (screen.behind.length >= SCREEN_BEHIND
+          ? t('architecture.screens.behind_many', { count: SCREEN_BEHIND }) : t('architecture.screens.behind', { count: screen.behind.length }))}</>} />}</Paged>;
   } else if (name === 'entries') {
     body = <Paged rows={graph.entryPoints} empty={t('architecture.entries.none')}>{(entry, i) => <Row key={entry.itemId + i} onPick={() => onPick(entry.itemId)}
       lead={entry.kind && <span class="tag">{entry.kind}</span>} title={entry.label || entry.path}
