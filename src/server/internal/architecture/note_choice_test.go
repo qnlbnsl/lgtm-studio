@@ -1,7 +1,10 @@
 package architecture
 
 import (
+	"os"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -45,17 +48,31 @@ func agentChoosesTheNotesOfALargeTask(t *testing.T, f *fixture) {
 		t.Fatalf("The repository holds %d notes, want the 5 chosen.", got)
 	}
 
-	// Sixteen notes in one batch: fifteen are saved, and the sixteenth is refused.
+	// Sixteen notes in one batch are refused whole with the limit of one call, which is the limit of
+	// the graph, and nothing is saved.
 	id, paths = f.describingWithNotes(30, 30, 0, "second")
 	f.until("the second job waits for the notes", func() bool { return f.job(id).describing() })
 	var many []*linkv1.ArchitectureChangeNote
-	for _, path := range paths[:16] {
+	for _, path := range paths[:graph.MaxChangeNotes+1] {
 		many = append(many, noteOf(path))
 	}
+	before := f.savedNotes()
 	result := f.notes(f.agentNow(), many...)
-	if result.GetAccepted() || !strings.Contains(result.GetText(), "notes[16]") || !strings.Contains(result.GetText(), toolNotesFull) ||
-		strings.Contains(result.GetText(), "notes[15]") {
-		t.Fatalf("The sixteenth note was not refused alone: %q", result.GetText())
+	if result.GetAccepted() || result.GetText() != toolNotesTooMany {
+		t.Fatalf("Sixteen notes in one call were not refused whole: %q", result.GetText())
+	}
+	if got := f.savedNotes(); got != before || !f.job(id).describing() {
+		t.Fatalf("A refused batch saved %d notes, or ended the job.", got-before)
+	}
+	// Across calls, the graph still carries at most fifteen: two notes, then fourteen more, saves
+	// thirteen of them and refuses the last with the limit of the graph.
+	if result := f.notes(f.agentNow(), many[:2]...); !result.GetAccepted() {
+		t.Fatalf("Two notes were refused: %q", result.GetText())
+	}
+	result = f.notes(f.agentNow(), many[2:]...)
+	if result.GetAccepted() || !strings.Contains(result.GetText(), "notes[14]") || !strings.Contains(result.GetText(), toolNotesFull) ||
+		strings.Contains(result.GetText(), "notes[13]") {
+		t.Fatalf("The note past the fifteenth was not refused alone: %q", result.GetText())
 	}
 	if ended := f.ended(id); ended.notesDone != graph.MaxChangeNotes || ended.analysis != lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_COMPLETE {
 		t.Fatalf("The second job ended as %+v", jobView(ended))
@@ -137,4 +154,31 @@ func TestARouteTakesANoteAndATestTakesNone(t *testing.T) {
 	}
 	t.Run("sqlite", func(t *testing.T) { test(t, withTeams(t, false)) })
 	t.Run("postgres", func(t *testing.T) { test(t, withTeams(t, true)) })
+}
+
+// TestTheDescribeLimitsMatchTheContract checks that the server takes as many descriptions and notes
+// in one call as the link contract states, 40 and 15, and that the note bound is the bound of the
+// graph.
+func TestTheDescribeLimitsMatchTheContract(t *testing.T) {
+	source, err := os.ReadFile("../../../contracts/proto/lgtm/link/v1/architecture.proto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound := func(pattern string) int {
+		match := regexp.MustCompile(pattern).FindSubmatch(source)
+		if match == nil {
+			t.Fatalf("The link contract states no bound for %q.", pattern)
+		}
+		n, _ := strconv.Atoi(string(match[1]))
+		return n
+	}
+	if got := bound(`// At most (\d+) descriptions\.`); got != describeBatch {
+		t.Errorf("The contract allows %d descriptions in one call, the server %d.", got, describeBatch)
+	}
+	if got := bound(`// At most (\d+) notes on changed cards`); got != graph.MaxChangeNotes {
+		t.Errorf("The contract allows %d notes in one call, the graph carries %d.", got, graph.MaxChangeNotes)
+	}
+	if !strings.Contains(toolNotesTooMany, strconv.Itoa(graph.MaxChangeNotes)+" notes") || strings.Contains(toolNotesTooMany, "40") {
+		t.Errorf("The refusal of too many notes names another bound: %q", toolNotesTooMany)
+	}
 }

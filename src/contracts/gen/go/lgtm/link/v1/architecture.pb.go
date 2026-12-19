@@ -3372,7 +3372,8 @@ type ArchitectureDescriptionBatch struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// At most 40 descriptions.
 	Descriptions []*v1.ArchitecturePlanDescription `protobuf:"bytes,1,rep,name=descriptions,proto3" json:"descriptions,omitempty"`
-	// At most 40 notes on changed cards. A batch may hold notes without descriptions.
+	// At most 15 notes on changed cards, the most that a graph carries. A batch may hold notes
+	// without descriptions.
 	Notes         []*ArchitectureChangeNote `protobuf:"bytes,2,rep,name=notes,proto3" json:"notes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

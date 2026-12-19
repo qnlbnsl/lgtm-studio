@@ -100,7 +100,8 @@ func mapToolDefinitions(architecture []toolSchema) []toolSchema {
 const architectureDescribeBatch = 40
 
 // architectureNoteBytes bounds the note of one changed card, and architectureNotes the notes of
-// one call, which is also the most that one graph carries. The server checks both again.
+// one call, which is also the most that one graph carries. The server checks both again, and the
+// comment on ArchitectureDescriptionBatch in the link contract names the same bound.
 const (
 	architectureNoteBytes = 300
 	architectureNotes     = 15
@@ -450,7 +451,8 @@ func architectureToolRequest(name string, raw json.RawMessage) (*linkv1.CallTool
 			return nil, fmt.Sprintf("The batch holds %d descriptions. Send at most %d per call.", len(batch.GetDescriptions()), architectureDescribeBatch)
 		}
 		if len(batch.GetNotes()) > architectureNotes {
-			return nil, fmt.Sprintf("The batch holds %d notes. Send at most %d per call.", len(batch.GetNotes()), architectureNotes)
+			return nil, fmt.Sprintf("The batch holds %d notes, more than the %d that a graph carries. Send at most %d notes, for the files and routes whose behaviour changed most for the task.",
+				len(batch.GetNotes()), architectureNotes, architectureNotes)
 		}
 		return architectureRequest(&linkv1.ArchitectureToolRequest{
 			Action: &linkv1.ArchitectureToolRequest_Describe{Describe: batch}}), ""

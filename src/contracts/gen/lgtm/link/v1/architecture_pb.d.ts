@@ -1750,7 +1750,8 @@ export declare type ArchitectureDescriptionBatch = Message<"lgtm.link.v1.Archite
   descriptions: ArchitecturePlanDescription[];
 
   /**
-   * At most 40 notes on changed cards. A batch may hold notes without descriptions.
+   * At most 15 notes on changed cards, the most that a graph carries. A batch may hold notes
+   * without descriptions.
    *
    * @generated from field: repeated lgtm.link.v1.ArchitectureChangeNote notes = 2;
    */

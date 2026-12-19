@@ -3,7 +3,10 @@ package runner
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -510,4 +513,45 @@ func TestArchitectureReviewRequest(t *testing.T) {
 	if failed["isError"] != true {
 		t.Errorf("a refused review reached the agent as %v", failed)
 	}
+}
+
+// TestArchitectureDescribeLimitsMatchTheContract checks that the bounds of one architecture_describe
+// call are the ones that the link contract states, 40 descriptions and 15 notes, and that the text
+// the agent reads keeps the guidance for both the descriptions and the notes.
+func TestArchitectureDescribeLimitsMatchTheContract(t *testing.T) {
+	source, err := os.ReadFile("../../../contracts/proto/lgtm/link/v1/architecture.proto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound := func(pattern string) int {
+		match := regexp.MustCompile(pattern).FindSubmatch(source)
+		if match == nil {
+			t.Fatalf("The link contract states no bound for %q.", pattern)
+		}
+		n, _ := strconv.Atoi(string(match[1]))
+		return n
+	}
+	if got := bound(`// At most (\d+) descriptions\.`); got != architectureDescribeBatch {
+		t.Errorf("The contract allows %d descriptions in one call, the client %d.", got, architectureDescribeBatch)
+	}
+	if got := bound(`// At most (\d+) notes on changed cards`); got != architectureNotes {
+		t.Errorf("The contract allows %d notes in one call, the client %d.", got, architectureNotes)
+	}
+	for _, definition := range toolDefinitions() {
+		if name, _ := definition["name"].(string); name != architectureDescribeTool {
+			continue
+		}
+		encoded, _ := json.Marshal(definition)
+		text := string(encoded)
+		for _, want := range []string{
+			"Send at most 40 descriptions per call", "usually 3 to 15", "a sixteenth note",
+			`"maxItems":40`, `"maxItems":15`, "at most 15. Absent or empty when you write none",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("The text of architecture_describe lost %q.", want)
+			}
+		}
+		return
+	}
+	t.Fatal("No architecture_describe tool is listed.")
 }

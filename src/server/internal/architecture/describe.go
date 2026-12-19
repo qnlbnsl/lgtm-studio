@@ -50,7 +50,7 @@ const (
 	toolDescribeLater   = "The server is still saving the graph with your boundaries. Call architecture_describe again in a moment with the same batch."
 	toolDescribeNoPlan  = "No graph with accepted boundaries exists yet. Submit the boundaries with architecture_submit_plan first."
 	toolDescribeTooMany = "The batch holds more than 40 descriptions. Send at most 40 per call."
-	toolNotesTooMany    = "The batch holds more than 40 notes. Send at most 40 per call."
+	toolNotesTooMany    = "The batch holds more than 15 notes, the most that a graph carries. Send at most 15 notes, for the files and routes whose behaviour changed most for the task."
 	toolNotesFull       = "The graph already carries 15 notes, the most. Keep the notes for the files and routes whose behaviour changed most for the task."
 )
 
@@ -84,7 +84,7 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 	if len(batch.GetDescriptions()) > describeBatch {
 		return toolText(toolDescribeTooMany, false)
 	}
-	if len(batch.GetNotes()) > describeBatch {
+	if len(batch.GetNotes()) > graph.MaxChangeNotes {
 		return toolText(toolNotesTooMany, false)
 	}
 	// The repository lock orders this batch with the end of the job and with a Cancel, which take

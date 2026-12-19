@@ -598,7 +598,8 @@ message ArchitectureToolRequest {
 message ArchitectureDescriptionBatch {
   // At most 40 descriptions.
   repeated lgtm.v1.ArchitecturePlanDescription descriptions = 1;
-  // At most 40 notes on changed cards. A batch may hold notes without descriptions.
+  // At most 15 notes on changed cards, the most that a graph carries. A batch may hold notes
+  // without descriptions.
   repeated ArchitectureChangeNote notes = 2;
 }
 
