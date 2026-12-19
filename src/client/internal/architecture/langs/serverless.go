@@ -25,7 +25,7 @@ import (
 //     A function in a list of maps of functions takes the key path of the list.
 //   - An inclusion at the key path P is a mount named ServerlessInclude+P, whose Prefix is the
 //     included file as written and whose On is the key that it selects.
-//   - A function at the key path P that holds an inclusion anywhere is a mount named
+//   - A function at the key path P whose handler or events hold an inclusion is a mount named
 //     ServerlessDeferred+P, and the join step reads it with the included values in place.
 //   - A configuration states the mount ServerlessConfig.
 // Each route names the handler's file as its Owner, relative to the folder of the configuration.

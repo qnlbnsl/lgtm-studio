@@ -95,8 +95,8 @@ func (r *serverlessResolver) resolve(selection serverlessSelection, depth int, c
 	}
 }
 
-// deferredRoutes reads again a function that holds an inclusion, puts the included values in
-// place and gives its routes, at the line of the function.
+// deferredRoutes reads again a function whose handler or events hold an inclusion, puts the
+// included values in place and gives its routes, at the line of the function.
 func (r *serverlessResolver) deferredRoutes(file int, keyPath string, line, depth int, chain, reached map[int]bool) []Endpoint {
 	if r.read == nil {
 		return nil
@@ -105,7 +105,11 @@ func (r *serverlessResolver) deferredRoutes(file int, keyPath string, line, dept
 	if fn == nil {
 		return nil
 	}
-	fn = r.expand(fn, file, depth, chain, reached)
+	// Only the handler and the events are read, so no other included file is opened.
+	fn = &yamlNode{line: fn.line, keys: []string{"handler", "events"}, values: []*yamlNode{
+		r.expand(fn.get("handler"), file, depth, chain, reached),
+		r.expand(fn.get("events"), file, depth, chain, reached),
+	}}
 	if !serverlessFunctionLike(fn) {
 		return nil
 	}

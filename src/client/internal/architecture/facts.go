@@ -241,7 +241,7 @@ const InheritedMount = "aspnet-base:"
 // ServerlessFunction+P, and a file that is itself one function has the key path "". An inclusion
 // ${file(x.yml):key} at the key path P is a mount named ServerlessInclude+P whose Prefix is the
 // included file as written, relative to the including file, and whose On is the selected key. A
-// function at the key path P that holds an inclusion anywhere inside, such as
+// function at the key path P whose handler or events hold an inclusion, such as
 // `events: ${file(./events.yml):orders}`, gives no routes of its own and states a mount named
 // ServerlessDeferred+P, and the join step reads the file again with the included values in place.
 // A configuration states a mount named ServerlessConfig. The join step starts from each

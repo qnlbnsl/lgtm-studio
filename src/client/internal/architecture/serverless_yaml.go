@@ -336,7 +336,7 @@ func parseYAML(content []byte) *yamlNode {
 }
 
 // walkServerless records the functions and the inclusions of a value at a key path. A function
-// that holds an inclusion anywhere, such as `events: ${file(./events.yml):orders}`, is recorded as
+// whose handler or events hold an inclusion, such as `events: ${file(./events.yml):orders}`, is recorded as
 // a mount named ServerlessDeferred+P instead of its routes, and the join step reads it again with
 // the included values in place.
 func walkServerless(sink serverlessSink, node *yamlNode, keyPath string, depth int) {
@@ -357,7 +357,8 @@ func walkServerless(sink serverlessSink, node *yamlNode, keyPath string, depth i
 		return
 	}
 	if serverlessFunctionLike(node) {
-		if node.holdsInclusion(0) {
+		// Only the handler and the events decide the routes, so only an inclusion there waits.
+		if node.get("handler").holdsInclusion(0) || node.get("events").holdsInclusion(0) {
 			sink.mount(Mount{Name: ServerlessDeferred + keyPath, Line: node.line, Import: MountLocal})
 			return
 		}
