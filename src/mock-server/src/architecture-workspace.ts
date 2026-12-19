@@ -1,10 +1,12 @@
 // The sample workspace of the Architecture page: everything that the website reads around
 // ArchitectureService, so that the page can be opened against the mock server.
 //
-// The workspace has one client and three repositories:
+// The workspace has one client and four repositories:
 // - `dockside` holds a saved graph of the made-up product in architecture-sample.ts from the start.
 // - `dockside-new` has no graph. An analysis draws the same product.
 // - `fieldnotes` has no graph. An analysis draws a small unrelated program.
+// - `notices` holds a saved graph of a small service that answers the one request of Dockside that
+//   Dockside itself does not answer, for the combined view of several repositories.
 // A fixture file adds a fourth repository, `fixture`, which holds the graph of that file.
 //
 // The workspace also answers what the page needs beside the graph: the clients, the repositories,
@@ -28,7 +30,7 @@ import { SignInMachineState, SignInService } from '@lgtm/api/signins';
 import { sampleArchitecture, type Account, type ArchitectureRepository } from './architecture.ts';
 import type { GraphFixture } from './architecture-fixture.ts';
 import type { GraphModel } from './architecture-graph.ts';
-import { docksideModel, fieldnotesModel } from './architecture-sample.ts';
+import { docksideModel, fieldnotesModel, noticesModel } from './architecture-sample.ts';
 
 export interface WorkspaceOptions {
   /** The milliseconds of one step of a job. 0 means that only `control.advance()` moves a job. */
@@ -46,6 +48,8 @@ export const architectureSample = {
   fresh: { id: 'dockside-new', name: 'Dockside copy (no graph yet)' },
   /** A repository without a graph, whose analysis draws a small unrelated program. */
   small: { id: 'fieldnotes', name: 'Fieldnotes (no graph yet)' },
+  /** A repository with a saved graph of a service that answers a request of `dockside`. */
+  notices: { id: 'notices', name: 'Notices (saved graph)' },
   /** The repository of a fixture file. It exists only when a fixture is given. */
   fixture: { id: 'fixture', name: 'Fixture graph' },
   /** The account that the agent can use on the client. */
@@ -93,6 +97,7 @@ export function architectureWorkspace(options: WorkspaceOptions = {}) {
     { ...sample.saved, model: docksideModel, saved: true },
     { ...sample.fresh, model: docksideModel },
     { ...sample.small, model: fieldnotesModel },
+    { ...sample.notices, model: noticesModel, saved: true },
     ...(options.fixture ? [{ ...sample.fixture, fixture: options.fixture }] : []),
   ].map((repository) => ({ ...repository, checkout: { place: { case: 'folderId', value: 'folder-' + repository.id } }, clientId: sample.client.id, clientName: sample.client.name }));
   const models = new Map<string, GraphModel>();

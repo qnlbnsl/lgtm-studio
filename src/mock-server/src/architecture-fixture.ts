@@ -95,6 +95,8 @@ export function fixtureGraph(fixture: GraphFixture, repositoryId: string, correc
     summary: () => summary,
     has: (itemId) => cards.has(itemId),
     files: () => Number((summary.info.counts as { files?: number } | undefined)?.files ?? 0),
+    // A fixture file holds boards and not the requests of its scan, so it joins no other repository.
+    webFacts: () => ({ requests: [], endpoints: [] }),
     board(itemId, page, hiddenKinds, hiddenStatuses) {
       const id = itemId || root;
       const pages = boards.get(id) ?? (id === root ? boards.get('') : undefined);

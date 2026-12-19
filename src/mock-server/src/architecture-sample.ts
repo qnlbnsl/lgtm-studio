@@ -5,6 +5,8 @@
 // its rows and approves the import. The model has nested areas, an area large enough to be grouped
 // into folders, a generated area of several hundred files, stores, externals, every status, four
 // flows and seven findings. `fieldnotesModel` is a small unrelated program with one process.
+// `noticesModel` is a small service of its own repository that answers the one request of Dockside
+// that no endpoint of Dockside answers, so that a combined view of the two has a link to draw.
 //
 // Nothing here describes a real repository.
 import { ArchitectureAreaKind as AreaKind, ArchitectureLinkKind as LinkKind, ArchitectureStatus as Status } from '@lgtm/api/architecture';
@@ -561,6 +563,33 @@ export function docksideModel(): GraphModel {
     { kind: 'unresolved_call', sentence: 'One request names an address that no handler answers.', count: 1, paths: ['web/src/lab/bulk-approve.tsx'] },
     { kind: 'unsupported_language', sentence: 'Two deployment files are in a language that the scan does not read.', count: 2, paths: ['ops/deploy/stack.hcl', 'ops/deploy/vars.hcl'] },
   ];
+  // Approval tells the supplier through a service that lives in another repository.
+  model.requests = [{ from: file('server/imports/approve.go'), method: 'POST', address: '${NOTICES_URL}/notices', line: 47 }];
+  return model;
+}
+
+/** A small service in a repository of its own: it tells a supplier by email what happened to the catalogue file. */
+export function noticesModel(): GraphModel {
+  const b = graphBuilder({ title: 'Notices', summary: 'A small service that tells a supplier by email what happened to the catalogue file.', branch: 'main' });
+  const { model } = b;
+  model.processes = [{ id: 'notices', label: 'Notices service', kind: 'server', entryPath: 'cmd/notices/main.go' }];
+  b.area('api', '', 'Notice requests', AreaKind.SERVICE, 'Takes a notice from another program and queues it.', { process: 'notices', path: 'api', entry: true });
+  b.file('api', 'cmd/notices/main.go', 'Service start', 'Starts the service and its routes.', 36, { entry: true });
+  b.symbol('cmd/notices/main.go', 'main', 'function', 9, 'Starts the service.', { entry: true });
+  b.file('api', 'api/notices.go', 'Notice handler', 'Checks a notice and queues it for sending.', 64);
+  b.symbol('api/notices.go', 'Accept', 'function', 18, 'Checks the notice and queues it.');
+  b.endpoint('api/notices.go', 'POST', '/notices', 18, 'Takes one notice for a supplier.');
+  b.area('mail', '', 'Mail sender', AreaKind.WORKER, 'Sends each queued notice as an email.', { process: 'notices', path: 'mail' });
+  b.file('mail', 'mail/send.go', 'Sender', 'Sends the queued notices one by one.', 58);
+  b.symbol('mail/send.go', 'SendQueued', 'function', 12, 'Sends every queued notice.');
+  b.store('mail', 'notice_queue', 'table', 'Notice queue', 'The notices that wait to be sent.');
+  b.external('smtp', 'Mail server', 'The mail server that delivers the email.');
+  b.link(sym('cmd/notices/main.go', 'main'), sym('api/notices.go', 'Accept'), LinkKind.CALL, { line: 21, label: 'Accept' });
+  b.link(sym('api/notices.go', 'Accept'), 't:notice_queue', LinkKind.STORE_WRITE, { line: 40, label: 'queues' });
+  b.link(sym('mail/send.go', 'SendQueued'), 't:notice_queue', LinkKind.STORE_READ, { line: 20, label: 'reads' });
+  b.link(sym('mail/send.go', 'SendQueued'), 'x:smtp', LinkKind.EXTERNAL, { line: 31, label: 'sends' });
+  model.entryPoints = [{ item: 'e:POST /notices', kind: 'endpoint' }];
+  model.tour = [{ item: 'a:api', title: 'Where notices arrive', note: 'Another program sends one request for each notice.' }];
   return model;
 }
 

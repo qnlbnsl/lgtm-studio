@@ -27,12 +27,13 @@
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import {
-  ArchitectureAnalysis as Analysis, ArchitectureCorrectionKind as CorrectionKind, ArchitectureFailureKind as FailureKind, ArchitectureItemKind as Kind, ArchitectureJobStage as Stage, ArchitectureJobState as JobState,
+  ArchitectureAnalysis as Analysis, ArchitectureBasis as Basis, ArchitectureCorrectionKind as CorrectionKind, ArchitectureFailureKind as FailureKind, ArchitectureItemKind as Kind, ArchitectureJobStage as Stage, ArchitectureJobState as JobState,
   ArchitectureService, type ArchitectureCorrection,
 } from '@lgtm/api/architecture';
 import { fixtureGraph, type GraphFixture } from './architecture-fixture.ts';
-import { buildGraph, MAX_FOCUSED_CARDS, type Correction, type GraphInfo, type GraphModel, type GraphReader } from './architecture-graph.ts';
+import { buildGraph, MAX_FOCUSED_CARDS, type Correction, type GraphInfo, type GraphModel, type GraphReader, type WebFacts } from './architecture-graph.ts';
 import { fieldnotesModel } from './architecture-sample.ts';
+import { requestSegments, route, score } from './web-address.ts';
 
 type Time = ReturnType<typeof timestampFromMs>;
 /** One analysis, in the fields of the generated ArchitectureJob. */
@@ -168,10 +169,12 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
       keep(repo, first.info().id, (corrections) => fixtureGraph(known.fixture!, repo.id, corrections));
     } else if (known.saved) {
       // The sample graph was saved two hours ago by a job with an agent, which also opened the conversation.
+      // The recent changes name only files that the repository's model holds.
+      const paths = new Set(repo.model().nodes.map((node) => node.path));
       saveGraph(repo, undefined, [
         { path: 'web/src/screens/import-review.tsx', change: 'changed' }, { path: 'server/imports/approve.go', change: 'changed' },
         { path: 'store/migrations/0002_queue.sql', change: 'added' },
-      ], Date.now() - 2 * 3_600_000);
+      ].filter((change) => paths.has(change.path)), Date.now() - 2 * 3_600_000);
     }
   }
 
@@ -467,6 +470,22 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         if (!saved) throw new ConnectError(req.graphId ? `The repository has no graph "${req.graphId}".` : 'The repository has no saved graph.', Code.NotFound);
         return out({ graph: saved.reader().summary() });
       },
+      getArchitectureSystem(req, ctx) {
+        needSession(ctx);
+        const ids = req.repositoryIds;
+        note('GetArchitectureSystem', ids.join(','));
+        if (ids.length < 2 || ids.length > 8 || new Set(ids).size !== ids.length || ids.some((id) => !id)) {
+          throw new ConnectError('Choose two to eight different repositories.', Code.InvalidArgument);
+        }
+        // The view only reads. A repository without a saved graph is named as missing, and nothing is analysed.
+        const parts = ids.map((id) => {
+          const repo = repoOf(id), saved = repo.graphs[0];
+          if (!saved) return { part: { repositoryId: id, name: repo.name, missing: true }, facts: undefined };
+          const board = saved.reader().board('', 0, [], []);
+          return { part: { repositoryId: id, name: repo.name, missing: false, board: board && { ...board, graphId: saved.id } }, facts: saved.reader().webFacts() };
+        });
+        return out({ system: { parts: parts.map((one) => one.part), links: systemLinks(parts) } });
+      },
       getArchitectureBoard(req, ctx) {
         needSession(ctx);
         note('GetArchitectureBoard', graphs.get(req.graphId)?.repo.id ?? '');
@@ -629,4 +648,45 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
   };
 }
 export type SampleArchitecture = ReturnType<typeof sampleArchitecture>;
+
+interface SystemLink {
+  fromRepositoryId: string; from: string; toRepositoryId: string; to: string; basis: Basis; label: string; connections: number;
+  calls: { path: string; line: number; method: string; address: string; endpoint: string; match: string }[];
+}
+
+/**
+ * Joins the unanswered requests of each repository with the endpoints of the others, as the Go server does. A request
+ * goes to the endpoint of the highest rank among the other repositories, and the repository named first wins a tie.
+ * Every such link is inferred, because no scan observed it.
+ */
+function systemLinks(parts: { part: { repositoryId: string }; facts: WebFacts | undefined }[]): SystemLink[] {
+  const links: SystemLink[] = [];
+  const index = new Map<string, SystemLink>();
+  parts.forEach((caller, from) => {
+    for (const request of caller.facts?.requests ?? []) {
+      const segments = requestSegments(request.address);
+      const method = request.method.toUpperCase();
+      let best: { at: number; endpoint: WebFacts['endpoints'][number]; quality: string; rank: number } | undefined;
+      parts.forEach((answerer, to) => {
+        if (to === from) return;
+        for (const endpoint of answerer.facts?.endpoints ?? []) {
+          const { quality, rank } = score(method, segments, route(endpoint.method, endpoint.address));
+          if (quality !== 'none' && rank > (best?.rank ?? -1)) best = { at: to, endpoint, quality, rank };
+        }
+      });
+      if (!best) continue;
+      const fromId = caller.part.repositoryId, toId = parts[best.at]!.part.repositoryId;
+      const key = [fromId, request.card, toId, best.endpoint.card].join('\u0000');
+      let link = index.get(key);
+      if (!link) {
+        link = { fromRepositoryId: fromId, from: request.card, toRepositoryId: toId, to: best.endpoint.card, basis: Basis.INFERRED, label: best.endpoint.label, connections: 0, calls: [] };
+        index.set(key, link);
+        links.push(link);
+      }
+      link.connections++;
+      if (link.calls.length < 20) link.calls.push({ path: request.path, line: request.line, method, address: request.address, endpoint: best.endpoint.item, match: best.quality });
+    }
+  });
+  return links;
+}
 export type { ArchitectureCorrection, GraphInfo };
