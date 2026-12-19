@@ -145,7 +145,8 @@ export async function cancelAnalysis(scope: SessionScope, jobId: string): Promis
 export async function saveCorrection(
   scope: SessionScope, repositoryId: string, correction: MessageInitShape<typeof ArchitectureCorrectionSchema>,
 ): Promise<ArchitectureCorrection | undefined> {
-  const intent = 'correct:' + JSON.stringify([repositoryId, correction.id, correction.kind, correction.itemId, correction.toItemId, correction.text, correction.status, correction.linkKind]);
+  const intent = 'correct:' + JSON.stringify([repositoryId, correction.id, correction.kind, correction.itemId, correction.toItemId, correction.text, correction.status, correction.linkKind,
+    correction.steps?.map((step) => step.itemId)]);
   const reply = await keyed(scope, intent, (options) => scope.clients.architecture.saveArchitectureCorrection({ repositoryId, correction }, options));
   forgetGraphs(scope);
   return reply.correction;

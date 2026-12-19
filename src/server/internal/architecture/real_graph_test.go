@@ -412,3 +412,72 @@ func TestADismissedFindingStaysApartUntilItSaysSomethingNew(t *testing.T) {
 		t.Fatalf("The finding about a grown file stayed dismissed: %v %d", back, count)
 	}
 }
+
+// TestASavedFlowIsDrawnOnEveryBuild follows Floorplan's saved flows: a person saves a traced path or
+// a walkthrough as a flow, the flow is listed after a refresh, and a step whose code is gone is left
+// out and counted.
+func TestASavedFlowIsDrawnOnEveryBuild(t *testing.T) {
+	f := newRealFixture(t)
+	refund := &linkv1.ArchitectureScanFile{Path: "server/orders/refund.go", Category: linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE,
+		Language: "go", Process: "server", Lines: 10, Bytes: 200, Hash: "refund"}
+	f.hub.set(func(h *fakeHub) { h.next = realScan("1111111111111111111111111111111111111111", refund) })
+	f.succeed(false)
+	save := func(title string, items ...string) (*lgtmv1.ArchitectureCorrection, error) {
+		correction := &lgtmv1.ArchitectureCorrection{Kind: lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_SAVE_FLOW, Text: title}
+		for i, item := range items {
+			correction.Steps = append(correction.Steps, &lgtmv1.ArchitectureSavedStep{ItemId: item, Note: fmt.Sprint("Step ", i+1, ".")})
+		}
+		if len(items) > 0 {
+			correction.ItemId = items[0]
+		}
+		saved, err := f.svc.SaveArchitectureCorrection(t.Context(), connect.NewRequest(&lgtmv1.SaveArchitectureCorrectionRequest{RepositoryId: f.repo, Correction: correction}))
+		if err != nil {
+			return nil, err
+		}
+		return saved.Msg.GetCorrection(), nil
+	}
+	if _, err := save("One step", "web/src/main.tsx"); code(err) != connect.CodeInvalidArgument {
+		t.Fatalf("A flow of one step was not refused: %v", err)
+	}
+	if _, err := save("", "web/src/main.tsx", "server/main.go"); code(err) != connect.CodeInvalidArgument {
+		t.Fatalf("A flow without a title was not refused: %v", err)
+	}
+	if _, err := save("Lost", "web/src/main.tsx", "server/nowhere.go"); err == nil {
+		t.Fatal("A flow through an unknown item was saved.")
+	}
+	saved, err := save("Refunding an order", "web/src/api/client.ts", "server/main.go", "server/orders/refund.go", "server/orders/store.go")
+	if err != nil || !saved.GetApplied() || saved.GetItemId() != "f:web/src/api/client.ts" || len(saved.GetSteps()) != 4 {
+		t.Fatalf("The flow was not saved: %v %v", saved, err)
+	}
+	flowOf := func() *lgtmv1.ArchitectureFlow {
+		summary, err := f.summary(f.repo, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, flow := range summary.GetFlows() {
+			if flow.GetCorrectionId() == saved.GetId() {
+				return flow
+			}
+		}
+		return nil
+	}
+	flow := flowOf()
+	if flow == nil || flow.GetOrigin() != "person" || flow.GetTitle() != "Refunding an order" || len(flow.GetSteps()) != 4 || flow.GetDroppedSteps() != 0 {
+		t.Fatalf("The saved flow is not drawn: %v", flow)
+	}
+	if step := flow.GetSteps()[1]; step.GetNote() != "Step 2." || !step.GetCrossesProcess() {
+		t.Fatalf("The second step lost its note or its crossing: %v", step)
+	}
+	// A refresh that keeps every file keeps the flow as it was.
+	f.hub.set(func(h *fakeHub) { h.next = realScan("2222222222222222222222222222222222222222", refund) })
+	f.succeed(true)
+	if again := flowOf(); again == nil || len(again.GetSteps()) != 4 {
+		t.Fatalf("The saved flow did not outlive a refresh: %v", again)
+	}
+	// The refund file is deleted, so its step is left out and counted.
+	f.hub.set(func(h *fakeHub) { h.next = realScan("3333333333333333333333333333333333333333") })
+	f.succeed(true)
+	if shorter := flowOf(); shorter == nil || len(shorter.GetSteps()) != 3 || shorter.GetDroppedSteps() != 1 || shorter.GetSteps()[2].GetItemId() != "f:server/orders/store.go" {
+		t.Fatalf("The step of the deleted file was not left out: %v", shorter)
+	}
+}

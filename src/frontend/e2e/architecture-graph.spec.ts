@@ -772,6 +772,82 @@ test('a path is traced between two items chosen in the list of flows, and it pla
   expect(site.control.jobs()).toEqual([]);
 });
 
+test('a traced path is saved as a flow that a reload keeps, and a saved flow can be removed', async ({ page, site }, info) => {
+  await page.goto(site.page(repository));
+  await expect(card(page, 'a:web')).toBeVisible();
+  await toolbar(page).getByRole('button', { name: 'Flows', ...exact }).click();
+  const form = page.getByRole('complementary', { name: 'Flows', ...exact }).getByRole('form', { name: 'Trace a path', ...exact });
+  await form.locator('input[type="search"]').first().fill('Import review screen');
+  await form.locator('.arch-hits .arch-row-main').filter({ hasText: 'Import review screen' }).first().click();
+  await form.locator('input[type="search"]').first().fill('handleApprove');
+  await form.locator('.arch-hits .arch-row-main').filter({ hasText: 'handleApprove' }).first().click();
+  await form.getByRole('button', { name: 'Trace the path', ...exact }).click();
+  const traced = page.getByRole('region', { name: 'Flow: Import review screen to handleApprove', ...exact });
+  await expect(traced).toContainText(/Step 1 of \d+/);
+  const count = Number((await traced.locator('.arch-guide-count').textContent())!.match(/of (\d+)/)![1]);
+
+  // Save as a flow offers the title of the path, which the person may change.
+  await unfold(traced);
+  await traced.getByRole('button', { name: 'Save as a flow', ...exact }).click();
+  const title = traced.getByRole('textbox', { name: 'Title of the flow', ...exact });
+  await expect(title).toHaveValue('Import review screen to handleApprove');
+  await expect(title).toBeFocused();
+  await title.fill('Approving an import, end to end');
+  await shot(page, info, 'save-flow');
+  await traced.getByRole('button', { name: 'Save', ...exact }).click();
+
+  const saved = page.getByRole('region', { name: 'Flow: Approving an import, end to end', ...exact });
+  await expect(saved).toContainText(`Step 1 of ${count}`);
+  expect(place(page).get('flow')).toMatch(/^saved:/);
+  await unfold(saved);
+  await expect(saved).toContainText('written by you');
+  await expect(saved.getByRole('button', { name: 'Save as a flow', ...exact })).toHaveCount(0);
+  // A reload finds the flow among the flows of the graph, with no new trace.
+  const traces = site.calls().filter((method) => method === 'TraceArchitecturePath').length;
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Flow: Approving an import, end to end', ...exact })).toContainText(`Step 1 of ${count}`);
+  expect(site.calls().filter((method) => method === 'TraceArchitecturePath')).toHaveLength(traces);
+  // The address may keep the list open. A press of Flows would then close it.
+  const flows = page.getByRole('complementary', { name: 'Flows', ...exact });
+  const openFlows = async () => {
+    const button = toolbar(page).getByRole('button', { name: 'Flows', ...exact });
+    await expect(button).toBeVisible();
+    if (await button.getAttribute('aria-pressed') !== 'true') await button.click();
+    await expect(flows).toBeVisible();
+  };
+  await openFlows();
+  await expect(flows).toContainText('Approving an import, end to end');
+
+  // A saved flow whose code is partly gone leaves those steps out and says so.
+  const flowId = place(page).get('flow')!;
+  await page.evaluate(async ({ server, repositoryId }) => {
+    const reply = await fetch(server + '/lgtm.v1.ArchitectureService/SaveArchitectureCorrection', {
+      method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', 'Lgtm-Request-Key': crypto.randomUUID() },
+      body: JSON.stringify({ repositoryId, correction: { kind: 'ARCHITECTURE_CORRECTION_KIND_SAVE_FLOW', itemId: 'a:web', text: 'Half gone',
+        steps: [{ itemId: 'a:web', note: 'Starts here.' }, { itemId: 'f:web/src/gone.tsx', note: 'Was here.' }, { itemId: 'a:server', note: 'Ends here.' }] } }),
+    });
+    if (!reply.ok) throw new Error(await reply.text());
+  }, { server: site.server, repositoryId: repository });
+  await page.reload();
+  await expect(page.getByRole('region', { name: /^Flow: / })).toBeVisible();
+  await openFlows();
+  await flows.getByText('Half gone', exact).click();
+  const halfPlayer = page.getByRole('region', { name: 'Flow: Half gone', ...exact });
+  await expect(halfPlayer).toContainText('Step 1 of 2');
+  await unfold(halfPlayer);
+  await expect(halfPlayer).toContainText('1 step was left out because its code is gone.');
+
+  // Remove this flow takes it out of the graph and closes the strip.
+  await page.goto(site.page(repository, query({ flow: flowId })));
+  const again = page.getByRole('region', { name: 'Flow: Approving an import, end to end', ...exact });
+  await unfold(again);
+  await again.getByRole('button', { name: 'Remove this flow', ...exact }).click();
+  await expect(again).toHaveCount(0);
+  await openFlows();
+  await expect(flows).toContainText('Half gone');
+  await expect(flows).not.toContainText('Approving an import, end to end');
+});
+
 test('a reload onto a file that the graph no longer holds shows the nearest board that still exists, and says so', async ({ page, site }) => {
   // The address names a file that is not in the graph. The page has shown nothing before, so it knows only the path.
   await page.goto(site.page(repository, query({ at: 'f:web/src/ui/forms/removed-field.tsx' })));

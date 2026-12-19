@@ -27,7 +27,7 @@
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import {
-  ArchitectureAnalysis as Analysis, ArchitectureFailureKind as FailureKind, ArchitectureItemKind as Kind, ArchitectureJobStage as Stage, ArchitectureJobState as JobState,
+  ArchitectureAnalysis as Analysis, ArchitectureCorrectionKind as CorrectionKind, ArchitectureFailureKind as FailureKind, ArchitectureItemKind as Kind, ArchitectureJobStage as Stage, ArchitectureJobState as JobState,
   ArchitectureService, type ArchitectureCorrection,
 } from '@lgtm/api/architecture';
 import { fixtureGraph, type GraphFixture } from './architecture-fixture.ts';
@@ -504,8 +504,12 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         if (bytes(given.text) > 2000) throw new ConnectError('The text of a correction holds at most 2,000 bytes.', Code.InvalidArgument);
         const at = given.id ? repo.corrections.findIndex((one) => one.id === given.id) : -1;
         if (given.id && at < 0) throw new ConnectError(`The repository has no correction "${given.id}".`, Code.NotFound);
+        if (given.kind === CorrectionKind.SAVE_FLOW && (!given.text.trim() || bytes(given.text) > 120 || given.steps.length < 2 || given.steps.length > 24)) {
+          throw new ConnectError('A saved flow needs a title of one line of at most 120 bytes and 2 to 24 steps.', Code.InvalidArgument);
+        }
         const correction: Correction = {
           id: given.id || `correction-${++serial}`, kind: given.kind, itemId: given.itemId, toItemId: given.toItemId, text: given.text, status: given.status, linkKind: given.linkKind,
+          ...(given.kind === CorrectionKind.SAVE_FLOW && { steps: given.steps.map((step) => ({ itemId: step.itemId, note: step.note })) }),
           createdAt: at >= 0 ? repo.corrections[at]!.createdAt : timestampFromMs(Date.now()), applied: false,
         };
         if (at >= 0) repo.corrections[at] = correction; else repo.corrections.push(correction);

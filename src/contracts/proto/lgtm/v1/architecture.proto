@@ -694,6 +694,10 @@ message ArchitectureFlow {
   repeated ArchitectureFlowStep steps = 4;
   // Who wrote the flow: `agent`, `traced` when the server followed observed connections, or `person`.
   string origin = 5;
+  // For a flow that a person saved, the correction that keeps it.
+  string correction_id = 6;
+  // For a flow that a person saved, how many of its steps point at code that is gone. They are left out.
+  uint32 dropped_steps = 7;
 }
 
 // ArchitectureEntryPoint is a place where a process starts or where work enters the system.
@@ -774,6 +778,10 @@ enum ArchitectureCorrectionKind {
   // id of the finding. The server keeps the id with a sign of what the finding says, so the finding
   // stays apart after every rebuild and returns when the same check finds something new about it.
   ARCHITECTURE_CORRECTION_KIND_DISMISS = 8;
+  // A flow that the person saved from a traced path or a walkthrough answer. item_id is its first
+  // step, text is its title, and steps hold its items in order with their notes. Each build draws
+  // it again, and a step whose code is gone is left out.
+  ARCHITECTURE_CORRECTION_KIND_SAVE_FLOW = 9;
 }
 
 // ArchitectureCorrection is one correction of the person. It belongs to the repository and applies
@@ -790,6 +798,15 @@ message ArchitectureCorrection {
   google.protobuf.Timestamp created_at = 8;
   // False when the newest graph no longer holds an item of the correction. It is kept and not applied.
   bool applied = 9;
+  // The steps of a saved flow, from 2 to 24.
+  repeated ArchitectureSavedStep steps = 10;
+}
+
+// ArchitectureSavedStep is one step of a flow that a person saved.
+message ArchitectureSavedStep {
+  string item_id = 1;
+  // What happens at this step. At most 400 bytes.
+  string note = 2;
 }
 
 // ArchitectureGraph is what a saved graph says about the whole repository.

@@ -106,11 +106,36 @@ func checkCorrection(reader graph.Reader, in *lgtmv1.ArchitectureCorrection) (*l
 			return nil, refuse(connect.CodeNotFound, "The newest graph has no such finding about this item.")
 		}
 		out.Text = graph.FindingKey(found)
+	case lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_SAVE_FLOW:
+		out.Text = cleanSentence(text, maxNameBytes)
+		if out.Text == "" || len(text) > maxNameBytes {
+			return nil, refuse(connect.CodeInvalidArgument, "A saved flow needs a title of one line of at most 120 bytes.")
+		}
+		steps := in.GetSteps()
+		if len(steps) < 2 || len(steps) > graph.MaxSavedSteps {
+			return nil, refuse(connect.CodeInvalidArgument, "A saved flow holds 2 to 24 steps.")
+		}
+		for _, step := range steps {
+			id, err := resolve(step.GetItemId())
+			if err != nil {
+				return nil, err
+			}
+			note := strings.TrimSpace(step.GetNote())
+			if len(note) > maxStepNoteBytes || !validText(note) {
+				return nil, refuse(connect.CodeInvalidArgument, "The note of a step is text of at most 400 bytes.")
+			}
+			out.Steps = append(out.Steps, &lgtmv1.ArchitectureSavedStep{ItemId: id, Note: note})
+		}
+		// The first step is the item of the correction, so the corrections of an item list it.
+		out.ItemId = out.Steps[0].GetItemId()
 	default:
 		return nil, errCorrection
 	}
 	return out, nil
 }
+
+// maxStepNoteBytes is the longest note of a step of a saved flow.
+const maxStepNoteBytes = 400
 
 // redraw builds the newest graph again after its corrections changed, stores its new description
 // and tells the watch. The corrections are already saved, so a failure here loses nothing.

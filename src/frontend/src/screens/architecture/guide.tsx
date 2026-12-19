@@ -55,6 +55,8 @@ interface StripProps {
   note?: ComponentChildren;
   /** How the step was reached, and its evidence. */
   more?: ComponentChildren;
+  /** Save as a flow, or Remove this flow. They stand with the way back. */
+  keep?: ComponentChildren;
 }
 
 /** Previous, the counter and next. */
@@ -73,7 +75,7 @@ function Pager({ index, total, onStep, counter }: Stepper & { counter: string })
  * A phone shows one line with the counter and the name of the step, and a button opens the rest.
  * The arrow keys step while the focus is inside the strip, and Escape closes it.
  */
-function Strip({ label, icon, stepper, counter, kind, name, beside, title, flag, action, lead, row, note, more }: StripProps) {
+function Strip({ label, icon, stepper, counter, kind, name, beside, title, flag, action, lead, row, note, more, keep }: StripProps) {
   const { index, total, onStep, onClose, onBack, compact, one, onOne } = stepper;
   const [open, setOpen] = useState(false);
   const details = useId();
@@ -111,7 +113,7 @@ function Strip({ label, icon, stepper, counter, kind, name, beside, title, flag,
         {beside}
         {note}
         {more}
-        {(action || back) && <div class="arch-actions">{action}{back}</div>}
+        {(action || back || keep) && <div class="arch-actions">{action}{keep}{back}</div>}
       </div>}
     </> : <>
       <div class="arch-guide-top">
@@ -119,7 +121,7 @@ function Strip({ label, icon, stepper, counter, kind, name, beside, title, flag,
         <div class="arch-guide-kind">{kind}</div>
         {action}
         <span class="arch-guide-gap" />
-        <div class="arch-guide-steps"><Pager {...stepper} counter={counter} />{back}{close}</div>
+        <div class="arch-guide-steps"><Pager {...stepper} counter={counter} />{keep}{back}{close}</div>
       </div>
       {lead}
       {row}
@@ -183,14 +185,55 @@ export function TourStrip({ stops, next, onItem, onFlow, ...stepper }: TourProps
       <Icon name="play" size={12} />{t('architecture.tour.play_flow', { title: next.title })}</button>} />;
 }
 
-interface FlowProps extends Stepper {
+/** How a strip keeps its steps as a flow of the graph, or lets go of a flow that the person saved. */
+interface Keeping {
+  /** Saves the steps as a flow under a title. Absent when the strip cannot be saved. */
+  onSave?: ((title: string) => void) | undefined;
+  /** Removes a flow that the person saved. */
+  onForget?: (() => void) | undefined;
+  /** True while a flow is saved or removed. */
+  saving?: boolean | undefined;
+}
+
+/** The longest title of a saved flow, as the server keeps it. */
+const SAVED_TITLE = 120;
+
+/**
+ * Save as a flow, or Remove this flow, for the top row of a strip, and the field for the title, which opens below the steps
+ * while the person names the flow. A saved flow whose code is partly gone says how many steps it left out.
+ */
+function useKeep({ title, onSave, onForget, saving = false, dropped = 0, compact = false }: Keeping & { title: string; dropped?: number | undefined; compact?: boolean | undefined }) {
+  const [text, setText] = useState<string | null>(null);
+  const ready = !!text?.trim() && !saving;
+  // A phone keeps these buttons to an icon with a name, so that the actions of the strip stay on one line.
+  const button = (icon: string, name: string, run: () => void) => <button type="button" class={cx('btn sm', compact && 'icon')} disabled={saving} onClick={run}
+    aria-label={compact ? name : undefined} title={compact ? name : undefined}><Icon name={icon} size={12} />{!compact && name}</button>;
+  const keep = (onSave || onForget) && <>
+    {onSave && text === null && button('pin', t('architecture.flow.save'), () => setText(title.slice(0, SAVED_TITLE)))}
+    {onForget && button('trash-2', t('architecture.flow.forget'), onForget)}
+  </>;
+  const form = (text !== null || dropped > 0) && <div class="arch-keep">
+    {dropped > 0 && <p class="arch-reach warn" role="note"><Icon name="triangle-alert" size={12} />{t('architecture.flow.dropped', { count: dropped })}</p>}
+    {onSave && text !== null && <form class="arch-save-flow" aria-label={t('architecture.flow.save')}
+      onSubmit={(e) => { e.preventDefault(); if (ready) { onSave(text.trim()); setText(null); } }}>
+      <input class="input" type="text" value={text} maxLength={SAVED_TITLE} aria-label={t('architecture.flow.save_title')} autoFocus
+        onInput={(e) => setText(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setText(null); } }} />
+      <button type="submit" class="btn sm primary" disabled={!ready}>{t('architecture.flow.save_button')}</button>
+      <button type="button" class="btn sm ghost" onClick={() => setText(null)}>{t('architecture.flow.save_cancel')}</button>
+    </form>}
+  </div>;
+  return { keep, form };
+}
+
+interface FlowProps extends Stepper, Keeping {
   flow: ArchitectureFlow;
   onItem: (id: string) => void;
   onOpenSource: (path: string, line: number) => void;
 }
 
 /** The player of one flow: the steps in order, and the current step in words with its evidence. */
-export function FlowStrip({ flow, onItem, onOpenSource, ...stepper }: FlowProps) {
+export function FlowStrip({ flow, onItem, onOpenSource, onSave, onForget, saving, ...stepper }: FlowProps) {
+  const { keep, form } = useKeep({ title: flow.title, onSave, onForget, saving, dropped: flow.droppedSteps, compact: stepper.compact });
   const index = stepIn(stepper.index, flow.steps.length);
   const step = flow.steps[index];
   if (!step) return null;
@@ -210,10 +253,11 @@ export function FlowStrip({ flow, onItem, onOpenSource, ...stepper }: FlowProps)
       {crossing && <p class="arch-cross"><Icon name="arrow-right-from-line" size={12} />{crossing}</p>}
       <p class={cx('arch-reach', reach.tone)}>{reach.text}</p>
       <EvidenceList evidence={step.evidence} onOpenSource={onOpenSource} />
-    </>} />;
+      {form}
+    </>} keep={keep} />;
 }
 
-interface AnswerProps extends Stepper {
+interface AnswerProps extends Stepper, Keeping {
   answer: ArchitectureAnswer;
   /** The last answers, newest first, so that the person can show an earlier one again. */
   answers: readonly ArchitectureAnswer[];
@@ -246,7 +290,8 @@ export const answerName = (answer: ArchitectureAnswer): string => answer.title |
  * current item with its note. The whole text and the whole list open in a panel beside the board, so that a long
  * answer never takes the height of the board.
  */
-export function AnswerStrip({ answer, answers, labels, whole, onWhole, onAnswer, onItem, onFollowUp, ...stepper }: AnswerProps) {
+export function AnswerStrip({ answer, answers, labels, whole, onWhole, onAnswer, onItem, onFollowUp, onSave, saving, ...stepper }: AnswerProps) {
+  const { keep, form } = useKeep({ title: answerName(answer), onSave, saving, compact: stepper.compact });
   const index = stepIn(stepper.index, answer.items.length);
   const steps = answer.walkthrough ? stepper : { ...stepper, total: 1 };
   const item = answer.walkthrough ? answer.items[index] : undefined;
@@ -266,7 +311,10 @@ export function AnswerStrip({ answer, answers, labels, whole, onWhole, onAnswer,
       chips={answer.items.map((one) => ({ name: nameOf(one.itemId) }))} />}
     name={item && <button type="button" class="link" onClick={() => onItem(item.itemId)}>{nameOf(item.itemId)}</button>}
     note={item?.note && <p class="arch-guide-note">{item.note}</p>}
-    more={answer.followUps.length > 0 && <FollowUps answer={answer} onFollowUp={onFollowUp} />} />;
+    more={(answer.followUps.length > 0 || form) && <>
+      {answer.followUps.length > 0 && <FollowUps answer={answer} onFollowUp={onFollowUp} />}
+      {form}
+    </>} keep={keep} />;
 }
 
 interface WholeAnswerProps {

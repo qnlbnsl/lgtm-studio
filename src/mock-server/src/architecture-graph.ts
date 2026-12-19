@@ -119,9 +119,11 @@ export interface Neighbor { card: Card; parts: LinkPart[]; basis: Basis; crosses
 export interface Correction {
   id: string; kind: CorrectionKind; itemId: string; toItemId: string; text: string; status: Status; linkKind: LinkKind;
   createdAt?: ReturnType<typeof timestampFromMs>; applied: boolean;
+  /** The steps of a saved flow. */
+  steps?: { itemId: string; note: string }[];
 }
 export interface FlowStep { itemId: string; note: string; basis: Basis; linkKind: LinkKind; crossesProcess: boolean; evidence: Evidence[]; label: string; process: string }
-export interface Flow { id: string; title: string; description: string; steps: FlowStep[]; origin: string }
+export interface Flow { id: string; title: string; description: string; steps: FlowStep[]; origin: string; correctionId?: string; droppedSteps?: number }
 export interface Finding { id: string; kind: string; severity: number; title: string; detail: string; itemIds: string[]; evidence: Evidence[]; dismissed?: boolean; dismissalId?: string }
 export interface Item {
   card: Card; details: string; breadcrumbs: Crumb[]; evidence: Evidence[]; usedBy: Neighbor[]; uses: Neighbor[];
@@ -267,9 +269,11 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
         break;
       // A dismissal is applied below, once the findings are known. The mock keeps the finding's id as its key.
       case CorrectionKind.DISMISS: ok = model.findings.some((finding) => finding.id === correction.text && finding.items.includes(item.id)); break;
+      // A saved flow is drawn below, once the steps can be built. It needs two steps whose items exist.
+      case CorrectionKind.SAVE_FLOW: ok = (correction.steps ?? []).filter((step) => nodes.has(step.itemId)).length >= 2; break;
       default: ok = false;
     }
-    if (ok && item && correction.kind !== CorrectionKind.HIDE_LINK && correction.kind !== CorrectionKind.DISMISS) item.corrected = true;
+    if (ok && item && ![CorrectionKind.HIDE_LINK, CorrectionKind.DISMISS, CorrectionKind.SAVE_FLOW].includes(correction.kind)) item.corrected = true;
     return { ...correction, applied: ok };
   });
 
@@ -416,6 +420,13 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
   };
   const isStore = (node: Node) => node.kind === Kind.STORE;
   const flows = model.flows.map((flow): Flow => ({ id: flow.id, title: flow.title, description: flow.description, origin: flow.origin, steps: stepsOf(flow.steps) }));
+  // The flows that the person saved follow those of the plan. A step whose item is gone is left out and counted.
+  for (const c of applied) {
+    if (!c.applied || c.kind !== CorrectionKind.SAVE_FLOW) continue;
+    const saved = c.steps ?? [];
+    const steps = stepsOf(saved.map((step) => ({ item: step.itemId, note: step.note })));
+    flows.push({ id: `saved:${c.id}`, title: c.text, description: '', origin: 'person', steps, correctionId: c.id, droppedSteps: saved.length - steps.length });
+  }
 
   // The walkthrough of a screen, as the server draws it: the screen, its first request, the code that
   // answers it, and the data or outside service where the request ends.

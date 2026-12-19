@@ -175,6 +175,7 @@ function correctionText(c: ArchitectureCorrection, nameOf: (id: string) => strin
     case ArchitectureCorrectionKind.HIDE_LINK: return t('architecture.corrections.hide_link', values);
     case ArchitectureCorrectionKind.NOTE: return t('architecture.corrections.note', values);
     case ArchitectureCorrectionKind.DISMISS: return t('architecture.corrections.dismiss', values);
+    case ArchitectureCorrectionKind.SAVE_FLOW: return t('architecture.corrections.save_flow', values);
     default: return t('architecture.corrections.other', values);
   }
 }

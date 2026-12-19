@@ -1740,6 +1740,20 @@ export declare type ArchitectureFlow = Message<"lgtm.v1.ArchitectureFlow"> & {
    * @generated from field: string origin = 5;
    */
   origin: string;
+
+  /**
+   * For a flow that a person saved, the correction that keeps it.
+   *
+   * @generated from field: string correction_id = 6;
+   */
+  correctionId: string;
+
+  /**
+   * For a flow that a person saved, how many of its steps point at code that is gone. They are left out.
+   *
+   * @generated from field: uint32 dropped_steps = 7;
+   */
+  droppedSteps: number;
 };
 
 /**
@@ -2004,6 +2018,13 @@ export declare type ArchitectureCorrection = Message<"lgtm.v1.ArchitectureCorrec
    * @generated from field: bool applied = 9;
    */
   applied: boolean;
+
+  /**
+   * The steps of a saved flow, from 2 to 24.
+   *
+   * @generated from field: repeated lgtm.v1.ArchitectureSavedStep steps = 10;
+   */
+  steps: ArchitectureSavedStep[];
 };
 
 /**
@@ -2011,6 +2032,31 @@ export declare type ArchitectureCorrection = Message<"lgtm.v1.ArchitectureCorrec
  * Use `create(ArchitectureCorrectionSchema)` to create a new message.
  */
 export declare const ArchitectureCorrectionSchema: GenMessage<ArchitectureCorrection>;
+
+/**
+ * ArchitectureSavedStep is one step of a flow that a person saved.
+ *
+ * @generated from message lgtm.v1.ArchitectureSavedStep
+ */
+export declare type ArchitectureSavedStep = Message<"lgtm.v1.ArchitectureSavedStep"> & {
+  /**
+   * @generated from field: string item_id = 1;
+   */
+  itemId: string;
+
+  /**
+   * What happens at this step. At most 400 bytes.
+   *
+   * @generated from field: string note = 2;
+   */
+  note: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureSavedStep.
+ * Use `create(ArchitectureSavedStepSchema)` to create a new message.
+ */
+export declare const ArchitectureSavedStepSchema: GenMessage<ArchitectureSavedStep>;
 
 /**
  * ArchitectureGraph is what a saved graph says about the whole repository.
@@ -3769,6 +3815,15 @@ export enum ArchitectureCorrectionKind {
    * @generated from enum value: ARCHITECTURE_CORRECTION_KIND_DISMISS = 8;
    */
   DISMISS = 8,
+
+  /**
+   * A flow that the person saved from a traced path or a walkthrough answer. item_id is its first
+   * step, text is its title, and steps hold its items in order with their notes. Each build draws
+   * it again, and a step whose code is gone is left out.
+   *
+   * @generated from enum value: ARCHITECTURE_CORRECTION_KIND_SAVE_FLOW = 9;
+   */
+  SAVE_FLOW = 9,
 }
 
 /**

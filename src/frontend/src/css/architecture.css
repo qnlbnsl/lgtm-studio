@@ -203,3 +203,9 @@ body:has(.studio-launch) .arch-ask {
   .arch-start { padding: var(--space-4) var(--space-4) 88px; }
   .arch-ask-row > svg { display: none; }
 }
+
+/* Keeping the steps of a strip as a flow of the graph. */
+.arch-keep { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.arch-keep > .arch-reach { flex-basis: 100%; display: inline-flex; align-items: center; gap: 6px; }
+.arch-save-flow { display: flex; flex: 1 1 auto; flex-wrap: nowrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.arch-save-flow .input { flex: 1 1 220px; min-width: 0; max-width: 420px; }

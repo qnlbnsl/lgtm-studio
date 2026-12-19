@@ -605,6 +605,12 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
   };
   const correct = (correction: CorrectionDraft) => changed(saveCorrection(scope, repositoryId, correction));
   const uncorrect = (id: string) => changed(removeCorrection(scope, repositoryId, id));
+  // A traced path, the walkthrough of a screen or a walkthrough answer is kept as a flow of the graph, and the strip plays it.
+  const saveFlow = (title: string, steps: readonly { itemId: string; note: string }[]) => changed(saveCorrection(scope, repositoryId, {
+    kind: ArchitectureCorrectionKind.SAVE_FLOW, itemId: steps[0]!.itemId, text: title, steps: steps.map((s) => ({ itemId: s.itemId, note: s.note })),
+  }).then((saved) => {
+    if (saved && alive.current) setPlace((p) => ({ ...p, flow: 'saved:' + saved.id, answer: '', traceFrom: '', traceTo: '' }));
+  }));
   const [exporting, setExporting] = useState(false);
   const exportAs = (format: ArchitectureExportFormat, fallback: string) => {
     setExporting(true);
@@ -711,10 +717,13 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
     </p>}
     {kind === 'tour' && <TourStrip stops={tour} onItem={(id) => void showItem(id, true)} onFlow={(id) => play(id)} {...stepper}
       next={graph?.flows.find((f) => f.steps.some((one) => one.crossesProcess)) ?? graph?.flows[0]} />}
-    {kind === 'flow' && <FlowStrip flow={flow!} onItem={(id) => void showItem(id, true)} onOpenSource={openSource} {...stepper} />}
+    {kind === 'flow' && <FlowStrip flow={flow!} onItem={(id) => void showItem(id, true)} onOpenSource={openSource} saving={saving} {...stepper}
+      onSave={flow!.origin === 'traced' || flow!.origin === 'screen' ? (title) => saveFlow(title, flow!.steps) : undefined}
+      onForget={flow!.correctionId ? () => { uncorrect(flow!.correctionId); close(); } : undefined} />}
     {kind === 'answer' && <AnswerStrip answer={answer!} answers={answers} labels={labels} whole={place.list === WHOLE_ANSWER}
       onWhole={() => openList(WHOLE_ANSWER)} onAnswer={(id) => setPlace((p) => lead(p, { answer: id }))} onItem={(id) => void showItem(id, true)}
-      onFollowUp={(question) => void ask(question)} {...stepper} />}
+      onFollowUp={(question) => void ask(question)} saving={saving} {...stepper}
+      onSave={answer!.walkthrough && answer!.items.length >= 2 ? (title) => saveFlow(title, answer!.items) : undefined} />}
     {!kind && place.flow === TRACED && <NoteStrip busy={traced.busy} onClose={close} onBack={back}
       text={traced.busy || traced.key !== traceKey ? t('architecture.trace.tracing') : traced.error || t('architecture.trace.no_path', {
         from: memory.names.get(place.traceFrom) ?? place.traceFrom, to: memory.names.get(place.traceTo) ?? place.traceTo })} />}
