@@ -226,6 +226,9 @@ type jobRow struct {
 	blueprint                        bool
 	specification, specificationPath string
 	change                           string
+	// review marks a blueprint job that reviews the version reviewBlueprintID of the blueprint.
+	review            bool
+	reviewBlueprintID string
 }
 
 func (j jobRow) running() bool {
@@ -273,7 +276,7 @@ const jobColumns = `id, repository_id, state, stage, folder_id, machine_id, mach
     plan_accepted, planning_started_at, turns_ended, nudged, base_graph_id, analysis, incomplete_sentence, retry,
     plan_refusals, last_refusal, descriptions_done, descriptions_required, describe_rounds,
     describe_stalls, describe_done_at_round, describing_started_at, describing, turn_outcome, tools_refused,
-    refused_tool, scan_graph_id, blueprint, specification, specification_path, change_request`
+    refused_tool, scan_graph_id, blueprint, specification, specification_path, change_request, review, review_blueprint_id`
 
 // keptScanTest is true for a job whose scan a retry can reuse: its own copy, or that of the graph
 // that holds the same scan, while that graph still keeps it.
@@ -293,7 +296,7 @@ func scanJob(row pgx.Row) (jobRow, error) {
 		&j.turnsEnded, &j.nudged, &j.baseGraphID, &analysis, &j.incompleteSentence, &j.retry,
 		&j.planRefusals, &j.lastRefusal, &j.descriptionsDone, &j.descriptionsNeeded, &j.describeRounds,
 		&j.describeStalls, &j.describeDoneAtRound, &j.describingStartedAt, &describing, &outcome, &j.toolsRefused,
-		&j.refusedTool, &j.scanGraphID, &j.blueprint, &j.specification, &j.specificationPath, &j.change)
+		&j.refusedTool, &j.scanGraphID, &j.blueprint, &j.specification, &j.specificationPath, &j.change, &j.review, &j.reviewBlueprintID)
 	if err != nil {
 		return jobRow{}, err
 	}
@@ -348,14 +351,14 @@ func insertJob(ctx context.Context, tx *store.Tx, j jobRow) error {
 INSERT INTO architecture_jobs (id, repository_id, state, stage, folder_id, machine_id, machine_name, checkout_path,
     use_agent, refresh, harness, sign_in_id, model_id, effort_id, activity, started_at, updated_at, owner, lease_until,
     base_graph_id, cost_open, retry, revision, files_done, files_total, files_reused, graph_id, scan_started, describing,
-    plan_accepted, blueprint, specification, specification_path, change_request)
+    plan_accepted, blueprint, specification, specification_path, change_request, review, review_blueprint_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23,
-    $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34)`,
+    $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36)`,
 		j.id, j.repositoryID, int32(j.state), storedStage(j.stage), j.folderID, j.machineID, j.machineName, j.checkoutPath,
 		j.useAgent, j.refresh, j.harness, j.signInID, j.modelID, j.effortID, j.activity, j.startedAt, j.updatedAt,
 		j.owner, j.leaseUntil, j.baseGraphID, j.costOpen, j.retry, j.revision, j.filesDone, j.filesTotal, j.filesReused,
 		j.graphID, j.scanStarted, j.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING, j.planAccepted,
-		j.blueprint, j.specification, j.specificationPath, j.change)
+		j.blueprint, j.specification, j.specificationPath, j.change, j.review, j.reviewBlueprintID)
 	return err
 }
 
@@ -405,7 +408,7 @@ func jobView(j jobRow) *lgtmv1.ArchitectureJob {
 		Failure: j.failure, FailureSentence: j.failureSentence, GraphId: j.graphID, Warnings: j.warnings,
 		Revision: j.revision, Analysis: j.analysis, IncompleteSentence: j.incompleteSentence,
 		DescriptionsDone: clamp32(j.descriptionsDone), DescriptionsRequired: clamp32(j.descriptionsNeeded), Retry: j.retry,
-		Blueprint: j.blueprint,
+		Blueprint: j.blueprint, Review: j.review,
 		// An ended job that kept its scan, or whose graph lacks descriptions, can run its agent again.
 		RetryAvailable: !j.running() && j.useAgent && !j.blueprint && (j.hasScan ||
 			j.analysis == lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_PARTIAL && j.graphID != ""),

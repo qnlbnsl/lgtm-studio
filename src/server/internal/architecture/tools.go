@@ -96,12 +96,12 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		return toolRefusal(toolNotYours)
 	}
 	if repo.chatID == "" {
-		if request.GetSubmitPlan() != nil {
+		if request.GetSubmitPlan() != nil || request.GetSubmitReview() != nil {
 			return toolText(toolCancelled, false)
 		}
 		return toolText(toolNoGraph, false)
 	}
-	if request.GetSubmitPlan() != nil || request.GetAnswer() != nil {
+	if request.GetSubmitPlan() != nil || request.GetAnswer() != nil || request.GetSubmitReview() != nil {
 		repo, err = lockRepo(ctx, tx, repo.repositoryID)
 		if err != nil {
 			return nil, err
@@ -110,9 +110,26 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 			return toolRefusal(toolNotYours)
 		}
 	}
-	// The agent of a blueprint reads the specification only, so it may submit its plan and nothing else.
+	// The agent of a blueprint reads the specification only, so it may submit its plan and nothing
+	// else. The agent of a review reads the blueprint and its specification only, so it may submit
+	// its review and nothing else. Neither ever reads the checkout.
 	if job, running, err := runningJob(ctx, tx, repo.repositoryID); err != nil {
 		return nil, err
+	} else if running && job.review {
+		draft := request.GetSubmitReview()
+		if draft == nil {
+			return toolText(toolReviewOnly, false)
+		}
+		if proto.Size(draft) > maxPlanBytes {
+			return toolText(toolBadPlan, false)
+		}
+		if repo.discardPlans {
+			return toolText(toolCancelled, false)
+		}
+		if job, err = readJob(ctx, tx, job.id, true); err != nil {
+			return nil, err
+		}
+		return s.toolSubmitReview(ctx, tx, repo, job, draft)
 	} else if running && job.blueprint {
 		if request.GetSubmitPlan() == nil {
 			return toolText(toolBlueprintOnly, false)
@@ -147,6 +164,8 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		return s.toolAnswer(ctx, tx, repo, action.Answer)
 	case *linkv1.ArchitectureToolRequest_Describe:
 		return s.toolDescribe(ctx, tx, repo, action.Describe)
+	case *linkv1.ArchitectureToolRequest_SubmitReview:
+		return toolText(toolNoReview, false)
 	}
 	return toolRefusal(toolNoTool)
 }

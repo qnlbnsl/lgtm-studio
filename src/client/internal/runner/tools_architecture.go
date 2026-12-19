@@ -17,7 +17,7 @@ import (
 )
 
 // The owner decided on 2026-12-15 that Architecture owns a dedicated agent. It is a global chat
-// with the tool set AGENT_TOOL_SET_ARCHITECTURE and nothing else. It has eight tools. The server
+// with the tool set AGENT_TOOL_SET_ARCHITECTURE and nothing else. It has ten tools. The server
 // answers all of them from the scan and the saved graph. The agent has no folder of the checkout,
 // so it cannot run repository code or read an untracked file. For architecture_read_source the
 // server returns a grant, and the client reads the lines itself (architecture_source.go).
@@ -25,7 +25,9 @@ import (
 // The modes do not differ here. In every mode the agent runs on the client that holds the
 // checkout, and that client reads the source lines.
 
-// The names of the nine tools of the dedicated Architecture agent.
+// The names of the ten tools of the dedicated Architecture agent. Since 2026-12-18 the agent of a
+// design review submits its findings with architecture_submit_review; the server takes that tool
+// only from the agent of a running review, and refuses every other tool to that agent.
 const (
 	architectureOverviewTool   = "architecture_overview"
 	architectureFindTool       = "architecture_find"
@@ -36,6 +38,7 @@ const (
 	architectureSubmitPlanTool = "architecture_submit_plan"
 	architectureAnswerTool     = "architecture_answer"
 	architectureDescribeTool   = "architecture_describe"
+	architectureReviewTool     = "architecture_submit_review"
 )
 
 // The names of the three map tools of a lead, a team lead and a builder. Since 2026-12-18 these
@@ -101,7 +104,7 @@ const architectureDescribeBatch = 40
 var architectureToolNames = []string{
 	architectureOverviewTool, architectureFindTool, architectureShowTool, architecturePathTool,
 	architectureFilesTool, architectureReadSourceTool, architectureSubmitPlanTool, architectureDescribeTool,
-	architectureAnswerTool,
+	architectureAnswerTool, architectureReviewTool,
 }
 
 // architectureLookups maps the five reading tools to the kind of their lookup.
@@ -157,7 +160,7 @@ func architectureEnumWords(enum protoreflect.EnumDescriptor) []string {
 	return words
 }
 
-// architectureToolDefinitions returns the schemas of the nine tools. str and object are the
+// architectureToolDefinitions returns the schemas of the ten tools. str and object are the
 // helpers of toolDefinitions. The model reads the descriptions, so each says what the tool
 // returns and where its limits are.
 func architectureToolDefinitions(str func(string) map[string]any,
@@ -220,6 +223,14 @@ func architectureToolDefinitions(str func(string) map[string]any,
 		"summary":   text(400, "One sentence on what it does."),
 		"technical": text(400, "One sentence in developer terms on how it works. It may name identifiers, and it may not repeat the summary."),
 	}, "item", "label")
+	finding := (&webv1.ArchitectureReviewFinding{}).ProtoReflect().Descriptor().Fields()
+	reviewFinding := record(map[string]any{
+		"kind":       words(finding.ByName("kind").Enum(), "What the finding says about the blueprint."),
+		"item_id":    text(64, "The area identifier of the planned part that the finding is about. A missing part names the planned part that would hold it or call it."),
+		"to_item_id": text(64, "For a risky dependency only: the area identifier of the planned part on the other end."),
+		"title":      text(120, "A short title of a few words."),
+		"detail":     text(600, "Why the finding matters, in one or two sentences."),
+	}, "kind", "item_id", "title", "detail")
 	answerItem := record(map[string]any{
 		"item_id": text(architecturePathLimit, "The identifier of an item of the graph, as architecture_find or architecture_show returns it."),
 		"note":    text(400, "What the item does in the answer."),
@@ -331,6 +342,14 @@ func architectureToolDefinitions(str func(string) map[string]any,
 					"items":       map[string]any{"type": "string", "minLength": 1, "maxLength": architectureFollowUp},
 					"description": "Two or three questions that the person may ask next, each at most 200 bytes."},
 			}, "text", "title", "items", "follow_ups")},
+		{architectureReviewTool, object("Submit the design review of a blueprint, during a review only. LGTM Studio checks "+
+			"that every finding names a planned part of the reviewed blueprint by its area identifier, and shows the findings "+
+			"on the planned cards. The answer says that the review was accepted, or it lists each problem by its field, so that "+
+			"you can correct the review and submit it again. Send the whole review each time.",
+			map[string]any{
+				"summary":  text(1000, "The verdict on the blueprint in one to three sentences."),
+				"findings": list(40, reviewFinding, "The findings, at most 40, the most important first. Empty when the blueprint is sound."),
+			}, "summary")},
 	}
 }
 
@@ -378,6 +397,25 @@ func architectureToolRequest(name string, raw json.RawMessage) (*linkv1.CallTool
 		}
 		return architectureRequest(&linkv1.ArchitectureToolRequest{
 			Action: &linkv1.ArchitectureToolRequest_SubmitPlan{SubmitPlan: plan}}), ""
+	}
+	if name == architectureReviewTool {
+		review := &webv1.ArchitectureReviewDraft{}
+		normal, refusal := architectureMessageJSON(arguments, review.ProtoReflect().Descriptor(), "")
+		if refusal != "" {
+			return nil, strings.Replace(refusal, "The plan has", "The review has", 1)
+		}
+		encoded, err := json.Marshal(normal)
+		if err != nil {
+			return nil, "The review could not be read."
+		}
+		if err := protojson.Unmarshal(encoded, review); err != nil {
+			return nil, "The review could not be read: " + architectureDecodeError(err)
+		}
+		if strings.TrimSpace(review.GetSummary()) == "" {
+			return nil, "The field summary of the review is required."
+		}
+		return architectureRequest(&linkv1.ArchitectureToolRequest{
+			Action: &linkv1.ArchitectureToolRequest_SubmitReview{SubmitReview: review}}), ""
 	}
 	if name == architectureDescribeTool {
 		batch := &linkv1.ArchitectureDescriptionBatch{}
@@ -778,9 +816,12 @@ func architectureEnumJSON(value any, enum protoreflect.EnumDescriptor, place str
 // server's text as it is. A plan that was not accepted is an error, so that the agent corrects it.
 func architectureResult(request *linkv1.ArchitectureToolRequest, result *linkv1.ArchitectureToolResult) map[string]any {
 	text := result.GetText()
-	if request.GetSubmitPlan() != nil && !result.GetAccepted() {
+	if (request.GetSubmitPlan() != nil || request.GetSubmitReview() != nil) && !result.GetAccepted() {
 		if strings.TrimSpace(text) == "" {
 			text = "The plan was not accepted."
+			if request.GetSubmitReview() != nil {
+				text = "The review was not accepted."
+			}
 		}
 		return toolError(text)
 	}

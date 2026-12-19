@@ -72,6 +72,10 @@ service ArchitectureService {
   // UndoArchitectureBlueprint removes the newest version of the blueprint, so that the version
   // before it is the blueprint again. A blueprint with one version refuses the call.
   rpc UndoArchitectureBlueprint(UndoArchitectureBlueprintRequest) returns (UndoArchitectureBlueprintResponse);
+  // StartArchitectureReview starts the one job of a repository that reviews the newest version of
+  // its blueprint. The agent reads that version and its specification, never the checkout. While
+  // another job runs, the call is refused.
+  rpc StartArchitectureReview(StartArchitectureReviewRequest) returns (StartArchitectureReviewResponse);
 }
 
 // ArchitectureJobState is where a job stands.
@@ -309,6 +313,9 @@ message ArchitectureJob {
   bool retry = 34;
   // True when the job plans a blueprint from a specification and scans nothing.
   bool blueprint = 35;
+  // True when the job reviews a version of the blueprint. A review is also a blueprint job,
+  // because it scans nothing.
+  bool review = 36;
 }
 
 // ArchitectureCounts are the sizes of a graph.
@@ -504,6 +511,80 @@ message ArchitectureBlueprint {
   string change = 4;
   // True when an earlier version is kept, so that Undo can go back to it.
   bool undo_available = 5;
+  // The design review to show with the blueprint: the review of the newest version when one
+  // exists, and the newest review otherwise. Absent when the blueprint has none.
+  ArchitectureReview review = 6;
+}
+
+// ArchitectureReviewFindingKind is what a finding of a design review says about a blueprint.
+enum ArchitectureReviewFindingKind {
+  ARCHITECTURE_REVIEW_FINDING_KIND_UNSPECIFIED = 0;
+  // A responsibility that the specification needs and that no planned part holds.
+  ARCHITECTURE_REVIEW_FINDING_KIND_MISSING_PART = 1;
+  // A planned part whose responsibility is vague or overlaps another part.
+  ARCHITECTURE_REVIEW_FINDING_KIND_UNCLEAR_RESPONSIBILITY = 2;
+  // A planned link, or a missing one, that couples two parts too tightly or fails as one point.
+  ARCHITECTURE_REVIEW_FINDING_KIND_RISKY_DEPENDENCY = 3;
+  // A requirement of the specification that the blueprint does not meet.
+  ARCHITECTURE_REVIEW_FINDING_KIND_SPECIFICATION_GAP = 4;
+}
+
+// ArchitectureReviewFinding is one finding of a design review, tied to a planned part.
+message ArchitectureReviewFinding {
+  ArchitectureReviewFindingKind kind = 1;
+  // The planned part that the finding is about: the identifier of an area of the reviewed
+  // version. A missing part names the planned part that would hold it or call it. The server
+  // saves it as the identifier of the card, such as a:orders.
+  string item_id = 2;
+  // The planned part on the other end of a risky dependency. Empty for the other kinds.
+  string to_item_id = 3;
+  // A short title of at most 120 bytes.
+  string title = 4;
+  // Why it matters, in one or two sentences of at most 600 bytes.
+  string detail = 5;
+  // The names of the two parts in the reviewed version. The server fills them in.
+  string item_label = 6;
+  string to_item_label = 7;
+}
+
+// ArchitectureReviewDraft is what the agent of a review submits with architecture_submit_review.
+message ArchitectureReviewDraft {
+  // The verdict on the blueprint in one to three sentences, at most 1,000 bytes.
+  string summary = 1;
+  // At most 40 findings, the most important first. None when the blueprint is sound.
+  repeated ArchitectureReviewFinding findings = 2;
+}
+
+// ArchitectureReview is a saved design review of one version of a blueprint.
+message ArchitectureReview {
+  // The version that the review read: its graph identifier and its number.
+  string blueprint_id = 1;
+  uint32 version = 2;
+  // True when the blueprint has another newest version than the one that the review read.
+  bool stale = 3;
+  string summary = 4;
+  repeated ArchitectureReviewFinding findings = 5;
+  google.protobuf.Timestamp created_at = 6;
+  string job_id = 7;
+}
+
+message StartArchitectureReviewRequest {
+  string repository_id = 1;
+  // A saved folder of the repository. Its client runs the dedicated agent, which reads the
+  // blueprint and its specification only and never the checkout.
+  CheckoutRef checkout = 2;
+  // The account of the agent, on the client of the checkout. Required.
+  string harness = 3;
+  string sign_in_id = 4;
+  string model_id = 5;
+  string effort_id = 6;
+  // The version of the blueprint that the person sees. The call is refused when the blueprint has
+  // another newest version.
+  uint32 version = 7;
+}
+
+message StartArchitectureReviewResponse {
+  ArchitectureJob job = 1;
 }
 
 message StartArchitectureBlueprintRequest {
