@@ -381,6 +381,35 @@ func TestPlainPHPPagesAnswerAtTheirAddress(t *testing.T) {
 	}
 }
 
+// TestLaravelRoutesNameTheirController checks that a Laravel route names the controller whose
+// method answers it, in the forms of an array, of a text with an @, of a resource and of a list of
+// resources, and that a closure names none.
+func TestLaravelRoutesNameTheirController(t *testing.T) {
+	facts := analyze(t, "routes/web.php", `<?php
+use App\Http\Controllers\UserController;
+Route::get('/users', [UserController::class, 'index']);
+Route::post('/users', 'UserController@store');
+Route::get('/admin', [\App\Http\Controllers\Admin\HomeController::class, 'show']);
+Route::get('/ping', function () { return 'pong'; });
+Route::resource('photos', PhotoController::class)->only(['index']);
+Route::resources(['posts' => PostController::class, 'tags' => TagController::class]);
+`)
+	for _, want := range []struct{ method, address, symbol, owner string }{
+		{"GET", "/users", "index", `\App\Http\Controllers\UserController`},
+		{"POST", "/users", "store", `\App\Http\Controllers\UserController`},
+		{"GET", "/admin", "show", `\App\Http\Controllers\Admin\HomeController`},
+		{"GET", "/ping", "", ""},
+		{"GET", "/photos", "index", "PhotoController"},
+		{"GET", "/posts/:x", "show", "PostController"},
+		{"DELETE", "/tags/:x", "destroy", "TagController"},
+	} {
+		endpoint := wantEndpoint(t, facts, "http", want.method, want.address)
+		if endpoint.Symbol != want.symbol || endpoint.Owner != want.owner {
+			t.Errorf("%s %s is answered by %q of %q, want %q of %q", want.method, want.address, endpoint.Symbol, endpoint.Owner, want.symbol, want.owner)
+		}
+	}
+}
+
 // TestPythonKeyedTablesOfRoutesGiveTheirRoutes checks a table keyed by method and path in Python,
 // with a name, a lambda and a wrapped function as values, and a table of other things keyed the
 // same way.

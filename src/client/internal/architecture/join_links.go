@@ -385,7 +385,7 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 				case endpoint.Declared && endpoint.Address != "":
 					declared = append(declared, endpointAt{at, endpoint})
 				case endpoint.Address != "":
-					strong = append(strong, endpointAt{at, endpoint})
+					strong = append(strong, j.atController(endpointAt{at, endpoint}))
 				case len(endpoint.Keys) > 0:
 					weak = append(weak, endpointAt{at, endpoint})
 				}
@@ -643,6 +643,46 @@ func joinPrefix(outer, inner string) string {
 		inner = "/" + inner
 	}
 	return outer + inner
+}
+
+// atController places a route whose Owner names a class of another file at the method of that
+// class that answers it. It leaves the route where it is when no file of the same language, or
+// more than one, defines that method, or when the Owner names a namespace that the class's file
+// does not declare.
+func (j *joiner) atController(item endpointAt) endpointAt {
+	owner := strings.TrimPrefix(item.endpoint.Owner, `\`)
+	if owner == "" || item.endpoint.Symbol == "" {
+		return item
+	}
+	name, space := owner, ""
+	if cut := strings.LastIndexByte(owner, '\\'); cut >= 0 {
+		name, space = owner[cut+1:], owner[:cut]
+	}
+	found, at := -1, -1
+	for _, candidate := range j.definedIn[name] {
+		file := j.files[candidate]
+		if file.facts == nil || file.language != j.files[item.file].language || space != "" && file.facts.Package != space {
+			continue
+		}
+		for k, symbol := range file.facts.Symbols {
+			if symbol.Kind == "method" && symbol.Name == item.endpoint.Symbol && symbol.Receiver == name {
+				if found >= 0 && found != candidate {
+					return item
+				}
+				found, at = candidate, k
+				break
+			}
+		}
+	}
+	if found < 0 {
+		return item
+	}
+	method := j.files[found].facts.Symbols[at]
+	item.file, item.endpoint.Line = found, method.Line
+	if item.endpoint.Doc == "" {
+		item.endpoint.Doc = method.Doc
+	}
+	return item
 }
 
 // plainID is the kind, the method and the address of a group.

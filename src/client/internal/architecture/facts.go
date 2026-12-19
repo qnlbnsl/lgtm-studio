@@ -21,7 +21,7 @@ import (
 
 // FactsVersion is the version of FileFacts. A cache entry of another version is ignored. Raise it
 // whenever an analyzer reports different facts for the same content.
-const FactsVersion = 3
+const FactsVersion = 4
 
 // Limits of one file's facts. An analyzer keeps the first entries and drops the rest.
 const (
@@ -120,6 +120,10 @@ type Endpoint struct {
 	// Weight ranks the handlers of one address when several places hold one. The join step keeps
 	// the heaviest. Zero is the ordinary weight.
 	Weight int `json:"w,omitempty"`
+	// Owner is the class whose method Symbol answers, when a file of routes names a class of
+	// another file, as a Laravel route names its controller. The join step places the endpoint at
+	// that method when exactly one file defines it.
+	Owner string `json:"ow,omitempty"`
 }
 
 // RemoteCall is one place where the file calls an address.

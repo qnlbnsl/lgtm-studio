@@ -304,3 +304,58 @@ app.Run();
 		{"csOrder", "http GET /cs/v1/orders/:x", "Shop.Api/Endpoints/OrderEndpoints.cs", matchPattern},
 	})
 }
+
+// TestALaravelRouteIsPlacedAtItsControllerMethod checks, at the scan, that a website's request
+// reaches a Laravel route at the method of the controller that answers it, also for a resource and
+// for a controller whose namespace a use statement or the route itself names. A closure stays in
+// the file of routes, and so does a route whose controller two files of one name define without a
+// namespace to tell them apart.
+func TestALaravelRouteIsPlacedAtItsControllerMethod(t *testing.T) {
+	controller := func(space, class, methods string) string {
+		return "<?php\nnamespace " + space + ";\n\nclass " + class + " extends Controller\n{\n" + methods + "}\n"
+	}
+	root := smallCheckout(t, map[string]string{
+		"web/package.json": `{"name": "shop-web", "private": true}`,
+		"web/src/api.ts": `export async function users() { return fetch("/users"); }
+export async function photo() { return fetch("/photos/42"); }
+export async function report() { return fetch("/admin/report"); }
+export async function ping() { return fetch("/ping"); }
+export async function tags() { return fetch("/tags"); }
+export async function legacy() { return fetch("/legacy/report"); }
+`,
+		"routes/web.php": `<?php
+use App\Http\Controllers\UserController;
+use App\Http\Controllers\PhotoController;
+use App\Http\Controllers\TagController;
+
+Route::get('/users', [UserController::class, 'index']);
+Route::resource('photos', PhotoController::class);
+Route::get('/admin/report', [\App\Http\Controllers\Admin\ReportController::class, 'show']);
+Route::get('/ping', function () { return 'pong'; });
+Route::get('/tags', [TagController::class, 'index']);
+Route::get('/legacy/report', [ReportController::class, 'show']);
+`,
+		"app/Http/Controllers/UserController.php": controller(`App\Http\Controllers`, "UserController",
+			"    /** Lists the users. */\n    public function index()\n    {\n        return view('users');\n    }\n"),
+		"app/Http/Controllers/PhotoController.php": controller(`App\Http\Controllers`, "PhotoController",
+			"    public function index() {}\n\n    public function show($id) {}\n"),
+		"app/Http/Controllers/Admin/ReportController.php": controller(`App\Http\Controllers\Admin`, "ReportController",
+			"    public function show() {}\n"),
+		"app/Http/Controllers/Legacy/ReportController.php": controller(`App\Http\Controllers\Legacy`, "ReportController",
+			"    public function show() {}\n"),
+		"app/Http/Controllers/TagController.php":     controller(`App\Http\Controllers`, "TagController", "    public function index() {}\n"),
+		"app/Http/Controllers/Old/TagController.php": controller(`App\Http\Controllers\Old`, "TagController", "    public function index() {}\n"),
+	})
+	scan := scanFixture(t, root, Options{})
+	wantJoins(t, scan, []struct{ symbol, id, path, match string }{
+		{"users", "http GET /users", "app/Http/Controllers/UserController.php", matchExact},
+		{"photo", "http GET /photos/:x", "app/Http/Controllers/PhotoController.php", matchPattern},
+		{"report", "http GET /admin/report", "app/Http/Controllers/Admin/ReportController.php", matchExact},
+		{"ping", "http GET /ping", "routes/web.php", matchExact},
+		{"tags", "http GET /tags", "app/Http/Controllers/TagController.php", matchExact},
+		{"legacy", "http GET /legacy/report", "routes/web.php", matchExact},
+	})
+	if users := endpointOf(scan, "http GET /users"); users != nil && users.GetLine() != 7 {
+		t.Errorf("the users route is at line %d of the controller", users.GetLine())
+	}
+}
