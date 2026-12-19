@@ -146,6 +146,29 @@ urlpatterns = [
 	})
 }
 
+// TestARequestMeetsTheCatchAllRouteOfNextAuth checks the route of NextAuth in the app router of
+// Next.js, which exports one handler under two names and answers every path below its folder.
+func TestARequestMeetsTheCatchAllRouteOfNextAuth(t *testing.T) {
+	root := smallCheckout(t, map[string]string{
+		"package.json": `{"name": "shop", "private": true, "dependencies": {"next": "^15.0.0", "next-auth": "^4.0.0"}}`,
+		"app/api/auth/[...nextauth]/route.ts": `import NextAuth from 'next-auth';
+const handler = NextAuth({ providers: [] });
+export { handler as GET, handler as POST };
+`,
+		"app/api/health/route.ts": "export default function health() { return new Response('ok'); }\n",
+		"src/session.ts": `export async function session() { return fetch("/api/auth/session"); }
+export async function callback() { return fetch("/api/auth/callback/github", { method: "POST" }); }
+export async function health() { return fetch("/api/health", { method: "HEAD" }); }
+`,
+	})
+	scan := scanFixture(t, root, Options{})
+	wantReached(t, scan, map[string][2]string{
+		"session":  {"http GET /api/auth/", "app/api/auth/[...nextauth]/route.ts"},
+		"callback": {"http POST /api/auth/", "app/api/auth/[...nextauth]/route.ts"},
+		"health":   {"http /api/health", "app/api/health/route.ts"},
+	})
+}
+
 // TestRoutersInAChainOfOneFileAndPluginsGetEveryPrefix checks Hono routers mounted in a chain
 // inside one file, a Fastify plugin that a file registers by its default export, a plugin that two
 // places register, and two plugins that register each other.

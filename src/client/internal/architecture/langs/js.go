@@ -3,6 +3,7 @@ package langs
 import (
 	"bytes"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/architecture"
@@ -85,6 +86,10 @@ type jsScan struct {
 	syms        []jsSym
 	exported    map[string]bool
 	defaultName string
+	// verbExports are the methods of web requests that the file exports under their own names
+	// without a definition of that name: a renamed export, an export from another module, or a
+	// name of a destructuring. Each has the line and the name of the value that answers.
+	verbExports map[string]jsVerbExport
 	locals      map[string]jsBinding
 	consts      map[string]string
 	importSpans []span
@@ -1114,6 +1119,28 @@ func (s *jsScan) importEnd(first, j int) int {
 	return j
 }
 
+// jsVerbExport is one method of web requests that a file exports by a name other than a definition.
+type jsVerbExport struct {
+	line   int
+	symbol string
+}
+
+// routeVerbs are the methods of web requests that a file of routes of Next.js or SvelteKit exports.
+var routeVerbs = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
+
+// verbExport records the export of a method of web requests by a name other than a definition.
+func (s *jsScan) verbExport(name string, line int, symbol string) {
+	if !slices.Contains(routeVerbs, name) {
+		return
+	}
+	if s.verbExports == nil {
+		s.verbExports = map[string]jsVerbExport{}
+	}
+	if _, ok := s.verbExports[name]; !ok {
+		s.verbExports[name] = jsVerbExport{line: line, symbol: symbol}
+	}
+}
+
 // exportStatement reads an export. It returns as statement does.
 func (s *jsScan) exportStatement(i, first int) (next, open int) {
 	j := i + 1
@@ -1156,6 +1183,9 @@ func (s *jsScan) exportStatement(i, first int) (next, open int) {
 			if len(pairs) < 400 {
 				pairs = append(pairs, entry)
 			}
+		}
+		for _, entry := range pairs {
+			s.verbExport(entry.as, s.line(i), entry.orig)
 		}
 		if s.is(m+1, "from") && s.kind(m+2) == tkString {
 			spec, _ := s.str(m + 2)
@@ -1204,6 +1234,13 @@ func (s *jsScan) exportStatement(i, first int) (next, open int) {
 		return s.importStatement(j), -1
 	case s.p(j) == '=' || s.is(j, "as"):
 		return -1, -1
+	case (s.is(j, "const") || s.is(j, "let") || s.is(j, "var")) && s.p(j+1) == '{' && s.match[j+1] > 0:
+		// export const { GET, POST } = handlers: each name that the pattern binds is exported.
+		for k, steps := j+2, 0; k < int(s.match[j+1]) && steps < 400; k, steps = k+1, steps+1 {
+			if s.kind(k) == tkIdent && s.p(k+1) != ':' && (s.p(k-1) == '{' || s.p(k-1) == ',' || s.p(k-1) == ':') {
+				s.verbExport(s.text(k), s.line(k), s.text(k))
+			}
+		}
 	}
 	return s.declaration(j, first, true, false)
 }

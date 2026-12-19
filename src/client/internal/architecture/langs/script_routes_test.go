@@ -1,6 +1,7 @@
 package langs
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/architecture"
@@ -116,4 +117,55 @@ app.register(createBillingRoutes(), { prefix: '/billing' });
 `)
 	wantMount(t, app, "default", "/api", importIndex(app, "./orders"))
 	wantMount(t, app, "createBillingRoutes", "/billing", importIndex(app, "./billing"))
+}
+
+// TestNextRoutesExportTheirMethodsByOtherNames checks files of routes of the app router of Next.js
+// whose methods are not definitions of their own: the handler of NextAuth exported under two
+// names, methods exported from another module, methods of a destructuring, and a file without a
+// method, which answers any method.
+func TestNextRoutesExportTheirMethodsByOtherNames(t *testing.T) {
+	for _, test := range []struct {
+		name, source, address string
+		want                  []string
+	}{
+		{"app/api/auth/[...nextauth]/route.ts", "import NextAuth from 'next-auth';\nconst handler = NextAuth({});\nexport { handler as GET, handler as POST };\n", "/api/auth/", []string{"GET", "POST"}},
+		{"app/api/login/[...nextauth]/route.ts", "export { GET, POST } from '@/auth';\n", "/api/login/", []string{"GET", "POST"}},
+		{"app/api/session/route.ts", "import { handlers } from '@/auth';\nexport const { GET, POST } = handlers;\n", "/api/session", []string{"GET", "POST"}},
+		{"app/api/proxy/route.ts", "export default function handler() {}\n", "/api/proxy", []string{""}},
+		{"app/(shop)/api/items/[id]/route.ts", "export async function GET() {}\nexport const DELETE = async () => {};\n", "/api/items/:x", []string{"DELETE", "GET"}},
+		{"pages/api/files/[...path].ts", "export default function files(req, res) {}\n", "/api/files/", []string{""}},
+	} {
+		facts := analyze(t, test.name, test.source)
+		var got []string
+		for _, endpoint := range facts.Endpoints {
+			if endpoint.Address != test.address {
+				t.Errorf("%s: the endpoint %+v has another address than %s", test.name, endpoint, test.address)
+			}
+			got = append(got, endpoint.Method)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, test.want) {
+			t.Errorf("%s: the methods are %q, want %q", test.name, got, test.want)
+		}
+	}
+	if handler := wantEndpoint(t, analyze(t, "app/api/auth/[...nextauth]/route.ts", "import NextAuth from 'next-auth';\nconst handler = NextAuth({});\nexport { handler as GET, handler as POST };\n"), "http", "GET", "/api/auth/"); handler.Symbol != "handler" {
+		t.Errorf("the handler of NextAuth is %q", handler.Symbol)
+	}
+}
+
+// TestSvelteKitServerRoutesGiveTheirMethods checks the +server.ts files of SvelteKit: a method as
+// a function and as a constant, a parameter of the folder, and a file with only a fallback.
+func TestSvelteKitServerRoutesGiveTheirMethods(t *testing.T) {
+	items := analyze(t, "src/routes/api/items/[id]/+server.ts", "import { json } from '@sveltejs/kit';\nexport async function GET({ params }) { return json({}); }\nexport const POST = async () => new Response('');\n")
+	if get := wantEndpoint(t, items, "http", "GET", "/api/items/:x"); get.Symbol != "GET" || get.Line != 2 {
+		t.Errorf("the GET of the items is %+v", *get)
+	}
+	wantEndpoint(t, items, "http", "POST", "/api/items/:x")
+	if len(items.Endpoints) != 2 {
+		t.Errorf("the items have the endpoints %+v", items.Endpoints)
+	}
+	fallback := analyze(t, "src/routes/(app)/proxy/+server.ts", "export async function fallback({ request }) { return new Response(''); }\n")
+	if any := wantEndpoint(t, fallback, "http", "", "/proxy"); any.Symbol != "fallback" {
+		t.Errorf("the fallback is %+v", *any)
+	}
 }
