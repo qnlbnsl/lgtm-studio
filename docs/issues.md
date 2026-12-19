@@ -5405,3 +5405,18 @@ The two other columns, `import_options.test_preset` and `import_options.promoted
 The test expects a boolean of PostgreSQL to be the type `INT` on SQLite, and the SQLite migration declares `BOOLEAN`, so the test reports a difference of type.
 
 State: open. The fix belongs to the import work, and the bug was reported to its owner. The Architecture parity branch does not change these tables, so it leaves the test failing as it fails on `dev`.
+
+## 2415. The scan does not keep the service of a remote call, so most remote calls between repositories stay unlinked
+
+On 2026-12-18, the parity work for several repositories linked a remote procedure call of one repository to its handler in another (`systemLinks` in `src/server/internal/architecture/system.go`).
+A link needs the full name of the procedure on both sides, such as `/shop.v1.OrderService/PlaceOrder`.
+The saved scan keeps that name for a call in two cases only.
+In the first case, the call reached, by an exact match, a procedure that a copy of the contract in its own checkout declares and that no code of the checkout handles.
+In the second case, the call is a web request sent by hand to the path of a procedure.
+The client knows more when it scans: a Go call carries the type of its request, and a TypeScript client made with `createClient` carries its service.
+The client uses these keys to join calls inside one checkout, and the saved record of the call (`ArchitectureScanRemoteCall` in `src/contracts/proto/lgtm/link/v1/architecture.proto`) drops them.
+So a call through a generated client that another module provides keeps only its method name, such as `PlaceOrder` or `orders.placeOrder`, and the combined view leaves it unlinked, because a method name alone does not name its service.
+The combined view also leaves messages, queues and topics between repositories unlinked.
+The problem is the same in Personal and in Connect, because the server composes the view from saved scans in both.
+
+State: open. A fix adds the full procedure, or the service, to the saved record of a remote call, which changes the frozen link contract and needs a new revision of `src/contracts/testdata/link-frozen.json`.
