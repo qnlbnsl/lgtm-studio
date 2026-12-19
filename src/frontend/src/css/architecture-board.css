@@ -281,3 +281,13 @@ button.archb-row:hover { background: var(--color-raised); }
 :is(.archb, .archb-panel, .archb-search, .archb-filter) .btn.btn { height: var(--control); white-space: nowrap; }
 :is(.archb, .archb-panel, .archb-search, .archb-filter) .btn.btn.sm { height: 24px; }
 @media (min-width: 861px) { :is(.archb, .archb-panel, .archb-search, .archb-filter) .btn.btn { min-height: 0; } }
+
+/* A word with an explanation. The explanation is placed on the window above the word. */
+.archb-term { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.archb-term:focus-visible { outline: 2px solid var(--color-focus, var(--color-primary)); outline-offset: 2px; border-radius: 2px; }
+/* The element is named too, so that the rules of a row of spans, such as the legend, do not reach it. */
+span.archb-term-tip {
+  display: block; position: fixed; z-index: 70; width: max-content; max-width: 280px; transform: translateY(calc(-100% - 6px)); padding: 6px 8px; white-space: normal;
+  background: var(--color-surface); color: var(--color-text); border: 1px solid var(--color-line-strong); border-radius: var(--radius-md);
+  box-shadow: var(--shadow-2); font-size: var(--text-xs); font-weight: normal; line-height: 1.4; text-decoration: none; pointer-events: none;
+}

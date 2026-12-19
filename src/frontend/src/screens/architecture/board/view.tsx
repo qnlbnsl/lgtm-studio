@@ -8,7 +8,8 @@ import { LAYOUT_DEFAULTS, layoutBoard, nearestCard, type BoardLayout, type Direc
 import { linkKey, type BoardMark, type BoardViewProps } from './types';
 import { ContextMenu, type ContextAction } from './context-menu';
 import { copyText } from '../../../secure-context';
-import { badged, basisName, cardIcon, cardKind, cardTitle, partsText, sentence, statusName } from './words';
+import { badged, basisName, cardIcon, cardKind, cardTitle, partsText, sentence, statusName, technicalWords } from './words';
+import { Term } from './parts';
 import '../../../css/architecture-board.css';
 
 const ARROWS: Record<string, Direction> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
@@ -419,7 +420,7 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
           <span class={cx('archb-card-label', card.kind === Kind.ENDPOINT && 'mono')}>{title}</span>
           {card.entryPoint && <span class="archb-card-entry"><Icon name="log-in" size={12} />{inside && <span>{t('architecture.board.card.entry')}</span>}</span>}
         </span>
-        {inside && <span class="archb-card-summary">{card.summary || card.path}</span>}
+        {inside && <span class={cx('archb-card-summary', technicalWords() && card.path && 'mono')}>{technicalWords() ? card.path || card.summary : card.summary || card.path}</span>}
         <span class="archb-card-meta">
           <span class="archb-card-kind">{sentence([cardKind(card), inside && card.files > 0 && t('architecture.board.card.files', { count: card.files })])}</span>
           {processes > 1 && card.process && <span class="tag archb-card-process">{card.process}</span>}
@@ -529,9 +530,9 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
     {/* The foot is outside the canvas, so the explanation of the lines and the pages never cover a card. */}
     {board && (total > 0 || hasPager) && <footer class="archb-foot" data-more={canvas.beyond || hasPager ? 'true' : undefined}>
       {total > 0 && <div class="archb-legend" aria-label={t('architecture.board.legend')} role="group">
-        <span><svg width="26" height="8" aria-hidden="true"><path d="M 1 4 H 25" class="archb-key-line" /></svg>{t('architecture.board.basis.observed')}</span>
-        <span><svg width="26" height="8" aria-hidden="true"><path d="M 1 4 H 25" class="archb-key-line inferred" /></svg>{t('architecture.board.basis.inferred')}</span>
-        <span><svg width="26" height="14" aria-hidden="true"><path d="M 1 7 H 25" class="archb-key-line" /><path d="M 10.5 1 V 13 M 15.5 1 V 13" class="archb-key-cross" /></svg>{t('architecture.board.legend_crosses')}</span>
+        <span><svg width="26" height="8" aria-hidden="true"><path d="M 1 4 H 25" class="archb-key-line" /></svg><Term word={t('architecture.board.basis.observed')} explanation={t('architecture.board.legend_why.observed')} /></span>
+        <span><svg width="26" height="8" aria-hidden="true"><path d="M 1 4 H 25" class="archb-key-line inferred" /></svg><Term word={t('architecture.board.basis.inferred')} explanation={t('architecture.board.legend_why.inferred')} /></span>
+        <span><svg width="26" height="14" aria-hidden="true"><path d="M 1 7 H 25" class="archb-key-line" /><path d="M 10.5 1 V 13 M 15.5 1 V 13" class="archb-key-cross" /></svg><Term word={t('architecture.board.legend_crosses')} explanation={t('architecture.board.legend_why.crosses')} /></span>
       </div>}
       {canvas.beyond && <button type="button" class="btn sm ghost archb-beyond" onClick={() => canvas.onward()}>
         {t(canvas.beyond === 'right' ? 'architecture.board.beyond.right' : 'architecture.board.beyond.below')}<Icon name={canvas.beyond === 'right' ? 'arrow-right' : 'arrow-down'} size={14} />

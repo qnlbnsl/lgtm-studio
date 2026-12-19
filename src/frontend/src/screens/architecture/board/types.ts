@@ -174,6 +174,10 @@ export interface FilterMenuProps {
   hiddenStatuses: readonly ArchitectureStatus[];
   onHiddenKinds(next: ArchitectureLinkKind[]): void;
   onHiddenStatuses(next: ArchitectureStatus[]): void;
+  /** True when the board names connections in developer terms and shows paths on cards. */
+  technical?: boolean;
+  /** Without it the menu offers no switch for technical detail. */
+  onTechnical?(on: boolean): void;
 }
 
 export interface BoardShellProps {

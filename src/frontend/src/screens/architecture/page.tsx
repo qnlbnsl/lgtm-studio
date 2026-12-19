@@ -20,7 +20,7 @@ import {
   type ArchitectureBoard, type ArchitectureCard, type ArchitectureFlow, type ArchitectureGraph, type ArchitectureGraphInfo, type ArchitectureHit, type ArchitectureItem,
   type ArchitectureState, type GetArchitectureConnectionResponse,
 } from '@lgtm/api/architecture';
-import { cx, go, Icon, parseRoute, store, swap, update, useKey, useMedia, useRoute } from '../../lib';
+import { cx, go, Icon, parseRoute, persist, remember, store, swap, update, useKey, useMedia, useRoute } from '../../lib';
 import {
   ArchitectureExportFormat, askArchitecture, cancelAnalysis, exportArchitecture, graphReader, jobRunning, removeCorrection, saveCorrection,
   sourcePath, startAnalysis, watchArchitecture, type BoardQuery, type ExportedFile,
@@ -32,6 +32,7 @@ import { Menu, NotConnected } from '../../ui';
 import { useAccount, type AccountChoice } from './account';
 import { AskBar, ChatPanel, type About } from './ask';
 import { BoardShell, BoardView, ConnectionPanel, FilterMenu, ItemPanel, SearchBox, type BoardMark, type CorrectionDraft } from './board';
+import { setTechnicalWords } from './board/words';
 import { AnswerStrip, FlowStrip, NoteStrip, TourStrip, WholeAnswer } from './guide';
 import { LIST_ICONS, ListPanel, listCount, listTitle } from './lists';
 import { answerPointers, boardOf, cardsOn, chainOf, fallbacks, flowPointers, marksFor, pathAncestors, pathIn, phaseOf, plain, sharedBoard, stepIn, type Pointer } from './logic';
@@ -100,6 +101,9 @@ function download(file: ExportedFile, fallback: string): void {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/** The key under which the browser remembers the switch for technical detail. */
+const TECHNICAL = 'architecture.technical';
 
 export function ArchitecturePage({ s, project }: { s: State; project: Project }) {
   const repositoryId = project.repo;
@@ -557,6 +561,9 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
   const [askError, setAskError] = useState('');
   const [draft, setDraft] = useState('');
   const [named, setNamed] = useState<string[]>([]);
+  // Technical detail is a choice of the person on this browser. The words of the board follow it before anything is drawn.
+  const [technical, setTechnical] = useState(() => persist<boolean>(TECHNICAL, false) === true);
+  setTechnicalWords(technical);
   const [silent, setSilent] = useState('');
   const agent = s.chatAgents?.get(state.agentId);
   const chatId = agent?.state === 'failed' || agent?.state === 'stopped' ? '' : state.chatId;
@@ -641,7 +648,8 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
   const toolbar = <>
     <SearchBox hits={found.hits} total={found.total} busy={searching} onQuery={onQuery}
       onPick={(hit) => { if (hit.card) setPlace((p) => ({ ...moveTo(p, plain(hit.boardId, rootId), hit.card!.id), chat: false }), true); }} />
-    <FilterMenu hiddenKinds={place.hiddenKinds} hiddenStatuses={place.hiddenStatuses}
+    <FilterMenu hiddenKinds={place.hiddenKinds} hiddenStatuses={place.hiddenStatuses} technical={technical}
+      onTechnical={(on) => { remember(TECHNICAL, on); setTechnical(on); }}
       onHiddenKinds={(next) => setPlace((p) => ({ ...p, page: 0, hiddenKinds: [...next].sort((a, b) => a - b) }))}
       onHiddenStatuses={(next) => setPlace((p) => ({ ...p, page: 0, hiddenStatuses: [...next].sort((a, b) => a - b) }))} />
     <button type="button" class="btn arch-tool" aria-pressed={kind === 'tour'} disabled={!tour.length}

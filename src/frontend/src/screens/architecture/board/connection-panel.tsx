@@ -2,9 +2,9 @@
 import { ArchitectureBasis as Basis, type ArchitectureCard, type ArchitectureConnection } from '@lgtm/api/architecture';
 import { Icon } from '../../../lib';
 import { t } from '../../../texts';
-import { EvidenceList } from './parts';
+import { EvidenceList, Term } from './parts';
 import type { ConnectionPanelProps } from './types';
-import { cardIcon, cardTitle, linkKindName, sentence } from './words';
+import { cardIcon, cardTitle, linkKindExplanation, linkKindName, sentence } from './words';
 import '../../../css/architecture-board.css';
 
 /** How a connection is known, as one sentence. An observed connection and an inferred one never read alike. */
@@ -55,7 +55,7 @@ export function ConnectionPanel({ connection, loading, page = 0, pageSize = 50, 
         {list.map((c, i) => <li key={i} class="archb-one" data-basis={c.basis === Basis.OBSERVED ? 'observed' : 'inferred'}>
           <p class="archb-ends">{c.from ? end(c.from) : null}<Icon name="arrow-right" size={12} /><span class="archb-sr">{t('architecture.board.connection.uses')}</span>{c.to ? end(c.to) : null}</p>
           <p class="archb-one-kind">
-            <span class="badge outline">{linkKindName(c.kind)}</span>
+            <Term class="badge outline" word={linkKindName(c.kind)} explanation={linkKindExplanation(c.kind)} />
             {c.label && <span class="mono">{c.label}</span>}
             {c.crossesProcess && <span class="badge info"><Icon name="arrow-right-from-line" size={11} />{t('architecture.board.connection.other_process')}</span>}
           </p>

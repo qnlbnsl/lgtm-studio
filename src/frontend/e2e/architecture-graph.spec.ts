@@ -800,6 +800,49 @@ test('the coverage list counts the product code that the areas place, and names 
   await shot(page, info, 'coverage-code');
 });
 
+test('technical detail names connections in developer terms, and a term explains itself on hover and on focus', async ({ page, site }, info) => {
+  await page.goto(site.page(repository, query({ from: 'a:web', to: 'a:server' })));
+  const panel = page.getByRole('complementary', { name: 'Link Website → Server', ...exact });
+  const kinds = panel.locator('.archb-one-kind .archb-term');
+  await expect(kinds.first()).toBeVisible();
+  const plain = await kinds.allTextContents();
+  expect(plain).toContain('Web requests');
+  // The explanation of a kind shows on hover and is the description of the word.
+  const web = kinds.filter({ hasText: 'Web requests' }).first();
+  await web.hover();
+  await expect(page.getByRole('tooltip')).toHaveText(/Hypertext Transfer Protocol \(HTTP\) request/);
+  await expect(web).toHaveAccessibleDescription(/an address that another part answers/);
+  await page.mouse.move(0, 0);
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+
+  await toolbar(page).getByRole('button', { name: 'Filters', ...exact }).click();
+  const technical = page.getByRole('checkbox', { name: 'Technical detail', ...exact });
+  await expect(technical).not.toBeChecked();
+  await technical.check();
+  await expect(kinds.filter({ hasText: 'HTTP requests' })).not.toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'HTTP requests', ...exact })).toBeVisible();
+  await page.keyboard.press('Escape');
+  // Cards inside the board show their path.
+  await page.goto(site.page(repository));
+  await card(page, 'a:web').locator('.archb-card-main').focus();
+  await page.keyboard.press('Enter');
+  const file = page.locator('.archb-card.inside[data-id^="f:"]').first();
+  await expect(file.locator('.archb-card-summary')).toHaveText((await file.getAttribute('data-id'))!.slice(2));
+
+  // The legend's words explain themselves on focus too, and the choice outlives a reload.
+  await page.reload();
+  const legend = page.getByRole('group', { name: 'Line styles', ...exact }).locator('.archb-term').filter({ hasText: 'Crosses a process boundary' });
+  if (info.project.name !== 'phone') {
+    await legend.focus();
+    await expect(page.getByRole('tooltip')).toHaveText(/leaves one running program and enters another/);
+    await shot(page, info, 'technical-term');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+  }
+  await toolbar(page).getByRole('button', { name: 'Filters', ...exact }).click();
+  await expect(page.getByRole('checkbox', { name: 'Technical detail', ...exact })).toBeChecked();
+});
+
 test('a right click or the context-menu key opens the actions of a card, an arrow or the board', async ({ page, site, context }, info) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto(site.page(repository));
@@ -846,10 +889,15 @@ test('a right click or the context-menu key opens the actions of a card, an arro
     await page.locator('.archb-linklist button').nth(index).focus();
     await page.keyboard.press('ContextMenu');
   } else {
-    // A point a third of the way along the arrow, away from its ends and its mark.
+    // A point of the arrow where nothing else is drawn over it, such as a card or another arrow.
     const point = await link.evaluate((path: SVGPathElement) => {
-      const at = path.getPointAtLength(path.getTotalLength() / 3), m = path.getScreenCTM()!;
-      return { x: at.x * m.a + at.y * m.c + m.e, y: at.x * m.b + at.y * m.d + m.f };
+      const m = path.getScreenCTM()!, length = path.getTotalLength();
+      for (let i = 1; i < 20; i++) {
+        const at = path.getPointAtLength((length * i) / 20);
+        const x = at.x * m.a + at.y * m.c + m.e, y = at.x * m.b + at.y * m.d + m.f;
+        if (document.elementFromPoint(x, y) === path) return { x, y };
+      }
+      throw new Error('No point of the arrow is free.');
     });
     await page.mouse.click(point.x, point.y, { button: 'right' });
   }

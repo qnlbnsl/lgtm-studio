@@ -7,7 +7,7 @@ import type { FilterMenuProps } from './types';
 import { LINK_KINDS, STATUSES, linkKindName, statusName } from './words';
 import '../../../css/architecture-board.css';
 
-export function FilterMenu({ hiddenKinds, hiddenStatuses, onHiddenKinds, onHiddenStatuses }: FilterMenuProps) {
+export function FilterMenu({ hiddenKinds, hiddenStatuses, onHiddenKinds, onHiddenStatuses, technical = false, onTechnical }: FilterMenuProps) {
   const root = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null);
   const base = useMemo(() => uid('archb-filter'), []);
   const [open, setOpen] = useState(false);
@@ -27,6 +27,10 @@ export function FilterMenu({ hiddenKinds, hiddenStatuses, onHiddenKinds, onHidde
       {hidden > 0 && <span class="count" aria-label={t('architecture.board.filter.hidden', { count: hidden })}>{hidden}</span>}
     </button>
     {open && <div class="archb-filter-pop" id={base} role="group" aria-label={t('architecture.board.filter.label')}>
+      {onTechnical && <fieldset>
+        <legend>{t('architecture.board.filter.words')}</legend>
+        <label><input type="checkbox" checked={technical} onChange={(e) => onTechnical(e.currentTarget.checked)} /><span>{t('architecture.board.filter.technical')}</span></label>
+      </fieldset>}
       {group<ArchitectureLinkKind>(t('architecture.board.filter.links'), LINK_KINDS, hiddenKinds, linkKindName, onHiddenKinds)}
       {group<ArchitectureStatus>(t('architecture.board.filter.cards'), STATUSES, hiddenStatuses, statusName, onHiddenStatuses)}
       <button type="button" class="btn sm ghost" disabled={hidden === 0} onClick={() => { if (hiddenKinds.length) onHiddenKinds([]); if (hiddenStatuses.length) onHiddenStatuses([]); }}>{t('architecture.board.filter.all')}</button>
