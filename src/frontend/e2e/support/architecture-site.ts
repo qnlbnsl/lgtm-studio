@@ -55,10 +55,12 @@ export const architectureTest = test.extend<{ site: ArchitectureSite }>({
         });
         await page.route('**/*', (route) => allowed.has(new URL(route.request().url()).origin) ? route.continue() : route.abort());
         // The person of these tests closed the conversation beside the views, so the page has the whole width.
-        await page.addInitScript((origin) => {
+        await page.addInitScript(({ origin, ids }) => {
           localStorage.setItem('lgtm:server', origin);
           if (localStorage.getItem('lgtm-mock:panelOpen') === null) localStorage.setItem('lgtm-mock:panelOpen', 'false');
-        }, peer.origin);
+          // The person has seen the tour of each sample repository. The test of the first visit empties the list.
+          if (localStorage.getItem('lgtm-mock:architecture.toured') === null) localStorage.setItem('lgtm-mock:architecture.toured', JSON.stringify(ids));
+        }, { origin: peer.origin, ids: [architectureSample.saved.id, architectureSample.fresh.id, architectureSample.small.id, architectureSample.fixture.id] });
         await use({
           origin: web.origin, server: peer.origin, workspace, control: workspace.control,
           calls: () => sent.filter((path) => path.startsWith('ArchitectureService/')).map((path) => path.slice('ArchitectureService/'.length)),

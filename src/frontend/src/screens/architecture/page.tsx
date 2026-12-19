@@ -20,7 +20,7 @@ import {
   type ArchitectureBoard, type ArchitectureCard, type ArchitectureFlow, type ArchitectureGraph, type ArchitectureGraphInfo, type ArchitectureHit, type ArchitectureItem,
   type ArchitectureState, type GetArchitectureConnectionResponse,
 } from '@lgtm/api/architecture';
-import { cx, go, Icon, parseRoute, persist, remember, store, swap, update, useKey, useMedia, useRoute } from '../../lib';
+import { cx, FRAMED, go, Icon, parseRoute, persist, remember, store, swap, update, useKey, useMedia, useRoute } from '../../lib';
 import {
   ArchitectureExportFormat, askArchitecture, cancelAnalysis, exportArchitecture, graphReader, jobRunning, removeCorrection, saveCorrection,
   sourcePath, startAnalysis, watchArchitecture, type BoardQuery, type ExportedFile,
@@ -105,6 +105,10 @@ function download(file: ExportedFile, fallback: string): void {
 
 /** The key under which the browser remembers the switch for technical detail. */
 const TECHNICAL = 'architecture.technical';
+/** The repositories whose tour this browser has shown, newest last. */
+const TOURED = 'architecture.toured';
+const toured = (): string[] => { const seen = persist<unknown>(TOURED, []); return Array.isArray(seen) ? seen.filter((id): id is string => typeof id === 'string') : []; };
+const markToured = (repositoryId: string) => remember(TOURED, [...toured().filter((id) => id !== repositoryId), repositoryId].slice(-100));
 
 export function ArchitecturePage({ s, project }: { s: State; project: Project }) {
   const repositoryId = project.repo;
@@ -491,6 +495,15 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
     return () => stop.abort();
   }, [reader, traceKey]);
   const tour = graph?.tour ?? [];
+  // The tour starts on its own the first time this browser opens the map of a repository at its start, as Floorplan's
+  // tour runs on the first visit. A place in the address, such as a board, an item or a list, wins.
+  const plainStart = !guided(place) && !place.focus && !place.item && !place.list && !place.from;
+  useEffect(() => {
+    if (!graph || !tour.length || FRAMED) return;
+    if (toured().includes(repositoryId)) return;
+    markToured(repositoryId);
+    if (plainStart) setPlace((p) => (guided(p) ? p : lead(p, { tour: 0 })));
+  }, [graph, repositoryId]);
   // A flow is one of the graph, a traced path, or the walkthrough of a screen.
   const flow = place.flow === TRACED ? (traced.key === traceKey ? traced.flow : undefined)
     : graph?.flows.find((f) => f.id === place.flow) ?? graph?.screens.find((s) => s.walkthrough?.id === place.flow)?.walkthrough;
@@ -661,7 +674,7 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
       onHiddenKinds={(next) => setPlace((p) => ({ ...p, page: 0, hiddenKinds: [...next].sort((a, b) => a - b) }))}
       onHiddenStatuses={(next) => setPlace((p) => ({ ...p, page: 0, hiddenStatuses: [...next].sort((a, b) => a - b) }))} />
     <button type="button" class="btn arch-tool" aria-pressed={kind === 'tour'} disabled={!tour.length}
-      title={tour.length ? undefined : t('architecture.tour.none')} onClick={() => setPlace((p) => (p.tour >= 0 ? settle(p) : lead(p, { tour: 0 })))}>
+      title={tour.length ? undefined : t('architecture.tour.none')} onClick={() => { markToured(repositoryId); setPlace((p) => (p.tour >= 0 ? settle(p) : lead(p, { tour: 0 }))); }}>
       <Icon name="milestone" size={14} /><span>{t('architecture.tour.start_here')}</span>
     </button>
     <button type="button" class="btn arch-tool" aria-pressed={place.list === 'flows'} onClick={() => openList('flows')}>

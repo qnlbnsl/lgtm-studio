@@ -1071,6 +1071,30 @@ test('a right click or the context-menu key opens the actions of a card, an arro
   await expect(menu).toHaveCount(0);
 });
 
+test('the tour starts on its own on the first visit of a map, and only once', async ({ page, site }) => {
+  await page.goto(site.page(repository));
+  await expect(card(page, 'a:web')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Start here', ...exact })).toHaveCount(0);
+  // A browser that has not shown this map before.
+  await page.evaluate(() => localStorage.setItem('lgtm-mock:architecture.toured', '[]'));
+  await page.reload();
+  const tour = page.getByRole('region', { name: 'Start here', ...exact });
+  await expect(tour).toBeVisible();
+  expect(place(page).get('tour')).toBe('1');
+  await tour.getByRole('button', { name: 'Close and stay here', ...exact }).click();
+  await expect(tour).toHaveCount(0);
+  // The next visit leaves the tour to the Start here button.
+  await page.reload();
+  await expect(card(page, 'a:web')).toBeVisible();
+  await expect(tour).toHaveCount(0);
+  // A visit to a place in the address does not start the tour either.
+  await page.evaluate(() => localStorage.setItem('lgtm-mock:architecture.toured', '[]'));
+  await page.goto(site.page(repository, query({ at: 'a:server' })));
+  await page.reload();
+  await expect(card(page, 'a:server.http')).toBeVisible();
+  await expect(tour).toHaveCount(0);
+});
+
 test('the tour ends by playing a real request from start to end', async ({ page, site }, info) => {
   await page.goto(site.page(repository));
   await expect(card(page, 'a:web')).toBeVisible();

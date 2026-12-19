@@ -162,6 +162,8 @@ describe('the Architecture page', () => {
 
   beforeEach(() => {
     vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+    // The person has seen the tour of the repository, so it does not start on its own.
+    localStorage.setItem('lgtm-mock:architecture.toured', JSON.stringify(['repo']));
     store.state = { ...emptyState(), ui: { ...emptyState().ui, focus: false } } as State;
     watch = feed();
     gone = new Set();
