@@ -26,6 +26,12 @@ var endpointKinds = map[string]linkv1.ArchitectureEndpointKind{
 	KindConsumer: linkv1.ArchitectureEndpointKind_ARCHITECTURE_ENDPOINT_KIND_CONSUMER,
 }
 
+// mountAt is one mount of one file.
+type mountAt struct {
+	file  int
+	mount Mount
+}
+
 // endpointAt is one endpoint of one file.
 type endpointAt struct {
 	file     int
@@ -47,6 +53,8 @@ type endpointGroup struct {
 	id       string
 	// subtree is true for a web address that ends with a slash and so answers everything below it.
 	subtree bool
+	// fold is true for a web address that matches without regard to case, as ASP.NET Core routes do.
+	fold bool
 }
 
 func (g *endpointGroup) address() string {
@@ -192,12 +200,12 @@ func methodsAgree(a, b string) bool {
 
 // segmentsMatch reports whether two web addresses of equal length agree, with a variable part
 // matching anything, and how many fixed parts they share. The match is exact only when no part of
-// either address is a variable.
-func segmentsMatch(a, b []string) (bool, int, bool) {
+// either address is a variable. With fold, the fixed parts agree without regard to case.
+func segmentsMatch(a, b []string, fold bool) (bool, int, bool) {
 	fixed, exact := 0, true
 	for i := range a {
 		switch {
-		case a[i] == b[i] && a[i] != ":x":
+		case (a[i] == b[i] || fold && strings.EqualFold(a[i], b[i])) && a[i] != ":x":
 			fixed++
 		case a[i] == ":x" || b[i] == ":x":
 			exact = false
@@ -235,13 +243,13 @@ func (l *linker) webMatch(method, address string) (*endpointGroup, string) {
 		}
 		other := group.segments
 		if group.subtree && len(segments) > len(other) {
-			if ok, fixed, _ := segmentsMatch(segments[:len(other)], other); ok && fixed == len(other) {
+			if ok, fixed, _ := segmentsMatch(segments[:len(other)], other, group.fold); ok && fixed == len(other) {
 				consider(group, matchPattern, fixed)
 			}
 			continue
 		}
 		if len(other) == len(segments) {
-			if ok, fixed, exact := segmentsMatch(segments, other); ok && fixed > 0 {
+			if ok, fixed, exact := segmentsMatch(segments, other, group.fold); ok && fixed > 0 {
 				if exact {
 					consider(group, matchExact, fixed)
 				} else {
@@ -257,7 +265,7 @@ func (l *linker) webMatch(method, address string) (*endpointGroup, string) {
 			long, short = other, segments
 		}
 		if extra := len(long) - len(short); extra <= 3 && len(short) >= 2 {
-			if ok, fixed, _ := segmentsMatch(long[extra:], short); ok && fixed >= 2 {
+			if ok, fixed, _ := segmentsMatch(long[extra:], short, group.fold); ok && fixed >= 2 {
 				consider(group, matchName, fixed)
 			}
 		}
@@ -271,10 +279,6 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 	l := &linker{j: j, byAddress: map[string]*endpointGroup{}, byKey: map[string][]*endpointGroup{}}
 
 	// The places that mount a router under a prefix.
-	type mountAt struct {
-		file  int
-		mount Mount
-	}
 	mounts := map[string][]mountAt{}
 	for at, file := range j.files {
 		if file.facts == nil {
@@ -332,13 +336,17 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 		return fallback
 	}
 
-	var declared, strong, weak []endpointAt
+	var declared, strong, weak, inherited []endpointAt
 	for at, file := range j.files {
 		if file.facts == nil {
 			continue
 		}
 		for _, endpoint := range file.facts.Endpoints {
 			if endpointKinds[endpoint.Kind] == 0 {
+				continue
+			}
+			if endpoint.Kind == KindHTTP && strings.HasPrefix(endpoint.Mount, InheritedMount) {
+				inherited = append(inherited, endpointAt{at, endpoint})
 				continue
 			}
 			if endpoint.Kind == KindHTTP && endpoint.Mount != "" && endpoint.Address != "" {
@@ -356,6 +364,8 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 			}
 		}
 	}
+
+	strong = append(strong, j.inheritRoutes(inherited, mounts)...)
 
 	groupKey := func(endpoint Endpoint) string {
 		if endpoint.Kind == KindHTTP {
@@ -406,6 +416,7 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 		group.method = strings.ToUpper(first.endpoint.Method)
 		group.segments = webSegments(first.endpoint.Address)
 		group.subtree = strings.HasSuffix(first.endpoint.Address, "/") && len(group.segments) > 0
+		group.fold = j.files[first.file].language == LangCSharp
 		if len(group.segments) > 0 {
 			l.web = append(l.web, group)
 		}

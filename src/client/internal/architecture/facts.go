@@ -21,7 +21,7 @@ import (
 
 // FactsVersion is the version of FileFacts. A cache entry of another version is ignored. Raise it
 // whenever an analyzer reports different facts for the same content.
-const FactsVersion = 2
+const FactsVersion = 3
 
 // Limits of one file's facts. An analyzer keeps the first entries and drops the rest.
 const (
@@ -218,6 +218,12 @@ const (
 	// Laravel's routes/api.php. A mount by any other file replaces it.
 	MountDefault = -3
 )
+
+// InheritedMount starts the mount name of the routes of an abstract or generic ASP.NET Core
+// controller, followed by the class name. ASP.NET Core serves those routes only through the classes
+// that derive from it. Each such class states a mount of that name for each of its own route
+// templates, and the join step copies the routes into that class's file under each template.
+const InheritedMount = "aspnet-base:"
 
 // Analyzer reads the files of one language.
 type Analyzer interface {

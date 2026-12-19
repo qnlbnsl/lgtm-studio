@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/architecture"
@@ -48,6 +49,13 @@ func (s *lightScan) callStrings(line int) []calledString {
 			continue
 		}
 		name := skip(p-1, " \t")
+		if name >= start && src[name] == '>' {
+			// A generic call names its type between angle brackets: MapHub<ChatHub>("/chat").
+			for name >= start && src[name] != '<' && name > int(s.m.strings[at].start)-200 {
+				name--
+			}
+			name = skip(name-1, " \t")
+		}
 		from := name
 		for from >= start && isWordByte(src[from]) {
 			from--
@@ -63,6 +71,64 @@ func isWordByte(c byte) bool {
 	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
 
+// maxCallBytes is the longest call whose closing bracket is looked for.
+const maxCallBytes = 8 << 10
+
+// closeOf returns the offset of the bracket that closes the bracket at open, or -1. Strings and
+// comments are blank in the masked code, so their brackets do not count.
+func (m *maskedCode) closeOf(open int) int {
+	depth := 0
+	for at := open; at < len(m.code) && at < open+maxCallBytes; at++ {
+		switch m.code[at] {
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth--
+			if depth == 0 {
+				return at
+			}
+		}
+	}
+	return -1
+}
+
+// stringsBetween returns the indexes of the strings that start between two offsets.
+func (m *maskedCode) stringsBetween(from, to int) []int {
+	var out []int
+	for at := m.stringAt(from); at >= 0 && at < len(m.strings) && int(m.strings[at].start) < to && len(out) < 64; at++ {
+		out = append(out, at)
+	}
+	return out
+}
+
+// skipBlank returns the first offset at or after at that is not a space or a line break.
+func skipBlank(code []byte, at int) int {
+	for at < len(code) && (code[at] == ' ' || code[at] == '\t' || code[at] == '\n' || code[at] == '\r') {
+		at++
+	}
+	return at
+}
+
+// leadsArgument reports whether the string at an index is the whole start of an argument of a
+// call: only blanks, and an argument name with a colon, stand between it and the bracket or
+// comma before it. A named property such as Name = "x" is not an argument.
+func (m *maskedCode) leadsArgument(at int) bool {
+	p := int(m.strings[at].start) - 1
+	for p >= 0 && (m.src[p] == '"' || m.src[p] == '\'' || m.src[p] == '@' || m.src[p] == '$') {
+		p--
+	}
+	for ; p >= 0; p-- {
+		switch c := m.code[p]; {
+		case c == '(' || c == ',' || c == '[':
+			return true
+		case c == ':' || isWordByte(c) || c == ' ' || c == '\t' || c == '\n' || c == '\r':
+		default:
+			return false
+		}
+	}
+	return false
+}
+
 // ---- ASP.NET Core minimal APIs ---------------------------------------------------------------------
 
 var (
@@ -75,8 +141,40 @@ var (
 	csMapperCall = regexp.MustCompile(`\.\s*(Map\w+)\s*\(\s*\)`)
 	// csOwnMaps are the parameterless Map calls of ASP.NET Core itself, which map no project routes.
 	csOwnMaps = regexp.MustCompile(`^Map(?:Controllers|DefaultControllerRoute|RazorPages|StaticAssets|OpenApi|BlazorHub|FallbackToPage|Fallback|Group|Hub|HealthChecks|Swagger|GrpcReflectionService)$`)
-	csVerbs   = map[string]string{"MapGet": "GET", "MapPost": "POST", "MapPut": "PUT", "MapDelete": "DELETE", "MapPatch": "PATCH"}
+	// csVerbs are the calls that map one route, with the method that each answers. A hub of SignalR
+	// answers any method, and MapMethods the methods that it lists.
+	csVerbs = map[string]string{
+		"MapGet": "GET", "MapPost": "POST", "MapPut": "PUT", "MapDelete": "DELETE", "MapPatch": "PATCH",
+		"MapHub": "", "MapMethods": "",
+	}
+	// csMethodNames are the constants of HttpMethods that MapMethods may list.
+	csMethodNames = regexp.MustCompile(`\bHttpMethods\.(Get|Post|Put|Delete|Patch|Head|Options)\b`)
 )
+
+// csListedVerbs returns the methods that a MapMethods call on a line lists after its route, as
+// strings or as constants of HttpMethods. A list that the line does not spell out is any method.
+func (s *lightScan) csListedVerbs(line int, route string) []string {
+	var out []string
+	passed := false
+	for _, text := range s.lineStrings(line) {
+		if !passed {
+			passed = text == route
+			continue
+		}
+		if verb := strings.ToUpper(text); pyVerbs[verb] && !slices.Contains(out, verb) {
+			out = append(out, verb)
+		}
+	}
+	for _, match := range csMethodNames.FindAllSubmatch(s.lineCode(line), 7) {
+		if verb := strings.ToUpper(string(match[1])); !slices.Contains(out, verb) {
+			out = append(out, verb)
+		}
+	}
+	if len(out) == 0 {
+		return []string{""}
+	}
+	return out
+}
 
 // csGroup is the prefix of a route group, and the mapper that the group lies in, if any. The join
 // step adds the prefix of each place that calls that mapper.
@@ -109,9 +207,15 @@ func (s *lightScan) csRoutes(line int, code []byte) bool {
 			group.prefix, grouped = joinRoute(group.prefix, call.text), true
 			continue
 		}
-		if method := csVerbs[call.call]; method != "" {
+		if method, ok := csVerbs[call.call]; ok {
 			_, symbol := s.enclosing(line)
-			s.httpEndpoint(method, joinRoute(group.prefix, call.text), line, symbol, group.mount)
+			methods := []string{method}
+			if call.call == "MapMethods" {
+				methods = s.csListedVerbs(line, call.text)
+			}
+			for _, method := range methods {
+				s.httpEndpoint(method, joinRoute(group.prefix, call.text), line, symbol, group.mount)
+			}
 			return true
 		}
 	}
@@ -166,13 +270,10 @@ var (
 	// phGroupFile loads a file of routes inside a group:
 	// Route::prefix('admin')->group(base_path('routes/admin.php')) or ->group(__DIR__.'/admin.php').
 	phGroupFile = regexp.MustCompile(`^Route::(?:\w+\(.*\)\s*->\s*)*group\(\s*(?:base_path\s*\(|__DIR__)`)
-	// phChainRoute is a route with a chain in front of it: Route::prefix('v1')->get('/orders', ...).
-	phChainRoute = regexp.MustCompile(`^Route::(?:\w+\(.*\)\s*->\s*)+(get|post|put|patch|delete|any|options)\(`)
 	// phRoutingAPI and phRoutingPrefix are the arguments of withRouting in bootstrap/app.php that
 	// load the API routes and name their prefix.
 	phRoutingAPI    = regexp.MustCompile(`\bapi:\s*__DIR__\s*\.\s*['"]([^'"]+\.php)['"]`)
 	phRoutingPrefix = regexp.MustCompile(`\bapiPrefix:\s*['"]([^'"]*)['"]`)
-	phVerbs         = map[string]bool{"get": true, "post": true, "put": true, "patch": true, "delete": true, "any": true, "options": true}
 )
 
 // A Laravel file of routes does not know the prefix of the group that loads it. Its routes carry a
@@ -280,20 +381,6 @@ func (s *lightScan) phRouting(line int) {
 		s.phLoad("./"+strings.TrimPrefix(string(match[1]), "/"), prefix, line)
 		s.phAPIMount = len(s.f.Mounts) - 1
 	}
-}
-
-// phRouteOf returns the method and the address of a route with a chain in front of it.
-func (s *lightScan) phRouteOf(line int) (string, string, bool) {
-	prefix := s.phPrefix()
-	for _, call := range s.callStrings(line) {
-		switch {
-		case call.call == "prefix":
-			prefix = joinRoute(prefix, "/"+strings.Trim(call.text, "/"))
-		case phVerbs[call.call]:
-			return verbWords[call.call], joinRoute(prefix, call.text), true
-		}
-	}
-	return "", "", false
 }
 
 // lineCode returns the masked code of a line, without its indentation.
