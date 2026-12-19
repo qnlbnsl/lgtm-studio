@@ -246,6 +246,20 @@ SELECT agent_starts_received FROM link_connections WHERE machine_id = $1`, machi
 				ctx = context.WithValue(ctx, previewKey{}, &preview)
 			}
 			reply, err := state.callTool(ctx, tx, machineID, msg)
+			// Preserve transport and database retries, but do not mislabel a handler failure
+			// as an unavailable database. Never send arbitrary handler text to the caller.
+			if err != nil {
+				var rpc *connect.Error
+				var db *store.Error
+				var committed interface{ CommitRefusal() *connect.Error }
+				switch {
+				case errors.As(err, &rpc), errors.As(err, &db), errors.As(err, &committed), errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+				case errors.Is(err, pgx.ErrNoRows):
+					return nil, connect.NewError(connect.CodeNotFound, errors.New("The tool record no longer exists."))
+				default:
+					return nil, connect.NewError(connect.CodeInternal, errors.New("The tool handler failed."))
+				}
+			}
 			if err == nil && preview == nil && reply.GetResult() == nil {
 				return nil, connect.NewError(connect.CodeInternal, errors.New("The tool returned no result or refusal."))
 			}

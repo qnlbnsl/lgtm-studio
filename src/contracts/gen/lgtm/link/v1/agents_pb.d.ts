@@ -504,6 +504,20 @@ export declare type StartAgent = Message<"lgtm.link.v1.StartAgent"> & {
    * @generated from field: bool map_tools = 93;
    */
   mapTools: boolean;
+
+  /**
+   * Narrow the lead set for a team lead. The server checks the stored role independently.
+   *
+   * @generated from field: bool team_lead = 94;
+   */
+  teamLead: boolean;
+
+  /**
+   * Omit owner-only tools for workers in an import project.
+   *
+   * @generated from field: bool import_worker = 95;
+   */
+  importWorker: boolean;
 };
 
 /**

@@ -87,6 +87,13 @@ func (p *Part) checkLeadGrant(ctx context.Context, tx *store.Tx, leadID string, 
 		return &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GRANT_DENIED,
 			Sentence: "The owner does not let the leads of this project " + grantNames[kind] + "."}
 	}
+	var importTeam bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE id=$1 AND import_request_id IS NOT NULL AND lead_agent_id<>$2)", projectID, leadID).Scan(&importTeam); err != nil {
+		return err
+	}
+	if importTeam {
+		return &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GRANT_NEEDED, Sentence: "Post the missing grant to your import lead with a reply needed. Only that lead can request the grant to " + grantNames[kind] + "."}
+	}
 	return &agents.WorkerRefusal{Kind: linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_GRANT_NEEDED,
 		Sentence: "The owner must grant this first. Ask with ask_owner and the grant to " + grantNames[kind] + "."}
 }

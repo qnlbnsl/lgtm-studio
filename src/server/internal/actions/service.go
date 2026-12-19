@@ -514,8 +514,21 @@ FROM agents a JOIN projects p ON p.id = a.project_id WHERE a.id = $1 AND NOT p.d
 	if err != nil {
 		return nil, err
 	}
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('lgtm-action-approval:' || $1::text, 0))", where.repositoryID); err != nil {
+		return nil, err
+	}
 	id, err := createRun(ctx, tx, newRun{where: where, path: filePath, name: file.name, commit: commit,
 		starter: starterAgent, starterAgentID: agentID, inputs: inputs})
+	if errors.Is(err, errApproval) && validDigest(file.options.WorkflowSHA256) {
+		if _, saveErr := tx.Exec(ctx, `INSERT INTO action_agent_waits(agent_id,repository_id,path,workflow_sha256) VALUES ($1,$2,$3,$4)
+ ON CONFLICT(agent_id,repository_id,path) DO UPDATE SET workflow_sha256=excluded.workflow_sha256`, agentID, where.repositoryID, filePath, file.options.WorkflowSHA256); saveErr != nil {
+			return nil, saveErr
+		}
+	} else if err == nil {
+		if _, clearErr := tx.Exec(ctx, `DELETE FROM action_agent_waits WHERE agent_id=$1 AND repository_id=$2 AND path=$3`, agentID, where.repositoryID, filePath); clearErr != nil {
+			return nil, clearErr
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -1175,10 +1175,10 @@ func (r *Runner) answerKeeperTool(l *lead, link *keeperLink, call *keeperv1.Tool
 		return
 	case errors.Is(err, errToolsNoLink):
 		answer.Answer = &keeperv1.ToolAnswer_Response{Response: toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, errToolsNoLink)}
-	case toolRelayError(err) != nil:
+	case toolRelayError(err) == errToolsNoAnswer:
 		answer.Answer = &keeperv1.ToolAnswer_Unavailable{Unavailable: &keeperv1.ToolUnavailable{}}
 	default:
-		answer.Answer = &keeperv1.ToolAnswer_Response{Response: toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, errToolsRefused)}
+		answer.Answer = &keeperv1.ToolAnswer_Response{Response: toolsRefusal(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_OTHER, toolRelayError(err))}
 	}
 	frame := &keeperv1.KeeperFrame{Frame: &keeperv1.KeeperFrame_ToolAnswer{ToolAnswer: answer}}
 	if proto.Size(frame) > keeperFrameLimit {

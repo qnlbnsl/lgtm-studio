@@ -43,6 +43,11 @@ func TestWithdrawalStopsQueuedAndAutomaticRuns(t *testing.T) {
 	if len(f.runs(pl)) != 1 || len(runActions(f.link.sent())) != 0 {
 		t.Fatal("A withdrawn workflow ran or created a new run")
 	}
+	f.step(f.setApproval("resume", fixtureDigest, true))
+	f.step(f.setApproval("resume2", fixtureDigest, true))
+	if len(f.link.notices) != 1 || !strings.Contains(f.link.notices[0], worker+" The owner approved workflow") {
+		t.Fatal(f.link.notices)
+	}
 }
 
 func TestDeliveryRequiresCurrentApprovalOfTheQueuedRevision(t *testing.T) {

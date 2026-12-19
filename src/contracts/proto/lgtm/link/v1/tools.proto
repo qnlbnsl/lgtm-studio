@@ -299,6 +299,8 @@ message StartImportPreviewRequest {
   string command = 2;
   // The application's listening port.
   uint32 port = 3;
+  // Explicitly retry a failed launch after addressing its cause. A status check never restarts it.
+  bool retry_failed = 4;
 }
 
 // StartImportPreviewResult identifies the preview in the project.
@@ -307,6 +309,8 @@ message StartImportPreviewResult {
   string preview_id = 1;
   // Its current state, such as starting or running.
   string state = 2;
+  // A bounded, client-screened diagnostic for the launcher when startup failed.
+  string diagnostic = 3;
 }
 
 // DeferImportBaselineRequest is limited to a failed source preparation.
@@ -2208,6 +2212,8 @@ message RunTestsResult {
   string run_id = 1;
   // The legs of the run.
   repeated TestLegStatus legs = 2;
+  // Present only when returning an existing import baseline.
+  string baseline_notice = 3;
 }
 
 // TestLegStatus is the state of one leg of a test run. Stage 2, part 11.

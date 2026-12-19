@@ -325,7 +325,7 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 				// A preview that starts or runs is left as it is.
 				return []byte{}, nil
 			}
-			path, err := checkoutPath(ctx, tx, r)
+			path, managed, err := s.restartCheckout(ctx, tx, r)
 			if err != nil {
 				return nil, err
 			}
@@ -339,7 +339,16 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 				return nil, err
 			}
 			var prepare bool
-			if s.options.ImportSetup && r.place.projectID != "" {
+			if managed {
+				prepare = true
+				id, err := store.NewID()
+				if err != nil {
+					return nil, err
+				}
+				if _, err = tx.Exec(ctx, "UPDATE import_preview_launches SET launch_id=$1 WHERE preview_id=$2", id, r.id); err != nil {
+					return nil, err
+				}
+			} else if s.options.ImportSetup && r.place.projectID != "" {
 				err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM import_options o JOIN projects p ON p.id=o.project_id
       JOIN project_stages ps ON p.id=ps.project_id JOIN agents a ON p.lead_agent_id=a.id
       WHERE o.project_id=$1 AND p.machine_id=$2 AND a.worktree_path=$3 AND o.setup_policy='prepare'
@@ -348,9 +357,7 @@ func (s *Service) StartPreview(ctx context.Context, req *connect.Request[lgtmv1.
 					return nil, err
 				}
 			}
-			if _, err := tx.Exec(ctx, "DELETE FROM import_preview_launches WHERE preview_id=$1", r.id); err != nil {
-				return nil, err
-			}
+
 			return []byte{}, s.enqueuePreview(ctx, tx, r, path, target, prepare)
 		})
 	if err != nil {

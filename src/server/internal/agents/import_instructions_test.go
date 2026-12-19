@@ -142,7 +142,7 @@ func TestImportWorkerStartsAndResumes(t *testing.T) {
 				t.Fatal("wrong explorer identity or access", worker.Name)
 			}
 		}
-		if !bytes.Equal(hash[:], start.InstructionsSha256) || !strings.Contains(text, want) || strings.Contains(text, reject) || start.ImportLead || start.ToolSet != tools {
+		if !bytes.Equal(hash[:], start.InstructionsSha256) || !strings.Contains(text, want) || strings.Contains(text, reject) || start.ImportLead || start.ImportWorker != (request.DiscoveryPart == "") || start.ToolSet != tools {
 			t.Fatal("wrong worker instruction or tool set", part, text)
 		}
 		f.apply(t, lead.machine, func(ctx context.Context, tx *store.Tx) error {
@@ -191,5 +191,26 @@ func TestExplorerRejectsOtherAssignments(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestDirectImportTurnEndReachesContinuation(t *testing.T) {
+	f := newWorkersFixture(t, 4)
+	lead := f.leadReport
+	called := 0
+	f.service.ContinueImport = func(ctx context.Context, tx *store.Tx, id string) error {
+		called++
+		var idle bool
+		if err := tx.QueryRow(ctx, "SELECT state='idle' AND started_by_agent_id IS NULL FROM agents WHERE id=$1", id).Scan(&idle); err != nil {
+			return err
+		}
+		if id != lead.agent || !idle {
+			t.Fatal("hook ran for the wrong lead or before idle")
+		}
+		return nil
+	}
+	f.turnEnd(t, lead, lead.run, 1, linkv1.TurnOutcome_TURN_OUTCOME_FINISHED)
+	if called != 1 {
+		t.Fatalf("got %d continuation calls", called)
 	}
 }

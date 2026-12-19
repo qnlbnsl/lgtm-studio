@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -15,11 +16,11 @@ type previewKey struct{ target, state, viewport string }
 
 // Read the actual observation ledger, never the evidence text in the verdict.
 // An interrupted reviewer can resume the same submission. A fresh submission,
-// new scope or new saved revision needs its own evidence.
-func browserGap(ctx context.Context, q querier, project, sprint string, submission int, scope []byte, checks []*acceptance.Check) (string, error) {
+// new scope or changed content needs its own evidence.
+func browserGap(ctx context.Context, q querier, project, sprint string, submission int, scope []byte, checks []*acceptance.Check) (string, bool, error) {
 	inventory, err := importStageOutput(ctx, q, sprint, "inventory")
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	screens := map[string]bool{}
 	for _, key := range inventoryScreens(inventory) {
@@ -43,36 +44,73 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 		}
 	}
 	if !linked && !required && len(screens) == 0 {
-		return "", nil
+		return "", false, nil
 	}
 	var raw []byte
 	var rev int
 	if err := q.QueryRow(ctx, "SELECT revision,record FROM mockup_revisions WHERE scope=$1 ORDER BY revision DESC LIMIT 1", "project:"+project).Scan(&rev, &raw); err != nil {
 		if err == pgx.ErrNoRows {
-			return "Record the mockups before verifying the inventory.", nil
+			return "Record the mockups before verifying the inventory.", false, nil
 		}
-		return "", err
+		return "", false, err
 	}
 	var m linkv1.RecordMocksRequest
 	if err := proto.Unmarshal(raw, &m); err != nil {
-		return "", err
+		return "", false, err
+	}
+	// Reuse observations only after comparing the record actually viewed.
+	// A page could have changed and changed back during this review.
+	revisions := []int{rev}
+	if ids := namedScreens(checks, inventory); len(ids) > 0 {
+		current, err := screenDigest(raw, ids)
+		if err != nil {
+			return "", false, err
+		}
+		old, err := q.Query(ctx, `SELECT revision,record FROM mockup_revisions WHERE scope=$1 AND revision<$2 AND revision IN
+ (SELECT revision FROM import_preview_observations WHERE sprint_id=$3 AND submission=$4 AND scope_sha256=$5)
+ ORDER BY revision DESC LIMIT 16`, "project:"+project, rev, sprint, submission, scope)
+		if err != nil {
+			return "", false, err
+		}
+		defer old.Close()
+		for old.Next() {
+			var n int
+			var previous []byte
+			if err := old.Scan(&n, &previous); err != nil {
+				return "", false, err
+			}
+			if digest, err := screenDigest(previous, ids); err == nil && current == digest {
+				revisions = append(revisions, n)
+			}
+		}
+		if err := old.Err(); err != nil {
+			return "", false, err
+		}
+	}
+	// Only integer revision numbers from the database are interpolated.
+	revList := make([]string, len(revisions))
+	for i, n := range revisions {
+		revList[i] = strconv.Itoa(n)
 	}
 	rows, err := q.Query(ctx, `SELECT target,state_name,viewport,outcome FROM import_preview_observations
- WHERE sprint_id=$1 AND submission=$2 AND scope_sha256=$3 AND revision=$4`, sprint, submission, scope, rev)
+ WHERE sprint_id=$1 AND submission=$2 AND scope_sha256=$3 AND revision IN (`+strings.Join(revList, ",")+`)`, sprint, submission, scope)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	defer rows.Close()
 	seen := map[previewKey]bool{}
+	failed := map[previewKey]bool{}
 	interactive := map[previewKey]bool{}
 	changed := map[previewKey]bool{}
 	for rows.Next() {
 		var k previewKey
 		var outcome string
 		if err := rows.Scan(&k.target, &k.state, &k.viewport, &outcome); err != nil {
-			return "", err
+			return "", false, err
 		}
 		switch outcome {
+		case "failed":
+			failed[k] = true
 		case "changed":
 			changed[k] = true
 			seen[k] = true
@@ -84,15 +122,19 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return "", err
+		return "", false, err
 	}
 	var gaps []string
+	var repair bool
 	check := func(k previewKey, action bool) {
 		label := k.target + " (" + k.viewport + ")"
 		if k.state != "" {
 			label += fmt.Sprintf(" state %q", k.state)
 		}
-		if !seen[k] {
+		if !seen[k] && failed[k] {
+			repair = true
+			gaps = append(gaps, "inspect the browser errors for "+label+" and repair the page before rechecking")
+		} else if !seen[k] {
 			gaps = append(gaps, "open "+label)
 		} else if (action || interactive[k]) && !changed[k] {
 			gaps = append(gaps, "show a working interaction on "+label)
@@ -124,7 +166,7 @@ func browserGap(ctx context.Context, q querier, project, sprint string, submissi
 		}
 	}
 	if len(gaps) == 0 {
-		return "", nil
+		return "", false, nil
 	}
-	return fmt.Sprintf("Missing browser observations for revision %d (%d remaining). Use read_design_record kind preview to %s.", rev, len(gaps), strings.Join(gaps[:min(5, len(gaps))], ", ")), nil
+	return fmt.Sprintf("Missing browser observations for revision %d (%d remaining). Use read_design_record kind preview to %s.", rev, len(gaps), strings.Join(gaps[:min(5, len(gaps))], ", ")), repair, nil
 }

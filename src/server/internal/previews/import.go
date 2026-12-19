@@ -17,9 +17,9 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 	refuse := func(message string) (*link.CallToolResponse, error) {
 		return &link.CallToolResponse{Result: &link.CallToolResponse_Refusal{Refusal: &link.ToolRefusal{Kind: link.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST, Sentence: message}}}, nil
 	}
-	const denied = "Only the active import lead or its team lead can start a managed preview after the owner chooses Prepare when needed. Otherwise leave preparation to the owner."
+	const denied = "No active import checkout matches this agent on this machine."
 	if !s.options.ImportSetup {
-		return refuse(denied)
+		return refuse("Managed import previews are not configured on this server.")
 	}
 	msg := req.GetStartImportPreview()
 	if !validText(msg.GetName(), maxNameBytes) {
@@ -31,33 +31,37 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 	if msg.Port < 1 || msg.Port > 65535 {
 		return refuse(errPort.Error())
 	}
-	var project, path string
-	err := tx.QueryRow(ctx, `SELECT p.id,a.worktree_path FROM projects p
-        JOIN import_options o ON p.id=o.project_id
-        JOIN project_stages ps ON p.id=ps.project_id
-        JOIN agents a ON a.project_id=p.id
-        WHERE a.id=$1 AND ((a.role='lead' AND p.lead_agent_id=a.id)
+	var project, path, reason string
+	err := tx.QueryRow(ctx, `SELECT p.id,coalesce(a.worktree_path,''), CASE
+ WHEN NOT (p.import_start_commit IS NOT NULL AND p.import_request_id IS NOT NULL) THEN 'Managed previews require an import started from repository setup.'
+ WHEN (NOT o.promoted AND NOT p.archived AND NOT p.deleted AND ps.phase_id IN ('define','import')) IS NOT TRUE THEN 'Preview launch requires an active import in Define or Import.'
+ WHEN (a.state='working' AND p.machine_id=$2) IS NOT TRUE THEN 'Start a preview from a working session on the import machine.'
+ WHEN (a.permission_level<>$3) IS NOT TRUE THEN 'A read-only agent cannot launch a preview. Ask the lead for its preview ID.'
+ WHEN ((a.role='lead' AND p.lead_agent_id=a.id)
           OR (a.role='team_lead' AND a.started_by_agent_id=p.lead_agent_id AND ps.phase_id='import'
               AND EXISTS (SELECT 1 FROM teams t JOIN sprints sp ON sp.id=ANY(t.sprint_ids)
-                  WHERE t.id=a.id AND t.project_id=p.id AND NOT t.deleted AND sp.project_id=p.id AND sp.phase_id <> 'done')))
-          AND a.state='working' AND a.machine_id=$2
-          AND a.permission_level<>$3 AND p.machine_id=$2 AND a.worktree_path<>''
-          AND p.import_start_commit IS NOT NULL AND p.import_request_id IS NOT NULL
-          AND o.setup_policy='prepare' AND NOT o.promoted AND NOT p.archived AND NOT p.deleted
-          AND ps.phase_id IN ('define','import') FOR UPDATE`,
-		req.AgentId, machine, int32(web.PermissionLevel_PERMISSION_LEVEL_READ_ONLY)).Scan(&project, &path)
+                  WHERE t.id=a.id AND t.project_id=p.id AND NOT t.deleted AND sp.project_id=p.id AND sp.phase_id <> 'done'))) IS NOT TRUE THEN 'Only the active import lead or a team lead with an unfinished deliverable can launch this preview.'
+ WHEN (o.setup_policy='prepare') IS NOT TRUE THEN 'Managed previews require Prepare when needed. Respect an existing decision to skip or prepare manually.'
+ WHEN coalesce(a.worktree_path,'')='' THEN 'The import worktree has not been attached yet.'
+ ELSE '' END
+ FROM projects p JOIN import_options o ON p.id=o.project_id JOIN project_stages ps ON p.id=ps.project_id
+ JOIN agents a ON a.project_id=p.id WHERE a.id=$1 AND a.machine_id=$2 FOR UPDATE`,
+		req.AgentId, machine, int32(web.PermissionLevel_PERMISSION_LEVEL_READ_ONLY)).Scan(&project, &path, &reason)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return refuse(denied)
 	}
 	if err != nil {
 		return nil, err
 	}
+	if reason != "" {
+		return refuse(reason)
+	}
 	target, err := foldertarget.ForPath(ctx, tx, machine, path)
 	if err != nil {
 		return nil, err
 	}
 	if target.GetKind() != link.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE {
-		return refuse(denied)
+		return refuse("A managed preview must run from an attached import worktree.")
 	}
 	if err := s.requireConnected(ctx, tx, machine); err != nil {
 		if errors.Is(err, errNotConnected) {
@@ -66,6 +70,13 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 		return nil, err
 	}
 
+	// Only a unique, unfinished sprint can authorize a replacement team.
+	var sprint string
+	if err := tx.QueryRow(ctx, `SELECT CASE WHEN count(*)=1 THEN min(sp.id) ELSE '' END
+ FROM teams t JOIN sprints sp ON sp.id=ANY(t.sprint_ids)
+ WHERE t.id=$1 AND t.project_id=$2 AND NOT t.deleted AND sp.project_id=$2 AND sp.phase_id<>'done'`, req.AgentId, project).Scan(&sprint); err != nil {
+		return nil, err
+	}
 	r, err := scanRecord(tx.QueryRow(ctx, "SELECT "+recordColumns+" FROM previews v WHERE v.project_id=$1 AND v.name=$2 FOR UPDATE", project, msg.Name))
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -87,8 +98,33 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 			return nil, err
 		}
 		if !own {
-			return refuse(errNameTaken.Error())
+			// The former owner must have ended. Never transfer between worktrees,
+			// projects, machines or active teams, even for an identical command.
+			if sprint == "" {
+				return refuse(errNameTaken.Error())
+			}
+			launch, err := store.NewID()
+			if err != nil {
+				return nil, err
+			}
+			result, err := tx.Exec(ctx, `UPDATE import_preview_launches SET agent_id=$1,launch_id=$2
+ WHERE preview_id=$3 AND checkout=$4 AND sprint_id=$5
+ AND agent_id IN (SELECT id FROM agents WHERE project_id=$6 AND machine_id=$7 AND role='team_lead' AND state IN ('failed','stopped'))`,
+				req.AgentId, launch, r.id, path, sprint, project, machine)
+			if err != nil {
+				return nil, err
+			}
+			if result.RowsAffected() != 1 {
+				return refuse("The preview belongs to another assignment. Use a different name and port.")
+			}
 		}
+	}
+	if r.state == stateFailed && !msg.RetryFailed {
+		detail := r.error
+		if detail == "" {
+			detail = "Preview startup failed without output. Check the command and listening port."
+		}
+		return &link.CallToolResponse{Result: &link.CallToolResponse_StartImportPreview{StartImportPreview: &link.StartImportPreviewResult{PreviewId: r.id, State: r.state, Diagnostic: detail}}}, nil
 	}
 	if !active(r.state) {
 		if err := s.enqueuePreview(ctx, tx, r, path, target, true); err != nil {
@@ -98,11 +134,47 @@ func (s *Service) StartImportPreview(ctx context.Context, tx *store.Tx, machine 
 		if err != nil {
 			return nil, err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id) VALUES ($1,$2,$3,$4)
-          ON CONFLICT(preview_id) DO UPDATE SET launch_id=excluded.launch_id`, r.id, req.AgentId, path, launch); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO import_preview_launches(preview_id,agent_id,checkout,launch_id,sprint_id) VALUES ($1,$2,$3,$4,$5)
+          ON CONFLICT(preview_id) DO UPDATE SET launch_id=excluded.launch_id,sprint_id=excluded.sprint_id`, r.id, req.AgentId, path, launch, sprint); err != nil {
 			return nil, err
 		}
 		r.state = stateStarting
 	}
 	return &link.CallToolResponse{Result: &link.CallToolResponse_StartImportPreview{StartImportPreview: &link.StartImportPreviewResult{PreviewId: r.id, State: r.state}}}, nil
+}
+
+// A manual restart of an unchanged managed command must use the same
+// current assignment. Editing the preview separately removes the grant.
+func (s *Service) restartCheckout(ctx context.Context, tx *store.Tx, r record) (string, bool, error) {
+	var checkout, agent string
+	err := tx.QueryRow(ctx, "SELECT checkout,agent_id FROM import_preview_launches WHERE preview_id=$1", r.id).Scan(&checkout, &agent)
+	if errors.Is(err, pgx.ErrNoRows) {
+		path, err := checkoutPath(ctx, tx, r)
+		return path, false, err
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if !s.options.ImportSetup {
+		return "", false, errNoCheckout
+	}
+	var ok bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM projects p
+ JOIN agents a ON a.project_id=p.id
+ JOIN import_options o ON o.project_id=p.id
+ JOIN project_stages ps ON ps.project_id=p.id
+ WHERE p.id=$1 AND a.id=$2 AND a.machine_id=$3 AND p.machine_id=$3 AND a.worktree_path=$4
+ AND p.import_request_id IS NOT NULL AND NOT p.archived AND NOT p.deleted
+ AND a.state IN ('idle','working') AND o.setup_policy='prepare' AND NOT o.promoted
+ AND ((a.id=p.lead_agent_id AND ps.phase_id IN ('define','import')) OR
+ (a.role='team_lead' AND a.started_by_agent_id=p.lead_agent_id AND ps.phase_id='import'
+ AND EXISTS(SELECT 1 FROM teams t JOIN sprints sp ON sp.id=ANY(t.sprint_ids) WHERE t.id=a.id AND t.project_id=p.id AND NOT t.deleted AND sp.project_id=p.id AND sp.phase_id<>'done'))))`,
+		r.place.projectID, agent, r.machineID, checkout).Scan(&ok)
+	if err != nil {
+		return "", false, err
+	}
+	if !ok {
+		return "", false, errNoCheckout
+	}
+	return checkout, true, nil
 }

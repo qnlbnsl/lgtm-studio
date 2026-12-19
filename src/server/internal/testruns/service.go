@@ -429,6 +429,25 @@ ON CONFLICT (repository_id) DO UPDATE SET definition = EXCLUDED.definition, sha2
 UPDATE test_proposals SET decision = $2, decided_at = clock_timestamp() WHERE id = $1`, id, outcome); err != nil {
 			return nil, err
 		}
+		rows, err := tx.Query(ctx, `DELETE FROM test_agent_waits WHERE proposal_id=$1 RETURNING agent_id`, id)
+		if err != nil {
+			return nil, err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return nil, err
+		}
+		if p.notice != nil {
+			message := "The owner rejected the proposed test settings. Do not retry unchanged."
+			if approve {
+				message = "The owner approved the requested test settings. Check for an existing run before retrying run_tests."
+			}
+			for _, agent := range ids {
+				if err := p.notice(ctx, tx, "", agent, message); err != nil {
+					return nil, err
+				}
+			}
+		}
 		return []byte{}, tx.Record(store.ChangeRef{Topic: bellTopic, Key: id, Change: store.Removed})
 	})
 	if err != nil {

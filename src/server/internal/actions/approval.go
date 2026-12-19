@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"connectrpc.com/connect"
+	"github.com/jackc/pgx/v5"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -15,7 +16,7 @@ import (
 )
 
 var (
-	errApproval = store.NewDomainError("Review and approve this workflow in Actions before running it.")
+	errApproval = store.NewDomainError("The owner must approve this exact workflow revision in Actions before it can run.")
 	errChanged  = store.NewDomainError("The workflow changed. Refresh Actions and review the file again.")
 )
 
@@ -47,6 +48,9 @@ func (p *Part) SetActionApproval(ctx context.Context, req *connect.Request[webv1
 			if err != nil {
 				return nil, err
 			}
+			if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('lgtm-action-approval:' || $1::text, 0))", where.repositoryID); err != nil {
+				return nil, err
+			}
 			if m.GetApproved() {
 				file, err := readCachedFile(ctx, tx, pl.scope(), path)
 				if err != nil {
@@ -58,7 +62,26 @@ func (p *Part) SetActionApproval(ctx context.Context, req *connect.Request[webv1
 				_, err = tx.Exec(ctx, `INSERT INTO action_approvals (repository_id, path, workflow_sha256)
                     VALUES ($1, $2, $3) ON CONFLICT (repository_id, path) DO UPDATE
                     SET workflow_sha256 = EXCLUDED.workflow_sha256`, where.repositoryID, path, digest)
-				return []byte{}, err
+				if err != nil {
+					return nil, err
+				}
+				rows, err := tx.Query(ctx, `DELETE FROM action_agent_waits WHERE repository_id=$1 AND path=$2 AND workflow_sha256=$3 RETURNING agent_id`, where.repositoryID, path, digest)
+				if err != nil {
+					return nil, err
+				}
+				ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+				if err != nil {
+					return nil, err
+				}
+				// Empty machine queues the notice for delivery under the destination lock.
+				if p.notice != nil {
+					for _, id := range ids {
+						if err := p.notice(ctx, tx, "", id, fmt.Sprintf("The owner approved workflow %q at revision %.12s. Check whether the requested action is still needed before retrying.", path, digest)); err != nil {
+							return nil, err
+						}
+					}
+				}
+				return []byte{}, nil
 			}
 			_, err = tx.Exec(ctx, `DELETE FROM action_approvals WHERE repository_id = $1 AND path = $2 AND workflow_sha256 = $3`,
 				where.repositoryID, path, digest)

@@ -44,6 +44,13 @@ func PrepareImportReview(ctx context.Context, tx *store.Tx, lead, subject string
  WHERE p.lead_agent_id=$1 AND p.import_request_id IS NOT NULL AND t.id=$2 AND NOT t.deleted
  AND s.phase_id='done' AND NOT p.deleted AND NOT p.archived LIMIT 1`, lead, subject).Scan(&completedProject)
 		if errors.Is(err, pgx.ErrNoRows) {
+			var importing bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM projects WHERE lead_agent_id=$1 AND import_request_id IS NOT NULL)", lead).Scan(&importing); err != nil {
+				return ImportReview{}, err
+			}
+			if importing {
+				return ImportReview{}, invalid("No import deliverable in Verify belongs to this team. Use list_workers and the current team lead ID for reviewed_subject_id.")
+			}
 			return ImportReview{}, nil
 		}
 		if err != nil {
@@ -62,7 +69,7 @@ func PrepareImportReview(ctx context.Context, tx *store.Tx, lead, subject string
 	if err := tx.QueryRow(ctx, "SELECT coalesce((SELECT waiting FROM import_browser_waits WHERE sprint_id=$1 AND submission=$2),0)", r.Sprint, r.Submission).Scan(&waiting); err != nil {
 		return r, err
 	}
-	if waiting == 1 {
+	if waiting > 0 {
 		return ImportReview{}, invalid("The browser is unavailable. Studio will notify the lead when review can resume.")
 	}
 	if busy {
@@ -74,7 +81,7 @@ func PrepareImportReview(ctx context.Context, tx *store.Tx, lead, subject string
 	}
 	checks := acceptance.Checks("sprint/"+r.Sprint, goal, "")
 	var records strings.Builder
-	r.Scope, err = snapshotWithEvidence(ctx, tx, project, checks, exclusions, &records)
+	r.Scope, err = snapshotWithEvidence(ctx, tx, project, r.Sprint, checks, exclusions, &records)
 	if err != nil {
 		return r, err
 	}
@@ -174,7 +181,7 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 	if err != nil {
 		return false, err
 	}
-	current, err := importSnapshot(ctx, tx, projectID, checks, exclusions)
+	current, err := importSnapshot(ctx, tx, projectID, id, checks, exclusions)
 	if err != nil {
 		return false, err
 	}
@@ -182,8 +189,21 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 	if !bytes.Equal(snapshot, current[:]) {
 		pass, text, retry = false, "The agreed scope or recorded work changed. Verify the current scope.", true
 	}
+	browserPause := ""
 	if blocked != 0 && bytes.Equal(snapshot, current[:]) {
-		return true, b.waitForReviewBrowser(ctx, tx, p, id, submission, worker)
+		if blocked == 2 {
+			browserPause = "The isolated review browser is not configured on this server. Configure the service before resuming this submission."
+		} else {
+			var attempts int
+			if err := tx.QueryRow(ctx, "SELECT coalesce((SELECT attempts FROM import_browser_waits WHERE sprint_id=$1 AND submission=$2),0)", id, submission).Scan(&attempts); err != nil {
+				return false, err
+			}
+			if attempts < 3 {
+				return true, b.waitForReviewBrowser(ctx, tx, p, id, submission, worker)
+			}
+			browserPause = "The review browser failed after three recovery attempts. Check the service before resuming this submission."
+		}
+		pass, text, retry = false, browserPause, true
 	}
 	if pass {
 		problem, err := validateImportRecords(ctx, tx, projectID, checks)
@@ -197,12 +217,13 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 			}
 		}
 		if problem == "" {
-			problem, err = browserGap(ctx, tx, projectID, id, submission, snapshot, checks)
+			var repair bool
+			problem, repair, err = browserGap(ctx, tx, projectID, id, submission, snapshot, checks)
 			if err != nil {
 				return false, err
 			}
 			// Incomplete review is not a product defect. Keep the same submission.
-			retry = problem != ""
+			retry = problem != "" && !repair
 		}
 		if problem != "" {
 			pass, text = false, problem
@@ -216,8 +237,10 @@ func (b *Board) ApplyImportReview(ctx context.Context, tx *store.Tx, worker, ans
 	if _, err = tx.Exec(ctx, "DELETE FROM import_reviews WHERE worker_id=$1", worker); err != nil {
 		return false, err
 	}
-	paused := false
-	if !pass {
+	paused := browserPause != ""
+	if paused {
+		text = importPaused + text
+	} else if !pass {
 		text = cut(text, 3000)
 		paused, err = importReviewPause(ctx, tx, id, w, text)
 		if err != nil {

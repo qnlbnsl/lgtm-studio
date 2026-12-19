@@ -226,3 +226,24 @@ func TestBrowserToolDoesNotRetryALostReply(t *testing.T) {
 		t.Fatalf("attempts = %d, error = %v", len(fake.seen()), err)
 	}
 }
+
+func TestCallToolScreensStyleAttributes(t *testing.T) {
+	fake := &fakeCallServer{}
+	filter := NewOutgoingFilter()
+	filter.AddSecrets(sprint5ScreeningValue)
+	calls, _ := boundCalls(t, fake, filter)
+	calls.setToken("token")
+	request := stopWorkerCall()
+	preview := &linkv1.ReadDesignRecordRequest{Kind: "preview"}
+	request.Tool = &linkv1.CallToolRequest_ReadDesignRecord{ReadDesignRecord: preview}
+	for _, attrs := range []map[string]string{{"data-theme": sprint5ScreeningValue}, {sprint5ScreeningValue: "dark"}} {
+		preview.StyleAttributes = attrs
+		if _, err := calls.CallTool(t.Context(), request); !errors.Is(err, ErrCallRefused) || len(fake.seen()) != 0 {
+			t.Fatalf("failed to screen attributes: %v", err)
+		}
+	}
+	preview.StyleAttributes = map[string]string{"data-theme": "dark", "data-density": "regular"}
+	if _, err := calls.CallTool(t.Context(), request); err != nil || len(fake.seen()) != 1 || fake.tools[0].GetReadDesignRecord().GetStyleAttributes()["data-theme"] != "dark" {
+		t.Fatalf("valid style attributes did not reach the server: %v", err)
+	}
+}

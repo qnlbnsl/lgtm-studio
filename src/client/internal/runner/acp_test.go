@@ -529,10 +529,10 @@ func buildACPFixture(t *testing.T) acpFixtureBuild {
 		{build.agent, "../../clienttest/testdata/scripted-agent"},
 		{build.helper, "../../cmd/lgtm-client"},
 	} {
-		cmd := exec.CommandContext(ctx, filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-o", target.path, target.pkg)
+		cmd := exec.CommandContext(ctx, filepath.Join(runtime.GOROOT(), "bin", "go"), "build", "-buildvcs=false", "-o", target.path, target.pkg)
 		cmd.Env = append(os.Environ(), "GOTOOLCHAIN=local", "GOPROXY=off", "GOSUMDB=off")
-		if err := cmd.Run(); err != nil {
-			t.Fatal("could not build the offline scripted agent or the private guard role")
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("could not build %s: %v: %.600s", target.pkg, err, output)
 		}
 		if err := os.Chmod(target.path, 0o500); err != nil {
 			t.Fatal("could not make the fixture executable owner-controlled")

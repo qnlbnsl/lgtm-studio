@@ -156,7 +156,7 @@ test('a third agent waits for a slot and a disconnected client releases its tab'
   const other = inspect('hold2', [], second)
   for (let n = 0; n < 300 && held.size !== 2; n++) await wait(20)
   assert.equal(held.size, 2)
-  assert.equal((await request('duplicate', first)).status, 503)
+  assert.equal((await request('duplicate', first)).status, 429)
   const queued = new AbortController()
   const waiting = assert.rejects(request('abandoned', { ...first, agent: '6'.repeat(64) }, queued.signal), { name: 'AbortError' })
   const third = inspect('third', [], { ...first, agent: '5'.repeat(64) })
@@ -259,4 +259,19 @@ test('style reads reject unsafe options and explain incomplete measurements', as
   assert.equal(bounded.truncated, true)
   assert.equal(bounded.computedStyles['--wide'], '漢'.repeat(1200))
   assert.ok(Buffer.byteLength(JSON.stringify(bounded)) <= 7400)
+})
+
+test('recovery starts a browser and a late mount can select a native option', async t => {
+  const { inspect } = await fixture(t, (_, res) => {
+    res.setHeader('Content-Type', 'text/html')
+    res.end(`<body><div id="app"></div><script>setTimeout(() => {
+      document.querySelector('#app').innerHTML = '<select><option>Day</option><option id="dark">Night</option></select>'
+      document.querySelector('select').onchange = () => document.body.append('Changed')
+    }, 500)</script>`)
+  })
+  assert.equal((await fetch(base + '/ready')).status, 204)
+  const report = await inspect('late', ['#dark'], first)
+  assert.equal(report.completed, 1)
+  assert.match(report.after.text, /Changed/)
+  assert.deepEqual(report.errors, [])
 })

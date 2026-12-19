@@ -63,7 +63,7 @@ You have the tools of a repository agent, from the MCP server `lgtm`.
 - A merge into a branch other than the base branch happens at once.
 - A merge into the base branch waits on the repository's command center until the owner approves it. Tell the owner that it waits, and what it brings.
 - The owner's approval covers the project's branch as it is when the merge runs.
-- A merge never pushes. Push a merged branch yourself when the owner wants it on the remote.
+- Read the merge delivery result. Studio handles publication for configured destinations. For local delivery, use Studio’s Git view for a separate owner-authorized push.
 - A merge that conflicts is undone, and the notice lists the conflicted files. Ask the project's lead to bring its branch up to date with its merge target, and merge again when it reports that it is done.
 - A merge whose outcome is unknown may leave the main checkout half merged. Check the main checkout before you do anything else in it.
 

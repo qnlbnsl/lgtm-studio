@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -61,7 +62,7 @@ func TestRecordingToolsAreListedForTheirAgentSets(t *testing.T) {
 	}{
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED, false, false},
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, true, false},
-		{linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, true, false},
+		{linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER, false, false},
 		{linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY, true, true},
 	} {
 		var mocks, design bool
@@ -78,6 +79,7 @@ func TestRecordingToolsAreListedForTheirAgentSets(t *testing.T) {
 func TestRecordingToolsRelayOverRunnerSocket(t *testing.T) {
 	for name, start := range map[string]*linkv1.StartAgent{
 		"repository": {ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY},
+		"team":       {ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true, TeamLead: true},
 		"import":     {ToolSet: linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD, ImportLead: true},
 	} {
 		t.Run(name, func(t *testing.T) { testRecordingRelay(t, startToolScope(start)) })
@@ -91,6 +93,8 @@ func testRecordingRelay(t *testing.T, scope toolScope) {
 		{Result: &linkv1.CallToolResponse_RecordMocks{RecordMocks: &linkv1.RecordMocksResult{
 			Revision: 2, ChangedScreens: []string{"home"}}}},
 		{Result: &linkv1.CallToolResponse_RecordDesign{RecordDesign: &linkv1.RecordDesignResult{Revision: 3}}},
+		{Result: &linkv1.CallToolResponse_StartImportPreview{StartImportPreview: &linkv1.StartImportPreviewResult{PreviewId: "managed", State: "running"}}},
+		{Result: &linkv1.CallToolResponse_ReadDesignRecord{ReadDesignRecord: &linkv1.ReadDesignRecordResult{Fragment: "{}"}}},
 	}}
 	r, err := New(t.Context(), Options{
 		StateDir: t.TempDir(), RunID: run, Limit: 1, Tools: caller,
@@ -126,9 +130,21 @@ func testRecordingRelay(t *testing.T, scope toolScope) {
 		t.Fatalf("record_design returned %q with list error %q", design, failure)
 	}
 
+	want := 2
+	if scope.importLead {
+		names, errText, _ := listAndCall(t, tool, "start_import_preview", map[string]any{"name": "sample", "command": "pnpm preview", "port": 4179, "retry_failed": true})
+		if errText != "" || slices.Contains(names, "ask_owner") == scope.teamLead || slices.Contains(names, "browser_tab") {
+			t.Fatalf("unexpected role over socket %v %q", names, errText)
+		}
+		listAndCall(t, tool, "read_design_record", map[string]any{"kind": "preview", "preview_id": "managed", "route": "/", "style_properties": []string{"--accent"}, "style_attributes": map[string]string{"data-theme": "dark"}, "style_selector": ":root", "color_scheme": "dark"})
+		want = 4
+	}
 	calls := caller.recorded()
-	if len(calls) != 2 {
-		t.Fatalf("the link received %d calls, want 2", len(calls))
+	if len(calls) != want {
+		t.Fatalf("the link received %d calls, want %d", len(calls), want)
+	}
+	if scope.importLead && (!calls[2].GetStartImportPreview().GetRetryFailed() || calls[3].GetReadDesignRecord().GetStyleAttributes()["data-theme"] != "dark") {
+		t.Fatal("managed preview options were lost on the socket")
 	}
 	for _, call := range calls {
 		if call.GetAgentId() != agent || call.GetStartId() != start || call.GetRunId() != run || call.GetCallId() == "" {

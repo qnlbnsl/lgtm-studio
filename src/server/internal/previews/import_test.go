@@ -68,8 +68,20 @@ func TestManagedImportPreview(t *testing.T) {
 	if !preview.GetPreparePackages() || preview.CheckoutPath != "/work/trees/lead" || sent[0].machineID != desk || preview.Command != msg.Command || preview.GetFolderTarget().GetKind() != link.FolderTargetKind_FOLDER_TARGET_KIND_WORKTREE {
 		t.Fatalf("Wrong execution scope: %v", preview)
 	}
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE previews SET state='failed',error='The port is in use.' WHERE id=$1", first.PreviewId)
+		return err
+	})
+	failure := call("prepare", desk, lead).GetStartImportPreview()
+	if failure.GetState() != "failed" || failure.GetDiagnostic() != "The port is in use." || len(f.link.sent()) != 1 {
+		t.Fatalf("status lost the diagnostic or restarted the preview: %v", failure)
+	}
+	msg.RetryFailed = true
+	if retry := call("prepare", desk, lead).GetStartImportPreview(); retry.GetState() != "starting" || len(f.link.sent()) != 2 {
+		t.Fatal("explicit retry did not start", retry)
+	}
 	msg.Command = "npm run other"
-	if call("prepare", desk, lead).GetRefusal() == nil || len(f.link.sent()) != 1 {
+	if call("prepare", desk, lead).GetRefusal() == nil || len(f.link.sent()) != 2 {
 		t.Fatal("Overwrote an existing preview")
 	}
 }
@@ -217,10 +229,36 @@ func testImportTeamBrowserAccess(t *testing.T, f *fixture) {
 		if _, err := ImportLaunch(ctx, tx, id, "builder"); err == nil {
 			t.Fatal("released claim retained browser access")
 		}
+		rec, err := readRecord(ctx, tx, id, true)
+		if err != nil {
+			return err
+		}
+		if path, managed, err := f.service.restartCheckout(ctx, tx, rec); err != nil || !managed || path != "/work/trees/team" {
+			t.Fatalf("managed checkout: %q %v %v", path, managed, err)
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO agents(id,machine_id,role,started_by_agent_id,branch,worktree_path)
+ SELECT 'replacement',machine_id,role,started_by_agent_id,branch,worktree_path FROM agents WHERE id='team';
+ INSERT INTO teams VALUES('replacement','p1',false,ARRAY['sprint'])`)
+		return err
+	})
+	if start("replacement") != nil {
+		t.Fatal("took over from a living team")
+	}
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		_, err := tx.Exec(ctx, "UPDATE agents SET state='stopped' WHERE id='team'")
+		return err
+	})
+	if start("replacement").GetPreviewId() != id {
+		t.Fatal("replacement lost the same assignment preview")
+	}
+	f.apply(func(ctx context.Context, tx *store.Tx) error {
+		if _, err := ImportLaunch(ctx, tx, id, "replacement"); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := tx.Exec(ctx, "UPDATE import_options SET setup_policy='skip'"); err != nil {
 			return err
 		}
-		if _, err := ImportLaunch(ctx, tx, id, "team"); err == nil {
+		if _, err := ImportLaunch(ctx, tx, id, "replacement"); err == nil {
 			t.Fatal("policy change did not revoke access")
 		}
 		return nil

@@ -5900,5 +5900,13 @@ The Stall watch check reads 10 where it expects the saved value 15.
 The other failing checks cover agent views, settings, interactive mode, lost agents and the stage-two sprint page.
 
 The failing specs are in `src/frontend/e2e/`: `thread-text`, `sprint-six-thread`, `thread-one-component`, `agent-views`, `workflow-editor`, `settings`, `mock-lines`, `interactive-mode`, `sprint-nine-lost-agents` and `stage-two-leftovers`.
-=======
->>>>>>> origin/dev
+
+## 2493. An import can stop while every agent waits for Studio
+
+The tool audit on 2026-12-19 found that the client blocked theme attributes before transport.
+The relay blamed the server for local refusals.
+A failed preview restarted when its lead checked the status.
+A direct import lacked the continuation hook for an idle lead.
+Browser congestion could leave a review waiting for an outage and a recovery.
+A team could lose its preview during verification.
+The tool lists and the commit instructions also disagreed with the roles and their isolated folders.

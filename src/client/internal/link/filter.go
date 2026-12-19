@@ -869,8 +869,20 @@ func (f *OutgoingFilter) reportTextSafe(message protoreflect.Message) bool {
 	message.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
 		switch {
 		case field.IsMap():
-			action, ok := message.Interface().(*linkv1.RunActionRequest)
-			safe = ok && field.FullName() == actionInputField && f.actionInputsSafe(action.GetInputs())
+			switch m := message.Interface().(type) {
+			case *linkv1.RunActionRequest:
+				safe = field.FullName() == actionInputField && f.actionInputsSafe(m.GetInputs())
+			case *linkv1.ReadDesignRecordRequest:
+				safe = field.Name() == "style_attributes"
+				for name, attribute := range m.StyleAttributes {
+					if f.containsSecret(name) || f.containsSecret(attribute) {
+						safe = false
+						break
+					}
+				}
+			default:
+				safe = false
+			}
 		case field.IsList():
 			list := value.List()
 			switch field.Kind() {

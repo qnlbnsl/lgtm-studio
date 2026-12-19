@@ -449,7 +449,7 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 			return StartedWorker{}, err
 		}
 		if resolution.GetSelection() == nil {
-			cause := errWorkerChoice
+			cause := workerChoiceDiagnostic(resolution)
 			if workerRejectedFor(resolution, webv1.ModelRejectionCode_MODEL_REJECTION_CODE_QUOTA_EXHAUSTED) {
 				cause = errWorkerUsageLimit
 			} else if request.Review != nil && workerRejectedFor(resolution, webv1.ModelRejectionCode_MODEL_REJECTION_CODE_REVIEW_CONSTRAINT) {
@@ -580,9 +580,15 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 	if teamLead {
 		// A team lead has the tools of a lead, which the Teams part scopes to its team's sprints.
 		start.ToolSet = linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD
-		if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id=$1", lead.projectID).Scan(&start.ImportLead); err != nil {
+		start.TeamLead = true
+	}
+	if start.ToolSet != linkv1.AgentToolSet_AGENT_TOOL_SET_UNSPECIFIED {
+		var importing bool
+		if err := tx.QueryRow(ctx, "SELECT import_request_id IS NOT NULL FROM projects WHERE id=$1", lead.projectID).Scan(&importing); err != nil {
 			return StartedWorker{}, err
 		}
+		start.ImportLead = teamLead && importing
+		start.ImportWorker = !teamLead && importing
 	}
 	// A worker's start carries its project's read-only folders. Stage 2, part 12, rule 51d.
 	if start.ReadOnlyFolders, err = projects.ReadOnlyFolders(ctx, tx, lead.projectID); err != nil {
@@ -1206,7 +1212,7 @@ func (s *Service) RegisterWorkerChanges(changed WorkerChangeFunc) {
 // that is marked to resume by itself is not passed on: its lead hears of it only when the
 // automatic resume is refused.
 func (s *Service) workerChanged(ctx context.Context, tx *store.Tx, agentID string, change WorkerChange) error {
-	if s.workerChanges == nil && s.RecordSessionReport == nil {
+	if s.workerChanges == nil && s.RecordSessionReport == nil && s.ContinueImport == nil {
 		return nil
 	}
 	var leadID *string
@@ -1223,6 +1229,9 @@ SELECT machine_id, CASE WHEN chat_id IS NULL THEN started_by_agent_id END, role 
 		if err := s.RecordSessionReport(ctx, tx, agentID, change.Outcome, change.FailureReason); err != nil {
 			return err
 		}
+	}
+	if leadID == nil && change.ProjectLead && change.Kind == WorkerTurnEnded && change.Outcome == linkv1.TurnOutcome_TURN_OUTCOME_FINISHED && s.ContinueImport != nil {
+		return s.ContinueImport(ctx, tx, agentID)
 	}
 	if s.workerChanges == nil || leadID == nil {
 		return nil
@@ -1416,6 +1425,8 @@ WHERE a.id = $1 AND a.machine_id = $2 AND (a.chat_id IS NULL OR
 	start.FolderTarget = foldertarget.Attached(folder.id, roots)
 	// A team lead resumes with the tools of a lead in its own worktree, and with its task as goal.
 	folder.worker = role != "lead" && role != roleTeamLead
+	start.TeamLead = role == roleTeamLead
+	start.ImportWorker = start.ImportLead && folder.worker && role != "explorer"
 	start.ImportLead = start.ImportLead && !folder.worker
 	folder.repository = folder.repository && role == "lead"
 	// Leads, team leads and builders read the saved Architecture map with the owner's consent. A
@@ -1508,6 +1519,46 @@ func savedKeyArea(a md.Area) webv1.ModelWorkArea {
 }
 
 // Only examine the final ladder, including candidates removed during prefill.
+var workerChoiceReasons = map[webv1.ModelRejectionCode]string{
+	webv1.ModelRejectionCode_MODEL_REJECTION_CODE_NO_CONFIGURED_RUNGS:         "No models are configured for this assignment. The owner can configure the model list.",
+	webv1.ModelRejectionCode_MODEL_REJECTION_CODE_NO_ELIGIBLE_RUNG:            "No configured model qualifies for this assignment. Check the role and complexity.",
+	webv1.ModelRejectionCode_MODEL_REJECTION_CODE_NO_SIGN_IN:                  "No eligible account is signed in. The owner can sign in under Harnesses.",
+	webv1.ModelRejectionCode_MODEL_REJECTION_CODE_MODEL_UNAVAILABLE:           "The requested model is unavailable on this machine. Check the installed harness model list.",
+	webv1.ModelRejectionCode_MODEL_REJECTION_CODE_INCOMPLETE_INVENTORY:        "The machine has not reported a complete model inventory. Wait for a refresh.",
+	webv1.ModelRejectionCode_MODEL_REJECTION_CODE_MISSING_CAPABILITY:          "The available harnesses lack a capability required by the assignment.",
+	webv1.ModelRejectionCode_MODEL_REJECTION_CODE_QUOTA_EXHAUSTED:             "The selected account has exhausted its quota.",
+	webv1.ModelRejectionCode_MODEL_REJECTION_CODE_ACCOUNT_BLOCKED:             "The selected account is blocked. The owner can check the account under Harnesses.",
+	webv1.ModelRejectionCode_MODEL_REJECTION_CODE_NO_ELIGIBLE_MACHINE:         "No connected machine qualifies for this worker. Check the required platform and harness.",
+	webv1.ModelRejectionCode_MODEL_REJECTION_CODE_PAIR_CONSTRAINT:             "No eligible model pair satisfies the assignment constraints.",
+	webv1.ModelRejectionCode_MODEL_REJECTION_CODE_REVIEW_CONSTRAINT:           "No eligible reviewer satisfies the independent review policy.",
+	webv1.ModelRejectionCode_MODEL_REJECTION_CODE_UNKNOWN_IDENTITY:            "Studio cannot verify the model identity for this assignment.",
+	webv1.ModelRejectionCode_MODEL_REJECTION_CODE_INVALID_EFFORT:              "The selected model does not support the requested effort.",
+	webv1.ModelRejectionCode_MODEL_REJECTION_CODE_NONSTANDARD_TIER:            "The model tier is outside the configured policy.",
+	webv1.ModelRejectionCode_MODEL_REJECTION_CODE_UNSUPPORTED_RUN_MODE:        "The harness does not support the required run mode.",
+	webv1.ModelRejectionCode_MODEL_REJECTION_CODE_UNAPPROVED_POLICY:           "The owner has not approved the selected model policy.",
+	webv1.ModelRejectionCode_MODEL_REJECTION_CODE_STALE_BINDING:               "The model selection refers to an outdated account or machine binding. Refresh the selection.",
+	webv1.ModelRejectionCode_MODEL_REJECTION_CODE_MODEL_DISCREPANCY:           "The model reported by the harness differs from the assigned model.",
+	webv1.ModelRejectionCode_MODEL_REJECTION_CODE_MISSING_ADDITIONAL_REVIEWER: "The policy requires another eligible independent reviewer.",
+}
+
+func workerChoiceDiagnostic(r *webv1.ModelResolution) error {
+	code := r.GetFailure()
+	message := workerChoiceReasons[code]
+	// A generic resolution failure may include a specific reason for the first candidate.
+	if message == "" || code == webv1.ModelRejectionCode_MODEL_REJECTION_CODE_NO_ELIGIBLE_RUNG {
+		for _, reason := range slices.Concat(r.GetRejections(), r.GetUnavailableShippedSuggestions()) {
+			if detail := workerChoiceReasons[reason.GetCode()]; detail != "" && reason.GetCode() != code {
+				message = "No model was selected. One candidate was rejected. " + detail
+				break
+			}
+		}
+	}
+	if message == "" {
+		return errWorkerChoice
+	}
+	return refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_CHOICE_UNAVAILABLE, message)
+}
+
 func workerRejectedFor(r *webv1.ModelResolution, code webv1.ModelRejectionCode) bool {
 	if r.GetSelection() != nil {
 		return false

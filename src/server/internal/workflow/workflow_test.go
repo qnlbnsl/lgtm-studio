@@ -69,7 +69,7 @@ func TestShippedBuildLoop(t *testing.T) {
 		"verify":   {"Failure report written -> 4 Build: fix team"},
 		"review":   {"All closed? -> Slices reviewed: no: fix, re-verify"},
 		"handover": {"Approve release? -> Deployed: yes: approve deploy [OWNER]"},
-		"running":  {"Failures explained -> Lessons in skills: Write lessons into skills, grades into the model ledger"},
+		"running":  {"Failures explained -> Lessons in skills: Write lessons into skills and summarize the results"},
 	} {
 		steps := strings.Split(workflow.Phase(w, id).GetSteps(), "\n")
 		for _, line := range lines {

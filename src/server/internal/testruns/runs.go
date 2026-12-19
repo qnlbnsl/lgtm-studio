@@ -148,7 +148,7 @@ WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &import
 			return nil, err
 		}
 		if previous != "" {
-			return &linkv1.RunTestsResult{RunId: previous}, nil
+			return &linkv1.RunTestsResult{RunId: previous, BaselineNotice: "This is the previously authorized baseline for the clean import starting commit. No new run was started. Do not use this as evidence for another revision or scope."}, nil
 		}
 		found = true
 	}
@@ -194,6 +194,17 @@ WHERE a.id = $1`, agentID).Scan(&repositoryID, &projectID, &projectKind, &import
 			}
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return nil, err
+		}
+	}
+	if !importing {
+		if _, err := tx.Exec(ctx, "DELETE FROM test_agent_waits WHERE agent_id=$1", agentID); err != nil {
+			return nil, err
+		}
+		if !found && source.Definition != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO test_agent_waits(agent_id,proposal_id)
+ SELECT $1,id FROM test_proposals WHERE repository_id=$2 AND definition=$3 AND decision IS NULL AND error IS NULL`, agentID, repositoryID, source.GetDefinition()); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if !found {

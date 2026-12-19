@@ -3800,7 +3800,9 @@ type StartImportPreviewRequest struct {
 	// The application command. Studio supplies the package preparation steps.
 	Command string `protobuf:"bytes,2,opt,name=command,proto3" json:"command,omitempty"`
 	// The application's listening port.
-	Port          uint32 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
+	Port uint32 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
+	// Explicitly retry a failed launch after addressing its cause. A status check never restarts it.
+	RetryFailed   bool `protobuf:"varint,4,opt,name=retry_failed,json=retryFailed,proto3" json:"retry_failed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3856,13 +3858,22 @@ func (x *StartImportPreviewRequest) GetPort() uint32 {
 	return 0
 }
 
+func (x *StartImportPreviewRequest) GetRetryFailed() bool {
+	if x != nil {
+		return x.RetryFailed
+	}
+	return false
+}
+
 // StartImportPreviewResult identifies the preview in the project.
 type StartImportPreviewResult struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The saved preview.
 	PreviewId string `protobuf:"bytes,1,opt,name=preview_id,json=previewId,proto3" json:"preview_id,omitempty"`
 	// Its current state, such as starting or running.
-	State         string `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	State string `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"`
+	// A bounded, client-screened diagnostic for the launcher when startup failed.
+	Diagnostic    string `protobuf:"bytes,3,opt,name=diagnostic,proto3" json:"diagnostic,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3907,6 +3918,13 @@ func (x *StartImportPreviewResult) GetPreviewId() string {
 func (x *StartImportPreviewResult) GetState() string {
 	if x != nil {
 		return x.State
+	}
+	return ""
+}
+
+func (x *StartImportPreviewResult) GetDiagnostic() string {
+	if x != nil {
+		return x.Diagnostic
 	}
 	return ""
 }
@@ -12433,9 +12451,11 @@ type RunTestsResult struct {
 	// The identifier of the run.
 	RunId string `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	// The legs of the run.
-	Legs          []*TestLegStatus `protobuf:"bytes,2,rep,name=legs,proto3" json:"legs,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Legs []*TestLegStatus `protobuf:"bytes,2,rep,name=legs,proto3" json:"legs,omitempty"`
+	// Present only when returning an existing import baseline.
+	BaselineNotice string `protobuf:"bytes,3,opt,name=baseline_notice,json=baselineNotice,proto3" json:"baseline_notice,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *RunTestsResult) Reset() {
@@ -12480,6 +12500,13 @@ func (x *RunTestsResult) GetLegs() []*TestLegStatus {
 		return x.Legs
 	}
 	return nil
+}
+
+func (x *RunTestsResult) GetBaselineNotice() string {
+	if x != nil {
+		return x.BaselineNotice
+	}
+	return ""
 }
 
 // TestLegStatus is the state of one leg of a test run. Stage 2, part 11.
@@ -13509,15 +13536,19 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x15defer_import_baseline\x18= \x01(\v2'.lgtm.link.v1.DeferImportBaselineResultH\x00R\x13deferImportBaseline\x12J\n" +
 	"\farchitecture\x18F \x01(\v2$.lgtm.link.v1.ArchitectureToolResultH\x00R\farchitecture\x125\n" +
 	"\arefusal\x18\x14 \x01(\v2\x19.lgtm.link.v1.ToolRefusalH\x00R\arefusalB\b\n" +
-	"\x06result\"]\n" +
+	"\x06result\"\x80\x01\n" +
 	"\x19StartImportPreviewRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\acommand\x18\x02 \x01(\tR\acommand\x12\x12\n" +
-	"\x04port\x18\x03 \x01(\rR\x04port\"O\n" +
+	"\x04port\x18\x03 \x01(\rR\x04port\x12!\n" +
+	"\fretry_failed\x18\x04 \x01(\bR\vretryFailed\"o\n" +
 	"\x18StartImportPreviewResult\x12\x1d\n" +
 	"\n" +
 	"preview_id\x18\x01 \x01(\tR\tpreviewId\x12\x14\n" +
-	"\x05state\x18\x02 \x01(\tR\x05state\"4\n" +
+	"\x05state\x18\x02 \x01(\tR\x05state\x12\x1e\n" +
+	"\n" +
+	"diagnostic\x18\x03 \x01(\tR\n" +
+	"diagnostic\"4\n" +
 	"\x1aDeferImportBaselineRequest\x12\x16\n" +
 	"\x06commit\x18\x01 \x01(\tR\x06commit\"\x1b\n" +
 	"\x19DeferImportBaselineResult\"\xef\x05\n" +
@@ -14325,10 +14356,11 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x06commit\x18\x03 \x01(\tH\x00R\x06commit\x88\x01\x01\x120\n" +
 	"\x06source\x18\x04 \x01(\v2\x18.lgtm.link.v1.TestSourceR\x06source\x12<\n" +
 	"\x1asource_preparation_failure\x18\x05 \x01(\tR\x18sourcePreparationFailureB\t\n" +
-	"\a_commit\"X\n" +
+	"\a_commit\"\x81\x01\n" +
 	"\x0eRunTestsResult\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12/\n" +
-	"\x04legs\x18\x02 \x03(\v2\x1b.lgtm.link.v1.TestLegStatusR\x04legs\"R\n" +
+	"\x04legs\x18\x02 \x03(\v2\x1b.lgtm.link.v1.TestLegStatusR\x04legs\x12'\n" +
+	"\x0fbaseline_notice\x18\x03 \x01(\tR\x0ebaselineNotice\"R\n" +
 	"\rTestLegStatus\x12\x1b\n" +
 	"\tsuite_key\x18\x01 \x01(\tR\bsuiteKey\x12\x0e\n" +
 	"\x02os\x18\x02 \x01(\tR\x02os\x12\x14\n" +

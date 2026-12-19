@@ -469,6 +469,11 @@ RETURNING turn, revision`, agentID, item, delivery).Scan(&turn, &revision)
 	if err != nil {
 		return 0, false, err
 	}
+	if delivery == "not_delivered" {
+		if err := notifyUndelivered(ctx, tx, agentID, item); err != nil {
+			return 0, false, err
+		}
+	}
 	return turn, true, recordThreadItemChange(ctx, tx, agentID, item, revision)
 }
 
@@ -496,7 +501,22 @@ RETURNING revision`, agentID, item, startID, delivery).Scan(&revision)
 	if err != nil {
 		return err
 	}
+	if delivery == "not_delivered" {
+		if err := notifyUndelivered(ctx, tx, agentID, item); err != nil {
+			return err
+		}
+	}
 	return recordThreadItemChange(ctx, tx, agentID, item, revision)
+}
+
+// Queue only an explicit agent message's failed delivery. A notice cannot
+// itself create another notice. The destination's sweep owns its machine lock.
+func notifyUndelivered(ctx context.Context, tx *store.Tx, agent string, item int64) error {
+	_, err := tx.Exec(ctx, `INSERT INTO agent_waiting_notices(machine_id,lead_id,worker_id,text)
+ SELECT a.machine_id,a.id,t.agent_id,$3 FROM thread_items t JOIN agents a ON a.id=t.origin_agent_id
+ WHERE t.agent_id=$1 AND t.number=$2 AND t.origin='agent' AND t.delivery='not_delivered'
+ AND a.id<>t.agent_id`, agent, item, "Your direct message to agent "+agent+" was not delivered. Check its status before resending.")
+	return err
 }
 
 // settleSteeredPrompt settles a message whose prompt the server sent to an interactive agent and

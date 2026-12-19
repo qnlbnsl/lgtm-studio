@@ -203,6 +203,7 @@ message lgtm.link.v1.RunTestsRequest
 message lgtm.link.v1.RunTestsResult
   1 run_id string
   2 legs lgtm.link.v1.TestLegStatus repeated
+  3 baseline_notice string
 message lgtm.link.v1.TestLegStatus
   1 suite_key string
   2 os string

@@ -43,6 +43,8 @@ message lgtm.link.v1.StartAgent
   91 promotion_source_agent_id string
   92 import_lead bool
   93 map_tools bool
+  94 team_lead bool
+  95 import_worker bool
   reserved 10-10
   reserved offers_tools
 message lgtm.link.v1.Prompt

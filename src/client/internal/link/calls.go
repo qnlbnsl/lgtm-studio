@@ -20,6 +20,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/enroll"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/folders"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/publish"
+	"github.com/qnlbnsl/lgtm-studio/src/client/internal/runner"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/transport"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
@@ -669,7 +670,7 @@ func call[Req, Res any, Message interface {
 		return zero, fmt.Errorf("%w: no caller", ErrCallRefused)
 	}
 	if proto.Size(message) > linkMessageLimit {
-		return zero, fmt.Errorf("%w: the call is larger than a message of the link", ErrCallRefused)
+		return zero, fmt.Errorf("%w: %w", ErrCallRefused, runner.ErrToolLinkLimit)
 	}
 	if err := c.screen(message); err != nil {
 		return zero, err
@@ -777,12 +778,12 @@ func (c *Calls) screen(message proto.Message) error {
 		return nil
 	}
 	if err := filter.Refresh(); err != nil {
-		return fmt.Errorf("%w: the filter could not be read: %w", ErrCallRefused, err)
+		return fmt.Errorf("%w: %w: %w", ErrCallRefused, runner.ErrToolFilterUnavailable, err)
 	}
 	unlock := filter.lockSecrets()
 	defer unlock()
 	if !filter.reportTextSafe(message.ProtoReflect()) {
-		return fmt.Errorf("%w: the call holds a known secret", ErrCallRefused)
+		return fmt.Errorf("%w: %w", ErrCallRefused, runner.ErrToolFilterBlocked)
 	}
 	return nil
 }

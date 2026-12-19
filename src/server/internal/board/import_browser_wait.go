@@ -23,7 +23,7 @@ func (b *Board) waitForReviewBrowser(ctx context.Context, tx *store.Tx, p projec
 		return err
 	}
 	if attempts > 2 {
-		// A healthy endpoint with an unusable browser must not cause a loop.
+		// Allow a final real browser probe before escalating another failed review.
 		if _, err = tx.Exec(ctx, "UPDATE import_browser_waits SET waiting=2 WHERE sprint_id=$1", id); err != nil {
 			return err
 		}
@@ -64,21 +64,17 @@ func (b *Board) resumeBrowserReview(ctx context.Context, healthy func(context.Co
 		return err
 	}
 	ok := healthy(ctx)
-	if !ok && waiting == 1 || ok && waiting == 2 {
+	if !ok {
 		return nil
 	}
 	return b.db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
-		if !ok {
-			_, err := tx.Exec(ctx, "UPDATE import_browser_waits SET waiting=1 WHERE waiting=2")
-			return err
-		}
 		p, found, err := b.lockProject(ctx, tx, projectID, false)
 		if err != nil || !found {
 			return err
 		}
-		result, err := tx.Exec(ctx, `UPDATE import_browser_waits SET waiting=0 WHERE sprint_id=$1 AND submission=$2 AND waiting=1
+		result, err := tx.Exec(ctx, `UPDATE import_browser_waits SET waiting=0 WHERE sprint_id=$1 AND submission=$2 AND waiting=$3
  AND EXISTS(SELECT 1 FROM sprints s JOIN projects p ON p.id=s.project_id WHERE s.id=$1 AND s.phase_id='verify' AND NOT p.deleted AND NOT p.archived)
- AND NOT EXISTS(SELECT 1 FROM import_reviews WHERE sprint_id=$1)`, id, submission)
+ AND NOT EXISTS(SELECT 1 FROM import_reviews WHERE sprint_id=$1)`, id, submission, waiting)
 		if err != nil || result.RowsAffected() == 0 {
 			return err
 		}

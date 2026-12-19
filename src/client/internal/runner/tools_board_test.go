@@ -24,7 +24,7 @@ var (
 		"start_review_round", "close_review_round", "run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file"}
 	wantLeadTools   = slices.Concat([]string{"propose_models", "read_promoted_chat"}, wantLeadToolsBeforeMockups, []string{"record_mocks", "read_design_record", "reply_on_mockup", "openpencil", "run_action", "read_action_run", "browser_tab"})
 	wantWorkerTools = []string{"list_tasks", "read_task", "claim_task", "finish_task", "post", "read_posts",
-		"run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file", "record_mocks", "read_design_record", "reply_on_mockup", "run_action", "read_action_run", "browser_tab"}
+		"run_tests", "read_test_run", "submit_session_report", "ask_owner", "request_personal_file", "read_design_record", "run_action", "read_action_run", "browser_tab"}
 	wantRepositoryTools = slices.Concat(wantLeadToolsBeforeMockups, wantProjectTools, []string{"record_mocks", "read_design_record", "reply_on_mockup", "record_design", "openpencil", "run_action", "read_action_run", "browser_tab"})
 )
 
@@ -268,7 +268,7 @@ func TestProjectChatToolRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	bad := &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_RunTests{RunTests: &linkv1.RunTestsRequest{}}}
-	if _, err := r.relayTool(t.Context(), secret, bad); err != errToolsRefused || len(caller.recorded()) != 0 {
+	if _, err := r.relayTool(t.Context(), secret, bad); err != errToolScope || len(caller.recorded()) != 0 {
 		t.Fatalf("The relay did not refuse a test run locally: %v", err)
 	}
 	read := &linkv1.CallToolRequest{Tool: &linkv1.CallToolRequest_ListTasks{ListTasks: &linkv1.ListTasksRequest{}}}
@@ -478,7 +478,7 @@ func TestBoardToolSchemas(t *testing.T) {
 		}
 	}
 	want := make(map[string]bool)
-	for _, names := range [][]string{wantLeadTools, wantWorkerTools, wantRepositoryTools, wantArchitectureTools, mapToolNames, {"start_import_preview", "defer_import_baseline"}} {
+	for _, names := range [][]string{wantLeadTools, wantWorkerTools, wantRepositoryTools, wantArchitectureTools, mapToolNames, {"start_import_preview", "defer_import_baseline", "propose_promotion"}} {
 		for _, name := range names {
 			want[name] = true
 		}

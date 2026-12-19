@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -17,13 +18,49 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Bind each review only to the records its assignment names. Importing a
-// mockup later must not invalidate an earlier review of the design file.
-func importSnapshot(ctx context.Context, q querier, project string, checks []*acceptance.Check, exclusions string) ([32]byte, error) {
-	return snapshotWithEvidence(ctx, q, project, checks, exclusions, nil)
+// A named screen includes its states, shared dependencies and the source
+// commit. Count checks and unscoped records still depend on the whole revision.
+func namedScreens(checks []*acceptance.Check, inventory string) map[string]bool {
+	ids := map[string]bool{}
+	for _, c := range checks {
+		if acceptance.Tag(c, "screens") != "" || acceptance.Tag(c, "components") != "" {
+			return nil
+		}
+		if id := acceptance.Tag(c, "screen"); id != "" {
+			ids[id] = true
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	for _, id := range inventoryScreens(inventory) {
+		ids[id] = true
+	}
+	return ids
 }
 
-func snapshotWithEvidence(ctx context.Context, q querier, project string, checks []*acceptance.Check, exclusions string, brief *strings.Builder) ([32]byte, error) {
+func screenDigest(raw []byte, ids map[string]bool) ([32]byte, error) {
+	var m linkv1.RecordMocksRequest
+	if err := proto.Unmarshal(raw, &m); err != nil {
+		return [32]byte{}, err
+	}
+	unrelated := func(links []string) bool {
+		return len(links) > 0 && !slices.ContainsFunc(links, func(id string) bool { return ids[id] })
+	}
+	m.Screens = slices.DeleteFunc(m.Screens, func(s *linkv1.MockScreenRecord) bool { return !ids[s.Id] })
+	m.Components = slices.DeleteFunc(m.Components, func(c *linkv1.MockComponentRecord) bool { return unrelated(c.ScreenIds) })
+	m.Fields = slices.DeleteFunc(m.Fields, func(f *linkv1.MockFieldRecord) bool { return unrelated(f.ScreenIds) })
+	data, err := proto.MarshalOptions{Deterministic: true}.Marshal(&m)
+	return sha256.Sum256(data), err
+}
+
+// Bind each review only to the records its assignment names. Importing a
+// mockup later must not invalidate an earlier review of the design file.
+func importSnapshot(ctx context.Context, q querier, project, sprint string, checks []*acceptance.Check, exclusions string) ([32]byte, error) {
+	return snapshotWithEvidence(ctx, q, project, sprint, checks, exclusions, nil)
+}
+
+func snapshotWithEvidence(ctx context.Context, q querier, project, sprint string, checks []*acceptance.Check, exclusions string, brief *strings.Builder) ([32]byte, error) {
 	var design, mockups bool
 	var scope bytes.Buffer
 	scope.WriteString(exclusions)
@@ -48,10 +85,23 @@ func snapshotWithEvidence(ctx context.Context, q querier, project string, checks
 		if err := q.QueryRow(ctx, record.query, project).Scan(&revision, &raw); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return [32]byte{}, err
 		}
+		digest := sha256.Sum256(raw)
 		if record.kind == "mockups" {
-			fmt.Fprintf(&scope, "\x00%d", revision)
+			inventory, err := importStageOutput(ctx, q, sprint, "inventory")
+			if err != nil {
+				return [32]byte{}, err
+			}
+			if ids := namedScreens(checks, inventory); len(ids) > 0 && revision > 0 {
+				digest, err = screenDigest(raw, ids)
+				if err != nil {
+					return [32]byte{}, err
+				}
+				scope.WriteString("\x00named")
+			} else {
+				fmt.Fprintf(&scope, "\x00%d", revision)
+			}
 		}
-		fmt.Fprintf(&scope, "\x00%x", sha256.Sum256(raw))
+		fmt.Fprintf(&scope, "\x00%x", digest)
 		if brief != nil {
 			fmt.Fprintf(brief, "\nStudio %s revision %d", record.kind, revision)
 			if revision == 0 {
@@ -108,7 +158,7 @@ func staleImport(ctx context.Context, q querier, project string) (string, string
 		}
 		delete(items, r.Number)
 		checks := acceptance.Checks("sprint/"+r.ID, r.Goal, "")
-		snapshot, err := importSnapshot(ctx, q, project, checks, exclusions)
+		snapshot, err := importSnapshot(ctx, q, project, r.ID, checks, exclusions)
 		if err != nil {
 			return "", "", err
 		}
