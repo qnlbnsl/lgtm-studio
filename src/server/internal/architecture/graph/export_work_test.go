@@ -2,6 +2,7 @@ package graph
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,7 +11,7 @@ import (
 )
 
 // The tasks of the shop's recent work. The queue task changed two files and a private file. The
-// secret task changed only the private file, so a page leaves it out, and docs/README.md changed
+// secret task changed only the private file, so a page and a JSON export leave it out, and docs/README.md changed
 // in a commit of no task.
 var (
 	queueCommit  = strings.Repeat("7c", 20)
@@ -171,15 +172,19 @@ func TestExportsCarryTheRecentWorkGroupedByTask(t *testing.T) {
 		}
 	}
 
-	doc := parseExport(t, exported(t, g, lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_JSON, recent))
-	if len(doc.RecentWork) != 2 {
-		t.Fatalf("the JSON export names %d tasks, want 2", len(doc.RecentWork))
+	raw := exported(t, g, lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_JSON, recent)
+	doc := parseExport(t, raw)
+	// The secret task changed only a private file, so the JSON export leaves it out, as the page
+	// does, and names it nowhere.
+	if len(doc.RecentWork) != 1 {
+		t.Fatalf("the JSON export names %d tasks, want only the queue task", len(doc.RecentWork))
 	}
-	// The secret task made the newest commit, so it comes first, as on the board.
-	queue := doc.RecentWork[1]
-	if doc.RecentWork[0].TaskID != secretTask.TaskID {
-		t.Errorf("the first task of the JSON export is %q, want the task of the newest commit", doc.RecentWork[0].TaskID)
+	for _, private := range []string{secretTask.TaskID, secretTask.Title} {
+		if strings.Contains(raw, private) {
+			t.Errorf("the JSON export holds %q of the task that changed only a private file", private)
+		}
 	}
+	queue := doc.RecentWork[0]
 	if queue.TaskID != queueTask.TaskID || queue.Label != "41.7" || queue.Title != queueTask.Title || queue.Asked != queueTask.Asked ||
 		queue.Done != queueTask.Done || len(queue.Commits) != 1 || queue.Commits[0] != queueCommit || queue.Changes != 2 {
 		t.Errorf("the queue task of the JSON export = %+v", queue)
@@ -254,11 +259,27 @@ func TestExportsWithoutRecentWorkNameNoTask(t *testing.T) {
 			}
 		}
 	}
-	// With the recent work, the same words are there, so the search above can find them.
-	out := exported(t, g, lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_JSON, &lgtmv1.ArchitectureExportContents{RecentWork: true})
-	for _, word := range words {
-		if !strings.Contains(out, word) {
-			t.Errorf("the JSON export with the recent work does not hold %q", word)
+	// With the recent work, the words of the queue task are there, so the search above can find
+	// them. The secret task changed only a private file, so it stays out of both formats even then.
+	shown := []string{queueTask.TaskID, `"` + queueTask.Label + `"`, queueTask.Title, queueTask.Asked, queueTask.Done, storeNote, clientNote}
+	shown = append(shown, queueTask.Commits...)
+	hidden := []string{secretTask.TaskID, `"` + secretTask.Label + `"`, secretTask.Title, secretTask.Asked, secretTask.Done}
+	hidden = append(hidden, secretTask.Commits...)
+	for _, format := range []lgtmv1.ArchitectureExportFormat{lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_HTML, lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_JSON} {
+		out := exported(t, g, format, &lgtmv1.ArchitectureExportContents{RecentWork: true})
+		for _, word := range shown {
+			// The page names a task by its title and carries no label in quotes and no commit.
+			if format == lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_HTML && (strings.HasPrefix(word, `"`) || slices.Contains(queueTask.Commits, word)) {
+				continue
+			}
+			if !strings.Contains(out, word) {
+				t.Errorf("%s with the recent work does not hold %q", format, word)
+			}
+		}
+		for _, word := range hidden {
+			if strings.Contains(out, word) {
+				t.Errorf("%s with the recent work holds %q of the task that changed only a private file", format, word)
+			}
 		}
 	}
 }

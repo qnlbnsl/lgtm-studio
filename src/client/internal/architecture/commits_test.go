@@ -75,3 +75,65 @@ func TestScanListsTheCommitsSinceTheScanBefore(t *testing.T) {
 		}
 	}
 }
+
+// TestALineOfContentIsNeverReadAsTheHeaderOfAFile checks that an added line whose text starts with
+// "++ b/" reads in Git's diff like the header of another file, and stays content: the changed lines
+// of both files are credited to the right file, and no line is invented.
+func TestALineOfContentIsNeverReadAsTheHeaderOfAFile(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "repo")
+	writeFile(t, root, "a.go", "package a\n")
+	writeFile(t, root, "b.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n")
+	gitIn(t, root, "init", "-q")
+	gitIn(t, root, "add", "-A")
+	gitIn(t, root, "commit", "-q", "-m", "first")
+	since := strings.TrimSpace(gitIn(t, root, "rev-parse", "HEAD"))
+	// a.go changes on lines 2 and 3. b.txt changes on line 2, to a text that reads like a header
+	// in the diff, and on line 9.
+	writeFile(t, root, "a.go", "package a\n\nfunc A() {}\n")
+	writeFile(t, root, "b.txt", "1\n++ b/a.go\n3\n4\n5\n6\n7\n8\nnine\n10\n")
+	gitIn(t, root, "add", "-A")
+	gitIn(t, root, "commit", "-q", "-m", "second")
+
+	commits := scanFixture(t, root, Options{Since: since}).GetCommits()
+	if len(commits) != 1 {
+		t.Fatalf("The scan listed %d commits, want 1.", len(commits))
+	}
+	got := map[string][]uint32{}
+	for _, l := range commits[0].GetLines() {
+		got[l.GetPath()] = append(got[l.GetPath()], l.GetSpans()...)
+	}
+	if !slices.Equal(got["a.go"], []uint32{2, 3}) || !slices.Equal(got["b.txt"], []uint32{2, 2, 9, 9}) {
+		t.Fatalf("The line evidence is %v, want a.go [2 3] and b.txt [2 2 9 9].", got)
+	}
+}
+
+// TestTheLineEvidenceIgnoresTheDiffPrefixSettings checks that diff.noprefix and
+// diff.mnemonicPrefix in the checkout's settings leave the line evidence as it is.
+func TestTheLineEvidenceIgnoresTheDiffPrefixSettings(t *testing.T) {
+	for _, setting := range []string{"diff.noprefix", "diff.mnemonicPrefix"} {
+		t.Run(setting, func(t *testing.T) {
+			base, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			root := filepath.Join(base, "repo")
+			writeFile(t, root, "a.go", "package a\n")
+			gitIn(t, root, "init", "-q")
+			gitIn(t, root, "config", setting, "true")
+			gitIn(t, root, "add", "-A")
+			gitIn(t, root, "commit", "-q", "-m", "first")
+			since := strings.TrimSpace(gitIn(t, root, "rev-parse", "HEAD"))
+			writeFile(t, root, "a.go", "package a\n\nfunc A() {}\n")
+			gitIn(t, root, "add", "-A")
+			gitIn(t, root, "commit", "-q", "-m", "second")
+			commits := scanFixture(t, root, Options{Since: since}).GetCommits()
+			if len(commits) != 1 || len(commits[0].GetLines()) != 1 || !slices.Equal(commits[0].GetLines()[0].GetSpans(), []uint32{2, 3}) {
+				t.Fatalf("With %s the line evidence is %v, want a.go [2 3].", setting, commits)
+			}
+		})
+	}
+}

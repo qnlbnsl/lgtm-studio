@@ -43,18 +43,27 @@ func addCommitLines(ctx context.Context, dir, since, revision string, commits []
 	}
 	// The same range and order as the list of commits, so the first commits are the newest listed
 	// ones. --no-ext-diff and --no-textconv keep every program of the repository's settings out,
-	// and -U0 prints no context, so that each hunk header names exactly the changed lines.
+	// and -U0 prints no context, so that each hunk header names exactly the changed lines. The
+	// prefixes are set here, so that diff.noprefix or diff.mnemonicPrefix in a setting of the
+	// checkout or of the user cannot change the headers that are read.
 	args := []string{"log", "--no-merges", "--no-renames", "--no-ext-diff", "--no-textconv", "--relative", "-U0",
-		"--no-color", "--format=%x01%H", "--max-count=" + strconv.Itoa(len(newest)), since + ".." + revision, "--"}
+		"--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--format=%x01%H", "--max-count=" + strconv.Itoa(len(newest)),
+		since + ".." + revision, "--"}
 	var commit *linkv1.ArchitectureScanCommit
 	var file *linkv1.ArchitectureScanLines
+	// header is true between the "diff --git" line of a file and its first hunk. Only there is a
+	// "+++ " line the name of the file: inside a hunk, an added line whose text starts with "++ "
+	// reads the same, and it is content.
+	header := false
 	_ = gitLines(ctx, dir, maxLineOutput, func(line []byte) {
 		switch {
 		case len(line) > 0 && line[0] == 1:
-			commit, file = byHash[string(bytes.TrimSpace(line[1:]))], nil
+			commit, file, header = byHash[string(bytes.TrimSpace(line[1:]))], nil, false
 		case commit == nil:
-		case bytes.HasPrefix(line, []byte("+++ ")):
-			file = nil
+		case bytes.HasPrefix(line, []byte("diff --git ")):
+			file, header = nil, true
+		case header && bytes.HasPrefix(line, []byte("+++ ")):
+			file, header = nil, false
 			// A path that Git had to quote, and a deleted file, carry no evidence.
 			path := string(bytes.TrimRight(line[4:], "\t\r\n"))
 			if len(path) < 3 || path[:2] != "b/" || len(commit.Lines) >= maxLineFiles {
@@ -66,6 +75,8 @@ func addCommitLines(ctx context.Context, dir, since, revision string, commits []
 			}
 			file = &linkv1.ArchitectureScanLines{Path: path}
 			commit.Lines = append(commit.Lines, file)
+		case header:
+			// The other lines of a file's header: index, mode and the old name.
 		case file != nil && bytes.HasPrefix(line, []byte("@@ ")):
 			m := hunkHeader.FindSubmatch(line)
 			if m == nil || len(file.Spans) >= 2*maxLineSpans {

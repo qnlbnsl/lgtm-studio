@@ -257,9 +257,20 @@ func (g *Graph) exportJSON(recent bool) ([]byte, error) {
 	if !recent {
 		changes = slices.DeleteFunc(slices.Clone(changes), func(c *lgtmv1.ArchitectureChange) bool { return c.GetRoute() != "" })
 	}
+	// As on the page, a task is named only through a change of a path that may be shown: a task
+	// whose changes are all private files stays out, and a private change names no task and no note.
+	shown := map[string]bool{}
+	for _, c := range changes {
+		if g.safePath(c.GetPath()) != "" {
+			shown[c.GetTaskId()] = true
+		}
+	}
 	var work []*lgtmv1.ArchitectureWork
 	if recent {
 		for _, w := range sum.GetRecentWork() {
+			if !shown[w.GetTaskId()] {
+				continue
+			}
 			clean := exportWork(Work{Title: w.GetTitle(), Asked: w.GetAsked(), Done: w.GetDone()})
 			work = append(work, &lgtmv1.ArchitectureWork{TaskId: w.GetTaskId(), Label: w.GetLabel(), Title: clean.Title, Asked: clean.Asked, Done: clean.Done,
 				Commits: w.GetCommits(), Changes: w.GetChanges()})
@@ -283,6 +294,9 @@ func (g *Graph) exportJSON(recent bool) ([]byte, error) {
 			}
 			c = proto.Clone(c).(*lgtmv1.ArchitectureChange)
 			c.Note = exportSentence(c.GetNote())
+			if g.safePath(c.GetPath()) == "" {
+				c.TaskId, c.Note = "", ""
+			}
 			return c
 		}},
 		{"recent_work", len(work), func(i int) proto.Message { return work[i] }},

@@ -5537,3 +5537,15 @@ The problem is the same in every mode, because it is in the tests of the website
 A later run on 2026-12-19 showed the same failure as "cancelAnimationFrame is not defined", from the cleanup of an effect that runs after the environment of the test is gone, so the cause is wider than `restoreScroll`.
 
 State: open.
+
+## 2447. A builder of a repository's own project lists the map tools, and every call is refused
+
+Found on 2026-12-19 by the independent regression review of the Floorplan parity work.
+`mapToolRole` in `src/server/internal/agents/workers.go` gives the map tools `map_find`, `map_show` and `map_path` to every lead, team lead and builder.
+`MapToolRepository` finds no map for an agent of a project whose kind is `repository`, so a builder started in the repository agent's project lists the three tools, and each call is refused.
+The tools also stay listed while the consent of the repository is off, and they refuse at the call.
+No data reaches the agent in either case, so the problem is the wasted listing and the refused calls, not access.
+A fix decides the map tools at the start from the project and the consent, as the call does, and keeps the check at the call.
+The problem is the same in every mode, because the tools of an agent do not depend on the mode.
+
+State: open.
