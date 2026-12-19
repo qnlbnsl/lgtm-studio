@@ -18,15 +18,26 @@ import (
 
 // The bounds of what a tool call may carry and return.
 const (
-	maxToolText     = 48 << 10
-	maxLookupQuery  = 400
-	maxSourceLines  = 400
-	sourceLines     = 200
-	maxPlanBytes    = 512 << 10
-	maxAnswerBytes  = 6000
-	maxAnswerItems  = 24
-	maxAnswerNote   = 600
+	maxToolText    = 48 << 10
+	maxLookupQuery = 400
+	maxSourceLines = 400
+	sourceLines    = 200
+	maxPlanBytes   = 512 << 10
+	maxAnswerBytes = 6000
+	maxAnswerItems = 24
+	maxAnswerNote  = 600
+	// An answer shows 3 to 14 items of the graph, as Floorplan's answers do, under a short title,
+	// with 2 or 3 questions that the person may ask next.
+	minAnswerShown  = 3
+	maxAnswerShown  = 14
+	maxAnswerTitle  = 80
+	maxFollowUp     = 200
+	minFollowUps    = 2
+	maxFollowUps    = 3
 	maxPlanProblems = 40
+	// maxPlanAttempts bounds the repairs of a plan in one job, as Floorplan gives the model four
+	// attempts at its boundaries.
+	maxPlanAttempts = 4
 )
 
 // The sentences that a tool answers when it cannot do what the agent asked.
@@ -47,6 +58,7 @@ const (
 	toolSummaryOnly  = "The newest graph no longer holds its scan, so it cannot be drawn again. Ask the person to refresh the graph."
 	toolBadAnswer    = "The answer is not valid. Give a text of at most 6,000 bytes and at most 24 items, each with a reference and a note of at most 600 bytes."
 	toolAnswerNoSave = "The graph is not saved yet, so an answer cannot be shown on it. Answer after the analysis ends."
+	toolAnswerShape  = "The answer was not shown. Give it a short title of at most 80 bytes, 2 or 3 questions that the person may ask next, each at most 200 bytes, and 3 to 14 items that the graph holds, the most important first."
 )
 
 // toolRefusal refuses a tool call that the caller may not make.
@@ -84,12 +96,12 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		return toolRefusal(toolNotYours)
 	}
 	if repo.chatID == "" {
-		if request.GetSubmitPlan() != nil {
+		if request.GetSubmitPlan() != nil || request.GetSubmitReview() != nil {
 			return toolText(toolCancelled, false)
 		}
 		return toolText(toolNoGraph, false)
 	}
-	if request.GetSubmitPlan() != nil || request.GetAnswer() != nil {
+	if request.GetSubmitPlan() != nil || request.GetAnswer() != nil || request.GetSubmitReview() != nil {
 		repo, err = lockRepo(ctx, tx, repo.repositoryID)
 		if err != nil {
 			return nil, err
@@ -98,7 +110,43 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 			return toolRefusal(toolNotYours)
 		}
 	}
-	if request.GetReadSource() != nil || request.GetSubmitPlan() != nil {
+	// The agent of a blueprint reads the specification only, so it may submit its plan and nothing
+	// else. The agent of a review reads the blueprint and its specification only, so it may submit
+	// its review and nothing else. Neither ever reads the checkout.
+	if job, running, err := runningJob(ctx, tx, repo.repositoryID); err != nil {
+		return nil, err
+	} else if running && job.review {
+		draft := request.GetSubmitReview()
+		if draft == nil {
+			return toolText(toolReviewOnly, false)
+		}
+		if proto.Size(draft) > maxPlanBytes {
+			return toolText(toolBadPlan, false)
+		}
+		if repo.discardPlans {
+			return toolText(toolCancelled, false)
+		}
+		if job, err = readJob(ctx, tx, job.id, true); err != nil {
+			return nil, err
+		}
+		return s.toolSubmitReview(ctx, tx, repo, job, draft)
+	} else if running && job.blueprint {
+		if request.GetSubmitPlan() == nil {
+			return toolText(toolBlueprintOnly, false)
+		}
+		plan := request.GetSubmitPlan()
+		if proto.Size(plan) == 0 || proto.Size(plan) > maxPlanBytes {
+			return toolText(toolBadPlan, false)
+		}
+		if repo.discardPlans {
+			return toolText(toolCancelled, false)
+		}
+		if job, err = readJob(ctx, tx, job.id, true); err != nil {
+			return nil, err
+		}
+		return s.toolSubmitBlueprint(ctx, tx, repo, job, plan)
+	}
+	if request.GetReadSource() != nil || request.GetSubmitPlan() != nil || request.GetDescribe() != nil {
 		if historical, err := repo.historical(ctx, tx); err != nil {
 			return nil, err
 		} else if historical {
@@ -114,6 +162,10 @@ func (s *Service) CallTool(ctx context.Context, tx *store.Tx, machineID string, 
 		return s.toolSubmitPlan(ctx, tx, repo, action.SubmitPlan)
 	case *linkv1.ArchitectureToolRequest_Answer:
 		return s.toolAnswer(ctx, tx, repo, action.Answer)
+	case *linkv1.ArchitectureToolRequest_Describe:
+		return s.toolDescribe(ctx, tx, repo, action.Describe)
+	case *linkv1.ArchitectureToolRequest_SubmitReview:
+		return toolText(toolNoReview, false)
 	}
 	return toolRefusal(toolNoTool)
 }
@@ -293,7 +345,27 @@ func (s *Service) toolSubmitPlan(ctx context.Context, tx *store.Tx, repo repoRow
 		}
 		problems, advice := s.engine.CheckPlan(entry.scan, plan)
 		if len(problems) > 0 {
-			return toolText(planProblems(problems), false)
+			// The count and the first problems say why a job ended without boundaries.
+			job.planRefusals++
+			job.lastRefusal = refusalLine(problems)
+			text := planProblems(problems)
+			if job.planRefusals >= maxPlanAttempts {
+				// The last attempt ends the planning. The job keeps its scan, and the person sees why.
+				if err := s.interruptPlanning(ctx, tx, repo); err != nil {
+					return nil, err
+				}
+				job.warn(kept(job, warnRefused, warnKeptRefused))
+				job.stage, job.activity = lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_BUILDING, activityBuilding
+				text = fmt.Sprintf("%s\nThis was attempt %d of %d, so the analysis ends without your boundaries. Stop here; the person sees why.", text, job.planRefusals, maxPlanAttempts)
+				jobID := job.id
+				tx.AfterCommit(func() { s.wake(jobID) })
+			} else {
+				text = fmt.Sprintf("%s\nThis was attempt %d of %d.", text, job.planRefusals, maxPlanAttempts)
+			}
+			if err := saveJob(ctx, tx, job); err != nil {
+				return nil, err
+			}
+			return toolText(text, false)
 		}
 		encoded, err := proto.Marshal(plan)
 		if err != nil {
@@ -311,7 +383,7 @@ func (s *Service) toolSubmitPlan(ctx context.Context, tx *store.Tx, repo repoRow
 		}
 		jobID := job.id
 		tx.AfterCommit(func() { s.wake(jobID) })
-		return toolText(planAccepted("The plan was accepted. The server is saving the graph with your boundaries.", advice), true)
+		return toolText(planAccepted("The plan was accepted. The server is saving the graph with your boundaries. Next, call architecture_describe with no descriptions to read the files and routes that need a plain name and a description, and describe them in batches of up to 40.", advice), true)
 	}
 	return s.redrawWithPlan(ctx, tx, repo, plan)
 }
@@ -355,14 +427,43 @@ func (s *Service) redrawWithPlan(ctx context.Context, tx *store.Tx, repo repoRow
 	if err != nil {
 		return nil, err
 	}
-	reader, err := s.engine.Build(s.input(row, entry.scan, entry.previous, plan, corrections))
+	descriptions, err := listDescriptions(ctx, tx, repo.repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	work, err := s.teamWorkOf(ctx, tx, repo.repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	// The new graph draws the same scan, so the notes of its changed cards carry over.
+	notes, err := listChangeNotes(ctx, tx, old.id)
+	if err != nil {
+		return nil, err
+	}
+	reader, err := s.engine.Build(s.input(row, entry.scan, entry.previous, plan, corrections, descriptions, work, notes))
 	if err != nil || reader == nil {
 		return toolText("The plan was checked, but the graph could not be built from it. The earlier graph stays.", false)
 	}
-	if row.info, err = proto.Marshal(infoOf(reader, row, entry.scan)); err != nil {
-		return nil, errBuild
+	// The analysis belongs to the new graph: the agent drew its boundaries, and the descriptions say
+	// whether it is complete.
+	row.analysis, row.cause = lgtmv1.ArchitectureAnalysis_ARCHITECTURE_ANALYSIS_UNSPECIFIED, ""
+	if err := settle(reader, &row, entry.scan); err != nil {
+		return nil, err
 	}
 	if err := insertGraph(ctx, tx, row, encoded, nil); err != nil {
+		return nil, err
+	}
+	if err := savePlanDescriptions(ctx, tx, repo.repositoryID, "", reader, s.now()); err != nil {
+		return nil, err
+	}
+	for _, note := range notes {
+		if err := saveChangeNote(ctx, tx, repo.repositoryID, row.id, "", note, s.now()); err != nil {
+			return nil, err
+		}
+	}
+	// A scan that an ended job kept for Retry would draw the map again without these boundaries.
+	if _, err := tx.Exec(ctx, `
+UPDATE architecture_jobs SET scan = NULL WHERE repository_id = $1 AND state <> 1 AND scan IS NOT NULL`, repo.repositoryID); err != nil {
 		return nil, err
 	}
 	if err := moveScan(ctx, tx, old.id, row.id); err != nil {
@@ -403,6 +504,17 @@ func (s *Service) toolAnswer(ctx context.Context, tx *store.Tx, repo repoRow, dr
 			return toolText(toolBadAnswer, false)
 		}
 	}
+	title := strings.TrimSpace(draft.GetTitle())
+	followUps := make([]string, 0, len(draft.GetFollowUps()))
+	for _, question := range draft.GetFollowUps() {
+		if question = strings.TrimSpace(question); question != "" && len(question) <= maxFollowUp && validText(question) {
+			followUps = append(followUps, question)
+		}
+	}
+	if title == "" || len(title) > maxAnswerTitle || !validText(title) || len(followUps) < minFollowUps || len(followUps) > maxFollowUps ||
+		len(draft.GetItems()) < minAnswerShown {
+		return toolText(toolAnswerShape, false)
+	}
 	// An answer is shown on a saved graph, because that is the graph that the person sees.
 	entry, err := s.savedGraph(ctx, tx, repo)
 	if err != nil {
@@ -412,16 +524,29 @@ func (s *Service) toolAnswer(ctx context.Context, tx *store.Tx, repo repoRow, dr
 		return toolText(toolAnswerNoSave, false)
 	}
 	items, unknown := entry.reader.Answer(draft)
+	known := 0
+	for _, item := range items {
+		if item.GetItemId() != "" {
+			known++
+		}
+	}
+	if known < minAnswerShown {
+		reply := toolAnswerShape
+		if len(unknown) > 0 {
+			reply += " These references matched nothing on the graph: " + cleanSentence(strings.Join(unknown, ", "), 600) + ". Use architecture_find to get the identifiers."
+		}
+		return toolText(reply, false)
+	}
 	id, err := store.NewID()
 	if err != nil {
 		return nil, err
 	}
 	answer := &lgtmv1.ArchitectureAnswer{
-		Id: id, ChatId: repo.chatID, GraphId: entry.row.id, Text: text,
+		Id: id, ChatId: repo.chatID, GraphId: entry.row.id, Text: text, Title: title, FollowUps: followUps,
 		Walkthrough: draft.GetWalkthrough() && len(items) > 1, CreatedAt: timestamppb.New(s.now()),
 	}
 	for _, item := range items {
-		if len(answer.Items) == maxAnswerItems {
+		if len(answer.Items) == maxAnswerShown {
 			break
 		}
 		if item.GetItemId() != "" {
@@ -450,6 +575,37 @@ func (s *Service) toolAnswer(ctx context.Context, tx *store.Tx, repo repoRow, dr
 			". Use architecture_find to get the identifiers, and answer again when the items matter."
 	}
 	return toolText(reply, true)
+}
+
+// ThreadOutput hears the notes of the dedicated agent's output, inside the link's write. A call of
+// a tool that the client refused by itself counts for the running job, so that the job can say why
+// the agent stopped. Every other output returns before it reads anything.
+func (s *Service) ThreadOutput(ctx context.Context, tx *store.Tx, machineID string, event *linkv1.Event) error {
+	out := event.GetThreadOutput()
+	if out.GetNote().GetKind() != linkv1.OutputNoteKind_OUTPUT_NOTE_KIND_PERMISSION_REFUSED || !validIdentifier(out.GetAgentId()) {
+		return nil
+	}
+	repo, known, err := repoOfAgent(ctx, tx, out.GetAgentId())
+	if err != nil || !known || repo.clientID != machineID {
+		return err
+	}
+	var jobID string
+	err = tx.QueryRow(ctx, `
+SELECT id FROM architecture_jobs WHERE repository_id = $1 AND cost_open ORDER BY started_at DESC, id DESC LIMIT 1`,
+		repo.repositoryID).Scan(&jobID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	job, err := readJob(ctx, tx, jobID, true)
+	if err != nil || !job.planning() && !job.describing() {
+		return err
+	}
+	job.toolsRefused++
+	job.refusedTool = cleanSentence(out.GetNote().GetSubject(), 160)
+	return saveJob(ctx, tx, job)
 }
 
 // TurnEnded hears the end of each turn of every agent, inside the link's write. For the dedicated
@@ -483,8 +639,15 @@ SELECT id FROM architecture_jobs WHERE repository_id = $1 AND cost_open ORDER BY
 			return err
 		}
 		switch {
-		case job.planning():
+		case job.planning() || job.describing() || job.running() && job.planAccepted:
+			// A describing job asks for more after a turn ends, and a turn that ends while the
+			// graph is saved counts for the describing step that follows. A turn that did not
+			// finish says why; a finished turn clears it.
 			job.turnsEnded++
+			job.turnOutcome = linkv1.TurnOutcome_TURN_OUTCOME_UNSPECIFIED
+			if outcome := event.GetTurnEnded().GetOutcome(); failedTurn(outcome) {
+				job.turnOutcome = outcome
+			}
 			tx.AfterCommit(func() { s.wake(jobID) })
 		default:
 			// A plan may already be accepted while the graph is still building.

@@ -7,6 +7,7 @@ export { SearchBox } from './search';
 export { FilterMenu } from './filters';
 export { BoardShell } from './shell';
 export { linkKey } from './types';
+export type { BoardPoint } from './canvas';
 export type {
   BoardLinkRef, BoardMark, BoardMarkTone, BoardShellProps, BoardViewProps, ConnectionPanelProps, CorrectionDraft,
   FilterMenuProps, FlowName, ItemPanelProps, SearchBoxProps,

@@ -1090,16 +1090,22 @@ func (s *acpSession) answerPermission(ctx context.Context, pending *acpPending, 
 	s.mu.Lock()
 	active := pending != nil && pending.turn != nil && s.pending == pending && request.session == s.id
 	unproved := active && !pending.proved
+	cancelling := active && pending.cancelled
 	s.mu.Unlock()
-	note := active && !unproved
 	option := request.option
-	if s.allowsTool(pending, request) {
+	allowed := s.allowsTool(pending, request)
+	if allowed {
 		// A global chat without tools never gets here: allowsTool needs the start's own tool server,
 		// which only the dedicated Architecture agent has among global chats.
 		option = request.allow
 	} else if s.setup.globalChat {
 		option = ""
 	}
+	// The note "permission refused" reports a refusal that the runner decided by itself. An allowed
+	// call leaves no note, and neither does a request that a cancellation of the turn answers: the
+	// thread already shows the cancellation, and the agent was not refused (issue 2399). A
+	// cancellation written after this point still turns the answer into "cancelled" at the write.
+	note := active && !unproved && !allowed && !cancelling
 	err := s.readerWrite(ctx, func() any {
 		s.mu.Lock()
 		active := pending != nil && pending.turn != nil && s.pending == pending && request.session == s.id

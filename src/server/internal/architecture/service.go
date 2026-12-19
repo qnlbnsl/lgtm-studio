@@ -104,6 +104,9 @@ type Options struct {
 	Engine Engine
 	Limits Limits
 	Logger *slog.Logger
+	// TeamWork is true when the tables of the Board part exist, so that a graph reads which task
+	// of a team explains each recent change. The server sets it; a test of this part alone may not.
+	TeamWork bool
 }
 
 // Service answers ArchitectureService, drives the jobs and answers the tools of the dedicated agent.
@@ -118,6 +121,7 @@ type Service struct {
 	engine   Engine
 	limits   Limits
 	log      *slog.Logger
+	teamWork bool
 	// instance names this server process among the processes that may drive jobs.
 	instance string
 
@@ -156,7 +160,7 @@ func New(options Options) (*Service, error) {
 		importModels: options.ImportModels, importNotices: options.ImportNotices,
 		store: options.Store, sessions: options.Sessions, follower: options.Follower, shutdown: shutdown,
 		engine: options.Engine.withDefaults(), limits: options.Limits.withDefaults(), log: logger, instance: instance,
-		machines: options.Machines, conversations: options.Conversations,
+		machines: options.Machines, conversations: options.Conversations, teamWork: options.TeamWork,
 		drivers: make(map[string]*driver), probes: make(map[string]*probeState),
 		watching: make(map[string]*watched), wakeRun: make(chan struct{}, 1),
 	}
@@ -204,6 +208,7 @@ func (s *Service) Register(parts Parts) error {
 	return parts.RegisterPart(link.PartHooks{
 		ReportObserved: map[link.ReportKind]func(context.Context, *store.Tx, string, *linkv1.Event) error{
 			link.ReportTurnEnded:        s.TurnEnded,
+			link.ReportThreadOutput:     s.ThreadOutput,
 			link.ReportAgentEnded:       s.agentExited,
 			link.ReportAgentStartFailed: s.agentExited,
 		},

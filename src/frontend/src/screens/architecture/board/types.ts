@@ -7,8 +7,9 @@
 import type { ComponentChildren } from 'preact';
 import type {
   ArchitectureBoard, ArchitectureCard, ArchitectureCorrectionKind, ArchitectureHit, ArchitectureItem,
-  ArchitectureLinkKind, ArchitectureStatus, GetArchitectureConnectionResponse,
+  ArchitectureLinkKind, ArchitectureReviewFinding, ArchitectureScreen, ArchitectureStatus, GetArchitectureConnectionResponse,
 } from '@lgtm/api/architecture';
+import type { BoardPoint } from './canvas';
 
 /**
  * Why a card is highlighted.
@@ -19,7 +20,11 @@ import type {
 export type BoardMarkTone = 'answer' | 'step' | 'current' | 'hit';
 
 /** One highlight of a card. `order` is the number of a step, from 1. `note` is one sentence that the card shows as a tooltip. */
-export interface BoardMark { tone: BoardMarkTone; order?: number; note?: string }
+export interface BoardMark {
+  tone: BoardMarkTone; order?: number; note?: string;
+  /** The other steps that the card holds, in order, when several steps of a path lie inside one card. */
+  also?: number[];
+}
 
 /** The two ends of one arrow of a board. */
 export interface BoardLinkRef { from: string; to: string }
@@ -41,8 +46,14 @@ export interface BoardViewProps {
    * Without it, an arrow is highlighted when both of its cards are marked.
    */
   markedLinks?: ReadonlySet<string>;
+  /** The number of findings of a current design review on each planned card of a blueprint, by card identifier. */
+  reviewed?: ReadonlyMap<string, number>;
   /** True to draw every card and arrow without a mark quietly. It has no effect when nothing is marked. */
   dimUnmarked?: boolean;
+  /** False to leave out the marks of recent changes and their notes. True by default. */
+  highlights?: boolean;
+  /** True to show the note of a change in place of a card's summary, as the Recent work board does. */
+  changeNotes?: boolean;
   /** True while the page loads a board. A board that is already drawn stays readable. */
   busy?: boolean;
   /** Controls of the page, drawn in the bar of the view between the breadcrumbs and the zoom controls. */
@@ -65,6 +76,17 @@ export interface BoardViewProps {
   onPage(page: number): void;
   /** A breadcrumb asks for the board of that item. */
   onCrumb(id: string): void;
+  /**
+   * The context menu asks to name items in the question: a card, both ends of an arrow, or none for the open board.
+   * Without it the menus offer no question.
+   */
+  onAsk?(itemIds: string[]): void;
+  /** The context menu of a card with a path asks to open its source. */
+  onOpenSource?(path: string, line: number): void;
+  /** A place to open the board at instead of fitting it, such as a place that the address kept. */
+  view?: BoardPoint | null;
+  /** The place of the board after the person moved or zoomed it, or null while the board is fitted. */
+  onView?(view: BoardPoint | null): void;
 }
 
 /**
@@ -80,6 +102,10 @@ export interface CorrectionDraft {
   text?: string;
   status?: ArchitectureStatus;
   linkKind?: ArchitectureLinkKind;
+  /** The flow, the position of the step or stop, and the title of a stop, for an edit of a flow or of the tour. */
+  flowId?: string;
+  step?: number;
+  title?: string;
 }
 
 /** A flow that the item panel can name. The item itself carries only the identifiers. */
@@ -91,6 +117,10 @@ export interface ItemPanelProps {
   loading: boolean;
   /** The titles of the flows of the graph. Without it the panel shows the identifier of a flow. */
   flows?: readonly FlowName[];
+  /** The screens that the item shows up behind, as Floorplan's "Shown on these screens". */
+  screens?: readonly ArchitectureScreen[];
+  /** Open the board of everything behind a screen. */
+  onScreen?(screen: ArchitectureScreen): void;
   /**
    * The cards that a person can choose as the other end of a traced path, a move or a new link.
    * The panel filters them by the typed text. The page can answer `onTargetQuery` with search results here.
@@ -115,6 +145,13 @@ export interface ItemPanelProps {
   onRemoveCorrection(id: string): void;
   /** Show a flow that passes through the item. Without it the flows are listed and cannot be opened. */
   onFlow?(id: string): void;
+  /**
+   * Copy the build request of a planned part. It resolves true when the text reached the clipboard.
+   * The request is only text: it starts no task and no team.
+   */
+  onBuild?(item: ArchitectureItem): Promise<boolean>;
+  /** The findings of a current design review about the item, for a planned part of a blueprint. */
+  review?: readonly ArchitectureReviewFinding[];
   onClose(): void;
 }
 
@@ -130,8 +167,10 @@ export interface ConnectionPanelProps {
   saving?: boolean;
   onOpenSource(path: string, line: number): void;
   onNavigate(id: string): void;
-  /** Hide every connection from one card to another, as a correction. */
-  onHide(from: string, to: string): void;
+  /** Hide every connection from one card to another, as a correction. A blueprint takes no correction, so it leaves this out. */
+  onHide?(from: string, to: string): void;
+  /** Names both ends of the arrow in the question. */
+  onAsk?(itemIds: string[]): void;
   onPage(page: number): void;
   onClose(): void;
 }
@@ -161,6 +200,10 @@ export interface FilterMenuProps {
   hiddenStatuses: readonly ArchitectureStatus[];
   onHiddenKinds(next: ArchitectureLinkKind[]): void;
   onHiddenStatuses(next: ArchitectureStatus[]): void;
+  /** True when the board names connections in developer terms and shows paths on cards. */
+  technical?: boolean;
+  /** Without it the menu offers no switch for technical detail. */
+  onTechnical?(on: boolean): void;
 }
 
 export interface BoardShellProps {

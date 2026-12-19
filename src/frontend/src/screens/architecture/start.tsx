@@ -4,7 +4,7 @@
 // one by itself. The start panel lists the checkouts once the page knows that there is no graph. It measures a
 // checkout only after the person chose it. `onStart` runs only from the Start, Retry and Refresh buttons.
 import { useEffect, useState } from 'preact/hooks';
-import type { ArchitectureEstimate, ArchitectureFreshness, ArchitectureGraphInfo, ArchitectureJob } from '@lgtm/api/architecture';
+import { ArchitectureJobStage, type ArchitectureEstimate, type ArchitectureFreshness, type ArchitectureGraphInfo, type ArchitectureJob } from '@lgtm/api/architecture';
 import type { Checkout, CheckoutRef } from '@lgtm/api/checkouts';
 import { cx, href, Icon } from '../../lib';
 import { ArchitectureJobState, estimateAnalysis, jobRunning, scanCheckouts, choiceOfJob, type AnalysisChoice } from '../../server/architecture';
@@ -14,7 +14,7 @@ import { t } from '../../texts';
 import type { State } from '../../types';
 import { fileSize } from '../../ui';
 import { AccountFields, useAccount } from './account';
-import { agentTokensText, costText, failureText, freshnessView, scanShare, scanTimeText, shortRevision, stageWord } from './logic';
+import { agentTokensText, costText, failureText, freshnessView, incompleteView, scanShare, scanTimeText, shortRevision, stageWord } from './logic';
 
 /** Starts an analysis with what the person chose. The page owns the call, its request key and its failure. */
 export type StartAnalysis = (choice: AnalysisChoice) => void;
@@ -192,10 +192,11 @@ function jobFacts(job: ArchitectureJob): [string, string | false | undefined][] 
 
 /** A first analysis at work. A reload returns to this view, because the server owns the job. */
 export function RunningPanel({ job, cancelling, onCancel, notice }: JobProps) {
-  return <section class="arch-start" aria-label={t('architecture.job.title')}>
+  const title = job.review ? t('architecture.review.running') : job.blueprint ? t('architecture.blueprint.running') : job.refresh ? t('architecture.job.title_refresh') : t('architecture.job.title');
+  return <section class="arch-start" aria-label={job.blueprint ? title : t('architecture.job.title')}>
     <header>
       <Icon name="loader-circle" size={20} class="spin faint" />
-      <h2>{job.refresh ? t('architecture.job.title_refresh') : t('architecture.job.title')}</h2>
+      <h2>{title}</h2>
     </header>
     {notice && <p class="arch-note info" role="status">{notice}</p>}
     <p role="status" aria-live="polite"><strong>{stageWord(job.stage)}</strong>{job.activity ? ' · ' + job.activity : ''}</p>
@@ -224,13 +225,14 @@ export function EndedPanel(props: EndedProps) {
       <p role={cancelled ? 'status' : 'alert'}>{failureText(job)}</p>
       <Facts rows={jobFacts(job).slice(2)} />
       {props.error && !changing && <p class="arch-note error" role="alert">{props.error}</p>}
-      <div class="arch-actions">
+      {/* A blueprint keeps no specification on its job, so it starts again from its own form. */}
+      {!job.blueprint && <div class="arch-actions">
         <button type="button" class="btn primary" disabled={busy} onClick={() => onStart(choiceOfJob(job))}>
           <Icon name="rotate-ccw" size={13} />{t('architecture.job.retry')}
         </button>
         <button type="button" class="btn" aria-expanded={changing} onClick={() => change(!changing)}>{t('architecture.job.change_choices')}</button>
         <span class="muted">{job.useAgent ? t('architecture.job.retry_hint_agent') : t('architecture.job.retry_hint_scan')}</span>
-      </div>
+      </div>}
     </section>
     {changing && <StartPanel {...props} />}
   </div>;
@@ -254,8 +256,11 @@ export function JobStrip({ job, busy, cancelling, error, notice, onCancel, onSta
     return <div class="arch-strip run" role="status" aria-label={t('architecture.job.title_refresh')}>
       <Icon name="loader-circle" size={14} class="spin" />
       <span class="arch-strip-text">
-        <strong>{job.refresh ? t('architecture.job.strip_refreshing') : t('architecture.job.strip_running')}</strong>
-        {' '}{stageWord(job.stage)}{job.filesTotal > 0 && ' · ' + t('architecture.job.files_of', { done: job.filesDone, total: job.filesTotal })}
+        <strong>{job.review ? t('architecture.review.strip_running') : job.blueprint ? t('architecture.blueprint.strip_running') : job.refresh ? t('architecture.job.strip_refreshing') : t('architecture.job.strip_running')}</strong>
+        {' '}{stageWord(job.stage)}
+        {job.stage === ArchitectureJobStage.DESCRIBING && job.descriptionsRequired > 0
+          ? ' · ' + t('architecture.job.described_of', { done: job.descriptionsDone, total: job.descriptionsRequired })
+          : job.filesTotal > 0 && ' · ' + t('architecture.job.files_of', { done: job.filesDone, total: job.filesTotal })}
         {job.filesReused > 0 && ' · ' + t('architecture.job.reused', { count: job.filesReused })}
         {' · '}{costText(job)}{notice && ' · ' + notice}
       </span>
@@ -268,12 +273,13 @@ export function JobStrip({ job, busy, cancelling, error, notice, onCancel, onSta
     const cancelled = job.state === ArchitectureJobState.CANCELLED;
     return <div class={cx('arch-strip', cancelled ? 'quiet' : 'error')} role={cancelled ? 'status' : 'alert'}>
       <Icon name={cancelled ? 'circle-stop' : 'triangle-alert'} size={14} />
-      <span class="arch-strip-text">{failureText(job)} {t('architecture.job.graph_kept')}{error && ' ' + error}</span>
-      <button type="button" class="btn sm" disabled={busy} onClick={() => onStart(choiceOfJob(job))}>{t('architecture.job.retry')}</button>
+      <span class="arch-strip-text">{failureText(job)} {job.review ? t('architecture.review.kept') : job.blueprint ? t('architecture.blueprint.kept') : t('architecture.job.graph_kept')}{error && ' ' + error}</span>
+      {!job.blueprint && <button type="button" class="btn sm" disabled={busy} onClick={() => onStart(choiceOfJob(job))}>{t('architecture.job.retry')}</button>}
       {close}
     </div>;
   }
-  if (job.state === ArchitectureJobState.SUCCEEDED && job.warnings.length) {
+  // A job that left its graph incomplete says why in the strip of the graph.
+  if (job.state === ArchitectureJobState.SUCCEEDED && job.warnings.length && !job.incompleteSentence) {
     return <div class="arch-strip warn" role="status">
       <Icon name="info" size={14} />
       <span class="arch-strip-text">{job.warnings.join(' ')}</span>
@@ -281,6 +287,31 @@ export function JobStrip({ job, busy, cancelling, error, notice, onCancel, onSta
     </div>;
   }
   return error ? <p class="arch-strip error" role="alert">{error}</p> : null;
+}
+
+interface IncompleteProps {
+  graph: ArchitectureGraphInfo;
+  job: ArchitectureJob | undefined;
+  /** True when the person reads an earlier graph. */
+  earlier: boolean;
+  busy: boolean;
+  onStart: StartAnalysis;
+}
+
+/** A graph whose analysis is incomplete says so, says why, and offers Retry when the last job kept what it needs. */
+export function IncompleteStrip({ graph, job, earlier, busy, onStart }: IncompleteProps) {
+  const view = incompleteView(graph);
+  if (!view || earlier) return null;
+  // Retry belongs to the job that made this graph, or to the failed job after it that kept its scan.
+  // A failed or cancelled job offers Retry in its own strip.
+  const retry = job?.state === ArchitectureJobState.SUCCEEDED && job.retryAvailable ? job : null;
+  return <div class="arch-strip warn" role="status" aria-label={view.title}>
+    <Icon name="triangle-alert" size={14} />
+    <span class="arch-strip-text"><strong>{view.title}</strong>{view.sentence && ' · ' + view.sentence}</span>
+    {retry && <button type="button" class="btn sm" disabled={busy} onClick={() => onStart(choiceOfJob(retry))}>
+      <Icon name="rotate-ccw" size={12} />{t('architecture.job.retry')}
+    </button>}
+  </div>;
 }
 
 interface FreshProps {

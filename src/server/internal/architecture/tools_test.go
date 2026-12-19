@@ -2,6 +2,7 @@ package architecture
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,7 +35,8 @@ func readSource(path string, start, count uint32) *linkv1.ArchitectureToolReques
 }
 
 func answer(text string, walkthrough bool, items ...string) *linkv1.ArchitectureToolRequest {
-	draft := &linkv1.ArchitectureAnswerDraft{Text: text, Walkthrough: walkthrough}
+	draft := &linkv1.ArchitectureAnswerDraft{Text: text, Walkthrough: walkthrough, Title: "The answer",
+		FollowUps: []string{"What calls it?", "Where is it stored?"}}
 	for _, item := range items {
 		draft.Items = append(draft.Items, &lgtmv1.ArchitectureAnswerItem{ItemId: item, Note: "Note on " + item})
 	}
@@ -49,7 +51,7 @@ func TestToolsRefuseEveryCallerButTheDedicatedAgentOnItsClient(t *testing.T) {
 	requests := map[string]*linkv1.ArchitectureToolRequest{
 		"lookup": overview, "read_source": readSource("web/app.ts", 1, 10),
 		"submit_plan": {Action: &linkv1.ArchitectureToolRequest_SubmitPlan{SubmitPlan: goodPlan()}},
-		"answer":      answer("An answer.", false, "web/app.ts"),
+		"answer":      answer("An answer.", false, "web/app.ts", "server/main.go", "legacy/old.go"),
 	}
 	callers := map[string][2]string{
 		"another agent":             {"agent-9", f.machine},
@@ -152,8 +154,8 @@ func TestReadSourceGrantsOnlyTrackedFilesOfTheCheckoutOnTheCaller(t *testing.T) 
 
 func TestAnswersAreCheckedStoredAndBounded(t *testing.T) {
 	f, job := withAgent(t)
-	result := f.tool("agent-1", f.machine, answer("The website calls the server.", true, "web/app.ts", "nope.go", "server")).GetArchitecture()
-	if !result.GetAccepted() || !strings.Contains(result.GetText(), "with 2 items") || !strings.Contains(result.GetText(), "nope.go") {
+	result := f.tool("agent-1", f.machine, answer("The website calls the server.", true, "web/app.ts", "nope.go", "server", "legacy")).GetArchitecture()
+	if !result.GetAccepted() || !strings.Contains(result.GetText(), "with 3 items") || !strings.Contains(result.GetText(), "nope.go") {
 		t.Fatalf("The agent was not told what matched: %v", result)
 	}
 	answers := f.state(f.repo).GetAnswers()
@@ -162,8 +164,9 @@ func TestAnswersAreCheckedStoredAndBounded(t *testing.T) {
 	}
 	got := answers[0]
 	if got.GetChatId() != "chat-1" || got.GetGraphId() != job.graphID || got.GetText() != "The website calls the server." || !got.GetWalkthrough() ||
-		len(got.GetItems()) != 2 || got.GetItems()[0].GetItemId() != "f:web/app.ts" || got.GetItems()[0].GetNote() != "Note on web/app.ts" ||
-		got.GetItems()[1].GetItemId() != "a:server" || len(got.GetUnknownItems()) != 1 || got.GetUnknownItems()[0] != "nope.go" || got.GetCreatedAt() == nil {
+		len(got.GetItems()) != 3 || got.GetItems()[0].GetItemId() != "f:web/app.ts" || got.GetItems()[0].GetNote() != "Note on web/app.ts" ||
+		got.GetItems()[1].GetItemId() != "a:server" || len(got.GetUnknownItems()) != 1 || got.GetUnknownItems()[0] != "nope.go" || got.GetCreatedAt() == nil ||
+		got.GetTitle() != "The answer" || !slices.Equal(got.GetFollowUps(), []string{"What calls it?", "Where is it stored?"}) {
 		t.Fatalf("The answer was not stored with its valid items: %v", got)
 	}
 	bad := map[string]*linkv1.ArchitectureToolRequest{
@@ -176,9 +179,41 @@ func TestAnswersAreCheckedStoredAndBounded(t *testing.T) {
 			t.Fatalf("%s: the answer was not refused: %v", name, result)
 		}
 	}
+	// Floorplan's shape: a short title, 2 or 3 follow-up questions and 3 to 14 items that the graph holds.
+	shape := map[string]func(*linkv1.ArchitectureAnswerDraft){
+		"no title":        func(d *linkv1.ArchitectureAnswerDraft) { d.Title = " " },
+		"long title":      func(d *linkv1.ArchitectureAnswerDraft) { d.Title = strings.Repeat("t", 81) },
+		"one follow-up":   func(d *linkv1.ArchitectureAnswerDraft) { d.FollowUps = d.FollowUps[:1] },
+		"four follow-ups": func(d *linkv1.ArchitectureAnswerDraft) { d.FollowUps = append(d.FollowUps, "A?", "B?") },
+		"blank follow-up": func(d *linkv1.ArchitectureAnswerDraft) { d.FollowUps[1] = " " },
+		"two items":       func(d *linkv1.ArchitectureAnswerDraft) { d.Items = d.Items[:2] },
+		"two known items": func(d *linkv1.ArchitectureAnswerDraft) { d.Items[2].ItemId = "nope.go" },
+	}
+	for name, change := range shape {
+		request := answer("An answer.", false, "web/app.ts", "server/main.go", "legacy/old.go")
+		change(request.GetAnswer())
+		if result := f.tool("agent-1", f.machine, request).GetArchitecture(); result.GetAccepted() || !strings.HasPrefix(result.GetText(), toolAnswerShape) {
+			t.Fatalf("%s: the answer was not refused for its shape: %v", name, result)
+		}
+	}
+	if result := f.tool("agent-1", f.machine, answer("Two known.", false, "web/app.ts", "server/main.go", "gone.go")).GetArchitecture(); !strings.Contains(result.GetText(), "gone.go") {
+		t.Fatalf("a refusal for too few known items does not name the unknown one: %v", result)
+	}
+	if len(f.state(f.repo).GetAnswers()) != 1 {
+		t.Fatal("a refused answer was stored")
+	}
+	// An answer shows at most 14 items, the first ones, since they matter most.
+	many := []string{}
+	for range 20 {
+		many = append(many, "web/app.ts", "server/main.go", "legacy/old.go")
+	}
+	f.tool("agent-1", f.machine, answer("Many.", false, many[:20]...))
+	if got := f.state(f.repo).GetAnswers()[0].GetItems(); len(got) != 14 || got[0].GetItemId() != "f:web/app.ts" {
+		t.Fatalf("an answer was not cut to its first 14 items: %d", len(got))
+	}
 	// A repository keeps its newest eight answers, newest first.
-	for i := 2; i <= 11; i++ {
-		f.tool("agent-1", f.machine, answer(fmt.Sprintf("Answer %d.", i), false, "web/app.ts"))
+	for i := 3; i <= 11; i++ {
+		f.tool("agent-1", f.machine, answer(fmt.Sprintf("Answer %d.", i), false, "web/app.ts", "server/main.go", "legacy/old.go"))
 	}
 	answers = f.state(f.repo).GetAnswers()
 	if len(answers) != 8 || answers[0].GetText() != "Answer 11." || answers[7].GetText() != "Answer 4." || f.rows("architecture_answers", f.repo) != 8 {

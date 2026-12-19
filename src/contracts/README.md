@@ -147,6 +147,7 @@ and the frame `EndNow` keep their numbers in every version.
   The server checks the calling lead on every read and omits the interim text from receipts.
   The existing last answer still describes a finished turn.
   Older clients ignore the additions and older servers leave them absent.
+- On 2026-12-18, the Architecture parity work amended revision 4 in place again with the same base. `StartAgent` gained `map_tools`, which gives a lead, a team lead or a builder the tools `map_find`, `map_show` and `map_path`. The tools send the existing lookups of `ArchitectureToolRequest`, so no tool message changed.
 - Every message, field and call has a comment that says what it is for.
 
 On 2026-12-08, issue 2112 amended revision 4 in place with the same base.

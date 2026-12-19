@@ -121,6 +121,8 @@ type fakeHub struct {
 	probes     []*linkv1.ArchitectureProbe
 	// paths holds the checkout path of every call.
 	paths []string
+	// starts holds every start that arrived.
+	starts []*linkv1.ArchitectureScanStart
 }
 
 func newFakeHub(t testing.TB) *fakeHub {
@@ -206,6 +208,7 @@ func (h *fakeHub) Call(ctx context.Context, machineID string, req machinecalls.R
 	case *linkv1.ArchitectureCall_Start:
 		defer h.mu.Unlock()
 		h.calls = append(h.calls, "start")
+		h.starts = append(h.starts, action.Start)
 		if h.refuse != nil {
 			return machinecalls.Result{Reply: &linkv1.CallReply{Result: &linkv1.CallReply_Error{Error: h.refuse}}}, nil
 		}
@@ -372,7 +375,14 @@ type fakeEngine struct {
 	// gate, when set, blocks every build until it is closed.
 	gate chan struct{}
 	fail bool
+	// described lists the files that need a description. Empty, a graph needs none.
+	described []string
+	// changed lists the files that changed through the task fakeTask and need a note.
+	changed []string
 }
+
+// fakeTask is the task through which the changed files of the fake engine changed.
+const fakeTask = "task-fake"
 
 func (e *fakeEngine) engine() Engine {
 	return Engine{Build: e.build, DefaultPlan: defaultTestPlan, CheckPlan: checkTestPlan}
@@ -393,7 +403,13 @@ func (e *fakeEngine) build(in graph.Input) (graph.Reader, error) {
 	if plan == nil {
 		plan = defaultTestPlan(in.Scan)
 	}
-	return &fakeReader{in: in, plan: plan}, nil
+	e.mu.Lock()
+	described, changed := slices.Clone(e.described), slices.Clone(e.changed)
+	e.mu.Unlock()
+	if !in.AgentReviewed {
+		described = nil
+	}
+	return &fakeReader{in: in, plan: plan, described: described, changed: changed}, nil
 }
 
 func (e *fakeEngine) count() int {
@@ -441,8 +457,127 @@ func checkTestPlan(scan *linkv1.ArchitectureScan, plan *lgtmv1.ArchitecturePlan)
 
 // fakeReader is a graph of the fake engine. Its items are `sys`, `a:<area>` and `f:<path>`.
 type fakeReader struct {
-	in   graph.Input
-	plan *lgtmv1.ArchitecturePlan
+	in        graph.Input
+	plan      *lgtmv1.ArchitecturePlan
+	described []string
+	changed   []string
+}
+
+// noted returns the applied note of a changed file, or "".
+func (r *fakeReader) noted(path string) string {
+	if !slices.Contains(r.changed, path) {
+		return ""
+	}
+	for _, n := range r.in.Notes {
+		if n.Item == "f:"+path && n.TaskID == fakeTask {
+			return n.Note
+		}
+	}
+	return ""
+}
+
+func (r *fakeReader) ChangeNoteTarget(reference string) (graph.NoteTarget, string) {
+	path := strings.TrimPrefix(reference, "f:")
+	if !slices.Contains(r.changed, path) {
+		return graph.NoteTarget{}, "names no card that changed through a task in this graph."
+	}
+	return graph.NoteTarget{Item: "f:" + path, Path: path, TaskID: fakeTask}, ""
+}
+
+func (r *fakeReader) ChangeNoteProgress() (done, wanted int) {
+	for _, path := range r.changed {
+		if r.noted(path) != "" {
+			done++
+		}
+	}
+	return done, min(graph.MinChangeNotes, len(r.changed))
+}
+
+func (r *fakeReader) PendingChangeNotes(limit int) ([]graph.PendingNote, int) {
+	var out []graph.PendingNote
+	total := 0
+	for _, path := range r.changed {
+		if r.noted(path) != "" {
+			continue
+		}
+		total++
+		if len(out) < limit {
+			out = append(out, graph.PendingNote{Item: "f:" + path, Path: path, Change: "changed", Task: "1.1 Fake task"})
+		}
+	}
+	return out, total
+}
+
+func (r *fakeReader) ChangeNotes() map[string]string {
+	out := map[string]string{}
+	for _, path := range r.changed {
+		if note := r.noted(path); note != "" {
+			out["f:"+path] = note
+		}
+	}
+	return out
+}
+
+// has reports whether a saved description of the item matches the file's content in the scan.
+func (r *fakeReader) has(path string) bool {
+	for _, d := range r.in.Descriptions {
+		if d.Item == "f:"+path && d.Fingerprint == r.hash(path) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *fakeReader) hash(path string) string {
+	for _, file := range r.in.Scan.GetFiles() {
+		if file.GetPath() == path {
+			return file.GetHash()
+		}
+	}
+	return ""
+}
+
+func (r *fakeReader) DescriptionTarget(reference string) (graph.DescriptionTarget, bool) {
+	path := strings.TrimPrefix(reference, "f:")
+	if !r.file(path) {
+		return graph.DescriptionTarget{}, false
+	}
+	return graph.DescriptionTarget{Item: "f:" + path, Kind: "file", Path: path, Fingerprint: r.hash(path),
+		Required: slices.Contains(r.described, path)}, true
+}
+
+func (r *fakeReader) PlanDescriptions() []graph.Description { return nil }
+
+func (r *fakeReader) SystemFacts() graph.SystemFacts { return graph.SystemFacts{} }
+
+func (r *fakeReader) DescriptionProgress() (done, required, review int) {
+	for _, path := range r.described {
+		if r.has(path) {
+			done++
+		}
+	}
+	return done, len(r.described), 0
+}
+
+// Completion places every file of the fake scan, and counts its descriptions as the fake engine does.
+func (r *fakeReader) Completion() graph.Completion {
+	done, required, review := r.DescriptionProgress()
+	return graph.Completion{Done: done, Required: required, Review: review}
+}
+
+func (r *fakeReader) PendingDescriptions(limit int) ([]graph.PendingItem, int) {
+	var out []graph.PendingItem
+	total := 0
+	for _, path := range r.described {
+		if r.has(path) {
+			continue
+		}
+		total++
+		if len(out) < limit {
+			out = append(out, graph.PendingItem{Item: "f:" + path, Path: path, Kind: "file", Facts: []string{"lines: 10"}})
+		}
+	}
+	return out, total
 }
 
 func (r *fakeReader) file(path string) bool {
@@ -470,7 +605,9 @@ func (r *fakeReader) Resolve(reference string) (string, bool) {
 }
 
 func (r *fakeReader) Info() *lgtmv1.ArchitectureGraphInfo {
+	done, required, _ := r.DescriptionProgress()
 	return &lgtmv1.ArchitectureGraphInfo{
+		DescriptionsDone: uint32(done), DescriptionsRequired: uint32(required),
 		Title: r.plan.GetName(), RootId: "sys", Corrections: uint32(len(r.in.Corrections)),
 		Counts: &lgtmv1.ArchitectureCounts{Files: uint32(len(r.in.Scan.GetFiles())), Areas: uint32(len(r.plan.GetAreas()))},
 	}
@@ -498,6 +635,19 @@ func (r *fakeReader) Summary() *lgtmv1.ArchitectureGraph {
 
 func (r *fakeReader) card(id string) *lgtmv1.ArchitectureCard {
 	return &lgtmv1.ArchitectureCard{Id: id, Label: "Label of " + id, Path: strings.TrimPrefix(id, "f:")}
+}
+
+func (r *fakeReader) FocusedBoard(itemIDs []string, _ []lgtmv1.ArchitectureLinkKind, _ []lgtmv1.ArchitectureStatus) *lgtmv1.ArchitectureBoard {
+	board := &lgtmv1.ArchitectureBoard{Focus: r.card("sys"), Pages: 1}
+	for _, id := range itemIDs {
+		if at, known := r.Resolve(id); known {
+			board.Cards = append(board.Cards, r.card(at))
+		}
+	}
+	if len(board.Cards) == 0 {
+		return nil
+	}
+	return board
 }
 
 func (r *fakeReader) Board(itemID string, page uint32, _ []lgtmv1.ArchitectureLinkKind, _ []lgtmv1.ArchitectureStatus) (*lgtmv1.ArchitectureBoard, error) {
@@ -574,7 +724,7 @@ func (r *fakeReader) Answer(draft *linkv1.ArchitectureAnswerDraft) ([]*lgtmv1.Ar
 // exportBytes is the size of the fake export, which needs three parts.
 const exportBytes = 600 << 10
 
-func (r *fakeReader) Export(format lgtmv1.ArchitectureExportFormat) (string, string, []byte, error) {
+func (r *fakeReader) Export(format lgtmv1.ArchitectureExportFormat, _ *lgtmv1.ArchitectureExportContents) (string, string, []byte, error) {
 	data := bytes.Repeat([]byte("architecture "), exportBytes/13+1)[:exportBytes]
 	if format == lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_MARKDOWN {
 		return "architecture.md", "text/markdown", []byte("# Architecture\n"), nil
@@ -596,6 +746,11 @@ type fixture struct {
 	keys   int
 	// real makes the next service use the graph package itself and not the fake engine.
 	real bool
+	// teamWork makes the next service read the tasks of the Board part.
+	teamWork bool
+	// importModels gives the next service the import's choice of models, which also makes it look
+	// up whether a job belongs to an import.
+	importModels ImportModels
 
 	repo, folder, machine string
 	other, otherFolder    string
@@ -722,7 +877,7 @@ func (f *fixture) startStoppable(limits Limits) (*Service, func()) {
 	if f.real {
 		engine = Engine{}
 	}
-	svc, err := New(Options{Store: f.db, Shutdown: life, Machines: f.hub, Conversations: f.chats, Engine: engine, Limits: limits})
+	svc, err := New(Options{Store: f.db, Shutdown: life, Machines: f.hub, Conversations: f.chats, Engine: engine, Limits: limits, TeamWork: f.teamWork, ImportModels: f.importModels})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -861,6 +1016,14 @@ func (f *fixture) submit(agentID string, plan *lgtmv1.ArchitecturePlan) *linkv1.
 }
 
 // turnEnds reports the end of a turn of an agent on a machine, inside a write as Link does.
+// describe calls architecture_describe as the agent on the checkout's client.
+func (f *fixture) describe(agentID string, descriptions ...*lgtmv1.ArchitecturePlanDescription) *linkv1.CallToolResponse {
+	f.t.Helper()
+	return f.tool(agentID, f.machine, &linkv1.ArchitectureToolRequest{Action: &linkv1.ArchitectureToolRequest_Describe{
+		Describe: &linkv1.ArchitectureDescriptionBatch{Descriptions: descriptions},
+	}})
+}
+
 func (f *fixture) turnEnds(agentID, machineID string) {
 	f.t.Helper()
 	f.write(func(ctx context.Context, tx *store.Tx) error {

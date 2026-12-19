@@ -42,6 +42,7 @@ func agentCommandAction(command *linkv1.Command) (string, *linkv1.Command, error
 				GlobalChat:             start.GlobalChat,
 				PromotionSourceAgentId: start.PromotionSourceAgentId,
 				ImportLead:             start.ImportLead,
+				MapTools:               start.MapTools,
 				Harness:                start.Harness,
 				ResolvedPath:           start.ResolvedPath,
 				FirstCommit:            copyOptionalString(start.FirstCommit),

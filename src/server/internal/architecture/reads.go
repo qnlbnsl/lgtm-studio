@@ -33,7 +33,11 @@ func (s *Service) GetArchitectureGraph(ctx context.Context, req *connect.Request
 	if summary == nil {
 		summary = &lgtmv1.ArchitectureGraph{}
 	}
-	summary.Info = infoOf(entry.reader, entry.row, entry.scan)
+	row := entry.row
+	if !row.blueprint {
+		row.analysis, row.incompleteSentence = judge(entry.reader, row)
+	}
+	summary.Info = infoOf(entry.reader, row, entry.scan)
 	return connect.NewResponse(&lgtmv1.GetArchitectureGraphResponse{Graph: summary}), nil
 }
 
@@ -55,7 +59,14 @@ func (s *Service) selectedGraph(ctx context.Context, repositoryID, graphID strin
 			}
 			return err
 		}
-		if row, err = readGraph(ctx, tx, graphID); err != nil {
+		if row, err = readGraph(ctx, tx, graphID); errors.Is(err, errNoGraph) {
+			// A version of a blueprint is read only by its identifier, never as the newest graph.
+			var blueprint blueprintRow
+			if blueprint, err = readBlueprint(ctx, tx, graphID); err == nil {
+				row = blueprintGraphRow(blueprint)
+			}
+		}
+		if err != nil {
 			return err
 		}
 		// A graph of another repository is not found, so that repositories never see each other.
@@ -92,12 +103,25 @@ func validFilters(kinds []lgtmv1.ArchitectureLinkKind, statuses []lgtmv1.Archite
 func (s *Service) GetArchitectureBoard(ctx context.Context, req *connect.Request[lgtmv1.GetArchitectureBoardRequest]) (*connect.Response[lgtmv1.GetArchitectureBoardResponse], error) {
 	msg := req.Msg
 	if (msg.GetItemId() != "" && !validItem(msg.GetItemId())) || msg.GetPage() > maxPage ||
-		!validFilters(msg.GetHiddenKinds(), msg.GetHiddenStatuses()) {
+		!validFilters(msg.GetHiddenKinds(), msg.GetHiddenStatuses()) || len(msg.GetItemIds()) > graph.MaxFocusedCards {
 		return nil, publicError(errInvalid)
+	}
+	for _, id := range msg.GetItemIds() {
+		if !validItem(id) {
+			return nil, publicError(errInvalid)
+		}
 	}
 	entry, err := s.open(ctx, msg.GetGraphId())
 	if err != nil {
 		return nil, publicError(err)
+	}
+	if len(msg.GetItemIds()) > 0 {
+		board := entry.reader.FocusedBoard(msg.GetItemIds(), msg.GetHiddenKinds(), msg.GetHiddenStatuses())
+		if board == nil {
+			return nil, publicError(readFailure(graph.ErrNoItem))
+		}
+		board.GraphId = entry.row.id
+		return connect.NewResponse(&lgtmv1.GetArchitectureBoardResponse{Board: board}), nil
 	}
 	board, err := entry.reader.Board(msg.GetItemId(), msg.GetPage(), msg.GetHiddenKinds(), msg.GetHiddenStatuses())
 	if err != nil {
@@ -192,14 +216,15 @@ func (s *Service) ExportArchitecture(ctx context.Context, req *connect.Request[l
 	defer transport.BoundLinkEnd(ctx, transport.SendTimeout)
 	format := req.Msg.GetFormat()
 	if format != lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_JSON &&
-		format != lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_MARKDOWN {
-		return publicError(refuse(connect.CodeInvalidArgument, "Choose JSON or Markdown for the export."))
+		format != lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_MARKDOWN &&
+		format != lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_HTML {
+		return publicError(refuse(connect.CodeInvalidArgument, "Choose JSON, Markdown or a page for the export."))
 	}
 	entry, err := s.open(ctx, req.Msg.GetGraphId())
 	if err != nil {
 		return publicError(err)
 	}
-	fileName, mediaType, data, err := entry.reader.Export(format)
+	fileName, mediaType, data, err := entry.reader.Export(format, req.Msg.GetContents())
 	if err != nil {
 		return publicError(errBuild)
 	}

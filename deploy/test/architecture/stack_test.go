@@ -80,21 +80,11 @@ func run(m *testing.M) int {
 	return m.Run()
 }
 
-// scannerCommands counts the Git commands of the Architecture scanner so far. Only the scanner
-// starts Git with these two options first.
+// scannerCommands counts the Git commands of the Architecture scanner so far, in the record of
+// the test process.
 func scannerCommands(t *testing.T) int {
 	t.Helper()
-	body, err := os.ReadFile(gitLog)
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal("Could not read the record of Git commands.")
-	}
-	count := 0
-	for _, line := range strings.Split(string(body), "\n") {
-		if strings.HasPrefix(line, "--no-pager --no-optional-locks ") {
-			count++
-		}
-	}
-	return count
+	return countScanner(t, gitLog)
 }
 
 // stack is one server in the local profile and one approved client.
@@ -112,11 +102,19 @@ type stack struct {
 
 func startStack(t *testing.T) *stack {
 	t.Helper()
+	return startStackIn(t, true)
+}
+
+// startStackIn starts the server in the local profile, as the desktop does, or else in the
+// dedicated profile with a disposable PostgreSQL and vault, as a separate server of Connect does.
+// The dedicated profile enrolls the client with a token of the Machines page.
+func startStackIn(t *testing.T, local bool) *stack {
+	t.Helper()
 	logs := privateFolder(t)
 	serverLog := openLog(t, filepath.Join(logs, "server.log"))
 	clientLog := openLog(t, filepath.Join(logs, "client.log"))
 	s := &stack{logs: []string{serverLog.Name(), clientLog.Name()}}
-	s.server = servertest.Start(t, servertest.Options{Local: true, Password: password, Log: serverLog})
+	s.server = servertest.Start(t, servertest.Options{Local: local, Password: password, Log: serverLog})
 	s.page = s.server.Clients(t)
 	signedIn := *s.server.HTTPClient
 	signedIn.Timeout = 0
@@ -144,7 +142,7 @@ func startStack(t *testing.T) *stack {
 		ReconnectDelays: []time.Duration{100 * time.Millisecond, 400 * time.Millisecond, 1500 * time.Millisecond},
 	}
 	joining, cancel := context.WithTimeout(t.Context(), settle)
-	err := clienttest.Join(joining, s.clientOpts, s.server.URL, s.server.LocalJoinToken(t))
+	err := clienttest.Join(joining, s.clientOpts, s.server.URL, s.joinToken(t, local))
 	cancel()
 	if err != nil {
 		s.showLogs(t)
@@ -161,6 +159,19 @@ func startStack(t *testing.T) *stack {
 	s.runClient(t)
 	s.waitOnline(t, true)
 	return s
+}
+
+// joinToken is the local join token of the desktop, or a token of the Machines page.
+func (s *stack) joinToken(t *testing.T, local bool) string {
+	t.Helper()
+	if local {
+		return s.server.LocalJoinToken(t)
+	}
+	token, err := s.page.CreateClientToken(t.Context(), connect.NewRequest(&webv1.CreateClientTokenRequest{}))
+	if err != nil || token.Msg.GetToken() == "" {
+		t.Fatalf("Could not issue an enrollment token: %v.", err)
+	}
+	return token.Msg.GetToken()
 }
 
 // connect makes the website's clients of the services that the tests call.

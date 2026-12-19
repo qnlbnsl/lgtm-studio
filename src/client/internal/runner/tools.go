@@ -543,6 +543,9 @@ func toolRequest(name string, raw json.RawMessage) (*linkv1.CallToolRequest, str
 	if slices.Contains(architectureToolNames, name) {
 		return architectureToolRequest(name, raw)
 	}
+	if lookup, isMap := mapToolLookups[name]; isMap {
+		return architectureToolRequest(lookup, raw)
+	}
 	if name == "start_worker" || name == "message_worker" {
 		request, refusal := boardToolRequest(name, raw)
 		if refusal == "" {
@@ -850,7 +853,9 @@ func toolDefinitionsFor(includeDeprecated bool) []map[string]any {
 	definitions = append(definitions, askToolDefinitions(str, object)...)
 	definitions = append(definitions, projectToolDefinitions(str, object)...)
 	definitions = append(definitions, mockupToolDefinitions(str, object)...)
-	definitions = append(definitions, architectureToolDefinitions(str, object)...)
+	architecture := architectureToolDefinitions(str, object)
+	definitions = append(definitions, architecture...)
+	definitions = append(definitions, mapToolDefinitions(architecture)...)
 	definitions = append(definitions, toolSchema{"run_action", object(
 		"Queue a GitHub Actions workflow on a commit of your checkout. The receipt names the queued run. Use read_action_run for its current state. You will receive a notice when the run ends.",
 		map[string]any{
@@ -1045,7 +1050,7 @@ func (s *acpSession) allowsTool(pending *acpPending, request acpPermission) bool
 	if profile.toolsMarkedByServer {
 		return request.server == toolsServerName
 	}
-	return pending != nil && pending.output != nil && pending.output.sink.calls.approves(request)
+	return pending != nil && pending.output != nil && pending.output.sink.calls.approves(request, s.setup.toolNames)
 }
 
 const proposeModelsTool = "propose_models"
@@ -1337,6 +1342,8 @@ type toolScope struct {
 	toolSet        linkv1.AgentToolSet
 	repositoryChat bool
 	importLead     bool
+	// mapTools adds map_find, map_show and map_path to the set of a lead or a worker.
+	mapTools bool
 }
 
 func startToolScope(start *linkv1.StartAgent) toolScope {
@@ -1344,6 +1351,8 @@ func startToolScope(start *linkv1.StartAgent) toolScope {
 		toolSet:        start.GetToolSet(),
 		importLead:     start.GetImportLead() && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
 		repositoryChat: start.GetChatId() != "" && start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_REPOSITORY,
+		mapTools: start.GetMapTools() && start.GetChatId() == "" && !start.GetGlobalChat() &&
+			(start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD || start.GetToolSet() == linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER),
 	}
 }
 
@@ -1356,6 +1365,14 @@ func teamControlTool(name string) bool {
 }
 
 func (s toolScope) names() []string {
+	names := s.setNames()
+	if s.mapTools && (s.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD || s.toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_WORKER) {
+		return append(slices.Clone(names), mapToolNames...)
+	}
+	return names
+}
+
+func (s toolScope) setNames() []string {
 	switch s.toolSet {
 	case linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD:
 		if s.importLead {
@@ -1372,7 +1389,7 @@ func (s toolScope) names() []string {
 	case linkv1.AgentToolSet_AGENT_TOOL_SET_PROJECT_CHAT:
 		return projectChatToolNames
 	case linkv1.AgentToolSet_AGENT_TOOL_SET_ARCHITECTURE:
-		// The dedicated Architecture agent has its eight tools and no other (tools_architecture.go).
+		// The dedicated Architecture agent has its ten tools and no other (tools_architecture.go).
 		return architectureToolNames
 	default:
 		return nil

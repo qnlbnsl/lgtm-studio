@@ -4,6 +4,7 @@ import (
 	"errors"
 	"sort"
 	"strings"
+	"sync"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
@@ -45,6 +46,9 @@ const (
 	flagSatellite
 	// flagExported marks a definition that other files can name.
 	flagExported
+	// flagService marks a package that the dedicated agent marked as an outside service with
+	// architecture_describe. Its label is the plain name of the service.
+	flagService
 )
 
 // Who wrote the label and the summary of a node.
@@ -89,6 +93,8 @@ type Graph struct {
 	scan                    *linkv1.ArchitectureScan
 	plan                    *lgtmv1.ArchitecturePlan
 	derived                 bool
+	// blueprint marks a graph planned before its code exists. Every card of it is planned.
+	blueprint bool
 	// extClass is the class of every external of the scan, for the choice of outside cards.
 	extClass []uint8
 	areas    []area
@@ -110,14 +116,29 @@ type Graph struct {
 	// endpoint, and the item itself otherwise.
 	level []int32
 	// proc is the index of the process of an item, or -1 when it is shared or unknown.
-	proc      []int16
-	ent       []uint8
-	nfiles    []uint32
-	nlines    []uint32
-	nchanged  []uint32
-	nfindings []uint32
-	degree    []uint32
-	byID      map[string]int32
+	proc     []int16
+	ent      []uint8
+	nfiles   []uint32
+	nlines   []uint32
+	nchanged []uint32
+	// nnote is, for each item, the index in work of the newest task that changed a file inside it,
+	// or -1.
+	nnote []int32
+	work  []Work
+	// noteCards are the changed cards that the agent chooses from (notes.go), noteAt the index of
+	// each by its item, cardNote the accepted note of each card that has one, and noteTests the
+	// changed tests, which carry no note.
+	noteCards []noteCard
+	noteAt    map[int32]int
+	cardNote  map[int32]string
+	noteTests map[int32]bool
+	// dirNames and baseNames are the folders and the file names of the scan in lower case, gathered
+	// once for the check of notes.
+	namesOnce           sync.Once
+	dirNames, baseNames map[string]bool
+	nfindings           []uint32
+	degree              []uint32
+	byID                map[string]int32
 
 	pathFile  map[string]int32
 	fileNode  []int32
@@ -139,12 +160,21 @@ type Graph struct {
 	fcount []int32
 	stated []stated
 
-	details     map[int32]string
+	details map[int32]string
+	// technical holds the sentence in developer terms of an item that has one.
+	technical map[int32]string
+	// described is the state of the description of every item that needs one (descriptions.go).
+	described map[int32]uint8
+	// fromPlan are the plan's descriptions that passed the check and that no saved description replaced.
+	fromPlan []Description
+	// planRefused gives the plan's descriptions that did not count the reason, by their index.
+	planRefused map[int]string
 	notes       map[int32][]string
 	corrections []*lgtmv1.ArchitectureCorrection
 	corrNodes   [][2]int32
 	findings    []*lgtmv1.ArchitectureFinding
 	findNodes   [][]int32
+	checks      []*lgtmv1.ArchitectureHealthCheck
 	flows       []*lgtmv1.ArchitectureFlow
 	flowNodes   [][]int32
 	info        *lgtmv1.ArchitectureGraphInfo
@@ -169,11 +199,25 @@ type builder struct {
 	// unresolvedImports, unansweredCalls and lostReferences are what the scan could not connect.
 	unresolvedImports []evidenceAt
 	unansweredCalls   []int32
-	lostReferences    int
-	ignoredFiles      []string
+	// importsRead counts the imports of the repository's own files that the scan tried to resolve.
+	importsRead int
+	// planned gives an item the index of the plan's description of it.
+	planned map[int32]int
+	// sentences gives each sentence that descriptions carry, in lower case, the items that carry it.
+	sentences      map[string]map[string]bool
+	lostReferences int
+	ignoredFiles   []string
 	// unmapped is the index, in Graph.areas, of the area of the files that no area claims.
-	unmapped    int32
-	changes     []*lgtmv1.ArchitectureChange
+	unmapped int32
+	changes  []*lgtmv1.ArchitectureChange
+	// work are the tasks that explain recent changes, workRank orders Input.Work by its newest
+	// listed commit, and workCommits holds the listed commits of each task, newest first.
+	work        []*lgtmv1.ArchitectureWork
+	workRank    []int
+	workCommits [][]string
+	// commitOwner is, for each commit of the scan's list, the index in Input.Work of the task that
+	// recorded it, or -1.
+	commitOwner []int32
 	changedNode map[int32]bool
 }
 
@@ -196,8 +240,8 @@ func Build(in Input) (*Graph, error) {
 	}
 	g := &Graph{
 		id: in.ID, repositoryID: in.RepositoryID, jobID: in.JobID,
-		scan: in.Scan, plan: in.Plan, revision: in.Scan.GetRevision(),
-		details: map[int32]string{}, notes: map[int32][]string{},
+		scan: in.Scan, plan: in.Plan, revision: in.Scan.GetRevision(), blueprint: in.Blueprint,
+		details: map[int32]string{}, technical: map[int32]string{}, notes: map[int32][]string{},
 	}
 	// A plan that no agent submitted was derived from the folders, by this build or by an
 	// earlier one that was saved.
@@ -375,6 +419,9 @@ func (b *builder) layout() {
 			a.node = b.add(node{id: "a:" + a.id, kind: kindArea, label: a.label, summary: a.summary, ref: int32(i), file: -1, by: by}, parent, true)
 			if a.details != "" {
 				g.details[a.node] = a.details
+			}
+			if a.technical != "" {
+				g.technical[a.node] = a.technical
 			}
 		}
 	}

@@ -1,19 +1,22 @@
 package architecture
 
 import (
+	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/webaddress"
 )
 
 // The qualities of a match between a call and an endpoint.
 const (
-	matchExact   = "exact"
-	matchPattern = "pattern"
-	matchName    = "name"
-	matchNone    = "none"
+	matchExact   = webaddress.Exact
+	matchPattern = webaddress.Pattern
+	matchName    = webaddress.Name
+	matchNone    = webaddress.None
 )
 
 var endpointKinds = map[string]linkv1.ArchitectureEndpointKind{
@@ -23,6 +26,12 @@ var endpointKinds = map[string]linkv1.ArchitectureEndpointKind{
 	KindCommand:  linkv1.ArchitectureEndpointKind_ARCHITECTURE_ENDPOINT_KIND_COMMAND,
 	KindSchedule: linkv1.ArchitectureEndpointKind_ARCHITECTURE_ENDPOINT_KIND_SCHEDULE,
 	KindConsumer: linkv1.ArchitectureEndpointKind_ARCHITECTURE_ENDPOINT_KIND_CONSUMER,
+}
+
+// mountAt is one mount of one file.
+type mountAt struct {
+	file  int
+	mount Mount
 }
 
 // endpointAt is one endpoint of one file.
@@ -46,6 +55,8 @@ type endpointGroup struct {
 	id       string
 	// subtree is true for a web address that ends with a slash and so answers everything below it.
 	subtree bool
+	// fold is true for a web address that matches without regard to case, as ASP.NET Core routes do.
+	fold bool
 }
 
 func (g *endpointGroup) address() string {
@@ -160,105 +171,18 @@ func (l *linker) byKeys(kind string, keys []string, names bool) (*endpointGroup,
 	return nil, matchNone
 }
 
-func webSegments(address string) []string {
-	normal := NormalAddress(address)
-	if normal == "/" {
-		return nil
-	}
-	return strings.Split(strings.TrimPrefix(normal, "/"), "/")
-}
-
-// procedurePath returns the last two parts of a web address as the path of a remote call, such
-// as "/shop.v1.OrderService/PlaceOrder", or nothing when the address has another shape.
-func procedurePath(address string) string {
-	if i := strings.IndexAny(address, "?#"); i >= 0 {
-		address = address[:i]
-	}
-	parts := strings.Split(strings.Trim(address, "/"), "/")
-	if len(parts) < 2 {
-		return ""
-	}
-	service, method := parts[len(parts)-2], parts[len(parts)-1]
-	if !strings.Contains(service, ".") || method == "" || strings.ContainsAny(service+method, "{}:$%") {
-		return ""
-	}
-	return "/" + service + "/" + method
-}
-
-func methodsAgree(a, b string) bool {
-	return a == "" || b == "" || strings.EqualFold(a, b) || strings.EqualFold(a, "ANY") || strings.EqualFold(b, "ANY")
-}
-
-// segmentsMatch reports whether two web addresses of equal length agree, with a variable part
-// matching anything, and how many fixed parts they share. The match is exact only when no part of
-// either address is a variable.
-func segmentsMatch(a, b []string) (bool, int, bool) {
-	fixed, exact := 0, true
-	for i := range a {
-		switch {
-		case a[i] == b[i] && a[i] != ":x":
-			fixed++
-		case a[i] == ":x" || b[i] == ":x":
-			exact = false
-		default:
-			return false, 0, false
-		}
-	}
-	return true, fixed, exact
-}
-
-// webMatch finds the web endpoint that a call reaches.
+// webMatch finds the web endpoint that a call reaches, by the rule of webaddress.Score.
 func (l *linker) webMatch(method, address string) (*endpointGroup, string) {
-	segments := webSegments(address)
-	// A call may begin with the variable that holds the server's address.
-	for len(segments) > 1 && segments[0] == ":x" {
-		segments = segments[1:]
-	}
+	segments := webaddress.RequestSegments(address)
 	if len(segments) == 0 {
 		return nil, matchNone
 	}
 	var best *endpointGroup
 	quality, score := matchNone, -1
-	consider := func(group *endpointGroup, found string, fixed int) {
-		rank := map[string]int{matchExact: 3000, matchPattern: 2000, matchName: 1000}[found] + fixed*2
-		if group.method != "" && strings.EqualFold(group.method, method) {
-			rank++
-		}
-		if rank > score {
-			best, quality, score = group, found, rank
-		}
-	}
 	for _, group := range l.web {
-		if !methodsAgree(group.method, method) {
-			continue
-		}
-		other := group.segments
-		if group.subtree && len(segments) > len(other) {
-			if ok, fixed, _ := segmentsMatch(segments[:len(other)], other); ok && fixed == len(other) {
-				consider(group, matchPattern, fixed)
-			}
-			continue
-		}
-		if len(other) == len(segments) {
-			if ok, fixed, exact := segmentsMatch(segments, other); ok && fixed > 0 {
-				if exact {
-					consider(group, matchExact, fixed)
-				} else {
-					consider(group, matchPattern, fixed)
-				}
-			}
-			continue
-		}
-		// One side may carry a prefix that the other does not know, such as the path of a proxy
-		// or of a router that is mounted elsewhere.
-		long, short := segments, other
-		if len(other) > len(segments) {
-			long, short = other, segments
-		}
-		if extra := len(long) - len(short); extra <= 3 && len(short) >= 2 {
-			if ok, fixed, _ := segmentsMatch(long[extra:], short); ok && fixed >= 2 {
-				consider(group, matchName, fixed)
-			}
+		found, rank := webaddress.Score(method, segments, webaddress.Route{Method: group.method, Segments: group.segments, Subtree: group.subtree, Fold: group.fold})
+		if found != matchNone && rank > score {
+			best, quality, score = group, found, rank
 		}
 	}
 	return best, quality
@@ -270,10 +194,6 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 	l := &linker{j: j, byAddress: map[string]*endpointGroup{}, byKey: map[string][]*endpointGroup{}}
 
 	// The places that mount a router under a prefix.
-	type mountAt struct {
-		file  int
-		mount Mount
-	}
 	mounts := map[string][]mountAt{}
 	for at, file := range j.files {
 		if file.facts == nil {
@@ -283,25 +203,134 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 			mounts[mount.Name] = append(mounts[mount.Name], mountAt{at, mount})
 		}
 	}
-	prefixOf := func(at int, name string) string {
-		for _, candidate := range mounts[name] {
-			switch {
-			case candidate.file == at:
-				return candidate.mount.Prefix
-			case candidate.mount.Import >= 0 && candidate.mount.Import < len(j.imports[candidate.file]):
-				for _, target := range j.imports[candidate.file][candidate.mount.Import].Files {
-					if j.index[target] == at {
-						return candidate.mount.Prefix
-					}
-				}
-			case candidate.mount.Import < 0 && j.files[candidate.file].facts != nil && j.files[at].facts != nil && j.siblingKey(candidate.file) == j.siblingKey(at):
-				return candidate.mount.Prefix
+	// A mount that names the file wins, and among those a mount that the file states itself wins
+	// over the mounts of other files. A mount that names no file comes next: first those of the
+	// file's own package, then those of any package of the same language, each only when all of
+	// them agree on one prefix, so that two applications of a repository that call a mapper of the
+	// same name under different prefixes leave its routes without a prefix rather than joined to
+	// the wrong application. The file's own default prefix comes last. A mount made on a router
+	// that is itself mounted gets that router's prefixes in front of its own, so a chain of mounts
+	// composes. A router that is mounted at several places gets each of their prefixes.
+	type mountKey struct {
+		file int
+		name string
+	}
+	known := map[mountKey][]string{}
+	visiting := map[mountKey]bool{}
+	// cuts counts the cycles met, so that a result that a cycle cut short is not kept.
+	cuts := 0
+	var prefixesOf func(at int, name string, depth int) ([]string, bool)
+	// composed puts the prefixes of the router that a mount is made on in front of the mount's own.
+	// It reports false for a mount on a router that is mounted back inside its own chain.
+	composed := func(candidate mountAt, depth int) ([]string, bool) {
+		outer := []string{""}
+		if on := candidate.mount.On; on != "" {
+			found, ok := prefixesOf(candidate.file, on, depth+1)
+			if !ok {
+				return nil, false
+			}
+			if len(found) > 0 {
+				outer = found
 			}
 		}
-		return ""
+		out := make([]string, 0, len(outer))
+		for _, prefix := range outer {
+			out = append(out, joinPrefix(prefix, candidate.mount.Prefix))
+		}
+		return out, true
+	}
+	prefixesOf = func(at int, name string, depth int) ([]string, bool) {
+		key := mountKey{at, name}
+		if found, ok := known[key]; ok {
+			return found, true
+		}
+		if visiting[key] || depth > maxMountDepth {
+			// A cycle of mounts, or a chain too long to be real: the chain stops here.
+			cuts++
+			return nil, false
+		}
+		visiting[key] = true
+		defer delete(visiting, key)
+		before := cuts
+		var fallback string
+		var own, direct, near, far []mountAt
+		for _, candidate := range mounts[name] {
+			switch {
+			case candidate.mount.Import == MountDefault:
+				if candidate.file == at && fallback == "" {
+					fallback = candidate.mount.Prefix
+				}
+			case candidate.mount.Import == MountAnywhere:
+				if candidate.file == at || j.files[candidate.file].language != j.files[at].language {
+					continue
+				}
+				if j.files[candidate.file].pkg == j.files[at].pkg {
+					near = append(near, candidate)
+				} else {
+					far = append(far, candidate)
+				}
+			case candidate.file == at && candidate.mount.Import < 0:
+				// A mount through an import of this file names the router of another file.
+				own = append(own, candidate)
+			case candidate.mount.Import >= 0 && candidate.mount.Import < len(j.imports[candidate.file]):
+				if slices.ContainsFunc(j.imports[candidate.file][candidate.mount.Import].Files, func(target string) bool { return j.index[target] == at }) {
+					direct = append(direct, candidate)
+				}
+			case candidate.mount.Import == MountLocal && j.files[candidate.file].facts != nil && j.files[at].facts != nil && j.siblingKey(candidate.file) == j.siblingKey(at):
+				direct = append(direct, candidate)
+			}
+		}
+		var out []string
+		// lost is true when a cycle took away a mount, so that a router mounted only inside its own
+		// chain is not taken for a router that nothing mounts.
+		lost := false
+		switch {
+		case len(own) > 0 || len(direct) > 0:
+			if len(own) > 0 {
+				direct = own
+			}
+			for _, candidate := range direct {
+				prefixes, ok := composed(candidate, depth)
+				lost = lost || !ok
+				out = append(out, prefixes...)
+			}
+		default:
+			for _, candidates := range [][]mountAt{near, far} {
+				var all []string
+				for _, candidate := range candidates {
+					prefixes, ok := composed(candidate, depth)
+					lost = lost || !ok
+					all = append(all, prefixes...)
+				}
+				if len(all) == 0 {
+					continue
+				}
+				if !slices.ContainsFunc(all, func(prefix string) bool { return prefix != all[0] }) {
+					out = all[:1]
+				}
+				// When the candidates disagree, the routes keep the address that their file gives them.
+				break
+			}
+			if len(out) == 0 && fallback != "" {
+				out = []string{fallback}
+			}
+		}
+		slices.Sort(out)
+		out = slices.Compact(out)
+		if len(out) > maxMountPrefixes {
+			out = out[:maxMountPrefixes]
+		}
+		if cuts == before {
+			known[key] = out
+		}
+		if len(out) == 0 && lost {
+			return nil, false
+		}
+		return out, true
 	}
 
-	var declared, strong, weak []endpointAt
+	var declared, strong, weak, inherited, serverless []endpointAt
+	var pages phpPages
 	for at, file := range j.files {
 		if file.facts == nil {
 			continue
@@ -310,21 +339,54 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 			if endpointKinds[endpoint.Kind] == 0 {
 				continue
 			}
-			if endpoint.Kind == KindHTTP && endpoint.Mount != "" && endpoint.Address != "" {
-				if prefix := prefixOf(at, endpoint.Mount); prefix != "" && !strings.HasPrefix(endpoint.Address, prefix+"/") {
-					endpoint.Address = strings.TrimSuffix(prefix, "/") + "/" + strings.TrimPrefix(endpoint.Address, "/")
+			if endpoint.Kind == KindHTTP && strings.HasPrefix(endpoint.Mount, InheritedMount) {
+				inherited = append(inherited, endpointAt{at, endpoint})
+				continue
+			}
+			if endpoint.Kind == KindHTTP && endpoint.Mount == DocumentPage && pages.dropped(j, at) {
+				continue
+			}
+			if endpoint.Kind == KindHTTP && strings.HasPrefix(endpoint.Mount, ServerlessFunction) {
+				serverless = append(serverless, endpointAt{at, endpoint})
+				continue
+			}
+			placed := []Endpoint{endpoint}
+			if endpoint.Kind == KindHTTP && endpoint.Mount == FirebaseFunction {
+				placed = j.firebaseNames(at, endpoint, mounts)
+			} else if endpoint.Kind == KindHTTP && (endpoint.Mount == ConventionalMount || endpoint.Mount == ConventionalAreaMount) {
+				placed = j.conventionalRoutes(at, endpoint, mounts[ConventionalMount])
+				if len(placed) == 0 {
+					// No pattern of conventional routing reaches the action.
+					continue
+				}
+			} else if endpoint.Kind == KindHTTP && endpoint.Mount != "" && endpoint.Address != "" {
+				prefixes, _ := prefixesOf(at, endpoint.Mount, 0)
+				if len(prefixes) > 0 {
+					placed = placed[:0]
+					for _, prefix := range prefixes {
+						one := endpoint
+						if prefix != "" && prefix != "/" && one.Address != prefix && !strings.HasPrefix(one.Address, prefix+"/") {
+							one.Address = prefix + "/" + strings.TrimPrefix(one.Address, "/")
+						}
+						placed = append(placed, one)
+					}
 				}
 			}
-			switch {
-			case endpoint.Declared && endpoint.Address != "":
-				declared = append(declared, endpointAt{at, endpoint})
-			case endpoint.Address != "":
-				strong = append(strong, endpointAt{at, endpoint})
-			case len(endpoint.Keys) > 0:
-				weak = append(weak, endpointAt{at, endpoint})
+			for _, endpoint := range placed {
+				switch {
+				case endpoint.Declared && endpoint.Address != "":
+					declared = append(declared, endpointAt{at, endpoint})
+				case endpoint.Address != "":
+					strong = append(strong, j.atController(endpointAt{at, endpoint}))
+				case len(endpoint.Keys) > 0:
+					weak = append(weak, endpointAt{at, endpoint})
+				}
 			}
 		}
 	}
+
+	strong = append(strong, j.inheritRoutes(inherited, mounts)...)
+	strong = append(strong, j.serverlessRoutes(serverless)...)
 
 	groupKey := func(endpoint Endpoint) string {
 		if endpoint.Kind == KindHTTP {
@@ -373,8 +435,9 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 			first = &group.handlers[0]
 		}
 		group.method = strings.ToUpper(first.endpoint.Method)
-		group.segments = webSegments(first.endpoint.Address)
-		group.subtree = strings.HasSuffix(first.endpoint.Address, "/") && len(group.segments) > 0
+		route := webaddress.NewRoute(first.endpoint.Method, first.endpoint.Address)
+		group.segments, group.subtree = route.Segments, route.Subtree
+		group.fold = j.files[first.file].language == LangCSharp
 		if len(group.segments) > 0 {
 			l.web = append(l.web, group)
 		}
@@ -401,7 +464,7 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 			case call.Host != "":
 			case call.Kind == KindHTTP:
 				// A request to the path of a remote call is that remote call, sent by hand.
-				if group := l.byAddress[KindRPC+"\x00"+procedurePath(call.Address)]; group != nil {
+				if group := l.byAddress[KindRPC+"\x00"+webaddress.ProcedurePath(call.Address)]; group != nil {
 					found.group, found.match = group, matchExact
 					break
 				}
@@ -556,6 +619,174 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 		return remote[a].Address < remote[b].Address
 	})
 	return endpoints, remote
+}
+
+// The limits of a chain of mounts: how many mounts deep it may go, and how many prefixes one
+// router may get.
+const (
+	maxMountDepth    = 12
+	maxMountPrefixes = 16
+)
+
+// joinPrefix puts an outer prefix in front of an inner one. Both are normal addresses or empty,
+// and the result is empty when both are.
+func joinPrefix(outer, inner string) string {
+	outer, inner = strings.TrimSuffix(outer, "/"), strings.TrimSuffix(inner, "/")
+	if inner != "" && !strings.HasPrefix(inner, "/") {
+		inner = "/" + inner
+	}
+	return outer + inner
+}
+
+// atController places a route whose Owner names a class of another file at the method of that
+// class that answers it. The files of the same language that define the class are the candidates,
+// narrowed to those that declare the Owner's namespace when any does. The first candidate in path
+// order that defines the method wins, and otherwise the first candidate holds the route at the line
+// of its class, as a controller may inherit the method. The route stays where it is when no file
+// defines the class.
+func (j *joiner) atController(item endpointAt) endpointAt {
+	if strings.HasPrefix(item.endpoint.Owner, "./") {
+		return j.atHandlerFile(item)
+	}
+	owner := strings.TrimPrefix(item.endpoint.Owner, `\`)
+	if owner == "" || item.endpoint.Symbol == "" {
+		return item
+	}
+	name, space := owner, ""
+	if cut := strings.LastIndexByte(owner, '\\'); cut >= 0 {
+		name, space = owner[cut+1:], owner[:cut]
+	}
+	var candidates, spaced []int
+	for _, candidate := range j.definedIn[name] {
+		file := j.files[candidate]
+		if file.facts == nil || file.language != j.files[item.file].language {
+			continue
+		}
+		candidates = append(candidates, candidate)
+		if space != "" && file.facts.Package == space {
+			spaced = append(spaced, candidate)
+		}
+	}
+	if len(spaced) > 0 {
+		candidates = spaced
+	}
+	slices.SortFunc(candidates, func(a, b int) int { return strings.Compare(j.paths[a], j.paths[b]) })
+	place := func(file int, symbol Symbol) endpointAt {
+		item.file, item.endpoint.Line = file, symbol.Line
+		if item.endpoint.Doc == "" {
+			item.endpoint.Doc = symbol.Doc
+		}
+		return item
+	}
+	for _, candidate := range candidates {
+		for _, symbol := range j.files[candidate].facts.Symbols {
+			if symbol.Kind == "method" && symbol.Receiver == name && strings.EqualFold(symbol.Name, item.endpoint.Symbol) {
+				return place(candidate, symbol)
+			}
+		}
+	}
+	for _, candidate := range candidates {
+		for _, symbol := range j.files[candidate].facts.Symbols {
+			if symbol.Kind != "method" && symbol.Name == name {
+				return place(candidate, Symbol{Line: symbol.Line})
+			}
+		}
+	}
+	return item
+}
+
+// handlerExtensions are the extensions of a file that a configuration names without one, in the
+// order in which the join step tries them.
+var handlerExtensions = []string{".ts", ".js", ".mjs", ".cjs", ".tsx", ".jsx", ".mts", ".cts", ".py"}
+
+// atHandlerFile places a route whose Owner names a file, relative to the folder of the file that
+// declares the route and without its extension, at the definition of that file that answers it,
+// or at its first line. A script that only exports the definition again from another file of the
+// project, or whose definition hands the request to a function of another file of the project,
+// passes the route on to that file. It leaves the route where it is when no such file is tracked.
+func (j *joiner) atHandlerFile(item endpointAt) endpointAt {
+	base := path.Join(path.Dir(j.paths[item.file]), strings.TrimPrefix(item.endpoint.Owner, "./"))
+	for _, extension := range handlerExtensions {
+		found, ok := j.index[base+extension]
+		if !ok || j.files[found].facts == nil {
+			continue
+		}
+		name := item.endpoint.Symbol
+		if extension != ".py" {
+			found, name = j.handlerHop(found, name)
+		}
+		item.file, item.endpoint.Line = found, 1
+		if at, ok := j.names[found][name]; ok {
+			symbol := j.files[found].facts.Symbols[at]
+			item.endpoint.Line = symbol.Line
+			if item.endpoint.Doc == "" {
+				item.endpoint.Doc = symbol.Doc
+			}
+		}
+		return item
+	}
+	return item
+}
+
+// handlerHop follows a handler of a script one step to the file that holds its work: from a file
+// that exports the name again from one other file of the project, or from a definition that uses a
+// function of one other file of the project, either by the same name, such as users.signUp for the
+// export signUp, or as the only such function that it uses. It returns the file and the name
+// unchanged when no one step decides.
+func (j *joiner) handlerHop(file int, name string) (int, string) {
+	facts := j.files[file].facts
+	target := func(imp int) int {
+		if imp < 0 || imp >= len(j.imports[file]) || len(j.imports[file][imp].Files) != 1 {
+			return -1
+		}
+		at, ok := j.index[j.imports[file][imp].Files[0]]
+		if !ok || at == file || j.files[at].facts == nil {
+			return -1
+		}
+		return at
+	}
+	defines := func(at int, name string) bool { _, ok := j.names[at][name]; return ok }
+	own, ok := j.names[file][name]
+	if !ok {
+		// The file exports the name again: `export { signUp } from './users'` or `export * from`.
+		for imp, spec := range facts.Imports {
+			to := target(imp)
+			if to < 0 {
+				continue
+			}
+			for _, bound := range spec.Names {
+				local, original, renamed := strings.Cut(bound, "=")
+				if !renamed {
+					original = local
+				}
+				switch {
+				case local == name && defines(to, original):
+					return to, original
+				case bound == "*" && defines(to, name):
+					return to, name
+				}
+			}
+		}
+		return file, name
+	}
+	var same, other []Use
+	for _, use := range facts.Uses {
+		if use.Symbol != own || use.Name == "" || target(use.Import) < 0 || !defines(target(use.Import), use.Name) {
+			continue
+		}
+		if use.Name == name {
+			same = append(same, use)
+		} else {
+			other = append(other, use)
+		}
+	}
+	switch {
+	case len(same) > 0:
+		return target(same[0].Import), name
+	case len(other) > 0 && !slices.ContainsFunc(other, func(use Use) bool { return use.Import != other[0].Import || use.Name != other[0].Name }):
+		return target(other[0].Import), other[0].Name
+	}
+	return file, name
 }
 
 // plainID is the kind, the method and the address of a group.
@@ -756,5 +987,31 @@ func (j *joiner) collectExternals() []*linkv1.ArchitectureScanExternal {
 		record.Uses = j.accesses(found.uses, maxExternalUses)
 		out = append(out, record)
 	}
+	return out
+}
+
+// firebaseNames gives the route of a Firebase function under each name that a file that exports it
+// again gives it, as Firebase deploys it, or under its own name when no file renames it.
+func (j *joiner) firebaseNames(at int, endpoint Endpoint, mounts map[string][]mountAt) []Endpoint {
+	endpoint.Mount = ""
+	var out []Endpoint
+	seen := map[string]bool{}
+	for _, candidate := range mounts[ExportedAs+endpoint.Symbol] {
+		imports := j.imports[candidate.file]
+		if candidate.mount.Import < 0 || candidate.mount.Import >= len(imports) ||
+			!slices.ContainsFunc(imports[candidate.mount.Import].Files, func(target string) bool { return j.index[target] == at }) {
+			continue
+		}
+		if name := candidate.mount.Prefix; !seen[name] {
+			seen[name] = true
+			one := endpoint
+			one.Address = "/" + name
+			out = append(out, one)
+		}
+	}
+	if len(out) == 0 {
+		return []Endpoint{endpoint}
+	}
+	slices.SortFunc(out, func(a, b Endpoint) int { return strings.Compare(a.Address, b.Address) })
 	return out
 }

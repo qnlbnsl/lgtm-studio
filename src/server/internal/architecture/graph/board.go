@@ -17,8 +17,13 @@ func (g *Graph) card(i int32) *lgtmv1.ArchitectureCard {
 		Id: n.id, Kind: n.kind, Label: n.label, Summary: n.summary, Path: n.path, Status: n.status,
 		Children: uint32(len(g.kids[i])), Files: g.nfiles[i], Lines: g.nlines[i],
 		EntryPoint: n.flags&flagEntry != 0, Changed: g.nchanged[i], Findings: g.nfindings[i],
-		Corrected: n.flags&flagCorrected != 0, Line: n.line, Process: g.processLabel(i),
+		Corrected: n.flags&flagCorrected != 0, Line: n.line, Process: g.processLabel(i), Technical: g.technical[i],
+		Planned: g.blueprint,
 	}
+	if w := g.nnote[i]; w >= 0 {
+		c.ChangeTaskId = g.work[w].TaskID
+	}
+	c.ChangeNote = g.cardNote[i]
 	switch n.kind {
 	case kindArea:
 		c.AreaKind = g.areas[n.ref].kind
@@ -36,6 +41,7 @@ func (g *Graph) card(i int32) *lgtmv1.ArchitectureCard {
 		c.DetailKind = g.scan.GetStores()[n.ref].GetKind()
 	case kindExternal:
 		c.DetailKind = g.scan.GetExternals()[n.ref].GetKind()
+		c.Service = n.flags&flagService != 0
 	}
 	return c
 }

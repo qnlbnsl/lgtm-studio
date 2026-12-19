@@ -90,6 +90,21 @@ const (
 	// ArchitectureServiceExportArchitectureProcedure is the fully-qualified name of the
 	// ArchitectureService's ExportArchitecture RPC.
 	ArchitectureServiceExportArchitectureProcedure = "/lgtm.v1.ArchitectureService/ExportArchitecture"
+	// ArchitectureServiceSetArchitectureMapForAgentsProcedure is the fully-qualified name of the
+	// ArchitectureService's SetArchitectureMapForAgents RPC.
+	ArchitectureServiceSetArchitectureMapForAgentsProcedure = "/lgtm.v1.ArchitectureService/SetArchitectureMapForAgents"
+	// ArchitectureServiceGetArchitectureSystemProcedure is the fully-qualified name of the
+	// ArchitectureService's GetArchitectureSystem RPC.
+	ArchitectureServiceGetArchitectureSystemProcedure = "/lgtm.v1.ArchitectureService/GetArchitectureSystem"
+	// ArchitectureServiceStartArchitectureBlueprintProcedure is the fully-qualified name of the
+	// ArchitectureService's StartArchitectureBlueprint RPC.
+	ArchitectureServiceStartArchitectureBlueprintProcedure = "/lgtm.v1.ArchitectureService/StartArchitectureBlueprint"
+	// ArchitectureServiceUndoArchitectureBlueprintProcedure is the fully-qualified name of the
+	// ArchitectureService's UndoArchitectureBlueprint RPC.
+	ArchitectureServiceUndoArchitectureBlueprintProcedure = "/lgtm.v1.ArchitectureService/UndoArchitectureBlueprint"
+	// ArchitectureServiceStartArchitectureReviewProcedure is the fully-qualified name of the
+	// ArchitectureService's StartArchitectureReview RPC.
+	ArchitectureServiceStartArchitectureReviewProcedure = "/lgtm.v1.ArchitectureService/StartArchitectureReview"
 )
 
 // ArchitectureServiceClient is a client for the lgtm.v1.ArchitectureService service.
@@ -127,6 +142,24 @@ type ArchitectureServiceClient interface {
 	AskArchitecture(context.Context, *connect.Request[v1.AskArchitectureRequest]) (*connect.Response[v1.AskArchitectureResponse], error)
 	// ExportArchitecture streams a saved graph as one file.
 	ExportArchitecture(context.Context, *connect.Request[v1.ExportArchitectureRequest]) (*connect.ServerStreamForClient[v1.ExportArchitectureResponse], error)
+	// Lets the leads and builders of the repository's teams read its newest saved map, or stops them.
+	SetArchitectureMapForAgents(context.Context, *connect.Request[v1.SetArchitectureMapForAgentsRequest]) (*connect.Response[v1.SetArchitectureMapForAgentsResponse], error)
+	// GetArchitectureSystem shows the newest saved graphs of several repositories side by side, for a
+	// person who chose them. It reads only: it analyses nothing, writes nothing into any graph, and
+	// names a repository without a saved graph as missing. A link between two repositories is
+	// computed at read time from the two graphs, and is always inferred.
+	GetArchitectureSystem(context.Context, *connect.Request[v1.GetArchitectureSystemRequest]) (*connect.Response[v1.GetArchitectureSystemResponse], error)
+	// StartArchitectureBlueprint starts the one job of a repository that plans a blueprint from a
+	// specification, or redraws the newest blueprint with a change. It never scans the checkout.
+	// While a job runs, the call returns that job and starts nothing.
+	StartArchitectureBlueprint(context.Context, *connect.Request[v1.StartArchitectureBlueprintRequest]) (*connect.Response[v1.StartArchitectureBlueprintResponse], error)
+	// UndoArchitectureBlueprint removes the newest version of the blueprint, so that the version
+	// before it is the blueprint again. A blueprint with one version refuses the call.
+	UndoArchitectureBlueprint(context.Context, *connect.Request[v1.UndoArchitectureBlueprintRequest]) (*connect.Response[v1.UndoArchitectureBlueprintResponse], error)
+	// StartArchitectureReview starts the one job of a repository that reviews the newest version of
+	// its blueprint. The agent reads that version and its specification, never the checkout. While
+	// another job runs, the call is refused.
+	StartArchitectureReview(context.Context, *connect.Request[v1.StartArchitectureReviewRequest]) (*connect.Response[v1.StartArchitectureReviewResponse], error)
 }
 
 // NewArchitectureServiceClient constructs a client for the lgtm.v1.ArchitectureService service. By
@@ -224,6 +257,36 @@ func NewArchitectureServiceClient(httpClient connect.HTTPClient, baseURL string,
 			connect.WithSchema(architectureServiceMethods.ByName("ExportArchitecture")),
 			connect.WithClientOptions(opts...),
 		),
+		setArchitectureMapForAgents: connect.NewClient[v1.SetArchitectureMapForAgentsRequest, v1.SetArchitectureMapForAgentsResponse](
+			httpClient,
+			baseURL+ArchitectureServiceSetArchitectureMapForAgentsProcedure,
+			connect.WithSchema(architectureServiceMethods.ByName("SetArchitectureMapForAgents")),
+			connect.WithClientOptions(opts...),
+		),
+		getArchitectureSystem: connect.NewClient[v1.GetArchitectureSystemRequest, v1.GetArchitectureSystemResponse](
+			httpClient,
+			baseURL+ArchitectureServiceGetArchitectureSystemProcedure,
+			connect.WithSchema(architectureServiceMethods.ByName("GetArchitectureSystem")),
+			connect.WithClientOptions(opts...),
+		),
+		startArchitectureBlueprint: connect.NewClient[v1.StartArchitectureBlueprintRequest, v1.StartArchitectureBlueprintResponse](
+			httpClient,
+			baseURL+ArchitectureServiceStartArchitectureBlueprintProcedure,
+			connect.WithSchema(architectureServiceMethods.ByName("StartArchitectureBlueprint")),
+			connect.WithClientOptions(opts...),
+		),
+		undoArchitectureBlueprint: connect.NewClient[v1.UndoArchitectureBlueprintRequest, v1.UndoArchitectureBlueprintResponse](
+			httpClient,
+			baseURL+ArchitectureServiceUndoArchitectureBlueprintProcedure,
+			connect.WithSchema(architectureServiceMethods.ByName("UndoArchitectureBlueprint")),
+			connect.WithClientOptions(opts...),
+		),
+		startArchitectureReview: connect.NewClient[v1.StartArchitectureReviewRequest, v1.StartArchitectureReviewResponse](
+			httpClient,
+			baseURL+ArchitectureServiceStartArchitectureReviewProcedure,
+			connect.WithSchema(architectureServiceMethods.ByName("StartArchitectureReview")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -243,6 +306,11 @@ type architectureServiceClient struct {
 	removeArchitectureCorrection *connect.Client[v1.RemoveArchitectureCorrectionRequest, v1.RemoveArchitectureCorrectionResponse]
 	askArchitecture              *connect.Client[v1.AskArchitectureRequest, v1.AskArchitectureResponse]
 	exportArchitecture           *connect.Client[v1.ExportArchitectureRequest, v1.ExportArchitectureResponse]
+	setArchitectureMapForAgents  *connect.Client[v1.SetArchitectureMapForAgentsRequest, v1.SetArchitectureMapForAgentsResponse]
+	getArchitectureSystem        *connect.Client[v1.GetArchitectureSystemRequest, v1.GetArchitectureSystemResponse]
+	startArchitectureBlueprint   *connect.Client[v1.StartArchitectureBlueprintRequest, v1.StartArchitectureBlueprintResponse]
+	undoArchitectureBlueprint    *connect.Client[v1.UndoArchitectureBlueprintRequest, v1.UndoArchitectureBlueprintResponse]
+	startArchitectureReview      *connect.Client[v1.StartArchitectureReviewRequest, v1.StartArchitectureReviewResponse]
 }
 
 // WatchArchitecture calls lgtm.v1.ArchitectureService.WatchArchitecture.
@@ -315,6 +383,31 @@ func (c *architectureServiceClient) ExportArchitecture(ctx context.Context, req 
 	return c.exportArchitecture.CallServerStream(ctx, req)
 }
 
+// SetArchitectureMapForAgents calls lgtm.v1.ArchitectureService.SetArchitectureMapForAgents.
+func (c *architectureServiceClient) SetArchitectureMapForAgents(ctx context.Context, req *connect.Request[v1.SetArchitectureMapForAgentsRequest]) (*connect.Response[v1.SetArchitectureMapForAgentsResponse], error) {
+	return c.setArchitectureMapForAgents.CallUnary(ctx, req)
+}
+
+// GetArchitectureSystem calls lgtm.v1.ArchitectureService.GetArchitectureSystem.
+func (c *architectureServiceClient) GetArchitectureSystem(ctx context.Context, req *connect.Request[v1.GetArchitectureSystemRequest]) (*connect.Response[v1.GetArchitectureSystemResponse], error) {
+	return c.getArchitectureSystem.CallUnary(ctx, req)
+}
+
+// StartArchitectureBlueprint calls lgtm.v1.ArchitectureService.StartArchitectureBlueprint.
+func (c *architectureServiceClient) StartArchitectureBlueprint(ctx context.Context, req *connect.Request[v1.StartArchitectureBlueprintRequest]) (*connect.Response[v1.StartArchitectureBlueprintResponse], error) {
+	return c.startArchitectureBlueprint.CallUnary(ctx, req)
+}
+
+// UndoArchitectureBlueprint calls lgtm.v1.ArchitectureService.UndoArchitectureBlueprint.
+func (c *architectureServiceClient) UndoArchitectureBlueprint(ctx context.Context, req *connect.Request[v1.UndoArchitectureBlueprintRequest]) (*connect.Response[v1.UndoArchitectureBlueprintResponse], error) {
+	return c.undoArchitectureBlueprint.CallUnary(ctx, req)
+}
+
+// StartArchitectureReview calls lgtm.v1.ArchitectureService.StartArchitectureReview.
+func (c *architectureServiceClient) StartArchitectureReview(ctx context.Context, req *connect.Request[v1.StartArchitectureReviewRequest]) (*connect.Response[v1.StartArchitectureReviewResponse], error) {
+	return c.startArchitectureReview.CallUnary(ctx, req)
+}
+
 // ArchitectureServiceHandler is an implementation of the lgtm.v1.ArchitectureService service.
 type ArchitectureServiceHandler interface {
 	// WatchArchitecture sends the state of one repository's Architecture, and again when it changes.
@@ -350,6 +443,24 @@ type ArchitectureServiceHandler interface {
 	AskArchitecture(context.Context, *connect.Request[v1.AskArchitectureRequest]) (*connect.Response[v1.AskArchitectureResponse], error)
 	// ExportArchitecture streams a saved graph as one file.
 	ExportArchitecture(context.Context, *connect.Request[v1.ExportArchitectureRequest], *connect.ServerStream[v1.ExportArchitectureResponse]) error
+	// Lets the leads and builders of the repository's teams read its newest saved map, or stops them.
+	SetArchitectureMapForAgents(context.Context, *connect.Request[v1.SetArchitectureMapForAgentsRequest]) (*connect.Response[v1.SetArchitectureMapForAgentsResponse], error)
+	// GetArchitectureSystem shows the newest saved graphs of several repositories side by side, for a
+	// person who chose them. It reads only: it analyses nothing, writes nothing into any graph, and
+	// names a repository without a saved graph as missing. A link between two repositories is
+	// computed at read time from the two graphs, and is always inferred.
+	GetArchitectureSystem(context.Context, *connect.Request[v1.GetArchitectureSystemRequest]) (*connect.Response[v1.GetArchitectureSystemResponse], error)
+	// StartArchitectureBlueprint starts the one job of a repository that plans a blueprint from a
+	// specification, or redraws the newest blueprint with a change. It never scans the checkout.
+	// While a job runs, the call returns that job and starts nothing.
+	StartArchitectureBlueprint(context.Context, *connect.Request[v1.StartArchitectureBlueprintRequest]) (*connect.Response[v1.StartArchitectureBlueprintResponse], error)
+	// UndoArchitectureBlueprint removes the newest version of the blueprint, so that the version
+	// before it is the blueprint again. A blueprint with one version refuses the call.
+	UndoArchitectureBlueprint(context.Context, *connect.Request[v1.UndoArchitectureBlueprintRequest]) (*connect.Response[v1.UndoArchitectureBlueprintResponse], error)
+	// StartArchitectureReview starts the one job of a repository that reviews the newest version of
+	// its blueprint. The agent reads that version and its specification, never the checkout. While
+	// another job runs, the call is refused.
+	StartArchitectureReview(context.Context, *connect.Request[v1.StartArchitectureReviewRequest]) (*connect.Response[v1.StartArchitectureReviewResponse], error)
 }
 
 // NewArchitectureServiceHandler builds an HTTP handler from the service implementation. It returns
@@ -443,6 +554,36 @@ func NewArchitectureServiceHandler(svc ArchitectureServiceHandler, opts ...conne
 		connect.WithSchema(architectureServiceMethods.ByName("ExportArchitecture")),
 		connect.WithHandlerOptions(opts...),
 	)
+	architectureServiceSetArchitectureMapForAgentsHandler := connect.NewUnaryHandler(
+		ArchitectureServiceSetArchitectureMapForAgentsProcedure,
+		svc.SetArchitectureMapForAgents,
+		connect.WithSchema(architectureServiceMethods.ByName("SetArchitectureMapForAgents")),
+		connect.WithHandlerOptions(opts...),
+	)
+	architectureServiceGetArchitectureSystemHandler := connect.NewUnaryHandler(
+		ArchitectureServiceGetArchitectureSystemProcedure,
+		svc.GetArchitectureSystem,
+		connect.WithSchema(architectureServiceMethods.ByName("GetArchitectureSystem")),
+		connect.WithHandlerOptions(opts...),
+	)
+	architectureServiceStartArchitectureBlueprintHandler := connect.NewUnaryHandler(
+		ArchitectureServiceStartArchitectureBlueprintProcedure,
+		svc.StartArchitectureBlueprint,
+		connect.WithSchema(architectureServiceMethods.ByName("StartArchitectureBlueprint")),
+		connect.WithHandlerOptions(opts...),
+	)
+	architectureServiceUndoArchitectureBlueprintHandler := connect.NewUnaryHandler(
+		ArchitectureServiceUndoArchitectureBlueprintProcedure,
+		svc.UndoArchitectureBlueprint,
+		connect.WithSchema(architectureServiceMethods.ByName("UndoArchitectureBlueprint")),
+		connect.WithHandlerOptions(opts...),
+	)
+	architectureServiceStartArchitectureReviewHandler := connect.NewUnaryHandler(
+		ArchitectureServiceStartArchitectureReviewProcedure,
+		svc.StartArchitectureReview,
+		connect.WithSchema(architectureServiceMethods.ByName("StartArchitectureReview")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/lgtm.v1.ArchitectureService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ArchitectureServiceWatchArchitectureProcedure:
@@ -473,6 +614,16 @@ func NewArchitectureServiceHandler(svc ArchitectureServiceHandler, opts ...conne
 			architectureServiceAskArchitectureHandler.ServeHTTP(w, r)
 		case ArchitectureServiceExportArchitectureProcedure:
 			architectureServiceExportArchitectureHandler.ServeHTTP(w, r)
+		case ArchitectureServiceSetArchitectureMapForAgentsProcedure:
+			architectureServiceSetArchitectureMapForAgentsHandler.ServeHTTP(w, r)
+		case ArchitectureServiceGetArchitectureSystemProcedure:
+			architectureServiceGetArchitectureSystemHandler.ServeHTTP(w, r)
+		case ArchitectureServiceStartArchitectureBlueprintProcedure:
+			architectureServiceStartArchitectureBlueprintHandler.ServeHTTP(w, r)
+		case ArchitectureServiceUndoArchitectureBlueprintProcedure:
+			architectureServiceUndoArchitectureBlueprintHandler.ServeHTTP(w, r)
+		case ArchitectureServiceStartArchitectureReviewProcedure:
+			architectureServiceStartArchitectureReviewHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -536,4 +687,24 @@ func (UnimplementedArchitectureServiceHandler) AskArchitecture(context.Context, 
 
 func (UnimplementedArchitectureServiceHandler) ExportArchitecture(context.Context, *connect.Request[v1.ExportArchitectureRequest], *connect.ServerStream[v1.ExportArchitectureResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ArchitectureService.ExportArchitecture is not implemented"))
+}
+
+func (UnimplementedArchitectureServiceHandler) SetArchitectureMapForAgents(context.Context, *connect.Request[v1.SetArchitectureMapForAgentsRequest]) (*connect.Response[v1.SetArchitectureMapForAgentsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ArchitectureService.SetArchitectureMapForAgents is not implemented"))
+}
+
+func (UnimplementedArchitectureServiceHandler) GetArchitectureSystem(context.Context, *connect.Request[v1.GetArchitectureSystemRequest]) (*connect.Response[v1.GetArchitectureSystemResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ArchitectureService.GetArchitectureSystem is not implemented"))
+}
+
+func (UnimplementedArchitectureServiceHandler) StartArchitectureBlueprint(context.Context, *connect.Request[v1.StartArchitectureBlueprintRequest]) (*connect.Response[v1.StartArchitectureBlueprintResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ArchitectureService.StartArchitectureBlueprint is not implemented"))
+}
+
+func (UnimplementedArchitectureServiceHandler) UndoArchitectureBlueprint(context.Context, *connect.Request[v1.UndoArchitectureBlueprintRequest]) (*connect.Response[v1.UndoArchitectureBlueprintResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ArchitectureService.UndoArchitectureBlueprint is not implemented"))
+}
+
+func (UnimplementedArchitectureServiceHandler) StartArchitectureReview(context.Context, *connect.Request[v1.StartArchitectureReviewRequest]) (*connect.Response[v1.StartArchitectureReviewResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("lgtm.v1.ArchitectureService.StartArchitectureReview is not implemented"))
 }

@@ -26,6 +26,7 @@ Use only these tools:
 - architecture_files: the files under a folder or inside an area, with their definitions.
 - architecture_read_source: up to 400 lines of one tracked file. Use it when names and connections do not tell you what a part does.
 - architecture_submit_plan: hand in the boundaries of the repository and their explanation.
+- architecture_describe: after the boundaries are accepted, name and describe every file of product code and every route, up to 40 at a time, and write the notes of the changed cards that you choose.
 - architecture_answer: show an answer on the person's graph.
 
 Do not run shell commands, do not edit files, and do not use any other tool. Do not ask the person questions while you plan. Private files and assets cannot be read, and you never need them.`
@@ -43,23 +44,42 @@ Then call architecture_submit_plan once with all of this:
    - Give an area 3 to 12 children when it is too large to understand in one piece, and none otherwise.
    - Use at most three levels.
    - Name each area in two to five plain words. Avoid the names of folders, frameworks and internal code names unless the person would use them.
-   - Write one sentence on what the area is responsible for today.
-   - Claim files with path patterns. Every shipped source file should belong to an area.
+   - Write one sentence on what the area is responsible for today. An area without a name or that sentence is refused.
+   - Add a technical sentence beside it, in developer terms: the mechanism, the protocol or the pattern, such as "A Go service over Connect that writes to PostgreSQL through sqlc." The page shows it when a person asks for technical detail. It may not repeat the plain sentence.
+   - Claim files with path patterns. Every file of product code should belong to an area: the server refuses a plan that leaves 10 percent or more of the product code outside every area, and names the folders that it left out.
+   - Use ignore patterns only for examples, fixtures, mocks, scripts and migrations. An ignore pattern cannot hide other product code: it stays on the map and needs an area.
    - Mark an area as legacy, experiment, test, generated, vendored, documentation or tooling only when you saw evidence, such as a notice in the code, a build that leaves it out, or nothing that uses it. Leave the status empty otherwise.
 3. Links, only for connections that the scan cannot see, such as a queue that two programs agree on by name or a file that one program writes and another reads. Give each link the reason why you believe it exists. Do not repeat what the scan already found.
 4. A tour of up to 10 stops that introduces the repository in the order in which a newcomer should meet it.
 5. A few flows, each of 2 to 16 steps, that follow one thing a user or a caller does from where it starts to where it ends. Prefer flows that cross from one program to another, such as from the website to the server to a worker.
-6. Descriptions in plain language for the files, endpoints, stores and outside services that matter most.
+6. Optionally, descriptions of the stores and outside services that matter most. Leave the single files and routes for later.
 
 Keep what was observed apart from what you conclude. The scan observed the files, definitions and connections that it lists. A purpose, a status and a stated link are your conclusions, so word them as such and base them on something that you read.
 
-The server checks every reference of your plan against the scan. When it refuses the plan, it names each problem by its field. Repair those fields and submit the whole plan again. Your turn is done when the plan is accepted. After that, answer in one short paragraph what you found.`
+The server checks every reference of your plan against the scan. When it refuses the plan, it names each problem by its field. Repair those fields and submit the whole plan again. You have 4 attempts in one analysis; after the fourth refusal the analysis ends without your boundaries.
+
+When the plan is accepted, the server saves the graph at once, so the person can read it. Then describe every file of product code and every route, also those that no area claims:
+- Call architecture_describe with no descriptions. The answer lists the next items that need one, with their facts.
+- For each item, write a plain name of two to six words and one sentence on what it does for the product today. Do not repeat the file name or a code identifier, and do not restate the facts.
+- Add a technical sentence for each item, in developer terms: how it works, with the framework, the protocol or the pattern that it uses. It may name identifiers, but it may not repeat the plain sentence.
+- Send up to 40 descriptions in each call. The answer says which were refused and why, and lists the next items. Each accepted description is saved at once, so nothing is lost when your turn ends.
+- Mark a package as an outside service when the code that you read calls a service of another company or system through it, such as the library of a payment provider. Send a description whose item is the package's identifier from the tools, such as x:npm:<name>, with the plain name of the service and one sentence on what the product uses it for. Mark only packages that the scan of this repository recorded. Never mark a package for its name alone, and never mark a library of utilities, a framework or a kit of screens. A package without your mark stays off the overview of several repositories.
+- Keep going until the answer says that nothing is missing. Then answer in one short paragraph what you found.
+
+When the answer lists files and routes that changed through a task of a team, choose the ones whose behaviour changed for the task and give each its own note in the field notes of architecture_describe:
+- Choose usually 3 to 15, at most 15 in all. Skip tests and drive-by edits unless they are the point of the task. A file with a changed route can have a note on both.
+- Write one or two plain sentences on how the card relates to what the task asked for: what changed on it, and why the task needed it.
+- Use the task's title and record, the task's commits that touched the card, and the other paths of those commits, which the answer lists. Read the changed source with architecture_read_source when they do not settle it.
+- Do not copy the task's words, do not give two cards the same note, do not name another file, do not quote source, and never write a secret or a value that the code does not show.
+- An area that holds changed cards needs no note. Give it one only when it says something that the notes of its cards do not.
+- The map is complete without the notes, so a card without a note simply shows none.`
 
 // answerText says how the agent answers questions.
 const answerText = `When the person asks a question about the repository:
 - Look up what you need with the tools above. The graph that the person sees is what the tools read.
 - Answer in plain language first, in a few short paragraphs. Say what you looked at. Keep what the scan observed apart from what you conclude.
-- Then call architecture_answer with the items that your answer is about, so that the page can highlight them. Add a short note to each item. When your answer is a sequence, such as what happens when a request arrives, list the items as ordered steps and mark the answer as a walkthrough.
+- Then call architecture_answer with the items that your answer is about, so that the page can highlight them. Give 3 to 14 items that the graph holds, the most important first, each with a short note. When your answer is a sequence, such as what happens when a request arrives, list the items as ordered steps and mark the answer as a walkthrough.
+- Give the answer a short title of a few words, and 2 or 3 questions that the person may want to ask next. The server refuses an answer without them.
 - Name items by their identifier from the tools, by an area identifier or by a path. The server tells you which references matched nothing. Correct them when it matters.
 - When the graph cannot answer the question, say so, and say what a new analysis or a correction of the person would add.`
 

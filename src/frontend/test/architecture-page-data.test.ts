@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import { Code, ConnectError } from '@connectrpc/connect';
 import {
-  ArchitectureAnswerSchema, ArchitectureBasis, ArchitectureBoardSchema, ArchitectureExportFormat, ArchitectureFailureKind, ArchitectureFlowSchema,
+  ArchitectureAnalysis, ArchitectureAnswerSchema, ArchitectureBasis, ArchitectureBoardSchema, ArchitectureExportFormat, ArchitectureFailureKind, ArchitectureFlowSchema,
   ArchitectureFreshnessSchema, ArchitectureGraphInfoSchema, ArchitectureGraphSchema, ArchitectureJobSchema, ArchitectureJobStage, ArchitectureJobState,
   ArchitectureLinkKind, ArchitectureStateSchema, ExportArchitectureResponseSchema, GetArchitectureBoardResponseSchema, GetArchitectureGraphResponseSchema,
   SaveArchitectureCorrectionResponseSchema, StartArchitectureAnalysisResponseSchema, WatchArchitectureResponseSchema, type WatchArchitectureResponse,
@@ -14,8 +14,8 @@ import {
 import type { SessionScope } from '../src/server/sync';
 import { linkKey } from '../src/screens/architecture/board/types';
 import {
-  answerPointers, boardOf, cardFor, chainOf, costText, crossingText, failureText, fallbacks, firstWords, flowPointers, freshnessView, marksFor, pathAncestors, pathIn,
-  phaseOf, plain, sharedBoard, stepReach,
+  analysisOf, answerPointers, boardOf, cardFor, incompleteView, chainOf, costText, crossingText, failureText, fallbacks, firstWords, flowPointers, freshnessView, marksFor, pathAncestors, pathIn,
+  phaseOf, plain, recentBoardIds, sharedBoard, stepReach, workGroups,
 } from '../src/screens/architecture/logic';
 import { goBack, guided, HOME, lead, moveTo, placeAddress, readPlace, settle, WHOLE_ANSWER, writePlace } from '../src/screens/architecture/place';
 
@@ -80,14 +80,17 @@ describe('starting an analysis', () => {
     const reply = await startAnalysis(scopeWith({ startArchitectureAnalysis: start }), 'repo', agentChoice);
     expect(reply.job?.id).toBe('job-1');
     const [request, options] = start.mock.calls[0]! as unknown as [Record<string, unknown>, { headers: Record<string, string> }];
-    expect(request).toEqual({ repositoryId: 'repo', checkout: folder('main'), useAgent: true, refresh: false, harness: 'claude', signInId: 'account-1', modelId: 'model-a', effortId: 'high' });
+    expect(request).toEqual({ repositoryId: 'repo', checkout: folder('main'), useAgent: true, refresh: false, harness: 'claude', signInId: 'account-1', modelId: 'model-a', effortId: 'high', retry: false });
     expect(options.headers['Lgtm-Request-Key']).toMatch(/^[0-9a-f]{32}$/);
   });
 
   it('names no account for a scan alone', () => {
     expect(startRequest('repo', { ...agentChoice, useAgent: false })).toEqual({
-      repositoryId: 'repo', checkout: folder('main'), useAgent: false, refresh: false, harness: '', signInId: '', modelId: '', effortId: '',
+      repositoryId: 'repo', checkout: folder('main'), useAgent: false, refresh: false, harness: '', signInId: '', modelId: '', effortId: '', retry: false,
     });
+    // A retry runs only an agent again.
+    expect(startRequest('repo', { ...agentChoice, useAgent: false, retry: true }).retry).toBe(false);
+    expect(startRequest('repo', { ...agentChoice, retry: true }).retry).toBe(true);
   });
 
   it('keeps the key of a call that got no answer, and takes a new key after an answer', async () => {
@@ -108,7 +111,9 @@ describe('starting an analysis', () => {
 
   it('retries with the choices of the job that ended', () => {
     const job = create(ArchitectureJobSchema, { checkout: folder('main'), useAgent: true, refresh: true, harness: 'codex', signInId: 'a', modelId: 'm', effortId: 'e' });
-    expect(choiceOfJob(job)).toEqual({ checkout: job.checkout, useAgent: true, refresh: true, harness: 'codex', signInId: 'a', modelId: 'm', effortId: 'e' });
+    expect(choiceOfJob(job)).toEqual({ checkout: job.checkout, useAgent: true, refresh: true, harness: 'codex', signInId: 'a', modelId: 'm', effortId: 'e', retry: false });
+    // A job that kept its scan or its partial graph retries on it.
+    expect(choiceOfJob({ ...job, retryAvailable: true }).retry).toBe(true);
   });
 });
 
@@ -201,7 +206,49 @@ describe('the address of a source location', () => {
   });
 });
 
+describe('the recent work', () => {
+  it('groups the changes under their tasks in the order of the work, and puts the other changes last', () => {
+    const graph = create(ArchitectureGraphSchema, {
+      recentWork: [{ taskId: 'new', label: '2.1' }, { taskId: 'old', label: '1.1' }, { taskId: 'none', label: '3.1' }],
+      recentChanges: [
+        { path: 'a.go', itemId: 'f:a.go', taskId: 'old' }, { path: 'b.go', itemId: 'f:b.go', taskId: '' },
+        { path: 'c.go', itemId: 'f:c.go', taskId: 'new' }, { path: 'gone.go', itemId: '', taskId: 'new' }, { path: 'd.go', itemId: 'f:d.go', taskId: 'unknown' },
+      ],
+    });
+    expect(workGroups(graph).map((g) => [g.work?.taskId ?? 'other', g.changes.map((c) => c.path)]))
+      .toEqual([['new', ['c.go', 'gone.go']], ['old', ['a.go']], ['other', ['b.go', 'd.go']]]);
+    expect(recentBoardIds(graph, 48)).toEqual(['f:c.go', 'f:a.go', 'f:b.go', 'f:d.go']);
+    expect(recentBoardIds(graph, 2)).toEqual(['f:c.go', 'f:a.go']);
+    expect(recentBoardIds(undefined, 48)).toEqual([]);
+  });
+});
+
 describe('the place in the address', () => {
+  it('keeps the one focused board only while a flow or an answer plays', () => {
+    const one = readPlace(new URLSearchParams('flow=screen:f:a.tsx&one=1&step=3'));
+    expect([one.one, one.step]).toEqual([true, 2]);
+    expect(writePlace(new URLSearchParams(), one).get('one')).toBe('1');
+    expect(readPlace(new URLSearchParams('one=1')).one).toBe(false);
+    expect(writePlace(new URLSearchParams(), { ...HOME, one: true }).has('one')).toBe(false);
+    expect(lead(one, { answer: 'answer-1' }).one).toBe(false);
+    expect(lead(one, { flow: 'other', one: true }).one).toBe(true);
+    expect(settle(one).one).toBe(false);
+    expect(goBack(one).one).toBe(false);
+  });
+
+  it('keeps the Recent work board and the switch of the highlights', () => {
+    const recent = readPlace(new URLSearchParams('rw=1&hc=0'));
+    expect([recent.recent, recent.highlights]).toEqual([true, false]);
+    expect(writePlace(new URLSearchParams(), recent).toString()).toBe('rw=1&hc=0');
+    expect(writePlace(new URLSearchParams(), HOME).toString()).toBe('');
+    expect(readPlace(new URLSearchParams('')).highlights).toBe(true);
+    // A flow, an answer or a tour leads the board instead.
+    expect(readPlace(new URLSearchParams('rw=1&flow=f1')).recent).toBe(false);
+    expect(lead(recent, { flow: 'f1' }).recent).toBe(false);
+    expect(settle(recent).recent).toBe(false);
+    expect(settle(recent).highlights).toBe(false);
+  });
+
   it('reads and writes every part, and keeps the keys of other features', () => {
     const query = new URLSearchParams('lead=1&at=a%3Aweb&pg=2&item=f%3Asrc%2Fa.ts&list=findings&flow=approve&step=3&ask=1&hk=1.3&hs=2&graph=g0');
     const place = readPlace(query);
@@ -361,6 +408,23 @@ describe('the marks of a board', () => {
     expect(cardFor('f:other.ts', undefined, new Set(['a:web']))).toBe('');
   });
 
+  it('keeps every step that lies inside a shared card: the card lists the numbers of all of them', () => {
+    const deeper = new Map([...chains, ['f:web/api.ts', ['', 'a:web']], ['f:web/store.ts', ['', 'a:web']]]);
+    const flow = create(ArchitectureFlowSchema, { id: 'screen', steps: [
+      { itemId: 'f:web/page.ts' },
+      { itemId: 'f:web/api.ts', basis: ArchitectureBasis.OBSERVED, linkKind: ArchitectureLinkKind.CALL },
+      { itemId: 'f:server/api.go', basis: ArchitectureBasis.OBSERVED, linkKind: ArchitectureLinkKind.HTTP },
+      { itemId: 'f:web/store.ts', basis: ArchitectureBasis.OBSERVED, linkKind: ArchitectureLinkKind.HTTP },
+    ] });
+    const first = marksFor(flowPointers(flow), 0, deeper, board, 'step', true);
+    expect(first.marks.get('a:web')).toEqual({ tone: 'current', order: 1, also: [2, 4] });
+    const second = marksFor(flowPointers(flow), 1, deeper, board, 'step', true);
+    expect(second.marks.get('a:web')).toEqual({ tone: 'current', order: 2, also: [1, 4] });
+    const third = marksFor(flowPointers(flow), 2, deeper, board, 'step', true);
+    expect(third.marks.get('a:web')).toEqual({ tone: 'step', order: 1, also: [2, 4] });
+    expect(third.marks.get('a:server')).toEqual({ tone: 'current', order: 3 });
+  });
+
   it('marks the items of an answer as a set, and as a path when the answer is a walkthrough', () => {
     const answer = create(ArchitectureAnswerSchema, { id: 'answer-1', items: [{ itemId: 'f:web/page.ts', note: 'starts here' }, { itemId: 't:orders' }] });
     const set = marksFor(answerPointers(answer), -1, chains, board, 'answer', false);
@@ -410,5 +474,23 @@ describe('the list of Design pages', () => {
 
   it('reads a graph without its lists as a graph', () => {
     expect(create(ArchitectureGraphSchema, { info: { id: 'g1' } }).info?.id).toBe('g1');
+  });
+});
+
+describe('how far the agent got', () => {
+  const info = (fields: Parameters<typeof create<typeof ArchitectureGraphInfoSchema>>[1]) => create(ArchitectureGraphInfoSchema, fields);
+  it('reads an older saved graph by its flag, and never calls it incomplete', () => {
+    expect(analysisOf(info({ agentReviewed: true }))).toBe(ArchitectureAnalysis.COMPLETE);
+    expect(analysisOf(info({ agentReviewed: false }))).toBe(ArchitectureAnalysis.SCAN_ONLY);
+    expect(incompleteView(info({ agentReviewed: true }))).toBeNull();
+    expect(freshnessView(info({ agentReviewed: true }), undefined).lines).toContain('The agent reviewed the boundaries.');
+  });
+  it('names a folder map and a partial map with the reason of the server', () => {
+    const folders = info({ analysis: ArchitectureAnalysis.FOLDERS, incompleteSentence: 'The agent could not start on the chosen client and account.' });
+    expect(incompleteView(folders)).toEqual({ title: 'Folder map available · Analysis incomplete', sentence: 'The agent could not start on the chosen client and account.' });
+    const partial = info({ analysis: ArchitectureAnalysis.PARTIAL, agentReviewed: true, descriptionsDone: 120, descriptionsRequired: 450, incompleteSentence: '330 of 450 files and routes still have no accepted description.' });
+    expect(incompleteView(partial)?.title).toBe('Map available · Descriptions incomplete');
+    expect(freshnessView(partial, undefined).lines).toContain('The agent drew the boundaries and described 120 of 450 files and routes.');
+    expect(incompleteView(info({ analysis: ArchitectureAnalysis.COMPLETE, agentReviewed: true }))).toBeNull();
   });
 });

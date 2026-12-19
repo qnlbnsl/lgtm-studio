@@ -743,7 +743,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// loop picks up the jobs that were running when the server last stopped. A new import also schedules one analysis from its pinned worktree.
 	architectureService, err := architecture.New(architecture.Options{
 		ImportModels: modelPolicy, ImportNotices: agentService,
-		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls, Logger: log,
+		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls, Logger: log, TeamWork: true,
 	})
 	if err != nil {
 		return nil, []string{err.Error()}
@@ -755,6 +755,9 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// route sends the calls of its eight tools to the Architecture part.
 	architectureService.SetConversations(chats.NewArchitectureConversations(agentService))
 	tools.SetArchitecture(architectureService.CallTool)
+	tools.SetMapLookup(architectureService.MapLookup)
+	// A start offers the map tools only when the consent of the repository allows a call (issue 2447).
+	agentService.SetMapConsent(architectureService.MapForAgents)
 	st.workers.Go(func() { architectureService.Run(st.life) })
 	// Stage 2, part 9, sprint F: the action files of projects and repositories run on their
 	// machines, one at a time on each machine, started by the owner, an agent or a trigger.

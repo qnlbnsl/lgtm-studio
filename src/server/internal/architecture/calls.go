@@ -89,6 +89,9 @@ func (s *Service) scanStart(ctx context.Context, j jobRow) (*linkv1.Architecture
 			JobId:    j.id,
 			Limits:   &linkv1.ArchitectureLimits{MaxResultBytes: uint32(min(s.limits.MaxResultBytes, 64<<20))},
 			UseCache: true,
+			// The scan lists the commits since the graph before it, so that a recent change can
+			// be traced to the task that recorded its commit.
+			SinceRevision: s.sinceRevision(ctx, j.repositoryID),
 		}},
 	}, 0)
 	if err != nil {

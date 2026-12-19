@@ -26875,3 +26875,127 @@ The website needs the shipped workflow definition that the mock server imports.
 The server needs the browser command package from the shared contract.
 Each Docker build now includes its missing input.
 The image checks require the same narrow lists of files.
+
+## 2384. Smaller faults of the Architecture describing step
+
+On 2026-12-18, an independent review of the branch `feat/architecture-floorplan-parity` found these smaller faults, which the branch leaves open.
+The modes do not differ, because all of them are on the server.
+
+- A folder map and a graph with kept boundaries store their scan in the graph, while the job keeps the same scan for Retry. The largest record of a repository is stored twice until the next start.
+- A job that a retry starts on a saved graph does not store that its plan was accepted. A plan that its agent submits then reads "busy" instead of "plan taken".
+- `GetArchitectureGraph` builds its answer from the cached graph. The end of a describing step changes the analysis without a new version of the cache, so that answer can show the earlier analysis until the cache entry goes.
+- The check for a sentence that other items already carry uses `lower()`, which folds only ASCII letters on SQLite. It also counts the descriptions of deleted files, and the table of descriptions is never pruned.
+
+State: fixed on 2026-12-18 on the branch `feat/architecture-floorplan-parity`.
+A job whose graph stores the scan keeps no second copy, and a retry copies the scan from that graph.
+A job that a retry starts on a saved graph stores that its plan was accepted.
+Every read and every write judges the analysis by one rule, and the cache keeps the judged graph.
+The check for a shared sentence folds case in Go over the newest description of each item that the graph still has.
+The descriptions of files that no graph with a kept scan holds are deleted when a new graph is saved.
+
+## 2410. The exported Architecture page draws simpler arrows than the board
+
+Found on 2026-12-18 by the Floorplan parity work on the Export row.
+The page for any browser has its own viewer, which pans, zooms, filters, switches to technical detail, shows definitions and keeps its place in the address.
+Its arrows are curves between the sides of two cards, so an arrow that spans several columns can pass over the cards between them, where the board of the website routes it through lanes.
+An arrow of the page cannot be chosen for the details of its connections, the arrow keys do not move between cards, and the page has no context menu.
+The filters of the page offer only the kinds of link and the statuses that the map holds, where the board offers all of them.
+The page behaves the same in Personal and in Connect, because the server writes it from the saved graph.
+What must hold: an arrow of the page does not cross a card, and a person can choose an arrow and read its connections, as on the board.
+Where: `src/server/internal/architecture/graph/offline/viewer.js`, and `src/frontend/src/screens/architecture/board/layout.ts` for the routing of the board.
+It does not block the move.
+On 2026-12-18, the orchestrator opened the page that the Go server writes, offline in Chromium: the script ran under its policy, no request left the page, and pan, zoom, the filters, technical detail, details and the kept place worked.
+The row stays Partial until a person can choose an arrow, move between cards with the arrow keys and open a context menu of read-only actions.
+
+State: fixed on 2026-12-19 on the branch `wip/export-recent-work-controls`.
+A click on an arrow, or on its row in the list of connections, chooses it, and the details name its ends, how it is known and each single connection that it gathers.
+The arrow keys move the focus between the cards, and a right click or the context-menu key opens a menu of actions that need no server: open, show connections, copy the name and focus.
+The browser test "the exported page groups recent work by task, chooses arrows, moves by the arrow keys and offers a read-only menu offline" uses each of them offline on desktop and phone.
+The routing of the arrows and the other differences of looks went to issue 2411.
+
+## 2426. The exports of a graph leave out the tasks of the recent changes
+
+On 2026-12-18, the summary of a graph started to name the task of each recent change, and the recent work.
+The exported page lists the recent changes without their tasks, and the JSON export has no records of the recent work.
+
+State: fixed on 2026-12-19 on the branch `wip/export-recent-work-controls`.
+When the person chooses Recent work, the page and the JSON export hold each task with its label, title, what was asked for and what was done, its changed files, the other changes, and each card's own change note.
+A sentence of a task that holds a path of the computer, a link, a long span of code, or a pasted line of source or of a chat is left out whole, and an empty one is not written.
+Without Recent work, neither file names a task, its sentences or its commits (`TestExportsWithoutRecentWorkNameNoTask`).
+
+## 2428. A changed route and an area carry no note of their own
+
+On 2026-12-19, each card of a file that changed through a task started to carry its own note.
+Floorplan 0.11.0 also notes a changed endpoint as an item of its own, written as `METHOD /path` (its SKILL.md, lines 112 and 114).
+In Studio, a changed route had no note, and an area that holds changed cards named their task without a note.
+
+State: fixed on 2026-12-19 on the branch `wip/row82-card-notes`.
+A scan now records the lines that each of the newest 100 listed commits changed in its files, from the hunk headers of Git's diff, within fixed bounds (`TestScanListsTheCommitsSinceTheScanBefore`).
+A route counts as changed only when the commit that decides its file's task changed a line inside its handler's definition.
+Such a route is listed after its file by its method and address, its card carries the change mark and the task, and the agent may write it a note of its own under the same checks as a file note.
+A route of the same file whose handler did not change, and a route without line evidence, are never marked (`TestAChangedRouteCarriesItsOwnNote`, and `TestARouteTakesANoteAndATestTakesNone` on SQLite and PostgreSQL).
+An area that holds changed cards shows their count and carries a note only when the agent writes one (`TestAnAreaCarriesANoteOnlyWhenTheAgentWritesOne`).
+The behaviour is the same in every deployment mode, because the client of the chosen checkout records the lines and the server decides from the saved scan.
+
+## 2429. The agent notes every changed card up to 40, and a refresh without the agent notes none
+
+On 2026-12-19, the dedicated agent started to write a note for each card that changed through a task, at most 40 for one graph.
+Floorplan 0.11.0 asks its agent to pick the 3 to 15 files and endpoints whose behaviour changed for the request, and to skip tests and drive-by edits (its SKILL.md, line 114).
+
+State: fixed on 2026-12-19 on the branch `wip/row82-card-notes`.
+The answer of `architecture_describe` lists the changed files and routes as candidates, and the agent chooses the ones whose behaviour changed for the task, usually 3 to 15.
+The server refuses a note on a test, a note on a card outside the changed set, and a note beyond the fifteenth of a graph.
+The job asks for notes until three cards carry one, or every candidate when fewer changed, and then ends; the other cards show no note (`TestTheAgentChoosesTheNotesOfALargeTask` in the graph package and on SQLite and PostgreSQL, and `TestARouteTakesANoteAndATestTakesNone`).
+The notes never change the coverage (`TestNotesNeverChangeTheCoverage`).
+A refresh without the agent, or an import, writes no notes, so its changed cards show none, and the map still counts as complete (`TestAnImportNeverWaitsForNotes`).
+This difference from Floorplan stays, because Floorplan always runs with its agent.
+
+## 2447. A builder of a repository's own project lists the map tools, and every call is refused
+
+Found on 2026-12-19 by the independent regression review of the Floorplan parity work.
+`mapToolRole` in `src/server/internal/agents/workers.go` gives the map tools `map_find`, `map_show` and `map_path` to every lead, team lead and builder.
+`MapToolRepository` finds no map for an agent of a project whose kind is `repository`, so a builder started in the repository agent's project lists the three tools, and each call is refused.
+The tools also stay listed while the consent of the repository is off, and they refuse at the call.
+No data reaches the agent in either case, so the problem is the wasted listing and the refused calls, not access.
+A fix decides the map tools at the start from the project and the consent, as the call does, and keeps the check at the call.
+The problem is the same in every mode, because the tools of an agent do not depend on the mode.
+
+State: fixed on 2026-12-19 on the branch `wip/map-tools-listing`.
+One function of the Agents part, `MapToolsAtStart`, now decides the map tools of a new lead, an import lead, a new worker and a resume.
+It offers them to a lead, a team lead or a builder of a work project that is neither archived nor deleted, and only while the consent of the repository is on, which it asks the Architecture part through `MapForAgents`.
+The checks at each call are unchanged, so a running agent keeps the tools it started with, and its calls are refused once the consent is taken back.
+`TestMapToolsAtStartFollowTheProjectAndTheConsent` checks the decision against the call check on SQLite and PostgreSQL.
+`TestMapToolsOfAWorkerFollowTheProjectAndTheConsent` and `TestMapToolsOfAResumeFollowTheConsentAtTheResume` check new workers, the builder of the repository agent, and resumes after the consent changed.
+`TestNewLeadsListTheMapToolsByTheProjectAndTheConsent`, `TestSQLiteImportProject`, `TestSQLiteDirectImport` and `TestCreateProjectStartsTheLeadWithTheMapToolsOfTheAgentsDecision` check new leads, the repository agent and import leads.
+`TestTakingTheConsentBackRefusesTheCallsOfARunningSession` checks on SQLite and PostgreSQL that a running builder's call is refused after the consent is taken back.
+The hint of the Export menu item now states that a change reaches agents that start or resume after it, and that a running agent's calls follow the current setting.
+
+## 2407. The real server does not route the consent for the map tools
+
+On 2026-12-18, the parity work for several repositories found that `SetArchitectureMapForAgents` is missing from `webProcedures` and from the registered Architecture procedures in `src/server/internal/api/server.go`.
+The router refuses a procedure that the list does not hold, so the Export menu's switch "Leads and builders read this map" cannot reach a real server.
+The service method and its Go tests work, because the tests call the service directly.
+The mock server answers the call, so the browser tests pass.
+The problem is the same in Personal and in Connect, because both run the same router.
+
+State: fixed on 2026-12-18 on the branch `feat/architecture-floorplan-parity` (pull request 157); the routed tests `TestEveryArchitectureProcedureIsRouted` and `TestTheConsentForTheMapToolsIsRoutedOnAndOff` prove it.
+The router now lists and registers `SetArchitectureMapForAgents`.
+`TestEveryArchitectureProcedureIsRouted` in `src/server/internal/api` sends a browser's preflight for every method of the Architecture service in the contract.
+`TestEverySignedInArchitectureCallReachesTheService` in `src/server/internal/app` calls every such method over the assembled router with the owner's session.
+`TestTheConsentForTheMapToolsIsRoutedOnAndOff` turns the consent on and off over the router and reads it back from the routed watch.
+Each test fails when the procedure is left out of the list it checks.
+
+## 2420. A review finding about a nested planned part does not show on the system view
+
+On 2026-12-18, the design review of a blueprint was built on the branch `wip/row93-design-review`.
+The board marks a planned card with the number of findings of a current review that name that card.
+A finding about a nested planned part, such as a part inside the order service, names the nested part only.
+The system view shows the enclosing part and not the nested one, so the enclosing card carries no count for that finding.
+The panel of the review still lists the finding, and the finding opens the nested part on its own board.
+The behaviour is the same in Personal and in Connect, because the website computes the counts from the saved review.
+
+State: fixed on 2026-12-18 on the branch `feat/architecture-floorplan-parity` (pull request 157), where a finding about a nested planned part counts on its parent card.
+The server now saves with each finding the planned parts that enclose the parts it names, in the field `within_item_ids`.
+The board counts a finding on those enclosing cards too, so the card of the order service carries the count of a finding about a part inside it.
+The panel of the enclosing part lists the finding and names the nested part as a link that opens it.
+The graph test `TestAReviewNamesPlannedPartsAndIsSavedWithTheirCardsAndNames` and the browser test of the design review in `architecture-blueprint.spec.ts` check this.

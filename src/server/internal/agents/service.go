@@ -82,6 +82,9 @@ type Service struct {
 	// signIns holds the answers of the Sign-ins part. Without them no start carries a sign-in.
 	// Stage 2, part 6.
 	signIns SignInHooks
+	// mapConsent reads the owner's consent for the map tools of a repository. Without it no start
+	// offers the map tools.
+	mapConsent MapConsentFunc
 }
 
 // composeStart composes the instructions of a start, and with the part of agent files the plan

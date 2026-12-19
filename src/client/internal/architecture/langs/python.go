@@ -85,6 +85,8 @@ type pyScan struct {
 	lastCode int
 	django   bool
 	docNext  int
+	// keyed holds the entries of tables keyed by method and path, which count from two on.
+	keyed []architecture.Endpoint
 }
 
 // pyLine is one statement: the code of its lines joined, without the indentation.
@@ -135,6 +137,11 @@ func analyzePython(facts *architecture.FileFacts, file string, content []byte) {
 	for at := range facts.Symbols {
 		if facts.Symbols[at].EndLine > last {
 			facts.Symbols[at].EndLine = last
+		}
+	}
+	if len(s.keyed) >= 2 {
+		for _, endpoint := range s.keyed {
+			s.f.endpoint(endpoint)
 		}
 	}
 	if s.f.onceSeen("hint", "test") {
@@ -591,7 +598,12 @@ func (s *pyScan) plain(line pyLine, symbol string) {
 					name = binding.orig
 				}
 			}
-			s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: name, Prefix: architecture.NormalAddress(prefix), Line: line.line, Import: imp})
+			// The mount is made on the receiver, which another file may mount in turn.
+			on := lastPart(string(match[1]))
+			if s.apps[on] || on == "app" {
+				on = ""
+			}
+			s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: name, Prefix: architecture.NormalAddress(prefix), Line: line.line, Import: imp, On: on})
 		}
 	}
 	if s.django {
@@ -718,7 +730,11 @@ func (s *pyScan) djangoRoute(line pyLine) {
 				imp = len(s.f.Imports)
 				s.f.Imports = append(s.f.Imports, architecture.Import{Spec: target, Line: line.line})
 			}
-			s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: djangoMount(target), Prefix: architecture.NormalAddress("/" + route), Line: line.line, Import: imp})
+			// The routes of this module are themselves included by another module, whose prefix
+			// comes in front.
+			s.f.Mounts = append(s.f.Mounts, architecture.Mount{
+				Name: djangoMount(target), Prefix: architecture.NormalAddress("/" + route), Line: line.line, Import: imp, On: s.djangoOwn(),
+			})
 		}
 		return
 	}
@@ -728,7 +744,12 @@ func (s *pyScan) djangoRoute(line pyLine) {
 			view = text
 		}
 	}
-	s.f.endpoint(architecture.Endpoint{Kind: architecture.KindHTTP, Address: architecture.NormalAddress("/" + route), Line: line.line, Symbol: view, Mount: djangoMount(strings.ReplaceAll(strings.TrimSuffix(s.file, ".py"), "/", "."))})
+	s.f.endpoint(architecture.Endpoint{Kind: architecture.KindHTTP, Address: architecture.NormalAddress("/" + route), Line: line.line, Symbol: view, Mount: s.djangoOwn()})
+}
+
+// djangoOwn names the routes of this module of Django.
+func (s *pyScan) djangoOwn() string {
+	return djangoMount(strings.ReplaceAll(strings.TrimSuffix(s.file, ".py"), "/", "."))
 }
 
 // djangoMount names the routes of a module of Django by the last two parts of the module's name.
@@ -878,6 +899,7 @@ func (s *pyScan) literals(line pyLine) {
 			s.f.host(text, number, symbol)
 			continue
 		}
+		s.keyedEntry(span, text, number)
 		if len(text) >= 12 {
 			s.f.sql(text, number, symbol)
 		}

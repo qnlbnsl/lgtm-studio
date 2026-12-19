@@ -209,6 +209,63 @@ export declare type ArchitectureJob = Message<"lgtm.v1.ArchitectureJob"> & {
    * @generated from field: uint32 files_reused = 28;
    */
   filesReused: number;
+
+  /**
+   * How far the agent got. Unspecified while the job scans or plans.
+   *
+   * @generated from field: lgtm.v1.ArchitectureAnalysis analysis = 29;
+   */
+  analysis: ArchitectureAnalysis;
+
+  /**
+   * One sentence for the page on why the analysis is incomplete, such as the agent's tools that
+   * could not be reached. Empty for a complete analysis.
+   *
+   * @generated from field: string incomplete_sentence = 30;
+   */
+  incompleteSentence: string;
+
+  /**
+   * True when the job ended without a complete analysis and kept its scan, so that the agent's
+   * step can run again on the same scan without scanning the checkout again.
+   *
+   * @generated from field: bool retry_available = 31;
+   */
+  retryAvailable: boolean;
+
+  /**
+   * The mapped source files and routes that have an accepted description, and those that need one.
+   *
+   * @generated from field: uint32 descriptions_done = 32;
+   */
+  descriptionsDone: number;
+
+  /**
+   * @generated from field: uint32 descriptions_required = 33;
+   */
+  descriptionsRequired: number;
+
+  /**
+   * True when the job runs the agent again on the scan that an earlier job kept.
+   *
+   * @generated from field: bool retry = 34;
+   */
+  retry: boolean;
+
+  /**
+   * True when the job plans a blueprint from a specification and scans nothing.
+   *
+   * @generated from field: bool blueprint = 35;
+   */
+  blueprint: boolean;
+
+  /**
+   * True when the job reviews a version of the blueprint. A review is also a blueprint job,
+   * because it scans nothing.
+   *
+   * @generated from field: bool review = 36;
+   */
+  review: boolean;
 };
 
 /**
@@ -424,6 +481,37 @@ export declare type ArchitectureCoverage = Message<"lgtm.v1.ArchitectureCoverage
    * @generated from field: bool partial = 6;
    */
   partial: boolean;
+
+  /**
+   * The files of product code that the map must place: the denominator of the coverage rule. Less
+   * than a tenth of them may belong to no area. Examples, fixtures, mocks, scripts and migrations
+   * that the plan left off the map are counted apart as excluded.
+   *
+   * @generated from field: uint32 code_files = 7;
+   */
+  codeFiles: number;
+
+  /**
+   * @generated from field: uint32 code_mapped = 8;
+   */
+  codeMapped: number;
+
+  /**
+   * @generated from field: uint32 code_unassigned = 9;
+   */
+  codeUnassigned: number;
+
+  /**
+   * @generated from field: uint32 code_excluded = 10;
+   */
+  codeExcluded: number;
+
+  /**
+   * The folders that hold unassigned product code, the largest first.
+   *
+   * @generated from field: repeated lgtm.v1.ArchitectureFolderCount unassigned_folders = 11;
+   */
+  unassignedFolders: ArchitectureFolderCount[];
 };
 
 /**
@@ -431,6 +519,29 @@ export declare type ArchitectureCoverage = Message<"lgtm.v1.ArchitectureCoverage
  * Use `create(ArchitectureCoverageSchema)` to create a new message.
  */
 export declare const ArchitectureCoverageSchema: GenMessage<ArchitectureCoverage>;
+
+/**
+ * ArchitectureFolderCount is a folder and a number of its files.
+ *
+ * @generated from message lgtm.v1.ArchitectureFolderCount
+ */
+export declare type ArchitectureFolderCount = Message<"lgtm.v1.ArchitectureFolderCount"> & {
+  /**
+   * @generated from field: string folder = 1;
+   */
+  folder: string;
+
+  /**
+   * @generated from field: uint32 files = 2;
+   */
+  files: number;
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureFolderCount.
+ * Use `create(ArchitectureFolderCountSchema)` to create a new message.
+ */
+export declare const ArchitectureFolderCountSchema: GenMessage<ArchitectureFolderCount>;
 
 /**
  * ArchitectureGraphInfo describes one saved graph without its content.
@@ -545,6 +656,38 @@ export declare type ArchitectureGraphInfo = Message<"lgtm.v1.ArchitectureGraphIn
    * @generated from field: uint32 corrections = 18;
    */
   corrections: number;
+
+  /**
+   * How far the agent got with this graph, and why it is incomplete.
+   *
+   * @generated from field: lgtm.v1.ArchitectureAnalysis analysis = 19;
+   */
+  analysis: ArchitectureAnalysis;
+
+  /**
+   * @generated from field: string incomplete_sentence = 20;
+   */
+  incompleteSentence: string;
+
+  /**
+   * The mapped source files and routes that have an accepted description, and those that need one.
+   *
+   * @generated from field: uint32 descriptions_done = 21;
+   */
+  descriptionsDone: number;
+
+  /**
+   * @generated from field: uint32 descriptions_required = 22;
+   */
+  descriptionsRequired: number;
+
+  /**
+   * True for a blueprint: a map planned from a specification before its code exists. Every card
+   * of a blueprint is planned, and it has no checkout, revision, files or coverage.
+   *
+   * @generated from field: bool blueprint = 23;
+   */
+  blueprint: boolean;
 };
 
 /**
@@ -689,6 +832,20 @@ export declare type ArchitectureAnswer = Message<"lgtm.v1.ArchitectureAnswer"> &
    * @generated from field: repeated string unknown_items = 8;
    */
   unknownItems: string[];
+
+  /**
+   * A short title of the answer.
+   *
+   * @generated from field: string title = 9;
+   */
+  title: string;
+
+  /**
+   * Two or three questions that the person may ask next. Choosing one asks it.
+   *
+   * @generated from field: repeated string follow_ups = 10;
+   */
+  followUps: string[];
 };
 
 /**
@@ -754,6 +911,22 @@ export declare type ArchitectureState = Message<"lgtm.v1.ArchitectureState"> & {
    * @generated from field: repeated lgtm.v1.ArchitectureGraphInfo history = 8;
    */
   history: ArchitectureGraphInfo[];
+
+  /**
+   * True when the owner lets the leads and builders of the repository's teams read its newest saved
+   * map with map_find, map_show and map_path. Off until the owner turns it on.
+   *
+   * @generated from field: bool map_for_agents = 9;
+   */
+  mapForAgents: boolean;
+
+  /**
+   * The newest version of the repository's blueprint. Absent when the repository has none. It is
+   * kept apart from the scanned graph and never replaces it.
+   *
+   * @generated from field: lgtm.v1.ArchitectureBlueprint blueprint = 10;
+   */
+  blueprint?: ArchitectureBlueprint | undefined;
 };
 
 /**
@@ -761,6 +934,441 @@ export declare type ArchitectureState = Message<"lgtm.v1.ArchitectureState"> & {
  * Use `create(ArchitectureStateSchema)` to create a new message.
  */
 export declare const ArchitectureStateSchema: GenMessage<ArchitectureState>;
+
+/**
+ * ArchitectureBlueprint is the newest version of the blueprint of a repository.
+ *
+ * @generated from message lgtm.v1.ArchitectureBlueprint
+ */
+export declare type ArchitectureBlueprint = Message<"lgtm.v1.ArchitectureBlueprint"> & {
+  /**
+   * The graph of the version. Its identifier reads with the same calls as a saved graph, and
+   * its info has blueprint set.
+   *
+   * @generated from field: lgtm.v1.ArchitectureGraphInfo graph = 1;
+   */
+  graph?: ArchitectureGraphInfo | undefined;
+
+  /**
+   * The number of the version, from 1.
+   *
+   * @generated from field: uint32 version = 2;
+   */
+  version: number;
+
+  /**
+   * The path of the specification in the checkout. Empty when the person pasted the text.
+   *
+   * @generated from field: string specification_path = 3;
+   */
+  specificationPath: string;
+
+  /**
+   * The change that the person asked for in this version. Empty for the first version.
+   *
+   * @generated from field: string change = 4;
+   */
+  change: string;
+
+  /**
+   * True when an earlier version is kept, so that Undo can go back to it.
+   *
+   * @generated from field: bool undo_available = 5;
+   */
+  undoAvailable: boolean;
+
+  /**
+   * The design review to show with the blueprint: the review of the newest version when one
+   * exists, and the newest review otherwise. Absent when the blueprint has none.
+   *
+   * @generated from field: lgtm.v1.ArchitectureReview review = 6;
+   */
+  review?: ArchitectureReview | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureBlueprint.
+ * Use `create(ArchitectureBlueprintSchema)` to create a new message.
+ */
+export declare const ArchitectureBlueprintSchema: GenMessage<ArchitectureBlueprint>;
+
+/**
+ * ArchitectureReviewFinding is one finding of a design review, tied to a planned part.
+ *
+ * @generated from message lgtm.v1.ArchitectureReviewFinding
+ */
+export declare type ArchitectureReviewFinding = Message<"lgtm.v1.ArchitectureReviewFinding"> & {
+  /**
+   * @generated from field: lgtm.v1.ArchitectureReviewFindingKind kind = 1;
+   */
+  kind: ArchitectureReviewFindingKind;
+
+  /**
+   * The planned part that the finding is about: the identifier of an area of the reviewed
+   * version. A missing part names the planned part that would hold it or call it. The server
+   * saves it as the identifier of the card, such as a:orders.
+   *
+   * @generated from field: string item_id = 2;
+   */
+  itemId: string;
+
+  /**
+   * The planned part on the other end of a risky dependency. Empty for the other kinds.
+   *
+   * @generated from field: string to_item_id = 3;
+   */
+  toItemId: string;
+
+  /**
+   * A short title of at most 120 bytes.
+   *
+   * @generated from field: string title = 4;
+   */
+  title: string;
+
+  /**
+   * Why it matters, in one or two sentences of at most 600 bytes.
+   *
+   * @generated from field: string detail = 5;
+   */
+  detail: string;
+
+  /**
+   * The names of the two parts in the reviewed version. The server fills them in.
+   *
+   * @generated from field: string item_label = 6;
+   */
+  itemLabel: string;
+
+  /**
+   * @generated from field: string to_item_label = 7;
+   */
+  toItemLabel: string;
+
+  /**
+   * The planned parts that enclose the parts that the finding names, as card identifiers, from the
+   * outermost. The server fills them in, so that the card of an enclosing part leads to a finding
+   * about a part inside it.
+   *
+   * @generated from field: repeated string within_item_ids = 8;
+   */
+  withinItemIds: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureReviewFinding.
+ * Use `create(ArchitectureReviewFindingSchema)` to create a new message.
+ */
+export declare const ArchitectureReviewFindingSchema: GenMessage<ArchitectureReviewFinding>;
+
+/**
+ * ArchitectureReviewDraft is what the agent of a review submits with architecture_submit_review.
+ *
+ * @generated from message lgtm.v1.ArchitectureReviewDraft
+ */
+export declare type ArchitectureReviewDraft = Message<"lgtm.v1.ArchitectureReviewDraft"> & {
+  /**
+   * The verdict on the blueprint in one to three sentences, at most 1,000 bytes.
+   *
+   * @generated from field: string summary = 1;
+   */
+  summary: string;
+
+  /**
+   * At most 40 findings, the most important first. None when the blueprint is sound.
+   *
+   * @generated from field: repeated lgtm.v1.ArchitectureReviewFinding findings = 2;
+   */
+  findings: ArchitectureReviewFinding[];
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureReviewDraft.
+ * Use `create(ArchitectureReviewDraftSchema)` to create a new message.
+ */
+export declare const ArchitectureReviewDraftSchema: GenMessage<ArchitectureReviewDraft>;
+
+/**
+ * ArchitectureReview is a saved design review of one version of a blueprint.
+ *
+ * @generated from message lgtm.v1.ArchitectureReview
+ */
+export declare type ArchitectureReview = Message<"lgtm.v1.ArchitectureReview"> & {
+  /**
+   * The version that the review read: its graph identifier and its number.
+   *
+   * @generated from field: string blueprint_id = 1;
+   */
+  blueprintId: string;
+
+  /**
+   * @generated from field: uint32 version = 2;
+   */
+  version: number;
+
+  /**
+   * True when the blueprint has another newest version than the one that the review read.
+   *
+   * @generated from field: bool stale = 3;
+   */
+  stale: boolean;
+
+  /**
+   * @generated from field: string summary = 4;
+   */
+  summary: string;
+
+  /**
+   * @generated from field: repeated lgtm.v1.ArchitectureReviewFinding findings = 5;
+   */
+  findings: ArchitectureReviewFinding[];
+
+  /**
+   * @generated from field: google.protobuf.Timestamp created_at = 6;
+   */
+  createdAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: string job_id = 7;
+   */
+  jobId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureReview.
+ * Use `create(ArchitectureReviewSchema)` to create a new message.
+ */
+export declare const ArchitectureReviewSchema: GenMessage<ArchitectureReview>;
+
+/**
+ * @generated from message lgtm.v1.StartArchitectureReviewRequest
+ */
+export declare type StartArchitectureReviewRequest = Message<"lgtm.v1.StartArchitectureReviewRequest"> & {
+  /**
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+
+  /**
+   * A saved folder of the repository. Its client runs the dedicated agent, which reads the
+   * blueprint and its specification only and never the checkout.
+   *
+   * @generated from field: lgtm.v1.CheckoutRef checkout = 2;
+   */
+  checkout?: CheckoutRef | undefined;
+
+  /**
+   * The account of the agent, on the client of the checkout. Required.
+   *
+   * @generated from field: string harness = 3;
+   */
+  harness: string;
+
+  /**
+   * @generated from field: string sign_in_id = 4;
+   */
+  signInId: string;
+
+  /**
+   * @generated from field: string model_id = 5;
+   */
+  modelId: string;
+
+  /**
+   * @generated from field: string effort_id = 6;
+   */
+  effortId: string;
+
+  /**
+   * The version of the blueprint that the person sees. The call is refused when the blueprint has
+   * another newest version.
+   *
+   * @generated from field: uint32 version = 7;
+   */
+  version: number;
+};
+
+/**
+ * Describes the message lgtm.v1.StartArchitectureReviewRequest.
+ * Use `create(StartArchitectureReviewRequestSchema)` to create a new message.
+ */
+export declare const StartArchitectureReviewRequestSchema: GenMessage<StartArchitectureReviewRequest>;
+
+/**
+ * @generated from message lgtm.v1.StartArchitectureReviewResponse
+ */
+export declare type StartArchitectureReviewResponse = Message<"lgtm.v1.StartArchitectureReviewResponse"> & {
+  /**
+   * @generated from field: lgtm.v1.ArchitectureJob job = 1;
+   */
+  job?: ArchitectureJob | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.StartArchitectureReviewResponse.
+ * Use `create(StartArchitectureReviewResponseSchema)` to create a new message.
+ */
+export declare const StartArchitectureReviewResponseSchema: GenMessage<StartArchitectureReviewResponse>;
+
+/**
+ * @generated from message lgtm.v1.StartArchitectureBlueprintRequest
+ */
+export declare type StartArchitectureBlueprintRequest = Message<"lgtm.v1.StartArchitectureBlueprintRequest"> & {
+  /**
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+
+  /**
+   * A saved folder of the repository. Its client runs the dedicated agent, which reads the
+   * specification only and never the checkout.
+   *
+   * @generated from field: lgtm.v1.CheckoutRef checkout = 2;
+   */
+  checkout?: CheckoutRef | undefined;
+
+  /**
+   * The account of the agent, on the client of the checkout. Required.
+   *
+   * @generated from field: string harness = 3;
+   */
+  harness: string;
+
+  /**
+   * @generated from field: string sign_in_id = 4;
+   */
+  signInId: string;
+
+  /**
+   * @generated from field: string model_id = 5;
+   */
+  modelId: string;
+
+  /**
+   * @generated from field: string effort_id = 6;
+   */
+  effortId: string;
+
+  /**
+   * The specification of what to build, such as a product requirements document, at most 16,000
+   * bytes. Required for a first blueprint. Empty with a change, which keeps the specification of
+   * the newest version.
+   *
+   * @generated from field: string specification = 7;
+   */
+  specification: string;
+
+  /**
+   * The path in the checkout that the specification was read from. Empty for pasted text.
+   *
+   * @generated from field: string specification_path = 8;
+   */
+  specificationPath: string;
+
+  /**
+   * A change to the newest blueprint in plain words, at most 2,000 bytes. The agent redraws the
+   * blueprint with it, and the version before it stays for Undo.
+   *
+   * @generated from field: string change = 9;
+   */
+  change: string;
+};
+
+/**
+ * Describes the message lgtm.v1.StartArchitectureBlueprintRequest.
+ * Use `create(StartArchitectureBlueprintRequestSchema)` to create a new message.
+ */
+export declare const StartArchitectureBlueprintRequestSchema: GenMessage<StartArchitectureBlueprintRequest>;
+
+/**
+ * @generated from message lgtm.v1.StartArchitectureBlueprintResponse
+ */
+export declare type StartArchitectureBlueprintResponse = Message<"lgtm.v1.StartArchitectureBlueprintResponse"> & {
+  /**
+   * @generated from field: lgtm.v1.ArchitectureJob job = 1;
+   */
+  job?: ArchitectureJob | undefined;
+
+  /**
+   * True when a job was already running and the call started nothing.
+   *
+   * @generated from field: bool already_running = 2;
+   */
+  alreadyRunning: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.StartArchitectureBlueprintResponse.
+ * Use `create(StartArchitectureBlueprintResponseSchema)` to create a new message.
+ */
+export declare const StartArchitectureBlueprintResponseSchema: GenMessage<StartArchitectureBlueprintResponse>;
+
+/**
+ * @generated from message lgtm.v1.UndoArchitectureBlueprintRequest
+ */
+export declare type UndoArchitectureBlueprintRequest = Message<"lgtm.v1.UndoArchitectureBlueprintRequest"> & {
+  /**
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+};
+
+/**
+ * Describes the message lgtm.v1.UndoArchitectureBlueprintRequest.
+ * Use `create(UndoArchitectureBlueprintRequestSchema)` to create a new message.
+ */
+export declare const UndoArchitectureBlueprintRequestSchema: GenMessage<UndoArchitectureBlueprintRequest>;
+
+/**
+ * @generated from message lgtm.v1.UndoArchitectureBlueprintResponse
+ */
+export declare type UndoArchitectureBlueprintResponse = Message<"lgtm.v1.UndoArchitectureBlueprintResponse"> & {
+  /**
+   * The version that is the blueprint now.
+   *
+   * @generated from field: lgtm.v1.ArchitectureBlueprint blueprint = 1;
+   */
+  blueprint?: ArchitectureBlueprint | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.UndoArchitectureBlueprintResponse.
+ * Use `create(UndoArchitectureBlueprintResponseSchema)` to create a new message.
+ */
+export declare const UndoArchitectureBlueprintResponseSchema: GenMessage<UndoArchitectureBlueprintResponse>;
+
+/**
+ * @generated from message lgtm.v1.SetArchitectureMapForAgentsRequest
+ */
+export declare type SetArchitectureMapForAgentsRequest = Message<"lgtm.v1.SetArchitectureMapForAgentsRequest"> & {
+  /**
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+
+  /**
+   * @generated from field: bool on = 2;
+   */
+  on: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.SetArchitectureMapForAgentsRequest.
+ * Use `create(SetArchitectureMapForAgentsRequestSchema)` to create a new message.
+ */
+export declare const SetArchitectureMapForAgentsRequestSchema: GenMessage<SetArchitectureMapForAgentsRequest>;
+
+/**
+ * @generated from message lgtm.v1.SetArchitectureMapForAgentsResponse
+ */
+export declare type SetArchitectureMapForAgentsResponse = Message<"lgtm.v1.SetArchitectureMapForAgentsResponse"> & {
+};
+
+/**
+ * Describes the message lgtm.v1.SetArchitectureMapForAgentsResponse.
+ * Use `create(SetArchitectureMapForAgentsResponseSchema)` to create a new message.
+ */
+export declare const SetArchitectureMapForAgentsResponseSchema: GenMessage<SetArchitectureMapForAgentsResponse>;
 
 /**
  * @generated from message lgtm.v1.WatchArchitectureRequest
@@ -997,6 +1605,15 @@ export declare type StartArchitectureAnalysisRequest = Message<"lgtm.v1.StartArc
    * @generated from field: string effort_id = 8;
    */
   effortId: string;
+
+  /**
+   * True to run the agent's step again on the scan that the last incomplete job kept, without
+   * scanning the checkout again. The account fields are then required, and the checkout must be
+   * the one of that job. A repository without such a scan refuses the request.
+   *
+   * @generated from field: bool retry = 9;
+   */
+  retry: boolean;
 };
 
 /**
@@ -1197,6 +1814,46 @@ export declare type ArchitectureCard = Message<"lgtm.v1.ArchitectureCard"> & {
    * @generated from field: string process = 20;
    */
   process: string;
+
+  /**
+   * One sentence in developer terms: the mechanism, the protocol or the pattern. The page shows it
+   * in place of the summary when a person asks for technical detail. Empty when the agent wrote none.
+   *
+   * @generated from field: string technical = 21;
+   */
+  technical: string;
+
+  /**
+   * True when the item is planned in a blueprint and no code for it exists.
+   *
+   * @generated from field: bool planned = 22;
+   */
+  planned: boolean;
+
+  /**
+   * The note of a card that changed through a task: what changed on it and why the task needed
+   * it, as the dedicated agent wrote it and the server accepted it. Only the changed card itself
+   * carries a note. Empty without an accepted note; no other sentence takes its place.
+   *
+   * @generated from field: string change_note = 23;
+   */
+  changeNote: string;
+
+  /**
+   * The newest task that changed a file inside the item. An area that holds a changed card names
+   * the task and carries no note.
+   *
+   * @generated from field: string change_task_id = 24;
+   */
+  changeTaskId: string;
+
+  /**
+   * True for a package that the dedicated agent of its repository marked as an outside service.
+   * The label is then the plain name of the service. The server never infers it from a name.
+   *
+   * @generated from field: bool service = 25;
+   */
+  service: boolean;
 };
 
 /**
@@ -1491,6 +2148,13 @@ export declare type ArchitectureTourStop = Message<"lgtm.v1.ArchitectureTourStop
    * @generated from field: string note = 3;
    */
   note: string;
+
+  /**
+   * The correction of the person that changed this stop. Empty when no correction changed it.
+   *
+   * @generated from field: string correction_id = 4;
+   */
+  correctionId: string;
 };
 
 /**
@@ -1557,6 +2221,13 @@ export declare type ArchitectureFlowStep = Message<"lgtm.v1.ArchitectureFlowStep
    * @generated from field: string process = 8;
    */
   process: string;
+
+  /**
+   * The correction of the person that changed this step. Empty when no correction changed it.
+   *
+   * @generated from field: string correction_id = 9;
+   */
+  correctionId: string;
 };
 
 /**
@@ -1597,6 +2268,20 @@ export declare type ArchitectureFlow = Message<"lgtm.v1.ArchitectureFlow"> & {
    * @generated from field: string origin = 5;
    */
   origin: string;
+
+  /**
+   * For a flow that a person saved, the correction that keeps it.
+   *
+   * @generated from field: string correction_id = 6;
+   */
+  correctionId: string;
+
+  /**
+   * For a flow that a person saved, how many of its steps point at code that is gone. They are left out.
+   *
+   * @generated from field: uint32 dropped_steps = 7;
+   */
+  droppedSteps: number;
 };
 
 /**
@@ -1674,6 +2359,23 @@ export declare type ArchitectureScreen = Message<"lgtm.v1.ArchitectureScreen"> &
    * @generated from field: string path = 4;
    */
   path: string;
+
+  /**
+   * A short walkthrough of what lies behind the screen: the screen, the first request that it
+   * makes, the code that answers the request, and the data or outside service where the request
+   * ends. Each step carries the evidence of its connection. Absent when the scan observed no
+   * connection that leaves the screen.
+   *
+   * @generated from field: lgtm.v1.ArchitectureFlow walkthrough = 5;
+   */
+  walkthrough?: ArchitectureFlow | undefined;
+
+  /**
+   * Everything behind the screen that observed connections reach, nearest first, at most 40 items.
+   *
+   * @generated from field: repeated string behind = 6;
+   */
+  behind: string[];
 };
 
 /**
@@ -1729,6 +2431,21 @@ export declare type ArchitectureFinding = Message<"lgtm.v1.ArchitectureFinding">
    * @generated from field: repeated lgtm.v1.ArchitectureEvidence evidence = 7;
    */
   evidence: ArchitectureEvidence[];
+
+  /**
+   * True when the person marked the finding as not a problem. A dismissed finding is listed apart
+   * and counts nowhere.
+   *
+   * @generated from field: bool dismissed = 8;
+   */
+  dismissed: boolean;
+
+  /**
+   * The correction that dismissed the finding. Removing it brings the finding back.
+   *
+   * @generated from field: string dismissal_id = 9;
+   */
+  dismissalId: string;
 };
 
 /**
@@ -1738,7 +2455,8 @@ export declare type ArchitectureFinding = Message<"lgtm.v1.ArchitectureFinding">
 export declare const ArchitectureFindingSchema: GenMessage<ArchitectureFinding>;
 
 /**
- * ArchitectureChange is one file that changed since the previous graph or since the last commit.
+ * ArchitectureChange is one file that changed since the previous graph or since the last commit,
+ * or one route whose handler a task's commit changed.
  *
  * @generated from message lgtm.v1.ArchitectureChange
  */
@@ -1749,6 +2467,8 @@ export declare type ArchitectureChange = Message<"lgtm.v1.ArchitectureChange"> &
   itemId: string;
 
   /**
+   * The file. For a route, the file of its handler.
+   *
    * @generated from field: string path = 2;
    */
   path: string;
@@ -1766,6 +2486,31 @@ export declare type ArchitectureChange = Message<"lgtm.v1.ArchitectureChange"> &
    * @generated from field: string area_id = 4;
    */
   areaId: string;
+
+  /**
+   * The task of a team whose recorded commit touched the file between the two scans. Empty when
+   * no task explains the change, such as an uncommitted file.
+   *
+   * @generated from field: string task_id = 5;
+   */
+  taskId: string;
+
+  /**
+   * The note of the changed card that the dedicated agent wrote and the server accepted: what
+   * changed on it and why the task needed it. Empty without an accepted note.
+   *
+   * @generated from field: string note = 6;
+   */
+  note: string;
+
+  /**
+   * The route, written as its method and address, when the change is a route; item_id then names
+   * the route. A route is listed only when the newest commit of a task that touched its file
+   * changed the lines of its handler. Empty for a file.
+   *
+   * @generated from field: string route = 7;
+   */
+  route: string;
 };
 
 /**
@@ -1773,6 +2518,69 @@ export declare type ArchitectureChange = Message<"lgtm.v1.ArchitectureChange"> &
  * Use `create(ArchitectureChangeSchema)` to create a new message.
  */
 export declare const ArchitectureChangeSchema: GenMessage<ArchitectureChange>;
+
+/**
+ * ArchitectureWork is one task of a team that explains recent changes. Its words come from the
+ * task's own record on the Board, never from the agent of the map.
+ *
+ * @generated from message lgtm.v1.ArchitectureWork
+ */
+export declare type ArchitectureWork = Message<"lgtm.v1.ArchitectureWork"> & {
+  /**
+   * @generated from field: string task_id = 1;
+   */
+  taskId: string;
+
+  /**
+   * The task's label within its project, such as 3.2.
+   *
+   * @generated from field: string label = 2;
+   */
+  label: string;
+
+  /**
+   * The task's title.
+   *
+   * @generated from field: string title = 3;
+   */
+  title: string;
+
+  /**
+   * What the person asked for, in the person's own words, shortened to one sentence: the brief of
+   * a task that the person added on the Board. Empty when nobody asked, such as for a task that a
+   * lead planned; the sprint goal is the lead's words and never appears here.
+   *
+   * @generated from field: string asked = 4;
+   */
+  asked: string;
+
+  /**
+   * What was done: the first sentence of the task's last summary.
+   *
+   * @generated from field: string done = 5;
+   */
+  done: string;
+
+  /**
+   * The task's commits between the two scans, newest first.
+   *
+   * @generated from field: repeated string commits = 6;
+   */
+  commits: string[];
+
+  /**
+   * How many recent changes the task explains.
+   *
+   * @generated from field: uint32 changes = 7;
+   */
+  changes: number;
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureWork.
+ * Use `create(ArchitectureWorkSchema)` to create a new message.
+ */
+export declare const ArchitectureWorkSchema: GenMessage<ArchitectureWork>;
 
 /**
  * ArchitectureCorrection is one correction of the person. It belongs to the repository and applies
@@ -1829,6 +2637,50 @@ export declare type ArchitectureCorrection = Message<"lgtm.v1.ArchitectureCorrec
    * @generated from field: bool applied = 9;
    */
   applied: boolean;
+
+  /**
+   * The steps of a saved flow, from 2 to 24.
+   *
+   * @generated from field: repeated lgtm.v1.ArchitectureSavedStep steps = 10;
+   */
+  steps: ArchitectureSavedStep[];
+
+  /**
+   * What the item offered when the person wrote a rename, a description or a note of a file or a
+   * route: the hash of its exports and routes, or of the route itself. The server sets it.
+   *
+   * @generated from field: string signature = 11;
+   */
+  signature: string;
+
+  /**
+   * True when the item changed what it offers since the correction was written, so the person may
+   * want to check that the correction still fits. The correction stays applied.
+   *
+   * @generated from field: bool needs_review = 12;
+   */
+  needsReview: boolean;
+
+  /**
+   * The flow of a changed step.
+   *
+   * @generated from field: string flow_id = 13;
+   */
+  flowId: string;
+
+  /**
+   * The position from zero of a changed step of a flow or of a changed stop of the tour.
+   *
+   * @generated from field: uint32 step = 14;
+   */
+  step: number;
+
+  /**
+   * The title of a changed stop of the tour. One line of at most 120 bytes.
+   *
+   * @generated from field: string title = 15;
+   */
+  title: string;
 };
 
 /**
@@ -1836,6 +2688,31 @@ export declare type ArchitectureCorrection = Message<"lgtm.v1.ArchitectureCorrec
  * Use `create(ArchitectureCorrectionSchema)` to create a new message.
  */
 export declare const ArchitectureCorrectionSchema: GenMessage<ArchitectureCorrection>;
+
+/**
+ * ArchitectureSavedStep is one step of a flow that a person saved.
+ *
+ * @generated from message lgtm.v1.ArchitectureSavedStep
+ */
+export declare type ArchitectureSavedStep = Message<"lgtm.v1.ArchitectureSavedStep"> & {
+  /**
+   * @generated from field: string item_id = 1;
+   */
+  itemId: string;
+
+  /**
+   * What happens at this step. At most 400 bytes.
+   *
+   * @generated from field: string note = 2;
+   */
+  note: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureSavedStep.
+ * Use `create(ArchitectureSavedStepSchema)` to create a new message.
+ */
+export declare const ArchitectureSavedStepSchema: GenMessage<ArchitectureSavedStep>;
 
 /**
  * ArchitectureGraph is what a saved graph says about the whole repository.
@@ -1891,6 +2768,20 @@ export declare type ArchitectureGraph = Message<"lgtm.v1.ArchitectureGraph"> & {
    * @generated from field: repeated lgtm.v1.ArchitectureProcess processes = 9;
    */
   processes: ArchitectureProcess[];
+
+  /**
+   * What each health check read and how many findings it raised, in the order of the checks.
+   *
+   * @generated from field: repeated lgtm.v1.ArchitectureHealthCheck checks = 10;
+   */
+  checks: ArchitectureHealthCheck[];
+
+  /**
+   * The tasks that explain recent changes, the task of the newest commit first. At most 50.
+   *
+   * @generated from field: repeated lgtm.v1.ArchitectureWork recent_work = 11;
+   */
+  recentWork: ArchitectureWork[];
 };
 
 /**
@@ -1898,6 +2789,45 @@ export declare type ArchitectureGraph = Message<"lgtm.v1.ArchitectureGraph"> & {
  * Use `create(ArchitectureGraphSchema)` to create a new message.
  */
 export declare const ArchitectureGraphSchema: GenMessage<ArchitectureGraph>;
+
+/**
+ * ArchitectureHealthCheck says how much one health check had to look at.
+ *
+ * @generated from message lgtm.v1.ArchitectureHealthCheck
+ */
+export declare type ArchitectureHealthCheck = Message<"lgtm.v1.ArchitectureHealthCheck"> & {
+  /**
+   * The kind of the findings that the check raises, such as `large_file`.
+   *
+   * @generated from field: string kind = 1;
+   */
+  kind: string;
+
+  /**
+   * How many things the check read, and what they are: `files`, `imports`, `calls`, `endpoints` or `connections`.
+   *
+   * @generated from field: uint32 checked = 2;
+   */
+  checked: number;
+
+  /**
+   * @generated from field: string unit = 3;
+   */
+  unit: string;
+
+  /**
+   * The findings of the check that are not dismissed.
+   *
+   * @generated from field: uint32 found = 4;
+   */
+  found: number;
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureHealthCheck.
+ * Use `create(ArchitectureHealthCheckSchema)` to create a new message.
+ */
+export declare const ArchitectureHealthCheckSchema: GenMessage<ArchitectureHealthCheck>;
 
 /**
  * ArchitectureProcess is one program of the repository that runs on its own.
@@ -1990,6 +2920,16 @@ export declare type GetArchitectureBoardRequest = Message<"lgtm.v1.GetArchitectu
    * @generated from field: repeated lgtm.v1.ArchitectureStatus hidden_statuses = 5;
    */
   hiddenStatuses: ArchitectureStatus[];
+
+  /**
+   * A focused board: when set, the board holds exactly these items, in this order, and the
+   * connections among them, such as the items of an answer or the steps behind a screen. item_id
+   * and page are then ignored. At most 48 items; references that the graph does not hold are
+   * left out.
+   *
+   * @generated from field: repeated string item_ids = 6;
+   */
+  itemIds: string[];
 };
 
 /**
@@ -2174,6 +3114,14 @@ export declare type ArchitectureItem = Message<"lgtm.v1.ArchitectureItem"> & {
    * @generated from field: string described_by = 17;
    */
   describedBy: string;
+
+  /**
+   * True when the item changed what it offers, such as the exports or the routes of a file, since the
+   * agent wrote its description. The description is shown until the agent writes a new one.
+   *
+   * @generated from field: bool description_outdated = 18;
+   */
+  descriptionOutdated: boolean;
 };
 
 /**
@@ -2607,6 +3555,52 @@ export declare type AskArchitectureResponse = Message<"lgtm.v1.AskArchitectureRe
 export declare const AskArchitectureResponseSchema: GenMessage<AskArchitectureResponse>;
 
 /**
+ * ArchitectureExportContents names what an exported page holds besides the areas, the search and
+ * the tour. The HTML format reads every part. The JSON format reads only recent_work, and holds the
+ * flows, the notes and the findings in any case. A part without data stays out even when it is chosen.
+ *
+ * @generated from message lgtm.v1.ArchitectureExportContents
+ */
+export declare type ArchitectureExportContents = Message<"lgtm.v1.ArchitectureExportContents"> & {
+  /**
+   * The flows and the walkthroughs of the screens.
+   *
+   * @generated from field: bool flows = 1;
+   */
+  flows: boolean;
+
+  /**
+   * The notes that people wrote on items.
+   *
+   * @generated from field: bool notes = 2;
+   */
+  notes: boolean;
+
+  /**
+   * The files that changed in recent commits, grouped under the tasks of the teams that explain
+   * them, with the change note of each card. Without it, the file names no task: no identifier,
+   * label, title, sentence or commit of one. The sentences of a task that hold a path of the
+   * computer, a link, a long span of code, or a pasted line of source or of a chat stay out.
+   *
+   * @generated from field: bool recent_work = 3;
+   */
+  recentWork: boolean;
+
+  /**
+   * The open health findings.
+   *
+   * @generated from field: bool health = 4;
+   */
+  health: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureExportContents.
+ * Use `create(ArchitectureExportContentsSchema)` to create a new message.
+ */
+export declare const ArchitectureExportContentsSchema: GenMessage<ArchitectureExportContents>;
+
+/**
  * @generated from message lgtm.v1.ExportArchitectureRequest
  */
 export declare type ExportArchitectureRequest = Message<"lgtm.v1.ExportArchitectureRequest"> & {
@@ -2619,6 +3613,13 @@ export declare type ExportArchitectureRequest = Message<"lgtm.v1.ExportArchitect
    * @generated from field: lgtm.v1.ArchitectureExportFormat format = 2;
    */
   format: ArchitectureExportFormat;
+
+  /**
+   * What a page or a JSON file holds. Absent means none of the optional parts.
+   *
+   * @generated from field: lgtm.v1.ArchitectureExportContents contents = 3;
+   */
+  contents?: ArchitectureExportContents | undefined;
 };
 
 /**
@@ -2723,6 +3724,13 @@ export declare type ArchitecturePlanArea = Message<"lgtm.v1.ArchitecturePlanArea
    * @generated from field: repeated string exclude = 9;
    */
   exclude: string[];
+
+  /**
+   * One sentence in developer terms beside the plain summary. May be empty.
+   *
+   * @generated from field: string technical = 10;
+   */
+  technical: string;
 };
 
 /**
@@ -2858,6 +3866,13 @@ export declare type ArchitecturePlanDescription = Message<"lgtm.v1.ArchitectureP
    * @generated from field: string summary = 3;
    */
   summary: string;
+
+  /**
+   * One sentence in developer terms beside the plain summary. May be empty.
+   *
+   * @generated from field: string technical = 4;
+   */
+  technical: string;
 };
 
 /**
@@ -2934,6 +3949,263 @@ export declare type ArchitecturePlan = Message<"lgtm.v1.ArchitecturePlan"> & {
  * Use `create(ArchitecturePlanSchema)` to create a new message.
  */
 export declare const ArchitecturePlanSchema: GenMessage<ArchitecturePlan>;
+
+/**
+ * GetArchitectureSystemRequest names the repositories that a person chose to view together.
+ *
+ * @generated from message lgtm.v1.GetArchitectureSystemRequest
+ */
+export declare type GetArchitectureSystemRequest = Message<"lgtm.v1.GetArchitectureSystemRequest"> & {
+  /**
+   * Two to eight distinct repositories. The first is the repository whose page asks.
+   *
+   * @generated from field: repeated string repository_ids = 1;
+   */
+  repositoryIds: string[];
+};
+
+/**
+ * Describes the message lgtm.v1.GetArchitectureSystemRequest.
+ * Use `create(GetArchitectureSystemRequestSchema)` to create a new message.
+ */
+export declare const GetArchitectureSystemRequestSchema: GenMessage<GetArchitectureSystemRequest>;
+
+/**
+ * ArchitectureSystemPart is one repository of a combined view.
+ *
+ * @generated from message lgtm.v1.ArchitectureSystemPart
+ */
+export declare type ArchitectureSystemPart = Message<"lgtm.v1.ArchitectureSystemPart"> & {
+  /**
+   * @generated from field: string repository_id = 1;
+   */
+  repositoryId: string;
+
+  /**
+   * The name of the repository.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * The system view of the repository's newest saved graph. Unset when the repository is missing.
+   *
+   * @generated from field: lgtm.v1.ArchitectureBoard board = 3;
+   */
+  board?: ArchitectureBoard | undefined;
+
+  /**
+   * True when the repository has no saved graph. The view starts no analysis for it.
+   *
+   * @generated from field: bool missing = 4;
+   */
+  missing: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureSystemPart.
+ * Use `create(ArchitectureSystemPartSchema)` to create a new message.
+ */
+export declare const ArchitectureSystemPartSchema: GenMessage<ArchitectureSystemPart>;
+
+/**
+ * ArchitectureSystemCall is one call of a repository that another repository answers. A web request
+ * meets an endpoint by the matching rule of a single repository. A remote procedure call meets a
+ * handler only when both name the same full procedure, such as /shop.v1.OrderService/PlaceOrder.
+ *
+ * @generated from message lgtm.v1.ArchitectureSystemCall
+ */
+export declare type ArchitectureSystemCall = Message<"lgtm.v1.ArchitectureSystemCall"> & {
+  /**
+   * The file and the line of the call in the calling repository.
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: uint32 line = 2;
+   */
+  line: number;
+
+  /**
+   * The method and the address as the source writes them. The method is empty for a remote call.
+   *
+   * @generated from field: string method = 3;
+   */
+  method: string;
+
+  /**
+   * @generated from field: string address = 4;
+   */
+  address: string;
+
+  /**
+   * The endpoint item in the graph of the answering repository, such as `e:POST /orders`.
+   *
+   * @generated from field: string endpoint = 5;
+   */
+  endpoint: string;
+
+  /**
+   * How the addresses met, in lower case: exact, pattern or name. A remote procedure call meets
+   * its handler only exactly.
+   *
+   * @generated from field: string match = 6;
+   */
+  match: string;
+
+  /**
+   * The full name of the remote procedure, such as /shop.v1.OrderService/PlaceOrder. Empty for a
+   * web request.
+   *
+   * @generated from field: string procedure = 7;
+   */
+  procedure: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureSystemCall.
+ * Use `create(ArchitectureSystemCallSchema)` to create a new message.
+ */
+export declare const ArchitectureSystemCallSchema: GenMessage<ArchitectureSystemCall>;
+
+/**
+ * ArchitectureSystemLink is one arrow between the system views of two repositories. It gathers
+ * every call of one kind from one card of the calling repository to one card of the answering
+ * repository.
+ *
+ * @generated from message lgtm.v1.ArchitectureSystemLink
+ */
+export declare type ArchitectureSystemLink = Message<"lgtm.v1.ArchitectureSystemLink"> & {
+  /**
+   * @generated from field: string from_repository_id = 1;
+   */
+  fromRepositoryId: string;
+
+  /**
+   * A card of the calling repository's system view.
+   *
+   * @generated from field: string from = 2;
+   */
+  from: string;
+
+  /**
+   * @generated from field: string to_repository_id = 3;
+   */
+  toRepositoryId: string;
+
+  /**
+   * A card of the answering repository's system view, or the endpoint itself when it belongs to
+   * no area.
+   *
+   * @generated from field: string to = 4;
+   */
+  to: string;
+
+  /**
+   * Always ARCHITECTURE_BASIS_INFERRED: no scan observed a connection between two repositories.
+   *
+   * @generated from field: lgtm.v1.ArchitectureBasis basis = 5;
+   */
+  basis: ArchitectureBasis;
+
+  /**
+   * The method and the address of the first web request, such as POST /orders, or the short name
+   * of the procedure, such as OrderService.PlaceOrder.
+   *
+   * @generated from field: string label = 6;
+   */
+  label: string;
+
+  /**
+   * The number of calls.
+   *
+   * @generated from field: uint32 connections = 7;
+   */
+  connections: number;
+
+  /**
+   * The calls, at most 20.
+   *
+   * @generated from field: repeated lgtm.v1.ArchitectureSystemCall calls = 8;
+   */
+  calls: ArchitectureSystemCall[];
+
+  /**
+   * ARCHITECTURE_LINK_KIND_HTTP for web requests, or ARCHITECTURE_LINK_KIND_RPC for remote
+   * procedure calls.
+   *
+   * @generated from field: lgtm.v1.ArchitectureLinkKind kind = 9;
+   */
+  kind: ArchitectureLinkKind;
+
+  /**
+   * The deployable part of the calling repository that sends the calls: a card of its system view
+   * that is an area of the kind interface, service or worker, or an area of no kind whose files run
+   * in one process. It is the card `from` when that card is such an area, or else the one such area
+   * of the process of the calls. Empty when neither names one deployable part.
+   *
+   * @generated from field: string from_part = 10;
+   */
+  fromPart: string;
+
+  /**
+   * The deployable part of the answering repository that answers the calls, by the same rule, from
+   * the card `to` and the process of the endpoint.
+   *
+   * @generated from field: string to_part = 11;
+   */
+  toPart: string;
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureSystemLink.
+ * Use `create(ArchitectureSystemLinkSchema)` to create a new message.
+ */
+export declare const ArchitectureSystemLinkSchema: GenMessage<ArchitectureSystemLink>;
+
+/**
+ * ArchitectureSystem is the combined view of several repositories.
+ *
+ * @generated from message lgtm.v1.ArchitectureSystem
+ */
+export declare type ArchitectureSystem = Message<"lgtm.v1.ArchitectureSystem"> & {
+  /**
+   * One part for each repository, in the order of the request.
+   *
+   * @generated from field: repeated lgtm.v1.ArchitectureSystemPart parts = 1;
+   */
+  parts: ArchitectureSystemPart[];
+
+  /**
+   * @generated from field: repeated lgtm.v1.ArchitectureSystemLink links = 2;
+   */
+  links: ArchitectureSystemLink[];
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureSystem.
+ * Use `create(ArchitectureSystemSchema)` to create a new message.
+ */
+export declare const ArchitectureSystemSchema: GenMessage<ArchitectureSystem>;
+
+/**
+ * @generated from message lgtm.v1.GetArchitectureSystemResponse
+ */
+export declare type GetArchitectureSystemResponse = Message<"lgtm.v1.GetArchitectureSystemResponse"> & {
+  /**
+   * @generated from field: lgtm.v1.ArchitectureSystem system = 1;
+   */
+  system?: ArchitectureSystem | undefined;
+};
+
+/**
+ * Describes the message lgtm.v1.GetArchitectureSystemResponse.
+ * Use `create(GetArchitectureSystemResponseSchema)` to create a new message.
+ */
+export declare const GetArchitectureSystemResponseSchema: GenMessage<GetArchitectureSystemResponse>;
 
 /**
  * ArchitectureJobState is where a job stands.
@@ -3018,12 +4290,72 @@ export enum ArchitectureJobStage {
    * @generated from enum value: ARCHITECTURE_JOB_STAGE_BUILDING = 4;
    */
   BUILDING = 4,
+
+  /**
+   * The graph is saved with the accepted boundaries, and the dedicated agent names and describes
+   * the files and routes in bounded batches. The graph can be read during this step.
+   *
+   * @generated from enum value: ARCHITECTURE_JOB_STAGE_DESCRIBING = 5;
+   */
+  DESCRIBING = 5,
 }
 
 /**
  * Describes the enum lgtm.v1.ArchitectureJobStage.
  */
 export declare const ArchitectureJobStageSchema: GenEnum<ArchitectureJobStage>;
+
+/**
+ * ArchitectureAnalysis says how far the dedicated agent got with a graph. A graph that the scan
+ * alone drew is never complete.
+ *
+ * @generated from enum lgtm.v1.ArchitectureAnalysis
+ */
+export enum ArchitectureAnalysis {
+  /**
+   * A graph saved before this field existed. Its agent_reviewed field says whether an agent chose
+   * its boundaries.
+   *
+   * @generated from enum value: ARCHITECTURE_ANALYSIS_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The agent's boundaries were accepted, and every mapped source file and route has a plain name
+   * and a description that the server accepted.
+   *
+   * @generated from enum value: ARCHITECTURE_ANALYSIS_COMPLETE = 1;
+   */
+  COMPLETE = 1,
+
+  /**
+   * The agent's boundaries were accepted, and some mapped source files or routes still lack a
+   * description. The counts on the graph say how many.
+   *
+   * @generated from enum value: ARCHITECTURE_ANALYSIS_PARTIAL = 2;
+   */
+  PARTIAL = 2,
+
+  /**
+   * The agent gave no accepted boundaries, so the boundaries follow the folders. The sentence on
+   * the graph says why.
+   *
+   * @generated from enum value: ARCHITECTURE_ANALYSIS_FOLDERS = 3;
+   */
+  FOLDERS = 3,
+
+  /**
+   * The person asked for a scan without the agent. The boundaries follow the folders.
+   *
+   * @generated from enum value: ARCHITECTURE_ANALYSIS_SCAN_ONLY = 4;
+   */
+  SCAN_ONLY = 4,
+}
+
+/**
+ * Describes the enum lgtm.v1.ArchitectureAnalysis.
+ */
+export declare const ArchitectureAnalysisSchema: GenEnum<ArchitectureAnalysis>;
 
 /**
  * ArchitectureFailureKind is why a job failed.
@@ -3457,6 +4789,59 @@ export enum ArchitectureBasis {
 export declare const ArchitectureBasisSchema: GenEnum<ArchitectureBasis>;
 
 /**
+ * ArchitectureReviewFindingKind is what a finding of a design review says about a blueprint.
+ *
+ * @generated from enum lgtm.v1.ArchitectureReviewFindingKind
+ */
+export enum ArchitectureReviewFindingKind {
+  /**
+   * @generated from enum value: ARCHITECTURE_REVIEW_FINDING_KIND_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * A responsibility that the specification needs and that no planned part holds.
+   *
+   * @generated from enum value: ARCHITECTURE_REVIEW_FINDING_KIND_MISSING_PART = 1;
+   */
+  MISSING_PART = 1,
+
+  /**
+   * A planned part whose responsibility is vague or overlaps another part.
+   *
+   * @generated from enum value: ARCHITECTURE_REVIEW_FINDING_KIND_UNCLEAR_RESPONSIBILITY = 2;
+   */
+  UNCLEAR_RESPONSIBILITY = 2,
+
+  /**
+   * A planned link, or a missing one, that couples two parts too tightly or fails as one point.
+   *
+   * @generated from enum value: ARCHITECTURE_REVIEW_FINDING_KIND_RISKY_DEPENDENCY = 3;
+   */
+  RISKY_DEPENDENCY = 3,
+
+  /**
+   * A requirement of the specification that the blueprint does not meet.
+   *
+   * @generated from enum value: ARCHITECTURE_REVIEW_FINDING_KIND_SPECIFICATION_GAP = 4;
+   */
+  SPECIFICATION_GAP = 4,
+
+  /**
+   * A question about a planned part that the specification leaves open and that must be settled
+   * before the part is built.
+   *
+   * @generated from enum value: ARCHITECTURE_REVIEW_FINDING_KIND_OPEN_QUESTION = 5;
+   */
+  OPEN_QUESTION = 5,
+}
+
+/**
+ * Describes the enum lgtm.v1.ArchitectureReviewFindingKind.
+ */
+export declare const ArchitectureReviewFindingKindSchema: GenEnum<ArchitectureReviewFindingKind>;
+
+/**
  * ArchitectureCorrectionKind is what a correction changes.
  *
  * @generated from enum lgtm.v1.ArchitectureCorrectionKind
@@ -3515,6 +4900,44 @@ export enum ArchitectureCorrectionKind {
    * @generated from enum value: ARCHITECTURE_CORRECTION_KIND_NOTE = 7;
    */
   NOTE = 7,
+
+  /**
+   * Mark a finding as not a problem. item_id is an item that the finding names, and the text is the
+   * id of the finding. The server keeps the id with a sign of what the finding says, so the finding
+   * stays apart after every rebuild and returns when the same check finds something new about it.
+   *
+   * @generated from enum value: ARCHITECTURE_CORRECTION_KIND_DISMISS = 8;
+   */
+  DISMISS = 8,
+
+  /**
+   * A flow that the person saved from a traced path or a walkthrough answer. item_id is its first
+   * step, text is its title, and steps hold its items in order with their notes. Each build draws
+   * it again, and a step whose code is gone is left out.
+   *
+   * @generated from enum value: ARCHITECTURE_CORRECTION_KIND_SAVE_FLOW = 9;
+   */
+  SAVE_FLOW = 9,
+
+  /**
+   * Change one step of a flow of the agent, a traced flow or the walkthrough of a screen. flow_id
+   * names the flow and step the position of the step from zero. item_id is the item that the step
+   * showed when the person wrote the correction, to_item_id is the item that the step shows instead,
+   * and text is the note of the step. Each build finds the step again by its position and its item,
+   * or by its item alone when the flow holds it once. A step that is gone leaves the correction
+   * listed and not applied. A flow that a person saved changes by saving its correction again.
+   *
+   * @generated from enum value: ARCHITECTURE_CORRECTION_KIND_EDIT_FLOW_STEP = 10;
+   */
+  EDIT_FLOW_STEP = 10,
+
+  /**
+   * Change one stop of the tour. item_id is the item of the stop, step its position from zero,
+   * title its title and text its note. Each build finds the stop as a step of a flow is found.
+   *
+   * @generated from enum value: ARCHITECTURE_CORRECTION_KIND_EDIT_TOUR_STOP = 11;
+   */
+  EDIT_TOUR_STOP = 11,
 }
 
 /**
@@ -3546,6 +4969,16 @@ export enum ArchitectureExportFormat {
    * @generated from enum value: ARCHITECTURE_EXPORT_FORMAT_MARKDOWN = 2;
    */
   MARKDOWN = 2,
+
+  /**
+   * One self-contained page that opens in any browser without a network. It shows the system
+   * view, the boards inside each area, search over labels and summaries, and the tour. It holds
+   * repository-relative paths, and never a client name, a checkout path, the line text of a source
+   * file, or a file that the scan treats as private.
+   *
+   * @generated from enum value: ARCHITECTURE_EXPORT_FORMAT_HTML = 3;
+   */
+  HTML = 3,
 }
 
 /**
@@ -3704,6 +5137,64 @@ export declare const ArchitectureService: GenService<{
     methodKind: "server_streaming";
     input: typeof ExportArchitectureRequestSchema;
     output: typeof ExportArchitectureResponseSchema;
+  },
+  /**
+   * Lets the leads and builders of the repository's teams read its newest saved map, or stops them.
+   *
+   * @generated from rpc lgtm.v1.ArchitectureService.SetArchitectureMapForAgents
+   */
+  setArchitectureMapForAgents: {
+    methodKind: "unary";
+    input: typeof SetArchitectureMapForAgentsRequestSchema;
+    output: typeof SetArchitectureMapForAgentsResponseSchema;
+  },
+  /**
+   * GetArchitectureSystem shows the newest saved graphs of several repositories side by side, for a
+   * person who chose them. It reads only: it analyses nothing, writes nothing into any graph, and
+   * names a repository without a saved graph as missing. A link between two repositories is
+   * computed at read time from the two graphs, and is always inferred.
+   *
+   * @generated from rpc lgtm.v1.ArchitectureService.GetArchitectureSystem
+   */
+  getArchitectureSystem: {
+    methodKind: "unary";
+    input: typeof GetArchitectureSystemRequestSchema;
+    output: typeof GetArchitectureSystemResponseSchema;
+  },
+  /**
+   * StartArchitectureBlueprint starts the one job of a repository that plans a blueprint from a
+   * specification, or redraws the newest blueprint with a change. It never scans the checkout.
+   * While a job runs, the call returns that job and starts nothing.
+   *
+   * @generated from rpc lgtm.v1.ArchitectureService.StartArchitectureBlueprint
+   */
+  startArchitectureBlueprint: {
+    methodKind: "unary";
+    input: typeof StartArchitectureBlueprintRequestSchema;
+    output: typeof StartArchitectureBlueprintResponseSchema;
+  },
+  /**
+   * UndoArchitectureBlueprint removes the newest version of the blueprint, so that the version
+   * before it is the blueprint again. A blueprint with one version refuses the call.
+   *
+   * @generated from rpc lgtm.v1.ArchitectureService.UndoArchitectureBlueprint
+   */
+  undoArchitectureBlueprint: {
+    methodKind: "unary";
+    input: typeof UndoArchitectureBlueprintRequestSchema;
+    output: typeof UndoArchitectureBlueprintResponseSchema;
+  },
+  /**
+   * StartArchitectureReview starts the one job of a repository that reviews the newest version of
+   * its blueprint. The agent reads that version and its specification, never the checkout. While
+   * another job runs, the call is refused.
+   *
+   * @generated from rpc lgtm.v1.ArchitectureService.StartArchitectureReview
+   */
+  startArchitectureReview: {
+    methodKind: "unary";
+    input: typeof StartArchitectureReviewRequestSchema;
+    output: typeof StartArchitectureReviewResponseSchema;
   },
 }>;
 

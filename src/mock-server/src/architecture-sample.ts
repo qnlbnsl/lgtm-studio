@@ -5,6 +5,9 @@
 // its rows and approves the import. The model has nested areas, an area large enough to be grouped
 // into folders, a generated area of several hundred files, stores, externals, every status, four
 // flows and seven findings. `fieldnotesModel` is a small unrelated program with one process.
+// `noticesModel` is a small service of its own repository that answers the one request of Dockside
+// that no endpoint of Dockside answers, and handles the one remote procedure that Dockside calls
+// through its copy of the Notices contract, so that a combined view of the two has links to draw.
 //
 // Nothing here describes a real repository.
 import { ArchitectureAreaKind as AreaKind, ArchitectureLinkKind as LinkKind, ArchitectureStatus as Status } from '@lgtm/api/architecture';
@@ -32,6 +35,7 @@ export function docksideModel(): GraphModel {
   // ---- the website ----------------------------------------------------------------------------
   b.area('web', '', 'Website', AreaKind.INTERFACE, 'The screens that the shop team uses in a browser.', {
     process: 'web', path: 'web', entry: true,
+    technical: 'A Preact single-page application built with Vite that renders every route in the browser and calls the server over fetch with JSON.',
     details: 'The website is one page that draws every screen itself.\n\nIt keeps no state of its own beyond what the server returned. Every change goes through the calls in “Calls to the server”.',
   });
   b.file('web', 'web/src/main.tsx', 'Website start', 'Starts the website and draws the router.', 38, { entry: true });
@@ -71,6 +75,9 @@ export function docksideModel(): GraphModel {
   b.file('web.session', 'web/src/screens/sign-in.tsx', 'Sign-in screen', 'Asks for the work account and signs the person in.', 84, { entry: true });
   b.symbol('web/src/screens/sign-in.tsx', 'SignIn', 'component', 11, 'The sign-in form.');
   b.symbol('web/src/screens/sign-in.tsx', 'onSubmit', 'function', 39, 'Sends the sign-in.');
+  // A static screen: it draws pieces of the kit and makes no request, so it has no walkthrough.
+  b.file('web.session', 'web/src/screens/help.tsx', 'Help screen', 'Explains how an import is checked, with the pages of the guide.', 52, { entry: true });
+  b.symbol('web/src/screens/help.tsx', 'Help', 'component', 8, 'The pages of the guide.');
   b.file('web.session', 'web/src/state/session.ts', 'Session state', 'Remembers who is signed in.', 46);
   b.symbol('web/src/state/session.ts', 'sessionStore', 'constant', 7, 'The signed-in person.');
   b.symbol('web/src/state/session.ts', 'requireSession', 'function', 22, 'Sends a person without a session to the sign-in screen.');
@@ -111,6 +118,8 @@ export function docksideModel(): GraphModel {
     if (name !== 'confetti') imports('web/src/ui/index.ts', path, 3 + at);
   }
   for (const screen of ['import-review', 'import-list', 'import-upload', 'product-list', 'product-detail', 'sign-in']) imports(`web/src/screens/${screen}.tsx`, 'web/src/ui/index.ts', 3);
+  imports('web/src/screens/help.tsx', 'web/src/ui/layout/page.tsx', 2);
+  imports('web/src/screens/help.tsx', 'web/src/ui/layout/panel.tsx', 3);
 
   b.area('web.lab', 'web', 'Bulk approval trial', AreaKind.FEATURE, 'A trial of approving many imports at once. No screen links to it.', { status: Status.EXPERIMENT, path: 'web/src/lab' });
   b.file('web.lab', 'web/src/lab/bulk-approve.tsx', 'Bulk approval screen', 'Approves every import of a supplier with one press.', 91);
@@ -120,6 +129,7 @@ export function docksideModel(): GraphModel {
   // ---- the server -----------------------------------------------------------------------------
   b.area('server', '', 'Server', AreaKind.SERVICE, 'Answers the requests of the website and owns the rules of an import.', {
     process: 'server', path: 'server', entry: true,
+    technical: 'A Go service with net/http handlers that validates each request and writes PostgreSQL through sqlc, and hands slow work to the worker over a Redis queue.',
     details: 'The server is the only program that the website talks to.\n\nIt checks each request, applies the rules of an import and writes the result to the database. Slow work is left to the worker through a queue.',
   });
   b.file('server', 'server/cmd/server/main.go', 'Server start', 'Reads the settings, opens the database and starts listening.', 57, { entry: true });
@@ -135,7 +145,11 @@ export function docksideModel(): GraphModel {
     b.link(id, sym(...handler), LinkKind.CALL, { path: 'server/http/routes.go', line, label: handler[1], note: 'The address is registered with its handler.' });
     return id;
   };
-  b.file('server.http', 'server/http/imports.go', 'Import handlers', 'Answers the requests about imports.', 171);
+  // The handlers gained the bulk approval after the agent described them.
+  b.file('server.http', 'server/http/imports.go', 'Import handlers', 'Answers the requests about imports.', 171, {
+    outdated: true, describedBy: 'agent',
+    technical: 'net/http handlers that decode JSON, check the session cookie and call the import service, mapping its errors to status codes.',
+  });
   b.symbol('server/http/imports.go', 'handleListImports', 'function', 22, 'Answers the list of imports.');
   b.symbol('server/http/imports.go', 'handleUpload', 'function', 41, 'Takes an uploaded file.');
   b.symbol('server/http/imports.go', 'handleGetImport', 'function', 74, 'Answers one import and its rows.');
@@ -428,6 +442,7 @@ export function docksideModel(): GraphModel {
     { item: file('web/src/screens/import-list.tsx'), route: '/imports' }, { item: file('web/src/screens/import-upload.tsx'), route: '/imports/new' },
     { item: file('web/src/screens/import-review.tsx'), route: '/imports/:id' }, { item: file('web/src/screens/product-list.tsx'), route: '/products' },
     { item: file('web/src/screens/product-detail.tsx'), route: '/products/:id' }, { item: file('web/src/screens/sign-in.tsx'), route: '/sign-in' },
+    { item: file('web/src/screens/help.tsx'), route: '/help' },
   ];
   model.tour = [
     { item: 'a:web', title: 'Where a person works', note: 'Every screen of the product is here. The website keeps nothing of its own: it asks the server for everything.' },
@@ -549,6 +564,42 @@ export function docksideModel(): GraphModel {
     { kind: 'unresolved_call', sentence: 'One request names an address that no handler answers.', count: 1, paths: ['web/src/lab/bulk-approve.tsx'] },
     { kind: 'unsupported_language', sentence: 'Two deployment files are in a language that the scan does not read.', count: 2, paths: ['ops/deploy/stack.hcl', 'ops/deploy/vars.hcl'] },
   ];
+  // Approval tells the supplier through a service that lives in another repository.
+  model.requests = [{ from: file('server/imports/approve.go'), method: 'POST', address: '${NOTICES_URL}/notices', line: 47 }];
+  // The review screen lists the notices of an import through the contract of the Notices service, which Dockside keeps a copy of.
+  model.procedureCalls = [{ from: file('web/src/api/imports.ts'), procedure: '/notices.v1.NoticeService/ListNotices', address: 'notices.listNotices', line: 70 }];
+  return model;
+}
+
+/** A small service in a repository of its own: it tells a supplier by email what happened to the catalogue file. */
+export function noticesModel(): GraphModel {
+  const b = graphBuilder({ title: 'Notices', summary: 'A small service that tells a supplier by email what happened to the catalogue file.', branch: 'main' });
+  const { model } = b;
+  model.processes = [{ id: 'notices', label: 'Notices service', kind: 'server', entryPath: 'cmd/notices/main.go' }];
+  b.area('api', '', 'Notice requests', AreaKind.SERVICE, 'Takes a notice from another program and queues it.', { process: 'notices', path: 'api', entry: true });
+  b.file('api', 'cmd/notices/main.go', 'Service start', 'Starts the service and its routes.', 36, { entry: true });
+  b.symbol('cmd/notices/main.go', 'main', 'function', 9, 'Starts the service.', { entry: true });
+  b.file('api', 'api/notices.go', 'Notice handler', 'Checks a notice and queues it for sending.', 64);
+  b.symbol('api/notices.go', 'Accept', 'function', 18, 'Checks the notice and queues it.');
+  b.endpoint('api/notices.go', 'POST', '/notices', 18, 'Takes one notice for a supplier.');
+  b.symbol('api/notices.go', 'ListNotices', 'function', 52, 'Lists the notices of one import.');
+  b.endpoint('api/notices.go', '', '/notices.v1.NoticeService/ListNotices', 52, 'Lists the notices of one import.', {
+    id: 'e:rpc /notices.v1.NoticeService/ListNotices', label: 'NoticeService.ListNotices', procedure: '/notices.v1.NoticeService/ListNotices',
+  });
+  b.area('mail', '', 'Mail sender', AreaKind.WORKER, 'Sends each queued notice as an email.', { process: 'notices', path: 'mail' });
+  b.file('mail', 'mail/send.go', 'Sender', 'Sends the queued notices one by one.', 58);
+  b.symbol('mail/send.go', 'SendQueued', 'function', 12, 'Sends every queued notice.');
+  // Dockside holds a file with the same path and the same name, for a search across several repositories.
+  b.file('mail', 'store/db.go', 'Database connection', 'Opens the database that holds the notice queue.', 27);
+  b.symbol('store/db.go', 'Open', 'function', 8, 'Opens the database of the queue.');
+  b.store('mail', 'notice_queue', 'table', 'Notice queue', 'The notices that wait to be sent.');
+  b.external('smtp', 'Mail server', 'The mail server that delivers the email.');
+  b.link(sym('cmd/notices/main.go', 'main'), sym('api/notices.go', 'Accept'), LinkKind.CALL, { line: 21, label: 'Accept' });
+  b.link(sym('api/notices.go', 'Accept'), 't:notice_queue', LinkKind.STORE_WRITE, { line: 40, label: 'queues' });
+  b.link(sym('mail/send.go', 'SendQueued'), 't:notice_queue', LinkKind.STORE_READ, { line: 20, label: 'reads' });
+  b.link(sym('mail/send.go', 'SendQueued'), 'x:smtp', LinkKind.EXTERNAL, { line: 31, label: 'sends' });
+  model.entryPoints = [{ item: 'e:POST /notices', kind: 'endpoint' }];
+  model.tour = [{ item: 'a:api', title: 'Where notices arrive', note: 'Another program sends one request for each notice.' }];
   return model;
 }
 
@@ -596,5 +647,117 @@ export function fieldnotesModel(): GraphModel {
     ],
   }];
   model.unmapped = [{ category: 'documentation', files: 2, lines: 61 }];
+  return model;
+}
+
+// ---- the repositories of a combined view with deployable parts ---------------------------------------------------
+// Three more sample repositories, which only a workspace with `combined` holds, for the combined view of the
+// deployable parts of several repositories, and for its flows and tour. Storefront is a website that sends
+// POST /orders. Billing holds two programs: an interface for programs, whose handler of POST /orders lives in the
+// shared folder internal/orders, and a worker that answers GET /jobs. Ledger holds a worker named like Billing's, and
+// a flow named like Storefront's, which no call joins to it. Storefront and Billing call the same payment host under two
+// labels. Ledger calls another host with the label Payments, and holds a table with the label of Billing's table.
+// The workers of Billing and Ledger import the same text message package, which the agent of each repository marked as
+// Text messages. Storefront imports another package that its agent marked with the same name, two utility packages,
+// and a package named like a well-known payment library that its agent did not mark.
+
+/** A website in a repository of its own. Its checkout flow ends where it sends POST /orders. */
+export function storefrontModel(): GraphModel {
+  const b = graphBuilder({ title: 'Storefront', summary: 'The website where customers choose products and place orders.', branch: 'main' });
+  const { model } = b;
+  model.processes = [{ id: 'web', label: 'Storefront website', kind: 'website', entryPath: 'web/src/main.tsx' }];
+  b.area('web', '', 'Website', AreaKind.INTERFACE, 'The screens that customers use in a browser.', { process: 'web', path: 'web', entry: true });
+  b.file('web', 'web/src/main.tsx', 'Website start', 'Starts the website and its screens.', 24, { entry: true });
+  b.file('web', 'web/src/checkout.tsx', 'Checkout screen', 'Shows the basket and places the order.', 88);
+  b.symbol('web/src/checkout.tsx', 'submitOrder', 'function', 40, 'Sends the basket when the customer confirms.');
+  b.file('web', 'web/src/api/orders.ts', 'Order requests', 'Sends the requests about orders.', 30);
+  b.symbol('web/src/api/orders.ts', 'placeOrder', 'function', 8, 'Sends one order to the order interface.');
+  b.area('ui', '', 'Shared components', AreaKind.LIBRARY, 'Buttons and forms that every screen uses.', { path: 'ui' });
+  b.file('ui', 'ui/button.tsx', 'Button', 'One button of the kit.', 20);
+  b.link(sym('web/src/checkout.tsx', 'submitOrder'), sym('web/src/api/orders.ts', 'placeOrder'), LinkKind.CALL, { line: 44, label: 'placeOrder' });
+  b.link('f:web/src/checkout.tsx', 'f:ui/button.tsx', LinkKind.IMPORT, { line: 3 });
+  b.external('host:api.payments.example', 'Payments', 'The payment provider that takes the card.', { detailKind: 'host' });
+  b.link(sym('web/src/checkout.tsx', 'submitOrder'), 'x:host:api.payments.example', LinkKind.EXTERNAL, { line: 52, label: 'card token' });
+  b.external('npm:@acme/sms', 'Text messages', 'Texts the customer that the order arrived.', { detailKind: 'package', service: true });
+  b.link(sym('web/src/checkout.tsx', 'submitOrder'), 'x:npm:@acme/sms', LinkKind.IMPORT, { line: 5, label: 'sendText' });
+  for (const name of ['lodash', 'react', 'stripe']) {
+    b.external('npm:' + name, name, 'Package outside the repository, used in 1 place.', { detailKind: 'package' });
+    b.link('f:web/src/checkout.tsx', 'x:npm:' + name, LinkKind.IMPORT, { line: 2 });
+  }
+  model.requests = [{ from: sym('web/src/api/orders.ts', 'placeOrder'), method: 'POST', address: '${ORDERS_URL}/orders', line: 9 }];
+  model.flows = [{
+    id: 'checkout', title: 'Place an order', origin: 'traced', description: 'From the checkout screen to the request that places the order.',
+    steps: [
+      { item: sym('web/src/checkout.tsx', 'submitOrder'), note: 'The customer confirms the basket.' },
+      { item: sym('web/src/api/orders.ts', 'placeOrder'), note: 'The website sends POST /orders.' },
+    ],
+  }];
+  return model;
+}
+
+/** A backend with two programs: the order interface and a worker. */
+export function billingModel(): GraphModel {
+  const b = graphBuilder({ title: 'Billing', summary: 'Takes orders from the website and settles them in the background.', branch: 'main' });
+  const { model } = b;
+  model.processes = [
+    { id: 'api', label: 'Order interface', kind: 'server', entryPath: 'cmd/api/main.go' },
+    { id: 'worker', label: 'Billing worker', kind: 'worker', entryPath: 'cmd/worker/main.go' },
+  ];
+  b.area('api', '', 'API', AreaKind.SERVICE, 'Answers the requests of the website about orders.', { process: 'api', path: 'cmd/api', entry: true });
+  b.file('api', 'cmd/api/main.go', 'Interface start', 'Starts the order interface and its routes.', 40, { entry: true });
+  b.symbol('cmd/api/main.go', 'main', 'function', 9, 'Starts the interface.', { entry: true });
+  b.area('worker', '', 'Worker', AreaKind.WORKER, 'Settles the stored orders in the background.', { process: 'worker', path: 'cmd/worker' });
+  b.file('worker', 'cmd/worker/main.go', 'Worker start', 'Starts the worker and answers its own status.', 50, { entry: true });
+  b.symbol('cmd/worker/main.go', 'SettleOrders', 'function', 14, 'Settles every stored order.');
+  b.endpoint('cmd/worker/main.go', 'GET', '/jobs', 30, 'Lists the jobs of the worker.');
+  b.area('orders', '', 'Order rules', AreaKind.LIBRARY, 'The rules of an order, which the interface and the worker share.', { path: 'internal/orders' });
+  b.file('orders', 'internal/orders/handler.go', 'Order handler', 'Checks an order and stores it.', 70, { process: 'api' });
+  b.symbol('internal/orders/handler.go', 'PlaceOrder', 'function', 14, 'Checks the order and stores it.');
+  b.endpoint('internal/orders/handler.go', 'POST', '/orders', 14, 'Takes one order from the website.');
+  b.store('orders', 'orders', 'table', 'Orders', 'The orders that wait to be settled.');
+  b.link('e:POST /orders', sym('internal/orders/handler.go', 'PlaceOrder'), LinkKind.CALL, { line: 14, label: 'PlaceOrder' });
+  b.link(sym('cmd/api/main.go', 'main'), sym('internal/orders/handler.go', 'PlaceOrder'), LinkKind.CALL, { line: 21, label: 'PlaceOrder' });
+  b.link(sym('internal/orders/handler.go', 'PlaceOrder'), 't:orders', LinkKind.STORE_WRITE, { line: 40, label: 'stores' });
+  b.link(sym('cmd/worker/main.go', 'SettleOrders'), 't:orders', LinkKind.STORE_READ, { line: 20, label: 'reads' });
+  b.external('host:api.payments.example', 'Payment provider', 'Charges the card of an order.', { detailKind: 'host' });
+  b.link(sym('cmd/api/main.go', 'main'), 'x:host:api.payments.example', LinkKind.EXTERNAL, { line: 25, label: 'charges' });
+  b.external('go:github.com/acme/sms-go', 'Text messages', 'Texts the customer that the order was settled.', { detailKind: 'package', service: true });
+  b.link(sym('cmd/worker/main.go', 'SettleOrders'), 'x:go:github.com/acme/sms-go', LinkKind.IMPORT, { line: 6, label: 'Send' });
+  // The interface tells the worker that an order waits.
+  b.link(sym('cmd/api/main.go', 'main'), sym('cmd/worker/main.go', 'SettleOrders'), LinkKind.QUEUE, { line: 30, label: 'wakes the worker' });
+  model.flows = [{
+    id: 'store-order', title: 'Store an order', origin: 'traced', description: 'From the order request to the stored order.',
+    steps: [
+      { item: 'e:POST /orders', note: 'The order arrives.' },
+      { item: sym('internal/orders/handler.go', 'PlaceOrder'), note: 'The handler checks the order.' },
+      { item: 't:orders', note: 'The order waits in the table.' },
+    ],
+  }];
+  return model;
+}
+
+/** A backend with a worker named like Billing's, and a flow named like Storefront's that no call reaches. */
+export function ledgerModel(): GraphModel {
+  const b = graphBuilder({ title: 'Ledger', summary: 'Keeps the accounts of the shop.', branch: 'main' });
+  const { model } = b;
+  model.processes = [{ id: 'worker', label: 'Ledger worker', kind: 'worker', entryPath: 'cmd/worker/main.go' }];
+  b.area('worker', '', 'Worker', AreaKind.WORKER, 'Books each settled order into the accounts.', { process: 'worker', path: 'cmd/worker', entry: true });
+  b.file('worker', 'cmd/worker/main.go', 'Worker start', 'Starts the worker of the accounts.', 40, { entry: true });
+  b.symbol('cmd/worker/main.go', 'BookOrder', 'function', 12, 'Books one order.');
+  b.symbol('cmd/worker/main.go', 'Close', 'function', 30, 'Closes the day.');
+  b.link(sym('cmd/worker/main.go', 'BookOrder'), sym('cmd/worker/main.go', 'Close'), LinkKind.CALL, { line: 20, label: 'Close' });
+  b.store('worker', 'orders', 'table', 'Orders', 'The booked orders of the accounts.');
+  b.link(sym('cmd/worker/main.go', 'BookOrder'), 't:orders', LinkKind.STORE_WRITE, { line: 16, label: 'books' });
+  b.external('host:payments.ledger.example', 'Payments', 'The bank feed of the payments that arrived.', { detailKind: 'host' });
+  b.link(sym('cmd/worker/main.go', 'Close'), 'x:host:payments.ledger.example', LinkKind.EXTERNAL, { line: 34, label: 'reads the feed' });
+  b.external('go:github.com/acme/sms-go', 'Text messages', 'Texts the accountant when the day closed.', { detailKind: 'package', service: true });
+  b.link(sym('cmd/worker/main.go', 'Close'), 'x:go:github.com/acme/sms-go', LinkKind.IMPORT, { line: 5, label: 'Send' });
+  model.flows = [{
+    id: 'checkout', title: 'Place an order', origin: 'traced', description: 'How the accounts take an order.',
+    steps: [
+      { item: sym('cmd/worker/main.go', 'BookOrder'), note: 'The worker books the order.' },
+      { item: sym('cmd/worker/main.go', 'Close'), note: 'The day closes.' },
+    ],
+  }];
   return model;
 }
