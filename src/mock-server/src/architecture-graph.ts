@@ -44,6 +44,8 @@ export interface ModelNode {
   outdated?: boolean;
   /** The full name of the remote procedure that an endpoint handles, such as /shop.v1.OrderService/PlaceOrder. */
   procedure?: string;
+  /** True for a package that the dedicated agent of the repository marked as an outside service. The label is the service's name. */
+  service?: boolean;
 }
 export interface ModelEdge {
   from: string; to: string; kind: LinkKind; inferred?: boolean; label?: string;
@@ -126,6 +128,8 @@ export interface Card {
   planned: boolean;
   /** What the newest task that changed a file inside the item did, and that task. Empty when no task explains a change. */
   changeNote: string; changeTaskId: string;
+  /** True for a package that the dedicated agent of its repository marked as an outside service. */
+  service: boolean;
 }
 export interface LinkPart { kind: LinkKind; observed: number; inferred: number }
 export interface Link { from: string; to: string; parts: LinkPart[]; basis: Basis; label: string; crossesProcess: boolean; connections: number }
@@ -408,6 +412,7 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
     findings: node.found, corrected: node.corrected, detailKind: node.detailKind ?? '', line: node.line ?? 0, process: processLabel(node), technical: node.technical ?? '',
     planned: !!meta.blueprint,
     changeNote: node.note >= 0 ? work[node.note]!.done : '', changeTaskId: node.note >= 0 ? work[node.note]!.taskId : '',
+    service: !!node.service,
   });
   const crumbs = (node: Node): Crumb[] => [...node.chain].reverse().map((id) => { const at = nodes.get(id)!; return { id, label: at.label, kind: at.kind }; });
   const fileOf = (node: Node): Node | undefined => node.chain.map((id) => nodes.get(id)!).find((at) => at.kind === Kind.FILE);

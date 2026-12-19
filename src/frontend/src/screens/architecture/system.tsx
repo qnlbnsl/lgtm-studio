@@ -38,7 +38,7 @@ import { t } from '../../texts';
 import { Menu } from '../../ui';
 import { BoardShell, BoardView, ConnectionPanel, SearchBox, type BoardLinkRef, type BoardMark, type BoardPoint } from './board';
 import { cardIcon, cardKind, cardTitle, sentence } from './board/words';
-import { mergeHits, OVERVIEW, partCard, repositoryCard, serviceCard, systemBoard, systemConnection, systemTitle, type CombinedHits, type RepositoryHits, type SystemBoard, type SystemEnd } from './system-board';
+import { mergeHits, OVERVIEW, partCard, repositoryCard, systemBoard, systemConnection, systemTitle, type CombinedHits, type RepositoryHits, type SystemBoard, type SystemEnd } from './system-board';
 import { crossingFlows, flowGroups, flowRepositories, tourPlace, tourStep, type CombinedFlow, type CombinedStep, type RepositoryFlows } from './system-flows';
 
 /** The query key of the repositories that the page shows together with its own. */
@@ -345,7 +345,10 @@ export function SystemView({ scope, repositoryIds, others, onChange, onAlone, qu
 /** The card of a combined board that holds a step: its own card, the one card of its repository that runs the step's process, or the card of the whole repository. */
 function cardOfStep(composed: SystemBoard, step: CombinedStep): string | null {
   // A store or an external service of the step that the overview draws as a card of its own.
-  for (const id of [partCard(step.repositoryId, step.step.itemId), serviceCard(step.step.itemId)]) if (composed.ends.has(id)) return id;
+  const own = partCard(step.repositoryId, step.step.itemId);
+  if (composed.ends.has(own)) return own;
+  const service = composed.services.get(own);
+  if (service && composed.ends.has(service)) return service;
   const mine = [...composed.ends].filter(([, end]) => end.repositoryId === step.repositoryId);
   const byProcess = mine.filter(([, end]) => end.card && step.step.process && end.card.process === step.step.process);
   if (byProcess.length === 1) return byProcess[0]![0];

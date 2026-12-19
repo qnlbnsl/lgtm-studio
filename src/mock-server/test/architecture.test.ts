@@ -975,18 +975,26 @@ test('a combined view names the deployable part at each end of a link, and the p
   assert.equal(control.jobs().length, 0);
 });
 
-test('a combined view carries the stores and the hosts of each system view with their identity, which the website joins only on the same host', async () => {
+test('a combined view carries the stores, the hosts and the marked packages of each system view with their identity, which the website joins only on evidence', async () => {
   const { api, control } = open({ stepMs: 0, combined: true });
   const outside = async (ids: string[]) => (await api.getArchitectureSystem({ repositoryIds: ids })).system!.parts.map((part) => [part.repositoryId,
-    (part.board?.uses ?? []).map((card) => [card.id, card.label, card.detailKind]),
+    (part.board?.uses ?? []).map((card) => [card.id, card.label, card.detailKind, card.service]),
     (part.board?.links ?? []).filter((link) => /^(t|x):/.test(link.to)).map((link) => link.from + '>' + link.to)]);
   // Storefront and Billing call the same host under two labels. Ledger calls another host with the label of Storefront's,
-  // and holds a table with the label of Billing's table. A repository without a saved graph carries nothing.
+  // and holds a table with the label of Billing's table. Billing and Ledger import the same package, which the agent of
+  // each marked as Text messages. Storefront imports another package marked with that name, and three unmarked ones, one
+  // of them named like a well-known payment library. A repository without a saved graph carries nothing.
   assert.deepEqual(await outside([sample.storefront.id, sample.billing.id, sample.ledger.id, sample.small.id]), [
-    [sample.storefront.id, [['x:host:api.payments.example', 'Payments', 'host']], ['a:web>x:host:api.payments.example']],
-    [sample.billing.id, [['t:orders', 'Orders', 'table'], ['x:host:api.payments.example', 'Payment provider', 'host']],
-      ['a:orders>t:orders', 'a:worker>t:orders', 'a:api>x:host:api.payments.example']],
-    [sample.ledger.id, [['t:orders', 'Orders', 'table'], ['x:host:payments.ledger.example', 'Payments', 'host']], ['a:worker>t:orders', 'a:worker>x:host:payments.ledger.example']],
+    [sample.storefront.id, [
+      ['x:host:api.payments.example', 'Payments', 'host', false], ['x:npm:@acme/sms', 'Text messages', 'package', true],
+      ['x:npm:lodash', 'lodash', 'package', false], ['x:npm:react', 'react', 'package', false], ['x:npm:stripe', 'stripe', 'package', false],
+    ], ['a:web>x:host:api.payments.example', 'a:web>x:npm:@acme/sms', 'a:web>x:npm:lodash', 'a:web>x:npm:react', 'a:web>x:npm:stripe']],
+    [sample.billing.id, [['t:orders', 'Orders', 'table', false], ['x:host:api.payments.example', 'Payment provider', 'host', false],
+      ['x:go:github.com/acme/sms-go', 'Text messages', 'package', true]],
+      ['a:orders>t:orders', 'a:worker>t:orders', 'a:api>x:host:api.payments.example', 'a:worker>x:go:github.com/acme/sms-go']],
+    [sample.ledger.id, [['t:orders', 'Orders', 'table', false], ['x:host:payments.ledger.example', 'Payments', 'host', false],
+      ['x:go:github.com/acme/sms-go', 'Text messages', 'package', true]],
+      ['a:worker>t:orders', 'a:worker>x:host:payments.ledger.example', 'a:worker>x:go:github.com/acme/sms-go']],
     [sample.small.id, [], []],
   ]);
   // Without Billing, only Storefront calls the payment host.
