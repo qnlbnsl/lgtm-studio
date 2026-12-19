@@ -2055,11 +2055,15 @@ func (x *PushBranch) GetVerifiedImport() *VerifiedImportPush {
 
 // Bind an import push to the reviewed revision and the original GitHub base.
 type VerifiedImportPush struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	Repository     string                 `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
-	BaseBranch     string                 `protobuf:"bytes,2,opt,name=base_branch,json=baseBranch,proto3" json:"base_branch,omitempty"`
-	BaseCommit     string                 `protobuf:"bytes,3,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
-	VerifiedCommit string                 `protobuf:"bytes,4,opt,name=verified_commit,json=verifiedCommit,proto3" json:"verified_commit,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The GitHub owner and repository name shown when starting the import.
+	Repository string `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
+	// The selected base branch on the same repository.
+	BaseBranch string `protobuf:"bytes,2,opt,name=base_branch,json=baseBranch,proto3" json:"base_branch,omitempty"`
+	// The original commit that must still be at the remote base.
+	BaseCommit string `protobuf:"bytes,3,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
+	// The verified tip of the local import branch to publish.
+	VerifiedCommit string `protobuf:"bytes,4,opt,name=verified_commit,json=verifiedCommit,proto3" json:"verified_commit,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }

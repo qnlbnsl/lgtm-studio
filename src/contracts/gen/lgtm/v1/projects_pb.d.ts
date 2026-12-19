@@ -805,6 +805,13 @@ export declare type Project = Message<"lgtm.v1.Project"> & {
    * @generated from field: string local_import_base = 25;
    */
   localImportBase: string;
+
+  /**
+   * The GitHub repository shown when the owner authorized automatic delivery.
+   *
+   * @generated from field: string import_github_repository = 26;
+   */
+  importGithubRepository: string;
 };
 
 /**

@@ -977,21 +977,29 @@ export declare const PushBranchSchema: GenMessage<PushBranch>;
  */
 export declare type VerifiedImportPush = Message<"lgtm.link.v1.VerifiedImportPush"> & {
   /**
+   * The GitHub owner and repository name shown when starting the import.
+   *
    * @generated from field: string repository = 1;
    */
   repository: string;
 
   /**
+   * The selected base branch on the same repository.
+   *
    * @generated from field: string base_branch = 2;
    */
   baseBranch: string;
 
   /**
+   * The original commit that must still be at the remote base.
+   *
    * @generated from field: string base_commit = 3;
    */
   baseCommit: string;
 
   /**
+   * The verified tip of the local import branch to publish.
+   *
    * @generated from field: string verified_commit = 4;
    */
   verifiedCommit: string;

@@ -1791,8 +1791,10 @@ type Project struct {
 	ImportDiscovery []*ImportDiscoveryPart `protobuf:"bytes,24,rep,name=import_discovery,json=importDiscovery,proto3" json:"import_discovery,omitempty"`
 	// The branch selected for a local-only fast-forward after independent review.
 	LocalImportBase string `protobuf:"bytes,25,opt,name=local_import_base,json=localImportBase,proto3" json:"local_import_base,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The GitHub repository shown when the owner authorized automatic delivery.
+	ImportGithubRepository string `protobuf:"bytes,26,opt,name=import_github_repository,json=importGithubRepository,proto3" json:"import_github_repository,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *Project) Reset() {
@@ -1996,6 +1998,13 @@ func (x *Project) GetImportDiscovery() []*ImportDiscoveryPart {
 func (x *Project) GetLocalImportBase() string {
 	if x != nil {
 		return x.LocalImportBase
+	}
+	return ""
+}
+
+func (x *Project) GetImportGithubRepository() string {
+	if x != nil {
+		return x.ImportGithubRepository
 	}
 	return ""
 }
@@ -5171,7 +5180,7 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\bposition\x18\x04 \x01(\v2\x15.lgtm.v1.FeedPositionR\bpositionB\b\n" +
 	"\x06change\";\n" +
 	"\vProjectList\x12,\n" +
-	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\xf5\b\n" +
+	"\bprojects\x18\x01 \x03(\v2\x10.lgtm.v1.ProjectR\bprojects\"\xaf\t\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
 	"\rrepository_id\x18\x02 \x01(\tR\frepositoryId\x12\x1b\n" +
@@ -5199,7 +5208,8 @@ const file_lgtm_v1_projects_proto_rawDesc = "" +
 	"\x11import_request_id\x18\x16 \x01(\tR\x0fimportRequestId\x12/\n" +
 	"\x13import_deliverables\x18\x17 \x03(\tR\x12importDeliverables\x12G\n" +
 	"\x10import_discovery\x18\x18 \x03(\v2\x1c.lgtm.v1.ImportDiscoveryPartR\x0fimportDiscovery\x12*\n" +
-	"\x11local_import_base\x18\x19 \x01(\tR\x0flocalImportBaseB\t\n" +
+	"\x11local_import_base\x18\x19 \x01(\tR\x0flocalImportBase\x128\n" +
+	"\x18import_github_repository\x18\x1a \x01(\tR\x16importGithubRepositoryB\t\n" +
 	"\a_branchB\b\n" +
 	"\x06_mergeB\x16\n" +
 	"\x14_started_by_agent_idB\x0f\n" +

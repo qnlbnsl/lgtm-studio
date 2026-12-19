@@ -580,7 +580,12 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
     <div class="mc-doc-body">
       {importing && <section>
         {(phase === 'delivery' || phase === 'publishing') && merge?.deliveryError && <p role="alert" class="warn-text">{merge.deliveryError}</p>}
-        {project.localImportBase && phase === 'delivery' ? <>
+        {project.importGithubRepository && phase === 'delivery' ? <>
+          <h3 class="mc-label">GitHub delivery paused</h3>
+          <p>The verified work is safe on the import branch. Check access to {project.importGithubRepository} and confirm the original base is unchanged.</p>
+          <button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'publishing')}>Retry GitHub delivery</button>
+        </> : project.importGithubRepository && phase === 'handover' ? <p>GitHub merged the import into {project.importGithubRepository}. Your local checkout was left alone.</p>
+        : project.localImportBase && phase === 'delivery' ? <>
           <h3 class="mc-label">Local merge pending</h3>
           <p>The verified setup is safe on the import branch. Check that {project.localImportBase} is clean and unchanged on the original machine and that no remote has been added.</p>
           <div><button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'handover')}>Retry local merge</button></div>

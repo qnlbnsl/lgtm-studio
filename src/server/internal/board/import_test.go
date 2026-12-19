@@ -271,6 +271,17 @@ func TestImportNeedsIndependentReviewAndDelivery(t *testing.T) {
 					if !published || current.PhaseID != "publishing" || err != nil {
 						t.Fatal("Merge was not queued", err)
 					}
+					if err := b.ImportBlocked(ctx, tx, "p1"); err != nil {
+						return err
+					}
+					current, _, err = readStage(ctx, tx, "p1")
+					if err != nil || current.PhaseID != "delivery" {
+						t.Fatal("A blocked push should return to delivery")
+					}
+					published = false
+					if _, err := b.ownerMoveProject(ctx, tx, "p1", "publishing"); err != nil || !published {
+						t.Fatal("Could not retry the same verified commit", err)
+					}
 					if err := b.ImportPublished(ctx, tx, "p1", head); err != nil {
 						return err
 					}
