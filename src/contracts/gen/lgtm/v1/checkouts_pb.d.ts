@@ -2321,6 +2321,13 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
    * @generated from field: bool local_import_delivery = 21;
    */
   localImportDelivery: boolean;
+
+  /**
+   * The validated owner/name of a matching GitHub fetch and push destination.
+   *
+   * @generated from field: string import_github_repository = 22;
+   */
+  importGithubRepository: string;
 };
 
 /**
@@ -2428,6 +2435,13 @@ export declare type RepositorySetupRequest = Message<"lgtm.v1.RepositorySetupReq
    * @generated from field: bool merge_local_import = 11;
    */
   mergeLocalImport: boolean;
+
+  /**
+   * Set only when the owner started a full import with this destination shown.
+   *
+   * @generated from field: string expected_import_repository = 12;
+   */
+  expectedImportRepository: string;
 };
 
 /**

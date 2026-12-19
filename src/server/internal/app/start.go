@@ -938,6 +938,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	work.SetImportDelivery(mockupService.CheckImport, projectService.PublishImport)
 	work.SetLocalImportDelivery(mockupService.DeliverLocal)
 	projectService.SetImportPublished(work.ImportPublished)
+	projectService.SetImportBlocked(work.ImportBlocked)
 	work.SetNeedToKnowDefault(func(ctx context.Context, q machines.Querier) (bool, error) {
 		return settings.NeedToKnow(ctx, q)
 	})

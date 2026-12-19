@@ -378,6 +378,7 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
         checkout: { place: { case: 'folderId', value: scan.folder } },
         action, head: inv.head, expectedBranch: inv.branch,
         mergeLocalImport: action === 'start_import' && inv.localImportDelivery,
+        expectedImportRepository: action === 'start_import' ? inv.importGithubRepository : undefined,
         expectedBasicCommit: canChat ? scan.data?.commit : undefined,
         ...(override && harness && { importLead: { harness, modelId: pick.modelId, effortId: pick.effortId, signInId: account.id } }),
       }, actionOptions(scope, requestKey(), scope.signal));
@@ -501,6 +502,7 @@ function StartRepositoryAgent({ s, r, preferredMachine, onStarted }: {
         basic ? 'Retry to recover the setup commit on lgtm-studio-import.' :
         <>Studio will map the code and write a repository guide. You choose what else to import. Skipping saves only the basic setup without running an agent.</>}</span>
       <span class="muted">Local branch · {scan.data?.inventory?.branch} at {scan.data?.inventory?.head.slice(0, 8)} → lgtm-studio-import</span>
+      {scan.data?.inventory?.importGithubRepository && <span>After review, Studio will push the full import to {scan.data.inventory.importGithubRepository} on GitHub and merge a pull request into {scan.data.inventory.branch} when repository rules allow. Your local checkout stays unchanged.</span>}
       {scan.data?.inventory?.localImportDelivery && <span>After review, Studio will merge a full import into {scan.data.inventory.branch} if the local branch is clean and unchanged.</span>}
       {choosing && <>
         <label class="row"><input type="checkbox" checked={manualLead} disabled={phase !== 'idle'}

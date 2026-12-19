@@ -86,6 +86,7 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }:
       } else {
         const result = await scope.clients.files.repositorySetup({ checkout, action, head: inv.head, expectedBranch: inv.branch,
           mergeLocalImport: action === 'start_import' && inv.localImportDelivery,
+          expectedImportRepository: action === 'start_import' ? inv.importGithubRepository : undefined,
           ...((action === 'start_import' || action === 'merge_basic') && { expectedBasicCommit: data.commit }),
           ...(action === 'commit' && { summary, design, screens }) }, options);
         if (result.activeImportProjectId && scope.isCurrent()) {
@@ -106,6 +107,7 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }:
       <p>{machine} · {inv.branch} at {inv.head.slice(0, 8)} → lgtm-studio-import</p>
       <p>Import starts a separate project using the high-complexity planning models. Skipping saves only the basic setup locally.</p>
       <div class="row wrap">
+        {inv.importGithubRepository && <span>After review, Studio will push the full import to {inv.importGithubRepository} on GitHub and merge a pull request into {inv.branch} when repository rules allow. Your local checkout stays unchanged.</span>}
         {inv.localImportDelivery && <span>After review, Studio will merge a full import into {inv.branch} if the local branch is clean and unchanged.</span>}
         {entry.kind === 'basic' && !pendingSetup && inv.localImportDelivery && !inv.basicSetup && button('Merge basic setup into ' + inv.branch, 'merge_basic', running || inv.changed)}
         {!pendingSetup && button('Start import', 'start_import', running)}

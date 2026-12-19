@@ -13,10 +13,12 @@ import (
 
 // PullRequest describes the pull request to open after the client has pushed its head.
 type PullRequest struct {
-	Title string `json:"title"`
-	Head  string `json:"head"`
-	Base  string `json:"base"`
-	Body  string `json:"body,omitempty"`
+	// ExpectedBase is a local precondition for verified imports, never a request field.
+	ExpectedBase string `json:"-"`
+	Title        string `json:"title"`
+	Head         string `json:"head"`
+	Base         string `json:"base"`
+	Body         string `json:"body,omitempty"`
 }
 
 // OpenPullRequest uses the repository's current GitHub identity and keeps the credential on

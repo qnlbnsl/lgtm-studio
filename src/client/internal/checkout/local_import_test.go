@@ -61,3 +61,21 @@ func TestLocalImportDelivery(t *testing.T) {
 		})
 	}
 }
+
+func TestImportDestination(t *testing.T) {
+	f := newFixture(t)
+	c := f.open(t, f.main)
+	run(t, f.main, "remote", "add", "origin", "git@github.com:Owner/Project.git")
+	for _, tt := range []struct{ address, want string }{
+		{"https://github.com/owner/project.git", "owner/project"},
+		{"https://github.com/upstream/project.git", ""},
+		{"https://login@github.com/owner/project.git", ""},
+		{"https://github.com.example.org/owner/project", ""},
+	} {
+		run(t, f.main, "remote", "set-url", "--push", "origin", tt.address)
+		inv, err := c.SetupInventory(t.Context())
+		if err != nil || inv.GetImportGithubRepository() != tt.want || inv.LocalImportDelivery {
+			t.Fatalf("destination %v: %v %q", tt, err, inv.GetImportGithubRepository())
+		}
+	}
+}

@@ -15,6 +15,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -298,6 +299,14 @@ func (c *Checkout) SetupInventory(ctx context.Context) (*web.RepositoryInventory
 	inv.IsolatedSetup = true
 	remotes, remoteErr := c.gitRead(ctx, "remote")
 	inv.LocalImportDelivery = remoteErr == nil && len(remotes) == 0
+	if !inv.LocalImportDelivery && inv.Branch != "" && inv.Branch != importdestination.Branch {
+		fetch, fe := c.gitRead(ctx, "remote", "get-url", "--all", "origin")
+		push, pe := c.gitRead(ctx, "remote", "get-url", "--push", "--all", "origin")
+		name := importdestination.Repository(strings.TrimSuffix(string(fetch), "\n"))
+		if fe == nil && pe == nil && name != "" && name == importdestination.Repository(strings.TrimSuffix(string(push), "\n")) {
+			inv.ImportGithubRepository = name
+		}
+	}
 	inv.ImportTip, _ = c.resolveCommit(ctx, "refs/heads/"+importBranch)
 	return inv, nil
 }

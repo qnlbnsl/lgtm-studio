@@ -32,6 +32,7 @@ func TestSQLiteImportProject(t *testing.T) {
 	}
 }
 func TestSQLiteDirectImport(t *testing.T) {
+	t.Run("GitHub destination", func(t *testing.T) { testSQLiteImportProject(t, 8) })
 	t.Run("fresh", func(t *testing.T) { testSQLiteImportProject(t, 6) })
 	t.Run("after skip", func(t *testing.T) { testSQLiteImportProject(t, 7) })
 }
@@ -49,7 +50,11 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP, State: linkv1.IsolationState_ISOLATION_STATE_WORKS, NestedHarnesses: []string{"codex"}}})
 	sqliteDescribeHarness(t, peer)
 	const folder = "/work/fixture"
-	facts := projectFacts(folder, "fixture", "https://git.example.test/team/fixture")
+	address := "https://git.example.test/team/fixture"
+	if choice == 8 {
+		address = "https://github.com/team/fixture.git"
+	}
+	facts := projectFacts(folder, "fixture", address)
 	repo := requireProjectAdd(t, f.add(t, peer, machine.ID, folder, "add-import", nil, facts), machine.ID, folder).GetRepository()
 	if choice >= 6 {
 		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -66,9 +71,18 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		files := lgtmv1connect.NewFileServiceClient(owner, f.cfg.PublicURL)
 
 		inv := &webv1.RepositoryInventory{Head: head, Branch: "main", IsolatedSetup: true, SetupRead: webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}
+		if choice == 8 {
+			inv.ImportGithubRepository = "team/fixture"
+		}
 		run := func(action, key string, save bool) *webv1.RepositorySetupResponse {
 			t.Helper()
 			msg := &webv1.RepositorySetupRequest{Checkout: &webv1.CheckoutRef{Place: &webv1.CheckoutRef_FolderId{FolderId: repo.Folders[0].Id}}, Head: head, ExpectedBranch: proto.String("main"), Action: action}
+			if choice == 8 && action == "start_import" {
+				msg.ExpectedImportRepository = "team/fixture"
+				if key == "stale-start" {
+					msg.ExpectedImportRepository = "someone/else"
+				}
+			}
 			if action == "start_import" && choice == 7 && key != "stale-start" {
 				msg.ExpectedBasicCommit = commit
 				msg.ImportLead = &webv1.ImportLeadChoice{Harness: "codex"}
@@ -111,6 +125,12 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 			sqliteCheck(t, err)
 			return setup
 		}
+		if choice == 8 {
+			if run("", "invitation", false).Inventory.GetImportGithubRepository() != "team/fixture" {
+				t.Fatal("Destination missing from invitation")
+			}
+			run("start_import", "stale-start", false)
+		}
 		point := head
 		if choice == 7 {
 			skipped := run("skip_import", "save-basic", true)
@@ -136,6 +156,15 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		sqliteCheck(t, db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
 			return q.QueryRow(ctx, "SELECT import_start_commit FROM projects WHERE id=$1 AND import_source_agent_id IS NULL AND merge_target='main'", started.ActiveImportProjectId).Scan(&pinned)
 		}))
+		if choice == 8 {
+			var destination, base string
+			sqliteCheck(t, db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+				return q.QueryRow(ctx, "SELECT repository,base_commit FROM import_github_delivery WHERE project_id=$1 AND verified_commit=''", started.ActiveImportProjectId).Scan(&destination, &base)
+			}))
+			if destination != "team/fixture" || base != head {
+				t.Fatal("Wrong GitHub destination")
+			}
+		}
 		if pinned != point {
 			t.Fatal("lost the initial commit for recovery")
 		}

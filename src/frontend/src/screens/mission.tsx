@@ -13,7 +13,7 @@ import { RealAgentThread, shownAgent } from './chat';
 import { ThreadView, sampleRows } from '../thread';
 import * as act from '../actions';
 import { openThreadView } from '../server/agent-thread';
-import { captureSession } from '../server/sync';
+import { captureSession, projectRecord } from '../server/sync';
 import * as work from '../server/work-records';
 import type { WireStatement } from '../server/work-records';
 import { workerStateWord } from '../server/agent-records';
@@ -566,6 +566,8 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
   const importing = !!project.importRequestId;
   const phase = importing ? work.projectStage(project.id)?.phaseId : undefined;
   const delivering = work.workBusy('project:' + project.id);
+  const merge = importing ? projectRecord(project.id)?.merge : undefined;
+  const pull = merge?.delivery?.method.case === 'github' ? merge.delivery.method.value : undefined;
   const heading = importing ? (agreed ? 'Import deliverables' : 'Import requirements') : tx('mission.end_result.end_result');
   return <aside class="mc-doc" aria-label={heading} aria-busy={!loaded}>
     <header class="mc-doc-head">
@@ -577,6 +579,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
     </header>
     <div class="mc-doc-body">
       {importing && <section>
+        {(phase === 'delivery' || phase === 'publishing') && merge?.deliveryError && <p role="alert" class="warn-text">{merge.deliveryError}</p>}
         {project.localImportBase && phase === 'delivery' ? <>
           <h3 class="mc-label">Local merge pending</h3>
           <p>The verified setup is safe on the import branch. Check that {project.localImportBase} is clean and unchanged on the original machine and that no remote has been added.</p>
@@ -588,7 +591,7 @@ function ResultRevision({ s, project, lead, loaded, er }: ResultProps & { loaded
           <div class="row" style={{ flexWrap: 'wrap' }}>
             <button type="button" class="btn sm primary" disabled={delivering} onClick={() => void work.moveProject(project.id, 'publishing')}>Push and open pull request</button>
           </div>
-        </> : <p class="muted">{phase === 'publishing' ? 'Imported locally. Studio is preparing the GitHub pull request.'
+        </> : <p class="muted">{phase === 'publishing' ? (pull ? 'GitHub pull request #' + pull.number + ' is awaiting merge.' : 'Imported locally. Studio is preparing the GitHub pull request.')
           : phase === 'handover' ? 'Import complete. Open a deliverable to see its evidence.'
           : agreed ? 'An independent reviewer checks each deliverable. Failed checks return to the team for fixes.'
           : 'Refine these requirements with the import lead. After approval, independent deliverables can run together.'}</p>}

@@ -16,6 +16,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/gitenv"
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/signing"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
 )
 
 var (
@@ -100,6 +101,12 @@ func Push(ctx context.Context, dir string, request *linkv1.PushBranch, credentia
 	}
 	repo := repository{dir: dir, git: git, env: environment()}
 	local, destination := request.GetBranch(), request.GetRemoteBranch()
+	if v := request.GetVerifiedImport(); v != nil {
+		if !importdestination.ValidPush(request) || !repo.validBranch(ctx, v.BaseBranch) {
+			return nil, errImportChanged
+		}
+		local = importdestination.Branch
+	}
 	if !repo.validBranch(ctx, local) || !repo.validBranch(ctx, destination) {
 		return nil, errors.New("The push does not name valid branches.")
 	}
@@ -112,6 +119,9 @@ func Push(ctx context.Context, dir string, request *linkv1.PushBranch, credentia
 			result.LocalCommit = tip
 		}
 	}()
+	if v := request.GetVerifiedImport(); v != nil {
+		return repo.pushVerifiedImport(ctx, v, tip, credentials, machine)
+	}
 	remote, err := repo.remote(ctx, credentials)
 	if err != nil {
 		return nil, err

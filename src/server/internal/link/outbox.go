@@ -15,6 +15,7 @@ import (
 
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/agentcapacity"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/clientpath"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/foldertarget"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machines"
@@ -41,10 +42,11 @@ func (s *State) EnqueueCommand(ctx context.Context, tx *store.Tx, machineID stri
 		return "", ErrInvalidMessage
 	}
 	if push := action.GetPushBranch(); push != nil {
-		// Bind a push to the tracked checkout on this machine. Only the branch names come
-		// from the caller, so a supplied path can never redirect the push to another checkout.
+		// Only branch names and the verified import binding come from the caller.
+		// Resolve the tracked checkout here so a supplied path cannot redirect a push.
 		saved := &linkv1.PushBranch{
-			FolderId: push.GetFolderId(), Branch: push.GetBranch(), RemoteBranch: push.GetRemoteBranch(),
+			VerifiedImport: push.VerifiedImport,
+			FolderId:       push.GetFolderId(), Branch: push.GetBranch(), RemoteBranch: push.GetRemoteBranch(),
 		}
 		if !runUUID.MatchString(saved.FolderId) {
 			return "", ErrInvalidMessage
@@ -184,15 +186,20 @@ func commandAction(command *linkv1.Command) (string, *linkv1.Command, error) {
 		}
 		push := action.PushBranch
 		if push == nil || !runUUID.MatchString(push.GetFolderId()) ||
-			!validWorktreeBranch(push.GetBranch()) || !validWorktreeBranch(push.GetRemoteBranch()) ||
+			(push.VerifiedImport == nil && !validWorktreeBranch(push.GetBranch())) ||
+			(push.VerifiedImport != nil && (!importdestination.ValidPush(push) || !validWorktreeBranch(push.VerifiedImport.BaseBranch))) || !validWorktreeBranch(push.GetRemoteBranch()) ||
 			!validResolvedPath(push.GetResolvedPath()) || !validOptionalReportText(push.FirstCommit, firstCommitTextLimit) {
 			break
+		}
+		var verified *linkv1.VerifiedImportPush
+		if v := push.VerifiedImport; v != nil {
+			verified = &linkv1.VerifiedImportPush{Repository: v.Repository, BaseBranch: v.BaseBranch, BaseCommit: v.BaseCommit, VerifiedCommit: v.VerifiedCommit}
 		}
 		return string(CommandPushBranch), &linkv1.Command{
 			Action: &linkv1.Command_PushBranch{PushBranch: &linkv1.PushBranch{
 				FolderId: push.GetFolderId(), Branch: push.GetBranch(), RemoteBranch: push.GetRemoteBranch(),
 				ResolvedPath: push.GetResolvedPath(), FirstCommit: copyOptionalString(push.FirstCommit),
-				FolderTarget: foldertarget.Copy(push.GetFolderTarget()),
+				FolderTarget: foldertarget.Copy(push.GetFolderTarget()), VerifiedImport: verified,
 			}},
 		}, nil
 	case *linkv1.Command_PushCheckout:
@@ -317,6 +324,12 @@ WHERE c.machine_id = $1 AND c.action = 'push_branch' AND c.dispatched
 				return "", "", connect.NewError(connect.CodeFailedPrecondition, errors.New("More than one push is active for this folder."))
 			}
 			commandID, branch = id, push.GetBranch()
+			if push.VerifiedImport != nil {
+				if !importdestination.ValidPush(push) {
+					return "", "", errStoredCommand
+				}
+				branch = importdestination.Branch
+			}
 		}
 	}
 	return commandID, branch, rows.Err()

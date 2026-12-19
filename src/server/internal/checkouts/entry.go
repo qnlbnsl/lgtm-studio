@@ -97,6 +97,9 @@ func (s *fileService) directSetup(ctx context.Context, operation call, repo, req
 				return nil
 			}
 			out.ActiveImportProjectId, err = s.startImport(ctx, tx, repo, folder, out.MachineId, request, inv.Branch, point, m.ImportLead)
+			if err == nil && m.ExpectedImportRepository != "" {
+				_, err = tx.Exec(ctx, "INSERT INTO import_github_delivery(project_id,repository,base_commit,base_branch) VALUES($1,$2,$3,$4)", out.ActiveImportProjectId, m.ExpectedImportRepository, inv.Head, inv.Branch)
+			}
 			if err == nil && m.MergeLocalImport {
 				_, err = tx.Exec(ctx, "INSERT INTO import_local_delivery(project_id,base_commit,base_branch) VALUES($1,$2,$3)", out.ActiveImportProjectId, inv.Head, inv.Branch)
 			}

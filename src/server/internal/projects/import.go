@@ -122,7 +122,16 @@ func (s *Service) PublishImport(ctx context.Context, tx *store.Tx, repo, id stri
 	if err != nil || !ok || p.mergeTarget != checkout.baseBranch {
 		return ErrMergeUnavailable
 	}
-	if _, err = s.RequestMerge(ctx, tx, repo, id, ""); err != nil {
+	if p.direct {
+		v, err := verifiedImport(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if v != nil && !matchesImport(v, checkout.remote, p.mergeTarget, *p.branch) {
+			return ErrMergeUnavailable
+		}
+	}
+	if _, err = s.requestMerge(ctx, tx, repo, id, "", true); err != nil {
 		return err
 	}
 	stored, ok, err := lockStoredMerge(ctx, tx, id)
@@ -130,6 +139,10 @@ func (s *Service) PublishImport(ctx context.Context, tx *store.Tx, repo, id stri
 		return ErrMergeUnavailable
 	}
 	return nil
+}
+
+func (s *Service) SetImportBlocked(notify func(context.Context, *store.Tx, string) error) {
+	s.importBlocked = notify
 }
 
 func (s *Service) SetImportPublished(notify func(context.Context, *store.Tx, string, string) error) {

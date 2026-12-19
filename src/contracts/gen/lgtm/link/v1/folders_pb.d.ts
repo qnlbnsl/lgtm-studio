@@ -921,7 +921,7 @@ export declare type PushBranch = Message<"lgtm.link.v1.PushBranch"> & {
   folderId: string;
 
   /**
-   * The name of the local branch.
+   * The local branch. Empty for verified_import so older clients cannot push it.
    *
    * @generated from field: string branch = 2;
    */
@@ -955,6 +955,13 @@ export declare type PushBranch = Message<"lgtm.link.v1.PushBranch"> & {
    * @generated from field: lgtm.link.v1.FolderTarget folder_target = 6;
    */
   folderTarget?: FolderTarget | undefined;
+
+  /**
+   * A verified import is always published from and to lgtm-studio-import.
+   *
+   * @generated from field: lgtm.link.v1.VerifiedImportPush verified_import = 7;
+   */
+  verifiedImport?: VerifiedImportPush | undefined;
 };
 
 /**
@@ -962,6 +969,39 @@ export declare type PushBranch = Message<"lgtm.link.v1.PushBranch"> & {
  * Use `create(PushBranchSchema)` to create a new message.
  */
 export declare const PushBranchSchema: GenMessage<PushBranch>;
+
+/**
+ * Bind an import push to the reviewed revision and the original GitHub base.
+ *
+ * @generated from message lgtm.link.v1.VerifiedImportPush
+ */
+export declare type VerifiedImportPush = Message<"lgtm.link.v1.VerifiedImportPush"> & {
+  /**
+   * @generated from field: string repository = 1;
+   */
+  repository: string;
+
+  /**
+   * @generated from field: string base_branch = 2;
+   */
+  baseBranch: string;
+
+  /**
+   * @generated from field: string base_commit = 3;
+   */
+  baseCommit: string;
+
+  /**
+   * @generated from field: string verified_commit = 4;
+   */
+  verifiedCommit: string;
+};
+
+/**
+ * Describes the message lgtm.link.v1.VerifiedImportPush.
+ * Use `create(VerifiedImportPushSchema)` to create a new message.
+ */
+export declare const VerifiedImportPushSchema: GenMessage<VerifiedImportPush>;
 
 /**
  * PushCheckout publishes a worktree to its existing upstream through the queued publisher.

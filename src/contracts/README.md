@@ -5,6 +5,16 @@ The owner decided on 2026-11-23 to split the product into a website, a server an
 The three parts meet only here, so that one part can be rewritten without the others.
 The owner chose Protocol Buffers and gRPC, a protocol for remote procedure calls, on 2026-11-12.
 
+### How a verified import reaches GitHub
+
+On 2026-12-18, Studio added the GitHub destination to the import invitation in Personal and Connect modes.
+The website returns the repository name and the selected base only when the owner starts the full import.
+The server binds delivery to that repository, the original base commit and the verified tip.
+The `verified_import` field in `PushBranch` carries this binding.
+The ordinary source branch stays empty so an older client refuses the operation.
+A new client checks the branch and its history before publishing.
+The server waits for GitHub to confirm the merge and leaves the original working folder unchanged.
+
 ## What is here
 
 - `proto/lgtm/v1/` holds the website's messages and calls.

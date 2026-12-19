@@ -214,6 +214,10 @@ SELECT state, target, approved, delivery_phase, local_reason, published_head, de
 // that was refused afterwards is sent again without a new approval. The caller holds the lock of
 // the caller's machine, which is the machine of the main checkout.
 func (s *Service) RequestMerge(ctx context.Context, tx *store.Tx, repositoryID, id, message string) (linkv1.MergeProjectOutcome, error) {
+	return s.requestMerge(ctx, tx, repositoryID, id, message, false)
+}
+
+func (s *Service) requestMerge(ctx context.Context, tx *store.Tx, repositoryID, id, message string, fromBoard bool) (linkv1.MergeProjectOutcome, error) {
 	const unspecified = linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_UNSPECIFIED
 	if !validMergeMessage(message) {
 		return unspecified, ErrMergeMessageInvalid
@@ -228,13 +232,16 @@ func (s *Service) RequestMerge(ctx context.Context, tx *store.Tx, repositoryID, 
 	if !found || project.repositoryID != repositoryID || !project.work() || project.archived {
 		return unspecified, ErrMergeUnknownProject
 	}
+	if project.direct && !fromBoard {
+		return unspecified, ErrMergeUnavailable
+	}
 	checkout, found, err := project.checkout(ctx, tx)
 	if err != nil {
 		return unspecified, err
 	}
 	// A project without a branch of its own was not made from the main checkout. Without the
 	// main branch, a merge into the base branch could not wait for the owner.
-	if !found || !project.mergeable() || !project.madeFrom(checkout) || checkout.baseBranch == "" {
+	if !found || !project.mergeable() || !project.madeFrom(checkout) || checkout.baseBranch == "" || fromBoard && project.mergeTarget != checkout.baseBranch {
 		return unspecified, ErrMergeUnavailable
 	}
 	// The machine lock comes before the project's rows, as for a report of the machine.
@@ -248,7 +255,7 @@ func (s *Service) RequestMerge(ctx context.Context, tx *store.Tx, repositoryID, 
 		return unspecified, err
 	} else if !found || !project.work() || project.archived {
 		return unspecified, ErrMergeUnknownProject
-	} else if !project.mergeable() {
+	} else if !project.mergeable() || !project.madeFrom(checkout) || project.direct && !fromBoard || fromBoard && project.mergeTarget != checkout.baseBranch {
 		return unspecified, ErrMergeUnavailable
 	}
 	stored, exists, err := lockStoredMerge(ctx, tx, id)
@@ -275,7 +282,7 @@ func (s *Service) RequestMerge(ctx context.Context, tx *store.Tx, repositoryID, 
 					return unspecified, err
 				}
 			}
-			if stored.target != target || (stored.phase == "" && stored.localReason == "") {
+			if fromBoard && stored.phase == "blocked" || stored.target != target || (stored.phase == "" && stored.localReason == "") {
 				if err := s.setMergeDelivery(ctx, tx, id, checkout); err != nil {
 					return unspecified, err
 				}
@@ -562,6 +569,11 @@ WHERE project_id = $1`, msg.ProjectId, note); err != nil {
 		}
 		if err := recordProjectChange(ctx, tx, msg.ProjectId); err != nil {
 			return nil, err
+		}
+		if project.direct && s.importBlocked != nil {
+			if err := s.importBlocked(ctx, tx, msg.ProjectId); err != nil {
+				return nil, err
+			}
 		}
 		if err := s.noticeMerge(ctx, tx, msg.ProjectId, MergeDeclined); err != nil {
 			return nil, err

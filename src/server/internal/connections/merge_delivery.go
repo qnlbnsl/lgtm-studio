@@ -138,6 +138,9 @@ func (c *gitHubClient) mergePull(ctx context.Context, token, repository string, 
 		}
 		return PullMerge{Commit: pull.Commit}, nil
 	}
+	if expected.ExpectedBase != "" && pull.Base.SHA != expected.ExpectedBase {
+		return PullMerge{Refusal: "The GitHub base changed after import verification. Check the pull request against the new base before merging."}, nil
+	}
 	if pull.State != "open" {
 		return PullMerge{Refusal: "The pull request is closed on GitHub.", State: "CLOSED"}, nil
 	}

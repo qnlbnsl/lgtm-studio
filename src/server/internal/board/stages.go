@@ -228,13 +228,15 @@ func ownerMove(w *webv1.Workflow, from, to string, facts workflow.Facts) (met bo
 
 // output is what a move of a sprint or a project records.
 type output struct {
-	localMerged bool
-	text        string
-	url         *string
-	byOwner     bool
-	overridden  bool
-	reviewed    bool
-	confirmed   bool
+	localMerged   bool
+	githubQueued  bool
+	githubBlocked bool
+	text          string
+	url           *string
+	byOwner       bool
+	overridden    bool
+	reviewed      bool
+	confirmed     bool
 }
 
 // checkOutput returns a refusal when an agent's output of a move breaks its rule.
@@ -326,7 +328,15 @@ func (b *Board) moveProject(ctx context.Context, tx *store.Tx, p project, stage 
 			if err := b.checkDelivery(ctx, tx, p, stage, to.GetId(), &out); err != nil {
 				return err
 			}
-			if out.localMerged {
+			if out.githubQueued {
+				to = workflow.Phase(w, "publishing")
+				if to == nil {
+					return invalid("This workflow has no publishing phase.")
+				}
+				heading = "Studio queued the verified import for GitHub. Wait for merge confirmation. Do not push or ask for another approval."
+			} else if out.githubBlocked {
+				heading = "The import is verified locally. Check the GitHub account and base branch before retrying delivery."
+			} else if out.localMerged {
 				to = workflow.Phase(w, "handover")
 				heading = "Studio verified the import and fast-forwarded the selected local base."
 			} else if to.GetId() == "delivery" {

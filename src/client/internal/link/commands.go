@@ -20,6 +20,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/testsource"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/commandrole"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/contracts/importdestination"
 )
 
 const (
@@ -422,7 +423,8 @@ func (h *commandHandler) validPush(request *linkv1.PushBranch) bool {
 	if request == nil || !validCommandID(request.GetFolderId()) ||
 		!commandString(request.GetResolvedPath(), resolvedPathLimit) ||
 		!optionalCommandString(request.FirstCommit, commitLimit) ||
-		!commandString(request.GetBranch(), worktreeBranchMax) ||
+		(request.GetVerifiedImport() == nil && !commandString(request.GetBranch(), worktreeBranchMax)) ||
+		(request.GetVerifiedImport() != nil && (!importdestination.ValidPush(request) || !commandString(request.VerifiedImport.BaseBranch, worktreeBranchMax))) ||
 		!commandString(request.GetRemoteBranch(), worktreeBranchMax) {
 		return false
 	}

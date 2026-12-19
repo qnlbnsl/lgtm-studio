@@ -58,6 +58,12 @@ message lgtm.link.v1.PushBranch
   4 resolved_path string
   5 first_commit string optional
   6 folder_target lgtm.link.v1.FolderTarget
+  7 verified_import lgtm.link.v1.VerifiedImportPush
+message lgtm.link.v1.VerifiedImportPush
+  1 repository string
+  2 base_branch string
+  3 base_commit string
+  4 verified_commit string
 message lgtm.link.v1.PushBranchResult
   1 remote_commit string
   2 published uint32

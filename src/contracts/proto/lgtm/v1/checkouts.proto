@@ -882,6 +882,8 @@ message RepositoryInventory {
   string import_tip = 20;
   // The client supports checked local delivery and found no Git remotes.
   bool local_import_delivery = 21;
+  // The validated owner/name of a matching GitHub fetch and push destination.
+  string import_github_repository = 22;
 }
 
 message ImportLeadChoice {
@@ -908,6 +910,8 @@ message RepositorySetupRequest {
   string expected_basic_commit = 10;
   // The invitation showed the local base and explained delivery after review.
   bool merge_local_import = 11;
+  // Set only when the owner started a full import with this destination shown.
+  string expected_import_repository = 12;
 }
 
 // The state follows a repository across reconnects.
