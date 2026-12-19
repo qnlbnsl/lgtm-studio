@@ -542,7 +542,7 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
     if (!seen.current) { seen.current = new Set(state.answers.map((a) => a.id)); return; }
     const fresh = answers.find((a) => !seen.current!.has(a.id));
     for (const a of state.answers) seen.current.add(a.id);
-    if (fresh) setPlace((p) => lead(p, { answer: fresh.id }));
+    if (fresh) setPlace((p) => lead(p, { answer: fresh.id, one: true }));
   }, [answerIds]);
 
   const marked = useMemo(() => {
@@ -721,7 +721,7 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
       onSave={flow!.origin === 'traced' || flow!.origin === 'screen' ? (title) => saveFlow(title, flow!.steps) : undefined}
       onForget={flow!.correctionId ? () => { uncorrect(flow!.correctionId); close(); } : undefined} />}
     {kind === 'answer' && <AnswerStrip answer={answer!} answers={answers} labels={labels} whole={place.list === WHOLE_ANSWER}
-      onWhole={() => openList(WHOLE_ANSWER)} onAnswer={(id) => setPlace((p) => lead(p, { answer: id }))} onItem={(id) => void showItem(id, true)}
+      onWhole={() => openList(WHOLE_ANSWER)} onAnswer={(id) => setPlace((p) => lead(p, { answer: id, one: true }))} onItem={(id) => void showItem(id, true)}
       onFollowUp={(question) => void ask(question)} saving={saving} {...stepper}
       onSave={answer!.walkthrough && answer!.items.length >= 2 ? (title) => saveFlow(title, answer!.items) : undefined} />}
     {!kind && place.flow === TRACED && <NoteStrip busy={traced.busy} onClose={close} onBack={back}

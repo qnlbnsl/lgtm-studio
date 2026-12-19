@@ -89,13 +89,22 @@ function Strip({ label, icon, stepper, counter, kind, name, beside, title, flag,
     {onBack && <button type="button" class="btn sm" onClick={onBack}><Icon name="undo-2" size={12} />{t('architecture.guide.back_to_where_i_was')}</button>}
   </>;
   const close = <button type="button" class="btn sm ghost icon" aria-label={t('architecture.guide.close')} onClick={onClose}><Icon name="x" size={14} /></button>;
-  return <section class={cx('arch-guide', compact && 'compact')} aria-label={label} onKeyDown={(e) => {
+  const onKey = (e: KeyboardEvent) => {
     const target = e.target as HTMLElement;
-    if (e.defaultPrevented || target.closest('input, textarea, select')) return;
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || target.closest('input, textarea, select')) return;
     if (e.key === 'ArrowRight' && index < total - 1) { e.preventDefault(); onStep(index + 1); }
     else if (e.key === 'ArrowLeft' && index > 0) { e.preventDefault(); onStep(index - 1); }
     else if (e.key === 'Escape') { e.preventDefault(); onClose(); }
-  }}>
+  };
+  // The keys also work while nothing has the focus, as after a click on the background of the page. Elsewhere, such as on the
+  // board, the arrow keys keep their own meaning.
+  const keys = useRef(onKey); keys.current = onKey;
+  useEffect(() => {
+    const free = (e: KeyboardEvent) => { if (e.target === document.body || e.target === document.documentElement) keys.current(e); };
+    addEventListener('keydown', free);
+    return () => removeEventListener('keydown', free);
+  }, []);
+  return <section class={cx('arch-guide', compact && 'compact')} aria-label={label} onKeyDown={onKey}>
     {compact ? <>
       <div class="arch-guide-top">
         <Pager {...stepper} counter={counter} />

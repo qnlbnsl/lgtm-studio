@@ -366,7 +366,7 @@ describe('the Architecture page', () => {
     expect(text()).toContain('Screens is no longer in this graph. The page shows Website instead.');
   });
 
-  it('draws a new answer on the smallest board that holds its items, and returns to where the person was', async () => {
+  it('opens a new answer on its own board, draws it on the smallest board that holds its items, and returns to where the person was', async () => {
     await open(HOME + '?at=a%3Aserver');
     watch.all({ graph: info('g1'), freshness: fresh, chatId: 'chat-1' });
     await boardShown('a:server');
@@ -376,9 +376,15 @@ describe('the Architecture page', () => {
       items: [{ itemId: 'f:web/page.ts', note: 'starts here' }, { itemId: 't:orders' }], unknownItems: ['f:missing.ts'],
     }] });
     await shown('The approval starts on the page and ends in the orders table.');
+    // A new answer opens at once on one board of its items, as Floorplan opens the board of an answer.
+    expect(place().get('one')).toBe('1');
+    await vi.waitFor(() => expect(architecture.getArchitectureBoard.mock.calls.at(-1)![0]).toMatchObject({ itemIds: ['f:web/page.ts', 't:orders'] }));
+    // Show on the map draws the answer on the smallest board that holds its items.
+    button('Show on the map').click();
+    await vi.waitFor(() => expect(place().get('one')).toBeNull());
+    await vi.waitFor(() => expect(place().get('at')).toBeNull());
     await boardShown('sys');
     expect(place().get('answer')).toBe('answer-1');
-    expect(place().get('at')).toBeNull();
     await vi.waitFor(() => {
       expect(view().marks?.get('a:web')).toEqual({ tone: 'answer', order: 1, note: 'starts here' });
       expect(view().marks?.get('t:orders')).toEqual({ tone: 'answer', order: 2 });

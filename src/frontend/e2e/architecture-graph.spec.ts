@@ -245,6 +245,30 @@ test('F fits the board, P shows and hides the details, and the Back of the brows
   expect(site.control.jobs()).toEqual([]);
 });
 
+test('the arrow keys step a flow and Escape ends it while nothing has the focus, and the board keeps its own arrow keys', async ({ page, site }) => {
+  await page.goto(site.page(repository));
+  await expect(card(page, 'a:web')).toBeVisible();
+  await toolbar(page).getByRole('button', { name: 'Flows', ...exact }).click();
+  await page.getByRole('complementary', { name: 'Flows', ...exact }).getByRole('button', { name: /^Approve an import/ }).click();
+  const player = page.getByRole('region', { name: 'Flow: Approve an import', ...exact });
+  await expect(player).toContainText('Step 1 of 10');
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('ArrowRight');
+  await expect(player).toContainText('Step 2 of 10');
+  await page.keyboard.press('ArrowRight');
+  await expect(player).toContainText('Step 3 of 10');
+  await page.keyboard.press('ArrowLeft');
+  await expect(player).toContainText('Step 2 of 10');
+  // On the board, the arrow keys move between the cards and leave the flow at its step.
+  const first = page.locator('.archb-card-main[tabindex="0"]');
+  await first.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(player).toContainText('Step 2 of 10');
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('Escape');
+  await expect(player).toHaveCount(0);
+});
+
 test('a flow is played step by step across a process boundary, and its evidence opens the Files page at the line', async ({ page, site }, info) => {
   await page.goto(site.page(repository));
   await expect(card(page, 'a:web')).toBeVisible();
@@ -391,8 +415,8 @@ test('an answer has a short title and offers questions to ask next, and choosing
   await expect(next).toHaveText(['What happens when the worker fails?', 'Where is the approval stored?', 'Who may approve an import?']);
   await shot(page, info, 'answer-follow-ups');
 
-  // The answer opens its own board: one card for each item, across the website, the server and the worker, numbered in order.
-  await answer.getByRole('button', { name: 'All on one board', ...exact }).click();
+  // The answer opens at once on its own board: one card for each item, across the website, the server and the worker, numbered in order.
+  await expect(answer.getByRole('button', { name: 'Show on the map', ...exact })).toHaveAttribute('aria-pressed', 'true');
   expect(place(page).get('one')).toBe('1');
   const items = [...new Set(site.control.state(repository).answers[0]!.items.map((one) => one.itemId))];
   expect(items.length).toBeGreaterThanOrEqual(10);
@@ -965,6 +989,9 @@ test('a right click or the context-menu key opens the actions of a card, an arro
     await page.locator('.archb-linklist button').nth(index).focus();
     await page.keyboard.press('ContextMenu');
   } else {
+    // The board settles after the details close, so the arrow is measured once it stopped moving.
+    let before = '';
+    await expect.poll(async () => { const now = JSON.stringify(await link.boundingBox()); const still = now === before; before = now; return still; }).toBe(true);
     // A point of the arrow where nothing else is drawn over it, such as a card or another arrow.
     const point = await link.evaluate((path: SVGPathElement) => {
       const m = path.getScreenCTM()!, length = path.getTotalLength();

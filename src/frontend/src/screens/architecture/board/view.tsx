@@ -150,9 +150,10 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
 
   // Keep the selected card and the current step of a flow in sight.
   const current = useMemo(() => { if (marks) for (const [id, m] of marks) if (m.tone === 'current') return id; return null; }, [marks]);
-  // The arrangement can change while the window settles, so the place of the card is read again then.
-  useLayoutEffect(() => { const card = selected ? layout.byId.get(selected) : null; if (card) canvas.reveal(card); }, [selected, key, layout.width, layout.height]);
-  useLayoutEffect(() => { const card = current ? layout.byId.get(current) : null; if (card) canvas.reveal(card); }, [current, key, layout.width, layout.height]);
+  // The arrangement can change while the window settles, so the place of the card is read again then. A window that changes
+  // its size places the picture again, as when a conversation opens over a phone, so the card is revealed after that too.
+  useLayoutEffect(() => { const card = selected ? layout.byId.get(selected) : null; if (card) canvas.reveal(card); }, [selected, key, layout.width, layout.height, size.w, size.h]);
+  useLayoutEffect(() => { const card = current ? layout.byId.get(current) : null; if (card) canvas.reveal(card); }, [current, key, layout.width, layout.height, size.w, size.h]);
 
   // The gestures of the canvas. The window does not scroll: every move goes through the camera.
   // A drag pans from anywhere, also from a card or an arrow. A wheel pans, and a wheel with the Control key zooms around
