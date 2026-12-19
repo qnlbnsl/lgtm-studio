@@ -76,6 +76,9 @@ type AgentLifecycle interface {
 	// OfferedLevels returns the permission levels that the harness offers on the machine, from its
 	// latest description, or nil when no description is known (issue 272).
 	OfferedLevels(ctx context.Context, tx *store.Tx, machineID, harness string) (selection.Levels, error)
+	// MapToolsAtStart decides whether a start of an agent of the role in the project offers the map
+	// tools: only when the project and the owner's consent allow a call (issue 2447).
+	MapToolsAtStart(ctx context.Context, tx *store.Tx, projectID, role string) (bool, error)
 }
 
 // ErrLeadChoiceUnavailable reports that the requested harness choice is unavailable.
@@ -671,10 +674,13 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		// A lead has LGTM Studio's tools, so the runner gives its session the tool server. The
 		// repository agent also has the tools for projects and the plan.
 		ToolSet: toolSet, ImportLead: handoff != nil,
-		// A lead, also an import lead, reads the saved Architecture map with the owner's consent.
-		MapTools: toolSet == linkv1.AgentToolSet_AGENT_TOOL_SET_LEAD,
 		// A work project's lead opens the folder without claiming it, and works in a new worktree.
 		WorktreeBranch: branch, WorktreeStartPoint: mergeTarget,
+	}
+	// A lead, also an import lead, reads the saved Architecture map with the owner's consent. The
+	// repository agent does not, because its project is of the kind repository (issue 2447).
+	if start.MapTools, err = s.agents.MapToolsAtStart(ctx, tx, id, "lead"); err != nil {
+		return nil, err
 	}
 	if msg.RecoverAgentId != nil {
 		if lead.GetSignInId() != msg.GetSignInId() || lead.Harness != msg.Harness || lead.RunMode == webv1.RunMode_RUN_MODE_INTERACTIVE {

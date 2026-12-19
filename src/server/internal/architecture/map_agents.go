@@ -132,6 +132,15 @@ func mapHeading(repo repoRow, entry *built) string {
 	return strings.Join(lines, " ")
 }
 
+// MapForAgents reports whether the owner shared the saved map of a repository with agents. A
+// repository without a record of this part has not. The Agents part asks it when an agent starts or
+// resumes, to offer the map tools only when a call would be answered; each call is checked again in
+// MapLookup.
+func (s *Service) MapForAgents(ctx context.Context, tx *store.Tx, repositoryID string) (bool, error) {
+	repo, err := readRepo(ctx, tx, repositoryID)
+	return err == nil && repo.mapForAgents, err
+}
+
 // SetArchitectureMapForAgents turns the owner's consent on or off.
 func (s *Service) SetArchitectureMapForAgents(ctx context.Context, req *connect.Request[lgtmv1.SetArchitectureMapForAgentsRequest]) (*connect.Response[lgtmv1.SetArchitectureMapForAgentsResponse], error) {
 	repositoryID := req.Msg.GetRepositoryId()

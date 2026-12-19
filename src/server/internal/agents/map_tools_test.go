@@ -11,12 +11,13 @@ import (
 )
 
 // TestMapToolsBelongToLeadsAndBuildersOnly checks both halves of the map tools' rule of
-// 2026-12-18. A team lead and a builder start with map_tools, and a reviewer and a test writer do
-// not. On each call, MapToolRepository admits a live lead, team lead or builder of a work project
-// with the repository of that project, and refuses every other caller.
+// 2026-12-18. With the owner's consent on, a team lead and a builder start with map_tools, and a
+// reviewer and a test writer do not. On each call, MapToolRepository admits a live lead, team lead
+// or builder of a work project with the repository of that project, and refuses every other caller.
 func TestMapToolsBelongToLeadsAndBuildersOnly(t *testing.T) {
 	f := newWorkersFixture(t, 8)
 	lead := f.leadReport
+	shareMapWith(t, f.db, f.service, workersParts())(lead.repository, true)
 	started := map[webv1.AgentRole]string{}
 	reports := map[webv1.AgentRole]reportLead{}
 	for _, role := range []webv1.AgentRole{webv1.AgentRole_AGENT_ROLE_BUILDER, webv1.AgentRole_AGENT_ROLE_TEAM_LEAD,
