@@ -248,6 +248,16 @@ const (
 	ServerlessConfig   = "serverless-config"
 )
 
+// FirebaseFunction is the mount name of the route of a Firebase function, at its exported name.
+// ExportedAs starts the name of a mount that says that a file exports a name of another file again
+// under a new name, as in `export { approveItem as approve } from './items'`: the name follows the
+// mark, the Prefix is the new name, and the Import names the other file. Firebase deploys the
+// function under the new name, so the join step moves its route there.
+const (
+	FirebaseFunction = "firebase-function"
+	ExportedAs       = "exported-as:"
+)
+
 // BaseTemplateMount starts the mount name under which an abstract or generic ASP.NET Core
 // controller states each of its own route templates, followed by the class name. BaseTemplate
 // starts the prefix of an InheritedMount of a class that has no template of its own: the class

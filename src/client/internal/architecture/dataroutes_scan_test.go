@@ -680,3 +680,35 @@ app.listen(3000);
 		{"health", "http GET /health", "server/src/app.ts", matchExact},
 	})
 }
+
+// TestARequestMeetsAFirebaseFunctionUnderTheNameOfItsReexport checks, at the scan, a Firebase
+// function that the entry file exports again under another name: Firebase deploys it under that
+// name, so a call by the new name meets it and a call by the old name meets nothing. A plain import
+// under another name renames nothing.
+func TestARequestMeetsAFirebaseFunctionUnderTheNameOfItsReexport(t *testing.T) {
+	root := smallCheckout(t, map[string]string{
+		"web/package.json": `{"name": "shop-web", "private": true, "dependencies": {"firebase": "11.0.0"}}`,
+		"web/src/api.ts": `import { getFunctions, httpsCallable } from "firebase/functions";
+const functions = getFunctions();
+export const approve = (id: string) => httpsCallable(functions, "approve")({ id });
+export const oldName = (id: string) => httpsCallable(functions, "approveItem")({ id });
+export const reject = (id: string) => httpsCallable(functions, "rejectItem")({ id });
+`,
+		"functions/package.json": `{"name": "functions", "private": true, "dependencies": {"firebase-functions": "6.0.0"}}`,
+		"functions/src/items.ts": `import { onCall } from "firebase-functions/v2/https";
+
+export const approveItem = onCall(async (request) => ({ ok: true }));
+export const rejectItem = onCall(async (request) => ({ ok: true }));
+`,
+		"functions/src/index.ts": `import { rejectItem as reject } from "./items";
+export { approveItem as approve } from "./items";
+export const names = [reject];
+`,
+	})
+	scan := scanFixture(t, root, Options{})
+	wantJoins(t, scan, []struct{ symbol, id, path, match string }{
+		{"approve", "http POST /approve", "functions/src/items.ts", matchExact},
+		{"oldName", "", "", ""},
+		{"reject", "http POST /rejectItem", "functions/src/items.ts", matchExact},
+	})
+}

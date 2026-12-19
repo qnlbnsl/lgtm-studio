@@ -595,7 +595,7 @@ func (s *jsScan) firebaseFunction(i int, word string) {
 	if word == "onRequest" {
 		method = ""
 	}
-	s.f.endpoint(architecture.Endpoint{Kind: architecture.KindHTTP, Method: method, Address: "/" + name, Line: s.line(i), Symbol: name, Doc: s.docAt(start)})
+	s.f.endpoint(architecture.Endpoint{Kind: architecture.KindHTTP, Method: method, Address: "/" + name, Line: s.line(i), Symbol: name, Doc: s.docAt(start), Mount: architecture.FirebaseFunction})
 	if word != "onRequest" {
 		return
 	}

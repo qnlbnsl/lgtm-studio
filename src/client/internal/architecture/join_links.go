@@ -368,7 +368,9 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 				continue
 			}
 			placed := []Endpoint{endpoint}
-			if endpoint.Kind == KindHTTP && (endpoint.Mount == ConventionalMount || endpoint.Mount == ConventionalAreaMount) {
+			if endpoint.Kind == KindHTTP && endpoint.Mount == FirebaseFunction {
+				placed = j.firebaseNames(at, endpoint, mounts)
+			} else if endpoint.Kind == KindHTTP && (endpoint.Mount == ConventionalMount || endpoint.Mount == ConventionalAreaMount) {
 				placed = j.conventionalRoutes(at, endpoint, mounts[ConventionalMount])
 				if len(placed) == 0 {
 					// No pattern of conventional routing reaches the action.
@@ -937,5 +939,31 @@ func (j *joiner) collectExternals() []*linkv1.ArchitectureScanExternal {
 		record.Uses = j.accesses(found.uses, maxExternalUses)
 		out = append(out, record)
 	}
+	return out
+}
+
+// firebaseNames gives the route of a Firebase function under each name that a file that exports it
+// again gives it, as Firebase deploys it, or under its own name when no file renames it.
+func (j *joiner) firebaseNames(at int, endpoint Endpoint, mounts map[string][]mountAt) []Endpoint {
+	endpoint.Mount = ""
+	var out []Endpoint
+	seen := map[string]bool{}
+	for _, candidate := range mounts[ExportedAs+endpoint.Symbol] {
+		imports := j.imports[candidate.file]
+		if candidate.mount.Import < 0 || candidate.mount.Import >= len(imports) ||
+			!slices.ContainsFunc(imports[candidate.mount.Import].Files, func(target string) bool { return j.index[target] == at }) {
+			continue
+		}
+		if name := candidate.mount.Prefix; !seen[name] {
+			seen[name] = true
+			one := endpoint
+			one.Address = "/" + name
+			out = append(out, one)
+		}
+	}
+	if len(out) == 0 {
+		return []Endpoint{endpoint}
+	}
+	slices.SortFunc(out, func(a, b Endpoint) int { return strings.Compare(a.Address, b.Address) })
 	return out
 }

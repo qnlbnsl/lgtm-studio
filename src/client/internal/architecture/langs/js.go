@@ -1212,6 +1212,10 @@ func (s *jsScan) exportStatement(i, first int) (next, open int) {
 			for _, entry := range pairs {
 				// A name that is exported again is used by this file as a whole.
 				s.f.use(-1, s.line(i), at, entry.orig)
+				if at >= 0 && entry.orig != entry.as && entry.as != "default" && isIdentName(entry.as) && len(s.f.Mounts) < maxMounts {
+					// Firebase deploys a function under the name of the export that renames it.
+					s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: architecture.ExportedAs + entry.orig, Prefix: entry.as, Line: s.line(i), Import: at})
+				}
 			}
 			return s.importEnd(i, m+3), -1
 		}
