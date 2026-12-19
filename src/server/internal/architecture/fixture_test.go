@@ -377,7 +377,12 @@ type fakeEngine struct {
 	fail bool
 	// described lists the files that need a description. Empty, a graph needs none.
 	described []string
+	// changed lists the files that changed through the task fakeTask and need a note.
+	changed []string
 }
+
+// fakeTask is the task through which the changed files of the fake engine changed.
+const fakeTask = "task-fake"
 
 func (e *fakeEngine) engine() Engine {
 	return Engine{Build: e.build, DefaultPlan: defaultTestPlan, CheckPlan: checkTestPlan}
@@ -399,12 +404,12 @@ func (e *fakeEngine) build(in graph.Input) (graph.Reader, error) {
 		plan = defaultTestPlan(in.Scan)
 	}
 	e.mu.Lock()
-	described := slices.Clone(e.described)
+	described, changed := slices.Clone(e.described), slices.Clone(e.changed)
 	e.mu.Unlock()
 	if !in.AgentReviewed {
 		described = nil
 	}
-	return &fakeReader{in: in, plan: plan, described: described}, nil
+	return &fakeReader{in: in, plan: plan, described: described, changed: changed}, nil
 }
 
 func (e *fakeEngine) count() int {
@@ -455,6 +460,62 @@ type fakeReader struct {
 	in        graph.Input
 	plan      *lgtmv1.ArchitecturePlan
 	described []string
+	changed   []string
+}
+
+// noted returns the applied note of a changed file, or "".
+func (r *fakeReader) noted(path string) string {
+	if !slices.Contains(r.changed, path) {
+		return ""
+	}
+	for _, n := range r.in.Notes {
+		if n.Item == "f:"+path && n.TaskID == fakeTask {
+			return n.Note
+		}
+	}
+	return ""
+}
+
+func (r *fakeReader) ChangeNoteTarget(reference string) (graph.NoteTarget, string) {
+	path := strings.TrimPrefix(reference, "f:")
+	if !slices.Contains(r.changed, path) {
+		return graph.NoteTarget{}, "names no card that changed through a task in this graph."
+	}
+	return graph.NoteTarget{Item: "f:" + path, Path: path, TaskID: fakeTask}, ""
+}
+
+func (r *fakeReader) ChangeNoteProgress() (done, wanted int) {
+	for _, path := range r.changed {
+		if r.noted(path) != "" {
+			done++
+		}
+	}
+	return done, min(graph.MinChangeNotes, len(r.changed))
+}
+
+func (r *fakeReader) PendingChangeNotes(limit int) ([]graph.PendingNote, int) {
+	var out []graph.PendingNote
+	total := 0
+	for _, path := range r.changed {
+		if r.noted(path) != "" {
+			continue
+		}
+		total++
+		if len(out) < limit {
+			out = append(out, graph.PendingNote{Item: "f:" + path, Path: path, Change: "changed", Task: "1.1 Fake task"})
+		}
+	}
+	return out, total
+}
+
+func (r *fakeReader) ChangeNotes() map[string]string {
+	out := map[string]string{}
+	for _, path := range r.changed {
+		if note := r.noted(path); note != "" {
+			out["f:"+path] = note
+		}
+	}
+	return out
 }
 
 // has reports whether a saved description of the item matches the file's content in the scan.
@@ -687,6 +748,9 @@ type fixture struct {
 	real bool
 	// teamWork makes the next service read the tasks of the Board part.
 	teamWork bool
+	// importModels gives the next service the import's choice of models, which also makes it look
+	// up whether a job belongs to an import.
+	importModels ImportModels
 
 	repo, folder, machine string
 	other, otherFolder    string
@@ -813,7 +877,7 @@ func (f *fixture) startStoppable(limits Limits) (*Service, func()) {
 	if f.real {
 		engine = Engine{}
 	}
-	svc, err := New(Options{Store: f.db, Shutdown: life, Machines: f.hub, Conversations: f.chats, Engine: engine, Limits: limits, TeamWork: f.teamWork})
+	svc, err := New(Options{Store: f.db, Shutdown: life, Machines: f.hub, Conversations: f.chats, Engine: engine, Limits: limits, TeamWork: f.teamWork, ImportModels: f.importModels})
 	if err != nil {
 		f.t.Fatal(err)
 	}

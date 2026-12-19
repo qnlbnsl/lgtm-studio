@@ -142,7 +142,7 @@ test('an item has its evidence, neighbours, symbols, findings and flows', () => 
   assert.equal(reader.item('t:import_jobs')!.card.detailKind, 'queue');
   assert.equal(reader.item('f:nothing'), undefined);
   // The changed file is listed with its area.
-  assert.deepEqual(reader.summary().recentChanges, [{ itemId: 'f:web/src/screens/import-review.tsx', path: 'web/src/screens/import-review.tsx', change: 'changed', areaId: 'a:web.imports', taskId: '' }]);
+  assert.deepEqual(reader.summary().recentChanges, [{ itemId: 'f:web/src/screens/import-review.tsx', path: 'web/src/screens/import-review.tsx', change: 'changed', areaId: 'a:web.imports', taskId: '', note: '', route: '' }]);
 });
 
 test('a link opens into its single connections with evidence, and an inferred one names who stated it', () => {
@@ -436,16 +436,27 @@ test('a refresh keeps the old graph readable, then saves a new revision with the
   assert.equal((await api.getArchitectureGraph({ repositoryId, graphId: before.id })).graph!.info!.revision, before.revision);
 });
 
-test('a refresh after a team task groups its changed files under the task, and each changed card carries its note', async () => {
+test('a refresh after a team task groups its changed files under the task, and each changed card carries its own note', async () => {
   const { api, control, key } = open();
   const repositoryId = sample.saved.id;
-  // The saved sample already names the task behind two of its three changes.
+  // The saved sample already names the task behind two of its three changes. The person added that task, so it holds a request.
   const sampled = (await api.getArchitectureGraph({ repositoryId })).graph!;
   assert.deepEqual(Object.fromEntries(sampled.recentChanges.map((change) => [change.path, change.taskId])),
     { 'server/imports/approve.go': 'task-sample-approve', 'store/migrations/0002_queue.sql': '', 'web/src/screens/import-review.tsx': 'task-sample-approve' });
-  assert.deepEqual(sampled.recentWork.map((work) => [work.taskId, work.changes]), [['task-sample-approve', 2]]);
-  const older = { taskId: 'task-older', label: '5.1', title: 'Queue approved imports', asked: 'Approved imports wait in a queue.', done: 'The approval puts the import in the queue.', commits: ['1'.repeat(40)], paths: ['server/imports/approve.go'] };
-  const newer = { taskId: 'task-newer', label: '5.2', title: 'Show the queue', asked: 'The page shows the queue.', done: 'The imports client reads the queue.', commits: ['2'.repeat(40)], paths: ['web/src/api/imports.ts', 'server/imports/approve.go'] };
+  assert.deepEqual(sampled.recentWork.map((work) => [work.taskId, work.changes, work.asked]), [['task-sample-approve', 2, 'Let me approve or reject an import after I read its rows.']]);
+  // Each changed card of the sample has its own note, and the change that no task explains has none.
+  const sampleNotes = Object.fromEntries(sampled.recentChanges.map((change) => [change.path, change.note]));
+  assert.notEqual(sampleNotes['server/imports/approve.go'], sampleNotes['web/src/screens/import-review.tsx']);
+  assert.ok(sampleNotes['server/imports/approve.go'] && sampleNotes['web/src/screens/import-review.tsx']);
+  assert.equal(sampleNotes['store/migrations/0002_queue.sql'], '');
+  // Two tasks that leads planned: neither holds a request of the person. The newer one has a note for one of its two cards.
+  const older = { taskId: 'task-older', label: '5.1', title: 'Queue approved imports', asked: '', done: 'The approval puts the import in the queue.', commits: ['1'.repeat(40)], paths: ['server/imports/approve.go'] };
+  const newer = {
+    taskId: 'task-newer', label: '5.2', title: 'Show the queue', asked: '', done: 'The imports client reads the queue.', commits: ['2'.repeat(40)],
+    paths: ['web/src/api/imports.ts', 'server/imports/approve.go'],
+    notes: { 'server/imports/approve.go': 'Puts each approved import at the end of the queue, which the page now lists.' },
+    routes: { 'e:POST /api/imports/{id}/approve': 'Now answers once the import waits in the queue, instead of after it ran.', 'e:GET /api/imports': '' },
+  };
   control.finishTask(repositoryId, older);
   control.finishTask(repositoryId, newer);
   control.stale(repositoryId, ['server/imports/approve.go', 'web/src/api/imports.ts', 'docs/imports.md']);
@@ -454,18 +465,27 @@ test('a refresh after a team task groups its changed files under the task, and e
   const after = control.state(repositoryId).graph!;
   const { graph: summary } = await api.getArchitectureGraph({ repositoryId });
   // The newest task whose commit touched a file explains it. A file that no task names stays among the other changes.
-  assert.deepEqual(Object.fromEntries(summary!.recentChanges.map((change) => [change.path, change.taskId])),
+  const files = summary!.recentChanges.filter((change) => !change.route);
+  assert.deepEqual(Object.fromEntries(files.map((change) => [change.path, change.taskId])),
     { 'server/imports/approve.go': 'task-newer', 'web/src/api/imports.ts': 'task-newer', 'docs/imports.md': '' });
+  // Two routes changed through the task: one carries its own note, the other none. Neither counts as a changed file.
+  assert.deepEqual(summary!.recentChanges.filter((change) => change.route).map((change) => [change.itemId, change.route, change.taskId, change.note]), [
+    ['e:POST /api/imports/{id}/approve', 'POST /api/imports/{id}/approve', 'task-newer', 'Now answers once the import waits in the queue, instead of after it ran.'],
+    ['e:GET /api/imports', 'GET /api/imports', 'task-newer', ''],
+  ]);
   assert.deepEqual(summary!.recentWork.map((work) => [work.taskId, work.label, work.asked, work.done, work.changes]),
-    [['task-newer', '5.2', 'The page shows the queue.', 'The imports client reads the queue.', 2]]);
+    [['task-newer', '5.2', '', 'The imports client reads the queue.', 2]]);
+  // An area names the task inside it and carries no note; no card repeats the task's words.
   const board = (await api.getArchitectureBoard({ graphId: after.id, itemId: '' })).board!;
-  const notes = Object.fromEntries(board.cards.map((card) => [card.id, card.changeNote]));
-  assert.equal(notes['a:server'], 'The imports client reads the queue.');
-  assert.equal(notes['a:web'], 'The imports client reads the queue.');
-  // The Recent work board holds the changed files together, each with its note.
+  const areas = Object.fromEntries(board.cards.map((card) => [card.id, [card.changeNote, card.changeTaskId]]));
+  assert.deepEqual(areas['a:server'], ['', 'task-newer']);
+  assert.deepEqual(areas['a:web'], ['', 'task-newer']);
+  // The Recent work board holds the changed files together: the card with a note shows it, the card without one shows none.
   const focused = (await api.getArchitectureBoard({ graphId: after.id, itemIds: summary!.recentChanges.map((change) => change.itemId).filter(Boolean) })).board!;
-  assert.deepEqual(focused.cards.map((card) => [card.path, card.changeNote]),
-    [['server/imports/approve.go', 'The imports client reads the queue.'], ['web/src/api/imports.ts', 'The imports client reads the queue.']]);
+  assert.deepEqual(focused.cards.map((card) => [card.id, card.changeNote, card.changed]), [
+    ['f:server/imports/approve.go', 'Puts each approved import at the end of the queue, which the page now lists.', 1], ['f:web/src/api/imports.ts', '', 1],
+    ['e:POST /api/imports/{id}/approve', 'Now answers once the import waits in the queue, instead of after it ran.', 1], ['e:GET /api/imports', '', 1],
+  ]);
   // The tasks are used once: the next refresh names no task.
   await api.startArchitectureAnalysis({ repositoryId, checkout: checkout(repositoryId), refresh: true }, key());
   control.advance(20);
@@ -644,19 +664,25 @@ test('a page and a JSON file carry the recent work grouped by task only when it 
   // The saved sample names the task behind two of its three changes.
   const page = (await file(ExportFormat.HTML, true)).data;
   assert.deepEqual(page.work, [{ id: 'task-sample-approve', l: '4.2', t: 'Approve an import from the review screen',
-    a: 'A person approves or rejects an import after reading its rows.', d: 'The review screen sends the decision, and the server applies an approved import.' }]);
+    a: 'Let me approve or reject an import after I read its rows.', d: 'The review screen sends the decision, and the server applies an approved import.' }]);
   assert.deepEqual(Object.fromEntries(page.changes.map((c: { f: string; w?: number }) => [c.f, c.w ?? 0])),
     { 'web/src/screens/import-review.tsx': 1, 'server/imports/approve.go': 1, 'store/migrations/0002_queue.sql': 0 });
   const noted = (page.items as { id: string; w?: number; cn?: string }[]).filter((item) => item.w);
-  assert.deepEqual(noted.find((item) => item.id === 'f:server/imports/approve.go')?.cn, 'The review screen sends the decision, and the server applies an approved import.');
+  // Each changed card carries its own distinct note, and an area names the task without a note.
+  assert.deepEqual(noted.find((item) => item.id === 'f:server/imports/approve.go')?.cn, 'Applies an approved import and drops a rejected one, which is what the decision on the review screen needed.');
+  assert.deepEqual(noted.find((item) => item.id === 'f:web/src/screens/import-review.tsx')?.cn, 'Now shows an approve and a reject button under the rows, so that the person decides after reading them.');
+  assert.equal(noted.find((item) => item.id === 'a:web')?.cn, undefined);
   assert.ok(noted.some((item) => item.id === 'a:web') && !noted.some((item) => item.id === 'f:store/migrations/0002_queue.sql'));
   const json = (await file(ExportFormat.JSON, true)).data;
   assert.deepEqual(json.recentWork.map((w: { taskId: string; label: string; commits: string[] }) => [w.taskId, w.label, w.commits.length]), [['task-sample-approve', '4.2', 1]]);
-  assert.equal(json.items.find((item: { id: string }) => item.id === 'f:server/imports/approve.go').changeNote, 'The review screen sends the decision, and the server applies an approved import.');
-  assert.equal(json.recentChanges.find((c: { path: string }) => c.path === 'server/imports/approve.go').taskId, 'task-sample-approve');
+  assert.equal(json.items.find((item: { id: string }) => item.id === 'f:server/imports/approve.go').changeNote, 'Applies an approved import and drops a rejected one, which is what the decision on the review screen needed.');
+  assert.equal(json.items.find((item: { id: string }) => item.id === 'f:web/src/screens/import-review.tsx').changeNote, 'Now shows an approve and a reject button under the rows, so that the person decides after reading them.');
+  const approve = json.recentChanges.find((c: { path: string }) => c.path === 'server/imports/approve.go');
+  assert.deepEqual([approve.taskId, approve.note], ['task-sample-approve', 'Applies an approved import and drops a rejected one, which is what the decision on the review screen needed.']);
 
   // Without the recent work, no word of the task is anywhere in either file.
-  const words = ['task-sample-approve', '"4.2"', 'Approve an import from the review screen', 'A person approves or rejects', 'The review screen sends the decision',
+  const words = ['task-sample-approve', '"4.2"', 'Approve an import from the review screen', 'Let me approve or reject', 'The review screen sends the decision',
+    'Applies an approved import', 'Now shows an approve and a reject button',
     '4f1c2d9e7b3a5c6d8e9f0a1b2c3d4e5f6a7b8c9d', 'changeNote', 'changeTaskId', 'taskId'];
   for (const format of [ExportFormat.HTML, ExportFormat.JSON]) {
     for (const more of [{}, { flows: true, notes: true, health: true }]) {
@@ -665,9 +691,11 @@ test('a page and a JSON file carry the recent work grouped by task only when it 
     }
   }
 
-  // A task whose title names a home path, whose goal is a line of a chat and whose summary is a line of code keeps only its label.
+  // A task whose title names a home path, whose goal is a line of a chat and whose summary is a line of code keeps only its label,
+  // and a note that names a home path stays out too.
   control.finishTask(repositoryId, { taskId: 'task-leaky', label: '6.1', title: 'Fix the loader in /home/someone/dockside', asked: 'Claude: make the queue work',
-    done: 'importQueue.enqueue(job); was missing.', commits: ['6'.repeat(40)], paths: ['web/src/api/imports.ts'] });
+    done: 'importQueue.enqueue(job); was missing.', commits: ['6'.repeat(40)], paths: ['web/src/api/imports.ts'],
+    notes: { 'web/src/api/imports.ts': 'Reads the queue that /home/someone/dockside keeps for the page.' } });
   control.stale(repositoryId, ['web/src/api/imports.ts']);
   await api.startArchitectureAnalysis({ repositoryId, checkout: checkout(repositoryId), refresh: true }, key());
   control.advance(20);

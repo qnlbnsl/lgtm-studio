@@ -29,6 +29,13 @@ const (
 	// one answer lists as still missing.
 	describeBatch = 40
 	describeShown = 40
+	// maxNoteRounds bounds the messages that ask for the notes of the changed cards once the
+	// descriptions are complete and fewer than graph.MinChangeNotes cards carry one. An agent that
+	// sends no notes, such as one whose tool has no field for them, ends the job after these rounds,
+	// and its cards show no note. A turn that ends without a new note ends the job at once.
+	maxNoteRounds = 2
+	// notesShown is the most changed cards without a note that one answer lists: every candidate.
+	notesShown = 40
 	// maxDescribeRounds bounds the messages that ask the agent to continue, and describeStalls the
 	// ends of turns in a row without a new description, after which the job ends incomplete.
 	maxDescribeRounds = 80
@@ -38,9 +45,13 @@ const (
 const (
 	activityDescribing  = "The agent describes the files and routes: %d of %d."
 	activityDescribeAsk = "The agent was asked to continue the descriptions: %d of %d."
+	activityNoting      = "The agent writes the notes of the changed cards: %d, of at least %d."
+	activityNoteAsk     = "The agent was asked for more notes of the changed cards: %d, of at least %d."
 	toolDescribeLater   = "The server is still saving the graph with your boundaries. Call architecture_describe again in a moment with the same batch."
 	toolDescribeNoPlan  = "No graph with accepted boundaries exists yet. Submit the boundaries with architecture_submit_plan first."
 	toolDescribeTooMany = "The batch holds more than 40 descriptions. Send at most 40 per call."
+	toolNotesTooMany    = "The batch holds more than 15 notes, the most that a graph carries. Send at most 15 notes, for the files and routes whose behaviour changed most for the task."
+	toolNotesFull       = "The graph already carries 15 notes, the most. Keep the notes for the files and routes whose behaviour changed most for the task."
 )
 
 // The sentences of an analysis that ended incomplete.
@@ -72,6 +83,9 @@ func (s *Service) describeLimit() time.Duration {
 func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, batch *linkv1.ArchitectureDescriptionBatch) (*linkv1.CallToolResponse, error) {
 	if len(batch.GetDescriptions()) > describeBatch {
 		return toolText(toolDescribeTooMany, false)
+	}
+	if len(batch.GetNotes()) > graph.MaxChangeNotes {
+		return toolText(toolNotesTooMany, false)
 	}
 	// The repository lock orders this batch with the end of the job and with a Cancel, which take
 	// the same lock first, so the batch never writes over the analysis that the end stored.
@@ -188,8 +202,57 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 		carry(target.Item, summary)
 		saved++
 	}
-	if saved > 0 {
-		// The saved descriptions change what the graph shows, as a correction does.
+	notesSaved := 0
+	if len(batch.GetNotes()) > 0 {
+		// A note belongs to a card that changed through a task in this graph and is no test, no
+		// other card carries the same words, and the graph carries at most graph.MaxChangeNotes.
+		taken := map[string]string{}
+		noted := entry.reader.ChangeNotes()
+		for item, note := range noted {
+			taken[graph.NoteKey(note)] = item
+		}
+		count := len(noted)
+		for index, n := range batch.GetNotes() {
+			place := fmt.Sprintf("notes[%d] (%s)", index+1, cleanSentence(n.GetItem(), 200))
+			target, why := entry.reader.ChangeNoteTarget(n.GetItem())
+			if why != "" {
+				refused = append(refused, place+": "+why)
+				continue
+			}
+			if _, has := noted[target.Item]; !has && count >= graph.MaxChangeNotes {
+				refused = append(refused, place+": "+toolNotesFull)
+				continue
+			}
+			note := cleanSentence(n.GetNote(), 4096)
+			reason := graph.CheckChangeNote(target, note)
+			key := graph.NoteKey(note)
+			if other, ok := taken[key]; reason == "" && ok && other != target.Item {
+				reason = "Another card carries the same note. Say what changed on this card in particular."
+			}
+			if reason != "" {
+				refused = append(refused, place+": "+reason)
+				continue
+			}
+			if err := saveChangeNote(ctx, tx, repo.repositoryID, row.id, job.id, graph.ChangeNote{
+				Item: target.Item, TaskID: target.TaskID, Note: note,
+			}, now); err != nil {
+				return nil, err
+			}
+			for k, item := range taken {
+				if item == target.Item {
+					delete(taken, k)
+				}
+			}
+			taken[key] = target.Item
+			if _, has := noted[target.Item]; !has {
+				noted[target.Item] = note
+				count++
+			}
+			notesSaved++
+		}
+	}
+	if saved > 0 || notesSaved > 0 {
+		// The saved descriptions and notes change what the graph shows, as a correction does.
 		if err := bumpCorrections(ctx, tx, repo.repositoryID); err != nil {
 			return nil, err
 		}
@@ -210,32 +273,91 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 		s.keepJudged(tx, entry, row)
 	}
 	done, required, review := entry.reader.DescriptionProgress()
+	notesDone, notesNeeded := entry.reader.ChangeNoteProgress()
 	if running {
 		if job, err = readJob(ctx, tx, job.id, true); err != nil {
 			return nil, err
 		}
 		job.descriptionsDone, job.descriptionsNeeded = int64(done), int64(required)
-		job.activity, job.updatedAt = fmt.Sprintf(activityDescribing, done, required), now
+		job.notesDone, job.notesNeeded = int64(notesDone), int64(notesNeeded)
+		job.activity, job.updatedAt = describeActivity(job, false), now
 		if err := saveJob(ctx, tx, job); err != nil {
 			return nil, err
 		}
 		if done >= required {
+			// The step decides whether the notes still hold it.
 			jobID := job.id
 			tx.AfterCommit(func() { s.wake(jobID) })
 		}
 	}
-	if saved > 0 || running {
+	if saved > 0 || notesSaved > 0 || running {
 		if err := changed(tx, repo.repositoryID); err != nil {
 			return nil, err
 		}
 	}
 	pending, total := entry.reader.PendingDescriptions(describeShown)
-	return toolText(describeAnswer(saved, refused, done, required, review, pending, total), len(refused) == 0)
+	answer := describeAnswer(saved, refused, done, required, review, pending, total, notesDone, notesNeeded)
+	if notesNeeded > 0 {
+		answer += noteAnswer(notesSaved, notesDone, notesNeeded, entry.reader)
+	}
+	return toolText(answer, len(refused) == 0)
+}
+
+// describeActivity says what a describing job does: the descriptions while some are missing, and
+// then the notes of the changed cards.
+func describeActivity(j jobRow, asked bool) string {
+	switch {
+	case j.descriptionsDone < j.descriptionsNeeded && asked:
+		return fmt.Sprintf(activityDescribeAsk, j.descriptionsDone, j.descriptionsNeeded)
+	case j.descriptionsDone < j.descriptionsNeeded || j.notesDone >= j.notesNeeded:
+		return fmt.Sprintf(activityDescribing, j.descriptionsDone, j.descriptionsNeeded)
+	case asked:
+		return fmt.Sprintf(activityNoteAsk, j.notesDone, j.notesNeeded)
+	}
+	return fmt.Sprintf(activityNoting, j.notesDone, j.notesNeeded)
+}
+
+// noteAnswer writes the part of the answer about the notes of the changed cards: what was saved,
+// the progress, and the next cards without a note with the evidence of their task.
+func noteAnswer(saved, done, required int, reader graph.Reader) string {
+	var out strings.Builder
+	out.WriteString("\n\n")
+	if saved > 0 {
+		fmt.Fprintf(&out, "Saved %d notes of changed cards. ", saved)
+	}
+	fmt.Fprintf(&out, "Notes: %d changed cards carry an accepted note, of at most %d.", done, graph.MaxChangeNotes)
+	pending, total := reader.PendingChangeNotes(notesShown)
+	if total == 0 || done >= graph.MaxChangeNotes {
+		return out.String()
+	}
+	fmt.Fprintf(&out, "\nThe %d of %d changed files and routes without a note that you may choose from. Choose the ones whose behaviour changed for the task, usually 3 to 15, and skip tests and drive-by edits. Write each its own note of one or two plain sentences on how this card relates to what the task asked for: what changed on it and why the task needed it. Copy no words of the task, name no other file, and quote no source. Read the changed source with architecture_read_source when the evidence does not settle it. Send the notes in the field notes. An area that holds changed cards may get a note too, but needs none.\n", len(pending), total)
+	for _, p := range pending {
+		fmt.Fprintf(&out, "- %s (%s, %s)\n", p.Item, nonEmpty(p.Label, p.Path), p.Change)
+		fmt.Fprintf(&out, "  task: %s\n", clip(p.Task, 300))
+		if p.Done != "" {
+			fmt.Fprintf(&out, "  the task's record says: %s\n", clip(p.Done, 400))
+		}
+		if len(p.Commits) > 0 {
+			fmt.Fprintf(&out, "  its commits that touched this file: %s\n", strings.Join(p.Commits, ", "))
+		}
+		if len(p.Touched) > 0 {
+			fmt.Fprintf(&out, "  the other paths of those commits: %s\n", clip(strings.Join(p.Touched, ", "), 600))
+		}
+	}
+	return strings.TrimRight(out.String(), "\n")
+}
+
+// nonEmpty returns text, or fallback when text is blank.
+func nonEmpty(text, fallback string) string {
+	if strings.TrimSpace(text) == "" {
+		return fallback
+	}
+	return text
 }
 
 // describeAnswer writes what the agent reads after a batch: what was saved, what was refused and
 // why, the progress, and the next items with their facts.
-func describeAnswer(saved int, refused []string, done, required, review int, pending []graph.PendingItem, total int) string {
+func describeAnswer(saved int, refused []string, done, required, review int, pending []graph.PendingItem, total, notesDone, notesNeeded int) string {
 	var out strings.Builder
 	if saved > 0 || len(refused) > 0 {
 		fmt.Fprintf(&out, "Saved %d descriptions.", saved)
@@ -253,6 +375,10 @@ func describeAnswer(saved int, refused []string, done, required, review int, pen
 		fmt.Fprintf(&out, " %d of the missing ones changed since their description was written.", review)
 	}
 	out.WriteString("\n")
+	if total == 0 && notesDone < notesNeeded {
+		out.WriteString("The descriptions are complete. The notes of the changed cards follow.")
+		return out.String()
+	}
 	if total == 0 {
 		out.WriteString("Nothing is missing. The descriptions are complete. Answer in one short paragraph what you found.")
 		return out.String()
@@ -274,14 +400,24 @@ func describeAnswer(saved int, refused []string, done, required, review int, pen
 	return strings.TrimRight(out.String(), "\n")
 }
 
-// describeMessage asks the agent to describe, or to continue describing, the missing items.
-func describeMessage(done, required int, first bool) string {
+// describeMessage asks the agent to describe, or to continue describing, the missing items, and
+// to write the notes of the changed cards.
+func describeMessage(j jobRow, first bool) string {
+	done, required := int(j.descriptionsDone), int(j.descriptionsNeeded)
 	lead := "The person's graph is saved with your boundaries."
 	if !first {
 		lead = "Your turn ended before the descriptions were complete."
+		if done >= required {
+			lead = "Your turn ended before the notes of the changed cards were complete."
+		}
 	}
-	return fit(fmt.Sprintf(`%s %d of %d files of product code and routes have an accepted description.
-Call architecture_describe with no descriptions to read the next items and their facts. Then describe them in batches of up to 40: a plain name of two to six words and one sentence on what each does for the product today. Keep going until the answer says that nothing is missing. Each accepted description is saved at once, so nothing is lost when your turn ends.`, lead, done, required))
+	text := fmt.Sprintf(`%s %d of %d files of product code and routes have an accepted description.
+Call architecture_describe with no descriptions to read the next items and their facts. Then describe them in batches of up to 40: a plain name of two to six words and one sentence on what each does for the product today. Keep going until the answer says that nothing is missing. Each accepted description is saved at once, so nothing is lost when your turn ends.`, lead, done, required)
+	if j.notesDone < j.notesNeeded {
+		text += fmt.Sprintf(`
+%d changed cards carry a note. The answer of architecture_describe lists the files and routes that changed through a task of a team, with the task and its commits that touched each. Choose the ones whose behaviour changed for the task, usually 3 to 15 and at least %d, and skip tests and drive-by edits. Give each chosen card its own note in the field notes: one or two plain sentences on how the card relates to what the task asked for.`, j.notesDone, j.notesNeeded)
+	}
+	return fit(text)
 }
 
 // incompleteReason says in one sentence why the agent gave no accepted boundaries.
@@ -392,18 +528,23 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 				return err
 			}
 			done, required, _ := entry.reader.DescriptionProgress()
+			notesDone, notesNeeded := entry.reader.ChangeNoteProgress()
 			j.descriptionsDone, j.descriptionsNeeded = int64(done), int64(required)
+			j.notesDone, j.notesNeeded = int64(notesDone), int64(notesNeeded)
 			j.describingStartedAt, j.planningStartedAt, j.costOpen = &now, &now, true
-			if done >= required {
+			if done >= required && notesDone >= notesNeeded {
 				return nil
 			}
-			j.describeDoneAtRound, j.turnsEnded, j.turnOutcome = j.descriptionsDone, 0, linkv1.TurnOutcome_TURN_OUTCOME_UNSPECIFIED
+			if done >= required {
+				j.noteRounds = 1
+			}
+			j.describeDoneAtRound, j.turnsEnded, j.turnOutcome = j.descriptionsDone+j.notesDone, 0, linkv1.TurnOutcome_TURN_OUTCOME_UNSPECIFIED
 			if err := s.reachDescriber(ctx, tx, chats, j, repo); err != nil {
 				outcome = incompleteNoStart
 				return nil
 			}
 			j.describeRounds = 1
-			j.activity = fmt.Sprintf(activityDescribing, j.descriptionsDone, j.descriptionsNeeded)
+			j.activity = describeActivity(*j, false)
 			return nil
 		})
 		if err != nil {
@@ -417,6 +558,12 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 			return s.finishDescribing(ctx, current, outcome)
 		}
 	}
+	// An import's analysis never waits for notes: they explain history, and the import needs only
+	// the map.
+	imported, err := s.jobOfImport(ctx, job.id)
+	if err != nil {
+		return err
+	}
 	for {
 		current, err := s.loadJob(ctx, job.id)
 		if err != nil {
@@ -429,16 +576,26 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 			return nil
 		}
 		deadline := current.describingStartedAt.Add(s.describeLimit())
+		// Once every file and route has a description, the map is complete, and only the notes of
+		// the changed cards may still be missing. They never make the map look incomplete, so
+		// whatever ends the step then ends it without a cause.
+		described := current.descriptionsDone >= current.descriptionsNeeded
+		cause := func(reason string) string {
+			if described {
+				return ""
+			}
+			return reason
+		}
 		switch {
-		case current.descriptionsDone >= current.descriptionsNeeded:
+		case described && (current.notesDone >= current.notesNeeded || imported):
 			// Also a retry on a graph that has nothing left to describe ends at once.
 			return s.finishDescribing(ctx, current, "")
 		case !time.Now().Before(deadline):
-			return s.finishDescribing(ctx, current, incompleteOutOfTime)
+			return s.finishDescribing(ctx, current, cause(incompleteOutOfTime))
 		case current.turnsEnded > 0 && failedTurn(current.turnOutcome):
-			return s.finishDescribing(ctx, current, turnSentence(current.turnOutcome)+toolSentence(current))
+			return s.finishDescribing(ctx, current, cause(turnSentence(current.turnOutcome)+toolSentence(current)))
 		case current.turnsEnded > 0:
-			progress := current.descriptionsDone > current.describeDoneAtRound
+			progress := current.descriptionsDone+current.notesDone > current.describeDoneAtRound
 			stalls := current.describeStalls + 1
 			if progress {
 				stalls = 0
@@ -447,8 +604,13 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 				// The agent's turn ended before the step began, so the first message starts the work.
 				stalls = 0
 			}
+			if described && (current.noteRounds >= maxNoteRounds || current.noteRounds > 0 && !progress) {
+				// The notes had their rounds, or the last one brought none: the cards without a note
+				// show none.
+				return s.finishDescribing(ctx, current, "")
+			}
 			if stalls >= describeStalls || current.describeRounds >= maxDescribeRounds {
-				return s.finishDescribing(ctx, current, incompleteStopped+toolSentence(current))
+				return s.finishDescribing(ctx, current, cause(incompleteStopped+toolSentence(current)))
 			}
 			var unreachable bool
 			_, err := s.mutate(ctx, current.id, true, func(ctx context.Context, tx *store.Tx, j *jobRow, repo repoRow) error {
@@ -459,27 +621,30 @@ func (s *Service) stepDescribe(ctx context.Context, job jobRow, d *driver) error
 					if repo.chatID == "" {
 						return errAgentStart
 					}
-					return domainOnly(chats.Send(ctx, child, repo.chatID, describeMessage(int(j.descriptionsDone), int(j.descriptionsNeeded), j.describeRounds == 0)))
+					return domainOnly(chats.Send(ctx, child, repo.chatID, describeMessage(*j, j.describeRounds == 0)))
 				})
 				if err != nil {
 					unreachable = true
 					return nil
 				}
 				j.describeStalls, j.describeRounds, j.turnsEnded = stalls, j.describeRounds+1, 0
-				j.describeDoneAtRound = j.descriptionsDone
-				j.activity = fmt.Sprintf(activityDescribeAsk, j.descriptionsDone, j.descriptionsNeeded)
+				j.describeDoneAtRound = j.descriptionsDone + j.notesDone
+				if j.descriptionsDone >= j.descriptionsNeeded {
+					j.noteRounds++
+				}
+				j.activity = describeActivity(*j, true)
 				return nil
 			})
 			if err != nil {
 				return err
 			}
 			if unreachable {
-				return s.finishDescribing(ctx, current, incompleteUnreachable)
+				return s.finishDescribing(ctx, current, cause(incompleteUnreachable))
 			}
 			continue
 		case s.agentEnded(ctx, chats, current):
 			// Also before the first round: an agent that is gone cannot finish its turn.
-			return s.finishDescribing(ctx, current, incompleteStopped+toolSentence(current))
+			return s.finishDescribing(ctx, current, cause(incompleteStopped+toolSentence(current)))
 		}
 		wait := min(s.limits.PollMax, max(time.Until(deadline), time.Millisecond))
 		timer := time.NewTimer(wait)
@@ -501,7 +666,7 @@ func (s *Service) reachDescriber(ctx context.Context, tx *store.Tx, chats Conver
 	if err := s.checkAvailable(ctx, tx, repo); err != nil {
 		return err
 	}
-	message := describeMessage(int(job.descriptionsDone), int(job.descriptionsNeeded), true)
+	message := describeMessage(*job, true)
 	if repo.chatID != "" && repo.choice() == choice {
 		err := tx.Savepoint(ctx, func(child *store.Tx) error {
 			return domainOnly(chats.Send(ctx, child, repo.chatID, message))
@@ -551,6 +716,12 @@ func (s *Service) closeDescribing(ctx context.Context, tx *store.Tx, j *jobRow, 
 	case err == nil:
 		completion := entry.reader.Completion()
 		done, required = int64(completion.Done), int64(completion.Required)
+		notesDone, notesNeeded := entry.reader.ChangeNoteProgress()
+		j.notesDone, j.notesNeeded = int64(notesDone), int64(notesNeeded)
+		if notesDone < notesNeeded {
+			// The missing notes are reported apart from the coverage, which only the descriptions decide.
+			j.warn(fmt.Sprintf(warnNotesMissing, notesDone, notesNeeded))
+		}
 		if err := settle(entry.reader, &row, entry.scan); err != nil {
 			return err
 		}

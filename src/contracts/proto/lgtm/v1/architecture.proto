@@ -764,10 +764,12 @@ message ArchitectureCard {
   string technical = 21;
   // True when the item is planned in a blueprint and no code for it exists.
   bool planned = 22;
-  // The note of the change: what the newest task that changed a file inside the item did. Empty
-  // when no task explains a change inside it.
+  // The note of a card that changed through a task: what changed on it and why the task needed
+  // it, as the dedicated agent wrote it and the server accepted it. Only the changed card itself
+  // carries a note. Empty without an accepted note; no other sentence takes its place.
   string change_note = 23;
-  // The task of that note.
+  // The newest task that changed a file inside the item. An area that holds a changed card names
+  // the task and carries no note.
   string change_task_id = 24;
   // True for a package that the dedicated agent of its repository marked as an outside service.
   // The label is then the plain name of the service. The server never infers it from a name.
@@ -935,9 +937,11 @@ message ArchitectureFinding {
   string dismissal_id = 9;
 }
 
-// ArchitectureChange is one file that changed since the previous graph or since the last commit.
+// ArchitectureChange is one file that changed since the previous graph or since the last commit,
+// or one route whose handler a task's commit changed.
 message ArchitectureChange {
   string item_id = 1;
+  // The file. For a route, the file of its handler.
   string path = 2;
   // The change in lower case: added, changed, renamed, deleted or uncommitted.
   string change = 3;
@@ -946,6 +950,13 @@ message ArchitectureChange {
   // The task of a team whose recorded commit touched the file between the two scans. Empty when
   // no task explains the change, such as an uncommitted file.
   string task_id = 5;
+  // The note of the changed card that the dedicated agent wrote and the server accepted: what
+  // changed on it and why the task needed it. Empty without an accepted note.
+  string note = 6;
+  // The route, written as its method and address, when the change is a route; item_id then names
+  // the route. A route is listed only when the newest commit of a task that touched its file
+  // changed the lines of its handler. Empty for a file.
+  string route = 7;
 }
 
 // ArchitectureWork is one task of a team that explains recent changes. Its words come from the
@@ -956,7 +967,9 @@ message ArchitectureWork {
   string label = 2;
   // The task's title.
   string title = 3;
-  // What was asked for: the goal of the task's sprint, as one sentence.
+  // What the person asked for, in the person's own words, shortened to one sentence: the brief of
+  // a task that the person added on the Board. Empty when nobody asked, such as for a task that a
+  // lead planned; the sprint goal is the lead's words and never appears here.
   string asked = 4;
   // What was done: the first sentence of the task's last summary.
   string done = 5;

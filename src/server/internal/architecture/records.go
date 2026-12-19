@@ -206,9 +206,14 @@ type jobRow struct {
 	planRefusals                         int64
 	lastRefusal                          string
 	descriptionsDone, descriptionsNeeded int64
-	describeRounds, describeStalls       int64
-	describeDoneAtRound                  int64
-	describingStartedAt                  *time.Time
+	// notesDone and notesNeeded count the changed cards of the job's graph that have a note and
+	// those that need one.
+	notesDone, notesNeeded int64
+	// noteRounds counts the messages that asked for notes after the descriptions were complete.
+	noteRounds                     int64
+	describeRounds, describeStalls int64
+	describeDoneAtRound            int64
+	describingStartedAt            *time.Time
 	// turnOutcome is the outcome of the agent's last turn that did not finish: refused, out of
 	// usage, signed out or errored. toolsRefused counts the calls of tools that the client refused
 	// during the job, and refusedTool names the last one.
@@ -276,7 +281,8 @@ const jobColumns = `id, repository_id, state, stage, folder_id, machine_id, mach
     plan_accepted, planning_started_at, turns_ended, nudged, base_graph_id, analysis, incomplete_sentence, retry,
     plan_refusals, last_refusal, descriptions_done, descriptions_required, describe_rounds,
     describe_stalls, describe_done_at_round, describing_started_at, describing, turn_outcome, tools_refused,
-    refused_tool, scan_graph_id, blueprint, specification, specification_path, change_request, review, review_blueprint_id`
+    refused_tool, scan_graph_id, blueprint, specification, specification_path, change_request, review, review_blueprint_id,
+    notes_done, notes_required, note_rounds`
 
 // keptScanTest is true for a job whose scan a retry can reuse: its own copy, or that of the graph
 // that holds the same scan, while that graph still keeps it.
@@ -296,7 +302,8 @@ func scanJob(row pgx.Row) (jobRow, error) {
 		&j.turnsEnded, &j.nudged, &j.baseGraphID, &analysis, &j.incompleteSentence, &j.retry,
 		&j.planRefusals, &j.lastRefusal, &j.descriptionsDone, &j.descriptionsNeeded, &j.describeRounds,
 		&j.describeStalls, &j.describeDoneAtRound, &j.describingStartedAt, &describing, &outcome, &j.toolsRefused,
-		&j.refusedTool, &j.scanGraphID, &j.blueprint, &j.specification, &j.specificationPath, &j.change, &j.review, &j.reviewBlueprintID)
+		&j.refusedTool, &j.scanGraphID, &j.blueprint, &j.specification, &j.specificationPath, &j.change, &j.review, &j.reviewBlueprintID,
+		&j.notesDone, &j.notesNeeded, &j.noteRounds)
 	if err != nil {
 		return jobRow{}, err
 	}
@@ -373,7 +380,8 @@ UPDATE architecture_jobs SET state = $2, stage = $3, files_done = $4, files_tota
     plan_refusals = $31, last_refusal = $32, descriptions_done = $33, descriptions_required = $34,
     describe_rounds = $35, describe_stalls = $36, describe_done_at_round = $37, describing_started_at = $38,
     describing = $39, retry = $40, turn_outcome = $41, tools_refused = $42, refused_tool = $43,
-    scan_graph_id = $44
+    scan_graph_id = $44, notes_done = $45, notes_required = $46,
+    note_rounds = $47
 WHERE id = $1`,
 		j.id, int32(j.state), storedStage(j.stage), j.filesDone, j.filesTotal, j.filesReused, j.activity, j.updatedAt,
 		j.finishedAt, j.tokens, j.costMicros, j.priced, j.costOpen, int32(j.failure), j.failureSentence, j.graphID,
@@ -382,7 +390,7 @@ WHERE id = $1`,
 		j.incompleteSentence, j.planRefusals, j.lastRefusal, j.descriptionsDone, j.descriptionsNeeded,
 		j.describeRounds, j.describeStalls, j.describeDoneAtRound, j.describingStartedAt,
 		j.stage == lgtmv1.ArchitectureJobStage_ARCHITECTURE_JOB_STAGE_DESCRIBING, j.retry, int32(j.turnOutcome),
-		j.toolsRefused, j.refusedTool, j.scanGraphID)
+		j.toolsRefused, j.refusedTool, j.scanGraphID, j.notesDone, j.notesNeeded, j.noteRounds)
 	return err
 }
 
@@ -691,10 +699,46 @@ UPDATE architecture_graphs SET scan = NULL WHERE repository_id = $1 AND scan IS 
 		repositoryID, int64(keptScans)); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `
+	if _, err := tx.Exec(ctx, `
 DELETE FROM architecture_graphs WHERE repository_id = $1 AND seq NOT IN (
     SELECT seq FROM architecture_graphs WHERE repository_id = $1 ORDER BY seq DESC LIMIT $2)`,
-		repositoryID, int64(keptHistory+1))
+		repositoryID, int64(keptHistory+1)); err != nil {
+		return err
+	}
+	// The notes of a removed graph go with it.
+	_, err := tx.Exec(ctx, `
+DELETE FROM architecture_change_notes WHERE repository_id = $1 AND graph_id NOT IN (
+    SELECT id FROM architecture_graphs WHERE repository_id = $1)`, repositoryID)
+	return err
+}
+
+// listChangeNotes reads the accepted notes of the changed cards of one graph.
+func listChangeNotes(ctx context.Context, q querier, graphID string) ([]graph.ChangeNote, error) {
+	rows, err := q.Query(ctx, `
+SELECT item, task_id, note FROM architecture_change_notes WHERE graph_id = $1 ORDER BY item`, graphID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var notes []graph.ChangeNote
+	for rows.Next() {
+		var n graph.ChangeNote
+		if err := rows.Scan(&n.Item, &n.TaskID, &n.Note); err != nil {
+			return nil, err
+		}
+		notes = append(notes, n)
+	}
+	return notes, rows.Err()
+}
+
+// saveChangeNote stores the accepted note of one changed card of a graph, in place of an earlier one.
+func saveChangeNote(ctx context.Context, tx *store.Tx, repositoryID, graphID, jobID string, note graph.ChangeNote, now time.Time) error {
+	_, err := tx.Exec(ctx, `
+INSERT INTO architecture_change_notes (repository_id, graph_id, item, task_id, note, job_id, saved_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (graph_id, item) DO UPDATE SET task_id = EXCLUDED.task_id, note = EXCLUDED.note,
+    job_id = EXCLUDED.job_id, saved_at = EXCLUDED.saved_at`,
+		repositoryID, graphID, note.Item, note.TaskID, note.Note, jobID, now)
 	return err
 }
 

@@ -27,6 +27,19 @@ func importHead(ctx context.Context, q querier, job string) (string, error) {
 	return head, err
 }
 
+// jobOfImport reports whether a job is the analysis of an import. Such a job never waits for the
+// notes of changed cards.
+func (s *Service) jobOfImport(ctx context.Context, jobID string) (bool, error) {
+	if s.importModels == nil {
+		return false, nil
+	}
+	var imported bool
+	err := s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM import_discovery WHERE part = 'architecture' AND job_id = $1)`, jobID).Scan(&imported)
+	})
+	return imported, err
+}
+
 func matchesImport(head string, scan *link.ArchitectureScan) bool {
 	return head == "" || (scan.GetRevision() == head && !scan.GetDirty() && len(scan.GetDirtyPaths()) == 0)
 }

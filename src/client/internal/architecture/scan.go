@@ -330,6 +330,7 @@ func Scan(ctx context.Context, root string, opts Options) (*linkv1.ArchitectureS
 	scan.Version = ScanVersion
 	scan.ScannedAt = timestamppb.New(started)
 	if commits, partial := listCommits(ctx, resolved, opts.Since, inv.Revision); commits != nil || partial {
+		addCommitLines(ctx, resolved, opts.Since, inv.Revision, commits)
 		scan.Commits, scan.CommitsSince, scan.CommitsPartial = commits, opts.Since, partial
 	}
 	scan.FilesReused = reused.Load()

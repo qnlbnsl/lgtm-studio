@@ -1831,15 +1831,17 @@ export declare type ArchitectureCard = Message<"lgtm.v1.ArchitectureCard"> & {
   planned: boolean;
 
   /**
-   * The note of the change: what the newest task that changed a file inside the item did. Empty
-   * when no task explains a change inside it.
+   * The note of a card that changed through a task: what changed on it and why the task needed
+   * it, as the dedicated agent wrote it and the server accepted it. Only the changed card itself
+   * carries a note. Empty without an accepted note; no other sentence takes its place.
    *
    * @generated from field: string change_note = 23;
    */
   changeNote: string;
 
   /**
-   * The task of that note.
+   * The newest task that changed a file inside the item. An area that holds a changed card names
+   * the task and carries no note.
    *
    * @generated from field: string change_task_id = 24;
    */
@@ -2453,7 +2455,8 @@ export declare type ArchitectureFinding = Message<"lgtm.v1.ArchitectureFinding">
 export declare const ArchitectureFindingSchema: GenMessage<ArchitectureFinding>;
 
 /**
- * ArchitectureChange is one file that changed since the previous graph or since the last commit.
+ * ArchitectureChange is one file that changed since the previous graph or since the last commit,
+ * or one route whose handler a task's commit changed.
  *
  * @generated from message lgtm.v1.ArchitectureChange
  */
@@ -2464,6 +2467,8 @@ export declare type ArchitectureChange = Message<"lgtm.v1.ArchitectureChange"> &
   itemId: string;
 
   /**
+   * The file. For a route, the file of its handler.
+   *
    * @generated from field: string path = 2;
    */
   path: string;
@@ -2489,6 +2494,23 @@ export declare type ArchitectureChange = Message<"lgtm.v1.ArchitectureChange"> &
    * @generated from field: string task_id = 5;
    */
   taskId: string;
+
+  /**
+   * The note of the changed card that the dedicated agent wrote and the server accepted: what
+   * changed on it and why the task needed it. Empty without an accepted note.
+   *
+   * @generated from field: string note = 6;
+   */
+  note: string;
+
+  /**
+   * The route, written as its method and address, when the change is a route; item_id then names
+   * the route. A route is listed only when the newest commit of a task that touched its file
+   * changed the lines of its handler. Empty for a file.
+   *
+   * @generated from field: string route = 7;
+   */
+  route: string;
 };
 
 /**
@@ -2524,7 +2546,9 @@ export declare type ArchitectureWork = Message<"lgtm.v1.ArchitectureWork"> & {
   title: string;
 
   /**
-   * What was asked for: the goal of the task's sprint, as one sentence.
+   * What the person asked for, in the person's own words, shortened to one sentence: the brief of
+   * a task that the person added on the Board. Empty when nobody asked, such as for a task that a
+   * lead planned; the sprint goal is the lead's words and never appears here.
    *
    * @generated from field: string asked = 4;
    */

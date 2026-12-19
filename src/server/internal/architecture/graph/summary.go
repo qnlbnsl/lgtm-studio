@@ -47,6 +47,8 @@ func (b *builder) findChanges() {
 		task int32
 	}
 	explains := b.explainers()
+	// rank orders the tasks by their newest commit between the two scans, the newest first.
+	rank := func(task int32) int { return b.workRank[task] }
 	var found []change
 	seen := map[string]bool{}
 	add := func(path, what string) {
@@ -115,8 +117,38 @@ func (b *builder) findChanges() {
 		}
 		return found[x].path < found[y].path
 	})
-	// rank orders the tasks by their newest commit between the two scans, the newest first.
-	rank := func(task int32) int { return b.workRank[task] }
+	// The candidates for a note: each file of product code that changed through a task, and each
+	// route of such a file whose handler the commit that decides the file's task changed by its
+	// lines. A file that differs from its commit has no line evidence that fits it.
+	var cards []noteCard
+	routes := map[int32][]int32{}
+	dirty := map[string]bool{}
+	for _, path := range b.scan.GetDirtyPaths() {
+		dirty[path] = true
+	}
+	for _, c := range found {
+		if c.task < 0 || c.node < 0 || c.what == "deleted" || c.what == "uncommitted" {
+			continue
+		}
+		category := files[g.pathFile[c.path]].GetCategory()
+		if !noteCategory(category) {
+			if category == linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_TEST {
+				if g.noteTests == nil {
+					g.noteTests = map[int32]bool{}
+				}
+				g.noteTests[c.node] = true
+			}
+			continue
+		}
+		cards = append(cards, noteCard{node: c.node, path: c.path, what: c.what, task: c.task})
+		if dirty[c.path] {
+			continue
+		}
+		for _, r := range b.changedRoutes(c.node, c.path, b.commitSpans(explains[c.path].commit, c.path)) {
+			routes[c.node] = append(routes[c.node], r)
+			cards = append(cards, noteCard{node: r, path: c.path, what: "route changed", task: c.task})
+		}
+	}
 	counts := map[int32]uint32{}
 	for _, c := range found {
 		if c.node >= 0 {
@@ -136,8 +168,17 @@ func (b *builder) findChanges() {
 				}
 			}
 		}
+	}
+	// A changed route is marked on its own card. Its file already counts on the cards around it.
+	for _, c := range cards {
+		if g.n[c.node].kind == kindEndpoint {
+			g.nchanged[c.node], g.nnote[c.node] = 1, c.task
+		}
+	}
+	b.chooseNoteCards(cards, rank)
+	for _, c := range found {
 		if len(b.changes) >= maxRecentChanges {
-			continue
+			break
 		}
 		out := &lgtmv1.ArchitectureChange{Path: c.path, Change: c.what}
 		if c.task >= 0 {
@@ -145,11 +186,22 @@ func (b *builder) findChanges() {
 		}
 		if c.node >= 0 {
 			out.ItemId = g.n[c.node].id
+			out.Note = g.cardNote[c.node]
 		}
 		if c.area >= 0 {
 			out.AreaId = g.n[c.area].id
 		}
 		b.changes = append(b.changes, out)
+		if c.node < 0 {
+			continue
+		}
+		for _, r := range routes[c.node] {
+			if len(b.changes) >= maxRecentChanges {
+				break
+			}
+			b.changes = append(b.changes, &lgtmv1.ArchitectureChange{ItemId: g.n[r].id, Path: c.path, Change: "changed", AreaId: out.AreaId,
+				TaskId: out.TaskId, Note: g.cardNote[r], Route: g.n[r].label})
+		}
 	}
 	tasks := make([]int32, 0, len(counts))
 	for task := range counts {
@@ -168,7 +220,11 @@ func (b *builder) findChanges() {
 
 // explanation is the task that explains the change of one path, or -1 when the newest commit that
 // touched the path belongs to no task.
-type explanation struct{ task int32 }
+type explanation struct {
+	task int32
+	// commit is the index in the scan's list of that newest commit.
+	commit int
+}
 
 // explainers links each path that a listed commit touched to the task of the newest such commit.
 // The link holds only when the scan listed its commits since the commit of the previous scan, so
@@ -190,6 +246,7 @@ func (b *builder) explainers() map[string]explanation {
 		}
 	}
 	owner := map[string]int32{}
+	b.commitOwner = make([]int32, len(scan.GetCommits()))
 	for task, w := range g.work {
 		b.workRank[task] = len(scan.GetCommits())
 		for _, hash := range w.Commits {
@@ -207,16 +264,18 @@ func (b *builder) explainers() map[string]explanation {
 	// The commits come newest first, so the newest commit that touched a path decides. A commit
 	// that no task recorded leaves the path without a task, although an older one of a task
 	// touched it too.
-	for _, commit := range scan.GetCommits() {
+	for at, commit := range scan.GetCommits() {
 		task, owned := owner[commit.GetHash()]
 		if !owned {
 			task = -1
-		} else {
+		}
+		b.commitOwner[at] = task
+		if owned {
 			b.workCommits[task] = append(b.workCommits[task], commit.GetHash())
 		}
 		for _, path := range commit.GetPaths() {
 			if _, done := explains[path]; !done {
-				explains[path] = explanation{task: task}
+				explains[path] = explanation{task: task, commit: at}
 			}
 		}
 	}

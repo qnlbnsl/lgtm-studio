@@ -3,7 +3,10 @@ package runner
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -461,6 +464,23 @@ func TestArchitectureDescribeRequest(t *testing.T) {
 	if _, refusal = architectureToolRequest(architectureDescribeTool, json.RawMessage(`{"descriptions":[{"item":"a.go","label":"A","colour":"red"}]}`)); refusal == "" {
 		t.Error("a description with an unknown field was accepted")
 	}
+	// Notes of changed cards travel in the same call, also without descriptions.
+	request, refusal = architectureToolRequest(architectureDescribeTool, json.RawMessage(
+		`{"notes":[{"item":"server/orders/store.go","note":"Keeps each refund beside its order."}]}`))
+	notes := request.GetArchitecture().GetDescribe().GetNotes()
+	if refusal != "" || len(notes) != 1 || notes[0].GetItem() != "server/orders/store.go" || notes[0].GetNote() != "Keeps each refund beside its order." {
+		t.Fatalf("a batch of notes was read as %v, %q", notes, refusal)
+	}
+	many = many[:0]
+	for i := range architectureNotes + 1 {
+		many = append(many, fmt.Sprintf(`{"item":"f%d.go","note":"Changed for the task."}`, i))
+	}
+	if _, refusal = architectureToolRequest(architectureDescribeTool, json.RawMessage(`{"notes":[`+strings.Join(many, ",")+`]}`)); refusal == "" {
+		t.Error("a batch of notes above the bound was accepted")
+	}
+	if _, refusal = architectureToolRequest(architectureDescribeTool, json.RawMessage(`{"notes":[{"item":"a.go","note":"A note.","why":"none"}]}`)); refusal == "" {
+		t.Error("a note with an unknown field was accepted")
+	}
 }
 
 // TestArchitectureReviewRequest checks how a design review of a blueprint reaches the server: the
@@ -493,4 +513,47 @@ func TestArchitectureReviewRequest(t *testing.T) {
 	if failed["isError"] != true {
 		t.Errorf("a refused review reached the agent as %v", failed)
 	}
+}
+
+// TestArchitectureDescribeLimitsMatchTheContract checks that the bounds of one architecture_describe
+// call are the ones that the link contract states, 40 descriptions and 15 notes, and that the text
+// the agent reads keeps the guidance for both the descriptions and the notes.
+func TestArchitectureDescribeLimitsMatchTheContract(t *testing.T) {
+	source, err := os.ReadFile("../../../contracts/proto/lgtm/link/v1/architecture.proto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound := func(pattern string) int {
+		match := regexp.MustCompile(pattern).FindSubmatch(source)
+		if match == nil {
+			t.Fatalf("The link contract states no bound for %q.", pattern)
+		}
+		n, _ := strconv.Atoi(string(match[1]))
+		return n
+	}
+	if got := bound(`// At most (\d+) descriptions\.`); got != architectureDescribeBatch {
+		t.Errorf("The contract allows %d descriptions in one call, the client %d.", got, architectureDescribeBatch)
+	}
+	if got := bound(`// At most (\d+) notes on changed cards`); got != architectureNotes {
+		t.Errorf("The contract allows %d notes in one call, the client %d.", got, architectureNotes)
+	}
+	for _, definition := range toolDefinitions() {
+		if name, _ := definition["name"].(string); name != architectureDescribeTool {
+			continue
+		}
+		encoded, _ := json.Marshal(definition)
+		text := string(encoded)
+		for _, want := range []string{
+			"Send at most 40 descriptions per call", "usually 3 to 15", "a sixteenth note",
+			`"maxItems":40`, `"maxItems":15`, "at most 15. Absent or empty when you write none",
+			// The explicit mark of a package as an outside service, which no name of a package replaces.
+			"marks that package as an outside service", "never for its name alone",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("The text of architecture_describe lost %q.", want)
+			}
+		}
+		return
+	}
+	t.Fatal("No architecture_describe tool is listed.")
 }

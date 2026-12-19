@@ -5411,7 +5411,7 @@ State: open. The fix belongs to the import work, and the bug was reported to its
 On 2026-12-19, the read-only controls of the board reached the page for any browser (issue 2410), and these differences of looks remain.
 The page is a viewer of its own, so its arrows are curves between the sides of two cards.
 An arrow that spans several columns can pass under the cards between them, where the board of the website routes it through lanes.
-The arrows that leave one card start at one point, so a click right at that point can choose a neighbouring arrow, and a click further along the line chooses the right one.
+The arrows that leave one card started at one point until 2026-12-19, when they were spread along the side of the card (see below).
 The filters of the page offer only the kinds of link and the statuses that the map holds, where the board offers all of them.
 The page keeps technical detail in its address, where the board keeps it in the browser.
 The page behaves the same in Personal and in Connect, because the server writes it from the saved graph.
@@ -5424,6 +5424,16 @@ State: open.
 On 2026-12-19, the owner found a functional case: `arrowPath(a, c)` in `src/server/internal/architecture/graph/offline/viewer.js` gives a reciprocal pair, A to B and B to A, exactly the same cubic curve in opposite directions, also with the same bend inside one column.
 The hit stroke on top can then hide the other arrow along its whole length, so that arrow cannot be chosen on the map, and only the list of connections reaches it.
 What must hold: reciprocal arrows have their own lanes or end points, several departures from one card fan out, and an offline browser test chooses and right-clicks both directions and sees the right connection each time.
+
+On 2026-12-19, the functional case was fixed.
+`routeArrows` in `viewer.js` spreads the ends of the arrows on one side of a card along that side, in the order of the cards at their other ends, so the arrows that leave or reach one card fan out, for the drawn line and for the clickable stroke alike.
+The two arrows of a reciprocal pair bend to the two sides of the line between their cards, and inside one column one of them bends further out than the other.
+The browser test "reciprocal arrows of the exported page have their own lanes and the departures of a card fan out, offline" (`src/frontend/e2e/architecture-export-lanes.spec.ts`) checks it on desktop and phone, from the file without a network, and it fails with the former arrow paths.
+The camera, the address and the list of connections are unchanged.
+What stays open is cosmetic.
+An arrow is still not routed around the cards between its ends, so it can pass under a card, while its part between the columns can still be chosen.
+When more than four arrows meet on one side of a card, their clickable strokes can touch close to that card.
+The other differences of the first paragraph stay as they are.
 
 ## 2415. The scan does not keep the service of a remote call, so most remote calls between repositories stay unlinked
 
@@ -5464,6 +5474,17 @@ The files of such a task then stay under Other changes.
 The Board records the commit of a task's finish, and nothing records the commit that merged a team's branch.
 A proposal is that the merge of a team's branch records its merge commit beside the tasks that it carries, so that Architecture can follow it.
 That changes the Board part, which needs a decision of the owner.
+
+State: open.
+
+## 2427. A request that the person made in a chat does not appear as what the person asked for
+
+On 2026-12-19, the Recent work of the Architecture page started to show what the person asked for only from the brief of a task that the person added on the Board.
+A task that a lead planned from the person's request in a chat shows no request.
+Floorplan 0.11.0 fills its request from the person's own words in the conversation (its SKILL.md, line 112).
+The board reads no chats, so such a request stays blank, and nothing stands in for it: not the sprint goal, not a lead's words and not a chat.
+A proposal is that the lead records the person's request, in the person's words and shortened, on the sprint or the task when it plans from a chat, and that the person can see and change that record.
+That changes the Board part, so it needs a decision.
 
 State: open.
 
@@ -5512,5 +5533,7 @@ When a test changes the address and ends within those frames, the frames run aft
 The code is the same on `dev`, and more tests that keep a place in the address make the failure more frequent.
 A fix stops the loop when the document is gone, or cancels the frame when the test environment ends.
 The problem is the same in every mode, because it is in the tests of the website.
+
+A later run on 2026-12-19 showed the same failure as "cancelAnimationFrame is not defined", from the cleanup of an effect that runs after the environment of the test is gone, so the cause is wider than `restoreScroll`.
 
 State: open.
