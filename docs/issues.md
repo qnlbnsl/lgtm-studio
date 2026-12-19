@@ -5263,3 +5263,11 @@ A full import can deliver to the GitHub repository shown when the owner starts i
 The client checks the base, the verified tip and the import history before publishing.
 The server waits for the remote merge and leaves the owner's working folder alone.
 A failed push returns the verified project to delivery without repeating the review.
+
+## 2395. The server image excluded the import destination package
+
+On 2026-12-18, the server image build stopped before the running installation was shut down.
+The server and the managed client use the shared package that checks GitHub import destinations.
+The build context excluded that package even though it was present during local tests.
+The server image now includes that directory.
+The image test checks the exact file list and the dependencies of each shipped binary.
