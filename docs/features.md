@@ -3695,9 +3695,10 @@ The scan runs on the client that holds the checkout, so each form would behave t
 
 ## The combined view of several repositories beyond parity
 
-On 2026-12-19, the combined view of several repositories gained one search and a way back, and two differences from Floorplan 0.11.0 remain.
-Each is an idea for later, and the second needs an owner decision, because it touches the rule that each repository keeps its own analysis and its own agent.
-The combined view is composed by the server from saved graphs, so each idea would behave the same way in Personal and in Connect.
+On 2026-12-19, the combined view of several repositories gained one search and a way back.
+On the same day, the parity work added the deployable parts, the shared libraries, the stores and the external hosts of the chosen repositories to its overview, and flows and a tour across them.
+Two differences from Floorplan 0.11.0 remain, and each is an idea for later.
+The combined view is composed from saved graphs, so each idea would behave the same way in Personal and in Connect.
 
-- **Deployables on the top board** (idea, 2026-12-19). Let the overview of the combined view show the top cards of every chosen repository, such as a website, an interface for programs and a worker, as cards of their own, with the externals that two repositories share drawn once.
-- **Flows across repositories** (idea, 2026-12-19). Let a flow continue from a call of one repository into the endpoint that another repository answers, along the inferred links of the combined view, without giving any agent the graph of another repository.
+- **Meaningful packages on the overview** (idea, 2026-12-19). Let the saved graph tell a package that stands for a third-party interface, such as a payment library, from a utility library, so that the overview of the combined view can show the interface that the code reaches only through its package.
+- **Databases shared by repositories** (idea, 2026-12-19). Let the scan record the connection target of a store, such as the database that a table lives in, so that the overview can draw one database for each target and join the stores of two repositories when the target is the same.
