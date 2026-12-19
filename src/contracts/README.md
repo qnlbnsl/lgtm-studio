@@ -311,3 +311,9 @@ In Personal and Connect, a direct import reports its assignments through `Projec
 A scout's report never counts as independent verification.
 An older client can omit the field.
 Existing survey handoffs keep their original workflow.
+
+On 2026-12-18, link revision 4 added the import scope question fields to `AskOwnerRequest` and `QuestionAsked`.
+In Personal and Connect, the import lead can ask about products, coverage, original designs and feasible previews.
+The server keeps the suggested choices separate from the owner's answer.
+Only an explicit submission records a decision.
+The website ignores suggested choices on direct harness questions.

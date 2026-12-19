@@ -343,6 +343,20 @@ export declare type QuestionAsked = Message<"lgtm.link.v1.QuestionAsked"> & {
    * @generated from field: repeated string import_deliverables = 3;
    */
   importDeliverables: string[];
+
+  /**
+   * An import lead's structured scope question. Absent for ordinary questions.
+   *
+   * @generated from field: string import_choice = 4;
+   */
+  importChoice: string;
+
+  /**
+   * Suggested option indices for the first question. Require explicit submission.
+   *
+   * @generated from field: repeated uint32 suggested_options = 5;
+   */
+  suggestedOptions: number[];
 };
 
 /**

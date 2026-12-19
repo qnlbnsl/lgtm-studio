@@ -12306,8 +12306,12 @@ type AskOwnerRequest struct {
 	// For the initial import agent only. Propose 1 to 12 single-line deliverables
 	// of at most 140 bytes each. The server supplies the question and choices.
 	ImportDeliverables []string `protobuf:"bytes,11,rep,name=import_deliverables,json=importDeliverables,proto3" json:"import_deliverables,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// For a direct import lead during Define. The server supplies the appropriate choices.
+	ImportChoice string `protobuf:"bytes,12,opt,name=import_choice,json=importChoice,proto3" json:"import_choice,omitempty"`
+	// The exact option labels of active products. Never an owner answer.
+	ActiveProducts []string `protobuf:"bytes,13,rep,name=active_products,json=activeProducts,proto3" json:"active_products,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *AskOwnerRequest) Reset() {
@@ -12413,6 +12417,20 @@ func (x *AskOwnerRequest) GetGrant() LeadGrantKind {
 func (x *AskOwnerRequest) GetImportDeliverables() []string {
 	if x != nil {
 		return x.ImportDeliverables
+	}
+	return nil
+}
+
+func (x *AskOwnerRequest) GetImportChoice() string {
+	if x != nil {
+		return x.ImportChoice
+	}
+	return ""
+}
+
+func (x *AskOwnerRequest) GetActiveProducts() []string {
+	if x != nil {
+		return x.ActiveProducts
 	}
 	return nil
 }
@@ -13916,7 +13934,7 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\x12ReadTestRunRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\"'\n" +
 	"\x11ReadTestRunResult\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\"\xe9\x03\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\"\xb7\x04\n" +
 	"\x0fAskOwnerRequest\x12\x1a\n" +
 	"\bquestion\x18\x01 \x01(\tR\bquestion\x12\x16\n" +
 	"\x06header\x18\x02 \x01(\tR\x06header\x126\n" +
@@ -13931,7 +13949,9 @@ const file_lgtm_link_v1_tools_proto_rawDesc = "" +
 	"\tstatement\x18\t \x01(\rH\x03R\tstatement\x88\x01\x01\x121\n" +
 	"\x05grant\x18\n" +
 	" \x01(\x0e2\x1b.lgtm.link.v1.LeadGrantKindR\x05grant\x12/\n" +
-	"\x13import_deliverables\x18\v \x03(\tR\x12importDeliverablesB\x11\n" +
+	"\x13import_deliverables\x18\v \x03(\tR\x12importDeliverables\x12#\n" +
+	"\rimport_choice\x18\f \x01(\tR\fimportChoice\x12'\n" +
+	"\x0factive_products\x18\r \x03(\tR\x0eactiveProductsB\x11\n" +
 	"\x0f_recommendationB\f\n" +
 	"\n" +
 	"_rationaleB\n" +

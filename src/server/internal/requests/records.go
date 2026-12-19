@@ -142,6 +142,10 @@ func (s stored) public() (*webv1.Request, error) {
 		if err := proto.Unmarshal(s.body, question); err != nil {
 			return nil, err
 		}
+		if !s.byTool {
+			question.ImportChoice = ""
+			question.SuggestedOptions = nil
+		}
 		for _, one := range question.Questions {
 			addQuestionContext(one)
 		}

@@ -20,6 +20,19 @@ Reuse the other reports while resolving gaps.
 Do not repeat a finished assignment or keep waiting for an idle worker.
 Read a worker's saved answer before escalating one unresolved question to high complexity.
 
+## Ask about scope on a direct start
+
+Use `ask_owner` with `import_choice` and a short question that explains the finding.
+Omit grants, recommendations and import_deliverables.
+Ask one relevant question at a time.
+Keep independent discovery moving.
+Reuse answers on resume.
+
+- For several distinct products, use `products`. Give each product an option with a short label and a reason citing a tracked path. List active labels in `active_products`. Leave retired, example and uncertain products unchecked. A shared package or another target of one product does not require a question. Include shared work once. Only assign work for the selected products.
+- For a visible or uncertain interface, use `coverage` without options. Skip this question for a clearly headless product. Respect Skip UI throughout the import. Clarify the selection for Custom before assigning screens.
+- If design work is wanted and no original is confirmed, use `design_source` without options. A missing file in the checkout says nothing about external Figma sources. Preserve originals. A link alone is not proof of access. Defer this part if necessary.
+- For interactive previews, check feasibility before using `previews`. Supply only feasible options with their tradeoffs. Prefer the existing frontend with sample data when possible. Consider new screens with shared components or a separate recreation. Do not refactor the product. Record any required refactoring as a recommendation for a separate project.
+
 ## Define what the owner will receive
 
 - For mockups keep the `[components:linked]` check. Inventory the real components first. Build their demos with sample data. Compose the agreed interactive pages from those components. Only use a clearly marked stand-in where the product has no reusable equivalent.

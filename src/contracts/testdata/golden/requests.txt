@@ -123,6 +123,8 @@ message lgtm.v1.RequestChoice
 message lgtm.v1.QuestionAsked
   1 message string
   2 questions lgtm.v1.Question repeated
+  4 import_choice string
+  5 suggested_options uint32 repeated
 message lgtm.v1.Question
   1 header string
   2 text string

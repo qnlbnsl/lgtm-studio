@@ -1,0 +1,69 @@
+package requests
+
+import (
+	"testing"
+
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"google.golang.org/protobuf/proto"
+)
+
+func TestImportScopeChoices(t *testing.T) {
+	options := []*linkv1.QuestionOption{{Label: "Legacy", Description: "Retired site."}, {Label: "Site", Description: "Current build."}}
+	makeForm := func(r *linkv1.AskOwnerRequest) *linkv1.QuestionAsked {
+		return &linkv1.QuestionAsked{Questions: []*linkv1.Question{{Text: "Choose", Options: r.Options, OwnText: true}}}
+	}
+	for _, r := range []*linkv1.AskOwnerRequest{
+		{ImportChoice: "products", Options: options, ActiveProducts: []string{"Site"}},
+		{ImportChoice: "coverage"},
+		{ImportChoice: "design_source"},
+		{ImportChoice: "previews", Options: options},
+	} {
+		form := makeForm(r)
+		if err := shapeImportForm(r, form); err != nil {
+			t.Fatal(err)
+		}
+		data, err := proto.Marshal(form)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var view webv1.QuestionAsked
+		if err = proto.Unmarshal(data, &view); err != nil {
+			t.Fatal(err)
+		}
+		if view.ImportChoice != r.ImportChoice || view.Questions[0].Multiple != (r.ImportChoice == "products") {
+			t.Fatalf("unexpected question: %v", view.String())
+		}
+		switch r.ImportChoice {
+		case "products":
+			if len(view.SuggestedOptions) != 1 || view.SuggestedOptions[0] != 1 {
+				t.Fatal("retired product included or active product omitted")
+			}
+		case "coverage":
+			if len(view.SuggestedOptions) != 1 || view.SuggestedOptions[0] != 0 || len(view.Questions[0].Options) != 4 {
+				t.Fatal("missing coverage options")
+			}
+		default:
+			if len(view.SuggestedOptions) != 0 {
+				t.Fatal("unexpected default")
+			}
+		}
+	}
+	for _, r := range []*linkv1.AskOwnerRequest{
+		{ImportChoice: "products", Options: options, ActiveProducts: []string{"Unknown"}},
+		{ImportChoice: "products", Options: options, ActiveProducts: []string{"Site", "Site"}},
+		{ImportChoice: "products", Options: options[:1]},
+		{ImportChoice: "products", Options: []*linkv1.QuestionOption{options[0], options[0]}},
+		{ImportChoice: "previews", Options: options, Multiple: true},
+		{ImportChoice: "coverage", Options: options},
+		{ImportChoice: "coverage", Recommendation: proto.String("Complete")},
+		{ImportChoice: "coverage", Grant: 1},
+		{ImportChoice: "coverage", ImportDeliverables: []string{"Import again"}},
+		{ImportChoice: "design_source", ActiveProducts: []string{"Site"}},
+		{ImportChoice: "unsupported"},
+	} {
+		if shapeImportForm(r, makeForm(r)) == nil {
+			t.Fatalf("accepted invalid scope request: %s", r)
+		}
+	}
+}

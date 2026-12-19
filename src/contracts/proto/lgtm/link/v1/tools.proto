@@ -2206,6 +2206,10 @@ message AskOwnerRequest {
   // For the initial import agent only. Propose 1 to 12 single-line deliverables
   // of at most 140 bytes each. The server supplies the question and choices.
   repeated string import_deliverables = 11;
+  // For a direct import lead during Define. The server supplies the appropriate choices.
+  string import_choice = 12;
+  // The exact option labels of active products. Never an owner answer.
+  repeated string active_products = 13;
 }
 
 // AskOwnerResult holds the request that the owner will answer. Stage 2, part 9, sprint I.

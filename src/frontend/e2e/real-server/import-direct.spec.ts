@@ -10,7 +10,12 @@ test('the repository opens an independent import project after skipping setup', 
   const assignments = ['products', 'dependencies'];
   await plan(request, { turns: [[text('Discovery has begun.'), ...assignments.map(name => ({
     call: { tool: 'start_worker', result: name, arguments_file: name + '-arguments' },
-  }))]] });
+  })), { call: { tool: 'ask_owner', result: 'product-choice', arguments: {
+    question: 'The release workflow builds one of two applications.',
+    import_choice: 'products', active_products: ['Website'],
+    options: [{ label: 'Website', description: 'The release workflow builds the site.' },
+      { label: 'Legacy app', description: 'The old release workflow was retired.' }],
+  } } }]] });
   await page.getByRole('button', { name: 'Start import', ...exact }).click();
   await expect(page).toHaveURL(/end-result/);
   await expect(page.getByRole('complementary', { name: 'Import requirements' })).toContainText('Document the repository');
@@ -37,6 +42,19 @@ test('the repository opens an independent import project after skipping setup', 
   await expect(discovery.getByRole('link', { name: 'Dependencies', ...exact })).toBeVisible();
   const architecture = discovery.getByRole('link', { name: 'Architecture', ...exact });
   await expect(architecture).toBeVisible();
+  const dock = page.locator('[data-waiting-dock]');
+  await expect(dock.getByRole('checkbox', { name: /Website/ })).toBeChecked();
+  await expect(dock.getByRole('checkbox', { name: /Legacy app/ })).not.toBeChecked();
   // The scripted agent has no boundaries to submit. A folder map must never read as reviewed.
   await expect(architecture.locator('..')).toContainText('Partial map', { timeout: 30000 });
+  await page.reload();
+  await expect(dock.getByRole('checkbox', { name: /Website/ })).toBeChecked();
+  await dock.getByRole('checkbox', { name: /Legacy app/ }).check();
+  await dock.getByRole('checkbox', { name: /Website/ }).uncheck();
+  await dock.getByRole('button', { name: /Send/ }).click();
+  await expect(dock).toHaveCount(0);
+  await expect(discovery.getByText('Selected products · Legacy app', exact)).toBeVisible();
+  await page.reload();
+  await expect(discovery.getByText('Selected products · Legacy app', exact)).toBeVisible();
+  await expect(dock).toHaveCount(0);
 });

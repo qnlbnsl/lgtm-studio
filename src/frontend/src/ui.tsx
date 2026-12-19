@@ -656,7 +656,11 @@ export function QuestionForm({ r, compact = false }: { r: ServerRequest; compact
   const brief = askedBrief(r);
   const recommended = brief && questions.length === 1 ? askedRecommendation(brief, r.options ?? []) : null;
   const grant = brief && brief.grant !== LeadGrantKind.UNSPECIFIED;
-  const [picks, setPicks] = useState<number[][]>(() => questions.map(() => []));
+  const [picks, setPicks] = useState<number[][]>(() => {
+    const form = r.record.body.case === 'question' ? r.record.body.value : null;
+    return questions.map((q, i) => i === 0 && form?.importChoice && brief
+      ? q.options.flatMap((_, index) => form.suggestedOptions.includes(index) ? [index] : []) : []);
+  });
   const [texts, setTexts] = useState<string[]>(() => questions.map(() => ''));
   const { locked, feedback, pending } = questionFeedback(r, briefOfServer(r));
   const ready = questions.length > 0 && questions.every((_, i) => (picks[i]?.length ?? 0) > 0 || !!texts[i]?.trim());

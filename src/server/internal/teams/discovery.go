@@ -55,7 +55,7 @@ func prepareDiscovery(ctx context.Context, tx *store.Tx, lead string, r *linkv1.
 }
 
 func bindDiscovery(ctx context.Context, tx *store.Tx, project, part, worker string) error {
-	_, err := tx.Exec(ctx, `UPDATE import_discovery SET state='working',worker_id=$3,detail='' WHERE project_id=$1 AND part=$2`, project, part, worker)
+	_, err := tx.Exec(ctx, `UPDATE import_discovery SET state='working',worker_id=$3 WHERE project_id=$1 AND part=$2`, project, part, worker)
 	if err != nil {
 		return err
 	}
