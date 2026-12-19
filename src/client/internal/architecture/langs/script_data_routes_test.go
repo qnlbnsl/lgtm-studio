@@ -621,3 +621,37 @@ functions:
 		t.Errorf("the endpoints are %+v", facts.Endpoints)
 	}
 }
+
+// TestServerlessFunctionsWithInclusionsWaitForTheJoin checks that a function that holds an
+// inclusion in its own values gives no routes in the analysis and states where it stands, so that
+// the join step reads it with the included values in place. A function without one gives its
+// routes as before.
+func TestServerlessFunctionsWithInclusionsWaitForTheJoin(t *testing.T) {
+	facts := analyze(t, "serverless.yml", `functions:
+  orders:
+    handler: src/orders.list
+    events: ${file(./events.yml):orders}
+  mixed:
+    handler: src/mixed.run
+    events:
+      - httpApi: GET /mixed
+      - ${file(./events.yml):single}
+  named:
+    handler: ${file(./handlers.yml):report}
+    events:
+      - httpApi: GET /reports
+  plain:
+    handler: src/plain.run
+    events:
+      - httpApi: GET /plain
+`)
+	if endpoint := wantEndpoint(t, facts, "http", "GET", "/plain"); endpoint.Mount != "serverless-fn:functions.plain" {
+		t.Errorf("the plain function carries %q", endpoint.Mount)
+	}
+	if len(facts.Endpoints) != 1 {
+		t.Errorf("the endpoints are %+v", facts.Endpoints)
+	}
+	for _, name := range []string{"orders", "mixed", "named"} {
+		wantMount(t, facts, "serverless-deferred:functions."+name, "", architecture.MountLocal)
+	}
+}

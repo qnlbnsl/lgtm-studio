@@ -27,7 +27,7 @@ const ScanVersion = 1
 // engineVersion is the version of how this package reads and classifies one file. A cache entry
 // of another version is ignored. Raise it when the reading of a file changes without a change of
 // FactsVersion.
-const engineVersion = 2
+const engineVersion = 3
 
 // The steps of a scan, as ArchitectureScanStatus.step names them.
 const (
