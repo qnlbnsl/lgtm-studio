@@ -183,12 +183,27 @@ func (s *lightScan) csClass(owner *lightOwner, pending lightPending, at int) {
 		// actions are routes of each class that derives from it.
 		owner.csBase = csInherit + owner.name
 	}
-	if match := csHeadBase.FindSubmatch(head); match != nil && owner.csRouted {
+	line := s.m.lines.line(at)
+	if owner.csBase != "" {
+		// A class that derives from this base without templates of its own takes these templates,
+		// with its own name for the [controller] token.
+		for _, template := range pending.cs {
+			if len(s.f.Mounts) < maxMounts {
+				path := "/" + strings.TrimPrefix(csTokens(template.path, "", owner.area, ""), "/")
+				s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: architecture.BaseTemplateMount + owner.name, Prefix: path, Line: line, Import: architecture.MountLocal})
+			}
+		}
+	}
+	if match := csHeadBase.FindSubmatch(head); match != nil {
 		base := lastSegment(string(match[1]), ".")
 		// An interface, by the naming of .NET, gives no routes either.
 		iface := len(base) > 1 && base[0] == 'I' && base[1] >= 'A' && base[1] <= 'Z'
+		prefixes := owner.csPrefixes
+		if !owner.csRouted && owner.csBase == "" && strings.HasSuffix(owner.name, "Controller") {
+			prefixes = []string{architecture.BaseTemplate + strings.ToLower(controller)}
+		}
 		if !csFrameworkBases[base] && !iface {
-			s.csInheritMounts(owner, csInherit+base, s.m.lines.line(at))
+			s.csInheritMounts(prefixes, csInherit+base, line)
 		}
 	}
 }
@@ -218,9 +233,10 @@ func (m *maskedCode) propertyBefore(at int) string {
 }
 
 // csInheritMounts states that a class derives the routes of a base under each of its templates. The
-// base may sit in the class's folder, in any namespace that the file uses, or anywhere.
-func (s *lightScan) csInheritMounts(owner *lightOwner, name string, line int) {
-	for _, prefix := range owner.csPrefixes {
+// base may sit in the class's folder, in any namespace that the file uses, or anywhere. A class
+// without templates of its own states the templates of the base, which BaseTemplate marks.
+func (s *lightScan) csInheritMounts(prefixes []string, name string, line int) {
+	for _, prefix := range prefixes {
 		if len(s.f.Mounts) >= 200 {
 			return
 		}

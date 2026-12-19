@@ -409,3 +409,49 @@ export async function show(event) {
 		t.Errorf("the show function is at line %d of its handler", show.GetLine())
 	}
 }
+
+// TestADerivedControllerTakesTheTemplateOfItsBase checks, at the scan, a controller without a
+// [Route] of its own that derives from an abstract controller with one: its requests reach the
+// base's actions under the base's template, with the derived controller's name for [controller].
+// The base answers nothing under its own name.
+func TestADerivedControllerTakesTheTemplateOfItsBase(t *testing.T) {
+	root := smallCheckout(t, map[string]string{
+		"web/package.json": `{"name": "shop-web", "private": true}`,
+		"web/src/api.ts": `export async function order(id: string) { return fetch(` + "`/api/orders/${id}`" + `); }
+export async function stock() { return fetch("/api/stock", { method: "POST" }); }
+export async function crud(id: string) { return fetch(` + "`/api/crud/${id}`" + `); }
+`,
+		"Shop.Api/Shop.Api.csproj": `<Project Sdk="Microsoft.NET.Sdk.Web"></Project>`,
+		"Shop.Api/Controllers/CrudController.cs": `namespace Shop.Api.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+public abstract class CrudController<T> : ControllerBase
+{
+    [HttpGet("{id}")]
+    public IActionResult Get(int id) => Ok();
+
+    [HttpPost]
+    public IActionResult Create(T item) => Ok();
+}
+`,
+		"Shop.Api/Controllers/OrdersController.cs": `namespace Shop.Api.Controllers;
+
+public class OrdersController : CrudController<Order>
+{
+}
+`,
+		"Shop.Api/Controllers/StockController.cs": `namespace Shop.Api.Controllers;
+
+public class StockController : CrudController<Stock>
+{
+}
+`,
+	})
+	scan := scanFixture(t, root, Options{})
+	wantJoins(t, scan, []struct{ symbol, id, path, match string }{
+		{"order", "http GET /api/orders/:x", "Shop.Api/Controllers/OrdersController.cs", matchPattern},
+		{"stock", "http POST /api/stock", "Shop.Api/Controllers/StockController.cs", matchExact},
+		{"crud", "", "", ""},
+	})
+}

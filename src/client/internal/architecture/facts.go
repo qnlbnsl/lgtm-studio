@@ -236,6 +236,16 @@ const (
 // templates, and the join step copies the routes into that class's file under each template.
 const InheritedMount = "aspnet-base:"
 
+// BaseTemplateMount starts the mount name under which an abstract or generic ASP.NET Core
+// controller states each of its own route templates, followed by the class name. BaseTemplate
+// starts the prefix of an InheritedMount of a class that has no template of its own: the class
+// takes the templates of its base, with its controller name, which follows the mark, for the
+// [controller] token.
+const (
+	BaseTemplateMount = "aspnet-template:"
+	BaseTemplate      = "[base-template]"
+)
+
 // ConventionalMount is the mount name of the actions of an ASP.NET Core controller without
 // attribute routes. Conventional routing reaches them through a pattern that MapControllerRoute
 // names in another file, which states the pattern's fixed prefix as a mount of this name. The join

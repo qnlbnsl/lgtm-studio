@@ -43,16 +43,28 @@ func (j *joiner) inheritRoutes(inherited []endpointAt, mounts map[string][]mount
 			if base < 0 {
 				continue
 			}
-			for _, item := range inherited {
-				if item.file != base || item.endpoint.Mount != name {
-					continue
+			templates := []string{at.prefix}
+			if controller, own := strings.CutPrefix(at.prefix, "/"+BaseTemplate); own {
+				// The class has no template of its own and takes those of the base.
+				templates = templates[:0]
+				for _, template := range mounts[BaseTemplateMount+strings.TrimPrefix(name, InheritedMount)] {
+					if template.file == base {
+						templates = append(templates, strings.ReplaceAll(template.mount.Prefix, "[controller]", controller))
+					}
 				}
-				endpoint := item.endpoint
-				// The [action] token of the class's template stands for the name of each action.
-				prefix := strings.ReplaceAll(at.prefix, "[action]", strings.ToLower(strings.TrimSuffix(endpoint.Symbol, "Async")))
-				endpoint.Address = NormalAddress(strings.TrimSuffix(prefix, "/") + "/" + strings.TrimPrefix(endpoint.Address, "/"))
-				endpoint.Mount, endpoint.Line = "", at.line
-				out = append(out, endpointAt{at.file, endpoint})
+			}
+			for _, template := range templates {
+				for _, item := range inherited {
+					if item.file != base || item.endpoint.Mount != name {
+						continue
+					}
+					endpoint := item.endpoint
+					// The [action] token of the class's template stands for the name of each action.
+					prefix := strings.ReplaceAll(template, "[action]", strings.ToLower(strings.TrimSuffix(endpoint.Symbol, "Async")))
+					endpoint.Address = NormalAddress(strings.TrimSuffix(prefix, "/") + "/" + strings.TrimPrefix(endpoint.Address, "/"))
+					endpoint.Mount, endpoint.Line = "", at.line
+					out = append(out, endpointAt{at.file, endpoint})
+				}
 			}
 		}
 	}
