@@ -185,6 +185,23 @@ th.num .th-sort { flex-direction: row-reverse; }
 .stack { display: grid; gap: var(--space-2); margin-bottom: var(--space-4); max-width: 820px; }
 .lede { font-size: var(--text-lg); line-height: 1.55; max-width: var(--measure); margin-bottom: var(--space-4); }
 .facts { max-width: 820px; }
+/* The repository setup: labelled facts, grouped under the button each group belongs to. */
+.setup-recap { gap: var(--space-4); overflow-wrap: anywhere; container-type: inline-size; }
+.setup-recap section { display: grid; gap: var(--space-2); border-top: 1px solid var(--color-line); padding-top: var(--space-4); }
+.setup-recap section > .label { color: var(--color-text); }
+.setup-recap .dl { grid-template-columns: 104px minmax(0, 1fr); gap: var(--space-2) var(--space-4); align-items: center; }
+.setup-recap .dl dt { align-self: start; }
+.setup-recap .dl dd { line-height: 1.45; }
+/* The local branch and the import branch sit in sunken boxes, joined by an arrow. */
+.branch-route { display: grid; grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr); gap: var(--space-2); align-items: center; }
+.branch-route .input { display: flex; align-items: center; font-size: var(--text-md); background: var(--color-sunken); border-color: var(--color-line); }
+.branch-route-arrow { color: var(--color-muted); }
+.setup-recap .dl dt:has(+ .branch-route), .setup-recap .dl dt:has(+ dd > .select) { align-self: center; }
+/* A narrow column puts each label above its value. */
+@container (max-width: 420px) {
+  .setup-recap .dl { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
+  .setup-recap .dl dd + dt { margin-top: var(--space-2); }
+}
 .table-wrap { border: 1px solid var(--color-line); border-radius: var(--radius-md); overflow: auto; background: var(--color-surface); }
 .table-wrap .table th { background: var(--color-raised); }
 .table-wrap .table tr:last-child td { border-bottom: 0; }
