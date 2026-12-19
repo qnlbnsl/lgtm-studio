@@ -31,7 +31,7 @@ import {
   ArchitectureService, type ArchitectureCorrection,
 } from '@lgtm/api/architecture';
 import { fixtureGraph, type GraphFixture } from './architecture-fixture.ts';
-import { buildGraph, MAX_FOCUSED_CARDS, type Correction, type GraphInfo, type GraphModel, type GraphReader } from './architecture-graph.ts';
+import { buildGraph, MAX_FOCUSED_CARDS, stepAt, type Correction, type Flow, type GraphInfo, type GraphModel, type GraphReader, type GraphSummary, type TourStop } from './architecture-graph.ts';
 import { fieldnotesModel } from './architecture-sample.ts';
 
 type Time = ReturnType<typeof timestampFromMs>;
@@ -518,9 +518,31 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         if (given.kind === CorrectionKind.SAVE_FLOW && (!given.text.trim() || bytes(given.text) > 120 || given.steps.length < 2 || given.steps.length > 24)) {
           throw new ConnectError('A saved flow needs a title of one line of at most 120 bytes and 2 to 24 steps.', Code.InvalidArgument);
         }
+        // An edit of a step or of a stop of the tour finds its step in the newest graph, as on the server.
+        let step = 0;
+        if (given.kind === CorrectionKind.EDIT_FLOW_STEP || given.kind === CorrectionKind.EDIT_TOUR_STOP) {
+          const summary = repo.graphs[0]?.reader().summary() as (GraphSummary & { tour: TourStop[]; screens: { walkthrough?: Flow }[] }) | undefined;
+          if (!summary) throw new ConnectError('The repository has no saved graph to correct.', Code.FailedPrecondition);
+          let shown: { itemId: string; correctionId?: string }[] = [];
+          if (given.kind === CorrectionKind.EDIT_FLOW_STEP) {
+            if (!given.flowId) throw new ConnectError('Name the flow of the step.', Code.InvalidArgument);
+            if (given.flowId.startsWith('saved:')) throw new ConnectError('A flow that a person saved changes by saving it again.', Code.InvalidArgument);
+            if (bytes(given.text) > 400) throw new ConnectError('The note of a step is text of at most 400 bytes.', Code.InvalidArgument);
+            if (given.toItemId === 'sys') throw new ConnectError('A step of a flow shows a part of the system, not the whole system.', Code.InvalidArgument);
+            shown = [...(summary.flows ?? []), ...(summary.screens ?? []).flatMap((screen) => (screen.walkthrough ? [screen.walkthrough] : []))].find((flow) => flow.id === given.flowId)?.steps ?? [];
+          } else {
+            if (!given.title.trim() || bytes(given.title) > 120 || /[\r\n]/.test(given.title)) throw new ConnectError('A stop of the tour needs a title of one line of at most 120 bytes.', Code.InvalidArgument);
+            shown = summary.tour ?? [];
+          }
+          const replaced = given.id ? shown.findIndex((one) => one.correctionId === given.id) : -1;
+          step = replaced >= 0 ? replaced : stepAt(shown.map((one) => one.itemId), given.step, given.itemId);
+          if (step < 0) throw new ConnectError(given.kind === CorrectionKind.EDIT_FLOW_STEP ? 'The newest graph has no such step in this flow.' : 'The newest graph has no such stop in the tour.', Code.NotFound);
+        }
         const correction: Correction = {
           id: given.id || `correction-${++serial}`, kind: given.kind, itemId: given.itemId, toItemId: given.toItemId, text: given.text, status: given.status, linkKind: given.linkKind,
           ...(given.kind === CorrectionKind.SAVE_FLOW && { steps: given.steps.map((step) => ({ itemId: step.itemId, note: step.note })) }),
+          ...(given.kind === CorrectionKind.EDIT_FLOW_STEP && { flowId: given.flowId, step, toItemId: given.toItemId || given.itemId, text: given.text.trim() }),
+          ...(given.kind === CorrectionKind.EDIT_TOUR_STOP && { step, title: given.title.trim(), text: given.text.trim() }),
           createdAt: at >= 0 ? repo.corrections[at]!.createdAt : timestampFromMs(Date.now()), applied: false,
         };
         if (at >= 0) repo.corrections[at] = correction; else repo.corrections.push(correction);

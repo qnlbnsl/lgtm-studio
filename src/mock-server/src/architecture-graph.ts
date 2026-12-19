@@ -125,8 +125,28 @@ export interface Correction {
   steps?: { itemId: string; note: string }[];
   /** True when the item changed what it offers since the correction was written. */
   needsReview?: boolean;
+  /** The flow of a changed step, and the position from zero of a changed step or stop of the tour. */
+  flowId?: string;
+  step?: number;
+  /** The title of a changed stop of the tour. */
+  title?: string;
 }
-export interface FlowStep { itemId: string; note: string; basis: Basis; linkKind: LinkKind; crossesProcess: boolean; evidence: Evidence[]; label: string; process: string }
+export interface FlowStep {
+  itemId: string; note: string; basis: Basis; linkKind: LinkKind; crossesProcess: boolean; evidence: Evidence[]; label: string; process: string;
+  /** The correction of the person that changed the step. */
+  correctionId?: string;
+}
+export interface TourStop { itemId: string; title: string; note: string; correctionId?: string }
+
+/**
+ * The step that a correction of a flow or of the tour changes, as the server finds it: the step at the position of the
+ * correction when it still shows the item, or else the only step that shows the item. Minus one when none or several fit.
+ */
+export function stepAt(items: readonly string[], position: number, item: string): number {
+  if (items[position] === item) return position;
+  const found = items.flatMap((one, at) => (one === item ? [at] : []));
+  return found.length === 1 ? found[0]! : -1;
+}
 export interface Flow { id: string; title: string; description: string; steps: FlowStep[]; origin: string; correctionId?: string; droppedSteps?: number }
 export interface Finding { id: string; kind: string; severity: number; title: string; detail: string; itemIds: string[]; evidence: Evidence[]; dismissed?: boolean; dismissalId?: string }
 export interface Item {
@@ -436,7 +456,26 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
     return steps;
   };
   const isStore = (node: Node) => node.kind === Kind.STORE;
-  const flows = model.flows.map((flow): Flow => ({ id: flow.id, title: flow.title, description: flow.description, origin: flow.origin, steps: stepsOf(flow.steps) }));
+  // The person's edits of the steps of a flow. A step that shows another item is drawn again with the steps after it,
+  // so that each says how it is reached. An edit whose step is gone stays listed and is not applied.
+  const editFlow = (flow: Flow): Flow => {
+    for (const c of applied) {
+      if (c.kind !== CorrectionKind.EDIT_FLOW_STEP || c.flowId !== flow.id) continue;
+      const to = c.toItemId || c.itemId;
+      const at = stepAt(flow.steps.map((step) => step.itemId), c.step ?? 0, c.itemId);
+      if (at < 0 || !nodes.has(to) || to === ROOT) continue;
+      if (to === c.itemId) flow.steps[at]!.note = c.text;
+      else {
+        const marks = flow.steps.map((step) => step.correctionId);
+        flow.steps = stepsOf(flow.steps.map((step, i) => (i === at ? { item: to, note: c.text } : { item: step.itemId, note: step.note })));
+        flow.steps.forEach((step, i) => { if (marks[i]) step.correctionId = marks[i]; });
+      }
+      flow.steps[at]!.correctionId = c.id;
+      c.applied = true;
+    }
+    return flow;
+  };
+  const flows = model.flows.map((flow): Flow => editFlow({ id: flow.id, title: flow.title, description: flow.description, origin: flow.origin, steps: stepsOf(flow.steps) }));
   // The flows that the person saved follow those of the plan. A step whose item is gone is left out and counted.
   for (const c of applied) {
     if (!c.applied || c.kind !== CorrectionKind.SAVE_FLOW) continue;
@@ -474,10 +513,10 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
     const what = request && end ? 'the first request that it makes, the code that answers it, and where the request ends.'
       : request ? 'the first request that it makes and the code that answers it. The scan found no data or outside service behind that code.'
         : 'the data or outside service that it uses. The scan found no request that it makes.';
-    return {
+    return editFlow({
       id: `screen:${item}`, title: `Behind ${label}`, origin: 'screen', description: `What lies behind ${label}: ${what}`,
       steps: stepsOf(ids.map((id) => ({ item: id, note: nodes.get(id)?.summary ?? '' }))),
-    };
+    });
   };
   // Everything behind a screen, as on the server: first every request, call, handler and store that its own code
   // reaches, then each component that it imports with what that component reaches in turn. An import is followed only out
@@ -503,6 +542,20 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
     }
     return out;
   };
+
+  // The screens and the tour are made once, so that the edits of the person count among the applied corrections.
+  const screens = model.screens.filter((screen) => nodes.has(screen.item)).map((screen) => {
+    const node = nodes.get(screen.item)!;
+    return { itemId: node.id, route: screen.route, label: node.label, path: node.path ?? '', walkthrough: screenWalk(node.id, node.label), behind: behindOf(node.id) };
+  });
+  const tour: TourStop[] = model.tour.filter((stop) => nodes.has(stop.item)).map((stop) => ({ itemId: stop.item, title: stop.title, note: stop.note }));
+  for (const c of applied) {
+    if (c.kind !== CorrectionKind.EDIT_TOUR_STOP) continue;
+    const at = stepAt(tour.map((stop) => stop.itemId), c.step ?? 0, c.itemId);
+    if (at < 0) continue;
+    tour[at] = { ...tour[at]!, title: c.title || tour[at]!.title, note: c.text, correctionId: c.id };
+    c.applied = true;
+  }
 
   const all = [...nodes.values()];
   const count = (kind: Kind) => all.filter((node) => node.kind === kind).length;
@@ -558,16 +611,13 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
     has: (itemId) => nodes.has(itemId),
     summary: () => ({
       info,
-      tour: model.tour.filter((stop) => nodes.has(stop.item)).map((stop) => ({ itemId: stop.item, title: stop.title, note: stop.note })),
+      tour,
       flows,
       entryPoints: model.entryPoints.filter((entry) => nodes.has(entry.item)).map((entry) => {
         const node = nodes.get(entry.item)!;
         return { itemId: node.id, kind: entry.kind, label: node.label, path: node.path ?? '', line: node.line ?? 0 };
       }),
-      screens: model.screens.filter((screen) => nodes.has(screen.item)).map((screen) => {
-        const node = nodes.get(screen.item)!;
-        return { itemId: node.id, route: screen.route, label: node.label, path: node.path ?? '', walkthrough: screenWalk(node.id, node.label), behind: behindOf(node.id) };
-      }),
+      screens,
       findings, recentChanges: changes.slice(0, 200), corrections: applied,
       processes: model.processes, checks,
     }),
@@ -734,7 +784,7 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
         schemaVersion: 1, graph: { ...info, createdAt: new Date(meta.createdAt).toISOString() },
         items: all.map((node) => ({ ...card(node), parent: node.parent })),
         connections: edges.map((edge) => ({ from: edge.from, to: edge.to, kind: LinkKind[edge.kind], basis: edge.inferred ? 'INFERRED' : 'OBSERVED', label: edge.label ?? '', evidence: evidenceOf(edge) })),
-        flows, findings, tour: model.tour, corrections: applied.map(({ createdAt: _, ...rest }) => rest),
+        flows, findings, tour, corrections: applied.map(({ createdAt: _, ...rest }) => rest),
       };
       return { fileName: `${name}-architecture.json`, mediaType: 'application/json', data: encode(JSON.stringify(document, null, 1)) };
     },

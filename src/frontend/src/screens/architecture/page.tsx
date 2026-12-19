@@ -33,7 +33,7 @@ import { useAccount, type AccountChoice } from './account';
 import { AskBar, ChatPanel, type About } from './ask';
 import { BoardShell, BoardView, ConnectionPanel, FilterMenu, ItemPanel, SearchBox, type BoardMark, type CorrectionDraft } from './board';
 import { setTechnicalWords } from './board/words';
-import { AnswerStrip, FindingStrip, FlowStrip, NoteStrip, TourStrip, WholeAnswer } from './guide';
+import { AnswerStrip, FindingStrip, FlowStrip, NoteStrip, TourStrip, WholeAnswer, type Editing } from './guide';
 import { copyText } from '../../secure-context';
 import { LIST_ICONS, ListPanel, listCount, listTitle } from './lists';
 import { answerPointers, boardOf, findingPointers, fixRequest, cardsOn, chainOf, fallbacks, flowPointers, marksFor, pathAncestors, pathIn, phaseOf, plain, screenFlow, screensOf, sharedBoard, stepIn, type Pointer } from './logic';
@@ -634,6 +634,43 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
   }).then((saved) => {
     if (saved && alive.current) setPlace((p) => ({ ...p, flow: 'saved:' + saved.id, answer: '', traceFrom: '', traceTo: '' }));
   }));
+  // A step of a flow and a stop of the tour are edited by a correction of the newest graph, which every later build draws
+  // again. A second edit of the same step replaces the first, and keeps the item that the step showed before both. A flow
+  // that the person saved changes by saving its own correction again.
+  const corrections = graph?.corrections ?? [];
+  const lostEdits = (kind: ArchitectureCorrectionKind, flowId = '') =>
+    corrections.filter((c) => c.kind === kind && !c.applied && (kind !== ArchitectureCorrectionKind.EDIT_FLOW_STEP || c.flowId === flowId)).length;
+  const stepEditing = (playing: ArchitectureFlow | undefined, index: number): Editing | undefined => {
+    const step = playing?.steps[index];
+    if (!playing || !step || earlier || place.flow === TRACED) return undefined;
+    const base = { saving, error: correctError, targets, onTargetQuery, lost: lostEdits(ArchitectureCorrectionKind.EDIT_FLOW_STEP, playing.id) };
+    if (playing.origin === 'person') {
+      const saved = corrections.find((c) => c.id === playing.correctionId && c.kind === ArchitectureCorrectionKind.SAVE_FLOW);
+      if (!saved) return undefined;
+      // The steps of the correction match the drawn steps while none was left out.
+      const kept = playing.droppedSteps ? playing.steps.map((s) => ({ itemId: s.itemId, note: s.note })) : saved.steps.map((s) => ({ itemId: s.itemId, note: s.note }));
+      return { ...base, lost: 0, onSave: ({ note, item }) => {
+        const steps = kept.map((s, i) => (i === index ? { itemId: item?.id ?? s.itemId, note } : s));
+        changed(saveCorrection(scope, repositoryId, { id: saved.id, kind: ArchitectureCorrectionKind.SAVE_FLOW, itemId: steps[0]!.itemId, text: saved.text, steps }));
+      } };
+    }
+    // A walkthrough that the page made for a screen without one is not a flow of the server.
+    if (playing.origin === 'screen' && !screenFlows.get(playing.id)?.screen.walkthrough) return undefined;
+    const earlierEdit = step.correctionId ? corrections.find((c) => c.id === step.correctionId) : undefined;
+    return { ...base,
+      onUndo: earlierEdit ? () => uncorrect(earlierEdit.id) : undefined,
+      onSave: ({ note, item }) => correct({ id: earlierEdit?.id, kind: ArchitectureCorrectionKind.EDIT_FLOW_STEP, flowId: playing.id, step: index,
+        itemId: earlierEdit?.itemId ?? step.itemId, toItemId: item?.id ?? step.itemId, text: note }) };
+  };
+  const stopEditing = (index: number): Editing | undefined => {
+    const stop = tour[index];
+    if (!stop || earlier) return undefined;
+    const earlierEdit = stop.correctionId ? corrections.find((c) => c.id === stop.correctionId) : undefined;
+    return { saving, error: correctError, lost: lostEdits(ArchitectureCorrectionKind.EDIT_TOUR_STOP),
+      onUndo: earlierEdit ? () => uncorrect(earlierEdit.id) : undefined,
+      onSave: ({ title, note }) => correct({ id: earlierEdit?.id, kind: ArchitectureCorrectionKind.EDIT_TOUR_STOP, itemId: earlierEdit?.itemId ?? stop.itemId,
+        step: index, title, text: note }) };
+  };
   const [exporting, setExporting] = useState(false);
   const exportAs = (format: ArchitectureExportFormat, fallback: string) => {
     setExporting(true);
@@ -743,9 +780,9 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
       <Icon name="info" size={14} /><span class="arch-strip-text">{notice}</span>
       <button type="button" class="btn sm ghost icon" aria-label={t('architecture.words.dismiss')} onClick={() => setNotice('')}><Icon name="x" size={13} /></button>
     </p>}
-    {kind === 'tour' && <TourStrip stops={tour} onItem={(id) => void showItem(id, true)} onFlow={(id) => play(id)} {...stepper}
+    {kind === 'tour' && <TourStrip stops={tour} onItem={(id) => void showItem(id, true)} onFlow={(id) => play(id)} {...stepper} edit={stopEditing(current)}
       next={graph?.flows.find((f) => f.steps.some((one) => one.crossesProcess)) ?? graph?.flows[0]} />}
-    {kind === 'flow' && <FlowStrip flow={flow!} onItem={(id) => void showItem(id, true)} onOpenSource={openSource} saving={saving} {...stepper}
+    {kind === 'flow' && <FlowStrip flow={flow!} onItem={(id) => void showItem(id, true)} onOpenSource={openSource} saving={saving} {...stepper} edit={stepEditing(flow, current)}
       onSave={(flow!.origin === 'traced' || flow!.origin === 'screen') && flow!.steps.length >= 2 ? (title) => saveFlow(title, flow!.steps) : undefined}
       onForget={flow!.correctionId ? () => { uncorrect(flow!.correctionId); close(); } : undefined} />}
     {kind === 'finding' && <FindingStrip finding={finding!} labels={labels} onItem={(id) => void showItem(id, true)} onOpenSource={openSource} {...stepper}

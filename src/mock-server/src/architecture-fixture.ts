@@ -25,7 +25,8 @@
 // hidden kind removes its part from every link. A search reads the cards of every board and item.
 // A traced path follows the single connections of the file. A correction is kept and listed, and a
 // rename, a description and a status are applied to the cards. A move and a stated or hidden link
-// are not drawn, because the file holds finished boards.
+// are not drawn, because the file holds finished boards. An edit of a step of a flow or of a stop of
+// the tour is kept and listed, and not drawn either.
 //
 // The environment variable LGTM_MOCK_ARCHITECTURE_FIXTURE names the file. See serve.ts.
 import { fromJson, type JsonValue } from '@bufbuild/protobuf';

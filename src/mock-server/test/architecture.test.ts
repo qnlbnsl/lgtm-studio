@@ -490,6 +490,38 @@ test('a correction is saved, shown on boards and items, replaced and removed', a
   assert.equal((await api.getArchitectureBoard({ graphId: next })).board!.cards[0]!.label, 'Website');
 });
 
+test('a step of a flow and a stop of the tour are edited, replaced, and kept through a refresh', async () => {
+  const { api, control, key } = open();
+  const repositoryId = sample.saved.id;
+  const { graph: first } = await api.getArchitectureGraph({ repositoryId });
+  const flow = first!.flows.find((one) => one.origin !== 'person')!;
+  const [one, two] = [flow.steps[1]!, flow.steps[2]!];
+  const stop = first!.tour[1]!;
+  const edit = (more: Record<string, unknown>) => api.saveArchitectureCorrection({ repositoryId, correction: { kind: CorrectionKind.EDIT_FLOW_STEP, flowId: flow.id, ...more } }, key());
+  await assert.rejects(edit({ itemId: one.itemId, flowId: 'saved:x' }), refuses(Code.InvalidArgument));
+  await assert.rejects(edit({ itemId: one.itemId, flowId: 'nowhere' }), refuses(Code.NotFound));
+  await assert.rejects(edit({ itemId: one.itemId, step: 1, text: 'x'.repeat(401) }), refuses(Code.InvalidArgument));
+  await assert.rejects(api.saveArchitectureCorrection({ repositoryId, correction: { kind: CorrectionKind.EDIT_TOUR_STOP, itemId: stop.itemId, step: 1, title: ' ' } }, key()), refuses(Code.InvalidArgument));
+  const step = (await edit({ itemId: one.itemId, toItemId: two.itemId, step: 1, text: 'The person says so.' })).correction!;
+  const tour = (await api.saveArchitectureCorrection({ repositoryId, correction: { kind: CorrectionKind.EDIT_TOUR_STOP, itemId: stop.itemId, step: 1, title: 'Look here', text: 'A note of the person.' } }, key())).correction!;
+  assert.deepEqual([step.applied, tour.applied], [true, true]);
+  const shown = async () => {
+    const { graph } = await api.getArchitectureGraph({ repositoryId });
+    const steps = graph!.flows.find((one) => one.id === flow.id)!.steps;
+    return [steps[1]!.itemId, steps[1]!.note, steps[1]!.correctionId, graph!.tour[1]!.title, graph!.tour[1]!.note, graph!.tour[1]!.correctionId];
+  };
+  assert.deepEqual(await shown(), [two.itemId, 'The person says so.', step.id, 'Look here', 'A note of the person.', tour.id]);
+  // Editing the step again replaces the edit, and the item that the step showed first stays its key.
+  await edit({ id: step.id, itemId: one.itemId, toItemId: one.itemId, step: 1, text: 'Back to the first item.' });
+  assert.deepEqual((await shown()).slice(0, 3), [one.itemId, 'Back to the first item.', step.id]);
+  await api.startArchitectureAnalysis({ repositoryId, checkout: checkout(repositoryId), refresh: true }, key());
+  control.advance(20);
+  assert.deepEqual(await shown(), [one.itemId, 'Back to the first item.', step.id, 'Look here', 'A note of the person.', tour.id]);
+  // An edit whose step is gone is kept and not applied.
+  const lost = graph([correction({ id: 'c1', kind: CorrectionKind.EDIT_FLOW_STEP, flowId: flow.id, step: 1, itemId: 'a:gone', toItemId: 'a:gone', text: 'Lost.' })]);
+  assert.equal(lost.summary().corrections[0]!.applied, false);
+});
+
 test('search, a traced path, the details of a link and both exports answer over the wire', async () => {
   const { api, control } = open();
   const graphId = control.state(sample.saved.id).graph!.id;
