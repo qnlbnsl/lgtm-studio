@@ -707,33 +707,47 @@ const (
 	// step, text is its title, and steps hold its items in order with their notes. Each build draws
 	// it again, and a step whose code is gone is left out.
 	ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_SAVE_FLOW ArchitectureCorrectionKind = 9
+	// Change one step of a flow of the agent, a traced flow or the walkthrough of a screen. flow_id
+	// names the flow and step the position of the step from zero. item_id is the item that the step
+	// showed when the person wrote the correction, to_item_id is the item that the step shows instead,
+	// and text is the note of the step. Each build finds the step again by its position and its item,
+	// or by its item alone when the flow holds it once. A step that is gone leaves the correction
+	// listed and not applied. A flow that a person saved changes by saving its correction again.
+	ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_EDIT_FLOW_STEP ArchitectureCorrectionKind = 10
+	// Change one stop of the tour. item_id is the item of the stop, step its position from zero,
+	// title its title and text its note. Each build finds the stop as a step of a flow is found.
+	ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_EDIT_TOUR_STOP ArchitectureCorrectionKind = 11
 )
 
 // Enum value maps for ArchitectureCorrectionKind.
 var (
 	ArchitectureCorrectionKind_name = map[int32]string{
-		0: "ARCHITECTURE_CORRECTION_KIND_UNSPECIFIED",
-		1: "ARCHITECTURE_CORRECTION_KIND_RENAME",
-		2: "ARCHITECTURE_CORRECTION_KIND_DESCRIBE",
-		3: "ARCHITECTURE_CORRECTION_KIND_MOVE",
-		4: "ARCHITECTURE_CORRECTION_KIND_STATUS",
-		5: "ARCHITECTURE_CORRECTION_KIND_ADD_LINK",
-		6: "ARCHITECTURE_CORRECTION_KIND_HIDE_LINK",
-		7: "ARCHITECTURE_CORRECTION_KIND_NOTE",
-		8: "ARCHITECTURE_CORRECTION_KIND_DISMISS",
-		9: "ARCHITECTURE_CORRECTION_KIND_SAVE_FLOW",
+		0:  "ARCHITECTURE_CORRECTION_KIND_UNSPECIFIED",
+		1:  "ARCHITECTURE_CORRECTION_KIND_RENAME",
+		2:  "ARCHITECTURE_CORRECTION_KIND_DESCRIBE",
+		3:  "ARCHITECTURE_CORRECTION_KIND_MOVE",
+		4:  "ARCHITECTURE_CORRECTION_KIND_STATUS",
+		5:  "ARCHITECTURE_CORRECTION_KIND_ADD_LINK",
+		6:  "ARCHITECTURE_CORRECTION_KIND_HIDE_LINK",
+		7:  "ARCHITECTURE_CORRECTION_KIND_NOTE",
+		8:  "ARCHITECTURE_CORRECTION_KIND_DISMISS",
+		9:  "ARCHITECTURE_CORRECTION_KIND_SAVE_FLOW",
+		10: "ARCHITECTURE_CORRECTION_KIND_EDIT_FLOW_STEP",
+		11: "ARCHITECTURE_CORRECTION_KIND_EDIT_TOUR_STOP",
 	}
 	ArchitectureCorrectionKind_value = map[string]int32{
-		"ARCHITECTURE_CORRECTION_KIND_UNSPECIFIED": 0,
-		"ARCHITECTURE_CORRECTION_KIND_RENAME":      1,
-		"ARCHITECTURE_CORRECTION_KIND_DESCRIBE":    2,
-		"ARCHITECTURE_CORRECTION_KIND_MOVE":        3,
-		"ARCHITECTURE_CORRECTION_KIND_STATUS":      4,
-		"ARCHITECTURE_CORRECTION_KIND_ADD_LINK":    5,
-		"ARCHITECTURE_CORRECTION_KIND_HIDE_LINK":   6,
-		"ARCHITECTURE_CORRECTION_KIND_NOTE":        7,
-		"ARCHITECTURE_CORRECTION_KIND_DISMISS":     8,
-		"ARCHITECTURE_CORRECTION_KIND_SAVE_FLOW":   9,
+		"ARCHITECTURE_CORRECTION_KIND_UNSPECIFIED":    0,
+		"ARCHITECTURE_CORRECTION_KIND_RENAME":         1,
+		"ARCHITECTURE_CORRECTION_KIND_DESCRIBE":       2,
+		"ARCHITECTURE_CORRECTION_KIND_MOVE":           3,
+		"ARCHITECTURE_CORRECTION_KIND_STATUS":         4,
+		"ARCHITECTURE_CORRECTION_KIND_ADD_LINK":       5,
+		"ARCHITECTURE_CORRECTION_KIND_HIDE_LINK":      6,
+		"ARCHITECTURE_CORRECTION_KIND_NOTE":           7,
+		"ARCHITECTURE_CORRECTION_KIND_DISMISS":        8,
+		"ARCHITECTURE_CORRECTION_KIND_SAVE_FLOW":      9,
+		"ARCHITECTURE_CORRECTION_KIND_EDIT_FLOW_STEP": 10,
+		"ARCHITECTURE_CORRECTION_KIND_EDIT_TOUR_STOP": 11,
 	}
 )
 
@@ -3714,10 +3728,12 @@ func (x *ArchitectureEvidence) GetNote() string {
 
 // ArchitectureTourStop is one stop of the guided tour.
 type ArchitectureTourStop struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ItemId        string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
-	Title         string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
-	Note          string                 `protobuf:"bytes,3,opt,name=note,proto3" json:"note,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	ItemId string                 `protobuf:"bytes,1,opt,name=item_id,json=itemId,proto3" json:"item_id,omitempty"`
+	Title  string                 `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Note   string                 `protobuf:"bytes,3,opt,name=note,proto3" json:"note,omitempty"`
+	// The correction of the person that changed this stop. Empty when no correction changed it.
+	CorrectionId  string `protobuf:"bytes,4,opt,name=correction_id,json=correctionId,proto3" json:"correction_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3773,6 +3789,13 @@ func (x *ArchitectureTourStop) GetNote() string {
 	return ""
 }
 
+func (x *ArchitectureTourStop) GetCorrectionId() string {
+	if x != nil {
+		return x.CorrectionId
+	}
+	return ""
+}
+
 // ArchitectureFlowStep is one step of a flow.
 type ArchitectureFlowStep struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
@@ -3789,8 +3812,10 @@ type ArchitectureFlowStep struct {
 	// The source that supports the step.
 	Evidence []*ArchitectureEvidence `protobuf:"bytes,6,rep,name=evidence,proto3" json:"evidence,omitempty"`
 	// A short label of the item, so that the page can list the steps without reading each item.
-	Label         string `protobuf:"bytes,7,opt,name=label,proto3" json:"label,omitempty"`
-	Process       string `protobuf:"bytes,8,opt,name=process,proto3" json:"process,omitempty"`
+	Label   string `protobuf:"bytes,7,opt,name=label,proto3" json:"label,omitempty"`
+	Process string `protobuf:"bytes,8,opt,name=process,proto3" json:"process,omitempty"`
+	// The correction of the person that changed this step. Empty when no correction changed it.
+	CorrectionId  string `protobuf:"bytes,9,opt,name=correction_id,json=correctionId,proto3" json:"correction_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3877,6 +3902,13 @@ func (x *ArchitectureFlowStep) GetLabel() string {
 func (x *ArchitectureFlowStep) GetProcess() string {
 	if x != nil {
 		return x.Process
+	}
+	return ""
+}
+
+func (x *ArchitectureFlowStep) GetCorrectionId() string {
+	if x != nil {
+		return x.CorrectionId
 	}
 	return ""
 }
@@ -4356,7 +4388,13 @@ type ArchitectureCorrection struct {
 	Signature string `protobuf:"bytes,11,opt,name=signature,proto3" json:"signature,omitempty"`
 	// True when the item changed what it offers since the correction was written, so the person may
 	// want to check that the correction still fits. The correction stays applied.
-	NeedsReview   bool `protobuf:"varint,12,opt,name=needs_review,json=needsReview,proto3" json:"needs_review,omitempty"`
+	NeedsReview bool `protobuf:"varint,12,opt,name=needs_review,json=needsReview,proto3" json:"needs_review,omitempty"`
+	// The flow of a changed step.
+	FlowId string `protobuf:"bytes,13,opt,name=flow_id,json=flowId,proto3" json:"flow_id,omitempty"`
+	// The position from zero of a changed step of a flow or of a changed stop of the tour.
+	Step uint32 `protobuf:"varint,14,opt,name=step,proto3" json:"step,omitempty"`
+	// The title of a changed stop of the tour. One line of at most 120 bytes.
+	Title         string `protobuf:"bytes,15,opt,name=title,proto3" json:"title,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4473,6 +4511,27 @@ func (x *ArchitectureCorrection) GetNeedsReview() bool {
 		return x.NeedsReview
 	}
 	return false
+}
+
+func (x *ArchitectureCorrection) GetFlowId() string {
+	if x != nil {
+		return x.FlowId
+	}
+	return ""
+}
+
+func (x *ArchitectureCorrection) GetStep() uint32 {
+	if x != nil {
+		return x.Step
+	}
+	return 0
+}
+
+func (x *ArchitectureCorrection) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
 }
 
 // ArchitectureSavedStep is one step of a flow that a person saved.
@@ -7104,11 +7163,12 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x04line\x18\x02 \x01(\rR\x04line\x12\x19\n" +
 	"\bend_line\x18\x03 \x01(\rR\aendLine\x12\x1a\n" +
 	"\brevision\x18\x04 \x01(\tR\brevision\x12\x12\n" +
-	"\x04note\x18\x05 \x01(\tR\x04note\"Y\n" +
+	"\x04note\x18\x05 \x01(\tR\x04note\"~\n" +
 	"\x14ArchitectureTourStop\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\x12\n" +
-	"\x04note\x18\x03 \x01(\tR\x04note\"\xc5\x02\n" +
+	"\x04note\x18\x03 \x01(\tR\x04note\x12#\n" +
+	"\rcorrection_id\x18\x04 \x01(\tR\fcorrectionId\"\xea\x02\n" +
 	"\x14ArchitectureFlowStep\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x12\n" +
 	"\x04note\x18\x02 \x01(\tR\x04note\x120\n" +
@@ -7117,7 +7177,8 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x0fcrosses_process\x18\x05 \x01(\bR\x0ecrossesProcess\x129\n" +
 	"\bevidence\x18\x06 \x03(\v2\x1d.lgtm.v1.ArchitectureEvidenceR\bevidence\x12\x14\n" +
 	"\x05label\x18\a \x01(\tR\x05label\x12\x18\n" +
-	"\aprocess\x18\b \x01(\tR\aprocess\"\xf1\x01\n" +
+	"\aprocess\x18\b \x01(\tR\aprocess\x12#\n" +
+	"\rcorrection_id\x18\t \x01(\tR\fcorrectionId\"\xf1\x01\n" +
 	"\x10ArchitectureFlow\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
@@ -7153,7 +7214,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x16\n" +
 	"\x06change\x18\x03 \x01(\tR\x06change\x12\x17\n" +
-	"\aarea_id\x18\x04 \x01(\tR\x06areaId\"\xe9\x03\n" +
+	"\aarea_id\x18\x04 \x01(\tR\x06areaId\"\xac\x04\n" +
 	"\x16ArchitectureCorrection\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x127\n" +
 	"\x04kind\x18\x02 \x01(\x0e2#.lgtm.v1.ArchitectureCorrectionKindR\x04kind\x12\x17\n" +
@@ -7169,7 +7230,10 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x05steps\x18\n" +
 	" \x03(\v2\x1e.lgtm.v1.ArchitectureSavedStepR\x05steps\x12\x1c\n" +
 	"\tsignature\x18\v \x01(\tR\tsignature\x12!\n" +
-	"\fneeds_review\x18\f \x01(\bR\vneedsReview\"D\n" +
+	"\fneeds_review\x18\f \x01(\bR\vneedsReview\x12\x17\n" +
+	"\aflow_id\x18\r \x01(\tR\x06flowId\x12\x12\n" +
+	"\x04step\x18\x0e \x01(\rR\x04step\x12\x14\n" +
+	"\x05title\x18\x0f \x01(\tR\x05title\"D\n" +
 	"\x15ArchitectureSavedStep\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x12\n" +
 	"\x04note\x18\x02 \x01(\tR\x04note\"\xdd\x04\n" +
@@ -7429,7 +7493,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x1eARCHITECTURE_BASIS_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bARCHITECTURE_BASIS_OBSERVED\x10\x01\x12\x1f\n" +
 	"\x1bARCHITECTURE_BASIS_INFERRED\x10\x02\x12\x1c\n" +
-	"\x18ARCHITECTURE_BASIS_MIXED\x10\x03*\xc2\x03\n" +
+	"\x18ARCHITECTURE_BASIS_MIXED\x10\x03*\xa4\x04\n" +
 	"\x1aArchitectureCorrectionKind\x12,\n" +
 	"(ARCHITECTURE_CORRECTION_KIND_UNSPECIFIED\x10\x00\x12'\n" +
 	"#ARCHITECTURE_CORRECTION_KIND_RENAME\x10\x01\x12)\n" +
@@ -7440,7 +7504,10 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"&ARCHITECTURE_CORRECTION_KIND_HIDE_LINK\x10\x06\x12%\n" +
 	"!ARCHITECTURE_CORRECTION_KIND_NOTE\x10\a\x12(\n" +
 	"$ARCHITECTURE_CORRECTION_KIND_DISMISS\x10\b\x12*\n" +
-	"&ARCHITECTURE_CORRECTION_KIND_SAVE_FLOW\x10\t*\x94\x01\n" +
+	"&ARCHITECTURE_CORRECTION_KIND_SAVE_FLOW\x10\t\x12/\n" +
+	"+ARCHITECTURE_CORRECTION_KIND_EDIT_FLOW_STEP\x10\n" +
+	"\x12/\n" +
+	"+ARCHITECTURE_CORRECTION_KIND_EDIT_TOUR_STOP\x10\v*\x94\x01\n" +
 	"\x18ArchitectureExportFormat\x12*\n" +
 	"&ARCHITECTURE_EXPORT_FORMAT_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fARCHITECTURE_EXPORT_FORMAT_JSON\x10\x01\x12'\n" +

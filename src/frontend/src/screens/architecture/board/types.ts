@@ -91,6 +91,10 @@ export interface CorrectionDraft {
   text?: string;
   status?: ArchitectureStatus;
   linkKind?: ArchitectureLinkKind;
+  /** The flow, the position of the step or stop, and the title of a stop, for an edit of a flow or of the tour. */
+  flowId?: string;
+  step?: number;
+  title?: string;
 }
 
 /** A flow that the item panel can name. The item itself carries only the identifiers. */

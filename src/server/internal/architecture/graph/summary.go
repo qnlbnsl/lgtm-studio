@@ -718,6 +718,7 @@ func (b *builder) finish() {
 			sum.Tour = append(sum.Tour, &lgtmv1.ArchitectureTourStop{ItemId: g.n[k].id, Title: g.n[k].label, Note: g.n[k].summary})
 		}
 	}
+	b.editTour(sum.Tour)
 
 	itemAt := func(path, symbol string) (string, bool) {
 		fi, ok := g.pathFile[path]
@@ -761,8 +762,16 @@ func (b *builder) finish() {
 			screenRouter, requests = g.newRouter(), g.requestsByFiles()
 		}
 		at := g.fileNode[fi]
+		walk := g.screenWalk(screenRouter, at, label)
+		if walk != nil {
+			nodes := make([]int32, len(walk.GetSteps()))
+			for i, step := range walk.GetSteps() {
+				nodes[i] = g.resolve(step.GetItemId())
+			}
+			b.editFlow(screenRouter, walk, nodes)
+		}
 		sum.Screens = append(sum.Screens, &lgtmv1.ArchitectureScreen{ItemId: g.n[at].id, Route: s.GetRoute(), Label: label, Path: s.GetPath(),
-			Walkthrough: g.screenWalk(screenRouter, at, label), Behind: g.screenBehindOf(at, requests)})
+			Walkthrough: walk, Behind: g.screenBehindOf(at, requests)})
 	}
 
 	// Coverage.

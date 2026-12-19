@@ -1683,6 +1683,13 @@ export declare type ArchitectureTourStop = Message<"lgtm.v1.ArchitectureTourStop
    * @generated from field: string note = 3;
    */
   note: string;
+
+  /**
+   * The correction of the person that changed this stop. Empty when no correction changed it.
+   *
+   * @generated from field: string correction_id = 4;
+   */
+  correctionId: string;
 };
 
 /**
@@ -1749,6 +1756,13 @@ export declare type ArchitectureFlowStep = Message<"lgtm.v1.ArchitectureFlowStep
    * @generated from field: string process = 8;
    */
   process: string;
+
+  /**
+   * The correction of the person that changed this step. Empty when no correction changed it.
+   *
+   * @generated from field: string correction_id = 9;
+   */
+  correctionId: string;
 };
 
 /**
@@ -2090,6 +2104,27 @@ export declare type ArchitectureCorrection = Message<"lgtm.v1.ArchitectureCorrec
    * @generated from field: bool needs_review = 12;
    */
   needsReview: boolean;
+
+  /**
+   * The flow of a changed step.
+   *
+   * @generated from field: string flow_id = 13;
+   */
+  flowId: string;
+
+  /**
+   * The position from zero of a changed step of a flow or of a changed stop of the tour.
+   *
+   * @generated from field: uint32 step = 14;
+   */
+  step: number;
+
+  /**
+   * The title of a changed stop of the tour. One line of at most 120 bytes.
+   *
+   * @generated from field: string title = 15;
+   */
+  title: string;
 };
 
 /**
@@ -3957,6 +3992,26 @@ export enum ArchitectureCorrectionKind {
    * @generated from enum value: ARCHITECTURE_CORRECTION_KIND_SAVE_FLOW = 9;
    */
   SAVE_FLOW = 9,
+
+  /**
+   * Change one step of a flow of the agent, a traced flow or the walkthrough of a screen. flow_id
+   * names the flow and step the position of the step from zero. item_id is the item that the step
+   * showed when the person wrote the correction, to_item_id is the item that the step shows instead,
+   * and text is the note of the step. Each build finds the step again by its position and its item,
+   * or by its item alone when the flow holds it once. A step that is gone leaves the correction
+   * listed and not applied. A flow that a person saved changes by saving its correction again.
+   *
+   * @generated from enum value: ARCHITECTURE_CORRECTION_KIND_EDIT_FLOW_STEP = 10;
+   */
+  EDIT_FLOW_STEP = 10,
+
+  /**
+   * Change one stop of the tour. item_id is the item of the stop, step its position from zero,
+   * title its title and text its note. Each build finds the stop as a step of a flow is found.
+   *
+   * @generated from enum value: ARCHITECTURE_CORRECTION_KIND_EDIT_TOUR_STOP = 11;
+   */
+  EDIT_TOUR_STOP = 11,
 }
 
 /**

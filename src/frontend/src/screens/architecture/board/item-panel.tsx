@@ -43,6 +43,8 @@ function correctionText(c: ArchitectureCorrection, name: (id: string) => string)
   if (c.kind === Fix.STATUS) return statusName(c.status);
   if (c.kind === Fix.MOVE) return t('architecture.board.fix.to', { label: name(c.toItemId) });
   if (c.kind === Fix.ADD_LINK || c.kind === Fix.HIDE_LINK) return t('architecture.board.link.title', { from: name(c.itemId), to: name(c.toItemId) });
+  if (c.kind === Fix.EDIT_TOUR_STOP) return c.title;
+  if (c.kind === Fix.EDIT_FLOW_STEP) return c.text || name(c.toItemId);
   return c.text;
 }
 

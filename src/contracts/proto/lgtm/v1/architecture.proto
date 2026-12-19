@@ -680,6 +680,8 @@ message ArchitectureTourStop {
   string item_id = 1;
   string title = 2;
   string note = 3;
+  // The correction of the person that changed this stop. Empty when no correction changed it.
+  string correction_id = 4;
 }
 
 // ArchitectureFlowStep is one step of a flow.
@@ -699,6 +701,8 @@ message ArchitectureFlowStep {
   // A short label of the item, so that the page can list the steps without reading each item.
   string label = 7;
   string process = 8;
+  // The correction of the person that changed this step. Empty when no correction changed it.
+  string correction_id = 9;
 }
 
 // ArchitectureFlow walks one path through the graph, such as a request from a screen to a store.
@@ -797,6 +801,16 @@ enum ArchitectureCorrectionKind {
   // step, text is its title, and steps hold its items in order with their notes. Each build draws
   // it again, and a step whose code is gone is left out.
   ARCHITECTURE_CORRECTION_KIND_SAVE_FLOW = 9;
+  // Change one step of a flow of the agent, a traced flow or the walkthrough of a screen. flow_id
+  // names the flow and step the position of the step from zero. item_id is the item that the step
+  // showed when the person wrote the correction, to_item_id is the item that the step shows instead,
+  // and text is the note of the step. Each build finds the step again by its position and its item,
+  // or by its item alone when the flow holds it once. A step that is gone leaves the correction
+  // listed and not applied. A flow that a person saved changes by saving its correction again.
+  ARCHITECTURE_CORRECTION_KIND_EDIT_FLOW_STEP = 10;
+  // Change one stop of the tour. item_id is the item of the stop, step its position from zero,
+  // title its title and text its note. Each build finds the stop as a step of a flow is found.
+  ARCHITECTURE_CORRECTION_KIND_EDIT_TOUR_STOP = 11;
 }
 
 // ArchitectureCorrection is one correction of the person. It belongs to the repository and applies
@@ -821,6 +835,12 @@ message ArchitectureCorrection {
   // True when the item changed what it offers since the correction was written, so the person may
   // want to check that the correction still fits. The correction stays applied.
   bool needs_review = 12;
+  // The flow of a changed step.
+  string flow_id = 13;
+  // The position from zero of a changed step of a flow or of a changed stop of the tour.
+  uint32 step = 14;
+  // The title of a changed stop of the tour. One line of at most 120 bytes.
+  string title = 15;
 }
 
 // ArchitectureSavedStep is one step of a flow that a person saved.

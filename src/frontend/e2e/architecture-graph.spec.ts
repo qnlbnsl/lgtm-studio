@@ -784,6 +784,96 @@ test('a correction is saved from the details and removed from its list, and both
   expect(site.control.jobs()).toEqual([]);
 });
 
+test('a person edits a step of a flow and a stop of the tour, and both edits outlive a reload and a refresh', async ({ page, site }, info) => {
+  // The second step of the agent's flow shows another item with the person's note.
+  await page.goto(site.page(repository, query({ flow: 'approve-import', step: '2' })));
+  const player = page.getByRole('region', { name: 'Flow: Approve an import', ...exact });
+  await expect(player).toContainText('Step 2 of 10');
+  const before = (await player.getByRole('heading', { level: 3 }).textContent())!;
+  await unfold(player);
+  await player.getByRole('button', { name: 'Edit this step', ...exact }).click();
+  const stepForm = page.getByRole('form', { name: 'Edit step 2', ...exact });
+  await stepForm.getByRole('combobox', { name: 'Item of the step', ...exact }).fill('server/imports/approve.go');
+  await stepForm.getByRole('option').filter({ hasText: 'server/imports/approve.go' }).first().click();
+  await stepForm.getByLabel('Note of the step', exact).fill('The website asks the server to approve the import.');
+  await shot(page, info, 'edit-flow-step');
+  await stepForm.getByRole('button', { name: 'Save the step', ...exact }).click();
+  await expect(stepForm).toHaveCount(0);
+  const flowStep = async () => {
+    const strip = page.getByRole('region', { name: 'Flow: Approve an import', ...exact });
+    await expect(strip).toContainText('Step 2 of 10');
+    await unfold(strip);
+    await expect(strip.getByRole('heading', { level: 3 })).toContainText('Approval');
+    await expect(strip).toContainText('The website asks the server to approve the import.');
+    await expect(strip).toContainText('Edited by you');
+  };
+  await flowStep();
+  expect(site.calls().filter((method) => method === 'SaveArchitectureCorrection')).toHaveLength(1);
+
+  // The second stop of the tour gets the person's title and note.
+  await page.goto(site.page(repository, query({ tour: '2' })));
+  const tour = page.getByRole('region', { name: 'Start here', ...exact });
+  await expect(tour).toContainText('Stop 2 of 6');
+  await unfold(tour);
+  await tour.getByRole('button', { name: 'Edit this stop', ...exact }).click();
+  const stopForm = page.getByRole('form', { name: 'Edit stop 2', ...exact });
+  await expect(stopForm.getByLabel('Title of the stop', exact)).toHaveValue('The only door to the server');
+  await stopForm.getByLabel('Title of the stop', exact).fill('Every request leaves here');
+  await stopForm.getByLabel('Note of the stop', exact).fill('The website talks to the server only through these files.');
+  await stopForm.getByRole('button', { name: 'Save the stop', ...exact }).click();
+  await expect(stopForm).toHaveCount(0);
+  const tourStop = async () => {
+    const strip = page.getByRole('region', { name: 'Start here', ...exact });
+    await expect(strip).toContainText('Stop 2 of 6');
+    await unfold(strip);
+    await expect(strip.getByRole('heading', { level: 3 })).toContainText('Every request leaves here');
+    await expect(strip).toContainText('The website talks to the server only through these files.');
+  };
+  await tourStop();
+  await shot(page, info, 'edit-tour-stop');
+
+  // A reload reads both edits from the server again.
+  await page.reload();
+  await tourStop();
+  await page.goto(site.page(repository, query({ flow: 'approve-import', step: '2' })));
+  await flowStep();
+
+  // A refresh builds a new graph, and the new graph draws both edits again.
+  const graphBefore = site.control.state(repository).graph!.id;
+  site.control.stale(repository, ['server/imports/approve.go']);
+  const fresh = page.locator('.arch-fresh');
+  await expect(fresh).toHaveClass(/stale/);
+  await fresh.getByRole('button', { name: 'Refresh', ...exact }).click();
+  await page.getByRole('form', { name: 'Refresh the graph', ...exact }).getByRole('button', { name: 'Start the refresh', ...exact }).click();
+  const job = page.getByRole('status', { name: 'Refreshing the graph', ...exact });
+  await expect(job).toContainText('Refreshing.');
+  site.control.advance(20);
+  await expect(job).toHaveCount(0);
+  await expect(fresh).not.toHaveClass(/stale/);
+  expect(site.control.state(repository).graph!.id).not.toBe(graphBefore);
+  await page.reload();
+  await flowStep();
+  await page.goto(site.page(repository, query({ tour: '2' })));
+  await tourStop();
+
+  // The list of corrections names both edits, and Undo my edit returns the step to what the agent wrote.
+  await page.goto(site.page(repository));
+  await expect(card(page, 'a:web')).toBeVisible();
+  await toolbar(page).getByRole('button', { name: 'Lists', ...exact }).click();
+  await page.getByRole('menuitemradio', { name: /^Corrections/ }).click();
+  await expect(page.getByRole('complementary', { name: 'Corrections', ...exact }).locator('.arch-row-title')).toHaveText([
+    'Step 2 of “Approve an import” shows Approval, with the note “The website asks the server to approve the import.”.',
+    'Stop 2 of the tour is titled “Every request leaves here”.',
+  ]);
+  await page.goto(site.page(repository, query({ flow: 'approve-import', step: '2' })));
+  const strip = page.getByRole('region', { name: 'Flow: Approve an import', ...exact });
+  await unfold(strip);
+  await strip.getByRole('button', { name: 'Undo my edit of this step', ...exact }).click();
+  await expect(strip.getByRole('heading', { level: 3 })).toHaveText(before);
+  await expect(strip).not.toContainText('Edited by you');
+  expect(site.control.jobs()).toHaveLength(1);
+});
+
 test('a path is traced between two items chosen in the list of flows, and it plays as a flow', async ({ page, site }, info) => {
   const phone = info.project.name === 'phone';
   await page.goto(site.page(repository));

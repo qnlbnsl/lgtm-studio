@@ -410,6 +410,11 @@ func (b *builder) readFlows() {
 	if len(g.plan.GetFlows()) == 0 {
 		b.traceFlows(r)
 	}
+	// The person changes a step of a flow of the agent or of a traced flow by a correction. A flow
+	// that the person saved changes by saving it again.
+	for i, flow := range g.flows {
+		b.editFlow(r, flow, g.flowNodes[i])
+	}
 	b.savedFlows(r)
 }
 

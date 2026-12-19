@@ -165,9 +165,12 @@ function Finding({ finding, nameOf, saving, onPick, onOpenSource, onDismiss, onR
   </li>;
 }
 
-function correctionText(c: ArchitectureCorrection, nameOf: (id: string) => string): string {
+function correctionText(c: ArchitectureCorrection, nameOf: (id: string) => string, flowTitle: (id: string) => string): string {
   const values = { item: nameOf(c.itemId), to: nameOf(c.toItemId), text: c.text };
   switch (c.kind) {
+    case ArchitectureCorrectionKind.EDIT_FLOW_STEP: return t(c.text ? 'architecture.corrections.edit_flow_step_note' : 'architecture.corrections.edit_flow_step',
+      { ...values, step: c.step + 1, flow: flowTitle(c.flowId) });
+    case ArchitectureCorrectionKind.EDIT_TOUR_STOP: return t('architecture.corrections.edit_tour_stop', { step: c.step + 1, title: c.title });
     // The item carries its new name already, so the sentence names it by its path.
     case ArchitectureCorrectionKind.RENAME: return t('architecture.corrections.rename', { ...values, item: pathOf(c.itemId) });
     case ArchitectureCorrectionKind.DESCRIBE: return t('architecture.corrections.describe', values);
@@ -334,10 +337,15 @@ export function ListPanel(props: ListPanelProps) {
   } else if (name === 'coverage') {
     body = <Coverage graph={graph} />;
   } else {
+    const flows = [...graph.flows, ...graph.screens.flatMap((screen) => (screen.walkthrough ? [screen.walkthrough] : []))];
+    const flowTitle = (id: string) => flows.find((f) => f.id === id)?.title ?? id;
+    const edit = (c: ArchitectureCorrection) => c.kind === ArchitectureCorrectionKind.EDIT_FLOW_STEP || c.kind === ArchitectureCorrectionKind.EDIT_TOUR_STOP;
     body = <>
       <p class="muted">{t('architecture.corrections.hint')}</p>
-      <Paged rows={graph.corrections} empty={t('architecture.corrections.none')}>{(c) => <Row key={c.id} onPick={c.applied ? () => onPick(c.itemId) : undefined}
-        title={correctionText(c, nameOf)} sub={!c.applied ? t('architecture.corrections.not_applied') : c.needsReview ? t('architecture.corrections.review') : undefined}>
+      <Paged rows={graph.corrections} empty={t('architecture.corrections.none')}>{(c) => <Row key={c.id}
+        onPick={c.applied ? () => onPick(c.kind === ArchitectureCorrectionKind.EDIT_FLOW_STEP ? c.toItemId : c.itemId) : undefined}
+        title={correctionText(c, nameOf, flowTitle)}
+        sub={!c.applied ? t(edit(c) ? 'architecture.corrections.not_applied_step' : 'architecture.corrections.not_applied') : c.needsReview ? t('architecture.corrections.review') : undefined}>
         <button type="button" class="btn sm" disabled={props.saving} onClick={() => props.onRemoveCorrection(c.id)}>{t('architecture.corrections.remove')}</button>
       </Row>}</Paged>
     </>;
