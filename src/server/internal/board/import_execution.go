@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -29,10 +30,17 @@ func importStageOutput(ctx context.Context, q querier, id, phase string) (string
 	return text, err
 }
 
+// Some saved inventories answer with "none" followed by an explanation.
+// Match only a complete answer so a list such as "none, settings" stays intact.
+var emptyScreenInventory = regexp.MustCompile(`(?i)^none(\s+\([^()]*\))?\.?$`)
+
 func inventoryScreens(text string) []string {
 	var ids []string
 	for line := range strings.SplitSeq(text, "\n") {
 		if list, ok := strings.CutPrefix(strings.TrimSpace(line), "Screens:"); ok {
+			if emptyScreenInventory.MatchString(strings.TrimSpace(list)) {
+				continue
+			}
 			ids = append(ids, strings.Fields(strings.ReplaceAll(list, ",", " "))...)
 		}
 	}

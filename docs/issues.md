@@ -5713,3 +5713,16 @@ Both specs fail on `dev` without the voice change, on desktop and phone.
 `e2e/agent-views.spec.ts` "lead controls send the displayed turn and stop without the thread" waits for a Stopping state that never shows.
 `e2e/interactive-mode.spec.ts` "Start repository agent sends the run mode that its form shows" finds no run mode control on desktop.
 Where: `src/frontend/e2e/agent-views.spec.ts` and `src/frontend/e2e/interactive-mode.spec.ts`.
+
+## 2474. A repository guide fails review for a screen named none
+
+Found on 2026-12-19 during an import.
+A team recorded that its assignment had no screens.
+The inventory parser treated each word of the explanation as a screen identifier.
+Review kept demanding a mockup for the guide until the sprint paused.
+
+The inventory reader now recognizes an answer of none with an optional explanation in parentheses.
+This also applies to saved inventories.
+Explicit screen lists and approved screen counts still require evidence.
+
+Where: `src/server/internal/board/import_execution.go`.
