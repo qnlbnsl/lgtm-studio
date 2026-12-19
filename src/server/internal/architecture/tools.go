@@ -412,7 +412,11 @@ func (s *Service) redrawWithPlan(ctx context.Context, tx *store.Tx, repo repoRow
 	if err != nil {
 		return nil, err
 	}
-	reader, err := s.engine.Build(s.input(row, entry.scan, entry.previous, plan, corrections, descriptions))
+	work, err := s.teamWorkOf(ctx, tx, repo.repositoryID)
+	if err != nil {
+		return nil, err
+	}
+	reader, err := s.engine.Build(s.input(row, entry.scan, entry.previous, plan, corrections, descriptions, work))
 	if err != nil || reader == nil {
 		return toolText("The plan was checked, but the graph could not be built from it. The earlier graph stays.", false)
 	}

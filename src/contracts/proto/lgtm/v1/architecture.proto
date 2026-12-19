@@ -676,6 +676,11 @@ message ArchitectureCard {
   string technical = 21;
   // True when the item is planned in a blueprint and no code for it exists.
   bool planned = 22;
+  // The note of the change: what the newest task that changed a file inside the item did. Empty
+  // when no task explains a change inside it.
+  string change_note = 23;
+  // The task of that note.
+  string change_task_id = 24;
 }
 
 // ArchitectureLinkPart counts the connections of one kind inside a link.
@@ -847,6 +852,27 @@ message ArchitectureChange {
   string change = 3;
   // The area that holds the file.
   string area_id = 4;
+  // The task of a team whose recorded commit touched the file between the two scans. Empty when
+  // no task explains the change, such as an uncommitted file.
+  string task_id = 5;
+}
+
+// ArchitectureWork is one task of a team that explains recent changes. Its words come from the
+// task's own record on the Board, never from the agent of the map.
+message ArchitectureWork {
+  string task_id = 1;
+  // The task's label within its project, such as 3.2.
+  string label = 2;
+  // The task's title.
+  string title = 3;
+  // What was asked for: the goal of the task's sprint, as one sentence.
+  string asked = 4;
+  // What was done: the first sentence of the task's last summary.
+  string done = 5;
+  // The task's commits between the two scans, newest first.
+  repeated string commits = 6;
+  // How many recent changes the task explains.
+  uint32 changes = 7;
 }
 
 // ArchitectureCorrectionKind is what a correction changes.
@@ -938,6 +964,8 @@ message ArchitectureGraph {
   repeated ArchitectureProcess processes = 9;
   // What each health check read and how many findings it raised, in the order of the checks.
   repeated ArchitectureHealthCheck checks = 10;
+  // The tasks that explain recent changes, the task of the newest commit first. At most 50.
+  repeated ArchitectureWork recent_work = 11;
 }
 
 // ArchitectureHealthCheck says how much one health check had to look at.

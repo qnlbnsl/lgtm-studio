@@ -1595,6 +1595,21 @@ export declare type ArchitectureCard = Message<"lgtm.v1.ArchitectureCard"> & {
    * @generated from field: bool planned = 22;
    */
   planned: boolean;
+
+  /**
+   * The note of the change: what the newest task that changed a file inside the item did. Empty
+   * when no task explains a change inside it.
+   *
+   * @generated from field: string change_note = 23;
+   */
+  changeNote: string;
+
+  /**
+   * The task of that note.
+   *
+   * @generated from field: string change_task_id = 24;
+   */
+  changeTaskId: string;
 };
 
 /**
@@ -2224,6 +2239,14 @@ export declare type ArchitectureChange = Message<"lgtm.v1.ArchitectureChange"> &
    * @generated from field: string area_id = 4;
    */
   areaId: string;
+
+  /**
+   * The task of a team whose recorded commit touched the file between the two scans. Empty when
+   * no task explains the change, such as an uncommitted file.
+   *
+   * @generated from field: string task_id = 5;
+   */
+  taskId: string;
 };
 
 /**
@@ -2231,6 +2254,67 @@ export declare type ArchitectureChange = Message<"lgtm.v1.ArchitectureChange"> &
  * Use `create(ArchitectureChangeSchema)` to create a new message.
  */
 export declare const ArchitectureChangeSchema: GenMessage<ArchitectureChange>;
+
+/**
+ * ArchitectureWork is one task of a team that explains recent changes. Its words come from the
+ * task's own record on the Board, never from the agent of the map.
+ *
+ * @generated from message lgtm.v1.ArchitectureWork
+ */
+export declare type ArchitectureWork = Message<"lgtm.v1.ArchitectureWork"> & {
+  /**
+   * @generated from field: string task_id = 1;
+   */
+  taskId: string;
+
+  /**
+   * The task's label within its project, such as 3.2.
+   *
+   * @generated from field: string label = 2;
+   */
+  label: string;
+
+  /**
+   * The task's title.
+   *
+   * @generated from field: string title = 3;
+   */
+  title: string;
+
+  /**
+   * What was asked for: the goal of the task's sprint, as one sentence.
+   *
+   * @generated from field: string asked = 4;
+   */
+  asked: string;
+
+  /**
+   * What was done: the first sentence of the task's last summary.
+   *
+   * @generated from field: string done = 5;
+   */
+  done: string;
+
+  /**
+   * The task's commits between the two scans, newest first.
+   *
+   * @generated from field: repeated string commits = 6;
+   */
+  commits: string[];
+
+  /**
+   * How many recent changes the task explains.
+   *
+   * @generated from field: uint32 changes = 7;
+   */
+  changes: number;
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureWork.
+ * Use `create(ArchitectureWorkSchema)` to create a new message.
+ */
+export declare const ArchitectureWorkSchema: GenMessage<ArchitectureWork>;
 
 /**
  * ArchitectureCorrection is one correction of the person. It belongs to the repository and applies
@@ -2425,6 +2509,13 @@ export declare type ArchitectureGraph = Message<"lgtm.v1.ArchitectureGraph"> & {
    * @generated from field: repeated lgtm.v1.ArchitectureHealthCheck checks = 10;
    */
   checks: ArchitectureHealthCheck[];
+
+  /**
+   * The tasks that explain recent changes, the task of the newest commit first. At most 50.
+   *
+   * @generated from field: repeated lgtm.v1.ArchitectureWork recent_work = 11;
+   */
+  recentWork: ArchitectureWork[];
 };
 
 /**

@@ -743,7 +743,7 @@ func (st *startup) run(cfg config.Config, password auth.Password, log *slog.Logg
 	// loop picks up the jobs that were running when the server last stopped. A new import also schedules one analysis from its pinned worktree.
 	architectureService, err := architecture.New(architecture.Options{
 		ImportModels: modelPolicy, ImportNotices: agentService,
-		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls, Logger: log,
+		Store: s, Sessions: sessions, Follower: follower, Shutdown: st.life, Machines: machineCalls, Logger: log, TeamWork: true,
 	})
 	if err != nil {
 		return nil, []string{err.Error()}

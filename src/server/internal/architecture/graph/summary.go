@@ -43,7 +43,10 @@ func (b *builder) findChanges() {
 	type change struct {
 		path, what string
 		node, area int32
+		// task is the index in Input.Work of the task that explains the change, or -1.
+		task int32
 	}
+	explains := b.explainers()
 	var found []change
 	seen := map[string]bool{}
 	add := func(path, what string) {
@@ -51,7 +54,10 @@ func (b *builder) findChanges() {
 			return
 		}
 		seen[path] = true
-		c := change{path: path, what: what, node: -1, area: -1}
+		c := change{path: path, what: what, node: -1, area: -1, task: -1}
+		if e, ok := explains[path]; ok && what != "uncommitted" {
+			c.task = e.task
+		}
 		if fi, ok := g.pathFile[path]; ok && what != "deleted" && g.fileNode[fi] >= 0 {
 			c.node = g.fileNode[fi]
 			c.area = g.areaNodeOf(c.node)
@@ -109,16 +115,34 @@ func (b *builder) findChanges() {
 		}
 		return found[x].path < found[y].path
 	})
+	// rank orders the tasks by their newest commit between the two scans, the newest first.
+	rank := func(task int32) int { return b.workRank[task] }
+	counts := map[int32]uint32{}
 	for _, c := range found {
 		if c.node >= 0 {
 			for p := c.node; p >= 0; p = g.parent[p] {
 				g.nchanged[p]++
 			}
 		}
+		if c.task >= 0 {
+			counts[c.task]++
+			from := c.node
+			if from < 0 {
+				from = c.area
+			}
+			for p := from; p >= 0; p = g.parent[p] {
+				if g.nnote[p] < 0 || rank(c.task) < rank(g.nnote[p]) {
+					g.nnote[p] = c.task
+				}
+			}
+		}
 		if len(b.changes) >= maxRecentChanges {
 			continue
 		}
 		out := &lgtmv1.ArchitectureChange{Path: c.path, Change: c.what}
+		if c.task >= 0 {
+			out.TaskId = g.work[c.task].TaskID
+		}
 		if c.node >= 0 {
 			out.ItemId = g.n[c.node].id
 		}
@@ -127,6 +151,72 @@ func (b *builder) findChanges() {
 		}
 		b.changes = append(b.changes, out)
 	}
+	tasks := make([]int32, 0, len(counts))
+	for task := range counts {
+		tasks = append(tasks, task)
+	}
+	sort.Slice(tasks, func(x, y int) bool { return rank(tasks[x]) < rank(tasks[y]) })
+	for _, task := range tasks {
+		if len(b.work) == MaxRecentWork {
+			break
+		}
+		w := g.work[task]
+		b.work = append(b.work, &lgtmv1.ArchitectureWork{TaskId: w.TaskID, Label: w.Label, Title: w.Title, Asked: w.Asked, Done: w.Done,
+			Commits: b.workCommits[task], Changes: counts[task]})
+	}
+}
+
+// explanation is the task that explains the change of one path.
+type explanation struct{ task int32 }
+
+// explainers links each path that a listed commit touched to the task of the newest such commit.
+// The link holds only when the scan listed its commits since the commit of the previous scan, so
+// that a commit in the list lies between the two scans. A task explains a path only through a
+// commit that its own record names, never through a title or a time.
+func (b *builder) explainers() map[string]explanation {
+	g := b.g
+	g.work = b.in.Work
+	b.workRank = make([]int, len(g.work))
+	b.workCommits = make([][]string, len(g.work))
+	prev, scan := b.in.Previous, b.scan
+	if prev == nil || len(g.work) == 0 || scan.GetCommitsSince() == "" || scan.GetCommitsSince() != prev.GetRevision() {
+		return nil
+	}
+	position := make(map[string]int, len(scan.GetCommits()))
+	for i, commit := range scan.GetCommits() {
+		if _, seen := position[commit.GetHash()]; !seen {
+			position[commit.GetHash()] = i
+		}
+	}
+	owner := map[string]int32{}
+	for task, w := range g.work {
+		b.workRank[task] = len(scan.GetCommits())
+		for _, hash := range w.Commits {
+			at, listed := position[hash]
+			if !listed {
+				continue
+			}
+			if _, taken := owner[hash]; !taken {
+				owner[hash] = int32(task)
+			}
+			b.workRank[task] = min(b.workRank[task], at)
+		}
+	}
+	explains := map[string]explanation{}
+	// The commits come newest first, so the first commit that touched a path names its task.
+	for _, commit := range scan.GetCommits() {
+		task, ok := owner[commit.GetHash()]
+		if !ok {
+			continue
+		}
+		b.workCommits[task] = append(b.workCommits[task], commit.GetHash())
+		for _, path := range commit.GetPaths() {
+			if _, done := explains[path]; !done {
+				explains[path] = explanation{task: task}
+			}
+		}
+	}
+	return explains
 }
 
 // openFindings are the findings that the person did not dismiss.
@@ -687,7 +777,7 @@ func (b *builder) findCycles(each func(yield func(a, b, first int32))) {
 func (b *builder) finish() {
 	g := b.g
 	files := b.scan.GetFiles()
-	sum := &lgtmv1.ArchitectureGraph{Flows: g.flows, Findings: g.findings, RecentChanges: b.changes, Corrections: g.corrections, Processes: g.procs, Checks: g.checks}
+	sum := &lgtmv1.ArchitectureGraph{Flows: g.flows, Findings: g.findings, RecentChanges: b.changes, RecentWork: b.work, Corrections: g.corrections, Processes: g.procs, Checks: g.checks}
 
 	// The tour of the plan, or a tour of the most important areas.
 	for i, stop := range g.plan.GetTour() {

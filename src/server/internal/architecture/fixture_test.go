@@ -121,6 +121,8 @@ type fakeHub struct {
 	probes     []*linkv1.ArchitectureProbe
 	// paths holds the checkout path of every call.
 	paths []string
+	// starts holds every start that arrived.
+	starts []*linkv1.ArchitectureScanStart
 }
 
 func newFakeHub(t testing.TB) *fakeHub {
@@ -206,6 +208,7 @@ func (h *fakeHub) Call(ctx context.Context, machineID string, req machinecalls.R
 	case *linkv1.ArchitectureCall_Start:
 		defer h.mu.Unlock()
 		h.calls = append(h.calls, "start")
+		h.starts = append(h.starts, action.Start)
 		if h.refuse != nil {
 			return machinecalls.Result{Reply: &linkv1.CallReply{Result: &linkv1.CallReply_Error{Error: h.refuse}}}, nil
 		}
@@ -682,6 +685,8 @@ type fixture struct {
 	keys   int
 	// real makes the next service use the graph package itself and not the fake engine.
 	real bool
+	// teamWork makes the next service read the tasks of the Board part.
+	teamWork bool
 
 	repo, folder, machine string
 	other, otherFolder    string
@@ -808,7 +813,7 @@ func (f *fixture) startStoppable(limits Limits) (*Service, func()) {
 	if f.real {
 		engine = Engine{}
 	}
-	svc, err := New(Options{Store: f.db, Shutdown: life, Machines: f.hub, Conversations: f.chats, Engine: engine, Limits: limits})
+	svc, err := New(Options{Store: f.db, Shutdown: life, Machines: f.hub, Conversations: f.chats, Engine: engine, Limits: limits, TeamWork: f.teamWork})
 	if err != nil {
 		f.t.Fatal(err)
 	}

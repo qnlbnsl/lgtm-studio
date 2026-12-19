@@ -108,6 +108,9 @@ message ArchitectureScanStart {
   ArchitectureLimits limits = 2;
   // False to read every file again and ignore the cache.
   bool use_cache = 3;
+  // The commit of the scan before this one, as a full hexadecimal object name. The scan then
+  // lists the commits that lead from it to the checkout's commit. Empty for none.
+  string since_revision = 4;
 }
 
 // ArchitectureScanPoll asks for the status of a scan.
@@ -210,6 +213,23 @@ message ArchitectureScan {
   // The seconds that the scan took, and the files that came from the cache.
   uint32 seconds = 19;
   uint32 files_reused = 20;
+  // The commits that lead from since_revision of the start to revision, newest first, without
+  // merges, at most 500. Each names only its object name and the paths that it touched. Empty
+  // when the start named no revision, or when Git could not compare the two.
+  repeated ArchitectureScanCommit commits = 21;
+  // The since_revision that the list of commits starts after. Empty when the scan made no list.
+  string commits_since = 22;
+  // True when the list of commits or the paths of a commit stopped at a limit.
+  bool commits_partial = 23;
+}
+
+// ArchitectureScanCommit is one commit between two scans. It holds no message and no author.
+message ArchitectureScanCommit {
+  // The full hexadecimal object name.
+  string hash = 1;
+  // The paths relative to the checkout's root that the commit added, changed or deleted, at most
+  // 2,000. A rename names both paths.
+  repeated string paths = 2;
 }
 
 // ArchitectureFileCategory is what a tracked file is.

@@ -231,6 +231,7 @@ type jobMaterials struct {
 	previousUnread bool
 	corrections    []*lgtmv1.ArchitectureCorrection
 	descriptions   []graph.Description
+	work           []graph.Work
 	version        int64
 }
 
@@ -286,6 +287,9 @@ func (s *Service) gatherJob(ctx context.Context, q querier, job jobRow, withData
 		}
 		m.previousUnread = m.previous == nil
 	}
+	if m.work, err = s.teamWorkOf(ctx, q, job.repositoryID); err != nil {
+		return nil, err
+	}
 	if m.corrections, err = listCorrections(ctx, q, job.repositoryID); err != nil {
 		return nil, err
 	}
@@ -324,7 +328,7 @@ func (s *Service) provisional(ctx context.Context, q querier, job jobRow) (*buil
 		repositoryID: job.repositoryID, jobID: job.id, createdAt: job.startedAt, folderID: job.folderID,
 		machineID: job.machineID, machineName: job.machineName, checkoutPath: job.checkoutPath,
 	}
-	reader, err := s.engine.Build(s.input(row, m.scan, m.previous, plan, m.corrections, m.descriptions))
+	reader, err := s.engine.Build(s.input(row, m.scan, m.previous, plan, m.corrections, m.descriptions, m.work))
 	if err != nil || reader == nil {
 		return nil, errBuild
 	}
@@ -637,7 +641,7 @@ func (s *Service) stepBuild(ctx context.Context, job jobRow) error {
 		folderID: job.folderID, machineID: job.machineID, machineName: job.machineName, checkoutPath: job.checkoutPath,
 		hasPlan: plan != nil, hasScan: true,
 	}
-	reader, err := s.engine.Build(s.input(row, m.scan, m.previous, plan, m.corrections, m.descriptions))
+	reader, err := s.engine.Build(s.input(row, m.scan, m.previous, plan, m.corrections, m.descriptions, m.work))
 	if err != nil || reader == nil {
 		return s.fail(ctx, job, lgtmv1.ArchitectureFailureKind_ARCHITECTURE_FAILURE_KIND_OTHER, sentenceNoBuild)
 	}

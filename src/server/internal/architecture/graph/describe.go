@@ -368,6 +368,10 @@ func (b *builder) order() {
 	g.nfiles = make([]uint32, count)
 	g.nlines = make([]uint32, count)
 	g.nchanged = make([]uint32, count)
+	g.nnote = make([]int32, count)
+	for i := range g.nnote {
+		g.nnote[i] = -1
+	}
 	g.nfindings = make([]uint32, count)
 	seen := make([]int16, count)
 	for i := range seen {

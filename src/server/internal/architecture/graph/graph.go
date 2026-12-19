@@ -112,11 +112,15 @@ type Graph struct {
 	// endpoint, and the item itself otherwise.
 	level []int32
 	// proc is the index of the process of an item, or -1 when it is shared or unknown.
-	proc      []int16
-	ent       []uint8
-	nfiles    []uint32
-	nlines    []uint32
-	nchanged  []uint32
+	proc     []int16
+	ent      []uint8
+	nfiles   []uint32
+	nlines   []uint32
+	nchanged []uint32
+	// nnote is, for each item, the index in work of the newest task that changed a file inside it,
+	// or -1.
+	nnote     []int32
+	work      []Work
 	nfindings []uint32
 	degree    []uint32
 	byID      map[string]int32
@@ -189,8 +193,13 @@ type builder struct {
 	lostReferences int
 	ignoredFiles   []string
 	// unmapped is the index, in Graph.areas, of the area of the files that no area claims.
-	unmapped    int32
-	changes     []*lgtmv1.ArchitectureChange
+	unmapped int32
+	changes  []*lgtmv1.ArchitectureChange
+	// work are the tasks that explain recent changes, workRank orders Input.Work by its newest
+	// listed commit, and workCommits holds the listed commits of each task, newest first.
+	work        []*lgtmv1.ArchitectureWork
+	workRank    []int
+	workCommits [][]string
 	changedNode map[int32]bool
 }
 
