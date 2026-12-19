@@ -142,3 +142,21 @@ func (s *Service) EndAttempt(ctx context.Context, tx *store.Tx, resolution strin
 	_, err := tx.Exec(ctx, `UPDATE model_policy_attempts SET state='ended',updated_at=transaction_timestamp() WHERE resolution_id=$1 AND state IN ('prepared','uncertain')`, resolution)
 	return err
 }
+
+// CancelUndispatchedStart releases only an exact reservation rejected before
+// its first dispatch. A replay may already be in flight and must reconcile.
+func (s *Service) CancelUndispatchedStart(ctx context.Context, tx *store.Tx, agent, start string) error {
+	if err := Lock(ctx, tx); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `WITH ended AS (
+ UPDATE model_policy_attempts m SET state='ended', updated_at=transaction_timestamp()
+ FROM model_policy_assignments a
+ WHERE m.resolution_id=a.resolution_id AND a.agent_id=$1 AND a.start_id=$2
+   AND a.task_id<>'' AND a.state='active' AND m.state='prepared'
+ RETURNING m.resolution_id
+)
+UPDATE model_policy_assignments a SET state='cancelled' FROM ended e
+WHERE a.resolution_id=e.resolution_id AND a.agent_id=$1 AND a.start_id=$2 AND a.state='active'`, agent, start)
+	return err
+}

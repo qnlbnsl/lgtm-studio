@@ -55,7 +55,7 @@ func (s *Service) resolveResumeModels(ctx context.Context, tx *store.Tx, machine
 			return nil, err
 		}
 		if r.TaskID != "" {
-			r, err = s.modelPolicy.TaskRequest(ctx, tx, r.TaskID)
+			r, err = s.modelPolicy.ResumeTaskRequest(ctx, tx, agent, r.TaskID)
 			if err != nil {
 				return nil, err
 			}

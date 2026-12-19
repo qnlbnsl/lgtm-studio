@@ -362,6 +362,10 @@ ORDER BY id LIMIT 1`, repositoryID, machineID, checkoutID).Scan(&folderID, &reso
 		r := modelpolicy.ResolveRequest{Request: req, TaskID: request.TaskID, AssignmentID: workerID, LaunchID: workerID, PairedAssignmentID: request.PairedAssignmentID, ReviewedSubjectID: request.ReviewedSubjectID, ComplexityReason: request.ComplexityReason, ClassificationRevision: 1}
 		if request.TaskID != "" {
 			saved, e := s.modelPolicy.TaskRequest(ctx, tx, request.TaskID)
+			if errors.Is(e, modelpolicy.ErrAssignment) && request.Role == webv1.AgentRole_AGENT_ROLE_REVIEWER {
+				return StartedWorker{}, refuseWorker(linkv1.ToolRefusalKind_TOOL_REFUSAL_KIND_INVALID_REQUEST,
+					"Studio could not verify the review task or its author assignments. Check the submitted task and its worker history before retrying.")
+			}
 			if e != nil {
 				return StartedWorker{}, errWorkerChoice
 			}

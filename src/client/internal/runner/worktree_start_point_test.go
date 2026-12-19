@@ -314,3 +314,37 @@ func TestImportWorktreeContinuesAfterFullMerge(t *testing.T) {
 		t.Fatal("Wrong base or changed original checkout")
 	}
 }
+
+// A resumed import opens its saved worktree. Recreating it as a first launch
+// would refuse the branch once the lead has integrated any team's commits.
+func TestImportWorktreeSurvivesClientUpdate(t *testing.T) {
+	f := newWorktreeFixture(t)
+	req := f.request("lgtm-studio-import")
+	req.AgentId, req.ImportLead, req.WorktreeStartPoint = "lead-import", true, &f.head
+	wt, reason := openWorktree(t.Context(), f.workspace, req.AgentId, req)
+	if wt == nil {
+		t.Fatalf("import refused: %v", reason)
+	}
+	path := wt.Path
+	wt.Dir.Close()
+	f.run(t, path, "commit", "--allow-empty", "-m", "Integrate team work")
+	tip := f.run(t, path, "rev-parse", "HEAD")
+	var mu sync.Mutex
+	var claims checkoutClaims
+	if claims.claimFor("start", req.AgentId, "", path, openClaimTestDirectory(t, path)) != 0 {
+		t.Fatal("could not claim the lead's checkout")
+	}
+	if releaseWorktree(&mu, &claims, f.workspace, req.AgentId, "start", path, reasonClientUpdated) {
+		t.Fatal("client update removed the advanced import checkout")
+	}
+	if len(claims.removing) != 0 || f.run(t, path, "rev-parse", "HEAD") != tip || tip == f.head {
+		t.Fatal("the checkout must stay available at its advanced commit")
+	}
+	if _, err := claims.commitRelease("start", func() (uint64, error) { return 1, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if retry, _ := openWorktree(t.Context(), f.workspace, req.AgentId, req); retry != nil {
+		retry.Dir.Close()
+		t.Fatal("a fresh launch must still refuse a branch beyond the pinned commit")
+	}
+}

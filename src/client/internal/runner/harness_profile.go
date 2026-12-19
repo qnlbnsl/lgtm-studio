@@ -230,6 +230,11 @@ func claudeEnvironment(launch adapterLaunch) []string {
 	if launch.ClaudeOverride != "" {
 		env = append(env, "CLAUDE_CODE_EXECUTABLE="+launch.ClaudeOverride)
 	}
+	// A command may use a subdirectory, but every new ACP turn must
+	// prove the original checkout. Keep native terminal navigation unchanged.
+	if launch.Native == nil {
+		env = append(env, "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1")
+	}
 	return append(env,
 		"CLAUDE_CODE_DISABLE_AUTO_MEMORY=1",
 		// Claude Code 2.1.331 checks this for both explicit and automatic background
