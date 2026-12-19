@@ -1,14 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { create } from '@bufbuild/protobuf';
 import {
-  ArchitectureAreaKind, ArchitectureBasis, ArchitectureHitSchema, ArchitectureItemKind, ArchitectureLinkKind, ArchitectureSystemSchema, type ArchitectureSystem,
+  ArchitectureAreaKind, ArchitectureBasis, ArchitectureCardSchema, ArchitectureFlowSchema, ArchitectureHitSchema, ArchitectureItemKind, ArchitectureLinkKind,
+  ArchitectureSystemPartSchema, ArchitectureSystemSchema, type ArchitectureSystem,
 } from '@lgtm/api/architecture';
-import { boardAddress, combinedAddress, combinedOf, withAddress } from '../src/screens/architecture/system';
-import { MAX_COMBINED_HITS, mergeHits, OVERVIEW, partCard, repositoryCard, systemBoard, systemConnection } from '../src/screens/architecture/system-board';
+import { boardAddress, combinedAddress, combinedOf, pointOfText, textOfPoint, withAddress } from '../src/screens/architecture/system';
+import { crossingFlows, flowGroups, flowRepositories, tourPlace, tourStep, type RepositoryFlows } from '../src/screens/architecture/system-flows';
+import { isDeployable, MAX_COMBINED_HITS, mergeHits, OVERVIEW, partCard, repositoryCard, systemBoard, systemConnection } from '../src/screens/architecture/system-board';
 
-const area = (id: string, label: string, files = 3) => ({ id, kind: ArchitectureItemKind.AREA, label, areaKind: ArchitectureAreaKind.SERVICE, files, children: 2 });
+/** An area of a board. A library is no deployable part, so the repositories of `sample` are one card each on the overview. */
+const area = (id: string, label: string, files = 3, areaKind = ArchitectureAreaKind.LIBRARY, process = '') =>
+  ({ id, kind: ArchitectureItemKind.AREA, label, areaKind, files, children: 2, process });
 
-/** A shop whose website and server call a notices service, a notices service with the same card names, and a repository without a graph. */
+/**
+ * A shop whose website and server call a notices service, a notices service with the same card names, and a repository
+ * without a graph. No area is a deployable part, as in a map whose analysis named no program.
+ */
 function sample(): ArchitectureSystem {
   return create(ArchitectureSystemSchema, {
     parts: [
@@ -33,7 +40,7 @@ function sample(): ArchitectureSystem {
 }
 
 describe('the boards of several repositories viewed together', () => {
-  it('draws one card for each repository and one inferred arrow between two repositories, with every kind of call it gathers', () => {
+  it('draws one card for each repository without deployable parts and one inferred arrow between two repositories, with every kind of call it gathers', () => {
     const { board, ends } = systemBoard(sample(), '');
     expect(board.focus?.id).toBe(OVERVIEW);
     expect(board.breadcrumbs.map((crumb) => crumb.label)).toEqual(['Shop + Notices + Empty']);
@@ -135,5 +142,152 @@ describe('the search and the address of a combined view', () => {
     expect(combinedOf(new URLSearchParams('combined=shop'))).toBeNull();
     // A new choice of repositories leaves the old combined view behind.
     expect(withAddress('/r/notices/design/architecture', query, [])).toBe('/r/notices/design/architecture?at=a%3Amail&item=f%3Astore%2Fdb.go');
+  });
+});
+
+/**
+ * A website, a backend with an interface and a worker, a third repository with a worker of the same name, and a chosen
+ * repository without a saved graph. The website's request is answered in a shared folder of the backend, whose file runs
+ * in the interface, so the server names the interface as the part that answers it.
+ */
+function deployed(): ArchitectureSystem {
+  return create(ArchitectureSystemSchema, {
+    parts: [
+      { repositoryId: 'storefront', name: 'Storefront', board: { graphId: 'g-store', cards: [
+        area('a:web', 'Website', 4, ArchitectureAreaKind.INTERFACE, 'Storefront website'), area('a:ui', 'Shared components', 2),
+      ] } },
+      { repositoryId: 'billing', name: 'Billing', board: {
+        graphId: 'g-billing',
+        cards: [area('a:api', 'API', 2, ArchitectureAreaKind.SERVICE, 'Order interface'), area('a:worker', 'Worker', 1, ArchitectureAreaKind.WORKER, 'Billing worker'), area('a:orders', 'Order rules', 2)],
+        links: [
+          { from: 'a:api', to: 'a:worker', basis: ArchitectureBasis.OBSERVED, connections: 1, parts: [{ kind: ArchitectureLinkKind.QUEUE, observed: 1 }] },
+          { from: 'a:api', to: 'a:orders', basis: ArchitectureBasis.OBSERVED, connections: 1, parts: [{ kind: ArchitectureLinkKind.CALL, observed: 1 }] },
+        ],
+      } },
+      { repositoryId: 'ledger', name: 'Ledger', board: { graphId: 'g-ledger', cards: [area('a:worker', 'Worker', 1, ArchitectureAreaKind.WORKER, 'Ledger worker')] } },
+      { repositoryId: 'fieldnotes', name: 'Fieldnotes', missing: true },
+    ],
+    links: [
+      { fromRepositoryId: 'storefront', from: 'a:web', fromPart: 'a:web', toRepositoryId: 'billing', to: 'a:orders', toPart: 'a:api', basis: ArchitectureBasis.INFERRED,
+        kind: ArchitectureLinkKind.HTTP, label: 'POST /orders', connections: 1,
+        calls: [{ path: 'web/src/api/orders.ts', line: 9, method: 'POST', address: '${ORDERS_URL}/orders', endpoint: 'e:POST /orders', match: 'exact' }] },
+    ],
+  });
+}
+
+describe('the deployable parts of several repositories on the overview', () => {
+  it('draws one card for each deployable part, named with its repository, and the arrow of a request on the part that answers it', () => {
+    const { board, ends } = systemBoard(deployed(), '');
+    expect(board.cards.map((card) => [card.id, card.label])).toEqual([
+      [partCard('storefront', 'a:web'), 'Website · Storefront'],
+      [partCard('billing', 'a:api'), 'API · Billing'],
+      [partCard('billing', 'a:worker'), 'Worker · Billing'],
+      [partCard('ledger', 'a:worker'), 'Worker · Ledger'],
+      [repositoryCard('fieldnotes'), 'Fieldnotes'],
+    ]);
+    // Two parts of the same name stay two cards, and each leads to its own repository.
+    expect(ends.get(partCard('billing', 'a:worker'))).toMatchObject({ repositoryId: 'billing', card: { id: 'a:worker' } });
+    expect(ends.get(partCard('ledger', 'a:worker'))).toMatchObject({ repositoryId: 'ledger', card: { id: 'a:worker' } });
+    expect(board.cards[4]!.summary).toBe('No saved graph');
+    // The arrow inside Billing between its own parts, and the request of the website, which ends on the interface and not on the worker.
+    expect(board.links.map((link) => [link.from, link.to, link.basis])).toEqual([
+      [partCard('billing', 'a:api'), partCard('billing', 'a:worker'), ArchitectureBasis.OBSERVED],
+      [partCard('storefront', 'a:web'), partCard('billing', 'a:api'), ArchitectureBasis.INFERRED],
+    ]);
+  });
+
+  it('draws the whole repository for an end that names no part, and keeps the deployable parts beside it', () => {
+    const system = deployed();
+    system.links[0]!.toPart = '';
+    const { board } = systemBoard(system, '');
+    const whole = board.cards.find((card) => card.id === repositoryCard('billing'))!;
+    expect([whole.label, whole.summary]).toEqual(['Billing', 'Order rules']);
+    expect(board.links.at(-1)).toMatchObject({ from: partCard('storefront', 'a:web'), to: repositoryCard('billing') });
+    expect(board.cards.some((card) => card.id === partCard('billing', 'a:api'))).toBe(true);
+  });
+
+  it('counts as deployable an area of the kind interface, service or worker, or an area of no kind that runs in a process', () => {
+    expect(isDeployable(create(ArchitectureCardSchema, area('a', 'A', 1, ArchitectureAreaKind.WORKER)))).toBe(true);
+    expect(isDeployable(create(ArchitectureCardSchema, area('a', 'A', 1, ArchitectureAreaKind.UNSPECIFIED, 'Website')))).toBe(true);
+    expect(isDeployable(create(ArchitectureCardSchema, area('a', 'A', 1, ArchitectureAreaKind.UNSPECIFIED)))).toBe(false);
+    expect(isDeployable(create(ArchitectureCardSchema, area('a', 'A', 1, ArchitectureAreaKind.LIBRARY, 'Website')))).toBe(false);
+    expect(isDeployable(create(ArchitectureCardSchema, { id: 'f:a.go', kind: ArchitectureItemKind.FILE, label: 'a', process: 'Website' }))).toBe(false);
+  });
+
+  it('keeps the selection and the place of the canvas of a combined view in the address of a board, and leaves them behind for a new choice', () => {
+    const context = { ids: ['storefront', 'billing', 'ledger'], group: '', sel: partCard('ledger', 'a:worker'), view: '120,-40,0.8' };
+    const address = boardAddress('ledger', null, { at: 'a:worker' }, context);
+    const query = new URLSearchParams(address.split('?')[1]);
+    expect(combinedOf(query)).toEqual(context);
+    expect(combinedAddress(combinedOf(query)!)).toBe('/r/storefront/design/architecture?with=billing%2Cledger&sel=ledger+a%3Aworker&view=120%2C-40%2C0.8');
+    const page = new URLSearchParams(combinedAddress(context).split('?')[1]);
+    expect(withAddress('/r/storefront/design/architecture', page, ['billing'])).toBe('/r/storefront/design/architecture?with=billing');
+    expect(pointOfText(textOfPoint({ cx: 120, cy: -40, k: 0.8 }))).toEqual({ cx: 120, cy: -40, k: 0.8 });
+    expect([pointOfText(''), pointOfText('1,2'), pointOfText('1,2,0'), pointOfText('a,b,c')]).toEqual([null, null, null, null]);
+  });
+});
+
+describe('the flows and the tour across repositories', () => {
+  const step = (itemId: string, label: string, process = '') => ({ itemId, label, process, note: '', evidence: [] });
+  const flow = (id: string, title: string, steps: ReturnType<typeof step>[]) => create(ArchitectureFlowSchema, { id, title, steps });
+  const saved = (): RepositoryFlows[] => [
+    { repositoryId: 'storefront', name: 'Storefront', flows: [
+      flow('checkout', 'Place an order', [step('s:web/src/checkout.tsx#submitOrder', 'submitOrder'), step('s:web/src/api/orders.ts#placeOrder', 'placeOrder')]),
+    ] },
+    { repositoryId: 'billing', name: 'Billing', flows: [
+      flow('store-order', 'Store an order', [step('e:POST /orders', 'POST /orders'), step('s:internal/orders/handler.go#PlaceOrder', 'PlaceOrder'), step('t:orders', 'Orders')]),
+      // A flow named like the website's, which starts at no endpoint that a call reaches.
+      flow('settle', 'Place an order', [step('s:cmd/worker/main.go#SettleOrders', 'SettleOrders')]),
+    ] },
+    { repositoryId: 'ledger', name: 'Ledger', flows: [flow('checkout', 'Place an order', [step('s:cmd/worker/main.go#BookOrder', 'BookOrder')])] },
+  ];
+
+  it('continues a flow of one repository with the flow of another only across a call that the server linked, and every step names its repository', () => {
+    const crossing = crossingFlows(deployed(), saved());
+    expect(crossing.map((one) => [one.id, one.title])).toEqual([['storefront/checkout>billing/store-order', 'Place an order → Store an order']]);
+    expect(crossing[0]!.steps.map((one) => [one.name, one.step.label, one.crossing])).toEqual([
+      ['Storefront', 'submitOrder', false], ['Storefront', 'placeOrder', false],
+      ['Billing', 'POST /orders', true], ['Billing', 'PlaceOrder', false], ['Billing', 'Orders', false],
+    ]);
+    expect(crossing[0]!.steps.map((one) => [one.flowId, one.index])).toEqual([['checkout', 0], ['checkout', 1], ['store-order', 0], ['store-order', 1], ['store-order', 2]]);
+    expect(flowRepositories(crossing[0]!.id)).toEqual(['storefront', 'billing']);
+  });
+
+  it('joins no two flows whose names match when no linked call joins them', () => {
+    const system = deployed();
+    system.links = [];
+    expect(crossingFlows(system, saved())).toEqual([]);
+    // The website's flow ends at another file than the call, so the call joins nothing.
+    const elsewhere = saved();
+    elsewhere[0]!.flows[0]!.steps.pop();
+    expect(crossingFlows(deployed(), elsewhere)).toEqual([]);
+  });
+
+  it('drops the steps and the crossing flows of a repository that is no longer chosen, and adds none for one without a saved graph', () => {
+    const system = deployed();
+    system.parts = system.parts.filter((part) => part.repositoryId !== 'billing');
+    expect(crossingFlows(system, saved().filter((one) => one.repositoryId !== 'billing'))).toEqual([]);
+    const missing = deployed();
+    missing.parts[1] = create(ArchitectureSystemPartSchema, { repositoryId: 'billing', name: 'Billing', missing: true });
+    expect(crossingFlows(missing, saved())).toEqual([]);
+    // The address keeps the step of a crossing flow while both of its repositories stay, and drops it with one of them.
+    const query = new URLSearchParams('with=billing%2Cledger&xflow=storefront%2Fcheckout%3Ebilling%2Fstore-order&xstep=3');
+    expect(withAddress('/r/storefront/design/architecture', query, ['billing'])).toBe('/r/storefront/design/architecture?with=billing&xflow=storefront%2Fcheckout%3Ebilling%2Fstore-order&xstep=3');
+    expect(withAddress('/r/storefront/design/architecture', query, ['ledger'])).toBe('/r/storefront/design/architecture?with=ledger');
+  });
+
+  it('groups the list of flows by repository, with the crossing flows in their own group, and steps the tour through every crossing flow', () => {
+    const crossing = crossingFlows(deployed(), saved());
+    expect(flowGroups(saved(), crossing, 'Across').map((group) => [group.name, group.flows.map((one) => one.title)])).toEqual([
+      ['Storefront', ['Place an order']], ['Billing', ['Store an order', 'Place an order']], ['Ledger', ['Place an order']],
+      ['Across', ['Place an order → Store an order']],
+    ]);
+    const two = [...crossing, { ...crossing[0]!, id: 'second', steps: crossing[0]!.steps.slice(0, 2) }];
+    expect(tourPlace(two, 'second', 9)).toEqual({ flow: 1, step: 1 });
+    expect(tourPlace(two, 'gone', 0)).toBeNull();
+    expect(tourStep(two, { flow: 0, step: 4 }, 1)).toEqual({ flow: 1, step: 0 });
+    expect(tourStep(two, { flow: 1, step: 0 }, -1)).toEqual({ flow: 0, step: 4 });
+    expect(tourStep(two, { flow: 1, step: 1 }, 1)).toBeNull();
+    expect(tourStep(two, { flow: 0, step: 0 }, -1)).toBeNull();
   });
 });

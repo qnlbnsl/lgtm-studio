@@ -37,14 +37,16 @@ export interface ArchitectureSite {
 const ARCHITECTURE = '/lgtm.v1.ArchitectureService/';
 
 /** A test with the website and the sample workspace. Jobs stand still until the spec calls `site.control.advance()`. */
-export const architectureTest = test.extend<{ site: ArchitectureSite }>({
+export const architectureTest = test.extend<{ site: ArchitectureSite; sample: { combined?: boolean } }>({
+  // A spec sets `sample` with `architectureTest.use` to add the repositories of a combined view with deployable parts.
+  sample: [{}, { option: true }],
   // The sample server signs its own certificate. The option is set here and not with `use`, because `use` in a shared
   // file reaches only the first spec that a worker loads.
   ignoreHTTPSErrors: true,
-  site: async ({ page, website }, use) => {
+  site: async ({ page, website, sample }, use) => {
     const web = await serveWebsite(website);
     try {
-      const workspace = architectureWorkspace({ stepMs: 0 });
+      const workspace = architectureWorkspace({ stepMs: 0, combined: !!sample.combined });
       const peer = await serveAgentServer({ pageOrigin: web.origin, tls: true, routes: workspace.routes });
       try {
         const allowed = new Set([web.origin, peer.origin]);
@@ -60,7 +62,8 @@ export const architectureTest = test.extend<{ site: ArchitectureSite }>({
           if (localStorage.getItem('lgtm-mock:panelOpen') === null) localStorage.setItem('lgtm-mock:panelOpen', 'false');
           // The person has seen the tour of each sample repository. The test of the first visit empties the list.
           if (localStorage.getItem('lgtm-mock:architecture.toured') === null) localStorage.setItem('lgtm-mock:architecture.toured', JSON.stringify(ids));
-        }, { origin: peer.origin, ids: [architectureSample.saved.id, architectureSample.fresh.id, architectureSample.small.id, architectureSample.notices.id, architectureSample.fixture.id] });
+        }, { origin: peer.origin, ids: [architectureSample.saved.id, architectureSample.fresh.id, architectureSample.small.id, architectureSample.notices.id, architectureSample.fixture.id,
+          architectureSample.storefront.id, architectureSample.billing.id, architectureSample.ledger.id] });
         await use({
           origin: web.origin, server: peer.origin, workspace, control: workspace.control,
           calls: () => sent.filter((path) => path.startsWith('ArchitectureService/')).map((path) => path.slice('ArchitectureService/'.length)),

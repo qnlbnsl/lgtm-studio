@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { ArchitectureBasis as Basis, ArchitectureItemKind as Kind, type ArchitectureBoard, type ArchitectureCard, type ArchitectureLink } from '@lgtm/api/architecture';
 import { Icon, clamp, cx, uid } from '../../../lib';
 import { t } from '../../../texts';
-import { MAX_ZOOM, MIN_ZOOM, PAD, READABLE_ZOOM, toWorld, useBoardCanvas, useViewSize } from './canvas';
+import { MAX_ZOOM, MIN_ZOOM, PAD, pointOf, READABLE_ZOOM, toWorld, useBoardCanvas, useViewSize } from './canvas';
 import { LAYOUT_DEFAULTS, layoutBoard, nearestCard, type BoardLayout, type Direction, type LaidCard, type LaidLink } from './layout';
 import { linkKey, type BoardMark, type BoardViewProps } from './types';
 import { ContextMenu, type ContextAction } from './context-menu';
@@ -106,7 +106,7 @@ const opensSource = (card: ArchitectureCard): boolean => !!card.path
 type MenuTarget = { kind: 'card'; id: string } | { kind: 'link'; from: string; to: string } | { kind: 'board' };
 interface OpenMenu { x: number; y: number; target: MenuTarget; origin: HTMLElement | null }
 
-export function BoardView({ board, selected, selectedLink = null, marks, markedLinks, reviewed, dimUnmarked = false, highlights = true, changeNotes = false, busy = false, toolbar, empty, onSelect, onOpen, onUp, onLink, onPage, onCrumb, onAsk, onOpenSource }: BoardViewProps) {
+export function BoardView({ board, selected, selectedLink = null, marks, markedLinks, reviewed, dimUnmarked = false, highlights = true, changeNotes = false, busy = false, toolbar, empty, onSelect, onOpen, onUp, onLink, onPage, onCrumb, onAsk, onOpenSource, view: kept0 = null, onView }: BoardViewProps) {
   const key = board ? board.graphId + '|' + (board.focus?.id ?? '') + '|' + board.page : '';
   const { view, size } = useViewSize();
   // A small board is arranged for the room of its window. The arrangement follows the window until the person touches
@@ -133,7 +133,22 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
     return map;
   }, [layout]);
 
-  const canvas = useBoardCanvas(view, size, layout.width, layout.height, key, layout.cards[0] ?? null);
+  const canvas = useBoardCanvas(view, size, layout.width, layout.height, key, layout.cards[0] ?? null, kept0);
+  // The place of the board, for a page that keeps it in its address. It is told once the camera rests.
+  const told = useRef<string | null>(null);
+  useEffect(() => {
+    if (!onView) return;
+    const held = canvas.held();
+    if (held === null) return;
+    const timer = setTimeout(() => {
+      const point = held ? pointOf(canvas.current(), size) : null;
+      const text = point ? `${point.cx},${point.cy},${point.k}` : '';
+      if (told.current === text) return;
+      told.current = text;
+      onView(point);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [canvas.camera, size.w, size.h, key]);
   const marker = useMemo(() => uid('archb-arrow'), []);
   const stage = useRef<HTMLDivElement>(null);
   const [hovered, hover] = useState<string | null>(null);

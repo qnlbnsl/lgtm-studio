@@ -4,8 +4,11 @@
 // the board of one repository does. This file turns the combined view of the server into the boards that the canvas
 // draws. It is pure, and the same view always gives the same boards.
 //
-// The overview holds one card for each repository, and an arrow wherever a call of one repository meets what another
-// answers. Opening the card of a repository shows its group: its own system view inside its frame, the cards of the
+// The overview holds one card for each deployable part of each repository, such as a website, an interface for
+// programs or a worker, named with its repository. A repository whose system view holds no deployable part, or that
+// has no saved graph, is one card. An arrow joins two parts wherever a call of one repository meets what another
+// answers, and the server names the part at each end (`fromPart` and `toPart`). The arrows between the parts of one
+// repository are those of its own system view. Opening the card of a whole repository shows its group: its own system view inside its frame, the cards of the
 // other repositories that call into it on the left, and those that it calls on the right. Every arrow between two
 // repositories is inferred, because no scan observed it, and nothing of one repository is written into another.
 //
@@ -13,13 +16,23 @@
 // into one list in which every hit names its repository.
 import { create } from '@bufbuild/protobuf';
 import {
-  ArchitectureBasis as Basis, ArchitectureBoardSchema, ArchitectureCardSchema, ArchitectureConnectionSchema, ArchitectureCrumbSchema,
+  ArchitectureAreaKind as AreaKind, ArchitectureBasis as Basis, ArchitectureBoardSchema, ArchitectureCardSchema, ArchitectureConnectionSchema, ArchitectureCrumbSchema,
   ArchitectureHitSchema, ArchitectureItemKind as Kind, ArchitectureLinkKind as LinkKind, ArchitectureLinkPartSchema, ArchitectureLinkSchema,
   GetArchitectureConnectionResponseSchema, type ArchitectureBoard, type ArchitectureCard, type ArchitectureHit, type ArchitectureLink, type ArchitectureSystem, type ArchitectureSystemLink,
   type GetArchitectureConnectionResponse,
 } from '@lgtm/api/architecture';
 import { t } from '../../texts';
 import { cardTitle } from './board/words';
+
+/**
+ * True for a card of a system view that is a deployable part: an area of the kind interface, service or worker, or an
+ * area of no kind whose files run in one process. The server finds the part at each end of a link by the same rule.
+ */
+export function isDeployable(card: ArchitectureCard): boolean {
+  if (card.kind !== Kind.AREA) return false;
+  return DEPLOYABLE.has(card.areaKind) || (card.areaKind === AreaKind.UNSPECIFIED && !!card.process);
+}
+const DEPLOYABLE = new Set([AreaKind.INTERFACE, AreaKind.SERVICE, AreaKind.WORKER]);
 
 /** The identifier of the overview, the board of every chosen repository. */
 export const OVERVIEW = 'system';
@@ -81,19 +94,51 @@ export function systemBoard(system: ArchitectureSystem, group: string): SystemBo
   const part = system.parts.find((one) => one.repositoryId === group && !one.missing && one.board);
 
   if (!part) {
-    const cards = system.parts.map((one) => {
-      const id = repositoryCard(one.repositoryId);
-      ends.set(id, { repositoryId: one.repositoryId, card: null });
+    const cards: ArchitectureCard[] = [];
+    // The card that stands for an end of a link in each repository: its deployable part, or else the whole repository.
+    const endOf = new Map<string, (partId: string) => string>();
+    for (const one of system.parts) {
       const inside = one.board?.cards ?? [];
-      return create(ArchitectureCardSchema, {
-        id, kind: Kind.SYSTEM, label: one.name,
-        summary: one.missing ? t('architecture.system.missing') : inside.map(cardTitle).join(', '),
-        children: one.missing ? 0 : inside.length,
-        files: inside.reduce((sum, card) => sum + card.files, 0),
-        lines: inside.reduce((sum, card) => sum + card.lines, 0),
-      });
-    });
-    for (const link of system.links) gather(arrows, behind, repositoryCard(link.fromRepositoryId), repositoryCard(link.toRepositoryId), link);
+      const deployables = one.missing ? [] : inside.filter(isDeployable);
+      // The card of the whole repository. A repository with deployable parts gets it only when an end names no part.
+      const whole = (rest: readonly ArchitectureCard[]): string => {
+        const id = repositoryCard(one.repositoryId);
+        if (ends.has(id)) return id;
+        ends.set(id, { repositoryId: one.repositoryId, card: null });
+        cards.push(create(ArchitectureCardSchema, {
+          id, kind: Kind.SYSTEM, label: one.name,
+          summary: one.missing ? t('architecture.system.missing') : rest.map(cardTitle).join(', '),
+          children: one.missing ? 0 : rest.length,
+          files: rest.reduce((sum, card) => sum + card.files, 0),
+          lines: rest.reduce((sum, card) => sum + card.lines, 0),
+        }));
+        return id;
+      };
+      if (!deployables.length) {
+        whole(inside);
+        endOf.set(one.repositoryId, () => repositoryCard(one.repositoryId));
+        continue;
+      }
+      const own = new Set(deployables.map((card) => card.id));
+      for (const card of deployables) {
+        const id = partCard(one.repositoryId, card.id);
+        ends.set(id, { repositoryId: one.repositoryId, card });
+        // Every part names its repository, because two repositories may hold parts of the same name.
+        cards.push({ ...card, id, label: `${cardTitle(card)} · ${one.name}` });
+      }
+      endOf.set(one.repositoryId, (partId) => (own.has(partId) ? partCard(one.repositoryId, partId) : whole(inside.filter((card) => !own.has(card.id)))));
+      // The arrows between the parts of one repository are those of its own system view.
+      for (const link of one.board!.links) {
+        if (own.has(link.from) && own.has(link.to)) {
+          const from = partCard(one.repositoryId, link.from), to = partCard(one.repositoryId, link.to);
+          arrows.set(arrowKey(from, to), { ...link, from, to });
+        }
+      }
+    }
+    for (const link of system.links) {
+      const from = endOf.get(link.fromRepositoryId)?.(link.fromPart), to = endOf.get(link.toRepositoryId)?.(link.toPart);
+      if (from && to) gather(arrows, behind, from, to, link);
+    }
     const board = create(ArchitectureBoardSchema, { graphId: OVERVIEW + ' ' + system.parts.map((one) => one.repositoryId).join(' '), focus: overview, breadcrumbs: crumbs, cards, links: [...arrows.values()], pages: 1 });
     return { board, ends, behind };
   }
