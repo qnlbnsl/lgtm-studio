@@ -3,6 +3,7 @@ package langs
 import (
 	"bytes"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/qnlbnsl/lgtm-studio/src/client/internal/architecture"
@@ -297,4 +298,93 @@ func csTokens(path, controller, area, action string) string {
 		}
 	}
 	return path
+}
+
+// Conventional routing reaches the actions of a controller without attribute routes through a
+// pattern that MapControllerRoute names, such as "{controller=Home}/{action=Index}/{id?}". The
+// controller's file states each such action at /controller/action/, an address that answers the
+// optional parts after it. The file that names the pattern states the pattern's fixed prefix as a
+// mount, and the join step keeps the actions only when a file of the same language names one.
+
+var (
+	// csStatic is a static member, which is no action.
+	csStatic = regexp.MustCompile(`^(?:\w+\s+)*static\s`)
+	// csOptionalPart is a part of a pattern that a request may leave out: {id?}, {id=1} or {*rest}.
+	csOptionalPart   = regexp.MustCompile(`^\{(?:\*{1,2}[^}]*|[^}]*\?|[^}=]*=[^}]*)\}$`)
+	csControllerPart = regexp.MustCompile(`^\{controller(?:=\w*)?\}$`)
+	csActionPart     = regexp.MustCompile(`^\{action(?:=\w*)?\}$`)
+)
+
+// csDefaultPattern is the pattern of MapDefaultControllerRoute.
+const csDefaultPattern = "{controller=Home}/{action=Index}/{id?}"
+
+// csConvention reads MapControllerRoute and MapDefaultControllerRoute, whose call starts on a line.
+func (s *lightScan) csConvention(line int, code []byte, at int) {
+	pattern := ""
+	switch {
+	case bytes.Contains(code, []byte("MapDefaultControllerRoute(")):
+		pattern = csDefaultPattern
+	case bytes.Contains(code, []byte("MapControllerRoute(")):
+		from := at + bytes.Index(code, []byte("MapControllerRoute("))
+		end := min(from+2000, len(s.m.code))
+		if semi := bytes.IndexByte(s.m.code[from:end], ';'); semi >= 0 {
+			end = from + semi
+		}
+		for k := s.m.stringAt(from); k >= 0 && k < len(s.m.strings) && int(s.m.strings[k].start) < end; k++ {
+			if text := s.m.text(k); strings.Contains(text, "{controller") {
+				pattern = text
+				break
+			}
+		}
+	}
+	prefix, ok := csPatternPrefix(pattern)
+	if !ok || len(s.f.Mounts) >= maxMounts {
+		return
+	}
+	s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: architecture.ConventionalMount, Prefix: prefix, Line: line, Import: architecture.MountAnywhere})
+}
+
+// csPatternPrefix returns the fixed parts of a pattern of conventional routing before its
+// controller. It reports false for a pattern of another shape, such as one with an area, whose
+// addresses the scan does not compose.
+func csPatternPrefix(pattern string) (string, bool) {
+	parts := strings.Split(strings.Trim(pattern, "/"), "/")
+	at := slices.IndexFunc(parts, func(part string) bool { return csControllerPart.MatchString(part) })
+	if at < 0 || at+1 >= len(parts) || !csActionPart.MatchString(parts[at+1]) {
+		return "", false
+	}
+	for _, part := range parts[:at] {
+		if strings.ContainsAny(part, "{}") || part == "" {
+			return "", false
+		}
+	}
+	for _, part := range parts[at+2:] {
+		if !csOptionalPart.MatchString(part) {
+			return "", false
+		}
+	}
+	return "/" + strings.Join(parts[:at], "/"), true
+}
+
+// csConventional records a public action of a controller without attribute routes, which
+// conventional routing reaches.
+func (s *lightScan) csConventional(name string, line int, pending lightPending) {
+	owner := s.owner()
+	if owner == nil || pending.nonAction || len(pending.cs) > 0 || owner.csRouted || owner.csBase != "" || owner.area != "" ||
+		!strings.HasSuffix(owner.name, "Controller") || owner.name == "Controller" {
+		return
+	}
+	action := pending.action
+	if action == "" {
+		action = strings.TrimSuffix(name, "Async")
+	}
+	controller := strings.TrimSuffix(owner.name, "Controller")
+	address := "/" + strings.ToLower(controller) + "/" + strings.ToLower(action) + "/"
+	methods := pending.csVerbs
+	if len(methods) == 0 {
+		methods = []string{""}
+	}
+	for _, method := range methods {
+		s.f.endpoint(architecture.Endpoint{Kind: architecture.KindHTTP, Method: method, Address: address, Line: line, Symbol: name, Mount: architecture.ConventionalMount})
+	}
 }

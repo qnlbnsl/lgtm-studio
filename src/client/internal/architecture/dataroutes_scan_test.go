@@ -119,3 +119,74 @@ export const api = onRequest(app);
 		{"claim", "http GET /claims/paths/:x", "claims/handler.py", matchPattern},
 	})
 }
+
+// TestARequestMeetsAConventionalActionAndAPlainPHPPage checks, at the scan, that a website's
+// requests reach the actions of an ASP.NET Core controller through the pattern of conventional
+// routing that another file names, and the pages of plain PHP under a document root. A script that
+// another script includes, a script beside a front controller, and the actions of a controller in
+// a project without a pattern reach nothing.
+func TestARequestMeetsAConventionalActionAndAPlainPHPPage(t *testing.T) {
+	controller := `namespace Shop.Web.Controllers;
+public class OrdersController : Controller
+{
+    public IActionResult Details(int id) => View();
+
+    [HttpPost]
+    public IActionResult Save(Order order) => View();
+
+    [NonAction]
+    public void Helper() {}
+}
+`
+	root := smallCheckout(t, map[string]string{
+		"web/package.json": `{"name": "shop-web", "private": true}`,
+		"web/src/api.ts": `export async function details(id: string) { return fetch(` + "`/Orders/Details/${id}`" + `); }
+export async function save() { return fetch("/orders/save", { method: "POST" }); }
+export async function helper() { return fetch("/orders/helper"); }
+export async function savePage() { return fetch("/orders/save.php", { method: "POST" }); }
+export async function contact() { return fetch("/contact"); }
+export async function header() { return fetch("/header.php"); }
+export async function extra() { return fetch("/extra.php"); }
+`,
+		"Shop.Web/Shop.Web.csproj": `<Project Sdk="Microsoft.NET.Sdk.Web"></Project>`,
+		"Shop.Web/Program.cs": `var builder = WebApplication.CreateBuilder(args);
+var app = builder.Build();
+app.MapControllerRoute(
+    name: "default",
+    pattern: "{controller=Home}/{action=Index}/{id?}");
+app.Run();
+`,
+		"Shop.Web/Controllers/OrdersController.cs": controller,
+		"site/public/orders/save.php": `<?php
+require __DIR__ . '/../header.php';
+echo 'saved';
+`,
+		"site/public/header.php":        "<?php echo '<header>';\n",
+		"site/public/contact/index.php": "<?php echo 'contact';\n",
+		"laravel/public/index.php": `<?php
+require __DIR__.'/../vendor/autoload.php';
+$app->run();
+`,
+		"laravel/public/extra.php": "<?php echo 'extra';\n",
+	})
+	scan := scanFixture(t, root, Options{})
+	wantJoins(t, scan, []struct{ symbol, id, path, match string }{
+		{"details", "http /orders/details/", "Shop.Web/Controllers/OrdersController.cs", matchPattern},
+		{"save", "http POST /orders/save/", "Shop.Web/Controllers/OrdersController.cs", matchExact},
+		{"helper", "", "", ""},
+		{"savePage", "http /orders/save.php", "site/public/orders/save.php", matchExact},
+		{"contact", "http /contact", "site/public/contact/index.php", matchExact},
+		{"header", "", "", ""},
+		{"extra", "", "", ""},
+	})
+
+	// Without a pattern, nothing reaches the controller's actions.
+	bare := smallCheckout(t, map[string]string{
+		"web/package.json":                         `{"name": "shop-web", "private": true}`,
+		"web/src/api.ts":                           `export async function save() { return fetch("/orders/save", { method: "POST" }); }` + "\n",
+		"Shop.Web/Shop.Web.csproj":                 `<Project Sdk="Microsoft.NET.Sdk.Web"></Project>`,
+		"Shop.Web/Program.cs":                      "var app = builder.Build();\napp.MapControllers();\napp.Run();\n",
+		"Shop.Web/Controllers/OrdersController.cs": controller,
+	})
+	wantJoins(t, scanFixture(t, bare, Options{}), []struct{ symbol, id, path, match string }{{"save", "", "", ""}})
+}

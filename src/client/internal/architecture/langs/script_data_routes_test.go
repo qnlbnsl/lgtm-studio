@@ -295,6 +295,92 @@ export async function order(id: string) {
 	}
 }
 
+// TestASPNETConventionalRoutingStatesItsPatternAndActions checks conventional routing in ASP.NET
+// Core: the file that names a pattern states its fixed prefix as a mount, a pattern of another
+// shape states nothing, and a controller without attribute routes states its public actions.
+func TestASPNETConventionalRoutingStatesItsPatternAndActions(t *testing.T) {
+	for pattern, want := range map[string]string{
+		"{controller=Home}/{action=Index}/{id?}": "/",
+		"api/{controller}/{action}/{id?}":        "/api",
+		"shop/v2/{controller}/{action=Index}":    "/shop/v2",
+		"{area:exists}/{controller}/{action}":    "",
+		"{action}/{controller}":                  "",
+		"{controller}/{action}/{id}":             "",
+		"blog/{controller}/{action}/{*slug}":     "/blog",
+	} {
+		facts := analyze(t, "Program.cs", `var app = builder.Build();
+app.MapControllerRoute(
+    name: "default",
+    pattern: "`+pattern+`");
+app.Run();
+`)
+		mount := mountOn(facts, architecture.ConventionalMount, want)
+		if want == "" && len(facts.Mounts) > 0 || want != "" && (mount == nil || mount.Import != architecture.MountAnywhere) {
+			t.Errorf("the pattern %q gives the mounts %+v, want %q", pattern, facts.Mounts, want)
+		}
+	}
+	plain := analyze(t, "Program.cs", "app.MapDefaultControllerRoute();\n")
+	wantMount(t, plain, architecture.ConventionalMount, "/", architecture.MountAnywhere)
+
+	controller := analyze(t, "Controllers/OrdersController.cs", `public class OrdersController : Controller
+{
+    public IActionResult Details(int id) => View();
+
+    [HttpPost]
+    public async Task<IActionResult> SaveAsync(Order order) => View();
+
+    [NonAction]
+    public void Helper() {}
+
+    private void Hidden() {}
+
+    public static void Shared() {}
+}
+`)
+	for _, want := range []struct{ method, address, symbol string }{
+		{"", "/orders/details/", "Details"},
+		{"POST", "/orders/save/", "SaveAsync"},
+	} {
+		endpoint := wantEndpoint(t, controller, "http", want.method, want.address)
+		if endpoint.Symbol != want.symbol || endpoint.Mount != architecture.ConventionalMount {
+			t.Errorf("%s %s is answered by %q on %q", want.method, want.address, endpoint.Symbol, endpoint.Mount)
+		}
+	}
+	if len(controller.Endpoints) != 2 {
+		t.Errorf("the endpoints are %+v", controller.Endpoints)
+	}
+}
+
+// TestPlainPHPPagesAnswerAtTheirAddress checks a PHP script under a document root, an index.php
+// that answers its folder, and the scripts that are not pages: a name with an underscore, a file
+// outside a document root, a Blade template, a front controller and a file of routes.
+func TestPlainPHPPagesAnswerAtTheirAddress(t *testing.T) {
+	for file, want := range map[string]string{
+		"public/orders/save.php":             "/orders/save.php",
+		"site/public_html/contact/index.php": "/contact",
+		"htdocs/index.php":                   "/",
+	} {
+		facts := analyze(t, file, "<?php\necho 'hello';\n")
+		if endpoint := wantEndpoint(t, facts, "http", "", want); endpoint.Mount != architecture.DocumentPage {
+			t.Errorf("%s answers on %q", file, endpoint.Mount)
+		}
+	}
+	for file, source := range map[string]string{
+		"public/_partials/nav.php":    "<?php echo 'nav';\n",
+		"src/orders/save.php":         "<?php echo 'x';\n",
+		"public/views/page.blade.php": "<?php echo 'x';\n",
+		"public/index.php":            "<?php\nrequire __DIR__.'/../vendor/autoload.php';\n$app->run();\n",
+		"public/routes.php":           "<?php\nRoute::get('/x', [XController::class, 'index']);\n",
+	} {
+		facts := analyze(t, file, source)
+		for _, endpoint := range facts.Endpoints {
+			if endpoint.Mount == architecture.DocumentPage {
+				t.Errorf("%s gave the page %+v", file, endpoint)
+			}
+		}
+	}
+}
+
 // TestPythonKeyedTablesOfRoutesGiveTheirRoutes checks a table keyed by method and path in Python,
 // with a name, a lambda and a wrapped function as values, and a table of other things keyed the
 // same way.

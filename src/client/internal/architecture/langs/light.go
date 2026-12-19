@@ -181,6 +181,9 @@ func analyzeLight(facts *architecture.FileFacts, file, language string, content 
 		}
 	}
 	s.texts()
+	if language == architecture.LangPHP {
+		s.phPage()
+	}
 	if s.f.onceSeen("hint", "test") {
 		// A test starts programs and servers of its own, which are not parts of the product.
 		facts.Entries = nil
@@ -733,6 +736,9 @@ func (s *lightScan) csharp(line int, code []byte, at, depth int) {
 		}
 		return
 	}
+	if bytes.Contains(code, []byte("ControllerRoute")) {
+		s.csConvention(line, code, at)
+	}
 	if bytes.Contains(code, []byte("Map")) && s.csRoutes(line, code) {
 		return
 	}
@@ -764,6 +770,9 @@ func (s *lightScan) csharp(line int, code []byte, at, depth int) {
 		pending := s.pending
 		s.settle(name, line)
 		s.csAction(name, line, pending)
+		if bytes.HasPrefix(code, []byte("public ")) && !csStatic.Match(code) {
+			s.csConventional(name, line, pending)
+		}
 	}
 }
 

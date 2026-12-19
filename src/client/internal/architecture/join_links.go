@@ -346,6 +346,7 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 	}
 
 	var declared, strong, weak, inherited []endpointAt
+	var pages phpPages
 	for at, file := range j.files {
 		if file.facts == nil {
 			continue
@@ -358,9 +359,17 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 				inherited = append(inherited, endpointAt{at, endpoint})
 				continue
 			}
+			if endpoint.Kind == KindHTTP && endpoint.Mount == DocumentPage && pages.dropped(j, at) {
+				continue
+			}
 			placed := []Endpoint{endpoint}
 			if endpoint.Kind == KindHTTP && endpoint.Mount != "" && endpoint.Address != "" {
-				if prefixes, _ := prefixesOf(at, endpoint.Mount, 0); len(prefixes) > 0 {
+				prefixes, _ := prefixesOf(at, endpoint.Mount, 0)
+				if len(prefixes) == 0 && endpoint.Mount == ConventionalMount {
+					// No file names a pattern of conventional routing that reaches the action.
+					continue
+				}
+				if len(prefixes) > 0 {
 					placed = placed[:0]
 					for _, prefix := range prefixes {
 						one := endpoint

@@ -230,6 +230,18 @@ const (
 // templates, and the join step copies the routes into that class's file under each template.
 const InheritedMount = "aspnet-base:"
 
+// ConventionalMount is the mount name of the actions of an ASP.NET Core controller without
+// attribute routes. Conventional routing reaches them through a pattern that MapControllerRoute
+// names in another file, which states the pattern's fixed prefix as a mount of this name. The join
+// step drops such an action when no file of the same language states the mount.
+const ConventionalMount = "aspnet-conventional"
+
+// DocumentPage is the mount name of a PHP script under a document root, such as public/, which
+// answers at its own address. The join step drops it when another file includes the script, which
+// is then a part of a page, or when the index.php of its document root loads Composer's autoloader,
+// which says that a framework's front controller answers every request of that root.
+const DocumentPage = "php-page"
+
 // Analyzer reads the files of one language.
 type Analyzer interface {
 	// Languages returns the language names that the analyzer reads, as LanguageOf returns them.

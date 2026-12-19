@@ -115,7 +115,8 @@ Route::any('/hook', fn () => 'ok');
 
 // TestASPNETAttributeRoutes follows the attribute routes of ASP.NET Core controllers: a route above a
 // bare verb, several attributes in one bracket, the [action] and [area] tokens, absolute templates,
-// HEAD and OPTIONS, several routes on the class, and a controller without any route.
+// HEAD and OPTIONS, several routes on the class, and a controller without any route, whose public
+// actions conventional routing may reach.
 func TestASPNETAttributeRoutes(t *testing.T) {
 	facts := analyze(t, "Shop.Api/Controllers/OrdersController.cs", `namespace Shop.Api.Controllers;
 
@@ -162,7 +163,7 @@ public class ReportsController : Controller
     public IActionResult Close(int id) => Ok();
 }
 
-public class HomeController : Controller
+public class PagesController : Controller
 {
     [HttpPost]
     public IActionResult Index() => View();
@@ -171,6 +172,7 @@ public class HomeController : Controller
 }
 `)
 	want := []string{
+		" /pages/about/",
 		"DELETE /api/orders/:x",
 		"DELETE /api/v2/orders/:x",
 		"GET /admin/reports/monthly",
@@ -189,6 +191,7 @@ public class HomeController : Controller
 		"POST /api/orders/search",
 		"POST /api/v2/orders/:x/lock",
 		"POST /api/v2/orders/search",
+		"POST /pages/index/",
 	}
 	if got := addresses(facts); !slices.Equal(got, want) {
 		t.Errorf("the endpoints are\n%q\nwant\n%q", got, want)
