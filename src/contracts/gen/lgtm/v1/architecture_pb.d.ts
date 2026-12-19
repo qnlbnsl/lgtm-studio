@@ -2957,6 +2957,48 @@ export declare type AskArchitectureResponse = Message<"lgtm.v1.AskArchitectureRe
 export declare const AskArchitectureResponseSchema: GenMessage<AskArchitectureResponse>;
 
 /**
+ * ArchitectureExportContents names what an exported page holds besides the areas, the search and
+ * the tour. Only the HTML format reads it. A part without data stays out even when it is chosen.
+ *
+ * @generated from message lgtm.v1.ArchitectureExportContents
+ */
+export declare type ArchitectureExportContents = Message<"lgtm.v1.ArchitectureExportContents"> & {
+  /**
+   * The flows and the walkthroughs of the screens.
+   *
+   * @generated from field: bool flows = 1;
+   */
+  flows: boolean;
+
+  /**
+   * The notes that people wrote on items.
+   *
+   * @generated from field: bool notes = 2;
+   */
+  notes: boolean;
+
+  /**
+   * The files that changed in recent commits.
+   *
+   * @generated from field: bool recent_work = 3;
+   */
+  recentWork: boolean;
+
+  /**
+   * The open health findings.
+   *
+   * @generated from field: bool health = 4;
+   */
+  health: boolean;
+};
+
+/**
+ * Describes the message lgtm.v1.ArchitectureExportContents.
+ * Use `create(ArchitectureExportContentsSchema)` to create a new message.
+ */
+export declare const ArchitectureExportContentsSchema: GenMessage<ArchitectureExportContents>;
+
+/**
  * @generated from message lgtm.v1.ExportArchitectureRequest
  */
 export declare type ExportArchitectureRequest = Message<"lgtm.v1.ExportArchitectureRequest"> & {
@@ -2969,6 +3011,13 @@ export declare type ExportArchitectureRequest = Message<"lgtm.v1.ExportArchitect
    * @generated from field: lgtm.v1.ArchitectureExportFormat format = 2;
    */
   format: ArchitectureExportFormat;
+
+  /**
+   * What a page holds. Absent means none of the optional parts.
+   *
+   * @generated from field: lgtm.v1.ArchitectureExportContents contents = 3;
+   */
+  contents?: ArchitectureExportContents | undefined;
 };
 
 /**
@@ -3988,6 +4037,16 @@ export enum ArchitectureExportFormat {
    * @generated from enum value: ARCHITECTURE_EXPORT_FORMAT_MARKDOWN = 2;
    */
   MARKDOWN = 2,
+
+  /**
+   * One self-contained page that opens in any browser without a network. It shows the system
+   * view, the boards inside each area, search over labels and summaries, and the tour. It holds
+   * repository-relative paths, and never a client name, a checkout path, the line text of a source
+   * file, or a file that the scan treats as private.
+   *
+   * @generated from enum value: ARCHITECTURE_EXPORT_FORMAT_HTML = 3;
+   */
+  HTML = 3,
 }
 
 /**

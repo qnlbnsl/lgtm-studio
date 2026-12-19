@@ -512,6 +512,31 @@ test('search, a traced path, the details of a link and both exports answer over 
   await assert.rejects(watch((signal) => api.exportArchitecture({ graphId }, { signal }), () => false), refuses(Code.InvalidArgument));
 });
 
+test('a page for any browser opens offline, holds the chosen parts only, and names no client or private file', async () => {
+  const { api, control } = open();
+  const graphId = control.state(sample.saved.id).graph!.id;
+  const clientName = (await api.getArchitectureGraph({ repositoryId: sample.saved.id })).graph!.info!.clientName;
+  assert.ok(clientName.length > 2);
+  const page = async (contents?: { flows?: boolean; notes?: boolean; recentWork?: boolean; health?: boolean }) => {
+    const parts = await watch((signal) => api.exportArchitecture({ graphId, format: ExportFormat.HTML, ...(contents && { contents }) }, { signal }), () => false);
+    assert.deepEqual([parts[0]!.fileName, parts[0]!.mediaType], ['dockside-architecture.html', 'text/html; charset=utf-8']);
+    const html = new TextDecoder().decode(Buffer.concat(parts.map((part) => part.data)));
+    const data = JSON.parse(/<script type="application\/json" id="architecture-data">([^<]*)<\/script>/.exec(html)![1]!);
+    return { html, data };
+  };
+  const all = await page({ flows: true, notes: true, recentWork: true, health: true });
+  for (const banned of ['http://', 'https://', 'src=', 'href=', '@import', clientName]) assert.ok(!all.html.includes(banned), banned);
+  assert.match(all.html, /content="default-src &#39;none&#39;; script-src &#39;sha256-/);
+  assert.equal(all.data.items[0].id, 'sys');
+  assert.ok(all.data.items.some((item: { id: string }) => item.id === 'a:web') && all.data.items.every((item: { k: string; f?: string }) => item.k !== 'symbol' && !item.f?.startsWith('/')));
+  assert.ok(all.data.links.length > 0 && all.data.tour.length > 0 && all.data.flows.length > 0);
+  assert.deepEqual([all.data.contents.flows, all.data.contents.health], [true, true]);
+  const none = await page();
+  assert.deepEqual([none.data.flows.length, none.data.findings.length, none.data.changes.length, none.data.contents], [0, 0, 0, { flows: false, notes: false, recent: false, health: false }]);
+  assert.ok(!none.html.includes(all.data.flows[0].t));
+  assert.equal(none.data.items.length, all.data.items.length);
+});
+
 test('a question goes to the dedicated conversation, which is listed only for its repository, and the answer names a walkthrough', async () => {
   const { api, control, chats, agents, key } = open();
   const repositoryId = sample.saved.id;

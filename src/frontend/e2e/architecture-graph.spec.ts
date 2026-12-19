@@ -1306,6 +1306,82 @@ test('the owner shares the saved map with leads and builders from the Export men
   await expect(await share()).toHaveAttribute('aria-checked', 'false');
 });
 
+test('a page for any browser is exported with the chosen parts, and opens offline with its system view, search and flows', async ({ page, site }, info) => {
+  await page.goto(site.page(repository));
+  await expect(card(page, 'a:web')).toBeVisible();
+  /** Exports the page with some parts left out, and returns the path of the downloaded file. */
+  const exportPage = async (name: string, without: string[]) => {
+    await toolbar(page).getByRole('button', { name: 'Export', ...exact }).click();
+    await page.getByRole('menuitem', { name: /^Page for any browser/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Export a page for any browser', ...exact });
+    const flows = dialog.getByRole('checkbox', { name: 'Flows and screen walkthroughs', ...exact });
+    await expect(flows).toBeChecked();
+    await expect(dialog.getByRole('checkbox', { name: 'Health findings', ...exact })).toBeChecked();
+    for (const part of without) await dialog.getByRole('checkbox', { name: part, ...exact }).uncheck();
+    const [download] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Export page', ...exact }).click()]);
+    await expect(dialog).toBeHidden();
+    expect(download.suggestedFilename()).toBe('dockside-architecture.html');
+    const path = info.outputPath(name);
+    await download.saveAs(path);
+    return path;
+  };
+  const whole = await exportPage('whole.html', []);
+  const plain = await exportPage('plain.html', ['Flows and screen walkthroughs', 'Health findings']);
+  expect(site.control.jobs()).toEqual([]);
+
+  // The file opens from the disk in a new tab, and asks nothing of a network.
+  const offline = await page.context().newPage();
+  const requests: string[] = [];
+  offline.on('request', (request) => requests.push(request.url()));
+  await offline.goto('file://' + whole);
+  const inside = offline.getByRole('group', { name: 'Inside Dockside', ...exact });
+  await expect(inside.locator('.card[data-id="a:web"]')).toBeVisible();
+  await expect(inside.locator('.card')).toHaveCount(9);
+  await expect(offline.getByRole('group', { name: 'Outside, used by Dockside', ...exact }).locator('.card[data-id="t:import_jobs"]')).toBeVisible();
+  await expect(offline.locator('line.link[data-from="a:web"][data-to="a:server"]')).toHaveAttribute('data-crosses', 'true');
+  const html = await offline.content();
+  for (const banned of ['https://', 'http://']) expect(html.includes(banned), banned).toBe(false);
+
+  // Search finds an item by its label and shows it on its board.
+  await offline.getByRole('searchbox', { name: 'Search the map', ...exact }).fill('import handlers');
+  await offline.getByRole('region', { name: 'Search results', ...exact }).getByRole('button', { name: /^Import handlers/ }).click();
+  await expect(offline.getByRole('complementary', { name: 'Details of Import handlers', ...exact })).toContainText('server/http/imports.go');
+  await expect(offline.locator('.card[data-id="f:server/http/imports.go"]')).toHaveAttribute('data-selected', 'true');
+  await expect(offline.getByRole('navigation', { name: 'Path from the system view', ...exact }).getByRole('button')).not.toHaveCount(1);
+
+  // A flow steps across the boards with the buttons and the arrow keys, and crosses into the server.
+  await offline.getByRole('group', { name: /^Flows/ }).getByRole('button', { name: /^Approve an import/ }).click();
+  const flow = offline.getByRole('region', { name: 'Flow: Approve an import', ...exact });
+  await expect(flow).toContainText('Step 1 of 10');
+  await flow.getByRole('button', { name: 'Next', ...exact }).click();
+  await expect(flow).toContainText('Step 2 of 10');
+  await offline.locator('body').press('ArrowRight');
+  await expect(flow).toContainText('Step 3 of 10');
+  await expect(flow).toContainText('Crosses a process boundary');
+  await expect(offline.locator('.card[data-mark="current"]')).toHaveCount(1);
+  await offline.locator('body').press('Escape');
+  await expect(flow).toBeHidden();
+  // The tour starts from its button, and an area opens its own board.
+  await offline.getByRole('button', { name: 'Start here', ...exact }).click();
+  await expect(offline.getByRole('region', { name: 'Tour', ...exact })).toContainText('Step 1 of');
+  await offline.getByRole('button', { name: 'Close', ...exact }).click();
+  await offline.getByRole('navigation', { name: 'Path from the system view', ...exact }).getByRole('button', { name: 'Dockside', ...exact }).click();
+  await offline.getByRole('button', { name: 'Open Website', ...exact }).click();
+  await expect(offline.getByRole('group', { name: 'Inside Website', ...exact }).locator('.card').first()).toBeVisible();
+  expect(requests.filter((url) => !url.startsWith('file:')), 'The page asks nothing of a network.').toEqual([]);
+  expect(requests).toEqual(['file://' + whole]);
+
+  // The page without flows and health has neither.
+  await offline.goto('file://' + plain);
+  await expect(offline.getByRole('group', { name: 'Inside Dockside', ...exact }).locator('.card')).toHaveCount(9);
+  await expect(offline.getByRole('group', { name: /^Flows/ })).toHaveCount(0);
+  await expect(offline.getByRole('group', { name: /^Health/ })).toHaveCount(0);
+  const data = await offline.locator('#architecture-data').textContent();
+  expect([data!.includes('"flows":[]'), data!.includes('"findings":[]')]).toEqual([true, true]);
+  expect(requests.filter((url) => !url.startsWith('file:'))).toEqual([]);
+  await offline.close();
+});
+
 test('an item names the screens that it stands behind, and each opens the board of that screen', async ({ page, site }) => {
   await page.goto(site.page(repository, query({ at: 'a:server.http', item: 'f:server/http/imports.go' })));
   const panel = details(page, 'Import handlers');

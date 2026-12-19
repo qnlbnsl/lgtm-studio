@@ -23,7 +23,7 @@ import {
 import { cx, FRAMED, go, Icon, parseRoute, persist, remember, store, swap, update, useKey, useMedia, useRoute } from '../../lib';
 import {
   ArchitectureExportFormat, askArchitecture, cancelAnalysis, exportArchitecture, graphReader, jobRunning, removeCorrection, saveCorrection,
-  setMapForAgents, sourcePath, startAnalysis, watchArchitecture, type BoardQuery, type ExportedFile,
+  setMapForAgents, sourcePath, startAnalysis, watchArchitecture, type BoardQuery, type ExportContents, type ExportedFile,
 } from '../../server/architecture';
 import { captureSession, reason, type SessionScope } from '../../server/sync';
 import { t } from '../../texts';
@@ -33,6 +33,7 @@ import { useAccount, type AccountChoice } from './account';
 import { AskBar, ChatPanel, type About } from './ask';
 import { BoardShell, BoardView, ConnectionPanel, FilterMenu, ItemPanel, SearchBox, type BoardMark, type CorrectionDraft } from './board';
 import { setTechnicalWords } from './board/words';
+import { ExportPageDialog } from './export-page';
 import { AnswerStrip, FindingStrip, FlowStrip, NoteStrip, TourStrip, WholeAnswer } from './guide';
 import { copyText } from '../../secure-context';
 import { LIST_ICONS, ListPanel, listCount, listTitle } from './lists';
@@ -635,9 +636,10 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
     if (saved && alive.current) setPlace((p) => ({ ...p, flow: 'saved:' + saved.id, answer: '', traceFrom: '', traceTo: '' }));
   }));
   const [exporting, setExporting] = useState(false);
-  const exportAs = (format: ArchitectureExportFormat, fallback: string) => {
+  const [choosingPage, setChoosingPage] = useState(false);
+  const exportAs = (format: ArchitectureExportFormat, fallback: string, contents?: ExportContents) => {
     setExporting(true);
-    exportArchitecture(scope, graphId, format).then((file) => download(file, fallback), (e) => { if (alive.current) setNotice(reason(e)); })
+    exportArchitecture(scope, graphId, format, undefined, contents).then((file) => { download(file, fallback); if (alive.current) setChoosingPage(false); }, (e) => { if (alive.current) setNotice(reason(e)); })
       .finally(() => { if (alive.current) setExporting(false); });
   };
 
@@ -697,6 +699,7 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
       items={[
         { id: 'json', icon: 'file-code', label: t('architecture.export.json'), hint: t('architecture.export.json_hint'), onSelect: () => exportAs(ArchitectureExportFormat.JSON, 'architecture.json') },
         { id: 'markdown', icon: 'file-text', label: t('architecture.export.markdown'), hint: t('architecture.export.markdown_hint'), onSelect: () => exportAs(ArchitectureExportFormat.MARKDOWN, 'architecture.md') },
+        { id: 'page', icon: 'monitor', label: t('architecture.export.page'), hint: t('architecture.export.page_hint'), onSelect: () => setChoosingPage(true) },
         { sep: true },
         { id: 'agents', icon: 'bot', label: t('architecture.export.agents'), hint: t('architecture.export.agents_hint'), checked: state.mapForAgents,
           onSelect: () => void setMapForAgents(scope, repositoryId, !state.mapForAgents).catch((e) => { if (alive.current) setNotice(reason(e)); }) },
@@ -758,6 +761,8 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
       text={traced.busy || traced.key !== traceKey ? t('architecture.trace.tracing') : traced.error || t('architecture.trace.no_path', {
         from: memory.names.get(place.traceFrom) ?? place.traceFrom, to: memory.names.get(place.traceTo) ?? place.traceTo })} />}
     {!kind && guided(place) && place.flow !== TRACED && graph && <NoteStrip onClose={close} onBack={back} text={t('architecture.notice.guide_gone')} />}
+    {choosingPage && <ExportPageDialog graph={graph} busy={exporting} onClose={() => setChoosingPage(false)}
+      onExport={(contents) => exportAs(ArchitectureExportFormat.HTML, 'architecture.html', contents)} />}
     <div class="arch-body">
       {chat && narrow && <div class="arch-cover">{chat}</div>}
       {place.list === WHOLE_ANSWER && answer && !(chat && narrow) && <WholeAnswer answer={answer} labels={labels} index={answer.walkthrough ? current : -1}

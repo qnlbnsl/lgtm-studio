@@ -35,6 +35,7 @@ import {
 } from '@lgtm/api/architecture';
 import type { Board, Card, ConnectionPage, Correction, Flow, FlowStep, GraphReader, GraphSummary, Hit, Item, Link } from './architecture-graph.ts';
 import { CONNECTION_PAGE, MAX_FOCUSED_CARDS, MAX_HITS } from './architecture-graph.ts';
+import type { PageInput, PageLink, PageNode } from './architecture-page-data.ts';
 
 /** The parsed JSON document of a fixture file. */
 export interface GraphFixture {
@@ -192,6 +193,41 @@ export function fixtureGraph(fixture: GraphFixture, repositoryId: string, correc
       }
       const flow: Flow = { id: `trace:${from}:${to}`, title: `${steps[0]!.label} to ${steps.at(-1)!.label}`, description: 'The shortest path of connections that the fixture holds.', steps, origin: 'traced' };
       return flow;
+    },
+    // A stored graph holds boards, so the page holds the cards of the boards under their focus, and the arrows
+    // between the cards of one board. Arrows between siblings never repeat on a board above them.
+    pageInput() {
+      const top = boards.get(root)?.[0]?.focus ?? boards.get('')?.[0]?.focus ?? cards.get(root);
+      const out: PageNode[] = [], links: PageLink[] = [], placed = new Set<string>();
+      const node = (card: Card, parent: string): PageNode => {
+        const c = patch(card);
+        const notes = [...(items.get(c.id)?.notes ?? []), ...listed.filter((x) => x.applied && x.kind === CorrectionKind.NOTE && x.itemId === c.id).map((x) => x.text)];
+        return { id: c.id, kind: c.kind, parent, label: c.label, summary: c.summary, path: c.path, line: c.line, method: c.method, address: c.address, status: c.status, process: c.process, files: c.files, notes };
+      };
+      const linksOf = (board: Board, keep: Set<string>) => {
+        for (const link of board.links) {
+          if (!keep.has(link.from) || !keep.has(link.to)) continue;
+          for (const part of link.parts) links.push({ from: link.from, to: link.to, kind: part.kind, count: part.observed + part.inferred || 1, crosses: link.crossesProcess, inferred: part.observed === 0 });
+        }
+      };
+      const walk = (id: string) => {
+        for (const board of boards.get(id) ?? (id === root ? boards.get('') : undefined) ?? []) {
+          const kids = board.cards.filter((card) => !placed.has(card.id));
+          for (const card of kids) { placed.add(card.id); out.push(node(card, id)); }
+          if (id === root) for (const card of [...board.usedBy, ...board.uses]) if (!placed.has(card.id)) { placed.add(card.id); out.push(node(card, id)); }
+          linksOf(board, new Set(id === root ? [...board.cards, ...board.usedBy, ...board.uses].map((card) => card.id) : board.cards.map((card) => card.id)));
+          for (const card of kids) walk(card.id);
+        }
+      };
+      if (top) { placed.add(root); out.push({ ...node(top, ''), id: root }); walk(root); }
+      const info = summary.info as GraphSummary['info'] & { createdAt?: { seconds?: bigint } };
+      const graph = summary as GraphSummary & { tour?: PageInput['tour']; screens?: PageInput['screens']; findings?: PageInput['findings'] };
+      return {
+        title: String(info.title ?? ''), summary: String(info.summary ?? ''), revision: info.revision,
+        createdAt: info.createdAt?.seconds ? Number(info.createdAt.seconds) * 1000 : undefined, nodes: out, links,
+        tour: graph.tour ?? [], flows: summary.flows, screens: graph.screens ?? [], changes: summary.recentChanges,
+        findings: (graph.findings ?? []).filter((finding) => !finding.dismissed),
+      };
     },
     export(format) {
       const encode = (value: string) => new TextEncoder().encode(value);

@@ -212,14 +212,19 @@ export async function architectureChat(scope: SessionScope, repositoryId: string
   return chats.find((chat) => chat.id === chatId) ?? chats[0];
 }
 
+/** What an exported page holds besides the map, the search and the tour. */
+export interface ExportContents { flows: boolean; notes: boolean; recentWork: boolean; health: boolean }
+
 /** One exported graph as a file. */
 export interface ExportedFile { fileName: string; mediaType: string; parts: Uint8Array[] }
 
 /** Reads the whole export stream. The first part names the file. */
-export async function exportArchitecture(scope: SessionScope, graphId: string, format: ArchitectureExportFormat, signal?: AbortSignal): Promise<ExportedFile> {
+export async function exportArchitecture(
+  scope: SessionScope, graphId: string, format: ArchitectureExportFormat, signal?: AbortSignal, contents?: ExportContents,
+): Promise<ExportedFile> {
   const file: ExportedFile = { fileName: '', mediaType: '', parts: [] };
   const options: CallOptions = { signal: signal ? AbortSignal.any([scope.signal, signal]) : scope.signal };
-  for await (const part of scope.clients.architecture.exportArchitecture({ graphId, format }, options)) {
+  for await (const part of scope.clients.architecture.exportArchitecture({ graphId, format, ...(contents && { contents }) }, options)) {
     if (!file.fileName && part.fileName) file.fileName = part.fileName;
     if (!file.mediaType && part.mediaType) file.mediaType = part.mediaType;
     if (part.data.length) file.parts.push(part.data);

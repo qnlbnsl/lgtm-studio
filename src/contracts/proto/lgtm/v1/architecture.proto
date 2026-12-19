@@ -1052,11 +1052,31 @@ enum ArchitectureExportFormat {
   ARCHITECTURE_EXPORT_FORMAT_JSON = 1;
   // The areas, flows and findings as one Markdown document.
   ARCHITECTURE_EXPORT_FORMAT_MARKDOWN = 2;
+  // One self-contained page that opens in any browser without a network. It shows the system
+  // view, the boards inside each area, search over labels and summaries, and the tour. It holds
+  // repository-relative paths, and never a client name, a checkout path, the line text of a source
+  // file, or a file that the scan treats as private.
+  ARCHITECTURE_EXPORT_FORMAT_HTML = 3;
+}
+
+// ArchitectureExportContents names what an exported page holds besides the areas, the search and
+// the tour. Only the HTML format reads it. A part without data stays out even when it is chosen.
+message ArchitectureExportContents {
+  // The flows and the walkthroughs of the screens.
+  bool flows = 1;
+  // The notes that people wrote on items.
+  bool notes = 2;
+  // The files that changed in recent commits.
+  bool recent_work = 3;
+  // The open health findings.
+  bool health = 4;
 }
 
 message ExportArchitectureRequest {
   string graph_id = 1;
   ArchitectureExportFormat format = 2;
+  // What a page holds. Absent means none of the optional parts.
+  ArchitectureExportContents contents = 3;
 }
 
 // ExportArchitectureResponse is one part of the file. The first part names the file.

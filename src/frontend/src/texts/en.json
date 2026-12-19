@@ -7334,5 +7334,15 @@
   "architecture.board.item.technical": "In developer terms:",
   "architecture.export.agents_hint": "With map_find, map_show and map_path, from the newest saved map",
   "architecture.export.markdown": "Markdown",
-  "architecture.export.markdown_hint": "The parts, flows and findings, for reading"
+  "architecture.export.markdown_hint": "The parts, flows and findings, for reading",
+  "architecture.export.page": "Page for any browser",
+  "architecture.export.page_hint": "One file that opens offline, with search, flows and the tour",
+  "architecture.export.page_title": "Export a page for any browser",
+  "architecture.export.page_parts": "What the page holds besides the map, the search and the tour",
+  "architecture.export.page_flows": "Flows and screen walkthroughs",
+  "architecture.export.page_notes": "Notes of people",
+  "architecture.export.page_recent": "Recent work",
+  "architecture.export.page_health": "Health findings",
+  "architecture.export.page_cancel": "Cancel",
+  "architecture.export.page_action": "Export page"
 }

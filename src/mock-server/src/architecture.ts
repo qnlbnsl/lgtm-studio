@@ -23,15 +23,17 @@
 // The switches for tests are the members of `control`. A spec holds the module in its own process
 // and calls them. serve.ts also offers them at the address /architecture-control for a person.
 //
-// This file uses no file, no network and no Node API.
+// This file uses no file, no network and no Node API. Only the export of a page loads
+// architecture-page.ts, which reads the viewer of the real server from its folder.
 import { timestampFromMs } from '@bufbuild/protobuf/wkt';
 import { Code, ConnectError, type ConnectRouter, type HandlerContext } from '@connectrpc/connect';
 import {
   ArchitectureAnalysis as Analysis, ArchitectureCorrectionKind as CorrectionKind, ArchitectureFailureKind as FailureKind, ArchitectureItemKind as Kind, ArchitectureJobStage as Stage, ArchitectureJobState as JobState,
-  ArchitectureService, type ArchitectureCorrection,
+  ArchitectureExportFormat, ArchitectureService, type ArchitectureCorrection,
 } from '@lgtm/api/architecture';
 import { fixtureGraph, type GraphFixture } from './architecture-fixture.ts';
 import { buildGraph, MAX_FOCUSED_CARDS, type Correction, type GraphInfo, type GraphModel, type GraphReader } from './architecture-graph.ts';
+import { pageData } from './architecture-page-data.ts';
 import { fieldnotesModel } from './architecture-sample.ts';
 
 type Time = ReturnType<typeof timestampFromMs>;
@@ -560,7 +562,14 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         needSession(ctx);
         note('ExportArchitecture', graphs.get(req.graphId)?.repo.id ?? '');
         if (!req.format) throw new ConnectError('Choose the form of the file.', Code.InvalidArgument);
-        const file = graphOf(req.graphId).export(req.format);
+        const graph = graphOf(req.graphId);
+        let file = req.format === ArchitectureExportFormat.HTML ? undefined : graph.export(req.format);
+        if (!file) {
+          // The page needs the viewer files of the real server, which only a module with Node reads.
+          const { renderPage } = await import('./architecture-page.ts');
+          const name = (graph.info().title || 'architecture').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'architecture';
+          file = { fileName: `${name}-architecture.html`, mediaType: 'text/html; charset=utf-8', data: renderPage(pageData(graph.pageInput(), req.contents)) };
+        }
         const part = 64 * 1024;
         for (let at = 0; at === 0 || at < file.data.length; at += part) {
           yield at === 0 ? { data: file.data.slice(0, part), fileName: file.fileName, mediaType: file.mediaType } : { data: file.data.slice(at, at + part) };

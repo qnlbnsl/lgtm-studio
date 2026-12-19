@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{{.Policy}}">
+<meta name="referrer" content="no-referrer">
+<title>{{.Title}}</title>
+<style>{{.Style}}</style>
+</head>
+<body>
+<div id="app"></div>
+<svg id="architecture-svg" hidden aria-hidden="true"></svg>
+<script type="application/json" id="architecture-data">{{.Data}}</script>
+<script>{{.Script}}</script>
+</body>
+</html>

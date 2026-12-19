@@ -532,7 +532,7 @@ func TestLookupPagesALongAnswer(t *testing.T) {
 
 func TestExportsAreCompleteAndHoldNoFileContent(t *testing.T) {
 	g := shopGraph(t, &lgtmv1.ArchitectureCorrection{Id: "note", Kind: correctNote, ItemId: "a:web", Text: "A note of a person."})
-	name, media, data, err := g.Export(lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_JSON)
+	name, media, data, err := g.Export(lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_JSON, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -628,7 +628,7 @@ func TestExportsAreCompleteAndHoldNoFileContent(t *testing.T) {
 		t.Errorf("the export has %d lines for %d items and %d links", lines, len(doc.Items), len(doc.Links))
 	}
 
-	name, media, text, err := g.Export(lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_MARKDOWN)
+	name, media, text, err := g.Export(lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_MARKDOWN, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -656,7 +656,7 @@ func TestExportsAreCompleteAndHoldNoFileContent(t *testing.T) {
 			t.Errorf("an export holds the hash of a file")
 		}
 	}
-	if _, _, _, err := g.Export(lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_UNSPECIFIED); err == nil {
+	if _, _, _, err := g.Export(lgtmv1.ArchitectureExportFormat_ARCHITECTURE_EXPORT_FORMAT_UNSPECIFIED, nil); err == nil {
 		t.Errorf("an export without a format succeeded")
 	}
 }
