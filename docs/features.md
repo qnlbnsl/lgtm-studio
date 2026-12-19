@@ -3743,3 +3743,13 @@ The [browser proposal and import findings](research/2026-12-19-import-browser.md
 On 2026-12-19, the shared browser gained computed style checks for live and saved pages.
 Each check can name one element, up to 16 properties, a light or dark preference and up to four root data attributes.
 The import lead can direct teams to verify their own running pages before recording any screens.
+
+## Workflow approval on the Actions page
+
+On 2026-12-19, the owner chose a new Actions page that lists the workflows beside the open workflow.
+The page shows a workflow's file in colour, with Approve, Approve all and Run beside it.
+These ideas would behave the same way in every deployment mode, because the server keeps every approval.
+
+- **The import agent approves the imported workflows** (idea, 2026-12-19). The agent that imports a repository should read its workflows and approve them, because the owner trusts the workflows of their own repository. A workflow that errors later goes to an agent that finds the cause.
+- **Other continuous integration providers** (idea, 2026-12-19). Studio runs workflows in the GitHub Actions format today. Studio should run the files of other providers, or translate them into that format.
+- **Colours for workflow expressions** (idea, 2026-12-19). The file view could give each `${{ }}` expression its own colour. The bundled CodeMirror build does not export the decoration parts that this needs, so the bundle must be rebuilt first.

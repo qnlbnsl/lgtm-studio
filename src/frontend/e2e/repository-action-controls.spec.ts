@@ -107,12 +107,16 @@ test('The owner stops running and queued runs', async ({ page, calls }) => {
 });
 
 test('The run menu shows only workflows that can run here', async ({ page, calls }) => {
-  await expect(page.getByText('Not run here: jobs.deploy.environment')).toBeVisible();
   await page.getByRole('button', { name: 'Run an action' }).click();
   await expect(page.getByRole('menuitem', { name: /Cloud deployment/ })).toHaveCount(0);
   await page.getByRole('menuitem', { name: /^Check/ }).click();
   await expect(page).toHaveURL(/\/actions\?run=new-run$/);
   expect(calls.started.map(({ path }) => path)).toEqual([sampleCheckPath]);
+  // A workflow with parts the machine cannot run says which, and cannot start.
+  await page.getByRole('complementary', { name: 'Workflows' }).getByRole('button', { name: /^Cloud deployment/ }).click();
+  const pane = page.getByRole('region', { name: 'Cloud deployment', exact: true });
+  await expect(pane.getByText('Not run here: jobs.deploy.environment')).toBeVisible();
+  await expect(pane.getByRole('button', { name: 'Run', exact: true })).toBeDisabled();
 });
 
 test('The owner fills dispatch inputs before a workflow starts', async ({ page, calls }) => {
@@ -155,25 +159,40 @@ test('The owner fills dispatch inputs before a workflow starts', async ({ page, 
   });
 });
 
-test('The owner reviews the full workflow and can withdraw approval', async ({ page, calls }) => {
+test('The owner reads a waiting workflow, approves it, runs it and can withdraw approval', async ({ page, calls }) => {
   const menu = page.getByRole('button', { name: 'Run an action' });
   const candidate = page.getByRole('menuitem', { name: /^Review candidate/ });
-  const entry = page.locator('.ac-def').filter({ hasText: 'Review candidate' });
+  const workflows = page.getByRole('complementary', { name: 'Workflows' });
+  const waiting = workflows.getByRole('list', { name: 'Waiting for approval' });
   await menu.click();
   await expect(candidate).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await entry.getByRole('button', { name: 'Review workflow' }).click();
-  const review = page.getByRole('dialog', { name: 'Review workflow' });
-  await expect(review).toContainText('Last line of the full workflow');
-  await review.getByRole('button', { name: 'Approve workflow' }).click();
-  const withdraw = entry.getByRole('button', { name: 'Review approval' });
-  await expect(withdraw).toBeVisible();
-  await menu.click();
-  await candidate.click();
+  await expect(waiting.getByRole('button')).toHaveText([/^Review candidate/]);
+  await waiting.getByRole('button', { name: /^Review candidate/ }).click();
+  const pane = page.getByRole('region', { name: 'Review candidate', exact: true });
+  await expect(pane.getByRole('tab', { name: 'File', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(pane.getByRole('textbox')).toContainText('Last line of the full workflow');
+  await expect(pane).toContainText('use the repository’s push token');
+  const run = pane.getByRole('button', { name: 'Run', exact: true });
+  await expect(run).toBeDisabled();
+  await pane.getByRole('button', { name: 'Approve', exact: true }).click();
+  await expect(workflows.getByRole('list', { name: 'Approved' }).getByRole('button', { name: /^Review candidate/ })).toBeVisible();
+  await expect(waiting).toHaveCount(0);
+  await run.click();
   await expect.poll(() => calls.started[0]?.workflowSha256).toBe('b'.repeat(64));
-  await withdraw.click();
-  await review.getByRole('button', { name: 'Withdraw approval' }).click();
-  await expect(entry.getByRole('button', { name: 'Review workflow' })).toBeVisible();
-  await menu.click();
-  await expect(candidate).toHaveCount(0);
+  await expect(page).toHaveURL(/\/actions\?action=review&run=new-run$/);
+  await pane.getByRole('button', { name: 'Withdraw approval' }).click();
+  await page.getByRole('dialog', { name: 'Withdraw approval' }).getByRole('button', { name: 'Withdraw approval' }).click();
+  await expect(waiting.getByRole('button', { name: /^Review candidate/ })).toBeVisible();
+  await expect(run).toBeDisabled();
+});
+
+test('Approve all approves every waiting workflow at once', async ({ page, calls }) => {
+  expect(calls.started).toHaveLength(0);
+  const workflows = page.getByRole('complementary', { name: 'Workflows' });
+  await expect(workflows).toContainText('3 of 4 approved');
+  await workflows.getByRole('button', { name: 'Approve all' }).click();
+  await expect(workflows).toContainText('4 of 4 approved');
+  await expect(workflows.getByRole('button', { name: 'Approve all' })).toHaveCount(0);
+  await expect(workflows.getByRole('list', { name: 'Waiting for approval' })).toHaveCount(0);
 });

@@ -29,10 +29,11 @@ const leadRef = { place: { case: 'agentId', value: lead.id } } as const;
 const checkPath = '.github/workflows/check.yml';
 const fullPath = '.github/workflows/full-run.yml';
 const checkText = 'name: Check\non:\n  push:\n    branches-ignore: [main]\njobs:\n  check:\n    runs-on: self-hosted\n    steps:\n      - uses: actions/checkout@v4\n      - run: pnpm test\n';
+const fullText = 'name: Full run\non:\n  pull_request:\n    branches: [main]\njobs:\n  tests:\n    steps:\n      - name: Run the full suite\n        run: pnpm check\n';
 const actionFiles = [
   { path: checkPath, approved: true, workflowSha256: 'a'.repeat(64), name: 'Check', triggerLines: ['push:', '  branches-ignore: [main]'], unsupported: [],
     jobs: [{ id: 'check', name: 'Check', needs: [], steps: [{ name: 'Check out', uses: 'actions/checkout@v4', supported: true }, { name: 'Run the tests', run: 'pnpm test', supported: true }] }] },
-  { path: fullPath, name: 'Full run', triggerLines: ['pull_request:', '  branches: [main]'], unsupported: ['services'],
+  { path: fullPath, approved: true, workflowSha256: 'c'.repeat(64), name: 'Full run', triggerLines: ['pull_request:', '  branches: [main]'], unsupported: ['services'],
     jobs: [
       { id: 'tests', name: 'Tests', needs: [], steps: [{ name: 'Run the full suite', run: 'pnpm check', supported: true }] },
       { id: 'database', name: 'Database', needs: ['tests'], steps: [{ name: 'Migrate', run: 'pnpm migrate', supported: false }] },
@@ -147,7 +148,11 @@ function fixture() {
     });
 
     router.service(ActionService, {
-      listActions: (request, context) => { record('listActions', context, { projectId: request.projectId }); return { actions: actionFiles }; },
+      listActions: (request, context) => {
+        record('listActions', context, { projectId: request.projectId });
+        const text = request.reviewPath === checkPath ? checkText : request.reviewPath === fullPath ? fullText : '';
+        return { actions: actionFiles, reviewContent: new TextEncoder().encode(text) };
+      },
       runAction: (request, context) => {
         record('runAction', context, { projectId: request.projectId, path: request.path });
         const run: Run = {
@@ -223,34 +228,38 @@ actionsTest.beforeEach(({}, info) => {
   actionsTest.skip(info.project.name === 'phone', 'The phone draws the same view in one column; the desktop run covers the calls.');
 });
 
-const rail = (page: Page) => page.getByRole('complementary', { name: 'Actions', ...exact });
+const workflows = (page: Page) => page.getByRole('complementary', { name: 'Workflows', ...exact });
 const runList = (page: Page) => page.getByRole('list', { name: 'Runs', ...exact });
 const detail = (page: Page) => page.getByRole('region', { name: 'Run', ...exact });
 const mark = (page: Page) => page.getByRole('img', { name: 'The last full run failed', ...exact });
 
-actionsTest('Actions lists the action files, filters the runs by action, marks a failed full run and opens a file in Files', async ({ page, site }) => {
+actionsTest('Actions lists the workflows, shows the runs and the file of one, marks a failed full run and opens a file in Files', async ({ page, site }) => {
   await page.goto(`${site.origin}/#${root}/actions`);
-  await expect(rail(page).locator('.ac-def-name')).toHaveText(['Check', 'Full run']);
+  await expect(workflows(page).getByRole('list', { name: 'Approved', ...exact }).getByRole('button')).toHaveText([/^Check/, /^Full run/]);
+  await expect(workflows(page)).toContainText('2 of 2 approved');
   await expect(runList(page).getByRole('button')).toHaveCount(2);
   await expect(mark(page), 'The newest finished full run on the branch failed.').toBeVisible();
 
-  // The action's name shows its runs only, with its triggers, jobs and steps, and the keys that the machine does not run.
-  await rail(page).getByRole('button', { name: 'Full run', ...exact }).click();
+  // A workflow with runs opens on its runs, with the keys that the machine does not run.
+  await workflows(page).getByRole('button', { name: /^Full run/ }).click();
   await expect(page).toHaveURL(/actions\?action=full-run$/);
   await expect(runList(page).getByRole('button')).toHaveCount(1);
-  const outline = rail(page).getByLabel('Triggers, jobs and steps of Full run', exact);
-  await expect(outline).toContainText('pull_request:');
-  await expect(outline).toContainText('Run the full suite');
-  await expect(outline).toContainText('Migrate');
-  await expect(rail(page)).toContainText('Not run here: services');
+  const pane = page.getByRole('region', { name: 'Full run', ...exact });
+  await expect(pane.getByRole('tab', { name: /^Runs/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(pane).toContainText('Not run here: services');
   // The failed run shows its counts and its failed test.
   await expect(detail(page)).toContainText('40 passed');
   await expect(detail(page)).toContainText('1 failed');
   await expect(detail(page).getByLabel('Failed tests', exact)).toContainText('src/sum.test.ts · adds two numbers');
   await expect(detail(page).getByRole('link', { name: fullPath, ...exact })).toBeVisible();
+  // The File view shows the whole workflow.
+  await pane.getByRole('tab', { name: 'File', ...exact }).click();
+  await expect(page).toHaveURL(/actions\?action=full-run&tab=file$/);
+  await expect(pane.getByRole('textbox', { name: /full-run\.yml/ })).toContainText('Run the full suite');
 
-  // "Open in Files" opens the action's file in the project's checkout.
-  await rail(page).getByRole('link', { name: `Open ${checkPath}`, ...exact }).click();
+  // The file name opens the workflow in the project's checkout.
+  await workflows(page).getByRole('button', { name: /^Check/ }).click();
+  await page.getByRole('link', { name: `Open ${checkPath}`, ...exact }).click();
   await expect(page).toHaveURL(new RegExp(`/files\\?f=${encodeURIComponent(checkPath)}$`));
   await expect(page.getByRole('textbox', { name: /check\.yml/ })).toContainText('runs-on: self-hosted');
   expect(site.server.callsOf('listActions').map((c) => c.body)).toContainEqual({ projectId: 'ac-project' });

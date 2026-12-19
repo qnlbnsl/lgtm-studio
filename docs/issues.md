@@ -5889,3 +5889,16 @@ The model policy checks the selected recipients and preserves the original assig
 Chat links to the discussion by sender and keeps direct messages in full.
 
 The implementation is in `src/server/internal/board/posts.go` and `src/frontend/src/screens/chat.tsx`.
+
+## 2489. Twenty-one website browser checks fail on dev
+
+Found on 2026-12-19.
+The checks fail on `dev` at the merge of pull request 179 at desktop and phone width.
+Each failing check failed the same way on that clean checkout and on the Actions page branch.
+Several thread checks fail because a locator for a tool's output now matches two `pre` elements.
+The Stall watch check reads 10 where it expects the saved value 15.
+The other failing checks cover agent views, settings, interactive mode, lost agents and the stage-two sprint page.
+
+The failing specs are in `src/frontend/e2e/`: `thread-text`, `sprint-six-thread`, `thread-one-component`, `agent-views`, `workflow-editor`, `settings`, `mock-lines`, `interactive-mode`, `sprint-nine-lost-agents` and `stage-two-leftovers`.
+=======
+>>>>>>> origin/dev
