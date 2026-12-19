@@ -202,6 +202,7 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 		WithFollower(follower).WithWatchShutdown(ctx).WithLink(state).WithCommands(state)
 	stream := link.NewStreamingService(ctx, db, tokens, registry, state, hub, key, link.Options{Commands: state})
 	calls := machinecalls.NewHub(machinecalls.Limits{})
+	tools.SetMockups(mockups.New(mockups.Options{Store: db, Machines: calls}).CallTool)
 	stream.SetServe(func(ctx context.Context, machineID, streamID string, stream link.ServeStream) error {
 		return calls.ServeForLink(ctx, machineID, streamID, stream, hub.Wake)
 	})

@@ -237,6 +237,42 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 			if saved.Msg.GetSetReadUp() == nil {
 				t.Fatal(saved.Msg)
 			}
+			// Direct imports have a linked folder but no repository agent.
+			// Resolve the commit there even when the lead runs in a worktree.
+			design := &linkv1.RecordDesignRequest{Commit: head, File: "design/lgtm.fig"}
+			register := connect.NewRequest(&linkv1.CallToolRequest{AgentId: lead.AgentId, StartId: command.Id, RunId: machine.RunID, CallId: projectTestID(t), Tool: &linkv1.CallToolRequest_RecordDesign{RecordDesign: design}})
+			register.Header().Set("Lgtm-Link-Token", peer.token)
+			done := storetest.Start(t, func() error {
+				reply, err := f.link.CallTool(ctx, register)
+				if err == nil && reply.Msg.GetRecordDesign().GetRevision() != 1 {
+					t.Errorf("unexpected design response: %v", reply.Msg)
+				}
+				return err
+			})
+			incoming := storetest.Start(t, func() *linkv1.MachineCall { frame, _ := calls.Receive(); return frame.GetCall() })
+			select {
+			case <-done.Done():
+				t.Fatalf("record_design ended before checking the file: %v", done.Result())
+			case <-incoming.Done():
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			call := incoming.Wait(t)
+			if call.GetCheckoutPath() != folder || call.GetResolveObjects().GetCommit() != head || !slices.Equal(call.GetResolveObjects().GetPaths(), []string{design.File}) {
+				t.Fatalf("unexpected design lookup: %v", call)
+			}
+			result := &linkv1.CallReply{CallId: call.GetCallId(), Result: &linkv1.CallReply_ResolveObjects{ResolveObjects: &linkv1.ResolvedObjects{Objects: []string{head}}}}
+			sqliteCheck(t, calls.Send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Reply{Reply: result}}))
+			sqliteCheck(t, done.Wait(t))
+			read := connect.NewRequest(&linkv1.CallToolRequest{AgentId: lead.AgentId, StartId: command.Id, RunId: machine.RunID, CallId: projectTestID(t), Tool: &linkv1.CallToolRequest_ReadDesignRecord{ReadDesignRecord: &linkv1.ReadDesignRecordRequest{Kind: "design"}}})
+			read.Header().Set("Lgtm-Link-Token", peer.token)
+			page, err := f.link.CallTool(ctx, read)
+			sqliteCheck(t, err)
+			record := page.Msg.GetReadDesignRecord()
+			var file webv1.DesignFile
+			if record.GetRevision() != 1 || protojson.Unmarshal([]byte(record.GetFragment()), &file) != nil || file.Path != design.File || file.Commit != head {
+				t.Fatalf("missing design record: %v", record)
+			}
 			const goal = "Add a book."
 			_, err = f.web.CreateProject(ctx, projectRequest(&webv1.CreateProjectRequest{ClientId: machine.ID, RepositoryId: repo.Id, Harness: "codex", Kind: webv1.ProjectKind_PROJECT_KIND_WORK, Goal: goal}, "after-import-summary"))
 			sqliteCheck(t, err)
