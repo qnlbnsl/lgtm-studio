@@ -1130,6 +1130,7 @@ message lgtm.link.v1.AddonFolder
 message lgtm.link.v1.AddonFolderReply
   1 size uint64
 message lgtm.link.v1.RepositoryScan
+  1 setup_only bool
 message lgtm.link.v1.CommitSetup
   1 head string
   2 summary string

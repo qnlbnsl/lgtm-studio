@@ -292,3 +292,9 @@ On 2026-12-17, the development amendment to link revision 4 added the optional T
 In every deployment mode, only the page holding input for the machine shell can replace or clear its current view.
 The assistant can read the latest page, subpage, project and repository identifiers and window size for up to 45 seconds.
 The older client can still run the shell without this tool.
+
+On 2026-12-18, the development amendment to link revision 4 added `setup_only` to `RepositoryScan` at field 1.
+In Personal and Connect, repository chat can check the committed setup without discovering source files or loading test definitions.
+An action still requests the full scan.
+An older client can ignore the request flag.
+A client that omits the setup read outcome must be updated before Studio can distinguish an absent file from an interrupted read.

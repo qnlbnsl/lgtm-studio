@@ -8169,7 +8169,9 @@ func (x *AddonFolderReply) GetSize() uint64 {
 
 // RepositoryScan reads the current checkout without running repository scripts.
 type RepositoryScan struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Omit source discovery and test definitions for the entry check.
+	SetupOnly     bool `protobuf:"varint,1,opt,name=setup_only,json=setupOnly,proto3" json:"setup_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -8202,6 +8204,13 @@ func (x *RepositoryScan) ProtoReflect() protoreflect.Message {
 // Deprecated: Use RepositoryScan.ProtoReflect.Descriptor instead.
 func (*RepositoryScan) Descriptor() ([]byte, []int) {
 	return file_lgtm_link_v1_serve_proto_rawDescGZIP(), []int{92}
+}
+
+func (x *RepositoryScan) GetSetupOnly() bool {
+	if x != nil {
+		return x.SetupOnly
+	}
+	return false
 }
 
 // CommitSetup is limited to the versioned Studio document.
@@ -8973,8 +8982,10 @@ const file_lgtm_link_v1_serve_proto_rawDesc = "" +
 	"\rtemplate_kind\x18\x02 \x01(\tR\ftemplateKind\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\"&\n" +
 	"\x10AddonFolderReply\x12\x12\n" +
-	"\x04size\x18\x01 \x01(\x04R\x04size\"\x10\n" +
-	"\x0eRepositoryScan\"\xc9\x01\n" +
+	"\x04size\x18\x01 \x01(\x04R\x04size\"/\n" +
+	"\x0eRepositoryScan\x12\x1d\n" +
+	"\n" +
+	"setup_only\x18\x01 \x01(\bR\tsetupOnly\"\xc9\x01\n" +
 	"\vCommitSetup\x12\x12\n" +
 	"\x04head\x18\x01 \x01(\tR\x04head\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x125\n" +

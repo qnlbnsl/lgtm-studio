@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	webv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/importscope"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/machinecalls"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
@@ -38,7 +39,10 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 	if branch == "" || inv.Branch != branch || !validCommit(inv.Head) || inv.Changed {
 		return "", "Commit the import on its own branch and leave the working tree clean.", nil
 	}
-	if inv.Invalid || (inv.Summary != "" && !validCommit(inv.Source)) {
+	if reason := importscope.SetupProblem(inv); reason != "" {
+		return "", reason, nil
+	}
+	if inv.Summary != "" && !validCommit(inv.Source) {
 		return "", "The committed .lgtm/studio.json is invalid. Preserve existing work and correct the setup on the import branch.", nil
 	}
 	design, err := selectDesign(ctx, tx, repo)
@@ -98,7 +102,7 @@ func (s *Service) CheckImport(ctx context.Context, tx *store.Tx, project string,
 			return "", "Studio could not commit .lgtm/studio.json. Check the client version, Git identity and import worktree before retrying.", nil
 		}
 		inv = scan()
-		if inv == nil || inv.Invalid || inv.Changed || inv.Head != commit || inv.Branch != branch || inv.Source != setup.Head || inv.Summary != summary {
+		if inv == nil || importscope.SetupProblem(inv) != "" || inv.Changed || inv.Head != commit || inv.Branch != branch || inv.Source != setup.Head || inv.Summary != summary {
 			return "", "Studio could not verify its setup commit. Check the import branch and retry.", nil
 		}
 	}

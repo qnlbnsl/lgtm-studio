@@ -1296,7 +1296,10 @@ message AddonFolderReply {
 }
 
 // RepositoryScan reads the current checkout without running repository scripts.
-message RepositoryScan {}
+message RepositoryScan {
+  // Omit source discovery and test definitions for the entry check.
+  bool setup_only = 1;
+}
 
 // CommitSetup is limited to the versioned Studio document.
 message CommitSetup {

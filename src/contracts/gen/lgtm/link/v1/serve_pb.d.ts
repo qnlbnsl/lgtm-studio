@@ -3835,6 +3835,12 @@ export declare const AddonFolderReplySchema: GenMessage<AddonFolderReply>;
  * @generated from message lgtm.link.v1.RepositoryScan
  */
 export declare type RepositoryScan = Message<"lgtm.link.v1.RepositoryScan"> & {
+  /**
+   * Omit source discovery and test definitions for the entry check.
+   *
+   * @generated from field: bool setup_only = 1;
+   */
+  setupOnly: boolean;
 };
 
 /**

@@ -5148,3 +5148,16 @@ Report whether the selected commit contains the setup independently of the sourc
 Distinguish confirmed absence, a valid setup, an unsupported version, invalid contents and an interrupted read.
 Test a missing file and an existing file with an unreadable Git object separately.
 Only confirmed absence can lead to a fresh import invitation.
+
+The first implementation on 2026-12-18 checks the committed tree separately from the source inventory.
+A missing Git object interrupts setup.
+The website offers a new survey only after a confirmed absence on a named branch.
+An older client must be updated before it can confirm the setup.
+The server rechecks the selected commit and the branch supplied by the website before applying a setup action.
+
+## 2389. The repository activity test expected the old lead label
+
+On 2026-12-18, the desktop and phone repository tests expected a single working lead.
+The fixture has a working lead and a working builder.
+The command center displays their combined count.
+The browser test now checks that exact count.

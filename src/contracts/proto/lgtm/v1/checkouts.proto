@@ -844,6 +844,17 @@ message ArchitectureComponent {
   repeated string dependencies = 5;
 }
 
+// The committed setup is checked separately from the bounded source scan.
+enum RepositorySetupRead {
+  REPOSITORY_SETUP_READ_UNSPECIFIED = 0;
+  REPOSITORY_SETUP_READ_MISSING = 1;
+  REPOSITORY_SETUP_READ_VALID = 2;
+  REPOSITORY_SETUP_READ_INVALID = 3;
+  REPOSITORY_SETUP_READ_UNSUPPORTED = 4;
+  REPOSITORY_SETUP_READ_UNREADABLE = 5;
+  REPOSITORY_SETUP_READ_NO_COMMIT = 6;
+}
+
 // A bounded, data-only view of the selected checkout.
 message RepositoryInventory {
   string head = 1;
@@ -863,6 +874,7 @@ message RepositoryInventory {
   repeated string screens = 15;
   // Only sent from the checkout to the server during test discovery.
   optional string test_definition = 16;
+  RepositorySetupRead setup_read = 17;
 }
 
 // Empty action scans. Register_tests, commit, restore and finish require an owner request key.
@@ -873,6 +885,9 @@ message RepositorySetupRequest {
   string summary = 4;
   string design = 5;
   repeated string screens = 6;
+  optional string expected_branch = 7;
+  // For the initial read in repository chat. Actions always rescan in full.
+  bool setup_only = 8;
 }
 
 // The state follows a repository across reconnects.
@@ -885,4 +900,7 @@ message RepositorySetupResponse {
   string machine_id = 6;
   string design = 7;
   repeated string screens = 8;
+  // The repository may already be importing through another checkout.
+  string active_import_project_id = 9;
+  bool proposal_open = 10;
 }

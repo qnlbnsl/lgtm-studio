@@ -2,11 +2,13 @@ package checkout
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	link "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
 func TestStudioImportRoundTrip(t *testing.T) {
@@ -42,8 +44,12 @@ func TestStudioImportRoundTrip(t *testing.T) {
 	}
 	run(t, f.workspace, "clone", "--no-local", f.main, "imported")
 	other := f.open(t, filepath.Join(f.workspace, "imported"))
+	entry, err := other.SetupInventory(ctx)
+	if err != nil || entry.Summary != req.Summary || entry.Head != saved.Commit || entry.SetupRead != web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID || entry.Files != 0 || len(entry.Components)+len(entry.Settings)+len(entry.Mockups) != 0 || entry.TestDefinition != nil {
+		t.Fatalf("setup-only scan: %v %v", entry, err)
+	}
 	got, err := other.RepositoryScan(ctx)
-	if err != nil || got.Summary != req.Summary || got.Source != inv.Head || len(got.Screens) != len(req.Screens) {
+	if err != nil || got.SetupRead != web.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID || got.Invalid || got.Summary != req.Summary || got.Source != inv.Head || len(got.Screens) != len(req.Screens) {
 		t.Fatalf("restore %v %v", got, err)
 	}
 }
@@ -108,5 +114,83 @@ func TestImportUsesCommittedTestDefinition(t *testing.T) {
 	}
 	if got := c.ImportTestDefinition(t.Context(), inv.Head); got == nil || *got != "committed" {
 		t.Fatalf("wrong test settings %v", got)
+	}
+}
+
+func TestCommittedSetupIgnoresIndex(t *testing.T) {
+	f := newFixture(t)
+	c := f.open(t, f.main)
+	file := filepath.Join(f.main, setupPath)
+	write(t, filepath.Join(f.main, ".lgtm", "tests.json"), "{}")
+	run(t, f.main, "add", ".lgtm")
+	run(t, f.main, "commit", "-m", "Test settings alone")
+	write(t, file, `{"version":2,"future":true}`)
+	run(t, f.main, "add", setupPath)
+	inv, err := c.RepositoryScan(t.Context())
+	if err != nil || inv.SetupRead != web.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING || inv.Invalid || !inv.Changed {
+		t.Fatalf("staged addition changed the setup read: %v %v", inv, err)
+	}
+	run(t, f.main, "commit", "-m", "Future version")
+	run(t, f.main, "rm", "--cached", setupPath)
+	inv, err = c.RepositoryScan(t.Context())
+	if err != nil || inv.SetupRead != web.RepositorySetupRead_REPOSITORY_SETUP_READ_UNSUPPORTED || !inv.Invalid || !inv.Changed {
+		t.Fatalf("staged deletion hid an unsupported version: %v %v", inv, err)
+	}
+}
+
+func TestUnreadableCommittedSetup(t *testing.T) {
+	f := newFixture(t)
+	c := f.open(t, f.main)
+	write(t, filepath.Join(f.main, setupPath), `{"version":1,"summary":"Saved","source":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`)
+	run(t, f.main, "add", setupPath)
+	run(t, f.main, "commit", "-m", "Save setup")
+	oid := run(t, f.main, "rev-parse", "HEAD:"+setupPath)
+	if err := os.Rename(filepath.Join(f.main, ".git", "objects", oid[:2], oid[2:]), filepath.Join(f.workspace, "unavailable")); err != nil {
+		t.Fatal(err)
+	}
+	inv, err := c.RepositoryScan(t.Context())
+	if err != nil || inv.SetupRead != web.RepositorySetupRead_REPOSITORY_SETUP_READ_UNREADABLE || !inv.Invalid || inv.Summary != "" {
+		t.Fatalf("missing object looked like a missing setup: %v %v", inv, err)
+	}
+}
+
+func TestSetupReadRejectsInvalidFiles(t *testing.T) {
+	for name, contents := range map[string]string{
+		"malformed": "{", "oversized": strings.Repeat(" ", 32769),
+		"unknown field": `{"version":1,"summary":"Saved","source":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","command":"no"}`,
+		"trailing":      `{"version":2} {}`, "link": "", "linked folder": "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			path := filepath.Join(f.main, setupPath)
+			if contents != "" {
+				write(t, path, contents)
+			} else {
+				if name == "linked folder" {
+					path = filepath.Dir(path)
+				}
+				if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink("README.md", path); err != nil {
+					t.Skipf("symlinks unavailable: %v", err)
+				}
+			}
+			run(t, f.main, "add", ".lgtm")
+			run(t, f.main, "commit", "-m", "Invalid setup")
+			inv, err := f.open(t, f.main).RepositoryScan(t.Context())
+			if err != nil || inv.SetupRead != web.RepositorySetupRead_REPOSITORY_SETUP_READ_INVALID || !inv.Invalid || inv.Summary != "" {
+				t.Fatalf("expected invalid setup: %v %v", inv, err)
+			}
+		})
+	}
+}
+
+func TestUnbornSetup(t *testing.T) {
+	f := newFixture(t)
+	run(t, f.main, "switch", "--orphan", "empty")
+	inv, err := f.open(t, f.main).RepositoryScan(t.Context())
+	if err != nil || inv.SetupRead != web.RepositorySetupRead_REPOSITORY_SETUP_READ_NO_COMMIT || !inv.Invalid {
+		t.Fatalf("expected no commit: %v %v", inv, err)
 	}
 }

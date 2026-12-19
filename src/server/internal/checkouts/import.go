@@ -38,7 +38,7 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		}
 	}
 	result, err := s.run(ctx, call{checkout: c}, func(call *link.MachineCall) {
-		call.Kind = &link.MachineCall_RepositoryScan{RepositoryScan: &link.RepositoryScan{}}
+		call.Kind = &link.MachineCall_RepositoryScan{RepositoryScan: &link.RepositoryScan{SetupOnly: m.Action == "" && m.SetupOnly}}
 	})
 	if err != nil {
 		return nil, err
@@ -54,18 +54,17 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 		return connect.NewResponse(out), nil
 	}
 	var repo, source string
-	var proposalOpen, activeProject bool
 	err = s.store.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
 		return q.QueryRow(ctx, `SELECT f.repository_id,coalesce(i.state,''),coalesce(i.commit_id,''),coalesce(i.folder_id,''),coalesce(u.body,''),coalesce(a.state,''),
  EXISTS(SELECT 1 FROM requests r WHERE r.id=i.proposal_id AND r.open),
- EXISTS(SELECT 1 FROM projects ip JOIN project_stages ps ON ps.project_id=ip.id
+ coalesce((SELECT CAST(ip.id AS text) FROM projects ip JOIN project_stages ps ON ps.project_id=ip.id
   WHERE ip.repository_id=f.repository_id AND ip.import_request_id IS NOT NULL
-  AND NOT ip.deleted AND NOT ip.archived AND ps.phase_id NOT IN ('handover','delivery','publishing'))
+  AND NOT ip.deleted AND NOT ip.archived AND ps.phase_id NOT IN ('handover','delivery','publishing') ORDER BY ip.id LIMIT 1),'')
  FROM repository_folders f LEFT JOIN repository_imports i ON i.repository_id=f.repository_id
  LEFT JOIN chat_read_ups u ON u.repository_id=f.repository_id
  LEFT JOIN projects p ON p.id=$2 AND p.repository_id=f.repository_id
  LEFT JOIN agents a ON a.id=p.lead_agent_id
- WHERE f.id=$1 AND f.machine_id=$3 AND f.resolved_path=$4`, folder, c.projectID, c.machineID, c.path).Scan(&repo, &out.State, &out.Commit, &source, &out.Summary, &out.AgentState, &proposalOpen, &activeProject)
+ WHERE f.id=$1 AND f.machine_id=$3 AND f.resolved_path=$4`, folder, c.projectID, c.machineID, c.path).Scan(&repo, &out.State, &out.Commit, &source, &out.Summary, &out.AgentState, &out.ProposalOpen, &out.ActiveImportProjectId)
 	})
 	if err != nil {
 		return nil, publicerr.OrUnreachable(err)
@@ -73,13 +72,19 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	if m.Action == "" {
 		return connect.NewResponse(out), nil
 	}
-	if inv.Head != m.Head || inv.Invalid || source != "" && source != folder || out.AgentState == "starting" || out.AgentState == "working" {
+	if problem := importscope.SetupProblem(inv); problem != "" {
+		return nil, refuse(connect.CodeFailedPrecondition, problem)
+	}
+	if inv.Head != m.Head || m.ExpectedBranch != nil && inv.Branch != m.GetExpectedBranch() {
+		return nil, refuse(connect.CodeFailedPrecondition, "The checkout changed. Refresh the setup check.")
+	}
+	if source != "" && source != folder || out.AgentState == "starting" || out.AgentState == "working" {
 		return nil, refuse(connect.CodeFailedPrecondition, "Wait for the import to stop, then refresh the original checkout.")
 	}
-	if activeProject {
+	if out.ActiveImportProjectId != "" {
 		return nil, refuse(connect.CodeFailedPrecondition, "Finish the active import project before changing the repository setup.")
 	}
-	if proposalOpen {
+	if out.ProposalOpen {
 		return nil, refuse(connect.CodeFailedPrecondition, "Answer the import proposal before saving the setup.")
 	}
 	prior := out.State
@@ -87,6 +92,10 @@ func (s *fileService) RepositorySetup(ctx context.Context, req *connect.Request[
 	// configuration has been written. The owner may still save one later.
 	unsaved := prior == "importing" || prior == "ready" && out.Commit == ""
 	switch m.Action {
+	case "register_tests":
+		if inv.Summary != "" || out.Commit != "" || inv.Branch == "" {
+			return nil, refuse(connect.CodeFailedPrecondition, "The setup or branch changed. Refresh the checkout before starting an import.")
+		}
 	case "commit":
 		if !unsaved || inv.Summary != "" || c.projectID == "" {
 			return nil, readOnly()

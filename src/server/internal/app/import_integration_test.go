@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
@@ -146,6 +147,26 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		}
 		head, commit := strings.Repeat("a", 40), strings.Repeat("b", 40)
 		files := lgtmv1connect.NewFileServiceClient(owner, f.cfg.PublicURL)
+		// A different branch can have the same commit. Do not apply a
+		// previous invitation to it, even if a caller asks for a short scan.
+		stale := storetest.Start(t, func() error {
+			_, err := files.RepositorySetup(ctx, projectRequest(&webv1.RepositorySetupRequest{
+				Checkout: &webv1.CheckoutRef{Place: &webv1.CheckoutRef_FolderId{FolderId: repo.Folders[0].Id}},
+				Head:     head, Action: "register_tests", ExpectedBranch: proto.String("main"), SetupOnly: true,
+			}, "stale-import-branch"))
+			return err
+		})
+		frame, err := calls.Receive()
+		if err != nil || frame.GetCall().GetRepositoryScan() == nil || frame.GetCall().GetRepositoryScan().GetSetupOnly() {
+			t.Fatalf("expected a full rescan before a write, got %v %v", frame, err)
+		}
+		staleReply := &linkv1.CallReply{CallId: frame.GetCall().GetCallId(), Result: &linkv1.CallReply_RepositoryScan{
+			RepositoryScan: &webv1.RepositoryInventory{Head: head, Branch: "other", SetupRead: webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING},
+		}}
+		sqliteCheck(t, calls.Send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Reply{Reply: staleReply}}))
+		if err := stale.Wait(t); connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "checkout changed") {
+			t.Fatalf("stale invitation: %v", err)
+		}
 		var setup *webv1.RepositorySetupResponse
 		save := storetest.Start(t, func() error {
 			reply, err := files.RepositorySetup(ctx, projectRequest(&webv1.RepositorySetupRequest{
@@ -169,7 +190,7 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 			call := incoming.Wait(t)
 			result := &linkv1.CallReply{CallId: call.GetCallId()}
 			if step == 0 && call.GetRepositoryScan() != nil {
-				result.Result = &linkv1.CallReply_RepositoryScan{RepositoryScan: &webv1.RepositoryInventory{Head: head}}
+				result.Result = &linkv1.CallReply_RepositoryScan{RepositoryScan: &webv1.RepositoryInventory{Head: head, SetupRead: webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}}
 			} else if step == 1 && call.GetCommitSetup().GetHead() == head && call.GetCommitSetup().GetSummary() == "Portable summary." {
 				result.Result = &linkv1.CallReply_CommitSetup{CommitSetup: &linkv1.GitCommitReply{Commit: commit}}
 			} else {
@@ -395,8 +416,9 @@ func (m *importObjects) Call(_ context.Context, _ string, req machinecalls.Reque
 		return machinecalls.Result{Reply: &linkv1.CallReply{Result: &linkv1.CallReply_CommitSetup{CommitSetup: &linkv1.GitCommitReply{Commit: after}}}}, nil
 	}
 	if req.Call.GetRepositoryScan() != nil {
-		inv := &webv1.RepositoryInventory{Branch: "import", Head: before}
+		inv := &webv1.RepositoryInventory{Branch: "import", Head: before, SetupRead: webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}
 		if m.setup != nil {
+			inv.SetupRead = webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID
 			inv.Head, inv.Source, inv.Summary, inv.Design = after, m.setup.Head, m.setup.Summary, m.setup.Design
 			if m.badScan {
 				inv.Design = "wrong.fig"

@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'preact/hooks';
+import { href } from '../lib';
+import { repositoryEntry } from './repository-entry';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { GitRemoteOperation, GitRemoteState, type RepositorySetupResponse } from '@lgtm/api/checkouts';
 import { actionOptions, requestKey } from '../server/agent-actions';
 import { filesOffered } from '../server/checkouts';
@@ -8,21 +10,22 @@ import type { Repo, State } from '../types';
 
 const ref = (value: string) => ({ place: { case: 'folderId' as const, value } });
 
-export function useInventory(folder: string) {
+export function useInventory(folder: string, setupOnly = false) {
   const [scope] = useState(captureSession);
   const [version, bump] = useState(0);
-  const [result, setResult] = useState<{ folder: string; data?: RepositorySetupResponse; error?: string }>();
+  const request = useMemo(() => ({ checkout: ref(folder), setupOnly }), [folder, setupOnly, version]);
+  const [result, setResult] = useState<{ request: typeof request; data?: RepositorySetupResponse; error?: string }>();
   const enabled = !!scope && !!folder && filesOffered();
   useEffect(() => {
     if (!enabled || !scope) return;
     const controller = new AbortController();
     const current = () => !controller.signal.aborted && scope.isCurrent();
-    scope.clients.files.repositorySetup({ checkout: ref(folder) }, { signal: controller.signal, timeoutMs: 30000 })
-      .then(data => { if (current()) setResult({ folder, data }); })
-      .catch(e => { if (current()) setResult({ folder, error: e.message || 'Scan failed.' }); });
+    scope.clients.files.repositorySetup(request, { signal: controller.signal, timeoutMs: 30000 })
+      .then(data => { if (current()) setResult({ request, data }); })
+      .catch(e => { if (current()) setResult({ request, error: e.message || 'Scan failed.' }); });
     return () => controller.abort();
-  }, [enabled, folder, scope, version]);
-  const response = result?.folder === folder ? result : undefined;
+  }, [enabled, request, scope]);
+  const response = enabled && result?.request === request ? result : undefined;
   return { scope, folder, data: response?.data, error: response?.error, loading: enabled && !response, refresh: () => bump(n => n + 1) };
 }
 
@@ -56,6 +59,12 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }:
   const [design, choose] = useState(inv?.design || '');
   const [screens, select] = useState(inv?.screens || []);
   if (!inv || !data) return error ? <p role="alert">{error} <button class="btn" type="button" onClick={refresh}>Retry scan</button></p> : null;
+  const entry = repositoryEntry(data);
+  if (entry.kind === 'active') return <a class="link" href={href(`/p/${entry.project}/status`)}>View active import</a>;
+  if (entry.kind === 'blocked') return <div>
+    <p role="alert">{entry.reason}</p>
+    <button type="button" class="btn" onClick={refresh}>Retry scan</button>
+  </div>;
   const ready = data.state === 'ready' && !!data.commit;
   const committed = data.state === 'committed';
   const running = ['starting', 'working', 'waiting'].includes(data.agentState);
@@ -75,7 +84,7 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }:
         }
         report('Push is still pending. Refresh to check the result.');
       } else {
-        await scope.clients.files.repositorySetup({ checkout, action, head: inv.head,
+        await scope.clients.files.repositorySetup({ checkout, action, head: inv.head, expectedBranch: inv.branch,
           ...(action === 'commit' && { summary, design, screens }) }, options);
       }
       refresh();
@@ -89,8 +98,7 @@ function ImportPanel({ scan: { scope, folder, data, error, refresh }, machine }:
     <p>{inv.files} source files · {inv.components.length} components · {inv.designs.length} {inv.designs.length === 1 ? 'design' : 'designs'} · {inv.mockups.length} possible screens</p>
     {!!inv.settings.length && <p>{inv.settings.join(' · ')}</p>}
     {machine && running && <p>Keep {machine} online until the import finishes.</p>}
-    {inv.invalid ? <p role="alert">The committed .lgtm/studio.json is invalid. Repair it and refresh.</p>
-      : ready ? <p style="white-space:pre-wrap">{data.summary}</p>
+    {ready ? <p style="white-space:pre-wrap">{data.summary}</p>
       : committed ? <>
         <p>Commit {data.commit.slice(0, 8)} contains the reviewed .lgtm/studio.json. Other machines can restore it once they pull the commit.</p>
         <div class="row wrap">

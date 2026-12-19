@@ -2290,6 +2290,11 @@ export declare type RepositoryInventory = Message<"lgtm.v1.RepositoryInventory">
    * @generated from field: optional string test_definition = 16;
    */
   testDefinition?: string | undefined;
+
+  /**
+   * @generated from field: lgtm.v1.RepositorySetupRead setup_read = 17;
+   */
+  setupRead: RepositorySetupRead;
 };
 
 /**
@@ -2333,6 +2338,18 @@ export declare type RepositorySetupRequest = Message<"lgtm.v1.RepositorySetupReq
    * @generated from field: repeated string screens = 6;
    */
   screens: string[];
+
+  /**
+   * @generated from field: optional string expected_branch = 7;
+   */
+  expectedBranch?: string | undefined;
+
+  /**
+   * For the initial read in repository chat. Actions always rescan in full.
+   *
+   * @generated from field: bool setup_only = 8;
+   */
+  setupOnly: boolean;
 };
 
 /**
@@ -2386,6 +2403,18 @@ export declare type RepositorySetupResponse = Message<"lgtm.v1.RepositorySetupRe
    * @generated from field: repeated string screens = 8;
    */
   screens: string[];
+
+  /**
+   * The repository may already be importing through another checkout.
+   *
+   * @generated from field: string active_import_project_id = 9;
+   */
+  activeImportProjectId: string;
+
+  /**
+   * @generated from field: bool proposal_open = 10;
+   */
+  proposalOpen: boolean;
 };
 
 /**
@@ -2848,6 +2877,53 @@ export enum ConflictChoice {
  * Describes the enum lgtm.v1.ConflictChoice.
  */
 export declare const ConflictChoiceSchema: GenEnum<ConflictChoice>;
+
+/**
+ * The committed setup is checked separately from the bounded source scan.
+ *
+ * @generated from enum lgtm.v1.RepositorySetupRead
+ */
+export enum RepositorySetupRead {
+  /**
+   * @generated from enum value: REPOSITORY_SETUP_READ_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: REPOSITORY_SETUP_READ_MISSING = 1;
+   */
+  MISSING = 1,
+
+  /**
+   * @generated from enum value: REPOSITORY_SETUP_READ_VALID = 2;
+   */
+  VALID = 2,
+
+  /**
+   * @generated from enum value: REPOSITORY_SETUP_READ_INVALID = 3;
+   */
+  INVALID = 3,
+
+  /**
+   * @generated from enum value: REPOSITORY_SETUP_READ_UNSUPPORTED = 4;
+   */
+  UNSUPPORTED = 4,
+
+  /**
+   * @generated from enum value: REPOSITORY_SETUP_READ_UNREADABLE = 5;
+   */
+  UNREADABLE = 5,
+
+  /**
+   * @generated from enum value: REPOSITORY_SETUP_READ_NO_COMMIT = 6;
+   */
+  NO_COMMIT = 6,
+}
+
+/**
+ * Describes the enum lgtm.v1.RepositorySetupRead.
+ */
+export declare const RepositorySetupReadSchema: GenEnum<RepositorySetupRead>;
 
 /**
  * FileService lists, reads and changes the files of a checkout through its machine. Every call
