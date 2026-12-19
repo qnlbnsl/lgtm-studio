@@ -56,6 +56,36 @@ The "Build this" button copies a request that names a planned part, its planned 
 
 A blueprint behaves the same in Personal and in Connect, and in all four topologies of [the deployment modes](../modes.md). In single node local mode (SNLM), the local client runs the agent and the local server keeps the versions. In multi node local mode (MNLM), single node remote mode (SNRM) and multi node remote mode (MNRM), the client of the chosen checkout runs the agent and the server keeps the versions. A blueprint stays readable while that client is offline, and a new version needs the client online.
 
+## Questions while the client of the checkout is offline
+
+This section records what the Floorplan parity work built on 2026-12-18, and a proposal of the same date. The proposal is not an owner decision.
+
+### What is built: a refusal that names the client
+
+The dedicated agent runs on the client that holds the checkout of the selected graph. The server grants `architecture_read_source` only to that client, because only that client holds the source. So an offline client cannot answer a question, and no other client answers in its place.
+
+A question while that client is offline is refused with one sentence that names the client by its current name, such as "The client Workbench is offline, so the Architecture agent cannot answer." A client without a name is called the client that holds the checkout. The refusal is a statement and holds no instruction. The server calls no client, so no source is read. No conversation starts, stops or receives the question, and the question stays in the field of the page. The saved graph stays readable, and a repository whose client is online is not affected. The refusal is written in `offlineQuestion` in `src/server/internal/architecture/ask.go`.
+
+The refusal is the same in every deployment mode. In single node local mode (SNLM), which Personal promises, the client and the server share one computer, so the client is offline only when its program is stopped. In multi node local mode (MNLM), single node remote mode (SNRM) and multi node remote mode (MNRM), which Connect covers, the client of the checkout can be offline while the server and the page run.
+
+### Proposal: an answer from the saved graph alone on another client
+
+Another online client could run the dedicated agent with the saved graph only. The agent would be the same global chat with the Architecture tool set, read-only and without a folder of any checkout. Its tools would read the saved graph through `architecture_overview`, `architecture_find`, `architecture_show`, `architecture_path` and `architecture_files`. The server would refuse `architecture_read_source`, `architecture_submit_plan` and `architecture_describe` in that conversation. The server, and not the agent, would add one statement to every answer of that conversation: "The source was not read, because the client Workbench is offline. This answer comes from the saved graph alone." Because the server writes that statement, no answer can leave it out.
+
+The proposal keeps the rules of Studio as follows:
+
+- **One analysis per repository.** A question starts no analysis, and the conversation cannot submit a plan or descriptions, so the graph does not change.
+- **Per-repository consent.** The dedicated agent never gets the map tools `map_find`, `map_show` and `map_path`, so the consent of the repository is not involved and does not change.
+- **Masking.** The tools read only the saved graph, which already holds no private file, no secret and no line of source. No file is read on either client.
+
+The proposal is not built, because it needs decisions of the owner:
+
+- A repository has one live conversation, and a start on another client ends the conversation on the offline client. The person would lose the context of that conversation, and it is open which conversation continues when the client of the checkout returns.
+- The person would choose the other client and an account on it. That client may run agents of other teams, and its account would pay for the answer.
+- The sandbox of a global chat has no folder of a checkout. A check on Linux and on macOS that the harness on the other client reads no file of a checkout that this client holds is still missing.
+
+The proposal would differ by deployment mode. In SNLM, the one client is the client of the checkout, so no other client exists, and the question stays refused. In MNLM and MNRM, another client may be online, and the proposal would apply there. In SNRM, the person has one client, so the question stays refused, as in SNLM.
+
 ## Deployment and verification
 
 In Personal mode the local client scans and the local server saves the graph. In Connect mode the selected remote client scans its own checkout. The server owns job state and graph history across browser reloads and client disconnects. Both modes work with any eligible Studio harness. No standalone Claude installation or external map service is required.

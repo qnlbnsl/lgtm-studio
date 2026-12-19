@@ -5405,3 +5405,15 @@ The two other columns, `import_options.test_preset` and `import_options.promoted
 The test expects a boolean of PostgreSQL to be the type `INT` on SQLite, and the SQLite migration declares `BOOLEAN`, so the test reports a difference of type.
 
 State: open. The fix belongs to the import work, and the bug was reported to its owner. The Architecture parity branch does not change these tables, so it leaves the test failing as it fails on `dev`.
+
+## 2435. A question to an offline client is not answered from the saved graph
+
+On 2026-12-18, the Floorplan parity work made a question to the Architecture agent refuse with the name of the client while the client of the checkout is offline.
+The dedicated agent runs on that client, and only that client may read the source, so no answer is given at all.
+Many questions could be answered from the saved graph alone, with a statement that the source was not read.
+The specification `docs/specs/2026-12-15-architecture-agent.md` holds a proposal of 2026-12-18 for that path, under "Questions while the client of the checkout is offline".
+The proposal runs the agent on another online client, with the tools of the saved graph only, and the server adds the statement to every answer.
+It needs decisions of the owner on the one live conversation of a repository, on the choice of the other client and its account, and a check of the sandbox on Linux and on macOS.
+The behaviour differs by mode: in single node local mode (SNLM) and single node remote mode (SNRM), no other client exists, so the question stays refused.
+
+State: open. It waits for the owner.
