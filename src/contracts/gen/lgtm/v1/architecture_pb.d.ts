@@ -1844,6 +1844,14 @@ export declare type ArchitectureCard = Message<"lgtm.v1.ArchitectureCard"> & {
    * @generated from field: string change_task_id = 24;
    */
   changeTaskId: string;
+
+  /**
+   * True for a package that the dedicated agent of its repository marked as an outside service.
+   * The label is then the plain name of the service. The server never infers it from a name.
+   *
+   * @generated from field: bool service = 25;
+   */
+  service: boolean;
 };
 
 /**

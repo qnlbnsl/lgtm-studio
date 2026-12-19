@@ -637,6 +637,12 @@ func pruneDescriptions(ctx context.Context, tx *store.Tx, repositoryID string, s
 		for _, ep := range scan.GetEndpoints() {
 			held["e:"+ep.GetId()] = true
 		}
+		// The marks of packages as outside services, for the packages that a scan still records.
+		for _, x := range scan.GetExternals() {
+			if x.GetKind() == "package" {
+				held["x:"+x.GetId()] = true
+			}
+		}
 	}
 	rows, err := tx.Query(ctx, `SELECT DISTINCT item FROM architecture_descriptions WHERE repository_id = $1`, repositoryID)
 	if err != nil {

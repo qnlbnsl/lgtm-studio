@@ -45,6 +45,9 @@ const (
 	flagSatellite
 	// flagExported marks a definition that other files can name.
 	flagExported
+	// flagService marks a package that the dedicated agent marked as an outside service with
+	// architecture_describe. Its label is the plain name of the service.
+	flagService
 )
 
 // Who wrote the label and the summary of a node.

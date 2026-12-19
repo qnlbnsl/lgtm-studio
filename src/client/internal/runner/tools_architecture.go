@@ -318,7 +318,9 @@ func architectureToolDefinitions(str func(string) map[string]any,
 			"40 descriptions per call. The server checks and saves each one on its own, so sending an item again only "+
 			"replaces it. The answer lists the refused items with the reason, the progress, and the next items that still "+
 			"need a description, with the facts that the scan found for each. Call it with no descriptions to read the "+
-			"next items. Keep going until the answer says that nothing is missing.",
+			"next items. Keep going until the answer says that nothing is missing. A description whose item is a package "+
+			"that the scan recorded, such as x:npm:<name>, marks that package as an outside service with the name of the "+
+			"service. Mark a package only when the code calls a service of another company or system through it.",
 			map[string]any{
 				"descriptions": list(architectureDescribeBatch, record(map[string]any{
 					"item":    item,

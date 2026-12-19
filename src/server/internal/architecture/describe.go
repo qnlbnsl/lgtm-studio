@@ -143,12 +143,19 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 		place := fmt.Sprintf("descriptions[%d] (%s)", index+1, cleanSentence(d.GetItem(), 200))
 		target, ok := entry.reader.DescriptionTarget(d.GetItem())
 		if !ok {
-			refused = append(refused, place+": names no file or route of the graph. Use a path or an identifier that another tool returned.")
+			refused = append(refused, place+": names no file, route or package that the scan of this repository recorded. Use a path or an identifier that another tool returned.")
 			continue
 		}
 		label, summary := cleanSentence(d.GetLabel(), 120), cleanSentence(d.GetSummary(), 400)
 		technical := cleanSentence(d.GetTechnical(), 600)
-		reason := graph.CheckDescription(target, label, summary)
+		reason := ""
+		if target.Kind == "package" {
+			// A description of a package marks it as an outside service of this repository only.
+			reason = graph.CheckServiceMark(label, summary+" "+technical)
+		}
+		if reason == "" {
+			reason = graph.CheckDescription(target, label, summary)
+		}
 		if reason == "" {
 			reason = graph.CheckTechnical(summary, technical)
 		}
