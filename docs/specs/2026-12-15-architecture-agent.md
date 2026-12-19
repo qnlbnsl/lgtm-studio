@@ -24,6 +24,16 @@ Decision on 2026-12-18, from the Floorplan parity work. The owner can let the le
 
 A lead, an import lead, a team lead and a builder get three read-only tools: `map_find`, `map_show` and `map_path`. A test writer, a reviewer, a chat and the dedicated Architecture agent do not get them. The server resolves the repository from the caller's own project, never from the request.
 
+### When an agent is offered the map tools
+
+The restriction to leads and builders and the consent come from this specification of 2026-12-18. The parity work decided on 2026-12-19 that the offer of the tools also follows the consent (issue 2447).
+
+An agent's start lists the three tools only when a call would be answered at that moment. The agent must be a lead, a team lead or a builder. Its project must be a work project that is neither archived nor deleted, so the repository agent and the builders it starts in the repository's own project never list them. The consent of the repository must be on. One function of the Agents part, `MapToolsAtStart`, makes this decision for a new lead, an import lead, a new worker and a resume. It asks the Architecture part for the consent, so the Agents part reads none of the Architecture part's tables.
+
+A change of the consent reaches an agent when it next starts or resumes. A running session keeps the list of tools it started with. Each call is checked again against the current state, by `MapToolRepository` in the Agents part and by `MapLookup` in the Architecture part. So after the consent is turned off, a running agent still lists the tools, but each of its calls is refused with the sentence that the owner has not shared the map. After the consent is turned on, an agent that is already running gets the tools at its next start or resume.
+
+This behaviour is the same in Personal and in Connect, because the server decides the offer and checks each call.
+
 The tools answer only from the newest saved graph. They never read a running job's provisional graph or the graph that a question of the dedicated agent is about. They cannot read source, list files, start or refresh an analysis, or change the map. Each answer names the graph, its commit, how complete its analysis is, and whether the checkout has changed since. A map that is not a complete analysis asks the agent to verify a missing result against the source.
 
 The tools behave the same in Personal and in Connect. The server answers from the saved graph, so a lookup works while the client that holds the checkout is offline.

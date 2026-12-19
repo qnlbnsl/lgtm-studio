@@ -26949,3 +26949,23 @@ The job asks for notes until three cards carry one, or every candidate when fewe
 The notes never change the coverage (`TestNotesNeverChangeTheCoverage`).
 A refresh without the agent, or an import, writes no notes, so its changed cards show none, and the map still counts as complete (`TestAnImportNeverWaitsForNotes`).
 This difference from Floorplan stays, because Floorplan always runs with its agent.
+
+## 2447. A builder of a repository's own project lists the map tools, and every call is refused
+
+Found on 2026-12-19 by the independent regression review of the Floorplan parity work.
+`mapToolRole` in `src/server/internal/agents/workers.go` gives the map tools `map_find`, `map_show` and `map_path` to every lead, team lead and builder.
+`MapToolRepository` finds no map for an agent of a project whose kind is `repository`, so a builder started in the repository agent's project lists the three tools, and each call is refused.
+The tools also stay listed while the consent of the repository is off, and they refuse at the call.
+No data reaches the agent in either case, so the problem is the wasted listing and the refused calls, not access.
+A fix decides the map tools at the start from the project and the consent, as the call does, and keeps the check at the call.
+The problem is the same in every mode, because the tools of an agent do not depend on the mode.
+
+State: fixed on 2026-12-19 on the branch `wip/map-tools-listing`.
+One function of the Agents part, `MapToolsAtStart`, now decides the map tools of a new lead, an import lead, a new worker and a resume.
+It offers them to a lead, a team lead or a builder of a work project that is neither archived nor deleted, and only while the consent of the repository is on, which it asks the Architecture part through `MapForAgents`.
+The checks at each call are unchanged, so a running agent keeps the tools it started with, and its calls are refused once the consent is taken back.
+`TestMapToolsAtStartFollowTheProjectAndTheConsent` checks the decision against the call check on SQLite and PostgreSQL.
+`TestMapToolsOfAWorkerFollowTheProjectAndTheConsent` and `TestMapToolsOfAResumeFollowTheConsentAtTheResume` check new workers, the builder of the repository agent, and resumes after the consent changed.
+`TestNewLeadsListTheMapToolsByTheProjectAndTheConsent`, `TestSQLiteImportProject`, `TestSQLiteDirectImport` and `TestCreateProjectStartsTheLeadWithTheMapToolsOfTheAgentsDecision` check new leads, the repository agent and import leads.
+`TestTakingTheConsentBackRefusesTheCallsOfARunningSession` checks on SQLite and PostgreSQL that a running builder's call is refused after the consent is taken back.
+The hint of the Export menu item now states that a change reaches agents that start or resume after it, and that a running agent's calls follow the current setting.
