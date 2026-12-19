@@ -1,26 +1,32 @@
 package graph
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
 // pageOf builds the shop with a person's note, uncommitted files and a stated checkout path, and
-// exports it as a page with the chosen parts.
-func pageOf(t *testing.T, contents *lgtmv1.ArchitectureExportContents) (string, pageData) {
+// exports it as a page with the chosen parts. A change may adjust the scan and the plan first.
+func pageOf(t *testing.T, contents *lgtmv1.ArchitectureExportContents, changes ...func(*linkv1.ArchitectureScan, *lgtmv1.ArchitecturePlan)) (string, pageData) {
 	t.Helper()
-	scan := shopScan()
+	scan, plan := shopScan(), shopPlan()
+	for _, change := range changes {
+		change(scan, plan)
+	}
 	// The scan reports uncommitted files, among them a private file and a path outside the checkout.
 	scan.Dirty = true
 	scan.DirtyPaths = []string{"server/orders/handler.go", ".env", "/home/someone/shop/notes.txt"}
 	g, err := Build(Input{
 		ID: "graph-1", RepositoryID: "repo-1", JobID: "job-1", CreatedAt: time.Date(2026, 12, 15, 11, 0, 0, 0, time.UTC),
-		Scan: scan, Plan: shopPlan(), AgentReviewed: true, ClientID: "client-1", ClientName: "laptop",
+		Scan: scan, Plan: plan, AgentReviewed: true, ClientID: "client-1", ClientName: "laptop",
 		Corrections: []*lgtmv1.ArchitectureCorrection{{Id: "note", Kind: correctNote, ItemId: "a:web", Text: "A note of a person."}},
 	})
 	if err != nil {
@@ -83,9 +89,6 @@ func TestAnExportedPageOpensOfflineAndKeepsPrivateThingsOut(t *testing.T) {
 	number := map[string]int{}
 	for i, it := range data.Items {
 		number[it.ID] = i
-		if it.Kind == "symbol" {
-			t.Errorf("the page holds the definition %s", it.ID)
-		}
 	}
 	for _, id := range []string{"sys", "a:web", "a:server.orders", "f:server/orders/handler.go", "e:http POST /orders", "t:table orders", "x:host:pay.example.com"} {
 		if _, ok := number[id]; !ok {
@@ -98,9 +101,14 @@ func TestAnExportedPageOpensOfflineAndKeepsPrivateThingsOut(t *testing.T) {
 	if ep := data.Items[number["e:http POST /orders"]]; ep.Method != "POST" || ep.Address != "/orders" {
 		t.Errorf("the endpoint has method %q and address %q", ep.Method, ep.Address)
 	}
+	// A connection ends at the file, or at a definition or an endpoint of it.
+	within := func(x any, file string) bool {
+		at := int(x.(float64))
+		return at == number[file] || data.Items[at].Parent == number[file]
+	}
 	var crosses bool
 	for _, l := range data.Links {
-		if int(l[0].(float64)) == number["f:web/src/api/client.ts"] && int(l[1].(float64)) == number["f:server/orders/handler.go"] && l[2] == "http" && l[4].(float64) == 1 {
+		if within(l[0], "f:web/src/api/client.ts") && within(l[1], "f:server/orders/handler.go") && l[2] == "http" && l[4].(float64) == 1 {
 			crosses = true
 		}
 	}
@@ -161,5 +169,105 @@ func TestAnExportedPageOpensOfflineAndKeepsPrivateThingsOut(t *testing.T) {
 	_, noFlows := pageOf(t, &lgtmv1.ArchitectureExportContents{Notes: true, RecentWork: true, Health: true})
 	if noFlows.Contents.Flows || len(noFlows.Flows) != 0 || !noFlows.Contents.Notes {
 		t.Errorf("a page without flows holds %+v", noFlows.Contents)
+	}
+}
+
+// The page carries what the controls of the board need: the definitions of each file, the kind of
+// a definition and of a store, and the sentences in developer terms. Its script is the viewer with
+// pan, zoom, filters, technical detail, definitions and a place kept in the fragment of the
+// address, and the policy of the page allows exactly that script to run. A definition of a private
+// file stays out with its file.
+func TestAnExportedPageCarriesTheControlsOfTheBoard(t *testing.T) {
+	technical := "Preact screens built with Vite that call the server over fetch with JSON."
+	page, data := pageOf(t, &lgtmv1.ArchitectureExportContents{Flows: true}, func(_ *linkv1.ArchitectureScan, plan *lgtmv1.ArchitecturePlan) {
+		for _, a := range plan.GetAreas() {
+			if a.GetId() == "web" {
+				a.Technical = technical
+			}
+		}
+	})
+	if data.Version != 2 {
+		t.Errorf("the page has version %d", data.Version)
+	}
+	number := map[string]int{}
+	for i, it := range data.Items {
+		number[it.ID] = i
+	}
+	file, ok := number["f:server/orders/handler.go"]
+	if !ok {
+		t.Fatalf("the page lacks the handler file")
+	}
+	var defs []string
+	for _, it := range data.Items {
+		if it.Kind != "symbol" {
+			continue
+		}
+		parent := data.Items[it.Parent]
+		if parent.Kind != "file" || parent.Path != it.Path {
+			t.Errorf("the definition %s stands under %s %q", it.ID, parent.Kind, parent.Path)
+		}
+		if it.Parent == file {
+			defs = append(defs, it.Label+" "+it.Detail)
+		}
+	}
+	if strings.Join(defs, ", ") != "PlaceOrder function, ListOrders function, Health function" {
+		t.Errorf("the definitions of the handler are %q", defs)
+	}
+	if def := data.Items[number["s:server/orders/handler.go#PlaceOrder"]]; def.Line != 10 || def.Summary != "Stores a new order and tells the worker." {
+		t.Errorf("the definition PlaceOrder is %+v", def)
+	}
+	if got := data.Items[number["a:web"]].Technical; got != technical {
+		t.Errorf("the technical sentence of the website is %q", got)
+	}
+	if got := data.Items[number["t:table orders"]].Detail; got != "table" {
+		t.Errorf("the kind of the orders table is %q", got)
+	}
+	// A call of a definition ends at the definition, so the board of its file shows the arrow.
+	var toDefinition bool
+	for _, l := range data.Links {
+		if data.Items[int(l[1].(float64))].ID == "s:server/orders/store.go#InsertOrder" && l[2] == "call" {
+			toDefinition = true
+		}
+	}
+	if !toDefinition {
+		t.Errorf("no call of the page ends at the definition InsertOrder")
+	}
+
+	// The policy allows the one script of the page by its hash, so the viewer runs and nothing else does.
+	script := page[strings.LastIndex(page, "<script>")+len("<script>") : strings.LastIndex(page, "</script>")]
+	sum := sha256.Sum256([]byte(script))
+	if !strings.Contains(page, "script-src &#39;sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"&#39;") {
+		t.Errorf("the policy does not allow the script of the page")
+	}
+	for _, control := range []string{"Zoom in", "Zoom out", "'Fit'", "Filters of the map", "Technical detail", "Kinds of link", "Cards by status",
+		"Definitions", "In developer terms:", "replaceState", "hashchange", "pointermove", "wheel"} {
+		if !strings.Contains(script, control) {
+			t.Errorf("the viewer lacks %q", control)
+		}
+	}
+	// No link to a file of the computer, and no element that loads or links anything.
+	for _, banned := range []string{"file:", "<a ", "<link", "<img", "<iframe", "import(", "localStorage"} {
+		if strings.Contains(page, banned) {
+			t.Errorf("the page holds %q", banned)
+		}
+	}
+
+	// A private file and its definitions stay out of the page.
+	private, hidden := pageOf(t, nil, func(scan *linkv1.ArchitectureScan, _ *lgtmv1.ArchitecturePlan) {
+		for _, f := range scan.GetFiles() {
+			if f.GetPath() == "server/orders/store.go" {
+				f.Category = linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_PRIVATE
+			}
+		}
+	})
+	for _, it := range hidden.Items {
+		if it.Path == "server/orders/store.go" {
+			t.Errorf("the page holds %s of a private file", it.ID)
+		}
+	}
+	for _, banned := range []string{"InsertOrder", "SelectOrders"} {
+		if strings.Contains(private, banned) {
+			t.Errorf("the page holds the definition %q of a private file", banned)
+		}
 	}
 }

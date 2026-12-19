@@ -560,7 +560,14 @@ test('a page for any browser opens offline, holds the chosen parts only, and nam
   for (const banned of ['http://', 'https://', 'src=', 'href=', '@import', clientName]) assert.ok(!all.html.includes(banned), banned);
   assert.match(all.html, /content="default-src &#39;none&#39;; script-src &#39;sha256-/);
   assert.equal(all.data.items[0].id, 'sys');
-  assert.ok(all.data.items.some((item: { id: string }) => item.id === 'a:web') && all.data.items.every((item: { k: string; f?: string }) => item.k !== 'symbol' && !item.f?.startsWith('/')));
+  type Item = { id: string; k: string; p: number; f?: string; d?: string; t?: string };
+  const items: Item[] = all.data.items;
+  assert.ok(items.some((item) => item.id === 'a:web') && items.every((item) => !item.f?.startsWith('/')));
+  // The definitions of a file stand under it with their kind, and the technical sentences are there for the switch.
+  const definitions = items.filter((item) => item.k === 'symbol');
+  assert.ok(definitions.length > 0 && definitions.every((item) => items[item.p]!.k === 'file' && items[item.p]!.f === item.f && !!item.d));
+  assert.ok(definitions.some((item) => item.id === 's:server/http/imports.go#handleApprove'));
+  assert.match(items.find((item) => item.id === 'a:web')!.t ?? '', /Preact/);
   assert.ok(all.data.links.length > 0 && all.data.tour.length > 0 && all.data.flows.length > 0);
   assert.deepEqual([all.data.contents.flows, all.data.contents.health], [true, true]);
   const none = await page();

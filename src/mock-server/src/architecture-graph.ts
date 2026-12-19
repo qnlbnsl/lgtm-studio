@@ -799,6 +799,7 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
         title, summary: model.summary, revision: meta.revision, createdAt: meta.createdAt,
         nodes: order.map((node) => ({
           id: node.id, kind: node.kind, parent: node.id === ROOT ? '' : node.parent, label: node.label, summary: node.summary, path: node.path, line: node.line,
+          technical: node.technical, detailKind: node.detailKind,
           method: node.method, address: node.address, status: statusOf(node), process: processLabel(node), files: node.files,
           notes: [...(node.notes ?? []), ...(notes.get(node.id) ?? [])],
         })),
