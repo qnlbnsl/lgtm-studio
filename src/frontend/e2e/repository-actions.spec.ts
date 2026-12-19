@@ -83,6 +83,7 @@ test('Repository Actions watches and starts repository runs and opens the workfl
     await page.getByRole('menuitem', { name: /Repository check/ }).click();
     await expect(page).toHaveURL(/\/actions\?run=new-repo-run$/);
     expect(calls).toEqual(expect.arrayContaining([['list', repositoryId, ''], ['watch', repositoryId, ''], ['run', repositoryId, '']]));
+    await page.getByRole('complementary', { name: 'Workflows' }).getByRole('button', { name: /^Repository check/ }).click();
     await page.getByRole('link', { name: 'Open ' + path }).click();
     await expect(page).toHaveURL(/\/files\?checkout=f%3Aa-folder&f=/);
     await expect.poll(() => opened).toContain(path);

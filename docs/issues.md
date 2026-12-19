@@ -5850,3 +5850,14 @@ Personal and Connect now end the prepared attempt and cancel its matching assign
 A start that already reached dispatch remains active.
 
 The implementation is in `src/server/internal/modelpolicy/attempt.go`.
+
+## 2486. Twenty-one website browser checks fail on dev
+
+Found on 2026-12-19.
+The checks fail on `dev` at the merge of pull request 179 at desktop and phone width.
+Each failing check failed the same way on that clean checkout and on the Actions page branch.
+Several thread checks fail because a locator for a tool's output now matches two `pre` elements.
+The Stall watch check reads 10 where it expects the saved value 15.
+The other failing checks cover agent views, settings, interactive mode, lost agents and the stage-two sprint page.
+
+The failing specs are in `src/frontend/e2e/`: `thread-text`, `sprint-six-thread`, `thread-one-component`, `agent-views`, `workflow-editor`, `settings`, `mock-lines`, `interactive-mode`, `sprint-nine-lost-agents` and `stage-two-leftovers`.

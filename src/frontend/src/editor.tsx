@@ -10,18 +10,26 @@ import {
 import { t as tx } from './texts';
 
 const colours = HighlightStyle.define([
-  { tag: [t.keyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword, t.operatorKeyword, t.modifier, t.self], color: 'var(--color-info)' },
+  { tag: [t.keyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword, t.operatorKeyword, t.modifier, t.self], color: 'var(--color-series-2)' },
   { tag: [t.string, t.special(t.string), t.regexp, t.monospace], color: 'var(--color-success)' },
   { tag: [t.comment, t.lineComment, t.blockComment, t.docComment], color: 'var(--color-faint)', fontStyle: 'italic' },
   { tag: [t.number, t.bool, t.null, t.atom, t.unit], color: 'var(--color-warn)' },
   { tag: [t.typeName, t.className, t.tagName, t.angleBracket, t.namespace], color: 'var(--color-accent)' },
-  { tag: [t.propertyName, t.attributeName], color: 'var(--color-text)' },
+  { tag: [t.propertyName, t.attributeName], color: 'var(--color-info)' },
+  { tag: t.labelName, color: 'var(--color-series-3)' },
+  { tag: t.separator, color: 'var(--color-muted)' },
   { tag: t.heading, color: 'var(--color-info)', fontWeight: 'var(--weight-strong)' },
   { tag: t.strong, fontWeight: 'var(--weight-strong)' },
   { tag: t.emphasis, fontStyle: 'italic' },
   { tag: [t.link, t.url], color: 'var(--color-accent)', textDecoration: 'underline' },
   { tag: [t.processingInstruction, t.meta], color: 'var(--color-faint)' },
   { tag: t.invalid, color: 'var(--color-error)' },
+]);
+
+// A YAML value without quotes is still a string, as in the editors people know, so it takes the string colour.
+// Only YAML files get this rule, because the same tag is the body text of Markdown.
+const yamlColours = HighlightStyle.define([
+  { tag: t.content, color: 'var(--color-success)' },
 ]);
 
 const look = EditorView.theme({
@@ -78,7 +86,7 @@ function languageFor(path: string) {
   if (ext === 'md' || ext === 'mdx') return markdown();
   if (ext === 'css') return css();
   if (ext === 'json') return json();
-  if (ext === 'yaml' || ext === 'yml') return yaml();
+  if (ext === 'yaml' || ext === 'yml') return [yaml(), syntaxHighlighting(yamlColours)];
   return [];
 }
 

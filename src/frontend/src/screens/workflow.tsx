@@ -16,7 +16,6 @@ import { ProjectMergeState } from '@lgtm/api/projects';
 import * as work from '../server/work-records';
 import { MoveActor, PhaseScope, SprintLane, type OwnerMove, type PhaseOutput, type WireSprint } from '../server/work-records';
 import * as actions from '../server/actions';
-import { ActionApproval } from './action-approval';
 import { dispatchDefault, dispatchValues, type DispatchValues } from '../server/action-inputs';
 import { stripActionLogEscapes } from '../server/action-log';
 import * as checkouts from '../server/checkouts';
@@ -24,6 +23,7 @@ import { captureSession, projectRecord, reason } from '../server/sync';
 import { failure as settingsFailure, projectSettings, setProjectSettings, type ProjectSettings } from '../server/settings';
 import { duration as testDuration, testsOffered, useRunTimes } from '../server/tests';
 import { ServerActions } from './tests';
+import { CodeEditor } from '../editor';
 import { WorkLabel } from '../work-label';
 
 // ---- the workflow slice: one record for each project ---------------------------------
@@ -940,8 +940,6 @@ export function useFailedFullRun(project: Project, on: boolean): boolean {
 }
 
 // ---- the Actions view on a server --------------------------------------------------------------
-// The same layout as the sample's: the runs on the left with the open run beside them, and a rail on the right that
-// lists the action files of the project's checkout. The chosen action and the open run are in the address.
 const runTone = (state: actions.RunState) => actions.tone(state);
 /** The action files of a project, read when a page that shows them opens. */
 function useActionFiles(place: actions.Place, revision = 0): { files: actions.ActionFile[] | null; error: string } {
@@ -962,9 +960,11 @@ type ServerActionsProps = {
 };
 
 export function ServerActionsTab(props: ServerActionsProps) {
-  return <div class="wf" data-main><ServerRuns key={checkouts.placeKey(props.place)} {...props} /></div>;
+  return <ServerRuns key={checkouts.placeKey(props.place)} {...props} />;
 }
 
+// The workflows on the left, grouped by approval, and on the right either every run or the chosen workflow: its file in
+// colour, Approve and Run, and its runs. The chosen workflow, its view and the open run are in the address.
 function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) {
   const base = 'repositoryId' in place ? `/r/${place.repositoryId}` : `/p/${place.projectId}`;
   const openFile = (path: string) => folderId
@@ -976,22 +976,38 @@ function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) 
   const [revision, refresh] = useState(0);
   const { files, error } = useActionFiles(place, revision);
   const [starting, setStarting] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [withdrawing, setWithdrawing] = useState<actions.ActionFile>();
   const [dispatch, setDispatch] = useState<actions.ActionFile>();
-  const chosen = route.query.get('action'); const rid = route.query.get('run');
-  const testsView = project && route.query.get('view') === 'tests' && testsOffered();
-  const show = (q: Record<string, string | null>) => { const n = new URLSearchParams(); for (const [k, v] of Object.entries(q)) if (v) n.set(k, v); swap(`${base}/actions${n.size ? '?' + n : ''}`); };
+  // The file as the owner last read it on the File view, so an approval is of the text that was shown.
+  const [reviewed, setReviewed] = useState<actions.ActionFile>();
+  const rid = route.query.get('run');
+  const view = route.query.get('view');
+  const testsView = !!project && view === 'tests' && testsOffered();
+  const show = (q: Record<string, string | null | undefined>) => { const n = new URLSearchParams(); for (const [k, v] of Object.entries(q)) if (v) n.set(k, v); swap(`${base}/actions${n.size ? '?' + n : ''}`); };
   // Every action file, and the file of a run whose file is no longer listed.
   const paths = [...new Set([...(files ?? []).map((f) => f.path), ...runs.map((r) => r.path)])];
   const fileOf = (path: string) => files?.find((f) => f.path === path);
   const name = (path: string) => { const f = fileOf(path); return f ? actions.nameOf(f) : runs.find((r) => r.path === path)?.name || actions.slugOf(path); };
-  const shown = runs.filter((r) => !chosen || actions.slugOf(r.path) === chosen);
+  const runsOf = (path: string) => runs.filter((r) => r.path === path);
+  const waiting = (files ?? []).filter((f) => !f.approved);
+  const approved = (files ?? []).filter((f) => f.approved);
+  const removed = paths.filter((path) => !fileOf(path));
+  // Right after an import nothing has run, so the page opens on the first workflow that waits for approval.
+  const first = !rid && !view && files && ready && runs.length === 0 ? waiting[0] : undefined;
+  const chosen = route.query.get('action') ?? (first ? actions.slugOf(first.path) : null);
+  const path = chosen ? paths.find((p) => actions.slugOf(p) === chosen) : undefined;
+  const file = path ? fileOf(path) : undefined;
+  const shown = path ? runsOf(path) : runs;
   const sel = shown.find((r) => r.id === rid) ?? shown[0];
   const original = sel?.retryOfRunId ? runs.find((r) => r.id === sel.retryOfRunId) : undefined;
   const retryLink = original && {
     to: href(base + '/actions?' + new URLSearchParams(chosen ? { action: chosen, run: original.id } : { run: original.id })),
     name: original.name || name(original.path),
   };
-  const runnable = (files ?? []).filter((f) => f.approved && f.workflowSha256 && f.unsupported.length === 0);
+  const canRun = (f: actions.ActionFile) => f.approved && !!f.workflowSha256 && f.unsupported.length === 0;
+  const runnable = (files ?? []).filter(canRun);
+  const tab = path && (route.query.get('tab') ?? (rid ? 'runs' : file && !file.approved ? 'file' : runsOf(path).length ? 'runs' : 'file'));
   const start = async (f: actions.ActionFile, values?: DispatchValues) => {
     if (!scope || starting) return;
     setStarting(true);
@@ -999,7 +1015,7 @@ function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) 
       const run = await actions.runAction(scope, place, f, values);
       if (scope.isCurrent()) {
         setDispatch(undefined);
-        if (run) show({ run: run.id });
+        if (run) show(chosen ? { action: chosen, run: run.id } : { run: run.id });
       }
     } catch (e) {
       if (scope.isCurrent()) act.toast(reason(e), 'error');
@@ -1007,76 +1023,154 @@ function ServerRuns({ s, place, project, folderId, route }: ServerActionsProps) 
       setStarting(false);
     }
   };
-  const bar = <><div class="wf-bar">
-    <Back path={route.path} />
-    <div class="seg">
-      <button type="button" aria-pressed={!chosen && !testsView} onClick={() => show({})}>
-        {tx('workflow.runs.all')}
-        <span class="faint num">{runs.length}</span>
+  const run = (f: actions.ActionFile) => { if (f.dispatchInputs.length) setDispatch(f); else void start(f); };
+  const approve = async (targets: actions.ActionFile[], on: boolean) => {
+    if (!scope || approving || !targets.length) return;
+    setApproving(true);
+    try {
+      for (const f of targets) await actions.setActionApproval(scope, place, f, on);
+      if (scope.isCurrent() && targets.length > 1) act.toast(tx('action_runs.approval.approved_many', { count: targets.length }));
+    } catch (e) {
+      if (scope.isCurrent()) act.toast(reason(e), 'error');
+    } finally {
+      setApproving(false);
+      setWithdrawing(undefined);
+      if (scope.isCurrent()) refresh((n) => n + 1);
+    }
+  };
+  const item = (p: string) => {
+    const f = fileOf(p); const last = runsOf(p)[0];
+    return <li key={p}>
+      <button type="button" aria-current={path === p ? 'true' : undefined} onClick={() => show({ action: actions.slugOf(p) })}>
+        {f && !f.approved ? <span class="dot waiting" aria-hidden="true" /> : last ? <StepIcon tone={runTone(last.state)} /> : <span class="ac-mark" aria-hidden="true" />}
+        <span class="what">
+          <b>{name(p)}</b>
+          <small class="mono muted">{p.split('/').pop()}</small>
+        </span>
       </button>
-      {paths.map((path) => <button type="button" key={path} aria-pressed={!testsView && chosen === actions.slugOf(path)} onClick={() => show({ action: actions.slugOf(path) })}>
-        {name(path)}
-        <span class="faint num">{runs.filter((r) => r.path === path).length}</span>
-      </button>)}
-      {project && testsOffered() && <button type="button" aria-pressed={testsView} onClick={() => show({ view: 'tests' })}>{tx('action_runs.test_runs')}</button>}
+    </li>;
+  };
+  const group = (label: string, list: string[]) => list.length > 0 && <>
+    <h4 class={cx('ac-group', label === tx('action_runs.group.waiting') && 'warn-text')}><span>{label}</span><span class="num">{list.length}</span></h4>
+    <ul aria-label={label}>{list.map(item)}</ul>
+  </>;
+  const runsSplit = <div class="wf-actions">
+    <ul class="wf-runlist" aria-label={tx('workflow.runs.runs')} aria-busy={!ready}>
+      {ready && shown.length === 0 && <li class="muted wf-none" data-empty>{tx('workflow.runs.no_runs')}</li>}
+      {shown.map((r) => { const t = runTone(r.state); const at = actions.createdMs(r);
+        const values = { tone_word: <span class={t === 'fail' ? 'error-text' : undefined}>{actions.stateWord(r.state, r.tests)}</span>, kind: <span class="mono">{r.branch}</span>, commit: <span class="mono">{actions.shortCommit(r.commit)}</span> };
+        return <li key={r.id}>
+          <button type="button" aria-current={sel?.id === r.id ? 'true' : undefined} onClick={() => show({ action: chosen, run: r.id })}>
+            <StepIcon tone={t} />
+            <span class="what">
+              <b title={r.path}>{r.name || name(r.path)}</b>
+              <small class="muted">
+                {ago(at, now) === 'now' ? tx('workflow.runs.tone_word_kind_commit_just_now', values) : tx('workflow.runs.tone_word_kind_commit_ago', { ...values, ago: ago(at, now) })}
+                {r.retryOfRunId && <> · {tx('action_runs.retry')}</>}
+              </small>
+            </span>
+          </button>
+        </li>; })}
+    </ul>
+    {/* The open job and step are chosen again when the run gets its jobs and when it ends. */}
+    <ServerRunDetail key={sel ? `${sel.id}:${sel.jobs.length}:${actions.open(sel.state)}` : 'none'} r={sel} now={now}
+      openFile={openFile} file={sel && fileOf(sel.path)} retryLink={retryLink} />
+  </div>;
+  const total = files?.length ?? 0;
+  const list = <aside class="ac-list" aria-label={tx('action_runs.workflows')}>
+    <div class="ac-list-head">
+      <Back path={route.path} />
+      <h3>{tx('action_runs.workflows')}</h3>
+      <span class="grow" />
+      {waiting.length > 0 && <button type="button" class="btn sm" disabled={approving || project?.archived} aria-busy={approving}
+        onClick={() => void approve(waiting.filter((f) => f.workflowSha256), true)}>
+        <Icon name="check" size={13} />{tx('action_runs.approval.approve_all')}
+      </button>}
     </div>
-    <span class="grow" />
-    <Menu class="btn" label={tx('workflow.runs.run_an_action')} align="end" width={248} disabled={project?.archived || starting || !runnable.length}
-      trigger={<><Icon name="play" size={13} />{tx('workflow.runs.run_action')}<Icon name="chevron-down" size={13} /></>}
-      items={runnable.map((f) => ({
-        label: actions.nameOf(f), hint: f.path.split('/').pop(),
-        onSelect: () => { if (f.dispatchInputs.length) setDispatch(f); else void start(f); },
-      }))} />
-  </div>
+    {total > 0 && <div class="ac-progress">
+      <div class="progress" aria-hidden="true"><i style={{ width: `${(approved.length / total) * 100}%` }} /></div>
+      <span class="muted num">{tx('action_runs.approval.approved_count', { approved: approved.length, total })}</span>
+    </div>}
+    <ul class="ac-top">
+      <li><button type="button" aria-current={!path && !testsView ? 'true' : undefined} onClick={() => show({ view: 'runs' })}>
+        <Icon name="history" size={14} /><span class="what"><b>{tx('action_runs.all_runs')}</b></span><span class="muted num">{runs.length}</span>
+      </button></li>
+      {project && testsOffered() && <li><button type="button" aria-current={testsView ? 'true' : undefined} onClick={() => show({ view: 'tests' })}>
+        <Icon name="test-tube-diagonal" size={14} /><span class="what"><b>{tx('action_runs.test_runs')}</b></span>
+      </button></li>}
+    </ul>
+    {error && <p class="error-text ac-note" role="alert">{error}</p>}
+    {files?.length === 0 && <p class="muted ac-note" data-empty>{tx('action_runs.no_action_files')}</p>}
+    {group(tx('action_runs.group.waiting'), waiting.map((f) => f.path))}
+    {group(tx('action_runs.group.approved'), approved.map((f) => f.path))}
+    {group(tx('action_runs.group.removed'), removed)}
+  </aside>;
+  const heading = path ? name(path) : tx('action_runs.all_runs');
+  const pane = testsView ? <section class="ac-pane ac-tests" aria-label={tx('action_runs.test_runs')}>
+    <ServerActions s={s} project={project} route={route} />
+  </section> : <section class="ac-pane" aria-label={heading}>
+    <header class="ac-head">
+      <h2 class="truncate" title={heading}>{heading}</h2>
+      <span class="grow" />
+      {!path && <Menu class="btn" label={tx('workflow.runs.run_an_action')} align="end" width={248} disabled={project?.archived || starting || !runnable.length}
+        trigger={<><Icon name="play" size={13} />{tx('workflow.runs.run_action')}<Icon name="chevron-down" size={13} /></>}
+        items={runnable.map((f) => ({ label: actions.nameOf(f), hint: f.path.split('/').pop(), onSelect: () => run(f) }))} />}
+      {file && <button type="button" class="btn" disabled={!canRun(file) || starting || project?.archived} aria-busy={starting}
+        data-tip={file.approved ? null : tx('action_runs.approval.runs_after')} onClick={() => run(file)}>
+        <Icon name="play" size={13} />{tx('action_runs.run')}
+      </button>}
+      {file?.approved && <button type="button" class="btn" disabled={approving} onClick={() => setWithdrawing(file)}>{tx('action_runs.approval.withdraw')}</button>}
+      {file && !file.approved && file.workflowSha256 && <button type="button" class="btn primary" disabled={approving || project?.archived} aria-busy={approving}
+        onClick={() => void approve([reviewed?.path === file.path ? reviewed : file], true)}>
+        <Icon name="check" size={13} />{tx('action_runs.approval.approve')}
+      </button>}
+    </header>
+    {path && <div class="ac-meta muted">
+      <a class="link mono" href={href(openFile(path))} aria-label={tx('workflow.runs.open_action_path', { action_path: path })}>{path.split('/').pop()}</a>
+      {file && <span>{tx('action_runs.jobs', { count: file.jobs.length })}</span>}
+    </div>}
+    {file && (!file.approved || file.unsupported.length > 0) && <div class="ac-notes">
+      {!file.approved && <p class="muted">{tx('action_runs.approval.hint')}</p>}
+      {file.unsupported.length > 0 && <p class="warn-text">{tx('action_runs.not_run_here', { keys: file.unsupported.join(', ') })}</p>}
+    </div>}
+    {path && <div class="tabrow ac-tabs" role="tablist" aria-label={tx('action_runs.views', { name: name(path) })}>
+      <button type="button" role="tab" class="tab" aria-selected={tab === 'file'} disabled={!file} onClick={() => show({ action: chosen, tab: 'file' })}>
+        <span>{tx('action_runs.tab.file')}</span>
+      </button>
+      <button type="button" role="tab" class="tab" aria-selected={tab === 'runs'} onClick={() => show({ action: chosen, tab: 'runs' })}>
+        <span>{tx('action_runs.tab.runs')}</span><span class="count muted num">{runsOf(path).length}</span>
+      </button>
+    </div>}
+    {path && tab === 'file' && file ? <WorkflowFile key={path + ':' + revision} place={place} path={path} onRead={setReviewed} /> : runsSplit}
+  </section>;
+  return <div class="ac-c" data-main>
+    {list}
+    {pane}
     {dispatch && <DispatchDialog file={dispatch} pending={starting}
       close={() => { if (!starting) setDispatch(undefined); }}
       start={(values) => void start(dispatch, values)} />}
-  </>;
-  if (testsView) return <>
-    <div class="wf-body wf-wide" style="padding-bottom:0">{bar}</div>
-    <ServerActions s={s} project={project} route={route} />
-  </>;
-  return <div class="wf-body wf-wide ac-outer">
-    {bar}
-    <div class="ac-wrap">
-      <div class="wf-actions">
-        <ul class="wf-runlist" aria-label={tx('workflow.runs.runs')} aria-busy={!ready}>
-          {ready && shown.length === 0 && <li class="muted wf-none" data-empty>{tx('workflow.runs.no_runs')}</li>}
-          {shown.map((r) => { const t = runTone(r.state); const at = actions.createdMs(r);
-            const values = { tone_word: <span class={t === 'fail' ? 'error-text' : undefined}>{actions.stateWord(r.state, r.tests)}</span>, kind: <span class="mono">{r.branch}</span>, commit: <span class="mono">{actions.shortCommit(r.commit)}</span> };
-            return <li key={r.id}>
-              <button type="button" aria-current={sel?.id === r.id ? 'true' : undefined} onClick={() => show({ action: chosen, run: r.id })}>
-                <StepIcon tone={t} />
-                <span class="what">
-                  <b title={r.path}>{r.name || name(r.path)}</b>
-                  <small class="muted">
-                    {ago(at, now) === 'now' ? tx('workflow.runs.tone_word_kind_commit_just_now', values) : tx('workflow.runs.tone_word_kind_commit_ago', { ...values, ago: ago(at, now) })}
-                    {r.retryOfRunId && <> · {tx('action_runs.retry')}</>}
-                  </small>
-                </span>
-              </button>
-            </li>; })}
-        </ul>
-        {/* The open job and step are chosen again when the run gets its jobs and when it ends. */}
-        <ServerRunDetail key={sel ? `${sel.id}:${sel.jobs.length}:${actions.open(sel.state)}` : 'none'} r={sel} now={now}
-          openFile={openFile} file={sel && fileOf(sel.path)} retryLink={retryLink} />
-      </div>
-      <aside class="ac-rail" aria-label={tx('workflow.runs.actions')}>
-        <h3>{tx('workflow.runs.actions')}</h3>
-        {error && <p class="error-text" role="alert">{error}</p>}
-        {files?.length === 0 && <p class="muted" data-empty>{tx('action_runs.no_action_files')}</p>}
-        {(files ?? []).map((a) => { const slug = actions.slugOf(a.path); const on = chosen === slug && !testsView;
-          return <div key={a.path} class="ac-def">
-            {/* The name shows the runs of this action, and a second click shows every run again. */}
-            <button type="button" class="ac-def-name" aria-pressed={on} data-tip={a.triggerLines.join('\n') || null} data-tip-side="left" onClick={() => show(on ? {} : { action: slug })}>{actions.nameOf(a)}</button>
-            <a class="link mono ac-def-file" href={href(openFile(a.path))} aria-label={tx('workflow.runs.open_action_path', { action_path: a.path })}>{a.path.split('/').pop()}</a>
-            {a.unsupported.length > 0 && <small class="warn-text">{tx('action_runs.not_run_here', { keys: a.unsupported.join(', ') })}</small>}
-            <ActionApproval file={a} place={place} refresh={() => refresh((n) => n + 1)} />
-            {on && <ActionOutline a={a} />}
-          </div>; })}
-      </aside>
-    </div>
+    {withdrawing && <Dialog title={tx('action_runs.approval.withdraw')} size="narrow" onClose={() => { if (!approving) setWithdrawing(undefined); }} foot={<>
+      <button type="button" class="btn" disabled={approving} onClick={() => setWithdrawing(undefined)}>{tx('action_runs.dispatch.cancel')}</button>
+      <button type="button" class="btn danger" disabled={approving} aria-busy={approving} onClick={() => void approve([withdrawing], false)}>{tx('action_runs.approval.withdraw')}</button>
+    </>}>
+      <p>{tx('action_runs.approval.withdraw_hint')}</p>
+    </Dialog>}
   </div>;
+}
+/** The full text of one workflow, read for review, in the read-only editor with its colours. */
+function WorkflowFile({ place, path, onRead }: { place: actions.Place; path: string; onRead: (file: actions.ActionFile) => void }) {
+  const scope = captureSession();
+  const [got, setGot] = useState<{ text?: string; error: string }>({ error: '' });
+  useEffect(() => {
+    if (!scope) return undefined;
+    let current = true;
+    actions.reviewAction(scope, place, path).then(({ file, text }) => { if (current) { setGot({ text, error: '' }); onRead(file); } },
+      (e: unknown) => { if (current) setGot({ error: reason(e) }); });
+    return () => { current = false; };
+  }, [scope, path]);
+  if (got.error) return <p class="error-text ac-note" role="alert">{got.error}</p>;
+  if (got.text === undefined) return <p class="muted ac-note" aria-busy="true">{tx('action_runs.file_loading')}</p>;
+  return <div class="ac-code"><CodeEditor doc={got.text} path={path} readOnly scrollLabel={path} /></div>;
 }
 function DispatchDialog({ file, pending, close, start }: {
   file: actions.ActionFile; pending: boolean; close: () => void; start: (values: DispatchValues) => void;
@@ -1108,17 +1202,6 @@ function DispatchDialog({ file, pending, close, start }: {
   </Dialog>;
 }
 /** The triggers of an action file, and its jobs with their steps. */
-function ActionOutline({ a }: { a: actions.ActionFile }) {
-  return <div class="col" style="gap:4px;font-size:var(--text-xs)" aria-label={tx('action_runs.outline', { name: actions.nameOf(a) })}>
-    {a.triggerLines.length > 0 && <pre class="mono muted" style="margin:0;white-space:pre-wrap">{a.triggerLines.join('\n')}</pre>}
-    {a.jobs.map((j) => <div key={j.id}>
-      <b>{j.name || j.id}</b>
-      <ul class="muted" style="padding-left:12px">
-        {j.steps.map((x, k) => <li key={k} class={cx(!x.supported && 'warn-text')}>{x.name || x.uses || x.run}</li>)}
-      </ul>
-    </div>)}
-  </div>;
-}
 /** One run: its outcome, counts, commit, branch and times, its jobs with their steps and logs, and its failed tests. */
 function ServerRunDetail({ r, now, file, openFile, retryLink }: {
   r: actions.ActionRun | undefined; now: number; file: actions.ActionFile | undefined; openFile: (path: string) => string;
