@@ -45,6 +45,7 @@ export async function approve(id: string) { return httpsCallable(getFunctions(),
 export async function reports() { return fetch("/api/reports"); }
 export async function invite(email: string) { return supabase.functions.invoke("send-invite", { body: { email } }); }
 export async function nothing() { return supabase.functions.invoke("no-such-function"); }
+export async function claim(slug: string) { return fetch(` + "`/claims/paths/${slug}`" + `); }
 `
 	root := smallCheckout(t, map[string]string{
 		"web/package.json": `{"name": "shop-web", "private": true}`,
@@ -97,6 +98,11 @@ export const api = onRequest(app);
 `,
 		"supabase/functions/send-invite/index.ts": `Deno.serve(async (req) => new Response("sent"));
 `,
+		"claims/handler.py": `ROUTES = {
+    "POST /claims/drafts": claim_draft,
+    "GET /claims/paths/{slug}": lambda e, s: get_path(s, e),
+}
+`,
 	})
 	scan := scanFixture(t, root, Options{})
 	wantJoins(t, scan, []struct{ symbol, id, path, match string }{
@@ -110,5 +116,6 @@ export const api = onRequest(app);
 		{"reports", "http GET /api/reports", "functions/src/index.ts", matchExact},
 		{"invite", "http /functions/v1/send-invite/", "supabase/functions/send-invite/index.ts", matchExact},
 		{"nothing", "", "", ""},
+		{"claim", "http GET /claims/paths/:x", "claims/handler.py", matchPattern},
 	})
 }

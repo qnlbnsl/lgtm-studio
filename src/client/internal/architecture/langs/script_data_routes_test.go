@@ -294,3 +294,36 @@ export async function order(id: string) {
 		t.Errorf("a name with a variable part was read as %+v", call)
 	}
 }
+
+// TestPythonKeyedTablesOfRoutesGiveTheirRoutes checks a table keyed by method and path in Python,
+// with a name, a lambda and a wrapped function as values, and a table of other things keyed the
+// same way.
+func TestPythonKeyedTablesOfRoutesGiveTheirRoutes(t *testing.T) {
+	facts := analyze(t, "app/handler.py", `ROUTES = {
+    "POST /v1/claim": claim_draft,
+    "GET /v1/paths/{slug}": lambda e, s: get_path(s, e),
+    'DELETE /v1/paths/{slug}': login_required(views.remove_path),
+}
+
+def handler(event, context):
+    return ROUTES[event["routeKey"]](event, context)
+`)
+	for _, want := range []struct{ method, address, symbol string }{
+		{"POST", "/v1/claim", "claim_draft"},
+		{"GET", "/v1/paths/:x", "get_path"},
+		{"DELETE", "/v1/paths/:x", "remove_path"},
+	} {
+		if endpoint := wantEndpoint(t, facts, "http", want.method, want.address); endpoint.Symbol != want.symbol {
+			t.Errorf("%s %s is answered by %q, want %q", want.method, want.address, endpoint.Symbol, want.symbol)
+		}
+	}
+	access := analyze(t, "app/access.py", `ACCESS = {
+    "GET /v1/claim": "read",
+    "POST /v1/claim": ADMIN,
+    "PUT /v1/claim": None,
+}
+`)
+	if len(access.Endpoints) != 0 {
+		t.Errorf("a table of access levels gave %+v", access.Endpoints)
+	}
+}
