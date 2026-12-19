@@ -1,5 +1,6 @@
 // The arranged canvas of one Architecture board: cards joined by arrows, which a person reads, pans, zooms and drills into.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import type { RefObject } from 'preact';
 import { ArchitectureBasis as Basis, ArchitectureItemKind as Kind, type ArchitectureBoard, type ArchitectureCard, type ArchitectureLink } from '@lgtm/api/architecture';
 import { Icon, clamp, cx, uid } from '../../../lib';
 import { t } from '../../../texts';
@@ -14,6 +15,46 @@ import '../../../css/architecture-board.css';
 
 const ARROWS: Record<string, Direction> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
 const MARK_ICON: Record<BoardMark['tone'], string> = { answer: 'sparkles', step: 'milestone', current: 'target', hit: 'search' };
+
+/** The room between a fitted picture and the islands over the canvas, in pixels of the screen. */
+const ISLAND_GAP = 12;
+
+/** The room that the islands along the top and the left edge of the canvas take. */
+interface Room { left: number; top: number }
+
+/**
+ * Measures the islands over the canvas that are marked `data-island`, so that a fitted picture starts clear of them.
+ * An island on the left that is taller than wide takes room on the left. Any other island takes room at the top.
+ * The picture can still be moved under an island.
+ */
+function useIslandRoom(stage: RefObject<HTMLDivElement | null>, again: unknown): Room {
+  const [room, setRoom] = useState<Room>({ left: 0, top: 0 });
+  useLayoutEffect(() => {
+    const el = stage.current;
+    if (!el) return undefined;
+    const islands = () => [...el.querySelectorAll<HTMLElement>(':scope > [data-island]')];
+    const measure = () => {
+      const box = el.getBoundingClientRect();
+      let left = 0, top = 0;
+      for (const island of islands()) {
+        const r = island.getBoundingClientRect();
+        if (!r.width || !r.height) continue;
+        if (island.dataset.island === 'left' && r.height > r.width) left = Math.max(left, r.right - box.left);
+        else top = Math.max(top, r.bottom - box.top);
+      }
+      const next = { left: Math.max(0, Math.round(left - PAD + ISLAND_GAP)), top: Math.max(0, Math.round(top - PAD + ISLAND_GAP)) };
+      setRoom((old) => (old.left === next.left && old.top === next.top ? old : next));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    let frame = 0;
+    const observer = new ResizeObserver(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(measure); });
+    observer.observe(el);
+    for (const island of islands()) observer.observe(island);
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); };
+  }, [again]);
+  return room;
+}
 
 /** Half of the widest box of the words of a link, in pixels of the screen. */
 const TIP_HALF = 170;
@@ -106,9 +147,13 @@ const opensSource = (card: ArchitectureCard): boolean => !!card.path
 type MenuTarget = { kind: 'card'; id: string } | { kind: 'link'; from: string; to: string } | { kind: 'board' };
 interface OpenMenu { x: number; y: number; target: MenuTarget; origin: HTMLElement | null }
 
-export function BoardView({ board, selected, selectedLink = null, marks, markedLinks, reviewed, dimUnmarked = false, highlights = true, changeNotes = false, busy = false, toolbar, empty, onSelect, onOpen, onUp, onLink, onPage, onCrumb, onAsk, onOpenSource, view: kept0 = null, onView }: BoardViewProps) {
+export function BoardView({ board, selected, selectedLink = null, marks, markedLinks, reviewed, dimUnmarked = false, highlights = true, changeNotes = false, busy = false, toolbar, head, dock, empty, onSelect, onOpen, onUp, onLink, onPage, onCrumb, onAsk, onOpenSource, view: kept0 = null, onView }: BoardViewProps) {
   const key = board ? board.graphId + '|' + (board.focus?.id ?? '') + '|' + board.page : '';
-  const { view, size } = useViewSize();
+  const { view, size: whole } = useViewSize();
+  // The islands over the top and the left of the canvas keep their room: the picture is fitted into the rest.
+  const stage = useRef<HTMLDivElement>(null);
+  const room = useIslandRoom(stage, toolbar != null);
+  const size = useMemo(() => ({ w: Math.max(0, whole.w - room.left), h: Math.max(0, whole.h - room.top) }), [whole.w, whole.h, room.left, room.top]);
   // A small board is arranged for the room of its window. The arrangement follows the window until the person touches
   // the board. After that a change of the window zooms the picture and does not rearrange it.
   const touched = useRef<string | null>(null);
@@ -150,7 +195,6 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
     return () => clearTimeout(timer);
   }, [canvas.camera, size.w, size.h, key]);
   const marker = useMemo(() => uid('archb-arrow'), []);
-  const stage = useRef<HTMLDivElement>(null);
   const [hovered, hover] = useState<string | null>(null);
   const [focused, focus] = useState<string | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -176,12 +220,16 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
   // The gestures of the canvas. The window does not scroll: every move goes through the camera.
   // A drag pans from anywhere, also from a card or an arrow. A wheel pans, and a wheel with the Control key zooms around
   // the pointer, which is also what a pinch on a trackpad sends. One finger pans, and two fingers pinch around their middle.
-  const live = useRef({ canvas, selected, selectedLink, onSelect, touch, ready: false });
-  live.current = { canvas, selected, selectedLink, onSelect, touch, ready: !!board && layout.cards.length > 0 };
+  const live = useRef({ canvas, selected, selectedLink, onSelect, touch, room, ready: false });
+  live.current = { canvas, selected, selectedLink, onSelect, touch, room, ready: !!board && layout.cards.length > 0 };
   useLayoutEffect(() => {
     const el = canvas.view.current;
     if (!el) return;
-    const point = (x: number, y: number) => { const r = el.getBoundingClientRect(); return { x: x - r.left - el.clientLeft, y: y - r.top - el.clientTop }; };
+    // A point of the window, counted from the corner of the room that the islands leave.
+    const point = (x: number, y: number) => {
+      const r = el.getBoundingClientRect(), { room: at } = live.current;
+      return { x: x - r.left - el.clientLeft - at.left, y: y - r.top - el.clientTop - at.top };
+    };
     let gesture: Gesture | null = null;
     // A drag ends with a click on what is under the pointer. That click is not a choice of the person, so it is dropped.
     let swallow = false, swallowTimer = 0;
@@ -407,7 +455,13 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
     } else {
       out.push(
         !!onAsk && { id: 'ask', label: t('architecture.board.menu.ask_board'), icon: 'message-square', run: () => onAsk([]) },
-        { id: 'search', label: t('architecture.board.menu.search'), icon: 'search', run: () => stage.current?.closest('.archb')?.querySelector<HTMLInputElement>('[data-archb-search]')?.focus() },
+        { id: 'search', label: t('architecture.board.menu.search'), icon: 'search', run: () => {
+          // A compact search is a button of the rail until it is opened, and the button opens its field with the focus.
+          const root = stage.current?.closest('.archb');
+          const field = root?.querySelector<HTMLInputElement>('[data-archb-search]');
+          if (field) field.focus();
+          else root?.querySelector<HTMLButtonElement>('.archb-search.compact > button')?.click();
+        } },
       );
     }
     return [...out, ...around].filter((a): a is ContextAction => !!a);
@@ -481,7 +535,7 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
   }
   const zoomPercent = Math.round(canvas.zoom * 100);
   // The picture is drawn on whole pixels of the screen, so that its texts stay sharp.
-  const camX = Math.round(canvas.camera.x), camY = Math.round(canvas.camera.y);
+  const camX = Math.round(canvas.camera.x) + room.left, camY = Math.round(canvas.camera.y) + room.top;
   // Below life size the texts of the cards grow in the picture by this factor, so that they keep their size on the screen.
   const seen = clamp(canvas.zoom, READABLE_ZOOM, 1), grow = Math.round(1000 / seen) / 1000;
   // The arrows grow by less, so that a small picture does not fill with ink.
@@ -489,27 +543,50 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
   const hasPager = !!board && (board.pages > 1 || board.moreCards > 0);
 
   return <section class="archb" aria-label={focusLabel ? t('architecture.board.region', { label: focusLabel }) : t('architecture.board.region_none')} onPointerDown={touch} onKeyDown={touch}>
-    <header class="archb-bar">
-      <button type="button" class="btn sm archb-up" disabled={!parent} aria-label={parent ? t('architecture.board.up_to', { label: parent.label }) : t('architecture.board.up')} onClick={() => onUp()}>
-        <Icon name="arrow-up" size={14} /><span>{t('architecture.board.up')}</span>
-      </button>
-      <nav class="archb-crumbs" aria-label={t('architecture.board.crumbs')}>
-        <ol>{(board?.breadcrumbs ?? []).map((c, i, all) => <li key={c.id}>
-          {i > 0 && <Icon name="chevron-right" size={12} class="archb-crumb-sep" />}
-          {i === all.length - 1 ? <span class="archb-crumb here" aria-current="location">{c.label}</span>
-            : <button type="button" class="archb-crumb" onClick={() => onCrumb(c.id)}>{c.label}</button>}
-        </li>)}</ol>
-      </nav>
-      {toolbar != null && <div class="archb-tools">{toolbar}</div>}
-      <div class="archb-zoom" role="group" aria-label={t('architecture.board.zoom')}>
-        <button type="button" class="icon-btn sm" aria-label={t('architecture.board.zoom_out')} title={t('architecture.board.zoom_out')} onClick={() => canvas.step(-1)}><Icon name="minus" size={14} /></button>
-        <span class="num" aria-live="polite">{t('architecture.board.zoom_percent', { percent: zoomPercent })}</span>
-        <button type="button" class="icon-btn sm" aria-label={t('architecture.board.zoom_in')} title={t('architecture.board.zoom_in')} onClick={() => canvas.step(1)}><Icon name="plus" size={14} /></button>
-        <button type="button" class="btn sm ghost" onClick={() => canvas.fit()}>{t('architecture.board.fit')}</button>
+    <div class="archb-stage" ref={stage} aria-busy={busy ? 'true' : undefined}>
+      {/* The islands over the canvas. The ones along the top and the left keep their room when the picture is fitted. */}
+      <header class="archb-bar archb-island" data-island="top">
+        <button type="button" class="btn sm ghost icon archb-up" disabled={!parent} aria-label={parent ? t('architecture.board.up_to', { label: parent.label }) : t('architecture.board.up')}
+          data-tip={parent ? t('architecture.board.up_to', { label: parent.label }) : undefined} onClick={() => onUp()}>
+          <Icon name="arrow-up" size={14} />
+        </button>
+        <nav class="archb-crumbs" aria-label={t('architecture.board.crumbs')}>
+          <ol>{(board?.breadcrumbs ?? []).map((c, i, all) => <li key={c.id}>
+            {i > 0 && <Icon name="chevron-right" size={12} class="archb-crumb-sep" />}
+            {i === all.length - 1 ? <span class="archb-crumb here" aria-current="location">{c.label}</span>
+              : <button type="button" class="archb-crumb" onClick={() => onCrumb(c.id)}>{c.label}</button>}
+          </li>)}</ol>
+        </nav>
+        {head}
+      </header>
+      {toolbar != null && <div class="archb-tools archb-island" data-island="left" role="group" aria-label={t('architecture.board.tools')}>{toolbar}</div>}
+      {dock != null && <div class="archb-dock">{dock}</div>}
+      {/* The corner holds the explanation of the lines, the way onward, and the zoom. They come before the picture, so the
+          keyboard reaches the zoom before the cards. */}
+      <div class="archb-corner">
+        {board && total > 0 && <div class="archb-legend archb-island" aria-label={t('architecture.board.legend')} role="group">
+          <span><svg width="26" height="8" aria-hidden="true"><path d="M 1 4 H 25" class="archb-key-line" /></svg><Term word={t('architecture.board.basis.observed')} explanation={t('architecture.board.legend_why.observed')} /></span>
+          <span><svg width="26" height="8" aria-hidden="true"><path d="M 1 4 H 25" class="archb-key-line inferred" /></svg><Term word={t('architecture.board.basis.inferred')} explanation={t('architecture.board.legend_why.inferred')} /></span>
+          <span><svg width="26" height="14" aria-hidden="true"><path d="M 1 7 H 25" class="archb-key-line" /><path d="M 10.5 1 V 13 M 15.5 1 V 13" class="archb-key-cross" /></svg><Term word={t('architecture.board.legend_crosses')} explanation={t('architecture.board.legend_why.crosses')} /></span>
+        </div>}
+        {board && (canvas.beyond || hasPager) && <div class="archb-foot archb-island" data-more="true">
+          {canvas.beyond && <button type="button" class="btn sm ghost archb-beyond" onClick={() => canvas.onward()}>
+            {t(canvas.beyond === 'right' ? 'architecture.board.beyond.right' : 'architecture.board.beyond.below')}<Icon name={canvas.beyond === 'right' ? 'arrow-right' : 'arrow-down'} size={14} />
+          </button>}
+          {hasPager && <div class="archb-pager" role="group" aria-label={t('architecture.board.pager')}>
+            {board.pages > 1 && <button type="button" class="icon-btn sm" aria-label={t('architecture.board.page_previous')} title={t('architecture.board.page_previous')} disabled={board.page <= 0} onClick={() => onPage(board.page - 1)}><Icon name="chevron-left" size={14} /></button>}
+            <span class="num">{sentence([board.pages > 1 && t('architecture.board.page_of', { page: board.page + 1, pages: board.pages }), board.moreCards > 0 && t('architecture.board.more_cards', { count: board.moreCards })])}</span>
+            {board.pages > 1 && <button type="button" class="btn sm archb-pager-more" disabled={board.page >= board.pages - 1} onClick={() => onPage(board.page + 1)}>{t('architecture.board.page_more')}<Icon name="chevron-right" size={14} /></button>}
+          </div>}
+        </div>}
+        <div class="archb-zoom archb-island" role="group" aria-label={t('architecture.board.zoom')}>
+          <button type="button" class="icon-btn sm" aria-label={t('architecture.board.zoom_out')} title={t('architecture.board.zoom_out')} onClick={() => canvas.step(-1)}><Icon name="minus" size={14} /></button>
+          <span class="num" aria-live="polite">{t('architecture.board.zoom_percent', { percent: zoomPercent })}</span>
+          <button type="button" class="icon-btn sm" aria-label={t('architecture.board.zoom_in')} title={t('architecture.board.zoom_in')} onClick={() => canvas.step(1)}><Icon name="plus" size={14} /></button>
+          <button type="button" class="btn sm ghost" onClick={() => canvas.fit()}>{t('architecture.board.fit')}</button>
+        </div>
       </div>
-    </header>
-    <div class="archb-stage" ref={stage} aria-busy={busy ? 'true' : undefined} onKeyDown={onKeyDown}>
-      <div class={cx('archb-scroll', dragging && 'dragging')} ref={canvas.view} data-main onContextMenu={(e) => { if (board) fromMenu(e, { kind: 'board' }); }}>
+      <div class={cx('archb-scroll', dragging && 'dragging')} ref={canvas.view} data-main data-room-left={room.left} data-room-top={room.top} onKeyDown={onKeyDown} onContextMenu={(e) => { if (board) fromMenu(e, { kind: 'board' }); }}>
         {state ?? <>
           <div class={cx('archb-world', (active || dim) && 'emphasis')} data-detail={detailAt(canvas.zoom)}
             style={{ width: layout.width + 'px', height: layout.height + 'px', transform: `translate(${camX}px, ${camY}px) scale(${canvas.zoom})`, '--archb-k': String(grow) }}>
@@ -553,21 +630,5 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
       <span class="archb-sr" role="status">{copied}</span>
       {busy && board && <div class="archb-busy" role="status"><Icon name="loader-circle" size={14} class="spin" /><span>{t('architecture.board.loading')}</span></div>}
     </div>
-    {/* The foot is outside the canvas, so the explanation of the lines and the pages never cover a card. */}
-    {board && (total > 0 || hasPager) && <footer class="archb-foot" data-more={canvas.beyond || hasPager ? 'true' : undefined}>
-      {total > 0 && <div class="archb-legend" aria-label={t('architecture.board.legend')} role="group">
-        <span><svg width="26" height="8" aria-hidden="true"><path d="M 1 4 H 25" class="archb-key-line" /></svg><Term word={t('architecture.board.basis.observed')} explanation={t('architecture.board.legend_why.observed')} /></span>
-        <span><svg width="26" height="8" aria-hidden="true"><path d="M 1 4 H 25" class="archb-key-line inferred" /></svg><Term word={t('architecture.board.basis.inferred')} explanation={t('architecture.board.legend_why.inferred')} /></span>
-        <span><svg width="26" height="14" aria-hidden="true"><path d="M 1 7 H 25" class="archb-key-line" /><path d="M 10.5 1 V 13 M 15.5 1 V 13" class="archb-key-cross" /></svg><Term word={t('architecture.board.legend_crosses')} explanation={t('architecture.board.legend_why.crosses')} /></span>
-      </div>}
-      {canvas.beyond && <button type="button" class="btn sm ghost archb-beyond" onClick={() => canvas.onward()}>
-        {t(canvas.beyond === 'right' ? 'architecture.board.beyond.right' : 'architecture.board.beyond.below')}<Icon name={canvas.beyond === 'right' ? 'arrow-right' : 'arrow-down'} size={14} />
-      </button>}
-      {board && hasPager && <div class="archb-pager" role="group" aria-label={t('architecture.board.pager')}>
-        {board.pages > 1 && <button type="button" class="icon-btn sm" aria-label={t('architecture.board.page_previous')} title={t('architecture.board.page_previous')} disabled={board.page <= 0} onClick={() => onPage(board.page - 1)}><Icon name="chevron-left" size={14} /></button>}
-        <span class="num">{sentence([board.pages > 1 && t('architecture.board.page_of', { page: board.page + 1, pages: board.pages }), board.moreCards > 0 && t('architecture.board.more_cards', { count: board.moreCards })])}</span>
-        {board.pages > 1 && <button type="button" class="btn sm archb-pager-more" disabled={board.page >= board.pages - 1} onClick={() => onPage(board.page + 1)}>{t('architecture.board.page_more')}<Icon name="chevron-right" size={14} /></button>}
-      </div>}
-    </footer>}
   </section>;
 }

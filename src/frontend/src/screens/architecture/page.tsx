@@ -19,6 +19,7 @@
 // server keeps the job and the graph. With one client the person has one checkout to choose, and with several
 // clients the start panel names the client of each checkout.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { createPortal } from 'preact/compat';
 import { Code, ConnectError } from '@connectrpc/connect';
 import {
   ArchitectureCorrectionKind, ArchitectureItemKind,
@@ -35,7 +36,7 @@ import { t } from '../../texts';
 import type { Project, State } from '../../types';
 import { Menu, NotConnected } from '../../ui';
 import { useAccount, type AccountChoice } from './account';
-import { AskBar, ChatPanel, type About } from './ask';
+import { ChatPanel, type About } from './ask';
 import { BoardShell, BoardView, ConnectionPanel, FilterMenu, ItemPanel, SearchBox, type BoardMark, type CorrectionDraft } from './board';
 import { setTechnicalWords } from './board/words';
 import { availableParts, ExportPageDialog, type ExportKind } from './export-page';
@@ -45,7 +46,8 @@ import { LIST_ICONS, ListPanel, listCount, listTitle } from './lists';
 import { answerPointers, boardOf, findingPointers, fixRequest, cardsOn, chainOf, fallbacks, flowPointers, marksFor, pathAncestors, pathIn, phaseOf, plain, recentBoardIds, screenFlow, screensOf, sharedBoard, stepIn, type Pointer } from './logic';
 import { BlueprintPanel, ReviewPanel, buildRequest, findingsFor, reviewByCard, type StartBlueprint } from './blueprint';
 import { goBack, guided, HOME, lead, LISTS, moveTo, placeAddress, readPlace, settle, TRACED, WHOLE_ANSWER, type PanelName, type Place } from './place';
-import { EndedPanel, FreshnessStrip, IncompleteStrip, JobStrip, RunningPanel, StartPanel, type StartAnalysis } from './start';
+import { EndedPanel, GraphHead, JobStrip, RunningPanel, StartPanel, type StartAnalysis } from './start';
+import { sideSlot, sideSlotHeld } from '../../side-slot';
 import { combinedAddress, combinedOf, SystemView, ViewWithMenu, withAddress, withOf, type Choice } from './system';
 import '../../css/architecture.css';
 
@@ -291,6 +293,33 @@ function GraphView(props: GraphViewProps) {
   // A phone lays the page out in sheets. A page beside another pane can be tight in a wide window.
   const narrow = useMedia(PHONE);
   const tight = useNarrow(root, TIGHT) || narrow;
+  // On a wide window the Architecture conversation opens in the column beside the views, where the repository agent
+  // talks, and the map keeps its width. The page asks the shell for the column, and draws into it once it is there.
+  const columnWide = !useMedia('(max-width: 1100px)');
+  const sideId = 'architecture:' + repositoryId;
+  const inColumn = place.chat && !planned && columnWide;
+  const claimed = useRef(false);
+  useEffect(() => {
+    if (!inColumn) return undefined;
+    claimed.current = true;
+    update((st) => { st.ui.sideView = { id: sideId, label: t('architecture.ask.chat_title') }; });
+    return () => {
+      claimed.current = false;
+      update((st) => { if (st.ui.sideView?.id === sideId) st.ui.sideView = null; });
+    };
+  }, [inColumn, sideId]);
+  // The conversation button of the views takes the column back for the repository agent, and that closes this conversation.
+  const holdsColumn = s.ui.sideView?.id === sideId;
+  useEffect(() => {
+    if (inColumn && claimed.current && store.state.ui.sideView?.id !== sideId) setPlace((p) => ({ ...p, chat: false }));
+  }, [holdsColumn]);
+  // Asking about an item opens the conversation, and its field takes the focus once it is drawn, which can be in the column.
+  const focusAsk = useRef(false);
+  useEffect(() => {
+    if (!focusAsk.current) return;
+    const field = document.getElementById('arch-ask-field');
+    if (field) { focusAsk.current = false; field.focus(); }
+  });
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
 
@@ -779,7 +808,8 @@ function GraphView(props: GraphViewProps) {
   // The question names the items, at most 12, and gets the focus. Without items it is about the open board.
   const askAbout = (ids: readonly string[]) => {
     if (ids.length) setNamed((list) => [...list, ...ids.filter((id) => !list.includes(id))].slice(-12));
-    document.getElementById('arch-ask-field')?.focus();
+    focusAsk.current = true;
+    setPlace((p) => (p.chat ? p : { ...p, chat: true }));
   };
   const openList = (name: PanelName | '') => setPlace((p) => ({ ...p, list: p.list === name ? '' : name }));
   // A list stays beside the board on a wide page. On a tight page it gives its room to what the person asked to see.
@@ -794,7 +824,9 @@ function GraphView(props: GraphViewProps) {
   const back = place.was ? () => setPlace(goBack) : undefined;
   // A flow and an answer can show all their items on one focused board, or move across the usual boards.
   const canFocus = (kind === 'flow' && place.flow !== TRACED) || kind === 'answer';
-  const stepper = { index: current, total: pointers.length, onStep: step, onClose: close, onBack: back, compact: narrow,
+  // A phone folds every card of the dock to one line. A tight page folds an answer, whose items, evidence and next
+  // questions would otherwise cover much of the map.
+  const stepper = { index: current, total: pointers.length, onStep: step, onClose: close, onBack: back, compact: narrow || (tight && kind === 'answer'),
     one: canFocus ? place.one : undefined, onOne: canFocus ? () => setPlace((p) => ({ ...p, one: !p.one })) : undefined };
   const up = () => {
     const above = board ? chainOf(plain(board.focus?.id ?? '', rootId), board.breadcrumbs, rootId) : memory.trails.get(place.focus) ?? [];
@@ -831,35 +863,52 @@ function GraphView(props: GraphViewProps) {
   // A board opened from a combined view of several repositories keeps that view in its address, and leads back to it.
   const combined = planned ? null : combinedOf(route.query);
   const backTo = combined?.ids.includes(repositoryId) ? combined : null;
+  const slot = inColumn ? sideSlot() : null;
+  // Under a shell that shows the column, the conversation waits for it rather than opening beside the board for a moment.
+  const waiting = inColumn && !slot && sideSlotHeld();
+  // The tools are a rail of icons on the map. Each one says its name on hover. The conversation with the Architecture
+  // agent comes first.
+  const sep = (key: string) => <span key={key} class="archb-rail-sep" aria-hidden="true" />;
+  const askLabel = place.chat ? t('architecture.ask.hide_chat') : t('architecture.ask.title');
+  const tourLabel = tour.length ? t('architecture.tour.start_here') : t('architecture.tour.none');
+  const planLabel = planned ? t('architecture.blueprint.show_map') : hasBlueprint ? t('architecture.blueprint.show_blueprint') : t('architecture.blueprint.plan');
+  const focusLabel = focus ? t('architecture.toolbar.leave_focus') : t('architecture.toolbar.focus');
   const toolbar = <>
-    {backTo && <button type="button" class="btn sm arch-tool" data-combined-back onClick={() => go(combinedAddress(backTo))}>
+    {!planned && <button type="button" class="btn arch-tool primary" data-arch-ask aria-pressed={place.chat} data-tip={askLabel}
+      onClick={() => setPlace((p) => ({ ...p, chat: !p.chat }))}>
+      <Icon name="message-square" size={14} /><span>{askLabel}</span>
+    </button>}
+    {!planned && sep('ask')}
+    {backTo && <button type="button" class="btn sm arch-tool" data-combined-back data-tip={t('architecture.system.back', { names: backTo.ids.map((id) => s.repos.find((repo) => repo.id === id)?.name ?? id).join(' + ') })} onClick={() => go(combinedAddress(backTo))}>
       <Icon name="arrow-left" size={14} /><span>{t('architecture.system.back', { names: backTo.ids.map((id) => s.repos.find((repo) => repo.id === id)?.name ?? id).join(' + ') })}</span>
     </button>}
-    <SearchBox hits={found.hits} total={found.total} busy={searching} onQuery={onQuery}
-      onPick={(hit) => { if (hit.card) setPlace((p) => ({ ...moveTo(p, plain(hit.boardId, rootId), hit.card!.id), chat: false }), true); }} />
+    <SearchBox compact hits={found.hits} total={found.total} busy={searching} onQuery={onQuery}
+      onPick={(hit) => { if (hit.card) setPlace((p) => ({ ...moveTo(p, plain(hit.boardId, rootId), hit.card!.id), chat: p.chat && !!slot }), true); }} />
     <FilterMenu hiddenKinds={place.hiddenKinds} hiddenStatuses={place.hiddenStatuses} technical={technical}
       onTechnical={(on) => { remember(TECHNICAL, on); setTechnical(on); }}
       onHiddenKinds={(next) => setPlace((p) => ({ ...p, page: 0, hiddenKinds: [...next].sort((a, b) => a - b) }))}
       onHiddenStatuses={(next) => setPlace((p) => ({ ...p, page: 0, hiddenStatuses: [...next].sort((a, b) => a - b) }))} />
-    <button type="button" class="btn arch-tool" aria-pressed={kind === 'tour'} disabled={!tour.length}
-      title={tour.length ? undefined : t('architecture.tour.none')} onClick={() => { markToured(repositoryId); setPlace((p) => (p.tour >= 0 ? settle(p) : lead(p, { tour: 0 }))); }}>
+    {sep('find')}
+    <button type="button" class="btn arch-tool" aria-pressed={kind === 'tour'} disabled={!tour.length} data-tip={tourLabel}
+      onClick={() => { markToured(repositoryId); setPlace((p) => (p.tour >= 0 ? settle(p) : lead(p, { tour: 0 }))); }}>
       <Icon name="milestone" size={14} /><span>{t('architecture.tour.start_here')}</span>
     </button>
-    <button type="button" class="btn arch-tool" aria-pressed={place.list === 'flows'} onClick={() => openList('flows')}>
+    <button type="button" class="btn arch-tool" aria-pressed={place.list === 'flows'} data-tip={t('architecture.lists.flows')} onClick={() => openList('flows')}>
       <Icon name="route" size={14} /><span>{t('architecture.lists.flows')}</span>
     </button>
-    <Menu class="btn arch-tool" label={t('architecture.lists.menu')} trigger={<><Icon name="list-tree" size={14} /><span>{t('architecture.lists.menu')}</span></>}
+    <Menu class="btn arch-tool" label={t('architecture.lists.menu')} tip={t('architecture.lists.menu')} side="right" trigger={<><Icon name="list-tree" size={14} /><span>{t('architecture.lists.menu')}</span></>}
       items={LISTS.filter((name) => name !== 'flows').map((name) => ({
         id: name, icon: LIST_ICONS[name], label: listTitle(name), checked: place.list === name,
         sub: listCount(name, graph, state.history) || undefined, onSelect: () => openList(name),
       }))} />
+    {sep('read')}
     {planned
-      ? hasMap && <button type="button" class="btn arch-tool" onClick={() => showPlan(false)}><Icon name="network" size={14} /><span>{t('architecture.blueprint.show_map')}</span></button>
-      : <button type="button" class="btn arch-tool" aria-expanded={hasBlueprint ? undefined : form === 'new'} disabled={!hasBlueprint && running}
+      ? hasMap && <button type="button" class="btn arch-tool" data-tip={planLabel} onClick={() => showPlan(false)}><Icon name="network" size={14} /><span>{planLabel}</span></button>
+      : <button type="button" class="btn arch-tool" aria-expanded={hasBlueprint ? undefined : form === 'new'} disabled={!hasBlueprint && running} data-tip={planLabel}
           onClick={() => (hasBlueprint ? showPlan(true) : setForm(form === 'new' ? '' : 'new'))}>
-          <Icon name="pencil-ruler" size={14} /><span>{hasBlueprint ? t('architecture.blueprint.show_blueprint') : t('architecture.blueprint.plan')}</span>
+          <Icon name="pencil-ruler" size={14} /><span>{planLabel}</span>
         </button>}
-    {!planned && <Menu class="btn arch-tool" label={t('architecture.export.menu')} disabled={exporting} trigger={<><Icon name="download" size={14} /><span>{t('architecture.export.menu')}</span></>}
+    {!planned && <Menu class="btn arch-tool" label={t('architecture.export.menu')} tip={t('architecture.export.menu')} side="right" disabled={exporting} trigger={<><Icon name="download" size={14} /><span>{t('architecture.export.menu')}</span></>}
       items={[
         { id: 'json', icon: 'file-code', label: t('architecture.export.json'), hint: t('architecture.export.json_hint'), onSelect: () => (availableParts(graph).recentWork ? setChoosingPage('json') : exportAs(ArchitectureExportFormat.JSON, 'architecture.json')) },
         { id: 'markdown', icon: 'file-text', label: t('architecture.export.markdown'), hint: t('architecture.export.markdown_hint'), onSelect: () => exportAs(ArchitectureExportFormat.MARKDOWN, 'architecture.md') },
@@ -869,19 +918,22 @@ function GraphView(props: GraphViewProps) {
           onSelect: () => void setMapForAgents(scope, repositoryId, !state.mapForAgents).catch((e) => { if (alive.current) setNotice(reason(e)); }) },
       ]} />}
     {!planned && <ViewWithMenu others={others} chosen={[]} onChange={onViewWith} />}
-    <button type="button" class="btn icon" aria-pressed={focus} aria-label={focus ? t('architecture.toolbar.leave_focus') : t('architecture.toolbar.focus')}
+    {sep('view')}
+    <button type="button" class="btn icon arch-tool" aria-pressed={focus} aria-label={focusLabel} data-tip={focusLabel}
       onClick={() => update((st) => { st.ui.focus = !st.ui.focus; })}>
       <Icon name={focus ? 'minimize-2' : 'maximize-2'} size={14} />
     </button>
   </>;
 
-  // The newest action wins the place beside the board: the conversation, then a link, then an item.
+  // The conversation opens in the column beside the views while the shell gives it one. Otherwise the newest action wins
+  // the place beside the board: the conversation, then a link, then an item.
   // On a narrow page the conversation covers the board instead, because a conversation needs more room than a sheet.
   const chat = place.chat && !planned
     ? <ChatPanel s={s} scope={scope} repositoryId={repositoryId} chatId={chatId} clientName={info.clientName} account={account} draft={draft}
-        busy={asking} error={askError} onFirst={(text) => void send(text, account.choice)} onClose={() => setPlace((p) => ({ ...p, chat: false }))} />
+        busy={asking} error={askError} onFirst={(text) => void send(text, account.choice)} onClose={() => setPlace((p) => ({ ...p, chat: false }))}
+        about={about} onAsk={ask} onForget={(id) => { if (named.includes(id)) setNamed(named.filter((x) => x !== id)); else setSilent(id); }} />
     : null;
-  const side = chat && !narrow ? chat
+  const side = chat && !narrow && !slot && !waiting ? chat
     : place.from && place.to
       ? <ConnectionPanel connection={connection} loading={connectionBusy} page={connectionPage} pageSize={50} saving={saving}
           onOpenSource={openSource} onNavigate={(id) => void showItem(id, true)} onPage={setConnectionPage} onAsk={askAbout}
@@ -899,12 +951,28 @@ function GraphView(props: GraphViewProps) {
             onClose={() => setPlace((p) => ({ ...p, item: '' }))} />
         : null;
 
+  // The guide of a tour, a flow, a finding or an answer is a card over the bottom left of the map.
+  const dock = <>
+    {kind === 'tour' && <TourStrip stops={tour} onItem={(id) => void showItem(id, true)} onFlow={(id) => play(id)} {...stepper} edit={stopEditing(current)}
+      next={graph?.flows.find((f) => f.steps.some((one) => one.crossesProcess)) ?? graph?.flows[0]} />}
+    {kind === 'flow' && <FlowStrip flow={flow!} onItem={(id) => void showItem(id, true)} onOpenSource={openSource} saving={saving} {...stepper} edit={stepEditing(flow, current)}
+      onSave={(flow!.origin === 'traced' || flow!.origin === 'screen') && flow!.steps.length >= 2 ? (title) => saveFlow(title, flow!.steps) : undefined}
+      onForget={flow!.correctionId ? () => { uncorrect(flow!.correctionId); close(); } : undefined} />}
+    {kind === 'finding' && <FindingStrip finding={finding!} labels={labels} onItem={(id) => void showItem(id, true)} onOpenSource={openSource} {...stepper}
+      onCopy={() => copyText(fixRequest(finding!, (id) => memory.names.get(plain(id, rootId)) ?? id)).then(() => true, () => false)} />}
+    {kind === 'answer' && <AnswerStrip answer={answer!} answers={answers} labels={labels} whole={place.list === WHOLE_ANSWER}
+      onWhole={() => openList(WHOLE_ANSWER)} onAnswer={(id) => setPlace((p) => lead(p, { answer: id, one: true }))} onItem={(id) => void showItem(id, true)}
+      onFollowUp={(question) => void ask(question)} saving={saving} {...stepper}
+      onSave={answer!.walkthrough && answer!.items.length >= 2 ? (title) => saveFlow(title, answer!.items) : undefined} />}
+    {!kind && place.flow === TRACED && <NoteStrip busy={traced.busy} onClose={close} onBack={back}
+      text={traced.busy || traced.key !== traceKey ? t('architecture.trace.tracing') : traced.error || t('architecture.trace.no_path', {
+        from: memory.names.get(place.traceFrom) ?? place.traceFrom, to: memory.names.get(place.traceTo) ?? place.traceTo })} />}
+    {!kind && guided(place) && place.flow !== TRACED && graph && <NoteStrip onClose={close} onBack={back} text={t('architecture.notice.guide_gone')} />}
+    {!kind && place.recent && graph && <NoteStrip icon="file-diff" label={t('architecture.changes.board')} onClose={close} onBack={back}
+      text={t('architecture.changes.on_board', { count: oneIds.length })} />}
+  </>;
+
   return <div class="arch-graph" ref={root} data-narrow={narrow || undefined} data-guide={kind || undefined}>
-    <header class="arch-head">
-      <h2>{info.title || t('architecture.title')}</h2>
-      {planned && <span class="badge outline archb-planned-badge">{t('architecture.board.card.planned')}</span>}
-      {info.summary && <p class="muted" title={info.summary}>{info.summary}</p>}
-    </header>
     {blueprint && <div class="arch-fresh arch-plan-strip" role="group" aria-label={t('architecture.blueprint.strip')}>
       <div class="arch-strip-row">
         <Icon name="pencil-ruler" size={14} />
@@ -934,31 +1002,11 @@ function GraphView(props: GraphViewProps) {
     {blueprint?.review && <ReviewPanel review={blueprint.review} version={blueprint.version} onPick={(id) => void showItem(id, true)} />}
     {form && <BlueprintPanel key={form} s={s} scope={scope} repositoryId={repositoryId} mode={form} busy={starting || running} error={planError}
       onStart={form === 'review' && onReview ? onReview : onPlan} onClose={() => setForm('')} />}
-    {!planned && <FreshnessStrip s={s} scope={scope} repositoryId={repositoryId} graph={info} freshness={state.freshness} earlier={!!earlier}
-      busy={starting} running={running} onStart={onStart} onNewest={() => setPlace((p) => ({ ...p, graph: '' }))} />}
-    {!planned && <IncompleteStrip graph={info} job={state.job} earlier={!!earlier} busy={starting || running} onStart={onStart} />}
     <JobStrip job={state.job} busy={starting || running} cancelling={cancelling} error={jobError} notice={jobNotice} onCancel={onCancel} onStart={onStart} />
     {notice && <p class="arch-strip info" role="status">
       <Icon name="info" size={14} /><span class="arch-strip-text">{notice}</span>
       <button type="button" class="btn sm ghost icon" aria-label={t('architecture.words.dismiss')} onClick={() => setNotice('')}><Icon name="x" size={13} /></button>
     </p>}
-    {kind === 'tour' && <TourStrip stops={tour} onItem={(id) => void showItem(id, true)} onFlow={(id) => play(id)} {...stepper} edit={stopEditing(current)}
-      next={graph?.flows.find((f) => f.steps.some((one) => one.crossesProcess)) ?? graph?.flows[0]} />}
-    {kind === 'flow' && <FlowStrip flow={flow!} onItem={(id) => void showItem(id, true)} onOpenSource={openSource} saving={saving} {...stepper} edit={stepEditing(flow, current)}
-      onSave={(flow!.origin === 'traced' || flow!.origin === 'screen') && flow!.steps.length >= 2 ? (title) => saveFlow(title, flow!.steps) : undefined}
-      onForget={flow!.correctionId ? () => { uncorrect(flow!.correctionId); close(); } : undefined} />}
-    {kind === 'finding' && <FindingStrip finding={finding!} labels={labels} onItem={(id) => void showItem(id, true)} onOpenSource={openSource} {...stepper}
-      onCopy={() => copyText(fixRequest(finding!, (id) => memory.names.get(plain(id, rootId)) ?? id)).then(() => true, () => false)} />}
-    {kind === 'answer' && <AnswerStrip answer={answer!} answers={answers} labels={labels} whole={place.list === WHOLE_ANSWER}
-      onWhole={() => openList(WHOLE_ANSWER)} onAnswer={(id) => setPlace((p) => lead(p, { answer: id, one: true }))} onItem={(id) => void showItem(id, true)}
-      onFollowUp={(question) => void ask(question)} saving={saving} {...stepper}
-      onSave={answer!.walkthrough && answer!.items.length >= 2 ? (title) => saveFlow(title, answer!.items) : undefined} />}
-    {!kind && place.flow === TRACED && <NoteStrip busy={traced.busy} onClose={close} onBack={back}
-      text={traced.busy || traced.key !== traceKey ? t('architecture.trace.tracing') : traced.error || t('architecture.trace.no_path', {
-        from: memory.names.get(place.traceFrom) ?? place.traceFrom, to: memory.names.get(place.traceTo) ?? place.traceTo })} />}
-    {!kind && guided(place) && place.flow !== TRACED && graph && <NoteStrip onClose={close} onBack={back} text={t('architecture.notice.guide_gone')} />}
-    {!kind && place.recent && graph && <NoteStrip icon="file-diff" label={t('architecture.changes.board')} onClose={close} onBack={back}
-      text={t('architecture.changes.on_board', { count: oneIds.length })} />}
     {choosingPage && <ExportPageDialog key={choosingPage} kind={choosingPage} graph={graph} busy={exporting} onClose={() => setChoosingPage('')}
       onExport={(contents) => (choosingPage === 'json'
         ? exportAs(ArchitectureExportFormat.JSON, 'architecture.json', contents)
@@ -979,21 +1027,21 @@ function GraphView(props: GraphViewProps) {
         onRecentBoard={() => setPlace((p) => ({ ...lead(p, { recent: true }), list: tight ? '' : p.list }))} />}
       <div class="arch-board"><BoardShell panel={side}>
         <BoardView board={board} selected={place.item || null} selectedLink={place.from && place.to ? { from: place.from, to: place.to } : null}
-          marks={marked.marks} {...(marked.links && { markedLinks: marked.links })} {...(planned && { reviewed })} dimUnmarked={!!kind} busy={boardBusy} toolbar={toolbar}
+          marks={marked.marks} {...(marked.links && { markedLinks: marked.links })} {...(planned && { reviewed })} dimUnmarked={!!kind} busy={boardBusy} toolbar={toolbar} dock={dock}
+          head={<GraphHead s={s} scope={scope} repositoryId={repositoryId} graph={info} freshness={state.freshness} earlier={!!earlier} busy={starting} running={running}
+            onStart={onStart} onNewest={() => setPlace((p) => ({ ...p, graph: '' }))} title={info.title || t('architecture.title')} summary={info.summary} planned={planned} job={state.job} />}
           highlights={place.highlights} changeNotes={place.recent && oneIds.length > 0}
           empty={boardError ? <span role="alert">{boardError} <button type="button" class="link" onClick={() => setBoardTurn((n) => n + 1)}>{t('action_runs.retry')}</button></span> : undefined}
-          onSelect={(id) => setPlace((p) => ({ ...p, item: id ? plain(id, rootId) : '', from: '', to: '', chat: id ? false : p.chat }))}
+          onSelect={(id) => setPlace((p) => ({ ...p, item: id ? plain(id, rootId) : '', from: '', to: '', chat: id && !slot ? false : p.chat }))}
           onOpen={(id) => setPlace((p) => moveTo(p, plain(id, rootId)), true)}
           onUp={up}
-          onLink={(from, to) => setPlace((p) => ({ ...p, from, to, item: '', chat: false }))}
+          onLink={(from, to) => setPlace((p) => ({ ...p, from, to, item: '', chat: p.chat && !!slot }))}
           onPage={(page) => setPlace((p) => ({ ...p, page }))}
           onCrumb={(id) => setPlace((p) => moveTo(p, plain(id, rootId)), true)} onAsk={askAbout} onOpenSource={openSource} />
       </BoardShell></div>
     </div>
     {boardError && board && <p class="arch-strip error" role="alert">{boardError}{' '}
       <button type="button" class="link" onClick={() => setBoardTurn((n) => n + 1)}>{t('action_runs.retry')}</button></p>}
-    {!planned && <AskBar about={about} busy={asking} error={chatId ? askError : ''} chatOpen={place.chat} onAsk={ask}
-      onForget={(id) => { if (named.includes(id)) setNamed(named.filter((x) => x !== id)); else setSilent(id); }}
-      onChat={() => setPlace((p) => ({ ...p, chat: !p.chat }))} />}
+    {slot && chat && createPortal(chat, slot)}
   </div>;
 }

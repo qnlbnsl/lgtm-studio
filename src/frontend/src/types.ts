@@ -275,6 +275,12 @@ export interface UiState {
   focus?: boolean; panelAuto?: boolean; ccEdit?: boolean;
   /** Where the terminal outside a project is open: a repository's main checkout, or a machine. */
   termPlace?: string | null;
+  /**
+   * A view that draws its own conversation in the column beside it, in place of the agent of the place, such as the
+   * Architecture agent of a repository. `id` names the view and `label` names the column. The column of a wide window
+   * shows an empty slot while it is set, and the view draws into the slot.
+   */
+  sideView?: { id: string; label: string } | null;
   /** Whether the sample server is connected to GitHub, and the repository that is being set up. */
   /** The GitHub accounts the server is connected to. */
   github?: string[]; settingUp?: Record<Id, Id>;

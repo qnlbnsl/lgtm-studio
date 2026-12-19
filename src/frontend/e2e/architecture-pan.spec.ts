@@ -23,16 +23,24 @@ const SLACK = 2;
 type Point = { x: number; y: number };
 type Camera = { x: number; y: number; k: number };
 
+/** The room that the islands along the top and the left of the board keep, in pixels of the screen. */
+async function room(page: Page): Promise<{ left: number; top: number }> {
+  const scroll = page.locator('.archb-scroll');
+  return { left: Number(await scroll.getAttribute('data-room-left')), top: Number(await scroll.getAttribute('data-room-top')) };
+}
 /** The camera of the board, read from the transform of the picture. The place is relative to the window of the board. */
 async function camera(page: Page): Promise<Camera> {
-  return page.locator('.archb-world').evaluate((el) => {
-    const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
-    return { x: m.e, y: m.f, k: m.a };
+  const at = await room(page);
+  const m = await page.locator('.archb-world').evaluate((el) => {
+    const t = new DOMMatrixReadOnly(getComputedStyle(el).transform);
+    return { x: t.e, y: t.f, k: t.a };
   });
+  return { x: m.x - at.left, y: m.y - at.top, k: m.k };
 }
-/** The window of the board on the page. */
+/** The window of the board on the page: the canvas without the room of the islands along its top and its left. */
 async function windowBox(page: Page): Promise<{ x: number; y: number; width: number; height: number }> {
-  return (await page.locator('.archb-scroll').boundingBox())!;
+  const [box, at] = [(await page.locator('.archb-scroll').boundingBox())!, await room(page)];
+  return { x: box.x + at.left, y: box.y + at.top, width: box.width - at.left, height: box.height - at.top };
 }
 /**
  * Waits until the camera stands still, and returns it. Two reads with several frames between them must agree, so a glide

@@ -327,9 +327,11 @@ export function Menu({ trigger, items, align = 'start', side = 'bottom', class: 
   const activeIndex = list.findIndex((it, i) => (it.id ?? i) === active);
   const place = () => {
     const r = btn.current!.getBoundingClientRect(); const m = menu.current!.getBoundingClientRect();
-    let left = align === 'end' ? r.right - m.width : r.left;
+    // A menu of a rail of tools opens beside its button, on the side away from the rail.
+    const beside = side === 'right' && r.right + 4 + m.width <= innerWidth - 8;
+    let left = beside ? r.right + 6 : align === 'end' ? r.right - m.width : r.left;
     left = clamp(left, 8, innerWidth - m.width - 8);
-    let top = side === 'top' ? r.top - m.height - 4 : r.bottom + 4;
+    let top = beside ? r.top : side === 'top' ? r.top - m.height - 4 : r.bottom + 4;
     if (top + m.height > innerHeight - 8) top = Math.max(8, r.top - m.height - 4);
     if (top < 8) top = 8;
     setPos({ left, top });

@@ -3,10 +3,10 @@
 // The owner decided on 2026-12-15 that an analysis starts only when a person asks for it. Nothing in this file starts
 // one by itself. The start panel lists the checkouts once the page knows that there is no graph. It measures a
 // checkout only after the person chose it. `onStart` runs only from the Start, Retry and Refresh buttons.
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { ArchitectureJobStage, type ArchitectureEstimate, type ArchitectureFreshness, type ArchitectureGraphInfo, type ArchitectureJob } from '@lgtm/api/architecture';
 import type { Checkout, CheckoutRef } from '@lgtm/api/checkouts';
-import { cx, href, Icon } from '../../lib';
+import { cx, href, Icon, useOutside } from '../../lib';
 import { ArchitectureJobState, estimateAnalysis, jobRunning, scanCheckouts, choiceOfJob, type AnalysisChoice } from '../../server/architecture';
 import { refKey } from '../../server/checkouts';
 import { reason, type SessionScope } from '../../server/sync';
@@ -383,4 +383,50 @@ function RefreshPanel({ s, scope, repositoryId, graph, online, busy, onStart, on
       <button type="button" class="btn" onClick={onClose}>{t('architecture.words.close')}</button>
     </div>
   </form>;
+}
+
+interface HeadProps extends FreshProps {
+  title: string;
+  summary: string;
+  /** True for a blueprint, which has no checkout to compare. */
+  planned: boolean;
+  job: ArchitectureJob | undefined;
+}
+
+/**
+ * The state of the graph, folded into the path at the top left of the map. A button opens the summary, what the graph
+ * was drawn from, and the analysis. A graph that needs a refresh, an earlier graph and an incomplete analysis keep a badge
+ * in the path, and Retry stays in reach.
+ */
+export function GraphHead({ title, summary, planned, job, ...fresh }: HeadProps) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useOutside(root, () => setOpen(false), open);
+  const { graph, earlier, busy, running, onStart } = fresh;
+  const view = freshnessView(graph, earlier ? undefined : fresh.freshness);
+  const incomplete = planned || earlier ? null : incompleteView(graph);
+  const retry = incomplete && job?.state === ArchitectureJobState.SUCCEEDED && job.retryAvailable ? job : null;
+  const label = open ? t('architecture.head.hide') : t('architecture.head.show');
+  return <>
+    <h2 class="archb-sr">{title}</h2>
+    {planned && <span class="badge outline archb-planned-badge">{t('architecture.board.card.planned')}</span>}
+    <div class="arch-head-more" ref={root} onKeyDown={(e) => { if (e.key === 'Escape' && open) { e.stopPropagation(); setOpen(false); } }}>
+      <button type="button" class="btn sm ghost icon" aria-expanded={open} aria-label={label} data-tip={open ? undefined : label} onClick={() => setOpen(!open)}>
+        <Icon name={open ? 'chevron-up' : 'chevron-down'} size={14} />
+      </button>
+      {open && <div class="arch-head-pop" role="group" aria-label={title}>
+        {summary && <p class="arch-head-summary">{summary}</p>}
+        {!planned && <FreshnessStrip {...fresh} />}
+        {!planned && <IncompleteStrip graph={graph} job={job} earlier={earlier} busy={busy || running} onStart={onStart} />}
+      </div>}
+    </div>
+    {!planned && (earlier
+      ? <span class="badge outline archb-head-badge">{t('architecture.head.earlier')}</span>
+      : view.tone === 'stale' ? <span class="badge warn archb-head-badge"><Icon name="history" size={12} />{t('architecture.head.stale')}</span>
+      : view.tone === 'offline' && <span class="badge outline archb-head-badge"><Icon name="wifi-off" size={12} />{t('architecture.head.offline')}</span>)}
+    {incomplete && <span class="badge warn archb-head-badge" title={incomplete.sentence || undefined}><Icon name="triangle-alert" size={12} />{incomplete.title}</span>}
+    {retry && <button type="button" class="btn sm" disabled={busy || running} onClick={() => onStart(choiceOfJob(retry))}>
+      <Icon name="rotate-ccw" size={12} />{t('architecture.job.retry')}
+    </button>}
+  </>;
 }

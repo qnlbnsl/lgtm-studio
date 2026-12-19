@@ -45,8 +45,8 @@ test('a blueprint starts only from its form, and its board shows dashed planned 
 
   site.control.advance(10);
   await expect(planned(page)).toHaveCount(3);
-  await expect(page.locator('.arch-head h2')).toHaveText('Corner bakery');
-  await expect(page.locator('.arch-head')).toContainText('Planned');
+  await expect(page.locator('.archb-bar h2')).toHaveText('Corner bakery');
+  await expect(page.locator('.archb-bar')).toContainText('Planned');
   for (const label of ['Shop website', 'Order service', 'Order records']) {
     const card = planned(page).filter({ hasText: label });
     await expect(card).toContainText('Planned');
@@ -54,8 +54,8 @@ test('a blueprint starts only from its form, and its board shows dashed planned 
   }
   await expect(strip(page)).toContainText('Version 1');
   await expect(strip(page).getByRole('button', { name: 'Undo', ...exact })).toHaveCount(0);
-  // A blueprint has no code to ask about, so the page offers no question.
-  await expect(page.getByRole('form', { name: 'Ask the Architecture agent', ...exact })).toHaveCount(0);
+  // A blueprint has no code to ask about, so the rail offers no conversation.
+  await expect(page.locator('[data-arch-ask]')).toHaveCount(0);
   await shot(page, info, 'blueprint');
 
   // Build this copies a request that names the part and what it is planned to do. It starts no task and no team.
@@ -101,21 +101,21 @@ test('beside a scanned map the blueprint is planned apart, and the scanned map s
   site.control.advance(10);
   // The scanned map is still shown, with no planned card, and the toolbar now offers the blueprint.
   await expect(page.getByRole('button', { name: 'Blueprint', ...exact })).toBeVisible();
-  await expect(page.locator('.arch-head h2')).toHaveText('Dockside');
+  await expect(page.locator('.archb-bar h2')).toHaveText('Dockside');
   await expect(planned(page)).toHaveCount(0);
-  await expect(page.getByRole('form', { name: 'Ask the Architecture agent', ...exact })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ask the Architecture agent', ...exact })).toBeVisible();
 
   await page.getByRole('button', { name: 'Blueprint', ...exact }).click();
   await expect(page).toHaveURL(/[?&]plan=1/);
   await expect(planned(page)).toHaveCount(3);
-  await expect(page.locator('.arch-head h2')).toHaveText('Corner bakery');
+  await expect(page.locator('.archb-bar h2')).toHaveText('Corner bakery');
   // A reload keeps the blueprint view.
   await page.reload();
   await expect(planned(page)).toHaveCount(3);
 
   await page.getByRole('button', { name: 'Code map', ...exact }).click();
   await expect(page).not.toHaveURL(/[?&]plan=1/);
-  await expect(page.locator('.arch-head h2')).toHaveText('Dockside');
+  await expect(page.locator('.archb-bar h2')).toHaveText('Dockside');
   await expect(planned(page)).toHaveCount(0);
   expect(site.calls()).not.toContain('StartArchitectureAnalysis');
 });

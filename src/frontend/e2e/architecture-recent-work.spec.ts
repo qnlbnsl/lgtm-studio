@@ -5,7 +5,7 @@
 // The website is the real build, and the server is the sample workspace of the mock server (see
 // support/architecture-site.ts). The sample graph of `dockside` already names the task behind two of its changes.
 import { expect, type Page } from '@playwright/test';
-import { architectureSample as sample, architectureTest as test, shot } from './support/architecture-site';
+import { architectureSample as sample, architectureTest as test, closeGraphDetails, graphDetails, shot } from './support/architecture-site';
 
 const exact = { exact: true };
 const repository = sample.saved.id;
@@ -43,6 +43,9 @@ test('a refresh after a team task groups its files under the task, and the Recen
   // A team's task finished with commits that touched two files. A third file changed without any task.
   site.control.finishTask(repository, QUEUE_TASK);
   site.control.stale(repository, ['server/imports/approve.go', 'web/src/api/imports.ts', 'server/http/imports.go', 'docs/imports.md']);
+  // The path at the top of the map says the graph is out of date, and its details hold the strip with Refresh.
+  await expect(page.locator('.archb-bar')).toContainText('Out of date');
+  await graphDetails(page);
   const strip = page.locator('.arch-fresh');
   await expect(strip).toHaveClass(/stale/);
   await strip.getByRole('button', { name: 'Refresh', ...exact }).click();
@@ -55,6 +58,7 @@ test('a refresh after a team task groups its files under the task, and the Recen
   site.control.advance(20);
   await expect(job).toHaveCount(0);
   await expect(strip).toContainText('The checkout has not changed since.');
+  await closeGraphDetails(page);
 
   await openRecentChanges(page);
   const task = recentList(page).getByRole('region', { name: 'Task 5.2: Show the import queue', ...exact });
