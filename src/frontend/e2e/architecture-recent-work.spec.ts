@@ -62,7 +62,7 @@ test('a refresh after a team task groups its files under the task, and the Recen
   await expect(task).not.toContainText('Asked for');
   await expect(task).toContainText('Done The imports client reads the queue.');
   // The changed route is listed by its method and address with its own note, after the files.
-  await expect(task.locator('.arch-row-title')).toHaveText(['server/http/imports.go', 'server/imports/approve.go', 'web/src/api/imports.ts', 'POST /api/imports/{id}/approve']);
+  await expect(task.locator('.arch-row-title')).toHaveText(['server/imports/approve.go', 'web/src/api/imports.ts', 'server/http/imports.go', 'POST /api/imports/{id}/approve']);
   await expect(task.locator('[data-change-note]')).toHaveText([NOTES['server/imports/approve.go'], NOTES['web/src/api/imports.ts'], ROUTE_NOTE]);
   await expect(task.locator('.arch-work-title')).toContainText('3 changed files');
   const other = recentList(page).getByRole('region', { name: 'Other changes', ...exact });

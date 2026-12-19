@@ -88,7 +88,8 @@ test('the exported page groups recent work by task, chooses arrows, moves by the
   await expect(task.locator('.path')).toHaveText(['web/src/screens/import-review.tsx', 'server/imports/approve.go']);
   await expect(recent.getByRole('region', { name: 'Other changes', ...exact }).locator('.path')).toHaveText(['store/migrations/0002_queue.sql']);
   await expect(card(offline, 'a:web')).toHaveAttribute('data-changed', '1');
-  await expect(card(offline, 'a:web')).toHaveAttribute('data-change-task', 'task-sample-approve');
+  // The area counts its changed card and carries no note, so it names no task on its card.
+  await expect(card(offline, 'a:web')).not.toHaveAttribute('data-change-task');
   await expect(card(offline, 'a:web').locator('.card-flag')).toHaveText(' · 1 changed');
 
   await recent.getByRole('button', { name: 'Recent work board', ...exact }).click();
