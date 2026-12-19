@@ -652,6 +652,9 @@ func (s *jsScan) servedApps() {
 }
 
 // callableCall reads httpsCallable(functions, "approve") of Firebase, a request to a callable function.
+// A helper of the file that passes its parameter to httpsCallable, such as
+// `const call = (name, data) => httpsCallable(functions, name)(data)`, is remembered, and each later
+// call of it with a text, such as call("approveItem", data), is a request to that function.
 func (s *jsScan) callableCall(i int) {
 	args, _ := s.args(i + 1)
 	for _, arg := range args {
@@ -664,6 +667,16 @@ func (s *jsScan) callableCall(i int) {
 		}
 		s.f.call(architecture.RemoteCall{Kind: architecture.KindHTTP, Method: "POST", Address: "/" + name, Line: s.line(i), Symbol: s.curName()})
 		return
+	}
+	if helper := s.curName(); helper != "" && s.is(i, "httpsCallable") && len(args) > 0 {
+		if last := args[len(args)-1]; last.end == last.start+1 && s.kind(last.start) == tkIdent {
+			if s.callableHelpers == nil {
+				s.callableHelpers = map[string]bool{}
+			}
+			if len(s.callableHelpers) < 40 {
+				s.callableHelpers[helper] = true
+			}
+		}
 	}
 }
 

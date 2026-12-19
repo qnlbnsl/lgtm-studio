@@ -530,6 +530,10 @@ func (s *jsScan) plainCall(i int, word string) {
 		}
 		return
 	}
+	if s.callableHelpers[word] {
+		s.callableCall(i)
+		return
+	}
 	if base, ok := s.httpClients[word]; ok {
 		s.requestCall(i, base, true)
 		return

@@ -256,6 +256,19 @@ export async function approve(id: string) {
 	if call := wantCall(t, website, "http", "POST", "/approveItem"); call.Symbol != "approve" {
 		t.Errorf("the call is made by %q", call.Symbol)
 	}
+
+	helper := analyze(t, "web/src/functions.ts", `import { getFunctions, httpsCallable } from 'firebase/functions';
+const functions = getFunctions();
+const callFunction = (name: string, data: unknown) => httpsCallable(functions, name)(data);
+export const rejectItem = (id: string) => callFunction('rejectItem', { id });
+export const other = (id: string) => notAHelper('otherItem', { id });
+`)
+	if call := wantCall(t, helper, "http", "POST", "/rejectItem"); call.Symbol != "rejectItem" {
+		t.Errorf("the call through the helper is made by %q", call.Symbol)
+	}
+	if call := callOf(helper, "http", "POST", "/otherItem"); call != nil {
+		t.Errorf("a function that is no helper made %+v", call)
+	}
 }
 
 // TestSupabaseEdgeFunctionsAndTheirCalls checks an Edge Function of Supabase, which answers at

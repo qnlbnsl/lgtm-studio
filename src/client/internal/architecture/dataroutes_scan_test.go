@@ -45,6 +45,8 @@ export async function approve(id: string) { return httpsCallable(getFunctions(),
 export async function reports() { return fetch("/api/reports"); }
 export async function invite(email: string) { return supabase.functions.invoke("send-invite", { body: { email } }); }
 export async function nothing() { return supabase.functions.invoke("no-such-function"); }
+const callFunction = (name: string, data: unknown) => httpsCallable(getFunctions(), name)(data);
+export const approveByHelper = (id: string) => callFunction("approveItem", { id });
 export async function claim(slug: string) { return fetch(` + "`/claims/paths/${slug}`" + `); }
 `
 	root := smallCheckout(t, map[string]string{
@@ -113,6 +115,7 @@ export const api = onRequest(app);
 		{"item", "http GET /catalog/items/:x", "catalog/routes.js", matchPattern},
 		{"user", "http PUT /people/users/:x", "people/index.ts", matchPattern},
 		{"approve", "http POST /approveItem", "functions/src/index.ts", matchExact},
+		{"approveByHelper", "http POST /approveItem", "functions/src/index.ts", matchExact},
 		{"reports", "http GET /api/reports", "functions/src/index.ts", matchExact},
 		{"invite", "http /functions/v1/send-invite/", "supabase/functions/send-invite/index.ts", matchExact},
 		{"nothing", "", "", ""},

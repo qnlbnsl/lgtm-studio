@@ -125,6 +125,9 @@ type jsScan struct {
 	keyed     []architecture.Endpoint
 	tables    []tableRoute
 	served    map[string]bool
+	// callableHelpers are the functions of the file that call a callable function of Firebase by a
+	// name that they take.
+	callableHelpers map[string]bool
 }
 
 type jsRoute struct {
