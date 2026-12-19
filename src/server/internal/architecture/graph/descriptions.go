@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
+	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 )
 
 // The descriptions of single files and routes. The dedicated agent writes them in bounded batches
@@ -41,6 +42,9 @@ type Description struct {
 	Label, Summary         string
 	// Technical is the sentence in developer terms. May be empty.
 	Technical string
+	// Review says that the description came from a gone item that a refresh paired with this one,
+	// and that this item differs from what was described, so the description needs a new look.
+	Review bool
 }
 
 // The state of a required item's description.
@@ -84,9 +88,9 @@ func (g *Graph) fingerprintOf(i int32) (fingerprint, signature string) {
 	return f.GetHash(), signature
 }
 
-// applyDescriptions gives the required items their saved descriptions. A description whose file
-// moved with the same content follows it to its new path, once and only when exactly one file
-// has that content.
+// applyDescriptions gives the required items their saved descriptions. An item without a
+// description of its own may take the description of an item that the graph no longer holds, when
+// a rule of followMoves pairs the two without doubt.
 //
 // Input.Descriptions may hold several descriptions of one item, the newest first. The item takes
 // the one of its content, else the one of its signature, else the newest, which then needs a new look.
@@ -94,13 +98,9 @@ func (b *builder) applyDescriptions() {
 	g := b.g
 	g.described = map[int32]uint8{}
 	byItem := make(map[string][]*Description, len(b.in.Descriptions))
-	byContent := map[string][]*Description{}
 	for i := range b.in.Descriptions {
 		d := &b.in.Descriptions[i]
 		byItem[d.Item] = append(byItem[d.Item], d)
-		if strings.HasPrefix(d.Item, "f:") && d.Fingerprint != "" {
-			byContent[d.Fingerprint] = append(byContent[d.Fingerprint], d)
-		}
 	}
 	// The sentences that items carry, for the rule that few items share one: the newest saved
 	// description of each item, and the plan's description of an item without a saved one.
@@ -123,14 +123,7 @@ func (b *builder) applyDescriptions() {
 			carry(id, g.plan.GetDescriptions()[index].GetSummary())
 		}
 	}
-	// The files of the scan by their content, to tell a moved file from a copy.
-	sameContent := map[string]int{}
-	for _, f := range b.scan.GetFiles() {
-		if f.GetHash() != "" {
-			sameContent[f.GetHash()]++
-		}
-	}
-	moved := map[*Description]bool{}
+	moved := b.followMoves(byItem)
 	for i := range g.n {
 		at := int32(i)
 		kind := g.n[at].kind
@@ -140,19 +133,13 @@ func (b *builder) applyDescriptions() {
 		required := g.requiresDescription(at)
 		fingerprint, signature := g.fingerprintOf(at)
 		d := pickDescription(byItem[g.n[at].id], fingerprint, signature)
-		if d == nil && kind == kindFile && fingerprint != "" && sameContent[fingerprint] == 1 {
-			// The file may have moved: a saved description of a path that the scan no longer lists,
-			// for the same content.
-			for _, candidate := range byContent[fingerprint] {
-				if _, still := g.byID[candidate.Item]; !still && !moved[candidate] {
-					d, moved[candidate] = candidate, true
-					// The description is saved under the new path, so that it stays when the old
-					// path's descriptions go.
-					g.fromPlan = append(g.fromPlan, Description{Item: g.n[at].id, Fingerprint: fingerprint, Signature: signature,
-						Label: strings.TrimSpace(candidate.Label), Summary: strings.TrimSpace(candidate.Summary), Technical: strings.TrimSpace(candidate.Technical)})
-					break
-				}
-			}
+		review := false
+		if c, ok := moved[at]; d == nil && ok {
+			d, review = c.d, c.changed
+			// The description is saved under the new identifier, so that it stays when the old
+			// identifier's descriptions go. One that the item outgrew on the way keeps its mark.
+			g.fromPlan = append(g.fromPlan, Description{Item: g.n[at].id, Fingerprint: fingerprint, Signature: signature,
+				Label: strings.TrimSpace(d.Label), Summary: strings.TrimSpace(d.Summary), Technical: strings.TrimSpace(d.Technical), Review: review})
 		}
 		if d == nil {
 			if required {
@@ -174,13 +161,246 @@ func (b *builder) applyDescriptions() {
 		}
 		g.n[at].by = byAgent
 		state := uint8(describedYes)
-		if d.Fingerprint != fingerprint && d.Signature != signature {
+		if review || d.Review || d.Fingerprint != fingerprint && d.Signature != signature {
 			state = describedReview
 		}
 		if required {
 			g.described[at] = state
 		}
 	}
+}
+
+// carried is a description that follows an item to its new identifier.
+type carried struct {
+	d *Description
+	// changed says that the item also changed on the way, so the description needs a new look.
+	changed bool
+}
+
+// followMoves pairs the files and routes without a description of their own with the gone items:
+// items of saved descriptions that the graph no longer holds. The rules go from the strongest to
+// the weakest.
+//
+//  1. A file has the content of a gone file, and no other file of the scan has that content.
+//  2. A file has the signature of a gone file: the same package, leading comment, exported names
+//     and routes, as after a rename with an edit inside a body. The file must have a leading
+//     comment, an exported definition or a route, so that two files that offer nothing do not
+//     pass for one another.
+//  3. A file has the name, the language and the exported definitions of a gone file of the
+//     previous scan, as after a move to another folder with an edit.
+//  4. A route has the kind, the method, the file and the handler of a gone route of the previous
+//     scan, as after a change of its address.
+//
+// A rule pairs two items only when each of them meets the rule with the other alone. An item that
+// a rule finds in a tie is left to no weaker rule, so it needs a new description. A description
+// that moves to an item whose content or address changed is marked for a new look.
+func (b *builder) followMoves(byItem map[string][]*Description) map[int32]carried {
+	g := b.g
+	out := map[int32]carried{}
+	gone := map[string]bool{}
+	for item := range byItem {
+		if _, still := g.byID[item]; !still {
+			gone[item] = true
+		}
+	}
+	var fresh []int32
+	for i := range g.n {
+		at := int32(i)
+		if n := &g.n[at]; (n.kind == kindFile || n.kind == kindEndpoint) && n.file >= 0 && len(byItem[n.id]) == 0 {
+			fresh = append(fresh, at)
+		}
+	}
+	if len(gone) == 0 || len(fresh) == 0 {
+		return out
+	}
+	spentNode, spentItem := map[int32]bool{}, map[string]bool{}
+	type pair struct {
+		at   int32
+		item string
+		d    *Description
+	}
+	// decide keeps the pairs of one rule whose two items appear in no other pair of that rule, and
+	// spends every item that the rule found.
+	decide := func(pairs []pair) {
+		nodes, items := map[int32]int{}, map[string]int{}
+		for _, p := range pairs {
+			nodes[p.at]++
+			items[p.item]++
+		}
+		for _, p := range pairs {
+			if nodes[p.at] == 1 && items[p.item] == 1 {
+				fingerprint, signature := g.fingerprintOf(p.at)
+				changed := p.d.Fingerprint != fingerprint || g.n[p.at].kind == kindEndpoint && p.d.Signature != signature
+				out[p.at] = carried{d: p.d, changed: changed}
+			}
+			spentNode[p.at], spentItem[p.item] = true, true
+		}
+	}
+	// open lists the new items of a kind that no rule has spent.
+	open := func(kind lgtmv1.ArchitectureItemKind) []int32 {
+		var list []int32
+		for _, at := range fresh {
+			if g.n[at].kind == kind && !spentNode[at] {
+				list = append(list, at)
+			}
+		}
+		return list
+	}
+	// goneFiles lists the gone files that no rule has spent, in a fixed order.
+	goneFiles := func() []string {
+		var list []string
+		for item := range gone {
+			if strings.HasPrefix(item, "f:") && !spentItem[item] {
+				list = append(list, item)
+			}
+		}
+		sort.Strings(list)
+		return list
+	}
+	// withVersion pairs a new item with each gone file that has a description meeting a test.
+	withVersion := func(pairs []pair, at int32, items []string, meets func(*Description) bool) []pair {
+		for _, item := range items {
+			for _, d := range byItem[item] {
+				if meets(d) {
+					pairs = append(pairs, pair{at, item, d})
+					break
+				}
+			}
+		}
+		return pairs
+	}
+	files := b.scan.GetFiles()
+
+	// 1. The same content, which one file of the scan has, so that a copy takes nothing.
+	sameContent := map[string]int{}
+	for _, f := range files {
+		if f.GetHash() != "" {
+			sameContent[f.GetHash()]++
+		}
+	}
+	var pairs []pair
+	candidates := goneFiles()
+	for _, at := range open(kindFile) {
+		fingerprint, _ := g.fingerprintOf(at)
+		if fingerprint != "" && sameContent[fingerprint] == 1 {
+			pairs = withVersion(pairs, at, candidates, func(d *Description) bool { return d.Fingerprint == fingerprint })
+		}
+	}
+	decide(pairs)
+
+	// 2. The same signature, which names something.
+	answers := map[string]bool{}
+	for _, ep := range b.scan.GetEndpoints() {
+		answers[ep.GetPath()] = true
+	}
+	pairs = nil
+	candidates = goneFiles()
+	for _, at := range open(kindFile) {
+		f := files[g.n[at].file]
+		if namesSomething(f, answers[f.GetPath()]) {
+			pairs = withVersion(pairs, at, candidates, func(d *Description) bool { return d.Signature == f.GetSignature() })
+		}
+	}
+	decide(pairs)
+
+	previous := b.in.Previous
+	if previous == nil {
+		return out
+	}
+	// 3. The same file name, language and exported definitions, in another folder.
+	shapes := map[string][]string{}
+	previousHash := map[string]string{}
+	for _, f := range previous.GetFiles() {
+		item := "f:" + f.GetPath()
+		previousHash[item] = f.GetHash()
+		if gone[item] && !spentItem[item] {
+			if shape := exportedShape(f); shape != "" {
+				shapes[shape] = append(shapes[shape], item)
+			}
+		}
+	}
+	pairs = nil
+	for _, at := range open(kindFile) {
+		if shape := exportedShape(files[g.n[at].file]); shape != "" {
+			for _, item := range shapes[shape] {
+				pairs = append(pairs, pair{at, item, versionOf(byItem[item], previousHash[item])})
+			}
+		}
+	}
+	decide(pairs)
+
+	// 4. The same handler of a route at another address.
+	handlers := map[string][]string{}
+	for _, ep := range previous.GetEndpoints() {
+		if item := "e:" + ep.GetId(); gone[item] && !spentItem[item] {
+			if key := handlerOf(ep); key != "" {
+				handlers[key] = append(handlers[key], item)
+			}
+		}
+	}
+	pairs = nil
+	for _, at := range open(kindEndpoint) {
+		if key := handlerOf(b.scan.GetEndpoints()[g.n[at].ref]); key != "" {
+			for _, item := range handlers[key] {
+				pairs = append(pairs, pair{at, item, byItem[item][0]})
+			}
+		}
+	}
+	decide(pairs)
+	return out
+}
+
+// namesSomething says whether a file's signature tells the file apart from the other files of its
+// package: the scan gave it a signature of its own, and the file has a leading comment, an exported
+// definition or a route.
+func namesSomething(f *linkv1.ArchitectureScanFile, answers bool) bool {
+	if f.GetSignature() == "" || f.GetSignature() == f.GetHash() {
+		return false
+	}
+	if f.GetDoc() != "" || answers {
+		return true
+	}
+	for _, s := range f.GetSymbols() {
+		if s.GetExported() {
+			return true
+		}
+	}
+	return false
+}
+
+// exportedShape is the file name, the language and the sorted exported definitions of a file, or
+// "" when the file exports nothing.
+func exportedShape(f *linkv1.ArchitectureScanFile) string {
+	var names []string
+	for _, s := range f.GetSymbols() {
+		if s.GetExported() {
+			names = append(names, s.GetKind()+" "+s.GetReceiver()+" "+s.GetName())
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	sort.Strings(names)
+	return baseOf(f.GetPath()) + "\x00" + f.GetLanguage() + "\x00" + strings.Join(names, "\x00")
+}
+
+// handlerOf is the kind, the method, the file and the definition that answer a route, or "" when
+// the scan names no handler.
+func handlerOf(ep *linkv1.ArchitectureScanEndpoint) string {
+	if ep.GetPath() == "" || ep.GetSymbol() == "" {
+		return ""
+	}
+	return ep.GetKind().String() + "\x00" + ep.GetMethod() + "\x00" + ep.GetPath() + "\x00" + ep.GetSymbol()
+}
+
+// versionOf returns the description of one content among the versions of an item, else the newest.
+func versionOf(versions []*Description, fingerprint string) *Description {
+	for _, d := range versions {
+		if d.Fingerprint == fingerprint {
+			return d
+		}
+	}
+	return versions[0]
 }
 
 // pickDescription chooses among the saved descriptions of one item, the newest first: the one of
