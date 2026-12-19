@@ -227,18 +227,19 @@ func (s *lightScan) csRoutes(line int, code []byte) bool {
 	}
 	// A mapper called on a group gets the group's prefix. The mapper may sit in any namespace that
 	// the file uses, so the file states the mount once for its own folder, once for each using, and
-	// once for any C# file, which a global using or the global namespace makes visible.
-	if group.prefix != "" && group.mount == "" {
+	// once for any C# file, which a global using or the global namespace makes visible. A mapper
+	// called inside another mapper is mounted on that mapper, so that a chain of mappers composes.
+	if group.prefix != "" || group.mount != "" {
 		for _, match := range csMapperCall.FindAllSubmatch(code, 4) {
 			name := string(match[1])
-			if csOwnMaps.MatchString(name) {
+			if csOwnMaps.MatchString(name) || name == group.mount {
 				continue
 			}
-			s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: name, Prefix: group.prefix, Line: line, Import: architecture.MountLocal},
-				architecture.Mount{Name: name, Prefix: group.prefix, Line: line, Import: architecture.MountAnywhere})
+			s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: name, Prefix: group.prefix, Line: line, Import: architecture.MountLocal, On: group.mount},
+				architecture.Mount{Name: name, Prefix: group.prefix, Line: line, Import: architecture.MountAnywhere, On: group.mount})
 			for at, spec := range s.f.Imports {
 				if spec.Line < line && len(s.f.Mounts) < 200 {
-					s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: name, Prefix: group.prefix, Line: line, Import: at})
+					s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: name, Prefix: group.prefix, Line: line, Import: at, On: group.mount})
 				}
 			}
 			grouped = true

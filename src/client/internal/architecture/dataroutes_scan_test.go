@@ -190,3 +190,117 @@ $app->run();
 	})
 	wantJoins(t, scanFixture(t, bare, Options{}), []struct{ symbol, id, path, match string }{{"save", "", "", ""}})
 }
+
+// TestARequestMeetsARouteBehindAChainOfMountsInGoRustAndCSharp checks chains of three files in Go
+// with chi, in Rust with axum and in C# with extension mappers: the program mounts a router under
+// a prefix, that router mounts another under its own prefix, and the last one declares the route.
+func TestARequestMeetsARouteBehindAChainOfMountsInGoRustAndCSharp(t *testing.T) {
+	root := smallCheckout(t, map[string]string{
+		"web/package.json": `{"name": "shop-web", "private": true}`,
+		"web/src/api.ts": `export async function goOrder(id: string) { return fetch(` + "`/go/orders/${id}`" + `); }
+export async function rustOrder(id: string) { return fetch(` + "`/rust/orders/${id}`" + `); }
+export async function csOrder(id: string) { return fetch(` + "`/cs/v1/orders/${id}`" + `); }
+`,
+		"gosrv/go.mod": "module example.com/shop\n\ngo 1.22\n",
+		"gosrv/cmd/server/main.go": `package main
+
+import (
+	"net/http"
+
+	"example.com/shop/internal/api"
+	"github.com/go-chi/chi/v5"
+)
+
+func main() {
+	r := chi.NewRouter()
+	r.Mount("/go", api.Router())
+	http.ListenAndServe(":8080", r)
+}
+`,
+		"gosrv/internal/api/router.go": `package api
+
+import (
+	"net/http"
+
+	"example.com/shop/internal/orders"
+	"github.com/go-chi/chi/v5"
+)
+
+func Router() http.Handler {
+	r := chi.NewRouter()
+	r.Mount("/orders", orders.Routes())
+	return r
+}
+`,
+		"gosrv/internal/orders/routes.go": `package orders
+
+import (
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+)
+
+func Routes() http.Handler {
+	r := chi.NewRouter()
+	r.Get("/{id}", show)
+	return r
+}
+
+func show(w http.ResponseWriter, r *http.Request) {}
+`,
+		"rustsrv/Cargo.toml": "[package]\nname = \"shop\"\nversion = \"0.1.0\"\n",
+		"rustsrv/src/main.rs": `mod api;
+mod orders;
+use axum::Router;
+
+#[tokio::main]
+async fn main() {
+    let app = Router::new().nest("/rust", api::api_routes());
+    axum::serve(listener, app).await.unwrap();
+}
+`,
+		"rustsrv/src/api.rs": `use axum::Router;
+
+pub fn api_routes() -> Router {
+    Router::new().nest("/orders", crate::orders::order_routes())
+}
+`,
+		"rustsrv/src/orders.rs": `use axum::{routing::get, Router};
+
+pub fn order_routes() -> Router {
+    Router::new().route("/:id", get(show_order))
+}
+
+async fn show_order() {}
+`,
+		"Shop.Api/Shop.Api.csproj": `<Project Sdk="Microsoft.NET.Sdk.Web"></Project>`,
+		"Shop.Api/Program.cs": `var app = builder.Build();
+app.MapGroup("/cs").MapApi();
+app.Run();
+`,
+		"Shop.Api/Endpoints/ApiEndpoints.cs": `public static class ApiEndpoints
+{
+    public static RouteGroupBuilder MapApi(this RouteGroupBuilder group)
+    {
+        group.MapGroup("/v1").MapOrders();
+        return group;
+    }
+}
+`,
+		"Shop.Api/Endpoints/OrderEndpoints.cs": `public static class OrderEndpoints
+{
+    public static RouteGroupBuilder MapOrders(this RouteGroupBuilder group)
+    {
+        group.MapGet("/orders/{id}", (int id) => id);
+        return group;
+    }
+}
+`,
+	})
+	scan := scanFixture(t, root, Options{})
+	wantJoins(t, scan, []struct{ symbol, id, path, match string }{
+		{"goOrder", "http GET /go/orders/{id}", "gosrv/internal/orders/routes.go", matchPattern},
+		{"rustOrder", "http GET /rust/orders/:x", "rustsrv/src/orders.rs", matchPattern},
+		{"csOrder", "http GET /cs/v1/orders/:x", "Shop.Api/Endpoints/OrderEndpoints.cs", matchPattern},
+	})
+}
