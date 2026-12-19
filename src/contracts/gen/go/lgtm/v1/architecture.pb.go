@@ -3035,7 +3035,10 @@ type ArchitectureCard struct {
 	// The line where a symbol or an endpoint starts.
 	Line uint32 `protobuf:"varint,19,opt,name=line,proto3" json:"line,omitempty"`
 	// The process that the item belongs to. Empty when it is shared or unknown.
-	Process       string `protobuf:"bytes,20,opt,name=process,proto3" json:"process,omitempty"`
+	Process string `protobuf:"bytes,20,opt,name=process,proto3" json:"process,omitempty"`
+	// One sentence in developer terms: the mechanism, the protocol or the pattern. The page shows it
+	// in place of the summary when a person asks for technical detail. Empty when the agent wrote none.
+	Technical     string `protobuf:"bytes,21,opt,name=technical,proto3" json:"technical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3206,6 +3209,13 @@ func (x *ArchitectureCard) GetLine() uint32 {
 func (x *ArchitectureCard) GetProcess() string {
 	if x != nil {
 		return x.Process
+	}
+	return ""
+}
+
+func (x *ArchitectureCard) GetTechnical() string {
+	if x != nil {
+		return x.Technical
 	}
 	return ""
 }
@@ -6326,7 +6336,9 @@ type ArchitecturePlanArea struct {
 	// a wildcard also claims the folder of that name. The deepest matching area wins.
 	Paths []string `protobuf:"bytes,8,rep,name=paths,proto3" json:"paths,omitempty"`
 	// Patterns that give files back.
-	Exclude       []string `protobuf:"bytes,9,rep,name=exclude,proto3" json:"exclude,omitempty"`
+	Exclude []string `protobuf:"bytes,9,rep,name=exclude,proto3" json:"exclude,omitempty"`
+	// One sentence in developer terms beside the plain summary. May be empty.
+	Technical     string `protobuf:"bytes,10,opt,name=technical,proto3" json:"technical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6422,6 +6434,13 @@ func (x *ArchitecturePlanArea) GetExclude() []string {
 		return x.Exclude
 	}
 	return nil
+}
+
+func (x *ArchitecturePlanArea) GetTechnical() string {
+	if x != nil {
+		return x.Technical
+	}
+	return ""
 }
 
 // ArchitecturePlanLink is a connection that the agent states because the scan cannot see it.
@@ -6638,9 +6657,11 @@ func (x *ArchitecturePlanFlow) GetSteps() []*ArchitecturePlanStep {
 type ArchitecturePlanDescription struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// A path or an item identifier of the scan evidence.
-	Item          string `protobuf:"bytes,1,opt,name=item,proto3" json:"item,omitempty"`
-	Label         string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
-	Summary       string `protobuf:"bytes,3,opt,name=summary,proto3" json:"summary,omitempty"`
+	Item    string `protobuf:"bytes,1,opt,name=item,proto3" json:"item,omitempty"`
+	Label   string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	Summary string `protobuf:"bytes,3,opt,name=summary,proto3" json:"summary,omitempty"`
+	// One sentence in developer terms beside the plain summary. May be empty.
+	Technical     string `protobuf:"bytes,4,opt,name=technical,proto3" json:"technical,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -6692,6 +6713,13 @@ func (x *ArchitecturePlanDescription) GetLabel() string {
 func (x *ArchitecturePlanDescription) GetSummary() string {
 	if x != nil {
 		return x.Summary
+	}
+	return ""
+}
+
+func (x *ArchitecturePlanDescription) GetTechnical() string {
+	if x != nil {
+		return x.Technical
 	}
 	return ""
 }
@@ -7010,7 +7038,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"!CancelArchitectureAnalysisRequest\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\"P\n" +
 	"\"CancelArchitectureAnalysisResponse\x12*\n" +
-	"\x03job\x18\x01 \x01(\v2\x18.lgtm.v1.ArchitectureJobR\x03job\"\xe4\x04\n" +
+	"\x03job\x18\x01 \x01(\v2\x18.lgtm.v1.ArchitectureJobR\x03job\"\x82\x05\n" +
 	"\x10ArchitectureCard\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x121\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1d.lgtm.v1.ArchitectureItemKindR\x04kind\x12\x14\n" +
@@ -7034,7 +7062,8 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\vdetail_kind\x18\x12 \x01(\tR\n" +
 	"detailKind\x12\x12\n" +
 	"\x04line\x18\x13 \x01(\rR\x04line\x12\x18\n" +
-	"\aprocess\x18\x14 \x01(\tR\aprocess\"\x81\x01\n" +
+	"\aprocess\x18\x14 \x01(\tR\aprocess\x12\x1c\n" +
+	"\ttechnical\x18\x15 \x01(\tR\ttechnical\"\x81\x01\n" +
 	"\x14ArchitectureLinkPart\x121\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x1d.lgtm.v1.ArchitectureLinkKindR\x04kind\x12\x1a\n" +
 	"\bobserved\x18\x02 \x01(\rR\bobserved\x12\x1a\n" +
@@ -7279,7 +7308,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x04data\x18\x01 \x01(\fR\x04data\x12\x1b\n" +
 	"\tfile_name\x18\x02 \x01(\tR\bfileName\x12\x1d\n" +
 	"\n" +
-	"media_type\x18\x03 \x01(\tR\tmediaType\"\xa0\x02\n" +
+	"media_type\x18\x03 \x01(\tR\tmediaType\"\xbe\x02\n" +
 	"\x14ArchitecturePlanArea\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06parent\x18\x02 \x01(\tR\x06parent\x12\x14\n" +
@@ -7289,7 +7318,9 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\asummary\x18\x06 \x01(\tR\asummary\x12\x18\n" +
 	"\adetails\x18\a \x01(\tR\adetails\x12\x14\n" +
 	"\x05paths\x18\b \x03(\tR\x05paths\x12\x18\n" +
-	"\aexclude\x18\t \x03(\tR\aexclude\"\x9b\x01\n" +
+	"\aexclude\x18\t \x03(\tR\aexclude\x12\x1c\n" +
+	"\ttechnical\x18\n" +
+	" \x01(\tR\ttechnical\"\x9b\x01\n" +
 	"\x14ArchitecturePlanLink\x12\x12\n" +
 	"\x04from\x18\x01 \x01(\tR\x04from\x12\x0e\n" +
 	"\x02to\x18\x02 \x01(\tR\x02to\x121\n" +
@@ -7304,11 +7335,12 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x123\n" +
-	"\x05steps\x18\x04 \x03(\v2\x1d.lgtm.v1.ArchitecturePlanStepR\x05steps\"a\n" +
+	"\x05steps\x18\x04 \x03(\v2\x1d.lgtm.v1.ArchitecturePlanStepR\x05steps\"\x7f\n" +
 	"\x1bArchitecturePlanDescription\x12\x12\n" +
 	"\x04item\x18\x01 \x01(\tR\x04item\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x18\n" +
-	"\asummary\x18\x03 \x01(\tR\asummary\"\xf4\x02\n" +
+	"\asummary\x18\x03 \x01(\tR\asummary\x12\x1c\n" +
+	"\ttechnical\x18\x04 \x01(\tR\ttechnical\"\xf4\x02\n" +
 	"\x10ArchitecturePlan\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
 	"\asummary\x18\x02 \x01(\tR\asummary\x123\n" +

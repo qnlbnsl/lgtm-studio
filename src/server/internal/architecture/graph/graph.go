@@ -140,6 +140,8 @@ type Graph struct {
 	stated []stated
 
 	details map[int32]string
+	// technical holds the sentence in developer terms of an item that has one.
+	technical map[int32]string
 	// described is the state of the description of every item that needs one (descriptions.go).
 	described map[int32]uint8
 	// fromPlan are the plan's descriptions that passed the check and that no saved description replaced.
@@ -210,7 +212,7 @@ func Build(in Input) (*Graph, error) {
 	g := &Graph{
 		id: in.ID, repositoryID: in.RepositoryID, jobID: in.JobID,
 		scan: in.Scan, plan: in.Plan, revision: in.Scan.GetRevision(),
-		details: map[int32]string{}, notes: map[int32][]string{},
+		details: map[int32]string{}, technical: map[int32]string{}, notes: map[int32][]string{},
 	}
 	// A plan that no agent submitted was derived from the folders, by this build or by an
 	// earlier one that was saved.
@@ -388,6 +390,9 @@ func (b *builder) layout() {
 			a.node = b.add(node{id: "a:" + a.id, kind: kindArea, label: a.label, summary: a.summary, ref: int32(i), file: -1, by: by}, parent, true)
 			if a.details != "" {
 				g.details[a.node] = a.details
+			}
+			if a.technical != "" {
+				g.technical[a.node] = a.technical
 			}
 		}
 	}

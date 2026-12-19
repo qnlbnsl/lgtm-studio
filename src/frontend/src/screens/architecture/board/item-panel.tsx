@@ -9,7 +9,7 @@ import { Icon, cx, uid } from '../../../lib';
 import { t } from '../../../texts';
 import { CardRow, EvidenceList, MoreList, Section, TargetPicker } from './parts';
 import type { CorrectionDraft, ItemPanelProps } from './types';
-import { FIXES, LINK_KINDS, STATUSES, badged, basisName, cardIcon, cardKind, cardTitle, fixName, linkKindName, partsText, sentence, sourceText, statusName } from './words';
+import { FIXES, LINK_KINDS, STATUSES, badged, basisName, cardIcon, cardKind, cardTitle, fixName, linkKindName, partsText, sentence, sourceText, statusName, technicalWords } from './words';
 import '../../../css/architecture-board.css';
 
 /** The contract allows 2,000 bytes for the text of a correction. */
@@ -100,6 +100,7 @@ export function ItemPanel({ item, loading, flows, screens = [], onScreen, target
           {card.changed > 0 && <span class="badge"><Icon name="file-diff" size={11} />{t('architecture.board.card.changed', { count: card.changed })}</span>}
         </p>
         {card.summary ? <p class="archb-summary">{card.summary}</p> : <p class="archb-none">{t('architecture.board.item.no_summary')}</p>}
+        {technicalWords() && card.technical && <p class="archb-summary archb-technical"><b>{t('architecture.board.item.technical')}</b> {card.technical}</p>}
         {item.descriptionOutdated && <p class="archb-hint warn" role="note"><Icon name="history" size={12} />{t('architecture.board.item.outdated')}</p>}
         {paragraphs.map((p, i) => <p key={i} class="archb-detail">{p}</p>)}
         {by && <p class="archb-hint">{by}</p>}

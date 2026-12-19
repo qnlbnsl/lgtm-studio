@@ -190,12 +190,13 @@ func architectureToolDefinitions(str func(string) map[string]any,
 	planArea := record(map[string]any{
 		"id": map[string]any{"type": "string", "maxLength": 64, "pattern": "^[A-Za-z0-9._-]+$",
 			"description": "A stable identifier. A child starts with its parent's identifier and a dot."},
-		"parent":  text(64, "The identifier of the enclosing area. Absent or empty for an area of the system view."),
-		"label":   text(120, "A plain name of two to five words."),
-		"kind":    words(area.ByName("kind").Enum(), "The role of the area."),
-		"status":  words(area.ByName("status").Enum(), "Whether the area is part of the shipped product. Absent means shipped."),
-		"summary": text(400, "One sentence on what the area is responsible for today."),
-		"details": text(4000, "A longer explanation. May be absent."),
+		"parent":    text(64, "The identifier of the enclosing area. Absent or empty for an area of the system view."),
+		"label":     text(120, "A plain name of two to five words."),
+		"kind":      words(area.ByName("kind").Enum(), "The role of the area."),
+		"status":    words(area.ByName("status").Enum(), "Whether the area is part of the shipped product. Absent means shipped."),
+		"summary":   text(400, "One sentence on what the area is responsible for today."),
+		"details":   text(4000, "A longer explanation. May be absent."),
+		"technical": text(400, "One sentence in developer terms: the mechanism, the protocol or the pattern. Shown when a person asks for technical detail. It may not repeat the summary."),
 		"paths": list(64, pattern, "The patterns that claim files for the area. ** crosses folders, * stays in one folder, "+
 			"and a pattern without a wildcard also claims the folder of that name. The deepest matching area wins."),
 		"exclude": list(64, pattern, "The patterns that give files back to the enclosing area."),
@@ -214,9 +215,10 @@ func architectureToolDefinitions(str func(string) map[string]any,
 		"steps":       list(16, step, "The steps in order, from 2 to 16."),
 	}, "id", "title", "steps")
 	description := record(map[string]any{
-		"item":    item,
-		"label":   text(120, "A plain name."),
-		"summary": text(400, "One sentence on what it does."),
+		"item":      item,
+		"label":     text(120, "A plain name."),
+		"summary":   text(400, "One sentence on what it does."),
+		"technical": text(400, "One sentence in developer terms on how it works. It may name identifiers, and it may not repeat the summary."),
 	}, "item", "label")
 	answerItem := record(map[string]any{
 		"item_id": text(architecturePathLimit, "The identifier of an item of the graph, as architecture_find or architecture_show returns it."),

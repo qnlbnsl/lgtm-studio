@@ -561,7 +561,7 @@ func updateGraphAnalysis(ctx context.Context, tx *store.Tx, g graphRow) error {
 // each item first.
 func listDescriptions(ctx context.Context, q querier, repositoryID string) ([]graph.Description, error) {
 	rows, err := q.Query(ctx, `
-SELECT item, fingerprint, signature, label, summary FROM architecture_descriptions WHERE repository_id = $1
+SELECT item, fingerprint, signature, label, summary, technical FROM architecture_descriptions WHERE repository_id = $1
 ORDER BY item, seq DESC`, repositoryID)
 	if err != nil {
 		return nil, err
@@ -570,7 +570,7 @@ ORDER BY item, seq DESC`, repositoryID)
 	var out []graph.Description
 	for rows.Next() {
 		var d graph.Description
-		if err := rows.Scan(&d.Item, &d.Fingerprint, &d.Signature, &d.Label, &d.Summary); err != nil {
+		if err := rows.Scan(&d.Item, &d.Fingerprint, &d.Signature, &d.Label, &d.Summary, &d.Technical); err != nil {
 			return nil, err
 		}
 		out = append(out, d)
@@ -585,13 +585,13 @@ const keptDescriptions = 4
 // of an earlier one of the same content, and keeps the newest keptDescriptions of the item.
 func saveDescription(ctx context.Context, tx *store.Tx, repositoryID, jobID string, d graph.Description, at time.Time) error {
 	_, err := tx.Exec(ctx, `
-INSERT INTO architecture_descriptions (repository_id, item, fingerprint, signature, label, summary, job_id, updated_at, seq)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+INSERT INTO architecture_descriptions (repository_id, item, fingerprint, signature, label, summary, technical, job_id, updated_at, seq)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
     (SELECT COALESCE(max(seq), 0) + 1 FROM architecture_descriptions WHERE repository_id = $1))
 ON CONFLICT (repository_id, item, fingerprint) DO UPDATE SET signature = EXCLUDED.signature,
-    label = EXCLUDED.label, summary = EXCLUDED.summary, job_id = EXCLUDED.job_id, updated_at = EXCLUDED.updated_at,
-    seq = EXCLUDED.seq`,
-		repositoryID, d.Item, d.Fingerprint, d.Signature, d.Label, d.Summary, jobID, at)
+    label = EXCLUDED.label, summary = EXCLUDED.summary, technical = EXCLUDED.technical, job_id = EXCLUDED.job_id,
+    updated_at = EXCLUDED.updated_at, seq = EXCLUDED.seq`,
+		repositoryID, d.Item, d.Fingerprint, d.Signature, d.Label, d.Summary, d.Technical, jobID, at)
 	if err != nil {
 		return err
 	}

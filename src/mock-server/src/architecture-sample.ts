@@ -32,6 +32,7 @@ export function docksideModel(): GraphModel {
   // ---- the website ----------------------------------------------------------------------------
   b.area('web', '', 'Website', AreaKind.INTERFACE, 'The screens that the shop team uses in a browser.', {
     process: 'web', path: 'web', entry: true,
+    technical: 'A Preact single-page application built with Vite that renders every route in the browser and calls the server over fetch with JSON.',
     details: 'The website is one page that draws every screen itself.\n\nIt keeps no state of its own beyond what the server returned. Every change goes through the calls in “Calls to the server”.',
   });
   b.file('web', 'web/src/main.tsx', 'Website start', 'Starts the website and draws the router.', 38, { entry: true });
@@ -125,6 +126,7 @@ export function docksideModel(): GraphModel {
   // ---- the server -----------------------------------------------------------------------------
   b.area('server', '', 'Server', AreaKind.SERVICE, 'Answers the requests of the website and owns the rules of an import.', {
     process: 'server', path: 'server', entry: true,
+    technical: 'A Go service with net/http handlers that validates each request and writes PostgreSQL through sqlc, and hands slow work to the worker over a Redis queue.',
     details: 'The server is the only program that the website talks to.\n\nIt checks each request, applies the rules of an import and writes the result to the database. Slow work is left to the worker through a queue.',
   });
   b.file('server', 'server/cmd/server/main.go', 'Server start', 'Reads the settings, opens the database and starts listening.', 57, { entry: true });
@@ -141,7 +143,10 @@ export function docksideModel(): GraphModel {
     return id;
   };
   // The handlers gained the bulk approval after the agent described them.
-  b.file('server.http', 'server/http/imports.go', 'Import handlers', 'Answers the requests about imports.', 171, { outdated: true, describedBy: 'agent' });
+  b.file('server.http', 'server/http/imports.go', 'Import handlers', 'Answers the requests about imports.', 171, {
+    outdated: true, describedBy: 'agent',
+    technical: 'net/http handlers that decode JSON, check the session cookie and call the import service, mapping its errors to status codes.',
+  });
   b.symbol('server/http/imports.go', 'handleListImports', 'function', 22, 'Answers the list of imports.');
   b.symbol('server/http/imports.go', 'handleUpload', 'function', 41, 'Takes an uploaded file.');
   b.symbol('server/http/imports.go', 'handleGetImport', 'function', 74, 'Answers one import and its rows.');

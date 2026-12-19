@@ -1381,6 +1381,14 @@ export declare type ArchitectureCard = Message<"lgtm.v1.ArchitectureCard"> & {
    * @generated from field: string process = 20;
    */
   process: string;
+
+  /**
+   * One sentence in developer terms: the mechanism, the protocol or the pattern. The page shows it
+   * in place of the summary when a person asks for technical detail. Empty when the agent wrote none.
+   *
+   * @generated from field: string technical = 21;
+   */
+  technical: string;
 };
 
 /**
@@ -3065,6 +3073,13 @@ export declare type ArchitecturePlanArea = Message<"lgtm.v1.ArchitecturePlanArea
    * @generated from field: repeated string exclude = 9;
    */
   exclude: string[];
+
+  /**
+   * One sentence in developer terms beside the plain summary. May be empty.
+   *
+   * @generated from field: string technical = 10;
+   */
+  technical: string;
 };
 
 /**
@@ -3200,6 +3215,13 @@ export declare type ArchitecturePlanDescription = Message<"lgtm.v1.ArchitectureP
    * @generated from field: string summary = 3;
    */
   summary: string;
+
+  /**
+   * One sentence in developer terms beside the plain summary. May be empty.
+   *
+   * @generated from field: string technical = 4;
+   */
+  technical: string;
 };
 
 /**

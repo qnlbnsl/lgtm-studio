@@ -36,7 +36,7 @@ export const ROOT = 'sys';
 
 export interface ModelNode {
   id: string; kind: Kind; parent: string; label: string; summary: string;
-  details?: string; path?: string; areaKind?: AreaKind; status?: Status; method?: string; address?: string;
+  details?: string; technical?: string; path?: string; areaKind?: AreaKind; status?: Status; method?: string; address?: string;
   language?: string; lines?: number; entry?: boolean; detailKind?: string; line?: number; endLine?: number;
   process?: string; describedBy?: string; notes?: string[];
   /** True when the item changed what it offers since the agent described it. */
@@ -107,7 +107,7 @@ export const sym = (path: string, name: string): string => `s:${path}#${name}`;
 export interface Card {
   id: string; kind: Kind; label: string; summary: string; path: string; areaKind: AreaKind; status: Status; method: string;
   address: string; language: string; children: number; files: number; lines: number; entryPoint: boolean; changed: number;
-  findings: number; corrected: boolean; detailKind: string; line: number; process: string;
+  findings: number; corrected: boolean; detailKind: string; line: number; process: string; technical: string;
 }
 export interface LinkPart { kind: LinkKind; observed: number; inferred: number }
 export interface Link { from: string; to: string; parts: LinkPart[]; basis: Basis; label: string; crossesProcess: boolean; connections: number }
@@ -333,7 +333,7 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
     id: node.id, kind: node.kind, label: node.label, summary: node.summary, path: node.path ?? '', areaKind: node.areaKind ?? AreaKind.UNSPECIFIED,
     status: statusOf(node), method: node.method ?? '', address: node.address ?? '', language: node.language ?? '', children: node.kids.length,
     files: node.files, lines: node.kind === Kind.FILE ? node.lines ?? 0 : node.allLines, entryPoint: !!node.entry, changed: node.changed,
-    findings: node.found, corrected: node.corrected, detailKind: node.detailKind ?? '', line: node.line ?? 0, process: processLabel(node),
+    findings: node.found, corrected: node.corrected, detailKind: node.detailKind ?? '', line: node.line ?? 0, process: processLabel(node), technical: node.technical ?? '',
   });
   const crumbs = (node: Node): Crumb[] => [...node.chain].reverse().map((id) => { const at = nodes.get(id)!; return { id, label: at.label, kind: at.kind }; });
   const fileOf = (node: Node): Node | undefined => node.chain.map((id) => nodes.get(id)!).find((at) => at.kind === Kind.FILE);

@@ -1363,3 +1363,24 @@ test('a static screen without a request opens the board of its components, from 
   await page.getByRole('complementary', { name: 'Screens', ...exact }).getByRole('button', { name: 'Open web/src/screens/help.tsx in Files', ...exact }).click();
   await expect(page).toHaveURL(/#\/r\/dockside\/files\?/);
 });
+
+test('technical detail shows the sentence in developer terms on cards and in the details, and plain words otherwise', async ({ page, site }) => {
+  await page.goto(site.page(repository));
+  const server = card(page, 'a:server').locator('.archb-card-summary');
+  await expect(server).toHaveText('Answers the requests of the website and owns the rules of an import.');
+  await page.goto(site.page(repository, query({ at: 'a:server.http', item: 'f:server/http/imports.go' })));
+  const panel = details(page, 'Import handlers');
+  await expect(panel.locator('.archb-technical')).toHaveCount(0);
+
+  await toolbar(page).getByRole('button', { name: 'Filters', ...exact }).click();
+  await page.getByRole('checkbox', { name: 'Technical detail', ...exact }).check();
+  await page.keyboard.press('Escape');
+  // The panel keeps the plain sentence and adds the one in developer terms.
+  await expect(panel.locator('.archb-summary').first()).toHaveText('Answers the requests about imports.');
+  await expect(panel.locator('.archb-technical')).toHaveText(/^In developer terms: net\/http handlers that decode JSON/);
+  // A card shows the sentence in developer terms in place of the plain one, and a card without one shows its path.
+  await expect(card(page, 'f:server/http/imports.go').locator('.archb-card-summary')).toHaveText(/^net\/http handlers that decode JSON/);
+  await page.goto(site.page(repository));
+  await expect(server).toHaveText(/^A Go service with net\/http handlers/);
+  await expect(card(page, 'a:server').locator('.archb-card-summary')).toHaveAttribute('data-technical', '');
+});

@@ -421,7 +421,9 @@ export function BoardView({ board, selected, selectedLink = null, marks, markedL
           <span class={cx('archb-card-label', card.kind === Kind.ENDPOINT && 'mono')}>{title}</span>
           {card.entryPoint && <span class="archb-card-entry"><Icon name="log-in" size={12} />{inside && <span>{t('architecture.board.card.entry')}</span>}</span>}
         </span>
-        {inside && <span class={cx('archb-card-summary', technicalWords() && card.path && 'mono')}>{technicalWords() ? card.path || card.summary : card.summary || card.path}</span>}
+        {inside && (technicalWords() && card.technical
+          ? <span class="archb-card-summary" data-technical="">{card.technical}</span>
+          : <span class={cx('archb-card-summary', technicalWords() && card.path && 'mono')}>{technicalWords() ? card.path || card.summary : card.summary || card.path}</span>)}
         <span class="archb-card-meta">
           <span class="archb-card-kind">{sentence([cardKind(card), inside && card.files > 0 && t('architecture.board.card.files', { count: card.files })])}</span>
           {processes > 1 && card.process && <span class="tag archb-card-process">{card.process}</span>}

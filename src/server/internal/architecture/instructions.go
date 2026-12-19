@@ -45,6 +45,7 @@ Then call architecture_submit_plan once with all of this:
    - Use at most three levels.
    - Name each area in two to five plain words. Avoid the names of folders, frameworks and internal code names unless the person would use them.
    - Write one sentence on what the area is responsible for today. An area without a name or that sentence is refused.
+   - Add a technical sentence beside it, in developer terms: the mechanism, the protocol or the pattern, such as "A Go service over Connect that writes to PostgreSQL through sqlc." The page shows it when a person asks for technical detail. It may not repeat the plain sentence.
    - Claim files with path patterns. Every file of product code should belong to an area: the server refuses a plan that leaves 10 percent or more of the product code outside every area, and names the folders that it left out.
    - Use ignore patterns only for examples, fixtures, mocks, scripts and migrations. An ignore pattern cannot hide other product code: it stays on the map and needs an area.
    - Mark an area as legacy, experiment, test, generated, vendored, documentation or tooling only when you saw evidence, such as a notice in the code, a build that leaves it out, or nothing that uses it. Leave the status empty otherwise.
@@ -60,6 +61,7 @@ The server checks every reference of your plan against the scan. When it refuses
 When the plan is accepted, the server saves the graph at once, so the person can read it. Then describe every file of product code and every route, also those that no area claims:
 - Call architecture_describe with no descriptions. The answer lists the next items that need one, with their facts.
 - For each item, write a plain name of two to six words and one sentence on what it does for the product today. Do not repeat the file name or a code identifier, and do not restate the facts.
+- Add a technical sentence for each item, in developer terms: how it works, with the framework, the protocol or the pattern that it uses. It may name identifiers, but it may not repeat the plain sentence.
 - Send up to 40 descriptions in each call. The answer says which were refused and why, and lists the next items. Each accepted description is saved at once, so nothing is lost when your turn ends.
 - Keep going until the answer says that nothing is missing. Then answer in one short paragraph what you found.`
 

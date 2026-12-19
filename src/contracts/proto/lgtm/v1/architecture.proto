@@ -600,6 +600,9 @@ message ArchitectureCard {
   uint32 line = 19;
   // The process that the item belongs to. Empty when it is shared or unknown.
   string process = 20;
+  // One sentence in developer terms: the mechanism, the protocol or the pattern. The page shows it
+  // in place of the summary when a person asks for technical detail. Empty when the agent wrote none.
+  string technical = 21;
 }
 
 // ArchitectureLinkPart counts the connections of one kind inside a link.
@@ -1084,6 +1087,8 @@ message ArchitecturePlanArea {
   repeated string paths = 8;
   // Patterns that give files back.
   repeated string exclude = 9;
+  // One sentence in developer terms beside the plain summary. May be empty.
+  string technical = 10;
 }
 
 // ArchitecturePlanLink is a connection that the agent states because the scan cannot see it.
@@ -1119,6 +1124,8 @@ message ArchitecturePlanDescription {
   string item = 1;
   string label = 2;
   string summary = 3;
+  // One sentence in developer terms beside the plain summary. May be empty.
+  string technical = 4;
 }
 
 // ArchitecturePlan is the structured answer of the dedicated agent: the boundaries of the

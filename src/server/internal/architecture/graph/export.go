@@ -33,6 +33,7 @@ type exportItem struct {
 	Parent      string   `json:"parent,omitempty"`
 	Label       string   `json:"label"`
 	Summary     string   `json:"summary,omitempty"`
+	Technical   string   `json:"technical,omitempty"`
 	Details     string   `json:"details,omitempty"`
 	Path        string   `json:"path,omitempty"`
 	Line        uint32   `json:"line,omitempty"`
@@ -176,7 +177,7 @@ func (g *Graph) exportJSON() ([]byte, error) {
 		n := &g.n[at]
 		c := g.card(at)
 		item := exportItem{
-			ID: n.id, Kind: kindWord(n.kind), Label: n.label, Summary: n.summary, Details: g.details[at], Path: n.path, Line: n.line,
+			ID: n.id, Kind: kindWord(n.kind), Label: n.label, Summary: n.summary, Technical: g.technical[at], Details: g.details[at], Path: n.path, Line: n.line,
 			Process: c.GetProcess(), Language: c.GetLanguage(), DetailKind: c.GetDetailKind(), Method: c.GetMethod(), Address: c.GetAddress(),
 			Files: c.GetFiles(), Lines: c.GetLines(), EntryPoint: c.GetEntryPoint(), Corrected: c.GetCorrected(), Notes: g.notes[at],
 		}

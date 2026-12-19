@@ -7331,6 +7331,7 @@
   "architecture.export.json_hint": "The whole graph, for a program",
   "architecture.export.agents": "Leads and builders read this map",
   "architecture.board.item.screens": "On these screens",
+  "architecture.board.item.technical": "In developer terms:",
   "architecture.export.agents_hint": "With map_find, map_show and map_path, from the newest saved map",
   "architecture.export.markdown": "Markdown",
   "architecture.export.markdown_hint": "The parts, flows and findings, for reading"

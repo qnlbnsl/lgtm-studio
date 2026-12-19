@@ -147,7 +147,11 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 			continue
 		}
 		label, summary := cleanSentence(d.GetLabel(), 120), cleanSentence(d.GetSummary(), 400)
+		technical := cleanSentence(d.GetTechnical(), 600)
 		reason := graph.CheckDescription(target, label, summary)
+		if reason == "" {
+			reason = graph.CheckTechnical(summary, technical)
+		}
 		if reason == "" && inBatch[strings.ToLower(summary)] > graph.SharedSummaryLimit {
 			reason = "Several items of this batch share the same sentence. Say what each one does on its own."
 		}
@@ -167,7 +171,7 @@ func (s *Service) toolDescribe(ctx context.Context, tx *store.Tx, repo repoRow, 
 			continue
 		}
 		if err := saveDescription(ctx, tx, repo.repositoryID, job.id, graph.Description{
-			Item: target.Item, Fingerprint: target.Fingerprint, Signature: target.Signature, Label: label, Summary: summary,
+			Item: target.Item, Fingerprint: target.Fingerprint, Signature: target.Signature, Label: label, Summary: summary, Technical: technical,
 		}, now); err != nil {
 			return nil, err
 		}

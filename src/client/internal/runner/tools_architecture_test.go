@@ -368,7 +368,7 @@ func TestArchitecturePlanConversion(t *testing.T) {
 		{head + `"areas":[` + area + `],"modules":[]}`,
 			"The plan has no field modules. Its fields are name, summary, areas, links, flows, tour, ignore and descriptions."},
 		{head + `"areas":[` + area + `,{"id":"web","title":"Browser app"}]}`,
-			"areas[2] has no field title. Its fields are id, parent, label, kind, status, summary, details, paths and exclude."},
+			"areas[2] has no field title. Its fields are id, parent, label, kind, status, summary, details, paths, exclude and technical."},
 		{head + `"areas":[{"id":"api","label":"A","kind":"microservice","summary":"x"}]}`,
 			`The field areas[1].kind is "microservice", which is not a known value. Use interface, service, worker, library, feature, data, contract, configuration, test, tooling, infrastructure or documentation.`},
 		{head + `"areas":[{"id":"api","label":"A","kind":"service","status":"dead","summary":"x"}]}`,

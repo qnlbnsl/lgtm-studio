@@ -39,6 +39,8 @@ type Description struct {
 	// comment, or the method, address and handler of a route.
 	Fingerprint, Signature string
 	Label, Summary         string
+	// Technical is the sentence in developer terms. May be empty.
+	Technical string
 }
 
 // The state of a required item's description.
@@ -147,7 +149,7 @@ func (b *builder) applyDescriptions() {
 					// The description is saved under the new path, so that it stays when the old
 					// path's descriptions go.
 					g.fromPlan = append(g.fromPlan, Description{Item: g.n[at].id, Fingerprint: fingerprint, Signature: signature,
-						Label: strings.TrimSpace(candidate.Label), Summary: strings.TrimSpace(candidate.Summary)})
+						Label: strings.TrimSpace(candidate.Label), Summary: strings.TrimSpace(candidate.Summary), Technical: strings.TrimSpace(candidate.Technical)})
 					break
 				}
 			}
@@ -166,6 +168,9 @@ func (b *builder) applyDescriptions() {
 		}
 		if summary := strings.TrimSpace(d.Summary); summary != "" {
 			g.n[at].summary = summary
+		}
+		if technical := strings.TrimSpace(d.Technical); technical != "" {
+			g.technical[at] = technical
 		}
 		g.n[at].by = byAgent
 		state := uint8(describedYes)
@@ -212,7 +217,11 @@ func (b *builder) planDescribes(at int32, fingerprint, signature string) bool {
 	if !ok {
 		return false
 	}
+	technical := strings.TrimSpace(d.GetTechnical())
 	reason := CheckDescription(target, label, summary)
+	if reason == "" {
+		reason = CheckTechnical(summary, technical)
+	}
 	if reason == "" {
 		others := 0
 		for item := range b.sentences[strings.ToLower(summary)] {
@@ -231,7 +240,7 @@ func (b *builder) planDescribes(at int32, fingerprint, signature string) bool {
 		g.planRefused[index] = reason
 		return false
 	}
-	g.fromPlan = append(g.fromPlan, Description{Item: g.n[at].id, Fingerprint: fingerprint, Signature: signature, Label: label, Summary: summary})
+	g.fromPlan = append(g.fromPlan, Description{Item: g.n[at].id, Fingerprint: fingerprint, Signature: signature, Label: label, Summary: summary, Technical: technical})
 	return true
 }
 
@@ -510,4 +519,22 @@ func nonEmpty(text, fallback string) string {
 		return fallback
 	}
 	return text
+}
+
+// CheckTechnical says what is wrong with the sentence in developer terms that sits beside a plain
+// one, or returns "". The sentence may be absent. When present, it must add something: it may not
+// repeat the plain sentence, and it stays one sentence.
+func CheckTechnical(summary, technical string) string {
+	technical = strings.TrimSpace(technical)
+	switch {
+	case technical == "":
+		return ""
+	case len(strings.Fields(technical)) < 4:
+		return "The technical sentence is too short. Say in at least four words how the item works: the mechanism, the protocol or the pattern."
+	case len(technical) > 400:
+		return "The technical sentence is too long. Keep it to one sentence of at most 400 bytes."
+	case strings.EqualFold(technical, strings.TrimSpace(summary)):
+		return "The technical sentence repeats the plain one. Say how the item works in developer terms, or leave it out."
+	}
+	return ""
 }

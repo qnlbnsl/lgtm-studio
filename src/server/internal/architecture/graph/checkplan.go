@@ -136,6 +136,9 @@ func CheckPlan(scan *linkv1.ArchitectureScan, plan *lgtmv1.ArchitecturePlan) (pr
 		if areas[i].summary == "" {
 			problems = append(problems, Problem{Field: fmt.Sprintf("areas[%d].summary", areas[i].index), Message: fmt.Sprintf("The summary is empty. Say in one sentence what the area %q is responsible for.", areas[i].id)})
 		}
+		if reason := CheckTechnical(areas[i].summary, areas[i].technical); reason != "" {
+			problems = append(problems, Problem{Field: fmt.Sprintf("areas[%d].technical", areas[i].index), Message: reason})
+		}
 		if strings.TrimSpace(plan.GetAreas()[areas[i].index].GetLabel()) == "" {
 			problems = append(problems, Problem{Field: fmt.Sprintf("areas[%d].label", areas[i].index), Message: fmt.Sprintf("The label is empty. Give the area %q a plain name of two to five words.", areas[i].id)})
 		}
