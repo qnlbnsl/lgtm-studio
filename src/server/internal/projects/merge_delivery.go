@@ -95,7 +95,7 @@ func (s *Service) PrepareWaitingMerge(ctx context.Context, id string) error {
 		if err != nil || !exists || stored.state != mergeStateWaiting || stored.approved {
 			return err
 		}
-		checkout, found, err := readMainCheckout(ctx, tx, project.repositoryID)
+		checkout, found, err := project.checkout(ctx, tx)
 		if err != nil || !found || !project.madeFrom(checkout) {
 			return err
 		}
@@ -295,7 +295,7 @@ func (s *Service) queueDeliveryCommand(ctx context.Context, job dueMergeDelivery
 		if err != nil || !found {
 			return err
 		}
-		checkout, found, err := readMainCheckout(ctx, tx, project.repositoryID)
+		checkout, found, err := project.checkout(ctx, tx)
 		if err != nil {
 			return err
 		}

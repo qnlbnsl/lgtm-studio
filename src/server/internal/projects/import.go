@@ -118,7 +118,7 @@ func (s *Service) PublishImport(ctx context.Context, tx *store.Tx, repo, id stri
 	if err != nil || !ok || p.repositoryID != repo {
 		return ErrMergeUnavailable
 	}
-	checkout, ok, err := readMainCheckout(ctx, tx, repo)
+	checkout, ok, err := p.checkout(ctx, tx)
 	if err != nil || !ok || p.mergeTarget != checkout.baseBranch {
 		return ErrMergeUnavailable
 	}

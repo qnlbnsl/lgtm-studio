@@ -121,13 +121,30 @@ type mainCheckout struct {
 
 // readMainCheckout finds the main checkout of a repository with an agent that is not archived.
 func readMainCheckout(ctx context.Context, q machines.Querier, repositoryID string) (mainCheckout, bool, error) {
+	return readCheckout(ctx, q, repositoryID, nil)
+}
+
+// A direct import pins its original checkout without starting a repository
+// agent. Ordinary projects still require the active repository project.
+func (p mergeProject) checkout(ctx context.Context, q machines.Querier) (mainCheckout, bool, error) {
+	if p.direct {
+		if p.branch == nil || *p.branch != directBranch {
+			return mainCheckout{}, false, nil
+		}
+		return readCheckout(ctx, q, p.repositoryID, &p.folderID)
+	}
+	return readMainCheckout(ctx, q, p.repositoryID)
+}
+
+func readCheckout(ctx context.Context, q machines.Querier, repositoryID string, folder *string) (mainCheckout, bool, error) {
 	var checkout mainCheckout
 	err := q.QueryRow(ctx, `
 SELECT f.id, f.machine_id, f.resolved_path, f.first_commit, f.root_commits, r.main_branch, coalesce(r.remote, '')
-FROM projects p
-JOIN repository_folders f ON f.id = p.folder_id AND f.machine_id = p.machine_id
-JOIN repositories r ON r.id = p.repository_id
-WHERE p.repository_id = $1 AND p.kind = 'repository' AND NOT p.archived`, repositoryID).
+FROM repository_folders f
+JOIN repositories r ON r.id = f.repository_id
+WHERE f.repository_id = $1 AND (f.id = $2 OR ($2 IS NULL AND EXISTS (
+    SELECT 1 FROM projects p WHERE p.repository_id = f.repository_id AND p.folder_id = f.id
+        AND p.machine_id = f.machine_id AND p.kind = 'repository' AND NOT p.archived)))`, repositoryID, folder).
 		Scan(&checkout.folderID, &checkout.machineID, &checkout.path, &checkout.firstCommit, &checkout.roots, &checkout.baseBranch, &checkout.remote)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return mainCheckout{}, false, nil
@@ -139,19 +156,19 @@ type mergeProject struct {
 	repositoryID, folderID, machineID, leadID, name string
 	kind, branch                                    *string
 	mergeTarget                                     string
-	archived                                        bool
+	archived, direct                                bool
 }
 
 func readMergeProject(ctx context.Context, q machines.Querier, id string, lock bool) (mergeProject, bool, error) {
 	query := `
-SELECT repository_id, folder_id, machine_id, lead_agent_id, name, kind, branch, coalesce(merge_target, ''), archived
+SELECT repository_id, folder_id, machine_id, lead_agent_id, name, kind, branch, coalesce(merge_target, ''), archived, import_start_commit IS NOT NULL AND import_request_id IS NOT NULL
 FROM projects WHERE id = $1`
 	if lock {
 		query += " FOR UPDATE"
 	}
 	var p mergeProject
 	err := q.QueryRow(ctx, query, id).Scan(&p.repositoryID, &p.folderID, &p.machineID, &p.leadID, &p.name,
-		&p.kind, &p.branch, &p.mergeTarget, &p.archived)
+		&p.kind, &p.branch, &p.mergeTarget, &p.archived, &p.direct)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return mergeProject{}, false, nil
 	}
@@ -211,7 +228,7 @@ func (s *Service) RequestMerge(ctx context.Context, tx *store.Tx, repositoryID, 
 	if !found || project.repositoryID != repositoryID || !project.work() || project.archived {
 		return unspecified, ErrMergeUnknownProject
 	}
-	checkout, found, err := readMainCheckout(ctx, tx, repositoryID)
+	checkout, found, err := project.checkout(ctx, tx)
 	if err != nil {
 		return unspecified, err
 	}
@@ -405,7 +422,7 @@ func (s *Service) approveMerge(ctx context.Context, tx *store.Tx, id, reviewedHe
 	if !found {
 		return nil, errProjectMissing
 	}
-	checkout, hasCheckout, err := readMainCheckout(ctx, tx, project.repositoryID)
+	checkout, hasCheckout, err := project.checkout(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
@@ -511,7 +528,7 @@ func (s *Service) DeclineMerge(ctx context.Context, req *connect.Request[webv1.D
 		}
 		// The notice delivers a message to the repository agent, and a delivery holds the lock of
 		// the agent's machine. The machine lock comes before the project's rows, as in approveMerge.
-		checkout, hasCheckout, err := readMainCheckout(ctx, tx, project.repositoryID)
+		checkout, hasCheckout, err := project.checkout(ctx, tx)
 		if err != nil {
 			return nil, err
 		}

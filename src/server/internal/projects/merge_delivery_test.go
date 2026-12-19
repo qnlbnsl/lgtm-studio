@@ -21,6 +21,14 @@ import (
 )
 
 func TestMergeDeliveryRetainsRemoteMergeWhenLocalSyncFails(t *testing.T) {
+	testDelivery(t, false)
+}
+
+func TestDirectImportDeliveryWithoutRepositoryAgent(t *testing.T) {
+	testDelivery(t, true)
+}
+
+func testDelivery(t *testing.T, direct bool) {
 	f := newMergeFixture(t)
 	if err := f.db.Migrate(t.Context(), auth.Migrations(), machines.Migrations(), link.Migrations(),
 		projects.Migrations(), notify.Migrations(), settings.Migrations(), connections.Migrations()); err != nil {
@@ -29,8 +37,22 @@ func TestMergeDeliveryRetainsRemoteMergeWhenLocalSyncFails(t *testing.T) {
 	f.exec(t, `UPDATE repositories SET remote = 'https://github.com/Octo/shop.git' WHERE id = $1`, f.repository)
 	f.exec(t, `INSERT INTO github_accounts (login_key, login, connected_at, via) VALUES ('octo', 'Octo', now(), 'token')`)
 	project, _, branch := f.workProject(t, f.repository, f.main, "main")
+	if direct {
+		branch = "lgtm-studio-import"
+		f.exec(t, `DELETE FROM projects WHERE repository_id=$1 AND kind='repository'`, f.repository)
+		f.exec(t, `UPDATE repository_folders SET held_by_agent_id=NULL WHERE id=$1`, f.main)
+		f.exec(t, `UPDATE projects SET branch=$2 WHERE id=$1`, project, branch)
+		if _, err := f.request(t, project, ""); !errors.Is(err, projects.ErrMergeUnavailable) {
+			t.Fatalf("An ordinary project without a repository agent got %v", err)
+		}
+		f.exec(t, `UPDATE projects SET import_request_id=$1, import_start_commit=$2 WHERE id=$1`, project, f.mainCommit)
+	}
 	head, remote, merged := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)
-	github := reviewProvider{t: t, branch: branch, remoteHead: remote, mergeCommit: merged}
+	body := "Review text"
+	if direct {
+		body = ""
+	}
+	github := reviewProvider{t: t, branch: branch, body: body, remoteHead: remote, mergeCommit: merged}
 	f.service.SetMergeDelivery(github, func(context.Context, string) (string, error) { return head, nil }, nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -40,7 +62,13 @@ func TestMergeDeliveryRetainsRemoteMergeWhenLocalSyncFails(t *testing.T) {
 	}()
 	t.Cleanup(func() { cancel(); <-done })
 
-	if outcome, err := f.request(t, project, "Review text"); err != nil ||
+	if direct {
+		if err := f.db.Write(t.Context(), func(ctx context.Context, tx *store.Tx) error {
+			return f.service.PublishImport(ctx, tx, f.repository, project)
+		}); err != nil {
+			t.Fatal(err)
+		}
+	} else if outcome, err := f.request(t, project, "Review text"); err != nil ||
 		outcome != linkv1.MergeProjectOutcome_MERGE_PROJECT_OUTCOME_WAITING_FOR_OWNER {
 		t.Fatalf("RequestMerge returned %s and %v.", outcome, err)
 	}
@@ -104,12 +132,12 @@ func (f *mergeFixture) committedCommand(t *testing.T, project, column, condition
 }
 
 type reviewProvider struct {
-	t                               *testing.T
-	branch, remoteHead, mergeCommit string
+	t                                     *testing.T
+	branch, remoteHead, mergeCommit, body string
 }
 
 func (g reviewProvider) PrepareMergePull(_ context.Context, _, _ string, pull connections.PullRequest, _ string) (connections.PreparedMergePull, error) {
-	if pull.Head != g.branch || pull.Title != "Work" || pull.Body != "Review text" || pull.Base != "main" {
+	if pull.Head != g.branch || pull.Title != "Work" || pull.Body != g.body || pull.Base != "main" {
 		g.t.Errorf("The review would open a pull request with %+v.", pull)
 	}
 	return connections.PreparedMergePull{
