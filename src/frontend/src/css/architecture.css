@@ -137,6 +137,10 @@ button.arch-row-main:hover:not([disabled]) { background: var(--color-raised); }
 .arch-row-items { display: flex; flex-basis: 100%; flex-wrap: wrap; gap: var(--space-1); padding: 0 var(--space-2); }
 .arch-row-items .tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .arch-finding .arch-evidence { flex-basis: 100%; padding: 0 var(--space-2) var(--space-1); }
+.arch-finding > .btn { margin: 0 var(--space-2) var(--space-2); }
+.arch-finding.dismissed .arch-row-title { color: var(--color-muted); }
+.arch-dismissed { padding: var(--space-2); }
+.arch-dismissed > summary { cursor: pointer; color: var(--color-muted); font-size: var(--text-sm); }
 .arch-change.added { color: var(--color-success); }
 .arch-change.deleted { color: var(--color-error); }
 .arch-change.uncommitted { color: var(--color-warn); }

@@ -800,6 +800,36 @@ test('the coverage list counts the product code that the areas place, and names 
   await shot(page, info, 'coverage-code');
 });
 
+test('a finding marked as not a problem leaves the count and stays apart until it is brought back', async ({ page, site }, info) => {
+  await page.goto(site.page(repository));
+  await expect(card(page, 'a:web')).toBeVisible();
+  await toolbar(page).getByRole('button', { name: 'Lists', ...exact }).click();
+  await expect(page.getByRole('menuitemradio', { name: /^Health findings/ })).toContainText('7');
+  await page.getByRole('menuitemradio', { name: /^Health findings/ }).click();
+  const list = page.getByRole('complementary', { name: 'Health findings', ...exact });
+  const open = list.locator('.arch-finding:not(.dismissed)');
+  await expect(open).toHaveCount(7);
+  const title = (await open.first().locator('.arch-row-title').textContent())!;
+  await open.first().getByRole('button', { name: 'Not a problem', ...exact }).click();
+
+  await expect(open).toHaveCount(6);
+  const apart = list.locator('details.arch-dismissed');
+  await expect(apart.locator('summary')).toHaveText('1 finding marked as not a problem');
+  await apart.locator('summary').click();
+  await expect(apart.locator('.arch-finding.dismissed .arch-row-title')).toHaveText(title);
+  expect(site.control.state(repository).graph!.counts!.findings).toBe(6);
+  await shot(page, info, 'finding-dismissed');
+  // The dismissal is a correction of the person, so it is listed with the others and outlives a reload.
+  await page.reload();
+  // The address keeps the open list.
+  const again = page.getByRole('complementary', { name: 'Health findings', ...exact });
+  await expect(again.locator('.arch-finding:not(.dismissed)')).toHaveCount(6);
+  await again.locator('details.arch-dismissed summary').click();
+  await again.locator('.arch-finding.dismissed').getByRole('button', { name: 'Bring back', ...exact }).click();
+  await expect(again.locator('.arch-finding:not(.dismissed)')).toHaveCount(7);
+  await expect(again.locator('details.arch-dismissed')).toHaveCount(0);
+});
+
 test('a screen plays what lies behind it: its request, the code that answers, and the data where it ends', async ({ page, site }, info) => {
   await page.goto(site.page(repository));
   await expect(card(page, 'a:web')).toBeVisible();

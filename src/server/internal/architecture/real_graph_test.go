@@ -1,6 +1,8 @@
 package architecture
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -350,5 +352,63 @@ func TestAFocusedBoardIsReadOverTheService(t *testing.T) {
 	}
 	if _, err := read(strings.Split(strings.Repeat("f:web/app.ts,", 25), ",")[:25]...); code(err) != connect.CodeInvalidArgument {
 		t.Errorf("A board of 25 items was not refused: %v", err)
+	}
+}
+
+// TestADismissedFindingStaysApartUntilItSaysSomethingNew follows Floorplan's health list: a person
+// marks a finding as not a problem, it leaves the count and stays dismissed after a refresh, and it
+// returns when the same check finds something new about the file.
+func TestADismissedFindingStaysApartUntilItSaysSomethingNew(t *testing.T) {
+	f := newRealFixture(t)
+	big := func(lines uint32) *linkv1.ArchitectureScanFile {
+		return &linkv1.ArchitectureScanFile{Path: "server/orders/big.go", Category: linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE,
+			Language: "go", Process: "server", Lines: lines, Bytes: uint64(lines) * 30, Hash: fmt.Sprint("big-", lines)}
+	}
+	f.hub.set(func(h *fakeHub) { h.next = realScan("1111111111111111111111111111111111111111", big(2000)) })
+	f.succeed(false)
+	large := func() (*lgtmv1.ArchitectureFinding, uint32) {
+		summary, err := f.summary(f.repo, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, finding := range summary.GetFindings() {
+			if finding.GetKind() == "large_file" && slices.Contains(finding.GetItemIds(), "f:server/orders/big.go") {
+				return finding, summary.GetInfo().GetCounts().GetFindings()
+			}
+		}
+		t.Fatalf("The large file has no finding: %v", summary.GetFindings())
+		return nil, 0
+	}
+	finding, before := large()
+	dismiss := func(id string) (*lgtmv1.ArchitectureCorrection, error) {
+		saved, err := f.svc.SaveArchitectureCorrection(t.Context(), connect.NewRequest(&lgtmv1.SaveArchitectureCorrectionRequest{RepositoryId: f.repo,
+			Correction: &lgtmv1.ArchitectureCorrection{Kind: lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_DISMISS, ItemId: "f:server/orders/big.go", Text: id}}))
+		if err != nil {
+			return nil, err
+		}
+		return saved.Msg.GetCorrection(), nil
+	}
+	if _, err := dismiss("large_file-00000000"); code(err) != connect.CodeNotFound {
+		t.Fatalf("A dismissal of no finding was not refused: %v", err)
+	}
+	saved, err := dismiss(finding.GetId())
+	if err != nil || !saved.GetApplied() {
+		t.Fatalf("The dismissal was not applied: %v %v", saved, err)
+	}
+	dismissed, after := large()
+	if !dismissed.GetDismissed() || dismissed.GetDismissalId() != saved.GetId() || after != before-1 {
+		t.Fatalf("The dismissed finding still counts: %v, %d then %d", dismissed, before, after)
+	}
+	// A refresh that leaves the file as it was keeps the finding apart.
+	f.hub.set(func(h *fakeHub) { h.next = realScan("2222222222222222222222222222222222222222", big(2000)) })
+	f.succeed(true)
+	if again, count := large(); !again.GetDismissed() || count != after {
+		t.Fatalf("The dismissal did not outlive a refresh: %v %d", again, count)
+	}
+	// The file grew, so the same check says something new, and the finding returns.
+	f.hub.set(func(h *fakeHub) { h.next = realScan("3333333333333333333333333333333333333333", big(2600)) })
+	f.succeed(true)
+	if back, count := large(); back.GetDismissed() || count != before {
+		t.Fatalf("The finding about a grown file stayed dismissed: %v %d", back, count)
 	}
 }

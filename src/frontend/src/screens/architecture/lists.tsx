@@ -42,7 +42,7 @@ export function listCount(name: ListName, graph: ArchitectureGraph | undefined, 
     case 'screens': return graph.screens.length;
     case 'entries': return graph.entryPoints.length;
     case 'changes': return graph.recentChanges.length;
-    case 'findings': return graph.findings.length;
+    case 'findings': return graph.findings.filter((f) => !f.dismissed).length;
     case 'coverage': return graph.info?.coverage?.gaps.length ?? 0;
     case 'corrections': return graph.corrections.length;
   }
@@ -132,10 +132,21 @@ const SEVERITY: Record<number, { tone: string; word: () => string }> = {
 /** An identifier without the letter of its kind. What stays is the path or the name, which a person can read. */
 const pathOf = (id: string) => id.replace(/^[a-z]{1,3}:/, '') || id;
 
-function Finding({ finding, nameOf, onPick, onOpenSource }: { finding: ArchitectureFinding; nameOf: (id: string) => string; onPick: (id: string) => void; onOpenSource: (path: string, line: number) => void }) {
+interface FindingProps {
+  finding: ArchitectureFinding;
+  nameOf: (id: string) => string;
+  saving: boolean;
+  onPick: (id: string) => void;
+  onOpenSource: (path: string, line: number) => void;
+  /** Marks the finding as not a problem, or brings a dismissed finding back. */
+  onDismiss: (finding: ArchitectureFinding) => void;
+  onRestore: (correctionId: string) => void;
+}
+
+function Finding({ finding, nameOf, saving, onPick, onOpenSource, onDismiss, onRestore }: FindingProps) {
   const severity = SEVERITY[finding.severity] ?? SEVERITY[1]!;
   const first = finding.itemIds[0];
-  return <li class="arch-row arch-finding">
+  return <li class={cx('arch-row arch-finding', finding.dismissed && 'dismissed')}>
     <button type="button" class="arch-row-main" disabled={!first} onClick={() => first && onPick(first)}>
       <span class={cx('badge', severity.tone)}>{severity.word()}</span>
       <span class="arch-row-text"><span class="arch-row-title">{finding.title}</span><span class="arch-row-sub">{finding.detail}</span></span>
@@ -144,6 +155,11 @@ function Finding({ finding, nameOf, onPick, onOpenSource }: { finding: Architect
       {finding.itemIds.map((id) => <button key={id} type="button" class="tag" title={id} onClick={() => onPick(id)}>{nameOf(id)}</button>)}
     </div>}
     <EvidenceList evidence={finding.evidence} onOpenSource={onOpenSource} />
+    {finding.dismissed
+      ? <button type="button" class="btn sm" disabled={saving || !finding.dismissalId} onClick={() => onRestore(finding.dismissalId)}>
+        <Icon name="rotate-ccw" size={12} />{t('architecture.findings.restore')}</button>
+      : first && <button type="button" class="btn sm" disabled={saving} onClick={() => onDismiss(finding)}>
+        <Icon name="check" size={12} />{t('architecture.findings.dismiss')}</button>}
   </li>;
 }
 
@@ -158,6 +174,7 @@ function correctionText(c: ArchitectureCorrection, nameOf: (id: string) => strin
     case ArchitectureCorrectionKind.ADD_LINK: return t('architecture.corrections.add_link', values);
     case ArchitectureCorrectionKind.HIDE_LINK: return t('architecture.corrections.hide_link', values);
     case ArchitectureCorrectionKind.NOTE: return t('architecture.corrections.note', values);
+    case ArchitectureCorrectionKind.DISMISS: return t('architecture.corrections.dismiss', values);
     default: return t('architecture.corrections.other', values);
   }
 }
@@ -224,6 +241,8 @@ export interface ListPanelProps {
   onGraph: (graphId: string) => void;
   onOpenSource: (path: string, line: number) => void;
   onRemoveCorrection: (id: string) => void;
+  /** Marks a finding as not a problem. */
+  onDismiss: (finding: ArchitectureFinding) => void;
   onRetry: () => void;
   onClose: () => void;
 }
@@ -277,8 +296,17 @@ export function ListPanel(props: ListPanelProps) {
       onPick={change.itemId || change.areaId ? () => onPick(change.itemId || change.areaId) : undefined}
       lead={<span class={cx('tag', 'arch-change', change.change)}>{change.change}</span>} title={<span class="mono">{change.path}</span>} />}</Paged>;
   } else if (name === 'findings') {
-    const rows = [...graph.findings].sort((a, b) => b.severity - a.severity);
-    body = <Paged rows={rows} empty={t('architecture.findings.none')}>{(finding) => <Finding key={finding.id} finding={finding} nameOf={nameOf} onPick={onPick} onOpenSource={props.onOpenSource} />}</Paged>;
+    const rows = graph.findings.filter((f) => !f.dismissed).sort((a, b) => b.severity - a.severity);
+    const dismissed = graph.findings.filter((f) => f.dismissed);
+    const row = (finding: ArchitectureFinding) => <Finding key={finding.id} finding={finding} nameOf={nameOf} saving={props.saving} onPick={onPick}
+      onOpenSource={props.onOpenSource} onDismiss={props.onDismiss} onRestore={props.onRemoveCorrection} />;
+    body = <>
+      <Paged rows={rows} empty={t('architecture.findings.none')}>{row}</Paged>
+      {dismissed.length > 0 && <details class="arch-dismissed">
+        <summary>{t('architecture.findings.dismissed', { count: dismissed.length })}</summary>
+        <ul class="arch-rows">{dismissed.map(row)}</ul>
+      </details>}
+    </>;
   } else if (name === 'coverage') {
     body = <Coverage graph={graph} />;
   } else {

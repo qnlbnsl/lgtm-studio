@@ -45,7 +45,7 @@ const BASIS = {
 const FIX = {
   [Fix.UNSPECIFIED]: 'architecture.board.fix.other', [Fix.RENAME]: 'architecture.board.fix.rename', [Fix.DESCRIBE]: 'architecture.board.fix.describe',
   [Fix.MOVE]: 'architecture.board.fix.move', [Fix.STATUS]: 'architecture.board.fix.status', [Fix.ADD_LINK]: 'architecture.board.fix.add_link',
-  [Fix.HIDE_LINK]: 'architecture.board.fix.hide_link', [Fix.NOTE]: 'architecture.board.fix.note',
+  [Fix.HIDE_LINK]: 'architecture.board.fix.hide_link', [Fix.NOTE]: 'architecture.board.fix.note', [Fix.DISMISS]: 'architecture.board.fix.dismiss',
 } as const satisfies Record<Fix, TextKey>;
 
 /** Every kind of connection that a person can hide, in the order of the contract. */

@@ -1889,6 +1889,21 @@ export declare type ArchitectureFinding = Message<"lgtm.v1.ArchitectureFinding">
    * @generated from field: repeated lgtm.v1.ArchitectureEvidence evidence = 7;
    */
   evidence: ArchitectureEvidence[];
+
+  /**
+   * True when the person marked the finding as not a problem. A dismissed finding is listed apart
+   * and counts nowhere.
+   *
+   * @generated from field: bool dismissed = 8;
+   */
+  dismissed: boolean;
+
+  /**
+   * The correction that dismissed the finding. Removing it brings the finding back.
+   *
+   * @generated from field: string dismissal_id = 9;
+   */
+  dismissalId: string;
 };
 
 /**
@@ -3745,6 +3760,15 @@ export enum ArchitectureCorrectionKind {
    * @generated from enum value: ARCHITECTURE_CORRECTION_KIND_NOTE = 7;
    */
   NOTE = 7,
+
+  /**
+   * Mark a finding as not a problem. item_id is an item that the finding names, and the text is the
+   * id of the finding. The server keeps the id with a sign of what the finding says, so the finding
+   * stays apart after every rebuild and returns when the same check finds something new about it.
+   *
+   * @generated from enum value: ARCHITECTURE_CORRECTION_KIND_DISMISS = 8;
+   */
+  DISMISS = 8,
 }
 
 /**

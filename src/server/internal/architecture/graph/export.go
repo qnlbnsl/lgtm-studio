@@ -447,11 +447,11 @@ func (g *Graph) exportMarkdown() []byte {
 		line()
 	}
 
-	if len(g.findings) > 0 {
+	if open := g.openFindings(); len(open) > 0 {
 		line("## Findings")
 		line()
 		words := [...]string{"Note", "Note", "Warning", "Problem"}
-		for _, f := range g.findings {
+		for _, f := range open {
 			line("- ", words[min(int(f.GetSeverity()), 3)], ": ", f.GetTitle(), ". ", f.GetDetail())
 			for i, ev := range f.GetEvidence() {
 				if i >= 4 {

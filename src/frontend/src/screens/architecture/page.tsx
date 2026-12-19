@@ -714,7 +714,8 @@ function GraphView({ s, scope, repositoryId, state, newest, focus, starting, can
       {place.list && place.list !== WHOLE_ANSWER && !(chat && narrow) && <ListPanel name={place.list} graph={graph} error={graphError} graphId={graphId} history={[newest, ...state.history.filter((g) => g.id !== newest.id)]}
         playing={place.flow} search={searchItems} saving={saving} names={memory.names} onPick={pick} onFlow={play} onTrace={trace}
         onGraph={(id) => setPlace((p) => ({ ...settle(p), graph: id, list: tight ? '' : p.list }))} onOpenSource={openSource}
-        onRemoveCorrection={uncorrect} onRetry={() => setGraphTurn((n) => n + 1)} onClose={() => openList('')} />}
+        onRemoveCorrection={uncorrect} onRetry={() => setGraphTurn((n) => n + 1)} onClose={() => openList('')}
+        onDismiss={(finding) => correct({ kind: ArchitectureCorrectionKind.DISMISS, itemId: finding.itemIds[0]!, text: finding.id })} />}
       <div class="arch-board"><BoardShell panel={side}>
         <BoardView board={board} selected={place.item || null} selectedLink={place.from && place.to ? { from: place.from, to: place.to } : null}
           marks={marked.marks} {...(marked.links && { markedLinks: marked.links })} dimUnmarked={!!kind} busy={boardBusy} toolbar={toolbar}

@@ -699,6 +699,10 @@ const (
 	ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_HIDE_LINK ArchitectureCorrectionKind = 6
 	// Pin a note to an item. The text is the note.
 	ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_NOTE ArchitectureCorrectionKind = 7
+	// Mark a finding as not a problem. item_id is an item that the finding names, and the text is the
+	// id of the finding. The server keeps the id with a sign of what the finding says, so the finding
+	// stays apart after every rebuild and returns when the same check finds something new about it.
+	ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_DISMISS ArchitectureCorrectionKind = 8
 )
 
 // Enum value maps for ArchitectureCorrectionKind.
@@ -712,6 +716,7 @@ var (
 		5: "ARCHITECTURE_CORRECTION_KIND_ADD_LINK",
 		6: "ARCHITECTURE_CORRECTION_KIND_HIDE_LINK",
 		7: "ARCHITECTURE_CORRECTION_KIND_NOTE",
+		8: "ARCHITECTURE_CORRECTION_KIND_DISMISS",
 	}
 	ArchitectureCorrectionKind_value = map[string]int32{
 		"ARCHITECTURE_CORRECTION_KIND_UNSPECIFIED": 0,
@@ -722,6 +727,7 @@ var (
 		"ARCHITECTURE_CORRECTION_KIND_ADD_LINK":    5,
 		"ARCHITECTURE_CORRECTION_KIND_HIDE_LINK":   6,
 		"ARCHITECTURE_CORRECTION_KIND_NOTE":        7,
+		"ARCHITECTURE_CORRECTION_KIND_DISMISS":     8,
 	}
 )
 
@@ -4020,9 +4026,14 @@ type ArchitectureFinding struct {
 	Severity uint32 `protobuf:"varint,3,opt,name=severity,proto3" json:"severity,omitempty"`
 	Title    string `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
 	// What is wrong and what to do about it.
-	Detail        string                  `protobuf:"bytes,5,opt,name=detail,proto3" json:"detail,omitempty"`
-	ItemIds       []string                `protobuf:"bytes,6,rep,name=item_ids,json=itemIds,proto3" json:"item_ids,omitempty"`
-	Evidence      []*ArchitectureEvidence `protobuf:"bytes,7,rep,name=evidence,proto3" json:"evidence,omitempty"`
+	Detail   string                  `protobuf:"bytes,5,opt,name=detail,proto3" json:"detail,omitempty"`
+	ItemIds  []string                `protobuf:"bytes,6,rep,name=item_ids,json=itemIds,proto3" json:"item_ids,omitempty"`
+	Evidence []*ArchitectureEvidence `protobuf:"bytes,7,rep,name=evidence,proto3" json:"evidence,omitempty"`
+	// True when the person marked the finding as not a problem. A dismissed finding is listed apart
+	// and counts nowhere.
+	Dismissed bool `protobuf:"varint,8,opt,name=dismissed,proto3" json:"dismissed,omitempty"`
+	// The correction that dismissed the finding. Removing it brings the finding back.
+	DismissalId   string `protobuf:"bytes,9,opt,name=dismissal_id,json=dismissalId,proto3" json:"dismissal_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4104,6 +4115,20 @@ func (x *ArchitectureFinding) GetEvidence() []*ArchitectureEvidence {
 		return x.Evidence
 	}
 	return nil
+}
+
+func (x *ArchitectureFinding) GetDismissed() bool {
+	if x != nil {
+		return x.Dismissed
+	}
+	return false
+}
+
+func (x *ArchitectureFinding) GetDismissalId() string {
+	if x != nil {
+		return x.DismissalId
+	}
+	return ""
 }
 
 // ArchitectureChange is one file that changed since the previous graph or since the last commit.
@@ -6781,7 +6806,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x05label\x18\x03 \x01(\tR\x05label\x12\x12\n" +
 	"\x04path\x18\x04 \x01(\tR\x04path\x12;\n" +
 	"\vwalkthrough\x18\x05 \x01(\v2\x19.lgtm.v1.ArchitectureFlowR\vwalkthrough\x12\x16\n" +
-	"\x06behind\x18\x06 \x03(\tR\x06behind\"\xd9\x01\n" +
+	"\x06behind\x18\x06 \x03(\tR\x06behind\"\x9a\x02\n" +
 	"\x13ArchitectureFinding\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x1a\n" +
@@ -6789,7 +6814,9 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x05title\x18\x04 \x01(\tR\x05title\x12\x16\n" +
 	"\x06detail\x18\x05 \x01(\tR\x06detail\x12\x19\n" +
 	"\bitem_ids\x18\x06 \x03(\tR\aitemIds\x129\n" +
-	"\bevidence\x18\a \x03(\v2\x1d.lgtm.v1.ArchitectureEvidenceR\bevidence\"r\n" +
+	"\bevidence\x18\a \x03(\v2\x1d.lgtm.v1.ArchitectureEvidenceR\bevidence\x12\x1c\n" +
+	"\tdismissed\x18\b \x01(\bR\tdismissed\x12!\n" +
+	"\fdismissal_id\x18\t \x01(\tR\vdismissalId\"r\n" +
 	"\x12ArchitectureChange\x12\x17\n" +
 	"\aitem_id\x18\x01 \x01(\tR\x06itemId\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x16\n" +
@@ -7052,7 +7079,7 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"\x1eARCHITECTURE_BASIS_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bARCHITECTURE_BASIS_OBSERVED\x10\x01\x12\x1f\n" +
 	"\x1bARCHITECTURE_BASIS_INFERRED\x10\x02\x12\x1c\n" +
-	"\x18ARCHITECTURE_BASIS_MIXED\x10\x03*\xec\x02\n" +
+	"\x18ARCHITECTURE_BASIS_MIXED\x10\x03*\x96\x03\n" +
 	"\x1aArchitectureCorrectionKind\x12,\n" +
 	"(ARCHITECTURE_CORRECTION_KIND_UNSPECIFIED\x10\x00\x12'\n" +
 	"#ARCHITECTURE_CORRECTION_KIND_RENAME\x10\x01\x12)\n" +
@@ -7061,7 +7088,8 @@ const file_lgtm_v1_architecture_proto_rawDesc = "" +
 	"#ARCHITECTURE_CORRECTION_KIND_STATUS\x10\x04\x12)\n" +
 	"%ARCHITECTURE_CORRECTION_KIND_ADD_LINK\x10\x05\x12*\n" +
 	"&ARCHITECTURE_CORRECTION_KIND_HIDE_LINK\x10\x06\x12%\n" +
-	"!ARCHITECTURE_CORRECTION_KIND_NOTE\x10\a*\x94\x01\n" +
+	"!ARCHITECTURE_CORRECTION_KIND_NOTE\x10\a\x12(\n" +
+	"$ARCHITECTURE_CORRECTION_KIND_DISMISS\x10\b*\x94\x01\n" +
 	"\x18ArchitectureExportFormat\x12*\n" +
 	"&ARCHITECTURE_EXPORT_FORMAT_UNSPECIFIED\x10\x00\x12#\n" +
 	"\x1fARCHITECTURE_EXPORT_FORMAT_JSON\x10\x01\x12'\n" +

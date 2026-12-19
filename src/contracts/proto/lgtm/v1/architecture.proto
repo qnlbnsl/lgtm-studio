@@ -736,6 +736,11 @@ message ArchitectureFinding {
   string detail = 5;
   repeated string item_ids = 6;
   repeated ArchitectureEvidence evidence = 7;
+  // True when the person marked the finding as not a problem. A dismissed finding is listed apart
+  // and counts nowhere.
+  bool dismissed = 8;
+  // The correction that dismissed the finding. Removing it brings the finding back.
+  string dismissal_id = 9;
 }
 
 // ArchitectureChange is one file that changed since the previous graph or since the last commit.
@@ -765,6 +770,10 @@ enum ArchitectureCorrectionKind {
   ARCHITECTURE_CORRECTION_KIND_HIDE_LINK = 6;
   // Pin a note to an item. The text is the note.
   ARCHITECTURE_CORRECTION_KIND_NOTE = 7;
+  // Mark a finding as not a problem. item_id is an item that the finding names, and the text is the
+  // id of the finding. The server keeps the id with a sign of what the finding says, so the finding
+  // stays apart after every rebuild and returns when the same check finds something new about it.
+  ARCHITECTURE_CORRECTION_KIND_DISMISS = 8;
 }
 
 // ArchitectureCorrection is one correction of the person. It belongs to the repository and applies

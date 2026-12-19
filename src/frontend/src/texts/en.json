@@ -213,6 +213,7 @@
   "architecture.board.fix.move": "Move to another area",
   "architecture.board.fix.status": "Set the status",
   "architecture.board.fix.note": "Add a note",
+  "architecture.board.fix.dismiss": "Mark a finding as not a problem",
   "architecture.board.fix.add_link": "Add a link",
   "architecture.board.fix.hide_link": "Hide a link",
   "architecture.board.fix.other": "Correction",
@@ -7137,6 +7138,12 @@
   "architecture.entries.none": "The scan found no entry points.",
   "architecture.changes.none": "No files changed since the previous graph.",
   "architecture.findings.none": "No health findings.",
+  "architecture.findings.dismiss": "Not a problem",
+  "architecture.findings.restore": "Bring back",
+  "architecture.findings.dismissed": {
+    "one": "1 finding marked as not a problem",
+    "other": "{count} findings marked as not a problem"
+  },
   "architecture.findings.note": "Note",
   "architecture.findings.warning": "Warning",
   "architecture.findings.problem": "Problem",
@@ -7184,6 +7191,7 @@
   "architecture.corrections.add_link": "{item} is connected to {to}.",
   "architecture.corrections.hide_link": "The connections from {item} to {to} are hidden.",
   "architecture.corrections.note": "Note on {item}: “{text}”.",
+  "architecture.corrections.dismiss": "A finding about {item} is not a problem.",
   "architecture.corrections.other": "A correction of {item}.",
   "architecture.export.menu": "Export",
   "architecture.export.json": "JSON",

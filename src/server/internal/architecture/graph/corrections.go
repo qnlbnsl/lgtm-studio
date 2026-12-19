@@ -18,6 +18,7 @@ const (
 	correctAddLink  = lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_ADD_LINK
 	correctHideLink = lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_HIDE_LINK
 	correctNote     = lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_NOTE
+	correctDismiss  = lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_DISMISS
 )
 
 // readCorrections copies the corrections of the person and puts them in the order in which they

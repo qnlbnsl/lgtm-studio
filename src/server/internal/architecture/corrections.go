@@ -2,6 +2,7 @@ package architecture
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"connectrpc.com/connect"
@@ -91,6 +92,20 @@ func checkCorrection(reader graph.Reader, in *lgtmv1.ArchitectureCorrection) (*l
 			return nil, errCorrection
 		}
 		out.LinkKind, out.Text = in.GetLinkKind(), text
+	case lgtmv1.ArchitectureCorrectionKind_ARCHITECTURE_CORRECTION_KIND_DISMISS:
+		// The text names a finding of the newest graph that names the item. The server keeps the
+		// finding's key, so that the finding returns when the check finds something new about it.
+		var found *lgtmv1.ArchitectureFinding
+		for _, f := range reader.Summary().GetFindings() {
+			if f.GetId() == text && slices.Contains(f.GetItemIds(), out.ItemId) {
+				found = f
+				break
+			}
+		}
+		if found == nil {
+			return nil, refuse(connect.CodeNotFound, "The newest graph has no such finding about this item.")
+		}
+		out.Text = graph.FindingKey(found)
 	default:
 		return nil, errCorrection
 	}

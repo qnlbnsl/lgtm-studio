@@ -122,7 +122,7 @@ export interface Correction {
 }
 export interface FlowStep { itemId: string; note: string; basis: Basis; linkKind: LinkKind; crossesProcess: boolean; evidence: Evidence[]; label: string; process: string }
 export interface Flow { id: string; title: string; description: string; steps: FlowStep[]; origin: string }
-export interface Finding { id: string; kind: string; severity: number; title: string; detail: string; itemIds: string[]; evidence: Evidence[] }
+export interface Finding { id: string; kind: string; severity: number; title: string; detail: string; itemIds: string[]; evidence: Evidence[]; dismissed?: boolean; dismissalId?: string }
 export interface Item {
   card: Card; details: string; breadcrumbs: Crumb[]; evidence: Evidence[]; usedBy: Neighbor[]; uses: Neighbor[];
   usedByTotal: number; usesTotal: number; endpoints: Card[]; symbols: Card[]; findings: Finding[]; corrections: Correction[];
@@ -265,9 +265,11 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
         ok = !!to;
         if (ok) edges = edges.filter((edge) => !(inside(edge.from, item.id) && inside(edge.to, to!.id)));
         break;
+      // A dismissal is applied below, once the findings are known. The mock keeps the finding's id as its key.
+      case CorrectionKind.DISMISS: ok = model.findings.some((finding) => finding.id === correction.text && finding.items.includes(item.id)); break;
       default: ok = false;
     }
-    if (ok && item && correction.kind !== CorrectionKind.HIDE_LINK) item.corrected = true;
+    if (ok && item && correction.kind !== CorrectionKind.HIDE_LINK && correction.kind !== CorrectionKind.DISMISS) item.corrected = true;
     return { ...correction, applied: ok };
   });
 
@@ -293,6 +295,7 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
     id: finding.id, kind: finding.kind, severity: finding.severity, title: finding.title, detail: finding.detail,
     itemIds: finding.items.filter((id) => nodes.has(id)),
     evidence: (finding.evidence ?? []).map((e) => ({ path: e.path, line: e.line ?? 0, endLine: 0, revision: meta.revision, note: e.note ?? '' })),
+    ...((dismissal) => ({ dismissed: !!dismissal, dismissalId: dismissal?.id ?? '' }))(applied.find((c) => c.applied && c.kind === CorrectionKind.DISMISS && c.text === finding.id)),
   }));
   for (const node of nodes.values()) {
     if (node.kind !== Kind.FILE) continue;
@@ -300,6 +303,7 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
   }
   for (const change of changes) for (const id of nodes.get(change.itemId)?.chain ?? []) nodes.get(id)!.changed++;
   for (const finding of findings) {
+    if (finding.dismissed) continue;
     const touched = new Set(finding.itemIds.flatMap((id) => nodes.get(id)!.chain));
     for (const id of touched) nodes.get(id)!.found++;
   }
@@ -472,7 +476,7 @@ export function buildGraph(model: GraphModel, meta: GraphMeta, corrections: Corr
     createdAt: timestampFromMs(meta.createdAt), jobId: meta.jobId, agentReviewed: meta.agentReviewed, title, summary: model.summary,
     counts: {
       areas: count(Kind.AREA), files: fileNodes.length, lines: nodes.get(ROOT)!.allLines, symbols: count(Kind.SYMBOL), endpoints: count(Kind.ENDPOINT),
-      stores: count(Kind.STORE), externals: count(Kind.EXTERNAL), screens: model.screens.length, flows: flows.length, findings: findings.length,
+      stores: count(Kind.STORE), externals: count(Kind.EXTERNAL), screens: model.screens.length, flows: flows.length, findings: findings.filter((one) => !one.dismissed).length,
       observedConnections: edges.filter((edge) => !edge.inferred).length, inferredConnections: edges.filter((edge) => edge.inferred).length,
       processConnections: edges.filter(crosses).length,
     },

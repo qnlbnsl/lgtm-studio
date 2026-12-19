@@ -129,6 +129,25 @@ func (b *builder) findChanges() {
 	}
 }
 
+// openFindings are the findings that the person did not dismiss.
+func (g *Graph) openFindings() []*lgtmv1.ArchitectureFinding {
+	var open []*lgtmv1.ArchitectureFinding
+	for _, f := range g.findings {
+		if !f.GetDismissed() {
+			open = append(open, f)
+		}
+	}
+	return open
+}
+
+// FindingKey is what a dismissal of a finding keeps: its id, and a sign of its title. A finding
+// whose title changes, such as a large file that grew, is new and returns.
+func FindingKey(f *lgtmv1.ArchitectureFinding) string {
+	h := fnv.New32a()
+	h.Write([]byte(f.GetTitle()))
+	return fmt.Sprintf("%s~%08x", f.GetId(), h.Sum32())
+}
+
 // findingID makes a stable identifier of a finding from its kind and what it is about.
 func findingID(kind string, about ...string) string {
 	h := fnv.New32a()
@@ -510,8 +529,24 @@ func (b *builder) findFindings() {
 		}
 	}
 
+	// The findings that the person marked as not a problem stay apart while they say the same.
+	dismissals := map[string]*lgtmv1.ArchitectureCorrection{}
+	for _, c := range g.corrections {
+		if c.GetKind() == correctDismiss {
+			dismissals[c.GetText()] = c
+		}
+	}
+	for _, f := range g.findings {
+		if c := dismissals[FindingKey(f)]; c != nil {
+			f.Dismissed, f.DismissalId, c.Applied = true, c.GetId(), true
+		}
+	}
+
 	// Count the findings on every item that holds a named item.
-	for _, nodes := range g.findNodes {
+	for fi, nodes := range g.findNodes {
+		if g.findings[fi].GetDismissed() {
+			continue
+		}
 		seen := map[int32]bool{}
 		for _, n := range nodes {
 			for p := n; p >= 0 && !seen[p]; p = g.parent[p] {
@@ -818,7 +853,7 @@ func (b *builder) finish() {
 	}
 
 	// Counts.
-	counts := &lgtmv1.ArchitectureCounts{Screens: uint32(len(sum.Screens)), Flows: uint32(len(g.flows)), Findings: uint32(len(g.findings))}
+	counts := &lgtmv1.ArchitectureCounts{Screens: uint32(len(sum.Screens)), Flows: uint32(len(g.flows)), Findings: uint32(len(g.openFindings()))}
 	for i := range g.n {
 		switch g.n[i].kind {
 		case kindArea:
