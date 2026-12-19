@@ -1411,6 +1411,8 @@ test('the owner shares the saved map with leads and builders from the Export men
   };
   let item = await share();
   await expect(item).toHaveAttribute('aria-checked', 'false');
+  // A change reaches an agent at its next start or resume; a running agent's calls follow the setting (issue 2447).
+  await expect(item).toContainText("Offered to agents that start or resume after a change; a running agent's calls follow the current setting");
   await item.click();
   // The consent belongs to the repository on the server, so another visit shows it too.
   await page.reload();
