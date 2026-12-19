@@ -323,13 +323,23 @@ describe('the freshness of a graph', () => {
     ]);
   });
   it('says what changed in a stale checkout', () => {
-    const view = freshnessView(graph, create(ArchitectureFreshnessSchema, { checked: true, clientOnline: true, stale: true, revision: 'fedcba9876543210', changedFiles: 3, paths: ['a.ts', 'b.ts'] }));
+    const view = freshnessView(graph, create(ArchitectureFreshnessSchema, { checked: true, clientOnline: true, stale: true, revision: 'fedcba9876543210', compared: true, changedFiles: 3, paths: ['a.ts', 'b.ts'] }));
     expect(view.tone).toBe('stale');
     expect(view.lines.at(-1)).toBe('The checkout is now at fedcba98, and 3 files have changed.');
     expect(view.paths).toEqual(['a.ts', 'b.ts']);
   });
+  it('names no count of files that the client could not count', () => {
+    const moved = freshnessView(graph, create(ArchitectureFreshnessSchema, { checked: true, clientOnline: true, stale: true, revision: 'fedcba9876543210' }));
+    expect(moved.tone).toBe('stale');
+    expect(moved.lines.at(-1)).toBe('The checkout is now at fedcba98.');
+    expect(moved.paths).toEqual([]);
+    const edited = freshnessView(graph, create(ArchitectureFreshnessSchema, { checked: true, clientOnline: true, stale: true, revision: '0123456789abcdef' }));
+    expect(edited.lines.at(-1)).toBe('The checkout has changed since.');
+    const offline = freshnessView(graph, create(ArchitectureFreshnessSchema, { checked: false, clientOnline: false, stale: true }));
+    expect(offline.lines.at(-1)).toBe('At its last answer, the checkout had changed.');
+  });
   it('says that an offline client cannot be compared, and keeps the last answer', () => {
-    const view = freshnessView({ ...graph, agentReviewed: false }, create(ArchitectureFreshnessSchema, { checked: false, clientOnline: false, stale: true, changedFiles: 1 }));
+    const view = freshnessView({ ...graph, agentReviewed: false }, create(ArchitectureFreshnessSchema, { checked: false, clientOnline: false, stale: true, compared: true, changedFiles: 1 }));
     expect(view.tone).toBe('offline');
     expect(view.lines).toContain('The boundaries follow the folders, and no agent reviewed them.');
     expect(view.lines).toContain('Laptop is offline, so the page cannot compare the checkout. The graph stays readable.');

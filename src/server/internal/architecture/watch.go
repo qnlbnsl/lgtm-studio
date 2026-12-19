@@ -358,7 +358,10 @@ func (s *Service) compare(ctx context.Context, repositoryID string) error {
 	} else {
 		fresh.Stale = reply.GetRevision() != newest.revision
 	}
+	// A client that no longer holds the files of the graph cannot count what differs. It still says that the checkout
+	// differs, and the page then names no count.
 	if fresh.Stale && reply.GetCompared() {
+		fresh.Compared = true
 		fresh.ChangedFiles = reply.GetChangedFiles()
 		for _, path := range reply.GetChangedPaths() {
 			if len(fresh.Paths) == 20 {

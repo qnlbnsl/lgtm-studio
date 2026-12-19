@@ -446,6 +446,10 @@ message ArchitectureFreshness {
   repeated string paths = 6;
   // True when the client that holds the checkout is online.
   bool client_online = 7;
+  // True when the client counted the files that differ. A client that no longer holds the files of the graph, such as
+  // after it was updated or when another client drew the graph, says only that the checkout differs. Then changed_files
+  // and paths are empty.
+  bool compared = 8;
 }
 
 // ArchitectureAnswerItem is one item that an answer shows.

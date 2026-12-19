@@ -5754,9 +5754,8 @@ Where: `src/server/internal/mockups/tools.go`.
 Found on 2026-12-19.
 The sandbox can contain Playwright without a browser.
 A simulated page cannot establish that a control works in Chromium.
-The team instructions now explain how to prepare a private browser when allowed.
-They also cover checking the matching saved revision in Studio when local Chromium is unavailable.
-An unsaved page still needs local browser evidence or a later check of its saved version.
+Studio now checks a team's development preview with a private tab in the shared browser.
+An independent reviewer still checks the saved version.
 
 Where: `src/server/internal/board/teams.go` and `src/server/internal/teams/roles/shipped/`.
 
@@ -5775,21 +5774,43 @@ The close button dismisses the error and leaves the voice controls open.
 The connected window and website tests simulate consent.
 Verification on an installed Mac with the updated server website remains open.
 
-## 2479. A saved import post can leave the responsible lead asleep
+## 2479. A stale map says that 0 files changed when the client could not count them
+
+Found on 2026-12-19 on the owner's stack.
+The client counts the changed files against the files it kept from the scan that drew the map.
+A client that no longer holds them, such as after an update or when another client drew the map, still reports that the checkout differs.
+The server then left the count at 0, and the page said that the checkout moved on and 0 files had changed.
+The freshness of a graph now says whether the client counted the files, and the page and the agent's map name no count when it did not.
+State: fixed in the change that records it.
+What must hold: a stale map names a count of changed files only when the client counted them.
+Where: `src/server/internal/architecture/watch.go`, `src/server/internal/architecture/map_agents.go` and `src/frontend/src/screens/architecture/logic.ts`.
+It does not block the move.
+
+## 2480. The link changed without a new revision of its frozen record
+
+Found on 2026-12-19 while checking the contract for issue 2479.
+`TestLinkIsFrozenAtItsRevision` fails on `dev`, because `tools.proto` no longer has the hash that revision 4 of the record holds.
+The change to `tools.proto` came with the Explorer role for import discovery, in commit `d6f17088d`.
+The tool source hash now covers both the Explorer role and the import preview fields.
+The existing contract tests require the current revision 4 amendment in `src/contracts/testdata/link-frozen.json`.
+Where: `src/contracts/proto/lgtm/link/v1/tools.proto`, `src/contracts/testdata/link-frozen.json` and `src/contracts/freeze_test.go`.
+It does not block the move.
+
+## 2481. A saved import post can leave the responsible lead asleep
 
 Found on 2026-12-19.
 In a Connect import, Studio refused 36 of 77 recorded wake attempts because the recipient's assignment binding was absent.
 The post survived, but the refusal prevented delivery of the turn.
 This affected a builder reporting missing browser evidence to a team lead.
 
-What must hold in Personal and Connect: Studio should distinguish a saved post from a delivered turn.
-It should obtain a valid recipient assignment before attempting delivery.
+In Personal and Connect, Studio now distinguishes a saved post from a delivered turn.
+It obtains a valid recipient assignment before attempting delivery.
 It must never silently redirect a message after a change of assignment.
-Test a normal post, a reply, a replaced worker and a retry of the same post.
+The tests cover a normal post, a reply, a replaced worker and a retry of the same post.
 
 Where: `src/server/internal/board/posts.go` and `src/server/internal/modelpolicy/messages.go`.
 
-## 2480. A replacement team inherits unfinished claims from the previous team
+## 2482. A replacement team inherits unfinished claims from the previous team
 
 Found on 2026-12-19.
 An old builder held the files for a task while a replacement team worked on the same outcome under another task.
@@ -5797,8 +5818,17 @@ Later, a reviewer returned the original task for missing evidence.
 Its replacement builder stopped with the task still claimed.
 The board correctly refused to integrate the unfinished task.
 
-What must hold in Personal and Connect: At takeover, identify incomplete assignments and preserve the existing work and review history.
+In Personal and Connect, the replacement lead receives the incomplete assignments and their review history.
 After confirming that the previous worker can no longer write, let the new lead reassign the original task.
 If only evidence is missing, request that evidence and review it without rebuilding the feature.
 
 Where: `src/server/internal/board/tasks.go` and `src/server/internal/board/import_execution.go`.
+
+## 2483. A nested client fails to open state in a Linux test job
+
+Found on 2026-12-19.
+A group-writable cache or a socket path longer than the operating system permits can prevent enrollment.
+A Linux job in Personal or Connect now gets a short private runtime directory when none is set.
+The test uses the real isolation launcher and verifies that the client can open a socket there.
+
+The implementation is in `src/client/internal/testrun/isolation.go`.

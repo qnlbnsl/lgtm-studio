@@ -184,13 +184,21 @@ export function freshnessView(graph: ArchitectureGraphInfo, freshness: Architect
   else if (!freshness.clientOnline || !freshness.checked) {
     tone = 'offline';
     lines.push(t('architecture.fresh.offline', { client }));
-    if (freshness.stale) lines.push(t('architecture.fresh.stale_last_answer', { count: freshness.changedFiles }));
+    if (freshness.stale) {
+      lines.push(freshness.compared ? t('architecture.fresh.stale_last_answer', { count: freshness.changedFiles }) : t('architecture.fresh.stale_last_answer_uncounted'));
+    }
   } else if (freshness.stale) {
     tone = 'stale';
+    // A client that no longer holds the files of the graph says that the checkout differs, but not how many files do.
     const now = shortRevision(freshness.revision);
-    lines.push(now && freshness.revision !== graph.revision
-      ? t('architecture.fresh.stale_revision', { count: freshness.changedFiles, revision: now })
-      : t('architecture.fresh.stale', { count: freshness.changedFiles }));
+    const moved = !!now && freshness.revision !== graph.revision;
+    if (freshness.compared) {
+      lines.push(moved
+        ? t('architecture.fresh.stale_revision', { count: freshness.changedFiles, revision: now })
+        : t('architecture.fresh.stale', { count: freshness.changedFiles }));
+    } else {
+      lines.push(moved ? t('architecture.fresh.stale_revision_uncounted', { revision: now }) : t('architecture.fresh.stale_uncounted'));
+    }
   } else {
     tone = 'fresh';
     lines.push(t('architecture.fresh.current'));
