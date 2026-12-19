@@ -284,14 +284,57 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 			mounts[mount.Name] = append(mounts[mount.Name], mountAt{at, mount})
 		}
 	}
-	// A mount that names the file wins. A mount that names no file comes next: first those of the
+	// A mount that names the file wins, and among those a mount that the file states itself wins
+	// over the mounts of other files. A mount that names no file comes next: first those of the
 	// file's own package, then those of any package of the same language, each only when all of
 	// them agree on one prefix, so that two applications of a repository that call a mapper of the
 	// same name under different prefixes leave its routes without a prefix rather than joined to
-	// the wrong application. The file's own default prefix comes last.
-	prefixOf := func(at int, name string) string {
+	// the wrong application. The file's own default prefix comes last. A mount made on a router
+	// that is itself mounted gets that router's prefixes in front of its own, so a chain of mounts
+	// composes. A router that is mounted at several places gets each of their prefixes.
+	type mountKey struct {
+		file int
+		name string
+	}
+	known := map[mountKey][]string{}
+	visiting := map[mountKey]bool{}
+	// cuts counts the cycles met, so that a result that a cycle cut short is not kept.
+	cuts := 0
+	var prefixesOf func(at int, name string, depth int) ([]string, bool)
+	// composed puts the prefixes of the router that a mount is made on in front of the mount's own.
+	// It reports false for a mount on a router that is mounted back inside its own chain.
+	composed := func(candidate mountAt, depth int) ([]string, bool) {
+		outer := []string{""}
+		if on := candidate.mount.On; on != "" {
+			found, ok := prefixesOf(candidate.file, on, depth+1)
+			if !ok {
+				return nil, false
+			}
+			if len(found) > 0 {
+				outer = found
+			}
+		}
+		out := make([]string, 0, len(outer))
+		for _, prefix := range outer {
+			out = append(out, joinPrefix(prefix, candidate.mount.Prefix))
+		}
+		return out, true
+	}
+	prefixesOf = func(at int, name string, depth int) ([]string, bool) {
+		key := mountKey{at, name}
+		if found, ok := known[key]; ok {
+			return found, true
+		}
+		if visiting[key] || depth > maxMountDepth {
+			// A cycle of mounts, or a chain too long to be real: the chain stops here.
+			cuts++
+			return nil, false
+		}
+		visiting[key] = true
+		defer delete(visiting, key)
+		before := cuts
 		var fallback string
-		var near, far []string
+		var own, direct, near, far []mountAt
 		for _, candidate := range mounts[name] {
 			switch {
 			case candidate.mount.Import == MountDefault:
@@ -303,33 +346,68 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 					continue
 				}
 				if j.files[candidate.file].pkg == j.files[at].pkg {
-					near = append(near, candidate.mount.Prefix)
+					near = append(near, candidate)
 				} else {
-					far = append(far, candidate.mount.Prefix)
+					far = append(far, candidate)
 				}
-			case candidate.file == at:
-				return candidate.mount.Prefix
+			case candidate.file == at && candidate.mount.Import < 0:
+				// A mount through an import of this file names the router of another file.
+				own = append(own, candidate)
 			case candidate.mount.Import >= 0 && candidate.mount.Import < len(j.imports[candidate.file]):
-				for _, target := range j.imports[candidate.file][candidate.mount.Import].Files {
-					if j.index[target] == at {
-						return candidate.mount.Prefix
-					}
+				if slices.ContainsFunc(j.imports[candidate.file][candidate.mount.Import].Files, func(target string) bool { return j.index[target] == at }) {
+					direct = append(direct, candidate)
 				}
 			case candidate.mount.Import == MountLocal && j.files[candidate.file].facts != nil && j.files[at].facts != nil && j.siblingKey(candidate.file) == j.siblingKey(at):
-				return candidate.mount.Prefix
+				direct = append(direct, candidate)
 			}
 		}
-		for _, prefixes := range [][]string{near, far} {
-			if len(prefixes) == 0 {
-				continue
+		var out []string
+		// lost is true when a cycle took away a mount, so that a router mounted only inside its own
+		// chain is not taken for a router that nothing mounts.
+		lost := false
+		switch {
+		case len(own) > 0 || len(direct) > 0:
+			if len(own) > 0 {
+				direct = own
 			}
-			if slices.ContainsFunc(prefixes, func(prefix string) bool { return prefix != prefixes[0] }) {
-				// The candidates disagree: the routes keep the address that their file gives them.
-				return fallback
+			for _, candidate := range direct {
+				prefixes, ok := composed(candidate, depth)
+				lost = lost || !ok
+				out = append(out, prefixes...)
 			}
-			return prefixes[0]
+		default:
+			for _, candidates := range [][]mountAt{near, far} {
+				var all []string
+				for _, candidate := range candidates {
+					prefixes, ok := composed(candidate, depth)
+					lost = lost || !ok
+					all = append(all, prefixes...)
+				}
+				if len(all) == 0 {
+					continue
+				}
+				if !slices.ContainsFunc(all, func(prefix string) bool { return prefix != all[0] }) {
+					out = all[:1]
+				}
+				// When the candidates disagree, the routes keep the address that their file gives them.
+				break
+			}
+			if len(out) == 0 && fallback != "" {
+				out = []string{fallback}
+			}
 		}
-		return fallback
+		slices.Sort(out)
+		out = slices.Compact(out)
+		if len(out) > maxMountPrefixes {
+			out = out[:maxMountPrefixes]
+		}
+		if cuts == before {
+			known[key] = out
+		}
+		if len(out) == 0 && lost {
+			return nil, false
+		}
+		return out, true
 	}
 
 	var declared, strong, weak []endpointAt
@@ -341,18 +419,28 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 			if endpointKinds[endpoint.Kind] == 0 {
 				continue
 			}
+			placed := []Endpoint{endpoint}
 			if endpoint.Kind == KindHTTP && endpoint.Mount != "" && endpoint.Address != "" {
-				if prefix := prefixOf(at, endpoint.Mount); prefix != "" && !strings.HasPrefix(endpoint.Address, prefix+"/") {
-					endpoint.Address = strings.TrimSuffix(prefix, "/") + "/" + strings.TrimPrefix(endpoint.Address, "/")
+				if prefixes, _ := prefixesOf(at, endpoint.Mount, 0); len(prefixes) > 0 {
+					placed = placed[:0]
+					for _, prefix := range prefixes {
+						one := endpoint
+						if prefix != "" && prefix != "/" && one.Address != prefix && !strings.HasPrefix(one.Address, prefix+"/") {
+							one.Address = prefix + "/" + strings.TrimPrefix(one.Address, "/")
+						}
+						placed = append(placed, one)
+					}
 				}
 			}
-			switch {
-			case endpoint.Declared && endpoint.Address != "":
-				declared = append(declared, endpointAt{at, endpoint})
-			case endpoint.Address != "":
-				strong = append(strong, endpointAt{at, endpoint})
-			case len(endpoint.Keys) > 0:
-				weak = append(weak, endpointAt{at, endpoint})
+			for _, endpoint := range placed {
+				switch {
+				case endpoint.Declared && endpoint.Address != "":
+					declared = append(declared, endpointAt{at, endpoint})
+				case endpoint.Address != "":
+					strong = append(strong, endpointAt{at, endpoint})
+				case len(endpoint.Keys) > 0:
+					weak = append(weak, endpointAt{at, endpoint})
+				}
 			}
 		}
 	}
@@ -587,6 +675,23 @@ func (j *joiner) linkEndpoints() ([]*linkv1.ArchitectureScanEndpoint, []*linkv1.
 		return remote[a].Address < remote[b].Address
 	})
 	return endpoints, remote
+}
+
+// The limits of a chain of mounts: how many mounts deep it may go, and how many prefixes one
+// router may get.
+const (
+	maxMountDepth    = 12
+	maxMountPrefixes = 16
+)
+
+// joinPrefix puts an outer prefix in front of an inner one. Both are normal addresses or empty,
+// and the result is empty when both are.
+func joinPrefix(outer, inner string) string {
+	outer, inner = strings.TrimSuffix(outer, "/"), strings.TrimSuffix(inner, "/")
+	if inner != "" && !strings.HasPrefix(inner, "/") {
+		inner = "/" + inner
+	}
+	return outer + inner
 }
 
 // plainID is the kind, the method and the address of a group.

@@ -21,7 +21,7 @@ import (
 
 // FactsVersion is the version of FileFacts. A cache entry of another version is ignored. Raise it
 // whenever an analyzer reports different facts for the same content.
-const FactsVersion = 2
+const FactsVersion = 3
 
 // Limits of one file's facts. An analyzer keeps the first entries and drops the rest.
 const (
@@ -204,6 +204,11 @@ type Mount struct {
 	Line   int    `json:"l"`
 	// Import is the index of the import that brought the router in, or one of the Mount kinds below.
 	Import int `json:"i"`
+	// On is the name of the router or the group of this file that the mount is made on, as the
+	// Mount field of an Endpoint of this file would name it. The prefix of that router comes in
+	// front of Prefix, so that mounts in a chain compose. Empty when the mount is made on the
+	// application itself.
+	On string `json:"on,omitempty"`
 }
 
 // The kinds of a mount that no single import names.

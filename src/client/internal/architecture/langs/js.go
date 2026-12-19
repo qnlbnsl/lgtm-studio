@@ -95,8 +95,12 @@ type jsScan struct {
 	single    bool // a Vue or Svelte file, which is one component
 
 	// What the calls of the file showed about its variables.
-	apps        map[string]bool
-	routers     map[string]string
+	apps    map[string]bool
+	routers map[string]string
+	// routerScope is the outermost definition that creates each router, and returnedBy the
+	// definition that creates and returns a router, such as a factory of routes.
+	routerScope map[string]string
+	returnedBy  map[string]string
 	httpClients map[string]string
 	rpcClients  map[string]string
 	queues      map[string]string
@@ -120,7 +124,7 @@ func analyzeScript(facts *architecture.FileFacts, file, language string, content
 	s := &jsScan{
 		file: file, lang: language, f: newFactSet(facts),
 		exported: map[string]bool{}, locals: map[string]jsBinding{}, consts: map[string]string{},
-		apps: map[string]bool{}, routers: map[string]string{}, httpClients: map[string]string{},
+		apps: map[string]bool{}, routers: map[string]string{}, routerScope: map[string]string{}, returnedBy: map[string]string{}, httpClients: map[string]string{},
 		rpcClients: map[string]string{}, queues: map[string]string{}, jsxUsed: map[string]bool{},
 		libs: map[string]bool{}, cpImport: -1,
 	}
@@ -1257,6 +1261,11 @@ func (s *jsScan) commonExport(i, first int) (next, open int) {
 			s.exported[s.defaultName] = true
 			return value + 1, -1
 		}
+	case s.funcLike(value, 0):
+		// module.exports = function (fastify) { ... }: the function is the module, as a default
+		// export is, and the routes that it declares are mounted wherever the module is.
+		s.defaultName = defaultMount
+		return value, s.addSym(defaultMount, "function", first, value, true, true, true)
 	}
 	return -1, -1
 }

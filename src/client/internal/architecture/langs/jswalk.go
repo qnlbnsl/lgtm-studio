@@ -175,6 +175,8 @@ func (s *jsScan) ident(i int) {
 		if s.p(i+1) == ':' {
 			s.routeObject(i)
 		}
+	case "return":
+		s.returnRouter(i)
 	case "require":
 		if s.p(i+1) == '.' && s.is(i+2, "main") && s.p(i+3) == chCompare {
 			s.f.entry(architecture.Entry{Kind: "program", Line: s.line(i), Symbol: s.curName()})
@@ -473,7 +475,7 @@ func (s *jsScan) plainCall(i int, word string) {
 		if args, _ := s.args(i + 1); len(args) > 0 {
 			prefix = s.propText(args[0].start, "prefix")
 		}
-		s.routers[target] = prefix
+		s.newRouter(target, prefix)
 		return
 	case "WebSocket", "EventSource":
 		if s.is(i-1, "new") {
@@ -777,7 +779,7 @@ func (s *jsScan) methodCall(i int, word string) {
 		s.renderCall(i)
 	case "Router":
 		if target := s.assignTarget(i - 2); target != "" && (name == "express" || s.serverLib()) {
-			s.routers[target] = ""
+			s.newRouter(target, "")
 		}
 	case "open":
 		if name == "indexedDB" {
@@ -899,7 +901,7 @@ func (s *jsScan) routeCall(i int, name string) {
 		return
 	}
 	if len(args) == 2 {
-		s.mount(i, literal, args[1])
+		s.mount(i, name, literal, args[1])
 		return
 	}
 	k := int(s.match[i+1]) + 1
@@ -920,8 +922,40 @@ func (s *jsScan) routeCall(i int, name string) {
 	}
 }
 
-// mount records that the router that an argument names is registered under a prefix.
-func (s *jsScan) mount(i int, prefix string, arg jsArg) {
+// newRouter records a router that the file creates, with the prefix that the router gives its
+// routes and the definition that creates it.
+func (s *jsScan) newRouter(target, prefix string) {
+	s.routers[target] = prefix
+	if outer := s.outerName(); outer != "" {
+		s.routerScope[target] = outer
+	} else {
+		delete(s.routerScope, target)
+	}
+}
+
+// returnRouter reads `return router` in a function that creates the router. Whoever mounts what
+// the function returns mounts the router, so the routes of the router are the function's routes.
+func (s *jsScan) returnRouter(i int) {
+	if s.kind(i+1) != tkIdent || s.line(i+1) != s.line(i) {
+		return
+	}
+	switch s.p(i + 2) {
+	case ';', '}', ')':
+	default:
+		if s.line(i+2) == s.line(i) {
+			return
+		}
+	}
+	name := s.text(i + 1)
+	scope, ok := s.routerScope[name]
+	if _, router := s.routers[name]; router && ok && scope == s.outerName() {
+		s.returnedBy[name] = scope
+	}
+}
+
+// mount records that the router that an argument names is registered under a prefix, on the
+// router or the application that the receiver names.
+func (s *jsScan) mount(i int, receiver, prefix string, arg jsArg) {
 	first := arg.start
 	if s.is(first, "await") {
 		first++
@@ -961,8 +995,9 @@ func (s *jsScan) mount(i int, prefix string, arg jsArg) {
 			name = binding.orig
 		}
 	}
-	if len(s.f.Mounts) < maxMounts && s.f.once("mount", name, prefix) {
-		s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: name, Prefix: architecture.NormalAddress(prefix), Line: s.line(i), Import: imp})
+	on := s.mountOf(receiver)
+	if len(s.f.Mounts) < maxMounts && s.f.once("mount", name, prefix, on) {
+		s.f.Mounts = append(s.f.Mounts, architecture.Mount{Name: name, Prefix: architecture.NormalAddress(prefix), Line: s.line(i), Import: imp, On: on})
 	}
 }
 
@@ -980,7 +1015,7 @@ func (s *jsScan) useCall(i int, name string) {
 		return
 	}
 	if literal, ok := s.address(args[0]); ok && strings.HasPrefix(literal, "/") && s.kind(args[0].start) == tkString {
-		s.mount(i, literal, args[len(args)-1])
+		s.mount(i, name, literal, args[len(args)-1])
 	}
 }
 
@@ -993,7 +1028,7 @@ func (s *jsScan) registerCall(i int, name string) {
 		return
 	}
 	if prefix := s.propText(args[1].start, "prefix"); strings.HasPrefix(prefix, "/") {
-		s.mount(i, prefix, args[0])
+		s.mount(i, name, prefix, args[0])
 	}
 }
 
@@ -1521,11 +1556,32 @@ func (s *jsScan) finish(lx *jsLexer) {
 		}
 		facts.Symbols = append(facts.Symbols, sym.Symbol)
 	}
-	if _, router := s.routers[s.defaultName]; router && s.defaultName != "" {
-		// A file that mounts this router by its default export cannot know its name here.
+	if len(s.returnedBy) > 0 {
+		// The routes of a router that a function returns are mounted wherever the function's
+		// result is mounted.
+		for at := range facts.Endpoints {
+			if scope, ok := s.returnedBy[facts.Endpoints[at].Mount]; ok {
+				facts.Endpoints[at].Mount = scope
+			}
+		}
+		for at := range facts.Mounts {
+			if scope, ok := s.returnedBy[facts.Mounts[at].On]; ok {
+				facts.Mounts[at].On = scope
+			}
+		}
+	}
+	if s.defaultName != "" && s.defaultName != defaultMount {
+		// A file that mounts this router, or the plugin function that holds these routes, by its
+		// default export cannot know its name here. A name that is a mount of this file is a router
+		// or an outer definition of the file, so it is the default export itself.
 		for at := range facts.Endpoints {
 			if facts.Endpoints[at].Mount == s.defaultName {
 				facts.Endpoints[at].Mount = defaultMount
+			}
+		}
+		for at := range facts.Mounts {
+			if facts.Mounts[at].On == s.defaultName {
+				facts.Mounts[at].On = defaultMount
 			}
 		}
 	}
