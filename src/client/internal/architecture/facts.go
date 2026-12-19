@@ -120,9 +120,11 @@ type Endpoint struct {
 	// Weight ranks the handlers of one address when several places hold one. The join step keeps
 	// the heaviest. Zero is the ordinary weight.
 	Weight int `json:"w,omitempty"`
-	// Owner is the class whose method Symbol answers, when a file of routes names a class of
-	// another file, as a Laravel route names its controller. The join step places the endpoint at
-	// that method when exactly one file defines it.
+	// Owner names the code of another file that answers, when the declaring file holds no handler.
+	// It is a class whose method Symbol answers, as a Laravel route names its controller, or, when
+	// it starts with "./", a file relative to the declaring file's folder and without its
+	// extension, whose definition Symbol answers, as the handler of a function of the Serverless
+	// Framework names it. The join step places the endpoint at that code when it finds it.
 	Owner string `json:"ow,omitempty"`
 }
 

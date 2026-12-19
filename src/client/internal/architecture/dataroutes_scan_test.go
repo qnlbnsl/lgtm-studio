@@ -359,3 +359,53 @@ Route::get('/legacy/report', [ReportController::class, 'show']);
 		t.Errorf("the users route is at line %d of the controller", users.GetLine())
 	}
 }
+
+// TestARequestMeetsAServerlessFunctionAtItsHandler checks, at the scan, that a website's requests
+// reach the functions of a Serverless Framework configuration at the export of the handler's file
+// that answers them, and that a function whose handler file is not tracked stays in the
+// configuration. A request of another method reaches nothing.
+func TestARequestMeetsAServerlessFunctionAtItsHandler(t *testing.T) {
+	root := smallCheckout(t, map[string]string{
+		"web/package.json": `{"name": "shop-web", "private": true}`,
+		"web/src/api.ts": `export async function create() { return fetch("/orders", { method: "POST" }); }
+export async function show(id: string) { return fetch(` + "`/orders/${id}`" + `); }
+export async function wrong(id: string) { return fetch(` + "`/orders/${id}`" + `, { method: "PATCH" }); }
+export async function report() { return fetch("/reports/daily"); }
+`,
+		"services/orders/serverless.yml": `service: orders
+functions:
+  createOrder:
+    handler: src/handlers/orders.create
+    events:
+      - http:
+          path: orders
+          method: post
+  showOrder:
+    handler: src/handlers/orders.show
+    events:
+      - httpApi: 'GET /orders/{id}'
+  dailyReport:
+    handler: src/missing.report
+    events:
+      - httpApi: 'GET /reports/daily'
+`,
+		"services/orders/package.json": `{"name": "orders", "private": true}`,
+		"services/orders/src/handlers/orders.ts": `/** Makes an order. */
+export const create = async (event) => ({ statusCode: 201 });
+
+export async function show(event) {
+  return { statusCode: 200 };
+}
+`,
+	})
+	scan := scanFixture(t, root, Options{})
+	wantJoins(t, scan, []struct{ symbol, id, path, match string }{
+		{"create", "http POST /orders", "services/orders/src/handlers/orders.ts", matchExact},
+		{"show", "http GET /orders/:x", "services/orders/src/handlers/orders.ts", matchPattern},
+		{"wrong", "", "", ""},
+		{"report", "http GET /reports/daily", "services/orders/serverless.yml", matchExact},
+	})
+	if show := endpointOf(scan, "http GET /orders/:x"); show != nil && show.GetLine() != 4 {
+		t.Errorf("the show function is at line %d of its handler", show.GetLine())
+	}
+}

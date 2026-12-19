@@ -410,6 +410,62 @@ Route::resources(['posts' => PostController::class, 'tags' => TagController::cla
 	}
 }
 
+// TestServerlessFunctionsGiveTheirRoutes checks the events of web requests of a configuration of
+// the Serverless Framework, in the block, flow and text forms of http and httpApi, and that other
+// events, other YAML files and a configuration in a test folder give nothing.
+func TestServerlessFunctionsGiveTheirRoutes(t *testing.T) {
+	facts := analyze(t, "services/orders/serverless.yml", `service: orders # the order service
+provider:
+  name: aws
+functions:
+  createOrder:
+    handler: src/handlers/orders.create
+    events:
+      - http:
+          path: orders
+          method: post
+      - http: { path: 'orders/{id}', method: put }
+  showOrder:
+    handler: src/handlers/orders.show
+    events:
+      - httpApi: 'GET /orders/{id}'
+      - httpApi:
+          method: DELETE
+          path: /orders/{id}
+  everything:
+    handler: handler.main
+    events:
+      - http:
+          path: proxy/{proxy+}
+          method: any
+      - httpApi: '*'
+  nightly:
+    handler: src/jobs.nightly
+    events:
+      - schedule: rate(1 day)
+`)
+	for _, want := range []struct{ method, address, symbol, owner string }{
+		{"POST", "/orders", "create", "./src/handlers/orders"},
+		{"PUT", "/orders/:x", "create", "./src/handlers/orders"},
+		{"GET", "/orders/:x", "show", "./src/handlers/orders"},
+		{"DELETE", "/orders/:x", "show", "./src/handlers/orders"},
+		{"", "/proxy/:x", "main", "./handler"},
+	} {
+		endpoint := wantEndpoint(t, facts, "http", want.method, want.address)
+		if endpoint.Symbol != want.symbol || endpoint.Owner != want.owner {
+			t.Errorf("%s %s is answered by %q of %q", want.method, want.address, endpoint.Symbol, endpoint.Owner)
+		}
+	}
+	if len(facts.Endpoints) != 5 {
+		t.Errorf("the endpoints are %+v", facts.Endpoints)
+	}
+	for _, name := range []string{"deploy/values.yaml", "test/fixtures/serverless.yml"} {
+		if other := analyze(t, name, "functions:\n  a:\n    handler: a.b\n    events:\n      - httpApi: 'GET /x'\n"); other != nil && len(other.Endpoints) != 0 {
+			t.Errorf("%s gave %+v", name, other.Endpoints)
+		}
+	}
+}
+
 // TestPythonKeyedTablesOfRoutesGiveTheirRoutes checks a table keyed by method and path in Python,
 // with a name, a lambda and a wrapped function as values, and a table of other things keyed the
 // same way.

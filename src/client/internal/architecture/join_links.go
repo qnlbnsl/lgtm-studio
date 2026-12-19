@@ -1,6 +1,7 @@
 package architecture
 
 import (
+	"path"
 	"slices"
 	"sort"
 	"strconv"
@@ -650,6 +651,9 @@ func joinPrefix(outer, inner string) string {
 // more than one, defines that method, or when the Owner names a namespace that the class's file
 // does not declare.
 func (j *joiner) atController(item endpointAt) endpointAt {
+	if strings.HasPrefix(item.endpoint.Owner, "./") {
+		return j.atHandlerFile(item)
+	}
 	owner := strings.TrimPrefix(item.endpoint.Owner, `\`)
 	if owner == "" || item.endpoint.Symbol == "" {
 		return item
@@ -681,6 +685,35 @@ func (j *joiner) atController(item endpointAt) endpointAt {
 	item.file, item.endpoint.Line = found, method.Line
 	if item.endpoint.Doc == "" {
 		item.endpoint.Doc = method.Doc
+	}
+	return item
+}
+
+// handlerExtensions are the extensions of a file that a configuration names without one, in the
+// order in which the join step tries them.
+var handlerExtensions = []string{".ts", ".js", ".mjs", ".cjs", ".tsx", ".jsx", ".mts", ".cts", ".py"}
+
+// atHandlerFile places a route whose Owner names a file, relative to the folder of the file that
+// declares the route and without its extension, at the definition of that file that answers it,
+// or at its first line. It leaves the route where it is when no such file is tracked.
+func (j *joiner) atHandlerFile(item endpointAt) endpointAt {
+	base := path.Join(path.Dir(j.paths[item.file]), strings.TrimPrefix(item.endpoint.Owner, "./"))
+	for _, extension := range handlerExtensions {
+		found, ok := j.index[base+extension]
+		if !ok || j.files[found].facts == nil {
+			continue
+		}
+		item.file, item.endpoint.Line = found, 1
+		for _, symbol := range j.files[found].facts.Symbols {
+			if symbol.Name == item.endpoint.Symbol && symbol.Kind != "method" {
+				item.endpoint.Line = symbol.Line
+				if item.endpoint.Doc == "" {
+					item.endpoint.Doc = symbol.Doc
+				}
+				break
+			}
+		}
+		return item
 	}
 	return item
 }
