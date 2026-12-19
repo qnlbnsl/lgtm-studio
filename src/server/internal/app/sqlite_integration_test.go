@@ -24,6 +24,7 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agentfiles"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/agents"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/api"
+	"github.com/qnlbnsl/lgtm-studio/src/server/internal/architecture"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/attachments"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/auth"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/board"
@@ -102,6 +103,7 @@ func sqliteMigrate(t *testing.T, db *store.Store) {
 		settings.Migrations(), terminals.Migrations(), notify.Migrations(), previews.Migrations(),
 		actions.Migrations(), agentfiles.Migrations(), harnesssettings.Migrations(), mockups.Migrations(),
 		labels.Migrations(), checkouts.Migrations(), modelpolicy.Migrations(), chats.Migrations(),
+		architecture.Migrations(),
 	}
 	sqliteCheck(t, db.Migrate(ctx, parts...))
 	sqliteCheck(t, db.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
@@ -199,6 +201,11 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	stream.SetServe(func(ctx context.Context, machineID, streamID string, stream link.ServeStream) error {
 		return calls.ServeForLink(ctx, machineID, streamID, stream, hub.Wake)
 	})
+	// The consent for the map tools of the Architecture part decides the map tools of a start, as
+	// in the server (issue 2447).
+	maps, err := architecture.New(architecture.Options{Store: db, Sessions: sessions, Follower: follower, Shutdown: ctx})
+	sqliteCheck(t, err)
+	leads.SetMapConsent(maps.MapForAgents)
 	files := checkouts.New(db, calls, machinecalls.NewReceipts(db), leads)
 	files.SetRemoteCommands(state)
 	files.SetStartImport(repos.StartImport, testruns.StageImport)
@@ -210,6 +217,7 @@ func sqliteServices(t *testing.T, path string, owner *http.Client, password stri
 	server.Config.Handler = api.NewHandler(api.Options{
 		Sessions: sessions, Origins: origins, Session: api.NewSessionService(pw, sessions),
 		Clients: clients, Link: stream, Projects: repos, Agents: leads, Settings: site, Requests: reqs, Files: files.Files(),
+		Architecture: maps,
 	})
 	server.Start()
 	return &projectApp{

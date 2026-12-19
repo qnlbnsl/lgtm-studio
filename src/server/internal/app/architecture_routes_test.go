@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	lgtmv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1/lgtmv1connect"
@@ -62,6 +63,51 @@ func TestTheConsentForTheMapToolsIsRoutedOnAndOff(t *testing.T) {
 	set("consent-off", false)
 	if stored() || watched() {
 		t.Fatalf("After turning it off, the consent is stored %v and watched %v.", stored(), watched())
+	}
+}
+
+// TestNewLeadsListTheMapToolsByTheProjectAndTheConsent creates projects over the assembled
+// application's router, as the website does, and reads the start of each new lead (issue 2447). The
+// start of a work project's lead lists map_find, map_show and map_path only while the consent of
+// its repository is on. The repository agent never lists them, also with the consent on, because
+// every call of them from the repository's own project would be refused.
+func TestNewLeadsListTheMapToolsByTheProjectAndTheConsent(t *testing.T) {
+	f := startProjectApp(t)
+	_, peer, message := prepareAppLead(t, f, lgtmv1.ProjectKind_PROJECT_KIND_WORK)
+	client := lgtmv1connect.NewArchitectureServiceClient(f.http, f.cfg.PublicURL)
+	share := func(key string, on bool) {
+		t.Helper()
+		request := connect.NewRequest(&lgtmv1.SetArchitectureMapForAgentsRequest{RepositoryId: message.GetRepositoryId(), On: on})
+		request.Header().Set(store.RequestKeyHeader, key)
+		if _, err := client.SetArchitectureMapForAgents(t.Context(), request); err != nil {
+			t.Fatalf("The routed consent %v was refused: %v", on, err)
+		}
+	}
+	// create makes a project of the kind and returns whether its lead's start lists the map tools.
+	create := func(kind lgtmv1.ProjectKind, key, goal string) bool {
+		t.Helper()
+		msg := proto.CloneOf(message)
+		msg.Kind, msg.Goal = kind, goal
+		reply, err := f.web.CreateProject(t.Context(), projectRequest(msg, key))
+		if err != nil {
+			t.Fatalf("The project %s was not created: %v", key, err)
+		}
+		start := peer.receive(t).GetCommand().GetStartAgent()
+		if start.GetAgentId() != reply.Msg.GetLeadAgentId() {
+			t.Fatalf("The next command started %q, want the lead %q.", start.GetAgentId(), reply.Msg.GetLeadAgentId())
+		}
+		return start.GetMapTools()
+	}
+
+	if create(lgtmv1.ProjectKind_PROJECT_KIND_WORK, "map-tools-consent-off", "Build it without the map.") {
+		t.Error("A work project's lead lists the map tools while the consent is off.")
+	}
+	share("map-tools-consent-on", true)
+	if !create(lgtmv1.ProjectKind_PROJECT_KIND_WORK, "map-tools-consent-on-work", "Build it with the map.") {
+		t.Error("A work project's lead does not list the map tools while the consent is on.")
+	}
+	if create(lgtmv1.ProjectKind_PROJECT_KIND_REPOSITORY, "map-tools-consent-on-repository", "Look after the repository.") {
+		t.Error("The repository agent lists the map tools, and every call of them would be refused.")
 	}
 }
 
