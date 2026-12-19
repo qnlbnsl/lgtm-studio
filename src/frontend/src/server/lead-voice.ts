@@ -67,7 +67,7 @@ export class VoiceCall {
             this.interrupt();
             old?.close();
             if (this.live) this.update(event);
-            else void this.listen(socket, event).catch(() => this.fail(t('voice.denied')));
+            else void this.listen(socket, event).catch(() => this.fail(t('voice.processor_failed')));
           } else if (socket === this.connection) {
             if (event.case === 'audio') this.play(event.value);
             else if (event.case === 'interrupt') this.interrupt();
@@ -82,13 +82,24 @@ export class VoiceCall {
     const context = this.audio!;
     await context.audioWorklet.addModule(captureModule);
     if (socket !== this.connection) return;
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true } });
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true } });
+    } catch (error) {
+      if (socket !== this.connection) return;
+      switch (error instanceof DOMException && error.name) {
+        case 'NotAllowedError':
+        case 'SecurityError': return this.fail(t('voice.denied'));
+        case 'NotFoundError': return this.fail(t('voice.no_microphone'));
+        default: return this.fail(t('voice.microphone_failed'));
+      }
+    }
     if (socket !== this.connection) {
       stream.getTracks().forEach(track => track.stop());
       return;
     }
     this.stream = stream;
-    for (const track of stream.getTracks()) track.addEventListener('ended', () => this.fail(t('voice.denied')));
+    for (const track of stream.getTracks()) track.addEventListener('ended', () => this.fail(t('voice.microphone_ended')));
     const capture = this.capture = new AudioWorkletNode(context, 'studio-voice');
     capture.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
       const current = this.connection;

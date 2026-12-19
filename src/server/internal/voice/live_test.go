@@ -4,9 +4,55 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	v "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/voice/v1"
 )
+
+func TestLiveLongLeadReport(t *testing.T) {
+	for _, id := range []string{"", "request-1"} {
+		text := strings.Repeat("The lead reports that all tests passed. 🎉 日本語\n", 155)
+		packets, err := newLive().encode(answer(id, text))
+		if err != nil || len(packets) < 2 {
+			t.Fatal("long report needs multiple updates", err)
+		}
+		var combined strings.Builder
+		for i, p := range packets {
+			part := p["content"].(string)
+			if len(part) > 500 || !utf8.ValidString(part) || strings.TrimSpace(part) == "" {
+				t.Fatal("invalid context fragment")
+			}
+			want := "session.thinking.append"
+			if i == len(packets)-1 {
+				want = "session.commentary.append"
+			}
+			d, ok := p["delegation_id"]
+			if p["type"] != want || !ok || (id == "" && d != nil) || (id != "" && d != id) {
+				t.Fatal("unexpected context routing")
+			}
+			combined.WriteString(part)
+		}
+		if combined.String() != text {
+			t.Fatal("the lead report changed")
+		}
+	}
+}
+
+func TestLiveDelegationAtLastWord(t *testing.T) {
+	for _, tc := range []struct{ offset, want string }{
+		{"4400", "Ask the lead about the tests"},
+		{"4600", "Ask the lead about the tests"},
+		{"4000", ""}, {"10000", ""},
+	} {
+		c := newLive()
+		c.decode([]byte(`{"type":"session.input_transcript.delta","delta":"Ask the lead about the","start_ms":3600,"end_ms":4200}`))
+		c.decode([]byte(`{"type":"session.input_transcript.delta","delta":" tests","start_ms":4400,"end_ms":4600}`))
+		frames, err := c.decode([]byte(`{"type":"session.delegation.created","offset_ms":` + tc.offset + `,"delegation":{"id":"a","target":"client"}}`))
+		if err != nil || len(frames) != 2 || frames[0].GetTranscript().Text != tc.want {
+			t.Fatalf("offset %s: %v %v", tc.offset, frames, err)
+		}
+	}
+}
 
 func TestLiveSpeechAndDelegation(t *testing.T) {
 	c := newLive()

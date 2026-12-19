@@ -36,8 +36,9 @@ function setup() {
   vi.stubGlobal('WebSocket', FakeSocket);
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: media } });
   vi.stubGlobal('AudioWorkletNode', class { port = port; disconnect() {} connect() {} });
+  const addModule = vi.fn(async () => {});
   vi.stubGlobal('AudioContext', class {
-    sampleRate = 24000; currentTime = 0; audioWorklet = { addModule: async () => {} };
+    sampleRate = 24000; currentTime = 0; audioWorklet = { addModule };
     close = close;
     resume = async () => {};
     createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
@@ -50,10 +51,30 @@ function setup() {
   call.start({ agentId: 'a', provider: 'studio-chatgpt-voice' });
   const socket = FakeSocket.connections[0]!;
   socket.onopen();
-  return { socket, track, port, media, call, controller, stop, close, change, stream };
+  return { socket, track, port, media, call, controller, stop, close, change, stream, addModule };
 }
 
 afterEach(() => { vi.unstubAllGlobals(); });
+
+it.each([
+  ['NotAllowedError', /access was blocked/],
+  ['NotFoundError', /No microphone/],
+  ['NotReadableError', /could not start/],
+])('reports a specific microphone error for %s', async (name, message) => {
+  const f = setup();
+  f.media.mockRejectedValueOnce(new DOMException('private detail', name));
+  f.socket.receive(ready());
+  await vi.waitFor(() => expect(f.change).toHaveBeenCalledWith({ case: 'error', value: expect.stringMatching(message) }));
+  expect(f.socket.readyState).toBe(3);
+});
+
+it('distinguishes an audio module failure from permission denial', async () => {
+  const f = setup();
+  f.addModule.mockRejectedValueOnce(new DOMException('blocked', 'NotAllowedError'));
+  f.socket.receive(ready());
+  await vi.waitFor(() => expect(f.change).toHaveBeenCalledWith({ case: 'error', value: expect.stringMatching(/audio processor/) }));
+  expect(f.media).not.toHaveBeenCalled();
+});
 
 it('explains how to reconnect for voice before contacting the provider on an insecure page', () => {
   vi.stubGlobal('isSecureContext', false);

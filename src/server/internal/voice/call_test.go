@@ -101,16 +101,16 @@ func TestBridgeLocalCall(t *testing.T) {
 	if len(readPage().GetAudio()) != 2 {
 		t.Fatal("no playback")
 	}
-	websocket.Message.Send(provider, `{"type":"session.input_transcript.delta","delta":"Fix the tests","start_ms":1,"end_ms":55}`)
+	websocket.Message.Send(provider, `{"type":"session.input_transcript.delta","delta":"Please ask the lead whether the build passed","start_ms":4400,"end_ms":4600}`)
 	if !readPage().GetInterrupt() || readPage().GetCaption().Final {
 		t.Fatal("partial transcript")
 	}
-	websocket.Message.Send(provider, `{"type":"session.delegation.created","offset_ms":55,"delegation":{"target":"client","id":"q"}}`)
+	websocket.Message.Send(provider, `{"type":"session.delegation.created","offset_ms":4400,"delegation":{"target":"client","id":"q"}}`)
 	if !readPage().GetCaption().Final {
 		t.Fatal("missing final")
 	}
 	proposal := readPage().GetProposal()
-	if proposal.GetText() != "Fix the tests" || proposal.GetAgentId() != "global" || proposal.ProposalId == "" {
+	if proposal.GetText() != "Please ask the lead whether the build passed" || proposal.GetAgentId() != "global" || proposal.ProposalId == "" {
 		t.Fatal(proposal)
 	}
 	readProvider("session.commentary.append")
