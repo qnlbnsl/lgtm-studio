@@ -5405,3 +5405,13 @@ The two other columns, `import_options.test_preset` and `import_options.promoted
 The test expects a boolean of PostgreSQL to be the type `INT` on SQLite, and the SQLite migration declares `BOOLEAN`, so the test reports a difference of type.
 
 State: open. The fix belongs to the import work, and the bug was reported to its owner. The Architecture parity branch does not change these tables, so it leaves the test failing as it fails on `dev`.
+## 2420. A review finding about a nested planned part does not show on the system view
+
+On 2026-12-18, the design review of a blueprint was built on the branch `wip/row93-design-review`.
+The board marks a planned card with the number of findings of a current review that name that card.
+A finding about a nested planned part, such as a part inside the order service, names the nested part only.
+The system view shows the enclosing part and not the nested one, so the enclosing card carries no count for that finding.
+The panel of the review still lists the finding, and the finding opens the nested part on its own board.
+The behaviour is the same in Personal and in Connect, because the website computes the counts from the saved review.
+
+State: open. A fix would count each finding on the enclosing cards too. The website does not know the parents of the planned parts, so the server would have to save them with each finding.
