@@ -24,12 +24,16 @@ func observedOutcome(report []byte, clicks int) string {
 	if json.Unmarshal(report, &v) != nil || v.LoadFailure != nil || len(v.Errors) > 0 || v.Completed != clicks {
 		return "failed"
 	}
-	var view struct {
+	type snapshot struct {
 		Elements int
 		Text     string
 		Controls []string
 	}
-	if json.Unmarshal(v.Before, &view) != nil || view.Elements < 1 || strings.TrimSpace(view.Text) == "" && len(view.Controls) == 0 {
+	visible := func(view snapshot) bool {
+		return view.Elements > 0 && (strings.TrimSpace(view.Text) != "" || len(view.Controls) > 0)
+	}
+	var view snapshot
+	if json.Unmarshal(v.Before, &view) != nil || !visible(view) {
 		return "failed"
 	}
 	if clicks == 0 {
@@ -40,7 +44,8 @@ func observedOutcome(report []byte, clicks int) string {
 		}
 		return "viewed"
 	}
-	if len(v.After) == 0 || bytes.Equal(v.After, []byte("null")) {
+	var after snapshot
+	if json.Unmarshal(v.After, &after) != nil || !visible(after) {
 		return "failed"
 	}
 	if len(v.Changes) > 0 {

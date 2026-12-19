@@ -3,11 +3,12 @@ package board
 import (
 	"context"
 	"fmt"
+	"strings"
+
 	"github.com/jackc/pgx/v5"
 	linkv1 "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/link/v1"
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/acceptance"
 	"google.golang.org/protobuf/proto"
-	"strings"
 )
 
 type previewKey struct{ target, state, viewport string }

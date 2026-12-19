@@ -18,13 +18,14 @@ func TestObservedOutcome(t *testing.T) {
 		clicks int
 		want   string
 	}{
+		{`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":""},"changes":[true]}`, 1, "failed"},
 		{`{"before":{"elements":0}}`, 0, "failed"},
 		{`{"before":{"elements":2,"text":"Heading"}}`, 0, "viewed"},
 		{`{"before":{"elements":2,"controls":["button Save"]}}`, 0, "interactive"},
-		{`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"text":"Save"},"changes":[false]}`, 1, "unchanged"},
-		{`{"before":{"elements":2,"text":"Save"},"completed":2,"after":{"text":"Open"},"changes":[false,true]}`, 2, "unchanged"},
-		{`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"text":"Saved"},"changes":[true],"errors":["broken"]}`, 1, "failed"},
-		{`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"text":"Saved"},"changes":[true]}`, 1, "changed"},
+		{`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Save"},"changes":[false]}`, 1, "unchanged"},
+		{`{"before":{"elements":2,"text":"Save"},"completed":2,"after":{"elements":2,"text":"Open"},"changes":[false,true]}`, 2, "unchanged"},
+		{`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Saved"},"changes":[true],"errors":["broken"]}`, 1, "failed"},
+		{`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Saved"},"changes":[true]}`, 1, "changed"},
 	} {
 		if got := observedOutcome([]byte(tc.raw), tc.clicks); got != tc.want {
 			t.Errorf("%s got %s want %s", tc.raw, got, tc.want)
@@ -74,7 +75,7 @@ func TestReviewObservations(t *testing.T) {
 			s := New(Options{Store: db})
 			req := &linkv1.ReadDesignRecordRequest{ScreenId: new("home"), Clicks: []string{"button"}}
 			for _, key := range []previewAttempt{{"review", 1, 2}, {"review", 2, 1}, {"lead", 2, 2}, {"review", 2, 2}, {"review", 2, 2}} {
-				if err := s.savePreviewObservation(ctx, key, target{projectID: "p"}, req, []byte(`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"text":"Saved"},"changes":[true]}`)); err != nil {
+				if err := s.savePreviewObservation(ctx, key, target{projectID: "p"}, req, []byte(`{"before":{"elements":2,"text":"Save"},"completed":1,"after":{"elements":2,"text":"Saved"},"changes":[true]}`)); err != nil {
 					t.Fatal(err)
 				}
 			}

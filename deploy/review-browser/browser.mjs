@@ -37,7 +37,9 @@ async function inspect({ port, path, clicks = [], viewport }, res) {
   const origin = 'http://' + serverHost + ':' + port
   const url = new URL(path, origin)
   if (url.origin !== origin || !url.pathname.startsWith(key)) return res.writeHead(400).end()
-  const browser = await chromium.launch({ timeout: 4500 })
+  // Chromium startup is an infrastructure failure. No preview has run yet.
+  const browser = await chromium.launch({ timeout: 4500 }).catch(() => null)
+  if (!browser) return res.writeHead(503).end()
   const stop = () => browser.close().catch(() => {})
   res.once('close', stop)
   const timer = setTimeout(stop, 12000)
