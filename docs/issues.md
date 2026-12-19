@@ -5491,6 +5491,7 @@ The proposal runs the agent on another online client, with the tools of the save
 It needs decisions of the owner on the one live conversation of a repository, on the choice of the other client and its account, and a check of the sandbox on Linux and on macOS.
 The behaviour differs by mode: in single node local mode (SNLM) and single node remote mode (SNRM), no other client exists, so the question stays refused.
 
+On 2026-12-19, the owner ruled that this is a separate product proposal and not a gap of parity, because Floorplan 0.11.0 also refuses a question while no engine is connected.
 State: open. It waits for the owner.
 
 ## 2445. The real-server models spec looks for an Architecture search box that does not exist
