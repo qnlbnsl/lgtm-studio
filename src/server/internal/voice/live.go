@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	v "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/voice/v1"
 )
@@ -12,11 +13,11 @@ import (
 // Live delegates by timestamp, without task text. Keep the input and output
 // transcripts separate and never use the assistant's words as an instruction.
 type liveCodec struct {
-	input, output           string
-	turn, response          int
-	lastEnd, lastDelegation int64
-	playing                 bool
-	interrupted             bool
+	input, output                      string
+	turn, response                     int
+	lastStart, lastEnd, lastDelegation int64
+	playing                            bool
+	interrupted                        bool
 }
 
 func newLive() codec { return &liveCodec{} }
@@ -42,16 +43,43 @@ func (c *liveCodec) encode(f *v.HostFrame) ([]packet, error) {
 		if text == "" {
 			text = "Studio could not complete that request."
 		}
-		p = packet{"type": "session.commentary.append", "content": text, "delegation_id": nil}
-		if result.RequestId != "" {
-			p["delegation_id"] = result.RequestId
-		}
+		return liveUpdates(result.RequestId, text), nil
 	case *v.HostFrame_Close:
 		p = packet{"type": "session.close"}
 	default:
 		return nil, errors.New("unsupported Live command")
 	}
 	return []packet{p}, nil
+}
+
+// Each Live context append allows 500 tokens. Limit UTF-8 bytes instead of
+// estimating tokens from word counts, which fails for code and multilingual text.
+// Send earlier parts as silent context and ask for a spoken summary only once.
+func liveUpdates(id, text string) []packet {
+	var delegation any
+	if id != "" {
+		delegation = id
+	}
+	var updates []packet
+	for len(text) > 0 {
+		end := min(480, len(text))
+		if end < len(text) {
+			for !utf8.RuneStart(text[end]) {
+				end--
+			}
+			if i := strings.LastIndexAny(text[:end], " \n\t"); i > end/2 {
+				end = i + 1
+			}
+		}
+		if strings.TrimSpace(text[:end]) != "" {
+			updates = append(updates, packet{"type": "session.thinking.append", "content": text[:end], "delegation_id": delegation})
+		}
+		text = text[end:]
+	}
+	if len(updates) > 0 {
+		updates[len(updates)-1]["type"] = "session.commentary.append"
+	}
+	return updates
 }
 
 func (c *liveCodec) decode(raw []byte) ([]*v.ProviderFrame, error) {
@@ -110,7 +138,7 @@ func (c *liveCodec) decode(raw []byte) ([]*v.ProviderFrame, error) {
 				c.input = ""
 				c.turn++
 			}
-			c.lastEnd = event.End
+			c.lastStart, c.lastEnd = event.Start, event.End
 			c.input += delta
 			transcript(utteranceID(), c.input, "", false)
 		} else {
@@ -128,16 +156,16 @@ func (c *liveCodec) decode(raw []byte) ([]*v.ProviderFrame, error) {
 		if event.Delegation.Target != "client" || event.Delegation.ID == "" {
 			return nil, errors.New("unexpected delegation")
 		}
-		// Only finalize text for this offset. If no final text is available,
-		// the host can still supply status but must not propose a send.
+		// Live can delegate at the start of the last transcript interval.
+		// Never include a later interval or propose work from a stale turn.
 		text := strings.TrimSpace(c.input)
-		if event.Offset < c.lastEnd || event.Offset > c.lastEnd+5000 {
+		if event.Offset < c.lastStart || event.Offset > c.lastEnd+5000 {
 			text = ""
 		}
 		transcript(utteranceID(), text, "", true)
 		frames = append(frames, &v.ProviderFrame{Payload: &v.ProviderFrame_Delegation{Delegation: &v.Delegation{
 			RequestId: event.Delegation.ID, UtteranceId: utteranceID()}}})
-		c.lastDelegation = event.Offset
+		c.lastDelegation = max(event.Offset, c.lastEnd)
 		c.turn++
 		c.input = ""
 	case "error", "session.error", "session.closed":

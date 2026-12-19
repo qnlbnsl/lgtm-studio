@@ -142,6 +142,9 @@ For voice in Connect mode, use the server’s secure website address (HTTPS) wit
 If the server runs on this computer, you can also use `http://localhost` with the website port.
 An ordinary network address over plain HTTP lets you type, but the desktop cannot ask for microphone access.
 Keep the connected window in focus when you start the call and approve the microphone prompt.
+On a Mac, approve Studio’s prompt and the separate macOS microphone request.
+If macOS has already refused access, enable LGTM Studio in System Settings under Privacy & Security, Microphone.
+Quit Studio completely and reopen it after changing that setting.
 
 ## Connect the desktop to a configured website
 

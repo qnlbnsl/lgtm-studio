@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	ws "github.com/gorilla/websocket"
 	web "github.com/qnlbnsl/lgtm-studio/src/contracts/gen/go/lgtm/v1"
 	"golang.org/x/net/websocket"
 	"google.golang.org/protobuf/proto"
@@ -27,6 +28,26 @@ func pair(t *testing.T) (*websocket.Conn, *websocket.Conn) {
 	client.SetDeadline(time.Now().Add(5 * time.Second))
 	return client, <-server
 }
+
+func providerPair(t *testing.T) (*websocket.Conn, *ws.Conn) {
+	t.Helper()
+	server := make(chan *websocket.Conn, 1)
+	done := make(chan struct{})
+	s := httptest.NewServer(websocket.Server{Handler: func(c *websocket.Conn) { server <- c; <-done }})
+	t.Cleanup(s.Close)
+	t.Cleanup(func() { close(done) })
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	client, err := dialProvider(ctx, "ws"+strings.TrimPrefix(s.URL, "http"), "test-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { client.Close() })
+	remote := <-server
+	remote.SetDeadline(time.Now().Add(5 * time.Second))
+	return remote, client
+}
+
 func TestBridgeLocalCall(t *testing.T) {
 	db := leadStore(t)
 	speaker, err := lookupLead(t.Context(), db, "global")
@@ -34,7 +55,7 @@ func TestBridgeLocalCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	browser, page := pair(t)
-	provider, upstream := pair(t)
+	provider, upstream := providerPair(t)
 	c := &call{db: db, tools: newTools(speaker, ""), page: page, upstream: upstream, voice: "marin", voices: []string{"marin"}, codec: newLive(), active: func(context.Context) bool { return true }}
 	done := make(chan error, 1)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -80,16 +101,16 @@ func TestBridgeLocalCall(t *testing.T) {
 	if len(readPage().GetAudio()) != 2 {
 		t.Fatal("no playback")
 	}
-	websocket.Message.Send(provider, `{"type":"session.input_transcript.delta","delta":"Fix the tests","start_ms":1,"end_ms":55}`)
+	websocket.Message.Send(provider, `{"type":"session.input_transcript.delta","delta":"Please ask the lead whether the build passed","start_ms":4400,"end_ms":4600}`)
 	if !readPage().GetInterrupt() || readPage().GetCaption().Final {
 		t.Fatal("partial transcript")
 	}
-	websocket.Message.Send(provider, `{"type":"session.delegation.created","offset_ms":55,"delegation":{"target":"client","id":"q"}}`)
+	websocket.Message.Send(provider, `{"type":"session.delegation.created","offset_ms":4400,"delegation":{"target":"client","id":"q"}}`)
 	if !readPage().GetCaption().Final {
 		t.Fatal("missing final")
 	}
 	proposal := readPage().GetProposal()
-	if proposal.GetText() != "Fix the tests" || proposal.GetAgentId() != "global" || proposal.ProposalId == "" {
+	if proposal.GetText() != "Please ask the lead whether the build passed" || proposal.GetAgentId() != "global" || proposal.ProposalId == "" {
 		t.Fatal(proposal)
 	}
 	readProvider("session.commentary.append")

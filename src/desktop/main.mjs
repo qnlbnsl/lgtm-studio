@@ -1,7 +1,7 @@
 import { limitPermissions } from './voice-permissions.mjs';
 // Electron keeps one background owner of the configured services. Windows can
 // be hidden, reopened or recreated without launching a second set of children.
-import { app, BrowserWindow, WebContentsView, clipboard, dialog, Menu, MenuItem, nativeImage, net, powerMonitor, safeStorage, session, shell, Tray } from 'electron';
+import { app, BrowserWindow, WebContentsView, clipboard, dialog, Menu, MenuItem, nativeImage, net, powerMonitor, safeStorage, session, shell, systemPreferences, Tray } from 'electron';
 import { attachBrowser, studioDestination } from './browser.mjs';
 import { createBrowserAccess } from './browser-access.mjs';
 import { chromeTabs, watchChrome, runChrome, runGuest } from './browser-agent.mjs';
@@ -19,6 +19,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
+const macMedia = process.platform === 'darwin' ? systemPreferences : undefined;
 const stopping = new AbortController();
 const access = createBrowserAccess({ dataDirectory: () => app.getPath('userData'), dialog, chromeTabs, watchChrome, runChrome, runGuest });
 let debug, settings, tray, primary, loading, service, ready = false;
@@ -84,7 +85,7 @@ function createWindow(show) {
       additionalArguments: settings.profile === 'local' ? ['--studio-personal'] : [] },
   });
   const blocked = studioDestination({ ...settings, editorURL: service?.editorURL });
-  if (settings.profile === 'local') attachConnect(win, { BrowserWindow, session, shell, dialog,
+  if (settings.profile === 'local') attachConnect(win, { BrowserWindow, session, shell, dialog, macMedia,
     attachBrowser(child, matches, target) {
       const connectedStudio = studioDestination({ url: target });
       attachBrowser(child, { WebContentsView, session, clipboard, access, connected: true },
@@ -219,7 +220,7 @@ async function start() {
   }
   stopping.signal.throwIfAborted();
   trustOwnCertificate(ses, verifyLocal);
-  limitPermissions(ses, () => primary, ownAddress, dialog, true);
+  limitPermissions(ses, () => primary, ownAddress, dialog, true, macMedia);
   ready = true;
   createWindow(!loading || loading.isVisible());
   loading?.destroy();
