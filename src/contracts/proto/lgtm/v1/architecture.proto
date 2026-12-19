@@ -60,6 +60,11 @@ service ArchitectureService {
   rpc ExportArchitecture(ExportArchitectureRequest) returns (stream ExportArchitectureResponse);
   // Lets the leads and builders of the repository's teams read its newest saved map, or stops them.
   rpc SetArchitectureMapForAgents(SetArchitectureMapForAgentsRequest) returns (SetArchitectureMapForAgentsResponse);
+  // GetArchitectureSystem shows the newest saved graphs of several repositories side by side, for a
+  // person who chose them. It reads only: it analyses nothing, writes nothing into any graph, and
+  // names a repository without a saved graph as missing. A link between two repositories is
+  // computed at read time from the two graphs, and is always inferred.
+  rpc GetArchitectureSystem(GetArchitectureSystemRequest) returns (GetArchitectureSystemResponse);
 }
 
 // ArchitectureJobState is where a job stands.
@@ -1147,4 +1152,67 @@ message ArchitecturePlan {
   repeated string ignore = 7;
   // At most 400.
   repeated ArchitecturePlanDescription descriptions = 8;
+}
+
+// GetArchitectureSystemRequest names the repositories that a person chose to view together.
+message GetArchitectureSystemRequest {
+  // Two to eight distinct repositories. The first is the repository whose page asks.
+  repeated string repository_ids = 1;
+}
+
+// ArchitectureSystemPart is one repository of a combined view.
+message ArchitectureSystemPart {
+  string repository_id = 1;
+  // The name of the repository.
+  string name = 2;
+  // The system view of the repository's newest saved graph. Unset when the repository is missing.
+  ArchitectureBoard board = 3;
+  // True when the repository has no saved graph. The view starts no analysis for it.
+  bool missing = 4;
+}
+
+// ArchitectureSystemCall is one web request of a repository that an endpoint of another repository
+// answers by the matching rule of a single repository.
+message ArchitectureSystemCall {
+  // The file and the line of the request in the calling repository.
+  string path = 1;
+  uint32 line = 2;
+  // The method and the address as the source writes them.
+  string method = 3;
+  string address = 4;
+  // The endpoint item in the graph of the answering repository, such as `e:POST /orders`.
+  string endpoint = 5;
+  // How the addresses met, in lower case: exact, pattern or name.
+  string match = 6;
+}
+
+// ArchitectureSystemLink is one arrow between the system views of two repositories. It gathers
+// every request from one card of the calling repository to one card of the answering repository.
+message ArchitectureSystemLink {
+  string from_repository_id = 1;
+  // A card of the calling repository's system view.
+  string from = 2;
+  string to_repository_id = 3;
+  // A card of the answering repository's system view, or the endpoint itself when it belongs to
+  // no area.
+  string to = 4;
+  // Always ARCHITECTURE_BASIS_INFERRED: no scan observed a connection between two repositories.
+  ArchitectureBasis basis = 5;
+  // The method and the address of the first request, such as POST /orders.
+  string label = 6;
+  // The number of requests.
+  uint32 connections = 7;
+  // The requests, at most 20.
+  repeated ArchitectureSystemCall calls = 8;
+}
+
+// ArchitectureSystem is the combined view of several repositories.
+message ArchitectureSystem {
+  // One part for each repository, in the order of the request.
+  repeated ArchitectureSystemPart parts = 1;
+  repeated ArchitectureSystemLink links = 2;
+}
+
+message GetArchitectureSystemResponse {
+  ArchitectureSystem system = 1;
 }

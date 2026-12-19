@@ -484,6 +484,8 @@ func (r *fakeReader) DescriptionTarget(reference string) (graph.DescriptionTarge
 
 func (r *fakeReader) PlanDescriptions() []graph.Description { return nil }
 
+func (r *fakeReader) WebFacts() ([]graph.WebRequest, []graph.WebEndpoint) { return nil, nil }
+
 func (r *fakeReader) DescriptionProgress() (done, required, review int) {
 	for _, path := range r.described {
 		if r.has(path) {

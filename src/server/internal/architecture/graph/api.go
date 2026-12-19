@@ -115,6 +115,9 @@ type Reader interface {
 	PlanDescriptions() []Description
 	// Completion says how far the analysis got, by the rule that decides whether it is complete.
 	Completion() Completion
+	// WebFacts lists the web requests that no endpoint of the checkout answers, and the web
+	// endpoints, each with its card of the system view, for a view of several repositories.
+	WebFacts() ([]WebRequest, []WebEndpoint)
 }
 
 var _ Reader = (*Graph)(nil)
