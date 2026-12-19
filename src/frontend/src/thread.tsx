@@ -20,6 +20,7 @@ import { projectStage, useBoard, workOffered } from './server/work-records';
 import { ToolOutput, hasWholeToolOutput, toolEditPath, toolKindLabel } from './tool-output';
 import { pasteCommand, pasteServerCommand } from './screens/terminal';
 import { terminalsOffered } from './server/terminals';
+import { VoiceDecisionCard, useVoiceDecisions, type VoiceDecision } from './screens/lead-voice';
 import type { Agent, Attachment, Id, Ms, Request, State, ThreadItem, ToolDetail, ToolLine } from './types';
 import { t as tx } from './texts';
 
@@ -254,9 +255,10 @@ export function ThreadView({ rows, layout, center, label, empty, busy, focusId, 
   // The lead column also collects the rest of its project's decisions, as on the Command Center.
   const lead = column && real && history && byId(s.agents, resetKey);
   const project = lead && lead.role === 'project-lead' ? lead.project : null;
+  const voiceAsks = useVoiceDecisions(resetKey);
   const list = project ? [...questions, ...openRequests(s, { project }).filter(isServerRequest).filter(r => !pinned.has(r.id))] : questions;
-  const dock = list.length > 0 && <WaitingDock key={resetKey} s={s} agentId={resetKey} list={list} dockBox={dockBox}
-    viewport={box} requested={wanted} />;
+  const dock = (list.length > 0 || voiceAsks.length > 0) && <WaitingDock key={resetKey} s={s} agentId={resetKey} list={list} voice={voiceAsks}
+    dockBox={dockBox} viewport={box} requested={wanted} />;
   return <><div style="position:relative;display:flex;flex-direction:column;flex:1;min-height:0">
     <div ref={box} class={column ? cx('mc-thread', real && 'mc-lead-thread') : cx('thread', center && 'center')} data-thread-layout={layout}
       onWheel={(e) => {
@@ -905,16 +907,16 @@ function withRequestRows(s: State, rows: ThreadRow[], agentId: string, items: re
 }
 
 /** Keep one answer form per request. An answered question returns to its original position. */
-function WaitingDock({ s, agentId, list, dockBox, viewport, requested }: {
-  s: State; agentId: Id; list: ServerRequest[]; dockBox: RefObject<HTMLDivElement | null>;
+function WaitingDock({ s, agentId, list, voice, dockBox, viewport, requested }: {
+  s: State; agentId: Id; list: ServerRequest[]; voice: VoiceDecision[]; dockBox: RefObject<HTMLDivElement | null>;
   viewport: RefObject<HTMLDivElement | null>; requested: string | null;
 }) {
   const [toggle, setToggle] = useState<{ key: string; shown: boolean }>();
   const own = list.filter(r => r.agent === agentId && r.kind === 'question');
-  const key = JSON.stringify([requested, ...own.map(r => r.id)]);
-  const shown = toggle?.key === key ? toggle.shown : own.length > 0;
-  const approvals = list.filter(x => x.kind === 'approval').length;
-  const questions = list.length - approvals;
+  const key = JSON.stringify([requested, ...own.map(r => r.id), ...voice.map(d => d.id)]);
+  const shown = toggle?.key === key ? toggle.shown : own.length + voice.length > 0;
+  const approvals = list.filter(x => x.kind === 'approval').length + voice.length;
+  const questions = list.length + voice.length - approvals;
   const kinds = [questions && tx('mission.dock.count_questions', { count: questions }), approvals && tx('mission.dock.count_approvals', { count: approvals })].filter(Boolean).join(' · ');
   const jump = (r: ServerRequest) => {
     const card = viewport.current?.querySelector<HTMLElement>('#' + CSS.escape('req-' + r.id));
@@ -923,12 +925,13 @@ function WaitingDock({ s, agentId, list, dockBox, viewport, requested }: {
   };
   return <div ref={dockBox} class={cx('mc-dock', shown && 'open')} data-waiting-dock>
     <button type="button" class="mc-dock-head" aria-expanded={shown} onClick={() => setToggle({ key, shown: !shown })}>
-      <b>{tx('mission.dock.waiting_on_count_answers', { count: list.length })}</b>
+      <b>{tx('mission.dock.waiting_on_count_answers', { count: list.length + voice.length })}</b>
       <span class="faint">{kinds}</span>
       <span class="grow" />
       <Icon name="chevron-down" size={13} class="chev" />
     </button>
     <div hidden={!shown}>
+      {voice.map(d => <VoiceDecisionCard key={d.id} d={d} />)}
       {list.map(r => r.agent === agentId && r.kind === 'approval'
         ? <button type="button" key={r.id} class="btn ghost" onClick={() => jump(r)}>{tx('mission.lead_rows.show_approval')} · {r.title}</button>
         : <ServerRequestCard key={r.id} s={s} r={r} who={r.agent !== agentId}

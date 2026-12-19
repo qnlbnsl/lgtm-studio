@@ -3701,3 +3701,12 @@ One difference from Floorplan 0.11.0 remains, and it is an idea for later.
 The combined view is composed from saved graphs, so the idea would behave the same way in Personal and in Connect.
 
 - **Databases shared by repositories** (idea, 2026-12-19). Let the scan record the connection target of a store, such as the database that a table lives in, so that the overview can draw one database for each target and join the stores of two repositories when the target is the same.
+
+## The voice call away from the desk
+
+On 2026-12-19, the owner described using a voice call from a phone, from a car, or with headphones while cooking.
+The call bar floats above the message box on every screen, and the page follows the lead that speaks.
+These ideas would behave the same way in every deployment mode, because the call runs on the device that shows Studio.
+
+- **A phone app for the call** (idea, 2026-12-19). Open Studio on a phone, start a call with a lead and keep working by voice with the screen off.
+- **A call that survives a lost screen** (idea, 2026-12-19). Keep a call alive when the phone locks or the browser moves to the background, as a car or a headset needs.

@@ -5640,3 +5640,32 @@ Read-only assignments and explicit requests to ask before every change keep thei
 The owner can still change an individual agent's level while it runs.
 
 Where: `src/server/internal/agents/workers.go` and `src/server/internal/agents/levels_test.go`.
+
+## 2468. A compromised voice add-on could send work without the owner
+
+Found on 2026-12-19 during the redesign of the voice call.
+On 2026-12-19, the owner chose a hands-free call with no approval card for spoken questions and instructions.
+The voice add-on decides which spoken words become a question or an instruction for a lead.
+An add-on with altered code could send work to a lead that nobody asked for.
+Today only the built-in voice add-ons can run, so the risk is limited to their own code and provider.
+Outside voice add-ons must stay unavailable until Studio verifies and isolates them, as the voice design requires.
+That work should also decide which tool requests still need a question card in the waiting answers.
+Sharing messages from another chat already needs one.
+Where: `src/server/internal/voice/call.go` and `src/frontend/src/screens/lead-voice.tsx`.
+
+## 2469. The call no longer shows its warning before it starts
+
+Found on 2026-12-19 during the redesign of the voice call.
+On 2026-12-19, the owner removed the warning text from the call bar and its settings.
+The voice design said that a hands-free call starts after a warning that nearby speech can send instructions.
+The Add-ons page still lists what the voice add-on may do and where it sends speech.
+A later change could show the warning once, when the owner turns on a voice add-on.
+Where: `src/frontend/src/screens/lead-voice.tsx` and `src/frontend/src/screens/addons-page.tsx`.
+
+## 2470. Two browser specs fail on the base branch
+
+Found on 2026-12-19 while checking the voice call bar.
+Both specs fail on `dev` without the voice change, on desktop and phone.
+`e2e/agent-views.spec.ts` "lead controls send the displayed turn and stop without the thread" waits for a Stopping state that never shows.
+`e2e/interactive-mode.spec.ts` "Start repository agent sends the run mode that its form shows" finds no run mode control on desktop.
+Where: `src/frontend/e2e/agent-views.spec.ts` and `src/frontend/e2e/interactive-mode.spec.ts`.
