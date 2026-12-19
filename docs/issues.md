@@ -5139,3 +5139,13 @@ It reports that the file revision holds revision 6 after the store.
 The failure does not depend on that branch, because it fails the same way on the unchanged base.
 In personal and connected installations alike, the test covers a renewal of the Codex sign-in that reaches the server.
 
+
+## 2388. Four files of the website are used by nothing
+
+On 2026-12-18, the new unused-file check of Architecture scanned this repository and found four files of the website that no other file imports.
+The files are `src/frontend/src/live/files.tsx`, `src/frontend/src/live/mock-controls.tsx`, `src/frontend/src/live/service-settings.ts` and `src/frontend/src/workflow-contracts.ts`.
+A search of the source found no static or dynamic import of any of them.
+The workflow editor now asks the server to check a workflow, so `workflow-contracts.ts` and the script it exports look like leftovers.
+In every deployment mode, the files only add to the size of the source, because the build does not include a file that nothing imports.
+
+State: open. The files were left in place, because the Architecture work does not change the website outside its own screen.

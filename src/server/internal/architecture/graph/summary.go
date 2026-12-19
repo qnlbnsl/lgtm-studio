@@ -3,6 +3,7 @@ package graph
 import (
 	"fmt"
 	"hash/fnv"
+	pathpkg "path"
 	"sort"
 	"strings"
 
@@ -163,7 +164,8 @@ func (b *builder) finding(f *lgtmv1.ArchitectureFinding, nodes []int32) {
 
 // findFindings looks for what a person can act on: circles between areas, shipped code that
 // leans on legacy code or on tests, calls and imports that lead nowhere, addresses that nothing
-// calls, very large files, tracked private files, and a large share of unmapped files.
+// calls, very large files, files that nothing uses, tracked private files, and a large share of
+// unmapped files.
 func (b *builder) findFindings() {
 	g := b.g
 	files := b.scan.GetFiles()
@@ -418,6 +420,51 @@ func (b *builder) findFindings() {
 			Title:    g.n[fn].label + " has " + plural(int(g.nlines[fn]), "line"),
 			Detail:   "A file of this size is hard to read and to change safely. Look for parts with their own purpose and move each into its own file.",
 			Evidence: []*lgtmv1.ArchitectureEvidence{g.evidence(g.n[fn].path, 0, 0, plural(int(g.nlines[fn]), "non-blank line")+".")},
+		}, []int32{fn})
+	}
+
+	// Files of shipped code that nothing uses: no other file imports or calls them, no address and
+	// no entry point lies in them, and nothing marks them as a script, an example or a fixture. Go
+	// imports a whole package, so a Go file counts as used when any file of its folder is used.
+	used := make([]bool, len(files))
+	for i := range g.edges {
+		e := &g.edges[i]
+		if from, to := g.n[e.from].file, g.n[e.to].file; to >= 0 && from != to {
+			used[to] = true
+		}
+	}
+	for _, en := range g.epNode {
+		if en >= 0 && g.n[en].file >= 0 {
+			used[g.n[en].file] = true
+		}
+	}
+	usedFolder := map[string]bool{}
+	for fi, f := range files {
+		if used[fi] && f.GetLanguage() == "go" {
+			usedFolder[pathpkg.Dir(f.GetPath())] = true
+		}
+	}
+	var unused []int32
+	for fi, f := range files {
+		fn := g.fileNode[fi]
+		if fn < 0 || used[fi] || f.GetCategory() != linkv1.ArchitectureFileCategory_ARCHITECTURE_FILE_CATEGORY_CODE ||
+			g.n[fn].status != statusShipped || g.n[fn].flags&flagEntry != 0 || f.GetSkipped() != "" || len(f.GetHints()) > 0 ||
+			(f.GetLanguage() == "go" && usedFolder[pathpkg.Dir(f.GetPath())]) || runByTools(f.GetPath()) {
+			continue
+		}
+		unused = append(unused, fn)
+	}
+	sort.SliceStable(unused, func(x, y int) bool { return g.n[unused[x]].path < g.n[unused[y]].path })
+	for i, fn := range unused {
+		if i >= maxFindingsOfKind {
+			break
+		}
+		b.finding(&lgtmv1.ArchitectureFinding{
+			Id: findingID("unused_file", g.n[fn].id), Kind: "unused_file", Severity: 1,
+			Title: g.n[fn].label + " is used by nothing",
+			Detail: "No other file imports or calls this file, and no address or entry point lies in it. Remove it when it is dead code, " +
+				"or correct its status when something outside the code runs it, such as a script or an example.",
+			Evidence: []*lgtmv1.ArchitectureEvidence{g.evidence(g.n[fn].path, 0, 0, "No file of the scan uses it.")},
 		}, []int32{fn})
 	}
 
@@ -824,4 +871,21 @@ func (b *builder) finish() {
 	sum.Info = g.info
 	g.summary = sum
 	g.invalidReferences = b.invalid
+}
+
+// runByTools reports a file that something outside the code loads by its name, so that no import
+// of the code reaches it: declarations of types, the settings of a tool, the entry file of a
+// package, and pages, styles and definitions that a browser or a generator reads.
+func runByTools(path string) bool {
+	base := pathpkg.Base(path)
+	ext := pathpkg.Ext(base)
+	switch ext {
+	case ".html", ".htm", ".css", ".scss", ".sass", ".less", ".proto", ".sql", ".graphql", ".gql":
+		return true
+	}
+	switch strings.TrimSuffix(base, ext) {
+	case "index", "main", "bin", "cli", "lib", "mod", "__init__", "__main__":
+		return true
+	}
+	return strings.HasSuffix(base, ".d.ts") || strings.Contains(base, ".config.") || strings.HasPrefix(base, "setup")
 }
