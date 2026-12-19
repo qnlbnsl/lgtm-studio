@@ -462,6 +462,26 @@ test('an offline client keeps the graph readable and refuses a start, and unpric
   assert.deepEqual([job.state, job.priced, job.estimatedUsdMicros, job.tokens > 0n], [JobState.SUCCEEDED, false, 0n, true]);
 });
 
+test('a question to an offline client is refused with the name of the client, and reaches no agent', async () => {
+  const { api, control, key } = open();
+  const repositoryId = sample.saved.id;
+  const graphId = control.state(repositoryId).graph!.id;
+  const name = (await api.getArchitectureGraph({ repositoryId })).graph!.info!.clientName;
+  assert.equal(name, 'Workbench');
+  control.set({ clientOffline: true });
+  const named = (error: unknown) => error instanceof ConnectError && error.code === Code.Unavailable &&
+    error.rawMessage === 'The client Workbench is offline, so the Architecture agent cannot answer.';
+  await assert.rejects(api.askArchitecture({ repositoryId, graphId, text: 'What happens after I approve an import?' }, key()), named);
+  await assert.rejects(api.askArchitecture({ repositoryId, text: 'Where is the approval stored?', ...sample.account }, key()), named);
+  control.advance();
+  assert.equal(control.state(repositoryId).answers.length, 0);
+  // The same question is answered once the client is online again.
+  control.set({ clientOffline: false });
+  await api.askArchitecture({ repositoryId, graphId, text: 'What happens after I approve an import?' }, key());
+  control.advance();
+  assert.equal(control.state(repositoryId).answers.length, 1);
+});
+
 test('a correction is saved, shown on boards and items, replaced and removed', async () => {
   const { api, control, key } = open();
   const repositoryId = sample.saved.id;

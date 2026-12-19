@@ -664,6 +664,33 @@ test('an offline client leaves the graph readable, and offers no refresh', async
   expect(site.calls()).not.toContain('StartArchitectureAnalysis');
 });
 
+test('a question while the client is offline is refused with the name of the client, and the graph stays readable', async ({ page, site }, info) => {
+  await page.goto(site.page(repository));
+  await expect(card(page, 'a:web')).toBeVisible();
+  site.control.set({ clientOffline: true });
+  await expect(page.locator('.arch-fresh')).toHaveClass(/offline/);
+  const field = page.getByRole('textbox', { name: 'Question', ...exact });
+  await field.fill('What happens after I approve an import?');
+  const form = page.getByRole('form', { name: 'Ask the Architecture agent', ...exact });
+  await form.getByRole('button', { name: 'Ask', ...exact }).click();
+  await expect(form.getByRole('alert')).toHaveText('The client Workbench is offline, so the Architecture agent cannot answer.');
+  // The question stays in the field, no answer arrives, and the board still opens.
+  await expect(field).toHaveValue('What happens after I approve an import?');
+  site.control.advance();
+  expect(site.control.state(repository).answers).toHaveLength(0);
+  await open(page, 'a:worker');
+  await expect(crumbs(page).getByRole('listitem')).toHaveText(['Dockside', 'Import worker']);
+  await shot(page, info, 'offline-question');
+  // Once the client is online again, the same question is answered.
+  site.control.set({ clientOffline: false });
+  await form.getByRole('button', { name: 'Ask', ...exact }).click();
+  await expect(form.getByRole('alert')).toHaveCount(0);
+  await expect.poll(() => site.calls().filter((call) => call === 'AskArchitecture').length).toBe(2);
+  site.control.advance();
+  await expect.poll(() => site.control.state(repository).answers.length).toBe(1);
+  await expect(page.getByRole('region', { name: 'Answer of the agent', ...exact })).toBeVisible();
+});
+
 test('a large area stays bounded: its cards come in pages, and its many users are counted', async ({ page, site }, info) => {
   await page.goto(site.page(repository, query({ at: 'd:adapters/formats' })));
   await expect(crumbs(page).getByRole('listitem')).toHaveText(['Dockside', 'Supplier file adapters', 'formats']);

@@ -711,6 +711,11 @@ export function sampleArchitecture(options: ArchitectureOptions = {}) {
         if (req.itemIds.length > 12) throw new ConnectError('A question names at most 12 items.', Code.InvalidArgument);
         if (!repo.graphs.length) throw new ConnectError('The repository has no saved graph to ask about.', Code.FailedPrecondition);
         if (req.graphId && repo.blueprints.some((one) => one.id === req.graphId)) throw new ConnectError('A blueprint has no code to ask about. Ask about the scanned map.', Code.FailedPrecondition);
+        // The agent runs on the client of the checkout, as on the real server, so an offline client refuses the question and is named.
+        if (switches.clientOffline) {
+          throw new ConnectError(repo.clientName ? `The client ${repo.clientName} is offline, so the Architecture agent cannot answer.`
+            : 'The client that holds the checkout is offline, so the Architecture agent cannot answer.', Code.Unavailable);
+        }
         if (!repo.agentId) {
           if (!req.harness || !req.signInId) throw new ConnectError('Choose the account of the Architecture conversation.', Code.InvalidArgument);
           Object.assign(repo, openChat(repo, req));
