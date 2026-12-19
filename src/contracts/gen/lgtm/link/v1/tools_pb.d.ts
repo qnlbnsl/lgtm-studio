@@ -1207,8 +1207,9 @@ export declare type StartWorkerRequest = Message<"lgtm.link.v1.StartWorkerReques
   effortId?: string | undefined;
 
   /**
-   * The permission level, at most the lead's. Absent for automatic review, or for the lead's
-   * level when that is narrower.
+   * Omit for the owner's worker setting, capped by the lead's effective level.
+   * For builders and test writers started by a team lead, the owner chooses between
+   * edit without asking and automatic review. Read-only and ask restrictions still apply.
    *
    * @generated from field: optional lgtm.link.v1.PermissionLevel permission_level = 6;
    */

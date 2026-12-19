@@ -5626,3 +5626,17 @@ The server built from the checkout, but the image build could not compile the ar
 The build now includes the web address package in its list of allowed files.
 The image test checks the same list.
 Where: `deploy/server.Dockerfile.dockerignore` and `deploy/test/server-image.sh`.
+
+## 2467. Team builders ask for routine commands during automatic review
+
+Found on 2026-12-19 during an import.
+A team lead could select the file editing mode for a builder and override the owner's automatic command review.
+This caused repeated prompts for commands that listed and read files.
+
+The server now applies the owner's worker setting to a team's builders and test writers.
+A request for file editing uses automatic review when the owner has selected it.
+The lead's effective permission remains the ceiling.
+Read-only assignments and explicit requests to ask before every change keep their restrictions.
+The owner can still change an individual agent's level while it runs.
+
+Where: `src/server/internal/agents/workers.go` and `src/server/internal/agents/levels_test.go`.
