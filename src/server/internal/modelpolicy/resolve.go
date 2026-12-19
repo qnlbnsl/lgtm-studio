@@ -229,3 +229,17 @@ func capabilitiesPB(req md.Request) []v1.ModelCapability {
 	}
 	return out
 }
+
+// ImportArchitecture selects the configured high planning model on the client
+// that owns the import checkout. The Architecture chat owns its own session.
+func (s *Service) ImportArchitecture(ctx context.Context, tx *store.Tx, project, machine string) (*v1.ModelResolution, error) {
+	req, src, err := s.request(ctx, tx, md.Request{Key: md.Key{Kind: md.ProjectLead, Area: md.None, Complexity: md.ComplexityNone}, ImportPlanning: true, ProjectID: project, TargetMachine: machine, RunMode: "acp"})
+	if err != nil {
+		return nil, err
+	}
+	result, err := s.catalog().Resolve(req)
+	if err != nil {
+		return nil, err
+	}
+	return resolutionPB(result, req, src), nil
+}

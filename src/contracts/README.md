@@ -5,6 +5,16 @@ The owner decided on 2026-11-23 to split the product into a website, a server an
 The three parts meet only here, so that one part can be rewritten without the others.
 The owner chose Protocol Buffers and gRPC, a protocol for remote procedure calls, on 2026-11-12.
 
+### How a verified import reaches GitHub
+
+On 2026-12-18, Studio added the GitHub destination to the import invitation in Personal and Connect modes.
+The website returns the repository name and the selected base only when the owner starts the full import.
+The server binds delivery to that repository, the original base commit and the verified tip.
+The `verified_import` field in `PushBranch` carries this binding.
+The ordinary source branch stays empty so an older client refuses the operation.
+A new client checks the branch and its history before publishing.
+The server waits for GitHub to confirm the merge and leaves the original working folder unchanged.
+
 ## What is here
 
 - `proto/lgtm/v1/` holds the website's messages and calls.
@@ -292,3 +302,59 @@ On 2026-12-17, the development amendment to link revision 4 added the optional T
 In every deployment mode, only the page holding input for the machine shell can replace or clear its current view.
 The assistant can read the latest page, subpage, project and repository identifiers and window size for up to 45 seconds.
 The older client can still run the shell without this tool.
+
+On 2026-12-18, the development amendment to link revision 4 added `setup_only` to `RepositoryScan` at field 1.
+In Personal and Connect, repository chat can check the committed setup without discovering source files or loading test definitions.
+An action still requests the full scan.
+An older client can ignore the request flag.
+A client that omits the setup read outcome must be updated before Studio can distinguish an absent file from an interrupted read.
+
+On 2026-12-18, the development amendment to link revision 4 added `basic_base_branch` to `CommitSetup` at field 7.
+In Personal and Connect, a client advertises this operation through `isolated_setup`.
+Only the new client can create a basic setup on a separate branch from a read-only repository folder.
+The website supplies the observed branch and commit for either choice.
+A start after a skip must also identify the saved basic commit.
+Older clients retain the survey handoff.
+
+On 2026-12-18, link revision 4 added the optional `discovery_part` to `StartWorkerRequest` at field 20.
+In Personal and Connect, a direct import reports its assignments through `Project.import_discovery`.
+A scout's report never counts as independent verification.
+An older client can omit the field.
+Existing survey handoffs keep their original workflow.
+
+On 2026-12-18, link revision 4 added the import scope question fields to `AskOwnerRequest` and `QuestionAsked`.
+In Personal and Connect, the import lead can ask about products, coverage, original designs and feasible previews.
+The server keeps the suggested choices separate from the owner's answer.
+Only an explicit submission records a decision.
+The website ignores suggested choices on direct harness questions.
+
+On 2026-12-18, link revision 4 added a checked local fast-forward to `CommitSetup`.
+In Personal and Connect, the client offers local delivery only when Git reports no remotes.
+A new full import records the displayed branch and base commit before starting.
+The client can advance that branch only to the verified import tip.
+A basic setup requires a separate click and a single new setup file.
+An older invitation gives no permission to merge.
+
+On 2026-12-18, link revision 4 added basic setup delivery to `VerifiedImportPush`.
+In Personal and Connect, the website shows the GitHub destination before the owner skips an import.
+The client can push only the expected basic setup file on the import branch.
+The owner can ask Studio to merge the published commit or handle the merge on GitHub.
+A later verified import can advance that same branch from the recorded basic setup.
+A changed remote tip stops delivery.
+An older client receives no ordinary branch name to push.
+
+## How a machine carries an import between checkouts
+
+On 2026-12-18, Personal and Connect gained the same optional import fields.
+A repository inventory identifies the parts that can be updated independently.
+A setup request names only the parts the owner selected.
+An empty list starts the ordinary import.
+The server compares the test file from the selected revision with the file at delivery.
+The server keeps the owner's preparation and test choices in its database.
+
+Link revision 4 lets the client verify the repository guide and the recorded asset paths when it commits setup.
+An existing setup can be replaced only when its source revision matches the expected revision.
+The client checks Git object identities before it restores an interactive screen.
+The server removes the portable asset index and raw test definition from the browser inventory.
+A preview command can request isolated package preparation on its assigned machine.
+An absent preparation flag leaves the environment unchanged.

@@ -215,20 +215,9 @@ func (s *Service) StartArchitectureAnalysis(ctx context.Context, req *connect.Re
 			if msg.GetRefresh() && hasGraph {
 				job.refresh, job.baseGraphID = true, newest.id
 			}
-			// A later end of a turn belongs to the new job, so the books of earlier jobs close.
-			if _, err := tx.Exec(ctx, `UPDATE architecture_jobs SET cost_open = false WHERE repository_id = $1 AND cost_open`, repositoryID); err != nil {
+			if err := s.queueJob(ctx, tx, job); err != nil {
 				return nil, err
 			}
-			if err := insertJob(ctx, tx, job); err != nil {
-				return nil, err
-			}
-			if err := pruneJobs(ctx, tx, repositoryID); err != nil {
-				return nil, err
-			}
-			if err := changed(tx, repositoryID); err != nil {
-				return nil, err
-			}
-			tx.AfterCommit(func() { s.drive(id) })
 			return proto.Marshal(&lgtmv1.StartArchitectureAnalysisResponse{Job: &lgtmv1.ArchitectureJob{Id: id}})
 		})
 	if err != nil {
@@ -390,4 +379,23 @@ func (s *Service) interruptPlanning(ctx context.Context, tx *store.Tx, repo repo
 	}
 	_, err := tx.Exec(ctx, "UPDATE architecture_repositories SET chat_id = '', discard_plans = true WHERE repository_id = $1", repo.repositoryID)
 	return err
+}
+
+func (s *Service) queueJob(ctx context.Context, tx *store.Tx, job jobRow) error {
+	repositoryID, id := job.repositoryID, job.id
+	// A later end of a turn belongs to the new job, so the books of earlier jobs close.
+	if _, err := tx.Exec(ctx, `UPDATE architecture_jobs SET cost_open = false WHERE repository_id = $1 AND cost_open`, repositoryID); err != nil {
+		return err
+	}
+	if err := insertJob(ctx, tx, job); err != nil {
+		return err
+	}
+	if err := pruneJobs(ctx, tx, repositoryID); err != nil {
+		return err
+	}
+	if err := changed(tx, repositoryID); err != nil {
+		return err
+	}
+	tx.AfterCommit(func() { s.drive(id) })
+	return nil
 }

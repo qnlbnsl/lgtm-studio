@@ -50,15 +50,18 @@ type ReviewException struct{ GrantID, ProjectID, RepositoryID, SubjectID string 
 // the caller. It does not authenticate user actions or consume grants. Later storage stages
 // must recheck those facts and eligibility atomically before queuing any command.
 type Request struct {
-	Key           Key
-	ProjectID     string
-	RepositoryID  string
-	ServiceID     string
-	Scopes        []Scope
-	Inventory     []Placement
-	TargetMachine string
-	TargetSignIn  string
-	RunMode       string
+	// ImportPlanning keeps lead coordination requirements while inheriting
+	// the planning team's high-complexity order.
+	ImportPlanning bool `json:",omitempty"`
+	Key            Key
+	ProjectID      string
+	RepositoryID   string
+	ServiceID      string
+	Scopes         []Scope
+	Inventory      []Placement
+	TargetMachine  string
+	TargetSignIn   string
+	RunMode        string
 	// UseConfiguredRunModes is for settings projections and fills. Each placement keeps its
 	// configured mode. Durable launch callers must supply their explicit run mode instead.
 	UseConfiguredRunModes bool
@@ -429,6 +432,13 @@ func (ladder *Ladder) preferCounterpart(req Request) {
 	}
 }
 
+func (req Request) orderKey() Key {
+	if req.ImportPlanning && req.Key.Kind == ProjectLead {
+		return Key{Kind: Builder, Area: "planning", Complexity: High}
+	}
+	return req.Key
+}
+
 func (l *List) resolve(req Request, pairCheck func(Selection) bool) (Result, error) {
 	if req.Key.Kind == Reviewer && req.WholeFlow && hasComplexity(req.Key.Complexity) {
 		req.Key.Complexity = High
@@ -459,7 +469,7 @@ func (l *List) resolve(req Request, pairCheck func(Selection) bool) (Result, err
 		for _, kind := range []string{"project", "repository", "service"} {
 			for _, scope := range req.Scopes {
 				if scope.Kind == kind {
-					ladder, source := applicable(scope, req.Key)
+					ladder, source := applicable(scope, req.orderKey())
 					if ladder != nil {
 						ladder.preferCounterpart(req)
 						levels = append(levels, level{*ladder, source, true})
@@ -472,7 +482,7 @@ func (l *List) resolve(req Request, pairCheck func(Selection) bool) (Result, err
 			return result, err
 		}
 		result.UnavailableSuggestions = unavailable
-		slot := slotKey(req.Key)
+		slot := slotKey(req.orderKey())
 		slot.Ladder = Ladder{}
 		levels = append(levels, level{ladder: seed, source: Source{Kind: "shipped", ID: l.ListVersion, Group: &slot}})
 	}
@@ -558,7 +568,7 @@ func (l *List) Prefill(req Request) (Ladder, []Rejection, error) {
 	if err := validateContext(req); err != nil {
 		return Ladder{}, nil, err
 	}
-	seed := l.Seed(req.Key)
+	seed := l.Seed(req.orderKey())
 	filled := cloneLadder(seed)
 	filled.Rungs = nil
 	var skipped []Rejection

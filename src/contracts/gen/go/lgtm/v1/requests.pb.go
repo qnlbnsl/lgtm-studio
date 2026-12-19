@@ -2529,9 +2529,13 @@ type QuestionAsked struct {
 	// The masked message above the questions.
 	Message string `protobuf:"bytes,1,opt,name=message,proto3" json:"message,omitempty"`
 	// The questions, from 1 to 4.
-	Questions     []*Question `protobuf:"bytes,2,rep,name=questions,proto3" json:"questions,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Questions []*Question `protobuf:"bytes,2,rep,name=questions,proto3" json:"questions,omitempty"`
+	// An import lead's structured scope question. Absent for ordinary questions.
+	ImportChoice string `protobuf:"bytes,4,opt,name=import_choice,json=importChoice,proto3" json:"import_choice,omitempty"`
+	// Suggested option indices for the first question. Require explicit submission.
+	SuggestedOptions []uint32 `protobuf:"varint,5,rep,packed,name=suggested_options,json=suggestedOptions,proto3" json:"suggested_options,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *QuestionAsked) Reset() {
@@ -2574,6 +2578,20 @@ func (x *QuestionAsked) GetMessage() string {
 func (x *QuestionAsked) GetQuestions() []*Question {
 	if x != nil {
 		return x.Questions
+	}
+	return nil
+}
+
+func (x *QuestionAsked) GetImportChoice() string {
+	if x != nil {
+		return x.ImportChoice
+	}
+	return ""
+}
+
+func (x *QuestionAsked) GetSuggestedOptions() []uint32 {
+	if x != nil {
+		return x.SuggestedOptions
 	}
 	return nil
 }
@@ -2999,10 +3017,12 @@ const file_lgtm_v1_requests_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\rR\x02id\x12\x14\n" +
 	"\x05label\x18\x02 \x01(\tR\x05label\x12\x16\n" +
 	"\x06allows\x18\x03 \x01(\bR\x06allows\x12.\n" +
-	"\x05level\x18\x04 \x01(\x0e2\x18.lgtm.v1.PermissionLevelR\x05level\"Z\n" +
+	"\x05level\x18\x04 \x01(\x0e2\x18.lgtm.v1.PermissionLevelR\x05level\"\xac\x01\n" +
 	"\rQuestionAsked\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage\x12/\n" +
-	"\tquestions\x18\x02 \x03(\v2\x11.lgtm.v1.QuestionR\tquestions\"\xfc\x01\n" +
+	"\tquestions\x18\x02 \x03(\v2\x11.lgtm.v1.QuestionR\tquestions\x12#\n" +
+	"\rimport_choice\x18\x04 \x01(\tR\fimportChoice\x12+\n" +
+	"\x11suggested_options\x18\x05 \x03(\rR\x10suggestedOptions\"\xfc\x01\n" +
 	"\bQuestion\x12\x16\n" +
 	"\x06header\x18\x01 \x01(\tR\x06header\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x121\n" +

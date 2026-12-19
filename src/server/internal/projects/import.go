@@ -14,11 +14,11 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/store"
 )
 
-// Only DecideImport can construct a handoff. A general project start cannot
+// Only owner import actions construct a handoff. A general project start cannot
 // opt in by naming a project, editing a goal or replaying a model reply.
 type importHandoff struct {
-	source, request, folder string
-	items                   []string
+	source, request, folder, head string
+	items, parts                  []string
 }
 
 type importHistory interface {
@@ -78,6 +78,34 @@ func (i *importHandoff) save(ctx context.Context, tx *store.Tx, project string) 
 	if err != nil {
 		return err
 	}
+	if i.head != "" {
+		_, err = tx.Exec(ctx, `UPDATE projects SET import_request_id=$2, import_deliverables=$3, import_start_commit=$4 WHERE id=$1`, project, i.request, string(data), i.head)
+		if err != nil {
+			return err
+		}
+		if len(i.parts) > 0 {
+			selected := map[string]bool{"products": true}
+			for _, part := range i.parts {
+				if part != "guide" {
+					selected[part] = true
+				}
+				if part == "interface" || part == "tests" {
+					selected["dependencies"] = true
+				}
+			}
+			for _, part := range []string{"products", "dependencies", "interface", "tests", "architecture"} {
+				if selected[part] {
+					if _, err := tx.Exec(ctx, "INSERT INTO import_discovery(project_id,part) VALUES($1,$2)", project, part); err != nil {
+						return err
+					}
+				}
+			}
+			return nil
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO import_discovery (project_id, part) VALUES
+            ($1,'products'), ($1,'dependencies'), ($1,'interface'), ($1,'tests'), ($1,'architecture')`, project)
+		return err
+	}
 	_, err = tx.Exec(ctx, `UPDATE projects SET import_source_agent_id=$2, started_by_agent_id=$2, import_request_id=$3, import_deliverables=$4 WHERE id=$1`,
 		project, i.source, i.request, string(data))
 	return err
@@ -109,11 +137,20 @@ func (s *Service) PublishImport(ctx context.Context, tx *store.Tx, repo, id stri
 	if err != nil || !ok || p.repositoryID != repo {
 		return ErrMergeUnavailable
 	}
-	checkout, ok, err := readMainCheckout(ctx, tx, repo)
+	checkout, ok, err := p.checkout(ctx, tx)
 	if err != nil || !ok || p.mergeTarget != checkout.baseBranch {
 		return ErrMergeUnavailable
 	}
-	if _, err = s.RequestMerge(ctx, tx, repo, id, ""); err != nil {
+	if p.direct {
+		v, err := verifiedImport(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if v != nil && !matchesImport(v, checkout.remote, p.mergeTarget, *p.branch) {
+			return ErrMergeUnavailable
+		}
+	}
+	if _, err = s.requestMerge(ctx, tx, repo, id, "", true); err != nil {
 		return err
 	}
 	stored, ok, err := lockStoredMerge(ctx, tx, id)
@@ -121,6 +158,10 @@ func (s *Service) PublishImport(ctx context.Context, tx *store.Tx, repo, id stri
 		return ErrMergeUnavailable
 	}
 	return nil
+}
+
+func (s *Service) SetImportBlocked(notify func(context.Context, *store.Tx, string) error) {
+	s.importBlocked = notify
 }
 
 func (s *Service) SetImportPublished(notify func(context.Context, *store.Tx, string, string) error) {

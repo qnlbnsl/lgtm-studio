@@ -26,6 +26,10 @@ import (
 	"github.com/qnlbnsl/lgtm-studio/src/server/internal/vault"
 )
 
+// Keep an independent check for missing migrations on both fresh and upgraded databases.
+// Versions 28 through 35 add inventory, basic setup, discovery, choices and delivery.
+const expectedProjectsVersion = 35
+
 func TestProjectMigration(t *testing.T) {
 	ctx := t.Context()
 	at := time.Date(2026, time.November, 27, 12, 0, 0, 0, time.UTC)
@@ -68,17 +72,8 @@ FOR EACH ROW EXECUTE FUNCTION refuse_project_migration();`)
 			t.Errorf("Table %s has %d rows after upgrade, want zero.", table, got)
 		}
 	}
-	if got := storetest.Scalar[int](t, observer, "SELECT version FROM schema_migrations WHERE part = 'projects'"); got != 27 {
-		// Sprint 6 adds the table of folder holds as migration 3, and stage 1 the kinds of a project as 4, the plan as 7
-		// and the refused agent of a set-up as 8. Stage 2 adds the read-only folders of a project as 9 and the lead settings of sprint I as 10, and the settings
-		// of a project of sprint B as 11, the GitHub delivery of a merge review as 12, removed machine names as 13, and removed repositories as 14.
-		// Migration 15 assigns the permanent repository letters and project codes, migration 16 adds the attachment mark of a folder, and migration 17 gives a repository's internal project the code ZZZ.
-		// Migration 18 removes the attachment mark again, and migration 19 adds the root commits of a
-		// folder and a repository (issue 2033). Migration 20 allows the merge refusals of that rule, and
-		// migration 21 drops a lead's cap of points (issue 1635). The guided first run of 2026-12-07 adds
-		// the folder scans as migration 22, the refusals of a chosen parent folder as 23, and a set-up
-		// without an agent as 24, portable imports as 25, import projects as 26 and the required import key as 27.
-		t.Fatalf("The Projects ledger records version %d, want 27.", got)
+	if got := storetest.Scalar[int](t, observer, "SELECT version FROM schema_migrations WHERE part = 'projects'"); got != expectedProjectsVersion {
+		t.Fatalf("The Projects ledger records version %d, want %d.", got, expectedProjectsVersion)
 	}
 	checkLegacy()
 
@@ -112,8 +107,8 @@ SELECT EXISTS (
 )`, repositoryID, folderID, machineID, operationID, commandID, []byte{1, 2, 3}) {
 		t.Fatal("Repeating the migration did not preserve the saved repository, folder and operation.")
 	}
-	if got := storetest.Scalar[int](t, observer, "SELECT version FROM schema_migrations WHERE part = 'projects'"); got != 27 {
-		t.Fatalf("The repeated migration records Projects version %d, want 27.", got)
+	if got := storetest.Scalar[int](t, observer, "SELECT version FROM schema_migrations WHERE part = 'projects'"); got != expectedProjectsVersion {
+		t.Fatalf("The repeated migration records Projects version %d, want %d.", got, expectedProjectsVersion)
 	}
 	if err := s.Migrate(ctx, previous...); err == nil {
 		t.Fatal("The previous manifest accepted a database with the Projects ledger entry.")

@@ -3835,6 +3835,12 @@ export declare const AddonFolderReplySchema: GenMessage<AddonFolderReply>;
  * @generated from message lgtm.link.v1.RepositoryScan
  */
 export declare type RepositoryScan = Message<"lgtm.link.v1.RepositoryScan"> & {
+  /**
+   * Omit source discovery and test definitions for the entry check.
+   *
+   * @generated from field: bool setup_only = 1;
+   */
+  setupOnly: boolean;
 };
 
 /**
@@ -3881,6 +3887,65 @@ export declare type CommitSetup = Message<"lgtm.link.v1.CommitSetup"> & {
    * @generated from field: string import_branch = 6;
    */
   importBranch: string;
+
+  /**
+   * A nonempty base requests isolated basic setup from a main checkout.
+   *
+   * @generated from field: string basic_base_branch = 7;
+   */
+  basicBaseBranch: string;
+
+  /**
+   * Advance only a clean local-only base from head to the exact verified tip.
+   *
+   * @generated from field: string local_target_branch = 8;
+   */
+  localTargetBranch: string;
+
+  /**
+   * @generated from field: string local_import_commit = 9;
+   */
+  localImportCommit: string;
+
+  /**
+   * @generated from field: bool basic_only = 10;
+   */
+  basicOnly: boolean;
+
+  /**
+   * Permit replacing the exact earlier setup on a verified follow-up only.
+   *
+   * @generated from field: string previous_setup_source = 11;
+   */
+  previousSetupSource: string;
+
+  /**
+   * Portable part names only. No credentials or authorization travel in Git.
+   *
+   * @generated from field: repeated string deferred_parts = 12;
+   */
+  deferredParts: string[];
+
+  /**
+   * Additional source and demo references to bind to the imported revision.
+   *
+   * @generated from field: repeated string asset_paths = 13;
+   */
+  assetPaths: string[];
+
+  /**
+   * Bounded, portable design and mockup metadata with no installation state.
+   *
+   * @generated from field: bytes asset_index = 14;
+   */
+  assetIndex: Uint8Array;
+
+  /**
+   * Require a committed repository guide before completing a direct import.
+   *
+   * @generated from field: bool require_guide = 15;
+   */
+  requireGuide: boolean;
 };
 
 /**

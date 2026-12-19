@@ -1296,7 +1296,10 @@ message AddonFolderReply {
 }
 
 // RepositoryScan reads the current checkout without running repository scripts.
-message RepositoryScan {}
+message RepositoryScan {
+  // Omit source discovery and test definitions for the entry check.
+  bool setup_only = 1;
+}
 
 // CommitSetup is limited to the versioned Studio document.
 message CommitSetup {
@@ -1308,6 +1311,22 @@ message CommitSetup {
   // Set only for automatic setup on the verified import lead worktree.
   // An empty branch keeps the original main checkout operation.
   string import_branch = 6;
+  // A nonempty base requests isolated basic setup from a main checkout.
+  string basic_base_branch = 7;
+  // Advance only a clean local-only base from head to the exact verified tip.
+  string local_target_branch = 8;
+  string local_import_commit = 9;
+  bool basic_only = 10;
+  // Permit replacing the exact earlier setup on a verified follow-up only.
+  string previous_setup_source = 11;
+  // Portable part names only. No credentials or authorization travel in Git.
+  repeated string deferred_parts = 12;
+  // Additional source and demo references to bind to the imported revision.
+  repeated string asset_paths = 13;
+  // Bounded, portable design and mockup metadata with no installation state.
+  bytes asset_index = 14;
+  // Require a committed repository guide before completing a direct import.
+  bool require_guide = 15;
 }
 
 // The owner shell holds a clipboard image transferred through CallBytes.

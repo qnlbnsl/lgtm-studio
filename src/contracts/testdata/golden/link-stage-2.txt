@@ -905,6 +905,7 @@ message lgtm.link.v1.RunPreview
   3 command string
   4 port uint32
   5 folder_target lgtm.link.v1.FolderTarget
+  6 prepare_packages bool
 message lgtm.link.v1.StopPreviewCommand
   1 preview_id string
 message lgtm.link.v1.PreviewObserved
@@ -1076,6 +1077,8 @@ message lgtm.link.v1.AskOwnerRequest
   9 statement uint32 optional
   10 grant lgtm.link.v1.LeadGrantKind
   11 import_deliverables string repeated
+  12 import_choice string
+  13 active_products string repeated
 message lgtm.link.v1.AskOwnerResult
   1 request_id string
 enum lgtm.link.v1.LeadGrantKind
@@ -1130,6 +1133,7 @@ message lgtm.link.v1.AddonFolder
 message lgtm.link.v1.AddonFolderReply
   1 size uint64
 message lgtm.link.v1.RepositoryScan
+  1 setup_only bool
 message lgtm.link.v1.CommitSetup
   1 head string
   2 summary string
@@ -1137,6 +1141,15 @@ message lgtm.link.v1.CommitSetup
   4 design string
   5 screens string repeated
   6 import_branch string
+  7 basic_base_branch string
+  8 local_target_branch string
+  9 local_import_commit string
+  10 basic_only bool
+  11 previous_setup_source string
+  12 deferred_parts string repeated
+  13 asset_paths string repeated
+  14 asset_index bytes
+  15 require_guide bool
 message lgtm.link.v1.TerminalImage
   1 terminal_id string
   2 size uint64

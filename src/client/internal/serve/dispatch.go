@@ -458,10 +458,17 @@ func (s *Server) read(c *call, machineCall *linkv1.MachineCall) {
 	ctx := c.ctx
 	switch kind := machineCall.GetKind().(type) {
 	case *linkv1.MachineCall_RepositoryScan:
-		x, err := opened.RepositoryScan(ctx)
+		scan := opened.RepositoryScan
+		if kind.RepositoryScan.GetSetupOnly() {
+			scan = opened.SetupInventory
+		}
+		x, err := scan(ctx)
 		if err != nil {
 			failed(err)
 			return
+		}
+		if kind.RepositoryScan.GetSetupOnly() {
+			x.AssetIndex = nil
 		}
 		if slices.Contains(x.Settings, ".lgtm/tests.json") {
 			x.TestDefinition = opened.ImportTestDefinition(ctx, x.Head)

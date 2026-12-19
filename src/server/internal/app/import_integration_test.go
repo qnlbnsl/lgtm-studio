@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
@@ -30,6 +31,14 @@ func TestSQLiteImportProject(t *testing.T) {
 		t.Run([]string{"approve", "defer", "no deliverables", "no interface", "cleanup instead of registration", "agent omitted the proposal"}[choice], func(t *testing.T) { testSQLiteImportProject(t, choice) })
 	}
 }
+func TestSQLiteDirectImport(t *testing.T) {
+	t.Run("target only tests", func(t *testing.T) { testSQLiteImportProject(t, 10) })
+	t.Run("GitHub skip", func(t *testing.T) { testSQLiteImportProject(t, 9) })
+	t.Run("GitHub destination", func(t *testing.T) { testSQLiteImportProject(t, 8) })
+	t.Run("fresh", func(t *testing.T) { testSQLiteImportProject(t, 6) })
+	t.Run("after skip", func(t *testing.T) { testSQLiteImportProject(t, 7) })
+}
+
 func testSQLiteImportProject(t *testing.T, choice uint32) {
 	ctx := t.Context()
 	owner := appClient(t)
@@ -43,8 +52,165 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		Kind: linkv1.IsolationKind_ISOLATION_KIND_BUBBLEWRAP, State: linkv1.IsolationState_ISOLATION_STATE_WORKS, NestedHarnesses: []string{"codex"}}})
 	sqliteDescribeHarness(t, peer)
 	const folder = "/work/fixture"
-	facts := projectFacts(folder, "fixture", "https://git.example.test/team/fixture")
+	address := "https://git.example.test/team/fixture"
+	if choice == 8 || choice == 9 {
+		address = "https://github.com/team/fixture.git"
+	}
+	facts := projectFacts(folder, "fixture", address)
 	repo := requireProjectAdd(t, f.add(t, peer, machine.ID, folder, "add-import", nil, facts), machine.ID, folder).GetRepository()
+	if choice >= 6 {
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		calls := f.link.Serve(ctx)
+		calls.RequestHeader().Set("Lgtm-Link-Token", peer.token)
+		defer calls.CloseResponse()
+		defer calls.CloseRequest()
+		sqliteCheck(t, calls.Send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Open{Open: &linkv1.ServeOpen{}}}))
+		if ready, err := calls.Receive(); err != nil || ready.GetReady() == nil {
+			t.Fatalf("open setup stream: %v", err)
+		}
+		head, commit := strings.Repeat("a", 40), strings.Repeat("b", 40)
+		files := lgtmv1connect.NewFileServiceClient(owner, f.cfg.PublicURL)
+
+		inv := &webv1.RepositoryInventory{Head: head, Branch: "main", IsolatedSetup: true, SetupRead: webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}
+		if choice == 10 {
+			inv.TargetedImport, inv.Summary, inv.Source, inv.SetupRead = true, "Imported", commit, webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID
+		}
+		if choice == 8 || choice == 9 {
+			inv.ImportGithubRepository = "team/fixture"
+		}
+		run := func(action, key string, save bool) *webv1.RepositorySetupResponse {
+			t.Helper()
+			msg := &webv1.RepositorySetupRequest{Checkout: &webv1.CheckoutRef{Place: &webv1.CheckoutRef_FolderId{FolderId: repo.Folders[0].Id}}, Head: head, ExpectedBranch: proto.String("main"), Action: action}
+			if choice == 10 {
+				msg.ImportParts = []string{"tests"}
+			}
+			if choice == 9 && action == "skip_import" {
+				msg.BasicDestination = "team/fixture"
+			}
+			if choice == 8 && action == "start_import" {
+				msg.ExpectedImportRepository = "team/fixture"
+				if key == "stale-start" {
+					msg.ExpectedImportRepository = "someone/else"
+				}
+			}
+			if action == "start_import" && choice == 7 && key != "stale-start" {
+				msg.ExpectedBasicCommit = commit
+				msg.ImportLead = &webv1.ImportLeadChoice{Harness: "codex"}
+			}
+			var setup *webv1.RepositorySetupResponse
+			done := storetest.Start(t, func() error {
+				reply, err := files.RepositorySetup(ctx, projectRequest(msg, key))
+				if err == nil {
+					setup = reply.Msg
+				}
+				return err
+			})
+			for step := 0; step == 0 || step == 1 && save; step++ {
+				incoming := storetest.Start(t, func() *linkv1.MachineCall { frame, _ := calls.Receive(); return frame.GetCall() })
+				select {
+				case <-done.Done():
+					t.Fatalf("early %s: %v", action, done.Result())
+				case <-incoming.Done():
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				}
+				call := incoming.Wait(t)
+				result := &linkv1.CallReply{CallId: call.GetCallId()}
+				if step == 0 && call.GetRepositoryScan() != nil {
+					result.Result = &linkv1.CallReply_RepositoryScan{RepositoryScan: inv}
+				} else if step == 1 && call.GetCommitSetup().GetBasicBaseBranch() == "main" && call.GetCommitSetup().GetImportBranch() == "lgtm-studio-import" {
+					result.Result = &linkv1.CallReply_CommitSetup{CommitSetup: &linkv1.GitCommitReply{Commit: commit}}
+				} else {
+					t.Fatalf("unexpected call %v", call)
+				}
+				sqliteCheck(t, calls.Send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Reply{Reply: result}}))
+			}
+			err := done.Wait(t)
+			if key == "stale-start" {
+				if connect.CodeOf(err) != connect.CodeAborted {
+					t.Fatalf("stale start: %v", err)
+				}
+				return nil
+			}
+			sqliteCheck(t, err)
+			return setup
+		}
+		if choice == 8 {
+			if run("", "invitation", false).Inventory.GetImportGithubRepository() != "team/fixture" {
+				t.Fatal("Destination missing from invitation")
+			}
+			run("start_import", "stale-start", false)
+		}
+		if choice == 9 {
+			saved := run("skip_import", "save-basic-github", true)
+			if saved.BasicPublication != "pushing" || saved.Commit != commit || saved.ActiveImportProjectId != "" {
+				t.Fatalf("unexpected basic publication: %v", saved)
+			}
+			push := peer.receive(t).GetCommand().GetPushBranch()
+			proof := push.GetVerifiedImport()
+			if !proof.GetBasicOnly() || proof.GetVerifiedCommit() != commit || proof.GetBaseCommit() != head || proof.GetRepository() != "team/fixture" || push.GetBranch() != "" {
+				t.Fatalf("unexpected push command: %v", push)
+			}
+			return
+		}
+		point := head
+		if choice == 7 {
+			skipped := run("skip_import", "save-basic", true)
+			if skipped.Commit != commit || skipped.BasicBase != head || skipped.State != "ready" {
+				t.Fatalf("skip %v", skipped)
+			}
+			inv.ImportTip = commit
+			if run("skip_import", "repeat-basic", false).Commit != commit {
+				t.Fatal("repeat skip lost its commit")
+			}
+			run("start_import", "stale-start", false)
+			point = commit
+		}
+		started := run("start_import", "start-direct", false)
+		if started.ActiveImportProjectId == "" || started.State != "importing" {
+			t.Fatalf("start %v", started)
+		}
+		lead := peer.receive(t).GetCommand().GetStartAgent()
+		if !lead.GetImportLead() || lead.GetWorktreeBranch() != "lgtm-studio-import" || lead.GetWorktreeStartPoint() != point || !strings.Contains(lead.GetGoal(), "discovery workers") {
+			t.Fatalf("wrong lead: %v", lead)
+		}
+		var pinned string
+		sqliteCheck(t, db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+			return q.QueryRow(ctx, "SELECT import_start_commit FROM projects WHERE id=$1 AND import_source_agent_id IS NULL AND merge_target='main'", started.ActiveImportProjectId).Scan(&pinned)
+		}))
+		if choice == 8 {
+			var destination, base string
+			sqliteCheck(t, db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+				return q.QueryRow(ctx, "SELECT repository,base_commit FROM import_github_delivery WHERE project_id=$1 AND verified_commit=''", started.ActiveImportProjectId).Scan(&destination, &base)
+			}))
+			if destination != "team/fixture" || base != head {
+				t.Fatal("Wrong GitHub destination")
+			}
+		}
+		if choice == 10 {
+			var count int
+			sqliteCheck(t, db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+				return q.QueryRow(ctx, "SELECT count(*) FROM import_discovery WHERE project_id=$1 AND part NOT IN ('interface','architecture')", started.ActiveImportProjectId).Scan(&count)
+			}))
+			if count != 3 || !strings.Contains(lead.GetGoal(), "tests. Begin Define") {
+				t.Fatal("Wrong targeted import", count, lead.GetGoal())
+			}
+			sqliteCheck(t, db.Read(ctx, func(ctx context.Context, q *store.ReadTx) error {
+				return q.QueryRow(ctx, "SELECT count(*) FROM import_discovery WHERE project_id=$1", started.ActiveImportProjectId).Scan(&count)
+			}))
+			if count != 3 {
+				t.Fatal("Started unrelated work")
+			}
+		}
+		if pinned != point {
+			t.Fatal("lost the initial commit for recovery")
+		}
+		if run("start_import", "repeat-start", false).ActiveImportProjectId != started.ActiveImportProjectId {
+			t.Fatal("duplicate import")
+		}
+		return
+	}
 	if choice >= 3 {
 		sqliteCheck(t, db.Write(ctx, func(ctx context.Context, tx *store.Tx) error {
 			return importscope.Capture(ctx, tx, repo.Id, repo.Folders[0].Id, &webv1.RepositoryInventory{Head: strings.Repeat("a", 40), Designs: []string{"design/app.fig"}})
@@ -146,6 +312,26 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 		}
 		head, commit := strings.Repeat("a", 40), strings.Repeat("b", 40)
 		files := lgtmv1connect.NewFileServiceClient(owner, f.cfg.PublicURL)
+		// A different branch can have the same commit. Do not apply a
+		// previous invitation to it, even if a caller asks for a short scan.
+		stale := storetest.Start(t, func() error {
+			_, err := files.RepositorySetup(ctx, projectRequest(&webv1.RepositorySetupRequest{
+				Checkout: &webv1.CheckoutRef{Place: &webv1.CheckoutRef_FolderId{FolderId: repo.Folders[0].Id}},
+				Head:     head, Action: "register_tests", ExpectedBranch: proto.String("main"), SetupOnly: true,
+			}, "stale-import-branch"))
+			return err
+		})
+		frame, err := calls.Receive()
+		if err != nil || frame.GetCall().GetRepositoryScan() == nil || frame.GetCall().GetRepositoryScan().GetSetupOnly() {
+			t.Fatalf("expected a full rescan before a write, got %v %v", frame, err)
+		}
+		staleReply := &linkv1.CallReply{CallId: frame.GetCall().GetCallId(), Result: &linkv1.CallReply_RepositoryScan{
+			RepositoryScan: &webv1.RepositoryInventory{Head: head, Branch: "other", SetupRead: webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING},
+		}}
+		sqliteCheck(t, calls.Send(&linkv1.ServeRequest{Up: &linkv1.ServeRequest_Reply{Reply: staleReply}}))
+		if err := stale.Wait(t); connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "checkout changed") {
+			t.Fatalf("stale invitation: %v", err)
+		}
 		var setup *webv1.RepositorySetupResponse
 		save := storetest.Start(t, func() error {
 			reply, err := files.RepositorySetup(ctx, projectRequest(&webv1.RepositorySetupRequest{
@@ -169,7 +355,7 @@ func testSQLiteImportProject(t *testing.T, choice uint32) {
 			call := incoming.Wait(t)
 			result := &linkv1.CallReply{CallId: call.GetCallId()}
 			if step == 0 && call.GetRepositoryScan() != nil {
-				result.Result = &linkv1.CallReply_RepositoryScan{RepositoryScan: &webv1.RepositoryInventory{Head: head}}
+				result.Result = &linkv1.CallReply_RepositoryScan{RepositoryScan: &webv1.RepositoryInventory{Head: head, SetupRead: webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}}
 			} else if step == 1 && call.GetCommitSetup().GetHead() == head && call.GetCommitSetup().GetSummary() == "Portable summary." {
 				result.Result = &linkv1.CallReply_CommitSetup{CommitSetup: &linkv1.GitCommitReply{Commit: commit}}
 			} else {
@@ -395,9 +581,14 @@ func (m *importObjects) Call(_ context.Context, _ string, req machinecalls.Reque
 		return machinecalls.Result{Reply: &linkv1.CallReply{Result: &linkv1.CallReply_CommitSetup{CommitSetup: &linkv1.GitCommitReply{Commit: after}}}}, nil
 	}
 	if req.Call.GetRepositoryScan() != nil {
-		inv := &webv1.RepositoryInventory{Branch: "import", Head: before}
+		inv := &webv1.RepositoryInventory{Branch: "import", Head: before, SetupRead: webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_MISSING}
 		if m.setup != nil {
+			inv.SetupRead = webv1.RepositorySetupRead_REPOSITORY_SETUP_READ_VALID
 			inv.Head, inv.Source, inv.Summary, inv.Design = after, m.setup.Head, m.setup.Summary, m.setup.Design
+			if m.setup.RequireGuide {
+				inv.RepositoryGuide = "The design belongs to the sample app."
+				inv.AssetIndex = m.setup.AssetIndex
+			}
 			if m.badScan {
 				inv.Design = "wrong.fig"
 			}
@@ -497,6 +688,9 @@ func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *st
 			t.Fatal(err)
 		}
 		if check.revision == 1 {
+			if _, err := tx.Exec(ctx, "INSERT INTO import_options(project_id) VALUES($1)", project); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := tx.Exec(ctx, "UPDATE projects SET branch='import' WHERE id=$1", project); err != nil {
 				t.Fatal(err)
 			}
@@ -506,6 +700,9 @@ func testImportDesign(t *testing.T, ctx context.Context, db *store.Store, tx *st
 			client.badScan = true
 			if _, problem, err := svc.CheckImport(ctx, tx, project, true); err != nil || problem == "" || client.commits != 1 {
 				t.Fatal("delivery accepted a mismatched rescan", problem, err)
+			}
+			if !client.setup.GetRequireGuide() || len(client.setup.GetAssetIndex()) == 0 || len(client.setup.GetAssetPaths()) != 3 {
+				t.Fatal("The setup omitted the guide or the supporting source index")
 			}
 			client.badScan = false
 			for _, create := range []bool{true, false} {

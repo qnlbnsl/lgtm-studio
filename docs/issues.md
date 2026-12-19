@@ -5155,3 +5155,111 @@ State: Studio splits long reports into small context updates and requests speech
 It matches the handoff time against the last transcript interval.
 The same question and report completed in a synthetic voice call.
 Sending a question to a lead still requires the owner's confirmation.
+
+## 2385. Architecture can mark a map complete with 99 of 100 files unassigned
+
+On 2026-12-18, a disposable server test reproduced this on pull request 157 at `3032d49bf`.
+Use the real graph fixture with 100 code files and an agent plan that claims and describes only one.
+The server accepted the plan with a warning.
+The saved graph reported 100 tracked files, one mapped file, 99 unassigned files and one of one required descriptions.
+Its analysis was complete.
+
+Check assignment coverage independently of description progress in every completion path.
+Floorplan 0.11.0 requires fewer than ten percent unassigned files.
+Test 1, 90 and 91 mapped files out of 100.
+Keep the best available map visible while correcting an incomplete plan.
+Bound retries and expose the remaining gaps.
+The server owns this check in every deployment mode.
+
+## 2386. Architecture can retry a stale scan or show later descriptions on an earlier map
+
+On 2026-12-18, a source review of pull request 157 at `3032d49bf` found two risks in saved maps.
+The retry path selects a scan by repository and folder and copies its revision into the next job.
+Verify the current checkout fingerprint before reusing that scan.
+The graph cache rebuilds older maps from the latest description for each item.
+Keep the description that belongs to each saved revision.
+Test a change between failure and retry, then clear the cache and reopen both revisions.
+
+## 2387. Architecture can report two finished turns when the reminder failed
+
+On 2026-12-18, a source review of pull request 157 at `3032d49bf` found that a failed reminder takes the same path as a second turn without boundaries.
+Distinguish a failed send, a rejected plan and a completed turn without a plan.
+Test each outcome on the saved scan and show the actual reason in the retry prompt.
+
+## 2388. A failed setup read can look like a missing setup
+
+On 2026-12-18, a source review at `ea06b7aba` found an ambiguity in the repository scan.
+In `src/client/internal/checkout/studio_import.go`, `readSetup` returns without a result for both a missing file and a failed Git read.
+The later file list comes from the index, which can differ from the selected commit.
+The source inventory can also be incomplete even when the setup read succeeded.
+
+Report whether the selected commit contains the setup independently of the source inventory.
+Distinguish confirmed absence, a valid setup, an unsupported version, invalid contents and an interrupted read.
+Test a missing file and an existing file with an unreadable Git object separately.
+Only confirmed absence can lead to a fresh import invitation.
+
+The first implementation on 2026-12-18 checks the committed tree separately from the source inventory.
+A missing Git object interrupts setup.
+The website offers a new survey only after a confirmed absence on a named branch.
+An older client must be updated before it can confirm the setup.
+The server rechecks the selected commit and the branch supplied by the website before applying a setup action.
+
+## 2389. The repository activity test expected the old lead label
+
+On 2026-12-18, the desktop and phone repository tests expected a single working lead.
+The fixture has a working lead and a working builder.
+The command center displays their combined count.
+The browser test now checks that exact count.
+
+## 2390. Starting an import required a second decision to create the project
+
+On 2026-12-18, the repository invitation started a survey agent.
+The owner then had to approve a second request to create the project.
+In Personal and Connect, the updated client starts the import project from the first decision.
+The project lead uses a separate worktree at the selected commit.
+Skipping creates only the basic setup on the local import branch.
+A later start must match the saved setup commit.
+
+## 2391. The import acceptance test skipped the team workflow
+
+On 2026-12-18, the scripted team tried to submit its inventory directly for review.
+The browser waited for a review that Studio had refused to start.
+The test now records the inventory, explains the single-file assignment, and records the integration result.
+It checks each tool response before waiting for a reviewer.
+
+## 2392. The Architecture agent could not use its own tools
+
+On 2026-12-18, the scanner processed all 6,555 files it counted.
+The Codex conversation recorded permission refusals for three overview calls and one plan submission.
+The Codex approval list in `src/client/internal/runner/codex_tools.go` omits all eight Architecture tools.
+The permission note alone is unreliable because the client can also emit it for an allowed call.
+Studio saved a folder map after the reminder.
+The map had no accepted plan.
+
+Verify that the dedicated read-only agent can read its scan and submit a plan through its own tool server.
+Keep unrelated tools unavailable.
+Show an incomplete analysis when only a folder map exists.
+Allow the agent to retry against the saved scan.
+
+## 2393. The hand cursor can grab an Architecture board that cannot move
+
+On 2026-12-18, a Chromium check reproduced this on a sample board.
+At 77 percent zoom, the whole board fit and a drag moved it by zero pixels.
+At 200 percent zoom, the same drag moved the board by 80 pixels horizontally and 60 pixels vertically.
+The board uses the available scroll range for dragging.
+The Design file viewer has separate controls for scrolling and zooming.
+
+Allow free panning at Fit and after zooming.
+Keep a click distinct from a drag that begins on a card.
+Fit should return the content to the center.
+Check the embedded OpenPencil editor separately from the Studio viewer.
+
+## 2394. A direct import could not publish without a repository agent
+
+On 2026-12-18, the delivery service looked for a repository agent to find the original checkout.
+A direct import can start before any repository conversation exists.
+In Personal and Connect, the import project now identifies the original folder and machine.
+A full import can deliver to the GitHub repository shown when the owner starts it.
+The client checks the base, the verified tip and the import history before publishing.
+The server waits for the remote merge and leaves the owner's working folder alone.
+A failed push returns the verified project to delivery without repeating the review.

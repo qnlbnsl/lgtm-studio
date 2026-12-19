@@ -580,6 +580,20 @@ func (s *Service) stepTransfer(ctx context.Context, job jobRow) error {
 	case err != nil:
 		return s.fail(ctx, job, otherKind, sentenceUnreadable)
 	}
+	if s.importModels != nil {
+		var matches bool
+		err = s.store.Read(ctx, func(ctx context.Context, tx *store.ReadTx) error {
+			head, err := importHead(ctx, tx, job.id)
+			matches = matchesImport(head, scan)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		if !matches {
+			return s.fail(ctx, job, otherKind, "The import worktree changed before Architecture could scan its starting commit.")
+		}
+	}
 	_, err = s.mutate(ctx, job.id, false, func(ctx context.Context, tx *store.Tx, j *jobRow, _ repoRow) error {
 		if _, err := tx.Exec(ctx, `UPDATE architecture_jobs SET scan = $2 WHERE id = $1`, j.id, data); err != nil {
 			return err

@@ -46,6 +46,7 @@ type Service struct {
 	mergeTests        MergeTests
 	mergeGitHub       mergeGitHub
 	mergeHead         func(context.Context, string) (string, error)
+	importBlocked     func(context.Context, *store.Tx, string) error
 	importPublished   func(context.Context, *store.Tx, string, string) error
 	mergeDeliveryBell func(context.Context, *store.Tx, string) error
 	// signingFailures records the bell entry of a merge that failed on a locked signing key.
